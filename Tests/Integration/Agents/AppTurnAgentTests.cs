@@ -561,7 +561,7 @@ public sealed class AppTurnAgentTests(RedisFixture redis) : IClassFixture<RedisF
         _kitCalls.Ran.ShouldBeEmpty();
         var kinds = apps.SentReplies.Where(r => r.TurnKey == "check-ask").Select(r => r.ContentType).ToList();
         kinds.ShouldContain(ReplyContentType.Error);
-        kinds.IndexOf(ReplyContentType.MockedWrites).ShouldBeInRange(0, kinds.IndexOf(ReplyContentType.Error) - 1, string.Join(", ", kinds));
+        kinds.IndexOf(ReplyContentType.Data).ShouldBeInRange(0, kinds.IndexOf(ReplyContentType.Error) - 1, string.Join(", ", kinds));
         MockedWritesOf(apps, "check-ask").ShouldBe(["""{"operation":"create","path":"/timers/pasta/timer.json","mocked":true}"""]);
     }
 
@@ -579,7 +579,7 @@ public sealed class AppTurnAgentTests(RedisFixture redis) : IClassFixture<RedisF
 
         _kitCalls.Ran.ShouldBe(["timer", "ha ./turn_on brightness=50"]);
         _model.Requests.Last().ToolOutputs.ShouldAllBe(output => !output.Contains("mocked"));
-        apps.SentReplies.ShouldNotContain(r => r.ContentType == ReplyContentType.MockedWrites);
+        apps.SentReplies.ShouldNotContain(r => r.ContentType == ReplyContentType.Data);
         AnswerOf(apps, "ask-a").ShouldBe(Answered);
     }
 
@@ -640,7 +640,7 @@ public sealed class AppTurnAgentTests(RedisFixture redis) : IClassFixture<RedisF
     // Each write the turn sent back as mocked, in order, as the wire spells it.
     private static IReadOnlyList<string> MockedWritesOf(FakeChannelConnection apps, string turnKey) =>
     [
-        .. apps.SentReplies.Where(r => r.TurnKey == turnKey && r.ContentType == ReplyContentType.MockedWrites)
+        .. apps.SentReplies.Where(r => r.TurnKey == turnKey && r.ContentType == ReplyContentType.Data)
             .SelectMany(r => JsonNode.Parse(r.Content)!.AsArray().Select(w => w!.ToJsonString()))
     ];
 

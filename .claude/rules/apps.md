@@ -237,8 +237,9 @@ Spec `.scratch/app-asks/spec.md`; wire `Domain/Apps/AppAsks`; the library's `app
   refused `permission_denied` (`MockedWrite.NoBareAction`) and nothing runs. Other tools run as for any ask.
   `CheckTurnFileToolsTests` drives every offered file tool under a check and fails on one with no case. Each
   mocked write (`AppAskWrite`: operation, path, `destination`, a run's `args`; `copy` is an ask's alone) is sent
-  on the reply as its call returns (`ReplyContentType.MockedWrites`, `ConversationGroup.WithMockedWrites`), so a
-  turn that then fails has said them; `AgentTurns` keeps them on `TurnReply.MockedWrites`.
+  beside the reply as its call returns (`AppAsks.MockedWritesData` as a `ReplyContentType.Data` chunk,
+  `ConversationGroup.WithMockedWrites`), so a turn that then fails has said them; `AgentTurns` keeps every data chunk on
+  `TurnReply.Data`, which `AppAsks.MockedWritesIn` reads.
 - **Conversations** (`AskConversations` over `OpenConversations`, keyed by app id and viewer `Account`,
   carrying the building agent): none named opens one; a named one continues only if this app and viewer
   opened it, within `Asks:FollowUpWindow` of its last turn, on the same building agent (the agent's history

@@ -4,6 +4,7 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Threading.Channels;
 using Domain.Agents;
+using Domain.Apps;
 using Domain.Channels;
 using Domain.Contracts;
 using Domain.DTOs;
@@ -1622,9 +1623,10 @@ internal sealed class ConversationGroup(
                 .ToAsyncEnumerable());
     }
 
-    // A check's ask says what it mocked as its calls return (MockedWritesContent, after the update that carried
-    // their results), so a turn that then fails has said them before its error ends the wait on it; whatever
-    // is left is said before the turn's end. Never a turn's history: these updates are the group's, past the agent.
+    // A check's ask says what it mocked as its calls return (a TurnDataContent of AppAsks.MockedWritesData, after the
+    // update that carried their results), so a turn that then fails has said them before its error ends the wait on
+    // it; whatever is left is said before the turn's end. Never a turn's history: these updates are the group's,
+    // past the agent.
     private static async IAsyncEnumerable<AgentResponseUpdate> WithMockedWrites(
         IAsyncEnumerable<AgentResponseUpdate> updates, CheckTurn? check)
     {
@@ -1633,13 +1635,13 @@ internal sealed class ConversationGroup(
             yield return update;
             if (check?.Drain() is { Count: > 0 } mocked)
             {
-                yield return new AgentResponseUpdate { Contents = [new MockedWritesContent(mocked)] };
+                yield return new AgentResponseUpdate { Contents = [new TurnDataContent(AppAsks.MockedWritesData(mocked))] };
             }
         }
 
         if (check?.Drain() is { Count: > 0 } left)
         {
-            yield return new AgentResponseUpdate { Contents = [new MockedWritesContent(left)] };
+            yield return new AgentResponseUpdate { Contents = [new TurnDataContent(AppAsks.MockedWritesData(left))] };
         }
     }
 

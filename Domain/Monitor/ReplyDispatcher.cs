@@ -37,7 +37,7 @@ internal class ReplyDispatcher(ILogger logger, IReadImageStore? readImages = nul
 
             // A tool call is no reply yet: the first reply is still the first thing said.
             deliveredContent |= mapped.ContentType is not (ReplyContentType.StreamComplete
-                                    or ReplyContentType.ToolCall or ReplyContentType.ToolResult or ReplyContentType.MockedWrites)
+                                    or ReplyContentType.ToolCall or ReplyContentType.ToolResult or ReplyContentType.Data)
                                 && receipts.Any(r => r is not null);
             returned.AddRange(receipts.SelectMany(r => r?.ReturnedTurnKeys ?? []));
             together = receipts.Select(r => r?.SteeredTogether).FirstOrDefault(keys => keys is { Count: > 0 }) ?? together;
@@ -165,10 +165,9 @@ internal class ReplyDispatcher(ILogger logger, IReadImageStore? readImages = nul
                     => new MappedChunk(error.Message, ReplyContentType.Error, false),
                 StreamCompleteContent
                     => new MappedChunk(string.Empty, ReplyContentType.StreamComplete, true),
-                // Only a check's ask makes these, and its one target is the apps channel, which reads them.
-                MockedWritesContent mocked
-                    => new MappedChunk(
-                        JsonSerializer.Serialize(mocked.Writes, ChannelProtocol.SerializerOptions), ReplyContentType.MockedWrites, false),
+                // Only a turn whose server asked for it makes one, and that server is its one target.
+                TurnDataContent data
+                    => new MappedChunk(data.Json, ReplyContentType.Data, false),
                 _ => null
             };
 

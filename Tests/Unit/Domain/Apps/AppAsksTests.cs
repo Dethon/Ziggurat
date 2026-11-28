@@ -22,6 +22,23 @@ public class AppAsksTests
         PromptTokens.Estimate(new string('x', AppAsks.MaxInstructionsBytes)).ShouldBeLessThanOrEqualTo(budget);
     }
 
+    // A check's ask says its mocked writes as data beside its reply; the apps server reads every chunk's writes in
+    // order, and a chunk that is no list of writes says none rather than losing the ask's answer.
+    [Fact]
+    public void MockedWritesIn_ReadsEveryChunksWritesInOrder_AndAChunkThatIsNoneAsNone()
+    {
+        IReadOnlyList<AppAskWrite> first = [new() { Operation = "create", Path = "/timers/pasta/timer.json" }];
+        IReadOnlyList<AppAskWrite> second = [new() { Operation = "run", Path = "/ha/light.kitchen/turn_on", Args = ["on"] }];
+
+        var read = AppAsks.MockedWritesIn([AppAsks.MockedWritesData(first), "not writes", "{}", AppAsks.MockedWritesData(second)]);
+
+        read.Select(w => (w.Operation, w.Path, string.Join(' ', w.Args ?? []))).ShouldBe(
+        [
+            ("create", "/timers/pasta/timer.json", ""),
+            ("run", "/ha/light.kitchen/turn_on", "on")
+        ]);
+    }
+
     public static TheoryData<string, string, bool> Refusals => new()
     {
         { RefusalAnswers.NotVerified, ToolError.Codes.PermissionDenied, true },

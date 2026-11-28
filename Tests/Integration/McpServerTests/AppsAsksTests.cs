@@ -645,8 +645,8 @@ public sealed class AppsAsksTests : IAsyncLifetime
 
         var answer = _apps.AskAsync(preview, """{"text":"Start the pasta timer and light the kitchen"}""", session);
         var turn = await NextTurnAsync(_agent);
-        await SendAsync(turn, ReplyContentType.MockedWrites, """[{"operation":"create","path":"/timers/pasta/timer.json","mocked":true}]""");
-        await SendAsync(turn, ReplyContentType.MockedWrites,
+        await SendAsync(turn, ReplyContentType.Data, """[{"operation":"create","path":"/timers/pasta/timer.json","mocked":true}]""");
+        await SendAsync(turn, ReplyContentType.Data,
             """[{"operation":"run","path":"/ha/light.kitchen/turn_on","args":["brightness=50"],"mocked":true}]""");
         if (failed)
         {
@@ -676,7 +676,7 @@ public sealed class AppsAsksTests : IAsyncLifetime
 
         var answer = _apps.AskAsync(host, """{"text":"Start the pasta timer"}""", _apps.SessionFor(AppsServer.Her, host));
         var turn = await NextTurnAsync(_agent);
-        await SendAsync(turn, ReplyContentType.MockedWrites, """[{"operation":"create","path":"/timers/pasta/timer.json","mocked":true}]""");
+        await SendAsync(turn, ReplyContentType.Data, """[{"operation":"create","path":"/timers/pasta/timer.json","mocked":true}]""");
         await ReplyAsync(turn, "Done.");
 
         using var response = await answer;

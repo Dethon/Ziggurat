@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
+using Domain.DTOs.Channel;
 using Domain.Exceptions;
 using Domain.Monitor;
 using Domain.Tools;
@@ -36,6 +37,26 @@ public static class AppAsks
     // The field carrying the writes a check's ask made nowhere (AppAskWrite), on the preview alone, beside the
     // answer or the envelope as `reply` and `failure` ride: only a check mocks, and only its author reads one.
     public const string MockedWritesField = "mockedWrites";
+
+    // What a check's ask made nowhere, as the agent says it beside the turn's answer (ReplyContentType.Data): a JSON
+    // array of AppAskWrite, one chunk per update that mocked any.
+    public static string MockedWritesData(IReadOnlyList<AppAskWrite> writes) =>
+        JsonSerializer.Serialize(writes, ChannelProtocol.SerializerOptions);
+
+    // Every write the turn's data chunks said, in order. Only a check's ask sends any, all of them writes; a chunk
+    // that is no list of writes says none, so what the turn answers is never lost over what it said beside.
+    public static IReadOnlyList<AppAskWrite> MockedWritesIn(IReadOnlyList<string> data) =>
+        [.. data.SelectMany(chunk =>
+        {
+            try
+            {
+                return JsonSerializer.Deserialize<List<AppAskWrite>>(chunk, ChannelProtocol.SerializerOptions) ?? [];
+            }
+            catch (JsonException)
+            {
+                return [];
+            }
+        })];
 
     // The writes on an answer of the preview's: none adds nothing, so an ask that wrote nothing reads as before.
     public static JsonObject WithMockedWrites(JsonObject answer, IReadOnlyList<AppAskWrite> writes, bool preview)
@@ -439,8 +460,8 @@ public sealed record AppAskAnswer
 // One write a check's ask made nowhere: the file tool's call its model made (an operation of
 // AppReads.Operations.Writes, or Copy), its path (a move's or copy's source, Destination the other end) and
 // a run's words, never a file's content or an edit's text. The shape of a check report's write and of
-// `apps.writes`, so it says it was mocked, which every one of these was. The agent sends them on its reply
-// (ReplyContentType.MockedWrites) and the apps server hands them on.
+// `apps.writes`, so it says it was mocked, which every one of these was. The agent sends them beside its reply
+// (MockedWritesData, as ReplyContentType.Data) and the apps server hands them on (MockedWritesIn).
 public sealed record AppAskWrite
 {
     // The copy tool's call, which an ask may make and a page never does.

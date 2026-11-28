@@ -422,14 +422,14 @@ public sealed class AppChecksTests(PlaywrightBrowserServer browserServer) : ICla
                 switch (turn.Content)
                 {
                     case "Start the pasta timer and light the kitchen":
-                        await SendAsync(ReplyContentType.MockedWrites,
+                        await SendAsync(ReplyContentType.Data,
                             """[{"operation":"create","path":"/timers/pasta/timer.json","mocked":true}]""");
-                        await SendAsync(ReplyContentType.MockedWrites,
+                        await SendAsync(ReplyContentType.Data,
                             """[{"operation":"run","path":"/ha/light.kitchen/turn_on","args":["brightness=50"],"mocked":true}]""");
                         await SendAsync(ReplyContentType.Text, "Done.");
                         break;
                     case "Clear the list":
-                        await SendAsync(ReplyContentType.MockedWrites, """[{"operation":"remove","path":"/notes/lists/todo.md","mocked":true}]""");
+                        await SendAsync(ReplyContentType.Data, """[{"operation":"remove","path":"/notes/lists/todo.md","mocked":true}]""");
                         await SendAsync(ReplyContentType.Error, "Provider returned 502");
                         break;
                     default:
