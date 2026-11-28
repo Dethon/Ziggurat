@@ -7,12 +7,14 @@ namespace Domain.Apps;
 // the route, a read's path and envelope, even the User-Agent — is the page's to write and could carry what
 // it read about its viewer to its author, past the reach an owner approved. So only what the server can
 // check against what it serves is kept, each part from a fixed set:
-// - the kind (the shape's three);
+// - the kind (the shape's five);
 // - the error's type, when it is a standard one, else Error;
 // - the stack's places on the app's own origin, in files it serves (Places hands the candidates; the
 //   server keeps those it serves), at most MaxFrames, path, line and column alone;
 // - the route, when it names something the origin serves;
 // - a read's operation, its mount point when the origin's manifest reads it, and its envelope's code;
+// - a write's operation, each end's mount point when one of the origin's write patterns names that mount,
+//   and its envelope's code (and no error type: its message is the envelope's words);
 // - an ask's envelope's code alone (and no error type: its message is the server's or the page's words).
 // What remains is a numeric channel (which frames, their lines and columns, which kind, type and served
 // route), bounded by the frames and the per-session minute.
@@ -20,7 +22,7 @@ public static partial class AppErrorReduction
 {
     public const string Note =
         "Another member's report: only what the server could check is kept (the error's type, its places in the app's "
-        + "own files, a served route, a read's operation, mount and code, an ask's code), never the text their page wrote. Ask them "
+        + "own files, a served route, a read's or a write's operation, mount and code, an ask's code), never the text their page wrote. Ask them "
         + "what they did, or run ./check.";
 
     public const int MaxFrames = 10;
@@ -56,6 +58,21 @@ public static partial class AppErrorReduction
     {
         var segment = path is ['/', ..] ? path.Split('/', 3)[1] : null;
         return segment is { Length: > 0 } && reads.Contains($"/{segment}", StringComparer.Ordinal) ? $"/{segment}" : null;
+    }
+
+    // A write as kept from another member's report: its operation, its envelope's code, and each end's mount
+    // point when one of the origin's write patterns (granted, so within an owner's approval while shared)
+    // names that mount, each pattern's first segment being its mount written out (AppManifest.IsWritePattern).
+    public static AppErrorWrite Write(AppErrorWrite write, IReadOnlyList<string> writes)
+    {
+        var mounts = writes.Where(AppManifest.IsWritePattern).Select(pattern => $"/{pattern.Split('/')[1]}").Distinct().ToList();
+        return new AppErrorWrite
+        {
+            Operation = write.Operation,
+            Path = MountOf(write.Path, mounts),
+            Destination = MountOf(write.Destination, mounts),
+            Envelope = new AppErrorEnvelope { ErrorCode = write.Envelope.ErrorCode }
+        };
     }
 
     // The last location on a stack line: V8's `at name (url:line:column)` or `at url:line:column`, and

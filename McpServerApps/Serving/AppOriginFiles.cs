@@ -186,11 +186,12 @@ public static partial class AppOriginFiles
     // are installed once whichever loads first.
     //
     // It also tells the server what went wrong (POST /_errors, AppErrors): every uncaught error, unhandled
-    // rejection, failed or refused read and failed ask, so the agent can see why an app broke on somebody's phone.
-    // - What went wrong, never what was read or asked: a read's operation, path and envelope; an ask's
+    // rejection, failed or refused read or write and failed ask, so the agent can see why an app broke on somebody's phone.
+    // - What went wrong, never what was read, written or asked: a read's operation, path and envelope; a
+    //   write's operation, path, a move's destination and envelope (never its content, edits or words); an ask's
     //   envelope's code, message and hint (never its text, nor a reply that rides on it); an Error's name,
     //   message and stack; a thrown or rejected value that is no Error by its type alone.
-    // - A failed read or ask is reported as such, once: its ReadError or AskError is never reported again as
+    // - A failed read, write or ask is reported as such, once: its ReadError or AskError is never reported again as
     //   the rejection or uncaught error it becomes when the app does not catch it.
     // - One broken loop is one report: the same error is sent once a page, and at most ten a minute, well
     //   under the server's own limit a session (Errors:PerSessionPerMinute).
@@ -231,7 +232,7 @@ public static partial class AppOriginFiles
           let sent = 0;
           const report = body => {
             try {
-              const key = JSON.stringify([body.kind, body.message, body.read?.operation, body.read?.path]);
+              const key = JSON.stringify([body.kind, body.message, body.read?.operation, body.read?.path, body.write?.operation, body.write?.path, body.write?.destination]);
               const now = Date.now();
               if (now - minute >= 60000) {
                 minute = now;
@@ -273,24 +274,21 @@ public static partial class AppOriginFiles
               ...described(event.reason, `A promise was rejected with ${typeOf(event.reason)}, not an Error`) });
           });
 
-          // A refused write is the app's to show; the errors take a read's refusal alone, so a write's is
-          // not reported.
+          // A refused read or write is reported as the read or write it was: its operation, its path (a move's
+          // destination too) and its envelope, never what it would have written.
           const writes = {{JsonSerializer.Serialize(AppReads.Operations.Writes)}};
-          const refused = (operation, path, envelope) => {
+          const pathOf = path => typeof path === 'string' && path.startsWith('/') ? clip(path, {{AppErrorReport.MaxRoute}}) : undefined;
+          const refused = (operation, path, envelope, destination) => {
             const error = new ReadError(operation, path, envelope);
             reported.add(error);
-            if (writes.includes(operation)) {
-              return error;
-            }
             const message = clip(envelope.message, {{AppErrorReport.MaxMessage}});
-            report({
-              kind: '{{AppErrors.Kinds.Read}}', message: message ?? 'The read failed.',
-              read: {
-                operation,
-                path: typeof path === 'string' && path.startsWith('/') ? clip(path, {{AppErrorReport.MaxRoute}}) : undefined,
-                envelope: { errorCode: envelope.errorCode, message: message ?? '', hint: clip(envelope.hint, {{AppErrorReport.MaxMessage}}) }
-              }
-            });
+            const answered = { errorCode: envelope.errorCode, message: message ?? '', hint: clip(envelope.hint, {{AppErrorReport.MaxMessage}}) };
+            report(writes.includes(operation)
+              ? {
+                  kind: '{{AppErrors.Kinds.Write}}', message: message ?? 'The write failed.',
+                  write: { operation, path: pathOf(path), destination: pathOf(destination), envelope: answered }
+                }
+              : { kind: '{{AppErrors.Kinds.Read}}', message: message ?? 'The read failed.', read: { operation, path: pathOf(path), envelope: answered } });
             return error;
           };
 
@@ -310,7 +308,8 @@ public static partial class AppOriginFiles
               return response;
             }
             const envelope = await response.json().catch(() => null);
-            throw refused(operation, path, envelope?.ok === false ? envelope : unanswered(response.status));
+            throw refused(operation, path, envelope?.ok === false ? envelope : unanswered(response.status),
+              operation === '{{AppReads.Operations.Move}}' ? args.destinationPath : undefined);
           };
           const json = async (operation, path, args) => (await send(operation, path, args)).json();
 

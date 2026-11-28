@@ -323,8 +323,8 @@ library is `AppOriginFiles.Library`, whose refusal is `apps.ReadError` carrying 
   everything above judged, then refused `permission_denied` before the call, one branch for the mock to
   replace. The library's `apps.create(filePath, content, options)`, `apps.edit(filePath, edits)`,
   `apps.remove(path)`, `apps.move(sourcePath, destinationPath, options)` and `apps.run(path, args = [])`
-  throw `apps.ReadError` (with `operation`; a move's `path` its source) and report nothing to `/_errors`,
-  whose `read` kind takes reads alone.
+  throw `apps.ReadError` (with `operation`; a move's `path` its source), reported to `/_errors` as kind
+  `write` ("Runtime errors").
 - **The write rate** (`Writes:PerSessionPerMinute`, the apps server's appsettings alone, 30): a page's
   writes are counted per app session (`SessionMinutes`, keyed on its cookie; a check's session counts
   too), after it is settled and before its body is read or anything forwarded; past it 429
@@ -408,18 +408,24 @@ library is `AppOriginFiles.Library`, whose refusal is `apps.ReadError` carrying 
 
 What a page met in somebody's browser (wire in `Domain/Apps/AppErrors`), for the agent to read.
 
-- **The client library reports** uncaught errors, rejections, failed reads and failed asks to `POST /_errors`;
-  a thrown value that is no Error is named by its type alone, so what the app held never leaves the page. A
-  failed ask (kind `ask`, `AppErrorAsk`) carries its envelope's code, message and hint alone — **never the
-  ask's text, schema, images or a `reply`/`failure` riding on the envelope** (the strict shape refuses them).
+- **The client library reports** uncaught errors, rejections, failed reads, failed writes and failed asks to
+  `POST /_errors`; a thrown value that is no Error is named by its type alone, so what the app held never
+  leaves the page. A failed ask (kind `ask`, `AppErrorAsk`) carries its envelope's code, message and hint
+  alone — **never the ask's text, schema, images or a `reply`/`failure` riding on the envelope** (the strict
+  shape refuses them). A failed write (kind `write`, `AppErrorWrite`: any of `Operations.Writes`, a 429
+  included) carries its operation, path, a move's `destination` (for a move alone) and the envelope —
+  **never its content, edits or words**.
 - **`POST /_errors`** (`AppErrorReports`): from a page of that origin alone, settled as a read (the one
   404). **The body is the page's word only for what went wrong**, parsed strictly (`AppErrorReport.Parse`);
   **the server stamps the rest** (time, user agent, viewer, origin, `retryable` from this side's taxonomy);
   `Errors:PerSessionPerMinute`, then 429.
 - **Only the author's own report keeps the page's text.** A member's is **reduced** (`AppErrorReduction`):
   kind, a standard error name, frames and route only where they name a file the origin serves (in the
-  origin's own spelling), a read's operation, mount point (only one the manifest reads) and code, an ask's
-  code alone (no error type), and `reduced` (`AppErrorReduction.Note`). No message, stack, user agent or hint: a bounded numeric channel, so
+  origin's own spelling), a read's operation, mount point (only one the manifest reads) and code, a write's
+  operation, each end's mount point (only one a granted write pattern's first segment names:
+  `AppErrorReduction.Write` over the served manifest's writes, so nothing while a shared app's approval
+  names none) and code, an ask's or a write's code alone (no error type), and `reduced`
+  (`AppErrorReduction.Note`). No message, stack, user agent or hint: a bounded numeric channel, so
   an error carries nothing past the approved reach.
 - **Kept** at `<app>/errors` (`AppErrorLog`: newest first, the newest `Errors:Kept`, written unescaped since
   it is never served; never committed or counted; a deleted app's report is dropped), shown read-only at

@@ -6,7 +6,7 @@ namespace Domain.Apps;
 
 // A built app's runtime errors, spelled once for the client library that reports them and the apps
 // server that keeps them: an uncaught error, an unhandled rejection, a read the household refused or
-// never answered, or an ask that failed, POSTed to OriginPath on the app's own origin.
+// never answered, a write it refused or never answered, or an ask that failed, POSTed to OriginPath on the app's own origin.
 public static class AppErrors
 {
     public const string OriginPath = "/_errors";
@@ -22,10 +22,14 @@ public static class AppErrors
         // A read the household refused or never answered: it carries the read's path and envelope.
         public const string Read = "read";
 
+        // A write the household refused or never answered: it carries the write's operation, path (a move's
+        // destination too) and envelope, never what it would have written.
+        public const string Write = "write";
+
         // An ask that failed: it carries the envelope it was answered with, never what it asked or got back.
         public const string Ask = "ask";
 
-        public static readonly IReadOnlyList<string> All = [Error, Rejection, Read, Ask];
+        public static readonly IReadOnlyList<string> All = [Error, Rejection, Read, Write, Ask];
     }
 }
 
@@ -41,6 +45,8 @@ public sealed record AppErrorReport
     public required string Route { get; init; }
 
     public AppErrorRead? Read { get; init; }
+
+    public AppErrorWrite? Write { get; init; }
 
     public AppErrorAsk? Ask { get; init; }
 
@@ -75,6 +81,7 @@ public sealed record AppErrorReport
 
         var problems = report.OwnProblems()
             .Concat(report.Read?.Problems() ?? [])
+            .Concat(report.Write?.Problems() ?? [])
             .Concat(report.Ask?.Envelope.Problems("ask.envelope") ?? [])
             .ToList();
         return problems.Count == 0
@@ -109,6 +116,11 @@ public sealed record AppErrorReport
         if ((Kind == AppErrors.Kinds.Read) != (Read is not null))
         {
             yield return "read is given for a read's error and for no other.";
+        }
+
+        if ((Kind == AppErrors.Kinds.Write) != (Write is not null))
+        {
+            yield return "write is given for a write's error and for no other.";
         }
 
         if ((Kind == AppErrors.Kinds.Ask) != (Ask is not null))
@@ -151,7 +163,45 @@ public sealed record AppErrorRead
     }
 }
 
-// The tools' envelope a read or an ask was refused with. Its retryability is this side's taxonomy's, never
+// A failed or refused write: which operation, on what virtual path (a move's source) and, for a move, to
+// where, and the tools' envelope it was refused with. Never what it would have written: no content, edits
+// or words.
+public sealed record AppErrorWrite
+{
+    public required string Operation { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Path { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Destination { get; init; }
+
+    public required AppErrorEnvelope Envelope { get; init; }
+
+    internal IEnumerable<string> Problems() => OwnProblems().Concat(Envelope.Problems("write.envelope"));
+
+    private IEnumerable<string> OwnProblems()
+    {
+        if (!AppReads.Operations.Writes.Contains(Operation))
+        {
+            yield return $"write.operation is one of {string.Join(", ", AppReads.Operations.Writes)}.";
+        }
+
+        if (!IsVirtualPath(Path) || !IsVirtualPath(Destination))
+        {
+            yield return $"write.path and write.destination are virtual paths, '/' and at most {AppErrorReport.MaxRoute} characters.";
+        }
+
+        if (Destination is not null && Operation != AppReads.Operations.Move)
+        {
+            yield return "write.destination is given for a move alone.";
+        }
+    }
+
+    private static bool IsVirtualPath(string? path) => path is null || path.Length is > 0 and <= AppErrorReport.MaxRoute && path[0] == '/';
+}
+
+// The tools' envelope a read, a write or an ask was refused with. Its retryability is this side's taxonomy's, never
 // the page's word (a page may send it; it is not read).
 public sealed record AppErrorEnvelope
 {
@@ -230,6 +280,9 @@ public sealed record AppErrorEntry
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public AppErrorRead? Read { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public AppErrorWrite? Write { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public AppErrorAsk? Ask { get; init; }
