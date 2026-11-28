@@ -428,6 +428,28 @@ public class ScheduleFileSystemJourneyTests
         store.Items["morning-news"].NextRunAt.ShouldNotBe(nextRun);
     }
 
+    // The schedule's file is edited as every rendered record is (TextEdits.Apply): an old text that is not there is
+    // the caller's error, named, and nothing is saved — never an edit answered as done that changed nothing — and
+    // one there twice has its first occurrence replaced.
+    [Fact]
+    public async Task Edit_AnOldTextNotThere_IsRefusedNamingIt_AndOneThereTwiceReplacesTheFirst()
+    {
+        var store = new FakeScheduleStore();
+        await store.CreateAsync(SeedSchedule(prompt: "water the plants and water the lawn"));
+        var fs = Build(store);
+
+        var missing = await fs.EditAsync("/jonas/morning-news/schedule.json",
+            [new TextEdit("feed the cat", "feed the dog")], CancellationToken.None);
+        var twice = await fs.EditAsync("/jonas/morning-news/schedule.json",
+            [new TextEdit("water", "feed")], CancellationToken.None);
+
+        var refused = missing.ShouldBeOfType<FsResult<FsEditResult>.Err>().Error;
+        refused.ErrorCode.ShouldBe(ToolError.Codes.InvalidArgument);
+        refused.Message.ShouldContain("feed the cat");
+        twice.ShouldBeOfType<FsResult<FsEditResult>.Ok>().Value.TotalOccurrencesReplaced.ShouldBe(1);
+        store.Items["morning-news"].Prompt.ShouldBe("feed the plants and water the lawn");
+    }
+
     [Fact]
     public async Task Edit_ReadOnlyOrInvalid_IsRejectedWithProperErrorCode()
     {

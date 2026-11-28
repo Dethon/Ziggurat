@@ -79,6 +79,11 @@ public abstract class FileSystemBackendBase : IFileSystemBackend
     // workspace, a shell or a landing target is refused as one.
     public virtual FileSystemUnion? Union => null;
 
+    // How this mount's edit lays edits over a file: the disk's matching unless it says otherwise, which a mount
+    // rendering a record as its file does (TextEditMatching.First). Published so a judge that is not the mount (a
+    // mocked edit) refuses only what this mount's edit would.
+    public virtual TextEditMatching EditMatching => TextEditMatching.Unique;
+
     // A caller-supplied pattern can be pathological, so every search matches under a bounded
     // timeout. Overridable because a test needs to trip it without waiting a real second.
     protected virtual TimeSpan SearchMatchTimeout => TimeSpan.FromSeconds(1);

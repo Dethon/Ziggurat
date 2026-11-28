@@ -27,6 +27,8 @@ public sealed class PrinterQueueFileSystem(
 
     public override string FilesystemName => Name;
 
+    public override TextEditMatching EditMatching => TextEditMatching.First;
+
     protected override TimeSpan SearchMatchTimeout => regexMatchTimeout ?? base.SearchMatchTimeout;
 
     public override string DescribeMount =>

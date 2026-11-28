@@ -89,6 +89,36 @@ public sealed class AppWritesLaterTurnsTests(McpSchedulingServerFixture scheduli
         (await store.GetAsync(_viewer.TenantId, kept, CancellationToken.None)).ShouldNotBeNull().CronExpression.ShouldBe("0 8 * * 1");
     }
 
+    // A check's edit of a schedule is judged by the matching the schedules mount edits with, not the disk's: an
+    // old text there twice has its first replaced, as the mount's own edit replaces it, so the check is mocked
+    // where the page's real edit lands — and the schedule stays as it was until that real edit.
+    [Fact]
+    public async Task AChecksEditOfASchedule_IsJudgedAsTheSchedulesMountMatches()
+    {
+        var id = $"lawn-{Guid.NewGuid():N}"[..13];
+        await using var agent = await AgentOverAsync(scheduling.McpEndpoint);
+        var chores = new AppReadScope { Id = "abc123", Agent = "jonas", Writes = ["/schedules/jonas/**"] };
+        var store = scheduling.Services.GetRequiredService<IScheduleStore>();
+        JsonObject Edit() => new()
+        {
+            ["filePath"] = $"/schedules/jonas/{id}/schedule.json",
+            ["edits"] = new JsonArray(new JsonObject { ["oldString"] = "water", ["newString"] = "feed" })
+        };
+        await OkAsync(agent.ReadAsync(AppReads.Operations.Create, chores, new JsonObject
+        {
+            ["filePath"] = $"/schedules/jonas/{id}",
+            ["content"] = """{"prompt":"water the plants and water the lawn","cron":"0 8 * * 1"}"""
+        }, _her));
+
+        var mocked = await OkAsync(agent.ReadAsync(AppReads.Operations.Edit, chores, Edit(), assertion: null, callToken: TestCheckCalls.Of(SugaryServer.Her)));
+        var unchanged = (await store.GetAsync(_viewer.TenantId, id, CancellationToken.None)).ShouldNotBeNull().Prompt;
+        await OkAsync(agent.ReadAsync(AppReads.Operations.Edit, chores, Edit(), _her));
+
+        mocked["mocked"]!.GetValue<bool>().ShouldBeTrue();
+        unchanged.ShouldBe("water the plants and water the lawn");
+        (await store.GetAsync(_viewer.TenantId, id, CancellationToken.None)).ShouldNotBeNull().Prompt.ShouldBe("feed the plants and water the lawn");
+    }
+
     // A check's home watch is judged as a create on the watch mount — nothing of that id there yet — and
     // answered mocked; the home keeps no automation of it.
     [Fact]

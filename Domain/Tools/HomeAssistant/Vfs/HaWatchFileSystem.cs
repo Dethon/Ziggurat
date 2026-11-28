@@ -56,6 +56,8 @@ public sealed class HaWatchFileSystem(
 
     public override string FilesystemName => Name;
 
+    public override TextEditMatching EditMatching => TextEditMatching.First;
+
     public override string MountPoint => Watchers.MountPoint;
 
     // Every trigger Home Assistant knows is this member's: it claims no value and takes whatever no

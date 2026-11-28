@@ -57,6 +57,8 @@ public sealed class ScheduleFileSystem(
 
     public override string FilesystemName => Name;
 
+    public override TextEditMatching EditMatching => TextEditMatching.First;
+
     protected override TimeSpan SearchMatchTimeout => regexMatchTimeout ?? base.SearchMatchTimeout;
 
     // Served per session, before any call names a household, so it names no zone: local time.
@@ -378,11 +380,12 @@ public sealed class ScheduleFileSystem(
         }
 
         var zone = await ZoneAsync(ct);
-        var current = RenderSpec(existing, zone);
-        var updatedText = edits.Aggregate(current, (acc, e) =>
-            TextEdits.ReplaceFirstOrAll(acc, e.OldString, e.NewString, e.ReplaceAll));
+        if (!TextEdits.Apply(RenderSpec(existing, zone), edits).TryGetValue(out var applied, out var unmatched))
+        {
+            return new FsResult<FsEditResult>.Err(unmatched);
+        }
 
-        var spec = ParseSpec(updatedText, out var specError);
+        var spec = ParseSpec(applied.Text, out var specError);
         if (specError is not null)
         {
             return new FsResult<FsEditResult>.Err(specError);
@@ -415,8 +418,8 @@ public sealed class ScheduleFileSystem(
         await store.CreateAsync(updated, ct);
         return new FsResult<FsEditResult>.Ok(new FsEditResult
         {
-            Status = "edited", FilePath = path, TotalOccurrencesReplaced = edits.Count, Note = NextRun(updated.NextRunAt, zone),
-            Edits = edits.Select(_ => new FsEditDetail { OccurrencesReplaced = 1, AffectedLines = new FsLineRange { Start = 1, End = 1 } }).ToList()
+            Status = "edited", FilePath = path, TotalOccurrencesReplaced = applied.Total, Note = NextRun(updated.NextRunAt, zone),
+            Edits = applied.Details
         });
     }
 

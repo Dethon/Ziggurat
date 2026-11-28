@@ -72,9 +72,9 @@ internal sealed class MockedBackend(IFileSystemBackend inner, FileSystemMount? m
         });
     }
 
-    // The edits laid over the file as it is — its bytes, never the numbered text read — by the disk's text edit
-    // (TextEditTool.Apply), so an old text that is not there, or there twice without replaceAll, is refused as that
-    // tool refuses it. Read whole up to the call's ceiling, as a command's read of it would be.
+    // The edits laid over the file as it is — its bytes, never the numbered text read — as the mount's own edit lays
+    // them (its TextEditMatching), so an edit is refused exactly where the mount's would be for its text. Read whole
+    // up to the call's ceiling, as a command's read of it would be.
     public async Task<FsResult<FsEditResult>> EditAsync(string path, IReadOnlyList<TextEdit> edits, CancellationToken ct)
     {
         if (Unoffered<FsEditResult>(VfsTextEditTool.Name) is { } unoffered)
@@ -92,13 +92,13 @@ internal sealed class MockedBackend(IFileSystemBackend inner, FileSystemMount? m
             case BridgeAnswer<byte[]>.Refused { Error: { } error }:
                 return new FsResult<FsEditResult>.Err(error);
             case BridgeAnswer<byte[]>.Ok { Value: var bytes } when Text(bytes) is { } text:
-                return TextEditTool.Apply(text, edits).TryGetValue(out var applied, out var unmatched)
+                return TextEdits.Judge(mount?.EditMatching ?? TextEditMatching.Unique, text, edits).TryGetValue(out var applied, out var unmatched)
                     ? Judged(new FsEditResult
                     {
                         Status = "success",
                         FilePath = path,
-                        TotalOccurrencesReplaced = applied.TotalReplaced,
-                        Edits = applied.Edits
+                        TotalOccurrencesReplaced = applied.Sum(e => e.OccurrencesReplaced),
+                        Edits = applied
                     })
                     : new FsResult<FsEditResult>.Err(unmatched);
             default:

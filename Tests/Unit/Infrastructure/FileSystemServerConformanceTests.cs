@@ -190,6 +190,26 @@ public class FileSystemServerConformanceTests
             ["apps"] = null
         };
 
+    // How each mount's edit lays edits over its files, which a mocked edit is judged by: the disk's (each old text
+    // once) for a mount of files, the first occurrence for one whose file renders a record. Written out, as the
+    // rest are, so a mount that changes how it edits changes what a check refuses in the same change.
+    private static readonly IReadOnlyDictionary<string, TextEditMatching> _editMatchings =
+        new Dictionary<string, TextEditMatching>(StringComparer.Ordinal)
+        {
+            ["timers"] = TextEditMatching.Unique,
+            ["schedules"] = TextEditMatching.First,
+            ["print-queue"] = TextEditMatching.First,
+            ["ha"] = TextEditMatching.Unique,
+            ["ha-watches"] = TextEditMatching.First,
+            ["media"] = TextEditMatching.Unique,
+            ["vault"] = TextEditMatching.Unique,
+            ["sandbox"] = TextEditMatching.Unique,
+            ["outpost"] = TextEditMatching.Unique,
+            ["sugary"] = TextEditMatching.Unique,
+            ["sugary-watches"] = TextEditMatching.First,
+            ["apps"] = TextEditMatching.Unique
+        };
+
     // Where each mount is published, where that is not `/<name>`: an outpost is a separate machine
     // at its own address, and the home's watches share /watchers with every other server's.
     private static string ExpectedMountPoint(string name, FileSystemBackendBase backend) => backend switch
@@ -250,6 +270,8 @@ public class FileSystemServerConformanceTests
         describedMount.LandingTarget.ShouldBe(_landingTargets[name], serverId);
         McpFileSystemDiscovery.ReadMount(FileSystemServerResource.Describe(configured), new HashSet<string>())!
             .Mount.ShellReach.ShouldBe(_shellReaches[name], serverId);
+        McpFileSystemDiscovery.ReadMount(FileSystemServerResource.Describe(configured), new HashSet<string>())!
+            .Mount.EditMatching.ShouldBe(_editMatchings[name], serverId);
 
         // Only a shell has a root of its own for the other mounts' links to collide with.
         var occupied = McpFileSystemDiscovery.ReadMount(FileSystemServerResource.Describe(configured), new HashSet<string>())!.Mount.OccupiedNames;

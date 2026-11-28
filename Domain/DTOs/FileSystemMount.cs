@@ -33,4 +33,8 @@ public record FileSystemMount(string Name, string MountPoint, string Description
     // Where the mount shares its mount point with other filesystems (FileSystemUnion), or null
     // where it is the only thing there — which is every mount but a union's members.
     public FileSystemUnion? Union { get; init; }
+
+    // How the mount's edit lays edits over a file (TextEditMatching): the disk's unless the mount published
+    // otherwise, which a server from before the claim never did.
+    public TextEditMatching EditMatching { get; init; } = TextEditMatching.Unique;
 }

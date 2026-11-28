@@ -90,7 +90,9 @@ public sealed class UnionFileSystem : IFileSystemBackend, ICallerBoundBackend
                 Union = new FileSystemUnion(
                     union.RouteBy,
                     [.. members.SelectMany(m => m.Union.Claims)],
-                    members.Any(m => m.Union.Fallback))
+                    members.Any(m => m.Union.Fallback)),
+                // Each edit reaches the member holding the file; where members match apart, the stricter is said.
+                EditMatching = held.Mount.EditMatching == newcomer.Mount.EditMatching ? held.Mount.EditMatching : TextEditMatching.Unique
             },
             new UnionFileSystem(members));
     }

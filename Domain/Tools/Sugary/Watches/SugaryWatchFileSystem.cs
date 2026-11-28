@@ -56,6 +56,8 @@ public sealed class SugaryWatchFileSystem(
 
     public override string FilesystemName => Name;
 
+    public override TextEditMatching EditMatching => TextEditMatching.First;
+
     public override string MountPoint => Watchers.MountPoint;
 
     public override FileSystemUnion? Union => new(Watchers.RouteBy, [.. GlucoseTrigger.Kinds]);

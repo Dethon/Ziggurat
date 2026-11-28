@@ -56,6 +56,16 @@ public class McpFileSystemMountReadTests
         mount.Capabilities.ShouldBe(["exec"]);
     }
 
+    // How a mount's edit matches arrives on the mount; a server from before the claim, or one naming a matching
+    // this agent does not know, reads as the disk's — the stricter, so a judge of an edit never refuses less.
+    [Theory]
+    [InlineData("""{"name":"box","mountPoint":"/box","description":"d","editMatching":"first"}""", TextEditMatching.First)]
+    [InlineData("""{"name":"box","mountPoint":"/box","description":"d","editMatching":"unique"}""", TextEditMatching.Unique)]
+    [InlineData("""{"name":"box","mountPoint":"/box","description":"d"}""", TextEditMatching.Unique)]
+    [InlineData("""{"name":"box","mountPoint":"/box","description":"d","editMatching":"fuzzy"}""", TextEditMatching.Unique)]
+    public void APublishedEditMatching_IsCarriedOnTheMount_AndNoneOrUnknownIsTheDisks(string json, TextEditMatching expected) =>
+        McpFileSystemDiscovery.ReadMount(json, None).ShouldNotBeNull().Mount.EditMatching.ShouldBe(expected);
+
     [Fact]
     public void ABodyWithNoName_IsNoMount()
     {
