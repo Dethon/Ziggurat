@@ -8,6 +8,7 @@ using Domain.DTOs.Sugary;
 using Domain.DTOs.Voice;
 using Domain.Exceptions;
 using Domain.Security;
+using Domain.Security.Signing;
 using Domain.Tools;
 using Domain.Tools.FileSystem;
 using Domain.Tools.HomeAssistant.Vfs;
@@ -136,6 +137,18 @@ public class SugaryWatchFileSystemTests
         var read = JsonNode.Parse(await ReadAsync(Tradaly, "low/watch.json"))!;
         read["deliverTo"]!.AsArray().Select(d => d!.GetValue<string>()).ShouldBe(["signalr"]);
         read["userId"]!.GetValue<string>().ShouldBe(Tradaly);
+    }
+
+    // A built app's page writes as its viewer outside any turn, and answers on no channel: its watch names
+    // no delivery, so its fire goes where the delivery default says, never to the apps channel.
+    [Fact]
+    public async Task AWatchACallNoTurnMakesWrites_NamesNoDelivery()
+    {
+        Ok(await Mount(Tradaly, page: true).CreateAsync("low/watch.json", LowWatch, false, true, CancellationToken.None));
+
+        var stored = _store.Stored(Household, "low")!;
+        stored.DeliverTo.ShouldBeNull();
+        stored.UserId.ShouldBe(Tradaly);
     }
 
     [Fact]
@@ -598,7 +611,7 @@ public class SugaryWatchFileSystemTests
                 : Mount(caller))
     ]);
 
-    private FileSystemBackendBase Mount(string reader, string? delegation = null)
+    private FileSystemBackendBase Mount(string reader, string? delegation = null, bool page = false)
     {
         var household = new Mock<ICallHousehold>();
         household.SetupGet(h => h.Id).Returns(Household);
@@ -606,10 +619,11 @@ public class SugaryWatchFileSystemTests
             .ReturnsAsync(new HouseholdSettings { Name = "Casa", TimeZone = "UTC" });
         household.Setup(h => h.SugaryPeopleAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() => _people);
         var mount = new SugaryWatchFileSystem(_store, _voices.Object, TimeZoneInfo.Utc, _time);
-        return mount.For(new FileSystemCaller(
-            new ConversationContext("jonas", "conversation-1", reader, new ReplyTarget("signalr", "conversation-1"),
-                Principal: new Principal("signalr", reader, new Account(Household, reader))),
-            null, delegation, household.Object));
+        var conversation = page
+            ? ConversationContext.OutsideATurnOf("jonas", IdentityClaims.Person(reader, Household, AppChannels.Apps, ["member"]))
+            : new ConversationContext("jonas", "conversation-1", reader, new ReplyTarget("signalr", "conversation-1"),
+                Principal: new Principal("signalr", reader, new Account(Household, reader)));
+        return mount.For(new FileSystemCaller(conversation, null, delegation, household.Object));
     }
 
     private static T Ok<T>(FsResult<T> result) where T : class =>

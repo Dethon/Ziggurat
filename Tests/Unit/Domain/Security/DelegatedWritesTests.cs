@@ -66,14 +66,49 @@ public class DelegatedWritesTests
         DelegatedWrites.Delegates(new FileSystemResolution(new Named("vault"), path, "/vault")).ShouldBeFalse();
     }
 
-    // Only a built app's ask, which acts on the apps channel, may leave nothing a later turn acts on.
-    [Fact]
-    public void AnAppsAsk_MayLeaveNoLaterTurn_AndAnyOtherTurnMay()
+    // Only a built app's ask leaves nothing a later turn acts on: a page's own write is no turn's, so what it
+    // leaves fires as its viewer, while an ask's call (or a check's ask's) belongs to the app turn on the apps
+    // channel. Every identity here is on the apps channel but the other channel's turn, so the channel the
+    // person was vouched on decides nothing: a schedule a page left fires as its viewer on that channel, and
+    // the turn it starts is no ask.
+    public static TheoryData<string, ConversationContext?, bool> Writers => new()
     {
-        DelegatedWrites.MayBeLeftBy(IdentityClaims.Person("fran", "household", AppChannels.Apps, ["member"])).ShouldBeFalse();
-        DelegatedWrites.MayBeLeftBy(IdentityClaims.Person("fran", "household", "signalr", ["member"])).ShouldBeTrue();
-        DelegatedWrites.MayBeLeftBy(null).ShouldBeTrue();
+        { "a page's write", ConversationContext.OutsideATurnOf("jonas", Person(AppChannels.Apps)), true },
+        { "an ask's call", AppTurnOf("ask-1"), false },
+        { "a check's ask's call", AppTurnOf("check-ask-1"), false },
+        { "a turn on another channel", new ConversationContext("jonas", "conv-1", "fran", new ReplyTarget("telegram", "conv-1"),
+            Identity: Person("telegram")), true },
+        { "the fire of a schedule a page left", new ConversationContext("jonas", "sched-1", "fran", new ReplyTarget("signalr", "sched-1"),
+            OriginKind: MessageOriginKind.Schedule, Identity: Person(AppChannels.Apps)), true },
+        { "a call with no context", null, true }
+    };
+
+    [Theory]
+    [MemberData(nameof(Writers))]
+    public void OnlyAnAppTurnsCall_MayLeaveNoLaterTurn(string writer, ConversationContext? context, bool mayLeave) =>
+        DelegatedWrites.MayBeLeftBy(context).ShouldBe(mayLeave, writer);
+
+    // A page's write answers on no channel, so a watch it creates naming no delivery is described as naming
+    // none — delivered where an unprompted fire's default goes, never to the apps channel it was vouched on.
+    [Fact]
+    public void APagesWatchNamingNoDelivery_IsDescribedAsNamingNone()
+    {
+        var page = ConversationContext.OutsideATurnOf("jonas", Person(AppChannels.Apps));
+        var watch = Watch.Replace(""","deliverTo":["telegram"]""", "");
+
+        page.AnswersAt.ShouldBeNull();
+        var what = DelegatedWrites.Of(HaWatchFileSystem.Name, "door/watch.json", watch, null, page, TimeZoneInfo.Utc).ShouldNotBeNull();
+        DelegatedObject.Read<DelegatedWatch>(what.Description)!.DeliverTo.ShouldBeNull();
+        var glucose = DelegatedWrites.Of(SugaryWatchFileSystem.Name, "low/watch.json", GlucoseWatch, null, page, TimeZoneInfo.Utc).ShouldNotBeNull();
+        DelegatedObject.Read<DelegatedWatch>(glucose.Description)!.DeliverTo.ShouldBeNull();
     }
+
+    private static IdentityClaims Person(string channel) => IdentityClaims.Person("fran", "household", channel, ["member"]);
+
+    // A built app's ask, or a check's, as the conversation group leaves it: no topic, so it answers on the
+    // apps channel it arrived on, as the viewer verified there.
+    private static ConversationContext AppTurnOf(string conversation) =>
+        new("jonas", conversation, "fran", new ReplyTarget(AppChannels.Apps, conversation), Identity: Person(AppChannels.Apps));
 
     private sealed class Named(string name) : FileSystemBackendBase
     {

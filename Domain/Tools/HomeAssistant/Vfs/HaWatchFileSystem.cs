@@ -290,16 +290,11 @@ public sealed class HaWatchFileSystem(
         // delivery takes the caller's own origin: the speaking satellite on voice, Telegram on
         // Telegram, the chat on the chat. Naming one is how the user sends the answer elsewhere.
         // A replace that names none keeps the watch's own: "below 65, not 70" said on Telegram
-        // must not move a warning that was asked for on voice.
+        // must not move a warning that was asked for on voice. A call no turn makes (a built app's page)
+        // answers nowhere, so its watch names none and its fire takes the delivery default.
         if (spec.DeliverTo is null)
         {
-            spec = spec with
-            {
-                DeliverTo = existing?.Meta.DeliverTo
-                    ?? (caller?.Origin is { } origin
-                        ? [origin.Address is null ? origin.ChannelId : $"{origin.ChannelId}:{origin.Address}"]
-                        : null)
-            };
+            spec = spec with { DeliverTo = existing?.Meta.DeliverTo ?? WatchDelegation.OriginDelivery(caller?.AnswersAt) };
         }
 
         // The same rule for who the fire is for: the model is not told who is asking either, and a

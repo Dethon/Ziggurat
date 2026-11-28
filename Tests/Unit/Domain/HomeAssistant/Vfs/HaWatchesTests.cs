@@ -3,6 +3,8 @@ using Domain.DTOs;
 using Domain.DTOs.Channel;
 using Domain.DTOs.FileSystem;
 using Domain.Exceptions;
+using Domain.Security;
+using Domain.Security.Signing;
 using Domain.Tools;
 using Domain.Tools.HomeAssistant.Vfs;
 using Microsoft.Extensions.Logging;
@@ -61,6 +63,23 @@ public class HaWatchesTests
         var meta = JsonNode.Parse(client.UpsertedAutomations.Single().Config["description"]!.GetValue<string>())!["watch"]!;
         meta["deliverTo"]!.AsArray().Select(d => d!.GetValue<string>()).ShouldBe([expected]);
         (await Read(fs, "blinds-when-hot/watch.json"))["deliverTo"]!.AsArray().Count.ShouldBe(1);
+    }
+
+    // A built app's page writes as its viewer outside any turn, and answers on no channel: its watch names
+    // no delivery, so its fire goes where the delivery default says, never to the apps channel.
+    [Fact]
+    public async Task Create_WithoutDeliverTo_ByACallNoTurnMakes_NamesNone()
+    {
+        Build(out var client);
+        var time = new FakeTimeProvider(_now);
+        var page = new HaWatchFileSystem(new HaCatalogProvider(() => client, time), () => client, timeProvider: time,
+            caller: ConversationContext.OutsideATurnOf("jonas", IdentityClaims.Person("fran", "household", AppChannels.Apps, ["member"])));
+
+        await Ok(Create(page, "blinds-when-hot", BlindsWatch));
+
+        var meta = JsonNode.Parse(client.UpsertedAutomations.Single().Config["description"]!.GetValue<string>())!["watch"]!;
+        meta["deliverTo"].ShouldBeNull();
+        meta["userId"]!.GetValue<string>().ShouldBe("fran");
     }
 
     [Fact]

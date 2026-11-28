@@ -314,9 +314,10 @@ internal class McpFileSystemBackend(
 
     // A built app's ask writes nothing a later turn acts on (DelegatedWrites.MayBeLeftBy), however the write
     // got here: the model's file tool is refused before it runs, and this holds for a sandbox command's write
-    // through the bridge too, so nothing is stored to fire later, as the viewer or as nobody.
+    // through the bridge too, so nothing is stored to fire later, as the viewer or as nobody. A page's own
+    // write is no turn's, and what it leaves fires as its viewer.
     private ToolErrorResult? LeavesALaterTurnRefused(string path) =>
-        DelegatedWrites.Delegates(filesystemName, path) && !DelegatedWrites.MayBeLeftBy(CallIdentity.Of(_caller))
+        DelegatedWrites.Delegates(filesystemName, path) && !DelegatedWrites.MayBeLeftBy(_caller)
             ? ToolError.PermissionDenied(
                 $"{path} would start a later turn as the person, which an app's request cannot leave behind, so it was not written.",
                 "Carry on without it: answer with what you have, or say it could not be done.")

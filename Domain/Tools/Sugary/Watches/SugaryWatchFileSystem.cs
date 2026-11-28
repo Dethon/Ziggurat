@@ -381,12 +381,12 @@ public sealed class SugaryWatchFileSystem(
         }
 
         // Where a fire is delivered and who it runs as, when the file names neither: the caller's own,
-        // as a home watch takes them, and a replace naming none keeps the watch's own.
+        // as a home watch takes them, and a replace naming none keeps the watch's own. A call no turn
+        // makes (a built app's page) answers nowhere, so its watch names none and its fire takes the
+        // delivery default.
         var deliverTo = spec.DeliverTo
                         ?? existing?.DeliverTo
-                        ?? (_caller?.Origin is { } origin
-                            ? [origin.Address is null ? origin.ChannelId : $"{origin.ChannelId}:{origin.Address}"]
-                            : null);
+                        ?? WatchDelegation.OriginDelivery(_caller?.AnswersAt);
         var userId = spec.UserId ?? existing?.UserId ?? writer.UserId;
         if (userId != writer.UserId && userId != subject && userId != existing?.UserId)
         {

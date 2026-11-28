@@ -40,7 +40,9 @@ public static class WatchDelegation
         DelegatedObject.Of(DelegatedObject.Watch, id, new DelegatedWatch(
             agentId, prompts, deliverTo is { Count: > 0 } ? deliverTo : null));
 
-    // Where a watch naming no delivery answers: the writing turn's own channel and address.
+    // Where a watch naming no delivery answers: the writing turn's own channel and address
+    // (ConversationContext.AnswersAt), none for a call no turn makes. The one spelling the agent and
+    // both watch mounts resolve it by, or a delegation would describe a delivery the watch has not.
     public static IReadOnlyList<string>? OriginDelivery(ReplyTarget? origin) =>
         origin is null ? null : [origin.Address is null ? origin.ChannelId : $"{origin.ChannelId}:{origin.Address}"];
 

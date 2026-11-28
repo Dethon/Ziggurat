@@ -19,6 +19,7 @@ paths:
   - "Tests/Integration/Fixtures/AppReadsAgent.cs"
   - "Tests/Integration/Agents/AppReadsApiTests.cs"
   - "Tests/Integration/Agents/AppWritesApiTests.cs"
+  - "Tests/Integration/Agents/AppWritesLaterTurnsTests.cs"
   - "Tests/Integration/Agents/ReadRegistryCacheTests.cs"
   - "Domain/Security/CheckCallVerifier.cs"
   - "Tests/Integration/McpServerTests/AppChecksTests.cs"
@@ -313,7 +314,12 @@ library is `AppOriginFiles.Library`, whose refusal is `apps.ReadError` carrying 
   answered with the tool's own result or envelope; a run is **`VfsCall.ActionAsync`**: one bare action of
   exactly those words (`BareAction.Render`) on the action's directory, gated on `exec` offered and unasked,
   never a command line or a sandbox, 200 `{ stdout, stderr, exitCode }` — a failing action is its own
-  answer, not an envelope. **A check writes nothing** (`byCheck`, from the verified call token alone):
+  answer, not an envelope. **A page's write may leave a later turn** (user's decision, 2026-11-28): its
+  caller is no turn's (`ConversationContext.OutsideATurnOf`, `ReadRegistry.CallerFor`), so a schedule or
+  watch it writes is signed a delegation as the viewer and fires as them, and one naming no delivery names
+  none (`AnswersAt`), its fire going to `Domain/delivery.json`'s default, never the `apps` channel; an
+  ask's call still leaves none (`delegations.md`, `DelegatedWrites.MayBeLeftBy`). `/schedules/jonas/**`
+  covers a schedule's create (at its directory or its `schedule.json`), edit and remove. **A check writes nothing** (`byCheck`, from the verified call token alone):
   everything above judged, then refused `permission_denied` before the call, one branch for the mock to
   replace. The library's `apps.create(filePath, content, options)`, `apps.edit(filePath, edits)`,
   `apps.remove(path)`, `apps.move(sourcePath, destinationPath, options)` and `apps.run(path, args = [])`

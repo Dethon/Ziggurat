@@ -95,10 +95,21 @@ token, for exactly what the call writes:
   command's caller. The backend as discovered acts for nobody and stamps no `_meta`.
 - The transport removes both keys from every call and writes the delegation only for a person, so
   neither a model nor a caller can put one there.
-- **A built app's ask delegates nothing** (an identity on the `apps` channel, `DelegatedWrites.MayBeLeftBy`):
-  the transport signs it none, the mount proxy refuses its write a later turn would act on before anything
-  is sent (`McpFileSystemBackend`), and the approval client refuses such a call as asked (`StartsLaterTurns`;
-  `channels.md`, the app-turn bullet).
+- **A built app's ask delegates nothing; its page's own write does** (`DelegatedWrites.MayBeLeftBy`, asked of
+  the call's `ConversationContext`, never its identity: a page's, an ask's, a check's and a fire's a page's
+  schedule delegated are all identities on the `apps` channel). Refused is an **app turn's** call — the one
+  turn whose origin is the `apps` channel (no topic; that channel starts app turns alone): the transport signs
+  it none, the mount proxy refuses its write a later turn would act on before anything is sent
+  (`McpFileSystemBackend`), and the approval client refuses such a call as asked (`StartsLaterTurns`;
+  `channels.md`, the app-turn bullet). A page's write is **no turn's**, said by
+  `ConversationContext.OutsideATurn` (set only by `ConversationContext.OutsideATurnOf`, in
+  `ReadRegistry.CallerFor`; on the wire only when true, missing reads as a turn), and is signed a delegation
+  as its viewer (`chn` `apps`), so what it leaves fires as them.
+- **Where a write naming no delivery answers is `ConversationContext.AnswersAt`**: the turn's origin, none
+  outside a turn. A watch naming no `deliverTo` takes it through `WatchDelegation.OriginDelivery` on all
+  three ends (`DelegatedWrites.Of`, `HaWatchFileSystem`, `SugaryWatchFileSystem`), so a page's watch names
+  none and its fire takes `Domain/delivery.json`, never the `apps` channel; the ends must agree or the
+  digest says another delivery and the watch fires for nobody. A schedule never takes its writer's origin.
 - A runAt with no offset is read in the agent's zone (its `TimeProvider`'s `LocalTimeZone`, handed to
   each mount's backend as `ThreadSession`'s `localZone`), which compose's shared `TZ` makes the
   scheduling server's; zones that disagree make such a one-shot fire for nobody.
@@ -204,6 +215,8 @@ agent and every server pick it up by themselves), `redelegate [--yes]` and `reti
   `redelegate` shows each as it claims to be.
 
 **Tests** (seam 5): `ScheduleDelegationTests`, `WatchDelegationTests`, `GlucoseWatchDelegationTests`,
-`WebLoginHandoffTests`, `RedelegationTests`, `ChatMonitorDelegationTests`, `DelegationVerifierTests`.
+`WebLoginHandoffTests`, `RedelegationTests`, `ChatMonitorDelegationTests`, `DelegationVerifierTests`;
+`DelegatedWritesTests` (who may leave a later turn), `AppWritesLaterTurnsTests` (a page's schedule and watch
+over the wire, `HomeWatchServer`).
 `TestDelegations` signs with the suite's agent key, forges with the accounts one, and checks a fire as
 the conversation group does.

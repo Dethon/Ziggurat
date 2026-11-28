@@ -79,10 +79,6 @@ public sealed class AgentReadRegistries(
 // Caller, the person this registry was built for.
 public sealed class ReadRegistry : IAsyncDisposable
 {
-    // What the caller's conversation id says when there is none: a server scoping state by
-    // conversation keeps a read's apart from every turn's.
-    public const string NoConversation = "outside-a-conversation";
-
     private readonly ThreadSession _session;
     private readonly SessionReach _reach;
     private readonly ServerReach _reached;
@@ -146,11 +142,9 @@ public sealed class ReadRegistry : IAsyncDisposable
 
     // Whom every call is signed as (CallIdentity): the person alone, out of whatever envelope the
     // verified identity came in.
-    internal static ConversationContext CallerFor(IdentityClaims viewer, string agentId)
-    {
-        var person = IdentityClaims.Person(viewer.Subject, viewer.TenantId, viewer.ChannelId, viewer.Roles);
-        return new ConversationContext(
-            agentId, NoConversation, person.Subject, new ReplyTarget(person.ChannelId, null),
-            Principal: person.Principal, Identity: person);
-    }
+    // No turn's, so a schedule or a watch a page writes is delegated to its viewer and a watch naming no
+    // delivery names none (ConversationContext.OutsideATurn).
+    internal static ConversationContext CallerFor(IdentityClaims viewer, string agentId) =>
+        ConversationContext.OutsideATurnOf(
+            agentId, IdentityClaims.Person(viewer.Subject, viewer.TenantId, viewer.ChannelId, viewer.Roles));
 }

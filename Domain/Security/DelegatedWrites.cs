@@ -34,20 +34,26 @@ public static class DelegatedWrites
 
     // A built app's ask leaves nothing a later turn acts on, and is signed nothing that would: the app's
     // text would otherwise run later as a full turn of the viewer, with the persona, every tool and their
-    // memory. An ask acts on the apps channel, which no other turn does (AppViewerCredential), so the
-    // identity the agent verified for it says so wherever its calls go.
-    public static bool MayBeLeftBy(IdentityClaims? writer) => writer?.ChannelId != AppChannels.Apps;
+    // memory. A page's own write may (user's decision, 2026-11-28): it is the viewer pressing a button the
+    // app shows, no model wrote it, and what it leaves fires as them. So the question is whether the call
+    // is an app turn's, never which channel the person was vouched on: a page's, an ask's and a check's
+    // identities are all on the apps channel, and so is a fire's that a page's schedule delegated, whose
+    // turn is no ask. An app turn is the one turn that answers on the apps channel (it has no topic, and
+    // that channel starts app turns alone, AppTurns), and a page's call says it is no turn's
+    // (ConversationContext.OutsideATurn), both on the context the agent built for the call.
+    public static bool MayBeLeftBy(ConversationContext? writer) =>
+        writer is null || writer.OutsideATurn || writer.Origin.ChannelId != AppChannels.Apps;
 
-    // `writer` is the writing turn's context: its agent runs a watch it creates, its origin is where a
-    // watch naming no delivery answers. A write with none delegates nothing.
+    // `writer` is the writing turn's context: its agent runs a watch it creates, where it answers is where a
+    // watch naming no delivery answers (none for a page's write). A write with none delegates nothing.
     public static DelegatedObject? Of(
         string filesystem, string path, string text, string? existing, ConversationContext? writer, TimeZoneInfo zone) =>
         filesystem switch
         {
             ScheduleFileSystem.Name => ScheduleDelegation.OfWrite(path, text, zone),
-            HaWatchFileSystem.Name when writer is not null => WatchDelegation.OfWrite(path, text, existing, writer.AgentId, writer.Origin),
+            HaWatchFileSystem.Name when writer is not null => WatchDelegation.OfWrite(path, text, existing, writer.AgentId, writer.AnswersAt),
             SugaryWatchFileSystem.Name when writer is not null =>
-                GlucoseWatchDelegation.OfWrite(path, text, existing, writer.AgentId, writer.Origin),
+                GlucoseWatchDelegation.OfWrite(path, text, existing, writer.AgentId, writer.AnswersAt),
             _ => null
         };
 

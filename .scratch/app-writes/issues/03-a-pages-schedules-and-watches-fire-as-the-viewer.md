@@ -4,9 +4,54 @@
 
 **Blocked by:** 02
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] `DelegatedWrites.MayBeLeftBy` (or its successor) refuses an ask's call and allows a page's write; `DelegatedWritesTests` pins both, plus a turn on another channel.
-- [ ] Over the wire: a page creates a schedule under the building agent; the stored schedule carries a delegation as the viewer, and its fire runs as the viewer, delivered to the default channels.
-- [ ] Over the wire: a page creates a home watch; it carries the delegation, and its fire with no delivery named goes to the default channels.
-- [ ] An app turn's (ask's) schedule or watch write is still refused, with today's message, by both the tool pipeline and the backend.
+- [x] `DelegatedWrites.MayBeLeftBy` (or its successor) refuses an ask's call and allows a page's write; `DelegatedWritesTests` pins both, plus a turn on another channel.
+- [x] Over the wire: a page creates a schedule under the building agent; the stored schedule carries a delegation as the viewer, and its fire runs as the viewer, delivered to the default channels.
+- [x] Over the wire: a page creates a home watch; it carries the delegation, and its fire with no delivery named goes to the default channels.
+- [x] An app turn's (ask's) schedule or watch write is still refused, with today's message, by both the tool pipeline and the backend.
+
+## Comments
+
+**Done (2026-11-28).** What 04-10 build on:
+
+- **How a page's write is told from an ask's call: an explicit field on the context, not the conversation id.**
+  `ConversationContext.OutsideATurn` (optional, false when missing, written to the wire only when true) is
+  set by `ConversationContext.OutsideATurnOf(agentId, person)` alone, which `ReadRegistry.CallerFor` now
+  calls (conversation id `ConversationContext.NoConversation`, moved from `ReadRegistry`; still only a
+  scoping label, never what decides). `DelegatedWrites.MayBeLeftBy` takes the **context**, not the identity:
+  refused is a turn (`!OutsideATurn`) whose origin is the `apps` channel, i.e. an app turn (it has no topic,
+  and that channel starts app turns alone). The identity could not decide it: a page's, an ask's, a check's
+  ask's and the fire of a schedule a page left are all `Person(…, apps, …)`, and the last must be free to
+  write schedules of its own. `SigningClientTransport` and `McpFileSystemBackend.LeavesALaterTurnRefused`
+  pass the context they already held. `ToolApprovalChatClient` is unchanged (keyed on `AsksNobody`, which a
+  page write never passes).
+- **The delegation is signed as the viewer, `chn` `apps`**, so a fired turn's principal is
+  `Principal(apps, sub, account)`. Nothing reads a principal's or identity's channel but the call-token cache
+  key, so this is harmless today; a future rule keyed on "identity on the apps channel" would misread fires.
+- **Delivery**: `ConversationContext.AnswersAt` (null outside a turn, else `Origin`) is the one reading of
+  "where a write naming no delivery answers". `WatchDelegation.OriginDelivery(AnswersAt)` is now used by all
+  three ends — `DelegatedWrites.Of` (home and glucose watches), `HaWatchFileSystem` and
+  `SugaryWatchFileSystem` (both had an inline copy of the origin rule) — so a page's watch names no
+  `deliverTo` and fires to `Domain/delivery.json`'s default. Schedules never took the writer's origin and
+  needed nothing. **Deploy**: Domain on both ends, so base-sdk, agent, the Home Assistant server (tenant
+  kit) and Sugary ship together; an older watch server would store `["apps"]` beside a description naming
+  none, and that watch would fire for nobody.
+- **Pattern to teach (10)**: `/schedules/jonas/**`; a create at `/schedules/jonas/<id>` goes to its
+  `schedule.json` and is delegated (the test uses that form). A watch: `/watchers/**` (create at
+  `/watchers/<id>/watch.json`).
+- **06 (the mock)**: a check's page write still never reaches the backend, so delegation does not arise;
+  the mock must not sign one either (it changes nothing, so nothing is sent).
+- **Tests**: `DelegatedWritesTests.OnlyAnAppTurnsCall_MayLeaveNoLaterTurn` (page write, ask, check's ask,
+  another channel's turn, the fire of a page's schedule, no context) and
+  `APagesWatchNamingNoDelivery_IsDescribedAsNamingNone`; `HaWatchesTests.Create_WithoutDeliverTo_ByACallNoTurnMakes_NamesNone`;
+  `SugaryWatchFileSystemTests.AWatchACallNoTurnMakesWrites_NamesNoDelivery`; `AppWritesLaterTurnsTests`
+  (new, over the wire: a page's schedule against the real scheduling server and a page's home watch
+  against the real Home Assistant server, each stored with a delegation, fired as the viewer to
+  `[signalr]`); `WatchDelegationTests.AnAppsAsk_SetsNoWatch_HoweverItsWriteReachesTheMount` (new; the
+  schedule ask cases in `ScheduleDelegationTests` and `AppTurnAgentTests` stay green).
+- **Fixture**: `Tests/Integration/Fixtures/HomeWatchServer.cs` (HA server over `FakeHomeAssistant`,
+  `FireAsync(callback)` posting the rest_command's body and reading the fire off a channel connection),
+  which `WatchDelegationTests` now uses instead of its own host.
+- **Not shown**: a page's glucose watch over the wire (unit-pinned on both ends only); the fire's turn as a
+  whole (admission is checked with `TestDelegations.AdmitAsync`, as the delegation tests do).
