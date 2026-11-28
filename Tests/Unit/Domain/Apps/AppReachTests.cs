@@ -80,6 +80,17 @@ public class AppReachTests
         new AppReach { Writes = ["/ha/Light.kitchen/turn_on"] }.Beyond(approved).Writes.ShouldBe(["/ha/Light.kitchen/turn_on"]);
     }
 
+    // No approval, or one naming no writes (every space shared before approvals named them), grants none.
+    [Fact]
+    public void AnApprovalNamingNoWrites_GrantsNone()
+    {
+        var writing = new AppReach { Reads = ["/ha"], Writes = ["/ha/light.*/turn_*"] };
+
+        writing.Within(null).Writes.ShouldBeEmpty();
+        writing.Within(new AppReach { Reads = ["/ha"] }).ShouldBe(new AppReach { Reads = ["/ha"] });
+        writing.Beyond(new AppReach { Reads = ["/ha"] }).ShouldBe(new AppReach { Writes = ["/ha/light.*/turn_*"] });
+    }
+
     [Fact]
     public void OfAManifest_IsWhatItWritesToo() =>
         AppReach.Of(new AppManifest

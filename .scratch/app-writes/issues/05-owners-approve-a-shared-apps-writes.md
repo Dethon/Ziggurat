@@ -24,12 +24,15 @@
   `AppManifest.IsWritePattern`, worded `space <slug>'s approved writes: '<p>' is no write pattern: <WritePatternRule>`.
 - **Section**: `approved.writes` is additive, no schema step (as `asks` was): a section saved without it reads as
   no writes approved, so every space shared before this ticket writes nothing until an owner approves (fail
-  closed, intended). **Rollback caveat (deploy notes)**: once any spaces save runs on this code, every app
-  space's `approved` carries `"writes": [...]` (an empty list too), which the previous build's strict section
-  reader refuses; rolling back needs `writes` removed from the `spaces` section (`get-household-config` /
-  `set-household-config`) or the accounts backup restored, as for `apps` and `asks`. Domain is on both ends
-  (accounts, apps server, WebChat client), so they ship together; an older apps server's listing names no
-  writes and reads as asking none.
+  closed, intended; `AppsWritesTests.ASharedAppWhoseApprovalNamesNoWrites_WritesNothingOnItsPublishedOrigin`).
+  **Rollback caveat (deploy notes)**: `SectionSchema.Json` writes empty lists, so once any spaces save runs on
+  this code every app space's `approved` carries `"writes"` (`[]` too, pinned in `HouseholdSpacesProblemsTests`),
+  which the previous accounts build's strict section reader refuses; rolling back accounts needs `writes`
+  removed from the `spaces` section (`get-household-config` / `set-household-config`) or the accounts backup
+  restored, as for `apps` and `asks`. Only accounts reads the section strictly: the `spaces` view's readers
+  (`HouseholdConfigurationClient`: agent, hub, apps server) and the listing's (`HouseholdAppsClient`) read
+  `JsonSerializerOptions.Web`, so an older one ignores `writes` (an older apps server still grants a shared
+  app no writes), and an older apps server's listing reads as asking none.
 - **Listing**: `PublishedApp.Writes` and `AdminSpaceApp.Writes` are init properties outside the positional
   constructor (default none), and both `Reach`es include them, so `SpaceDrafts.Share`/`SpaceDraft.Approve`
   and `HouseholdSpacesAdmin.Approved` (capped `Within` what the app asks now, in the app's order, merged per
@@ -38,6 +41,10 @@
   so `AppReadScope.Writes` on a shared published origin is the served manifest's approved patterns, for every
   viewer, its author too; the preview keeps the tree's whole manifest. `AppWrite`'s uncovered refusal now
   hints that a pattern beyond what an owner approved, as written, waits on an owner on the spaces page.
+- **The author fallback now covers writes** (unchanged rule): spaces unreadable or refused, the author's
+  published origin is granted its whole manifest, writes included. No escalation — the author's preview
+  already writes under the tree's whole manifest, as them — but a fallback written for reads ("their own data
+  only") now also lets the author's own published page write as the author.
 - **Publish**: the waits-on-an-owner sentence names `writing <pattern>`; the could-not-be-checked one says
   "reads, talks to, asks with and writes".
 - **UI** (`AppSharedFacts`): "Writes ..." / "Approved to write ..." ("nothing of the household" when none),
@@ -47,12 +54,13 @@
 - **Skill**: two stale sentences fixed in place ("A shared app writes nothing yet" dropped; an app space is
   granted the write patterns an owner approved, as written); snapshot regenerated, budget unchanged. Ticket 10
   still rewrites the section.
-- **Tests**: `AppReachTests` (exact-string coverage both ways and by case, `Of`, empty/equality, problems),
+- **Tests**: `AppReachTests` (exact-string coverage both ways and by case, an approval naming none grants none, `Of`, empty/equality, problems),
   `HouseholdSpacesProblemsTests` (round trip, an old section reads none, a wildcard mount refused),
   `AppsPublishedListingTests.AnAppsListing_NamesThePathsItWrites_AsItsServedCommitDoes`,
   `HouseholdSpacesAdminTests.ApprovedWrites_AreWhatThePageSent_CappedAtWhatTheAppAsks_AndMergedWithAnotherOwnersApproval`,
   `AppsWritesTests.ASharedApp_WritesOnlyWhatAnOwnerApproved_OnItsPublishedOrigin_ForEveryViewer` (replaces the
   stopgap's test: a run beyond the approval refused for Him and Her naming the granted patterns and an owner's
-  approval, a create within it runs, the preview still writes, approving the pattern itself grants the run),
+  approval, a create within it runs, the preview still writes, approving the pattern itself grants the run;
+  `ASharedAppWhoseApprovalNamesNoWrites_WritesNothingOnItsPublishedOrigin` keeps the fail-closed case),
   `AppsSpacesTests.PublishingASharedAppThatWritesBeyondItsApproval_NamesTheWritesThatWaitOnAnOwner`,
   `SpaceDraftsTests.ThePathsAnAppWrites_AreApprovedWithTheRestOfWhatItAsks`.

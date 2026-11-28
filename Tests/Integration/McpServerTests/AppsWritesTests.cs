@@ -154,6 +154,24 @@ public sealed class AppsWritesTests : IAsyncLifetime
         _ha.Ran.Count.ShouldBe(2);
     }
 
+    // An approval naming no writes — every space shared before approvals named them — and none at all grant
+    // none: the shared published origin writes nothing, for every viewer, its author too.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ASharedAppWhoseApprovalNamesNoWrites_WritesNothingOnItsPublishedOrigin(bool approvesReads)
+    {
+        var host = _apps.Published("lights", _id);
+        _apps.Spaces.Share(AppsServer.Her.TenantId, _id, approved: approvesReads ? new AppReach { Reads = ["/ha"] } : null);
+
+        using var his = await _apps.ReadAsync(host, AppReads.Operations.Run, _turnOn, _apps.SessionFor(AppsServer.Him, host));
+        using var hers = await _apps.ReadAsync(host, AppReads.Operations.Run, _turnOn, _apps.SessionFor(AppsServer.Her, host));
+
+        await RefusedAsync(his, "no writes");
+        await RefusedAsync(hers, "no writes");
+        _ha.Ran.ShouldBeEmpty();
+    }
+
     // Nobody signed in, a signed-in person who may not open the app, and another origin's page are each
     // answered the one 404 a page gets, byte for byte: nothing is forwarded, and nothing runs.
     [Fact]

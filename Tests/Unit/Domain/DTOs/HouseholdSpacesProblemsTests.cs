@@ -77,6 +77,8 @@ public class HouseholdSpacesProblemsTests
         HouseholdSections.SpacesSchema.Read(HouseholdSections.SpacesSchema.Write(section)).Spaces[1].Approved.ShouldBe(approved);
         HouseholdSections.SpacesSchema.Problems(older).ShouldBeEmpty();
         HouseholdSections.SpacesSchema.Read(older).Spaces[1].Approved.ShouldBe(new AppReach { Reads = ["/ha"] });
+        // Written even when none is approved, which is why a rollback past this field needs it removed.
+        HouseholdSections.SpacesSchema.Write(HouseholdSections.SpacesSchema.Read(older))["spaces"]![1]!["approved"]!["writes"].ShouldNotBeNull();
     }
 
     [Fact]
