@@ -16,12 +16,13 @@ public sealed class AppsWritesTests : IAsyncLifetime
 {
     private const string Lights = """
                                   {"name":"Lights","accentColor":"#e9601f","description":"The kitchen's lights.",
-                                   "writes":["/ha/light.*/turn_*"]}
+                                   "writes":["/ha/light.*/turn_*","/notes/lists/**"]}
                                   """;
 
     private static readonly JsonObject _turnOn = Run("/ha/light.kitchen/turn_on");
 
     private HomeActionsServer _ha = null!;
+    private TextFileServer _notes = null!;
     private AppReadsAgent _agent = null!;
     private AppsServer _apps = null!;
     private string _id = null!;
@@ -29,10 +30,11 @@ public sealed class AppsWritesTests : IAsyncLifetime
     public async Task InitializeAsync()
     {
         _ha = await HomeActionsServer.StartAsync();
+        _notes = await TextFileServer.StartAsync("notes", new Dictionary<string, string> { ["lists/shopping.md"] = "milk\n" });
         var households = new AgentHouseholds();
         households.Add(AppsServer.Her.TenantId, new AgentDefinition
         {
-            Id = "jonas", Name = "Jonas", Model = "m", McpServerEndpoints = [_ha.Endpoint], EnabledFeatures = ["filesystem"],
+            Id = "jonas", Name = "Jonas", Model = "m", McpServerEndpoints = [_ha.Endpoint, _notes.Endpoint], EnabledFeatures = ["filesystem"],
             WhitelistPatterns = ["domain__filesystem__*"]
         });
         _agent = await AppReadsAgent.StartAsync(households);
@@ -48,6 +50,7 @@ public sealed class AppsWritesTests : IAsyncLifetime
         await _apps.DisposeAsync();
         await _agent.DisposeAsync();
         await _ha.DisposeAsync();
+        await _notes.DisposeAsync();
     }
 
     // The author's own app, not shared, writes under its whole manifest: the action runs as her, on the
@@ -65,6 +68,36 @@ public sealed class AppsWritesTests : IAsyncLifetime
         body["stdout"]!.GetValue<string>().ShouldBe("light.kitchen: turn_on\n");
         run.Headers.CacheControl!.NoStore.ShouldBeTrue();
         _ha.Ran.ShouldBe([$"{AppsServer.Her.UserId} on {AppChannels.Apps}: light.kitchen ./turn_on"]);
+    }
+
+    // A page's file writes go the same way as its runs, each forwarded by its operation and answered with the
+    // file tool's own result, and the mount changes as the tool would change it, as the viewer.
+    [Fact]
+    public async Task ACreateEditMoveAndRemoveOnTheAppsOrigin_AreEachTheToolsCall_AnsweredAsTheToolAnswers()
+    {
+        var host = _apps.Published("lights", _id);
+        var session = _apps.SessionFor(AppsServer.Her, host);
+        string OnDisk(string path) => Path.Combine(_notes.Directory, path);
+
+        var created = await OkAsync(_apps.ReadAsync(host, AppReads.Operations.Create,
+            new JsonObject { ["filePath"] = "/notes/lists/todo.md", ["content"] = "eggs\n" }, session));
+        var edited = await OkAsync(_apps.ReadAsync(host, AppReads.Operations.Edit, new JsonObject
+        {
+            ["filePath"] = "/notes/lists/todo.md",
+            ["edits"] = new JsonArray(new JsonObject { ["oldString"] = "eggs", ["newString"] = "bread" })
+        }, session));
+        var moved = await OkAsync(_apps.ReadAsync(host, AppReads.Operations.Move,
+            new JsonObject { ["sourcePath"] = "/notes/lists/todo.md", ["destinationPath"] = "/notes/lists/done.md" }, session));
+        (await File.ReadAllTextAsync(OnDisk("lists/done.md"))).ShouldBe("bread\n");
+        var removed = await OkAsync(_apps.ReadAsync(host, AppReads.Operations.Remove,
+            new JsonObject { ["path"] = "/notes/lists/done.md" }, session));
+
+        created["filePath"]!.GetValue<string>().ShouldBe("/notes/lists/todo.md");
+        edited["totalOccurrencesReplaced"]!.GetValue<int>().ShouldBe(1);
+        moved["destination"]!.GetValue<string>().ShouldBe("/notes/lists/done.md");
+        removed["originalPath"]!.GetValue<string>().ShouldBe("/notes/lists/done.md");
+        File.Exists(OnDisk("lists/todo.md")).ShouldBeFalse();
+        File.Exists(OnDisk("lists/done.md")).ShouldBeFalse();
     }
 
     // The app writes what the origin's own manifest says: the published origin its served commit's, so a
@@ -129,6 +162,15 @@ public sealed class AppsWritesTests : IAsyncLifetime
         }
 
         _ha.Ran.ShouldBeEmpty();
+    }
+
+    private static async Task<JsonNode> OkAsync(Task<HttpResponseMessage> sent)
+    {
+        using var response = await sent;
+        var body = JsonNode.Parse(await response.Content.ReadAsStringAsync())!;
+        response.StatusCode.ShouldBe(HttpStatusCode.OK, body.ToJsonString());
+        response.Headers.CacheControl!.NoStore.ShouldBeTrue();
+        return body;
     }
 
     private static JsonObject Run(string path) => new() { ["path"] = path, ["args"] = new JsonArray() };

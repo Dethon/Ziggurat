@@ -13,7 +13,7 @@ namespace Infrastructure.Agents;
 // person the agent's own token for the call that ran it names (CheckCallVerifier) — and the app the apps
 // server names: through the building agent's mounts as a turn of it would see them, every call signed as
 // the viewer (ReadRegistryCache over AgentReadRegistries), a read the file tool's own (AppRead), a write
-// the bridge's (AppWrite). Whether a write came from a check is this verification's alone to say.
+// the file tool's own or the bridge's action call (AppWrite). Whether a write came from a check is this verification's alone to say.
 //
 // The household decides on every call whether the agent acts for the viewer at all, as for a turn
 // (HouseholdStanding): the assertion an app session holds may be five minutes old.

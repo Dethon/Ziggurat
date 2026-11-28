@@ -105,14 +105,20 @@ public sealed class VfsCall
     }
 
     // A file tool's own call, answered as the tool answers it, for a caller that wants the tool's result
-    // rather than a syscall's: a built app's reads. The same mounts as every operation here, and the
-    // tool resolves its paths as this call's caller, as a turn's call does.
+    // rather than a syscall's: a built app's reads and writes. The same mounts as every operation here, and
+    // the tool resolves its paths as this call's caller, as a turn's call does.
+    public Task<JsonNode> ToolAsync(
+        string path, string toolName, Func<IVirtualFileSystemRegistry, AIFunctionArguments, Task<JsonNode>> run) =>
+        ToolAsync([path], toolName, run);
+
+    // Every path the call touches is gated, a move's destination as much as its source: the tool resolves
+    // each on the whole registry, which holds mounts this call does not serve (the sandbox, an outpost).
     public async Task<JsonNode> ToolAsync(
-        string path, string toolName, Func<IVirtualFileSystemRegistry, AIFunctionArguments, Task<JsonNode>> run)
+        IReadOnlyList<string> paths, string toolName, Func<IVirtualFileSystemRegistry, AIFunctionArguments, Task<JsonNode>> run)
     {
-        if (!Served(path))
+        if (paths.FirstOrDefault(path => !Served(path)) is { } unserved)
         {
-            return NotFoundError(path).ToNode();
+            return NotFoundError(unserved).ToNode();
         }
 
         if (Unasked(toolName) is { } refusal)

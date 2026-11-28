@@ -30,6 +30,15 @@ internal static class AppArguments
             _ => throw new ArgumentException($"{name} is a list of strings, each one word as the action takes it.")
         };
 
+    // The text edit tool's edits, each an object of its own names: oldString and newString, strings, and
+    // replaceAll, a flag. An empty list is the tool's to refuse.
+    public static IReadOnlyList<TextEdit> Edits(JsonObject arguments, string name) =>
+        arguments[name] is JsonArray edits
+            ? [.. edits.Select(edit => edit is JsonObject fields
+                ? new TextEdit(Required(fields, "oldString"), Required(fields, "newString"), Flag(fields, "replaceAll") ?? false)
+                : throw new ArgumentException($"{name} is a list of {{ oldString, newString, replaceAll }} objects."))]
+            : throw new ArgumentException($"{name} is required: a list of {{ oldString, newString, replaceAll }} objects.");
+
     private static T? Value<T>(JsonObject arguments, string name)
     {
         try

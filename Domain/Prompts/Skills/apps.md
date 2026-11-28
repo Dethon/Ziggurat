@@ -20,8 +20,10 @@ description-budget: 110
 # browser per viewport, assertions sharing one page, a reload ending one), assertion files were moved out
 # of checks/ to run one, and the page an assertion drove to was never seen (measured 2,596 on 2026-11-27).
 # 2730 since an app writes: the manifest's writes, its pattern rule and apps.run, which no other text
-# teaches (measured 2,729 on 2026-11-28).
-body-budget: 2730
+# teaches (measured 2,729 on 2026-11-28). 2800 since an app creates, edits, removes and moves files too:
+# the four calls by the tools' own arguments and a move's two covered ends, which no other text teaches
+# (measured 2,792 on 2026-11-28).
+body-budget: 2800
 served-by: mcp-apps
 claims:
 # The trigger claim: a request of this kind loads the skill. No scenario cites it yet: the eval stack
@@ -76,7 +78,7 @@ A refused read throws `apps.ReadError`, carrying `errorCode`, `message`, `hint` 
 
 ### Writing the household
 
-`"writes": ["/ha/light.*/turn_*", "/timers"]` in app.json names the paths the page may change, as glob patterns: a slash and a mount's name written out first, never `/apps`; a mount alone covers everything under it. `apps.run(path, args)` runs the action file at `path` as the viewer, `args` its words as a list of strings, never a command line → `{stdout, stderr, exitCode}`. A refusal throws `apps.ReadError`, as a read's; one you would need approval for is always refused. A shared app writes nothing yet, and a check's runs are refused.
+`"writes": ["/ha/light.*/turn_*", "/timers"]` in app.json names the paths the page may change, as glob patterns: a slash and a mount's name written out first, never `/apps`; a mount alone covers everything under it. `apps.run(path, args)` runs the action file at `path` as the viewer, `args` its words as a list of strings, never a command line → `{stdout, stderr, exitCode}`. `apps.create(filePath, content, {overwrite})` (content a string), `apps.edit(filePath, edits)`, `apps.remove(path)` and `apps.move(sourcePath, destinationPath)` are the file tools' calls, answered as the tools answer; a move needs both ends covered. A refusal throws `apps.ReadError`, as a read's; one you would need approval for is always refused. A shared app writes nothing yet, and a check's writes are refused.
 
 ### Asking the assistant
 

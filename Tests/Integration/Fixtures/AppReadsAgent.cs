@@ -9,19 +9,24 @@ using Domain.DTOs;
 using Domain.DTOs.Channel;
 using Domain.DTOs.FileSystem;
 using Domain.DTOs.Household;
+using Domain.DTOs.Voice;
 using Domain.Security;
 using Domain.Tools.Config;
 using Domain.Tools.Files;
 using Domain.Tools.FileSystem.Bridge;
+using Domain.Tools.Timers.Vfs;
 using global::Agent.App;
 using Infrastructure.Agents;
 using Infrastructure.Clients;
 using Infrastructure.Extensions;
+using Infrastructure.Timers;
 using Infrastructure.Utils;
 using Mcp.Hosting;
+using McpServerTimers.Services;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Tests.Integration.McpServers;
 
 namespace Tests.Integration.Fixtures;
@@ -137,7 +142,8 @@ public sealed class TextFileServer : IAsyncDisposable
 
     public string Endpoint => _server.Endpoint;
 
-    public static async Task<TextFileServer> StartAsync(string name, IReadOnlyDictionary<string, string> files)
+    // `shell`: the mount is a shell's own disk, as the sandbox is, which a bridged call never serves.
+    public static async Task<TextFileServer> StartAsync(string name, IReadOnlyDictionary<string, string> files, bool shell = false)
     {
         var directory = Path.Combine(Path.GetTempPath(), "app-reads-tests", Guid.NewGuid().ToString("N"));
         foreach (var (path, content) in files)
@@ -148,15 +154,34 @@ public sealed class TextFileServer : IAsyncDisposable
         }
 
         System.IO.Directory.CreateDirectory(directory);
-        var server = await InMemoryMcpServer.StartAsync(services => services
-            .AddTransient<IFileSystemClient, LocalFileSystemClient>()
-            .AddSingleton(sp => new TextDiskFileSystem(
-                name, $"The household's {name}.", sp.GetRequiredService<IFileSystemClient>(),
-                new LibraryPathConfig(directory), [".md", ".txt", ".json", ".png"]))
-            .AddToolServer(new TextServerSettings(), ToolResponse.Create)
-            .AddFileSystemTools<TextDiskFileSystem>()
-            .AddFileSystemResource<TextDiskFileSystem>());
+        string[] extensions = [".md", ".txt", ".json", ".png"];
+        var server = await InMemoryMcpServer.StartAsync(services =>
+        {
+            services.AddTransient<IFileSystemClient, LocalFileSystemClient>();
+            if (shell)
+            {
+                services
+                    .AddSingleton(sp => new ShellDisk(name, sp.GetRequiredService<IFileSystemClient>(), new LibraryPathConfig(directory), extensions))
+                    .AddToolServer(new TextServerSettings(), ToolResponse.Create)
+                    .AddFileSystemTools<ShellDisk>()
+                    .AddFileSystemResource<ShellDisk>();
+                return;
+            }
+
+            services
+                .AddSingleton(sp => new TextDiskFileSystem(
+                    name, $"The household's {name}.", sp.GetRequiredService<IFileSystemClient>(), new LibraryPathConfig(directory), extensions))
+                .AddToolServer(new TextServerSettings(), ToolResponse.Create)
+                .AddFileSystemTools<TextDiskFileSystem>()
+                .AddFileSystemResource<TextDiskFileSystem>();
+        });
         return new TextFileServer(server, directory);
+    }
+
+    private sealed class ShellDisk(string name, IFileSystemClient client, LibraryPathConfig root, string[] extensions)
+        : TextDiskFileSystem(name, $"A shell's own {name}.", client, root, extensions)
+    {
+        public override ShellReach? ShellReach => global::Domain.DTOs.ShellReach.Contained;
     }
 
     public async ValueTask DisposeAsync()
@@ -242,6 +267,99 @@ public sealed class HomeActionsServer : IAsyncDisposable
     }
 }
 
+// A household's countdown timers, published as `/timers` by a server of its own as the timers server
+// publishes them (TimerFileSystem over its in-memory store, the households' zones read as the accounts
+// service answers them), and rung by its own fire loop on a clock the test drives: a timer with no target
+// rings on its owner's channels, each ring remembered.
+public sealed class TimersServer : IAsyncDisposable
+{
+    // TimerFireService's own poll cadence.
+    private static readonly TimeSpan _poll = TimeSpan.FromSeconds(1);
+
+    private readonly RunningServer _server;
+    private readonly TimerFireService _ringing;
+    private readonly ArmedClock _clock;
+    private readonly RingingChannels _channels;
+
+    private TimersServer(RunningServer server, TimerFireService ringing, ArmedClock clock, RingingChannels channels)
+    {
+        _server = server;
+        _ringing = ringing;
+        _clock = clock;
+        _channels = channels;
+    }
+
+    public string Endpoint => _server.Endpoint;
+
+    // Each ring on an owner's channels, in the order they rang.
+    public IReadOnlyList<ChannelAlertRequest> Rung => _channels.Rung;
+
+    public static async Task<TimersServer> StartAsync(IHouseholdConfiguration households)
+    {
+        var clock = new ArmedClock();
+        var store = new InMemoryTimerStore();
+        var channels = new RingingChannels();
+        var server = await InMemoryMcpServer.StartAsync(services => services
+            .AddSingleton(households)
+            .AddSingleton(new TimerFileSystem(store, clock, new NoVoices(), channels))
+            .AddToolServer(new TimersServerSettings())
+            .AddFileSystemTools<TimerFileSystem>()
+            .AddFileSystemResource<TimerFileSystem>());
+        var ringing = new TimerFireService(store, new NoVoices(), channels, clock, NullLogger<TimerFireService>.Instance);
+        await ringing.StartAsync(CancellationToken.None);
+        return new TimersServer(server, ringing, clock, channels);
+    }
+
+    // The clock moved a poll at a time until something rings.
+    public async Task AdvanceUntilRungAsync()
+    {
+        await _clock.WaitForLiveAsync(_poll);
+        await Eventually.Until(() =>
+        {
+            if (_channels.Rung.Count == 0)
+            {
+                _clock.Advance(_poll);
+            }
+
+            return _channels.Rung.Count > 0;
+        }, "a timer to ring on its owner's channels");
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await _ringing.StopAsync(CancellationToken.None);
+        _ringing.Dispose();
+        await _server.DisposeAsync();
+    }
+
+    private sealed record TimersServerSettings : IMcpHostSettings
+    {
+        public McpGateSettings Mcp => McpTestSecret.Gate;
+    }
+
+    private sealed class RingingChannels : IChannelAlerts
+    {
+        private readonly ConcurrentQueue<ChannelAlertRequest> _rung = new();
+
+        public IReadOnlyList<ChannelAlertRequest> Rung => [.. _rung];
+
+        public Task<bool> RingAsync(ChannelAlertRequest alert, CancellationToken ct)
+        {
+            _rung.Enqueue(alert);
+            return Task.FromResult(true);
+        }
+
+        public Task<IReadOnlyList<DismissedAlert>> StopAllAsync(string tenantId, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<DismissedAlert>>([]);
+    }
+
+    // A household with no voice server: a timer with no target never asks it.
+    private sealed class NoVoices : IHouseholdVoices
+    {
+        public HouseholdVoice For(string tenantId) => throw new InvalidOperationException("No timer here names a satellite.");
+    }
+}
+
 // The households' configuration as the accounts service would answer the agent, each written by the test.
 public sealed class AgentHouseholds : IHouseholdConfiguration
 {
@@ -271,7 +389,9 @@ public sealed class AgentHouseholds : IHouseholdConfiguration
             : Task.FromResult(_households[householdId]);
 
     public Task<HouseholdSettings> SettingsAsync(string householdId, HouseholdProof proof, CancellationToken ct) =>
-        throw new NotSupportedException();
+        Unreadable
+            ? Task.FromException<HouseholdSettings>(new HttpRequestException("the accounts service is down"))
+            : Task.FromResult(_households[householdId].Settings);
 
     public Task<IdealistaKeys?> IdealistaKeysAsync(string householdId, HouseholdProof proof, CancellationToken ct) =>
         throw new NotSupportedException();

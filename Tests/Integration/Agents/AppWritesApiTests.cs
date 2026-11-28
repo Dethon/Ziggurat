@@ -181,6 +181,211 @@ public sealed class AppWritesApiTests
         ha.Ran.ShouldBeEmpty();
     }
 
+    // A check's file writes are refused alike, once their grant and words are judged, and the mount is as it
+    // was.
+    [Fact]
+    public async Task ACheck_CreatesEditsRemovesAndMovesNothing()
+    {
+        await using var notes = await TextFileServer.StartAsync("notes", new Dictionary<string, string> { ["a.md"] = "x" });
+        await using var agent = await AgentOverAsync(Jonas(notes.Endpoint));
+        var app = _lightsApp with { Writes = ["/notes"] };
+        var check = TestCheckCalls.Of(SugaryServer.Her);
+
+        foreach (var (operation, arguments) in new (string, JsonObject)[]
+                 {
+                     (AppReads.Operations.Create, new JsonObject { ["filePath"] = "/notes/b.md", ["content"] = "y" }),
+                     (AppReads.Operations.Edit, new JsonObject
+                     {
+                         ["filePath"] = "/notes/a.md", ["edits"] = new JsonArray(new JsonObject { ["oldString"] = "x", ["newString"] = "z" })
+                     }),
+                     (AppReads.Operations.Remove, new JsonObject { ["path"] = "/notes/a.md" }),
+                     (AppReads.Operations.Move, new JsonObject { ["sourcePath"] = "/notes/a.md", ["destinationPath"] = "/notes/c.md" })
+                 })
+        {
+            await RefusedAsync(agent.ReadAsync(operation, app, arguments, assertion: null, callToken: check),
+                ToolError.Codes.PermissionDenied, "check");
+        }
+
+        System.IO.Directory.GetFileSystemEntries(notes.Directory).ShouldBe([Path.Combine(notes.Directory, "a.md")]);
+        (await File.ReadAllTextAsync(Path.Combine(notes.Directory, "a.md"))).ShouldBe("x");
+    }
+
+    // The other four writes are each the file tool's own call, by the tool's own arguments, answered with
+    // the tool's own result on the paths the page asked in, and the mount changes as the tool would change
+    // it, as the viewer.
+    [Fact]
+    public async Task ACreateEditMoveAndRemove_EachChangesTheMountAsTheToolWould_AndAnswersTheToolsResult()
+    {
+        await using var notes = await TextFileServer.StartAsync("notes", new Dictionary<string, string> { ["lists/shopping.md"] = "milk\n" });
+        await using var agent = await AgentOverAsync(Jonas(notes.Endpoint));
+        var app = _lightsApp with { Writes = ["/notes/lists/**"] };
+        string OnDisk(string path) => Path.Combine(notes.Directory, path);
+
+        var created = await JsonAsync(agent.ReadAsync(AppReads.Operations.Create, app,
+            new JsonObject { ["filePath"] = "/notes/lists/todo.md", ["content"] = "eggs\n" }, _her));
+        created["filePath"]!.GetValue<string>().ShouldBe("/notes/lists/todo.md");
+        (await File.ReadAllTextAsync(OnDisk("lists/todo.md"))).ShouldBe("eggs\n");
+
+        var edited = await JsonAsync(agent.ReadAsync(AppReads.Operations.Edit, app, new JsonObject
+        {
+            ["filePath"] = "/notes/lists/todo.md",
+            ["edits"] = new JsonArray(new JsonObject { ["oldString"] = "eggs", ["newString"] = "eggs\nbread" })
+        }, _her));
+        edited["filePath"]!.GetValue<string>().ShouldBe("/notes/lists/todo.md");
+        edited["totalOccurrencesReplaced"]!.GetValue<int>().ShouldBe(1);
+        (await File.ReadAllTextAsync(OnDisk("lists/todo.md"))).ShouldBe("eggs\nbread\n");
+
+        var moved = await JsonAsync(agent.ReadAsync(AppReads.Operations.Move, app,
+            new JsonObject { ["sourcePath"] = "/notes/lists/todo.md", ["destinationPath"] = "/notes/lists/done/todo.md" }, _her));
+        moved["destination"]!.GetValue<string>().ShouldBe("/notes/lists/done/todo.md");
+        File.Exists(OnDisk("lists/todo.md")).ShouldBeFalse();
+        (await File.ReadAllTextAsync(OnDisk("lists/done/todo.md"))).ShouldBe("eggs\nbread\n");
+
+        var removed = await JsonAsync(agent.ReadAsync(AppReads.Operations.Remove, app,
+            new JsonObject { ["path"] = "/notes/lists/done/todo.md" }, _her));
+        removed["originalPath"]!.GetValue<string>().ShouldBe("/notes/lists/done/todo.md");
+        File.Exists(OnDisk("lists/done/todo.md")).ShouldBeFalse();
+        (await File.ReadAllTextAsync(OnDisk("lists/shopping.md"))).ShouldBe("milk\n");
+    }
+
+    // A kitchen app arms a countdown as the file tool would: its timer.json created under /timers, listed
+    // there, and ringing for the viewer on their own channels once due; removing a timer's directory cancels
+    // it, as the remove tool does.
+    [Fact]
+    public async Task APageCreatesATimer_ThatListsAndRingsForTheViewer_AndARemoveCancelsIt()
+    {
+        var households = new AgentHouseholds();
+        await using var timers = await TimersServer.StartAsync(households);
+        households.Add(SugaryServer.Her.TenantId, Jonas(timers.Endpoint));
+        await using var agent = await AppReadsAgent.StartAsync(households);
+        var kitchen = _lightsApp with { Reads = ["/timers"], Writes = ["/timers"] };
+        JsonObject Timer(int seconds, string text) => new()
+        {
+            ["content"] = new JsonObject { ["durationSeconds"] = seconds, ["text"] = text }.ToJsonString()
+        };
+
+        var pasta = Timer(2, "pasta is ready");
+        pasta["filePath"] = "/timers/pasta/timer.json";
+        var soup = Timer(600, "soup is ready");
+        soup["filePath"] = "/timers/soup/timer.json";
+        var created = await JsonAsync(agent.ReadAsync(AppReads.Operations.Create, kitchen, pasta, _her));
+        await JsonAsync(agent.ReadAsync(AppReads.Operations.Create, kitchen, soup, _her));
+        var cancelled = await JsonAsync(agent.ReadAsync(AppReads.Operations.Remove, kitchen, new JsonObject { ["path"] = "/timers/soup" }, _her));
+        var listed = await JsonAsync(agent.ReadAsync(AppReads.Operations.Glob, kitchen,
+            new JsonObject { ["basePath"] = "/timers", ["pattern"] = "*/" }, _her));
+
+        created["filePath"]!.GetValue<string>().ShouldBe("/timers/pasta/timer.json");
+        cancelled["originalPath"]!.GetValue<string>().ShouldBe("/timers/soup");
+        listed["entries"]!.AsArray().Select(e => e!.GetValue<string>()).ShouldBe(["/timers/pasta/"]);
+        await timers.AdvanceUntilRungAsync();
+        var rung = timers.Rung.ShouldHaveSingleItem();
+        rung.Owner.ShouldBe(new Account(SugaryServer.Her.TenantId, SugaryServer.Her.UserId));
+        rung.Text.ShouldBe("pasta is ready");
+    }
+
+    // A move needs both its ends covered: a file moved out of what the app may write, or into it from
+    // elsewhere, is refused with the permission envelope naming the end no pattern covers, and both ends
+    // stay as they were.
+    [Theory]
+    [InlineData("/notes/lists/shopping.md", "/notes/archive/shopping.md", "/notes/archive/shopping.md")]
+    [InlineData("/notes/private.md", "/notes/lists/private.md", "/notes/private.md")]
+    public async Task AMoveWithAnEndNoPatternCovers_IsRefused_AndBothEndsStay(string source, string destination, string uncovered)
+    {
+        await using var notes = await TextFileServer.StartAsync("notes", new Dictionary<string, string>
+        {
+            ["lists/shopping.md"] = "milk\n", ["private.md"] = "kept\n"
+        });
+        await using var agent = await AgentOverAsync(Jonas(notes.Endpoint));
+
+        await RefusedAsync(agent.ReadAsync(AppReads.Operations.Move, _lightsApp with { Writes = ["/notes/lists/*"] },
+            new JsonObject { ["sourcePath"] = source, ["destinationPath"] = destination }, _her), ToolError.Codes.PermissionDenied, uncovered);
+
+        File.Exists(Path.Combine(notes.Directory, source[7..])).ShouldBeTrue();
+        File.Exists(Path.Combine(notes.Directory, destination[7..])).ShouldBeFalse();
+    }
+
+    // A move's destination is gated as its source is: a mount the bridge never serves (a shell's own disk,
+    // as the sandbox is) is not there for an app, though a pattern names it and the agent mounts it, and
+    // nothing moves.
+    [Fact]
+    public async Task AMoveOntoAMountTheBridgeDoesNotServe_IsNotFound_AndNothingMoves()
+    {
+        await using var notes = await TextFileServer.StartAsync("notes", new Dictionary<string, string> { ["a.md"] = "x" });
+        await using var box = await TextFileServer.StartAsync("box", new Dictionary<string, string>(), shell: true);
+        await using var agent = await AgentOverAsync(Jonas(notes.Endpoint, box.Endpoint));
+
+        await RefusedAsync(agent.ReadAsync(AppReads.Operations.Move, _lightsApp with { Writes = ["/notes", "/box"] },
+            new JsonObject { ["sourcePath"] = "/notes/a.md", ["destinationPath"] = "/box/a.md" }, _her), ToolError.Codes.NotFound, "/box/a.md");
+
+        File.Exists(Path.Combine(notes.Directory, "a.md")).ShouldBeTrue();
+        System.IO.Directory.GetFileSystemEntries(box.Directory).ShouldBeEmpty();
+    }
+
+    // What a file write takes is the tool's own arguments by the tool's own names, each of its type: anything
+    // else is the app's own invalid argument, named as the tool names it, and a path that climbs, doubles a
+    // slash or names a mount point alone never reaches a pattern, since `**` would cover it.
+    public static TheoryData<string, string, string> MalformedWrites => new()
+    {
+        { AppReads.Operations.Create, """{"content":"x"}""", "filePath" },
+        { AppReads.Operations.Create, """{"filePath":"/notes/a.md"}""", "content" },
+        { AppReads.Operations.Create, """{"filePath":"/notes/a.md","content":{"durationSeconds":60}}""", "content" },
+        { AppReads.Operations.Create, """{"filePath":"/notes/a.md","content":"x","overwrite":"yes"}""", "overwrite" },
+        { AppReads.Operations.Create, """{"filePath":"/notes/a.md","content":"x","createDirectories":1}""", "createDirectories" },
+        { AppReads.Operations.Create, """{"filePath":"notes/a.md","content":"x"}""", "filePath 'notes/a.md'" },
+        { AppReads.Operations.Create, """{"filePath":"/notes/lists/../a.md","content":"x"}""", ".." },
+        { AppReads.Operations.Create, """{"filePath":"/notes/./a.md","content":"x"}""", "/notes/./a.md" },
+        { AppReads.Operations.Create, """{"filePath":"/notes//a.md","content":"x"}""", "/notes//a.md" },
+        { AppReads.Operations.Edit, """{"filePath":"/notes/a.md"}""", "edits" },
+        { AppReads.Operations.Edit, """{"filePath":"/notes/a.md","edits":"x"}""", "edits" },
+        { AppReads.Operations.Edit, """{"filePath":"/notes/a.md","edits":["x"]}""", "edits" },
+        { AppReads.Operations.Edit, """{"filePath":"/notes/a.md","edits":[{"newString":"y"}]}""", "oldString" },
+        { AppReads.Operations.Edit, """{"filePath":"/notes/a.md","edits":[{"oldString":"x","newString":7}]}""", "newString" },
+        { AppReads.Operations.Edit, """{"filePath":"/notes/a.md","edits":[{"oldString":"x","newString":"y","replaceAll":"all"}]}""", "replaceAll" },
+        { AppReads.Operations.Remove, """{}""", "path" },
+        { AppReads.Operations.Remove, """{"path":"/notes"}""", "path '/notes'" },
+        { AppReads.Operations.Remove, """{"path":"/notes/"}""", "path '/notes/'" },
+        { AppReads.Operations.Move, """{"destinationPath":"/notes/b.md"}""", "sourcePath" },
+        { AppReads.Operations.Move, """{"sourcePath":"/notes/a.md"}""", "destinationPath" },
+        { AppReads.Operations.Move, """{"sourcePath":"/notes/a.md","destinationPath":"/notes/x/../../b.md"}""", "destinationPath" },
+        { AppReads.Operations.Move, """{"sourcePath":"/notes/a.md","destinationPath":"/notes/b.md","overwrite":"no"}""", "overwrite" }
+    };
+
+    [Theory]
+    [MemberData(nameof(MalformedWrites))]
+    public async Task AFileWriteOfTheWrongShape_IsTheCallersInvalidArgument_NamedAsTheToolNamesIt(
+        string operation, string arguments, string named)
+    {
+        await using var notes = await TextFileServer.StartAsync("notes", new Dictionary<string, string> { ["a.md"] = "x" });
+        await using var agent = await AgentOverAsync(Jonas(notes.Endpoint));
+
+        var refused = await RefusedAsync(agent.ReadAsync(operation, _lightsApp with { Writes = ["/notes/**"] },
+            JsonNode.Parse(arguments)!.AsObject(), _her), ToolError.Codes.InvalidArgument, named);
+
+        refused["retryable"]!.GetValue<bool>().ShouldBeFalse();
+        (await File.ReadAllTextAsync(Path.Combine(notes.Directory, "a.md"))).ShouldBe("x");
+        System.IO.Directory.GetFileSystemEntries(notes.Directory).ShouldBe([Path.Combine(notes.Directory, "a.md")]);
+    }
+
+    // A file write is as unasked as the agent's own file tool would be: its whitelist decides, as the
+    // approval client would, and an agent not offered the tool at all writes nothing with it.
+    [Fact]
+    public async Task AFileWriteTheBuildingAgentWouldAskAbout_IsRefusedWithThePermissionEnvelope()
+    {
+        await using var notes = await TextFileServer.StartAsync("notes", new Dictionary<string, string> { ["a.md"] = "x" });
+        await using var agent = await AgentOverAsync(
+            Jonas(notes.Endpoint) with { WhitelistPatterns = ["domain__filesystem__glob", "domain__filesystem__move"] },
+            Jonas(notes.Endpoint) with { Id = "nabu", Name = "Nabu", EnabledFeatures = ["filesystem.glob", "filesystem.create"] });
+        var app = _lightsApp with { Writes = ["/notes"] };
+        var create = new JsonObject { ["filePath"] = "/notes/b.md", ["content"] = "y" };
+
+        await RefusedAsync(agent.ReadAsync(AppReads.Operations.Create, app, create, _her), ToolError.Codes.PermissionDenied, "text_create");
+        await RefusedAsync(agent.ReadAsync(AppReads.Operations.Remove, app with { Agent = "nabu" },
+            new JsonObject { ["path"] = "/notes/a.md" }, _her), ToolError.Codes.PermissionDenied, "remove");
+
+        File.Exists(Path.Combine(notes.Directory, "b.md")).ShouldBeFalse();
+        File.Exists(Path.Combine(notes.Directory, "a.md")).ShouldBeTrue();
+    }
+
     private static JsonObject Run(string path, params string[] args) =>
         new() { ["path"] = path, ["args"] = new JsonArray([.. args.Select(a => (JsonNode)a)]) };
 

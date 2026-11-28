@@ -114,10 +114,8 @@ public sealed class AppReadsApiTests
     // file tool's or none, is refused with the permission envelope and the file is as it was.
     [Theory]
     [InlineData("text_create")]
-    [InlineData("create")]
-    [InlineData("edit")]
-    [InlineData("remove")]
-    [InlineData("move")]
+    [InlineData("text_edit")]
+    [InlineData("delete")]
     [InlineData("copy")]
     [InlineData("exec")]
     [InlineData("write")]

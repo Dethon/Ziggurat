@@ -35,12 +35,18 @@ public static class AppReads
         // The file's bytes, whole, up to the bridge's ceiling: an image, a table's Parquet file.
         public const string Blob = "blob";
 
+        // The text create, text edit, remove and move tools' own calls, by those tools' own arguments.
+        public const string Create = "create";
+        public const string Edit = "edit";
+        public const string Remove = "remove";
+        public const string Move = "move";
+
         // One action file run, `{ path, args }` (RunArguments).
         public const string Run = "run";
 
         public static readonly IReadOnlyList<string> Reads = [Read, Glob, Info, Search, Query, Blob];
 
-        public static readonly IReadOnlyList<string> Writes = [Run];
+        public static readonly IReadOnlyList<string> Writes = [Create, Edit, Remove, Move, Run];
     }
 
     // A run's arguments: the action file's virtual path and its words, each one word whatever it holds,

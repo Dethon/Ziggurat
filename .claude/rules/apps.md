@@ -295,19 +295,30 @@ library is `AppOriginFiles.Library`, whose refusal is `apps.ReadError` carrying 
   (`IsWritePattern`: a slash and a mount's name written out — a slug, so no wildcard — never `/apps`, no
   empty, `.` or `..` segment, no backslash, expandable braces), so an owner reads which mount an app writes
   and an app never changes apps. The wire's operations are `AppReads.Operations.Reads` and `.Writes`
-  (`run`, `{ path, args }`, `AppReads.RunArguments`); `/_vfs/<write>` is settled and forwarded exactly as a
-  read, `AppReadScope.Writes` the origin's own manifest's (served commit's; the tree's on the preview).
-  `AppReader` hands a write to **`AppWrite`** over the same `VfsCall`, standing and registry reused:
-  `path` absolute, two segments at least, none empty, `.` or `..` (`**` and a bare mount would cover a
-  climb), the last a `BareAction.IsName`, and `args` strings, else `invalid_argument`; covered by a
-  pattern **as spelled** (`GlobRegex.CompileMatcher(…, ignoreCase: false)`: a grant names paths, a disk
-  is case-sensitive) or a bare mount point's subtree, else `permission_denied`; an unmounted mount while
-  a household server is offline `transient_dependency`; then **`VfsCall.ActionAsync`**: one bare action
-  of exactly those words (`BareAction.Render`) on the action's directory, gated on `exec` offered and
-  unasked, never a command line or a sandbox. 200 `{ stdout, stderr, exitCode }` — a failing action is
-  its own answer, not an envelope. **A check writes nothing** (`byCheck`, from the verified call token
-  alone): arguments, grant and mount judged, then refused `permission_denied` before the bridge's gate. The library's `apps.run(path, args = [])` throws
-  `apps.ReadError` (with `operation`) and reports nothing to `/_errors`, whose `read` kind takes reads alone.
+  (`create`, `edit`, `remove`, `move` by the text create, text edit, remove and move tools' own argument
+  names; `run`, `{ path, args }`, `AppReads.RunArguments`); `/_vfs/<write>` is settled and forwarded exactly
+  as a read, `AppReadScope.Writes` the origin's own manifest's (served commit's; the tree's on the preview).
+  `AppReader` hands a write to **`AppWrite`** over the same `VfsCall`, standing and registry reused, judged
+  in this order, every path before anything runs: arguments (each of the tool's type; `edits` objects of
+  string `oldString`/`newString` and flag `replaceAll`; `content` a string, never coerced; `args` strings),
+  every path absolute, two segments at least, none empty, `.` or `..` (`**` and a bare mount would cover a
+  climb), a run's last a `BareAction.IsName`, else `invalid_argument` naming the argument; **every path**
+  (a move's both ends) covered by a pattern **as spelled** (`GlobRegex.CompileMatcher(…, ignoreCase:
+  false)`: a grant names paths, a disk is case-sensitive) or a bare mount point's subtree, else
+  `permission_denied` naming the uncovered one; an unmounted mount while a household server is offline
+  `transient_dependency`; the check (below); then the call. **A covered directory goes whole**: a remove or
+  move of `/notes/lists` takes what lies under it, which the pattern alone might not match (a timer's
+  cancel is its directory's remove). A file write is **the tool's own call** (`VfsCall.ToolAsync`, every
+  path gated on served and on the tool offered and unasked, a move's destination as much as its source),
+  answered with the tool's own result or envelope; a run is **`VfsCall.ActionAsync`**: one bare action of
+  exactly those words (`BareAction.Render`) on the action's directory, gated on `exec` offered and unasked,
+  never a command line or a sandbox, 200 `{ stdout, stderr, exitCode }` — a failing action is its own
+  answer, not an envelope. **A check writes nothing** (`byCheck`, from the verified call token alone):
+  everything above judged, then refused `permission_denied` before the call, one branch for the mock to
+  replace. The library's `apps.create(filePath, content, options)`, `apps.edit(filePath, edits)`,
+  `apps.remove(path)`, `apps.move(sourcePath, destinationPath, options)` and `apps.run(path, args = [])`
+  throw `apps.ReadError` (with `operation`; a move's `path` its source) and report nothing to `/_errors`,
+  whose `read` kind takes reads alone.
 - **The cache** (`ReadRegistryCache`): one registry per (household, agent, person), single-flight, leased
   per read; a stale one (`IsStaleAsync`) is rebuilt, one idle `appReads:registryIdle` let go, an evicted one
   disposed when its last lease ends, a failed build never kept.
