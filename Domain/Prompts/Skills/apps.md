@@ -22,8 +22,12 @@ description-budget: 110
 # 2730 since an app writes: the manifest's writes, its pattern rule and apps.run, which no other text
 # teaches (measured 2,729 on 2026-11-28). 2800 since an app creates, edits, removes and moves files too:
 # the four calls by the tools' own arguments and a move's two covered ends, which no other text teaches
-# (measured 2,792 on 2026-11-28).
-body-budget: 2800
+# (measured 2,792 on 2026-11-28). 3120 since writes are taught whole: patterns matched by case, a covered
+# directory going whole, the schedules' and watches' patterns and that they fire as the viewer, content a
+# string, an edit's objects, the bounds and the rate, a check's mocked writes (report.json, apps.writes and its
+# asks') and a failed write in the errors, each of which an agent would otherwise learn from a refused or
+# misread write (measured 3,118 on 2026-11-28).
+body-budget: 3120
 served-by: mcp-apps
 claims:
 # The trigger claim: a request of this kind loads the skill. No scenario cites it yet: the eval stack
@@ -74,18 +78,24 @@ Every page has `apps` as a global (an unbundled module may `import apps from '/_
 - `apps.blob(path)` → a `Blob` of the file as it is: `JSON.parse(await (await apps.blob(path)).text())` reads a JSON file.
 - `apps.glob(basePath, pattern)` → `{entries, truncated}`; `apps.info(path)`; `apps.search(query, {directoryPath})` → `{results, totalMatches}`.
 
-A refused read throws `apps.ReadError`, carrying `errorCode`, `message`, `hint` and `path`. Show it in the page as a sentence: `permission_denied` is a read this viewer or this app is not granted, `transient_dependency` a household server offline, `authentication` a lost sign-in (reloading signs in again). Only reads you would make unasked are served; one needing approval is always refused.
+A refused read throws `apps.ReadError`, carrying `errorCode`, `message`, `hint` and `path`. Show it in the page as a sentence: `permission_denied` is a read this viewer or this app is not granted, `transient_dependency` a household server offline, `authentication` a lost sign-in (reloading signs in again). Only reads and writes you would make unasked are served; one needing approval is always refused.
 
 ### Writing the household
 
-`"writes": ["/ha/light.*/turn_*", "/timers"]` in app.json names the paths the page may change, as glob patterns: a slash and a mount's name written out first, never `/apps`; a mount alone covers everything under it. `apps.run(path, args)` runs the action file at `path` as the viewer, `args` its words as a list of strings, never a command line → `{stdout, stderr, exitCode}`. `apps.create(filePath, content, {overwrite})` (content a string), `apps.edit(filePath, edits)`, `apps.remove(path)` and `apps.move(sourcePath, destinationPath)` are the file tools' calls, answered as the tools answer; a move needs both ends covered. A refusal throws `apps.ReadError`, as a read's; one you would need approval for is always refused. A check's writes are mocked.
+`"writes": ["/ha/light.*/turn_*", "/timers"]` in app.json names what the page may change, as glob patterns matched case-sensitively: a slash and a mount's name written out first, never `/apps`; a mount alone covers everything under it. A schedule takes `/schedules/<agentId>/**` (your own directory), a watch `/watchers/**`. A covered directory goes whole: removing or moving it takes what is inside.
+
+- `apps.create(filePath, content, {overwrite})`: `content` is a string, so `JSON.stringify` a `timer.json` or `schedule.json` (shaped as their skills say).
+- `apps.edit(filePath, edits)`, `edits` a list of `{oldString, newString, replaceAll}`; `apps.remove(path)`; `apps.move(sourcePath, destinationPath, {overwrite})`, both ends covered. Each answers as its file tool does; a write's arguments are at most 64 KiB.
+- `apps.run(path, args)` → `{stdout, stderr, exitCode}`: the action file at `path`, `args` its words as a list of strings, never a command line; a failing action answers, never throws.
+
+Writes are real, on the preview too; only a check's are mocked. A schedule or watch the page writes fires later as the viewer, to the household's default delivery unless it names one. A refusal throws `apps.ReadError` (with `operation`), as a read's; `quota_exceeded` is past 30 writes a minute in one viewer's session: write on a tap, never in a loop.
 
 ### Asking the assistant
 
 Each ask is a turn of the agent that built the app, for the viewer, paid from the household's credit; it is in no chat and remembers only its own conversation. app.json declares:
 
 - `"instructions": "asks.md"`: the markdown file (a path from the repository root, at most 16,000 bytes) the turn follows in place of your persona: a system prompt for a model knowing nothing else (what the app sends, what to answer, language, shape). None, no asks.
-- `"asks": ["sugary"]`: the servers whose tools an ask may use, by configured name: a shared one's (`sugary`, `scheduling`, `timers`, `idealista`), the household's own by its own; none, no tools. Only calls never needing a person's approval run, and writing a schedule or a watch always needs it; the model is told any other was refused.
+- `"asks": ["sugary"]`: the servers whose tools an ask may use, by configured name: a shared one's (`sugary`, `scheduling`, `timers`, `idealista`), the household's own by its own; none, no tools. Only calls never needing a person's approval run, and in an ask writing a schedule or a watch always does; the model is told any other was refused.
 - `"model": "vendor/name"`: the model asks run on, if the agent may switch to it; else the agent's own.
 
 `apps.ask(text, {schema, files, conversation, signal})` → `{conversation, text}`, or `{conversation, value}` asked with a schema:
@@ -106,7 +116,8 @@ Keep the project in the sandbox home (`~/apps/<slug>`) and install and build the
 `domain__filesystem__exec` `./check` in `/apps/<slug>` (`--viewport 390x844`, up to four; `--path /route`; `--only <file>.js`, repeatable, to run some of `checks/`) opens the preview, the working tree, in a browser as the person whose turn this is. Its output lists what went wrong; `/apps/<slug>/.checks/latest/` holds the rest:
 
 - `<W>x<H>.png` with `domain__filesystem__file_read`: what the page looks like, `<W>x<H>-after.png` where the assertions left it; `icon-512.png`, `icon-64.png` the installed icon.
-- `report.json`, per viewport: `console`, `failedRequests`, `policyViolations` (a fetch to an origin missing from connect shows here), `refusedReads` (reads refused this person, which the page shows as sentences), `failedAsks` (asks refused or failed), `accessibility` (the page's text and structure) and `assertions`.
+- `report.json`, per viewport: `console`, `failedRequests`, `policyViolations` (a fetch to an origin missing from connect shows here), `refusedReads` (reads refused this person, which the page shows as sentences), `failedAsks` (asks refused or failed), `writes`, `askWrites`, `accessibility` (the page's text and structure) and `assertions`.
+- A write's entry: `operation`, `path` (a move's source), `destination`, a run's `args`, then `mocked` or a refusal's `errorCode` and `message`; the output prints a `mocked write:` or `refused write:` line each. An ask's in `askWrites`: `status`, `text` and its `writes`.
 - A failed ask's entry: `status`, `text`, `errorCode`, `message`, `hint`, and on the preview `reply` (a reply that was no JSON) or `failure` (the assistant's own words, such as a provider refusing the schema or model).
 
 Assertions are `checks/*.js` in the app, each the body of an async function run in the page: returning passes (the value is the message), throwing fails. Each viewport is a fresh browser, storage empty; its assertions run in order in one page, so one's state is the next's, and a reload ends the one running.
@@ -117,9 +128,11 @@ if (meals.length === 0) throw new Error('no meals listed');
 return `${meals.length} meals`;
 ```
 
+A check's writes are mocked: judged as real ones, refused as they would be, else made nowhere and answered `mocked: true`. An assertion reads the page's entries on `apps.writes` (on `apps`, never imported).
+
 Exit 1 means an assertion failed or the check did not finish; past the household's limit it waits. Run it bare: piped, the sandbox's timeout applies.
 
-A check's asks are real and counted, answering within the check's 5 minutes. Each viewport reloads the page, so an ask on load runs once per viewport and may outlast settling: test asks from an assertion that awaits them, with one `--viewport`.
+A check's asks are real and counted, answering within the check's 5 minutes; their file writes and bare action runs (`./<name> <words>`) are mocked, and any other command is refused. Each viewport reloads the page, so an ask on load runs once per viewport and may outlast settling: test asks from an assertion that awaits them, with one `--viewport`.
 
 ### Publishing and after
 
@@ -131,4 +144,4 @@ A check's asks are real and counted, answering within the check's 5 minutes. Eac
 
 ### When it breaks
 
-`/apps/<slug>/errors`, once a page has reported one, holds what viewers' browsers met (the library reports uncaught errors, unhandled rejections, refused reads and failed asks itself; an error the app catches and swallows never arrives), newest first, a JSON object a line: `time`, `kind` (`error`, `rejection`, `read`, `ask`), `message`, `stack`, `route`, `read` (a failed read's path and envelope), `ask` (a failed ask's code, message and hint, never what was asked), `viewer` and `origin` (`published` or `preview`). Another member's entry is `reduced` to `name` (the error type), `frames` (places in the app's files), a read's mount and code, and an ask's code: ask them, or check. Read it, fix the cause, check, publish.
+`/apps/<slug>/errors`, once a page has reported one, holds what viewers' browsers met (the library reports uncaught errors, unhandled rejections, refused reads and writes and failed asks itself; an error the app catches and swallows never arrives), newest first, a JSON object a line: `time`, `kind` (`error`, `rejection`, `read`, `write`, `ask`), `message`, `stack`, `route`, `read` (a failed read's path and envelope), `write` (its paths and envelope, never what it wrote), `ask` (a failed ask's code, message and hint, never what was asked), `viewer` and `origin` (`published` or `preview`). Another member's entry is `reduced` to `name` (the error type), `frames` (places in the app's files), a read's or write's mounts and code, and an ask's code: ask them, or check. Read it, fix the cause, check, publish.

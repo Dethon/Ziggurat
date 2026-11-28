@@ -71,9 +71,13 @@ by the apps server (`McpServerApps`, container `mcp-apps`); its **app manifest**
   refusal names the limit and its value.
 - **The `apps` skill** (`Domain/Prompts/Skills/apps.md`) is served by this server, so it reaches exactly the
   agents offered `/apps`; `AppsSkillTests` holds every name it teaches to the code — every manifest field,
-  library export, `apps.ask` option and answer key, every code `AppAsks` spells, a malformed ask's and the
-  library's own (not the deleted-app race's `not_found`) — and every ask
-  limit it states to the shipped settings, so changing a limit changes the sentence.
+  library export (and `apps.writes`, on `apps` alone), `apps.ask` option and answer key (never the preview's
+  `mockedWrites`, which no page reads: it teaches `askWrites`), every code `AppAsks` spells, a malformed ask's
+  and the library's own (not the deleted-app race's `not_found`), every write call's arguments and options, an
+  edit's keys, a run's answer, the schedules and watches patterns it teaches (each covering an entry and its
+  file), `CheckWrite`'s and `CheckAskWrites`' fields, the two summary lines and every errors kind — and every
+  ask and write limit it states (`Writes:PerSessionPerMinute`, the 64 KiB body) to the shipped settings, so
+  changing a limit changes the sentence.
 - **Create, rename, delete, publish and rollback run one at a time per household**
   (`BuiltAppStore.OneAtATimeAsync`).
 

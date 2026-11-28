@@ -4,7 +4,17 @@
 
 **Blocked by:** 02, 03, 04, 05, 06, 07, 08, 09
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] `AppsSkillTests` holds every new name the skill teaches (manifest field, library calls, answer keys, report keys, error kind) to the code, and the per-minute limit it states to the shipped setting.
-- [ ] The skill stays within its token budget.
+- [x] `AppsSkillTests` holds every new name the skill teaches (manifest field, library calls, answer keys, report keys, error kind) to the code, and the per-minute limit it states to the shipped setting.
+- [x] The skill stays within its token budget.
+
+## Comments
+
+**Done (2026-11-28).**
+
+- **The skill**: "Writing the household" rewritten as a contract: the `writes` field and its rule (glob patterns matched case-sensitively, a slash and a literal mount first, never `/apps`, a mount alone covers its subtree), `/schedules/<agentId>/**` (your own directory) and `/watchers/**` for schedules and watches, a covered directory going whole; the five calls (`content` a string, `JSON.stringify` for `timer.json`/`schedule.json` pointing at their skills; an edit's `{oldString, newString, replaceAll}`; a move's two covered ends; `run` → `{stdout, stderr, exitCode}`, a failing action an answer), the 64 KiB body; writes real on the preview too, a check's alone mocked; a page's schedule or watch firing as the viewer to the household's default delivery when naming none; `apps.ReadError` with `operation`; `quota_exceeded` past 30 writes a minute in one session. Checking: `writes`/`askWrites` in report.json, a write's entry fields and an ask's, the `mocked write:`/`refused write:` lines, every check write mocked (`mocked: true`), `apps.writes` read on `apps`, a check's asks mocking file writes and bare runs and refusing any other command. Errors: kind `write`, its `write` key, a member's reduced write mounts. The read paragraph's "only unasked" sentence now covers writes too, so the writes section does not repeat it; Publishing's approved-patterns sentence (05) stands; the asks section's "an ask cannot leave a schedule or watch" stands, so the writes section adds no second copy.
+- **Pattern spelled `/schedules/<agentId>/**`, not the brief's `/schedules/jonas/**`**: a household's agent id need not be `jonas` (numbered ids, other templates), and the scheduling skill spells it `<agentId>`. The test substitutes `jonas` to judge it.
+- **`mockedWrites` is not named**: page code never reads it (the preview's answer carries it for the check), the agent reads the report's `askWrites`. `AChecksWrites_AreNamedAsTheReportListsThem_AndTheSummaryPrintsThem` asserts the body never contains `AppAsks.MockedWritesField`, and the ask-call test's comment says so. `copy` gets no word (only an ask makes one; its summary line names it).
+- **Tests** (`AppsSkillTests`, 8 red first): the export test takes `apps.writes` beside the exports, held to `get writes()` in `CheckLibrary`; the `"writes"` example parses with the worked manifest and every taught `/**` pattern is `IsWritePattern`; the schedules and watches patterns cover an entry and its file by `AppWrite.Covers` (now internal); each write call's arguments are the library's in order and its options names `AppWrite` reads; an edit's keys are `AppArguments`', a run's answer `BridgeActionResult`'s; the limit sentence is the shipped `Writes:PerSessionPerMinute`, `quota_exceeded` `AppReads.WritesCapped`'s code, 64 KiB `AppPages.MaxArgumentBytes` (now internal); the write entry bullet is exactly `CheckWrite` ∪ `CheckAskWrites`' fields, `writes`/`askWrites` on the report.json bullet, both summary lines as `AppActions` prints them; every `AppErrors.Kinds.All` taught in the errors paragraph.
+- **Budget**: body 2790/2800 → 3118/3120 (trimming the duplicated approval and viewer clauses and the report parentheticals recovered about 27 tokens of the ~350 added); the asks section's schedule-or-watch clause is scoped to an ask, so it no longer reads as a page's rule; reason in the header.

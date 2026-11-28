@@ -6,6 +6,7 @@ using Domain.DTOs.FileSystem;
 using Domain.Prompts;
 using Domain.Tools;
 using Domain.Tools.FileSystem;
+using Domain.Tools.FileSystem.Bridge;
 using McpServerApps.Checks;
 using McpServerApps.Publishing;
 using McpServerApps.Serving;
@@ -83,8 +84,13 @@ public class AppsSkillTests
         var named = Regex.Matches(_body, @"(?<![/\w])apps\.([A-Za-z]+)").Select(m => m.Groups[1].Value).Distinct();
 
         exports.ShouldNotBeEmpty();
-        named.ShouldBe(exports, ignoreOrder: true);
+        named.ShouldBe(exports.Append(WritesProperty), ignoreOrder: true);
+        AppOriginFiles.CheckLibrary.ShouldContain($"get {WritesProperty}()");
     }
+
+    // `apps.writes` is read off `apps` and named by no export (an export would be what it held at load), so it
+    // is the one member the module's export list does not hold.
+    private const string WritesProperty = "writes";
 
     [Fact]
     public void EveryServerPathAPageImports_IsOneTheOriginServes()
@@ -176,6 +182,7 @@ public class AppsSkillTests
             .Append(path);
 
         Ticked(Paragraph($"`{path}`")).ShouldBeSubsetOf(words.ToList());
+        AppErrors.Kinds.All.ShouldAllBe(kind => Ticked(Paragraph($"`{path}`")).Contains(kind));
     }
 
     // Every field app.json takes is taught, by name, so a field added for a feature is a sentence too.
@@ -221,10 +228,111 @@ public class AppsSkillTests
         shape.Success.ShouldBeTrue("the skill shows apps.ask's options and both answers");
         Names(shape.Groups["options"].Value).ShouldBe(requestOptions.Concat(Names(libraryOwn)), ignoreOrder: true);
         // Less what a check's ask alone is answered on the preview (`mockedWrites`), which a page's code never
-        // reads: the check's report lists it, and the skill teaches it with the report's keys.
+        // reads and the skill never names: the check's report lists those writes as `askWrites`
+        // (AChecksWrites_AreNamedAsTheReportListsThem_AndTheSummaryPrintsThem).
         Names(shape.Groups["text"].Value).Concat(Names(shape.Groups["value"].Value)).Distinct()
             .ShouldBe(JsonNames(typeof(AppAskAnswer)).Where(name => name != AppAsks.MockedWritesField), ignoreOrder: true);
         Ticked(Paragraph("- `schema` is")).ShouldContain($"{{{string.Join(", ", JsonNames(typeof(AppAskSchema)))}}}");
+    }
+
+    // The writes it shows as JSON (`"writes": [...]`) are a field the manifest keeps, beside the worked manifest,
+    // and every pattern it teaches is one the manifest's rule takes.
+    [Fact]
+    public void TheWritesItShows_AreOnesTheManifestKeeps_AndEveryPatternTaughtIsAWritePattern()
+    {
+        var section = Section("Writing the household");
+        var shown = Regex.Match(section, "`(\"writes\": \\[(?<patterns>[^`]+)\\])`");
+        var manifest = Fenced("json").TrimEnd().TrimEnd('}') + ", " + shown.Groups[1].Value + "}";
+
+        shown.Success.ShouldBeTrue("the skill shows a manifest's writes");
+        AppManifest.Parse(manifest).ShouldBeOfType<AppManifestParse.Valid>();
+        TaughtPatterns(section).ShouldNotBeEmpty();
+        TaughtPatterns(section).ShouldAllBe(pattern => AppManifest.IsWritePattern(pattern));
+    }
+
+    // A schedule and a watch are created at their entry's directory or its file, and edited at the file: the
+    // patterns it teaches for them cover both, as a page's write is judged.
+    [Theory]
+    [InlineData("/schedules/", "/schedules/jonas/morning-news", "/schedules/jonas/morning-news/schedule.json")]
+    [InlineData("/watchers/", "/watchers/low-glucose", "/watchers/low-glucose/watch.json")]
+    public void ThePatternItTeachesForASchedulesOrWatchesMount_CoversAnEntryAndItsFile(string mount, string entry, string file)
+    {
+        var pattern = TaughtPatterns(Section("Writing the household")).Single(p => p.StartsWith(mount, StringComparison.Ordinal));
+
+        AppWrite.Covers(pattern, entry).ShouldBeTrue();
+        AppWrite.Covers(pattern, file).ShouldBeTrue();
+    }
+
+    // `apps.create(filePath, content, {overwrite})`: the names the library takes in its order, an option one the
+    // write reads by that name; an edit's objects and a run's answer by the names the bridge reads and answers.
+    [Theory]
+    [InlineData("create")]
+    [InlineData("edit")]
+    [InlineData("remove")]
+    [InlineData("move")]
+    [InlineData("run")]
+    public void EveryWriteCall_TakesTheLibrarysArguments_AndTheWritesOptions(string member)
+    {
+        var shown = Regex.Match(_body, $@"`apps\.{member}\((?<args>[^`]*)\)`");
+        var library = Regex.Match(AppOriginFiles.Module, $@"\b{member}: (?:\((?<params>[^)]*)\)|(?<params>\w+)) =>");
+
+        shown.Success.ShouldBeTrue($"the skill shows apps.{member}'s call");
+        library.Success.ShouldBeTrue($"the library takes apps.{member}");
+        var options = Regex.Match(shown.Groups["args"].Value, @", \{(?<options>[^}]*)\}$");
+        Names(Regex.Replace(shown.Groups["args"].Value, @", \{[^}]*\}$", ""))
+            .ShouldBe(Names(library.Groups["params"].Value).Select(p => p.Split('=')[0].Trim()).Where(p => p != "options"));
+        if (options.Success)
+        {
+            Names(options.Groups["options"].Value).ShouldAllBe(option => AppWriteSource.Contains($"\"{option}\""));
+        }
+    }
+
+    [Fact]
+    public void AnEditsObjects_AndARunsAnswer_AreTheBridgesNames()
+    {
+        var edits = Regex.Match(_body, @"`edits` a list of `\{(?<keys>[^}]*)\}`");
+        var run = Regex.Match(_body, @"`apps\.run\([^`]*\)` → `\{(?<keys>[^}]*)\}`");
+
+        edits.Success.ShouldBeTrue("the skill shows an edit's objects");
+        Names(edits.Groups["keys"].Value).ShouldAllBe(key => AppArgumentsSource.Contains($"\"{key}\""));
+        run.Success.ShouldBeTrue("the skill shows a run's answer");
+        Names(run.Groups["keys"].Value).ShouldBe(JsonNames(typeof(BridgeActionResult)), ignoreOrder: true);
+    }
+
+    // The bounds it states are the shipped ones, which a page designs around (a write on a tap, never a loop)
+    // before any refusal names them, the code past the rate is the one the rate answers, and the field a write's
+    // refusal adds to a ReadError is the library's.
+    [Fact]
+    public void TheWriteBoundsItStates_AreTheShippedOnes_AndItsCodesTheTaxonomys()
+    {
+        var section = Section("Writing the household");
+
+        section.ShouldContain($"{ShippedSettings().Writes.PerSessionPerMinute} writes a minute");
+        section.ShouldContain($"`{AppReads.WritesCapped(1).ErrorCode}`");
+        section.ShouldContain("`apps.ReadError` (with `operation`)");
+        AppOriginFiles.Module.ShouldContain("this.operation =");
+        section.ShouldContain($"{AppPages.MaxArgumentBytes / 1024} KiB");
+        Ticked(section).Where(t => Regex.IsMatch(t, "^[a-z]+_[a-z_]+$"))
+            .ShouldBeSubsetOf(Constants(typeof(ToolError.Codes)));
+    }
+
+    // A check's writes, the page's and its asks', as report.json lists them, every field of an entry taught; the
+    // summary's two lines as the check prints them. What a check's ask answers the preview beside its reply
+    // (`mockedWrites`) a page's code never reads, so the skill never names it: the agent reads `askWrites`.
+    [Fact]
+    public void AChecksWrites_AreNamedAsTheReportListsThem_AndTheSummaryPrintsThem()
+    {
+        var summaryLines = new[] { "mocked write:", "refused write:" };
+        var entry = Ticked(Paragraph("- A write's entry"));
+
+        Ticked(Paragraph($"- `{AppChecks.ReportFile}`")).ShouldContain("writes");
+        Ticked(Paragraph($"- `{AppChecks.ReportFile}`")).ShouldContain("askWrites");
+        entry.Where(t => !summaryLines.Contains(t) && t != "askWrites")
+            .ShouldBe(JsonNames(typeof(CheckWrite)).Concat(JsonNames(typeof(CheckAskWrites))).Distinct(), ignoreOrder: true);
+        summaryLines.ShouldAllBe(line => entry.Contains(line));
+        AppActionsSource.ShouldContain("$\"refused write: {");
+        AppActionsSource.ShouldContain("$\"mocked write: {");
+        _body.ShouldNotContain(AppAsks.MockedWritesField);
     }
 
     // What an AskError carries is what its class sets, and the envelope's own fields are the wire's.
@@ -299,6 +407,23 @@ public class AppsSkillTests
 
     private static readonly string AppReadSource = File.ReadAllText(
         Path.Combine(TestHelpers.FindSolutionRoot(), "Domain", "Tools", "FileSystem", "Bridge", "AppRead.cs"));
+
+    private static readonly string AppWriteSource = File.ReadAllText(
+        Path.Combine(TestHelpers.FindSolutionRoot(), "Domain", "Tools", "FileSystem", "Bridge", "AppWrite.cs"));
+
+    private static readonly string AppArgumentsSource = File.ReadAllText(
+        Path.Combine(TestHelpers.FindSolutionRoot(), "Domain", "Tools", "FileSystem", "Bridge", "AppArguments.cs"));
+
+    private static readonly string AppActionsSource = File.ReadAllText(
+        Path.Combine(TestHelpers.FindSolutionRoot(), "McpServerApps", "Vfs", "AppActions.cs"));
+
+    // The patterns a section teaches by name: each ticked glob of a mount's subtree, with the scheduling skill's
+    // `<agentId>` as an agent's id.
+    private static IReadOnlyList<string> TaughtPatterns(string section) =>
+    [
+        .. Ticked(section).Where(t => t.StartsWith('/') && t.EndsWith("/**", StringComparison.Ordinal))
+            .Select(t => t.Replace("<agentId>", "jonas", StringComparison.Ordinal))
+    ];
 
     private static IEnumerable<string> Names(string list) =>
         list.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);

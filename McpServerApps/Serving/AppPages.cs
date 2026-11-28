@@ -428,8 +428,8 @@ public sealed class AppPages(
         && string.Equals(origin.Authority, request.Host.Value, StringComparison.OrdinalIgnoreCase);
 
     // A read's arguments are a path, a pattern or a statement, a run's a path and its words: small. A body
-    // larger is never held.
-    private const int MaxArgumentBytes = 64 * 1024;
+    // larger is never held, so this bounds a create's content and an edit's edits too, as the apps skill says.
+    internal const int MaxArgumentBytes = 64 * 1024;
 
     private static async Task<JsonObject?> ArgumentsAsync(HttpRequest request, CancellationToken ct)
     {
