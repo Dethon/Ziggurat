@@ -1,3 +1,4 @@
+using Domain.Tools.FileSystem;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
 
@@ -49,13 +50,14 @@ public sealed class TurnRunOptions : AgentRunOptions
     private TurnRunOptions(TurnRunOptions options) : base(options)
     {
         Steering = options.Steering;
-        Check = options.Check;
+        MockedWrites = options.MockedWrites;
     }
 
     public TurnSteering? Steering { get; init; }
 
-    // A check's app turn, whose file writes and action runs are mocked; none for every other turn.
-    public CheckTurn? Check { get; init; }
+    // Where the turn's file writes and action runs are made nowhere (a check's app turn), what its calls mocked;
+    // none for every other turn.
+    public MockedWrites? MockedWrites { get; init; }
 
     public override AgentRunOptions Clone() => new TurnRunOptions(this);
 }

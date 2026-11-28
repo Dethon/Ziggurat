@@ -18,6 +18,7 @@ using Domain.Prompts;
 using Domain.Security;
 using Domain.Security.Signing;
 using Domain.Skills;
+using Domain.Tools.FileSystem;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
@@ -1579,12 +1580,12 @@ internal sealed class ConversationGroup(
     {
         var stopwatch = Stopwatch.StartNew();
         var ct = _turnCt;
-        var check = AppTurns.IsChecks(turn.Message) ? new CheckTurn() : null;
+        var mocked = AppTurns.IsChecks(turn.Message) ? new MockedWrites() : null;
         return WithMockedWrites(
                 state.Agent
-                    .RunStreamingAsync(userMessages, state.Thread, new TurnRunOptions { Steering = steering, Check = check }, ct)
+                    .RunStreamingAsync(userMessages, state.Thread, new TurnRunOptions { Steering = steering, MockedWrites = mocked }, ct)
                     .WithErrorHandling(ct),
-                check)
+                mocked)
             .ToUpdateAiResponsePairs()
             .Append((new AgentResponseUpdate { Contents = [new StreamCompleteContent()] }, null))
             .OnCompletion(
@@ -1628,22 +1629,26 @@ internal sealed class ConversationGroup(
     // it; whatever is left is said before the turn's end. Never a turn's history: these updates are the group's,
     // past the agent.
     private static async IAsyncEnumerable<AgentResponseUpdate> WithMockedWrites(
-        IAsyncEnumerable<AgentResponseUpdate> updates, CheckTurn? check)
+        IAsyncEnumerable<AgentResponseUpdate> updates, MockedWrites? mocked)
     {
         await foreach (var update in updates)
         {
             yield return update;
-            if (check?.Drain() is { Count: > 0 } mocked)
+            if (Said(mocked) is { Count: > 0 } said)
             {
-                yield return new AgentResponseUpdate { Contents = [new TurnDataContent(AppAsks.MockedWritesData(mocked))] };
+                yield return new AgentResponseUpdate { Contents = [new TurnDataContent(AppAsks.MockedWritesData(said))] };
             }
         }
 
-        if (check?.Drain() is { Count: > 0 } left)
+        if (Said(mocked) is { Count: > 0 } left)
         {
             yield return new AgentResponseUpdate { Contents = [new TurnDataContent(AppAsks.MockedWritesData(left))] };
         }
     }
+
+    // A check's ask's mocked calls as the apps channel reads them (AppAskWrite.Of).
+    private static IReadOnlyList<AppAskWrite> Said(MockedWrites? mocked) =>
+        mocked is null ? [] : [.. mocked.Drain().Select(AppAskWrite.Of).OfType<AppAskWrite>()];
 
     // Whether a household is the home, whose fires' prompts the operator's dashboard may show. One
     // that cannot be read is not: the prompt is left out rather than shown by mistake.

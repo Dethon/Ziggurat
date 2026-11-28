@@ -26,11 +26,14 @@ public class TextEditTool(string vaultPath, string[] allowedExtensions)
                                          Delete: include content in oldString, omit it from newString.
                                          """;
 
+    // An edit naming no replacement, refused before the file is read by every judge of one (a mocked edit too).
+    public const string NoEditsMessage = "edits must contain at least one entry.";
+
     public FsResult<FsEditResult> Run(string filePath, IReadOnlyList<TextEdit> edits)
     {
         if (edits is null || edits.Count == 0)
         {
-            return FsError.Invalid<FsEditResult>("edits must contain at least one entry.");
+            return FsError.Invalid<FsEditResult>(NoEditsMessage);
         }
 
         if (!ResolveExistingFile(filePath).TryGetValue(out var fullPath, out var resolveError))

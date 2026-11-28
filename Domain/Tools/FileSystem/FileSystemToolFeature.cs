@@ -175,9 +175,11 @@ public class FileSystemToolFeature(
                 call => touched.Reading(call, "path")),
         };
 
+        // Every tool through the one wrapper a turn whose writes are made nowhere needs (MockedWrites), so no tool
+        // knows whether its call is mocked and none can be offered unmocked to such a turn.
         return tools
             .Where(t => config.EnabledTools is null || config.EnabledTools.Contains(t.Key))
-            .Select(t => FootprintDeclaration.Declared(t.Factory(), t.Footprint));
+            .Select(t => FootprintDeclaration.Declared(MockedWrites.Carried(t.Factory(), registry), t.Footprint));
     }
 
     // Whether this session's sandbox commands see its other mounts: a sandbox, and a bridge to serve

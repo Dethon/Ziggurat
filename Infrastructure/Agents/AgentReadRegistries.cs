@@ -115,8 +115,8 @@ public sealed class ReadRegistry : IAsyncDisposable
     // One read's bridge call over these mounts at the bridge's per-file ceiling, signed as `viewer`: the
     // person this registry was built for, as the read's own verified identity names them now, so a kept
     // registry never signs with roles they had when it was built. No token: nothing finds it again, and
-    // it lives as long as the read.
-    public VfsCall Call(IdentityClaims viewer, long maxFileBytes)
+    // it lives as long as the read. `writesNowhere`: a check's, whose writes are judged and made nowhere (WriteMock).
+    public VfsCall Call(IdentityClaims viewer, long maxFileBytes, bool writesNowhere = false)
     {
         if (viewer.Account != Caller.Identity?.Account)
         {
@@ -125,7 +125,7 @@ public sealed class ReadRegistry : IAsyncDisposable
 
         return new VfsCall(
             "", Registry, Permission, Offered, [.. Registry.GetMounts().Where(VfsCall.IsServed)],
-            CallerFor(viewer, Caller.AgentId), maxFileBytes);
+            CallerFor(viewer, Caller.AgentId), maxFileBytes, writesNowhere);
     }
 
     // The household's own servers named by the agent and not reached by this build.

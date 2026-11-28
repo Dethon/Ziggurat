@@ -28,6 +28,10 @@ public sealed class VfsCall
     // a stranger to itself.
     private readonly ConcurrentDictionary<IFileSystemBackend, IFileSystemBackend> _views =
         new(ReferenceEqualityComparer.Instance);
+
+    // Set where this call writes nowhere (a built app's check): every mount it resolves, and every tool it runs,
+    // sees through it, after the gate has let the call through as it lets a real one.
+    private readonly WriteMock? _mock;
     private int _revoked;
 
     public VfsCall(
@@ -37,7 +41,8 @@ public sealed class VfsCall
         Func<string, bool>? offered,
         IReadOnlyList<FileSystemMount> served,
         ConversationContext? caller,
-        long maxFileBytes)
+        long maxFileBytes,
+        bool writesNowhere = false)
     {
         MaxFileBytes = maxFileBytes;
         Token = token;
@@ -46,6 +51,7 @@ public sealed class VfsCall
         _offered = offered;
         _caller = caller;
         _served = served.ToDictionary(m => ServedMount.NameOf(m.MountPoint), StringComparer.OrdinalIgnoreCase);
+        _mock = writesNowhere ? new WriteMock(registry.GetMounts(), maxFileBytes) : null;
     }
 
     public string Token { get; }
@@ -106,7 +112,8 @@ public sealed class VfsCall
 
     // A file tool's own call, answered as the tool answers it, for a caller that wants the tool's result
     // rather than a syscall's: a built app's reads and writes. The same mounts as every operation here, and
-    // the tool resolves its paths as this call's caller, as a turn's call does.
+    // the tool resolves its paths as this call's caller, as a turn's call does — through this call's mock where
+    // it writes nowhere, its answer then the mock's.
     public Task<JsonNode> ToolAsync(
         string path, string toolName, Func<IVirtualFileSystemRegistry, AIFunctionArguments, Task<JsonNode>> run) =>
         ToolAsync([path], toolName, run);
@@ -121,34 +128,18 @@ public sealed class VfsCall
             return refusal.ToNode();
         }
 
-        return await run(_registry, new AIFunctionArguments
+        var context = new Dictionary<object, object?> { [ConversationContext.ContextKey] = _caller };
+        if (_mock is not null)
         {
-            Context = new Dictionary<object, object?> { [ConversationContext.ContextKey] = _caller }
-        });
-    }
-
-    // A tool's own call judged as ToolAsync judges it, and run no further: for a write that must change
-    // nothing (a check's), the mounts each path resolves to, bound to this call's caller, for the caller to
-    // judge what is there. Past the gate every path must resolve, and the mount the tool acts on (the first
-    // path's) must offer the tool — what the tool's own call would learn from the mount only by running.
-    public FsResult<IReadOnlyList<FileSystemResolution>> Admit(IReadOnlyList<string> paths, string toolName)
-    {
-        if (!Admitted(paths, toolName).TryGetValue(out var resolutions, out var refusal))
-        {
-            return new FsResult<IReadOnlyList<FileSystemResolution>>.Err(refusal);
+            context[WriteMock.ContextKey] = _mock;
         }
 
-        return Unoffered(paths[0], toolName) is { } unoffered
-            ? new FsResult<IReadOnlyList<FileSystemResolution>>.Err(unoffered)
-            : new FsResult<IReadOnlyList<FileSystemResolution>>.Ok(resolutions);
+        return Answered(await run(_registry, new AIFunctionArguments { Context = context }));
     }
 
-    // ActionAsync's call judged and run no further: gated on the action's directory as the run is, and the
-    // action file's own path resolved there, for the caller to find the action at.
-    public FsResult<FileSystemResolution> AdmitAction(string path) =>
-        Admit([ParentOf(path), path], VfsExecTool.Name).TryGetValue(out var resolutions, out var refusal)
-            ? new FsResult<FileSystemResolution>.Ok(resolutions[1])
-            : new FsResult<FileSystemResolution>.Err(refusal);
+    // An answer of this call's as a caller hands it on: `mocked: true` on a success where this call writes nowhere
+    // and judged a write (WriteMock.Answered), as it came otherwise.
+    public JsonNode Answered(JsonNode answer) => _mock?.Answered(answer) ?? answer;
 
     // The mount point a path resolves to here, or null where none is mounted.
     public string? MountPointOf(string path) =>
@@ -246,7 +237,7 @@ public sealed class VfsCall
 
     // A file whole off a mount already resolved and gated, up to `maxFileBytes`: its bytes where the mount
     // has them, else the text it renders. The bytes are the file as it is, never the text read's numbered
-    // and paginated lines, so it is also what an edit is judged against without being made (MockedWrite).
+    // and paginated lines, so it is also what a mocked edit is judged against (MockedBackend).
     internal static async Task<BridgeAnswer<byte[]>> WholeAsync(
         FileSystemResolution resolution, string path, long maxFileBytes, CancellationToken ct)
     {
@@ -477,16 +468,8 @@ public sealed class VfsCall
     // written there is bytes like everything else it holds — and which tool stands for the write is
     // settled before the gate asks, so it is read off the mount's operations rather than found out
     // from a refusal. A mount that published no operations is taken to author text.
-    private bool AuthorsText(string path) => Offers(path, VfsTextCreateTool.Name);
-
-    private bool Offers(string path, string toolName) =>
-        !_served.TryGetValue(MountName(path), out var mount)
-        || mount.Capabilities.Count == 0
-        || mount.Capabilities.Contains(toolName);
-
-    // Where the mount publishes operations without the tool's, the refusal its own call would have answered.
-    private ToolErrorResult? Unoffered(string path, string toolName) =>
-        _served.TryGetValue(MountName(path), out var mount) ? MockedWrite.Unoffered(mount, toolName) : null;
+    private bool AuthorsText(string path) =>
+        !_served.TryGetValue(MountName(path), out var mount) || mount.Offers(VfsTextCreateTool.Name);
 
     // Text is what decodes as UTF-8 and holds no NUL: what a person would call a text file, and
     // what the text tool can carry as a string.
@@ -542,39 +525,34 @@ public sealed class VfsCall
 
     // The one gate every operation passes: the path names a mount this call serves, and the tool
     // the operation stands for would run unasked. A call that would put the question to a person is
-    // refused instead — a syscall never waits on anyone.
+    // refused instead — a syscall never waits on anyone. Then the path resolved as this conversation sees
+    // its mount: the operation runs on the bridge's own request, where no turn is in flight to read the
+    // caller from.
     private BridgeAnswer<T>? Resolve<T>(string path, string toolName, out FileSystemResolution resolution)
     {
         resolution = null!;
-        if (!Admitted([path], toolName).TryGetValue(out var resolutions, out var refusal))
+        if (Gate([path], toolName) is { } refusal)
         {
             return BridgeAnswer<T>.From(refusal);
         }
 
-        resolution = resolutions[0];
+        if (!_registry.Resolve(path).TryGetValue(out var resolved, out var error))
+        {
+            return BridgeAnswer<T>.From(error);
+        }
+
+        resolution = Bound(resolved);
         return null;
     }
 
-    // The gate, then every path resolved as this conversation sees its mount: the operation runs on the
-    // bridge's own request, where no turn is in flight to read the caller from.
-    private FsResult<IReadOnlyList<FileSystemResolution>> Admitted(IReadOnlyList<string> paths, string toolName)
+    // Bound to this call's caller, then seen through its mock where it writes nowhere, so the mock reads as them.
+    private FileSystemResolution Bound(FileSystemResolution resolved)
     {
-        if (Gate(paths, toolName) is { } refusal)
-        {
-            return new FsResult<IReadOnlyList<FileSystemResolution>>.Err(refusal);
-        }
-
-        var resolved = paths.Select(path => _registry.Resolve(path)).ToList();
-        return resolved.OfType<FsResult<FileSystemResolution>.Err>().FirstOrDefault() is { Error: var error }
-            ? new FsResult<IReadOnlyList<FileSystemResolution>>.Err(error)
-            : new FsResult<IReadOnlyList<FileSystemResolution>>.Ok(
-                [.. resolved.Cast<FsResult<FileSystemResolution>.Ok>().Select(ok => Bound(ok.Value))]);
-    }
-
-    private FileSystemResolution Bound(FileSystemResolution resolved) =>
-        resolved.Backend is ICallerBoundBackend bound
-            ? resolved with { Backend = _views.GetOrAdd(resolved.Backend, _ => bound.As(_caller)) }
+        var bound = resolved.Backend is ICallerBoundBackend view
+            ? resolved with { Backend = _views.GetOrAdd(resolved.Backend, _ => view.As(_caller)) }
             : resolved;
+        return _mock?.Over(bound) ?? bound;
+    }
 
     // Every path names a mount this call serves, and the tool the operation stands for would run unasked.
     private ToolErrorResult? Gate(IReadOnlyList<string> paths, string toolName) =>

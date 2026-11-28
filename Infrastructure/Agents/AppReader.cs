@@ -57,10 +57,11 @@ public sealed class AppReader(
         await using (lease)
         {
             var registry = lease.Registry;
-            var call = registry.Call(viewer, bridge.MaxFileBytes);
+            // A check presses every button its page has, once a viewport, so its call writes nowhere: decided here,
+            // from the credential this verified, never from anything the request says.
+            var call = registry.Call(viewer, bridge.MaxFileBytes, writesNowhere: checkCallToken is not null);
             return AppReads.Operations.Writes.Contains(operation)
-                ? await new AppWrite(call, request.App.Writes, registry.Offline, byCheck: checkCallToken is not null)
-                    .RunAsync(operation, request.Arguments, ct)
+                ? await new AppWrite(call, request.App.Writes, registry.Offline).RunAsync(operation, request.Arguments, ct)
                 : await new AppRead(call, request.App.Reads, registry.Offline).RunAsync(operation, request.Arguments, ct);
         }
     }

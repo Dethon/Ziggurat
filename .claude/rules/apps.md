@@ -15,9 +15,10 @@ paths:
   - "Infrastructure/Agents/ReadRegistryCache.cs"
   - "Domain/Tools/FileSystem/Bridge/AppRead.cs"
   - "Domain/Tools/FileSystem/Bridge/AppWrite.cs"
-  - "Domain/Tools/FileSystem/Bridge/MockedWrite.cs"
-  - "Domain/Agents/CheckTurn.cs"
-  - "Tests/Unit/Domain/Tools/FileSystem/CheckTurnFileToolsTests.cs"
+  - "Domain/Tools/FileSystem/WriteMock.cs"
+  - "Domain/Tools/FileSystem/MockedBackend.cs"
+  - "Domain/Tools/FileSystem/MockedWrites.cs"
+  - "Tests/Unit/Domain/Tools/FileSystem/MockedWritesTests.cs"
   - "Domain/Tools/FileSystem/Bridge/AppArguments.cs"
   - "Tests/Integration/Fixtures/AppReadsAgent.cs"
   - "Tests/Integration/Agents/AppReadsApiTests.cs"
@@ -225,17 +226,18 @@ Spec `.scratch/app-asks/spec.md`; wire `Domain/Apps/AppAsks`; the library's `app
   watch, or a `web_login`, is refused as an asked call whatever the agent's whitelist says, so an app's text
   never runs later as a full turn of the viewer (`channels.md`, the app-turn bullet). Other never-asking
   writes run.
-- **A check's ask writes nowhere** (`CheckTurn`, `Domain/Agents`): the conversation group makes one for a message
-  admitted on a check's call token alone (`AppTurns.IsChecks`), carried `TurnRunOptions.Check` → `McpAgent`'s chat
-  options (an app turn's only) → each call's own arguments (`ToolApprovalChatClient`, beside `ToolPermission`),
-  never ambient. Past every gate the approval client holds a call to (a write a later turn acts on still refused
-  first, the whitelist, the exec screen), each file write tool — text create, text edit, remove, move, copy —
-  judges its call where it resolved it (`MockedWrite.InCheckAsync`: the mount publishes the tool, then what the
-  target must be) and answers its own success shape with `mocked: true`; exec runs one bare action
-  (`BareAction.Parse`) judged as a page's run (`MockedWrite.RunInCheckAsync`: an action file at `<cwd>/<name>`),
-  answered as the exec tool's run that printed nothing and ended well, `cwd` the caller's path — anything else is
-  refused `permission_denied` (`MockedWrite.NoBareAction`) and nothing runs. Other tools run as for any ask.
-  `CheckTurnFileToolsTests` drives every offered file tool under a check and fails on one with no case. Each
+- **A check's ask writes nowhere** (`MockedWrites`, `Domain/Tools/FileSystem`): the conversation group makes one for
+  a message admitted on a check's call token alone (`AppTurns.IsChecks`), carried `TurnRunOptions.MockedWrites` →
+  `McpAgent`'s chat options (an app turn's only) → each call's own arguments (`ToolApprovalChatClient`, beside
+  `ToolPermission`), never ambient. Past every gate the approval client holds a call to (a write a later turn acts
+  on still refused first, the whitelist, the exec screen), each file tool call runs under a `WriteMock` of its own
+  (`MockedWrites.Carried`, the wrapper every file tool is offered through): the tool runs as ever, every mount it
+  resolves seen through the mock's view (the virtual-filesystem rule's "A call may write nowhere"), and a success that
+  judged a write answers the tool's own shape with `mocked: true` and is kept as a `MockedCall`. An exec runs one
+  bare action (`BareAction.Parse`) judged as a page's run, anything else refused `permission_denied`
+  (`MockedBackend.NoBareAction`), and no command reaches a sandbox. Other tools run as for any ask.
+  `MockedWritesTests` drives every offered file tool under the mock and fails on one with no case, or one that
+  mocked a write with no reading (`AppAskWrite.Of`). Each
   mocked write (`AppAskWrite`: operation, path, `destination`, a run's `args`; `copy` is an ask's alone) is sent
   beside the reply as its call returns (`AppAsks.MockedWritesData` as a `ReplyContentType.Data` chunk,
   `ConversationGroup.WithMockedWrites`), so a turn that then fails has said them; `AgentTurns` keeps every data chunk on
@@ -348,18 +350,12 @@ library is `AppOriginFiles.Library`, whose refusal is `apps.ReadError` carrying 
   none (`AnswersAt`), its fire going to `Domain/delivery.json`'s default, never the `apps` channel; an
   ask's call still leaves none (`delegations.md`, `DelegatedWrites.MayBeLeftBy`). `/schedules/jonas/**`
   covers a schedule's create (at its directory or its `schedule.json`), edit and remove. **A check's write is a validated no-op**
-  (`byCheck`, from the verified call token alone — nothing forwarded beside it, argument or header, turns
-  it on or off; an assertion's write, the author's preview included, is always real): everything above
-  judged, then the call's own gate without the call (`VfsCall.Admit`, `AdmitAction`: served, offered and
-  unasked on **that write's tool alone**, every path resolved, the mount publishing the tool) and the target
-  (`MockedWrite`, reading the mount, writing nothing, so nothing is signed or delegated): a create finds
-  nothing there without `overwrite`, an edit's edits apply (`TextEditTool.Apply`) to the file whole as its
-  bytes are (`VfsCall.WholeAsync`, never the numbered text read), a remove and a move's source find
-  something, a run finds an action file (else `not_found`, where a real run would answer the catalog's own
-  exit). Refused, it is the envelope a real write gets; judged, the tool's success shape on the caller's
-  paths with `mocked: true` (a run `{ stdout: "", stderr: "", exitCode: 0, mocked: true }`). What only the
-  mount knows (its status and message words, a file's fields, an action's words) is neither judged nor
-  claimed. The library's `apps.create(filePath, content, options)`, `apps.edit(filePath, edits)`,
+  (`ReadRegistry.Call(…, writesNowhere)`, from the verified call token alone — nothing forwarded beside it, argument
+  or header, turns it on or off; an assertion's write, the author's preview included, is always real): the same
+  `AppWrite`, the same gate on **that write's tool alone** and the same tool call or action call, on a `VfsCall` whose
+  every mount is seen through its `WriteMock` (the virtual-filesystem rule's "A call may write nowhere"), so nothing
+  is signed or delegated. Refused, it is the envelope a real write gets; judged, the tool's success shape on the
+  caller's paths with `mocked: true` (`VfsCall.Answered`; a run `{ stdout: "", stderr: "", exitCode: 0, mocked: true }`). The library's `apps.create(filePath, content, options)`, `apps.edit(filePath, edits)`,
   `apps.remove(path)`, `apps.move(sourcePath, destinationPath, options)` and `apps.run(path, args = [])`
   throw `apps.ReadError` (with `operation`; a move's `path` its source), reported to `/_errors` as kind
   `write` ("Runtime errors"); in a check they are kept on `apps.writes` ("Checks").

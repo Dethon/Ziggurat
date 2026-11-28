@@ -506,12 +506,12 @@ public sealed class ToolApprovalChatClient : FunctionInvokingChatClient
         // And the conversation the call serves, for the same tools: what they do outside the turn
         // still has to say who is calling.
         context.Arguments.Context[ConversationContext.ContextKey] = ConversationContextMeta.TryRead(context.Options);
-        // And, on a check's ask alone, the check: the file tools then judge each write and make it nowhere
-        // (CheckTurn). Here, past every gate above, so a write the ask may not make is refused as in any ask
-        // before anything is mocked.
-        if (CheckTurn.Of(context.Options) is { } check)
+        // And, on a check's ask alone, its mocked writes: the file tools then judge each write and make it
+        // nowhere (MockedWrites). Here, past every gate above, so a write the ask may not make is refused as in
+        // any ask before anything is mocked.
+        if (MockedWrites.Of(context.Options) is { } mocked)
         {
-            context.Arguments.Context[CheckTurn.ContextKey] = check;
+            context.Arguments.Context[MockedWrites.ContextKey] = mocked;
         }
 
         try

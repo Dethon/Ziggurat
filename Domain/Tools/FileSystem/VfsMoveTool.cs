@@ -1,9 +1,6 @@
 using System.ComponentModel;
 using System.Text.Json.Nodes;
-using Domain.Agents;
-using Domain.Apps;
 using Domain.Contracts;
-using Domain.Tools.FileSystem.Bridge;
 using Microsoft.Extensions.AI;
 
 namespace Domain.Tools.FileSystem;
@@ -39,14 +36,6 @@ public class VfsMoveTool(IVirtualFileSystemRegistry registry)
         }
 
         var (source, destination) = ToolCaller.As(src, dst, arguments);
-        // A check's ask moves nothing: judged on the source's mount and made nowhere (MockedWrite).
-        if (CheckTurn.Of(arguments) is { } check)
-        {
-            return await MockedWrite.InCheckAsync(check, registry, source, Name,
-                new AppAskWrite { Operation = AppReads.Operations.Move, Path = sourcePath, Destination = destinationPath },
-                () => MockedWrite.MoveAsync(source, sourcePath, destinationPath, cancellationToken));
-        }
-
         var result = await Transfer.RunAsync(
             new TransferRequest
             {

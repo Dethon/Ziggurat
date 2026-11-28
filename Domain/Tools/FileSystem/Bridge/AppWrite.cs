@@ -15,12 +15,10 @@ namespace Domain.Tools.FileSystem.Bridge;
 // patterns covers (`writes`: its manifest's, no more than an owner approved while the household shares it)
 // — a move's both ends.
 // `offline`: the household's own servers the agent names that this build did not reach.
-// `byCheck`: the write came on a check's call token, never a viewer's assertion — the agent's own word,
-// from what it verified, never the page's or the apps server's. A check presses every button its page has,
-// once a viewport, so its writes are validated no-ops: everything a real write is judged by — its arguments,
-// grant and mounts, the call's own gate (VfsCall.Admit, AdmitAction) and what the target must be
-// (MockedWrite) — and then nothing is made, answered as the tool would answer with `mocked: true`.
-public sealed class AppWrite(VfsCall call, IReadOnlyList<string> writes, IReadOnlyList<string> offline, bool byCheck)
+// A check's write is this same write on a call that writes nowhere (VfsCall made so, from the check's verified
+// call token alone): judged here and by the call's own gate as a real one is, then by the mount's view under the
+// mock (WriteMock), and answered as the tool would answer, with `mocked: true` — nothing here knows which it is.
+public sealed class AppWrite(VfsCall call, IReadOnlyList<string> writes, IReadOnlyList<string> offline)
 {
     public async Task<AppReadAnswer> RunAsync(string operation, JsonObject arguments, CancellationToken ct)
     {
@@ -50,11 +48,10 @@ public sealed class AppWrite(VfsCall call, IReadOnlyList<string> writes, IReadOn
             return AppReadAnswer.Refused(refusal);
         }
 
-        return await (byCheck ? write.Mock() : write.Run());
+        return await write.Run();
     }
 
-    // The paths a write changes, by the arguments the tool takes them in, the tool's own call on them, and
-    // that call judged and made nowhere.
+    // The paths a write changes, by the arguments the tool takes them in, and the tool's own call on them.
     private Planned Plan(string operation, JsonObject arguments, CancellationToken ct)
     {
         switch (operation)
@@ -66,22 +63,19 @@ public sealed class AppWrite(VfsCall call, IReadOnlyList<string> writes, IReadOn
                     var overwrite = AppArguments.Flag(arguments, "overwrite") ?? false;
                     var createDirectories = AppArguments.Flag(arguments, "createDirectories") ?? true;
                     return Tool([filePath], VfsTextCreateTool.Name, (registry, caller) =>
-                            new VfsTextCreateTool(registry).RunAsync(filePath, content, overwrite, createDirectories, caller, ct),
-                        at => MockedWrite.CreateAsync(at[0], filePath, content, overwrite, ct));
+                        new VfsTextCreateTool(registry).RunAsync(filePath, content, overwrite, createDirectories, caller, ct));
                 }
             case AppReads.Operations.Edit:
                 {
                     var filePath = FilePath(arguments, "filePath");
                     var edits = AppArguments.Edits(arguments, "edits");
                     return Tool([filePath], VfsTextEditTool.Name, (registry, caller) =>
-                            new VfsTextEditTool(registry).RunAsync(filePath, edits, caller, ct),
-                        at => MockedWrite.EditAsync(at[0], filePath, edits, call.MaxFileBytes, ct));
+                        new VfsTextEditTool(registry).RunAsync(filePath, edits, caller, ct));
                 }
             case AppReads.Operations.Remove:
                 {
                     var path = FilePath(arguments, "path");
-                    return Tool([path], VfsRemoveTool.Name, (registry, caller) => new VfsRemoveTool(registry).RunAsync(path, caller, ct),
-                        at => MockedWrite.RemoveAsync(at[0], path, ct));
+                    return Tool([path], VfsRemoveTool.Name, (registry, caller) => new VfsRemoveTool(registry).RunAsync(path, caller, ct));
                 }
             case AppReads.Operations.Move:
                 {
@@ -90,53 +84,32 @@ public sealed class AppWrite(VfsCall call, IReadOnlyList<string> writes, IReadOn
                     var overwrite = AppArguments.Flag(arguments, "overwrite") ?? false;
                     var createDirectories = AppArguments.Flag(arguments, "createDirectories") ?? true;
                     return Tool([sourcePath, destinationPath], VfsMoveTool.Name, (registry, caller) =>
-                            new VfsMoveTool(registry).RunAsync(sourcePath, destinationPath, overwrite, createDirectories, caller, ct),
-                        at => MockedWrite.MoveAsync(at[0], sourcePath, destinationPath, ct));
+                        new VfsMoveTool(registry).RunAsync(sourcePath, destinationPath, overwrite, createDirectories, caller, ct));
                 }
             default:
                 {
                     var path = ActionPath(AppArguments.Required(arguments, AppReads.RunArguments.Path));
                     var args = AppArguments.Words(arguments, AppReads.RunArguments.Args);
-                    return new Planned([path],
-                        async () => await call.ActionAsync(path, args, ct) switch
-                        {
-                            BridgeAnswer<BridgeActionResult>.Ok { Value: var ran } => AppReadAnswer.Of(Ran(ran)),
-                            BridgeAnswer<BridgeActionResult>.Refused { Error: { } error } => AppReadAnswer.Refused(error),
-                            _ => throw new InvalidOperationException("A refused run carries its envelope.")
-                        },
-                        async () => !call.AdmitAction(path).TryGetValue(out var action, out var refused)
-                            ? AppReadAnswer.Refused(refused)
-                            : await MockedWrite.RunAsync(action, path, ct) is { } missing
-                                ? AppReadAnswer.Refused(missing)
-                                : AppReadAnswer.Of(Ran(new BridgeActionResult("", "", 0), mocked: true)));
+                    return new Planned([path], async () => await call.ActionAsync(path, args, ct) switch
+                    {
+                        BridgeAnswer<BridgeActionResult>.Ok { Value: var ran } => AppReadAnswer.Of(call.Answered(Ran(ran))),
+                        BridgeAnswer<BridgeActionResult>.Refused { Error: { } error } => AppReadAnswer.Refused(error),
+                        _ => throw new InvalidOperationException("A refused run carries its envelope.")
+                    });
                 }
         }
     }
 
-    // What an action printed and how it ended, as the bridge's route spells it; a check's run is one that
-    // printed nothing and ended well, said to be mocked.
-    private static JsonObject Ran(BridgeActionResult ran, bool mocked = false)
-    {
-        var answer = new JsonObject { ["stdout"] = ran.Stdout, ["stderr"] = ran.Stderr, ["exitCode"] = ran.ExitCode };
-        if (mocked)
-        {
-            answer["mocked"] = true;
-        }
-
-        return answer;
-    }
+    // What an action printed and how it ended, as the bridge's route spells it.
+    private static JsonObject Ran(BridgeActionResult ran) =>
+        new() { ["stdout"] = ran.Stdout, ["stderr"] = ran.Stderr, ["exitCode"] = ran.ExitCode };
 
     private Planned Tool(
-        IReadOnlyList<string> paths, string toolName, Func<IVirtualFileSystemRegistry, AIFunctionArguments, Task<JsonNode>> run,
-        Func<IReadOnlyList<FileSystemResolution>, Task<JsonNode>> mock) =>
-        new(paths,
-            async () => AppReadAnswer.Of(await call.ToolAsync(paths, toolName, run)),
-            async () => AppReadAnswer.Of(call.Admit(paths, toolName).TryGetValue(out var at, out var refused)
-                ? await mock(at)
-                : refused.ToNode()));
+        IReadOnlyList<string> paths, string toolName, Func<IVirtualFileSystemRegistry, AIFunctionArguments, Task<JsonNode>> run) =>
+        new(paths, async () => AppReadAnswer.Of(await call.ToolAsync(paths, toolName, run)));
 
-    // A write's paths, its tool's own call, and that call judged and made nowhere (a check's).
-    private sealed record Planned(IReadOnlyList<string> Paths, Func<Task<AppReadAnswer>> Run, Func<Task<AppReadAnswer>> Mock);
+    // A write's paths and its tool's own call on them.
+    private sealed record Planned(IReadOnlyList<string> Paths, Func<Task<AppReadAnswer>> Run);
 
     // A path as the patterns judge it: absolute, a mount and a name under it at least, no empty, `.` or
     // `..` segment — `**` and a mount point alone match anything after them, so a path that climbs would

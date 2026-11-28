@@ -6,6 +6,7 @@ using Domain.DTOs.Channel;
 using Domain.Exceptions;
 using Domain.Monitor;
 using Domain.Tools;
+using Domain.Tools.FileSystem;
 
 namespace Domain.Apps;
 
@@ -478,6 +479,36 @@ public sealed record AppAskWrite
     public IReadOnlyList<string>? Args { get; init; }
 
     public bool Mocked => true;
+
+    // A file tool call the ask made nowhere (MockedCall) as the write it would have been, read off the tool's own
+    // arguments; null for a tool that writes nothing (CheckTurnFileToolsTests holds every write tool to a reading).
+    public static AppAskWrite? Of(MockedCall call) => call.Tool switch
+    {
+        VfsTextCreateTool.Name => At(AppReads.Operations.Create, call, "filePath"),
+        VfsTextEditTool.Name => At(AppReads.Operations.Edit, call, "filePath"),
+        VfsRemoveTool.Name => At(AppReads.Operations.Remove, call, "path"),
+        VfsMoveTool.Name => At(AppReads.Operations.Move, call, "sourcePath") is { } move
+            ? move with { Destination = Text(call, "destinationPath") }
+            : null,
+        VfsCopyTool.Name => At(Copy, call, "sourcePath") is { } copy
+            ? copy with { Destination = Text(call, "destinationPath") }
+            : null,
+        VfsExecTool.Name => Text(call, "command") is { } command && BareAction.Parse(command) is { } action
+            ? new AppAskWrite
+            {
+                Operation = AppReads.Operations.Run,
+                Path = Text(call, "path") is { } cwd ? $"{cwd.TrimEnd('/')}/{action.Name}" : action.Name,
+                Args = action.Args
+            }
+            : null,
+        _ => null
+    };
+
+    private static AppAskWrite? At(string operation, MockedCall call, string pathArgument) =>
+        Text(call, pathArgument) is { } path ? new AppAskWrite { Operation = operation, Path = path } : null;
+
+    private static string? Text(MockedCall call, string name) =>
+        call.Arguments[name] is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
 }
 
 // An image as the page sent it: its name, and its bytes, whatever the page said they are.

@@ -39,8 +39,7 @@ public class TextCreateTool(string vaultPath, string[] allowedExtensions)
 
         if (!overwrite && File.Exists(fullPath))
         {
-            return FsError.AlreadyExists<FsCreateResult>(
-                $"File already exists: {filePath}. Use the edit tool to modify existing files.");
+            return FsError.AlreadyExists<FsCreateResult>(AlreadyExistsMessage(filePath));
         }
 
         var directory = Path.GetDirectoryName(fullPath);
@@ -64,6 +63,10 @@ public class TextCreateTool(string vaultPath, string[] allowedExtensions)
             Lines = content.Split('\n').Length
         });
     }
+
+    // A create that would overwrite without saying so, named once for every judge of one (a mocked create too).
+    public static string AlreadyExistsMessage(string filePath) =>
+        $"File already exists: {filePath}. Use the edit tool to modify existing files.";
 
     internal static string FormatFileSize(long bytes) => bytes switch
     {
