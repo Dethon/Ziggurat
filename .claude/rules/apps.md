@@ -14,8 +14,11 @@ paths:
   - "Infrastructure/Agents/AppReader.cs"
   - "Infrastructure/Agents/ReadRegistryCache.cs"
   - "Domain/Tools/FileSystem/Bridge/AppRead.cs"
+  - "Domain/Tools/FileSystem/Bridge/AppWrite.cs"
+  - "Domain/Tools/FileSystem/Bridge/AppArguments.cs"
   - "Tests/Integration/Fixtures/AppReadsAgent.cs"
   - "Tests/Integration/Agents/AppReadsApiTests.cs"
+  - "Tests/Integration/Agents/AppWritesApiTests.cs"
   - "Tests/Integration/Agents/ReadRegistryCacheTests.cs"
   - "Domain/Security/CheckCallVerifier.cs"
   - "Tests/Integration/McpServerTests/AppChecksTests.cs"
@@ -78,7 +81,8 @@ by the apps server (`McpServerApps`, container `mcp-apps`); its **app manifest**
   suffix), unique per author.
 - **Creating an app is writing `/<slug>/app.json`**, and `AppManifest.Parse` judges it whole **on every way
   in** (create, overwrite, edit applied in memory first); a blob write, copy or move onto it is refused, and
-  it goes only with its directory. `connect` entries are bare `https` origins.
+  it goes only with its directory. `connect` entries are bare `https` origins; `writes` entries
+  `AppManifest.IsWritePattern` (below).
 - Moving `/<slug>` to `/<new-slug>` renames the app; every other move stays within one app, and copies go
   only between the caller's own apps.
 - **Refused writes**: under `node_modules/` (hint: build in the sandbox, copy the output), any `.git`
@@ -162,7 +166,7 @@ An **app space** is a household space sharing a published app (`HouseholdSpace.A
 - **The approval holds** (`HouseholdSpace.Approved`, an `AppReach`: `reads`, `connect` and the servers its
   `asks` may use): while shared, the published origin grants **every viewer, its author too**, only the
   served manifest's reach `Within` it (`AppPages.ServedAsync` narrows once, for both policies, the reads and
-  an ask's servers); a read `Beyond` it is
+  an ask's servers; an approval names no writes yet, so a shared published origin writes nothing); a read `Beyond` it is
   `permission_denied` naming an owner's approval. No approval grants nothing. **Accounts never closes an
   author's own app**: spaces unreadable or refused open it under its whole manifest (their own data only).
 - **The listing** `GET /internal/published-apps` (`PublishedAppsListing`) and **a person's apps** `GET
@@ -262,13 +266,13 @@ Spec `.scratch/app-asks/spec.md`; wire `Domain/Apps/AppAsks`; the library's `app
 
 ## The app read API
 
-A built app reads the household as its viewer (wire in `Domain/Apps/AppReads`; the client library is
-`AppOriginFiles.Library`, whose refusal is `apps.ReadError` carrying the envelope).
+A built app reads and writes the household as its viewer (wire in `Domain/Apps/AppReads`; the client
+library is `AppOriginFiles.Library`, whose refusal is `apps.ReadError` carrying the envelope).
 
 - **`POST /_vfs/<operation>` on the origin** (`AppPages.ReadAsync`), one JSON object of the tool's arguments
   (≤ 64 KiB), **from a page of that origin alone** (the `Origin` authority is the Host: sibling apps are
-  same-site and carry this cookie). Settled as a page is, then forwarded (`AgentReads`) with **the reads of
-  the origin's own manifest** — the served commit's, so a tree edit widens nothing until published, and no
+  same-site and carry this cookie). Settled as a page is, then forwarded (`AgentReads`) with **the reads and
+  writes of the origin's own manifest** — the served commit's, so a tree edit widens nothing until published, and no
   more than approved while shared — the building agent from `app.meta.json`, and the session's assertion,
   renewed first if due. Answered `no-store`; an agent unreachable or not believing this server is a 503
   `transient_dependency`.
@@ -280,13 +284,30 @@ A built app reads the household as its viewer (wire in `Domain/Apps/AppReads`; t
   unreadable `transient_dependency`), the registry, and `AppRead`. 200 the tool's JSON or the bytes, 422 the
   envelope, 401 not believed — what `AgentReads` passes on.
 - **What is read** (`AppRead`): each operation the file tool's own call (`VfsCall.ToolAsync`), the blob the
-  bridge's byte read (`vfsBridge:maxFileBytes`). `permission_denied`: an operation outside
-  `AppReads.Operations` (nothing that writes is reachable), a mount point (resolved, else the first segment)
+  bridge's byte read (`vfsBridge:maxFileBytes`). `permission_denied`: an operation neither in
+  `AppReads.Operations.Reads` nor `.Writes` (`AppRefusals.NoOperation`), a mount point (resolved, else the first segment)
   not in `reads` — **checked per request**, since the cached registry is shared by every app of that agent
   and viewer — and a tool the agent is not offered or whose whitelist would ask (`ReadRegistry.Offered`,
   `Permission`). A malformed argument is `invalid_argument` (`ToolError.CodeFor`); a read mount missing
   while a household server is offline is `transient_dependency` naming it; an agent the household no longer
   has refuses every read.
+- **Writes** (spec `.scratch/app-writes/spec.md`): `AppManifest.Writes`, fs_glob patterns on virtual paths
+  (`IsWritePattern`: a slash and a mount's name written out — a slug, so no wildcard — never `/apps`, no
+  empty, `.` or `..` segment, no backslash, expandable braces), so an owner reads which mount an app writes
+  and an app never changes apps. The wire's operations are `AppReads.Operations.Reads` and `.Writes`
+  (`run`, `{ path, args }`, `AppReads.RunArguments`); `/_vfs/<write>` is settled and forwarded exactly as a
+  read, `AppReadScope.Writes` the origin's own manifest's (served commit's; the tree's on the preview).
+  `AppReader` hands a write to **`AppWrite`** over the same `VfsCall`, standing and registry reused:
+  `path` absolute, two segments at least, none empty, `.` or `..` (`**` and a bare mount would cover a
+  climb), the last a `BareAction.IsName`, and `args` strings, else `invalid_argument`; covered by a
+  pattern **as spelled** (`GlobRegex.CompileMatcher(…, ignoreCase: false)`: a grant names paths, a disk
+  is case-sensitive) or a bare mount point's subtree, else `permission_denied`; an unmounted mount while
+  a household server is offline `transient_dependency`; then **`VfsCall.ActionAsync`**: one bare action
+  of exactly those words (`BareAction.Render`) on the action's directory, gated on `exec` offered and
+  unasked, never a command line or a sandbox. 200 `{ stdout, stderr, exitCode }` — a failing action is
+  its own answer, not an envelope. **A check writes nothing** (`byCheck`, from the verified call token
+  alone): judged, then refused `permission_denied`. The library's `apps.run(path, args = [])` throws
+  `apps.ReadError` (with `operation`) and reports nothing to `/_errors`, whose `read` kind takes reads alone.
 - **The cache** (`ReadRegistryCache`): one registry per (household, agent, person), single-flight, leased
   per read; a stale one (`IsStaleAsync`) is rebuilt, one idle `appReads:registryIdle` let go, an evicted one
   disposed when its last lease ends, a failed build never kept.
@@ -307,7 +328,7 @@ A built app reads the household as its viewer (wire in `Domain/Apps/AppReads`; t
   clipped, capped); a viewport that saw exactly what an earlier one saw names it instead. The agent reads
   `report.json` for the rest, never to learn what failed.
 - **A refused read is not a failure**: a `/_vfs/*` read on the preview answered 422 (the tools' envelope)
-  is a `refusedReads` entry (operation, path, code, message), and Chromium's console line for that address
+  is a `refusedReads` entry (operation, path, code, message; a check's refused `run` lands here too), and Chromium's console line for that address
   is dropped, since the page may well have shown it as it should. Any other answer of 400 or worse there
   (no session, nobody answering) stays a failed request.
 - **Nor is a failed ask**: a `/_ask` on the preview answered 400 or worse **with the tools' envelope** (any

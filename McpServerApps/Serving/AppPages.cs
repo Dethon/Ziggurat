@@ -164,10 +164,11 @@ public sealed class AppPages(
         await AppAnswerAsync(context, policy, StatusCodes.Status200OK, type, bytes);
     }
 
-    // A page's read of the household (the client library's POST to /_vfs/<operation>): the viewer and the
-    // app settled as for a page — the one 404 for anyone who may not open it — then handed to the agent
-    // with the reads of the origin's own manifest (the served commit's, or the tree's on the preview) and
-    // the assertion the app session holds, renewed just now if it was due. Never kept by anyone between.
+    // A page's read or write of the household (the client library's POST to /_vfs/<operation>): the viewer
+    // and the app settled as for a page — the one 404 for anyone who may not open it — then handed to the
+    // agent with the reads and writes of the origin's own manifest (the served commit's, or the tree's on
+    // the preview) and the assertion the app session holds, renewed just now if it was due. What each
+    // operation may do is the agent's to judge. Never kept by anyone between.
     private async Task ReadAsync(HttpContext context, AppOrigin origin, string operation)
     {
         var ct = context.RequestAborted;
@@ -180,12 +181,15 @@ public sealed class AppPages(
         var settled = await SettleAsync(context.Request, origin, ct);
         if (settled is Settled.ViewerUnchecked or Settled.AccessUnchecked)
         {
+            var (who, nothing, again) = AppReads.Operations.Writes.Contains(operation)
+                ? ("writer", "nothing was written", "Write again in a moment.")
+                : ("reader", "nothing was read", "Read again in a moment.");
             await ReadAnswerAsync(context, AppContentPolicy.Closed, OriginAnswer.Envelope(
                 StatusCodes.Status503ServiceUnavailable, ToolError.TransientDependency(
                     settled is Settled.ViewerUnchecked
-                        ? "Who is reading could not be checked just now, so nothing was read."
-                        : "Whether this app is shared with the reader could not be checked just now, so nothing was read.",
-                    "Read again in a moment.")));
+                        ? $"Who the {who} is could not be checked just now, so {nothing}."
+                        : $"Whether this app is shared with the {who} could not be checked just now, so {nothing}.",
+                    again)));
             return;
         }
 
@@ -201,11 +205,14 @@ public sealed class AppPages(
         {
             await ReadAnswerAsync(context, policy, OriginAnswer.Envelope(StatusCodes.Status400BadRequest,
                 ToolError.Result(ToolError.Codes.InvalidArgument,
-                    $"A read's body is one JSON object of the tool's arguments, at most {MaxArgumentBytes} bytes.")));
+                    $"A read's or a write's body is one JSON object of its arguments, at most {MaxArgumentBytes} bytes.")));
             return;
         }
 
-        var scope = new AppReadScope { Id = app.Id, Agent = app.BuildingAgent, Reads = served.Manifest.Reads };
+        var scope = new AppReadScope
+        {
+            Id = app.Id, Agent = app.BuildingAgent, Reads = served.Manifest.Reads, Writes = served.Manifest.Writes
+        };
         await ReadAnswerAsync(context, policy, await reads.ReadAsync(operation, scope, arguments, session.Proof, ct));
     }
 
@@ -407,7 +414,8 @@ public sealed class AppPages(
         Uri.TryCreate(request.Headers.Origin.ToString(), UriKind.Absolute, out var origin)
         && string.Equals(origin.Authority, request.Host.Value, StringComparison.OrdinalIgnoreCase);
 
-    // A read's arguments are a path, a pattern or a statement: small. A body larger is never held.
+    // A read's arguments are a path, a pattern or a statement, a run's a path and its words: small. A body
+    // larger is never held.
     private const int MaxArgumentBytes = 64 * 1024;
 
     private static async Task<JsonObject?> ArgumentsAsync(HttpRequest request, CancellationToken ct)
@@ -537,10 +545,11 @@ public sealed class AppPages(
             : null;
     }
 
+    // An approval names no writes yet, so a shared app writes nothing.
     private static AppManifest Granted(AppManifest manifest, AppReach? approved)
     {
         var granted = AppReach.Of(manifest).Within(approved);
-        return manifest with { Reads = granted.Reads, Connect = granted.Connect, Asks = granted.Asks };
+        return manifest with { Reads = granted.Reads, Connect = granted.Connect, Asks = granted.Asks, Writes = [] };
     }
 
     // The path's segments, or null for one that tries to leave the root or reach git.

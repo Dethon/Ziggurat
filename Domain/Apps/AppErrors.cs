@@ -139,9 +139,9 @@ public sealed record AppErrorRead
 
     private IEnumerable<string> OwnProblems()
     {
-        if (!AppReads.Operations.All.Contains(Operation))
+        if (!AppReads.Operations.Reads.Contains(Operation))
         {
-            yield return $"read.operation is one of {string.Join(", ", AppReads.Operations.All)}.";
+            yield return $"read.operation is one of {string.Join(", ", AppReads.Operations.Reads)}.";
         }
 
         if (Path is { Length: 0 or > AppErrorReport.MaxRoute } || Path is { } path && path[0] != '/')

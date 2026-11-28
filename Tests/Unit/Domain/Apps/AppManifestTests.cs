@@ -19,7 +19,8 @@ public class AppManifestTests
                                    "icon": "/icons/glucose.svg",
                                    "instructions": "asks/instructions.md",
                                    "asks": ["vault", "sugary", "homeassistant"],
-                                   "model": "z-ai/glm-5.3-flash"
+                                   "model": "z-ai/glm-5.3-flash",
+                                   "writes": ["/ha/light.*/turn_*", "/timers", "/calendar/alarms/{create_event,delete_event}"]
                                  }
                                  """;
 
@@ -38,6 +39,7 @@ public class AppManifestTests
         manifest.Instructions.ShouldBe("asks/instructions.md");
         manifest.Asks.ShouldBe(["vault", "sugary", "homeassistant"]);
         manifest.Model.ShouldBe("z-ai/glm-5.3-flash");
+        manifest.Writes.ShouldBe(["/ha/light.*/turn_*", "/timers", "/calendar/alarms/{create_event,delete_event}"]);
     }
 
     [Fact]
@@ -54,6 +56,7 @@ public class AppManifestTests
         manifest.Instructions.ShouldBeNull();
         manifest.Asks.ShouldBeEmpty();
         manifest.Model.ShouldBeNull();
+        manifest.Writes.ShouldBeEmpty();
     }
 
     // A model is named as the agent's patchable models name it: a provider's id or a local box's, kept as
@@ -118,6 +121,23 @@ public class AppManifestTests
     [InlineData("""{"name":"A","accentColor":"#abc","description":"B","model":"z-ai/glm 5.3"}""", "model 'z-ai/glm 5.3'")]
     [InlineData("""{"name":"A","accentColor":"#abc","description":"B","model":""}""", "model ''")]
     [InlineData("""{"name":"A","accentColor":"#abc","description":"B","model":7}""", "model must be a string")]
+    // A write is a path pattern in the glob syntax: absolute, under a mount it names literally, never
+    // climbing, never the apps themselves.
+    [InlineData("""{"name":"A","accentColor":"#abc","description":"B","writes":["ha/light.kitchen/turn_on"]}""", "writes: 'ha/light.kitchen/turn_on'")]
+    [InlineData("""{"name":"A","accentColor":"#abc","description":"B","writes":["/*/turn_on"]}""", "writes: '/*/turn_on'")]
+    [InlineData("""{"name":"A","accentColor":"#abc","description":"B","writes":["/h?/turn_on"]}""", "writes: '/h?/turn_on'")]
+    [InlineData("""{"name":"A","accentColor":"#abc","description":"B","writes":["/{ha,timers}/x"]}""", "writes: '/{ha,timers}/x'")]
+    [InlineData("""{"name":"A","accentColor":"#abc","description":"B","writes":["/HA/light.kitchen/turn_on"]}""", "writes: '/HA/light.kitchen/turn_on'")]
+    [InlineData("""{"name":"A","accentColor":"#abc","description":"B","writes":["/ha/../vault/x"]}""", "writes: '/ha/../vault/x'")]
+    [InlineData("""{"name":"A","accentColor":"#abc","description":"B","writes":["/ha/./light.kitchen/turn_on"]}""", "writes: '/ha/./light.kitchen/turn_on'")]
+    [InlineData("""{"name":"A","accentColor":"#abc","description":"B","writes":["/ha//turn_on"]}""", "writes: '/ha//turn_on'")]
+    [InlineData("""{"name":"A","accentColor":"#abc","description":"B","writes":["/timers/"]}""", "writes: '/timers/'")]
+    [InlineData("""{"name":"A","accentColor":"#abc","description":"B","writes":["/ha\\light.kitchen"]}""", "writes: '/ha\\light.kitchen'")]
+    [InlineData("""{"name":"A","accentColor":"#abc","description":"B","writes":["/apps"]}""", "writes: '/apps'")]
+    [InlineData("""{"name":"A","accentColor":"#abc","description":"B","writes":["/apps/glucose/publish"]}""", "writes: '/apps/glucose/publish'")]
+    [InlineData("""{"name":"A","accentColor":"#abc","description":"B","writes":["/"]}""", "writes: '/'")]
+    [InlineData("""{"name":"A","accentColor":"#abc","description":"B","writes":["/timers","/timers"]}""", "writes: '/timers' is named twice")]
+    [InlineData("""{"name":"A","accentColor":"#abc","description":"B","writes":"/timers"}""", "writes must be a list of strings")]
     [InlineData("""{"name":"A","accentColor":"#abc","description":"B","colour":"#abc"}""", "colour")]
     [InlineData("""[1, 2]""", "a JSON object")]
     [InlineData("""{"name":""", "not JSON")]
@@ -132,6 +152,12 @@ public class AppManifestTests
     public void AModelOverItsLength_IsRefused() =>
         AppManifest.Parse($$"""{"name":"A","accentColor":"#abc","description":"B","model":"z-ai/{{new string('g', AppManifest.ModelLength)}}"}""")
             .ShouldBeOfType<AppManifestParse.Refused>().Problems.ShouldHaveSingleItem().ShouldContain("model");
+
+    // Brace groups multiply: a pattern past what the glob expands is refused in the rule's words, never thrown.
+    [Fact]
+    public void AWritePatternPastTheBraceExpansionsBound_IsRefused() =>
+        AppManifest.Parse($$"""{"name":"A","accentColor":"#abc","description":"B","writes":["/ha/{{string.Concat(Enumerable.Repeat("{a,b}", 10))}}"]}""")
+            .ShouldBeOfType<AppManifestParse.Refused>().Problems.ShouldHaveSingleItem().ShouldContain("writes:");
 
     [Fact]
     public void EveryBrokenRule_IsNamed_NotOnlyTheFirst()

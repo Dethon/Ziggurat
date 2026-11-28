@@ -1,0 +1,143 @@
+using System.Net;
+using System.Text.Json.Nodes;
+using Domain.Apps;
+using Domain.DTOs;
+using Domain.Security;
+using Domain.Tools;
+using Shouldly;
+using Tests.Integration.Fixtures;
+
+namespace Tests.Integration.McpServerTests;
+
+// A built app's page writes the household at /_vfs/<write> on its own origin, settled exactly as a read
+// is: the viewer by the app session, the app by the Host, then forwarded to the agent's real route with
+// the origin's own manifest's writes beside its reads — here a run, over a home in process.
+public sealed class AppsWritesTests : IAsyncLifetime
+{
+    private const string Lights = """
+                                  {"name":"Lights","accentColor":"#e9601f","description":"The kitchen's lights.",
+                                   "writes":["/ha/light.*/turn_*"]}
+                                  """;
+
+    private static readonly JsonObject _turnOn = Run("/ha/light.kitchen/turn_on");
+
+    private HomeActionsServer _ha = null!;
+    private AppReadsAgent _agent = null!;
+    private AppsServer _apps = null!;
+    private string _id = null!;
+
+    public async Task InitializeAsync()
+    {
+        _ha = await HomeActionsServer.StartAsync();
+        var households = new AgentHouseholds();
+        households.Add(AppsServer.Her.TenantId, new AgentDefinition
+        {
+            Id = "jonas", Name = "Jonas", Model = "m", McpServerEndpoints = [_ha.Endpoint], EnabledFeatures = ["filesystem"],
+            WhitelistPatterns = ["domain__filesystem__*"]
+        });
+        _agent = await AppReadsAgent.StartAsync(households);
+        _apps = await AppsServer.StartAsync(settings => settings with { AgentUrl = _agent.Address });
+        _id = AppsServer.IdIn(await _apps.AppAsync(AppsServer.Her, "lights"));
+        await _apps.CreateAsync(AppsServer.Her, "/lights/app.json", Lights, overwrite: true);
+        await _apps.CreateAsync(AppsServer.Her, "/lights/index.html", "<h1>Lights</h1>");
+        await _apps.ExecAsync(AppsServer.Her, "/lights", "./publish");
+    }
+
+    public async Task DisposeAsync()
+    {
+        await _apps.DisposeAsync();
+        await _agent.DisposeAsync();
+        await _ha.DisposeAsync();
+    }
+
+    // The author's own app, not shared, writes under its whole manifest: the action runs as her, on the
+    // apps channel, and the page reads what it printed and how it ended.
+    [Fact]
+    public async Task ARunOnTheAppsOrigin_RunsAsTheViewer_AndAnswersWhatTheActionDid()
+    {
+        var host = _apps.Published("lights", _id);
+
+        using var run = await _apps.ReadAsync(host, AppReads.Operations.Run, _turnOn, _apps.SessionFor(AppsServer.Her, host));
+
+        var body = JsonNode.Parse(await run.Content.ReadAsStringAsync())!;
+        run.StatusCode.ShouldBe(HttpStatusCode.OK, body.ToJsonString());
+        body["exitCode"]!.GetValue<int>().ShouldBe(0);
+        body["stdout"]!.GetValue<string>().ShouldBe("light.kitchen: turn_on\n");
+        run.Headers.CacheControl!.NoStore.ShouldBeTrue();
+        _ha.Ran.ShouldBe([$"{AppsServer.Her.UserId} on {AppChannels.Apps}: light.kitchen ./turn_on"]);
+    }
+
+    // The app writes what the origin's own manifest says: the published origin its served commit's, so a
+    // manifest being rewritten in the tree widens nothing until it is published; the preview the tree's.
+    [Fact]
+    public async Task TheWritesForwarded_AreTheOriginsOwnManifests()
+    {
+        await _apps.CreateAsync(AppsServer.Her, "/lights/app.json", Lights.Replace("/ha/light.*/turn_*", "/ha/lock.*/unlock"),
+            overwrite: true);
+        var published = _apps.Published("lights", _id);
+        var preview = _apps.Preview("lights", _id);
+        var unlock = Run("/ha/lock.front/unlock");
+
+        using var servedLight = await _apps.ReadAsync(published, AppReads.Operations.Run, _turnOn, _apps.SessionFor(AppsServer.Her, published));
+        using var servedLock = await _apps.ReadAsync(published, AppReads.Operations.Run, unlock, _apps.SessionFor(AppsServer.Her, published));
+        using var treeLight = await _apps.ReadAsync(preview, AppReads.Operations.Run, _turnOn, _apps.SessionFor(AppsServer.Her, preview));
+        using var treeLock = await _apps.ReadAsync(preview, AppReads.Operations.Run, unlock, _apps.SessionFor(AppsServer.Her, preview));
+
+        servedLight.StatusCode.ShouldBe(HttpStatusCode.OK);
+        treeLock.StatusCode.ShouldBe(HttpStatusCode.OK);
+        await RefusedAsync(servedLock, "/ha/lock.front/unlock");
+        await RefusedAsync(treeLight, "/ha/light.kitchen/turn_on");
+        _ha.Ran.Count.ShouldBe(2);
+    }
+
+    // No approval names writes, so while the household shares an app it writes nothing, for every viewer
+    // of its published origin, its author too; its preview, its author's alone, still writes.
+    [Fact]
+    public async Task ASharedApp_WritesNothingOnItsPublishedOrigin()
+    {
+        var host = _apps.Published("lights", _id);
+        var preview = _apps.Preview("lights", _id);
+        _apps.Spaces.Share(AppsServer.Her.TenantId, _id, approved: new AppReach { Reads = ["/ha"] });
+
+        using var his = await _apps.ReadAsync(host, AppReads.Operations.Run, _turnOn, _apps.SessionFor(AppsServer.Him, host));
+        using var hers = await _apps.ReadAsync(host, AppReads.Operations.Run, _turnOn, _apps.SessionFor(AppsServer.Her, host));
+        using var tree = await _apps.ReadAsync(preview, AppReads.Operations.Run, _turnOn, _apps.SessionFor(AppsServer.Her, preview));
+
+        await RefusedAsync(his, "no writes");
+        await RefusedAsync(hers, "no writes");
+        tree.StatusCode.ShouldBe(HttpStatusCode.OK);
+        _ha.Ran.ShouldHaveSingleItem();
+    }
+
+    // Nobody signed in, a signed-in person who may not open the app, and another origin's page are each
+    // answered the one 404 a page gets, byte for byte: nothing is forwarded, and nothing runs.
+    [Fact]
+    public async Task ARunByNobodyByAStrangerOrFromAnotherOrigin_IsTheOne404()
+    {
+        var host = _apps.Published("lights", _id);
+        var page = await _apps.GetAsync(host, "/missing.css", _apps.SessionFor(AppsServer.Him, host));
+
+        using var signedOut = await _apps.ReadAsync(host, AppReads.Operations.Run, _turnOn, session: null);
+        using var stranger = await _apps.ReadAsync(host, AppReads.Operations.Run, _turnOn, _apps.SessionFor(AppsServer.Him, host));
+        using var foreign = await _apps.ReadAsync(host, AppReads.Operations.Run, _turnOn, _apps.SessionFor(AppsServer.Her, host),
+            origin: $"https://other-abc123.{AppsServer.AppsDomain}");
+
+        foreach (var answer in new[] { signedOut, stranger, foreign })
+        {
+            answer.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+            (await answer.Content.ReadAsStringAsync()).ShouldBe(await page.Content.ReadAsStringAsync());
+        }
+
+        _ha.Ran.ShouldBeEmpty();
+    }
+
+    private static JsonObject Run(string path) => new() { ["path"] = path, ["args"] = new JsonArray() };
+
+    private static async Task RefusedAsync(HttpResponseMessage response, string named)
+    {
+        response.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        var envelope = JsonNode.Parse(await response.Content.ReadAsStringAsync())!;
+        envelope["errorCode"]!.GetValue<string>().ShouldBe(ToolError.Codes.PermissionDenied);
+        envelope["message"]!.GetValue<string>().ShouldContain(named);
+    }
+}

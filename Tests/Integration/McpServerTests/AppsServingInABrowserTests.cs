@@ -136,6 +136,62 @@ public class AppsServingInABrowserTests
         violations.ShouldBeEmpty();
     }
 
+    // A published app runs an action file through the client library, from the module and the classic script
+    // alike: the action's words go as they are, the page reads what the action printed and how it ended, and a
+    // run its writes do not cover is a ReadError carrying the tools' envelope, the operation and the path.
+    [Fact]
+    public async Task APublishedApp_RunsAnActionThroughTheClientLibrary_AndShowsWhatItDid()
+    {
+        await using var ha = await HomeActionsServer.StartAsync();
+        var households = new AgentHouseholds();
+        households.Add(AppsServer.Her.TenantId, new global::Domain.DTOs.AgentDefinition
+        {
+            Id = "jonas", Name = "Jonas", Model = "m", McpServerEndpoints = [ha.Endpoint], EnabledFeatures = ["filesystem"],
+            WhitelistPatterns = ["domain__filesystem__*"]
+        });
+        await using var agent = await AppReadsAgent.StartAsync(households);
+        await using var server = await AppsServer.StartAsync(s => s with { AppsDomain = LocalAppsDomain, AgentUrl = agent.Address });
+        var id = AppsServer.IdIn(await server.AppAsync(AppsServer.Her, "lights"));
+        await server.CreateAsync(AppsServer.Her, "/lights/app.json",
+            """{"name":"Lights","accentColor":"#e9601f","description":"The kitchen's lights.","writes":["/ha/light.*/turn_*"]}""",
+            overwrite: true);
+        await server.CreateAsync(AppsServer.Her, "/lights/index.html",
+            """<!doctype html><html><head><script type="module" src="/main.js"></script></head><body><p id="on"></p><p id="off"></p><p id="refused"></p></body></html>""");
+        await server.CreateAsync(AppsServer.Her, "/lights/main.js",
+            """
+            import { run } from '/_app/apps.mjs';
+            const on = await run('/ha/light.kitchen/turn_on', ['brightness=50']);
+            document.getElementById('on').textContent = `${on.exitCode} ${on.stdout.trim()}`;
+            const off = await globalThis.apps.run('/ha/light.kitchen/turn_off');
+            document.getElementById('off').textContent = `${off.exitCode}`;
+            try {
+              await run('/ha/lock.front/unlock');
+            } catch (error) {
+              document.getElementById('refused').textContent =
+                `${error instanceof globalThis.apps.ReadError} ${error.errorCode} ${error.operation} ${error.path}`;
+            }
+            """);
+        await server.ExecAsync(AppsServer.Her, "/lights", "./publish");
+        var host = server.Published("lights", id);
+        var origin = $"http://{host}:{server.Settings.Listeners.Pages}";
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await LaunchAsync(playwright);
+        var page = await (await browser.NewContextAsync()).NewPageAsync();
+        await SetAppCookieAsync(page, origin, server.SessionFor(AppsServer.Her, host));
+        var violations = await ViolationsAsync(page);
+
+        await page.GotoAsync(origin + "/");
+
+        await Assertions.Expect(page.Locator("#on")).ToHaveTextAsync("0 light.kitchen: turn_on");
+        await Assertions.Expect(page.Locator("#off")).ToHaveTextAsync("0");
+        await Assertions.Expect(page.Locator("#refused")).ToHaveTextAsync("true permission_denied run /ha/lock.front/unlock");
+        ha.Ran.ShouldBe([
+            $"{AppsServer.Her.UserId} on apps: light.kitchen ./turn_on brightness=50",
+            $"{AppsServer.Her.UserId} on apps: light.kitchen ./turn_off"
+        ]);
+        violations.ShouldBeEmpty();
+    }
+
     // A published app asks its assistant through the client library, from the module and the classic
     // script alike: the answer's text and conversation, a follow-up on it with a schema and an image from the
     // page answered with the reply's JSON, a refusal handed to the app as an AskError carrying the tools'

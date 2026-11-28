@@ -1,4 +1,4 @@
-# apps — description 96 / 110 tokens, body 2596 / 2600 tokens, served by mcp-apps
+# apps — description 96 / 110 tokens, body 2729 / 2730 tokens, served by mcp-apps
 
 ================================================================================================
 
@@ -7,7 +7,7 @@ name: apps
 description: Built apps under `/apps` — a page or home-screen app showing the household's data ("an app with my glucose today and what I ate"): making one, changing, checking, publishing, rolling back, renaming or deleting it, or finding why it broke. The app.json manifest, the client library, static and npm builds, pinned CDN code, ./check, ./publish, ./history, ./rollback and the errors file.
 ---
 
-A built app is static files in a git repository at `/apps/<slug>/`, served on an origin of its own. It reads the household as **whoever is viewing it**, never as you, and writes nothing but through its asks' tools.
+A built app is static files in a git repository at `/apps/<slug>/`, served on an origin of its own. It reads and writes the household as **whoever is viewing it**, never as you.
 
 ### Making one
 
@@ -51,6 +51,10 @@ Every page has `apps` as a global (an unbundled module may `import apps from '/_
 - `apps.glob(basePath, pattern)` → `{entries, truncated}`; `apps.info(path)`; `apps.search(query, {directoryPath})` → `{results, totalMatches}`.
 
 A refused read throws `apps.ReadError`, carrying `errorCode`, `message`, `hint` and `path`. Show it in the page as a sentence: `permission_denied` is a read this viewer or this app is not granted, `transient_dependency` a household server offline, `authentication` a lost sign-in (reloading signs in again). Only reads you would make unasked are served; one needing approval is always refused.
+
+### Writing the household
+
+`"writes": ["/ha/light.*/turn_*", "/timers"]` in app.json names the paths the page may change, as glob patterns: a slash and a mount's name written out first, never `/apps`; a mount alone covers everything under it. `apps.run(path, args)` runs the action file at `path` as the viewer, `args` its words as a list of strings, never a command line → `{stdout, stderr, exitCode}`. A refusal throws `apps.ReadError`, as a read's; one you would need approval for is always refused. A shared app writes nothing yet, and a check's runs are refused.
 
 ### Asking the assistant
 

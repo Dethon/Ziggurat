@@ -2,14 +2,15 @@ using System.Text.Json.Nodes;
 
 namespace Domain.Apps;
 
-// The app read API's wire, spelled once for its three ends: the client library a built app's page
-// calls (OriginPath on the app's own origin), the apps server that answers it there and forwards it,
-// and the agent route that reads (AgentPath, on the deployment's network alone: the proxy routes
-// nothing under /internal). An operation is the last path segment; its arguments are the file tool's
-// own, by the names the tool takes them.
+// The app read API's wire, and its writes', spelled once for its three ends: the client library a built
+// app's page calls (OriginPath on the app's own origin), the apps server that answers it there and
+// forwards it, and the agent route that reads and writes (AgentPath, on the deployment's network alone:
+// the proxy routes nothing under /internal). An operation is the last path segment; its arguments are the
+// file tool's own, by the names the tool takes them, but a run's, which no tool takes (RunArguments).
 //
-// What the apps server sends the agent: the app (its id, building agent and `reads`), believed on the
-// apps server's own credential, and the viewer's current `apps` assertion, which alone says who reads.
+// What the apps server sends the agent: the app (its id, building agent, `reads` and `writes`), believed
+// on the apps server's own credential, and the viewer's current `apps` assertion, which alone says who
+// reads or writes.
 public static class AppReads
 {
     public const string AgentPath = "/internal/app-reads";
@@ -21,7 +22,8 @@ public static class AppReads
 
     public static string AgentRoute(string operation) => $"{AgentPath}/{operation}";
 
-    // Every operation is a read; nothing reachable here changes anything.
+    // Each operation is a read, which changes nothing, or a write, which only a path the app's writes
+    // cover may have; nothing else is reachable here.
     public static class Operations
     {
         public const string Read = "read";
@@ -33,7 +35,20 @@ public static class AppReads
         // The file's bytes, whole, up to the bridge's ceiling: an image, a table's Parquet file.
         public const string Blob = "blob";
 
-        public static readonly IReadOnlyList<string> All = [Read, Glob, Info, Search, Query, Blob];
+        // One action file run, `{ path, args }` (RunArguments).
+        public const string Run = "run";
+
+        public static readonly IReadOnlyList<string> Reads = [Read, Glob, Info, Search, Query, Blob];
+
+        public static readonly IReadOnlyList<string> Writes = [Run];
+    }
+
+    // A run's arguments: the action file's virtual path and its words, each one word whatever it holds,
+    // rendered for the mount as one bare action and never read as a command line.
+    public static class RunArguments
+    {
+        public const string Path = "path";
+        public const string Args = "args";
     }
 }
 
@@ -54,4 +69,7 @@ public sealed record AppReadScope
 
     // The manifest's mount points (`/sugary`), of the origin the page is on.
     public IReadOnlyList<string> Reads { get; init; } = [];
+
+    // The manifest's write patterns (`/ha/light.*/turn_*`), of the origin the page is on.
+    public IReadOnlyList<string> Writes { get; init; } = [];
 }

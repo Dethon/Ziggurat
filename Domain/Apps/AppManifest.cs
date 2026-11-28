@@ -2,11 +2,12 @@ using System.Text.Json;
 using Domain.DTOs;
 using Domain.DTOs.Tunnel;
 using Domain.DTOs.WebChat;
+using Domain.Tools.FileSystem;
 
 namespace Domain.Apps;
 
 // A built app's app.json: what it is called and coloured, which directory of its repository is
-// served, which mount points it may read and which outside origins it may fetch. Judged whole before
+// served, which mount points it may read, which paths it may write and which outside origins it may fetch. Judged whole before
 // anything is stored, every broken rule named in its own words, so the agent fixes them in one go
 // and a manifest is never kept half-valid.
 public sealed record AppManifest
@@ -55,9 +56,14 @@ public sealed record AppManifest
     // not one it may be patched to, as it does any patch. None, and asks run on the agent's own.
     public string? Model { get; init; }
 
+    // The paths the app may change, as fs_glob patterns on virtual paths (/ha/light.*/turn_*): a pattern
+    // naming a mount point alone (/timers) covers everything under it. Checked for shape alone, as reads
+    // are (IsWritePattern); what a write may do at a path it covers is the building agent's to say.
+    public IReadOnlyList<string> Writes { get; init; } = [];
+
     // Every field app.json takes; any other is refused.
     public static readonly IReadOnlyList<string> Fields =
-        ["name", "shortName", "accentColor", "description", "root", "reads", "connect", "icon", "instructions", "asks", "model"];
+        ["name", "shortName", "accentColor", "description", "root", "reads", "connect", "icon", "instructions", "asks", "model", "writes"];
 
     public static AppManifestParse Parse(string json)
     {
@@ -95,6 +101,7 @@ public sealed record AppManifest
             var instructions = Text(root, "instructions", problems);
             var asks = Texts(root, "asks", problems);
             var model = Text(root, "model", problems);
+            var writes = Texts(root, "writes", problems);
 
             if (string.IsNullOrWhiteSpace(name) || name.Length > NameLength)
             {
@@ -153,6 +160,10 @@ public sealed record AppManifest
                              + $"a vendor, a slash and a name, no spaces, at most {ModelLength} characters.");
             }
 
+            problems.AddRange(writes.Where(w => !IsWritePattern(w))
+                .Select(w => $"writes: '{w}' is no write pattern: {WritePatternRule}"));
+            problems.AddRange(Twice(writes).Select(w => $"writes: '{w}' is named twice."));
+
             return problems.Count > 0
                 ? new AppManifestParse.Refused(problems)
                 : new AppManifestParse.Valid(new AppManifest
@@ -167,13 +178,49 @@ public sealed record AppManifest
                     Icon = icon,
                     Instructions = instructions,
                     Asks = asks,
-                    Model = model
+                    Model = model,
+                    Writes = writes
                 });
         }
     }
 
     // A mount point as the agent's tree names one: a slash and a mount's name.
     public static bool IsMountPoint(string value) => value.StartsWith('/') && Slugs.IsValid(value[1..]);
+
+    // A write pattern's rule, in the words a refusal of one and an approval's problems give it.
+    public const string WritePatternRule =
+        "an fs_glob pattern on virtual paths, such as /ha/light.*/turn_on or /timers, starting with / and a mount's name "
+        + "written out (no wildcard in it), never /apps, with no empty, . or .. segment and no backslash.";
+
+    // A grant names its mount literally, so an owner reads which mount an app writes, and never /apps, so
+    // an app never publishes, rolls back or edits apps. Nothing climbs or doubles a slash, so a pattern means
+    // the paths it spells; and the glob must expand (GlobBraceExpander's bound).
+    public static bool IsWritePattern(string pattern)
+    {
+        if (!pattern.StartsWith('/') || pattern.Contains('\\') || pattern.Any(char.IsControl))
+        {
+            return false;
+        }
+
+        var segments = pattern[1..].Split('/');
+        if (!Slugs.IsValid(segments[0]) || segments[0] == AppsMount || segments.Any(s => s is "" or "." or ".."))
+        {
+            return false;
+        }
+
+        try
+        {
+            GlobBraceExpander.Expand(pattern);
+            return true;
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+    }
+
+    // The apps server's own mount: what an app is built on, never what it writes.
+    private const string AppsMount = "apps";
 
     public static bool IsBareHttpsOrigin(string value) =>
         Uri.TryCreate(value, UriKind.Absolute, out var uri)

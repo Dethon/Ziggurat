@@ -25,13 +25,15 @@ public static class GlobRegex
         Hint = "Simplify the pattern — fewer wildcards, or a narrower basePath."
     };
 
-    public static Func<string, bool> CompileMatcher(string pattern)
+    // `ignoreCase: false` for a pattern that grants (a built app's writes): a grant covers the paths it
+    // spells, and a case-sensitive mount holds another directory under another case.
+    public static Func<string, bool> CompileMatcher(string pattern, bool ignoreCase = true)
     {
-        var regexes = GlobBraceExpander.Expand(pattern).Select(Compile).ToList();
+        var regexes = GlobBraceExpander.Expand(pattern).Select(glob => Compile(glob, ignoreCase)).ToList();
         return path => regexes.Any(r => r.IsMatch(path));
     }
 
-    private static Regex Compile(string glob)
+    private static Regex Compile(string glob, bool ignoreCase)
     {
         var sb = new StringBuilder("^");
         for (var i = 0; i < glob.Length; i++)
@@ -69,7 +71,7 @@ public static class GlobRegex
         // Case is ignored because the disk roots' batch matcher always ignored it, and that is what
         // makes `**/*.jpg` find a camera's `.JPG`. The virtual mounts generate their own names, so
         // adopting the disk rule widens nothing there.
-        return new Regex(sb.ToString(), RegexOptions.IgnoreCase, _matchTimeout);
+        return new Regex(sb.ToString(), ignoreCase ? RegexOptions.IgnoreCase : RegexOptions.None, _matchTimeout);
     }
 
     // Every mount answers a pathological pattern with the same envelope, so the catch that turns

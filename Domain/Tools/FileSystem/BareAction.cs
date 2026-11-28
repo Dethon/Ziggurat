@@ -36,7 +36,8 @@ public sealed record BareAction(string Name, IReadOnlyList<string> Args)
             ? word
             : $"'{word.Replace("'", "'\\''")}'";
 
-    private static bool IsName(string name) =>
+    // An action's name as the line names it: nothing a tokenizer could read as more than one word.
+    public static bool IsName(string name) =>
         name is not ("" or "." or "..")
         && name.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-' or '.' or '+');
 

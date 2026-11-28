@@ -252,12 +252,12 @@ public sealed class AppReadsApiTests
 
         await JsonAsync(agent.ReadAsync(AppReads.Operations.Read, app, read, her));
         households.Add(SugaryServer.Her.TenantId, Jonas(notes.Endpoint) with { Id = "nabu", Name = "Nabu" });
-        foreach (var operation in AppReads.Operations.All)
+        foreach (var operation in AppReads.Operations.Reads.Concat(AppReads.Operations.Writes))
         {
             await RefusedAsync(agent.ReadAsync(operation, app, new JsonObject
             {
                 ["path"] = "/notes", ["filePath"] = "/notes/a.md", ["basePath"] = "/notes", ["pattern"] = "*", ["query"] = "x",
-                ["sql"] = "select 1"
+                ["sql"] = "select 1", ["args"] = new JsonArray()
             }, her), ToolError.Codes.PermissionDenied, "jonas");
         }
 

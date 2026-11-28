@@ -19,7 +19,9 @@ description-budget: 110
 # 2,524 on 2026-11-26). 2600 since a check's page was learned by trial over a build's rounds (a fresh
 # browser per viewport, assertions sharing one page, a reload ending one), assertion files were moved out
 # of checks/ to run one, and the page an assertion drove to was never seen (measured 2,596 on 2026-11-27).
-body-budget: 2600
+# 2730 since an app writes: the manifest's writes, its pattern rule and apps.run, which no other text
+# teaches (measured 2,729 on 2026-11-28).
+body-budget: 2730
 served-by: mcp-apps
 claims:
 # The trigger claim: a request of this kind loads the skill. No scenario cites it yet: the eval stack
@@ -27,7 +29,7 @@ claims:
 - apps.loads-for-an-app-request: A request to build, change, check, publish, roll back, rename, delete or debug a built app loads the apps skill before /apps is touched.
 ---
 
-A built app is static files in a git repository at `/apps/<slug>/`, served on an origin of its own. It reads the household as **whoever is viewing it**, never as you, and writes nothing but through its asks' tools.
+A built app is static files in a git repository at `/apps/<slug>/`, served on an origin of its own. It reads and writes the household as **whoever is viewing it**, never as you.
 
 ### Making one
 
@@ -71,6 +73,10 @@ Every page has `apps` as a global (an unbundled module may `import apps from '/_
 - `apps.glob(basePath, pattern)` → `{entries, truncated}`; `apps.info(path)`; `apps.search(query, {directoryPath})` → `{results, totalMatches}`.
 
 A refused read throws `apps.ReadError`, carrying `errorCode`, `message`, `hint` and `path`. Show it in the page as a sentence: `permission_denied` is a read this viewer or this app is not granted, `transient_dependency` a household server offline, `authentication` a lost sign-in (reloading signs in again). Only reads you would make unasked are served; one needing approval is always refused.
+
+### Writing the household
+
+`"writes": ["/ha/light.*/turn_*", "/timers"]` in app.json names the paths the page may change, as glob patterns: a slash and a mount's name written out first, never `/apps`; a mount alone covers everything under it. `apps.run(path, args)` runs the action file at `path` as the viewer, `args` its words as a list of strings, never a command line → `{stdout, stderr, exitCode}`. A refusal throws `apps.ReadError`, as a read's; one you would need approval for is always refused. A shared app writes nothing yet, and a check's runs are refused.
 
 ### Asking the assistant
 

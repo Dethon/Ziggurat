@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
@@ -6,6 +7,7 @@ using Domain.Apps;
 using Domain.Contracts;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
+using Domain.DTOs.FileSystem;
 using Domain.DTOs.Household;
 using Domain.Security;
 using Domain.Tools.Config;
@@ -166,6 +168,77 @@ public sealed class TextFileServer : IAsyncDisposable
     private sealed record TextServerSettings : IMcpHostSettings
     {
         public McpGateSettings Mcp => McpTestSecret.Gate;
+    }
+}
+
+// A household's home, published as `/ha` by a server of its own: each entity's actions `turn_on`, `turn_off`,
+// `lock` and `unlock`, each run remembered with who ran it, on which channel, where and with which words.
+// Anything else is no action of the entity's (exit 127), as a mount's closed catalog answers one.
+public sealed class HomeActionsServer : IAsyncDisposable
+{
+    private readonly RunningServer _server;
+    private readonly ConcurrentQueue<string> _ran;
+
+    private HomeActionsServer(RunningServer server, ConcurrentQueue<string> ran)
+    {
+        _server = server;
+        _ran = ran;
+    }
+
+    public string Endpoint => _server.Endpoint;
+
+    // `<person> on <channel>: <entity> <command line>`, in the order they ran.
+    public IReadOnlyList<string> Ran => [.. _ran];
+
+    public static async Task<HomeActionsServer> StartAsync()
+    {
+        var ran = new ConcurrentQueue<string>();
+        var server = await InMemoryMcpServer.StartAsync(services => services
+            .AddSingleton(new HomeMount(ran))
+            .AddToolServer(new HomeServerSettings())
+            .AddFileSystemTools<HomeMount>()
+            .AddFileSystemResource<HomeMount>());
+        return new HomeActionsServer(server, ran);
+    }
+
+    public ValueTask DisposeAsync() => _server.DisposeAsync();
+
+    private sealed record HomeServerSettings : IMcpHostSettings
+    {
+        public McpGateSettings Mcp => McpTestSecret.Gate;
+    }
+
+    private sealed class HomeMount(ConcurrentQueue<string> ran, FileSystemCaller? caller = null) : FileSystemBackendBase
+    {
+        private static readonly string[] _catalog = ["turn_on", "turn_off", "lock", "unlock"];
+
+        public override string FilesystemName => "ha";
+
+        public override string DescribeMount => "The home's entities.";
+
+        public override FileSystemBackendBase For(FileSystemCaller caller) => new HomeMount(ran, caller);
+
+        public override Task<FsResult<FsExecResult>> ExecAsync(string path, string command, int? timeoutSeconds, CancellationToken ct)
+        {
+            var action = WithoutDotSlash(command.Split(' ')[0]);
+            var known = _catalog.Contains(action);
+            if (known)
+            {
+                var identity = caller?.Conversation?.Identity;
+                ran.Enqueue($"{identity?.Subject} on {identity?.ChannelId}: {path} {command}");
+            }
+
+            return Task.FromResult<FsResult<FsExecResult>>(new FsResult<FsExecResult>.Ok(new FsExecResult
+            {
+                Stdout = known ? $"{path}: {action}\n" : "",
+                Stderr = known ? "" : $"{action}: no such action on {path}\n",
+                ExitCode = known ? 0 : 127,
+                Truncated = false,
+                TimedOut = false,
+                DurationMs = 1,
+                Cwd = path
+            }));
+        }
     }
 }
 

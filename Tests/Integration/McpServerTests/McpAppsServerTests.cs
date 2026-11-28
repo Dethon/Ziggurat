@@ -91,6 +91,33 @@ public class McpAppsServerTests
         (await server.ReadAsync(AppsServer.Her, "/glucose/app.json")).ShouldContain("\"/sugary\"");
     }
 
+    // A write pattern is judged as every field is, on each way in: a create, an overwrite and an edit naming
+    // the apps themselves are each refused in the rule's words, and the kept manifest writes nothing.
+    [Fact]
+    public async Task AWritePatternUnderApps_IsRefusedOnEveryWayIn()
+    {
+        await using var server = await AppsServer.StartAsync();
+        const string writingApps =
+            """{"name":"Glucose","accentColor":"#e9601f","description":"Mine.","writes":["/apps/glucose/publish"]}""";
+
+        var created = await server.CreateAsync(AppsServer.Her, "/glucose/app.json", writingApps);
+        await server.AppAsync(AppsServer.Her, "glucose");
+        var overwritten = await server.CreateAsync(AppsServer.Her, "/glucose/app.json", writingApps, overwrite: true);
+        var edited = await server.CallAsync("fs_edit", new Dictionary<string, object?>
+        {
+            ["path"] = "/glucose/app.json",
+            ["edits"] = new[] { new { oldString = "\"reads\":", newString = "\"writes\":[\"/apps\"],\"reads\":" } }
+        }, AppsServer.TurnOf(AppsServer.Her));
+
+        foreach (var refused in new[] { created, overwritten, edited })
+        {
+            refused["errorCode"]!.GetValue<string>().ShouldBe(ToolError.Codes.InvalidArgument, refused.ToJsonString());
+            refused["message"]!.GetValue<string>().ShouldContain("is no write pattern");
+        }
+
+        (await server.ReadAsync(AppsServer.Her, "/glucose/app.json")).ShouldNotContain("writes");
+    }
+
     // A person's registered agent resolves for its owner alone, so nobody else could read through an
     // app it built: only the household's own agents make one.
     [Fact]
