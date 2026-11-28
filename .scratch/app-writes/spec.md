@@ -168,7 +168,9 @@ action-file runs. Outside a check, the author's own preview writes for real.
     there yet;
   - `edit`: the file is read and the edits applied in memory, so an old text that does not match is
     refused as the edit tool refuses it;
-  - `remove`: something is there; `move`: the source is there and both ends resolve;
+  - `remove`: something is there; `move`: as the real move is — within one mount the mount's own move (the
+    source is there), across two the transfer's (the source may leave its mount, nothing is at the
+    destination unless it overwrites, the source is there to remove);
   - `run`: an action file is at the path.
   It does not judge what only the mount can read: a file's content (a `schedule.json`'s fields) or an
   action's words. The report shows both so the agent can read them.

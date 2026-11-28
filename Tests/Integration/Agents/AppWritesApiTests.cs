@@ -486,6 +486,30 @@ public sealed class AppWritesApiTests
         ha.Ran.ShouldBeEmpty();
     }
 
+    // A check's move across two mounts is judged as the real move across them is — the transfer's, never the
+    // source mount's own move: onto a file the destination already holds it is refused as the real one is, and
+    // onto a free name it is mocked; both mounts stay as they were.
+    [Fact]
+    public async Task ACheckMoveAcrossMounts_IsJudgedAsTheTransferIs()
+    {
+        await using var notes = await TextFileServer.StartAsync("notes", new Dictionary<string, string> { ["a.md"] = "milk\n" });
+        await using var docs = await TextFileServer.StartAsync("docs", new Dictionary<string, string> { ["a.md"] = "old\n" });
+        await using var agent = await AgentOverAsync(Jonas(notes.Endpoint, docs.Endpoint));
+        var app = _lightsApp with { Writes = ["/notes", "/docs"] };
+        JsonObject Move(string destination) => new() { ["sourcePath"] = "/notes/a.md", ["destinationPath"] = destination };
+
+        var real = await RefusedAsync(WriteAsync(agent, AppReads.Operations.Move, app, Move("/docs/a.md"), byCheck: false), "", "");
+        await RefusedAsync(WriteAsync(agent, AppReads.Operations.Move, app, Move("/docs/a.md"), byCheck: true),
+            real["errorCode"]!.GetValue<string>(), "");
+        var moved = await MockedAsync(WriteAsync(agent, AppReads.Operations.Move, app, Move("/docs/b.md"), byCheck: true));
+
+        moved["source"]!.GetValue<string>().ShouldBe("/notes/a.md");
+        moved["destination"]!.GetValue<string>().ShouldBe("/docs/b.md");
+        (await File.ReadAllTextAsync(Path.Combine(notes.Directory, "a.md"))).ShouldBe("milk\n");
+        System.IO.Directory.GetFileSystemEntries(docs.Directory).ShouldBe([Path.Combine(docs.Directory, "a.md")]);
+        (await File.ReadAllTextAsync(Path.Combine(docs.Directory, "a.md"))).ShouldBe("old\n");
+    }
+
     // What a check's write is gated on is what the real write's own tool is gated on, no more: an agent
     // whitelisted for the edit and the remove alone, whose info and read would ask, has both mocked.
     [Fact]
@@ -554,7 +578,11 @@ public sealed class AppWritesApiTests
         var body = JsonNode.Parse(await response.Content.ReadAsStringAsync())!;
         response.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity, body.ToJsonString());
         body["ok"]!.GetValue<bool>().ShouldBeFalse();
-        body["errorCode"]!.GetValue<string>().ShouldBe(errorCode, body.ToJsonString());
+        if (errorCode.Length > 0)
+        {
+            body["errorCode"]!.GetValue<string>().ShouldBe(errorCode, body.ToJsonString());
+        }
+
         body["message"]!.GetValue<string>().ShouldContain(named);
         return body;
     }
