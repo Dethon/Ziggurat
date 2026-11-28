@@ -27,7 +27,8 @@
   `VfsTextCreateTool`, `VfsTextEditTool`, `VfsRemoveTool`, `VfsMoveTool`, `VfsCopyTool`, `VfsExecTool` each read
   `CheckTurn.Of(arguments)` and hand the call to `MockedWrite.InCheckAsync` (the mount publishes the tool — the
   lifted `MockedWrite.Unoffered`, which `VfsCall.Unoffered` now calls too — then 06's judgment) or, for exec,
-  `MockedWrite.RunInCheckAsync`. Chosen over a function-carried mock in the approval client because the typed
+  `MockedWrite.RunInCheckAsync`. So the decision is one place (the approval client copies the handle from the
+  options onto the call) and the dispatch six tool branches, held together by the fail-closed test below. Chosen over a function-carried mock in the approval client because the typed
   arguments are the real binder's (content and edits coercion included) and every approval-client gate has
   already run: `StartsLaterTurns` (a schedule or watch write refused as asked, never mocked —
   `ACheckAsksScheduleWrite_IsRefusedAsInAnyAsk_NotMocked`), the whitelist, the exec screen. Not `VfsCall.Admit`:
@@ -45,7 +46,7 @@
   (`AppAskWrite.Copy`, an ask's alone; a page still has no copy).
 - **Fail-closed guard**: `CheckTurnFileToolsTests` drives every tool `FileSystemToolFeature.GetTools` offers
   under a check against a recording mount, asserting nothing mutated and each write said back once; a tool with
-  no case fails it by name.
+  no case fails it by name. A mount publishing operations without the tool's is refused `unsupported_operation`.
 - **The wire back** (agent → apps server): `ReplyContentType.MockedWrites`, content a JSON array of `AppAskWrite`
   (`Domain/Apps/AppAsks.cs`: `{ operation, path, destination?, args?, mocked: true }`, `CheckWrite`'s shape;
   `ChannelProtocol.SerializerOptions`). The group drains the handle after **each** update of the run
@@ -53,7 +54,8 @@
   it) and once more before the turn's end, because `AgentTurns` settles a reply on the `Error` chunk: a turn that
   fails after writing has already said them. `ReplyDispatcher` maps it, not counted as a first reply.
   `PendingTurn` collects them onto `TurnReply.MockedWrites` (the shared empty list when none, so reply equality
-  holds); a chunk that is no list of writes says none.
+  holds); a chunk that is no list of writes says none. A decision: `TurnReply` (Mcp.Hosting, written for no one
+  channel) now carries an apps type, `AppAskWrite`, empty for Sugary's turns.
 - **The answer** (`AgentAsks`): `mockedWrites` (`AppAsks.MockedWritesField`) on the **preview alone**, on every
   answer a reply came to — 200 (`AppAskAnswer.MockedWrites`), 422 `invalid_reply`, the failed turn's envelope
   and `Unanswered` (`AppAsks.WithMockedWrites`) — never on the published origin, whatever the agent sent
@@ -73,7 +75,8 @@
   and drops the real create's coercion note. The edit is judged under `VfsBridgeSettings.DefaultMaxFileBytes`.
 - Tests: `AppTurnAgentTests` — `ACheckAsksWritesAndActionRuns_AreMocked_AndSentBackOnItsReply_AndNothingChanges`,
   `TheSameAskOutsideACheck_WritesForReal_AndSendsNoMockedWrites`, `ACheckAsksRunOfNoAction_IsRefused_AndSentBackAsNothing`,
-  `ACheckAsksCommandLine_ThatIsNoBareAction_IsRefused_AndNothingRuns`, `ACheckAsksScheduleWrite_IsRefusedAsInAnyAsk_NotMocked`
+  `ACheckAsksCommandLine_ThatIsNoBareAction_IsRefused_AndNothingRuns`, `ACheckAsksScheduleWrite_IsRefusedAsInAnyAsk_NotMocked`,
+  `ACheckAsksMockedWrites_AreSaidBeforeAFailureThatFollowsThem` (the chunk precedes the provider's error)
   (the kit gained a `/timers` and an `/ha` mount); `CheckTurnFileToolsTests` (unit); `AgentTurnsTests.AChecksMockedWrites_RideItsReply_AnsweredOrFailed`;
   `AppsAsksTests.APreviewAsk_AnswersTheWritesItsTurnMocked_BesideItsAnswerOrItsFailure`, `APublishedAsk_NeverAnswersMockedWrites`;
   `AppChecksTests.AnAsksMockedWrites_AreListedUnderThatAsk_WithASummaryLineEach`; `AppChecksWriteTests` (two).

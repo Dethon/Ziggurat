@@ -73,6 +73,24 @@ public class CheckTurnFileToolsTests
         }
     }
 
+    // A mount that publishes its operations and not the tool's is refused as the real call would be — by the
+    // mount, which a mocked call never reaches — and nothing is said back as written.
+    [Fact]
+    public async Task AWriteToAMountThatDoesNotPublishTheTool_IsRefusedUnsupported_AndSaidBackAsNothing()
+    {
+        var home = new RecordingHome();
+        var registry = new VirtualFileSystemRegistry();
+        registry.Mount(new FileSystemMount("home", "/home", "Read only") { Capabilities = [VfsFileReadTool.Name, VfsFileInfoTool.Name] }, home);
+        var check = new CheckTurn();
+        var create = new FileSystemToolFeature(registry).GetTools(new FeatureConfig()).Single(f => Leaf(f) == VfsTextCreateTool.Name);
+
+        var answer = JsonSerializer.SerializeToNode(await create.InvokeAsync(Arguments(_calls[VfsTextCreateTool.Name], check)))!;
+
+        answer["errorCode"]!.GetValue<string>().ShouldBe("unsupported_operation", answer.ToJsonString());
+        home.Changes.ShouldBeEmpty();
+        check.Drain().ShouldBeEmpty();
+    }
+
     // Outside a check the same calls write: the mount is asked to make each change.
     [Fact]
     public async Task TheWriteTools_OutsideACheck_ChangeTheMount()

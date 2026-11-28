@@ -545,6 +545,26 @@ public sealed class AppTurnAgentTests(RedisFixture redis) : IClassFixture<RedisF
         apps.SentReplies.Last().ContentType.ShouldBe(ReplyContentType.StreamComplete);
     }
 
+    // The apps server settles an ask on its turn's error, so what a check's ask mocked is said as its call returns,
+    // ahead of a failure that follows: the author still sees what the model wrote before the provider failed.
+    [Fact]
+    public async Task ACheckAsksMockedWrites_AreSaidBeforeAFailureThatFollowsThem()
+    {
+        _model.Script(request =>
+        {
+            var call = FakeOpenRouter.CallingToolNamed("text_create", TimerWrite)(request);
+            _model.Refuse(System.Net.HttpStatusCode.NotFound, "No endpoints found");
+            return call;
+        });
+        var (apps, _) = await RunAsync(Jonas() with { McpServerEndpoints = [KitName] }, CheckAsk("Start the pasta timer"));
+
+        _kitCalls.Ran.ShouldBeEmpty();
+        var kinds = apps.SentReplies.Where(r => r.TurnKey == "check-ask").Select(r => r.ContentType).ToList();
+        kinds.ShouldContain(ReplyContentType.Error);
+        kinds.IndexOf(ReplyContentType.MockedWrites).ShouldBeInRange(0, kinds.IndexOf(ReplyContentType.Error) - 1, string.Join(", ", kinds));
+        MockedWritesOf(apps, "check-ask").ShouldBe(["""{"operation":"create","path":"/timers/pasta/timer.json","mocked":true}"""]);
+    }
+
     // The same ask on the viewer's own assertion — the page as somebody uses it, the author's preview included —
     // writes for real, and sends nothing back of writes.
     [Fact]
