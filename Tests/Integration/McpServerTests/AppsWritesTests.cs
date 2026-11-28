@@ -132,23 +132,53 @@ public sealed class AppsWritesTests : IAsyncLifetime
         _ha.Ran.Count.ShouldBe(2);
     }
 
-    // No approval names writes, so while the household shares an app it writes nothing, for every viewer
-    // of its published origin, its author too; its preview, its author's alone, still writes.
+    // While the household shares an app, its published origin writes only the served manifest's patterns an
+    // owner approved, each covered only by the same pattern as written, for every viewer, its author too: a
+    // write beyond is refused naming an owner's approval, one within runs; its preview, its author's alone,
+    // writes under the tree's manifest. Approving the pattern itself grants it.
     [Fact]
-    public async Task ASharedApp_WritesNothingOnItsPublishedOrigin()
+    public async Task ASharedApp_WritesOnlyWhatAnOwnerApproved_OnItsPublishedOrigin_ForEveryViewer()
     {
         var host = _apps.Published("lights", _id);
         var preview = _apps.Preview("lights", _id);
-        _apps.Spaces.Share(AppsServer.Her.TenantId, _id, approved: new AppReach { Reads = ["/ha"] });
+        var list = new JsonObject { ["filePath"] = "/notes/lists/todo.md", ["content"] = "eggs\n" };
+        _apps.Spaces.Share(AppsServer.Her.TenantId, _id,
+            approved: new AppReach { Writes = ["/ha/light.kitchen/turn_on", "/notes/lists/**"] });
 
         using var his = await _apps.ReadAsync(host, AppReads.Operations.Run, _turnOn, _apps.SessionFor(AppsServer.Him, host));
         using var hers = await _apps.ReadAsync(host, AppReads.Operations.Run, _turnOn, _apps.SessionFor(AppsServer.Her, host));
         using var tree = await _apps.ReadAsync(preview, AppReads.Operations.Run, _turnOn, _apps.SessionFor(AppsServer.Her, preview));
+        var listed = await OkAsync(_apps.ReadAsync(host, AppReads.Operations.Create, list, _apps.SessionFor(AppsServer.Him, host)));
+        _apps.Spaces.Share(AppsServer.Her.TenantId, _id,
+            approved: new AppReach { Writes = ["/ha/light.*/turn_*", "/notes/lists/**"] });
+        var approved = await OkAsync(_apps.ReadAsync(host, AppReads.Operations.Run, _turnOn, _apps.SessionFor(AppsServer.Him, host)));
+
+        var refusal = await RefusedAsync(his, "/ha/light.kitchen/turn_on");
+        refusal["message"]!.GetValue<string>().ShouldContain("granted /notes/lists/**");
+        refusal["hint"]!.GetValue<string>().ShouldContain("owner approved");
+        await RefusedAsync(hers, "/ha/light.kitchen/turn_on");
+        tree.StatusCode.ShouldBe(HttpStatusCode.OK);
+        listed["filePath"]!.GetValue<string>().ShouldBe("/notes/lists/todo.md");
+        approved["exitCode"]!.GetValue<int>().ShouldBe(0);
+        _ha.Ran.Count.ShouldBe(2);
+    }
+
+    // An approval naming no writes — every space shared before approvals named them — and none at all grant
+    // none: the shared published origin writes nothing, for every viewer, its author too.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ASharedAppWhoseApprovalNamesNoWrites_WritesNothingOnItsPublishedOrigin(bool approvesReads)
+    {
+        var host = _apps.Published("lights", _id);
+        _apps.Spaces.Share(AppsServer.Her.TenantId, _id, approved: approvesReads ? new AppReach { Reads = ["/ha"] } : null);
+
+        using var his = await _apps.ReadAsync(host, AppReads.Operations.Run, _turnOn, _apps.SessionFor(AppsServer.Him, host));
+        using var hers = await _apps.ReadAsync(host, AppReads.Operations.Run, _turnOn, _apps.SessionFor(AppsServer.Her, host));
 
         await RefusedAsync(his, "no writes");
         await RefusedAsync(hers, "no writes");
-        tree.StatusCode.ShouldBe(HttpStatusCode.OK);
-        _ha.Ran.ShouldHaveSingleItem();
+        _ha.Ran.ShouldBeEmpty();
     }
 
     // Nobody signed in, a signed-in person who may not open the app, and another origin's page are each
@@ -249,11 +279,12 @@ public sealed class AppsWritesTests : IAsyncLifetime
 
     private static JsonObject Run(string path) => new() { ["path"] = path, ["args"] = new JsonArray() };
 
-    private static async Task RefusedAsync(HttpResponseMessage response, string named)
+    private static async Task<JsonNode> RefusedAsync(HttpResponseMessage response, string named)
     {
         response.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
         var envelope = JsonNode.Parse(await response.Content.ReadAsStringAsync())!;
         envelope["errorCode"]!.GetValue<string>().ShouldBe(ToolError.Codes.PermissionDenied);
         envelope["message"]!.GetValue<string>().ShouldContain(named);
+        return envelope;
     }
 }

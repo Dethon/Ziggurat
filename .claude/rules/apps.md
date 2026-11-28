@@ -91,7 +91,7 @@ by the apps server (`McpServerApps`, container `mcp-apps`); its **app manifest**
   segment (hidden from listings too), and the reserved root names (the action files, `errors`, `.checks`).
 - **Action files** are a closed catalog (`AppActions`; unknown is exit 127): `publish`, `history`,
   `rollback` (moves the served pointer only; history is never rewritten), `check` ("Checks"). A publish of
-  an app space asking beyond its approval (reads, origins or servers) says what waits on an owner, read after the household lock; spaces
+  an app space asking beyond its approval (reads, origins, servers or write patterns) says what waits on an owner, read after the household lock; spaces
   unreadable or refused say it could not be checked, and the publish stands.
 - **Deleting an app the household shares as an app space is refused** `permission_denied`, naming the space;
   spaces unreadable delete nothing (`transient_dependency`), refused delete nothing (`permission_denied`).
@@ -165,12 +165,15 @@ An **app space** is a household space sharing a published app (`HouseholdSpace.A
   closed**.
 - **A disabled member** is closed by their sessions ending (`SessionsEnded` → `EndAll`) or, if that is
   missed, by the next renewal answering nobody.
-- **The approval holds** (`HouseholdSpace.Approved`, an `AppReach`: `reads`, `connect` and the servers its
-  `asks` may use): while shared, the published origin grants **every viewer, its author too**, only the
-  served manifest's reach `Within` it (`AppPages.ServedAsync` narrows once, for both policies, the reads and
-  an ask's servers; an approval names no writes yet, so a shared published origin writes nothing); a read `Beyond` it is
-  `permission_denied` naming an owner's approval. No approval grants nothing. **Accounts never closes an
-  author's own app**: spaces unreadable or refused open it under its whole manifest (their own data only).
+- **The approval holds** (`HouseholdSpace.Approved`, an `AppReach`: `reads`, `connect`, the servers its
+  `asks` may use and its `writes`): while shared, the published origin grants **every viewer, its author too**, only the
+  served manifest's reach `Within` it (`AppPages.ServedAsync` narrows once, for both policies, the reads,
+  the writes and an ask's servers); a read or write `Beyond` it is `permission_denied` naming an owner's
+  approval. **Every entry is covered only by the same string**: an approved write pattern covers that
+  pattern as written, never a broader or narrower one (`/ha/light.kitchen/turn_on` approves no
+  `/ha/light.*/turn_on`), and `Problems` judges approved patterns by `AppManifest.IsWritePattern`. No approval grants nothing. **Accounts never closes an
+  author's own app**: spaces unreadable or refused open it under its whole manifest (their own data only;
+  its writes too, which act as the author, as the preview's do).
 - **The listing** `GET /internal/published-apps` (`PublishedAppsListing`) and **a person's apps** `GET
   /internal/persons-apps` (`PersonsAppsListing`) sit on the MCP listener outside `/mcp`'s gate, never routed
   by Caddy nor answered on the pages listener. Each believes only an assertion the accounts service signs
