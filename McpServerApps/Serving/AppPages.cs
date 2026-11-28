@@ -26,8 +26,11 @@ namespace McpServerApps.Serving;
 // exists from one that does not.
 public sealed class AppPages(
     BuiltAppStore store, AppViewers viewers, AgentReads reads, AgentAsks asks, AppErrorReports reports,
-    IHouseholdConfiguration households, AppsSettings settings, ILogger<AppPages> logger)
+    IHouseholdConfiguration households, AppsSettings settings, TimeProvider clock, ILogger<AppPages> logger)
 {
+    // A page's writes, counted per app session (a check's too) before anything is forwarded; reads are not.
+    private readonly SessionMinutes _writes = new(clock, settings.Writes.PerSessionPerMinute);
+
     private static readonly FileExtensionContentTypeProvider _types = new()
     {
         Mappings = { [".mjs"] = "text/javascript", [".webmanifest"] = "application/manifest+json", [".wasm"] = "application/wasm" }
@@ -201,6 +204,14 @@ public sealed class AppPages(
         }
 
         var policy = AppContentPolicy.For(served.Manifest, settings.Cdns);
+        if (AppReads.Operations.Writes.Contains(operation)
+            && !_writes.Admitted(context.Request.Cookies[AppSessions.CookieName] ?? ""))
+        {
+            await ReadAnswerAsync(context, policy, OriginAnswer.Envelope(StatusCodes.Status429TooManyRequests,
+                AppReads.WritesCapped(_writes.Limit)));
+            return;
+        }
+
         if (await ArgumentsAsync(context.Request, ct) is not { } arguments)
         {
             await ReadAnswerAsync(context, policy, OriginAnswer.Envelope(StatusCodes.Status400BadRequest,

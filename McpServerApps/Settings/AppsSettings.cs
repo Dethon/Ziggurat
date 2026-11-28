@@ -44,6 +44,8 @@ public record AppsSettings : IMcpHostSettings
 
     public AppErrorSettings Errors { get; init; } = new();
 
+    public AppWriteSettings Writes { get; init; } = new();
+
     public AppListeners Listeners { get; init; } = new();
 
     public AppAskSettings Asks { get; init; } = new();
@@ -140,6 +142,16 @@ public record AppErrorSettings
 
     // One broken loop is one session: past this many in its minute a report is answered 429 and dropped.
     // The client library sends at most ten a minute a page, so a person reloading stays under it.
+    public int PerSessionPerMinute { get; init; } = 30;
+}
+
+// How a built app's writes (POST /_vfs/<write>) are bounded: each changes the household as its viewer, so a
+// page writing in a loop would switch a light or create a schedule as often as it looped.
+public record AppWriteSettings
+{
+    // One broken loop is one session: past this many writes in its minute a write is answered 429
+    // `quota_exceeded` and forwarded nowhere. A check's session counts the same, so a check shows an app
+    // that writes too often.
     public int PerSessionPerMinute { get; init; } = 30;
 }
 

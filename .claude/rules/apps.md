@@ -325,6 +325,11 @@ library is `AppOriginFiles.Library`, whose refusal is `apps.ReadError` carrying 
   `apps.remove(path)`, `apps.move(sourcePath, destinationPath, options)` and `apps.run(path, args = [])`
   throw `apps.ReadError` (with `operation`; a move's `path` its source) and report nothing to `/_errors`,
   whose `read` kind takes reads alone.
+- **The write rate** (`Writes:PerSessionPerMinute`, the apps server's appsettings alone, 30): a page's
+  writes are counted per app session (`SessionMinutes`, keyed on its cookie; a check's session counts
+  too), after it is settled and before its body is read or anything forwarded; past it 429
+  `quota_exceeded` naming the limit and its value (`AppReads.WritesCapped`), `no-store`, until the
+  session's minute is out. Reads are never counted, and `/_errors` keeps a count of its own.
 - **The cache** (`ReadRegistryCache`): one registry per (household, agent, person), single-flight, leased
   per read; a stale one (`IsStaleAsync`) is rebuilt, one idle `appReads:registryIdle` let go, an evicted one
   disposed when its last lease ends, a failed build never kept.

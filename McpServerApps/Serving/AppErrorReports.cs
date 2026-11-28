@@ -33,8 +33,7 @@ public sealed class AppErrorReports(AppErrorLog log, AppsSettings settings, Time
     private const int MaxBodyBytes = 16 * 1024;
     private const int MaxUserAgent = 500;
 
-    private readonly Lock _gate = new();
-    private readonly Dictionary<string, (DateTimeOffset Start, int Count)> _minutes = new(StringComparer.Ordinal);
+    private readonly SessionMinutes _minutes = new(clock, settings.Errors.PerSessionPerMinute);
 
     internal async Task ReportAsync(HttpContext context, BuiltApp app, AppSession session, AppPages.ServedFiles served, CancellationToken ct)
     {
@@ -45,7 +44,7 @@ public sealed class AppErrorReports(AppErrorLog log, AppsSettings settings, Time
             return;
         }
 
-        if (!Admitted(request.Cookies[AppSessions.CookieName] ?? ""))
+        if (!_minutes.Admitted(request.Cookies[AppSessions.CookieName] ?? ""))
         {
             context.Response.StatusCode = StatusCodes.Status429TooManyRequests;
             return;
@@ -121,27 +120,5 @@ public sealed class AppErrorReports(AppErrorLog log, AppsSettings settings, Time
             Ask = report.Ask is { } ask ? new AppErrorAsk { Envelope = new AppErrorEnvelope { ErrorCode = ask.Envelope.ErrorCode } } : null,
             Reduced = AppErrorReduction.Note
         };
-    }
-
-    // A fixed minute per session, counted from its first report; minutes run out are let go as others arrive.
-    private bool Admitted(string session)
-    {
-        var now = clock.GetUtcNow();
-        lock (_gate)
-        {
-            foreach (var ended in _minutes.Where(m => now - m.Value.Start >= TimeSpan.FromMinutes(1)).Select(m => m.Key).ToList())
-            {
-                _minutes.Remove(ended);
-            }
-
-            var (start, count) = _minutes.GetValueOrDefault(session, (now, 0));
-            if (count >= settings.Errors.PerSessionPerMinute)
-            {
-                return false;
-            }
-
-            _minutes[session] = (start, count + 1);
-            return true;
-        }
     }
 }
