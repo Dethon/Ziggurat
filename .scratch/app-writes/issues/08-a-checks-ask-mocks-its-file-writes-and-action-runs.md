@@ -84,3 +84,24 @@
 - Deploy: `Domain` changed (`CheckTurn`, `AppAskWrite`, `ReplyContentType.MockedWrites`), so base-sdk first; then
   agent and mcp-apps together — an older apps server refuses the whole `send_reply` of a `MockedWrites` chunk
   (an unknown enum value), which only a check's ask sends.
+
+**Review pass A (2026-11-29).** Restructured; behaviour as above unless said:
+
+- `CheckTurn` is gone, and so are the six `CheckTurn.Of(arguments)` branches: the file tools are byte for byte
+  master's. The turn carries a generic `MockedWrites` (`Domain/Tools/FileSystem`; `TurnRunOptions.MockedWrites` →
+  chat options → each call's arguments, as before). `MockedWrites.Carried` wraps every file tool
+  `FileSystemToolFeature` offers: a call carrying the turn's `MockedWrites` runs under a `WriteMock` of its own, put
+  on its arguments, which `ToolCaller` applies after binding — the same layer as 06's page writes. A success that
+  judged a write is answered with `mocked: true` and kept as a `MockedCall` (tool, arguments, answer); the apps side
+  reads it as the ask's write (`AppAskWrite.Of`, in `Domain/Apps`). `MockedBackend` is no `IBridgedExecBackend`, so
+  an exec under the mock never reaches a sandbox (`MockedWritesTests.AnExecInACheckAsk_NeverReachesTheSandbox`).
+- `CheckTurnFileToolsTests` is `MockedWritesTests`: every offered tool still needs a case, and a call that mocked a
+  write with no `AppAskWrite.Of` reading fails naming the tool. The virtual-filesystem rule's line demanding a
+  branch per write tool is replaced by "A call may write nowhere".
+- The reply is generic: `ReplyContentType.MockedWrites` and `TurnReply.MockedWrites` are `ReplyContentType.Data`
+  (`TurnDataContent`) and `TurnReply.Data` (opaque strings in order); `Mcp.Hosting` imports nothing of apps, and
+  the apps server reads the writes with `AppAsks.MockedWritesIn` (a chunk that is no list says none). Deploy note
+  above holds with `Data` in place of `MockedWrites`.
+- A run of no action now ends exit 127 mocked and is said back with `exitCode` (`AppAskWrite.ExitCode`, every
+  run's), `ACheckAsksRunOfNoAction_EndsExit127AsTheRealRunWould_AndIsSentBackSo`; the summary line adds `(exit N)`
+  where N is not 0. A copy is judged by the real transfer, as a move.
