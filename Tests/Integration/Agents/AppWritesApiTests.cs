@@ -37,8 +37,9 @@ public sealed class AppWritesApiTests
         ha.Ran.ShouldBe([$"{SugaryServer.Her.UserId} on {AppChannels.Apps}: light.kitchen ./turn_on brightness=50 'x; rm -rf /'"]);
     }
 
-    // A pattern naming a mount point alone covers everything under it; an action that ends badly is still
-    // the action's answer, its exit code what the app reads.
+    // A pattern naming a mount point alone covers everything under it, an action at the mount's own root
+    // too (`/timers/dismiss`'s shape); an action that ends badly is still the action's answer, its exit code
+    // what the app reads.
     [Fact]
     public async Task AMountPointAlone_CoversEveryActionUnderIt_AndAFailingActionIsItsOwnAnswer()
     {
@@ -47,6 +48,8 @@ public sealed class AppWritesApiTests
         var app = _lightsApp with { Writes = ["/ha"] };
 
         (await JsonAsync(agent.ReadAsync(AppReads.Operations.Run, app, Run("/ha/lock.front/unlock"), _her)))
+            ["exitCode"]!.GetValue<int>().ShouldBe(0);
+        (await JsonAsync(agent.ReadAsync(AppReads.Operations.Run, app, Run("/ha/turn_off"), _her)))
             ["exitCode"]!.GetValue<int>().ShouldBe(0);
         var unknown = await JsonAsync(agent.ReadAsync(AppReads.Operations.Run, app, Run("/ha/lock.front/explode"), _her));
 
@@ -166,7 +169,7 @@ public sealed class AppWritesApiTests
     }
 
     // A check presses every button its page has, once a viewport: until its writes are no-ops, a check
-    // writes nothing at all, refused as a write the check may not make, while it still reads.
+    // writes nothing at all, refused once its grant and words are judged.
     [Fact]
     public async Task ACheck_WritesNothing()
     {

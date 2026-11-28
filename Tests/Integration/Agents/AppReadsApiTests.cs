@@ -110,8 +110,8 @@ public sealed class AppReadsApiTests
             ToolError.Codes.PermissionDenied, "/vault");
     }
 
-    // Nothing that changes anything is reachable: every other operation, a file tool's or none, is
-    // refused with the permission envelope and the file is as it was.
+    // Nothing reachable here changes anything but the writes (AppWritesApiTests): every other operation, a
+    // file tool's or none, is refused with the permission envelope and the file is as it was.
     [Theory]
     [InlineData("text_create")]
     [InlineData("create")]

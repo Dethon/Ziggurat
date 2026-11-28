@@ -13,7 +13,8 @@ namespace Domain.Tools.FileSystem.Bridge;
 // `offline`: the household's own servers the agent names that this build did not reach.
 // `byCheck`: the write came on a check's call token, never a viewer's assertion — the agent's own word,
 // from what it verified, never the page's or the apps server's. A check presses every button its page has,
-// once a viewport, so it writes nothing: judged as any write, then refused.
+// once a viewport, so it writes nothing: its arguments, grant and mount are judged, then it is refused
+// before the bridge's own gate (exec offered and unasked) is asked, which only running asks.
 public sealed class AppWrite(VfsCall call, IReadOnlyList<string> writes, IReadOnlyList<string> offline, bool byCheck)
 {
     public async Task<AppReadAnswer> RunAsync(string operation, JsonObject arguments, CancellationToken ct)

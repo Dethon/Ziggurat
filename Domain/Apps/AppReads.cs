@@ -52,19 +52,19 @@ public static class AppReads
     }
 }
 
-// One read as the apps server forwards it.
+// One read or write as the apps server forwards it.
 public sealed record AppReadRequest
 {
     public required AppReadScope App { get; init; }
     public JsonObject Arguments { get; init; } = [];
 }
 
-// The app a read is for, as the apps server keeps it: never the page's word.
+// The app a read or write is for, as the apps server keeps it: never the page's word.
 public sealed record AppReadScope
 {
     public required string Id { get; init; }
 
-    // The household agent whose turn created the app, whose mounts and whitelist it reads through.
+    // The household agent whose turn created the app, whose mounts and whitelist it reads and writes through.
     public required string Agent { get; init; }
 
     // The manifest's mount points (`/sugary`), of the origin the page is on.

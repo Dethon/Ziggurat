@@ -306,7 +306,7 @@ library is `AppOriginFiles.Library`, whose refusal is `apps.ReadError` carrying 
   of exactly those words (`BareAction.Render`) on the action's directory, gated on `exec` offered and
   unasked, never a command line or a sandbox. 200 `{ stdout, stderr, exitCode }` — a failing action is
   its own answer, not an envelope. **A check writes nothing** (`byCheck`, from the verified call token
-  alone): judged, then refused `permission_denied`. The library's `apps.run(path, args = [])` throws
+  alone): arguments, grant and mount judged, then refused `permission_denied` before the bridge's gate. The library's `apps.run(path, args = [])` throws
   `apps.ReadError` (with `operation`) and reports nothing to `/_errors`, whose `read` kind takes reads alone.
 - **The cache** (`ReadRegistryCache`): one registry per (household, agent, person), single-flight, leased
   per read; a stale one (`IsStaleAsync`) is rebuilt, one idle `appReads:registryIdle` let go, an evicted one
