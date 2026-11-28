@@ -27,8 +27,11 @@
   pass the context they already held. `ToolApprovalChatClient` is unchanged (keyed on `AsksNobody`, which a
   page write never passes).
 - **The delegation is signed as the viewer, `chn` `apps`**, so a fired turn's principal is
-  `Principal(apps, sub, account)`. Nothing reads a principal's or identity's channel but the call-token cache
-  key, so this is harmless today; a future rule keyed on "identity on the apps channel" would misread fires.
+  `Principal(apps, sub, account)`. Checked: the verifier carries `chn` into the identity and decides nothing by
+  it, the accounts service's schedule-delegation proof (`HouseholdProofs.DelegationAsync`) reads `tid` and
+  the kind alone (so a page's cron advances in the household's zone), and in the agent only the call-token
+  cache key reads an identity's channel. A future rule keyed on "identity on the apps channel" would
+  misread fires.
 - **Delivery**: `ConversationContext.AnswersAt` (null outside a turn, else `Origin`) is the one reading of
   "where a write naming no delivery answers". `WatchDelegation.OriginDelivery(AnswersAt)` is now used by all
   three ends — `DelegatedWrites.Of` (home and glucose watches), `HaWatchFileSystem` and
@@ -50,6 +53,9 @@
   against the real Home Assistant server, each stored with a delegation, fired as the viewer to
   `[signalr]`); `WatchDelegationTests.AnAppsAsk_SetsNoWatch_HoweverItsWriteReachesTheMount` (new; the
   schedule ask cases in `ScheduleDelegationTests` and `AppTurnAgentTests` stay green).
+  `AppTurnAgentTests.AWriteNoLaterTurnActsOn_RunsInAnAsk_AsTheViewer` now also holds a **real** ask's
+  context, as its mount received it, to `MayBeLeftBy` false (and the person's own turn's to true), since
+  every other refusal test hand-builds the ask's context with an `apps` origin.
 - **Fixture**: `Tests/Integration/Fixtures/HomeWatchServer.cs` (HA server over `FakeHomeAssistant`,
   `FireAsync(callback)` posting the rest_command's body and reading the fire off a channel connection),
   which `WatchDelegationTests` now uses instead of its own host.

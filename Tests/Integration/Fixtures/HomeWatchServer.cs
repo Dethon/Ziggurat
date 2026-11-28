@@ -105,5 +105,6 @@ public sealed class HomeWatchServer : IAsyncDisposable
     {
         await _app.StopAsync(CancellationToken.None);
         await _app.DisposeAsync();
+        TestPort.Release(_port);
     }
 }

@@ -465,6 +465,7 @@ public sealed class AppTurnAgentTests(RedisFixture redis) : IClassFixture<RedisF
         ownChat.AskedApprovals.ShouldBeEmpty();
         _kitCalls.Ran.ShouldBe(["schedule", "web_login"]);
         _kitCalls.Delegations.First().ShouldNotBeNull("the person's own schedule was not delegated to them");
+        DelegatedWrites.MayBeLeftBy(_kitCalls.Conversations.First()).ShouldBeTrue();
         _kitCalls.Clear();
 
         _model.Script([.. calls, _ => FakeOpenRouter.Saying(Answered)]);
@@ -484,7 +485,9 @@ public sealed class AppTurnAgentTests(RedisFixture redis) : IClassFixture<RedisF
         chat.OfferedApprovals.ShouldBeEmpty();
     }
 
-    // A write that leaves nothing a later turn acts on still runs unasked in an ask, as the viewer.
+    // A write that leaves nothing a later turn acts on still runs unasked in an ask, as the viewer; and the
+    // context it carries is an app turn's as the agent reads it, so a write that would leave one is refused
+    // behind the approval client too (DelegatedWrites.MayBeLeftBy), however it reaches a mount.
     [Fact]
     public async Task AWriteNoLaterTurnActsOn_RunsInAnAsk_AsTheViewer()
     {
@@ -495,6 +498,7 @@ public sealed class AppTurnAgentTests(RedisFixture redis) : IClassFixture<RedisF
 
         _kitCalls.Ran.ShouldBe(["schedule"]);
         _kitCalls.Callers.ShouldBe([_viewer.UserId]);
+        DelegatedWrites.MayBeLeftBy(_kitCalls.Conversations.Single()).ShouldBeFalse("an ask's call read as one that may leave a later turn");
         AnswerOf(apps, "ask-a").ShouldBe(Answered);
     }
 
@@ -901,6 +905,7 @@ public sealed class AppTurnAgentTests(RedisFixture redis) : IClassFixture<RedisF
         private readonly List<string?> _callers = [];
         private readonly List<string?> _channels = [];
         private readonly List<string?> _delegations = [];
+        private readonly List<ConversationContext?> _conversations = [];
 
         public IReadOnlyList<string> Ran
         {
@@ -948,7 +953,20 @@ public sealed class AppTurnAgentTests(RedisFixture redis) : IClassFixture<RedisF
             }
         }
 
-        public void Record(string tool, string? caller = null, string? channel = null, string? delegation = null)
+        // The turn's context each mount call carried, as the server read it off the call.
+        public IReadOnlyList<ConversationContext?> Conversations
+        {
+            get
+            {
+                lock (_gate)
+                {
+                    return [.. _conversations];
+                }
+            }
+        }
+
+        public void Record(
+            string tool, string? caller = null, string? channel = null, string? delegation = null, ConversationContext? conversation = null)
         {
             lock (_gate)
             {
@@ -956,6 +974,7 @@ public sealed class AppTurnAgentTests(RedisFixture redis) : IClassFixture<RedisF
                 _callers.Add(caller);
                 _channels.Add(channel);
                 _delegations.Add(delegation);
+                _conversations.Add(conversation);
             }
         }
 
@@ -967,6 +986,7 @@ public sealed class AppTurnAgentTests(RedisFixture redis) : IClassFixture<RedisF
                 _callers.Clear();
                 _channels.Clear();
                 _delegations.Clear();
+                _conversations.Clear();
             }
         }
     }
@@ -1041,7 +1061,8 @@ public sealed class AppTurnAgentTests(RedisFixture redis) : IClassFixture<RedisF
         public override Task<FsResult<FsCreateResult>> CreateAsync(
             string path, string content, bool overwrite, bool createDirectories, CancellationToken ct)
         {
-            calls.Record("schedule", caller?.Conversation?.Identity?.Subject, caller?.Conversation?.Identity?.ChannelId, caller?.Delegation);
+            calls.Record("schedule", caller?.Conversation?.Identity?.Subject, caller?.Conversation?.Identity?.ChannelId, caller?.Delegation,
+                caller?.Conversation);
             return Task.FromResult<FsResult<FsCreateResult>>(new FsResult<FsCreateResult>.Ok(new FsCreateResult
             {
                 Status = "created", FilePath = path, Size = $"{content.Length} B", Lines = 1
