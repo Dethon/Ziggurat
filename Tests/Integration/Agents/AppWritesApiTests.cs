@@ -76,9 +76,11 @@ public sealed class AppWritesApiTests
     }
 
     // A run is as unasked as the agent's own exec would be: its whitelist decides, as the approval client
-    // would, and an agent not offered exec at all runs nothing.
-    [Fact]
-    public async Task ARunTheBuildingAgentWouldAskAbout_IsRefusedWithThePermissionEnvelope()
+    // would, and an agent not offered exec at all runs nothing — a check's mocked run alike.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ARunTheBuildingAgentWouldAskAbout_IsRefusedWithThePermissionEnvelope(bool byCheck)
     {
         await using var ha = await HomeActionsServer.StartAsync();
         await using var agent = await AgentOverAsync(
@@ -86,8 +88,8 @@ public sealed class AppWritesApiTests
             Jonas(ha.Endpoint) with { Id = "nabu", Name = "Nabu", EnabledFeatures = ["filesystem.glob"] });
         var run = Run("/ha/light.kitchen/turn_on");
 
-        await RefusedAsync(agent.ReadAsync(AppReads.Operations.Run, _lightsApp, run, _her), ToolError.Codes.PermissionDenied, "exec");
-        await RefusedAsync(agent.ReadAsync(AppReads.Operations.Run, _lightsApp with { Agent = "nabu" }, run, _her),
+        await RefusedAsync(WriteAsync(agent, AppReads.Operations.Run, _lightsApp, run, byCheck), ToolError.Codes.PermissionDenied, "exec");
+        await RefusedAsync(WriteAsync(agent, AppReads.Operations.Run, _lightsApp with { Agent = "nabu" }, run, byCheck),
             ToolError.Codes.PermissionDenied, "exec");
         ha.Ran.ShouldBeEmpty();
     }
@@ -168,46 +170,62 @@ public sealed class AppWritesApiTests
         ha.Ran.ShouldBeEmpty();
     }
 
-    // A check presses every button its page has, once a viewport: until its writes are no-ops, a check
-    // writes nothing at all, refused once its grant and words are judged.
+    // A check presses every button its page has, once a viewport, so its run is judged as a real one is — the
+    // action file there, exec offered and unasked on its directory — then run nowhere: answered as an action
+    // that printed nothing and ended well, and said to be mocked, with nothing reaching the home.
     [Fact]
-    public async Task ACheck_WritesNothing()
+    public async Task ACheck_RunsNothing_AnsweredAsAnActionThatEndedWellAndMocked()
     {
         await using var ha = await HomeActionsServer.StartAsync();
         await using var agent = await AgentOverAsync(Jonas(ha.Endpoint));
 
-        await RefusedAsync(agent.ReadAsync(AppReads.Operations.Run, _lightsApp, Run("/ha/light.kitchen/turn_on"),
-            assertion: null, callToken: TestCheckCalls.Of(SugaryServer.Her)), ToolError.Codes.PermissionDenied, "check");
+        var ran = await MockedAsync(agent.ReadAsync(AppReads.Operations.Run, _lightsApp, Run("/ha/light.kitchen/turn_on", "brightness=50"),
+            assertion: null, callToken: TestCheckCalls.Of(SugaryServer.Her)));
+
+        ran["stdout"]!.GetValue<string>().ShouldBe("");
+        ran["stderr"]!.GetValue<string>().ShouldBe("");
+        ran["exitCode"]!.GetValue<int>().ShouldBe(0);
         ha.Ran.ShouldBeEmpty();
     }
 
-    // A check's file writes are refused alike, once their grant and words are judged, and the mount is as it
-    // was.
+    // A check's file writes are each judged as the tool's own call would be and then made nowhere: answered
+    // with the tool's own success shape and `mocked: true`, on the paths the page asked in, the edit's
+    // replacements counted on the file as it is (its old text spanning lines, as the disk holds it), and the
+    // mount as it was.
     [Fact]
-    public async Task ACheck_CreatesEditsRemovesAndMovesNothing()
+    public async Task ACheck_CreatesEditsRemovesAndMovesNothing_AnsweredAsTheToolWouldBeAndMocked()
     {
-        await using var notes = await TextFileServer.StartAsync("notes", new Dictionary<string, string> { ["a.md"] = "x" });
+        await using var notes = await TextFileServer.StartAsync("notes", new Dictionary<string, string> { ["a.md"] = "milk\neggs\n" });
         await using var agent = await AgentOverAsync(Jonas(notes.Endpoint));
         var app = _lightsApp with { Writes = ["/notes"] };
         var check = TestCheckCalls.Of(SugaryServer.Her);
 
-        foreach (var (operation, arguments) in new (string, JsonObject)[]
-                 {
-                     (AppReads.Operations.Create, new JsonObject { ["filePath"] = "/notes/b.md", ["content"] = "y" }),
-                     (AppReads.Operations.Edit, new JsonObject
-                     {
-                         ["filePath"] = "/notes/a.md", ["edits"] = new JsonArray(new JsonObject { ["oldString"] = "x", ["newString"] = "z" })
-                     }),
-                     (AppReads.Operations.Remove, new JsonObject { ["path"] = "/notes/a.md" }),
-                     (AppReads.Operations.Move, new JsonObject { ["sourcePath"] = "/notes/a.md", ["destinationPath"] = "/notes/c.md" })
-                 })
+        var created = await MockedAsync(agent.ReadAsync(AppReads.Operations.Create, app,
+            new JsonObject { ["filePath"] = "/notes/b.md", ["content"] = "one\ntwo" }, assertion: null, callToken: check));
+        var edited = await MockedAsync(agent.ReadAsync(AppReads.Operations.Edit, app, new JsonObject
         {
-            await RefusedAsync(agent.ReadAsync(operation, app, arguments, assertion: null, callToken: check),
-                ToolError.Codes.PermissionDenied, "check");
-        }
+            ["filePath"] = "/notes/a.md",
+            ["edits"] = new JsonArray(new JsonObject { ["oldString"] = "milk\neggs", ["newString"] = "bread" })
+        }, assertion: null, callToken: check));
+        var removed = await MockedAsync(agent.ReadAsync(AppReads.Operations.Remove, app,
+            new JsonObject { ["path"] = "/notes/a.md" }, assertion: null, callToken: check));
+        var moved = await MockedAsync(agent.ReadAsync(AppReads.Operations.Move, app,
+            new JsonObject { ["sourcePath"] = "/notes/a.md", ["destinationPath"] = "/notes/c.md" }, assertion: null, callToken: check));
 
+        created["status"]!.GetValue<string>().ShouldBe("created");
+        created["filePath"]!.GetValue<string>().ShouldBe("/notes/b.md");
+        created["size"]!.GetValue<string>().ShouldBe("7B");
+        created["lines"]!.GetValue<int>().ShouldBe(2);
+        edited["filePath"]!.GetValue<string>().ShouldBe("/notes/a.md");
+        edited["totalOccurrencesReplaced"]!.GetValue<int>().ShouldBe(1);
+        edited["edits"]!.AsArray().ShouldHaveSingleItem()!["occurrencesReplaced"]!.GetValue<int>().ShouldBe(1);
+        removed["originalPath"]!.GetValue<string>().ShouldBe("/notes/a.md");
+        removed["trashPath"]!.GetValue<string>().ShouldBe("");
+        moved["status"]!.GetValue<string>().ShouldBe("ok");
+        moved["source"]!.GetValue<string>().ShouldBe("/notes/a.md");
+        moved["destination"]!.GetValue<string>().ShouldBe("/notes/c.md");
         System.IO.Directory.GetFileSystemEntries(notes.Directory).ShouldBe([Path.Combine(notes.Directory, "a.md")]);
-        (await File.ReadAllTextAsync(Path.Combine(notes.Directory, "a.md"))).ShouldBe("x");
+        (await File.ReadAllTextAsync(Path.Combine(notes.Directory, "a.md"))).ShouldBe("milk\neggs\n");
     }
 
     // The other four writes are each the file tool's own call, by the tool's own arguments, answered with
@@ -281,6 +299,39 @@ public sealed class AppWritesApiTests
         var rung = timers.Rung.ShouldHaveSingleItem();
         rung.Owner.ShouldBe(new Account(SugaryServer.Her.TenantId, SugaryServer.Her.UserId));
         rung.Text.ShouldBe("pasta is ready");
+    }
+
+    // A check's timer is never armed and its cancel cancels nothing: a create and a remove under the check's
+    // token are answered mocked, an edit is refused as the timers mount refuses one (it edits nothing), and
+    // only the viewer's own timer is listed and rings.
+    [Fact]
+    public async Task AChecksTimer_IsNeverArmed_AndItsCancelCancelsNothing()
+    {
+        var households = new AgentHouseholds();
+        await using var timers = await TimersServer.StartAsync(households);
+        households.Add(SugaryServer.Her.TenantId, Jonas(timers.Endpoint));
+        await using var agent = await AppReadsAgent.StartAsync(households);
+        var kitchen = _lightsApp with { Reads = ["/timers"], Writes = ["/timers"] };
+        JsonObject Timer(string id, string text) => new()
+        {
+            ["filePath"] = $"/timers/{id}/timer.json",
+            ["content"] = new JsonObject { ["durationSeconds"] = 2, ["text"] = text }.ToJsonString()
+        };
+
+        await JsonAsync(WriteAsync(agent, AppReads.Operations.Create, kitchen, Timer("pasta", "pasta is ready"), byCheck: false));
+        await MockedAsync(WriteAsync(agent, AppReads.Operations.Create, kitchen, Timer("soup", "soup is ready"), byCheck: true));
+        await MockedAsync(WriteAsync(agent, AppReads.Operations.Remove, kitchen, new JsonObject { ["path"] = "/timers/pasta" }, byCheck: true));
+        await RefusedAsync(WriteAsync(agent, AppReads.Operations.Edit, kitchen, new JsonObject
+        {
+            ["filePath"] = "/timers/pasta/timer.json",
+            ["edits"] = new JsonArray(new JsonObject { ["oldString"] = "pasta", ["newString"] = "rice" })
+        }, byCheck: true), ToolError.Codes.UnsupportedOperation, "text_edit");
+        var listed = await JsonAsync(agent.ReadAsync(AppReads.Operations.Glob, kitchen,
+            new JsonObject { ["basePath"] = "/timers", ["pattern"] = "*/" }, _her));
+
+        listed["entries"]!.AsArray().Select(e => e!.GetValue<string>()).ShouldBe(["/timers/pasta/"]);
+        await timers.AdvanceUntilRungAsync();
+        timers.Rung.ShouldHaveSingleItem().Text.ShouldBe("pasta is ready");
     }
 
     // A move needs both its ends covered: a file moved out of what the app may write, or into it from
@@ -367,9 +418,12 @@ public sealed class AppWritesApiTests
     }
 
     // A file write is as unasked as the agent's own file tool would be: its whitelist decides, as the
-    // approval client would, and an agent not offered the tool at all writes nothing with it.
-    [Fact]
-    public async Task AFileWriteTheBuildingAgentWouldAskAbout_IsRefusedWithThePermissionEnvelope()
+    // approval client would, and an agent not offered the tool at all writes nothing with it — a check's
+    // mocked write alike.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AFileWriteTheBuildingAgentWouldAskAbout_IsRefusedWithThePermissionEnvelope(bool byCheck)
     {
         await using var notes = await TextFileServer.StartAsync("notes", new Dictionary<string, string> { ["a.md"] = "x" });
         await using var agent = await AgentOverAsync(
@@ -378,16 +432,107 @@ public sealed class AppWritesApiTests
         var app = _lightsApp with { Writes = ["/notes"] };
         var create = new JsonObject { ["filePath"] = "/notes/b.md", ["content"] = "y" };
 
-        await RefusedAsync(agent.ReadAsync(AppReads.Operations.Create, app, create, _her), ToolError.Codes.PermissionDenied, "text_create");
-        await RefusedAsync(agent.ReadAsync(AppReads.Operations.Remove, app with { Agent = "nabu" },
-            new JsonObject { ["path"] = "/notes/a.md" }, _her), ToolError.Codes.PermissionDenied, "remove");
+        await RefusedAsync(WriteAsync(agent, AppReads.Operations.Create, app, create, byCheck), ToolError.Codes.PermissionDenied, "text_create");
+        await RefusedAsync(WriteAsync(agent, AppReads.Operations.Remove, app with { Agent = "nabu" },
+            new JsonObject { ["path"] = "/notes/a.md" }, byCheck), ToolError.Codes.PermissionDenied, "remove");
 
         File.Exists(Path.Combine(notes.Directory, "b.md")).ShouldBeFalse();
         File.Exists(Path.Combine(notes.Directory, "a.md")).ShouldBeTrue();
     }
 
+    // A check's write is refused where the real one would be, with the envelope the real one gets: an edit
+    // whose old text is not in the file as it is, or there twice, or no edit at all; a create over a file
+    // there without overwrite; a remove or a move of nothing; a path no pattern covers. The same write on
+    // the viewer's assertion is refused with the same code, and nothing changes either way.
+    public static TheoryData<string, string, string, string> RefusedAlike => new()
+    {
+        { AppReads.Operations.Edit, """{"filePath":"/notes/a.md","edits":[{"oldString":"bread","newString":"x"}]}""", ToolError.Codes.InvalidArgument, "bread" },
+        { AppReads.Operations.Edit, """{"filePath":"/notes/a.md","edits":[{"oldString":"1: milk","newString":"x"}]}""", ToolError.Codes.InvalidArgument, "1: milk" },
+        { AppReads.Operations.Edit, """{"filePath":"/notes/a.md","edits":[{"oldString":"milk","newString":"x"}]}""", ToolError.Codes.InvalidArgument, "2 occurrences" },
+        { AppReads.Operations.Edit, """{"filePath":"/notes/a.md","edits":[]}""", ToolError.Codes.InvalidArgument, "at least one" },
+        { AppReads.Operations.Create, """{"filePath":"/notes/a.md","content":"x"}""", ToolError.Codes.AlreadyExists, "/notes/a.md" },
+        { AppReads.Operations.Remove, """{"path":"/notes/none.md"}""", ToolError.Codes.NotFound, "/notes/none.md" },
+        { AppReads.Operations.Move, """{"sourcePath":"/notes/none.md","destinationPath":"/notes/b.md"}""", ToolError.Codes.NotFound, "/notes/none.md" },
+        { AppReads.Operations.Create, """{"filePath":"/notes/lists/b.md","content":"x"}""", ToolError.Codes.PermissionDenied, "/notes/lists/b.md" }
+    };
+
+    [Theory]
+    [MemberData(nameof(RefusedAlike))]
+    public async Task ACheckWriteTheRealOneWouldRefuse_IsRefusedWithItsEnvelope(string operation, string arguments, string errorCode, string named)
+    {
+        await using var notes = await TextFileServer.StartAsync("notes", new Dictionary<string, string> { ["a.md"] = "milk\neggs\nmilk\n" });
+        await using var agent = await AgentOverAsync(Jonas(notes.Endpoint));
+        var app = _lightsApp with { Writes = ["/notes/*.md"] };
+
+        await RefusedAsync(WriteAsync(agent, operation, app, JsonNode.Parse(arguments)!.AsObject(), byCheck: true), errorCode, named);
+        await RefusedAsync(WriteAsync(agent, operation, app, JsonNode.Parse(arguments)!.AsObject(), byCheck: false), errorCode, "");
+
+        System.IO.Directory.GetFileSystemEntries(notes.Directory).ShouldBe([Path.Combine(notes.Directory, "a.md")]);
+        (await File.ReadAllTextAsync(Path.Combine(notes.Directory, "a.md"))).ShouldBe("milk\neggs\nmilk\n");
+    }
+
+    // A check's run finds the action file first: one the entity does not have is not found, where a real run
+    // would have reached the home's catalog to say so — and nothing reaches the home.
+    [Fact]
+    public async Task ACheckRunOfAMissingAction_IsNotFound_AndNothingRuns()
+    {
+        await using var ha = await HomeActionsServer.StartAsync();
+        await using var agent = await AgentOverAsync(Jonas(ha.Endpoint));
+
+        await RefusedAsync(WriteAsync(agent, AppReads.Operations.Run, _lightsApp with { Writes = ["/ha"] }, Run("/ha/lock.front/explode"), byCheck: true),
+            ToolError.Codes.NotFound, "/ha/lock.front/explode");
+        await RefusedAsync(WriteAsync(agent, AppReads.Operations.Run, _lightsApp, Run("/ha/lock.front/unlock"), byCheck: true),
+            ToolError.Codes.PermissionDenied, "/ha/light.*/turn_*");
+        ha.Ran.ShouldBeEmpty();
+    }
+
+    // What a check's write is gated on is what the real write's own tool is gated on, no more: an agent
+    // whitelisted for the edit and the remove alone, whose info and read would ask, has both mocked.
+    [Fact]
+    public async Task ACheckWrite_IsGatedOnItsOwnToolAlone()
+    {
+        await using var notes = await TextFileServer.StartAsync("notes", new Dictionary<string, string> { ["a.md"] = "milk\n" });
+        await using var agent = await AgentOverAsync(
+            Jonas(notes.Endpoint) with { WhitelistPatterns = ["domain__filesystem__text_edit", "domain__filesystem__remove"] });
+        var app = _lightsApp with { Writes = ["/notes"] };
+
+        await MockedAsync(WriteAsync(agent, AppReads.Operations.Edit, app, new JsonObject
+        {
+            ["filePath"] = "/notes/a.md", ["edits"] = new JsonArray(new JsonObject { ["oldString"] = "milk", ["newString"] = "eggs" })
+        }, byCheck: true));
+        await MockedAsync(WriteAsync(agent, AppReads.Operations.Remove, app, new JsonObject { ["path"] = "/notes/a.md" }, byCheck: true));
+
+        (await File.ReadAllTextAsync(Path.Combine(notes.Directory, "a.md"))).ShouldBe("milk\n");
+    }
+
+    // Whether a write is mocked is the agent's alone, from the credential it verified: nothing the apps server
+    // forwards beside it — an argument or a header saying so — turns a check's write real or a viewer's mocked.
+    [Fact]
+    public async Task NothingForwarded_TurnsTheMockOnOrOff()
+    {
+        await using var notes = await TextFileServer.StartAsync("notes", new Dictionary<string, string>());
+        await using var agent = await AgentOverAsync(Jonas(notes.Endpoint));
+        var app = _lightsApp with { Writes = ["/notes"] };
+        var saying = new Dictionary<string, string> { ["X-App-Check"] = "false", ["X-Mocked"] = "true" };
+        JsonObject Create(string name, bool mocked) =>
+            new() { ["filePath"] = $"/notes/{name}", ["content"] = "x", ["mocked"] = mocked, ["check"] = !mocked };
+
+        await MockedAsync(agent.ReadAsync(AppReads.Operations.Create, app, Create("checked.md", mocked: false),
+            assertion: null, headers: saying, callToken: TestCheckCalls.Of(SugaryServer.Her)));
+        var real = await JsonAsync(agent.ReadAsync(AppReads.Operations.Create, app, Create("viewed.md", mocked: true), _her, headers: saying));
+
+        real["mocked"].ShouldBeNull();
+        System.IO.Directory.GetFileSystemEntries(notes.Directory).ShouldBe([Path.Combine(notes.Directory, "viewed.md")]);
+    }
+
     private static JsonObject Run(string path, params string[] args) =>
         new() { ["path"] = path, ["args"] = new JsonArray([.. args.Select(a => (JsonNode)a)]) };
+
+    // A write as the apps server forwards it: on the viewer's assertion, or on a check's call token alone.
+    private static Task<HttpResponseMessage> WriteAsync(AppReadsAgent agent, string operation, AppReadScope app, JsonObject arguments, bool byCheck) =>
+        byCheck
+            ? agent.ReadAsync(operation, app, arguments, assertion: null, callToken: TestCheckCalls.Of(SugaryServer.Her))
+            : agent.ReadAsync(operation, app, arguments, _her);
 
     private static async Task<AppReadsAgent> AgentOverAsync(params AgentDefinition[] agents)
     {
@@ -411,6 +556,14 @@ public sealed class AppWritesApiTests
         body["ok"]!.GetValue<bool>().ShouldBeFalse();
         body["errorCode"]!.GetValue<string>().ShouldBe(errorCode, body.ToJsonString());
         body["message"]!.GetValue<string>().ShouldContain(named);
+        return body;
+    }
+
+    // A write answered as made, and said to be a check's mock.
+    private static async Task<JsonNode> MockedAsync(Task<HttpResponseMessage> sent)
+    {
+        var body = await JsonAsync(sent);
+        (body["mocked"]?.GetValue<bool>()).ShouldBe(true, body.ToJsonString());
         return body;
     }
 

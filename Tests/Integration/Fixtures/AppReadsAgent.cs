@@ -198,7 +198,9 @@ public sealed class TextFileServer : IAsyncDisposable
 
 // A household's home, published as `/ha` by a server of its own: each entity's actions `turn_on`, `turn_off`,
 // `lock` and `unlock`, each run remembered with who ran it, on which channel, where and with which words.
-// Anything else is no action of the entity's (exit 127), as a mount's closed catalog answers one.
+// Anything else is no action of the entity's (exit 127), as a mount's closed catalog answers one. Its info
+// answers as the home's does: an entity (a name with a dot) a directory, a catalog name an action file under
+// it or at the mount's root, nothing else there.
 public sealed class HomeActionsServer : IAsyncDisposable
 {
     private readonly RunningServer _server;
@@ -242,6 +244,21 @@ public sealed class HomeActionsServer : IAsyncDisposable
         public override string DescribeMount => "The home's entities.";
 
         public override FileSystemBackendBase For(FileSystemCaller caller) => new HomeMount(ran, caller);
+
+        public override Task<FsResult<FsInfoResult>> InfoAsync(string path, CancellationToken ct)
+        {
+            var segments = path.Trim('/').Split('/', StringSplitOptions.RemoveEmptyEntries);
+            var entity = segments.Length == 0 || segments is [var only] && only.Contains('.');
+            var action = segments is [var atRoot] && _catalog.Contains(atRoot)
+                         || segments is [var named, var last] && named.Contains('.') && _catalog.Contains(last);
+            return Task.FromResult<FsResult<FsInfoResult>>(new FsResult<FsInfoResult>.Ok(new FsInfoResult
+            {
+                Exists = entity || action,
+                Path = path,
+                IsDirectory = entity ? true : action ? false : null,
+                Executable = action
+            }));
+        }
 
         public override Task<FsResult<FsExecResult>> ExecAsync(string path, string command, int? timeoutSeconds, CancellationToken ct)
         {

@@ -15,6 +15,7 @@ paths:
   - "Infrastructure/Agents/ReadRegistryCache.cs"
   - "Domain/Tools/FileSystem/Bridge/AppRead.cs"
   - "Domain/Tools/FileSystem/Bridge/AppWrite.cs"
+  - "Domain/Tools/FileSystem/Bridge/MockedWrite.cs"
   - "Domain/Tools/FileSystem/Bridge/AppArguments.cs"
   - "Tests/Integration/Fixtures/AppReadsAgent.cs"
   - "Tests/Integration/Agents/AppReadsApiTests.cs"
@@ -319,9 +320,19 @@ library is `AppOriginFiles.Library`, whose refusal is `apps.ReadError` carrying 
   watch it writes is signed a delegation as the viewer and fires as them, and one naming no delivery names
   none (`AnswersAt`), its fire going to `Domain/delivery.json`'s default, never the `apps` channel; an
   ask's call still leaves none (`delegations.md`, `DelegatedWrites.MayBeLeftBy`). `/schedules/jonas/**`
-  covers a schedule's create (at its directory or its `schedule.json`), edit and remove. **A check writes nothing** (`byCheck`, from the verified call token alone):
-  everything above judged, then refused `permission_denied` before the call, one branch for the mock to
-  replace. The library's `apps.create(filePath, content, options)`, `apps.edit(filePath, edits)`,
+  covers a schedule's create (at its directory or its `schedule.json`), edit and remove. **A check's write is a validated no-op**
+  (`byCheck`, from the verified call token alone — nothing forwarded beside it, argument or header, turns
+  it on or off; an assertion's write, the author's preview included, is always real): everything above
+  judged, then the call's own gate without the call (`VfsCall.Admit`, `AdmitAction`: served, offered and
+  unasked on **that write's tool alone**, every path resolved, the mount publishing the tool) and the target
+  (`MockedWrite`, reading the mount, writing nothing, so nothing is signed or delegated): a create finds
+  nothing there without `overwrite`, an edit's edits apply (`TextEditTool.Apply`) to the file whole as its
+  bytes are (`VfsCall.WholeAsync`, never the numbered text read), a remove and a move's source find
+  something, a run finds an action file (else `not_found`, where a real run would answer the catalog's own
+  exit). Refused, it is the envelope a real write gets; judged, the tool's success shape on the caller's
+  paths with `mocked: true` (a run `{ stdout: "", stderr: "", exitCode: 0, mocked: true }`). What only the
+  mount knows (its status and message words, a file's fields, an action's words) is neither judged nor
+  claimed. The library's `apps.create(filePath, content, options)`, `apps.edit(filePath, edits)`,
   `apps.remove(path)`, `apps.move(sourcePath, destinationPath, options)` and `apps.run(path, args = [])`
   throw `apps.ReadError` (with `operation`; a move's `path` its source), reported to `/_errors` as kind
   `write` ("Runtime errors").

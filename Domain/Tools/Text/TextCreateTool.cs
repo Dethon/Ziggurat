@@ -65,7 +65,7 @@ public class TextCreateTool(string vaultPath, string[] allowedExtensions)
         });
     }
 
-    private static string FormatFileSize(long bytes) => bytes switch
+    internal static string FormatFileSize(long bytes) => bytes switch
     {
         < 1024 => $"{bytes}B",
         < 1024 * 1024 => $"{bytes / 1024.0:F1}KB",

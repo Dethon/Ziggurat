@@ -6,6 +6,7 @@ using Domain.Contracts;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
 using Domain.Security;
+using Domain.Tools;
 using Domain.Tools.HomeAssistant.Vfs;
 using McpServerScheduling.Services;
 using Microsoft.Extensions.DependencyInjection;
@@ -48,6 +49,69 @@ public sealed class AppWritesLaterTurnsTests(McpSchedulingServerFixture scheduli
         fire.ReplyTo.ShouldBe(_defaultDelivery);
         (await TestDelegations.AdmitAsync(fire, "scheduling")).ShouldBeOfType<FireAdmission.Delegated>()
             .Identity.Account.ShouldBe(_viewer);
+    }
+
+    // A check presses the chores app's buttons too: its schedule is judged as a create (the schedule's own
+    // directory free) and answered mocked, and nothing is stored, so nothing is signed or ever fires; its edit
+    // of a schedule there is laid over the file as the mount renders it, mocked where it fits and refused as
+    // the edit tool refuses where it does not, and the schedule stays as it was.
+    [Fact]
+    public async Task AChecksSchedule_IsNeverStored_AndItsEditChangesNothing()
+    {
+        var id = $"water-{Guid.NewGuid():N}"[..14];
+        var kept = $"feed-{Guid.NewGuid():N}"[..13];
+        await using var agent = await AgentOverAsync(scheduling.McpEndpoint);
+        var chores = new AppReadScope { Id = "abc123", Agent = "jonas", Writes = ["/schedules/jonas/**"] };
+        var check = TestCheckCalls.Of(SugaryServer.Her);
+        JsonObject Schedule(string name) => new()
+        {
+            ["filePath"] = $"/schedules/jonas/{name}",
+            ["content"] = """{"prompt":"Remind me to water the plants","cron":"0 8 * * 1"}"""
+        };
+        JsonObject Edit(string oldString) => new()
+        {
+            ["filePath"] = $"/schedules/jonas/{kept}/schedule.json",
+            ["edits"] = new JsonArray(new JsonObject { ["oldString"] = oldString, ["newString"] = "0 9 * * 1" })
+        };
+        var store = scheduling.Services.GetRequiredService<IScheduleStore>();
+
+        var created = await OkAsync(agent.ReadAsync(AppReads.Operations.Create, chores, Schedule(id), assertion: null, callToken: check));
+        await OkAsync(agent.ReadAsync(AppReads.Operations.Create, chores, Schedule(kept), _her));
+        var edited = await OkAsync(agent.ReadAsync(AppReads.Operations.Edit, chores, Edit("0 8 * * 1"), assertion: null, callToken: check));
+        using var unmatched = await agent.ReadAsync(AppReads.Operations.Edit, chores, Edit("0 7 * * 1"), assertion: null, callToken: check);
+
+        created["mocked"]!.GetValue<bool>().ShouldBeTrue();
+        edited["mocked"]!.GetValue<bool>().ShouldBeTrue();
+        edited["totalOccurrencesReplaced"]!.GetValue<int>().ShouldBe(1);
+        unmatched.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        JsonNode.Parse(await unmatched.Content.ReadAsStringAsync())!["errorCode"]!.GetValue<string>().ShouldBe(ToolError.Codes.InvalidArgument);
+        (await store.GetAsync(_viewer.TenantId, id, CancellationToken.None)).ShouldBeNull();
+        (await store.GetAsync(_viewer.TenantId, kept, CancellationToken.None)).ShouldNotBeNull().CronExpression.ShouldBe("0 8 * * 1");
+    }
+
+    // A check's home watch is judged as a create on the watch mount — nothing of that id there yet — and
+    // answered mocked; the home keeps no automation of it.
+    [Fact]
+    public async Task AChecksHomeWatch_IsNeverSet()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        await using var home = await HomeWatchServer.StartAsync(cts.Token);
+        await using var agent = await AgentOverAsync(home.Endpoint);
+        var door = new AppReadScope { Id = "abc123", Agent = "jonas", Reads = ["/watchers"], Writes = ["/watchers/**"] };
+        const string watch = """
+            {"name":"Front door","triggers":[{"trigger":"state","entity_id":"binary_sensor.front_door","to":"on"}],
+             "effects":[{"kind":"prompt","prompt":"Tell me the front door opened."}]}
+            """;
+
+        var mocked = await OkAsync(agent.ReadAsync(AppReads.Operations.Create, door,
+            new JsonObject { ["filePath"] = "/watchers/front-door/watch.json", ["content"] = watch },
+            assertion: null, callToken: TestCheckCalls.Of(SugaryServer.Her)));
+        using var read = await agent.ReadAsync(AppReads.Operations.Read, door,
+            new JsonObject { ["filePath"] = "/watchers/front-door/watch.json" }, _her);
+
+        mocked["mocked"]!.GetValue<bool>().ShouldBeTrue();
+        read.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        JsonNode.Parse(await read.Content.ReadAsStringAsync())!["errorCode"]!.GetValue<string>().ShouldBe(ToolError.Codes.NotFound);
     }
 
     // A "tell me when the door opens" app sets a home watch naming no delivery: the home keeps it naming none,

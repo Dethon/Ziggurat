@@ -54,7 +54,7 @@ A refused read throws `apps.ReadError`, carrying `errorCode`, `message`, `hint` 
 
 ### Writing the household
 
-`"writes": ["/ha/light.*/turn_*", "/timers"]` in app.json names the paths the page may change, as glob patterns: a slash and a mount's name written out first, never `/apps`; a mount alone covers everything under it. `apps.run(path, args)` runs the action file at `path` as the viewer, `args` its words as a list of strings, never a command line → `{stdout, stderr, exitCode}`. `apps.create(filePath, content, {overwrite})` (content a string), `apps.edit(filePath, edits)`, `apps.remove(path)` and `apps.move(sourcePath, destinationPath)` are the file tools' calls, answered as the tools answer; a move needs both ends covered. A refusal throws `apps.ReadError`, as a read's; one you would need approval for is always refused. A shared app writes nothing yet, and a check's writes are refused.
+`"writes": ["/ha/light.*/turn_*", "/timers"]` in app.json names the paths the page may change, as glob patterns: a slash and a mount's name written out first, never `/apps`; a mount alone covers everything under it. `apps.run(path, args)` runs the action file at `path` as the viewer, `args` its words as a list of strings, never a command line → `{stdout, stderr, exitCode}`. `apps.create(filePath, content, {overwrite})` (content a string), `apps.edit(filePath, edits)`, `apps.remove(path)` and `apps.move(sourcePath, destinationPath)` are the file tools' calls, answered as the tools answer; a move needs both ends covered. A refusal throws `apps.ReadError`, as a read's; one you would need approval for is always refused. A shared app writes nothing yet, and a check's writes are mocked.
 
 ### Asking the assistant
 
