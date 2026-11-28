@@ -4,10 +4,80 @@
 
 **Blocked by:** 06, 07
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] `AppTurnAgentTests`: a check's ask whose model (FakeOpenRouter) creates a timer and runs an HA action gets `mocked: true` results, and nothing changes.
-- [ ] A check's ask exec that is no bare action is refused with an app-specific refusal.
-- [ ] The same ask outside a check writes for real, and still never a schedule, watch or login.
-- [ ] The preview's ask answer carries the mocked writes; the published origin's never does.
-- [ ] The check report lists an ask's mocked writes under that ask, with a summary line each.
+- [x] `AppTurnAgentTests`: a check's ask whose model (FakeOpenRouter) creates a timer and runs an HA action gets `mocked: true` results, and nothing changes.
+- [x] A check's ask exec that is no bare action is refused with an app-specific refusal.
+- [x] The same ask outside a check writes for real, and still never a schedule, watch or login.
+- [x] The preview's ask answer carries the mocked writes; the published origin's never does.
+- [x] The check report lists an ask's mocked writes under that ask, with a summary line each.
+
+## Comments
+
+**Done (2026-11-28).** What 10 builds on:
+
+- **Where it is decided**: `CheckTurn` (`Domain/Agents/CheckTurn.cs`), one handle per turn that both says "mock"
+  and keeps what was mocked. The conversation group makes it for an admitted message that kept its call token
+  (`AppTurns.IsChecks`: only a check's ask keeps one past `Believed`, and admission believed it on that token
+  alone), passes it on `TurnRunOptions.Check` (copied by `Clone`), `McpAgent` puts it on the chat options of an
+  app turn only (`CheckTurn.OptionsKey`, beside `AsksNobodyKey`), and `ToolApprovalChatClient.InvokeWithMetricsAsync`
+  puts it on each call's own arguments (`CheckTurn.ContextKey`, beside `ToolPermission` and the conversation). No
+  ambient state, nothing on the persisted user message.
+- **Interception point: inside each write tool, right after it resolves its path as its caller** —
+  `VfsTextCreateTool`, `VfsTextEditTool`, `VfsRemoveTool`, `VfsMoveTool`, `VfsCopyTool`, `VfsExecTool` each read
+  `CheckTurn.Of(arguments)` and hand the call to `MockedWrite.InCheckAsync` (the mount publishes the tool — the
+  lifted `MockedWrite.Unoffered`, which `VfsCall.Unoffered` now calls too — then 06's judgment) or, for exec,
+  `MockedWrite.RunInCheckAsync`. Chosen over a function-carried mock in the approval client because the typed
+  arguments are the real binder's (content and edits coercion included) and every approval-client gate has
+  already run: `StartsLaterTurns` (a schedule or watch write refused as asked, never mocked —
+  `ACheckAsksScheduleWrite_IsRefusedAsInAnyAsk_NotMocked`), the whitelist, the exec screen. Not `VfsCall.Admit`:
+  its `Served` excludes the sandbox, where the real tool writes.
+- **The exec**: `BareAction.Parse(command)` null is refused `permission_denied` (`MockedWrite.NoBareAction`, "In a
+  check, an app's ask runs one action file by itself or nothing…", hint naming `./<name> <words>`); a bare
+  action is judged at `<cwd>/<name>` (`MockedWrite.RunAsync`, so a missing action is `not_found`, a sandbox
+  script `invalid_argument` "no action file") and answered `FsExecResult { stdout "", stderr "", exitCode 0,
+  truncated false, timedOut false, durationMs 0, cwd: <the caller's path> }` + `mocked: true`. The bare name
+  without `./` is no bare action to `Parse`, so it is refused too. **Ordering note**: the exec screen runs in the
+  approval client before the tool, so a command headed for a screened shell (an outpost, the sandbox with a
+  bridge) may meet the screen's unaskable refusal first; the app-specific refusal is what an unscreened mount
+  (`/ha`, `/timers`) answers.
+- **Copy** has its own judgment now (`MockedWrite.CopyAsync`, the source is there, as move), operation `copy`
+  (`AppAskWrite.Copy`, an ask's alone; a page still has no copy).
+- **Fail-closed guard**: `CheckTurnFileToolsTests` drives every tool `FileSystemToolFeature.GetTools` offers
+  under a check against a recording mount, asserting nothing mutated and each write said back once; a tool with
+  no case fails it by name.
+- **The wire back** (agent → apps server): `ReplyContentType.MockedWrites`, content a JSON array of `AppAskWrite`
+  (`Domain/Apps/AppAsks.cs`: `{ operation, path, destination?, args?, mocked: true }`, `CheckWrite`'s shape;
+  `ChannelProtocol.SerializerOptions`). The group drains the handle after **each** update of the run
+  (`ConversationGroup.WithMockedWrites`, a `MockedWritesContent` update made past the agent, so no history keeps
+  it) and once more before the turn's end, because `AgentTurns` settles a reply on the `Error` chunk: a turn that
+  fails after writing has already said them. `ReplyDispatcher` maps it, not counted as a first reply.
+  `PendingTurn` collects them onto `TurnReply.MockedWrites` (the shared empty list when none, so reply equality
+  holds); a chunk that is no list of writes says none.
+- **The answer** (`AgentAsks`): `mockedWrites` (`AppAsks.MockedWritesField`) on the **preview alone**, on every
+  answer a reply came to — 200 (`AppAskAnswer.MockedWrites`), 422 `invalid_reply`, the failed turn's envelope
+  and `Unanswered` (`AppAsks.WithMockedWrites`) — never on the published origin, whatever the agent sent
+  (`APublishedAsk_NeverAnswersMockedWrites`). None adds nothing.
+- **The report**: per viewport `askWrites`, one `CheckAskWrites { status, text, writes: [CheckWrite…] }` per
+  POST `/_ask` on the preview whose answer named any (whatever its status; `AppChecks.ReadAskWrites`, unit-pinned
+  in `AppChecksWriteTests`), apart from the page's own `writes` and from `apps.writes` (the library is
+  untouched). Summary: the counts line gains `<n> mocked by asks`; a detail line each,
+  `mocked write: <operation> <path> [destination] [words] (by the ask: <text>)` (`(by an ask)` when the ask sent
+  no JSON text), after the page's mocked writes, so the cap cuts them first. Exit code unchanged.
+- **For 10**: teach `askWrites` and its line, and `mockedWrites` on the preview's answer;
+  `AppsSkillTests.TheAskCall_TakesTheRequestsOptions_AndAnswersTheAnswersKeys` now leaves `mockedWrites` out of the
+  answer keys it holds the skill to (a page's code never reads it) — 10 may hold it to the report section
+  instead. The skill and its snapshot are untouched. Decide whether `copy` is worth a word (only an ask makes one).
+- **Not judged / limits**: as 06 (content, an action's words); a copy's capability is read off the source mount,
+  as a move's. A mocked create echoes the caller's path, never the file a directory-aimed create would land in,
+  and drops the real create's coercion note. The edit is judged under `VfsBridgeSettings.DefaultMaxFileBytes`.
+- Tests: `AppTurnAgentTests` — `ACheckAsksWritesAndActionRuns_AreMocked_AndSentBackOnItsReply_AndNothingChanges`,
+  `TheSameAskOutsideACheck_WritesForReal_AndSendsNoMockedWrites`, `ACheckAsksRunOfNoAction_IsRefused_AndSentBackAsNothing`,
+  `ACheckAsksCommandLine_ThatIsNoBareAction_IsRefused_AndNothingRuns`, `ACheckAsksScheduleWrite_IsRefusedAsInAnyAsk_NotMocked`
+  (the kit gained a `/timers` and an `/ha` mount); `CheckTurnFileToolsTests` (unit); `AgentTurnsTests.AChecksMockedWrites_RideItsReply_AnsweredOrFailed`;
+  `AppsAsksTests.APreviewAsk_AnswersTheWritesItsTurnMocked_BesideItsAnswerOrItsFailure`, `APublishedAsk_NeverAnswersMockedWrites`;
+  `AppChecksTests.AnAsksMockedWrites_AreListedUnderThatAsk_WithASummaryLineEach`; `AppChecksWriteTests` (two).
+  `ToolApprovalChatClientTests` untouched (the client only copies the handle).
+- Deploy: `Domain` changed (`CheckTurn`, `AppAskWrite`, `ReplyContentType.MockedWrites`), so base-sdk first; then
+  agent and mcp-apps together — an older apps server refuses the whole `send_reply` of a `MockedWrites` chunk
+  (an unknown enum value), which only a check's ask sends.

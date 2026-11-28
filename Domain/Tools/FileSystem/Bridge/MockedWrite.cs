@@ -1,9 +1,12 @@
 using System.Text;
 using System.Text.Json.Nodes;
+using Domain.Agents;
+using Domain.Apps;
 using Domain.Contracts;
 using Domain.DTOs;
 using Domain.DTOs.FileSystem;
 using Domain.Tools.Text;
+using Microsoft.Extensions.AI;
 
 namespace Domain.Tools.FileSystem.Bridge;
 
@@ -14,8 +17,78 @@ namespace Domain.Tools.FileSystem.Bridge;
 // signed or delegated either. A judged write answers its tool's success shape with `mocked: true`, on the
 // paths it was asked in; what only the mount knows (its own status and message words, a create at a
 // directory landing in the one file it holds, a file's fields) is not judged and not claimed.
+//
+// Two callers: a check's page writing through the app route (AppWrite, past VfsCall.Admit), and a check's ask,
+// whose model's file tools find the turn's CheckTurn on the call's own arguments and judge here what their own
+// call would make (InCheckAsync, RunInCheckAsync), past every gate the approval client holds a call to.
 public static class MockedWrite
 {
+    // A file tool's call in a check's ask, judged on the mount it resolved to and made nowhere: the mount must
+    // publish the tool (what the real call would learn only by making it), then `judge` says what the target
+    // must be. A write it mocked is kept on the check, for the ask's reply; a refusal is the tool's answer.
+    public static async Task<JsonNode> InCheckAsync(
+        CheckTurn check, IVirtualFileSystemRegistry registry, FileSystemResolution at, string toolName, AppAskWrite write,
+        Func<Task<JsonNode>> judge)
+    {
+        if (Unoffered(ExecReach.MountAt(registry.GetMounts(), at.MountPoint), toolName) is { } unoffered)
+        {
+            return unoffered.ToNode();
+        }
+
+        var answer = await judge();
+        if (answer["mocked"] is JsonValue mocked && mocked.TryGetValue<bool>(out var made) && made)
+        {
+            check.Mocked(write);
+        }
+
+        return answer;
+    }
+
+    // An exec in a check's ask: one action file run by itself (BareAction.Parse) or nothing, since a command line
+    // can do anything a shell does and nothing may run for real behind the mock. The action is judged as an
+    // app's run is — its mount publishes exec, an action file is at `<cwd>/<name>` — and answered as the exec
+    // tool answers a run that printed nothing and ended well, at the working directory the caller named.
+    public static async Task<JsonNode> RunInCheckAsync(
+        CheckTurn check, IVirtualFileSystemRegistry registry, FileSystemResolution at, string path, string command,
+        AIFunctionArguments? arguments, CancellationToken ct)
+    {
+        if (BareAction.Parse(command) is not { } action)
+        {
+            return NoBareAction.ToNode();
+        }
+
+        var actionPath = $"{path.TrimEnd('/')}/{action.Name}";
+        if (!registry.Resolve(actionPath, arguments).TryGetValue(out var file, out var unresolved))
+        {
+            return unresolved.ToNode();
+        }
+
+        return await InCheckAsync(check, registry, at, VfsExecTool.Name,
+            new AppAskWrite { Operation = AppReads.Operations.Run, Path = actionPath, Args = action.Args },
+            async () => await RunAsync(file, actionPath, ct) is { } refused
+                ? refused.ToNode()
+                : Mocked(new FsExecResult
+                {
+                    Stdout = "", Stderr = "", ExitCode = 0, Truncated = false, TimedOut = false, DurationMs = 0, Cwd = path
+                }));
+    }
+
+    // A command line in a check's ask that is no one action file run by itself.
+    public static readonly ToolErrorResult NoBareAction = ToolError.PermissionDenied(
+        "In a check, an app's ask runs one action file by itself or nothing: this command line is no such run, and "
+        + "behind a check's mock nothing may run for real.",
+        "Run one action file as `./<name> <words>`, nothing chained, piped, redirected or substituted, or answer without running it.");
+
+    // Where the mount publishes operations without the tool's, the refusal its own call would have answered. A
+    // mount publishing none (an older server) is taken to offer it, as the bridge takes it.
+    public static ToolErrorResult? Unoffered(FileSystemMount? mount, string toolName) =>
+        mount is null || mount.Capabilities.Count == 0 || mount.Capabilities.Contains(toolName)
+            ? null
+            : CapabilityError.For(
+                CapabilityState.Unsupported,
+                $"The {mount.Name} filesystem does not support '{toolName}'.",
+                $"{mount.MountPoint} supports: {string.Join(", ", mount.Capabilities)}. Use one of those, or another mount.");
+
     // Nothing there unless the create overwrites: a name another caller holds hidden is taken too.
     public static async Task<JsonNode> CreateAsync(
         FileSystemResolution target, string filePath, string content, bool overwrite, CancellationToken ct)
@@ -79,7 +152,16 @@ public static class MockedWrite
 
     // The source is there; that both ends resolve is the gate's (VfsCall.Admit), and what the destination
     // holds is the mount's to judge, as a native move judges it.
-    public static async Task<JsonNode> MoveAsync(
+    public static Task<JsonNode> MoveAsync(
+        FileSystemResolution source, string sourcePath, string destinationPath, CancellationToken ct) =>
+        TransferAsync(source, sourcePath, destinationPath, ct);
+
+    // A copy is judged as a move is (a check's ask may copy; a page may not): the source is there.
+    public static Task<JsonNode> CopyAsync(
+        FileSystemResolution source, string sourcePath, string destinationPath, CancellationToken ct) =>
+        TransferAsync(source, sourcePath, destinationPath, ct);
+
+    private static async Task<JsonNode> TransferAsync(
         FileSystemResolution source, string sourcePath, string destinationPath, CancellationToken ct) =>
         await ThereAsync(source, sourcePath, ct) ?? Mocked(new FsTransferResult
         {

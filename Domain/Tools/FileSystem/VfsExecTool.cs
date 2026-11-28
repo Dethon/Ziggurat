@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Text.Json.Nodes;
+using Domain.Agents;
 using Domain.Contracts;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
@@ -79,6 +80,13 @@ public class VfsExecTool(
         if (!registry.Resolve(path, arguments).TryGetValue(out var resolution, out var unresolved))
         {
             return unresolved.ToNode();
+        }
+
+        // A check's ask runs one action file by itself, judged and made nowhere, or nothing (MockedWrite): ahead of
+        // every route, so neither a sandbox nor a mount's own exec is ever reached.
+        if (CheckTurn.Of(arguments) is { } check)
+        {
+            return await MockedWrite.RunInCheckAsync(check, registry, resolution, path, command, arguments, cancellationToken);
         }
 
         if (bridge is not null && Bridged(resolution) is { } bridged)

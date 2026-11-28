@@ -16,6 +16,7 @@ using Domain.Prompts;
 using Domain.Security;
 using Domain.Security.Signing;
 using Domain.Skills;
+using Domain.Tools;
 using Domain.Tools.FileSystem;
 using Domain.Tools.Memory;
 using Domain.Tools.Scheduling.Vfs;
@@ -86,12 +87,18 @@ public sealed class AppTurnAgentTests(RedisFixture redis) : IClassFixture<RedisF
             services.AddSingleton(_kitCalls);
             services.AddSingleton(new MachineMount(_kitCalls));
             services.AddSingleton(new ScheduleMount(_kitCalls));
+            services.AddSingleton(new TimersMount(_kitCalls));
+            services.AddSingleton(new HomeMount(_kitCalls));
             services.AddToolServer(new KitSettings())
                 .WithTools<KitTools>()
                 .AddFileSystemTools<MachineMount>()
                 .AddFileSystemResource<MachineMount>()
                 .AddFileSystemTools<ScheduleMount>()
-                .AddFileSystemResource<ScheduleMount>();
+                .AddFileSystemResource<ScheduleMount>()
+                .AddFileSystemTools<TimersMount>()
+                .AddFileSystemResource<TimersMount>()
+                .AddFileSystemTools<HomeMount>()
+                .AddFileSystemResource<HomeMount>();
         });
     }
 
@@ -501,6 +508,121 @@ public sealed class AppTurnAgentTests(RedisFixture redis) : IClassFixture<RedisF
         DelegatedWrites.MayBeLeftBy(_kitCalls.Conversations.Single()).ShouldBeFalse("an ask's call read as one that may leave a later turn");
         AnswerOf(apps, "ask-a").ShouldBe(Answered);
     }
+
+    // A check presses every button its page has, and a button may ask the agent to act: so a check's ask makes
+    // its file writes and action runs nowhere. Each is judged as the real call would be and answered in the
+    // tool's own shape with `mocked: true` — the model goes on as though it had — and nothing reaches the
+    // mounts but the look at what is there. The writes go back to the apps channel on the ask's reply, as
+    // its calls return, for the preview's answer and the check's report.
+    [Fact]
+    public async Task ACheckAsksWritesAndActionRuns_AreMocked_AndSentBackOnItsReply_AndNothingChanges()
+    {
+        _model.Script(
+            FakeOpenRouter.CallingToolNamed("text_create", TimerWrite),
+            FakeOpenRouter.CallingToolNamed("exec", """{"path":"/ha/light.kitchen","command":"./turn_on brightness=50"}"""),
+            _ => FakeOpenRouter.Saying(Answered));
+        var (apps, _) = await RunAsync(Jonas() with { McpServerEndpoints = [KitName] }, CheckAsk("Start the pasta timer and light the kitchen"));
+
+        _kitCalls.Ran.ShouldBeEmpty();
+        var outputs = _model.Requests.Last().ToolOutputs;
+        outputs.Count.ShouldBe(2);
+        var created = JsonNode.Parse(outputs[0])!;
+        created["status"]!.GetValue<string>().ShouldBe("created");
+        created["filePath"]!.GetValue<string>().ShouldBe("/timers/pasta/timer.json");
+        created["mocked"]!.GetValue<bool>().ShouldBeTrue();
+        var ran = JsonNode.Parse(outputs[1])!;
+        ran["exitCode"]!.GetValue<int>().ShouldBe(0);
+        ran["stdout"]!.GetValue<string>().ShouldBe("");
+        ran["cwd"]!.GetValue<string>().ShouldBe("/ha/light.kitchen");
+        ran["mocked"]!.GetValue<bool>().ShouldBeTrue();
+        AnswerOf(apps, "check-ask").ShouldBe(Answered);
+
+        MockedWritesOf(apps, "check-ask").ShouldBe(
+        [
+            """{"operation":"create","path":"/timers/pasta/timer.json","mocked":true}""",
+            """{"operation":"run","path":"/ha/light.kitchen/turn_on","args":["brightness=50"],"mocked":true}"""
+        ]);
+        apps.SentReplies.Last().ContentType.ShouldBe(ReplyContentType.StreamComplete);
+    }
+
+    // The same ask on the viewer's own assertion — the page as somebody uses it, the author's preview included —
+    // writes for real, and sends nothing back of writes.
+    [Fact]
+    public async Task TheSameAskOutsideACheck_WritesForReal_AndSendsNoMockedWrites()
+    {
+        _model.Script(
+            FakeOpenRouter.CallingToolNamed("text_create", TimerWrite),
+            FakeOpenRouter.CallingToolNamed("exec", """{"path":"/ha/light.kitchen","command":"./turn_on brightness=50"}"""),
+            _ => FakeOpenRouter.Saying(Answered));
+        var (apps, _) = await RunAsync(Jonas() with { McpServerEndpoints = [KitName] },
+            Ask("Start the pasta timer and light the kitchen", [KitName], "ask-a"));
+
+        _kitCalls.Ran.ShouldBe(["timer", "ha ./turn_on brightness=50"]);
+        _model.Requests.Last().ToolOutputs.ShouldAllBe(output => !output.Contains("mocked"));
+        apps.SentReplies.ShouldNotContain(r => r.ContentType == ReplyContentType.MockedWrites);
+        AnswerOf(apps, "ask-a").ShouldBe(Answered);
+    }
+
+    // A mocked write is judged as the real one: an action that is not there is refused, as a real run of it
+    // would fail, and nothing is said back as written.
+    [Fact]
+    public async Task ACheckAsksRunOfNoAction_IsRefused_AndSentBackAsNothing()
+    {
+        _model.Script(
+            FakeOpenRouter.CallingToolNamed("exec", """{"path":"/ha/light.kitchen","command":"./explode"}"""),
+            _ => FakeOpenRouter.Saying(Answered));
+        var (apps, _) = await RunAsync(Jonas() with { McpServerEndpoints = [KitName] }, CheckAsk("Explode the kitchen"));
+
+        _kitCalls.Ran.ShouldBeEmpty();
+        var refused = JsonNode.Parse(_model.Requests.Last().ToolOutputs.ShouldHaveSingleItem())!;
+        refused["ok"]!.GetValue<bool>().ShouldBeFalse();
+        refused["errorCode"]!.GetValue<string>().ShouldBe(ToolError.Codes.NotFound);
+        MockedWritesOf(apps, "check-ask").ShouldBeEmpty();
+    }
+
+    // Behind a mock nothing may run for real, and a command line could do anything a shell does: a check's ask
+    // runs one action file by itself or nothing, refused in words that say so.
+    [Fact]
+    public async Task ACheckAsksCommandLine_ThatIsNoBareAction_IsRefused_AndNothingRuns()
+    {
+        _model.Script(
+            FakeOpenRouter.CallingToolNamed("exec", """{"path":"/ha/light.kitchen","command":"./turn_on && ./turn_off"}"""),
+            _ => FakeOpenRouter.Saying(Answered));
+        var (apps, _) = await RunAsync(Jonas() with { McpServerEndpoints = [KitName] }, CheckAsk("Flash the kitchen"));
+
+        _kitCalls.Ran.ShouldBeEmpty();
+        var refused = JsonNode.Parse(_model.Requests.Last().ToolOutputs.ShouldHaveSingleItem())!;
+        refused["errorCode"]!.GetValue<string>().ShouldBe(ToolError.Codes.PermissionDenied);
+        refused["message"]!.GetValue<string>().ShouldContain("check");
+        MockedWritesOf(apps, "check-ask").ShouldBeEmpty();
+        AnswerOf(apps, "check-ask").ShouldBe(Answered);
+    }
+
+    // What a later turn would act on is refused in a check's ask as in any ask, before anything is mocked: a
+    // check must show the author the refusal their app's ask will meet for real.
+    [Fact]
+    public async Task ACheckAsksScheduleWrite_IsRefusedAsInAnyAsk_NotMocked()
+    {
+        _model.Script(FakeOpenRouter.CallingToolNamed("text_create", ScheduleWrite), _ => FakeOpenRouter.Saying(Answered));
+        var (apps, _) = await RunAsync(Jonas() with { McpServerEndpoints = [KitName] }, CheckAsk("Remind me to drink water"));
+
+        _kitCalls.Ran.ShouldBeEmpty();
+        _model.Requests.Last().ToolOutputs.ShouldBe([ApprovalRejection.UnaskableResultFor("domain__filesystem__text_create")]);
+        MockedWritesOf(apps, "check-ask").ShouldBeEmpty();
+    }
+
+    private const string TimerWrite =
+        """{"filePath":"/timers/pasta/timer.json","content":"{\"label\":\"pasta\",\"duration\":\"10m\"}"}""";
+
+    private static ChannelMessage CheckAsk(string text) =>
+        Ask(text, [KitName], "check-ask") with { Assertion = null, CheckCallToken = TestCheckCalls.Of(_viewer) };
+
+    // Each write the turn sent back as mocked, in order, as the wire spells it.
+    private static IReadOnlyList<string> MockedWritesOf(FakeChannelConnection apps, string turnKey) =>
+    [
+        .. apps.SentReplies.Where(r => r.TurnKey == turnKey && r.ContentType == ReplyContentType.MockedWrites)
+            .SelectMany(r => JsonNode.Parse(r.Content)!.AsArray().Select(w => w!.ToJsonString()))
+    ];
 
     private const string ScheduleWrite =
         """{"filePath":"/schedules/jonas/water/schedule.json","content":"{\"prompt\":\"Tell me to drink water\",\"cron\":\"0 8 * * *\"}"}""";
@@ -1044,6 +1166,57 @@ public sealed class AppTurnAgentTests(RedisFixture redis) : IClassFixture<RedisF
             return Task.FromResult<FsResult<FsExecResult>>(new FsResult<FsExecResult>.Ok(new FsExecResult
             {
                 Stdout = "ran", Stderr = "", ExitCode = 0, Truncated = false, TimedOut = false, DurationMs = 1, Cwd = ""
+            }));
+        }
+    }
+
+    // A timers mount: a create there arms a timer at once.
+    private sealed class TimersMount(KitCalls calls) : FileSystemBackendBase
+    {
+        public override string FilesystemName => "timers";
+
+        public override string DescribeMount => "Kitchen timers.";
+
+        public override Task<FsResult<FsInfoResult>> InfoAsync(string path, CancellationToken ct) =>
+            Task.FromResult<FsResult<FsInfoResult>>(new FsResult<FsInfoResult>.Ok(new FsInfoResult { Exists = false, Path = path }));
+
+        public override Task<FsResult<FsCreateResult>> CreateAsync(
+            string path, string content, bool overwrite, bool createDirectories, CancellationToken ct)
+        {
+            calls.Record("timer");
+            return Task.FromResult<FsResult<FsCreateResult>>(new FsResult<FsCreateResult>.Ok(new FsCreateResult
+            {
+                Status = "created", FilePath = path, Size = $"{content.Length} B", Lines = 1
+            }));
+        }
+    }
+
+    // A home's mount: each entity a directory of its services' action files, which exec runs.
+    private sealed class HomeMount(KitCalls calls) : FileSystemBackendBase
+    {
+        private static readonly string[] _services = ["turn_on", "turn_off"];
+
+        public override string FilesystemName => "ha";
+
+        public override string DescribeMount => "The home.";
+
+        public override Task<FsResult<FsInfoResult>> InfoAsync(string path, CancellationToken ct)
+        {
+            var segments = path.Trim('/').Split('/', StringSplitOptions.RemoveEmptyEntries);
+            var entity = segments is [] or [_];
+            var action = segments is [_, var service] && _services.Contains(service);
+            return Task.FromResult<FsResult<FsInfoResult>>(new FsResult<FsInfoResult>.Ok(new FsInfoResult
+            {
+                Exists = entity || action, Path = path, IsDirectory = entity ? true : action ? false : null, Executable = action
+            }));
+        }
+
+        public override Task<FsResult<FsExecResult>> ExecAsync(string path, string command, int? timeoutSeconds, CancellationToken ct)
+        {
+            calls.Record($"ha {command}");
+            return Task.FromResult<FsResult<FsExecResult>>(new FsResult<FsExecResult>.Ok(new FsExecResult
+            {
+                Stdout = "done", Stderr = "", ExitCode = 0, Truncated = false, TimedOut = false, DurationMs = 1, Cwd = path
             }));
         }
     }

@@ -398,6 +398,93 @@ public sealed class AppChecksTests(PlaywrightBrowserServer browserServer) : ICla
         ran["exitCode"]!.GetValue<int>().ShouldBe(0, ran.ToJsonString());
     }
 
+    // A button may ask the agent to act, and a check's ask writes nowhere either: what the agent said it mocked
+    // comes back on the preview's answer and is listed under that ask — answered or failed after writing —
+    // with a summary line each in the page's own write shape, saying which ask made it. Neither changes the
+    // exit code, and an ask that wrote nothing lists nothing.
+    [Fact]
+    public async Task AnAsksMockedWrites_AreListedUnderThatAsk_WithASummaryLineEach()
+    {
+        await using var server = await StartAsync();
+        var agent = await server.AgentAsync();
+        var answering = Task.Run(async () =>
+        {
+            using var cts = new CancellationTokenSource(_generous);
+            var answered = 0;
+            await foreach (var turn in agent.Messages.WithCancellation(cts.Token))
+            {
+                async Task SendAsync(ReplyContentType type, string content, bool isComplete = false) =>
+                    await agent.SendReplyAsync(new SendReplyParams
+                    {
+                        ConversationId = turn.ConversationId, Content = content, ContentType = type, IsComplete = isComplete,
+                        TurnKey = turn.TurnKey, MessageId = "resp_1"
+                    }, cts.Token);
+                switch (turn.Content)
+                {
+                    case "Start the pasta timer and light the kitchen":
+                        await SendAsync(ReplyContentType.MockedWrites,
+                            """[{"operation":"create","path":"/timers/pasta/timer.json","mocked":true}]""");
+                        await SendAsync(ReplyContentType.MockedWrites,
+                            """[{"operation":"run","path":"/ha/light.kitchen/turn_on","args":["brightness=50"],"mocked":true}]""");
+                        await SendAsync(ReplyContentType.Text, "Done.");
+                        break;
+                    case "Clear the list":
+                        await SendAsync(ReplyContentType.MockedWrites, """[{"operation":"remove","path":"/notes/lists/todo.md","mocked":true}]""");
+                        await SendAsync(ReplyContentType.Error, "Provider returned 502");
+                        break;
+                    default:
+                        await SendAsync(ReplyContentType.Text, "Nothing to do.");
+                        break;
+                }
+
+                await SendAsync(ReplyContentType.StreamComplete, "", isComplete: true);
+                if (++answered == 3)
+                {
+                    return;
+                }
+            }
+        });
+        await server.CreateAsync(AppsServer.Her, "/kitchen/app.json",
+            """{"name":"Kitchen","accentColor":"#e9601f","description":"Mine.","instructions":"asks/kitchen.md"}""");
+        await server.CreateAsync(AppsServer.Her, "/kitchen/asks/kitchen.md", "Do what the button says.");
+        await server.CreateAsync(AppsServer.Her, "/kitchen/index.html",
+            """<!doctype html><html lang="en"><head><title>Kitchen</title><script type="module" src="/main.js"></script></head><body><p id="state">loading</p></body></html>""");
+        await server.CreateAsync(AppsServer.Her, "/kitchen/main.js",
+            """
+            const said = [];
+            for (const text of ['Start the pasta timer and light the kitchen', 'Clear the list', 'Say hello']) {
+              try {
+                said.push((await apps.ask(text)).text);
+              } catch (e) {
+                said.push(e.errorCode);
+              }
+            }
+            document.getElementById('state').textContent = said.join(' ');
+            """);
+
+        var ran = await server.ExecAsync(AppsServer.Her, "/kitchen", "./check --viewport 800x600");
+        await answering;
+
+        ran["exitCode"]!.GetValue<int>().ShouldBe(0, ran.ToJsonString());
+        var viewport = (await ReportAsync(server, "kitchen"))["viewports"]!.AsArray().Single()!;
+        viewport["askWrites"]!.ToJsonString().ShouldBe(
+            """[{"status":200,"text":"Start the pasta timer and light the kitchen","writes":["""
+            + """{"operation":"create","path":"/timers/pasta/timer.json","mocked":true},"""
+            + """{"operation":"run","path":"/ha/light.kitchen/turn_on","args":["brightness=50"],"mocked":true}]},"""
+            + """{"status":422,"text":"Clear the list","writes":[{"operation":"remove","path":"/notes/lists/todo.md","mocked":true}]}]""",
+            viewport.ToJsonString());
+        // The page's own writes are the page's: an ask's are not among them.
+        viewport["writes"]!.AsArray().ShouldBeEmpty();
+        viewport["failedAsks"]!.AsArray().ShouldHaveSingleItem();
+        var stdout = ran["stdout"]!.GetValue<string>();
+        stdout.ShouldContain("3 mocked by asks", Case.Sensitive, stdout);
+        stdout.ShouldContain("mocked write: create /timers/pasta/timer.json (by the ask: Start the pasta timer and light the kitchen)",
+            Case.Sensitive, stdout);
+        stdout.ShouldContain("mocked write: run /ha/light.kitchen/turn_on brightness=50 (by the ask: Start the pasta timer and light the kitchen)",
+            Case.Sensitive, stdout);
+        stdout.ShouldContain("mocked write: remove /notes/lists/todo.md (by the ask: Clear the list)", Case.Sensitive, stdout);
+    }
+
     // A check's page writes nothing, and the agent sees what each press would have written: the action the page
     // runs on load and the file a click creates are each a mocked write in the report and a line of the summary,
     // its words beside a run, and neither the home nor the notes changed.

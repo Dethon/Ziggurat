@@ -49,9 +49,13 @@ public sealed class TurnRunOptions : AgentRunOptions
     private TurnRunOptions(TurnRunOptions options) : base(options)
     {
         Steering = options.Steering;
+        Check = options.Check;
     }
 
     public TurnSteering? Steering { get; init; }
+
+    // A check's app turn, whose file writes and action runs are mocked; none for every other turn.
+    public CheckTurn? Check { get; init; }
 
     public override AgentRunOptions Clone() => new TurnRunOptions(this);
 }

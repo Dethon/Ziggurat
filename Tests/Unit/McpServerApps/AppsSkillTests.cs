@@ -220,8 +220,10 @@ public class AppsSkillTests
 
         shape.Success.ShouldBeTrue("the skill shows apps.ask's options and both answers");
         Names(shape.Groups["options"].Value).ShouldBe(requestOptions.Concat(Names(libraryOwn)), ignoreOrder: true);
+        // Less what a check's ask alone is answered on the preview (`mockedWrites`), which a page's code never
+        // reads: the check's report lists it, and the skill teaches it with the report's keys.
         Names(shape.Groups["text"].Value).Concat(Names(shape.Groups["value"].Value)).Distinct()
-            .ShouldBe(JsonNames(typeof(AppAskAnswer)), ignoreOrder: true);
+            .ShouldBe(JsonNames(typeof(AppAskAnswer)).Where(name => name != AppAsks.MockedWritesField), ignoreOrder: true);
         Ticked(Paragraph("- `schema` is")).ShouldContain($"{{{string.Join(", ", JsonNames(typeof(AppAskSchema)))}}}");
     }
 

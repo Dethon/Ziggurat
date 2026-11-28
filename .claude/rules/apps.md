@@ -16,6 +16,8 @@ paths:
   - "Domain/Tools/FileSystem/Bridge/AppRead.cs"
   - "Domain/Tools/FileSystem/Bridge/AppWrite.cs"
   - "Domain/Tools/FileSystem/Bridge/MockedWrite.cs"
+  - "Domain/Agents/CheckTurn.cs"
+  - "Tests/Unit/Domain/Tools/FileSystem/CheckTurnFileToolsTests.cs"
   - "Domain/Tools/FileSystem/Bridge/AppArguments.cs"
   - "Tests/Integration/Fixtures/AppReadsAgent.cs"
   - "Tests/Integration/Agents/AppReadsApiTests.cs"
@@ -219,6 +221,20 @@ Spec `.scratch/app-asks/spec.md`; wire `Domain/Apps/AppAsks`; the library's `app
   watch, or a `web_login`, is refused as an asked call whatever the agent's whitelist says, so an app's text
   never runs later as a full turn of the viewer (`channels.md`, the app-turn bullet). Other never-asking
   writes run.
+- **A check's ask writes nowhere** (`CheckTurn`, `Domain/Agents`): the conversation group makes one for a message
+  admitted on a check's call token alone (`AppTurns.IsChecks`), carried `TurnRunOptions.Check` → `McpAgent`'s chat
+  options (an app turn's only) → each call's own arguments (`ToolApprovalChatClient`, beside `ToolPermission`),
+  never ambient. Past every gate the approval client holds a call to (a write a later turn acts on still refused
+  first, the whitelist, the exec screen), each file write tool — text create, text edit, remove, move, copy —
+  judges its call where it resolved it (`MockedWrite.InCheckAsync`: the mount publishes the tool, then what the
+  target must be) and answers its own success shape with `mocked: true`; exec runs one bare action
+  (`BareAction.Parse`) judged as a page's run (`MockedWrite.RunInCheckAsync`: an action file at `<cwd>/<name>`),
+  answered as the exec tool's run that printed nothing and ended well, `cwd` the caller's path — anything else is
+  refused `permission_denied` (`MockedWrite.NoBareAction`) and nothing runs. Other tools run as for any ask.
+  `CheckTurnFileToolsTests` drives every offered file tool under a check and fails on one with no case. Each
+  mocked write (`AppAskWrite`: operation, path, `destination`, a run's `args`; `copy` is an ask's alone) is sent
+  on the reply as its call returns (`ReplyContentType.MockedWrites`, `ConversationGroup.WithMockedWrites`), so a
+  turn that then fails has said them; `AgentTurns` keeps them on `TurnReply.MockedWrites`.
 - **Conversations** (`AskConversations` over `OpenConversations`, keyed by app id and viewer `Account`,
   carrying the building agent): none named opens one; a named one continues only if this app and viewer
   opened it, within `Asks:FollowUpWindow` of its last turn, on the same building agent (the agent's history
@@ -249,7 +265,10 @@ Spec `.scratch/app-asks/spec.md`; wire `Domain/Apps/AppAsks`; the library's `app
   turn, or none answered — an ask ended on refused calls); 410 `conversation_expired`; 429 `quota_exceeded`
   (names the limit, `freesAt` unless the cap is none: `AppAsks.Capped`); 503 nobody polling; 504 `timeout`.
   **On the preview alone**, since published viewers may be any member: an unparsed reply rides as `reply`
-  (`InvalidReply`), a failed turn's own words (often a provider's refusal) as `failure` (`Failed`), clipped.
+  (`InvalidReply`), a failed turn's own words (often a provider's refusal) as `failure` (`Failed`), clipped, and
+  what a check's ask mocked as `mockedWrites` (`AppAsks.MockedWritesField`, `AppAskWrite`s in the shape of a
+  `CheckWrite`) beside the answer or any envelope a reply came to (200, 422); never on the published origin,
+  whatever the agent sent.
 
 ## App sign-in
 
@@ -386,6 +405,11 @@ library is `AppOriginFiles.Library`, whose refusal is `apps.ReadError` carrying 
   `failed ask: <code>: <message>` with what the agent said or the reply beside it; an envelope naming no
   code is `internal_error`, as the taxonomy reads one (`AppChecks.ReadFailedAsk`); an answer that is no
   envelope (the origin's 404, fields that are not strings) stays a failed request. Neither changes the exit code.
+- **An ask's writes are listed under it**: every POST `/_ask` on the preview, whatever its status, whose answer
+  names `mockedWrites` is an `askWrites` entry (`CheckAskWrites`: status, the ask's `text`, its `writes` as
+  `CheckWrite`s, mocked; `AppChecks.ReadAskWrites`), apart from the page's own `writes` and from `apps.writes`.
+  The counts line says `<n> mocked by asks`; each is a `mocked write: <operation> <path> [words] (by the ask:
+  <text>)` line after the page's mocked writes. Neither changes the exit code.
 - **A check's asks are real turns** (`AppTurnAgentTests`, `AppsAsksTests`): the page asks as the check's
   person on its call token, against the tree's manifest and instructions, counted toward the app's cap,
   each waited on no longer than the check has left (`Checks:Settle` and every viewport reloading the page

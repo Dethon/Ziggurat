@@ -171,23 +171,30 @@ public sealed class AgentAsks(
             }
         }
 
+        // What a check's ask wrote nowhere rides the preview's answer alone, as `reply` and `failure` do: only a
+        // check mocks, and a published viewer may be anyone of the household.
+        var preview = session.Origin.Preview;
+        var mocked = preview && reply.MockedWrites.Count > 0 ? reply.MockedWrites : null;
         return reply switch
         {
             TurnReply.Answered { Text: var answer } when ask.Schema is null =>
-                Answered(new AppAskAnswer { Conversation = conversation, Text = answer }),
+                Answered(new AppAskAnswer { Conversation = conversation, Text = answer, MockedWrites = mocked }),
             TurnReply.Answered { Text: var answer } => AppAsks.ReadReply(answer) switch
             {
-                AppAskReplyRead.Parsed { Value: var value } => Answered(new AppAskAnswer { Conversation = conversation, Value = value }),
+                AppAskReplyRead.Parsed { Value: var value } =>
+                    Answered(new AppAskAnswer { Conversation = conversation, Value = value, MockedWrites = mocked }),
                 // Only the preview's: no one but its author opens it, and the published origin's viewers may be
                 // anyone of the household, the reply written for them.
                 _ => OriginAnswer.Json(StatusCodes.Status422UnprocessableEntity,
-                    AppAsks.InvalidReply(session.Origin.Preview ? answer : null))
+                    AppAsks.WithMockedWrites(AppAsks.InvalidReply(preview ? answer : null), reply.MockedWrites, preview))
             },
             // AgentTurns logged the agent's own words; the page is told only what a refusal says, but for the
             // preview, which its author alone opens, so a check can say why a turn failed.
             TurnReply.Failed { Reason: var reason } =>
-                OriginAnswer.Json(StatusCodes.Status422UnprocessableEntity, AppAsks.Failed(reason, session.Origin.Preview)),
-            TurnReply.Unanswered => OriginAnswer.Envelope(StatusCodes.Status422UnprocessableEntity, AppAsks.Unanswered),
+                OriginAnswer.Json(StatusCodes.Status422UnprocessableEntity,
+                    AppAsks.WithMockedWrites(AppAsks.Failed(reason, preview), reply.MockedWrites, preview)),
+            TurnReply.Unanswered => OriginAnswer.Json(StatusCodes.Status422UnprocessableEntity,
+                AppAsks.WithMockedWrites(AppAsks.Unanswered.ToNode(), reply.MockedWrites, preview)),
             TurnReply.NotListening => OriginAnswer.Envelope(StatusCodes.Status503ServiceUnavailable, AppAsks.NotListening),
             TurnReply.TimedOut => OriginAnswer.Envelope(StatusCodes.Status504GatewayTimeout, AppAsks.TimedOut(wait)),
             _ => throw new InvalidOperationException($"A turn's reply is answered, failed, unanswered, unheard or timed out: {reply}.")

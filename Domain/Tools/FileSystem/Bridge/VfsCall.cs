@@ -486,12 +486,7 @@ public sealed class VfsCall
 
     // Where the mount publishes operations without the tool's, the refusal its own call would have answered.
     private ToolErrorResult? Unoffered(string path, string toolName) =>
-        Offers(path, toolName)
-            ? null
-            : CapabilityError.For(
-                CapabilityState.Unsupported,
-                $"The {_served[MountName(path)].Name} filesystem does not support '{toolName}'.",
-                $"/{MountName(path)} supports: {string.Join(", ", _served[MountName(path)].Capabilities)}. Use one of those, or another mount.");
+        _served.TryGetValue(MountName(path), out var mount) ? MockedWrite.Unoffered(mount, toolName) : null;
 
     // Text is what decodes as UTF-8 and holds no NUL: what a person would call a text file, and
     // what the text tool can carry as a string.

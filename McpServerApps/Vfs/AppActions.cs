@@ -293,7 +293,8 @@ public sealed class AppActions(BuiltAppStore store, AppChecks checks, string app
             var counts = $"- {v.Name}: {v.Console.Count(c => c.Type is "error" or "uncaught")} console errors, {v.FailedRequests.Count} failed requests, "
                          + $"{v.PolicyViolations.Count} policy violations, {v.RefusedReads.Count} refused reads, "
                          + $"{v.FailedAsks.Count} failed asks, {v.Writes.Count(w => w.ErrorCode is null)} mocked and "
-                         + $"{v.Writes.Count(w => w.ErrorCode is not null)} refused writes, assertions "
+                         + $"{v.Writes.Count(w => w.ErrorCode is not null)} refused writes, "
+                         + $"{v.AskWrites.Sum(a => a.Writes.Count)} mocked by asks, assertions "
                          + $"{v.Assertions.Count(a => a.Passed)} passed and {v.Assertions.Count(a => !a.Passed)} failed"
                          + (v.Settled ? "" : " (the page never went quiet)")
                          + (v.Finished || !report.DeadlineHit ? "" : $" (cut short at the deadline: {Unrun(v, assertions)})");
@@ -352,6 +353,9 @@ public sealed class AppActions(BuiltAppStore store, AppChecks checks, string app
             // Last, so the cap cuts what a press would have written before anything that went wrong.
             .Concat(v.Writes.Where(w => w.ErrorCode is null).Select(w => $"{(w.Mocked == true ? "mocked write" : "write")}: "
                                                                           + string.Join(' ', Written(w))))
+            // An ask's in the same shape, saying which ask made it.
+            .Concat(v.AskWrites.SelectMany(a => a.Writes.Select(w => $"mocked write: {string.Join(' ', Written(w))}"
+                                                                      + (a.Text is { } asked ? $" (by the ask: {asked})" : " (by an ask)"))))
             .Select(line => $"  {Clip(line)}")
             .ToList();
         return all.Count <= MaxDetailLines

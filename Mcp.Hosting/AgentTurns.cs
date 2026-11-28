@@ -1,5 +1,7 @@
 using System.Collections.Concurrent;
 using System.Text;
+using System.Text.Json;
+using Domain.Apps;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
 using Microsoft.Extensions.Logging;
@@ -13,6 +15,10 @@ public abstract record TurnReply
     private TurnReply()
     {
     }
+
+    // What a check's app turn wrote nowhere, as the agent said it (ReplyContentType.MockedWrites), whatever the
+    // turn then came to; none for every other turn.
+    public IReadOnlyList<AppAskWrite> MockedWrites { get; init; } = [];
 
     public sealed record Answered(string Text) : TurnReply;
 
@@ -110,6 +116,7 @@ internal sealed class PendingTurn : IDisposable
     private readonly AgentTurns _turns;
     private readonly TaskCompletionSource<TurnReply> _reply = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly List<(string? MessageId, StringBuilder Text)> _messages = [];
+    private readonly List<AppAskWrite> _mocked = [];
     private readonly Lock _gate = new();
 
     internal PendingTurn(string turnKey, AgentTurns turns)
@@ -131,8 +138,11 @@ internal sealed class PendingTurn : IDisposable
                 case ReplyContentType.Text:
                     Append(chunk.MessageId, chunk.Content);
                     break;
+                case ReplyContentType.MockedWrites:
+                    _mocked.AddRange(MockedWrites(chunk.Content));
+                    break;
                 case ReplyContentType.Error:
-                    _reply.TrySetResult(new TurnReply.Failed(chunk.Content));
+                    _reply.TrySetResult(new TurnReply.Failed(chunk.Content) { MockedWrites = Mocked() });
                     break;
             }
 
@@ -157,9 +167,26 @@ internal sealed class PendingTurn : IDisposable
     }
 
     private TurnReply Final() =>
-        _messages.Count > 0 && _messages[^1].Text.ToString() is var text && !string.IsNullOrWhiteSpace(text)
+        (_messages.Count > 0 && _messages[^1].Text.ToString() is var text && !string.IsNullOrWhiteSpace(text)
             ? new TurnReply.Answered(text)
-            : new TurnReply.Unanswered();
+            : new TurnReply.Unanswered() as TurnReply) with
+        { MockedWrites = Mocked() };
+
+    // None as the one empty list every reply starts with, so a reply that wrote nothing equals one made without.
+    private IReadOnlyList<AppAskWrite> Mocked() => _mocked.Count == 0 ? [] : [.. _mocked];
+
+    // A chunk that is no list of writes says none: what the turn answers is not lost over what it said beside.
+    private static IReadOnlyList<AppAskWrite> MockedWrites(string content)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<List<AppAskWrite>>(content, ChannelProtocol.SerializerOptions) ?? [];
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
+    }
 
     public void Dispose() => _turns.Close(TurnKey);
 }

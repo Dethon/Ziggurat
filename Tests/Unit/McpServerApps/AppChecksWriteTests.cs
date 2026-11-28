@@ -66,4 +66,31 @@ public class AppChecksWriteTests
     [InlineData(422, null)]
     public void AnAnswerThatIsNoWrite_IsAFailedRequest(int status, string? answer) =>
         AppChecks.ReadWrite("create", status, """{"filePath":"/notes/a.md"}""", answer).ShouldBeNull();
+
+    // An ask's answer on the preview names what its turn mocked: each entry is a write of the page's shape, under
+    // the ask's status and text; an entry that is no write is left out, and an ask that wrote nothing lists nothing.
+    [Fact]
+    public void AnAsksMockedWrites_AreItsWrites_UnderItsStatusAndText()
+    {
+        var asked = AppChecks.ReadAskWrites(200, """{"text":"Copy the list"}""",
+            """{"conversation":"c","text":"Done.","mockedWrites":[{"operation":"copy","path":"/notes/a.md","destination":"/notes/b.md","mocked":true},"""
+            + """{"operation":"run"},7,{"operation":"run","path":"/ha/light.kitchen/turn_on","args":["on"],"mocked":true}]}""");
+
+        asked.ShouldNotBeNull();
+        asked.Status.ShouldBe(200);
+        asked.Text.ShouldBe("Copy the list");
+        asked.Writes.Select(w => (w.Operation, w.Path, w.Destination, string.Join(' ', w.Args ?? []), w.Mocked)).ShouldBe(
+        [
+            ("copy", "/notes/a.md", "/notes/b.md", "", true),
+            ("run", "/ha/light.kitchen/turn_on", null, "on", true)
+        ]);
+    }
+
+    [Theory]
+    [InlineData("""{"conversation":"c","text":"Done."}""")]
+    [InlineData("""{"conversation":"c","text":"Done.","mockedWrites":[]}""")]
+    [InlineData("""{"conversation":"c","mockedWrites":"lots"}""")]
+    [InlineData("not json")]
+    public void AnAskThatSaysNoWrites_ListsNothing(string answer) =>
+        AppChecks.ReadAskWrites(200, """{"text":"Hi"}""", answer).ShouldBeNull();
 }

@@ -1,8 +1,11 @@
 using System.ComponentModel;
 using System.Text.Json.Nodes;
+using Domain.Agents;
+using Domain.Apps;
 using Domain.Contracts;
 using Domain.DTOs;
 using Domain.DTOs.FileSystem;
+using Domain.Tools.FileSystem.Bridge;
 using Microsoft.Extensions.AI;
 
 namespace Domain.Tools.FileSystem;
@@ -35,6 +38,15 @@ public class VfsTextEditTool(IVirtualFileSystemRegistry registry)
         if (!registry.Resolve(filePath, arguments).TryGetValue(out var resolution, out var unresolved))
         {
             return unresolved.ToNode();
+        }
+
+        // A check's ask edits nothing: the edits are laid over the file as it is and made nowhere (MockedWrite),
+        // read whole up to the bridge's ceiling.
+        if (CheckTurn.Of(arguments) is { } check)
+        {
+            return await MockedWrite.InCheckAsync(check, registry, resolution, Name,
+                new AppAskWrite { Operation = AppReads.Operations.Edit, Path = filePath },
+                () => MockedWrite.EditAsync(resolution, filePath, edits, VfsBridgeSettings.DefaultMaxFileBytes, cancellationToken));
         }
 
         var result = await resolution.Backend.EditAsync(resolution.RelativePath, edits, cancellationToken);

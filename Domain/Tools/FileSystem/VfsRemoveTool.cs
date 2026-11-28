@@ -1,6 +1,9 @@
 using System.ComponentModel;
 using System.Text.Json.Nodes;
+using Domain.Agents;
+using Domain.Apps;
 using Domain.Contracts;
+using Domain.Tools.FileSystem.Bridge;
 using Microsoft.Extensions.AI;
 
 namespace Domain.Tools.FileSystem;
@@ -24,6 +27,14 @@ public class VfsRemoveTool(IVirtualFileSystemRegistry registry)
         if (!registry.Resolve(path, arguments).TryGetValue(out var resolution, out var unresolved))
         {
             return unresolved.ToNode();
+        }
+
+        // A check's ask removes nothing: judged as this call and made nowhere (MockedWrite).
+        if (CheckTurn.Of(arguments) is { } check)
+        {
+            return await MockedWrite.InCheckAsync(check, registry, resolution, Name,
+                new AppAskWrite { Operation = AppReads.Operations.Remove, Path = path },
+                () => MockedWrite.RemoveAsync(resolution, path, cancellationToken));
         }
 
         var result = await resolution.Backend.DeleteAsync(resolution.RelativePath, cancellationToken);

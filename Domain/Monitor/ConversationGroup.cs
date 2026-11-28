@@ -1578,9 +1578,12 @@ internal sealed class ConversationGroup(
     {
         var stopwatch = Stopwatch.StartNew();
         var ct = _turnCt;
-        return state.Agent
-            .RunStreamingAsync(userMessages, state.Thread, new TurnRunOptions { Steering = steering }, ct)
-            .WithErrorHandling(ct)
+        var check = AppTurns.IsChecks(turn.Message) ? new CheckTurn() : null;
+        return WithMockedWrites(
+                state.Agent
+                    .RunStreamingAsync(userMessages, state.Thread, new TurnRunOptions { Steering = steering, Check = check }, ct)
+                    .WithErrorHandling(ct),
+                check)
             .ToUpdateAiResponsePairs()
             .Append((new AgentResponseUpdate { Contents = [new StreamCompleteContent()] }, null))
             .OnCompletion(
@@ -1617,6 +1620,27 @@ internal sealed class ConversationGroup(
                 .Select(key => new TurnUpdate(
                     new AgentResponseUpdate { Contents = [new StreamCompleteContent()] }, turn with { TurnKey = key }))
                 .ToAsyncEnumerable());
+    }
+
+    // A check's ask says what it mocked as its calls return (MockedWritesContent, after the update that carried
+    // their results), so a turn that then fails has said them before its error ends the wait on it; whatever
+    // is left is said before the turn's end. Never a turn's history: these updates are the group's, past the agent.
+    private static async IAsyncEnumerable<AgentResponseUpdate> WithMockedWrites(
+        IAsyncEnumerable<AgentResponseUpdate> updates, CheckTurn? check)
+    {
+        await foreach (var update in updates)
+        {
+            yield return update;
+            if (check?.Drain() is { Count: > 0 } mocked)
+            {
+                yield return new AgentResponseUpdate { Contents = [new MockedWritesContent(mocked)] };
+            }
+        }
+
+        if (check?.Drain() is { Count: > 0 } left)
+        {
+            yield return new AgentResponseUpdate { Contents = [new MockedWritesContent(left)] };
+        }
     }
 
     // Whether a household is the home, whose fires' prompts the operator's dashboard may show. One

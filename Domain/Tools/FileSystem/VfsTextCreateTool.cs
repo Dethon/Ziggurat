@@ -1,7 +1,10 @@
 using System.ComponentModel;
 using System.Text.Json.Nodes;
+using Domain.Agents;
+using Domain.Apps;
 using Domain.Contracts;
 using Domain.DTOs.FileSystem;
+using Domain.Tools.FileSystem.Bridge;
 using Microsoft.Extensions.AI;
 
 namespace Domain.Tools.FileSystem;
@@ -35,6 +38,14 @@ public class VfsTextCreateTool(IVirtualFileSystemRegistry registry)
         if (!registry.Resolve(filePath, arguments).TryGetValue(out var resolution, out var unresolved))
         {
             return unresolved.ToNode();
+        }
+
+        // A check's ask creates nothing: judged as this call and made nowhere (MockedWrite).
+        if (CheckTurn.Of(arguments) is { } check)
+        {
+            return await MockedWrite.InCheckAsync(check, registry, resolution, Name,
+                new AppAskWrite { Operation = AppReads.Operations.Create, Path = filePath },
+                () => MockedWrite.CreateAsync(resolution, filePath, content, overwrite, cancellationToken));
         }
 
         var result = await resolution.Backend.CreateAsync(

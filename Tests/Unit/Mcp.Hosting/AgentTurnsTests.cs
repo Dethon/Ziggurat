@@ -44,6 +44,32 @@ public sealed class AgentTurnsTests
         (await reply.WaitAsync(_wait)).ShouldBe(new TurnReply.Failed("refused"));
     }
 
+    // What a check's ask wrote nowhere comes as chunks of its own beside the text, and rides the reply whatever
+    // the turn came to — a failure after the writes included, since the error ends the wait. A chunk that is no
+    // list of writes says none rather than losing the answer.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AChecksMockedWrites_RideItsReply_AnsweredOrFailed(bool failed)
+    {
+        var reply = Send();
+        var turnKey = (await _agent.FirstAsync(_wait)).TurnKey!;
+
+        Reply(turnKey, null, """[{"operation":"create","path":"/timers/pasta/timer.json","mocked":true}]""", ReplyContentType.MockedWrites);
+        Reply(turnKey, null, "not writes", ReplyContentType.MockedWrites);
+        Reply(turnKey, null, """[{"operation":"run","path":"/ha/light.kitchen/turn_on","args":["on"],"mocked":true}]""", ReplyContentType.MockedWrites);
+        Reply(turnKey, "messageA", failed ? "refused" : "Done.", failed ? ReplyContentType.Error : ReplyContentType.Text);
+        Reply(turnKey, null, "", ReplyContentType.StreamComplete, isComplete: true);
+
+        var answered = await reply.WaitAsync(_wait);
+        answered.ShouldBeOfType(failed ? typeof(TurnReply.Failed) : typeof(TurnReply.Answered));
+        answered.MockedWrites.Select(w => (w.Operation, w.Path, string.Join(' ', w.Args ?? []))).ShouldBe(
+        [
+            ("create", "/timers/pasta/timer.json", ""),
+            ("run", "/ha/light.kitchen/turn_on", "on")
+        ]);
+    }
+
     [Fact]
     public async Task ATurnThatEndsWithNoText_IsUnanswered()
     {

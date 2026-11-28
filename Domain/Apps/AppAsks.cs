@@ -33,6 +33,21 @@ public static class AppAsks
     // The envelope's field carrying what the agent said of a turn it failed, on the preview alone (Failed).
     public const string FailureField = "failure";
 
+    // The field carrying the writes a check's ask made nowhere (AppAskWrite), on the preview alone, beside the
+    // answer or the envelope as `reply` and `failure` ride: only a check mocks, and only its author reads one.
+    public const string MockedWritesField = "mockedWrites";
+
+    // The writes on an answer of the preview's: none adds nothing, so an ask that wrote nothing reads as before.
+    public static JsonObject WithMockedWrites(JsonObject answer, IReadOnlyList<AppAskWrite> writes, bool preview)
+    {
+        if (preview && writes.Count > 0)
+        {
+            answer[MockedWritesField] = JsonSerializer.SerializeToNode(writes, JsonSerializerOptions.Web);
+        }
+
+        return answer;
+    }
+
     // The envelope's field carrying when a capped app's next ask is counted (Capped), ISO 8601; absent when
     // none ever is.
     public const string FreesAtField = "freesAt";
@@ -415,6 +430,33 @@ public sealed record AppAskAnswer
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public JsonElement? Value { get; init; }
+
+    // A check's ask on the preview alone (AppAsks.MockedWritesField): what its model wrote, made nowhere.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<AppAskWrite>? MockedWrites { get; init; }
+}
+
+// One write a check's ask made nowhere: the file tool's call its model made (an operation of
+// AppReads.Operations.Writes, or Copy), its path (a move's or copy's source, Destination the other end) and
+// a run's words, never a file's content or an edit's text. The shape of a check report's write and of
+// `apps.writes`, so it says it was mocked, which every one of these was. The agent sends them on its reply
+// (ReplyContentType.MockedWrites) and the apps server hands them on.
+public sealed record AppAskWrite
+{
+    // The copy tool's call, which an ask may make and a page never does.
+    public const string Copy = "copy";
+
+    public required string Operation { get; init; }
+
+    public required string Path { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Destination { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? Args { get; init; }
+
+    public bool Mocked => true;
 }
 
 // An image as the page sent it: its name, and its bytes, whatever the page said they are.
