@@ -21,7 +21,7 @@ a satellite or create a schedule, again for every viewport.
 A built app may write to the household, as its viewer, through the same agent-side bridge it reads
 through. Its manifest declares **`writes`**: path patterns naming exactly which files it may create,
 edit, remove or move and which action files it may run (`/ha/light.*/turn_*`, `/timers`,
-`/schedules/jonas/*`). The client library gains `apps.create`, `apps.edit`, `apps.remove`,
+`/schedules/jonas/**`). The client library gains `apps.create`, `apps.edit`, `apps.remove`,
 `apps.move` and `apps.run`, each answered with the file tool's own result shape. While an app is
 shared as an app space, an owner approves its `writes` as they approve its `reads`, and a publish
 asking for more says what waits on an owner.
