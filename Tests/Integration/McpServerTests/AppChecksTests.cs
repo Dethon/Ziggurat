@@ -410,9 +410,7 @@ public sealed class AppChecksTests(PlaywrightBrowserServer browserServer) : ICla
         await server.CreateAsync(AppsServer.Her, "/lists/checks/add.js",
             """
             document.getElementById('add').click();
-            for (let i = 0; i < 200 && !document.getElementById('state').textContent.startsWith('created'); i++) {
-              await new Promise(resolve => setTimeout(resolve, 25));
-            }
+            await globalThis.added;
             return document.getElementById('state').textContent;
             """);
 
@@ -436,7 +434,8 @@ public sealed class AppChecksTests(PlaywrightBrowserServer browserServer) : ICla
     }
 
     // An assertion file sees what a press wrote: apps.writes holds the page's write answers in order, so one
-    // that expects the press's create passes and one that expects a remove the page never made fails.
+    // that expects the press's create passes and one that expects a remove the page never made fails. Both run in
+    // the one page and each presses, so the second sees the load's run and two creates.
     [Fact]
     public async Task AnAssertionReadingAppsWrites_PassesOnTheWriteThePressMade_AndFailsOnOneItNeverMade()
     {
@@ -446,9 +445,7 @@ public sealed class AppChecksTests(PlaywrightBrowserServer browserServer) : ICla
         const string pressed =
             """
             document.getElementById('add').click();
-            for (let i = 0; i < 200 && apps.writes.length < 2; i++) {
-              await new Promise(resolve => setTimeout(resolve, 25));
-            }
+            await globalThis.added;
             """;
         await server.CreateAsync(AppsServer.Her, "/lists/checks/created.js", pressed +
             """
@@ -471,7 +468,7 @@ public sealed class AppChecksTests(PlaywrightBrowserServer browserServer) : ICla
 
         var assertions = (await ReportAsync(server, "lists"))["viewports"]![0]!["assertions"]!.AsArray();
         assertions.Select(a => (a!["file"]!.GetValue<string>(), a["passed"]!.GetValue<bool>(), a["message"]!.GetValue<string>()))
-            .ShouldBe([("checks/created.js", true, "created"), ("checks/removed.js", false, "no remove in run, create")], assertions.ToJsonString());
+            .ShouldBe([("checks/created.js", true, "created"), ("checks/removed.js", false, "no remove in run, create, create")], assertions.ToJsonString());
         ran["exitCode"]!.GetValue<int>().ShouldBe(1, ran.ToJsonString());
     }
 
@@ -835,7 +832,7 @@ public sealed class AppChecksTests(PlaywrightBrowserServer browserServer) : ICla
         }
 
         // An app that switches the kitchen light on as it loads and creates a list when its button is pressed,
-        // saying what each answered.
+        // saying what each answered; the press's work is `added`, for an assertion to wait on.
         public async Task ListsAppAsync(AppsServer server)
         {
             await server.AppAsync(AppsServer.Her, "lists");
@@ -849,9 +846,11 @@ public sealed class AppChecksTests(PlaywrightBrowserServer browserServer) : ICla
                 const on = await apps.run('/ha/light.kitchen/turn_on', ['brightness=50']);
                 const state = document.getElementById('state');
                 state.textContent = `ran ${on.exitCode} ${on.mocked}`;
-                document.getElementById('add').addEventListener('click', async () => {
-                  const created = await apps.create('/notes/lists/todo.md', 'eggs\n');
-                  state.textContent = `created ${created.filePath} ${created.mocked}`;
+                document.getElementById('add').addEventListener('click', () => {
+                  globalThis.added = (async () => {
+                    const created = await apps.create('/notes/lists/todo.md', 'eggs\n');
+                    state.textContent = `created ${created.filePath} ${created.mocked}`;
+                  })();
                 });
                 """);
         }

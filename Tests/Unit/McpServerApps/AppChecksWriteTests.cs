@@ -37,6 +37,10 @@ public class AppChecksWriteTests
     // An answer that says nothing of being mocked (or was gone before it was read) is not called mocked.
     [Theory]
     [InlineData("""{"status":"success"}""")]
+    [InlineData("""{"mocked":"yes"}""")]
+    [InlineData("[]")]
+    [InlineData(""""mocked"""")]
+    [InlineData("not json")]
     [InlineData(null)]
     public void AnAnswerNotSayingMocked_IsAWriteNotCalledMocked(string? answer) =>
         AppChecks.ReadWrite("remove", 200, """{"path":"/notes/a.md"}""", answer)!.Mocked.ShouldBeNull();
@@ -57,6 +61,8 @@ public class AppChecksWriteTests
     [InlineData(404, "<!doctype html><title>Not found</title>")]
     [InlineData(503, """{"ok":false,"errorCode":"transient_dependency","message":"Nobody answered."}""")]
     [InlineData(422, """{"ok":true}""")]
+    [InlineData(422, """{"ok":false,"errorCode":7,"message":"x"}""")]
+    [InlineData(422, "[]")]
     [InlineData(422, null)]
     public void AnAnswerThatIsNoWrite_IsAFailedRequest(int status, string? answer) =>
         AppChecks.ReadWrite("create", status, """{"filePath":"/notes/a.md"}""", answer).ShouldBeNull();

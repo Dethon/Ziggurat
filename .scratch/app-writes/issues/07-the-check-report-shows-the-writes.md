@@ -22,8 +22,9 @@
   or an edit's edits. Under 400 it is `mocked: true` where the answer's own `mocked` says so (a body gone before
   it was read is an entry with neither); 400 to 499 with the tools' envelope (422, and 04's 429
   `quota_exceeded`) is refused, `errorCode` and `message` as `ToolErrorResult.FromEnvelope` reads them, its
-  console line dropped (`EnvelopeUrls`); anything else (the origin's 404, a 5xx, an envelope at 503 included)
-  stays a failed request. Read off the network (`AppChecks.ReadWrite(operation, status, asked, answer)`,
+  console line dropped (`EnvelopeUrls`); anything else 400 or worse (the origin's 404, a 5xx, an envelope at
+  503 included, a body whose fields are not the envelope's types) stays a failed request. A POST alone: a
+  navigation to `/_vfs/create` is answered with the app's index (the client-route fallback), no write. Read off the network (`AppChecks.ReadWrite(operation, status, asked, answer)`,
   internal, unit-pinned in `Tests/Unit/McpServerApps/AppChecksWriteTests.cs`), never from the library, so a
   page's own `fetch('/_vfs/create')` is listed too. A refused write no longer lands in `refusedReads`.
 - **The summary**: the counts line gains `<n> mocked and <m> refused writes`; detail lines

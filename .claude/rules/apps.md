@@ -368,8 +368,8 @@ library is `AppOriginFiles.Library`, whose refusal is `apps.ReadError` carrying 
   is a `refusedReads` entry (operation, path, code, message), and Chromium's console line for that address
   is dropped, since the page may well have shown it as it should. Any other answer of 400 or worse there
   (no session, nobody answering) stays a failed request.
-- **Nor is a write** (`AppChecks.ReadWrite`, read off the network, never the library): every `/_vfs/<write>` on
-  the preview is a `writes` entry (`CheckWrite`: operation, `path` — a move's source, `destination` its other
+- **Nor is a write** (`AppChecks.ReadWrite`, read off the network, never the library): every POST to
+  `/_vfs/<write>` on the preview is a `writes` entry (`CheckWrite`: operation, `path` — a move's source, `destination` its other
   end — a run's `args`, never content or edits), in the order answered: under 400 `mocked: true` where the
   answer says so; 400 to 499 with the tools' envelope (422, the rate's 429) refused, `errorCode` and `message`,
   its console line dropped; anything else (no session's 404, a 5xx) stays a failed request. Summary lines

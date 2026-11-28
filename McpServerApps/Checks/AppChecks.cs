@@ -288,7 +288,9 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
                 : failed.Failure));
         page.Response += (_, response) =>
         {
-            if (IsOn(response.Url, preview, $"{AppReads.OriginPath}/") && WriteOperation(response.Url) is { } operation)
+            // A POST alone: a navigation there is answered with the app's own index, which is no write.
+            if (response.Request.Method == HttpMethods.Post && IsOn(response.Url, preview, $"{AppReads.OriginPath}/")
+                && WriteOperation(response.Url) is { } operation)
             {
                 seen.Writes.Enqueue(WrittenAsync(response, operation, seen));
             }
@@ -463,7 +465,7 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
     internal static CheckWrite? ReadWrite(string operation, int status, string? asked, string? answer)
     {
         var body = Parsed(answer);
-        var refused = status is >= 400 and < 500 ? ToolErrorResult.FromEnvelope(body) : null;
+        var refused = status is >= 400 and < 500 ? Envelope(body) : null;
         if (status >= 400 && refused is null)
         {
             return null;
@@ -478,8 +480,22 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
         };
         return new CheckWrite(operation, path, destination,
             operation == AppReads.Operations.Run ? Words(arguments?[AppReads.RunArguments.Args]) : null,
-            refused is null && body?["mocked"] is JsonValue mocked && mocked.TryGetValue<bool>(out var said) && said ? true : null,
+            refused is null && body is JsonObject answered && answered["mocked"] is JsonValue mocked
+                            && mocked.TryGetValue<bool>(out var said) && said ? true : null,
             refused?.ErrorCode, refused?.Message);
+    }
+
+    // Null where the fields are not the envelope's types (FromEnvelope reads them as strings).
+    private static ToolErrorResult? Envelope(JsonNode? body)
+    {
+        try
+        {
+            return ToolErrorResult.FromEnvelope(body);
+        }
+        catch (InvalidOperationException)
+        {
+            return null;
+        }
     }
 
     private static JsonNode? Parsed(string? json)
