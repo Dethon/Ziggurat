@@ -83,6 +83,7 @@ public sealed class AppPages(
         }
 
         ServedFiles served;
+        AppSession session;
         switch (await SettleAsync(request, origin, ct))
         {
             case Settled.ViewerUnchecked:
@@ -96,6 +97,7 @@ public sealed class AppPages(
                 return;
             case Settled.Open open:
                 served = open.Served;
+                session = open.Session;
                 break;
             default:
                 await NotFoundAsync(context);
@@ -113,7 +115,7 @@ public sealed class AppPages(
 
         if (request.Path.StartsWithSegments(AppOriginFiles.Prefix.TrimEnd('/')))
         {
-            await GeneratedAsync(context, policy, served, version, ct);
+            await GeneratedAsync(context, policy, served, version, session.Proof is ViewerProof.CheckCall, ct);
             return;
         }
 
@@ -506,8 +508,11 @@ public sealed class AppPages(
             Encoding.UTF8.GetBytes(AppOriginFiles.RemovedPage));
     }
 
-    // The server's own files under /_app/, which no file of the app's can replace.
-    private static async Task GeneratedAsync(HttpContext context, string policy, ServedFiles served, string? version, CancellationToken ct)
+    // The server's own files under /_app/, which no file of the app's can replace. A check's session is served
+    // the library that keeps the page's writes (AppOriginFiles.CheckLibrary): the session is the server's word,
+    // which nothing the page sends or sets can change.
+    private static async Task GeneratedAsync(
+        HttpContext context, string policy, ServedFiles served, string? version, bool inCheck, CancellationToken ct)
     {
         var manifest = served.Manifest;
         var (type, body) = context.Request.Path.Value switch
@@ -516,8 +521,8 @@ public sealed class AppPages(
             AppOriginFiles.IconPath => ("image/svg+xml", AppIcon.Svg(manifest, await served.IconDrawingAsync(ct))),
             AppOriginFiles.WorkerPath => ("text/javascript", AppOriginFiles.Worker(version)),
             AppOriginFiles.RegisterPath => ("text/javascript", AppOriginFiles.Register),
-            AppOriginFiles.LibraryPath => ("text/javascript", AppOriginFiles.Library),
-            AppOriginFiles.ModulePath => ("text/javascript", AppOriginFiles.Module),
+            AppOriginFiles.LibraryPath => ("text/javascript", inCheck ? AppOriginFiles.CheckLibrary : AppOriginFiles.Library),
+            AppOriginFiles.ModulePath => ("text/javascript", inCheck ? AppOriginFiles.CheckModule : AppOriginFiles.Module),
             _ => (null, null)
         };
         if (body is null)

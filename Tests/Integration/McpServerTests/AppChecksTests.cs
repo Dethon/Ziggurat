@@ -398,6 +398,130 @@ public sealed class AppChecksTests(PlaywrightBrowserServer browserServer) : ICla
         ran["exitCode"]!.GetValue<int>().ShouldBe(0, ran.ToJsonString());
     }
 
+    // A check's page writes nothing, and the agent sees what each press would have written: the action the page
+    // runs on load and the file a click creates are each a mocked write in the report and a line of the summary,
+    // its words beside a run, and neither the home nor the notes changed.
+    [Fact]
+    public async Task AChecksWrites_AreReportedAsMockedWrites_AndNothingIsWritten()
+    {
+        await using var household = await WritingHousehold.StartAsync();
+        await using var server = await StartAsync(s => s with { AgentUrl = household.Agent.Address });
+        await household.ListsAppAsync(server);
+        await server.CreateAsync(AppsServer.Her, "/lists/checks/add.js",
+            """
+            document.getElementById('add').click();
+            for (let i = 0; i < 200 && !document.getElementById('state').textContent.startsWith('created'); i++) {
+              await new Promise(resolve => setTimeout(resolve, 25));
+            }
+            return document.getElementById('state').textContent;
+            """);
+
+        var ran = await server.ExecAsync(AppsServer.Her, "/lists", "./check --viewport 800x600");
+
+        ran["exitCode"]!.GetValue<int>().ShouldBe(0, ran.ToJsonString());
+        var viewport = (await ReportAsync(server, "lists"))["viewports"]!.AsArray().Single()!;
+        viewport["assertions"]!.AsArray().ShouldHaveSingleItem()!["message"]!.GetValue<string>()
+            .ShouldBe("created /notes/lists/todo.md true", viewport.ToJsonString());
+        viewport["writes"]!.AsArray().Select(w => w!.ToJsonString()).ShouldBe([
+            """{"operation":"run","path":"/ha/light.kitchen/turn_on","args":["brightness=50"],"mocked":true}""",
+            """{"operation":"create","path":"/notes/lists/todo.md","mocked":true}"""
+        ], viewport.ToJsonString());
+        viewport["failedRequests"]!.AsArray().ShouldBeEmpty(viewport.ToJsonString());
+        viewport["refusedReads"]!.AsArray().ShouldBeEmpty(viewport.ToJsonString());
+        var stdout = ran["stdout"]!.GetValue<string>();
+        stdout.ShouldContain("mocked write: run /ha/light.kitchen/turn_on brightness=50", Case.Sensitive, stdout);
+        stdout.ShouldContain("mocked write: create /notes/lists/todo.md", Case.Sensitive, stdout);
+        household.Home.Ran.ShouldBeEmpty();
+        File.Exists(Path.Combine(household.Notes.Directory, "lists", "todo.md")).ShouldBeFalse();
+    }
+
+    // An assertion file sees what a press wrote: apps.writes holds the page's write answers in order, so one
+    // that expects the press's create passes and one that expects a remove the page never made fails.
+    [Fact]
+    public async Task AnAssertionReadingAppsWrites_PassesOnTheWriteThePressMade_AndFailsOnOneItNeverMade()
+    {
+        await using var household = await WritingHousehold.StartAsync();
+        await using var server = await StartAsync(s => s with { AgentUrl = household.Agent.Address });
+        await household.ListsAppAsync(server);
+        const string pressed =
+            """
+            document.getElementById('add').click();
+            for (let i = 0; i < 200 && apps.writes.length < 2; i++) {
+              await new Promise(resolve => setTimeout(resolve, 25));
+            }
+            """;
+        await server.CreateAsync(AppsServer.Her, "/lists/checks/created.js", pressed +
+            """
+            const [ran, created] = apps.writes;
+            if (ran?.operation !== 'run' || ran.path !== '/ha/light.kitchen/turn_on' || ran.args?.[0] !== 'brightness=50' || ran.mocked !== true
+                || created?.operation !== 'create' || created.path !== '/notes/lists/todo.md' || created.mocked !== true) {
+              throw new Error(JSON.stringify(apps.writes));
+            }
+            return 'created';
+            """);
+        await server.CreateAsync(AppsServer.Her, "/lists/checks/removed.js", pressed +
+            """
+            if (!apps.writes.some(write => write.operation === 'remove')) {
+              throw new Error(`no remove in ${apps.writes.map(write => write.operation).join(', ')}`);
+            }
+            return 'removed';
+            """);
+
+        var ran = await server.ExecAsync(AppsServer.Her, "/lists", "./check --viewport 800x600");
+
+        var assertions = (await ReportAsync(server, "lists"))["viewports"]![0]!["assertions"]!.AsArray();
+        assertions.Select(a => (a!["file"]!.GetValue<string>(), a["passed"]!.GetValue<bool>(), a["message"]!.GetValue<string>()))
+            .ShouldBe([("checks/created.js", true, "created"), ("checks/removed.js", false, "no remove in run, create")], assertions.ToJsonString());
+        ran["exitCode"]!.GetValue<int>().ShouldBe(1, ran.ToJsonString());
+    }
+
+    // A write the check refused (the tools' envelope: a create over a file, then one past the session's writes a
+    // minute) is the page's to handle, as a refused read is: a writes entry with its code and message and a
+    // `refused write` line, never a failed request, a refused read or a console error, and no failure.
+    [Fact]
+    public async Task ARefusedWrite_IsReportedAsARefusedWrite_NotAsAFailedRequest_AndFailsNothing()
+    {
+        await using var household = await WritingHousehold.StartAsync();
+        await using var server = await StartAsync(s => s with
+        {
+            AgentUrl = household.Agent.Address,
+            Writes = s.Writes with { PerSessionPerMinute = 1 }
+        });
+        await household.ListsAppAsync(server);
+        await server.CreateAsync(AppsServer.Her, "/lists/main.js",
+            """
+            const codes = [];
+            for (const path of ['/notes/lists/shopping.md', '/notes/lists/todo.md']) {
+              try {
+                await apps.create(path, 'eggs\n');
+              } catch (e) {
+                codes.push(e.errorCode);
+              }
+            }
+            document.getElementById('state').textContent = codes.join(' ');
+            """, overwrite: true);
+
+        var ran = await server.ExecAsync(AppsServer.Her, "/lists", "./check --viewport 800x600");
+
+        ran["exitCode"]!.GetValue<int>().ShouldBe(0, ran.ToJsonString());
+        var viewport = (await ReportAsync(server, "lists"))["viewports"]!.AsArray().Single()!;
+        viewport["accessibility"]!.GetValue<string>().ShouldContain("already_exists quota_exceeded", Case.Sensitive, viewport.ToJsonString());
+        viewport["failedRequests"]!.AsArray().ShouldBeEmpty(viewport.ToJsonString());
+        viewport["refusedReads"]!.AsArray().ShouldBeEmpty(viewport.ToJsonString());
+        viewport["console"]!.AsArray().ShouldNotContain(c => c!["type"]!.GetValue<string>() == "error", viewport.ToJsonString());
+        var writes = viewport["writes"]!.AsArray();
+        writes.Select(w => (w!["operation"]!.GetValue<string>(), w["path"]!.GetValue<string>(), w["errorCode"]!.GetValue<string>(), w["mocked"]))
+            .ShouldBe([("create", "/notes/lists/shopping.md", "already_exists", null), ("create", "/notes/lists/todo.md", "quota_exceeded", null)],
+                writes.ToJsonString());
+        var stdout = ran["stdout"]!.GetValue<string>();
+        stdout.ShouldContain($"refused write: already_exists: {writes[0]!["message"]!.GetValue<string>()}", Case.Sensitive, stdout);
+        stdout.ShouldContain("refused write: quota_exceeded: This page has reached its limit of 1 writes a minute", Case.Sensitive, stdout);
+        stdout.ShouldContain("0 failed requests", Case.Sensitive, stdout);
+        stdout.ShouldContain("0 mocked and 2 refused writes", Case.Sensitive, stdout);
+        stdout.ShouldNotContain("failed request:", Case.Sensitive, stdout);
+        File.ReadAllText(Path.Combine(household.Notes.Directory, "lists", "shopping.md")).ShouldBe("milk\n");
+    }
+
     // The check's browser sits on the deployment's network, and what it shows comes back to the agent as a
     // screenshot: a page reaches only its own origin, the CDNs and its manifest's connect origins. A
     // navigation anywhere else — an internal service here — is aborted and reported, never shown.
@@ -681,6 +805,63 @@ public sealed class AppChecksTests(PlaywrightBrowserServer browserServer) : ICla
         await server.AppAsync(person, "glucose");
         await server.CreateAsync(person, "/glucose/index.html", "<!doctype html><title>Glucose</title><h1>Glucose</h1>");
         await server.CreateAsync(person, "/glucose/checks/reads.js", "await apps.read('/sugary/README.md'); return 'read';");
+    }
+
+    // Her household's home and notes behind a real agent route, whose writes a check's call token mocks.
+    private sealed class WritingHousehold : IAsyncDisposable
+    {
+        private WritingHousehold(HomeActionsServer home, TextFileServer notes, AppReadsAgent agent)
+        {
+            Home = home;
+            Notes = notes;
+            Agent = agent;
+        }
+
+        public HomeActionsServer Home { get; }
+        public TextFileServer Notes { get; }
+        public AppReadsAgent Agent { get; }
+
+        public static async Task<WritingHousehold> StartAsync()
+        {
+            var home = await HomeActionsServer.StartAsync();
+            var notes = await TextFileServer.StartAsync("notes", new Dictionary<string, string> { ["lists/shopping.md"] = "milk\n" });
+            var households = new AgentHouseholds();
+            households.Add(AppsServer.Her.TenantId, new AgentDefinition
+            {
+                Id = "jonas", Name = "Jonas", Model = "m", McpServerEndpoints = [home.Endpoint, notes.Endpoint],
+                EnabledFeatures = ["filesystem"], WhitelistPatterns = ["domain__filesystem__*"]
+            });
+            return new WritingHousehold(home, notes, await AppReadsAgent.StartAsync(households));
+        }
+
+        // An app that switches the kitchen light on as it loads and creates a list when its button is pressed,
+        // saying what each answered.
+        public async Task ListsAppAsync(AppsServer server)
+        {
+            await server.AppAsync(AppsServer.Her, "lists");
+            await server.CreateAsync(AppsServer.Her, "/lists/app.json",
+                """{"name":"Lists","accentColor":"#e9601f","description":"Mine.","writes":["/ha/light.*/turn_*","/notes/lists/**"]}""",
+                overwrite: true);
+            await server.CreateAsync(AppsServer.Her, "/lists/index.html",
+                """<!doctype html><html lang="en"><head><title>Lists</title><script type="module" src="/main.js"></script></head><body><button id="add">Add</button><p id="state">loading</p></body></html>""");
+            await server.CreateAsync(AppsServer.Her, "/lists/main.js",
+                """
+                const on = await apps.run('/ha/light.kitchen/turn_on', ['brightness=50']);
+                const state = document.getElementById('state');
+                state.textContent = `ran ${on.exitCode} ${on.mocked}`;
+                document.getElementById('add').addEventListener('click', async () => {
+                  const created = await apps.create('/notes/lists/todo.md', 'eggs\n');
+                  state.textContent = `created ${created.filePath} ${created.mocked}`;
+                });
+                """);
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            await Agent.DisposeAsync();
+            await Notes.DisposeAsync();
+            await Home.DisposeAsync();
+        }
     }
 
     // The agent's read route, holding every read until released: what keeps a check running.

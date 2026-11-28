@@ -19,7 +19,8 @@ namespace McpServerApps.Checks;
 // or in the deployment on the browser server in the `apps-browser` container), as the person whose turn
 // ran `./check`, at each viewport asked, and what it saw written where the mount shows it
 // (`/<slug>/.checks/latest/`): one screenshot per viewport and a report of the console, failed requests,
-// content-policy violations, an accessibility snapshot and the app's own assertion files' outcomes.
+// content-policy violations, the writes the page made (each mocked or refused by the agent, never made), an
+// accessibility snapshot and the app's own assertion files' outcomes.
 //
 // - **It reads as the person whose turn ran it**: an app session this server opens itself for the
 //   preview (AppSessions.OpenCheck), its reads carrying the call's own token to the agent, ended with the
@@ -287,7 +288,11 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
                 : failed.Failure));
         page.Response += (_, response) =>
         {
-            if (response.Status == StatusCodes.Status422UnprocessableEntity && IsOn(response.Url, preview, $"{AppReads.OriginPath}/"))
+            if (IsOn(response.Url, preview, $"{AppReads.OriginPath}/") && WriteOperation(response.Url) is { } operation)
+            {
+                seen.Writes.Enqueue(WrittenAsync(response, operation, seen));
+            }
+            else if (response.Status == StatusCodes.Status422UnprocessableEntity && IsOn(response.Url, preview, $"{AppReads.OriginPath}/"))
             {
                 seen.EnvelopeUrls.Enqueue(response.Url);
                 seen.Refusals.Enqueue(RefusedAsync(response));
@@ -377,6 +382,7 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
 
         await Task.WhenAll(seen.Refusals);
         await Task.WhenAll(seen.FailedAsks);
+        await Task.WhenAll(seen.Writes);
         seen.Finished = true;
     }
 
@@ -424,6 +430,78 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
     private static bool IsOn(string url, string preview, string path) =>
         string.Equals(OriginOf(url), preview, StringComparison.OrdinalIgnoreCase)
         && new Uri(url).AbsolutePath.StartsWith(path, StringComparison.Ordinal);
+
+    // The write a /_vfs/<operation> on the preview is, or null for a read.
+    private static string? WriteOperation(string url) =>
+        new Uri(url).AbsolutePath[(AppReads.OriginPath.Length + 1)..] is var operation && AppReads.Operations.Writes.Contains(operation)
+            ? operation
+            : null;
+
+    // A write the page made, judged and made nowhere (mocked) or refused with the tools' envelope, which the page
+    // may well have handled: either is a write of the report's, never a failure. Anything else answered there
+    // (no session's 404, nobody answering) stays a failed request.
+    private static async Task<CheckWrite?> WrittenAsync(IResponse response, string operation, ViewportRun seen)
+    {
+        if (ReadWrite(operation, response.Status, response.Request.PostData, await AnswerAsync(response)) is { } write)
+        {
+            if (write.ErrorCode is not null)
+            {
+                seen.EnvelopeUrls.Enqueue(response.Url);
+            }
+
+            return write;
+        }
+
+        seen.Failed.Enqueue(new FailedRequest(response.Request.Method, response.Url, response.Status, null));
+        return null;
+    }
+
+    // Under 400 a write answered (mocked where the answer says so; a page gone before it was read leaves that
+    // unsaid); 400 to 499 with the tools' envelope a write refused, its code and message as the taxonomy reads
+    // them (the rate's 429 too); anything else null. What it wrote is what the page asked: its paths, and a
+    // run's words, never a file's content or an edit's text.
+    internal static CheckWrite? ReadWrite(string operation, int status, string? asked, string? answer)
+    {
+        var body = Parsed(answer);
+        var refused = status is >= 400 and < 500 ? ToolErrorResult.FromEnvelope(body) : null;
+        if (status >= 400 && refused is null)
+        {
+            return null;
+        }
+
+        var arguments = Parsed(asked) as JsonObject;
+        var (path, destination) = operation switch
+        {
+            AppReads.Operations.Create or AppReads.Operations.Edit => (TextAt(arguments, "filePath"), (string?)null),
+            AppReads.Operations.Move => (TextAt(arguments, "sourcePath"), TextAt(arguments, "destinationPath")),
+            _ => (TextAt(arguments, AppReads.RunArguments.Path), (string?)null)
+        };
+        return new CheckWrite(operation, path, destination,
+            operation == AppReads.Operations.Run ? Words(arguments?[AppReads.RunArguments.Args]) : null,
+            refused is null && body?["mocked"] is JsonValue mocked && mocked.TryGetValue<bool>(out var said) && said ? true : null,
+            refused?.ErrorCode, refused?.Message);
+    }
+
+    private static JsonNode? Parsed(string? json)
+    {
+        try
+        {
+            return json is null ? null : JsonNode.Parse(json);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    // A run's words as the page sent them, a missing list none (the agent's `[]`); null for a list that is no words.
+    private static IReadOnlyList<string>? Words(JsonNode? args) => args switch
+    {
+        null => [],
+        JsonArray words when words.All(w => w is JsonValue v && v.GetValueKind() == JsonValueKind.String) =>
+            [.. words.Select(w => w!.GetValue<string>())],
+        _ => null
+    };
 
     // An ask answered with the tools' envelope is the page's to handle, as a refused read is: what it asked, why
     // it failed, and on the preview what fixes it (the reply that was no JSON, the agent's own words for a turn
@@ -621,8 +699,9 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
         public ConcurrentQueue<PolicyViolation> Violations { get; } = new();
         public ConcurrentQueue<Task<RefusedRead>> Refusals { get; } = new();
         public ConcurrentQueue<Task<FailedAsk?>> FailedAsks { get; } = new();
+        public ConcurrentQueue<Task<CheckWrite?>> Writes { get; } = new();
 
-        // The addresses answered with the tools' envelope: a refused read's, a failed ask's.
+        // The addresses answered with the tools' envelope: a refused read's, a failed ask's, a refused write's.
         public ConcurrentQueue<string> EnvelopeUrls { get; } = new();
         public List<AssertionOutcome> Assertions { get; } = [];
         public string? Screenshot { get; set; }
@@ -633,7 +712,7 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
         public string? Error { get; set; }
 
         // Chromium logs every answer of 400 or worse as an error, at the address asked ("<url>:0:0"); for a
-        // refused read or a failed ask the page may well have handled, that line says nothing the entry does not.
+        // refused read or write or a failed ask the page may well have handled, that line says nothing the entry does not.
         private bool IsRefusalsOwn(ConsoleEntry entry) =>
             entry is { Type: "error", Location: { } at }
             && EnvelopeUrls.Any(url => at.StartsWith(url + ":", StringComparison.Ordinal));
@@ -656,6 +735,7 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
             [
                 .. FailedAsks.Where(ask => ask.IsCompletedSuccessfully).Select(ask => ask.Result).OfType<FailedAsk>().Take(MaxEntries)
             ],
+            Writes = [.. Writes.Where(write => write.IsCompletedSuccessfully).Select(write => write.Result).OfType<CheckWrite>().Take(MaxEntries)],
             Accessibility = Accessibility,
             Assertions = [.. Assertions]
         };
@@ -735,6 +815,10 @@ public sealed record ViewportReport
 
     // Asks answered with the tools' envelope: the page's to handle too, so not a failure either.
     public required IReadOnlyList<FailedAsk> FailedAsks { get; init; }
+
+    // Every write the page made, in the order answered: each made nowhere (a check's writes are mocked) or
+    // refused with the tools' envelope, which is the page's to handle, so neither is a failure.
+    public required IReadOnlyList<CheckWrite> Writes { get; init; }
     public string? Accessibility { get; init; }
     public required IReadOnlyList<AssertionOutcome> Assertions { get; init; }
 }
@@ -745,6 +829,12 @@ public sealed record ConsoleEntry(string Type, string Text, string? Location);
 public sealed record FailedRequest(string Method, string Url, int? Status, string? Error);
 
 public sealed record RefusedRead(string Operation, string? Path, string? ErrorCode, string? Message);
+
+// One write a check's page made: its operation, its path (a move's source, Destination its other end), a run's
+// words (Args), and either Mocked (the answer said it was made nowhere) or the envelope's code and message.
+// The client library keeps the same entries, in a check alone, on `apps.writes`.
+public sealed record CheckWrite(
+    string Operation, string? Path, string? Destination, IReadOnlyList<string>? Args, bool? Mocked, string? ErrorCode, string? Message);
 
 // An ask answered with the tools' envelope: its status, what it asked (Text, when it was JSON), the envelope's
 // code, message and hint, and on the preview the reply that was no JSON (Reply) or the agent's own words for

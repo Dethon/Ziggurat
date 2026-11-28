@@ -338,7 +338,7 @@ library is `AppOriginFiles.Library`, whose refusal is `apps.ReadError` carrying 
   claimed. The library's `apps.create(filePath, content, options)`, `apps.edit(filePath, edits)`,
   `apps.remove(path)`, `apps.move(sourcePath, destinationPath, options)` and `apps.run(path, args = [])`
   throw `apps.ReadError` (with `operation`; a move's `path` its source), reported to `/_errors` as kind
-  `write` ("Runtime errors").
+  `write` ("Runtime errors"); in a check they are kept on `apps.writes` ("Checks").
 - **The write rate** (`Writes:PerSessionPerMinute`, the apps server's appsettings alone, 30): a page's
   writes are counted per app session (`SessionMinutes`, keyed on its cookie; a check's session counts
   too), after it is settled and before its body is read or anything forwarded; past it 429
@@ -360,13 +360,26 @@ library is `AppOriginFiles.Library`, whose refusal is `apps.ReadError` carrying 
   never saw the page an assertion drove to.
 - **What went wrong is in its output** (`AppActions.CheckSummary`): per viewport, the counts, then failed
   assertions, console errors (each led by where it came from, the preview's own by path: Chromium names a failed
-  load's address nowhere else), failed requests, policy violations, refused reads and failed asks, a line each (first line,
-  clipped, capped); a viewport that saw exactly what an earlier one saw names it instead. The agent reads
+  load's address nowhere else), failed requests, policy violations, refused reads, failed asks, refused writes, and
+  mocked writes last (so the cap cuts those first), a line each (first line, clipped, capped); a viewport that saw
+  exactly what an earlier one saw names it instead. The agent reads
   `report.json` for the rest, never to learn what failed.
 - **A refused read is not a failure**: a `/_vfs/*` read on the preview answered 422 (the tools' envelope)
-  is a `refusedReads` entry (operation, path, code, message; a check's refused `run` lands here too), and Chromium's console line for that address
+  is a `refusedReads` entry (operation, path, code, message), and Chromium's console line for that address
   is dropped, since the page may well have shown it as it should. Any other answer of 400 or worse there
   (no session, nobody answering) stays a failed request.
+- **Nor is a write** (`AppChecks.ReadWrite`, read off the network, never the library): every `/_vfs/<write>` on
+  the preview is a `writes` entry (`CheckWrite`: operation, `path` — a move's source, `destination` its other
+  end — a run's `args`, never content or edits), in the order answered: under 400 `mocked: true` where the
+  answer says so; 400 to 499 with the tools' envelope (422, the rate's 429) refused, `errorCode` and `message`,
+  its console line dropped; anything else (no session's 404, a 5xx) stays a failed request. Summary lines
+  `mocked write: <operation> <path> [words]` (words as `BareAction.Quote` spells them) and
+  `refused write: <code>: <message>`; neither changes the exit code.
+- **`apps.writes`** is the same entries, kept by the library in the page as answered (a refused one 400 to 499
+  with the envelope alone), a frozen copy per read, and **empty outside a check**: a check's session alone is
+  served `AppOriginFiles.CheckLibrary`/`CheckModule` (`AppPages.GeneratedAsync` on
+  `ViewerProof.CheckCall`), so nothing the page sends or sets turns it on. It is no named export of the module
+  (an export would be what it held at load).
 - **Nor is a failed ask**: a `/_ask` on the preview answered 400 or worse **with the tools' envelope** (any
   status: 400, 410, 422, 429, 503, 504) is a `failedAsks` entry (status, the ask's `text` when sent as JSON,
   code, message, hint, and the preview's `reply` or `failure`), its console line dropped, a summary line

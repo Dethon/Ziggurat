@@ -31,7 +31,8 @@ public sealed record BareAction(string Name, IReadOnlyList<string> Args)
             : null;
     }
 
-    private static string Quote(string word) =>
+    // One word as the line spells it, quoted only where bash would read it as something else.
+    public static string Quote(string word) =>
         word.Length > 0 && word.All(c => char.IsAsciiLetterOrDigit(c) || "-_./=:,@%+".Contains(c))
             ? word
             : $"'{word.Replace("'", "'\\''")}'";

@@ -258,6 +258,50 @@ public class AppsServingInABrowserTests
         violations.ShouldBeEmpty();
     }
 
+    // apps.writes is a check's alone: a person's preview and the published origin keep none of their writes
+    // there, a real one made just now included, and nothing the page does to it puts one there.
+    [Fact]
+    public async Task OutsideACheck_AppsWritesIsEmpty_AfterARealWrite_OnThePreviewAndThePublishedOrigin()
+    {
+        await using var notes = await TextFileServer.StartAsync("notes", new Dictionary<string, string>());
+        var households = new AgentHouseholds();
+        households.Add(AppsServer.Her.TenantId, new global::Domain.DTOs.AgentDefinition
+        {
+            Id = "jonas", Name = "Jonas", Model = "m", McpServerEndpoints = [notes.Endpoint], EnabledFeatures = ["filesystem"],
+            WhitelistPatterns = ["domain__filesystem__*"]
+        });
+        await using var agent = await AppReadsAgent.StartAsync(households);
+        await using var server = await AppsServer.StartAsync(s => s with { AppsDomain = LocalAppsDomain, AgentUrl = agent.Address });
+        var id = AppsServer.IdIn(await server.AppAsync(AppsServer.Her, "lists"));
+        await server.CreateAsync(AppsServer.Her, "/lists/app.json",
+            """{"name":"Lists","accentColor":"#e9601f","description":"The household's lists.","writes":["/notes/lists/**"]}""",
+            overwrite: true);
+        await server.CreateAsync(AppsServer.Her, "/lists/index.html",
+            """<!doctype html><html><head><script type="module" src="/main.js"></script></head><body><p id="writes"></p></body></html>""");
+        await server.CreateAsync(AppsServer.Her, "/lists/main.js",
+            """
+            const created = await apps.create(`/notes/lists/${location.hostname.split('.')[0]}.md`, 'eggs\n');
+            try { apps.writes.push({ operation: 'create', mocked: true }); } catch { }
+            try { apps.writes = [{ operation: 'create', mocked: true }]; } catch { }
+            document.getElementById('writes').textContent = `${created.mocked} ${Array.isArray(apps.writes)} ${apps.writes.length}`;
+            """);
+        await server.ExecAsync(AppsServer.Her, "/lists", "./publish");
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await LaunchAsync(playwright);
+
+        foreach (var host in new[] { server.Preview("lists", id), server.Published("lists", id) })
+        {
+            var origin = $"http://{host}:{server.Settings.Listeners.Pages}";
+            var page = await (await browser.NewContextAsync()).NewPageAsync();
+            await SetAppCookieAsync(page, origin, server.SessionFor(AppsServer.Her, host));
+
+            await page.GotoAsync(origin + "/");
+
+            await Assertions.Expect(page.Locator("#writes")).ToHaveTextAsync("undefined true 0");
+            File.Exists(Path.Combine(notes.Directory, "lists", $"{host.Split('.')[0]}.md")).ShouldBeTrue(host);
+        }
+    }
+
     // A published app asks its assistant through the client library, from the module and the classic
     // script alike: the answer's text and conversation, a follow-up on it with a schema and an image from the
     // page answered with the reply's JSON, a refusal handed to the app as an AskError carrying the tools'

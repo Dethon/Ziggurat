@@ -2,6 +2,7 @@ using Domain.Apps;
 using Domain.Contracts;
 using Domain.DTOs.FileSystem;
 using Domain.Tools;
+using Domain.Tools.FileSystem;
 using McpServerApps.Checks;
 using McpServerApps.Publishing;
 using McpServerApps.Store;
@@ -291,7 +292,8 @@ public sealed class AppActions(BuiltAppStore store, AppChecks checks, string app
         {
             var counts = $"- {v.Name}: {v.Console.Count(c => c.Type is "error" or "uncaught")} console errors, {v.FailedRequests.Count} failed requests, "
                          + $"{v.PolicyViolations.Count} policy violations, {v.RefusedReads.Count} refused reads, "
-                         + $"{v.FailedAsks.Count} failed asks, assertions "
+                         + $"{v.FailedAsks.Count} failed asks, {v.Writes.Count(w => w.ErrorCode is null)} mocked and "
+                         + $"{v.Writes.Count(w => w.ErrorCode is not null)} refused writes, assertions "
                          + $"{v.Assertions.Count(a => a.Passed)} passed and {v.Assertions.Count(a => !a.Passed)} failed"
                          + (v.Settled ? "" : " (the page never went quiet)")
                          + (v.Finished || !report.DeadlineHit ? "" : $" (cut short at the deadline: {Unrun(v, assertions)})");
@@ -346,12 +348,20 @@ public sealed class AppActions(BuiltAppStore store, AppChecks checks, string app
             .Concat(v.FailedAsks.Select(a => $"failed ask: {a.ErrorCode}" + (a.Message is { } why ? $": {why}" : "")
                                              + (a.Failure is { } said ? $" (the agent said: {said})" : "")
                                              + (a.Reply is { } reply ? $" (its reply: {reply})" : "")))
+            .Concat(v.Writes.Where(w => w.ErrorCode is not null).Select(w => $"refused write: {w.ErrorCode}: {w.Message}"))
+            // Last, so the cap cuts what a press would have written before anything that went wrong.
+            .Concat(v.Writes.Where(w => w.ErrorCode is null).Select(w => $"{(w.Mocked == true ? "mocked write" : "write")}: "
+                                                                          + string.Join(' ', Written(w))))
             .Select(line => $"  {Clip(line)}")
             .ToList();
         return all.Count <= MaxDetailLines
             ? all
             : [.. all.Take(MaxDetailLines), $"  and {all.Count - MaxDetailLines} more in {AppChecks.ReportFile}"];
     }
+
+    // A write as the page asked it: the operation, its path (a move's both ends), and a run's words as its line spells them.
+    private static IEnumerable<string> Written(CheckWrite write) =>
+        new[] { write.Operation, write.Path, write.Destination }.OfType<string>().Concat((write.Args ?? []).Select(BareAction.Quote));
 
     // Where a console line came from, before its text so clipping keeps it: Chromium's line for a failed
     // load names the address only here. The preview's own addresses by path, a load's ":0:0" dropped.

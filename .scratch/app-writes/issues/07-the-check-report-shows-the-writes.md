@@ -4,9 +4,54 @@
 
 **Blocked by:** 06
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Real Chromium (`AppChecksTests`): a page that runs an action on load and creates a file on a click shows both as mocked entries and summary lines; nothing changed in the mount.
-- [ ] A refused write appears as a `refused write` line, not a failed request, and the exit code is unchanged.
-- [ ] An assertion that clicks a button and reads `apps.writes` passes when the expected write is there and fails when it is not.
-- [ ] `apps.writes` is empty on the preview outside a check and on the published origin.
+- [x] Real Chromium (`AppChecksTests`): a page that runs an action on load and creates a file on a click shows both as mocked entries and summary lines; nothing changed in the mount.
+- [x] A refused write appears as a `refused write` line, not a failed request, and the exit code is unchanged.
+- [x] An assertion that clicks a button and reads `apps.writes` passes when the expected write is there and fails when it is not.
+- [x] `apps.writes` is empty on the preview outside a check and on the published origin.
+
+## Comments
+
+**Done (2026-11-28).** What 08, 10 build on:
+
+- **The report's entry** is `CheckWrite` (`McpServerApps/Checks/AppChecks.cs`), each viewport's `writes`, in the
+  order answered: `{ operation, path?, destination?, args?, mocked?, errorCode?, message? }` (nulls omitted).
+  `path` is a create's or edit's `filePath`, a remove's or run's `path`, a move's `sourcePath` with
+  `destination` its `destinationPath`; `args` a run's words (`[]` when it sent none), never a create's content
+  or an edit's edits. Under 400 it is `mocked: true` where the answer's own `mocked` says so (a body gone before
+  it was read is an entry with neither); 400 to 499 with the tools' envelope (422, and 04's 429
+  `quota_exceeded`) is refused, `errorCode` and `message` as `ToolErrorResult.FromEnvelope` reads them, its
+  console line dropped (`EnvelopeUrls`); anything else (the origin's 404, a 5xx, an envelope at 503 included)
+  stays a failed request. Read off the network (`AppChecks.ReadWrite(operation, status, asked, answer)`,
+  internal, unit-pinned in `Tests/Unit/McpServerApps/AppChecksWriteTests.cs`), never from the library, so a
+  page's own `fetch('/_vfs/create')` is listed too. A refused write no longer lands in `refusedReads`.
+- **The summary**: the counts line gains `<n> mocked and <m> refused writes`; detail lines
+  `refused write: <code>: <message>` after the failed asks, then `mocked write: <operation> <path>
+  [<destination>] [words]` **last**, so the 12-line cap cuts mocked writes before anything that went wrong
+  (words quoted by `BareAction.Quote`, now public). A non-refused entry not said mocked reads `write: …`.
+  Exit code unchanged.
+- **`apps.writes`**: a getter on the frozen `apps` object answering a frozen copy of frozen entries of the same
+  shape and order (refusals kept only for 400-499 with an envelope, mirroring the report). **How the library
+  knows it is in a check**: the server serves different bytes. `AppOriginFiles.Reader(inCheck)` bakes the flag
+  into the closure; `Library`/`Module` are the `inCheck: false` builds (unchanged names, so `_filesStamp`,
+  the published version and `AppsSkillTests`' regexes read them as before), `CheckLibrary`/`CheckModule` the
+  check's; `AppPages.GeneratedAsync` serves the check's build when the settled session's proof is
+  `ViewerProof.CheckCall` (only `AppSessions.OpenCheck` makes one). Nothing the page sends, sets or receives
+  (a global, meta tag, header, the answer's `mocked`) turns it on. `writes` is **not** a named export of the
+  module (an export would be the value at import), so `AppsSkillTests`' export list is unchanged.
+- **For 08**: an ask's mocked writes are to be listed "under that ask": `FailedAsk` covers only failed asks,
+  so a successful ask's entry needs a report field of its own (e.g. `asks` per viewport, or `writes` on an ask
+  entry); reuse `CheckWrite` for each of the ask's mocked writes, and add a summary line each in the same
+  `mocked write: …` shape (perhaps prefixed by the ask) so 10 teaches one format. Today a successful `/_ask`
+  is not read by the check at all (`page.Response` only looks at status 400 or worse there).
+- **For 10**: the skill should teach `apps.writes` (read it on `apps`, not as an import), the report's
+  `writes` keys above, and the two summary lines. `AppsSkillTests` forced nothing here (skill untouched,
+  budget untouched); 10 can hold `writes`' keys to `CheckWrite`'s web names as `AFailedAsksEntry_IsNamedAsTheReportWritesIt` does.
+- Tests: `AppChecksTests.AChecksWrites_AreReportedAsMockedWrites_AndNothingIsWritten` (a run on load and a
+  click's create, both mocked entries and lines; `HomeActionsServer.Ran` empty, no file on disk),
+  `AnAssertionReadingAppsWrites_PassesOnTheWriteThePressMade_AndFailsOnOneItNeverMade`,
+  `ARefusedWrite_IsReportedAsARefusedWrite_NotAsAFailedRequest_AndFailsNothing` (`already_exists`, then a 429
+  at `PerSessionPerMinute = 1`; exit 0); `AppsServingInABrowserTests.OutsideACheck_AppsWritesIsEmpty_AfterARealWrite_OnThePreviewAndThePublishedOrigin`
+  (a real create, then a push and an assignment that change nothing); `AppChecksWriteTests` (unit).
+- Deploy: `BareAction` is in Domain, so base-sdk first.
