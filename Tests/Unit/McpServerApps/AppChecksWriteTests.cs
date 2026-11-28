@@ -14,9 +14,16 @@ public class AppChecksWriteTests
             """{"stdout":"","stderr":"","exitCode":0,"mocked":true}""");
 
         write.ShouldNotBeNull();
-        write.ShouldBe(new CheckWrite("run", "/ha/light.kitchen/turn_on", null, write.Args, true, null, null));
+        write.ShouldBe(new CheckWrite("run", "/ha/light.kitchen/turn_on", null, write.Args, true, null, null, ExitCode: 0));
         write.Args.ShouldBe(["brightness=50", "two words"]);
     }
+
+    // A mocked run of an action not there ends as the real one would, and the entry says how.
+    [Fact]
+    public void AMockedRunOfAnActionNotThere_IsAWrite_ThatSaysItsExit() =>
+        AppChecks.ReadWrite("run", 200, """{"path":"/ha/lock.front/explode"}""",
+                """{"stdout":"","stderr":"command not found: explode","exitCode":127,"mocked":true}""")!
+            .ExitCode.ShouldBe(127);
 
     // A run sent no words ran with none, as the agent reads it.
     [Fact]

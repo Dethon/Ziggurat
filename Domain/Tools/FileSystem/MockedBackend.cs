@@ -165,7 +165,10 @@ internal sealed class MockedBackend(IFileSystemBackend inner, FileSystemMount? m
 
     // One action file run by itself (BareAction.Parse) or nothing: behind the mock nothing may run for real, and a
     // command line can do anything a shell does. The action is judged as an app's run is — the mount offers exec,
-    // an action file is at `<path>/<name>` — and answered as a run that printed nothing and ended well.
+    // an action file is at `<path>/<name>` — and answered as the run would end: an action there as one that
+    // printed nothing and ended well, one not there (no file, or a file that is no action) as a catalog answers an
+    // action it does not have, exit 127 naming it and the directory's action files. Its words are the catalog's
+    // alone to judge.
     public async Task<FsResult<FsExecResult>> ExecAsync(string path, string command, int? timeoutSeconds, CancellationToken ct)
     {
         if (Unoffered<FsExecResult>(VfsExecTool.Name) is { } unoffered)
@@ -178,24 +181,26 @@ internal sealed class MockedBackend(IFileSystemBackend inner, FileSystemMount? m
             return new FsResult<FsExecResult>.Err(NoBareAction);
         }
 
-        var actionPath = $"{path.TrimEnd('/')}/{action.Name}";
-        if (!(await WhatIsAtAsync(actionPath, ct)).TryGetValue(out var there, out var unreadable))
+        if (!(await WhatIsAtAsync($"{path.TrimEnd('/')}/{action.Name}", ct)).TryGetValue(out var there, out var unreadable))
         {
             return new FsResult<FsExecResult>.Err(unreadable);
         }
 
-        return there switch
-        {
-            { Exists: false } => new FsResult<FsExecResult>.Err(VfsCall.NotFoundError(Virtual(actionPath))),
-            { Executable: false } => FsError.Fail<FsExecResult>(ToolError.Codes.InvalidArgument,
-                $"{Virtual(actionPath)} is no action file: only an action file runs.",
-                "Run one of the action files its directory lists."),
-            _ => Judged(new FsExecResult
-            {
-                Stdout = "", Stderr = "", ExitCode = 0, Truncated = false, TimedOut = false, DurationMs = 0, Cwd = path
-            })
-        };
+        return there is { Exists: true, Executable: true }
+            ? Judged(Ran(path, "", 0))
+            : Judged(Ran(path, BareAction.NotFound(action.Name, await ActionsAtAsync(path, ct)), BareAction.NotFoundExit));
     }
+
+    private static FsExecResult Ran(string path, string stderr, int exitCode) => new()
+    {
+        Stdout = "", Stderr = stderr, ExitCode = exitCode, Truncated = false, TimedOut = false, DurationMs = 0, Cwd = path
+    };
+
+    // The action files a directory lists, by name; none where it cannot be listed.
+    private async Task<IReadOnlyList<string>> ActionsAtAsync(string path, CancellationToken ct) =>
+        (await inner.GlobAsync(path, "*", ct)).TryGetValue(out var listed, out _)
+            ? [.. (listed.Executables ?? []).Select(e => e.TrimEnd('/')[(e.TrimEnd('/').LastIndexOf('/') + 1)..])]
+            : [];
 
     // A command line under the mock that is no one action file run by itself.
     public static readonly ToolErrorResult NoBareAction = ToolError.PermissionDenied(

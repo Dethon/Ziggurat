@@ -172,11 +172,14 @@ action-file runs. Outside a check, the author's own preview writes for real.
   - `remove`: something is there; `move`: as the real move is — within one mount the mount's own move (the
     source is there), across two the transfer's (the source may leave its mount, nothing is at the
     destination unless it overwrites, the source is there to remove);
-  - `run`: an action file is at the path.
+  - `run`: answered as the real run would end — an action file at the path ends 0 with empty output;
+    none there, or a file there that is no action, ends 127 with a stderr naming it missing and the
+    directory's action files, in the wording the catalogs share (`BareAction.NotFound`). The mock cannot
+    know a catalog's own words (Home Assistant's differ), only how such a run ends.
   It does not judge what only the mount can read: a file's content (a `schedule.json`'s fields) or an
   action's words. The report shows both so the agent can read them.
 - A mocked write answers the tool's success shape with **`mocked: true`** (a run: exit code 0, empty
-  output). Later reads in the same check see the data as it was; no overlay.
+  output, or 127 as above). Later reads in the same check see the data as it was; no overlay.
 - **A check's ask** mocks its file tools' writes and action runs the same way, in the agent's tool
   pipeline keyed on the app turn's check token carried on the turn's options (never ambient state).
   A command line that is no bare action is refused in a check's ask. Other MCP tools run as today.
@@ -186,7 +189,8 @@ action-file runs. Outside a check, the author's own preview writes for real.
 ### The check's report
 
 - `report.json` gains **`writes`**, one entry per write the page made in each viewport: operation,
-  path (a move's both), words, and either `mocked: true` or the envelope's code and message. A
+  path (a move's both), words, a run's exit code, and either `mocked: true` or the envelope's code and
+  message. A
   refused write (422 with the tools' envelope) is such an entry, not a failed request, and its
   console line is dropped. A check's ask's mocked writes are listed under that ask.
 - `AppActions.CheckSummary` gains a line each: `mocked write: <operation> <path> [words]` and

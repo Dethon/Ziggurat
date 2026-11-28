@@ -55,7 +55,7 @@ public sealed class AppActions(BuiltAppStore store, AppChecks checks, string app
             Rollback when args is [var revision] => await RollbackAsync(app, cwd, revision, ct),
             Rollback => Exec(cwd, "", $"usage: ./{Rollback} <rev> — a commit from ./{History}.", 2),
             Check => await CheckAsync(app, cwd, args, caller, ct),
-            _ => Exec(cwd, "", $"command not found: {action}\navailable: {string.Join(", ", Actions)}", 127)
+            _ => Exec(cwd, "", BareAction.NotFound(action, Actions), BareAction.NotFoundExit)
         };
 
     // The publish itself runs one at a time per household; what of it waits on an owner is asked after, of
@@ -363,9 +363,12 @@ public sealed class AppActions(BuiltAppStore store, AppChecks checks, string app
             : [.. all.Take(MaxDetailLines), $"  and {all.Count - MaxDetailLines} more in {AppChecks.ReportFile}"];
     }
 
-    // A write as the page asked it: the operation, its path (a move's both ends), and a run's words as its line spells them.
+    // A write as the page asked it: the operation, its path (a move's both ends), a run's words as its line spells
+    // them, and how a run ended where it ended badly (a mocked run of an action not there ends 127).
     private static IEnumerable<string> Written(CheckWrite write) =>
-        new[] { write.Operation, write.Path, write.Destination }.OfType<string>().Concat((write.Args ?? []).Select(BareAction.Quote));
+        new[] { write.Operation, write.Path, write.Destination }.OfType<string>()
+            .Concat((write.Args ?? []).Select(BareAction.Quote))
+            .Concat(write.ExitCode is { } code and not 0 ? [$"(exit {code})"] : []);
 
     // Where a console line came from, before its text so clipping keeps it: Chromium's line for a failed
     // load names the address only here. The preview's own addresses by path, a load's ":0:0" dropped.

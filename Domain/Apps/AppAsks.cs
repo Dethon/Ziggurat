@@ -478,6 +478,10 @@ public sealed record AppAskWrite
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<string>? Args { get; init; }
 
+    // How a run ended: 0 for an action file there, 127 for one not there, as the real run would end.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? ExitCode { get; init; }
+
     public bool Mocked => true;
 
     // A file tool call the ask made nowhere (MockedCall) as the write it would have been, read off the tool's own
@@ -498,7 +502,8 @@ public sealed record AppAskWrite
             {
                 Operation = AppReads.Operations.Run,
                 Path = Text(call, "path") is { } cwd ? $"{cwd.TrimEnd('/')}/{action.Name}" : action.Name,
-                Args = action.Args
+                Args = action.Args,
+                ExitCode = call.Answer["exitCode"] is JsonValue code && code.TryGetValue<int>(out var exit) ? exit : null
             }
             : null,
         _ => null

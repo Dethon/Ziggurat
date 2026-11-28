@@ -492,7 +492,8 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
             operation == AppReads.Operations.Run ? Words(arguments?[AppReads.RunArguments.Args]) : null,
             refused is null && body is JsonObject answered && answered["mocked"] is JsonValue mocked
                             && mocked.TryGetValue<bool>(out var said) && said ? true : null,
-            refused?.ErrorCode, refused?.Message);
+            refused?.ErrorCode, refused?.Message,
+            operation == AppReads.Operations.Run && refused is null ? ExitCodeOf(body) : null);
     }
 
     // Null where the fields are not the envelope's types (FromEnvelope reads them as strings).
@@ -576,10 +577,14 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
             .OfType<JsonObject>()
             .Where(write => TextAt(write, "operation") is not null && TextAt(write, "path") is not null)
             .Select(write => new CheckWrite(TextAt(write, "operation")!, TextAt(write, "path"), TextAt(write, "destination"),
-                write["args"] is JsonArray ? Words(write["args"]) : null, true, null, null))
+                write["args"] is JsonArray ? Words(write["args"]) : null, true, null, null, ExitCodeOf(write)))
             .ToList();
         return writes.Count == 0 ? null : new CheckAskWrites(status, AskedText(asked), writes);
     }
+
+    // How a run ended, where the answer says it as a number.
+    private static int? ExitCodeOf(JsonNode? body) =>
+        body?["exitCode"] is JsonValue value && value.TryGetValue<int>(out var code) ? code : null;
 
     private static string? TextAt(JsonNode? body, string name) =>
         body?[name] is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
@@ -884,10 +889,12 @@ public sealed record FailedRequest(string Method, string Url, int? Status, strin
 public sealed record RefusedRead(string Operation, string? Path, string? ErrorCode, string? Message);
 
 // One write a check's page made: its operation, its path (a move's source, Destination its other end), a run's
-// words (Args), and either Mocked (the answer said it was made nowhere) or the envelope's code and message.
+// words (Args), and either Mocked (the answer said it was made nowhere) or the envelope's code and message; a run
+// answered also says how it ended (ExitCode: a mocked run of an action not there ends 127, as the real one would).
 // The client library keeps the same entries, in a check alone, on `apps.writes`.
 public sealed record CheckWrite(
-    string Operation, string? Path, string? Destination, IReadOnlyList<string>? Args, bool? Mocked, string? ErrorCode, string? Message);
+    string Operation, string? Path, string? Destination, IReadOnlyList<string>? Args, bool? Mocked, string? ErrorCode, string? Message,
+    int? ExitCode = null);
 
 // An ask whose turn wrote: its status, what it asked (Text, when it was JSON), and each write its turn made
 // nowhere, in the shape of the page's own (Mocked, never refused: a refused call is the model's to read).

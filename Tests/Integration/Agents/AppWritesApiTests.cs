@@ -471,18 +471,22 @@ public sealed class AppWritesApiTests
         (await File.ReadAllTextAsync(Path.Combine(notes.Directory, "a.md"))).ShouldBe("milk\neggs\nmilk\n");
     }
 
-    // A check's run finds the action file first: one the entity does not have is not found, where a real run
-    // would have reached the home's catalog to say so — and nothing reaches the home.
+    // A check's run of an action the entity does not have is answered as the real run is — the catalog's exit
+    // 127, a stderr naming it missing — and said to be mocked; nothing reaches the home either way.
     [Fact]
-    public async Task ACheckRunOfAMissingAction_IsNotFound_AndNothingRuns()
+    public async Task ACheckRunOfAMissingAction_AnswersExit127AsTheRealRunDoes_AndRunsNothing()
     {
         await using var ha = await HomeActionsServer.StartAsync();
         await using var agent = await AgentOverAsync(Jonas(ha.Endpoint));
 
-        await RefusedAsync(WriteAsync(agent, AppReads.Operations.Run, _lightsApp with { Writes = ["/ha"] }, Run("/ha/lock.front/explode"), byCheck: true),
-            ToolError.Codes.NotFound, "/ha/lock.front/explode");
+        var missing = await MockedAsync(WriteAsync(agent, AppReads.Operations.Run, _lightsApp with { Writes = ["/ha"] },
+            Run("/ha/lock.front/explode"), byCheck: true));
         await RefusedAsync(WriteAsync(agent, AppReads.Operations.Run, _lightsApp, Run("/ha/lock.front/unlock"), byCheck: true),
             ToolError.Codes.PermissionDenied, "/ha/light.*/turn_*");
+
+        missing["exitCode"]!.GetValue<int>().ShouldBe(127);
+        missing["stdout"]!.GetValue<string>().ShouldBe("");
+        missing["stderr"]!.GetValue<string>().ShouldContain("explode");
         ha.Ran.ShouldBeEmpty();
     }
 

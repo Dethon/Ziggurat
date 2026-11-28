@@ -6,8 +6,8 @@ using System.Text.Json.Nodes;
 using Domain.Apps;
 using Domain.Contracts;
 using Domain.DTOs;
-using Domain.DTOs.FileSystem;
 using Domain.DTOs.Channel;
+using Domain.DTOs.FileSystem;
 using Domain.Tools;
 using Domain.Tools.FileSystem;
 using Domain.Tools.FileSystem.Bridge;
@@ -47,7 +47,7 @@ public class MockedWritesTests
         [VfsMoveTool.Name] = """{"operation":"move","path":"/home/a.md","destination":"/home/c.md","mocked":true}""",
         [VfsCopyTool.Name] = """{"operation":"copy","path":"/home/a.md","destination":"/home/c.md","mocked":true}""",
         [VfsRemoveTool.Name] = """{"operation":"remove","path":"/home/a.md","mocked":true}""",
-        [VfsExecTool.Name] = """{"operation":"run","path":"/home/light/turn_on","args":["brightness=50"],"mocked":true}"""
+        [VfsExecTool.Name] = """{"operation":"run","path":"/home/light/turn_on","args":["brightness=50"],"exitCode":0,"mocked":true}"""
     };
 
     public static TheoryData<string> EveryOfferedTool() =>

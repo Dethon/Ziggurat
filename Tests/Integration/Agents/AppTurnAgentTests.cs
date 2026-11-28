@@ -540,7 +540,7 @@ public sealed class AppTurnAgentTests(RedisFixture redis) : IClassFixture<RedisF
         MockedWritesOf(apps, "check-ask").ShouldBe(
         [
             """{"operation":"create","path":"/timers/pasta/timer.json","mocked":true}""",
-            """{"operation":"run","path":"/ha/light.kitchen/turn_on","args":["brightness=50"],"mocked":true}"""
+            """{"operation":"run","path":"/ha/light.kitchen/turn_on","args":["brightness=50"],"exitCode":0,"mocked":true}"""
         ]);
         apps.SentReplies.Last().ContentType.ShouldBe(ReplyContentType.StreamComplete);
     }
@@ -583,10 +583,10 @@ public sealed class AppTurnAgentTests(RedisFixture redis) : IClassFixture<RedisF
         AnswerOf(apps, "ask-a").ShouldBe(Answered);
     }
 
-    // A mocked write is judged as the real one: an action that is not there is refused, as a real run of it
-    // would fail, and nothing is said back as written.
+    // A mocked run ends as the real one would: an action that is not there ends exit 127 naming it, as a catalog
+    // answers one it does not have, and is said back as the run it was, with how it ended.
     [Fact]
-    public async Task ACheckAsksRunOfNoAction_IsRefused_AndSentBackAsNothing()
+    public async Task ACheckAsksRunOfNoAction_EndsExit127AsTheRealRunWould_AndIsSentBackSo()
     {
         _model.Script(
             FakeOpenRouter.CallingToolNamed("exec", """{"path":"/ha/light.kitchen","command":"./explode"}"""),
@@ -594,10 +594,12 @@ public sealed class AppTurnAgentTests(RedisFixture redis) : IClassFixture<RedisF
         var (apps, _) = await RunAsync(Jonas() with { McpServerEndpoints = [KitName] }, CheckAsk("Explode the kitchen"));
 
         _kitCalls.Ran.ShouldBeEmpty();
-        var refused = JsonNode.Parse(_model.Requests.Last().ToolOutputs.ShouldHaveSingleItem())!;
-        refused["ok"]!.GetValue<bool>().ShouldBeFalse();
-        refused["errorCode"]!.GetValue<string>().ShouldBe(ToolError.Codes.NotFound);
-        MockedWritesOf(apps, "check-ask").ShouldBeEmpty();
+        var ran = JsonNode.Parse(_model.Requests.Last().ToolOutputs.ShouldHaveSingleItem())!;
+        ran["exitCode"]!.GetValue<int>().ShouldBe(127);
+        ran["stderr"]!.GetValue<string>().ShouldContain("explode");
+        ran["mocked"]!.GetValue<bool>().ShouldBeTrue();
+        MockedWritesOf(apps, "check-ask").ShouldBe(
+            ["""{"operation":"run","path":"/ha/light.kitchen/explode","args":[],"exitCode":127,"mocked":true}"""]);
     }
 
     // Behind a mock nothing may run for real, and a command line could do anything a shell does: a check's ask

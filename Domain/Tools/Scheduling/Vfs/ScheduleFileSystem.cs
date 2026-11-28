@@ -510,8 +510,8 @@ public sealed class ScheduleFileSystem(
                 script == SchedulePath.RunNowFileName
                     ? $"{SchedulePath.RunNowFileName} takes no arguments: it fires this schedule "
                       + "once, now. Run it on its own."
-                    : $"command not found: {script}\navailable: {SchedulePath.RunNowFileName}",
-                127,
+                    : BareAction.NotFound(script, [SchedulePath.RunNowFileName]),
+                BareAction.NotFoundExit,
                 path);
         }
 

@@ -117,7 +117,7 @@ Keep the project in the sandbox home (`~/apps/<slug>`) and install and build the
 
 - `<W>x<H>.png` with `domain__filesystem__file_read`: what the page looks like, `<W>x<H>-after.png` where the assertions left it; `icon-512.png`, `icon-64.png` the installed icon.
 - `report.json`, per viewport: `console`, `failedRequests`, `policyViolations` (a fetch to an origin missing from connect shows here), `refusedReads` (reads refused this person, which the page shows as sentences), `failedAsks` (asks refused or failed), `writes`, `askWrites`, `accessibility` (the page's text and structure) and `assertions`.
-- A write's entry: `operation`, `path` (a move's source), `destination`, a run's `args`, then `mocked` or a refusal's `errorCode` and `message`; the output prints a `mocked write:` or `refused write:` line each. An ask's in `askWrites`: `status`, `text` and its `writes`.
+- A write's entry: `operation`, `path` (a move's source), `destination`, a run's `args` and `exitCode`, then `mocked` or a refusal's `errorCode` and `message`; the output prints a `mocked write:` or `refused write:` line each. An ask's in `askWrites`: `status`, `text` and its `writes`.
 - A failed ask's entry: `status`, `text`, `errorCode`, `message`, `hint`, and on the preview `reply` (a reply that was no JSON) or `failure` (the assistant's own words, such as a provider refusing the schema or model).
 
 Assertions are `checks/*.js` in the app, each the body of an async function run in the page: returning passes (the value is the message), throwing fails. Each viewport is a fresh browser, storage empty; its assertions run in order in one page, so one's state is the next's, and a reload ends the one running.
@@ -128,7 +128,7 @@ if (meals.length === 0) throw new Error('no meals listed');
 return `${meals.length} meals`;
 ```
 
-A check's writes are mocked: judged as real ones, refused as they would be, else made nowhere and answered `mocked: true`. An assertion reads the page's entries on `apps.writes` (on `apps`, never imported).
+A check's writes are judged and answered as real (a missing action exits 127) but made nowhere, `mocked: true`. An assertion reads the page's entries on `apps.writes` (on `apps`, never imported).
 
 Exit 1 means an assertion failed or the check did not finish; past the household's limit it waits. Run it bare: piped, the sandbox's timeout applies.
 

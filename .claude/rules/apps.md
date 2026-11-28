@@ -238,7 +238,7 @@ Spec `.scratch/app-asks/spec.md`; wire `Domain/Apps/AppAsks`; the library's `app
   (`MockedBackend.NoBareAction`), and no command reaches a sandbox. Other tools run as for any ask.
   `MockedWritesTests` drives every offered file tool under the mock and fails on one with no case, or one that
   mocked a write with no reading (`AppAskWrite.Of`). Each
-  mocked write (`AppAskWrite`: operation, path, `destination`, a run's `args`; `copy` is an ask's alone) is sent
+  mocked write (`AppAskWrite`: operation, path, `destination`, a run's `args` and `exitCode`; `copy` is an ask's alone) is sent
   beside the reply as its call returns (`AppAsks.MockedWritesData` as a `ReplyContentType.Data` chunk,
   `ConversationGroup.WithMockedWrites`), so a turn that then fails has said them; `AgentTurns` keeps every data chunk on
   `TurnReply.Data`, which `AppAsks.MockedWritesIn` reads.
@@ -355,7 +355,8 @@ library is `AppOriginFiles.Library`, whose refusal is `apps.ReadError` carrying 
   `AppWrite`, the same gate on **that write's tool alone** and the same tool call or action call, on a `VfsCall` whose
   every mount is seen through its `WriteMock` (the virtual-filesystem rule's "A call may write nowhere"), so nothing
   is signed or delegated. Refused, it is the envelope a real write gets; judged, the tool's success shape on the
-  caller's paths with `mocked: true` (`VfsCall.Answered`; a run `{ stdout: "", stderr: "", exitCode: 0, mocked: true }`). The library's `apps.create(filePath, content, options)`, `apps.edit(filePath, edits)`,
+  caller's paths with `mocked: true` (`VfsCall.Answered`; a run `{ stdout: "", stderr: "", exitCode: 0, mocked: true }`, or of
+  an action not there exit `BareAction.NotFoundExit` with `BareAction.NotFound`'s stderr, as the catalogs answer one). The library's `apps.create(filePath, content, options)`, `apps.edit(filePath, edits)`,
   `apps.remove(path)`, `apps.move(sourcePath, destinationPath, options)` and `apps.run(path, args = [])`
   throw `apps.ReadError` (with `operation`; a move's `path` its source), reported to `/_errors` as kind
   `write` ("Runtime errors"); in a check they are kept on `apps.writes` ("Checks").
@@ -390,12 +391,13 @@ library is `AppOriginFiles.Library`, whose refusal is `apps.ReadError` carrying 
   (no session, nobody answering) stays a failed request.
 - **Nor is a write** (`AppChecks.ReadWrite`, read off the network, never the library): every POST to
   `/_vfs/<write>` on the preview is a `writes` entry (`CheckWrite`: operation, `path` — a move's source, `destination` its other
-  end — a run's `args`, never content or edits), in the order answered: under 400 `mocked: true` where the
+  end — a run's `args` and answered `exitCode`, never content or edits), in the order answered: under 400 `mocked: true` where the
   answer says so; 400 to 499 with the tools' envelope (422, the rate's 429) refused, `errorCode` and `message`,
   its console line dropped; anything else (no session's 404, a 5xx) stays a failed request. Summary lines
-  `mocked write: <operation> <path> [words]` (words as `BareAction.Quote` spells them) and
+  `mocked write: <operation> <path> [words] [(exit <n>)]` (words as `BareAction.Quote` spells them, the exit only
+  where it is not 0) and
   `refused write: <code>: <message>`; neither changes the exit code.
-- **`apps.writes`** is the same entries, kept by the library in the page as answered (a refused one 400 to 499
+- **`apps.writes`** is the same entries (a run's `exitCode` included), kept by the library in the page as answered (a refused one 400 to 499
   with the envelope alone), a frozen copy per read, and **empty outside a check**: a check's session alone is
   served `AppOriginFiles.CheckLibrary`/`CheckModule` (`AppPages.GeneratedAsync` on
   `ViewerProof.CheckCall`), so nothing the page sends or sets turns it on. It is no named export of the module

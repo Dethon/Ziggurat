@@ -320,6 +320,7 @@ public static partial class AppOriginFiles
               ...(typeof path === 'string' ? { path } : {}),
               ...(typeof destination === 'string' ? { destination } : {}),
               ...(said ? { args: said } : {}),
+              ...(operation === '{{AppReads.Operations.Run}}' && typeof answer?.exitCode === 'number' ? { exitCode: answer.exitCode } : {}),
               ...(answer?.ok === false
                 ? { errorCode: answer.errorCode, message: answer.message }
                 : answer?.mocked === true ? { mocked: true } : {})

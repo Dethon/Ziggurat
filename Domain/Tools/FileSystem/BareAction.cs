@@ -31,6 +31,16 @@ public sealed record BareAction(string Name, IReadOnlyList<string> Args)
             : null;
     }
 
+    // How an action file's catalog ends a run of an action it does not have: bash's own exit for a command not found.
+    public const int NotFoundExit = 127;
+
+    // What a catalog prints on stderr for an action it does not have, with the ones it does: one wording for the
+    // catalogs that share it (timers, schedules, apps) and for a mocked run, which can know no catalog's own words.
+    public static string NotFound(string name, IReadOnlyList<string> available) =>
+        available.Count == 0
+            ? $"command not found: {name}"
+            : $"command not found: {name}\navailable: {string.Join(", ", available)}";
+
     // One word as the line spells it, quoted only where bash would read it as something else.
     public static string Quote(string word) =>
         word.Length > 0 && word.All(c => char.IsAsciiLetterOrDigit(c) || "-_./=:,@%+".Contains(c))
