@@ -15,8 +15,8 @@ public static class PublishedApps
 }
 
 // What an owner sees of an app before sharing it with the household: who made it, what it reads of the
-// household, which outside origins it talks to and which servers its asks may use — the served commit's
-// manifest, never the working tree.
+// household, which outside origins it talks to, which servers its asks may use and which paths it writes —
+// the served commit's manifest, never the working tree.
 [PublicAPI]
 public sealed record PublishedApp(
     string Id,
@@ -32,9 +32,11 @@ public sealed record PublishedApp(
     // Not in the constructor, so a listing from an apps server that names none reads as asking none.
     public IReadOnlyList<string> Asks { get; init; } = [];
 
+    public IReadOnlyList<string> Writes { get; init; } = [];
+
     // All it asks, which an owner approves by saving its space with it.
     [JsonIgnore]
-    public AppReach Reach => new() { Reads = Reads, Connect = Connect, Asks = Asks };
+    public AppReach Reach => new() { Reads = Reads, Connect = Connect, Asks = Asks, Writes = Writes };
 }
 
 [PublicAPI]

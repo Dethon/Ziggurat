@@ -31,11 +31,12 @@ public class AppsPublishedListingTests
         listing.StatusCode.ShouldBe(HttpStatusCode.OK);
         listing.Headers.CacheControl.ShouldNotBeNull().NoStore.ShouldBeTrue();
         var app = (await listing.Content.ReadFromJsonAsync<PublishedAppList>())!.Apps.ShouldHaveSingleItem();
-        (app with { Reads = [], Connect = [], Asks = [] }).ShouldBe(new PublishedApp(glucose, "glucose", "Glucose today", "#e9601f",
+        (app with { Reads = [], Connect = [], Asks = [], Writes = [] }).ShouldBe(new PublishedApp(glucose, "glucose", "Glucose today", "#e9601f",
             "My glucose today.", AppsServer.Him.UserId, [], [], $"https://glucose-{glucose}.{AppsServer.AppsDomain}/"));
         app.Reads.ShouldBe(["/sugary"]);
         app.Connect.ShouldBeEmpty();
         app.Asks.ShouldBeEmpty();
+        app.Writes.ShouldBeEmpty();
     }
 
     // The servers its asks may use are listed beside what it reads, as its served commit names them, so an
@@ -57,6 +58,28 @@ public class AppsPublishedListingTests
         app.Id.ShouldBe(glucose);
         app.Asks.ShouldBe(["sugary", "vault"]);
         app.Reach.ShouldBe(new AppReach { Asks = ["sugary", "vault"] });
+    }
+
+    // The paths it writes are listed beside what it reads, as its served commit names them, so an owner sees
+    // them before approving them.
+    [Fact]
+    public async Task AnAppsListing_NamesThePathsItWrites_AsItsServedCommitDoes()
+    {
+        await using var server = await AppsServer.StartAsync();
+        var lights = await PublishedAsync(server, AppsServer.Her, "lights", "Lights");
+        await server.CreateAsync(AppsServer.Her, "/lights/app.json",
+            """{"name":"Lights","accentColor":"#e9601f","description":"The kitchen's lights.","writes":["/ha/light.*/turn_*","/timers"]}""",
+            overwrite: true);
+        await server.ExecAsync(AppsServer.Her, "/lights", "./publish");
+        await server.CreateAsync(AppsServer.Her, "/lights/app.json",
+            """{"name":"Lights","accentColor":"#e9601f","description":"The kitchen's lights.","writes":["/ha/lock.*/unlock"]}""", overwrite: true);
+
+        var listing = await ListAsync(server, TestAssertions.Of(AppsServer.Her, AppChannels.PublishedApps, ["owner"]));
+
+        var app = (await listing.Content.ReadFromJsonAsync<PublishedAppList>())!.Apps.ShouldHaveSingleItem();
+        app.Id.ShouldBe(lights);
+        app.Writes.ShouldBe(["/ha/light.*/turn_*", "/timers"]);
+        app.Reach.ShouldBe(new AppReach { Writes = ["/ha/light.*/turn_*", "/timers"] });
     }
 
     // Only the accounts service's own word for an owner opens it: a member, an assertion for another

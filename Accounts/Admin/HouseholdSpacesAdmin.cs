@@ -207,7 +207,7 @@ public static class HouseholdSpacesAdmin
             agents,
             [
                 .. published.Select(app => new AdminSpaceApp(app.Id, app.Slug, app.Name, app.AccentColor, app.Description, app.AuthorId,
-                    authorOf(app), app.Reads, app.Connect, app.Url) { Asks = app.Asks })
+                    authorOf(app), app.Reads, app.Connect, app.Url) { Asks = app.Asks, Writes = app.Writes })
             ]);
     }
 

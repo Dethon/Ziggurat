@@ -78,7 +78,7 @@ A refused read throws `apps.ReadError`, carrying `errorCode`, `message`, `hint` 
 
 ### Writing the household
 
-`"writes": ["/ha/light.*/turn_*", "/timers"]` in app.json names the paths the page may change, as glob patterns: a slash and a mount's name written out first, never `/apps`; a mount alone covers everything under it. `apps.run(path, args)` runs the action file at `path` as the viewer, `args` its words as a list of strings, never a command line → `{stdout, stderr, exitCode}`. `apps.create(filePath, content, {overwrite})` (content a string), `apps.edit(filePath, edits)`, `apps.remove(path)` and `apps.move(sourcePath, destinationPath)` are the file tools' calls, answered as the tools answer; a move needs both ends covered. A refusal throws `apps.ReadError`, as a read's; one you would need approval for is always refused. A shared app writes nothing yet, and a check's writes are refused.
+`"writes": ["/ha/light.*/turn_*", "/timers"]` in app.json names the paths the page may change, as glob patterns: a slash and a mount's name written out first, never `/apps`; a mount alone covers everything under it. `apps.run(path, args)` runs the action file at `path` as the viewer, `args` its words as a list of strings, never a command line → `{stdout, stderr, exitCode}`. `apps.create(filePath, content, {overwrite})` (content a string), `apps.edit(filePath, edits)`, `apps.remove(path)` and `apps.move(sourcePath, destinationPath)` are the file tools' calls, answered as the tools answer; a move needs both ends covered. A refusal throws `apps.ReadError`, as a read's; one you would need approval for is always refused. A check's writes are refused.
 
 ### Asking the assistant
 
@@ -124,7 +124,7 @@ A check's asks are real and counted, answering within the check's 5 minutes. Eac
 ### Publishing and after
 
 - `./publish` commits the working tree and serves it, answering the link. It refuses an invalid manifest, a missing root, an instructions file missing, empty or over its bound, and unpinned outside code, naming each.
-- An app the household shares as an **app space** is granted only the reads, origins and ask servers an owner approved; the preview is not held to that. When the publish answer names what waits on an owner, tell the person: an owner approves it on the spaces page.
+- An app the household shares as an **app space** is granted only the reads, origins, ask servers and write patterns (as written) an owner approved; the preview is not held to that. When the publish answer names what waits on an owner, tell the person: an owner approves it on the spaces page.
 - `./history [--limit N]` lists commits newest first, the served one marked; `./rollback <rev>` (a hash or `HEAD~1`) serves an earlier one, history kept.
 - Rename by moving `/apps/<slug>` to `/apps/<new-slug>`; old links keep working. Delete with `domain__filesystem__remove` on `/apps/<slug>`, refused while it is an app space: an owner removes the space first.
 - A limit (apps, bytes, checks) is refused naming it and its value: tell the person rather than retrying.

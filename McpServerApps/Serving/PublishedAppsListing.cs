@@ -49,7 +49,8 @@ internal sealed class PublishedAppsListing(AppListeners listeners) : IStartupFil
                         ? new PublishedApp(built.Id, built.Slug, manifest.Name, manifest.AccentColor, manifest.Description,
                             built.Author.UserId, manifest.Reads, manifest.Connect, BuiltAppId.Link(built.Slug, built.Id, domain))
                         {
-                            Asks = manifest.Asks
+                            Asks = manifest.Asks,
+                            Writes = manifest.Writes
                         }
                         : null));
                 await response.WriteAsJsonAsync(new PublishedAppList([.. listed.OfType<PublishedApp>()]), ct);

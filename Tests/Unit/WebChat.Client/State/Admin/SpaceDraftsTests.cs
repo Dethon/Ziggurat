@@ -170,4 +170,27 @@ public sealed class SpaceDraftsTests
         reloaded.PendingOf(draft, loaded).ShouldBe(AppReach.None);
         reloaded.ToSection().Spaces[4].Approved.ShouldBe(new AppReach { Reads = ["/sugary"], Asks = ["sugary", "vault"] });
     }
+
+    // The paths an app writes are approved as its reads are: sharing it approves those the page showed, a
+    // later publish writing another pattern is shown waiting, and approving it sends them all.
+    [Fact]
+    public void ThePathsAnAppWrites_AreApprovedWithTheRestOfWhatItAsks()
+    {
+        var writing = _glucose with { Writes = ["/timers"] };
+        var wider = writing with { Writes = ["/timers", "/ha/light.*/turn_*"] };
+        var drafts = new SpaceDrafts(_loaded);
+        drafts.Share(writing);
+        var shared = drafts.ToSection().Spaces.Last();
+        var loaded = new AdminSpaces([.. _loaded, shared], [], [wider]);
+        var reloaded = new SpaceDrafts(loaded.Spaces);
+        var draft = reloaded.All[4];
+        var before = reloaded.PendingOf(draft, loaded);
+
+        draft.Approve(wider);
+
+        shared.Approved.ShouldBe(new AppReach { Reads = ["/sugary"], Writes = ["/timers"] });
+        before.ShouldBe(new AppReach { Writes = ["/ha/light.*/turn_*"] });
+        reloaded.PendingOf(draft, loaded).ShouldBe(AppReach.None);
+        reloaded.ToSection().Spaces[4].Approved.ShouldBe(new AppReach { Reads = ["/sugary"], Writes = ["/timers", "/ha/light.*/turn_*"] });
+    }
 }

@@ -156,8 +156,9 @@ public sealed class AppWrite(VfsCall call, IReadOnlyList<string> writes, IReadOn
             ? null
             : ToolError.PermissionDenied(
                 $"{path} is outside what this app writes: it is granted {(writes.Count == 0 ? "no writes" : string.Join(", ", writes))}.",
-                "Cover the path with a pattern in the manifest's writes and publish the app again. A shared app writes only "
-                + "what an owner approved.");
+                "Cover the path with a pattern in the manifest's writes and publish the app again. While the household shares "
+                + "the app as a space, a pattern beyond what an owner approved, as written, waits on an owner approving it on the "
+                + "spaces page.");
 
     private static bool Covers(string pattern, string path) =>
         pattern.IndexOf('/', 1) < 0

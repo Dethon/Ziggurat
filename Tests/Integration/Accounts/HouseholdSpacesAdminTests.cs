@@ -435,6 +435,47 @@ public sealed class HouseholdSpacesAdminTests(RedisFixture redis) : IClassFixtur
         });
     }
 
+    // The paths an owner approves an app to write are only ever those the page sent, each covering only the
+    // pattern it spells: one the app does not ask as written (a narrower spelling of what it asks) is dropped,
+    // one it asks that the page left out stays waiting on an owner. A second owner's page, loaded before,
+    // approving its reads alone keeps the writes, and approving the rest grants it all.
+    [Fact]
+    public async Task ApprovedWrites_AreWhatThePageSent_CappedAtWhatTheAppAsks_AndMergedWithAnotherOwnersApproval()
+    {
+        await using var apps = await AppsAsync();
+        await using var server = await StartAsync(apps);
+        var (household, ana) = await AppsHouseholdAsync(server);
+        var author = new Account(household, ana);
+        var id = await PublishedAsync(apps, author, "lights");
+        await apps.CreateAsync(author, "/lights/app.json",
+            """{"name":"Lights","accentColor":"#e9601f","description":"The kitchen's lights.","reads":["/ha"],"writes":["/ha/light.*/turn_*","/timers"]}""",
+            overwrite: true);
+        await apps.ExecAsync(author, "/lights", "./publish");
+        var admin = server.Admin(await server.MintSessionAsync(ana));
+        var space = new HouseholdSpace { Slug = "lights", Name = "Lights", AppId = id, Order = 1 };
+
+        (await admin.PutAsync(AdminProtocol.Spaces, new SpacesSection
+        {
+            Spaces = [HouseholdSpace.Default, space with { Approved = new AppReach { Writes = ["/ha/light.kitchen/turn_on", "/ha/light.*/turn_*"] } }]
+        })).StatusCode.ShouldBe(HttpStatusCode.OK);
+        var loaded = await SpacesAsync(admin);
+        var app = loaded.Apps.ShouldNotBeNull().ShouldHaveSingleItem();
+        var mine = loaded.Spaces[1] with { Approved = loaded.Spaces[1].Approved! with { Writes = app.Writes } };
+        var theirs = loaded.Spaces[1] with { Approved = loaded.Spaces[1].Approved! with { Reads = ["/ha"] } };
+        var section = new SpacesSection { Spaces = [.. loaded.Spaces] };
+        (await admin.PutAsync(AdminProtocol.Spaces, AdminEdit.Of(section with { Spaces = [HouseholdSpace.Default, mine] }, section)))
+            .StatusCode.ShouldBe(HttpStatusCode.OK);
+        var merging = await admin.PutAsync(AdminProtocol.Spaces, AdminEdit.Of(section with { Spaces = [HouseholdSpace.Default, theirs] }, section));
+        var merged = await SpacesAsync(admin);
+
+        app.Writes.ShouldBe(["/ha/light.*/turn_*", "/timers"]);
+        loaded.Spaces[1].Approved.ShouldBe(new AppReach { Writes = ["/ha/light.*/turn_*"] });
+        loaded.PendingOf(loaded.Spaces[1]).ShouldBe(new AppReach { Reads = ["/ha"], Writes = ["/timers"] });
+        merging.StatusCode.ShouldBe(HttpStatusCode.OK);
+        merged.Spaces[1].Approved.ShouldBe(new AppReach { Reads = ["/ha"], Writes = ["/ha/light.*/turn_*", "/timers"] });
+        merged.PendingOf(merged.Spaces[1]).ShouldBe(AppReach.None);
+    }
+
     // The apps server not answering costs only what needs it: the spaces still load (their app spaces as
     // last saved) and save, and only adding an app space, or approving more of one's reach, waits for it.
     [Fact]
