@@ -61,3 +61,12 @@
   which `WatchDelegationTests` now uses instead of its own host.
 - **Not shown**: a page's glucose watch over the wire (unit-pinned on both ends only); the fire's turn as a
   whole (admission is checked with `TestDelegations.AdmitAsync`, as the delegation tests do).
+- Review pass D: the fire's whole turn is shown. `AppScheduleAgentFireTests` (new) writes a schedule through the
+  agent's app route against the real scheduling server, fires it with that server's own
+  `ScheduleDispatcherService.DispatchDueAsync` on a clock at its next run, reads the fire off a real
+  `McpChannelConnection` to the scheduling channel, and runs it through `ChatMonitor` on the real factory against
+  `FakeOpenRouter`: the conversation is created on `signalr` (the delivery default) for the viewer's account, Jonas
+  answers it, and nothing goes back to the scheduling channel. The same class has an ask's model write the same
+  schedule against the same server: refused as a call nobody may approve, nothing stored. Each was seen red: no
+  delegation signed for a write outside a turn (the turn acts for nobody), the approval client's refusal off (the
+  mount proxy's envelope answers instead), and both layers off (the schedule is created). No defect found.
