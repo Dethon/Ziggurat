@@ -64,3 +64,9 @@
   `ASharedAppWhoseApprovalNamesNoWrites_WritesNothingOnItsPublishedOrigin` keeps the fail-closed case),
   `AppsSpacesTests.PublishingASharedAppThatWritesBeyondItsApproval_NamesTheWritesThatWaitOnAnOwner`,
   `SpaceDraftsTests.ThePathsAnAppWrites_AreApprovedWithTheRestOfWhatItAsks`.
+- Review pass C: **the author fallback no longer covers writes** (story 17: writes need the approval). Spaces
+  unreadable or refused, the author's published origin still opens under its whole manifest for reads, connect and
+  asks, but `Access.Open.WritesWithheld` serves it no write patterns and `AppPages.CallAsync` answers each write
+  itself, never forwarded: 503 `transient_dependency` (unreadable) or 422 `permission_denied` (refused, or no
+  assertion to read the spaces on). The preview reads no spaces and writes as before.
+  `AppsWritesTests.AnApprovalThatCannotBeRead_GrantsTheAuthorsPublishedOriginNoWrites`.

@@ -57,3 +57,11 @@
 - Review pass B: `ReadRegistry.Call(…, writesNowhere)` is two entry points, `ViewerRegistry.Call` and
   `ViewerRegistry.MockedCall`; `VfsCall` takes the `WriteMock` itself, never a flag. The `mocked` field is
   `WriteMock.MockedField`.
+- Review pass C: the residual above is closed. `FileSystemMount.TakesBytes` (discovery: the mount's operations name
+  `fs_blob_write`; a union only where every member does; true for a mount registered without discovery) is judged
+  first by `MockedBackend.WriteChunksAsync`, which throws the backend's own `NotSupportedException` words
+  (`FileSystemBackendBase.UnsupportedMessage`, now the proxy's too), so `Transfer` answers the mock exactly as the
+  real transfer: a file's move `unsupported_operation`, a directory's entry by entry.
+  `AppWritesApiTests.ACheckMoveOntoAMountTakingNoBytes_IsAnsweredAsTheRealTransferIs` (byte-equal to the real
+  answer), `McpFileSystemMountReadTests.WhetherTheMountTakesBytes_IsCarriedOnTheMount`,
+  `VirtualFileSystemRegistryTests.TryMount_AUnion_TakesBytesWhereEveryMemberDoes`.

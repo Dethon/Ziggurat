@@ -68,3 +68,21 @@ does; the summary line ends `(exit N)` where N is not 0. The skill names `exitCo
   `AppChecksWriteTests` is deleted. Its cases for malformed `mockedWrites` entries are gone with the tolerance:
   this server writes that field itself. The library now keeps a refused write only where the report reads its
   envelope (code and message absent or strings), which the new test found diverging.
+- Review pass C: **what a check says was written is out of the page's hands.** Reading the network was forgeable:
+  an app's own service worker answered `/_vfs/run` with a made-up `mocked: true` (Playwright reports that response
+  like any other) and wrote unseen by page events. The report's `writes` and `askWrites` are now the apps
+  server's own record (`McpServerApps/Checks/CheckWrites`, on the check's `AppSession.Writes`, one queue pair per
+  viewport from `Begin`, each entry under the viewport it arrived in): `AppPages.CallAsync` keeps every write it
+  answers before the page sees it (the 429 and withheld refusals read the body for the entry), `AgentAsks` each
+  ask's mocked writes with `ask.Text` (so a form's ask now names its text too). The network is read only for a
+  refusal's console line and failed requests. `CheckWrites.Read` is the one reading of an answer.
+  `apps.writes`: the check adds an init script (`AppOriginFiles.CheckPin`) that pins the check's library on the
+  preview as `window.__zigguratApps`, neither writable nor configurable, before any page script; `CheckLibrary`
+  and `CheckModule` are `globalThis.apps ??= (pinned ?? a reader of their own)`, so the page behaves as it would
+  outside a check, and the assertion wrapper binds `apps` to the pinned one. The library takes `fetch` as it was
+  at its making. Residual: `apps.writes` is the library's own writes as it was answered, so a write made around it
+  is on the report alone; an assertion runs in the page's realm, so a page rewriting the language's builtins can
+  still mislead it, never the report. Tests: `APageDefiningItsOwnAppsFirst_CannotShowTheCheckAFakeWrite`,
+  `APageReplacingAppsAfterItWrote_CannotHideTheWriteFromTheCheck`,
+  `AnAppsOwnServiceWorker_CannotShowTheReportAFakeWrite_NorHideARealOne`. Found on the way: a page that never
+  reads a write's answer body keeps the check from going quiet until its deadline (not changed).
