@@ -955,6 +955,31 @@ public sealed class AppChecksTests(PlaywrightBrowserServer browserServer) : ICla
             """);
     }
 
+    // A check's writes a minute are counted per viewport, so a page behaves the same at every size: the lists app
+    // writes once as it loads, and at one write a minute both viewports' write is mocked, the second refused nothing.
+    [Fact]
+    public async Task AChecksWritesAMinute_AreCountedPerViewport()
+    {
+        await using var household = await WritingHousehold.StartAsync();
+        await using var server = await StartAsync(s => s with
+        {
+            AgentUrl = household.Agent.Address,
+            Writes = s.Writes with { PerSessionPerMinute = 1 }
+        });
+        await household.ListsAppAsync(server);
+        await server.CreateAsync(AppsServer.Her, "/lists/checks/state.js",
+            "await globalThis.loaded; return document.getElementById('state').textContent;");
+
+        var ran = await server.ExecAsync(AppsServer.Her, "/lists", "./check --viewport 800x600 --viewport 390x844");
+
+        ran["exitCode"]!.GetValue<int>().ShouldBe(0, ran.ToJsonString());
+        var viewports = (await ReportAsync(server, "lists"))["viewports"]!.AsArray();
+        viewports.Count.ShouldBe(2);
+        viewports.Select(v => v!["writes"]!.ToJsonString()).ShouldAllBe(
+            w => w == """[{"operation":"run","path":"/ha/light.kitchen/turn_on","args":["brightness=50"],"exitCode":0,"mocked":true}]""",
+            viewports.ToJsonString());
+    }
+
     // A write the check refused (the tools' envelope: a create over a file, then one past the session's writes a
     // minute) is the page's to handle, as a refused read is: a writes entry with its code and message and a
     // `refused write` line, never a failed request, a refused read or a console error, and no failure.

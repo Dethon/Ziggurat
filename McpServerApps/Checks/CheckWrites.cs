@@ -16,13 +16,17 @@ namespace McpServerApps.Checks;
 public sealed class CheckWrites
 {
     private readonly Lock _gate = new();
-    private ViewportWrites _current = new();
+    private ViewportWrites _current = new(0);
+    private int _viewports;
     private int _arriving;
     private TaskCompletionSource? _settled;
 
     // The writes of one viewport, and the writes still being answered there.
-    public sealed class ViewportWrites
+    public sealed class ViewportWrites(int ordinal)
     {
+        // Which of the check's viewports, in the order opened: what its writes a minute are counted under.
+        public int Ordinal { get; } = ordinal;
+
         private readonly ConcurrentQueue<AppWriteEntry> _writes = new();
         private readonly ConcurrentQueue<CheckAskWrites> _askWrites = new();
         private readonly ConcurrentDictionary<Arrival, Task> _answering = new();
@@ -48,7 +52,7 @@ public sealed class CheckWrites
     {
         lock (_gate)
         {
-            return _current = new ViewportWrites();
+            return _current = new ViewportWrites(++_viewports);
         }
     }
 
@@ -97,6 +101,9 @@ public sealed class CheckWrites
         private readonly ViewportWrites _into;
         private readonly TaskCompletionSource? _answered;
         private int _left;
+
+        // The viewport it arrived in.
+        public int Viewport => _into.Ordinal;
 
         internal Arrival(CheckWrites writes, ViewportWrites into, bool write)
         {

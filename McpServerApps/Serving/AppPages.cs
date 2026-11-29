@@ -29,7 +29,8 @@ public sealed class AppPages(
     BuiltAppStore store, AppViewers viewers, AgentCalls agent, AgentAsks asks, AppErrorReports reports,
     IHouseholdConfiguration households, AppsSettings settings, TimeProvider clock, ILogger<AppPages> logger)
 {
-    // A page's writes, counted per app session (a check's too) before anything is forwarded; reads are not.
+    // A page's writes, counted per app session (a check's per viewport, so its page writes as at any one size)
+    // before anything is forwarded; reads are not.
     private readonly SessionMinutes _writes = new(clock, settings.Writes.PerSessionPerMinute);
 
     private static readonly FileExtensionContentTypeProvider _types = new()
@@ -209,27 +210,28 @@ public sealed class AppPages(
         var policy = AppContentPolicy.For(served.Manifest, settings.Cdns);
         if (!AppCalls.Operations.IsWrite(operation) || session.Writes is not { } record)
         {
-            await CallAnswerAsync(context, policy, (await ForwardedAsync(context, operation, open, keeping: false)).Answer);
+            await CallAnswerAsync(context, policy, (await ForwardedAsync(context, operation, open, arrival: null)).Answer);
             return;
         }
 
         // A check's write is kept as this server answers it, before the page sees the answer: what the check reports
         // is what was forwarded and answered here, never what the page says or was answered.
         using var arrival = record.ArriveWrite();
-        var (answer, arguments) = await ForwardedAsync(context, operation, open, keeping: true);
+        var (answer, arguments) = await ForwardedAsync(context, operation, open, arrival);
         arrival.Wrote(CheckWrites.Read(operation, answer.Status, arguments, Encoding.UTF8.GetString(answer.Body)));
         await CallAnswerAsync(context, policy, answer);
     }
 
     // What a settled read or write is answered, with the arguments it was read with: a write the origin is withheld
-    // or one past the session's rate refused before its body is read (but for a check's record, keeping), a body
-    // that is no object of arguments refused, anything else the agent's answer.
+    // or one past its rate refused before its body is read (but for a check's record, whose arrival keeps it), a body
+    // that is no object of arguments refused, anything else the agent's answer. A write is counted under its app
+    // session, a check's under the viewport it arrived in.
     private async Task<(OriginAnswer Answer, JsonObject? Arguments)> ForwardedAsync(
-        HttpContext context, string operation, Settled.Open open, bool keeping)
+        HttpContext context, string operation, Settled.Open open, CheckWrites.Arrival? arrival)
     {
         var ct = context.RequestAborted;
         var (session, app, served) = (open.Session, open.App, open.Served);
-        async Task<JsonObject?> KeptAsync() => keeping ? await ArgumentsAsync(context.Request, ct) : null;
+        async Task<JsonObject?> KeptAsync() => arrival is not null ? await ArgumentsAsync(context.Request, ct) : null;
         if (AppCalls.Operations.IsWrite(operation) && open.WritesWithheld is { } withheld)
         {
             return (OriginAnswer.Envelope(
@@ -238,8 +240,9 @@ public sealed class AppPages(
                     : StatusCodes.Status422UnprocessableEntity, withheld), await KeptAsync());
         }
 
+        var cookie = context.Request.Cookies[AppSessions.CookieName] ?? "";
         if (AppCalls.Operations.IsWrite(operation)
-            && !_writes.Admitted(context.Request.Cookies[AppSessions.CookieName] ?? ""))
+            && !_writes.Admitted(arrival is null ? cookie : $"{cookie} viewport {arrival.Viewport}"))
         {
             return (OriginAnswer.Envelope(StatusCodes.Status429TooManyRequests, AppCalls.WritesCapped(_writes.Limit)), await KeptAsync());
         }

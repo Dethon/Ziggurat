@@ -42,3 +42,11 @@
   extracted limiter.
 - Review pass B: `AppReads.WritesCapped` is `AppCalls.WritesCapped`; the 64 KiB body bound is the wire's
   `AppCalls.MaxArgumentBytes` (was `AppPages.MaxArgumentBytes`).
+
+**Smoke pass 23 fixes (2026-11-29), D1 (user: per viewport).** A check's `Writes:PerSessionPerMinute` was one budget
+for all its viewports, so a page writing 16 times a load passed at 390x844 and drew `refused write: quota_exceeded`
+at 1280x800. A check's write is now counted under the viewport it arrived in (`CheckWrites.Arrival.Viewport`, the
+ordinal `CheckWrites.Begin` gives each viewport; the key is the session cookie and that ordinal), so the same page
+behaves the same at every size; outside a check a session's budget is unchanged (keyed on the cookie alone), and a
+write past it within one viewport is still refused. Test: `AppChecksTests.AChecksWritesAMinute_AreCountedPerViewport`
+(limit 1, one write per load, two viewports: both mocked), red first.
