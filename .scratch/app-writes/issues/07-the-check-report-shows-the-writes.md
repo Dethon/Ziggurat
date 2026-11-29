@@ -118,3 +118,6 @@ does; the summary line ends `(exit N)` where N is not 0. The skill names `exitCo
   `AnAssertionAwaitingAppsWritesRightAfterAPress_…` (no wait on the press's promise), the pass C cases on the new
   read (a page pinning its own `apps` with a fake `writes()` first), the ask case's `askWrites`; each red first, and
   the first two red again with the browser-side wait taken out.
+  Found on the way and fixed: a reload left the write its document sent waiting forever (no answer reaches the
+  session once the document is gone), so the next assertion's read hung to the deadline; a main-frame
+  `Page.frameNavigated` now drops them (`AnAssertionThatReloadsThePage_FailsAtOnce_AndAWriteItLeftHoldsNoLaterRead`).
