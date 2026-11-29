@@ -84,5 +84,7 @@ does; the summary line ends `(exit N)` where N is not 0. The skill names `exitCo
   is on the report alone; an assertion runs in the page's realm, so a page rewriting the language's builtins can
   still mislead it, never the report. Tests: `APageDefiningItsOwnAppsFirst_CannotShowTheCheckAFakeWrite`,
   `APageReplacingAppsAfterItWrote_CannotHideTheWriteFromTheCheck`,
-  `AnAppsOwnServiceWorker_CannotShowTheReportAFakeWrite_NorHideARealOne`. Found on the way: a page that never
-  reads a write's answer body keeps the check from going quiet until its deadline (not changed).
+  `AnAppsOwnServiceWorker_CannotShowTheReportAFakeWrite_NorHideARealOne`,
+  `APageReplacingFetch_CannotShowTheCheckAFakeWrite` (the library's captured `fetch`). Found on the way and fixed:
+  a page that never read a write's answer body held the check to its deadline (the harness waited for the body);
+  under 400 it is no longer read (`AWriteWhoseAnswerThePageNeverReads_DoesNotHoldTheCheckToItsDeadline`).

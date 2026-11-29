@@ -456,12 +456,17 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
             ? operation
             : null;
 
-    // A write the page was answered, judged and made nowhere (mocked) or refused with the tools' envelope, which the
-    // page may well have handled: either is a write of the report's (as the server kept it, CheckWrites), never a
-    // failure, and a refusal's console line is dropped. Anything else answered there (no session's 404, nobody
-    // answering) is a failed request.
+    // A write the page was answered: under 400 nothing the report takes from the page (what was written is the
+    // server's, CheckWrites), so its body is never waited for — a page need not read it. Refused with the tools'
+    // envelope, which the page may well have handled, its console line is dropped; anything else 400 or worse (no
+    // session's 404, nobody answering) is a failed request.
     private static async Task WrittenAsync(IResponse response, string operation, ViewportRun seen)
     {
+        if (response.Status < 400)
+        {
+            return;
+        }
+
         switch (CheckWrites.Read(operation, response.Status, CheckWrites.Parsed(response.Request.PostData) as JsonObject, await AnswerAsync(response)))
         {
             case { ErrorCode: not null }:
