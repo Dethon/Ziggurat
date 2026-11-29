@@ -206,6 +206,15 @@ public sealed class AppPages(
         }
 
         var policy = AppContentPolicy.For(served.Manifest, settings.Cdns);
+        if (AppCalls.Operations.IsWrite(operation) && settled is Settled.Open { WritesWithheld: { } withheld })
+        {
+            await CallAnswerAsync(context, policy, OriginAnswer.Envelope(
+                withheld.ErrorCode == ToolError.Codes.TransientDependency
+                    ? StatusCodes.Status503ServiceUnavailable
+                    : StatusCodes.Status422UnprocessableEntity, withheld));
+            return;
+        }
+
         if (AppCalls.Operations.IsWrite(operation)
             && !_writes.Admitted(context.Request.Cookies[AppSessions.CookieName] ?? ""))
         {
@@ -314,8 +323,8 @@ public sealed class AppPages(
         {
             case Access.Unchecked:
                 return Settled.AccessUnchecked.Instance;
-            case Access.Open { SharedAs: var sharedAs } when await ServedAsync(app, origin, sharedAs, ct) is { } served:
-                return new Settled.Open(session, app, served);
+            case Access.Open open when await ServedAsync(app, origin, open, ct) is { } served:
+                return new Settled.Open(session, app, served, open.WritesWithheld);
             default:
                 return Settled.Closed.Instance;
         }
@@ -323,7 +332,8 @@ public sealed class AppPages(
 
     private abstract record Settled
     {
-        public sealed record Open(AppSession Session, BuiltApp App, ServedFiles Served) : Settled;
+        // WritesWithheld: why the origin writes nothing (Access.Open), null where it writes what it is served.
+        public sealed record Open(AppSession Session, BuiltApp App, ServedFiles Served, ToolErrorResult? WritesWithheld = null) : Settled;
 
         // Who is asking could not be checked just now.
         public sealed record ViewerUnchecked : Settled
@@ -361,7 +371,8 @@ public sealed class AppPages(
     // Open names the space sharing the app, whose approved reach bounds what the published origin grants
     // every viewer, its author too. The author's published origin is asked the section as well, but never
     // closed by it: what cannot be read, or is refused, opens their own app under its whole manifest, which
-    // reaches nobody's data but theirs.
+    // reaches nobody's data but theirs — but for its writes, which need an owner's approval while it is shared,
+    // so an approval not read grants none (WritesWithheld). The preview asks nothing of the section.
     private async Task<Access> AccessAsync(AppSession session, BuiltApp app, AppOrigin origin, CancellationToken ct)
     {
         var author = session.Person == app.Author;
@@ -373,7 +384,7 @@ public sealed class AppPages(
         if (origin.Preview || session.Person.TenantId != app.HouseholdId
                            || session.Proof is not ViewerProof.Assertion { Token: var assertion })
         {
-            return author ? new Access.Open(null) : Access.Closed.Instance;
+            return author ? new Access.Open(null, ApprovalRefused) : Access.Closed.Instance;
         }
 
         switch (await AppSharing.OfAsync(CallHousehold.OfPerson(app.HouseholdId, assertion, households), app, ct))
@@ -382,19 +393,29 @@ public sealed class AppPages(
                 return author || sharedAs is not null ? new Access.Open(sharedAs) : Access.Closed.Instance;
             case AppSharing.Unreadable { Cause: var cause }:
                 logger.LogWarning(cause, "Could not read household {Household}'s spaces for app {App}", app.HouseholdId, app.Id);
-                return author ? new Access.Open(null) : Access.Unchecked.Instance;
+                return author ? new Access.Open(null, ApprovalUnreadable) : Access.Unchecked.Instance;
             case AppSharing.Refused { Cause: var cause }:
                 logger.LogWarning(cause, "The accounts service refused household {Household}'s spaces for app {App}", app.HouseholdId, app.Id);
-                return author ? new Access.Open(null) : Access.Closed.Instance;
+                return author ? new Access.Open(null, ApprovalRefused) : Access.Closed.Instance;
             default:
                 throw new InvalidOperationException("The spaces are read, unreadable or refused.");
         }
     }
 
+    // What a write is answered while the author's published origin is open on an approval not read.
+    private static readonly ToolErrorResult ApprovalUnreadable = ToolError.TransientDependency(
+        "Whether an owner approved this app's writes could not be checked just now, so nothing was written.",
+        "Write again in a moment.");
+
+    private static readonly ToolErrorResult ApprovalRefused = ToolError.PermissionDenied(
+        "Whether an owner approved this app's writes could not be read on this session, so nothing was written.",
+        "Reload the app to sign in again; while it is shared it writes only what an owner approved.");
+
     private abstract record Access
     {
-        // SharedAs: the app space sharing the app, none when it is not shared.
-        public sealed record Open(HouseholdSpace? SharedAs) : Access;
+        // SharedAs: the app space sharing the app, none when it is not shared. WritesWithheld: why the origin
+        // writes nothing — the approval could not be read, so it grants none — null where it was read.
+        public sealed record Open(HouseholdSpace? SharedAs, ToolErrorResult? WritesWithheld = null) : Access;
 
         public sealed record Closed : Access
         {
@@ -539,8 +560,8 @@ public sealed class AppPages(
     // What an origin serves: the served commit's root for the published app (nothing until the first
     // publish), the working tree's for the preview, each with the manifest it was written with — the
     // published one's reach, while the app is shared, no more than an owner approved (sharedAs), so every
-    // policy, read, write and ask on that origin is granted only that.
-    private async Task<ServedFiles?> ServedAsync(BuiltApp app, AppOrigin origin, HouseholdSpace? sharedAs, CancellationToken ct)
+    // policy, read, write and ask on that origin is granted only that; an approval not read grants no writes.
+    private async Task<ServedFiles?> ServedAsync(BuiltApp app, AppOrigin origin, Access.Open access, CancellationToken ct)
     {
         var repository = store.Repository(app);
         if (origin.Preview)
@@ -553,7 +574,12 @@ public sealed class AppPages(
         }
 
         return app.PublishedCommit is { } commit && await store.PublishedManifestAsync(app, ct) is { } published
-            ? new CommitFiles(sharedAs is null ? published : Granted(published, sharedAs.Approved), repository, commit, app.PinnedAt(commit))
+            ? new CommitFiles(access switch
+            {
+                { SharedAs: { } sharedAs } => Granted(published, sharedAs.Approved),
+                { WritesWithheld: not null } => published with { Writes = [] },
+                _ => published
+            }, repository, commit, app.PinnedAt(commit))
             : null;
     }
 

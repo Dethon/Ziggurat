@@ -182,8 +182,10 @@ An **app space** is a household space sharing a published app (`HouseholdSpace.A
   approval. **Every entry is covered only by the same string**: an approved write pattern covers that
   pattern as written, never a broader or narrower one (`/ha/light.kitchen/turn_on` approves no
   `/ha/light.*/turn_on`), and `Problems` judges approved patterns by `AppManifest.IsWritePattern`. No approval grants nothing. **Accounts never closes an
-  author's own app**: spaces unreadable or refused open it under its whole manifest (their own data only;
-  its writes too, which act as the author, as the preview's do).
+  author's own app**: spaces unreadable or refused open it under its whole manifest (their own data only)
+  **but for its writes**: an approval not read grants none (`Access.Open.WritesWithheld`), each write answered 503
+  `transient_dependency` (unreadable) or 422 `permission_denied` (refused) and never forwarded. The preview reads no
+  spaces and writes under the tree's manifest.
 - **The listing** `GET /internal/published-apps` (`PublishedAppsListing`) and **a person's apps** `GET
   /internal/persons-apps` (`PersonsAppsListing`) sit on the MCP listener outside `/mcp`'s gate, never routed
   by Caddy nor answered on the pages listener. Each believes only an assertion the accounts service signs

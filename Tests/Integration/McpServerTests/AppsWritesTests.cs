@@ -181,6 +181,44 @@ public sealed class AppsWritesTests : IAsyncLifetime
         _ha.Ran.ShouldBeEmpty();
     }
 
+    // Writes need an owner's approval while an app is shared, so an approval that cannot be read grants none: the
+    // author's published origin, opened all the same, reads under its whole manifest and writes nothing — told
+    // to try again while the spaces are down, refused while they are refused — and nothing is forwarded. Her
+    // preview, which never asks the spaces, writes for real.
+    [Theory]
+    [InlineData(false, HttpStatusCode.ServiceUnavailable, ToolError.Codes.TransientDependency)]
+    [InlineData(true, HttpStatusCode.UnprocessableEntity, ToolError.Codes.PermissionDenied)]
+    public async Task AnApprovalThatCannotBeRead_GrantsTheAuthorsPublishedOriginNoWrites(
+        bool refused, HttpStatusCode status, string errorCode)
+    {
+        var host = _apps.Published("lights", _id);
+        var preview = _apps.Preview("lights", _id);
+        _apps.Spaces.Share(AppsServer.Her.TenantId, _id, approved: new AppReach { Writes = ["/ha/light.*/turn_*"] });
+        _apps.Spaces.Down = !refused;
+        _apps.Spaces.Refuses = refused;
+
+        using var run = await _apps.ReadAsync(host, AppCalls.Operations.Run, _turnOn, _apps.SessionFor(AppsServer.Her, host));
+        using var create = await _apps.ReadAsync(host, AppCalls.Operations.Create,
+            new JsonObject { ["filePath"] = "/notes/lists/todo.md", ["content"] = "eggs\n" }, _apps.SessionFor(AppsServer.Her, host));
+        var read = await OkAsync(_apps.ReadAsync(host, AppCalls.Operations.Read,
+            new JsonObject { ["filePath"] = "/notes/lists/shopping.md" }, _apps.SessionFor(AppsServer.Her, host)));
+        var tree = await OkAsync(_apps.ReadAsync(preview, AppCalls.Operations.Run, _turnOn, _apps.SessionFor(AppsServer.Her, preview)));
+
+        foreach (var withheld in new[] { run, create })
+        {
+            var envelope = JsonNode.Parse(await withheld.Content.ReadAsStringAsync())!;
+            withheld.StatusCode.ShouldBe(status, envelope.ToJsonString());
+            withheld.Headers.CacheControl!.NoStore.ShouldBeTrue();
+            envelope["errorCode"]!.GetValue<string>().ShouldBe(errorCode);
+            envelope["message"]!.GetValue<string>().ShouldContain("approved");
+        }
+
+        read["content"]!.GetValue<string>().ShouldContain("milk");
+        tree["exitCode"]!.GetValue<int>().ShouldBe(0);
+        File.Exists(Path.Combine(_notes.Directory, "lists/todo.md")).ShouldBeFalse();
+        _ha.Ran.Count.ShouldBe(1);
+    }
+
     // Nobody signed in, a signed-in person who may not open the app, and another origin's page are each
     // answered the one 404 a page gets, byte for byte: nothing is forwarded, and nothing runs.
     [Fact]
