@@ -6,12 +6,14 @@ using Domain.DTOs.Household;
 using Domain.DTOs.Sugary;
 using Domain.Tools;
 using McpServerApps.Checks;
+using McpServerApps.Serving;
 using McpServerApps.Settings;
 using McpServerSugary.Store;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Time.Testing;
 using Microsoft.Playwright;
 using Shouldly;
 using Tests.Integration.Fixtures;
@@ -31,12 +33,22 @@ public sealed class AppChecksTests(PlaywrightBrowserServer browserServer) : ICla
     // only the deadline's own case runs to one.
     private static readonly TimeSpan _generous = TimeSpan.FromMinutes(2);
 
-    private static Task<AppsServer> StartAsync(Func<AppsSettings, AppsSettings>? configure = null) =>
+    private static Task<AppsServer> StartAsync(
+        Func<AppsSettings, AppsSettings>? configure = null, Action<IServiceCollection>? services = null) =>
         AppsServer.StartAsync(s =>
         {
             var generous = s with { Checks = s.Checks with { Deadline = _generous } };
             return configure?.Invoke(generous) ?? generous;
-        });
+        }, services);
+
+    // Checks held open by HeldAgent: theirs alone on the given clock (the server's sessions and assertions keep the
+    // machine's), and a held read let wait as long as a check may, since the agent's own 30 s answered it while
+    // another check's browser was still starting on a loaded machine.
+    private static Action<IServiceCollection> HeldChecksOn(TimeProvider clock) => s =>
+    {
+        s.AddSingleton(sp => ActivatorUtilities.CreateInstance<AppChecks>(sp, clock));
+        s.AddHttpClient<AgentCalls>(client => client.Timeout = _generous);
+    };
 
     [Fact]
     public async Task ACheck_ShowsThePreviewAtAPhoneAndADesktop_AndReportsEach()
@@ -1115,17 +1127,21 @@ public sealed class AppChecksTests(PlaywrightBrowserServer browserServer) : ICla
     // Each check runs a browser of its own, so a household runs a few at a time and the server a few
     // more: one past either limit waits for a slot, within its own deadline, rather than being refused
     // (two people building apps in one household refused each other, and the agent guessed at sleeps).
-    // The running checks are held open by a read the agent has not answered yet.
+    // The running checks are held open by a read the agent has not answered yet, and the checks' clock is moved
+    // only once both past a limit are seen waiting, so what each says it waited is that move and nothing of the
+    // machine's pace.
     [Fact]
     public async Task AChecksPastTheHouseholdsOrTheServersLimit_WaitForASlot_AndSaySo()
     {
         var third = new Account("household-third", "user-third");
+        var clock = new SteppedWallClock();
         await using var agent = await HeldAgent.StartAsync();
         await using var server = await StartAsync(s => s with
         {
             AgentUrl = agent.Address,
             Checks = s.Checks with { PerHousehold = 1, Total = 2 }
-        });
+        }, HeldChecksOn(clock));
+        var checks = server.Services.GetRequiredService<AppChecks>();
         foreach (var person in new[] { AppsServer.Her, AppsServer.Him, AppsServer.Neighbour, third })
         {
             await HoldingAppAsync(server, person);
@@ -1137,9 +1153,11 @@ public sealed class AppChecksTests(PlaywrightBrowserServer browserServer) : ICla
         var neighbours = server.ExecAsync(AppsServer.Neighbour, "/glucose", "./check --viewport 800x600");
         await Eventually.Until(() => agent.Held == 2, "the neighbour's check's page is reading");
         var thirds = server.ExecAsync(third, "/glucose", "./check --viewport 800x600");
+        await Eventually.Until(() => checks.Waiting == 2, "his check waits for his household's slot, the third's for the server's");
         await Eventually.Settle();
-        (his.IsCompleted, thirds.IsCompleted, agent.Held).ShouldBe((false, false, 2));
+        (checks.Running, checks.Waiting, agent.Held).ShouldBe((2, 2, 2));
 
+        clock.Advance(TimeSpan.FromSeconds(2));
         agent.Release();
 
         foreach (var ran in await Task.WhenAll(hers, his, neighbours, thirds))
@@ -1147,8 +1165,46 @@ public sealed class AppChecksTests(PlaywrightBrowserServer browserServer) : ICla
             ran["exitCode"]!.GetValue<int>().ShouldBe(0, ran.ToJsonString());
         }
 
-        (await his)["stdout"]!.GetValue<string>().ShouldContain("waited ");
+        (await his)["stdout"]!.GetValue<string>().ShouldContain("waited 2 s for another check to finish");
+        (await thirds)["stdout"]!.GetValue<string>().ShouldContain("waited 2 s for another check to finish");
         (await hers)["stdout"]!.GetValue<string>().ShouldNotContain("waited ");
+        (await neighbours)["stdout"]!.GetValue<string>().ShouldNotContain("waited ");
+    }
+
+    // A wait and a deadline are spans, measured as such: the machine's wall clock set back or forward while a
+    // check waits (WSL resyncs it, by a second or more) changes neither what it says it waited nor when it stops.
+    // Set back, a wall-clock difference said a check that waited had not; set past the deadline, it stopped one
+    // the moment it started.
+    [Theory]
+    [InlineData(-3)]
+    [InlineData(5 * 60)]
+    public async Task ACheckWaitingForASlot_SaysItsWaitAndKeepsItsDeadline_WhereverTheWallClockSteps(int steppedSeconds)
+    {
+        var clock = new SteppedWallClock();
+        await using var agent = await HeldAgent.StartAsync();
+        await using var server = await StartAsync(s => s with
+        {
+            AgentUrl = agent.Address,
+            Checks = s.Checks with { PerHousehold = 1 }
+        }, HeldChecksOn(clock));
+        var checks = server.Services.GetRequiredService<AppChecks>();
+        await HoldingAppAsync(server, AppsServer.Her);
+        await HoldingAppAsync(server, AppsServer.Him);
+
+        var hers = server.ExecAsync(AppsServer.Her, "/glucose", "./check --viewport 800x600");
+        await Eventually.Until(() => agent.Held == 1, "her check's page is reading");
+        var his = server.ExecAsync(AppsServer.Him, "/glucose", "./check --viewport 800x600");
+        await Eventually.Until(() => checks.Waiting == 1, "his check waits for his household's slot");
+
+        clock.StepWall(TimeSpan.FromSeconds(steppedSeconds));
+        clock.Advance(TimeSpan.FromSeconds(2));
+        agent.Release();
+
+        (await hers)["exitCode"]!.GetValue<int>().ShouldBe(0, (await hers).ToJsonString());
+        var ran = await his;
+        ran["exitCode"]!.GetValue<int>().ShouldBe(0, ran.ToJsonString());
+        ran["stdout"]!.GetValue<string>().ShouldContain("waited 2 s for another check to finish");
+        ran["stdout"]!.GetValue<string>().ShouldNotContain("stopped at its deadline");
     }
 
     // A page that never finishes is stopped at the check's deadline, its browser closed, and the report
@@ -1339,6 +1395,30 @@ public sealed class AppChecksTests(PlaywrightBrowserServer browserServer) : ICla
             await Notes.DisposeAsync();
             await Home.DisposeAsync();
         }
+    }
+
+    // A fake clock whose wall time can be set back or forward apart from its passing time, as a machine's is
+    // when it is resynced: FakeTimeProvider refuses to go back, and keeps the two as one. It starts at the
+    // machine's now, since a check's session, on the machine's clock, ends at the check's deadline.
+    private sealed class SteppedWallClock : TimeProvider
+    {
+        private readonly FakeTimeProvider _passing = new(DateTimeOffset.UtcNow);
+        private long _steppedTicks;
+
+        public override DateTimeOffset GetUtcNow() => _passing.GetUtcNow() + TimeSpan.FromTicks(Interlocked.Read(ref _steppedTicks));
+
+        public override long GetTimestamp() => _passing.GetTimestamp();
+
+        public override long TimestampFrequency => _passing.TimestampFrequency;
+
+        public override TimeZoneInfo LocalTimeZone => _passing.LocalTimeZone;
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) =>
+            _passing.CreateTimer(callback, state, dueTime, period);
+
+        public void Advance(TimeSpan by) => _passing.Advance(by);
+
+        public void StepWall(TimeSpan by) => Interlocked.Add(ref _steppedTicks, by.Ticks);
     }
 
     // The agent's read route, holding every read until released: what keeps a check running.

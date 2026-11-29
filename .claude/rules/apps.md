@@ -442,8 +442,9 @@ library is `AppOriginFiles.Library`, whose refusal is `apps.ReadError` carrying 
 - **Output** goes under `BuiltAppStore.ChecksDirectory` (never committed, served or counted), swapped in
   whole as `latest/`, shown read-only at `/<slug>/.checks/latest/`. **A check past a concurrency limit
   (`PerHousehold` 3, `Total` 6) waits for a slot** (user, 2026-11-27: two builders in one household refused
-  each other), within its deadline, which runs from the ask; only a wait that outlasts it is refused
-  `permission_denied` naming the limit, and the summary says how long it waited. The deadline closes the
+  each other), within its deadline, which runs from the ask; the wait and the deadline are spans of the
+  passing clock (`GetElapsedTime`), never wall-clock differences, which WSL steps by a second or more; only a
+  wait that outlasts it is refused `permission_denied` naming the limit, and the summary says how long it waited. The deadline closes the
   browser; the summary names a viewport cut short (how many assertions ran), those never opened and an
   icon not drawn. Piped in a sandbox command, `./check` is a bridged action: `ACTION_WITHIN`
   (`sandbox-runtime/src/vfs/http.rs`) outlasts the deadline (`DeploymentConformanceTests`).

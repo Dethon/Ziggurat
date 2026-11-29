@@ -121,3 +121,15 @@ does; the summary line ends `(exit N)` where N is not 0. The skill names `exitCo
   Found on the way and fixed: a reload left the write its document sent waiting forever (no answer reaches the
   session once the document is gone), so the next assertion's read hung to the deadline; a main-frame
   `Page.frameNavigated` now drops them (`AnAssertionThatReloadsThePage_FailsAtOnce_AndAWriteItLeftHoldsNoLaterRead`).
+- Flake fix (2026-11-29): `AChecksPastTheHouseholdsOrTheServersLimit_WaitForASlot_AndSaySo` failing once was **the
+  wall clock, not the slots**. A check's wait and deadline were differences of `GetUtcNow()`, and WSL steps the wall
+  clock by a second or more: caught in an unloaded loop, his "waited" came out at 480 ms (normally ~1.55 s, the
+  summary's floor is 1 s) and the third's at -529 ms, so `his` said no wait. A step forward past the deadline would
+  have stopped a check that waited the moment it started. `AppChecks` now takes the ask on both clocks (`Asked`):
+  the remaining deadline and the report's `startedAt`/`finishedAt` run on `GetElapsedTime`, the wall time only
+  anchors them and the session's end. Tests: `ACheckWaitingForASlot_SaysItsWaitAndKeepsItsDeadline_WhereverTheWallClockSteps`
+  (-3 s and +5 min on a clock whose wall time steps apart from its passing time; both red first), and the limit case
+  now waits for both waiters (`AppChecks.Waiting`), moves the checks' clock 2 s, and asserts `waited 2 s` for his and
+  the third's (the server limit's half was asserted nowhere); with his check made to arrive 3 s late the old case
+  went red and this one passes. Its held read now outlasts `AgentCalls`' 30 s timeout: with the neighbour's start
+  delayed 31 s the case went red until it did. Both delays were temporary.

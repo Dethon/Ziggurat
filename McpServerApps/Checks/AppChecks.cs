@@ -78,20 +78,31 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
         }
     }
 
+    // How many checks are waiting for a slot now.
+    internal int Waiting
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _waiting.Count;
+            }
+        }
+    }
+
     // The deadline runs from the ask, a wait for a slot included: the page reads on the call's token,
     // which has the deadline's length left when it arrives and no more.
     public async Task<CheckOutcome> RunAsync(BuiltApp app, CheckRequest request, CancellationToken ct)
     {
-        var asked = clock.GetUtcNow();
-        var deadlineAt = asked + settings.Checks.Deadline;
-        if (await AdmitAsync(app.HouseholdId, deadlineAt, ct) is { } refused)
+        var asked = new Asked(clock.GetUtcNow(), clock.GetTimestamp());
+        if (await AdmitAsync(app.HouseholdId, asked, ct) is { } refused)
         {
             return refused;
         }
 
         try
         {
-            return new CheckOutcome.Ran(await CheckAsync(app, request, asked, deadlineAt, ct));
+            return new CheckOutcome.Ran(await CheckAsync(app, request, asked, ct));
         }
         finally
         {
@@ -100,9 +111,9 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
     }
 
     // Waits for a slot until the deadline, then is refused naming the limit that kept it out.
-    private async Task<CheckOutcome.Refused?> AdmitAsync(string household, DateTimeOffset deadlineAt, CancellationToken ct)
+    private async Task<CheckOutcome.Refused?> AdmitAsync(string household, Asked asked, CancellationToken ct)
     {
-        using var deadline = new CancellationTokenSource(Remaining(deadlineAt), clock);
+        using var deadline = new CancellationTokenSource(Remaining(asked), clock);
         using var waiting = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
         while (true)
         {
@@ -172,14 +183,22 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
         }
     }
 
-    private TimeSpan Remaining(DateTimeOffset deadlineAt) =>
-        deadlineAt - clock.GetUtcNow() is var left && left > TimeSpan.Zero ? left : TimeSpan.Zero;
+    // When a check was asked, on the wall clock for what its report and session say and on the passing one for
+    // every span: a wall clock set back or forward (WSL resyncs one by a second or more) said a check that waited
+    // had not, and stopped one that waited across a step forward the moment it started.
+    private readonly record struct Asked(DateTimeOffset At, long Timestamp);
 
-    private async Task<CheckReport> CheckAsync(
-        BuiltApp app, CheckRequest request, DateTimeOffset asked, DateTimeOffset deadlineAt, CancellationToken ct)
+    private TimeSpan Remaining(Asked asked) =>
+        settings.Checks.Deadline - clock.GetElapsedTime(asked.Timestamp) is var left && left > TimeSpan.Zero ? left : TimeSpan.Zero;
+
+    // Now, on the report's one timeline, as far past the ask as has passed: a start or a finish never comes before it.
+    private DateTimeOffset Now(Asked asked) => asked.At + clock.GetElapsedTime(asked.Timestamp);
+
+    private async Task<CheckReport> CheckAsync(BuiltApp app, CheckRequest request, Asked asked, CancellationToken ct)
     {
-        var started = clock.GetUtcNow();
+        var started = Now(asked);
         var limits = settings.Checks;
+        var deadlineAt = asked.At + limits.Deadline;
         var host = $"{app.Slug}-{app.Id}{AppOrigin.PreviewSuffix}.{settings.AppsDomain}";
         var address = $"http://{host}";
         var checks = store.ChecksDirectory(app);
@@ -190,7 +209,7 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
         var session = sessions.OpenCheck(
             app.Author, new AppOrigin(app.Id, Preview: true), request.CallToken, request.Household, deadlineAt, writes);
         var reachable = new HashSet<string>([address, .. settings.Cdns, .. request.Manifest.Connect], StringComparer.OrdinalIgnoreCase);
-        using var deadline = new CancellationTokenSource(Remaining(deadlineAt), clock);
+        using var deadline = new CancellationTokenSource(Remaining(asked), clock);
         using var stopped = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
         var viewports = new List<ViewportRun>();
         var iconShown = false;
@@ -244,9 +263,9 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
             App = app.Slug,
             Origin = $"https://{host}",
             Path = request.Path,
-            AskedAt = asked,
+            AskedAt = asked.At,
             StartedAt = started,
-            FinishedAt = clock.GetUtcNow(),
+            FinishedAt = Now(asked),
             Deadline = limits.Deadline,
             DeadlineHit = deadline.IsCancellationRequested,
             Unopened = [.. request.Viewports.Skip(viewports.Count).Select(v => v.Name)],
