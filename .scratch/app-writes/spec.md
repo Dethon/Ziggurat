@@ -95,7 +95,7 @@ action-file runs. Outside a check, the author's own preview writes for real.
 41. As the building agent, I want a check's ask to mock its filesystem writes and action runs too, so that an app that asks the agent to act is also safe to check.
 42. As the building agent, I want the writes a check's ask mocked to come back on the preview's answer and into the report, so that I see what the model would have done.
 43. As the building agent, I want a check's ask refused a command line that is no bare action, so that nothing runs for real behind the mock.
-44. As the building agent, I want a check's mocked writes counted by the same per-session rate, so that a check shows me an app that writes too often.
+44. As the building agent, I want a check's mocked writes counted by the same rate, per viewport, so that a check shows me an app that writes too often, and the same page the same at every size.
 
 ### Security
 

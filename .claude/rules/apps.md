@@ -349,8 +349,9 @@ library is `AppOriginFiles.Library`, whose refusal is `apps.ReadError` carrying 
   `operation`; the name published apps already catch), reported to `/_errors` as kind `write`. The library keeps
   none of them: a check lists them ("Checks").
 - **The write rate** (`Writes:PerSessionPerMinute`, the apps server's appsettings alone, 30): counted per app
-  session (`SessionMinutes`; a check's per viewport, `CheckWrites.Arrival.Viewport`, so its page writes as at any one size), after it is settled and before its body is read; past it 429
-  `rate_limited`, retryable once its minute is out (`AppCalls.WritesCapped`), `no-store`. Reads are never counted; `/_errors` counts its own.
+  session (`SessionMinutes`; a check's per viewport, `CheckWrites.Arrival.Viewport`, so its page writes as at
+  any one size), after it is settled and before its body is read; past it 429 `rate_limited`, retryable once
+  its minute is out (`AppCalls.WritesCapped`), `no-store`. Reads are never counted; `/_errors` counts its own.
 - **The cache** (`ViewerRegistryCache`): one registry per (household, agent, person), single-flight, leased
   per read; a stale one (`IsStaleAsync`) is rebuilt, one idle `appCalls:registryIdle` let go, an evicted one
   disposed when its last lease ends, a failed build never kept.
