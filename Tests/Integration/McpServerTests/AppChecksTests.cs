@@ -572,10 +572,10 @@ public sealed class AppChecksTests(PlaywrightBrowserServer browserServer) : ICla
             """{"operation":"edit","path":"/notes/refused.md","errorCode":"not_found","message":"No."}"""
         ];
         viewport["writes"]!.AsArray().Select(w => w!.ToJsonString()).ShouldBe(listed, viewport.ToJsonString());
-        viewport["failedRequests"]!.AsArray().Select(r => (r!["url"]!.GetValue<string>(), r["status"]!.GetValue<int>()))
-            .ShouldBe([.. new[] { 503, 422, 422, 422 }.Select(status => (viewport["failedRequests"]![0]!["url"]!.GetValue<string>(), status))],
-                viewport.ToJsonString());
-        viewport["failedRequests"]![0]!["url"]!.GetValue<string>().ShouldEndWith($"{AppCalls.OriginPath}/{AppCalls.Operations.Create}");
+        // Each failed request is kept once its answer is read, so in no order of its own.
+        var failed = viewport["failedRequests"]!.AsArray();
+        failed.Select(r => r!["status"]!.GetValue<int>()).ShouldBe([503, 422, 422, 422], ignoreOrder: true, viewport.ToJsonString());
+        failed.ShouldAllBe(r => r!["url"]!.GetValue<string>().EndsWith($"{AppCalls.OriginPath}/{AppCalls.Operations.Create}"));
         var kept = viewport["assertions"]!.AsArray().Single()!["message"]!.GetValue<string>();
         kept.ShouldBe($"[{string.Join(',', listed.Where(write => !write.Contains("/notes/text.md")))}]", viewport.ToJsonString());
         ran["stdout"]!.GetValue<string>().ShouldContain("mocked write: run /ha/light.kitchen/turn_on brightness=50 'two words'");

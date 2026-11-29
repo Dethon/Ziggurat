@@ -230,8 +230,8 @@ Spec `.scratch/app-asks/spec.md`; wire `Domain/Apps/AppAsks`; the library's `app
   never runs later as a full turn of the viewer (`channels.md`, the app-turn bullet). Other never-asking
   writes run.
 - **A check's ask writes nowhere** (`MockedWrites`): made by the conversation group for a message admitted on a
-  check's call token alone (`AppTurns.IsChecks`), carried on the turn's run options and then on each call's own
-  arguments (`ToolApprovalChatClient`), never ambient. Past every gate of the approval client, each file tool call
+  check's call token alone (`AppTurns.IsChecks`), carried on the turn's run options (an app turn's only) and then on each
+  call's own arguments (`ToolApprovalChatClient`), never ambient. Past every gate of the approval client, each file tool call
   runs under a `WriteMock` of its own (`MockedWrites.Carried`; what it judges: `virtual-filesystem.md`, "A call may
   write nowhere"); an exec runs one bare action or is refused `permission_denied` (`MockedBackend.NoBareAction`),
   never in a sandbox. Each mocked write (`AppWriteEntry.Of`; `copy` is an ask's alone) is said as its call returns,
@@ -318,7 +318,8 @@ library is `AppOriginFiles.Library`, whose refusal is `apps.ReadError` carrying 
   while a household server is offline is `transient_dependency` naming it; an agent the household no longer
   has refuses every read.
 - **Writes** (spec `.scratch/app-writes/spec.md`): `AppManifest.Writes` are fs_glob patterns on virtual paths
-  (`IsWritePattern`: a mount's name written out, never `/apps`; no empty, `.` or `..` segment, no backslash), so
+  (`IsWritePattern`: a mount's name written out, never `/apps`; no empty, `.` or `..` segment, no backslash;
+  braces expand), so
   an owner reads which mount an app writes. The operations are `AppCalls.Operations.Writes` (`create`, `edit`,
   `remove`, `move` by their tools' own arguments; `run`, `{ path, args }`), the arguments `AppCalls.Arguments`,
   a write's paths those `AppCalls.WriteTargets` names; settled and forwarded exactly as a read, with
@@ -338,7 +339,8 @@ library is `AppOriginFiles.Library`, whose refusal is `apps.ReadError` carrying 
   leaves nothing). `/schedules/jonas/**` covers a schedule's create, edit and remove.
 - **A check's write is a validated no-op**: `ViewerRegistry.MockedCall`, chosen from the verified call token alone
   (nothing forwarded turns it on or off; an assertion's write, the preview's included, is real), is the same
-  `AppWrite` and gates on a `VfsCall` seen through its `WriteMock` (`virtual-filesystem.md`). Refused, the
+  `AppWrite` and gates on a `VfsCall` seen through its `WriteMock` (`virtual-filesystem.md`), so nothing is signed
+  or delegated. Refused, the
   envelope a real write gets; judged, the tool's success shape with `mocked: true` (`VfsCall.Answered`; a run of
   an action not there exits `BareAction.NotFoundExit` with `BareAction.NotFound`'s stderr).
 - **The library's writes** (`apps.create`, `edit`, `remove`, `move`, `run`) throw `apps.ReadError` (with

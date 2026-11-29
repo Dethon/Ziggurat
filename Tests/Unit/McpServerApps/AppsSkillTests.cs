@@ -108,7 +108,7 @@ public class AppsSkillTests
     [InlineData("read", typeof(FsReadResult))]
     [InlineData("glob", typeof(FsGlobResult))]
     [InlineData("search", typeof(FsSearchResult))]
-    public void EveryResultKeyItShows_IsOneTheToolsResultCarries(string member, Type result)
+    public async Task EveryResultKeyItShows_IsOneTheToolsResultCarries(string member, Type result)
     {
         var shape = Regex.Match(_body, $@"`apps\.{member}\((?<args>[^`]*)\)` → `\{{(?<keys>[^}}]*)\}}`");
 
@@ -117,8 +117,38 @@ public class AppsSkillTests
         var options = Regex.Match(shape.Groups["args"].Value, @"\{([^}]*)\}");
         if (options.Success)
         {
-            Names(options.Groups[1].Value).ShouldBeSubsetOf(Constants(typeof(AppCalls.Arguments)));
+            foreach (var option in Names(options.Groups[1].Value))
+            {
+                (await OptionReadAsync(member, option)).ShouldBe(true, $"apps.{member} teaches {option}, which the read never reads");
+            }
         }
+    }
+
+    // Whether a call reads an option by that name: one set to an object is refused naming it, where the call reads
+    // it (AppArguments), and never looked at where it does not. Every other argument is a valid one.
+    private static readonly IReadOnlyDictionary<string, System.Text.Json.Nodes.JsonObject> _valid =
+        new Dictionary<string, System.Text.Json.Nodes.JsonObject>
+        {
+            ["query"] = new() { [AppCalls.Arguments.Path] = "/sugary", [AppCalls.Arguments.Sql] = "select 1" },
+            ["read"] = new() { [AppCalls.Arguments.FilePath] = "/notes/a.md" },
+            ["glob"] = new() { [AppCalls.Arguments.BasePath] = "/notes", [AppCalls.Arguments.Pattern] = "*" },
+            ["search"] = new() { [AppCalls.Arguments.Query] = "a", [AppCalls.Arguments.DirectoryPath] = "/notes" },
+            ["create"] = new() { [AppCalls.Arguments.FilePath] = "/notes/a.md", [AppCalls.Arguments.Content] = "a" },
+            ["move"] = new() { [AppCalls.Arguments.SourcePath] = "/notes/a.md", [AppCalls.Arguments.DestinationPath] = "/notes/b.md" }
+        };
+
+    private static async Task<bool> OptionReadAsync(string member, string option)
+    {
+        var arguments = _valid[member].DeepClone().AsObject();
+        arguments[option] = new System.Text.Json.Nodes.JsonObject();
+        var call = new VfsCall("", Unit.Domain.Tools.FileSystem.Bridge.BridgeFixtures.Registry(),
+            Unit.Domain.Tools.FileSystem.Bridge.BridgeFixtures.Everything, null, [], null, 1024);
+        var answer = AppCalls.Operations.IsWrite(member)
+            ? await new AppWrite(call, ["/notes"], []).RunAsync(member, arguments, CancellationToken.None)
+            : await new AppRead(call, ["/notes", "/sugary"], []).RunAsync(member, arguments, CancellationToken.None);
+        var node = answer.ShouldBeOfType<AppCallAnswer.Json>().Node;
+        return node["errorCode"]?.GetValue<string>() == ToolError.Codes.InvalidArgument
+               && node["message"]!.GetValue<string>().StartsWith($"{option}:", StringComparison.Ordinal);
     }
 
     [Fact]
@@ -259,20 +289,22 @@ public class AppsSkillTests
     {
         var pattern = TaughtPatterns(Section("Writing the household")).Single(p => p.StartsWith(mount, StringComparison.Ordinal));
 
-        (await RemovalRefusalAsync(pattern, entry)).ShouldNotContain("outside what this app writes");
-        (await RemovalRefusalAsync(pattern, file)).ShouldNotContain("outside what this app writes");
-        (await RemovalRefusalAsync(pattern, "/notes/elsewhere.md")).ShouldContain("outside what this app writes");
+        (await RemovalAsync(pattern, entry)).ShouldNotBe(ToolError.Codes.PermissionDenied);
+        (await RemovalAsync(pattern, file)).ShouldNotBe(ToolError.Codes.PermissionDenied);
+        (await RemovalAsync(pattern, "/notes/elsewhere.md")).ShouldBe(ToolError.Codes.PermissionDenied);
     }
 
-    // What a page granted the one pattern is answered removing a path, over a registry with nothing mounted: past
-    // the pattern it is the mount's absence, short of it the pattern's refusal.
-    private static async Task<string> RemovalRefusalAsync(string pattern, string path)
+    // The code a page granted the one pattern is answered removing a path with, over a registry with nothing
+    // mounted: past the pattern the mount's absence, short of it the pattern's refusal; never the path's own.
+    private static async Task<string?> RemovalAsync(string pattern, string path)
     {
         var call = new VfsCall("", Unit.Domain.Tools.FileSystem.Bridge.BridgeFixtures.Registry(),
             Unit.Domain.Tools.FileSystem.Bridge.BridgeFixtures.Everything, null, [], null, 1024);
         var answer = await new AppWrite(call, [pattern], []).RunAsync(AppCalls.Operations.Remove,
             new System.Text.Json.Nodes.JsonObject { [AppCalls.Arguments.Path] = path }, CancellationToken.None);
-        return answer.ShouldBeOfType<AppCallAnswer.Json>().Node.ToJsonString();
+        var code = answer.ShouldBeOfType<AppCallAnswer.Json>().Node["errorCode"]?.GetValue<string>();
+        code.ShouldNotBe(ToolError.Codes.InvalidArgument, $"{path} is a path an app writes");
+        return code;
     }
 
     // `apps.create(filePath, content, {overwrite})`: the names the library takes in its order, an option one the
@@ -283,7 +315,7 @@ public class AppsSkillTests
     [InlineData("remove")]
     [InlineData("move")]
     [InlineData("run")]
-    public void EveryWriteCall_TakesTheLibrarysArguments_AndTheWritesOptions(string member)
+    public async Task EveryWriteCall_TakesTheLibrarysArguments_AndTheWritesOptions(string member)
     {
         var shown = Regex.Match(_body, $@"`apps\.{member}\((?<args>[^`]*)\)`");
         var library = Regex.Match(AppOriginFiles.Module, $@"\b{member}: (?:\((?<params>[^)]*)\)|(?<params>\w+)) =>");
@@ -295,7 +327,10 @@ public class AppsSkillTests
             .ShouldBe(Names(library.Groups["params"].Value).Select(p => p.Split('=')[0].Trim()).Where(p => p != "options"));
         if (options.Success)
         {
-            Names(options.Groups["options"].Value).ShouldBeSubsetOf(Constants(typeof(AppCalls.Arguments)));
+            foreach (var option in Names(options.Groups["options"].Value))
+            {
+                (await OptionReadAsync(member, option)).ShouldBe(true, $"apps.{member} teaches {option}, which the write never reads");
+            }
         }
     }
 
