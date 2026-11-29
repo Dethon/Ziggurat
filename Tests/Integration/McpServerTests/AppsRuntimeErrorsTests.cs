@@ -474,6 +474,57 @@ public sealed class AppsRuntimeErrorsTests : IAsyncLifetime
         metrics.Published.OfType<ErrorEvent>().Last().Message.ShouldContain(canary);
     }
 
+    // A shared app's member reports the writes that failed in their browser: each keeps a mount only where a
+    // write pattern the published origin grants names it, and the origin grants what the served manifest asks
+    // within an owner's approval. So the mount of an approved pattern is kept, at either end of a move, and the
+    // mount of a pattern the manifest asks but no owner approved is cut like one it never named.
+    [Fact]
+    public async Task AnotherMembersFailedWrite_KeepsTheMountOfAnApprovedPattern_AndCutsOneOnlyTheManifestAsks()
+    {
+        await using var apps = await AppsServer.StartAsync();
+        var id = AppsServer.IdIn(await apps.AppAsync(AppsServer.Her, "glucose"));
+        await apps.CreateAsync(AppsServer.Her, "/glucose/app.json",
+            """{"name":"Glucose today","accentColor":"#e9601f","description":"My glucose today.","reads":["/sugary"],"writes":["/timers","/notes/lists/**"]}""",
+            overwrite: true);
+        await apps.CreateAsync(AppsServer.Her, "/glucose/index.html", "<p>Glucose</p>");
+        await apps.ExecAsync(AppsServer.Her, "/glucose", "./publish");
+        apps.Spaces.Share(AppsServer.Her.TenantId, id, approved: new AppReach { Reads = ["/sugary"], Writes = ["/timers"] });
+        var host = apps.Published("glucose", id);
+        var his = apps.SessionFor(AppsServer.Him, host);
+        static JsonObject Failed(string operation, string path, string? destination = null)
+        {
+            var write = new JsonObject
+            {
+                ["operation"] = operation, ["path"] = path,
+                ["envelope"] = new JsonObject { ["errorCode"] = "transient_dependency", ["message"] = "the voice hub is unreachable" }
+            };
+            if (destination is not null)
+            {
+                write["destination"] = destination;
+            }
+
+            return new JsonObject { ["kind"] = "write", ["message"] = "ReadError", ["route"] = "/", ["write"] = write };
+        }
+
+        foreach (var body in new[]
+                 {
+                     Failed("move", "/timers/pasta", "/notes/lists/pasta"), Failed("move", "/notes/lists/rice", "/timers/rice"),
+                     Failed("create", "/notes/lists/shopping.md")
+                 })
+        {
+            using var reported = await apps.ReportAsync(host, body.ToJsonString(), his);
+            reported.StatusCode.ShouldBe(HttpStatusCode.NoContent, await reported.Content.ReadAsStringAsync());
+        }
+
+        var writes = (await EntriesAsync(apps)).Reverse().Select(e => e["write"]!.ToJsonString()).ToList();
+        writes.ShouldBe(
+        [
+            """{"operation":"move","path":"/timers","envelope":{"errorCode":"transient_dependency","retryable":true}}""",
+            """{"operation":"move","destination":"/timers","envelope":{"errorCode":"transient_dependency","retryable":true}}""",
+            """{"operation":"create","envelope":{"errorCode":"transient_dependency","retryable":true}}"""
+        ]);
+    }
+
     // The errors as the agent reads them: one JSON object a line, newest first.
     private Task<IReadOnlyList<JsonNode>> EntriesAsync() => EntriesAsync(_apps);
 

@@ -47,3 +47,9 @@
   writes; unit-pinned only). 05 could add one assertion to the member test once `AppReach.Writes` exists.
 - Review pass B: `AppErrorWrite` stays its own strict inbound shape (no words, mocked or exit code), sharing
   `AppCalls.WriteTargets` for which operation has a destination; `AppReads.Operations` is `AppCalls.Operations`.
+- Review pass D: the approved mount is shown over the wire.
+  `AppsRuntimeErrorsTests.AnotherMembersFailedWrite_KeepsTheMountOfAnApprovedPattern_AndCutsOneOnlyTheManifestAsks`:
+  a shared app asking `/timers` and `/notes/lists/**`, approved `/timers` alone; a member's failed writes posted to
+  `/_errors` keep `/timers` at either end of a move and cut `/notes`, which only the manifest asks. Red with
+  `AppReach.Within` not narrowing writes. (Members here are a household's; no union mount is narrowed by an app's
+  grant anywhere, so there was no union-member reduction to test.)
