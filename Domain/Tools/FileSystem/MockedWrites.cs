@@ -14,17 +14,16 @@ namespace Domain.Tools.FileSystem;
 // then on each call's own arguments (ToolApprovalChatClient), never ambient: no other turn, and no worker, sees it.
 public sealed class MockedWrites
 {
-    public const string OptionsKey = "MockedWrites";
-
-    public const string ContextKey = "MockedWrites";
+    // The one key it rides under, on the turn's chat options and then on each call's own arguments.
+    public const string Key = "MockedWrites";
 
     private readonly ConcurrentQueue<MockedCall> _calls = new();
 
     public static MockedWrites? Of(ChatOptions? options) =>
-        options?.AdditionalProperties?.GetValueOrDefault(OptionsKey) as MockedWrites;
+        options?.AdditionalProperties?.GetValueOrDefault(Key) as MockedWrites;
 
     public static MockedWrites? Of(AIFunctionArguments? arguments) =>
-        arguments?.Context?.TryGetValue(ContextKey, out var mocked) == true ? mocked as MockedWrites : null;
+        arguments?.Context?.TryGetValue(Key, out var mocked) == true ? mocked as MockedWrites : null;
 
     // What was mocked since the last ask, in the order the calls returned: each is handed out once.
     public IReadOnlyList<MockedCall> Drain()

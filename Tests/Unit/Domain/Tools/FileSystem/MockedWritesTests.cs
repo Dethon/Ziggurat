@@ -187,7 +187,7 @@ public class MockedWritesTests
             .ToDictionary(p => p.Key, p => (object?)p.Value);
         return new AIFunctionArguments(values)
         {
-            Context = mocked is null ? null : new Dictionary<object, object?> { [MockedWrites.ContextKey] = mocked }
+            Context = mocked is null ? null : new Dictionary<object, object?> { [MockedWrites.Key] = mocked }
         };
     }
 

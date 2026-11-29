@@ -59,7 +59,7 @@ public sealed class AppCallRunner(
             var registry = lease.Registry;
             // A check presses every button its page has, once a viewport, so its call writes nowhere: decided here,
             // from the credential this verified, never from anything the request says.
-            var call = registry.Call(viewer, bridge.MaxFileBytes, writesNowhere: checkCallToken is not null);
+            var call = checkCallToken is null ? registry.Call(viewer, bridge.MaxFileBytes) : registry.MockedCall(viewer, bridge.MaxFileBytes);
             return AppCalls.Operations.IsWrite(operation)
                 ? await new AppWrite(call, request.App.Writes, registry.Offline).RunAsync(operation, request.Arguments, ct)
                 : await new AppRead(call, request.App.Reads, registry.Offline).RunAsync(operation, request.Arguments, ct);

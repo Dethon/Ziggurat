@@ -119,20 +119,3 @@ public sealed class AppRead(VfsCall call, IReadOnlyList<string> reads, IReadOnly
             : AppRefusals.Unmounted(call, path, offline, "Read again once it is back; nothing was read.");
     }
 }
-
-// What a read answers: the tool's result (a value or its envelope), or a file's bytes.
-public abstract record AppCallAnswer
-{
-    private AppCallAnswer() { }
-
-    public sealed record Json(JsonNode Node) : AppCallAnswer
-    {
-        public bool IsRefusal => Node is JsonObject { } result && result["ok"] is JsonValue ok && ok.TryGetValue<bool>(out var value) && !value;
-    }
-
-    public sealed record Bytes(byte[] Content) : AppCallAnswer;
-
-    public static AppCallAnswer Of(JsonNode node) => new Json(node);
-
-    public static AppCallAnswer Refused(ToolErrorResult error) => new Json(error.ToNode());
-}

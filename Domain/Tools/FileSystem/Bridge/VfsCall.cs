@@ -42,7 +42,7 @@ public sealed class VfsCall
         IReadOnlyList<FileSystemMount> served,
         ConversationContext? caller,
         long maxFileBytes,
-        bool writesNowhere = false)
+        WriteMock? mock = null)
     {
         MaxFileBytes = maxFileBytes;
         Token = token;
@@ -51,7 +51,7 @@ public sealed class VfsCall
         _offered = offered;
         _caller = caller;
         _served = served.ToDictionary(m => ServedMount.NameOf(m.MountPoint), StringComparer.OrdinalIgnoreCase);
-        _mock = writesNowhere ? new WriteMock(registry.GetMounts(), maxFileBytes) : null;
+        _mock = mock;
     }
 
     public string Token { get; }

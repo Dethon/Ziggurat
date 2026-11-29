@@ -511,7 +511,7 @@ public sealed class ToolApprovalChatClient : FunctionInvokingChatClient
         // any ask before anything is mocked.
         if (MockedWrites.Of(context.Options) is { } mocked)
         {
-            context.Arguments.Context[MockedWrites.ContextKey] = mocked;
+            context.Arguments.Context[MockedWrites.Key] = mocked;
         }
 
         try

@@ -514,7 +514,7 @@ public sealed class McpAgent : DisposableAgent
             // on an app's ask, the one turn a check makes.
             if (mocked is not null)
             {
-                properties[MockedWrites.OptionsKey] = mocked;
+                properties[MockedWrites.Key] = mocked;
             }
         }
 

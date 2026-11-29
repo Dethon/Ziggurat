@@ -112,11 +112,17 @@ public sealed class ViewerRegistry : IAsyncDisposable
     // Whether the agent is offered a file tool, by its name: one it was never given is never run for it.
     public Func<string, bool> Offered { get; }
 
-    // One read's bridge call over these mounts at the bridge's per-file ceiling, signed as `viewer`: the
-    // person this registry was built for, as the read's own verified identity names them now, so a kept
+    // One read's or write's bridge call over these mounts at the bridge's per-file ceiling, signed as `viewer`: the
+    // person this registry was built for, as the call's own verified identity names them now, so a kept
     // registry never signs with roles they had when it was built. No token: nothing finds it again, and
-    // it lives as long as the read. `writesNowhere`: a check's, whose writes are judged and made nowhere (WriteMock).
-    public VfsCall Call(IdentityClaims viewer, long maxFileBytes, bool writesNowhere = false)
+    // it lives as long as the call.
+    public VfsCall Call(IdentityClaims viewer, long maxFileBytes) => CallAs(viewer, maxFileBytes, mock: null);
+
+    // The same call writing nowhere, a check's: every write judged and made nowhere (WriteMock).
+    public VfsCall MockedCall(IdentityClaims viewer, long maxFileBytes) =>
+        CallAs(viewer, maxFileBytes, new WriteMock(Registry.GetMounts(), maxFileBytes));
+
+    private VfsCall CallAs(IdentityClaims viewer, long maxFileBytes, WriteMock? mock)
     {
         if (viewer.Account != Caller.Identity?.Account)
         {
@@ -125,7 +131,7 @@ public sealed class ViewerRegistry : IAsyncDisposable
 
         return new VfsCall(
             "", Registry, Permission, Offered, [.. Registry.GetMounts().Where(VfsCall.IsServed)],
-            CallerFor(viewer, Caller.AgentId), maxFileBytes, writesNowhere);
+            CallerFor(viewer, Caller.AgentId), maxFileBytes, mock);
     }
 
     // The household's own servers named by the agent and not reached by this build.
