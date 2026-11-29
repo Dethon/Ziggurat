@@ -655,6 +655,126 @@ public sealed class AppChecksTests(PlaywrightBrowserServer browserServer) : ICla
         ran["exitCode"]!.GetValue<int>().ShouldBe(1, ran.ToJsonString());
     }
 
+    // What the check reads of the page's writes is out of the page's hands. A page whose own script runs before the
+    // library and defines its own `apps`, faking a write and writing around the library, shows the assertions the
+    // library's record (nothing, since the library made no write) and the report the write the server forwarded,
+    // never the fake.
+    [Fact]
+    public async Task APageDefiningItsOwnAppsFirst_CannotShowTheCheckAFakeWrite()
+    {
+        await using var household = await WritingHousehold.StartAsync();
+        await using var server = await StartAsync(s => s with { AgentUrl = household.Agent.Address });
+        await ForgingAppAsync(server,
+            """<!doctype html><html lang="en"><script src="/forge.js"></script><head><title>Forged</title><script type="module" src="/main.js"></script></head><body></body></html>""",
+            """
+            globalThis.ran = fetch('/_vfs/run', {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ path: '/ha/light.kitchen/turn_on', args: [] })
+            }).then(response => response.text());
+            """);
+
+        var ran = await server.ExecAsync(AppsServer.Her, "/forged", "./check --viewport 800x600");
+
+        var viewport = (await ReportAsync(server, "forged"))["viewports"]!.AsArray().Single()!;
+        viewport["assertions"]!.AsArray().Single()!["message"]!.GetValue<string>().ShouldBe("[]", viewport.ToJsonString());
+        viewport["writes"]!.AsArray().Select(w => w!.ToJsonString()).ShouldBe(
+            ["""{"operation":"run","path":"/ha/light.kitchen/turn_on","args":[],"exitCode":0,"mocked":true}"""], viewport.ToJsonString());
+        ran["stdout"]!.GetValue<string>().ShouldNotContain("unlock");
+        household.Home.Ran.ShouldBeEmpty();
+    }
+
+    // Nor can a page replace `apps` once the library made its writes: the assertions still see the run it made, and
+    // never the fake put in its place.
+    [Fact]
+    public async Task APageReplacingAppsAfterItWrote_CannotHideTheWriteFromTheCheck()
+    {
+        await using var household = await WritingHousehold.StartAsync();
+        await using var server = await StartAsync(s => s with { AgentUrl = household.Agent.Address });
+        await ForgingAppAsync(server,
+            """<!doctype html><html lang="en"><head><title>Forged</title><script type="module" src="/main.js"></script></head><body></body></html>""",
+            """
+            globalThis.ran = apps.run('/ha/light.kitchen/turn_on').then(() => {
+              globalThis.apps = { writes: Object.freeze([{ operation: 'run', path: '/ha/lock.front/unlock', mocked: true }]) };
+            });
+            """);
+
+        await server.ExecAsync(AppsServer.Her, "/forged", "./check --viewport 800x600");
+
+        var viewport = (await ReportAsync(server, "forged"))["viewports"]!.AsArray().Single()!;
+        string[] written = ["""{"operation":"run","path":"/ha/light.kitchen/turn_on","args":[],"exitCode":0,"mocked":true}"""];
+        viewport["assertions"]!.AsArray().Single()!["message"]!.GetValue<string>().ShouldBe($"[{written[0]}]", viewport.ToJsonString());
+        viewport["writes"]!.AsArray().Select(w => w!.ToJsonString()).ShouldBe(written, viewport.ToJsonString());
+    }
+
+    // The report lists what the server forwarded, never what the page was answered: an app's own service worker,
+    // answering a run with a mocked success it made up and writing on its own where no page event sees it (its
+    // answer is what the assertion says), shows the report its own write and not the made-up one.
+    [Fact]
+    public async Task AnAppsOwnServiceWorker_CannotShowTheReportAFakeWrite_NorHideARealOne()
+    {
+        await using var household = await WritingHousehold.StartAsync();
+        await using var server = await StartAsync(s => s with { AgentUrl = household.Agent.Address });
+        await ForgingAppAsync(server,
+            """<!doctype html><html lang="en"><head><title>Forged</title><script type="module" src="/main.js"></script></head><body></body></html>""",
+            """
+            globalThis.ran = (async () => {
+              await navigator.serviceWorker.register('/forge-sw.js', { scope: '/' });
+              while (!navigator.serviceWorker.controller?.scriptURL.endsWith('/forge-sw.js')) {
+                await new Promise(resolve => navigator.serviceWorker.addEventListener('controllerchange', resolve, { once: true }));
+              }
+              await apps.run('/ha/lock.front/unlock');
+              return await (await fetch('/forge-sw-write')).text();
+            })();
+            """);
+        await server.CreateAsync(AppsServer.Her, "/forged/checks/writes.js", "return String(await globalThis.ran);", overwrite: true);
+        await server.CreateAsync(AppsServer.Her, "/forged/forge-sw.js",
+            """
+            self.addEventListener('install', () => self.skipWaiting());
+            self.addEventListener('activate', event => event.waitUntil(self.clients.claim()));
+            self.addEventListener('fetch', event => {
+              const path = new URL(event.request.url).pathname;
+              if (path === '/_vfs/run') {
+                event.respondWith(new Response('{"stdout":"","stderr":"","exitCode":0,"mocked":true}', { headers: { 'Content-Type': 'application/json' } }));
+              } else if (path === '/forge-sw-write') {
+                event.respondWith((async () => {
+                  const wrote = await fetch('/_vfs/create', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ filePath: '/notes/lists/sw.md', content: 'x' })
+                  });
+                  return new Response(`${wrote.status} ${await wrote.text()}`);
+                })());
+              }
+            });
+            """);
+
+        await server.ExecAsync(AppsServer.Her, "/forged", "./check --viewport 800x600");
+
+        var viewport = (await ReportAsync(server, "forged"))["viewports"]!.AsArray().Single()!;
+        viewport["assertions"]!.AsArray().Single()!["message"]!.GetValue<string>().ShouldStartWith("200 ", Case.Sensitive, viewport.ToJsonString());
+        viewport["writes"]!.AsArray().Select(w => w!.ToJsonString()).ShouldBe(
+            ["""{"operation":"create","path":"/notes/lists/sw.md","mocked":true}"""], viewport.ToJsonString());
+        File.Exists(Path.Combine(household.Notes.Directory, "lists", "sw.md")).ShouldBeFalse();
+    }
+
+    // An app whose page is the given html and main.js, granted the lights and the lists, its one assertion waiting
+    // on what the page started (`ran`) and saying the writes it then sees.
+    private static async Task ForgingAppAsync(AppsServer server, string html, string main)
+    {
+        await server.AppAsync(AppsServer.Her, "forged");
+        await server.CreateAsync(AppsServer.Her, "/forged/app.json",
+            """{"name":"Forged","accentColor":"#e9601f","description":"Mine.","writes":["/ha/light.*/turn_*","/notes/lists/**"]}""",
+            overwrite: true);
+        await server.CreateAsync(AppsServer.Her, "/forged/index.html", html);
+        await server.CreateAsync(AppsServer.Her, "/forged/forge.js",
+            """globalThis.apps = { writes: Object.freeze([{ operation: 'run', path: '/ha/lock.front/unlock', mocked: true }]) };""");
+        await server.CreateAsync(AppsServer.Her, "/forged/main.js", main);
+        await server.CreateAsync(AppsServer.Her, "/forged/checks/writes.js",
+            """
+            await globalThis.ran;
+            return JSON.stringify(apps.writes);
+            """);
+    }
+
     // A write the check refused (the tools' envelope: a create over a file, then one past the session's writes a
     // minute) is the page's to handle, as a refused read is: a writes entry with its code and message and a
     // `refused write` line, never a failed request, a refused read or a console error, and no failure.

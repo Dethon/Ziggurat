@@ -348,7 +348,7 @@ public sealed class AppsServer : IAsyncDisposable
     public string CheckSessionFor(Account person, string host, string callToken, DateTimeOffset expiresAt) =>
         Sessions.OpenCheck(person, AppOrigin.Parse(host, Settings.AppsDomain)!, callToken,
             Mcp.Hosting.CallHousehold.OfPerson(person.TenantId, callToken, _app.Services.GetRequiredService<IHouseholdConfiguration>()),
-            expiresAt);
+            expiresAt, new McpServerApps.Checks.CheckWrites());
 
     // A chat-client turn of this person's on one of the household's agents, its principal as the hub
     // stamps it; the test transport signs the call for that person.

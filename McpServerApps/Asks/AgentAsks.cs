@@ -5,6 +5,7 @@ using Domain.DTOs.Channel;
 using Domain.Security;
 using Domain.Tools;
 using Mcp.Hosting;
+using McpServerApps.Checks;
 using McpServerApps.Serving;
 using McpServerApps.Settings;
 using McpServerApps.Store;
@@ -55,6 +56,9 @@ public sealed class AgentAsks(
                 ((string?)null, token, (ICallHousehold)proved, Min(settings.Asks.Timeout, session.ExpiresAt - clock.GetUtcNow())),
             _ => throw new InvalidOperationException("A session is proved by an assertion or a check's call token.")
         };
+
+        // A check's ask is kept on its record as this server answers it: what its turn wrote nowhere, as the agent said it.
+        using var arrival = session.Writes?.Arrive();
 
         // Each step below is its value or a refusal the page is told; the cast after each is that step's only
         // other outcome.
@@ -176,7 +180,7 @@ public sealed class AgentAsks(
         var preview = session.Origin.Preview;
         var askWrites = AppAsks.MockedWritesIn(reply.Data);
         var mocked = preview && askWrites.Count > 0 ? askWrites : null;
-        return reply switch
+        var answered = reply switch
         {
             TurnReply.Answered { Text: var answer } when ask.Schema is null =>
                 Answered(new AppAskAnswer { Conversation = conversation, Text = answer, MockedWrites = mocked }),
@@ -200,6 +204,8 @@ public sealed class AgentAsks(
             TurnReply.TimedOut => OriginAnswer.Envelope(StatusCodes.Status504GatewayTimeout, AppAsks.TimedOut(wait)),
             _ => throw new InvalidOperationException($"A turn's reply is answered, failed, unanswered, unheard or timed out: {reply}.")
         };
+        arrival?.AskWrote(askWrites.Count > 0 ? new CheckAskWrites(answered.Status, AppChecks.ClippedAsk(ask.Text), askWrites) : null);
+        return answered;
     }
 
     // An ask is its JSON, as a body of its own or, carrying images, as the one field of a form beside them

@@ -375,24 +375,31 @@ library is `AppOriginFiles.Library`, whose refusal is `apps.ReadError` carrying 
   is a `refusedReads` entry (operation, path, code, message), and Chromium's console line for that address
   is dropped, since the page may well have shown it as it should. Any other answer of 400 or worse there
   (no session, nobody answering) stays a failed request.
-- **Nor is a write** (read off the network, never the library): every POST `/_vfs/<write>` on the preview is a
-  `writes` entry (`AppWriteEntry`, in the order answered, never content or edits): under 400, mocked where the
-  answer says so (`WriteMock.MockedField`); 400 to 499 with the tools' envelope, refused (`errorCode`,
-  `message`), its console line dropped; anything else a failed request. Summary lines `mocked write: <operation>
+- **Nor is a write**, and **what was written is this server's word, never the page's**: every write the check's
+  session forwarded is a `writes` entry as `AppPages.CallAsync` answered it (`CheckWrites`, kept on the session, under
+  the viewport it arrived in, in the order answered, never content or edits), so one made around the library or by a
+  worker is listed and an answer an app's own service worker made up is not: under 400, mocked where the answer says
+  so (`WriteMock.MockedField`); 400 to 499 with the tools' envelope, refused (`errorCode`, `message`), its console
+  line dropped; anything else, as the page was answered, a failed request. Summary lines `mocked write: <operation>
   <path> [words] [(exit <n>)]` (the exit only where it is not 0) and `refused write: <code>: <message>`; neither
   changes the exit code.
 - **`apps.writes`** is the same entries in the same shape (a refusal only where the report reads its envelope),
-  kept by the library as answered, a frozen copy per read, and **empty outside a check**: only a check's session
-  is served `AppOriginFiles.CheckLibrary`/`CheckModule` (`AppPages.GeneratedAsync` on `ViewerProof.CheckCall`).
-  It is no named export of the module (an export would be what it held at load).
+  kept by the library as answered (its `fetch` the one there before any app script), a frozen copy per read, and
+  **empty outside a check**: the check pins its library before any script of the page (`AppOriginFiles.CheckPin`, an
+  init script on the preview alone: `window.__zigguratApps`, neither writable nor configurable), a check's session
+  is served that one (`CheckLibrary`/`CheckModule`, `AppPages.GeneratedAsync` on `ViewerProof.CheckCall`), and an
+  assertion's `apps` is it whatever the page did to its own. Residual: it holds the library's own writes as it was
+  answered; one made around it is on the report alone. It is no named export of the module (an export would be what
+  it held at load).
 - **Nor is a failed ask**: a `/_ask` on the preview answered 400 or worse **with the tools' envelope** (any
   status: 400, 410, 422, 429, 503, 504) is a `failedAsks` entry (status, the ask's `text` when sent as JSON,
   code, message, hint, and the preview's `reply` or `failure`), its console line dropped, a summary line
   `failed ask: <code>: <message>` with what the agent said or the reply beside it; an envelope naming no
   code is `internal_error`, as the taxonomy reads one (`AppChecks.ReadFailedAsk`); an answer that is no
   envelope (the origin's 404, fields that are not strings) stays a failed request. Neither changes the exit code.
-- **An ask's writes are listed under it**: a POST `/_ask` on the preview whose answer names `mockedWrites` is an
-  `askWrites` entry (`CheckAskWrites`), apart from `writes` and `apps.writes`; counted as `<n> mocked by asks`,
+- **An ask's writes are listed under it**: an ask of the check's session whose turn wrote nowhere is an `askWrites`
+  entry (`CheckAskWrites`, kept by `AgentAsks` on the session's `CheckWrites` as the agent said them), apart from
+  `writes` and `apps.writes`; counted as `<n> mocked by asks`,
   each a `mocked write: … (by the ask: <text>)` line after the page's. Neither changes the exit code.
 - **A check's asks are real turns** (`AppTurnAgentTests`, `AppsAsksTests`): the page asks as the check's
   person on its call token, against the tree's manifest and instructions, counted toward the app's cap,

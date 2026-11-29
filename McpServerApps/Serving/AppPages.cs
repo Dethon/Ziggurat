@@ -8,6 +8,7 @@ using Domain.DTOs.Household;
 using Domain.Tools;
 using Mcp.Hosting;
 using McpServerApps.Asks;
+using McpServerApps.Checks;
 using McpServerApps.Publishing;
 using McpServerApps.Settings;
 using McpServerApps.Store;
@@ -173,7 +174,7 @@ public sealed class AppPages(
     // and the app settled as for a page — the one 404 for anyone who may not open it — then handed to the
     // agent with the reads and writes of the origin's own manifest (the served commit's, or the tree's on
     // the preview) and the assertion the app session holds, renewed just now if it was due. What each
-    // operation may do is the agent's to judge. Never kept by anyone between.
+    // operation may do is the agent's to judge. Never kept by anyone between, but a check's write by its record.
     private async Task CallAsync(HttpContext context, AppOrigin origin, string operation)
     {
         var ct = context.RequestAborted;
@@ -198,7 +199,7 @@ public sealed class AppPages(
             return;
         }
 
-        if (settled is not Settled.Open { Session: var session, App: var app, Served: var served }
+        if (settled is not Settled.Open { Session: var session, Served: var served } open
             || operation.Length == 0 || operation.Contains('/'))
         {
             await NotFoundAsync(context);
@@ -206,36 +207,55 @@ public sealed class AppPages(
         }
 
         var policy = AppContentPolicy.For(served.Manifest, settings.Cdns);
-        if (AppCalls.Operations.IsWrite(operation) && settled is Settled.Open { WritesWithheld: { } withheld })
+        if (!AppCalls.Operations.IsWrite(operation) || session.Writes is not { } record)
         {
-            await CallAnswerAsync(context, policy, OriginAnswer.Envelope(
+            await CallAnswerAsync(context, policy, (await ForwardedAsync(context, operation, open, keeping: false)).Answer);
+            return;
+        }
+
+        // A check's write is kept as this server answers it, before the page sees the answer: what the check reports
+        // is what was forwarded and answered here, never what the page says or was answered.
+        using var arrival = record.Arrive();
+        var (answer, arguments) = await ForwardedAsync(context, operation, open, keeping: true);
+        arrival.Wrote(CheckWrites.Read(operation, answer.Status, arguments, Encoding.UTF8.GetString(answer.Body)));
+        await CallAnswerAsync(context, policy, answer);
+    }
+
+    // What a settled read or write is answered, with the arguments it was read with: a write the origin is withheld
+    // or one past the session's rate refused before its body is read (but for a check's record, keeping), a body
+    // that is no object of arguments refused, anything else the agent's answer.
+    private async Task<(OriginAnswer Answer, JsonObject? Arguments)> ForwardedAsync(
+        HttpContext context, string operation, Settled.Open open, bool keeping)
+    {
+        var ct = context.RequestAborted;
+        var (session, app, served) = (open.Session, open.App, open.Served);
+        async Task<JsonObject?> KeptAsync() => keeping ? await ArgumentsAsync(context.Request, ct) : null;
+        if (AppCalls.Operations.IsWrite(operation) && open.WritesWithheld is { } withheld)
+        {
+            return (OriginAnswer.Envelope(
                 withheld.ErrorCode == ToolError.Codes.TransientDependency
                     ? StatusCodes.Status503ServiceUnavailable
-                    : StatusCodes.Status422UnprocessableEntity, withheld));
-            return;
+                    : StatusCodes.Status422UnprocessableEntity, withheld), await KeptAsync());
         }
 
         if (AppCalls.Operations.IsWrite(operation)
             && !_writes.Admitted(context.Request.Cookies[AppSessions.CookieName] ?? ""))
         {
-            await CallAnswerAsync(context, policy, OriginAnswer.Envelope(StatusCodes.Status429TooManyRequests,
-                AppCalls.WritesCapped(_writes.Limit)));
-            return;
+            return (OriginAnswer.Envelope(StatusCodes.Status429TooManyRequests, AppCalls.WritesCapped(_writes.Limit)), await KeptAsync());
         }
 
         if (await ArgumentsAsync(context.Request, ct) is not { } arguments)
         {
-            await CallAnswerAsync(context, policy, OriginAnswer.Envelope(StatusCodes.Status400BadRequest,
+            return (OriginAnswer.Envelope(StatusCodes.Status400BadRequest,
                 ToolError.Result(ToolError.Codes.InvalidArgument,
-                    $"A read's or a write's body is one JSON object of its arguments, at most {AppCalls.MaxArgumentBytes} bytes.")));
-            return;
+                    $"A read's or a write's body is one JSON object of its arguments, at most {AppCalls.MaxArgumentBytes} bytes.")), null);
         }
 
         var scope = new AppCallScope
         {
             Id = app.Id, Agent = app.BuildingAgent, Reads = served.Manifest.Reads, Writes = served.Manifest.Writes
         };
-        await CallAnswerAsync(context, policy, await agent.CallAsync(operation, scope, arguments, session.Proof, ct));
+        return (await agent.CallAsync(operation, scope, arguments, session.Proof, ct), arguments);
     }
 
     // A page's ask of its assistant (the client library's POST to /_ask): the viewer and the app settled as

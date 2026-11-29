@@ -2,14 +2,17 @@ using System.Security.Cryptography;
 using Domain.Apps;
 using Domain.Contracts;
 using Domain.DTOs.Channel;
+using McpServerApps.Checks;
 using McpServerApps.Settings;
 
 namespace McpServerApps.Serving;
 
 // One app session: who it is for, the one origin it opens — an app's published origin or its preview,
-// never both — what proves who reads through it, when that is next renewed, and when the session ends.
+// never both — what proves who reads through it, when that is next renewed, and when the session ends. A check's
+// session also keeps what its page wrote as this server forwarded it (Writes), for the check's report.
 public sealed record AppSession(
-    Account Person, AppOrigin Origin, ViewerProof Proof, DateTimeOffset RenewAt, DateTimeOffset ExpiresAt);
+    Account Person, AppOrigin Origin, ViewerProof Proof, DateTimeOffset RenewAt, DateTimeOffset ExpiresAt,
+    CheckWrites? Writes = null);
 
 // What the agent is handed with a read or an ask to believe who it is for: a signed-in viewer's `apps`
 // assertion, with the accounts session it was made from (so ending that ends this), or a check's call token,
@@ -45,9 +48,10 @@ public sealed class AppSessions(TimeProvider clock, AppsSettings settings)
             clock.GetUtcNow() + settings.Sessions.AssertionKept, expiresAt));
 
     // A check's session: its preview alone, read and asked as the person on the call token of the call that
-    // ran it, until its deadline.
-    public string OpenCheck(Account person, AppOrigin origin, string callToken, ICallHousehold household, DateTimeOffset expiresAt) =>
-        Open(new AppSession(person, origin, new ViewerProof.CheckCall(callToken, household), expiresAt, expiresAt));
+    // ran it, until its deadline, keeping what its page writes on the check's own record.
+    public string OpenCheck(
+        Account person, AppOrigin origin, string callToken, ICallHousehold household, DateTimeOffset expiresAt, CheckWrites writes) =>
+        Open(new AppSession(person, origin, new ViewerProof.CheckCall(callToken, household), expiresAt, expiresAt, writes));
 
     private string Open(AppSession session)
     {

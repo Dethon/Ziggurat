@@ -23,6 +23,10 @@ namespace McpServerApps.Checks;
 // content-policy violations, the writes the page made (each mocked or refused by the agent, never made), an
 // accessibility snapshot and the app's own assertion files' outcomes.
 //
+// - **What was written is this server's word, never the page's**: the writes and asks' writes are those it
+//   forwarded and answered on the check's session (CheckWrites), and an assertion's `apps` is the library pinned
+//   before any script of the page runs (AppOriginFiles.CheckPin), which no page can replace.
+//
 // - **It reads as the person whose turn ran it**: an app session this server opens itself for the
 //   preview (AppSessions.OpenCheck), its reads carrying the call's own token to the agent, ended with the
 //   check.
@@ -179,8 +183,9 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
         Sweep(checks);
         var run = Path.Combine(checks, $"run-{Guid.NewGuid():N}");
         Directory.CreateDirectory(run);
+        var writes = new CheckWrites();
         var session = sessions.OpenCheck(
-            app.Author, new AppOrigin(app.Id, Preview: true), request.CallToken, request.Household, deadlineAt);
+            app.Author, new AppOrigin(app.Id, Preview: true), request.CallToken, request.Household, deadlineAt, writes);
         var reachable = new HashSet<string>([address, .. settings.Cdns, .. request.Manifest.Connect], StringComparer.OrdinalIgnoreCase);
         using var deadline = new CancellationTokenSource(Remaining(deadlineAt), clock);
         using var stopped = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
@@ -194,7 +199,7 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
             await using var closing = stopped.Token.Register(() => _ = browser.CloseAsync());
             foreach (var viewport in request.Viewports)
             {
-                var seen = new ViewportRun(viewport);
+                var seen = new ViewportRun(viewport, writes.Begin());
                 viewports.Add(seen);
                 await ViewAsync(browser, seen, address + request.Path, session, reachable, request.Assertions, run, stopped.Token);
             }
@@ -219,6 +224,16 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
             {
                 Directory.Delete(run, recursive: true);
             }
+        }
+
+        // A write still being answered when its page closed (a worker's) is the report's once answered; past the
+        // deadline nothing more is waited for.
+        try
+        {
+            await writes.SettledAsync().WaitAsync(stopped.Token);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
         }
 
         var report = new CheckReport
@@ -265,9 +280,10 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
                 seen.Violations.Enqueue(violation);
             }
         });
-        await context.AddInitScriptAsync(ViolationListener);
-        var page = await context.NewPageAsync();
         var preview = OriginOf(url);
+        await context.AddInitScriptAsync(ViolationListener);
+        await context.AddInitScriptAsync(AppOriginFiles.CheckPin(preview));
+        var page = await context.NewPageAsync();
         bool onPreview() => string.Equals(OriginOf(page.Url), preview, StringComparison.OrdinalIgnoreCase);
         page.Console += (_, message) =>
         {
@@ -293,21 +309,12 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
             if (response.Request.Method == HttpMethods.Post && IsOn(response.Url, preview, $"{AppCalls.OriginPath}/")
                 && WriteOperation(response.Url) is { } operation)
             {
-                seen.Writes.Enqueue(WrittenAsync(response, operation, seen));
+                seen.Answers.Enqueue(WrittenAsync(response, operation, seen));
             }
             else if (response.Status == StatusCodes.Status422UnprocessableEntity && IsOn(response.Url, preview, $"{AppCalls.OriginPath}/"))
             {
                 seen.EnvelopeUrls.Enqueue(response.Url);
                 seen.Refusals.Enqueue(RefusedAsync(response));
-            }
-            else if (response.Request.Method == HttpMethods.Post && IsOn(response.Url, preview, AppAsks.OriginPath))
-            {
-                // Whatever it came to, an ask may have written: what its turn mocked rides the preview's answer.
-                seen.AskWrites.Enqueue(AskWritesAsync(response));
-                if (response.Status >= 400)
-                {
-                    seen.FailedAsks.Enqueue(FailedAskAsync(response, seen));
-                }
             }
             else if (response.Status >= 400 && IsOn(response.Url, preview, AppAsks.OriginPath))
             {
@@ -394,8 +401,7 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
 
         await Task.WhenAll(seen.Refusals);
         await Task.WhenAll(seen.FailedAsks);
-        await Task.WhenAll(seen.AskWrites);
-        await Task.WhenAll(seen.Writes);
+        await Task.WhenAll(seen.Answers);
         seen.Finished = true;
     }
 
@@ -450,70 +456,20 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
             ? operation
             : null;
 
-    // A write the page made, judged and made nowhere (mocked) or refused with the tools' envelope, which the page
-    // may well have handled: either is a write of the report's, never a failure. Anything else answered there
-    // (no session's 404, nobody answering) stays a failed request.
-    private static async Task<AppWriteEntry?> WrittenAsync(IResponse response, string operation, ViewportRun seen)
+    // A write the page was answered, judged and made nowhere (mocked) or refused with the tools' envelope, which the
+    // page may well have handled: either is a write of the report's (as the server kept it, CheckWrites), never a
+    // failure, and a refusal's console line is dropped. Anything else answered there (no session's 404, nobody
+    // answering) is a failed request.
+    private static async Task WrittenAsync(IResponse response, string operation, ViewportRun seen)
     {
-        if (ReadWrite(operation, response.Status, response.Request.PostData, await AnswerAsync(response)) is { } write)
+        switch (CheckWrites.Read(operation, response.Status, CheckWrites.Parsed(response.Request.PostData) as JsonObject, await AnswerAsync(response)))
         {
-            if (write.ErrorCode is not null)
-            {
+            case { ErrorCode: not null }:
                 seen.EnvelopeUrls.Enqueue(response.Url);
-            }
-
-            return write;
-        }
-
-        seen.Failed.Enqueue(new FailedRequest(response.Request.Method, response.Url, response.Status, null));
-        return null;
-    }
-
-    // Under 400 a write answered (mocked where the answer says so; a page gone before it was read leaves that
-    // unsaid); 400 to 499 with the tools' envelope a write refused, its code and message as the taxonomy reads
-    // them (the rate's 429 too); anything else null. What it wrote is what the page asked: its paths, and a
-    // run's words, never a file's content or an edit's text.
-    private static AppWriteEntry? ReadWrite(string operation, int status, string? asked, string? answer)
-    {
-        var body = Parsed(answer);
-        var refused = status is >= 400 and < 500 ? Envelope(body) : null;
-        if (status >= 400 && refused is null)
-        {
-            return null;
-        }
-
-        return AppWriteEntry.Asked(operation, Parsed(asked) as JsonObject) with
-        {
-            ExitCode = operation == AppCalls.Operations.Run && refused is null ? AppWriteEntry.ExitCodeOf(body) : null,
-            Mocked = refused is null && body is JsonObject answered && answered[WriteMock.MockedField] is JsonValue mocked
-                     && mocked.TryGetValue<bool>(out var said) && said ? true : null,
-            ErrorCode = refused?.ErrorCode,
-            Message = refused?.Message
-        };
-    }
-
-    // Null where the fields are not the envelope's types (FromEnvelope reads them as strings).
-    private static ToolErrorResult? Envelope(JsonNode? body)
-    {
-        try
-        {
-            return ToolErrorResult.FromEnvelope(body);
-        }
-        catch (InvalidOperationException)
-        {
-            return null;
-        }
-    }
-
-    private static JsonNode? Parsed(string? json)
-    {
-        try
-        {
-            return json is null ? null : JsonNode.Parse(json);
-        }
-        catch (JsonException)
-        {
-            return null;
+                break;
+            case null:
+                seen.Failed.Enqueue(new FailedRequest(response.Request.Method, response.Url, response.Status, null));
+                break;
         }
     }
 
@@ -551,25 +507,6 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
         }
     }
 
-    // The writes an ask's turn made nowhere, under that ask (its status and text), off the preview's answer to it;
-    // null for an ask that wrote nothing, or a page gone before the answer was read.
-    private static async Task<CheckAskWrites?> AskWritesAsync(IResponse response) =>
-        await AnswerAsync(response) is { } answer ? ReadAskWrites(response.Status, response.Request.PostData, answer) : null;
-
-    // The answer's mockedWrites (AppAsks.MockedWritesField), which this server wrote itself (AppAsks.WithMockedWrites).
-    private static CheckAskWrites? ReadAskWrites(int status, string? asked, string answer)
-    {
-        try
-        {
-            var writes = Parsed(answer)?[AppAsks.MockedWritesField]?.Deserialize<IReadOnlyList<AppWriteEntry>>(_json) ?? [];
-            return writes.Count == 0 ? null : new CheckAskWrites(status, AskedText(asked), writes);
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
-    }
-
     private static string? TextAt(JsonNode? body, string name) =>
         body?[name] is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
 
@@ -597,14 +534,16 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
         try
         {
             using var read = JsonDocument.Parse(body ?? "");
-            var text = Text(read.RootElement, _askedTextField);
-            return text is { Length: > MaxAskedText } ? $"{text[..MaxAskedText]}…" : text;
+            return ClippedAsk(Text(read.RootElement, _askedTextField));
         }
         catch (JsonException)
         {
             return null;
         }
     }
+
+    // An ask's text as the report shows it.
+    internal static string? ClippedAsk(string? text) => text is { Length: > MaxAskedText } ? $"{text[..MaxAskedText]}…" : text;
 
     // What a refused read asked (its operation, and the path its arguments name) and why it was refused,
     // off the tools' envelope; a page gone before the body was read leaves the why unsaid.
@@ -643,7 +582,8 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
             ? value.GetString()
             : null;
 
-    // An assertion file is the body of an async function run in the page: it passes when it returns (what
+    // An assertion file is the body of an async function run in the page, its `apps` the library pinned before any
+    // of the page's scripts ran, whatever the page made of its own: it passes when it returns (what
     // it returns is its message) and fails with what it throws. One that does not parse fails with why; one
     // cut short by the deadline is no outcome at all.
     private static async Task<AssertionOutcome> AssertAsync(IPage page, CheckAssertion assertion, CancellationToken stopped)
@@ -653,6 +593,7 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
             var outcome = await page.EvaluateAsync<JsonElement>(
                 $$"""
                   (async () => {
+                    const apps = window.{{AppOriginFiles.PinnedName}};
                     try {
                       const value = await (async () => {
                   {{assertion.Source}}
@@ -724,7 +665,7 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
           """;
 
     // What one viewport saw, gathered from the page's events as they come.
-    private sealed class ViewportRun(CheckViewport viewport)
+    private sealed class ViewportRun(CheckViewport viewport, CheckWrites.ViewportWrites written)
     {
         public CheckViewport Viewport => viewport;
         public ConcurrentQueue<ConsoleEntry> Console { get; } = new();
@@ -732,8 +673,9 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
         public ConcurrentQueue<PolicyViolation> Violations { get; } = new();
         public ConcurrentQueue<Task<RefusedRead>> Refusals { get; } = new();
         public ConcurrentQueue<Task<FailedAsk?>> FailedAsks { get; } = new();
-        public ConcurrentQueue<Task<AppWriteEntry?>> Writes { get; } = new();
-        public ConcurrentQueue<Task<CheckAskWrites?>> AskWrites { get; } = new();
+        // Each write answer the page was given, read for what it says of the page (a refusal's console line, a failed
+        // request), never for what was written.
+        public ConcurrentQueue<Task> Answers { get; } = new();
 
         // The addresses answered with the tools' envelope: a refused read's, a failed ask's, a refused write's.
         public ConcurrentQueue<string> EnvelopeUrls { get; } = new();
@@ -769,11 +711,8 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
             [
                 .. FailedAsks.Where(ask => ask.IsCompletedSuccessfully).Select(ask => ask.Result).OfType<FailedAsk>().Take(MaxEntries)
             ],
-            Writes = [.. Writes.Where(write => write.IsCompletedSuccessfully).Select(write => write.Result).OfType<AppWriteEntry>().Take(MaxEntries)],
-            AskWrites =
-            [
-                .. AskWrites.Where(ask => ask.IsCompletedSuccessfully).Select(ask => ask.Result).OfType<CheckAskWrites>().Take(MaxEntries)
-            ],
+            Writes = [.. written.Writes.Take(MaxEntries)],
+            AskWrites = [.. written.AskWrites.Take(MaxEntries)],
             Accessibility = Accessibility,
             Assertions = [.. Assertions]
         };
