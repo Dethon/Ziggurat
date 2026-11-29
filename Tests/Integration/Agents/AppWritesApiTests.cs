@@ -319,6 +319,42 @@ public sealed class AppWritesApiTests
         rung.Text.ShouldBe("pasta is ready");
     }
 
+    // A kitchen app times the oven on the kitchen's satellite: the timer names its target as the timers mount
+    // takes one, is checked against the viewer's household's own satellites as it is armed, and once due rings
+    // there, on that household's voice server, never on the viewer's channels. A target no satellite answers to
+    // is refused as the mount refuses it, naming the ones there are, and arms nothing.
+    [Fact]
+    public async Task APagesTimerOnASatellite_RingsThereOnTheViewersHouseholdsVoiceServer()
+    {
+        var households = new AgentHouseholds();
+        await using var timers = await TimersServer.StartAsync(households);
+        households.Add(SugaryServer.Her.TenantId, Jonas(timers.Endpoint));
+        await using var agent = await AppCallsAgent.StartAsync(households);
+        var kitchen = _lightsApp with { Reads = ["/timers"], Writes = ["/timers/*/timer.json"] };
+        JsonObject Timer(string id, string satellite) => new()
+        {
+            ["filePath"] = $"/timers/{id}/timer.json",
+            ["content"] = new JsonObject
+            {
+                ["durationSeconds"] = 2, ["text"] = "the oven is ready", ["target"] = new JsonObject { ["satelliteId"] = satellite }
+            }.ToJsonString()
+        };
+
+        await JsonAsync(agent.CallAsync(AppCalls.Operations.Create, kitchen, Timer("oven", "kitchen-01"), _her));
+        await RefusedAsync(agent.CallAsync(AppCalls.Operations.Create, kitchen, Timer("hob", "garage-01"), _her),
+            ToolError.Codes.NotFound, "kitchen-01");
+        var listed = await JsonAsync(agent.CallAsync(AppCalls.Operations.Glob, kitchen,
+            new JsonObject { ["basePath"] = "/timers", ["pattern"] = "*/" }, _her));
+
+        listed["entries"]!.AsArray().Select(e => e!.GetValue<string>()).ShouldBe(["/timers/oven/"]);
+        await timers.AdvanceUntilRungAsync();
+        var (household, ring) = timers.RungOnSatellites.ShouldHaveSingleItem();
+        household.ShouldBe(SugaryServer.Her.TenantId);
+        ring.Target.SatelliteId.ShouldBe("kitchen-01");
+        ring.Text.ShouldBe("the oven is ready");
+        timers.Rung.ShouldBeEmpty("a timer naming a satellite that took it rings nowhere else");
+    }
+
     // A check's timer is never armed and its cancel cancels nothing: a create and a remove under the check's
     // token are answered mocked, an edit is refused as the timers mount refuses one (it edits nothing), and
     // only the viewer's own timer is listed and rings.

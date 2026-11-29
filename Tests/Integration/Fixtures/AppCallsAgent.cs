@@ -287,7 +287,8 @@ public sealed class HomeActionsServer : IAsyncDisposable
 // A household's countdown timers, published as `/timers` by a server of its own as the timers server
 // publishes them (TimerFileSystem over its in-memory store, the households' zones read as the accounts
 // service answers them), and rung by its own fire loop on a clock the test drives: a timer with no target
-// rings on its owner's channels, each ring remembered.
+// rings on its owner's channels, one naming a satellite on its household's voice server, each ring
+// remembered.
 public sealed class TimersServer : IAsyncDisposable
 {
     // TimerFireService's own poll cadence.
@@ -297,13 +298,16 @@ public sealed class TimersServer : IAsyncDisposable
     private readonly TimerFireService _ringing;
     private readonly ArmedClock _clock;
     private readonly RingingChannels _channels;
+    private readonly KitchenSatellites _satellites;
 
-    private TimersServer(RunningServer server, TimerFireService ringing, ArmedClock clock, RingingChannels channels)
+    private TimersServer(
+        RunningServer server, TimerFireService ringing, ArmedClock clock, RingingChannels channels, KitchenSatellites satellites)
     {
         _server = server;
         _ringing = ringing;
         _clock = clock;
         _channels = channels;
+        _satellites = satellites;
     }
 
     public string Endpoint => _server.Endpoint;
@@ -311,35 +315,40 @@ public sealed class TimersServer : IAsyncDisposable
     // Each ring on an owner's channels, in the order they rang.
     public IReadOnlyList<ChannelAlertRequest> Rung => _channels.Rung;
 
+    // Each ring on a satellite, with the household whose voice server it was sent to, in the order they rang.
+    public IReadOnlyList<(string Household, AnnounceRequest Ring)> RungOnSatellites => _satellites.Rung;
+
     public static async Task<TimersServer> StartAsync(IHouseholdConfiguration households)
     {
         var clock = new ArmedClock();
         var store = new InMemoryTimerStore();
         var channels = new RingingChannels();
+        var satellites = new KitchenSatellites();
         var server = await InMemoryMcpServer.StartAsync(services => services
             .AddSingleton(households)
-            .AddSingleton(new TimerFileSystem(store, clock, new NoVoices(), channels))
+            .AddSingleton(new TimerFileSystem(store, clock, satellites, channels))
             .AddToolServer(new TimersServerSettings())
             .AddFileSystemTools<TimerFileSystem>()
             .AddFileSystemResource<TimerFileSystem>());
-        var ringing = new TimerFireService(store, new NoVoices(), channels, clock, NullLogger<TimerFireService>.Instance);
+        var ringing = new TimerFireService(store, satellites, channels, clock, NullLogger<TimerFireService>.Instance);
         await ringing.StartAsync(CancellationToken.None);
-        return new TimersServer(server, ringing, clock, channels);
+        return new TimersServer(server, ringing, clock, channels, satellites);
     }
 
-    // The clock moved a poll at a time until something rings.
+    // The clock moved a poll at a time until something rings, on an owner's channels or on a satellite.
     public async Task AdvanceUntilRungAsync()
     {
         await _clock.WaitForLiveAsync(_poll);
         await Eventually.Until(() =>
         {
-            if (_channels.Rung.Count == 0)
+            var rung = _channels.Rung.Count + _satellites.Rung.Count > 0;
+            if (!rung)
             {
                 _clock.Advance(_poll);
             }
 
-            return _channels.Rung.Count > 0;
-        }, "a timer to ring on its owner's channels");
+            return rung;
+        }, "a timer to ring");
     }
 
     public async ValueTask DisposeAsync()
@@ -370,10 +379,48 @@ public sealed class TimersServer : IAsyncDisposable
             Task.FromResult<IReadOnlyList<DismissedAlert>>([]);
     }
 
-    // A household with no voice server: a timer with no target never asks it.
-    private sealed class NoVoices : IHouseholdVoices
+    // Every household's voice server, as the relay reaches it by naming the household: one satellite,
+    // `kitchen-01` in the Kitchen, taking every ring it is sent.
+    private sealed class KitchenSatellites : IHouseholdVoices
     {
-        public HouseholdVoice For(string tenantId) => throw new InvalidOperationException("No timer here names a satellite.");
+        private readonly ConcurrentQueue<(string Household, AnnounceRequest Ring)> _rung = new();
+
+        public IReadOnlyList<(string Household, AnnounceRequest Ring)> Rung => [.. _rung];
+
+        public HouseholdVoice For(string tenantId) =>
+            new(new Announcer(tenantId, _rung), new NothingRinging(), new Roster());
+
+        private sealed class Announcer(string household, ConcurrentQueue<(string, AnnounceRequest)> rung) : IInsistentAnnouncer
+        {
+            public Task<AnnounceResponse> StartAsync(AnnounceRequest request, CancellationToken ct)
+            {
+                rung.Enqueue((household, request));
+                return Task.FromResult(new AnnounceResponse
+                {
+                    AnnouncementId = $"ring-{rung.Count}",
+                    Satellites = [new AnnouncementOutcome { Id = "kitchen-01", Status = AnnouncementOutcome.Started }]
+                });
+            }
+        }
+
+        private sealed class NothingRinging : IAlertDismisser
+        {
+            public Task<IReadOnlyList<DismissedAlert>> DismissAllAsync(CancellationToken ct) =>
+                Task.FromResult<IReadOnlyList<DismissedAlert>>([]);
+        }
+
+        private sealed class Roster : ISatelliteCatalog
+        {
+            public Task<IReadOnlyList<SatelliteDescriptor>> GetAllAsync(CancellationToken ct) =>
+                Task.FromResult<IReadOnlyList<SatelliteDescriptor>>([new("kitchen-01", "Kitchen")]);
+
+            public Task<IReadOnlyList<string>> ResolveAsync(AnnounceTarget target, CancellationToken ct) =>
+                Task.FromResult<IReadOnlyList<string>>(
+                    target.SatelliteId == "kitchen-01" || target.SatelliteIds?.Contains("kitchen-01") == true
+                    || string.Equals(target.Room, "Kitchen", StringComparison.OrdinalIgnoreCase) || target.All == true
+                        ? ["kitchen-01"]
+                        : []);
+        }
     }
 }
 

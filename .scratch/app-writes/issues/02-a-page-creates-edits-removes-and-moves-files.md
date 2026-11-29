@@ -31,3 +31,10 @@
 - **Fixtures**, in `Tests/Integration/Fixtures/AppReadsAgent.cs`: `TimersServer.StartAsync(households)` (in-memory store, fire loop on its own clock, `Rung`, `AdvanceUntilRungAsync`). `TextFileServer.StartAsync(name, files, shell: true)` publishes the mount with `ShellReach.Contained`, which the bridge does not serve. `AgentHouseholds.SettingsAsync` now answers the stored settings (the timers mount reads the zone) instead of throwing.
 - **Skill**: forced by `AppsSkillTests` (every export taught). One sentence in "Writing the household", and "a check's runs" became "a check's writes". The body budget went from 2730 to 2800 with its reason (measured 2,792), and the snapshot was regenerated. Ticket 10 still rewrites it.
 - Tests: `AppWritesApiTests` (lifecycle on a text mount, timers, the move's two ends, the unserved destination, malformed arguments per tool, whitelist and not-offered, a check's file writes), `AppsWritesTests.ACreateEditMoveAndRemoveOnTheAppsOrigin_…`, `AppsServingInABrowserTests.APublishedApp_WritesFilesThroughTheClientLibrary_…`.
+- Review pass D: a satellite-targeted timer is shown, up to the voice server.
+  `AppWritesApiTests.APagesTimerOnASatellite_RingsThereOnTheViewersHouseholdsVoiceServer`: created under
+  `/timers/*/timer.json` with a `target`, validated against the household's satellites as it is armed (an unknown
+  one is refused naming `kitchen-01`, nothing armed), and rung by the fire loop on the viewer's household's voice
+  server, not on their channels. The voice server is faked at `IHouseholdVoices` (`TimersServer`'s
+  `KitchenSatellites`); the relay and the hub are `RelayedCallsTests`' and the satellite's own. A timer carries no
+  delegation: its owner is the call token's, as for any timer.
