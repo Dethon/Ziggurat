@@ -196,8 +196,9 @@ action-file runs. Outside a check, the author's own preview writes for real.
 - `AppActions.CheckSummary` gains a line each: `mocked write: <operation> <path> [words]` and
   `refused write: <code>: <message>`, capped and clipped as the other lines are. Neither changes the
   exit code.
-- During a check, the client library keeps the page's write answers in order on a read-only
-  `apps.writes`, so an assertion file can see what a press wrote. It is empty outside a check.
+- During a check, an assertion file's `await apps.writes()` answers its viewport's `writes` and
+  `askWrites` so far, as the report lists them, read off the apps server's own record once every
+  write the page has sent is answered, so it sees what a press wrote. The library keeps no writes.
 
 ### Runtime errors
 
@@ -208,7 +209,7 @@ action-file runs. Outside a check, the author's own preview writes for real.
 ### The skill
 
 - The `apps` skill teaches `writes` and its pattern rule, the five library calls and their answers,
-  `mocked: true` and `apps.writes` in checks, that schedules and watches written by the page fire as
+  `mocked: true` and `await apps.writes()` in checks, that schedules and watches written by the page fire as
   the viewer while an ask cannot leave one, and the per-minute bound. `AppsSkillTests` holds every
   new name and the shipped limit to the code.
 
@@ -230,7 +231,7 @@ Every test talks to `FakeOpenRouter`; no tier spends money. Four existing seams,
    `..`); `/_vfs/<write>` settled and forwarded with the served manifest's writes, narrowed to the
    approval while shared; the per-session rate's 429; `./publish` naming writes that wait on an
    owner; a check in real Chromium whose page writes, with the `writes` report entries, summary lines
-   and `apps.writes` seen by an assertion; runtime write errors reduced for a member. Prior art:
+   and `await apps.writes()` seen by an assertion; runtime write errors reduced for a member. Prior art:
    `AppsReadsTests`, `AppsPublishingTests`, `AppChecksTests`, `AppsRuntimeErrorsTests`,
    `AppManifestTests`, `AppReachTests`.
 3. **A check's ask turn**: its file writes and action runs come back mocked and nothing changes;

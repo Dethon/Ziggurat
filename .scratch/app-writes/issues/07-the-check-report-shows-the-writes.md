@@ -98,3 +98,23 @@ does; the summary line ends `(exit N)` where N is not 0. The skill names `exitCo
   refused-read, refused-write and lists cases were converted for the same shape but never seen red. No case
   now asserts the accessibility snapshot of what load-time calls rendered. The original failure's message
   was never found.
+- Review pass E (2026-11-29): **the server's record is the only record.** `apps.writes` is now `await
+  apps.writes()`, handed to an assertion by the harness and answering its viewport's `{ writes, askWrites }` off
+  `CheckWrites` (`ViewportWrites.Listed`, the projection the report uses too), so a write made around the library
+  (a raw `fetch` to `/_vfs/create`) is there as on the report — the residual pass C left. Delivered through the
+  browser's protocol on the check's own CDP session (`Runtime.evaluate` makes the run, `Runtime.callFunctionOn` asks
+  it `next()` and `deliver`s), held by its handle, so no name exists in the page to replace or shadow; the assertion's
+  `apps` is the page's own with `writes` laid over it (`AppChecks.WritesMember`). Live: it answers once every write
+  the page sent before asking is answered (`Network.requestWillBeSent` on that same session, ordered before the ask;
+  Playwright's own request events, behind its routing, lagged the evaluate in over half of 200 probe rounds, the
+  same-session events in none of 2,000, under a saturated machine too) and every write the server is answering is
+  kept (`ViewportWrites.AnsweredAsync`; asks are not waited on). Deleted: the library's `keep`, `refusalOf`,
+  `words`, `written` and `get writes()`, its captured `fetch`, the `inCheck` variant, `CheckPin`/`PinnedName`/
+  `__zigguratApps`, `CheckLibrary`/`CheckModule`/`Checked` and `GeneratedAsync`'s check branch; the harness reads a
+  write's answer only for `CheckWrites.IsRefusal`. With the captured `fetch` gone, a page replacing `fetch` answers
+  the library itself, so its made-up run is forwarded nowhere and listed nowhere
+  (`APageReplacingFetch_CannotShowTheCheckAFakeWrite` now shows only the create it sent through the real one).
+  Tests: `APagesRawFetchWrites_AreOnAppsWrites_EachSentBeforeTheRead` (five unawaited raw creates),
+  `AnAssertionAwaitingAppsWritesRightAfterAPress_…` (no wait on the press's promise), the pass C cases on the new
+  read (a page pinning its own `apps` with a fake `writes()` first), the ask case's `askWrites`; each red first, and
+  the first two red again with the browser-side wait taken out.

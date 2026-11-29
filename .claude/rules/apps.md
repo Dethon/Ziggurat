@@ -77,7 +77,7 @@ by the apps server (`McpServerApps`, container `mcp-apps`); its **app manifest**
   refusal names the limit and its value.
 - **The `apps` skill** (`Domain/Prompts/Skills/apps.md`) is served by this server, so it reaches exactly the
   agents offered `/apps`; `AppsSkillTests` holds every name it teaches to the code — every manifest field,
-  library export (`apps.writes` on `apps` alone), `apps.ask` option and answer key, every code `AppAsks` spells,
+  library export (and an assertion's `apps.writes()`, `AppChecks.WritesMember`), `apps.ask` option and answer key, every code `AppAsks` spells,
   a malformed ask's and the library's own (not the deleted-app race's `not_found`), every call's arguments
   (`AppCalls.Arguments`), a run's answer, the schedules and watches patterns it teaches, `AppWriteEntry`'s and
   `CheckAskWrites`' fields, the summary lines and every errors kind — and every limit it states to the shipped
@@ -346,8 +346,8 @@ library is `AppOriginFiles.Library`, whose refusal is `apps.ReadError` carrying 
   envelope a real write gets; judged, the tool's success shape with `mocked: true` (`VfsCall.Answered`; a run of
   an action not there exits `BareAction.NotFoundExit` with `BareAction.NotFound`'s stderr).
 - **The library's writes** (`apps.create`, `edit`, `remove`, `move`, `run`) throw `apps.ReadError` (with
-  `operation`; the name published apps already catch), reported to `/_errors` as kind `write`; in a check they
-  are kept on `apps.writes` ("Checks").
+  `operation`; the name published apps already catch), reported to `/_errors` as kind `write`. The library keeps
+  none of them: a check lists them ("Checks").
 - **The write rate** (`Writes:PerSessionPerMinute`, the apps server's appsettings alone, 30): counted per app
   session (`SessionMinutes`; a check's counts too), after it is settled and before its body is read; past it 429
   `quota_exceeded` (`AppCalls.WritesCapped`), `no-store`. Reads are never counted; `/_errors` counts its own.
@@ -383,14 +383,14 @@ library is `AppOriginFiles.Library`, whose refusal is `apps.ReadError` carrying 
   line dropped; anything else, as the page was answered, a failed request. Summary lines `mocked write: <operation>
   <path> [words] [(exit <n>)]` (the exit only where it is not 0) and `refused write: <code>: <message>`; neither
   changes the exit code.
-- **`apps.writes`** is the same entries in the same shape (a refusal only where the report reads its envelope),
-  kept by the library as answered (its `fetch` the one there before any app script), a frozen copy per read, and
-  **empty outside a check**: the check pins its library before any script of the page (`AppOriginFiles.CheckPin`, an
-  init script on the preview alone: `window.__zigguratApps`, neither writable nor configurable), a check's session
-  is served that one (`CheckLibrary`/`CheckModule`, `AppPages.GeneratedAsync` on `ViewerProof.CheckCall`), and an
-  assertion's `apps` is it whatever the page did to its own. Residual: it holds the library's own writes as it was
-  answered; one made around it is on the report alone. It is no named export of the module (an export would be what
-  it held at load).
+- **An assertion's `await apps.writes()` reads that record**, never a copy the page keeps: its viewport's `{ writes,
+  askWrites }` as the report lists them (`ViewportWrites.Listed`, the one projection). Its `apps` is the page's own
+  with `writes` laid over it (`AppChecks.WritesMember`), run through the browser's protocol and held by a handle, so
+  the page has no name to replace, define first or shadow. **It answers once every write the page sent before
+  asking is answered** — `Network.requestWillBeSent` on the session the assertion runs on, so seen before the ask
+  (Playwright's request events, behind its routing, are not) — **and every write the server is answering is kept**
+  (`ViewportWrites.AnsweredAsync`: the server keeps a write before answering it); asks are never waited on, listed
+  once answered. Residual: a write a dedicated worker sends is there once the server has it. No sleep, no poll.
 - **Nor is a failed ask**: a `/_ask` on the preview answered 400 or worse **with the tools' envelope** (any
   status: 400, 410, 422, 429, 503, 504) is a `failedAsks` entry (status, the ask's `text` when sent as JSON,
   code, message, hint, and the preview's `reply` or `failure`), its console line dropped, a summary line
@@ -399,7 +399,7 @@ library is `AppOriginFiles.Library`, whose refusal is `apps.ReadError` carrying 
   envelope (the origin's 404, fields that are not strings) stays a failed request. Neither changes the exit code.
 - **An ask's writes are listed under it**: an ask of the check's session whose turn wrote nowhere is an `askWrites`
   entry (`CheckAskWrites`, kept by `AgentAsks` on the session's `CheckWrites` as the agent said them), apart from
-  `writes` and `apps.writes`; counted as `<n> mocked by asks`,
+  `writes`; counted as `<n> mocked by asks`,
   each a `mocked write: … (by the ask: <text>)` line after the page's. Neither changes the exit code.
 - **A check's asks are real turns** (`AppTurnAgentTests`, `AppsAsksTests`): the page asks as the check's
   person on its call token, against the tree's manifest and instructions, counted toward the app's cap,

@@ -22,3 +22,7 @@
   over an empty registry. The 64 KiB sentence binds to `AppCalls.MaxArgumentBytes`; each taught read or write
   option is held by its call refusing it by name when it is no value (no source scans); an edit's keys bind to
   `AppCalls.Arguments`; the entry bullet to `AppWriteEntry` and `CheckAskWrites`.
+- Review pass E (2026-11-29): the checking paragraph teaches `await apps.writes()` (this viewport's `{ writes,
+  askWrites }` so far) in place of the `apps.writes` getter; body 3120/3120. `AppsSkillTests` holds the member to
+  `AppChecks.WritesMember` (the module exports no `writes`) and that the skill names it called and awaited. The
+  skill eval was not rerun for the new wording.
