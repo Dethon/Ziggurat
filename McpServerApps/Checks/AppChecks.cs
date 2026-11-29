@@ -345,7 +345,18 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
             cdp.Event(ended).OnEvent += (_, answered) => seen.Answered(answered?.GetProperty("requestId").GetString());
         }
 
+        // A document replaced (a reload, a link followed) takes what it sent with it, never answered here; the new one's
+        // writes are sent after this, on the same session.
+        cdp.Event("Page.frameNavigated").OnEvent += (_, navigated) =>
+        {
+            if (navigated is { } document && !document.GetProperty("frame").TryGetProperty("parentId", out JsonElement _))
+            {
+                seen.Replaced();
+            }
+        };
+
         await cdp.SendAsync("Network.enable");
+        await cdp.SendAsync("Page.enable");
 
         // Host-only and Secure, as the app sign-in sets it: through the browser's own protocol, since
         // Playwright's cookie call makes a domain cookie, which a `__Host-` name refuses.
@@ -774,6 +785,15 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
             if (request is not null && _sent.TryRemove(request, out var sent))
             {
                 sent.TrySetResult();
+            }
+        }
+
+        // A new document: the old one's writes are no longer waited on; what reached the server is kept all the same.
+        public void Replaced()
+        {
+            foreach (var request in _sent.Keys)
+            {
+                Answered(request);
             }
         }
 

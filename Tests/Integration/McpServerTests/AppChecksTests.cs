@@ -817,12 +817,21 @@ public sealed class AppChecksTests(PlaywrightBrowserServer browserServer) : ICla
 
     // A write made around the library is on `apps.writes()` as on the report, and so is every one the page sent
     // before asking, answered or not: five raw creates, none awaited, are each there when the assertion's read
-    // answers, as the server answered them.
-    [Fact]
-    public async Task APagesRawFetchWrites_AreOnAppsWrites_EachSentBeforeTheRead()
+    // answers, as the server answered them — on a browser launched here and on the browser server the deployment's
+    // checks connect to alike.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task APagesRawFetchWrites_AreOnAppsWrites_EachSentBeforeTheRead(bool onAServer)
     {
         await using var household = await WritingHousehold.StartAsync();
-        await using var server = await StartAsync(s => s with { AgentUrl = household.Agent.Address });
+        await using var server = await StartAsync(s => s with
+        {
+            AgentUrl = household.Agent.Address,
+            Checks = onAServer
+                ? s.Checks with { Browser = new CheckBrowserSettings { Endpoint = browserServer.Endpoint, Pages = $"localhost:{s.Listeners.Pages}" } }
+                : s.Checks
+        });
         await ForgingAppAsync(server,
             """<!doctype html><html lang="en"><head><title>Forged</title><script type="module" src="/main.js"></script></head><body></body></html>""",
             """
@@ -846,6 +855,44 @@ public sealed class AppChecksTests(PlaywrightBrowserServer browserServer) : ICla
             string.Join(", ", Enumerable.Range(1, 5).Select(n => $"create /notes/lists/raw-{n}.md true")) + "; 0", viewport.ToJsonString());
         viewport["writes"]!.AsArray().Select(w => w!["path"]!.GetValue<string>()).ShouldBe(
             Enumerable.Range(1, 5).Select(n => $"/notes/lists/raw-{n}.md"), ignoreOrder: true, viewport.ToJsonString());
+    }
+
+    // A reload ends the assertion running, at once and saying so, and a write it sent on its way out holds no later
+    // read: the next assertion's `apps.writes()` answers, and the check ends well inside its deadline.
+    [Fact]
+    public async Task AnAssertionThatReloadsThePage_FailsAtOnce_AndAWriteItLeftHoldsNoLaterRead()
+    {
+        await using var household = await WritingHousehold.StartAsync();
+        await using var server = await StartAsync(s => s with { AgentUrl = household.Agent.Address });
+        await ForgingAppAsync(server,
+            """<!doctype html><html lang="en"><head><title>Forged</title><script type="module" src="/main.js"></script></head><body></body></html>""",
+            "globalThis.ran = Promise.resolve();");
+        await server.CreateAsync(AppsServer.Her, "/forged/checks/1-reload.js",
+            """
+            fetch('/_vfs/create', {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ filePath: '/notes/lists/left.md', content: 'x' })
+            });
+            location.reload();
+            await new Promise(() => {});
+            """);
+        await server.CreateAsync(AppsServer.Her, "/forged/checks/writes.js",
+            """
+            await new Promise(resolve => document.readyState === 'complete' ? resolve() : addEventListener('load', resolve));
+            const { writes } = await apps.writes();
+            return `read ${writes.length <= 1}`;
+            """, overwrite: true);
+
+        var ran = await server.ExecAsync(AppsServer.Her, "/forged", "./check --viewport 800x600");
+
+        var report = await ReportAsync(server, "forged");
+        report["deadlineHit"]!.GetValue<bool>().ShouldBeFalse(report.ToJsonString());
+        var assertions = report["viewports"]![0]!["assertions"]!.AsArray();
+        assertions.Select(a => (a!["file"]!.GetValue<string>(), a["passed"]!.GetValue<bool>()))
+            .ShouldBe([("checks/1-reload.js", false), ("checks/writes.js", true)], assertions.ToJsonString());
+        assertions[0]!["message"]!.GetValue<string>().ShouldNotBeEmpty();
+        assertions[1]!["message"]!.GetValue<string>().ShouldBe("read true", assertions.ToJsonString());
+        ran["exitCode"]!.GetValue<int>().ShouldBe(1, ran.ToJsonString());
     }
 
     // A write whose answer the page never reads holds the check no longer than any other: what was written is the

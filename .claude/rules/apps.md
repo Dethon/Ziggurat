@@ -388,9 +388,11 @@ library is `AppOriginFiles.Library`, whose refusal is `apps.ReadError` carrying 
   with `writes` laid over it (`AppChecks.WritesMember`), run through the browser's protocol and held by a handle, so
   the page has no name to replace, define first or shadow. **It answers once every write the page sent before
   asking is answered** — `Network.requestWillBeSent` on the session the assertion runs on, so seen before the ask
-  (Playwright's request events, behind its routing, are not) — **and every write the server is answering is kept**
+  (Playwright's request events, behind its routing, are not; a replaced document's are dropped at its
+  `Page.frameNavigated`) — **and every write the server is answering is kept**
   (`ViewportWrites.AnsweredAsync`: the server keeps a write before answering it); asks are never waited on, listed
-  once answered. Residual: a write a dedicated worker sends is there once the server has it. No sleep, no poll.
+  once answered. Residual: a write a worker sends (a service worker's too, though it answered the page first) is
+  there once the server has it. No sleep, no poll.
 - **Nor is a failed ask**: a `/_ask` on the preview answered 400 or worse **with the tools' envelope** (any
   status: 400, 410, 422, 429, 503, 504) is a `failedAsks` entry (status, the ask's `text` when sent as JSON,
   code, message, hint, and the preview's `reply` or `failure`), its console line dropped, a summary line
