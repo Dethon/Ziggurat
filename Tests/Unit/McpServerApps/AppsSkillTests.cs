@@ -2,6 +2,8 @@ using System.Reflection;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Domain.Apps;
+using Domain.DTOs;
+using Domain.DTOs.Channel;
 using Domain.DTOs.FileSystem;
 using Domain.Prompts;
 using Domain.Tools;
@@ -510,6 +512,30 @@ public class AppsSkillTests
             .Where(f => f.IsLiteral && f.FieldType == typeof(string))
             .Select(f => (string)f.GetRawConstantValue()!)
     ];
+
+    // A page's schedule or watch has no request to answer where it came from (the watches' skills' rule), so it
+    // lands where the shipped default delivery sends an unprompted fire: a new conversation on the chat. Said
+    // as that, since "the default delivery" was read as the building chat; a default elsewhere changes the sentence.
+    [Fact]
+    public void WhereAPagesScheduleOrWatchAnswers_IsTheShippedDefaultDelivery()
+    {
+        var delivery = new ConfigurationBuilder()
+            .AddJsonFile(Path.Combine(TestHelpers.FindSolutionRoot(), "Domain", "delivery.json"), optional: false)
+            .Build()
+            .GetSection("delivery")
+            .Get<DeliverySettings>()!;
+
+        delivery.DefaultDeliverTo.ShouldBe([ChannelIds.SignalR]);
+        Section("Writing the household").ShouldContain("answering in a new chat of theirs (not here) unless it names a `deliverTo`");
+    }
+
+    // A check's writes leave no overlay (spec, out of scope), so a later read or write of what one made finds it
+    // missing; untaught, a build bent its app around it over six checks.
+    [Fact]
+    public void AChecksWrites_AreTaughtToLeaveTheHouseholdAsItWas()
+    {
+        Section("Checking").ShouldContain("so later reads and writes see the household unchanged (no file it created)");
+    }
 
     private static AppsSettings ShippedSettings() =>
         new ConfigurationBuilder()

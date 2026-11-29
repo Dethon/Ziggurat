@@ -1,4 +1,4 @@
-# apps — description 96 / 110 tokens, body 3120 / 3120 tokens, served by mcp-apps
+# apps — description 96 / 110 tokens, body 3119 / 3120 tokens, served by mcp-apps
 
 ================================================================================================
 
@@ -60,7 +60,7 @@ A refused read throws `apps.ReadError`, carrying `errorCode`, `message`, `hint` 
 - `apps.edit(filePath, edits)`, `edits` a list of `{oldString, newString, replaceAll}`; `apps.remove(path)`; `apps.move(sourcePath, destinationPath, {overwrite})`, both ends covered. Each answers as its file tool does; a write's arguments are at most 64 KiB.
 - `apps.run(path, args)` → `{stdout, stderr, exitCode}`: the action file at `path`, `args` its words as a list of strings, never a command line; a failing action answers, never throws.
 
-Writes are real, on the preview too; only a check's are mocked. A schedule or watch the page writes fires later as the viewer, to the household's default delivery unless it names one. A refusal throws `apps.ReadError` (with `operation`), as a read's; `rate_limited` is past 30 writes a minute in one viewer's session: write on a tap, never in a loop.
+Writes are real, on the preview too. A schedule or watch the page writes fires later as the viewer, answering in a new chat of theirs (not here) unless it names a `deliverTo`. A refusal throws `apps.ReadError` (with `operation`), as a read's; `rate_limited` is past 30 writes a minute in one viewer's session: write on a tap, never in a loop.
 
 ### Asking the assistant
 
@@ -100,9 +100,9 @@ if (meals.length === 0) throw new Error('no meals listed');
 return `${meals.length} meals`;
 ```
 
-A check's writes are judged and answered as real (a missing action exits 127) but made nowhere, `mocked: true`. An assertion's `await apps.writes()` is this viewport's `{ writes, askWrites }` so far.
+A check's writes are judged and answered as real (a missing action exits 127) but made nowhere, `mocked: true`, so later reads and writes see the household unchanged (no file it created): an assertion's `await apps.writes()` is this viewport's `{ writes, askWrites }` so far.
 
-Exit 1 means an assertion failed or the check did not finish; past the household's limit it waits. Run it bare: piped, the sandbox's timeout applies.
+Exit 1: an assertion failed or the check did not finish; past the household's limit it waits. Run it bare: piped, the sandbox's timeout applies.
 
 A check's asks are real and counted, answering within the check's 5 minutes; their file writes and bare action runs (`./<name> <words>`) are mocked, and any other command is refused. Each viewport reloads the page, so an ask on load runs once per viewport and may outlast settling: test asks from an assertion that awaits them, with one `--viewport`.
 
@@ -116,4 +116,4 @@ A check's asks are real and counted, answering within the check's 5 minutes; the
 
 ### When it breaks
 
-`/apps/<slug>/errors`, once a page has reported one, holds what viewers' browsers met (the library reports uncaught errors, unhandled rejections, refused reads and writes and failed asks itself; an error the app catches and swallows never arrives), newest first, a JSON object a line: `time`, `kind` (`error`, `rejection`, `read`, `write`, `ask`), `message`, `stack`, `route`, `read` (a failed read's path and envelope), `write` (its paths and envelope, never what it wrote), `ask` (a failed ask's code, message and hint, never what was asked), `viewer` and `origin` (`published` or `preview`). Another member's entry is `reduced` to `name` (the error type), `frames` (places in the app's files), a read's or write's mounts and code, and an ask's code: ask them, or check. Read it, fix the cause, check, publish.
+`/apps/<slug>/errors`, once a page has reported one, holds what viewers' browsers met (the library reports uncaught errors, unhandled rejections and failed reads, writes and asks itself; one the app swallows never arrives), newest first, a JSON object a line: `time`, `kind` (`error`, `rejection`, `read`, `write`, `ask`), `message`, `stack`, `route`, `read` (a failed read's path and envelope), `write` (its paths and envelope, never what it wrote), `ask` (a failed ask's code, message and hint, never what was asked), `viewer` and `origin` (`published` or `preview`). Another member's entry is `reduced` to `name` (the error type), `frames` (places in the app's files), a read's or write's mounts and code, and an ask's code: ask them, or check.

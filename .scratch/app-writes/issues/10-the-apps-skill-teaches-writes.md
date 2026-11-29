@@ -26,3 +26,18 @@
   askWrites }` so far) in place of the `apps.writes` getter; body 3120/3120. `AppsSkillTests` holds the member to
   `AppChecks.WritesMember` (the module exports no `writes`) and that the skill names it called and awaited. The
   skill eval was not rerun for the new wording.
+
+**Smoke pass 23 fixes (2026-11-29), D3 and delivery (O2).**
+
+- **No overlay (D3)**: Checking now says a check's writes are made nowhere "so later reads and writes see the
+  household unchanged (no file it created)", beside `await apps.writes()`; Notes had spent ~6 checks on create then
+  edit/move/remove of the same file and bent its app around it, and Lights read back its mocked watch.
+- **Delivery**: "to the household's default delivery unless it names one" became "answering in a new chat of theirs
+  (not here) unless it names a `deliverTo`": two builds told the person a page's reminder or watch "comes back to this
+  chat" / "on the channel you ask from" (the watches' skills' rule for a request), where a page's fire lands in a new
+  WebChat topic (`Domain/delivery.json`, `signalr`). "only a check's are mocked" left Writing (Checking says it).
+- **Budget**: 3119/3120, paid for by the errors paragraph ("failed reads, writes and asks itself; one the app
+  swallows never arrives") and its "Read it, fix the cause, check, publish." line; `Exit 1:`. No taught name lost.
+- **Tests** (red first): `AppsSkillTests.WhereAPagesScheduleOrWatchAnswers_IsTheShippedDefaultDelivery` (the sentence,
+  held to the shipped `delivery.json` default being `signalr`) and `AChecksWrites_AreTaughtToLeaveTheHouseholdAsItWas`;
+  snapshot `Tests/Snapshots/skill.apps.md` regenerated. The skill eval was not rerun for the new wording.
