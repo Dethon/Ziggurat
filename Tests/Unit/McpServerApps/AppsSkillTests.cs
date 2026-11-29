@@ -255,12 +255,24 @@ public class AppsSkillTests
     [Theory]
     [InlineData("/schedules/", "/schedules/jonas/morning-news", "/schedules/jonas/morning-news/schedule.json")]
     [InlineData("/watchers/", "/watchers/low-glucose", "/watchers/low-glucose/watch.json")]
-    public void ThePatternItTeachesForASchedulesOrWatchesMount_CoversAnEntryAndItsFile(string mount, string entry, string file)
+    public async Task ThePatternItTeachesForASchedulesOrWatchesMount_CoversAnEntryAndItsFile(string mount, string entry, string file)
     {
         var pattern = TaughtPatterns(Section("Writing the household")).Single(p => p.StartsWith(mount, StringComparison.Ordinal));
 
-        AppWrite.Covers(pattern, entry).ShouldBeTrue();
-        AppWrite.Covers(pattern, file).ShouldBeTrue();
+        (await RemovalRefusalAsync(pattern, entry)).ShouldNotContain("outside what this app writes");
+        (await RemovalRefusalAsync(pattern, file)).ShouldNotContain("outside what this app writes");
+        (await RemovalRefusalAsync(pattern, "/notes/elsewhere.md")).ShouldContain("outside what this app writes");
+    }
+
+    // What a page granted the one pattern is answered removing a path, over a registry with nothing mounted: past
+    // the pattern it is the mount's absence, short of it the pattern's refusal.
+    private static async Task<string> RemovalRefusalAsync(string pattern, string path)
+    {
+        var call = new VfsCall("", Unit.Domain.Tools.FileSystem.Bridge.BridgeFixtures.Registry(),
+            Unit.Domain.Tools.FileSystem.Bridge.BridgeFixtures.Everything, null, [], null, 1024);
+        var answer = await new AppWrite(call, [pattern], []).RunAsync(AppCalls.Operations.Remove,
+            new System.Text.Json.Nodes.JsonObject { [AppCalls.Arguments.Path] = path }, CancellationToken.None);
+        return answer.ShouldBeOfType<AppCallAnswer.Json>().Node.ToJsonString();
     }
 
     // `apps.create(filePath, content, {overwrite})`: the names the library takes in its order, an option one the

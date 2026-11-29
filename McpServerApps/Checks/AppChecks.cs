@@ -473,7 +473,7 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
     // unsaid); 400 to 499 with the tools' envelope a write refused, its code and message as the taxonomy reads
     // them (the rate's 429 too); anything else null. What it wrote is what the page asked: its paths, and a
     // run's words, never a file's content or an edit's text.
-    internal static AppWriteEntry? ReadWrite(string operation, int status, string? asked, string? answer)
+    private static AppWriteEntry? ReadWrite(string operation, int status, string? asked, string? answer)
     {
         var body = Parsed(answer);
         var refused = status is >= 400 and < 500 ? Envelope(body) : null;
@@ -557,7 +557,7 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
         await AnswerAsync(response) is { } answer ? ReadAskWrites(response.Status, response.Request.PostData, answer) : null;
 
     // The answer's mockedWrites (AppAsks.MockedWritesField), which this server wrote itself (AppAsks.WithMockedWrites).
-    internal static CheckAskWrites? ReadAskWrites(int status, string? asked, string answer)
+    private static CheckAskWrites? ReadAskWrites(int status, string? asked, string answer)
     {
         try
         {

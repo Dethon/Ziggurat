@@ -430,7 +430,8 @@ public sealed class AppChecksTests(PlaywrightBrowserServer browserServer) : ICla
                         await SendAsync(ReplyContentType.Text, "Done.");
                         break;
                     case "Clear the list":
-                        await SendAsync(ReplyContentType.Data, """[{"operation":"remove","path":"/notes/lists/todo.md","mocked":true}]""");
+                        await SendAsync(ReplyContentType.Data, """[{"operation":"remove","path":"/notes/lists/todo.md","mocked":true},"""
+                            + """{"operation":"copy","path":"/notes/lists/todo.md","destination":"/notes/lists/done.md","mocked":true}]""");
                         await SendAsync(ReplyContentType.Error, "Provider returned 502");
                         break;
                     default:
@@ -473,13 +474,14 @@ public sealed class AppChecksTests(PlaywrightBrowserServer browserServer) : ICla
             + """{"operation":"create","path":"/timers/pasta/timer.json","mocked":true},"""
             + """{"operation":"run","path":"/ha/light.kitchen/turn_on","args":["brightness=50"],"exitCode":0,"mocked":true},"""
             + """{"operation":"run","path":"/ha/light.kitchen/explode","args":[],"exitCode":127,"mocked":true}]},"""
-            + """{"status":422,"text":"Clear the list","writes":[{"operation":"remove","path":"/notes/lists/todo.md","mocked":true}]}]""",
+            + """{"status":422,"text":"Clear the list","writes":[{"operation":"remove","path":"/notes/lists/todo.md","mocked":true},"""
+            + """{"operation":"copy","path":"/notes/lists/todo.md","destination":"/notes/lists/done.md","mocked":true}]}]""",
             viewport.ToJsonString());
         // The page's own writes are the page's: an ask's are not among them.
         viewport["writes"]!.AsArray().ShouldBeEmpty();
         viewport["failedAsks"]!.AsArray().ShouldHaveSingleItem();
         var stdout = ran["stdout"]!.GetValue<string>();
-        stdout.ShouldContain("4 mocked by asks", Case.Sensitive, stdout);
+        stdout.ShouldContain("5 mocked by asks", Case.Sensitive, stdout);
         stdout.ShouldContain("mocked write: create /timers/pasta/timer.json (by the ask: Start the pasta timer and light the kitchen)",
             Case.Sensitive, stdout);
         stdout.ShouldContain("mocked write: run /ha/light.kitchen/turn_on brightness=50 (by the ask: Start the pasta timer and light the kitchen)",
@@ -487,6 +489,96 @@ public sealed class AppChecksTests(PlaywrightBrowserServer browserServer) : ICla
         stdout.ShouldContain("mocked write: run /ha/light.kitchen/explode (exit 127) (by the ask: Start the pasta timer and light the kitchen)",
             Case.Sensitive, stdout);
         stdout.ShouldContain("mocked write: remove /notes/lists/todo.md (by the ask: Clear the list)", Case.Sensitive, stdout);
+        stdout.ShouldContain("mocked write: copy /notes/lists/todo.md /notes/lists/done.md (by the ask: Clear the list)", Case.Sensitive, stdout);
+    }
+
+    // What a check makes of each answer a page's write got: a write made nowhere is listed mocked (a run with its
+    // words and how it ended, a move with both ends, a create with its path and never its content), one whose
+    // answer does not say so is listed unmocked, one refused with the tools' envelope with its code and message;
+    // nobody answering (the agent failing, so the 503 envelope) or a 422 that is no envelope stays a failed
+    // request. The library keeps the same entries on apps.writes, in the same shape and order, but the one whose
+    // answer was no JSON, which it never read.
+    [Fact]
+    public async Task EachAnswerAPagesWriteGets_IsListedAsTheWriteItWas_OrAFailedRequest()
+    {
+        await using var agent = await StubAgent.StartAsync((_, arguments) =>
+        {
+            var path = arguments["filePath"] ?? arguments["path"] ?? arguments["sourcePath"];
+            var name = Path.GetFileNameWithoutExtension(path!.GetValue<string>());
+            return name switch
+            {
+                "turn_on" => Results.Text("""{"stdout":"","stderr":"","exitCode":0,"mocked":true}""", "application/json"),
+                "explode" => Results.Text("""{"stdout":"","stderr":"command not found: explode","exitCode":127,"mocked":true}""", "application/json"),
+                "a" or "secret" => Results.Text("""{"status":"ok","mocked":true}""", "application/json"),
+                "plain" => Results.Text("""{"status":"success"}""", "application/json"),
+                "yes" => Results.Text("""{"mocked":"yes"}""", "application/json"),
+                "array" => Results.Text("[]", "application/json"),
+                "string" => Results.Text("\"mocked\"", "application/json"),
+                "text" => Results.Text("not json", "text/plain"),
+                "refused" => Results.Text("""{"ok":false,"errorCode":"not_found","message":"No.","retryable":false}""", "application/json",
+                    statusCode: StatusCodes.Status422UnprocessableEntity),
+                "okay" => Results.Text("""{"ok":true}""", "application/json", statusCode: StatusCodes.Status422UnprocessableEntity),
+                "seven" => Results.Text("""{"ok":false,"errorCode":7,"message":"x"}""", "application/json",
+                    statusCode: StatusCodes.Status422UnprocessableEntity),
+                "list" => Results.Text("[]", "application/json", statusCode: StatusCodes.Status422UnprocessableEntity),
+                _ => Results.StatusCode(StatusCodes.Status500InternalServerError)
+            };
+        });
+        await using var server = await StartAsync(s => s with { AgentUrl = agent.Address });
+        await server.AppAsync(AppsServer.Her, "answers");
+        await server.CreateAsync(AppsServer.Her, "/answers/index.html",
+            """<!doctype html><html lang="en"><head><title>Answers</title><script type="module" src="/main.js"></script></head><body><p>Answers</p></body></html>""");
+        await server.CreateAsync(AppsServer.Her, "/answers/main.js",
+            """
+            const writes = [
+              () => apps.run('/ha/light.kitchen/turn_on', ['brightness=50', 'two words']),
+              () => apps.run('/ha/lock.front/explode'),
+              () => apps.move('/notes/a.md', '/notes/b.md'),
+              () => apps.create('/notes/secret.md', 'secret'),
+              ...['plain', 'yes', 'array', 'string', 'text'].map(name => () => apps.remove(`/notes/${name}.md`)),
+              () => apps.edit('/notes/refused.md', [{ oldString: 'a', newString: 'b' }]),
+              ...['down', 'okay', 'seven', 'list'].map(name => () => apps.create(`/notes/${name}.md`, 'x'))
+            ];
+            globalThis.written = (async () => {
+              for (const write of writes) {
+                try {
+                  await write();
+                } catch {
+                }
+              }
+            })();
+            """);
+        await server.CreateAsync(AppsServer.Her, "/answers/checks/writes.js",
+            """
+            await globalThis.written;
+            return JSON.stringify(apps.writes);
+            """);
+
+        var ran = await server.ExecAsync(AppsServer.Her, "/answers", "./check --viewport 800x600");
+
+        ran["exitCode"]!.GetValue<int>().ShouldBe(0, ran.ToJsonString());
+        var viewport = (await ReportAsync(server, "answers"))["viewports"]!.AsArray().Single()!;
+        string[] listed =
+        [
+            """{"operation":"run","path":"/ha/light.kitchen/turn_on","args":["brightness=50","two words"],"exitCode":0,"mocked":true}""",
+            """{"operation":"run","path":"/ha/lock.front/explode","args":[],"exitCode":127,"mocked":true}""",
+            """{"operation":"move","path":"/notes/a.md","destination":"/notes/b.md","mocked":true}""",
+            """{"operation":"create","path":"/notes/secret.md","mocked":true}""",
+            """{"operation":"remove","path":"/notes/plain.md"}""",
+            """{"operation":"remove","path":"/notes/yes.md"}""",
+            """{"operation":"remove","path":"/notes/array.md"}""",
+            """{"operation":"remove","path":"/notes/string.md"}""",
+            """{"operation":"remove","path":"/notes/text.md"}""",
+            """{"operation":"edit","path":"/notes/refused.md","errorCode":"not_found","message":"No."}"""
+        ];
+        viewport["writes"]!.AsArray().Select(w => w!.ToJsonString()).ShouldBe(listed, viewport.ToJsonString());
+        viewport["failedRequests"]!.AsArray().Select(r => (r!["url"]!.GetValue<string>(), r["status"]!.GetValue<int>()))
+            .ShouldBe([.. new[] { 503, 422, 422, 422 }.Select(status => (viewport["failedRequests"]![0]!["url"]!.GetValue<string>(), status))],
+                viewport.ToJsonString());
+        viewport["failedRequests"]![0]!["url"]!.GetValue<string>().ShouldEndWith($"{AppCalls.OriginPath}/{AppCalls.Operations.Create}");
+        var kept = viewport["assertions"]!.AsArray().Single()!["message"]!.GetValue<string>();
+        kept.ShouldBe($"[{string.Join(',', listed.Where(write => !write.Contains("/notes/text.md")))}]", viewport.ToJsonString());
+        ran["stdout"]!.GetValue<string>().ShouldContain("mocked write: run /ha/light.kitchen/turn_on brightness=50 'two words'");
     }
 
     // A check's page writes nothing, and the agent sees what each press would have written: the action the page
@@ -1014,14 +1106,18 @@ public sealed class AppChecksTests(PlaywrightBrowserServer browserServer) : ICla
 
         public string Address { get; }
 
-        public static async Task<StubAgent> StartAsync(Func<IResult> answer)
+        public static Task<StubAgent> StartAsync(Func<IResult> answer) => StartAsync((_, _) => answer());
+
+        // Answering each call by its operation and arguments.
+        public static async Task<StubAgent> StartAsync(Func<string, JsonObject, IResult> answer)
         {
             var (port, app) = await TestPort.StartWebAsync(port =>
             {
                 var builder = WebApplication.CreateBuilder();
                 builder.WebHost.UseKestrel(options => options.Listen(System.Net.IPAddress.Loopback, port));
                 var built = builder.Build();
-                built.MapPost($"{AppCalls.AgentPath}/{{operation}}", answer);
+                built.MapPost($"{AppCalls.AgentPath}/{{operation}}", async (string operation, HttpRequest request) =>
+                    answer(operation, (await request.ReadFromJsonAsync<AppCallRequest>())!.Arguments));
                 return built;
             });
             return new StubAgent(app, port);

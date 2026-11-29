@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Domain.Apps;
 using Domain.DTOs.WebChat;
+using Domain.Tools;
 using Domain.Tools.FileSystem;
 
 namespace McpServerApps.Serving;
@@ -316,6 +317,11 @@ public static partial class AppOriginFiles
           const inCheck = {{(inCheck ? "true" : "false")}};
           const written = [];
           const words = args => Array.isArray(args) && args.every(word => typeof word === 'string') ? Object.freeze([...args]) : undefined;
+          // A refusal's code and message as the check's report reads them (ToolErrorResult.FromEnvelope): either absent
+          // or a string, else no envelope.
+          const refusalOf = answer => answer?.ok === false && [answer.errorCode, answer.message].every(field => field == null || typeof field === 'string')
+            ? { errorCode: answer.errorCode ?? '{{ToolError.Codes.InternalError}}', message: answer.message ?? '' }
+            : undefined;
           const keep = (operation, args, answer) => {
             if (!inCheck || !isWrite(operation)) {
               return;
@@ -331,7 +337,7 @@ public static partial class AppOriginFiles
               ...(said ? { args: said } : {}),
               ...(run && typeof answer?.exitCode === 'number' ? { exitCode: answer.exitCode } : {}),
               ...(answer?.ok === false
-                ? { errorCode: answer.errorCode, message: answer.message }
+                ? refusalOf(answer)
                 : answer?.{{WriteMock.MockedField}} === true ? { {{WriteMock.MockedField}}: true } : {})
             }));
           };
@@ -345,7 +351,7 @@ public static partial class AppOriginFiles
               return response;
             }
             const envelope = await response.json().catch(() => null);
-            if (envelope?.ok === false && response.status < 500) {
+            if (refusalOf(envelope) && response.status < 500) {
               keep(operation, args, envelope);
             }
             throw refused(operation, path, envelope?.ok === false ? envelope : unanswered(response.status), destinationOf(operation, args));

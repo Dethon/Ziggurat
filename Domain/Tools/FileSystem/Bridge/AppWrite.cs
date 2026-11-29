@@ -152,7 +152,7 @@ public sealed class AppWrite(VfsCall call, IReadOnlyList<string> writes, IReadOn
                 + "the app as a space, a pattern beyond what an owner approved, as written, waits on an owner approving it on the "
                 + "spaces page.");
 
-    internal static bool Covers(string pattern, string path) =>
+    private static bool Covers(string pattern, string path) =>
         pattern.IndexOf('/', 1) < 0
             ? path.StartsWith(pattern + "/", StringComparison.Ordinal)
             : GlobRegex.CompileMatcher(pattern, ignoreCase: false)(path);
