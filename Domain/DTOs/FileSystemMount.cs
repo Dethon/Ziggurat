@@ -37,4 +37,9 @@ public record FileSystemMount(string Name, string MountPoint, string Description
     // How the mount's edit lays edits over a file (TextEditMatching): the disk's unless the mount published
     // otherwise, which a server from before the claim never did.
     public TextEditMatching EditMatching { get; init; } = TextEditMatching.Unique;
+
+    // Whether a streamed byte write (fs_blob_write, transfer machinery no capability names) reaches this mount: a
+    // cross-mount copy or move onto one that takes none is refused. A mount that published no operations (an older
+    // server) is taken to, as its proxy tries the write.
+    public bool TakesBytes { get; init; } = true;
 }

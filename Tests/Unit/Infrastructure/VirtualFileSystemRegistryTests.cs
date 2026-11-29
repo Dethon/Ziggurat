@@ -253,6 +253,19 @@ public class VirtualFileSystemRegistryTests
             .Members.Select(m => m.Name).ShouldBe(["ha-watches", "sugary-watches"]);
     }
 
+    // A union takes bytes only where every member does: which member a write reaches is its content's, so a judge
+    // of a transfer onto the union refuses rather than claim what one member would not take.
+    [Theory]
+    [InlineData(true, true, true)]
+    [InlineData(true, false, false)]
+    public void TryMount_AUnion_TakesBytesWhereEveryMemberDoes(bool home, bool sugary, bool expected)
+    {
+        _registry.TryMount(Watches("ha-watches", _homeUnion) with { TakesBytes = home }, CreateMockBackend("ha-watches"));
+        _registry.TryMount(Watches("sugary-watches", _sugaryUnion) with { TakesBytes = sugary }, CreateMockBackend("sugary-watches"));
+
+        _registry.GetMounts().ShouldHaveSingleItem().TakesBytes.ShouldBe(expected);
+    }
+
     // A household with Sugary off is not dialled Sugary's server, so the home's watches are the only
     // member that arrives: /watchers is theirs alone, and every watch goes to them.
     [Fact]

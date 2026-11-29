@@ -205,13 +205,13 @@ internal class McpFileSystemBackend(
     // a rendered mount an EIO instead of the text the mount renders.
     public IAsyncEnumerable<ReadOnlyMemory<byte>> ReadChunksAsync(string path, CancellationToken ct) =>
         Lacks(FileSystemBackendBase.BlobReadOperation)
-            ? throw new NotSupportedException($"The {filesystemName} filesystem does not support '{FileSystemBackendBase.BlobReadOperation}'.")
+            ? throw new NotSupportedException(FileSystemBackendBase.UnsupportedMessage(filesystemName, FileSystemBackendBase.BlobReadOperation))
             : ReadChunksOverTheWireAsync(path, ct);
 
     public Task<long> WriteChunksAsync(string path, IAsyncEnumerable<ReadOnlyMemory<byte>> chunks,
         bool overwrite, bool createDirectories, CancellationToken ct) =>
         Lacks(FileSystemBackendBase.BlobWriteOperation)
-            ? throw new NotSupportedException($"The {filesystemName} filesystem does not support '{FileSystemBackendBase.BlobWriteOperation}'.")
+            ? throw new NotSupportedException(FileSystemBackendBase.UnsupportedMessage(filesystemName, FileSystemBackendBase.BlobWriteOperation))
             : WriteChunksOverTheWireAsync(path, chunks, overwrite, createDirectories, ct);
 
     private bool Lacks(string operation) =>

@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json.Nodes;
 using Domain.Apps;
+using Domain.Contracts;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
 using Domain.Security;
@@ -529,6 +530,31 @@ public sealed class AppWritesApiTests
         (await File.ReadAllTextAsync(Path.Combine(notes.Directory, "a.md"))).ShouldBe("milk\n");
         System.IO.Directory.GetFileSystemEntries(docs.Directory).ShouldBe([Path.Combine(docs.Directory, "a.md")]);
         (await File.ReadAllTextAsync(Path.Combine(docs.Directory, "a.md"))).ShouldBe("old\n");
+    }
+
+    // A check's move across two mounts onto one that takes no bytes (publishes no fs_blob_write) is refused as the
+    // real transfer refuses it, a file's move whole and a directory's entry by entry; neither mount changes.
+    [Theory]
+    [InlineData("/notes/a.md")]
+    [InlineData("/notes/lists")]
+    public async Task ACheckMoveOntoAMountTakingNoBytes_IsAnsweredAsTheRealTransferIs(string source)
+    {
+        await using var notes = await TextFileServer.StartAsync("notes",
+            new Dictionary<string, string> { ["a.md"] = "milk\n", ["lists/b.md"] = "eggs\n" });
+        await using var ha = await HomeActionsServer.StartAsync();
+        await using var agent = await AgentOverAsync(Jonas(notes.Endpoint, ha.Endpoint));
+        var app = _lightsApp with { Writes = ["/notes", "/ha"] };
+        var move = new JsonObject { ["sourcePath"] = source, ["destinationPath"] = "/ha/b" };
+
+        using var realSent = await WriteAsync(agent, AppCalls.Operations.Move, app, move.DeepClone().AsObject(), byCheck: false);
+        using var mockedSent = await WriteAsync(agent, AppCalls.Operations.Move, app, move.DeepClone().AsObject(), byCheck: true);
+        var real = await realSent.Content.ReadAsStringAsync();
+
+        real.ShouldContain($"does not support '{FileSystemBackendBase.BlobWriteOperation}'");
+        mockedSent.StatusCode.ShouldBe(realSent.StatusCode);
+        (await mockedSent.Content.ReadAsStringAsync()).ShouldBe(real);
+        (await File.ReadAllTextAsync(Path.Combine(notes.Directory, "a.md"))).ShouldBe("milk\n");
+        (await File.ReadAllTextAsync(Path.Combine(notes.Directory, "lists", "b.md"))).ShouldBe("eggs\n");
     }
 
     // What a check's write is gated on is what the real write's own tool is gated on, no more: an agent

@@ -410,6 +410,6 @@ public abstract class FileSystemBackendBase : IFileSystemBackend
 
     private string UnsupportedMessage(string operation) => UnsupportedMessage(FilesystemName, operation);
 
-    private static string UnsupportedMessage(string filesystemName, string operation) =>
+    public static string UnsupportedMessage(string filesystemName, string operation) =>
         $"The {filesystemName} filesystem does not support '{operation}'.";
 }

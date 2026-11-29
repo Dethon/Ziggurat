@@ -66,6 +66,16 @@ public class McpFileSystemMountReadTests
     public void APublishedEditMatching_IsCarriedOnTheMount_AndNoneOrUnknownIsTheDisks(string json, TextEditMatching expected) =>
         McpFileSystemDiscovery.ReadMount(json, None).ShouldNotBeNull().Mount.EditMatching.ShouldBe(expected);
 
+    // Whether a streamed byte write reaches the mount (fs_blob_write, which no capability names) arrives on the
+    // mount from the operations it is mounted with, so a judge of a transfer onto it refuses where its backend would.
+    [Theory]
+    [InlineData("""{"name":"box","mountPoint":"/box","description":"d","operations":["fs_read","fs_blob_write"]}""", true)]
+    [InlineData("""{"name":"box","mountPoint":"/box","description":"d","operations":["fs_read"]}""", false)]
+    [InlineData("""{"name":"box","mountPoint":"/box","description":"d"}""", true)]
+    public void WhetherTheMountTakesBytes_IsCarriedOnTheMount(string json, bool expected) =>
+        McpFileSystemDiscovery.ReadMount(json, new HashSet<string> { "fs_read", "fs_blob_write" })
+            .ShouldNotBeNull().Mount.TakesBytes.ShouldBe(expected);
+
     [Fact]
     public void ABodyWithNoName_IsNoMount()
     {

@@ -134,12 +134,18 @@ internal sealed class MockedBackend(IFileSystemBackend inner, FileSystemMount? m
         ?? await ThereAsync<FsCopyResult>(sourcePath, ct)
         ?? Judged(new FsCopyResult { Status = "ok", Source = sourcePath, Destination = destinationPath, Bytes = 0 });
 
-    // The byte write a cross-mount transfer streams into: nothing there unless it overwrites, and the source's first
-    // chunk asked for, so a source that cannot be read fails here as the real stream would — but never the rest of
-    // it, which would be the whole file to judge a write made nowhere.
+    // The byte write a cross-mount transfer streams into: the mount takes bytes (refused as the mount's own byte write
+    // refuses, for the transfer to answer as it answers that), nothing there unless it overwrites, and the source's
+    // first chunk asked for, so a source that cannot be read fails here as the real stream would — but never the rest
+    // of it, which would be the whole file to judge a write made nowhere.
     public async Task<long> WriteChunksAsync(string path, IAsyncEnumerable<ReadOnlyMemory<byte>> chunks,
         bool overwrite, bool createDirectories, CancellationToken ct)
     {
+        if (mount is { TakesBytes: false })
+        {
+            throw new NotSupportedException(FileSystemBackendBase.UnsupportedMessage(mount.Name, FileSystemBackendBase.BlobWriteOperation));
+        }
+
         if (!(await WhatIsAtAsync(path, ct)).TryGetValue(out var there, out var unreadable))
         {
             throw new FileSystemOperationException(unreadable);
