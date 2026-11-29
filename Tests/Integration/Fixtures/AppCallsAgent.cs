@@ -33,7 +33,7 @@ namespace Tests.Integration.Fixtures;
 
 // The agent's app read route, hosted alone on a port of its own as the agent maps it, over households
 // a test writes and servers it starts in process: what the apps server forwards a built app's reads to.
-public sealed class AppReadsAgent : IAsyncDisposable
+public sealed class AppCallsAgent : IAsyncDisposable
 {
     // Where the deployment runs the apps server, whose credential (the suite's) is the one a read must
     // present.
@@ -42,7 +42,7 @@ public sealed class AppReadsAgent : IAsyncDisposable
     private readonly WebApplication _app;
     private readonly HttpClient _client = new();
 
-    private AppReadsAgent(WebApplication app, int port, AgentHouseholds households)
+    private AppCallsAgent(WebApplication app, int port, AgentHouseholds households)
     {
         _app = app;
         Address = $"http://localhost:{port}";
@@ -55,7 +55,7 @@ public sealed class AppReadsAgent : IAsyncDisposable
 
     public ReadRegistryCache Registries => _app.Services.GetRequiredService<ReadRegistryCache>();
 
-    public static async Task<AppReadsAgent> StartAsync(
+    public static async Task<AppCallsAgent> StartAsync(
         AgentHouseholds households,
         SharedServers? shared = null,
         IReadOnlyDictionary<string, string>? online = null,
@@ -77,23 +77,23 @@ public sealed class AppReadsAgent : IAsyncDisposable
                 .AddSingleton(new AgentReadRegistries(
                     definitions, McpTestSecret.Credentials, TimeProvider.System,
                     new InProcessOwnServers(online ?? new Dictionary<string, string>()), McpTestSecret.CallTokens))
-                .AddAppReads(new VfsBridgeSettings { MaxFileBytes = maxFileBytes }, new AppReadSettings());
+                .AddAppCalls(new VfsBridgeSettings { MaxFileBytes = maxFileBytes }, new AppReadSettings());
             var built = builder.Build();
-            built.MapAppReads();
+            built.MapAppCalls();
             return built;
         });
-        return new AppReadsAgent(app, port, households);
+        return new AppCallsAgent(app, port, households);
     }
 
-    // A read as the apps server forwards it: its own credential and the viewer's `apps` assertion, or a
+    // A read or write as the apps server forwards it: its own credential and the viewer's `apps` assertion, or a
     // check's call token in its place.
-    public Task<HttpResponseMessage> ReadAsync(
-        string operation, AppReadScope app, JsonObject arguments, string? assertion,
+    public Task<HttpResponseMessage> CallAsync(
+        string operation, AppCallScope app, JsonObject arguments, string? assertion,
         string? credential = McpTestSecret.Value, IReadOnlyDictionary<string, string>? headers = null, string? callToken = null)
     {
-        var request = new HttpRequestMessage(HttpMethod.Post, Address + AppReads.AgentRoute(operation))
+        var request = new HttpRequestMessage(HttpMethod.Post, Address + AppCalls.AgentRoute(operation))
         {
-            Content = JsonContent.Create(new AppReadRequest { App = app, Arguments = arguments })
+            Content = JsonContent.Create(new AppCallRequest { App = app, Arguments = arguments })
         };
         if (credential is not null)
         {
@@ -107,7 +107,7 @@ public sealed class AppReadsAgent : IAsyncDisposable
 
         if (callToken is not null)
         {
-            request.Headers.Add(AppReads.CheckCallTokenHeader, callToken);
+            request.Headers.Add(AppCalls.CheckCallTokenHeader, callToken);
         }
 
         foreach (var (name, value) in headers ?? new Dictionary<string, string>())
@@ -145,7 +145,7 @@ public sealed class TextFileServer : IAsyncDisposable
     // `shell`: the mount is a shell's own disk, as the sandbox is, which a bridged call never serves.
     public static async Task<TextFileServer> StartAsync(string name, IReadOnlyDictionary<string, string> files, bool shell = false)
     {
-        var directory = Path.Combine(Path.GetTempPath(), "app-reads-tests", Guid.NewGuid().ToString("N"));
+        var directory = Path.Combine(Path.GetTempPath(), "app-calls-tests", Guid.NewGuid().ToString("N"));
         foreach (var (path, content) in files)
         {
             var full = Path.Combine(directory, path);

@@ -123,7 +123,7 @@ public static class InjectorModule
                 .AddSingleton(sp => new DelegationVerifier(
                     sp.GetRequiredService<SigningKeyStore>(), TimeProvider.System, settings.Delivery,
                     settings.Mcp.TokenVerification))
-                // A check's reads (AppReadsApi): the call token this agent signed for the apps server,
+                // A check's reads (AppCallsApi): the call token this agent signed for the apps server,
                 // handed back by it, checked against the same keys and wall clock.
                 .AddSingleton(sp => new CheckCallVerifier(
                     sp.GetRequiredService<SigningKeyStore>(),
@@ -188,8 +188,8 @@ public static class InjectorModule
                     sp.GetService<CallTokens>(),
                     sp.GetService<ILoggerFactory>()))
                 // A built app's reads, through those registries, kept per reader while they are used and at
-                // the exec bridge's per-file ceiling (AppReadsApi).
-                .AddAppReads(settings.VfsBridge, settings.AppReads)
+                // the exec bridge's per-file ceiling (AppCallsApi).
+                .AddAppCalls(settings.VfsBridge, settings.AppCalls)
                 // Shares the chat clients' connection pool, which is the whole point: a
                 // keep-alive against its own pool would warm a connection no turn ever uses.
                 // Registered as a plain IHostedService singleton, not through AddHostedService:

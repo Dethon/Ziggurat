@@ -78,7 +78,7 @@ public record AgentSettings
     public VfsBridgeSettings VfsBridge { get; init; } = new();
 
     // How long a built app's read registry is kept with nobody reading through it.
-    public AppReadSettings AppReads { get; init; } = new();
+    public AppReadSettings AppCalls { get; init; } = new();
 
     // Where a household server's back-calls reach beside the agent: the shared Lemonade.
     public required BackCallSettings BackCalls { get; init; }

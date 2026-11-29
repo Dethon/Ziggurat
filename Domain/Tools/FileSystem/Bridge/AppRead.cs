@@ -16,11 +16,11 @@ namespace Domain.Tools.FileSystem.Bridge;
 // `offline`: the household's own servers the agent names that this build did not reach.
 public sealed class AppRead(VfsCall call, IReadOnlyList<string> reads, IReadOnlyList<string> offline)
 {
-    public async Task<AppReadAnswer> RunAsync(string operation, JsonObject arguments, CancellationToken ct)
+    public async Task<AppCallAnswer> RunAsync(string operation, JsonObject arguments, CancellationToken ct)
     {
-        if (!AppReads.Operations.Reads.Contains(operation))
+        if (!AppCalls.Operations.Reads.Contains(operation))
         {
-            return AppReadAnswer.Refused(AppRefusals.NoOperation(operation));
+            return AppCallAnswer.Refused(AppRefusals.NoOperation(operation));
         }
 
         // Only reading the arguments is the caller's to get wrong, and every way of getting them wrong is an
@@ -32,10 +32,10 @@ public sealed class AppRead(VfsCall call, IReadOnlyList<string> reads, IReadOnly
         }
         catch (ArgumentException ex)
         {
-            return AppReadAnswer.Refused(ToolError.Result(ToolError.CodeFor(ex), ex.Message));
+            return AppCallAnswer.Refused(ToolError.Result(ToolError.CodeFor(ex), ex.Message));
         }
 
-        return Outside(read.Path) is { } refusal ? AppReadAnswer.Refused(refusal) : await read.Run();
+        return Outside(read.Path) is { } refusal ? AppCallAnswer.Refused(refusal) : await read.Run();
     }
 
     // The path an operation reads, by the argument the tool takes it in, and the tool's own call on it.
@@ -43,26 +43,26 @@ public sealed class AppRead(VfsCall call, IReadOnlyList<string> reads, IReadOnly
     {
         switch (operation)
         {
-            case AppReads.Operations.Read:
+            case AppCalls.Operations.Read:
                 {
                     var path = AppArguments.Required(arguments, VfsFileReadTool.FilePathParameter);
                     var (offset, limit) = (AppArguments.Number(arguments, "offset"), AppArguments.Number(arguments, "limit"));
                     return Tool(path, VfsFileReadTool.Name,
                         (registry, caller) => new VfsFileReadTool(registry).RunAsync(path, offset, limit, caller, ct));
                 }
-            case AppReads.Operations.Glob:
+            case AppCalls.Operations.Glob:
                 {
                     var path = AppArguments.Required(arguments, "basePath");
                     var pattern = AppArguments.Required(arguments, "pattern");
                     return Tool(path, VfsGlobFilesTool.Name,
                         (registry, caller) => new VfsGlobFilesTool(registry).RunAsync(path, pattern, caller, ct));
                 }
-            case AppReads.Operations.Info:
+            case AppCalls.Operations.Info:
                 {
                     var path = AppArguments.Required(arguments, "path");
                     return Tool(path, VfsFileInfoTool.Name, (registry, caller) => new VfsFileInfoTool(registry).RunAsync(path, caller, ct));
                 }
-            case AppReads.Operations.Search:
+            case AppCalls.Operations.Search:
                 {
                     // One file where the read names one, as the tool prefers it, else a directory.
                     var query = AppArguments.Required(arguments, "query");
@@ -79,7 +79,7 @@ public sealed class AppRead(VfsCall call, IReadOnlyList<string> reads, IReadOnly
                     return Tool(path, VfsTextSearchTool.Name, (registry, caller) => new VfsTextSearchTool(registry).RunAsync(
                         query, regex, filePath, directoryPath, filePattern, maxResults, contextLines, outputMode, caller, ct));
                 }
-            case AppReads.Operations.Query:
+            case AppCalls.Operations.Query:
                 {
                     var path = AppArguments.Required(arguments, "path");
                     var sql = AppArguments.Required(arguments, "sql");
@@ -94,8 +94,8 @@ public sealed class AppRead(VfsCall call, IReadOnlyList<string> reads, IReadOnly
                     var path = AppArguments.Required(arguments, "path");
                     return new Planned(path, async () => await call.ReadAsync(path, ct) switch
                     {
-                        BridgeAnswer<byte[]>.Ok ok => new AppReadAnswer.Bytes(ok.Value),
-                        BridgeAnswer<byte[]>.Refused { Error: { } error } => AppReadAnswer.Refused(error),
+                        BridgeAnswer<byte[]>.Ok ok => new AppCallAnswer.Bytes(ok.Value),
+                        BridgeAnswer<byte[]>.Refused { Error: { } error } => AppCallAnswer.Refused(error),
                         _ => throw new InvalidOperationException("A refused read carries its envelope.")
                     });
                 }
@@ -103,9 +103,9 @@ public sealed class AppRead(VfsCall call, IReadOnlyList<string> reads, IReadOnly
     }
 
     private Planned Tool(string path, string toolName, Func<IVirtualFileSystemRegistry, AIFunctionArguments, Task<JsonNode>> run) =>
-        new(path, async () => AppReadAnswer.Of(await call.ToolAsync(path, toolName, run)));
+        new(path, async () => AppCallAnswer.Of(await call.ToolAsync(path, toolName, run)));
 
-    private sealed record Planned(string Path, Func<Task<AppReadAnswer>> Run);
+    private sealed record Planned(string Path, Func<Task<AppCallAnswer>> Run);
 
     // The mount a path resolves to, or for a path nothing is mounted at, the mount point it names.
     private ToolErrorResult? Outside(string path)
@@ -121,18 +121,18 @@ public sealed class AppRead(VfsCall call, IReadOnlyList<string> reads, IReadOnly
 }
 
 // What a read answers: the tool's result (a value or its envelope), or a file's bytes.
-public abstract record AppReadAnswer
+public abstract record AppCallAnswer
 {
-    private AppReadAnswer() { }
+    private AppCallAnswer() { }
 
-    public sealed record Json(JsonNode Node) : AppReadAnswer
+    public sealed record Json(JsonNode Node) : AppCallAnswer
     {
         public bool IsRefusal => Node is JsonObject { } result && result["ok"] is JsonValue ok && ok.TryGetValue<bool>(out var value) && !value;
     }
 
-    public sealed record Bytes(byte[] Content) : AppReadAnswer;
+    public sealed record Bytes(byte[] Content) : AppCallAnswer;
 
-    public static AppReadAnswer Of(JsonNode node) => new Json(node);
+    public static AppCallAnswer Of(JsonNode node) => new Json(node);
 
-    public static AppReadAnswer Refused(ToolErrorResult error) => new Json(error.ToNode());
+    public static AppCallAnswer Refused(ToolErrorResult error) => new Json(error.ToNode());
 }

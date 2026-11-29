@@ -4,7 +4,7 @@ using Domain.DTOs;
 
 namespace Domain.Tools.FileSystem.Bridge;
 
-// A built app's arguments, read by the names the tool takes them (a run's by AppReads.RunArguments). One
+// A built app's arguments, read by the names the tool takes them (a run's by AppCalls.RunArguments). One
 // missing or of the wrong type is an ArgumentException, the caller's invalid argument, so AppRead and
 // AppWrite tell it from a fault past the arguments.
 internal static class AppArguments
@@ -57,7 +57,7 @@ internal static class AppRefusals
 {
     public static ToolErrorResult NoOperation(string operation) => ToolError.PermissionDenied(
         $"{operation} is neither a read nor a write a built app makes.",
-        $"Read with one of: {string.Join(", ", AppReads.Operations.Reads)}; write with one of: {string.Join(", ", AppReads.Operations.Writes)}.");
+        $"Read with one of: {string.Join(", ", AppCalls.Operations.Reads)}; write with one of: {string.Join(", ", AppCalls.Operations.Writes)}.");
 
     // A mount the app may use that is not there while a household server is offline is that server's, as
     // likely as not: which mount point a server publishes is known only once it is reached, so the call is

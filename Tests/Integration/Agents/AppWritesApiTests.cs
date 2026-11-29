@@ -16,7 +16,7 @@ namespace Tests.Integration.Agents;
 // a sandbox script: one bare action of the words it was given, never a command line.
 public sealed class AppWritesApiTests
 {
-    private static readonly AppReadScope _lightsApp = new() { Id = "abc123", Agent = "jonas", Writes = ["/ha/light.*/turn_*"] };
+    private static readonly AppCallScope _lightsApp = new() { Id = "abc123", Agent = "jonas", Writes = ["/ha/light.*/turn_*"] };
 
     private static readonly string _her = TestAssertions.Of(SugaryServer.Her, AppChannels.Apps);
 
@@ -28,7 +28,7 @@ public sealed class AppWritesApiTests
         await using var ha = await HomeActionsServer.StartAsync();
         await using var agent = await AgentOverAsync(Jonas(ha.Endpoint));
 
-        var answer = await JsonAsync(agent.ReadAsync(AppReads.Operations.Run, _lightsApp, Run("/ha/light.kitchen/turn_on",
+        var answer = await JsonAsync(agent.CallAsync(AppCalls.Operations.Run, _lightsApp, Run("/ha/light.kitchen/turn_on",
             "brightness=50", "x; rm -rf /"), _her));
 
         answer["stdout"]!.GetValue<string>().ShouldBe("light.kitchen: turn_on\n");
@@ -47,11 +47,11 @@ public sealed class AppWritesApiTests
         await using var agent = await AgentOverAsync(Jonas(ha.Endpoint));
         var app = _lightsApp with { Writes = ["/ha"] };
 
-        (await JsonAsync(agent.ReadAsync(AppReads.Operations.Run, app, Run("/ha/lock.front/unlock"), _her)))
+        (await JsonAsync(agent.CallAsync(AppCalls.Operations.Run, app, Run("/ha/lock.front/unlock"), _her)))
             ["exitCode"]!.GetValue<int>().ShouldBe(0);
-        (await JsonAsync(agent.ReadAsync(AppReads.Operations.Run, app, Run("/ha/turn_off"), _her)))
+        (await JsonAsync(agent.CallAsync(AppCalls.Operations.Run, app, Run("/ha/turn_off"), _her)))
             ["exitCode"]!.GetValue<int>().ShouldBe(0);
-        var unknown = await JsonAsync(agent.ReadAsync(AppReads.Operations.Run, app, Run("/ha/lock.front/explode"), _her));
+        var unknown = await JsonAsync(agent.CallAsync(AppCalls.Operations.Run, app, Run("/ha/lock.front/explode"), _her));
 
         unknown["exitCode"]!.GetValue<int>().ShouldBe(127);
         unknown["stderr"]!.GetValue<string>().ShouldContain("explode");
@@ -68,9 +68,9 @@ public sealed class AppWritesApiTests
         await using var ha = await HomeActionsServer.StartAsync();
         await using var agent = await AgentOverAsync(Jonas(ha.Endpoint));
 
-        await RefusedAsync(agent.ReadAsync(AppReads.Operations.Run, _lightsApp, Run(path), _her),
+        await RefusedAsync(agent.CallAsync(AppCalls.Operations.Run, _lightsApp, Run(path), _her),
             ToolError.Codes.PermissionDenied, "/ha/light.*/turn_*");
-        await RefusedAsync(agent.ReadAsync(AppReads.Operations.Run, _lightsApp with { Writes = [] }, Run("/ha/light.kitchen/turn_on"), _her),
+        await RefusedAsync(agent.CallAsync(AppCalls.Operations.Run, _lightsApp with { Writes = [] }, Run("/ha/light.kitchen/turn_on"), _her),
             ToolError.Codes.PermissionDenied, "no writes");
         ha.Ran.ShouldBeEmpty();
     }
@@ -88,8 +88,8 @@ public sealed class AppWritesApiTests
             Jonas(ha.Endpoint) with { Id = "nabu", Name = "Nabu", EnabledFeatures = ["filesystem.glob"] });
         var run = Run("/ha/light.kitchen/turn_on");
 
-        await RefusedAsync(WriteAsync(agent, AppReads.Operations.Run, _lightsApp, run, byCheck), ToolError.Codes.PermissionDenied, "exec");
-        await RefusedAsync(WriteAsync(agent, AppReads.Operations.Run, _lightsApp with { Agent = "nabu" }, run, byCheck),
+        await RefusedAsync(WriteAsync(agent, AppCalls.Operations.Run, _lightsApp, run, byCheck), ToolError.Codes.PermissionDenied, "exec");
+        await RefusedAsync(WriteAsync(agent, AppCalls.Operations.Run, _lightsApp with { Agent = "nabu" }, run, byCheck),
             ToolError.Codes.PermissionDenied, "exec");
         ha.Ran.ShouldBeEmpty();
     }
@@ -120,7 +120,7 @@ public sealed class AppWritesApiTests
         await using var ha = await HomeActionsServer.StartAsync();
         await using var agent = await AgentOverAsync(Jonas(ha.Endpoint));
 
-        var refused = await RefusedAsync(agent.ReadAsync(AppReads.Operations.Run, _lightsApp with { Writes = ["/ha/**"] },
+        var refused = await RefusedAsync(agent.CallAsync(AppCalls.Operations.Run, _lightsApp with { Writes = ["/ha/**"] },
             JsonNode.Parse(arguments)!.AsObject(), _her), ToolError.Codes.InvalidArgument, named);
 
         refused["retryable"]!.GetValue<bool>().ShouldBeFalse();
@@ -136,14 +136,14 @@ public sealed class AppWritesApiTests
         var households = new AgentHouseholds();
         households.Add(SugaryServer.Her.TenantId, [Jonas("kit-home")], null, ownServers: ["kit-home"]);
         var online = new Dictionary<string, string>();
-        await using var agent = await AppReadsAgent.StartAsync(households, online: online);
+        await using var agent = await AppCallsAgent.StartAsync(households, online: online);
 
-        var refused = await RefusedAsync(agent.ReadAsync(AppReads.Operations.Run, _lightsApp, Run("/ha/light.kitchen/turn_on"), _her),
+        var refused = await RefusedAsync(agent.CallAsync(AppCalls.Operations.Run, _lightsApp, Run("/ha/light.kitchen/turn_on"), _her),
             ToolError.Codes.TransientDependency, "kit-home");
         refused["retryable"]!.GetValue<bool>().ShouldBeTrue();
 
         online["kit-home"] = ha.Endpoint;
-        (await JsonAsync(agent.ReadAsync(AppReads.Operations.Run, _lightsApp, Run("/ha/light.kitchen/turn_on"), _her)))
+        (await JsonAsync(agent.CallAsync(AppCalls.Operations.Run, _lightsApp, Run("/ha/light.kitchen/turn_on"), _her)))
             ["exitCode"]!.GetValue<int>().ShouldBe(0);
     }
 
@@ -155,17 +155,17 @@ public sealed class AppWritesApiTests
         await using var ha = await HomeActionsServer.StartAsync();
         var households = new AgentHouseholds();
         households.Add(SugaryServer.Her.TenantId, Jonas(ha.Endpoint));
-        await using var agent = await AppReadsAgent.StartAsync(households);
+        await using var agent = await AppCallsAgent.StartAsync(households);
         var run = Run("/ha/light.kitchen/turn_on");
 
         households.Change(SugaryServer.Her.TenantId, h => h with { Suspended = true });
-        await RefusedAsync(agent.ReadAsync(AppReads.Operations.Run, _lightsApp, run, _her), ToolError.Codes.PermissionDenied, "suspended");
+        await RefusedAsync(agent.CallAsync(AppCalls.Operations.Run, _lightsApp, run, _her), ToolError.Codes.PermissionDenied, "suspended");
 
         households.Change(SugaryServer.Her.TenantId, h => h with { Suspended = false, DisabledPeople = [SugaryServer.Her.UserId] });
-        await RefusedAsync(agent.ReadAsync(AppReads.Operations.Run, _lightsApp, run, _her), ToolError.Codes.PermissionDenied, "disabled");
+        await RefusedAsync(agent.CallAsync(AppCalls.Operations.Run, _lightsApp, run, _her), ToolError.Codes.PermissionDenied, "disabled");
 
         households.Unreadable = true;
-        await RefusedAsync(agent.ReadAsync(AppReads.Operations.Run, _lightsApp, run, _her),
+        await RefusedAsync(agent.CallAsync(AppCalls.Operations.Run, _lightsApp, run, _her),
             ToolError.Codes.TransientDependency, "could not be read");
         ha.Ran.ShouldBeEmpty();
     }
@@ -179,7 +179,7 @@ public sealed class AppWritesApiTests
         await using var ha = await HomeActionsServer.StartAsync();
         await using var agent = await AgentOverAsync(Jonas(ha.Endpoint));
 
-        var ran = await MockedAsync(agent.ReadAsync(AppReads.Operations.Run, _lightsApp, Run("/ha/light.kitchen/turn_on", "brightness=50"),
+        var ran = await MockedAsync(agent.CallAsync(AppCalls.Operations.Run, _lightsApp, Run("/ha/light.kitchen/turn_on", "brightness=50"),
             assertion: null, callToken: TestCheckCalls.Of(SugaryServer.Her)));
 
         ran["stdout"]!.GetValue<string>().ShouldBe("");
@@ -197,7 +197,7 @@ public sealed class AppWritesApiTests
         await using var ha = await HomeActionsServer.StartAsync();
         await using var agent = await AgentOverAsync(Jonas(ha.Endpoint));
 
-        var ran = await MockedAsync(agent.ReadAsync(AppReads.Operations.Run, _lightsApp,
+        var ran = await MockedAsync(agent.CallAsync(AppCalls.Operations.Run, _lightsApp,
             Run("/ha/light.kitchen/turn_on", "x; rm -rf /", """{"brightness":50}""", "", "it's", "two\nlines"),
             assertion: null, callToken: TestCheckCalls.Of(SugaryServer.Her)));
 
@@ -217,16 +217,16 @@ public sealed class AppWritesApiTests
         var app = _lightsApp with { Writes = ["/notes"] };
         var check = TestCheckCalls.Of(SugaryServer.Her);
 
-        var created = await MockedAsync(agent.ReadAsync(AppReads.Operations.Create, app,
+        var created = await MockedAsync(agent.CallAsync(AppCalls.Operations.Create, app,
             new JsonObject { ["filePath"] = "/notes/b.md", ["content"] = "one\ntwo" }, assertion: null, callToken: check));
-        var edited = await MockedAsync(agent.ReadAsync(AppReads.Operations.Edit, app, new JsonObject
+        var edited = await MockedAsync(agent.CallAsync(AppCalls.Operations.Edit, app, new JsonObject
         {
             ["filePath"] = "/notes/a.md",
             ["edits"] = new JsonArray(new JsonObject { ["oldString"] = "milk\neggs", ["newString"] = "bread" })
         }, assertion: null, callToken: check));
-        var removed = await MockedAsync(agent.ReadAsync(AppReads.Operations.Remove, app,
+        var removed = await MockedAsync(agent.CallAsync(AppCalls.Operations.Remove, app,
             new JsonObject { ["path"] = "/notes/a.md" }, assertion: null, callToken: check));
-        var moved = await MockedAsync(agent.ReadAsync(AppReads.Operations.Move, app,
+        var moved = await MockedAsync(agent.CallAsync(AppCalls.Operations.Move, app,
             new JsonObject { ["sourcePath"] = "/notes/a.md", ["destinationPath"] = "/notes/c.md" }, assertion: null, callToken: check));
 
         created["status"]!.GetValue<string>().ShouldBe("created");
@@ -256,12 +256,12 @@ public sealed class AppWritesApiTests
         var app = _lightsApp with { Writes = ["/notes/lists/**"] };
         string OnDisk(string path) => Path.Combine(notes.Directory, path);
 
-        var created = await JsonAsync(agent.ReadAsync(AppReads.Operations.Create, app,
+        var created = await JsonAsync(agent.CallAsync(AppCalls.Operations.Create, app,
             new JsonObject { ["filePath"] = "/notes/lists/todo.md", ["content"] = "eggs\n" }, _her));
         created["filePath"]!.GetValue<string>().ShouldBe("/notes/lists/todo.md");
         (await File.ReadAllTextAsync(OnDisk("lists/todo.md"))).ShouldBe("eggs\n");
 
-        var edited = await JsonAsync(agent.ReadAsync(AppReads.Operations.Edit, app, new JsonObject
+        var edited = await JsonAsync(agent.CallAsync(AppCalls.Operations.Edit, app, new JsonObject
         {
             ["filePath"] = "/notes/lists/todo.md",
             ["edits"] = new JsonArray(new JsonObject { ["oldString"] = "eggs", ["newString"] = "eggs\nbread" })
@@ -270,13 +270,13 @@ public sealed class AppWritesApiTests
         edited["totalOccurrencesReplaced"]!.GetValue<int>().ShouldBe(1);
         (await File.ReadAllTextAsync(OnDisk("lists/todo.md"))).ShouldBe("eggs\nbread\n");
 
-        var moved = await JsonAsync(agent.ReadAsync(AppReads.Operations.Move, app,
+        var moved = await JsonAsync(agent.CallAsync(AppCalls.Operations.Move, app,
             new JsonObject { ["sourcePath"] = "/notes/lists/todo.md", ["destinationPath"] = "/notes/lists/done/todo.md" }, _her));
         moved["destination"]!.GetValue<string>().ShouldBe("/notes/lists/done/todo.md");
         File.Exists(OnDisk("lists/todo.md")).ShouldBeFalse();
         (await File.ReadAllTextAsync(OnDisk("lists/done/todo.md"))).ShouldBe("eggs\nbread\n");
 
-        var removed = await JsonAsync(agent.ReadAsync(AppReads.Operations.Remove, app,
+        var removed = await JsonAsync(agent.CallAsync(AppCalls.Operations.Remove, app,
             new JsonObject { ["path"] = "/notes/lists/done/todo.md" }, _her));
         removed["originalPath"]!.GetValue<string>().ShouldBe("/notes/lists/done/todo.md");
         File.Exists(OnDisk("lists/done/todo.md")).ShouldBeFalse();
@@ -292,7 +292,7 @@ public sealed class AppWritesApiTests
         var households = new AgentHouseholds();
         await using var timers = await TimersServer.StartAsync(households);
         households.Add(SugaryServer.Her.TenantId, Jonas(timers.Endpoint));
-        await using var agent = await AppReadsAgent.StartAsync(households);
+        await using var agent = await AppCallsAgent.StartAsync(households);
         var kitchen = _lightsApp with { Reads = ["/timers"], Writes = ["/timers"] };
         JsonObject Timer(int seconds, string text) => new()
         {
@@ -303,10 +303,10 @@ public sealed class AppWritesApiTests
         pasta["filePath"] = "/timers/pasta/timer.json";
         var soup = Timer(600, "soup is ready");
         soup["filePath"] = "/timers/soup/timer.json";
-        var created = await JsonAsync(agent.ReadAsync(AppReads.Operations.Create, kitchen, pasta, _her));
-        await JsonAsync(agent.ReadAsync(AppReads.Operations.Create, kitchen, soup, _her));
-        var cancelled = await JsonAsync(agent.ReadAsync(AppReads.Operations.Remove, kitchen, new JsonObject { ["path"] = "/timers/soup" }, _her));
-        var listed = await JsonAsync(agent.ReadAsync(AppReads.Operations.Glob, kitchen,
+        var created = await JsonAsync(agent.CallAsync(AppCalls.Operations.Create, kitchen, pasta, _her));
+        await JsonAsync(agent.CallAsync(AppCalls.Operations.Create, kitchen, soup, _her));
+        var cancelled = await JsonAsync(agent.CallAsync(AppCalls.Operations.Remove, kitchen, new JsonObject { ["path"] = "/timers/soup" }, _her));
+        var listed = await JsonAsync(agent.CallAsync(AppCalls.Operations.Glob, kitchen,
             new JsonObject { ["basePath"] = "/timers", ["pattern"] = "*/" }, _her));
 
         created["filePath"]!.GetValue<string>().ShouldBe("/timers/pasta/timer.json");
@@ -327,7 +327,7 @@ public sealed class AppWritesApiTests
         var households = new AgentHouseholds();
         await using var timers = await TimersServer.StartAsync(households);
         households.Add(SugaryServer.Her.TenantId, Jonas(timers.Endpoint));
-        await using var agent = await AppReadsAgent.StartAsync(households);
+        await using var agent = await AppCallsAgent.StartAsync(households);
         var kitchen = _lightsApp with { Reads = ["/timers"], Writes = ["/timers"] };
         JsonObject Timer(string id, string text) => new()
         {
@@ -335,15 +335,15 @@ public sealed class AppWritesApiTests
             ["content"] = new JsonObject { ["durationSeconds"] = 2, ["text"] = text }.ToJsonString()
         };
 
-        await JsonAsync(WriteAsync(agent, AppReads.Operations.Create, kitchen, Timer("pasta", "pasta is ready"), byCheck: false));
-        await MockedAsync(WriteAsync(agent, AppReads.Operations.Create, kitchen, Timer("soup", "soup is ready"), byCheck: true));
-        await MockedAsync(WriteAsync(agent, AppReads.Operations.Remove, kitchen, new JsonObject { ["path"] = "/timers/pasta" }, byCheck: true));
-        await RefusedAsync(WriteAsync(agent, AppReads.Operations.Edit, kitchen, new JsonObject
+        await JsonAsync(WriteAsync(agent, AppCalls.Operations.Create, kitchen, Timer("pasta", "pasta is ready"), byCheck: false));
+        await MockedAsync(WriteAsync(agent, AppCalls.Operations.Create, kitchen, Timer("soup", "soup is ready"), byCheck: true));
+        await MockedAsync(WriteAsync(agent, AppCalls.Operations.Remove, kitchen, new JsonObject { ["path"] = "/timers/pasta" }, byCheck: true));
+        await RefusedAsync(WriteAsync(agent, AppCalls.Operations.Edit, kitchen, new JsonObject
         {
             ["filePath"] = "/timers/pasta/timer.json",
             ["edits"] = new JsonArray(new JsonObject { ["oldString"] = "pasta", ["newString"] = "rice" })
         }, byCheck: true), ToolError.Codes.UnsupportedOperation, "text_edit");
-        var listed = await JsonAsync(agent.ReadAsync(AppReads.Operations.Glob, kitchen,
+        var listed = await JsonAsync(agent.CallAsync(AppCalls.Operations.Glob, kitchen,
             new JsonObject { ["basePath"] = "/timers", ["pattern"] = "*/" }, _her));
 
         listed["entries"]!.AsArray().Select(e => e!.GetValue<string>()).ShouldBe(["/timers/pasta/"]);
@@ -365,7 +365,7 @@ public sealed class AppWritesApiTests
         });
         await using var agent = await AgentOverAsync(Jonas(notes.Endpoint));
 
-        await RefusedAsync(agent.ReadAsync(AppReads.Operations.Move, _lightsApp with { Writes = ["/notes/lists/*"] },
+        await RefusedAsync(agent.CallAsync(AppCalls.Operations.Move, _lightsApp with { Writes = ["/notes/lists/*"] },
             new JsonObject { ["sourcePath"] = source, ["destinationPath"] = destination }, _her), ToolError.Codes.PermissionDenied, uncovered);
 
         File.Exists(Path.Combine(notes.Directory, source[7..])).ShouldBeTrue();
@@ -382,7 +382,7 @@ public sealed class AppWritesApiTests
         await using var box = await TextFileServer.StartAsync("box", new Dictionary<string, string>(), shell: true);
         await using var agent = await AgentOverAsync(Jonas(notes.Endpoint, box.Endpoint));
 
-        await RefusedAsync(agent.ReadAsync(AppReads.Operations.Move, _lightsApp with { Writes = ["/notes", "/box"] },
+        await RefusedAsync(agent.CallAsync(AppCalls.Operations.Move, _lightsApp with { Writes = ["/notes", "/box"] },
             new JsonObject { ["sourcePath"] = "/notes/a.md", ["destinationPath"] = "/box/a.md" }, _her), ToolError.Codes.NotFound, "/box/a.md");
 
         File.Exists(Path.Combine(notes.Directory, "a.md")).ShouldBeTrue();
@@ -394,28 +394,28 @@ public sealed class AppWritesApiTests
     // slash or names a mount point alone never reaches a pattern, since `**` would cover it.
     public static TheoryData<string, string, string> MalformedWrites => new()
     {
-        { AppReads.Operations.Create, """{"content":"x"}""", "filePath" },
-        { AppReads.Operations.Create, """{"filePath":"/notes/a.md"}""", "content" },
-        { AppReads.Operations.Create, """{"filePath":"/notes/a.md","content":{"durationSeconds":60}}""", "content" },
-        { AppReads.Operations.Create, """{"filePath":"/notes/a.md","content":"x","overwrite":"yes"}""", "overwrite" },
-        { AppReads.Operations.Create, """{"filePath":"/notes/a.md","content":"x","createDirectories":1}""", "createDirectories" },
-        { AppReads.Operations.Create, """{"filePath":"notes/a.md","content":"x"}""", "filePath 'notes/a.md'" },
-        { AppReads.Operations.Create, """{"filePath":"/notes/lists/../a.md","content":"x"}""", ".." },
-        { AppReads.Operations.Create, """{"filePath":"/notes/./a.md","content":"x"}""", "/notes/./a.md" },
-        { AppReads.Operations.Create, """{"filePath":"/notes//a.md","content":"x"}""", "/notes//a.md" },
-        { AppReads.Operations.Edit, """{"filePath":"/notes/a.md"}""", "edits" },
-        { AppReads.Operations.Edit, """{"filePath":"/notes/a.md","edits":"x"}""", "edits" },
-        { AppReads.Operations.Edit, """{"filePath":"/notes/a.md","edits":["x"]}""", "edits" },
-        { AppReads.Operations.Edit, """{"filePath":"/notes/a.md","edits":[{"newString":"y"}]}""", "oldString" },
-        { AppReads.Operations.Edit, """{"filePath":"/notes/a.md","edits":[{"oldString":"x","newString":7}]}""", "newString" },
-        { AppReads.Operations.Edit, """{"filePath":"/notes/a.md","edits":[{"oldString":"x","newString":"y","replaceAll":"all"}]}""", "replaceAll" },
-        { AppReads.Operations.Remove, """{}""", "path" },
-        { AppReads.Operations.Remove, """{"path":"/notes"}""", "path '/notes'" },
-        { AppReads.Operations.Remove, """{"path":"/notes/"}""", "path '/notes/'" },
-        { AppReads.Operations.Move, """{"destinationPath":"/notes/b.md"}""", "sourcePath" },
-        { AppReads.Operations.Move, """{"sourcePath":"/notes/a.md"}""", "destinationPath" },
-        { AppReads.Operations.Move, """{"sourcePath":"/notes/a.md","destinationPath":"/notes/x/../../b.md"}""", "destinationPath" },
-        { AppReads.Operations.Move, """{"sourcePath":"/notes/a.md","destinationPath":"/notes/b.md","overwrite":"no"}""", "overwrite" }
+        { AppCalls.Operations.Create, """{"content":"x"}""", "filePath" },
+        { AppCalls.Operations.Create, """{"filePath":"/notes/a.md"}""", "content" },
+        { AppCalls.Operations.Create, """{"filePath":"/notes/a.md","content":{"durationSeconds":60}}""", "content" },
+        { AppCalls.Operations.Create, """{"filePath":"/notes/a.md","content":"x","overwrite":"yes"}""", "overwrite" },
+        { AppCalls.Operations.Create, """{"filePath":"/notes/a.md","content":"x","createDirectories":1}""", "createDirectories" },
+        { AppCalls.Operations.Create, """{"filePath":"notes/a.md","content":"x"}""", "filePath 'notes/a.md'" },
+        { AppCalls.Operations.Create, """{"filePath":"/notes/lists/../a.md","content":"x"}""", ".." },
+        { AppCalls.Operations.Create, """{"filePath":"/notes/./a.md","content":"x"}""", "/notes/./a.md" },
+        { AppCalls.Operations.Create, """{"filePath":"/notes//a.md","content":"x"}""", "/notes//a.md" },
+        { AppCalls.Operations.Edit, """{"filePath":"/notes/a.md"}""", "edits" },
+        { AppCalls.Operations.Edit, """{"filePath":"/notes/a.md","edits":"x"}""", "edits" },
+        { AppCalls.Operations.Edit, """{"filePath":"/notes/a.md","edits":["x"]}""", "edits" },
+        { AppCalls.Operations.Edit, """{"filePath":"/notes/a.md","edits":[{"newString":"y"}]}""", "oldString" },
+        { AppCalls.Operations.Edit, """{"filePath":"/notes/a.md","edits":[{"oldString":"x","newString":7}]}""", "newString" },
+        { AppCalls.Operations.Edit, """{"filePath":"/notes/a.md","edits":[{"oldString":"x","newString":"y","replaceAll":"all"}]}""", "replaceAll" },
+        { AppCalls.Operations.Remove, """{}""", "path" },
+        { AppCalls.Operations.Remove, """{"path":"/notes"}""", "path '/notes'" },
+        { AppCalls.Operations.Remove, """{"path":"/notes/"}""", "path '/notes/'" },
+        { AppCalls.Operations.Move, """{"destinationPath":"/notes/b.md"}""", "sourcePath" },
+        { AppCalls.Operations.Move, """{"sourcePath":"/notes/a.md"}""", "destinationPath" },
+        { AppCalls.Operations.Move, """{"sourcePath":"/notes/a.md","destinationPath":"/notes/x/../../b.md"}""", "destinationPath" },
+        { AppCalls.Operations.Move, """{"sourcePath":"/notes/a.md","destinationPath":"/notes/b.md","overwrite":"no"}""", "overwrite" }
     };
 
     [Theory]
@@ -426,7 +426,7 @@ public sealed class AppWritesApiTests
         await using var notes = await TextFileServer.StartAsync("notes", new Dictionary<string, string> { ["a.md"] = "x" });
         await using var agent = await AgentOverAsync(Jonas(notes.Endpoint));
 
-        var refused = await RefusedAsync(agent.ReadAsync(operation, _lightsApp with { Writes = ["/notes/**"] },
+        var refused = await RefusedAsync(agent.CallAsync(operation, _lightsApp with { Writes = ["/notes/**"] },
             JsonNode.Parse(arguments)!.AsObject(), _her), ToolError.Codes.InvalidArgument, named);
 
         refused["retryable"]!.GetValue<bool>().ShouldBeFalse();
@@ -449,8 +449,8 @@ public sealed class AppWritesApiTests
         var app = _lightsApp with { Writes = ["/notes"] };
         var create = new JsonObject { ["filePath"] = "/notes/b.md", ["content"] = "y" };
 
-        await RefusedAsync(WriteAsync(agent, AppReads.Operations.Create, app, create, byCheck), ToolError.Codes.PermissionDenied, "text_create");
-        await RefusedAsync(WriteAsync(agent, AppReads.Operations.Remove, app with { Agent = "nabu" },
+        await RefusedAsync(WriteAsync(agent, AppCalls.Operations.Create, app, create, byCheck), ToolError.Codes.PermissionDenied, "text_create");
+        await RefusedAsync(WriteAsync(agent, AppCalls.Operations.Remove, app with { Agent = "nabu" },
             new JsonObject { ["path"] = "/notes/a.md" }, byCheck), ToolError.Codes.PermissionDenied, "remove");
 
         File.Exists(Path.Combine(notes.Directory, "b.md")).ShouldBeFalse();
@@ -463,14 +463,14 @@ public sealed class AppWritesApiTests
     // the viewer's assertion is refused with the same code, and nothing changes either way.
     public static TheoryData<string, string, string, string> RefusedAlike => new()
     {
-        { AppReads.Operations.Edit, """{"filePath":"/notes/a.md","edits":[{"oldString":"bread","newString":"x"}]}""", ToolError.Codes.InvalidArgument, "bread" },
-        { AppReads.Operations.Edit, """{"filePath":"/notes/a.md","edits":[{"oldString":"1: milk","newString":"x"}]}""", ToolError.Codes.InvalidArgument, "1: milk" },
-        { AppReads.Operations.Edit, """{"filePath":"/notes/a.md","edits":[{"oldString":"milk","newString":"x"}]}""", ToolError.Codes.InvalidArgument, "2 occurrences" },
-        { AppReads.Operations.Edit, """{"filePath":"/notes/a.md","edits":[]}""", ToolError.Codes.InvalidArgument, "at least one" },
-        { AppReads.Operations.Create, """{"filePath":"/notes/a.md","content":"x"}""", ToolError.Codes.AlreadyExists, "/notes/a.md" },
-        { AppReads.Operations.Remove, """{"path":"/notes/none.md"}""", ToolError.Codes.NotFound, "/notes/none.md" },
-        { AppReads.Operations.Move, """{"sourcePath":"/notes/none.md","destinationPath":"/notes/b.md"}""", ToolError.Codes.NotFound, "/notes/none.md" },
-        { AppReads.Operations.Create, """{"filePath":"/notes/lists/b.md","content":"x"}""", ToolError.Codes.PermissionDenied, "/notes/lists/b.md" }
+        { AppCalls.Operations.Edit, """{"filePath":"/notes/a.md","edits":[{"oldString":"bread","newString":"x"}]}""", ToolError.Codes.InvalidArgument, "bread" },
+        { AppCalls.Operations.Edit, """{"filePath":"/notes/a.md","edits":[{"oldString":"1: milk","newString":"x"}]}""", ToolError.Codes.InvalidArgument, "1: milk" },
+        { AppCalls.Operations.Edit, """{"filePath":"/notes/a.md","edits":[{"oldString":"milk","newString":"x"}]}""", ToolError.Codes.InvalidArgument, "2 occurrences" },
+        { AppCalls.Operations.Edit, """{"filePath":"/notes/a.md","edits":[]}""", ToolError.Codes.InvalidArgument, "at least one" },
+        { AppCalls.Operations.Create, """{"filePath":"/notes/a.md","content":"x"}""", ToolError.Codes.AlreadyExists, "/notes/a.md" },
+        { AppCalls.Operations.Remove, """{"path":"/notes/none.md"}""", ToolError.Codes.NotFound, "/notes/none.md" },
+        { AppCalls.Operations.Move, """{"sourcePath":"/notes/none.md","destinationPath":"/notes/b.md"}""", ToolError.Codes.NotFound, "/notes/none.md" },
+        { AppCalls.Operations.Create, """{"filePath":"/notes/lists/b.md","content":"x"}""", ToolError.Codes.PermissionDenied, "/notes/lists/b.md" }
     };
 
     [Theory]
@@ -496,9 +496,9 @@ public sealed class AppWritesApiTests
         await using var ha = await HomeActionsServer.StartAsync();
         await using var agent = await AgentOverAsync(Jonas(ha.Endpoint));
 
-        var missing = await MockedAsync(WriteAsync(agent, AppReads.Operations.Run, _lightsApp with { Writes = ["/ha"] },
+        var missing = await MockedAsync(WriteAsync(agent, AppCalls.Operations.Run, _lightsApp with { Writes = ["/ha"] },
             Run("/ha/lock.front/explode"), byCheck: true));
-        await RefusedAsync(WriteAsync(agent, AppReads.Operations.Run, _lightsApp, Run("/ha/lock.front/unlock"), byCheck: true),
+        await RefusedAsync(WriteAsync(agent, AppCalls.Operations.Run, _lightsApp, Run("/ha/lock.front/unlock"), byCheck: true),
             ToolError.Codes.PermissionDenied, "/ha/light.*/turn_*");
 
         missing["exitCode"]!.GetValue<int>().ShouldBe(127);
@@ -519,10 +519,10 @@ public sealed class AppWritesApiTests
         var app = _lightsApp with { Writes = ["/notes", "/docs"] };
         JsonObject Move(string destination) => new() { ["sourcePath"] = "/notes/a.md", ["destinationPath"] = destination };
 
-        var real = await RefusedAsync(WriteAsync(agent, AppReads.Operations.Move, app, Move("/docs/a.md"), byCheck: false), "", "");
-        await RefusedAsync(WriteAsync(agent, AppReads.Operations.Move, app, Move("/docs/a.md"), byCheck: true),
+        var real = await RefusedAsync(WriteAsync(agent, AppCalls.Operations.Move, app, Move("/docs/a.md"), byCheck: false), "", "");
+        await RefusedAsync(WriteAsync(agent, AppCalls.Operations.Move, app, Move("/docs/a.md"), byCheck: true),
             real["errorCode"]!.GetValue<string>(), "");
-        var moved = await MockedAsync(WriteAsync(agent, AppReads.Operations.Move, app, Move("/docs/b.md"), byCheck: true));
+        var moved = await MockedAsync(WriteAsync(agent, AppCalls.Operations.Move, app, Move("/docs/b.md"), byCheck: true));
 
         moved["source"]!.GetValue<string>().ShouldBe("/notes/a.md");
         moved["destination"]!.GetValue<string>().ShouldBe("/docs/b.md");
@@ -541,11 +541,11 @@ public sealed class AppWritesApiTests
             Jonas(notes.Endpoint) with { WhitelistPatterns = ["domain__filesystem__text_edit", "domain__filesystem__remove"] });
         var app = _lightsApp with { Writes = ["/notes"] };
 
-        await MockedAsync(WriteAsync(agent, AppReads.Operations.Edit, app, new JsonObject
+        await MockedAsync(WriteAsync(agent, AppCalls.Operations.Edit, app, new JsonObject
         {
             ["filePath"] = "/notes/a.md", ["edits"] = new JsonArray(new JsonObject { ["oldString"] = "milk", ["newString"] = "eggs" })
         }, byCheck: true));
-        await MockedAsync(WriteAsync(agent, AppReads.Operations.Remove, app, new JsonObject { ["path"] = "/notes/a.md" }, byCheck: true));
+        await MockedAsync(WriteAsync(agent, AppCalls.Operations.Remove, app, new JsonObject { ["path"] = "/notes/a.md" }, byCheck: true));
 
         (await File.ReadAllTextAsync(Path.Combine(notes.Directory, "a.md"))).ShouldBe("milk\n");
     }
@@ -562,9 +562,9 @@ public sealed class AppWritesApiTests
         JsonObject Create(string name, bool mocked) =>
             new() { ["filePath"] = $"/notes/{name}", ["content"] = "x", ["mocked"] = mocked, ["check"] = !mocked };
 
-        await MockedAsync(agent.ReadAsync(AppReads.Operations.Create, app, Create("checked.md", mocked: false),
+        await MockedAsync(agent.CallAsync(AppCalls.Operations.Create, app, Create("checked.md", mocked: false),
             assertion: null, headers: saying, callToken: TestCheckCalls.Of(SugaryServer.Her)));
-        var real = await JsonAsync(agent.ReadAsync(AppReads.Operations.Create, app, Create("viewed.md", mocked: true), _her, headers: saying));
+        var real = await JsonAsync(agent.CallAsync(AppCalls.Operations.Create, app, Create("viewed.md", mocked: true), _her, headers: saying));
 
         real["mocked"].ShouldBeNull();
         System.IO.Directory.GetFileSystemEntries(notes.Directory).ShouldBe([Path.Combine(notes.Directory, "viewed.md")]);
@@ -574,16 +574,16 @@ public sealed class AppWritesApiTests
         new() { ["path"] = path, ["args"] = new JsonArray([.. args.Select(a => (JsonNode)a)]) };
 
     // A write as the apps server forwards it: on the viewer's assertion, or on a check's call token alone.
-    private static Task<HttpResponseMessage> WriteAsync(AppReadsAgent agent, string operation, AppReadScope app, JsonObject arguments, bool byCheck) =>
+    private static Task<HttpResponseMessage> WriteAsync(AppCallsAgent agent, string operation, AppCallScope app, JsonObject arguments, bool byCheck) =>
         byCheck
-            ? agent.ReadAsync(operation, app, arguments, assertion: null, callToken: TestCheckCalls.Of(SugaryServer.Her))
-            : agent.ReadAsync(operation, app, arguments, _her);
+            ? agent.CallAsync(operation, app, arguments, assertion: null, callToken: TestCheckCalls.Of(SugaryServer.Her))
+            : agent.CallAsync(operation, app, arguments, _her);
 
-    private static async Task<AppReadsAgent> AgentOverAsync(params AgentDefinition[] agents)
+    private static async Task<AppCallsAgent> AgentOverAsync(params AgentDefinition[] agents)
     {
         var households = new AgentHouseholds();
         households.Add(SugaryServer.Her.TenantId, agents);
-        return await AppReadsAgent.StartAsync(households);
+        return await AppCallsAgent.StartAsync(households);
     }
 
     private static AgentDefinition Jonas(params string[] endpoints) => new()

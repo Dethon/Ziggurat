@@ -25,7 +25,7 @@ namespace Tests.Integration.Agents;
 // mounts as a turn of it would, signed as the viewer, against servers in process over the MCP wire.
 public sealed class AppReadsApiTests
 {
-    private static readonly AppReadScope _glucoseApp = new() { Id = "abc123", Agent = "jonas", Reads = ["/sugary"] };
+    private static readonly AppCallScope _glucoseApp = new() { Id = "abc123", Agent = "jonas", Reads = ["/sugary"] };
 
     // Her and Him share a household and keep their own logs.
     private static readonly HouseholdSugaryPeople _people = new(
@@ -42,7 +42,7 @@ public sealed class AppReadsApiTests
         await SaveMealAsync(sugary, SugaryServer.Him, "his paella");
         var households = new AgentHouseholds();
         households.Add(SugaryServer.Her.TenantId, Jonas(sugary.Endpoint));
-        await using var agent = await AppReadsAgent.StartAsync(households, new SharedServers { Sugary = sugary.Endpoint });
+        await using var agent = await AppCallsAgent.StartAsync(households, new SharedServers { Sugary = sugary.Endpoint });
 
         (await NotesAsync(agent, SugaryServer.Her)).ShouldBe(["her lentils"]);
         (await NotesAsync(agent, SugaryServer.Him)).ShouldBe(["his paella"]);
@@ -60,25 +60,25 @@ public sealed class AppReadsApiTests
         });
         var households = new AgentHouseholds();
         households.Add(SugaryServer.Her.TenantId, Jonas(notes.Endpoint));
-        await using var agent = await AppReadsAgent.StartAsync(households);
+        await using var agent = await AppCallsAgent.StartAsync(households);
         var app = _glucoseApp with { Reads = ["/notes"] };
         var her = TestAssertions.Of(SugaryServer.Her, AppChannels.Apps);
 
-        var read = await JsonAsync(agent.ReadAsync(AppReads.Operations.Read, app, new JsonObject { ["filePath"] = "/notes/garden/plan.md" }, her));
+        var read = await JsonAsync(agent.CallAsync(AppCalls.Operations.Read, app, new JsonObject { ["filePath"] = "/notes/garden/plan.md" }, her));
         read["filePath"]!.GetValue<string>().ShouldBe("/notes/garden/plan.md");
         read["content"]!.GetValue<string>().ShouldContain("peppers");
 
-        var glob = await JsonAsync(agent.ReadAsync(AppReads.Operations.Glob, app, new JsonObject { ["basePath"] = "/notes", ["pattern"] = "**/*.md" }, her));
+        var glob = await JsonAsync(agent.CallAsync(AppCalls.Operations.Glob, app, new JsonObject { ["basePath"] = "/notes", ["pattern"] = "**/*.md" }, her));
         glob["entries"]!.AsArray().Select(e => e!.GetValue<string>()).ShouldBe(["/notes/garden/plan.md"]);
 
-        var info = await JsonAsync(agent.ReadAsync(AppReads.Operations.Info, app, new JsonObject { ["path"] = "/notes/garden/plan.md" }, her));
+        var info = await JsonAsync(agent.CallAsync(AppCalls.Operations.Info, app, new JsonObject { ["path"] = "/notes/garden/plan.md" }, her));
         info["path"]!.GetValue<string>().ShouldBe("/notes/garden/plan.md");
         info["exists"]!.GetValue<bool>().ShouldBeTrue();
 
-        var search = await JsonAsync(agent.ReadAsync(AppReads.Operations.Search, app, new JsonObject { ["query"] = "peppers", ["directoryPath"] = "/notes" }, her));
+        var search = await JsonAsync(agent.CallAsync(AppCalls.Operations.Search, app, new JsonObject { ["query"] = "peppers", ["directoryPath"] = "/notes" }, her));
         search["results"]!.AsArray().Select(r => r!["file"]!.GetValue<string>()).ShouldBe(["/notes/garden/plan.md"]);
 
-        using var blob = await agent.ReadAsync(AppReads.Operations.Blob, app, new JsonObject { ["path"] = "/notes/photo.png" }, her);
+        using var blob = await agent.CallAsync(AppCalls.Operations.Blob, app, new JsonObject { ["path"] = "/notes/photo.png" }, her);
         blob.StatusCode.ShouldBe(HttpStatusCode.OK);
         (await blob.Content.ReadAsStringAsync()).ShouldBe("not really a picture");
     }
@@ -93,20 +93,20 @@ public sealed class AppReadsApiTests
         await using var vault = await TextFileServer.StartAsync("vault", new Dictionary<string, string> { ["a.md"] = "vault" });
         var households = new AgentHouseholds();
         households.Add(SugaryServer.Her.TenantId, Jonas(notes.Endpoint, vault.Endpoint));
-        await using var agent = await AppReadsAgent.StartAsync(households);
+        await using var agent = await AppCallsAgent.StartAsync(households);
         var her = TestAssertions.Of(SugaryServer.Her, AppChannels.Apps);
         var notesApp = _glucoseApp with { Reads = ["/notes"] };
         var vaultApp = _glucoseApp with { Id = "def456", Reads = ["/vault"] };
 
-        (await JsonAsync(agent.ReadAsync(AppReads.Operations.Read, notesApp, new JsonObject { ["filePath"] = "/notes/a.md" }, her)))
+        (await JsonAsync(agent.CallAsync(AppCalls.Operations.Read, notesApp, new JsonObject { ["filePath"] = "/notes/a.md" }, her)))
             ["content"]!.GetValue<string>().ShouldContain("notes");
-        await RefusedAsync(agent.ReadAsync(AppReads.Operations.Read, notesApp, new JsonObject { ["filePath"] = "/vault/a.md" }, her),
+        await RefusedAsync(agent.CallAsync(AppCalls.Operations.Read, notesApp, new JsonObject { ["filePath"] = "/vault/a.md" }, her),
             ToolError.Codes.PermissionDenied, "/notes");
-        await RefusedAsync(agent.ReadAsync(AppReads.Operations.Glob, notesApp, new JsonObject { ["basePath"] = "/", ["pattern"] = "*" }, her),
+        await RefusedAsync(agent.CallAsync(AppCalls.Operations.Glob, notesApp, new JsonObject { ["basePath"] = "/", ["pattern"] = "*" }, her),
             ToolError.Codes.PermissionDenied, "/notes");
-        (await JsonAsync(agent.ReadAsync(AppReads.Operations.Read, vaultApp, new JsonObject { ["filePath"] = "/vault/a.md" }, her)))
+        (await JsonAsync(agent.CallAsync(AppCalls.Operations.Read, vaultApp, new JsonObject { ["filePath"] = "/vault/a.md" }, her)))
             ["content"]!.GetValue<string>().ShouldContain("vault");
-        await RefusedAsync(agent.ReadAsync(AppReads.Operations.Read, vaultApp, new JsonObject { ["filePath"] = "/notes/a.md" }, her),
+        await RefusedAsync(agent.CallAsync(AppCalls.Operations.Read, vaultApp, new JsonObject { ["filePath"] = "/notes/a.md" }, her),
             ToolError.Codes.PermissionDenied, "/vault");
     }
 
@@ -124,9 +124,9 @@ public sealed class AppReadsApiTests
         await using var notes = await TextFileServer.StartAsync("notes", new Dictionary<string, string> { ["a.md"] = "kept" });
         var households = new AgentHouseholds();
         households.Add(SugaryServer.Her.TenantId, Jonas(notes.Endpoint));
-        await using var agent = await AppReadsAgent.StartAsync(households);
+        await using var agent = await AppCallsAgent.StartAsync(households);
 
-        await RefusedAsync(agent.ReadAsync(operation, _glucoseApp with { Reads = ["/notes"] }, new JsonObject
+        await RefusedAsync(agent.CallAsync(operation, _glucoseApp with { Reads = ["/notes"] }, new JsonObject
         {
             ["path"] = "/notes/a.md", ["filePath"] = "/notes/a.md", ["content"] = "changed", ["command"] = "rm a.md",
             ["sourcePath"] = "/notes/a.md", ["destinationPath"] = "/notes/b.md"
@@ -152,21 +152,21 @@ public sealed class AppReadsApiTests
                 EnabledFeatures = ["filesystem.glob"],
                 WhitelistPatterns = ["domain__filesystem__*"]
             });
-        await using var agent = await AppReadsAgent.StartAsync(households);
+        await using var agent = await AppCallsAgent.StartAsync(households);
         var her = TestAssertions.Of(SugaryServer.Her, AppChannels.Apps);
         var app = _glucoseApp with { Reads = ["/notes"] };
 
-        (await JsonAsync(agent.ReadAsync(AppReads.Operations.Glob, app, new JsonObject { ["basePath"] = "/notes", ["pattern"] = "*" }, her)))
+        (await JsonAsync(agent.CallAsync(AppCalls.Operations.Glob, app, new JsonObject { ["basePath"] = "/notes", ["pattern"] = "*" }, her)))
             ["entries"]!.AsArray().Count.ShouldBe(1);
-        await RefusedAsync(agent.ReadAsync(AppReads.Operations.Read, app, new JsonObject { ["filePath"] = "/notes/a.md" }, her),
+        await RefusedAsync(agent.CallAsync(AppCalls.Operations.Read, app, new JsonObject { ["filePath"] = "/notes/a.md" }, her),
             ToolError.Codes.PermissionDenied, "file_read");
-        await RefusedAsync(agent.ReadAsync(AppReads.Operations.Blob, app, new JsonObject { ["path"] = "/notes/a.md" }, her),
+        await RefusedAsync(agent.CallAsync(AppCalls.Operations.Blob, app, new JsonObject { ["path"] = "/notes/a.md" }, her),
             ToolError.Codes.PermissionDenied, "file_read");
 
         var nabu = app with { Agent = "nabu" };
-        (await JsonAsync(agent.ReadAsync(AppReads.Operations.Glob, nabu, new JsonObject { ["basePath"] = "/notes", ["pattern"] = "*" }, her)))
+        (await JsonAsync(agent.CallAsync(AppCalls.Operations.Glob, nabu, new JsonObject { ["basePath"] = "/notes", ["pattern"] = "*" }, her)))
             ["entries"]!.AsArray().Count.ShouldBe(1);
-        await RefusedAsync(agent.ReadAsync(AppReads.Operations.Info, nabu, new JsonObject { ["path"] = "/notes/a.md" }, her),
+        await RefusedAsync(agent.CallAsync(AppCalls.Operations.Info, nabu, new JsonObject { ["path"] = "/notes/a.md" }, her),
             ToolError.Codes.PermissionDenied, "file_info");
     }
 
@@ -178,9 +178,9 @@ public sealed class AppReadsApiTests
         await using var sugary = await SugaryServer.StartAsync(sugaryPeople: _people);
         var households = new AgentHouseholds();
         households.Add(SugaryServer.Her.TenantId, [Jonas(sugary.Endpoint)], new FeaturesSection { Sugary = false });
-        await using var agent = await AppReadsAgent.StartAsync(households, new SharedServers { Sugary = sugary.Endpoint });
+        await using var agent = await AppCallsAgent.StartAsync(households, new SharedServers { Sugary = sugary.Endpoint });
 
-        await RefusedAsync(agent.ReadAsync(AppReads.Operations.Query, _glucoseApp,
+        await RefusedAsync(agent.CallAsync(AppCalls.Operations.Query, _glucoseApp,
                 new JsonObject { ["path"] = "/sugary", ["sql"] = "select notes from meals" },
                 TestAssertions.Of(SugaryServer.Her, AppChannels.Apps)),
             ToolError.Codes.NotFound, "/sugary");
@@ -195,17 +195,17 @@ public sealed class AppReadsApiTests
         var households = new AgentHouseholds();
         households.Add(SugaryServer.Her.TenantId, [Jonas("kit-files")], null, ownServers: ["kit-files"]);
         var online = new Dictionary<string, string>();
-        await using var agent = await AppReadsAgent.StartAsync(households, online: online);
+        await using var agent = await AppCallsAgent.StartAsync(households, online: online);
         var app = _glucoseApp with { Reads = ["/vault"] };
         var her = TestAssertions.Of(SugaryServer.Her, AppChannels.Apps);
 
         var refused = await RefusedAsync(
-            agent.ReadAsync(AppReads.Operations.Read, app, new JsonObject { ["filePath"] = "/vault/a.md" }, her),
+            agent.CallAsync(AppCalls.Operations.Read, app, new JsonObject { ["filePath"] = "/vault/a.md" }, her),
             ToolError.Codes.TransientDependency, "kit-files");
         refused["retryable"]!.GetValue<bool>().ShouldBeTrue();
 
         online["kit-files"] = vault.Endpoint;
-        (await JsonAsync(agent.ReadAsync(AppReads.Operations.Read, app, new JsonObject { ["filePath"] = "/vault/a.md" }, her)))
+        (await JsonAsync(agent.CallAsync(AppCalls.Operations.Read, app, new JsonObject { ["filePath"] = "/vault/a.md" }, her)))
             ["content"]!.GetValue<string>().ShouldContain("vault");
     }
 
@@ -221,13 +221,13 @@ public sealed class AppReadsApiTests
         });
         var households = new AgentHouseholds();
         households.Add(SugaryServer.Her.TenantId, Jonas(notes.Endpoint));
-        await using var agent = await AppReadsAgent.StartAsync(households, maxFileBytes: 10);
+        await using var agent = await AppCallsAgent.StartAsync(households, maxFileBytes: 10);
         var app = _glucoseApp with { Reads = ["/notes"] };
         var her = TestAssertions.Of(SugaryServer.Her, AppChannels.Apps);
 
-        using var small = await agent.ReadAsync(AppReads.Operations.Blob, app, new JsonObject { ["path"] = "/notes/small.png" }, her);
+        using var small = await agent.CallAsync(AppCalls.Operations.Blob, app, new JsonObject { ["path"] = "/notes/small.png" }, her);
         (await small.Content.ReadAsStringAsync()).ShouldBe("0123456789");
-        await RefusedAsync(agent.ReadAsync(AppReads.Operations.Blob, app, new JsonObject { ["path"] = "/notes/large.png" }, her),
+        await RefusedAsync(agent.CallAsync(AppCalls.Operations.Blob, app, new JsonObject { ["path"] = "/notes/large.png" }, her),
             ToolError.Codes.InvalidArgument, "10 bytes");
     }
 
@@ -240,19 +240,19 @@ public sealed class AppReadsApiTests
         await using var notes = await TextFileServer.StartAsync("notes", new Dictionary<string, string> { ["a.md"] = "notes" });
         var households = new AgentHouseholds();
         households.Add(SugaryServer.Her.TenantId, Jonas(notes.Endpoint));
-        await using var agent = await AppReadsAgent.StartAsync(households);
+        await using var agent = await AppCallsAgent.StartAsync(households);
         var her = TestAssertions.Of(SugaryServer.Her, AppChannels.Apps);
         var app = _glucoseApp with { Reads = ["/notes"] };
         var read = new JsonObject { ["filePath"] = "/notes/a.md" };
 
-        await RefusedAsync(agent.ReadAsync(AppReads.Operations.Read, app with { Agent = "nabu" }, read, her),
+        await RefusedAsync(agent.CallAsync(AppCalls.Operations.Read, app with { Agent = "nabu" }, read, her),
             ToolError.Codes.PermissionDenied, "nabu");
 
-        await JsonAsync(agent.ReadAsync(AppReads.Operations.Read, app, read, her));
+        await JsonAsync(agent.CallAsync(AppCalls.Operations.Read, app, read, her));
         households.Add(SugaryServer.Her.TenantId, Jonas(notes.Endpoint) with { Id = "nabu", Name = "Nabu" });
-        foreach (var operation in AppReads.Operations.Reads.Concat(AppReads.Operations.Writes))
+        foreach (var operation in AppCalls.Operations.Reads.Concat(AppCalls.Operations.Writes))
         {
-            await RefusedAsync(agent.ReadAsync(operation, app, new JsonObject
+            await RefusedAsync(agent.CallAsync(operation, app, new JsonObject
             {
                 ["path"] = "/notes", ["filePath"] = "/notes/a.md", ["basePath"] = "/notes", ["pattern"] = "*", ["query"] = "x",
                 ["sql"] = "select 1", ["args"] = new JsonArray()
@@ -260,7 +260,7 @@ public sealed class AppReadsApiTests
         }
 
         households.Add(SugaryServer.Her.TenantId, Jonas(notes.Endpoint));
-        await JsonAsync(agent.ReadAsync(AppReads.Operations.Read, app, read, her));
+        await JsonAsync(agent.CallAsync(AppCalls.Operations.Read, app, read, her));
     }
 
     // The household decides whether the agent acts for the viewer, as for a turn: a suspended household
@@ -273,21 +273,21 @@ public sealed class AppReadsApiTests
         await using var notes = await TextFileServer.StartAsync("notes", new Dictionary<string, string> { ["a.md"] = "notes" });
         var households = new AgentHouseholds();
         households.Add(SugaryServer.Her.TenantId, Jonas(notes.Endpoint));
-        await using var agent = await AppReadsAgent.StartAsync(households);
+        await using var agent = await AppCallsAgent.StartAsync(households);
         var app = _glucoseApp with { Reads = ["/notes"] };
         var read = new JsonObject { ["filePath"] = "/notes/a.md" };
         var her = TestAssertions.Of(SugaryServer.Her, AppChannels.Apps);
-        await JsonAsync(agent.ReadAsync(AppReads.Operations.Read, app, read, her));
+        await JsonAsync(agent.CallAsync(AppCalls.Operations.Read, app, read, her));
 
         households.Change(SugaryServer.Her.TenantId, h => h with { Suspended = true });
-        await RefusedAsync(agent.ReadAsync(AppReads.Operations.Read, app, read, her), ToolError.Codes.PermissionDenied, "suspended");
+        await RefusedAsync(agent.CallAsync(AppCalls.Operations.Read, app, read, her), ToolError.Codes.PermissionDenied, "suspended");
 
         households.Change(SugaryServer.Her.TenantId, h => h with { Suspended = false, DisabledPeople = [SugaryServer.Her.UserId] });
-        await RefusedAsync(agent.ReadAsync(AppReads.Operations.Read, app, read, her), ToolError.Codes.PermissionDenied, "disabled");
-        await JsonAsync(agent.ReadAsync(AppReads.Operations.Read, app, read, TestAssertions.Of(SugaryServer.Him, AppChannels.Apps)));
+        await RefusedAsync(agent.CallAsync(AppCalls.Operations.Read, app, read, her), ToolError.Codes.PermissionDenied, "disabled");
+        await JsonAsync(agent.CallAsync(AppCalls.Operations.Read, app, read, TestAssertions.Of(SugaryServer.Him, AppChannels.Apps)));
 
         households.Unreadable = true;
-        await RefusedAsync(agent.ReadAsync(AppReads.Operations.Read, app, read, her), ToolError.Codes.TransientDependency, "could not be read");
+        await RefusedAsync(agent.CallAsync(AppCalls.Operations.Read, app, read, her), ToolError.Codes.TransientDependency, "could not be read");
     }
 
     // Every read is signed as the viewer the assertion now names, though the registry it reads through was
@@ -302,12 +302,12 @@ public sealed class AppReadsApiTests
         });
         var households = new AgentHouseholds();
         households.Add(SugaryServer.Her.TenantId, Jonas(roles.Endpoint));
-        await using var agent = await AppReadsAgent.StartAsync(households);
+        await using var agent = await AppCallsAgent.StartAsync(households);
         var app = _glucoseApp with { Reads = ["/roles"] };
         var glob = new JsonObject { ["basePath"] = "/roles", ["pattern"] = "*" };
 
         async Task<IReadOnlyList<string>> SeenAsync(string[] assertedRoles) =>
-            [.. (await JsonAsync(agent.ReadAsync(AppReads.Operations.Glob, app, glob,
+            [.. (await JsonAsync(agent.CallAsync(AppCalls.Operations.Glob, app, glob,
                     TestAssertions.Of(SugaryServer.Her, AppChannels.Apps, roles: assertedRoles))))["entries"]!
                 .AsArray().Select(e => e!.GetValue<string>())];
 
@@ -336,10 +336,10 @@ public sealed class AppReadsApiTests
     {
         var households = new AgentHouseholds();
         households.Add(SugaryServer.Her.TenantId, Jonas());
-        await using var agent = await AppReadsAgent.StartAsync(households);
+        await using var agent = await AppCallsAgent.StartAsync(households);
 
-        using var response = await agent.ReadAsync(
-            AppReads.Operations.Info, _glucoseApp, new JsonObject { ["path"] = "/sugary" }, assertion, credential);
+        using var response = await agent.CallAsync(
+            AppCalls.Operations.Info, _glucoseApp, new JsonObject { ["path"] = "/sugary" }, assertion, credential);
 
         response.StatusCode.ShouldBe(HttpStatusCode.Unauthorized, what);
     }
@@ -354,7 +354,7 @@ public sealed class AppReadsApiTests
         await SaveMealAsync(sugary, SugaryServer.Him, "his paella");
         var households = new AgentHouseholds();
         households.Add(SugaryServer.Her.TenantId, Jonas(sugary.Endpoint));
-        await using var agent = await AppReadsAgent.StartAsync(households, new SharedServers { Sugary = sugary.Endpoint });
+        await using var agent = await AppCallsAgent.StartAsync(households, new SharedServers { Sugary = sugary.Endpoint });
 
         (await NotesAsync(agent, SugaryServer.Her, new Dictionary<string, string>
         {
@@ -375,10 +375,10 @@ public sealed class AppReadsApiTests
         await SaveMealAsync(sugary, SugaryServer.Him, "his paella");
         var households = new AgentHouseholds();
         households.Add(SugaryServer.Her.TenantId, Jonas(sugary.Endpoint));
-        await using var agent = await AppReadsAgent.StartAsync(households, new SharedServers { Sugary = sugary.Endpoint });
+        await using var agent = await AppCallsAgent.StartAsync(households, new SharedServers { Sugary = sugary.Endpoint });
 
-        using var response = await agent.ReadAsync(
-            AppReads.Operations.Query, _glucoseApp, new JsonObject { ["path"] = "/sugary", ["sql"] = "select notes from meals" },
+        using var response = await agent.CallAsync(
+            AppCalls.Operations.Query, _glucoseApp, new JsonObject { ["path"] = "/sugary", ["sql"] = "select notes from meals" },
             assertion: null, callToken: TestCheckCalls.Of(SugaryServer.Him));
 
         var body = JsonNode.Parse(await response.Content.ReadAsStringAsync())!;
@@ -398,10 +398,10 @@ public sealed class AppReadsApiTests
         });
         var households = new AgentHouseholds();
         households.Add(SugaryServer.Her.TenantId, Jonas(channels.Endpoint));
-        await using var agent = await AppReadsAgent.StartAsync(households);
+        await using var agent = await AppCallsAgent.StartAsync(households);
         var app = _glucoseApp with { Reads = ["/channel"] };
 
-        var seen = await JsonAsync(agent.ReadAsync(AppReads.Operations.Glob, app,
+        var seen = await JsonAsync(agent.CallAsync(AppCalls.Operations.Glob, app,
             new JsonObject { ["basePath"] = "/channel", ["pattern"] = "*" },
             assertion: null, callToken: TestCheckCalls.Of(IdentityClaims.Person(
                 SugaryServer.Her.UserId, SugaryServer.Her.TenantId, "telegram", ["member"]))));
@@ -428,19 +428,19 @@ public sealed class AppReadsApiTests
     {
         var households = new AgentHouseholds();
         households.Add(SugaryServer.Her.TenantId, Jonas());
-        await using var agent = await AppReadsAgent.StartAsync(households);
+        await using var agent = await AppCallsAgent.StartAsync(households);
 
-        using var response = await agent.ReadAsync(
-            AppReads.Operations.Info, _glucoseApp, new JsonObject { ["path"] = "/sugary" }, assertion, callToken: callToken);
+        using var response = await agent.CallAsync(
+            AppCalls.Operations.Info, _glucoseApp, new JsonObject { ["path"] = "/sugary" }, assertion, callToken: callToken);
 
         response.StatusCode.ShouldBe(HttpStatusCode.Unauthorized, what);
     }
 
     private static async Task<IReadOnlyList<string?>> NotesAsync(
-        AppReadsAgent agent, Account viewer, IReadOnlyDictionary<string, string>? headers = null)
+        AppCallsAgent agent, Account viewer, IReadOnlyDictionary<string, string>? headers = null)
     {
-        using var response = await agent.ReadAsync(
-            AppReads.Operations.Query, _glucoseApp,
+        using var response = await agent.CallAsync(
+            AppCalls.Operations.Query, _glucoseApp,
             new JsonObject { ["path"] = "/sugary", ["sql"] = "select notes from meals" },
             TestAssertions.Of(viewer, AppChannels.Apps), headers: headers);
         var body = JsonNode.Parse(await response.Content.ReadAsStringAsync())!;

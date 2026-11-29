@@ -10,9 +10,12 @@ paths:
   - "Accounts/Apps/**"
   - "Accounts/Internal/AppSignInRedemption.cs"
   - "DockerCompose/caddy/Caddyfile"
-  - "Agent/App/AppReadsApi.cs"
-  - "Infrastructure/Agents/AppReader.cs"
+  - "Agent/App/AppCallsApi.cs"
+  - "Infrastructure/Agents/AppCallRunner.cs"
   - "Infrastructure/Agents/ReadRegistryCache.cs"
+  - "Infrastructure/Extensions/AppCallsExtensions.cs"
+  - "McpServerApps/Serving/AgentCalls.cs"
+  - "Domain/Apps/AppCalls.cs"
   - "Domain/Tools/FileSystem/Bridge/AppRead.cs"
   - "Domain/Tools/FileSystem/Bridge/AppWrite.cs"
   - "Domain/Tools/FileSystem/WriteMock.cs"
@@ -20,7 +23,7 @@ paths:
   - "Domain/Tools/FileSystem/MockedWrites.cs"
   - "Tests/Unit/Domain/Tools/FileSystem/MockedWritesTests.cs"
   - "Domain/Tools/FileSystem/Bridge/AppArguments.cs"
-  - "Tests/Integration/Fixtures/AppReadsAgent.cs"
+  - "Tests/Integration/Fixtures/AppCallsAgent.cs"
   - "Tests/Integration/Agents/AppReadsApiTests.cs"
   - "Tests/Integration/Agents/AppWritesApiTests.cs"
   - "Tests/Integration/Agents/AppWritesLaterTurnsTests.cs"
@@ -295,28 +298,28 @@ Spec `.scratch/app-asks/spec.md`; wire `Domain/Apps/AppAsks`; the library's `app
   `sid` **ends the session**; an outage or unverifiable answer **is a 503 and ends nothing**.
   `EndedAppSessionsListener` ends every session of a person on `SessionsEnded`.
 
-## The app read API
+## The app call API
 
-A built app reads and writes the household as its viewer (wire in `Domain/Apps/AppReads`; the client
+A built app reads and writes the household as its viewer (wire in `Domain/Apps/AppCalls`; the client
 library is `AppOriginFiles.Library`, whose refusal is `apps.ReadError` carrying the envelope).
 
 - **`POST /_vfs/<operation>` on the origin** (`AppPages.ReadAsync`), one JSON object of the tool's arguments
   (≤ 64 KiB), **from a page of that origin alone** (the `Origin` authority is the Host: sibling apps are
-  same-site and carry this cookie). Settled as a page is, then forwarded (`AgentReads`) with **the reads and
+  same-site and carry this cookie). Settled as a page is, then forwarded (`AgentCalls`) with **the reads and
   writes of the origin's own manifest** — the served commit's, so a tree edit widens nothing until published, and no
   more than approved while shared — the building agent from `app.meta.json`, and the session's assertion,
   renewed first if due. Answered `no-store`; an agent unreachable or not believing this server is a 503
   `transient_dependency`.
-- **The agent's route** `POST /internal/app-reads/<operation>` (`AppReadsApi`, never routed by Caddy)
+- **The agent's route** `POST /internal/app-calls/<operation>` (`AppCallsApi`, never routed by Caddy)
   believes **the apps server's own credential** (`MCP_SECRET_APPS`; the agent API's secret opens nothing
   here) for the app, and for who reads **the viewer's `apps` assertion** (a person) or, from a check, the
-  agent's own call token (`AppReads.CheckCallTokenHeader`), never both; no other header. Then, per read
-  (`AppReader`), the household's standing as a turn's (`HouseholdStanding`: a refusal `permission_denied`,
+  agent's own call token (`AppCalls.CheckCallTokenHeader`), never both; no other header. Then, per read
+  (`AppCallRunner`), the household's standing as a turn's (`HouseholdStanding`: a refusal `permission_denied`,
   unreadable `transient_dependency`), the registry, and `AppRead`. 200 the tool's JSON or the bytes, 422 the
-  envelope, 401 not believed — what `AgentReads` passes on.
+  envelope, 401 not believed — what `AgentCalls` passes on.
 - **What is read** (`AppRead`): each operation the file tool's own call (`VfsCall.ToolAsync`), the blob the
   bridge's byte read (`vfsBridge:maxFileBytes`). `permission_denied`: an operation neither in
-  `AppReads.Operations.Reads` nor `.Writes` (`AppRefusals.NoOperation`), a mount point (resolved, else the first segment)
+  `AppCalls.Operations.Reads` nor `.Writes` (`AppRefusals.NoOperation`), a mount point (resolved, else the first segment)
   not in `reads` — **checked per request**, since the cached registry is shared by every app of that agent
   and viewer — and a tool the agent is not offered or whose whitelist would ask (`ReadRegistry.Offered`,
   `Permission`). A malformed argument is `invalid_argument` (`ToolError.CodeFor`); a read mount missing
@@ -325,11 +328,11 @@ library is `AppOriginFiles.Library`, whose refusal is `apps.ReadError` carrying 
 - **Writes** (spec `.scratch/app-writes/spec.md`): `AppManifest.Writes`, fs_glob patterns on virtual paths
   (`IsWritePattern`: a slash and a mount's name written out — a slug, so no wildcard — never `/apps`, no
   empty, `.` or `..` segment, no backslash, expandable braces), so an owner reads which mount an app writes
-  and an app never changes apps. The wire's operations are `AppReads.Operations.Reads` and `.Writes`
+  and an app never changes apps. The wire's operations are `AppCalls.Operations.Reads` and `.Writes`
   (`create`, `edit`, `remove`, `move` by the text create, text edit, remove and move tools' own argument
-  names; `run`, `{ path, args }`, `AppReads.RunArguments`); `/_vfs/<write>` is settled and forwarded exactly
-  as a read, `AppReadScope.Writes` the origin's own manifest's (served commit's; the tree's on the preview).
-  `AppReader` hands a write to **`AppWrite`** over the same `VfsCall`, standing and registry reused, judged
+  names; `run`, `{ path, args }`, `AppCalls.RunArguments`); `/_vfs/<write>` is settled and forwarded exactly
+  as a read, `AppCallScope.Writes` the origin's own manifest's (served commit's; the tree's on the preview).
+  `AppCallRunner` hands a write to **`AppWrite`** over the same `VfsCall`, standing and registry reused, judged
   in this order, every path before anything runs: arguments (each of the tool's type; `edits` objects of
   string `oldString`/`newString` and flag `replaceAll`; `content` a string, never coerced; `args` strings),
   every path absolute, two segments at least, none empty, `.` or `..` (`**` and a bare mount would cover a
@@ -363,10 +366,10 @@ library is `AppOriginFiles.Library`, whose refusal is `apps.ReadError` carrying 
 - **The write rate** (`Writes:PerSessionPerMinute`, the apps server's appsettings alone, 30): a page's
   writes are counted per app session (`SessionMinutes`, keyed on its cookie; a check's session counts
   too), after it is settled and before its body is read or anything forwarded; past it 429
-  `quota_exceeded` naming the limit and its value (`AppReads.WritesCapped`), `no-store`, until the
+  `quota_exceeded` naming the limit and its value (`AppCalls.WritesCapped`), `no-store`, until the
   session's minute is out. Reads are never counted, and `/_errors` keeps a count of its own.
 - **The cache** (`ReadRegistryCache`): one registry per (household, agent, person), single-flight, leased
-  per read; a stale one (`IsStaleAsync`) is rebuilt, one idle `appReads:registryIdle` let go, an evicted one
+  per read; a stale one (`IsStaleAsync`) is rebuilt, one idle `appCalls:registryIdle` let go, an evicted one
   disposed when its last lease ends, a failed build never kept.
 - **Wiring** (`AGENTURL`, the credential pair, the route off the proxy) is conformance-checked.
 

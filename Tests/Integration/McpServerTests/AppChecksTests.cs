@@ -224,7 +224,7 @@ public sealed class AppChecksTests(PlaywrightBrowserServer browserServer) : ICla
             Id = "jonas", Name = "Jonas", Model = "m", McpServerEndpoints = [sugary.Endpoint], EnabledFeatures = ["filesystem"],
             WhitelistPatterns = ["domain__filesystem__*"]
         });
-        await using var agent = await AppReadsAgent.StartAsync(households, new SharedServers { Sugary = sugary.Endpoint });
+        await using var agent = await AppCallsAgent.StartAsync(households, new SharedServers { Sugary = sugary.Endpoint });
         await using var server = await StartAsync(s => s with { AgentUrl = agent.Address });
         await server.AppAsync(AppsServer.Him, "meals");
         await server.CreateAsync(AppsServer.Him, "/meals/index.html",
@@ -898,7 +898,7 @@ public sealed class AppChecksTests(PlaywrightBrowserServer browserServer) : ICla
     // Her household's home and notes behind a real agent route, whose writes a check's call token mocks.
     private sealed class WritingHousehold : IAsyncDisposable
     {
-        private WritingHousehold(HomeActionsServer home, TextFileServer notes, AppReadsAgent agent)
+        private WritingHousehold(HomeActionsServer home, TextFileServer notes, AppCallsAgent agent)
         {
             Home = home;
             Notes = notes;
@@ -907,7 +907,7 @@ public sealed class AppChecksTests(PlaywrightBrowserServer browserServer) : ICla
 
         public HomeActionsServer Home { get; }
         public TextFileServer Notes { get; }
-        public AppReadsAgent Agent { get; }
+        public AppCallsAgent Agent { get; }
 
         public static async Task<WritingHousehold> StartAsync()
         {
@@ -919,7 +919,7 @@ public sealed class AppChecksTests(PlaywrightBrowserServer browserServer) : ICla
                 Id = "jonas", Name = "Jonas", Model = "m", McpServerEndpoints = [home.Endpoint, notes.Endpoint],
                 EnabledFeatures = ["filesystem"], WhitelistPatterns = ["domain__filesystem__*"]
             });
-            return new WritingHousehold(home, notes, await AppReadsAgent.StartAsync(households));
+            return new WritingHousehold(home, notes, await AppCallsAgent.StartAsync(households));
         }
 
         // An app that switches the kitchen light on as it loads and creates a list when its button is pressed,
@@ -979,7 +979,7 @@ public sealed class AppChecksTests(PlaywrightBrowserServer browserServer) : ICla
                 var builder = WebApplication.CreateBuilder();
                 builder.WebHost.UseKestrel(options => options.Listen(System.Net.IPAddress.Loopback, port));
                 var built = builder.Build();
-                built.MapPost($"{AppReads.AgentPath}/{{operation}}", async () =>
+                built.MapPost($"{AppCalls.AgentPath}/{{operation}}", async () =>
                 {
                     Interlocked.Increment(ref agent!._held);
                     await agent._released.Task;
@@ -1021,7 +1021,7 @@ public sealed class AppChecksTests(PlaywrightBrowserServer browserServer) : ICla
                 var builder = WebApplication.CreateBuilder();
                 builder.WebHost.UseKestrel(options => options.Listen(System.Net.IPAddress.Loopback, port));
                 var built = builder.Build();
-                built.MapPost($"{AppReads.AgentPath}/{{operation}}", answer);
+                built.MapPost($"{AppCalls.AgentPath}/{{operation}}", answer);
                 return built;
             });
             return new StubAgent(app, port);

@@ -308,7 +308,7 @@ public class AppsSkillTests
         var section = Section("Writing the household");
 
         section.ShouldContain($"{ShippedSettings().Writes.PerSessionPerMinute} writes a minute");
-        section.ShouldContain($"`{AppReads.WritesCapped(1).ErrorCode}`");
+        section.ShouldContain($"`{AppCalls.WritesCapped(1).ErrorCode}`");
         section.ShouldContain("`apps.ReadError` (with `operation`)");
         AppOriginFiles.Module.ShouldContain("this.operation =");
         section.ShouldContain($"{AppPages.MaxArgumentBytes / 1024} KiB");

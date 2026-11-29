@@ -203,7 +203,7 @@ public class InjectorModuleTests
         var settings = Settings(openRouterKey: "key") with
         {
             Signing = TestSigningKeys.Settings(TestSigningKeys.Agent),
-            AppReads = new AppReadSettings { RegistryIdle = TimeSpan.FromMinutes(7) }
+            AppCalls = new AppReadSettings { RegistryIdle = TimeSpan.FromMinutes(7) }
         };
         var services = new ServiceCollection().AddLogging();
         services.ConfigureAgents(settings, new CommandLineParams(), new ConfigurationBuilder().Build());
@@ -215,7 +215,7 @@ public class InjectorModuleTests
         services.AddSingleton(Mock.Of<IAccountStanding>());
         await using var provider = services.BuildServiceProvider();
 
-        provider.GetRequiredService<AppReader>().ShouldBeSameAs(provider.GetRequiredService<AppReader>());
+        provider.GetRequiredService<AppCallRunner>().ShouldBeSameAs(provider.GetRequiredService<AppCallRunner>());
         provider.GetRequiredService<AppReadSettings>().RegistryIdle.ShouldBe(TimeSpan.FromMinutes(7));
     }
 

@@ -100,7 +100,7 @@ public class AppsServingInABrowserTests
             Id = "jonas", Name = "Jonas", Model = "m", McpServerEndpoints = [sugary.Endpoint], EnabledFeatures = ["filesystem"],
             WhitelistPatterns = ["domain__filesystem__*"]
         });
-        await using var agent = await AppReadsAgent.StartAsync(households, new global::Domain.DTOs.SharedServers { Sugary = sugary.Endpoint });
+        await using var agent = await AppCallsAgent.StartAsync(households, new global::Domain.DTOs.SharedServers { Sugary = sugary.Endpoint });
         await using var server = await AppsServer.StartAsync(s => s with { AppsDomain = LocalAppsDomain, AgentUrl = agent.Address });
         var id = AppsServer.IdIn(await server.AppAsync(AppsServer.Her, "glucose"));
         await server.CreateAsync(AppsServer.Her, "/glucose/index.html",
@@ -149,7 +149,7 @@ public class AppsServingInABrowserTests
             Id = "jonas", Name = "Jonas", Model = "m", McpServerEndpoints = [ha.Endpoint], EnabledFeatures = ["filesystem"],
             WhitelistPatterns = ["domain__filesystem__*"]
         });
-        await using var agent = await AppReadsAgent.StartAsync(households);
+        await using var agent = await AppCallsAgent.StartAsync(households);
         await using var server = await AppsServer.StartAsync(s => s with { AppsDomain = LocalAppsDomain, AgentUrl = agent.Address });
         var id = AppsServer.IdIn(await server.AppAsync(AppsServer.Her, "lights"));
         await server.CreateAsync(AppsServer.Her, "/lights/app.json",
@@ -209,7 +209,7 @@ public class AppsServingInABrowserTests
             Id = "jonas", Name = "Jonas", Model = "m", McpServerEndpoints = [notes.Endpoint], EnabledFeatures = ["filesystem"],
             WhitelistPatterns = ["domain__filesystem__*"]
         });
-        await using var agent = await AppReadsAgent.StartAsync(households);
+        await using var agent = await AppCallsAgent.StartAsync(households);
         await using var server = await AppsServer.StartAsync(s => s with { AppsDomain = LocalAppsDomain, AgentUrl = agent.Address });
         var id = AppsServer.IdIn(await server.AppAsync(AppsServer.Her, "lists"));
         await server.CreateAsync(AppsServer.Her, "/lists/app.json",
@@ -270,7 +270,7 @@ public class AppsServingInABrowserTests
             Id = "jonas", Name = "Jonas", Model = "m", McpServerEndpoints = [notes.Endpoint], EnabledFeatures = ["filesystem"],
             WhitelistPatterns = ["domain__filesystem__*"]
         });
-        await using var agent = await AppReadsAgent.StartAsync(households);
+        await using var agent = await AppCallsAgent.StartAsync(households);
         await using var server = await AppsServer.StartAsync(s => s with { AppsDomain = LocalAppsDomain, AgentUrl = agent.Address });
         var id = AppsServer.IdIn(await server.AppAsync(AppsServer.Her, "lists"));
         await server.CreateAsync(AppsServer.Her, "/lists/app.json",

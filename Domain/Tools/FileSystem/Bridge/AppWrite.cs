@@ -20,11 +20,11 @@ namespace Domain.Tools.FileSystem.Bridge;
 // mock (WriteMock), and answered as the tool would answer, with `mocked: true` — nothing here knows which it is.
 public sealed class AppWrite(VfsCall call, IReadOnlyList<string> writes, IReadOnlyList<string> offline)
 {
-    public async Task<AppReadAnswer> RunAsync(string operation, JsonObject arguments, CancellationToken ct)
+    public async Task<AppCallAnswer> RunAsync(string operation, JsonObject arguments, CancellationToken ct)
     {
-        if (!AppReads.Operations.Writes.Contains(operation))
+        if (!AppCalls.Operations.Writes.Contains(operation))
         {
-            return AppReadAnswer.Refused(AppRefusals.NoOperation(operation));
+            return AppCallAnswer.Refused(AppRefusals.NoOperation(operation));
         }
 
         // Only reading the arguments is the caller's to get wrong, and every way of getting them wrong is an
@@ -36,16 +36,16 @@ public sealed class AppWrite(VfsCall call, IReadOnlyList<string> writes, IReadOn
         }
         catch (ArgumentException ex)
         {
-            return AppReadAnswer.Refused(ToolError.Result(ToolError.CodeFor(ex), ex.Message));
+            return AppCallAnswer.Refused(ToolError.Result(ToolError.CodeFor(ex), ex.Message));
         }
 
-        var again = operation == AppReads.Operations.Run
+        var again = operation == AppCalls.Operations.Run
             ? "Run it again once it is back; nothing ran."
             : "Write again once it is back; nothing was written.";
         if ((write.Paths.Select(Uncovered).FirstOrDefault(r => r is not null)
              ?? write.Paths.Select(path => AppRefusals.Unmounted(call, path, offline, again)).FirstOrDefault(r => r is not null)) is { } refusal)
         {
-            return AppReadAnswer.Refused(refusal);
+            return AppCallAnswer.Refused(refusal);
         }
 
         return await write.Run();
@@ -56,7 +56,7 @@ public sealed class AppWrite(VfsCall call, IReadOnlyList<string> writes, IReadOn
     {
         switch (operation)
         {
-            case AppReads.Operations.Create:
+            case AppCalls.Operations.Create:
                 {
                     var filePath = FilePath(arguments, "filePath");
                     var content = AppArguments.Required(arguments, "content");
@@ -65,19 +65,19 @@ public sealed class AppWrite(VfsCall call, IReadOnlyList<string> writes, IReadOn
                     return Tool([filePath], VfsTextCreateTool.Name, (registry, caller) =>
                         new VfsTextCreateTool(registry).RunAsync(filePath, content, overwrite, createDirectories, caller, ct));
                 }
-            case AppReads.Operations.Edit:
+            case AppCalls.Operations.Edit:
                 {
                     var filePath = FilePath(arguments, "filePath");
                     var edits = AppArguments.Edits(arguments, "edits");
                     return Tool([filePath], VfsTextEditTool.Name, (registry, caller) =>
                         new VfsTextEditTool(registry).RunAsync(filePath, edits, caller, ct));
                 }
-            case AppReads.Operations.Remove:
+            case AppCalls.Operations.Remove:
                 {
                     var path = FilePath(arguments, "path");
                     return Tool([path], VfsRemoveTool.Name, (registry, caller) => new VfsRemoveTool(registry).RunAsync(path, caller, ct));
                 }
-            case AppReads.Operations.Move:
+            case AppCalls.Operations.Move:
                 {
                     var sourcePath = FilePath(arguments, "sourcePath");
                     var destinationPath = FilePath(arguments, "destinationPath");
@@ -88,12 +88,12 @@ public sealed class AppWrite(VfsCall call, IReadOnlyList<string> writes, IReadOn
                 }
             default:
                 {
-                    var path = ActionPath(AppArguments.Required(arguments, AppReads.RunArguments.Path));
-                    var args = AppArguments.Words(arguments, AppReads.RunArguments.Args);
+                    var path = ActionPath(AppArguments.Required(arguments, AppCalls.RunArguments.Path));
+                    var args = AppArguments.Words(arguments, AppCalls.RunArguments.Args);
                     return new Planned([path], async () => await call.ActionAsync(path, args, ct) switch
                     {
-                        BridgeAnswer<BridgeActionResult>.Ok { Value: var ran } => AppReadAnswer.Of(call.Answered(Ran(ran))),
-                        BridgeAnswer<BridgeActionResult>.Refused { Error: { } error } => AppReadAnswer.Refused(error),
+                        BridgeAnswer<BridgeActionResult>.Ok { Value: var ran } => AppCallAnswer.Of(call.Answered(Ran(ran))),
+                        BridgeAnswer<BridgeActionResult>.Refused { Error: { } error } => AppCallAnswer.Refused(error),
                         _ => throw new InvalidOperationException("A refused run carries its envelope.")
                     });
                 }
@@ -106,10 +106,10 @@ public sealed class AppWrite(VfsCall call, IReadOnlyList<string> writes, IReadOn
 
     private Planned Tool(
         IReadOnlyList<string> paths, string toolName, Func<IVirtualFileSystemRegistry, AIFunctionArguments, Task<JsonNode>> run) =>
-        new(paths, async () => AppReadAnswer.Of(await call.ToolAsync(paths, toolName, run)));
+        new(paths, async () => AppCallAnswer.Of(await call.ToolAsync(paths, toolName, run)));
 
     // A write's paths and its tool's own call on them.
-    private sealed record Planned(IReadOnlyList<string> Paths, Func<Task<AppReadAnswer>> Run);
+    private sealed record Planned(IReadOnlyList<string> Paths, Func<Task<AppCallAnswer>> Run);
 
     // A path as the patterns judge it: absolute, a mount and a name under it at least, no empty, `.` or
     // `..` segment — `**` and a mount point alone match anything after them, so a path that climbs would
@@ -137,7 +137,7 @@ public sealed class AppWrite(VfsCall call, IReadOnlyList<string> writes, IReadOn
         IsWritablePath(path) && BareAction.IsName(path[(path.LastIndexOf('/') + 1)..])
             ? path
             : throw new ArgumentException(
-                $"{AppReads.RunArguments.Path} '{path}' is no action file's path: an absolute virtual path such as "
+                $"{AppCalls.RunArguments.Path} '{path}' is no action file's path: an absolute virtual path such as "
                 + "/ha/light.kitchen/turn_on, its mount first and the action's name last, with no empty, . or .. segment.");
 
     // Covered as each pattern spells it (case and all); a pattern naming a mount point alone, everything

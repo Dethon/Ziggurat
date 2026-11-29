@@ -3,7 +3,7 @@ using Domain.Tools;
 
 namespace Domain.Apps;
 
-// The app read API's wire, and its writes', spelled once for its three ends: the client library a built
+// The app call API's wire, a built app's reads and writes, spelled once for its three ends: the client library a built
 // app's page calls (OriginPath on the app's own origin), the apps server that answers it there and
 // forwards it, and the agent route that reads and writes (AgentPath, on the deployment's network alone:
 // the proxy routes nothing under /internal). An operation is the last path segment; its arguments are the
@@ -12,9 +12,9 @@ namespace Domain.Apps;
 // What the apps server sends the agent: the app (its id, building agent, `reads` and `writes`), believed
 // on the apps server's own credential, and the viewer's current `apps` assertion, which alone says who
 // reads or writes.
-public static class AppReads
+public static class AppCalls
 {
-    public const string AgentPath = "/internal/app-reads";
+    public const string AgentPath = "/internal/app-calls";
     public const string OriginPath = "/_vfs";
 
     // A check's reads carry, in place of an `apps` assertion, the token the agent signed for the tool call
@@ -66,14 +66,14 @@ public static class AppReads
 }
 
 // One read or write as the apps server forwards it.
-public sealed record AppReadRequest
+public sealed record AppCallRequest
 {
-    public required AppReadScope App { get; init; }
+    public required AppCallScope App { get; init; }
     public JsonObject Arguments { get; init; } = [];
 }
 
 // The app a read or write is for, as the apps server keeps it: never the page's word.
-public sealed record AppReadScope
+public sealed record AppCallScope
 {
     public required string Id { get; init; }
 

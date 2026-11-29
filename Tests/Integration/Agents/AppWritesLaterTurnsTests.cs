@@ -34,9 +34,9 @@ public sealed class AppWritesLaterTurnsTests(McpSchedulingServerFixture scheduli
     {
         var id = $"water-{Guid.NewGuid():N}"[..14];
         await using var agent = await AgentOverAsync(scheduling.McpEndpoint);
-        var chores = new AppReadScope { Id = "abc123", Agent = "jonas", Writes = ["/schedules/jonas/**"] };
+        var chores = new AppCallScope { Id = "abc123", Agent = "jonas", Writes = ["/schedules/jonas/**"] };
 
-        await OkAsync(agent.ReadAsync(AppReads.Operations.Create, chores, new JsonObject
+        await OkAsync(agent.CallAsync(AppCalls.Operations.Create, chores, new JsonObject
         {
             ["filePath"] = $"/schedules/jonas/{id}",
             ["content"] = """{"prompt":"Remind me to water the plants","cron":"0 8 * * 1"}"""
@@ -61,7 +61,7 @@ public sealed class AppWritesLaterTurnsTests(McpSchedulingServerFixture scheduli
         var id = $"water-{Guid.NewGuid():N}"[..14];
         var kept = $"feed-{Guid.NewGuid():N}"[..13];
         await using var agent = await AgentOverAsync(scheduling.McpEndpoint);
-        var chores = new AppReadScope { Id = "abc123", Agent = "jonas", Writes = ["/schedules/jonas/**"] };
+        var chores = new AppCallScope { Id = "abc123", Agent = "jonas", Writes = ["/schedules/jonas/**"] };
         var check = TestCheckCalls.Of(SugaryServer.Her);
         JsonObject Schedule(string name) => new()
         {
@@ -75,10 +75,10 @@ public sealed class AppWritesLaterTurnsTests(McpSchedulingServerFixture scheduli
         };
         var store = scheduling.Services.GetRequiredService<IScheduleStore>();
 
-        var created = await OkAsync(agent.ReadAsync(AppReads.Operations.Create, chores, Schedule(id), assertion: null, callToken: check));
-        await OkAsync(agent.ReadAsync(AppReads.Operations.Create, chores, Schedule(kept), _her));
-        var edited = await OkAsync(agent.ReadAsync(AppReads.Operations.Edit, chores, Edit("0 8 * * 1"), assertion: null, callToken: check));
-        using var unmatched = await agent.ReadAsync(AppReads.Operations.Edit, chores, Edit("0 7 * * 1"), assertion: null, callToken: check);
+        var created = await OkAsync(agent.CallAsync(AppCalls.Operations.Create, chores, Schedule(id), assertion: null, callToken: check));
+        await OkAsync(agent.CallAsync(AppCalls.Operations.Create, chores, Schedule(kept), _her));
+        var edited = await OkAsync(agent.CallAsync(AppCalls.Operations.Edit, chores, Edit("0 8 * * 1"), assertion: null, callToken: check));
+        using var unmatched = await agent.CallAsync(AppCalls.Operations.Edit, chores, Edit("0 7 * * 1"), assertion: null, callToken: check);
 
         created["mocked"]!.GetValue<bool>().ShouldBeTrue();
         edited["mocked"]!.GetValue<bool>().ShouldBeTrue();
@@ -97,22 +97,22 @@ public sealed class AppWritesLaterTurnsTests(McpSchedulingServerFixture scheduli
     {
         var id = $"lawn-{Guid.NewGuid():N}"[..13];
         await using var agent = await AgentOverAsync(scheduling.McpEndpoint);
-        var chores = new AppReadScope { Id = "abc123", Agent = "jonas", Writes = ["/schedules/jonas/**"] };
+        var chores = new AppCallScope { Id = "abc123", Agent = "jonas", Writes = ["/schedules/jonas/**"] };
         var store = scheduling.Services.GetRequiredService<IScheduleStore>();
         JsonObject Edit() => new()
         {
             ["filePath"] = $"/schedules/jonas/{id}/schedule.json",
             ["edits"] = new JsonArray(new JsonObject { ["oldString"] = "water", ["newString"] = "feed" })
         };
-        await OkAsync(agent.ReadAsync(AppReads.Operations.Create, chores, new JsonObject
+        await OkAsync(agent.CallAsync(AppCalls.Operations.Create, chores, new JsonObject
         {
             ["filePath"] = $"/schedules/jonas/{id}",
             ["content"] = """{"prompt":"water the plants and water the lawn","cron":"0 8 * * 1"}"""
         }, _her));
 
-        var mocked = await OkAsync(agent.ReadAsync(AppReads.Operations.Edit, chores, Edit(), assertion: null, callToken: TestCheckCalls.Of(SugaryServer.Her)));
+        var mocked = await OkAsync(agent.CallAsync(AppCalls.Operations.Edit, chores, Edit(), assertion: null, callToken: TestCheckCalls.Of(SugaryServer.Her)));
         var unchanged = (await store.GetAsync(_viewer.TenantId, id, CancellationToken.None)).ShouldNotBeNull().Prompt;
-        await OkAsync(agent.ReadAsync(AppReads.Operations.Edit, chores, Edit(), _her));
+        await OkAsync(agent.CallAsync(AppCalls.Operations.Edit, chores, Edit(), _her));
 
         mocked["mocked"]!.GetValue<bool>().ShouldBeTrue();
         unchanged.ShouldBe("water the plants and water the lawn");
@@ -127,16 +127,16 @@ public sealed class AppWritesLaterTurnsTests(McpSchedulingServerFixture scheduli
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         await using var home = await HomeWatchServer.StartAsync(cts.Token);
         await using var agent = await AgentOverAsync(home.Endpoint);
-        var door = new AppReadScope { Id = "abc123", Agent = "jonas", Reads = ["/watchers"], Writes = ["/watchers/**"] };
+        var door = new AppCallScope { Id = "abc123", Agent = "jonas", Reads = ["/watchers"], Writes = ["/watchers/**"] };
         const string watch = """
             {"name":"Front door","triggers":[{"trigger":"state","entity_id":"binary_sensor.front_door","to":"on"}],
              "effects":[{"kind":"prompt","prompt":"Tell me the front door opened."}]}
             """;
 
-        var mocked = await OkAsync(agent.ReadAsync(AppReads.Operations.Create, door,
+        var mocked = await OkAsync(agent.CallAsync(AppCalls.Operations.Create, door,
             new JsonObject { ["filePath"] = "/watchers/front-door/watch.json", ["content"] = watch },
             assertion: null, callToken: TestCheckCalls.Of(SugaryServer.Her)));
-        using var read = await agent.ReadAsync(AppReads.Operations.Read, door,
+        using var read = await agent.CallAsync(AppCalls.Operations.Read, door,
             new JsonObject { ["filePath"] = "/watchers/front-door/watch.json" }, _her);
 
         mocked["mocked"]!.GetValue<bool>().ShouldBeTrue();
@@ -153,15 +153,15 @@ public sealed class AppWritesLaterTurnsTests(McpSchedulingServerFixture scheduli
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         await using var home = await HomeWatchServer.StartAsync(cts.Token);
         await using var agent = await AgentOverAsync(home.Endpoint);
-        var door = new AppReadScope { Id = "abc123", Agent = "jonas", Reads = ["/watchers"], Writes = ["/watchers/**"] };
+        var door = new AppCallScope { Id = "abc123", Agent = "jonas", Reads = ["/watchers"], Writes = ["/watchers/**"] };
         const string watch = """
             {"name":"Front door","triggers":[{"trigger":"state","entity_id":"binary_sensor.front_door","to":"on"}],
              "effects":[{"kind":"prompt","prompt":"Tell me the front door opened."}]}
             """;
 
-        await OkAsync(agent.ReadAsync(AppReads.Operations.Create, door,
+        await OkAsync(agent.CallAsync(AppCalls.Operations.Create, door,
             new JsonObject { ["filePath"] = "/watchers/front-door/watch.json", ["content"] = watch }, _her));
-        var read = await OkAsync(agent.ReadAsync(AppReads.Operations.Read, door,
+        var read = await OkAsync(agent.CallAsync(AppCalls.Operations.Read, door,
             new JsonObject { ["filePath"] = "/watchers/front-door/watch.json" }, _her));
 
         JsonNode.Parse(HaReadResult.Unnumbered(read["content"]!.GetValue<string>()))!["deliverTo"].ShouldBeNull();
@@ -180,7 +180,7 @@ public sealed class AppWritesLaterTurnsTests(McpSchedulingServerFixture scheduli
             .Identity.Account.ShouldBe(_viewer);
     }
 
-    private static async Task<AppReadsAgent> AgentOverAsync(string endpoint)
+    private static async Task<AppCallsAgent> AgentOverAsync(string endpoint)
     {
         var households = new AgentHouseholds();
         households.Add(SugaryServer.Her.TenantId, new AgentDefinition
@@ -188,7 +188,7 @@ public sealed class AppWritesLaterTurnsTests(McpSchedulingServerFixture scheduli
             Id = "jonas", Name = "Jonas", Model = "m", McpServerEndpoints = [endpoint], EnabledFeatures = ["filesystem"],
             WhitelistPatterns = ["domain__filesystem__*"]
         });
-        return await AppReadsAgent.StartAsync(households);
+        return await AppCallsAgent.StartAsync(households);
     }
 
     private static async Task<JsonNode> OkAsync(Task<HttpResponseMessage> sent)

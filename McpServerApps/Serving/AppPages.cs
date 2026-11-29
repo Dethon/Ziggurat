@@ -25,7 +25,7 @@ namespace McpServerApps.Serving;
 // and anything that is no app, gets one answer, byte for byte, so a stranger cannot tell an app that
 // exists from one that does not.
 public sealed class AppPages(
-    BuiltAppStore store, AppViewers viewers, AgentReads reads, AgentAsks asks, AppErrorReports reports,
+    BuiltAppStore store, AppViewers viewers, AgentCalls agent, AgentAsks asks, AppErrorReports reports,
     IHouseholdConfiguration households, AppsSettings settings, TimeProvider clock, ILogger<AppPages> logger)
 {
     // A page's writes, counted per app session (a check's too) before anything is forwarded; reads are not.
@@ -49,10 +49,10 @@ public sealed class AppPages(
         }
 
         if (origin is not null && HttpMethods.IsPost(request.Method)
-            && request.Path.StartsWithSegments(AppReads.OriginPath, out var operation)
+            && request.Path.StartsWithSegments(AppCalls.OriginPath, out var operation)
             && !store.IsRemoved(origin.Id))
         {
-            await ReadAsync(context, origin, operation.Value?.TrimStart('/') ?? "");
+            await CallAsync(context, origin, operation.Value?.TrimStart('/') ?? "");
             return;
         }
 
@@ -174,7 +174,7 @@ public sealed class AppPages(
     // agent with the reads and writes of the origin's own manifest (the served commit's, or the tree's on
     // the preview) and the assertion the app session holds, renewed just now if it was due. What each
     // operation may do is the agent's to judge. Never kept by anyone between.
-    private async Task ReadAsync(HttpContext context, AppOrigin origin, string operation)
+    private async Task CallAsync(HttpContext context, AppOrigin origin, string operation)
     {
         var ct = context.RequestAborted;
         if (!FromThisOrigin(context.Request))
@@ -186,10 +186,10 @@ public sealed class AppPages(
         var settled = await SettleAsync(context.Request, origin, ct);
         if (settled is Settled.ViewerUnchecked or Settled.AccessUnchecked)
         {
-            var (who, nothing, again) = AppReads.Operations.Writes.Contains(operation)
+            var (who, nothing, again) = AppCalls.Operations.Writes.Contains(operation)
                 ? ("writer", "nothing was written", "Write again in a moment.")
                 : ("reader", "nothing was read", "Read again in a moment.");
-            await ReadAnswerAsync(context, AppContentPolicy.Closed, OriginAnswer.Envelope(
+            await CallAnswerAsync(context, AppContentPolicy.Closed, OriginAnswer.Envelope(
                 StatusCodes.Status503ServiceUnavailable, ToolError.TransientDependency(
                     settled is Settled.ViewerUnchecked
                         ? $"Who the {who} is could not be checked just now, so {nothing}."
@@ -206,27 +206,27 @@ public sealed class AppPages(
         }
 
         var policy = AppContentPolicy.For(served.Manifest, settings.Cdns);
-        if (AppReads.Operations.Writes.Contains(operation)
+        if (AppCalls.Operations.Writes.Contains(operation)
             && !_writes.Admitted(context.Request.Cookies[AppSessions.CookieName] ?? ""))
         {
-            await ReadAnswerAsync(context, policy, OriginAnswer.Envelope(StatusCodes.Status429TooManyRequests,
-                AppReads.WritesCapped(_writes.Limit)));
+            await CallAnswerAsync(context, policy, OriginAnswer.Envelope(StatusCodes.Status429TooManyRequests,
+                AppCalls.WritesCapped(_writes.Limit)));
             return;
         }
 
         if (await ArgumentsAsync(context.Request, ct) is not { } arguments)
         {
-            await ReadAnswerAsync(context, policy, OriginAnswer.Envelope(StatusCodes.Status400BadRequest,
+            await CallAnswerAsync(context, policy, OriginAnswer.Envelope(StatusCodes.Status400BadRequest,
                 ToolError.Result(ToolError.Codes.InvalidArgument,
                     $"A read's or a write's body is one JSON object of its arguments, at most {MaxArgumentBytes} bytes.")));
             return;
         }
 
-        var scope = new AppReadScope
+        var scope = new AppCallScope
         {
             Id = app.Id, Agent = app.BuildingAgent, Reads = served.Manifest.Reads, Writes = served.Manifest.Writes
         };
-        await ReadAnswerAsync(context, policy, await reads.ReadAsync(operation, scope, arguments, session.Proof, ct));
+        await CallAnswerAsync(context, policy, await agent.CallAsync(operation, scope, arguments, session.Proof, ct));
     }
 
     // A page's ask of its assistant (the client library's POST to /_ask): the viewer and the app settled as
@@ -244,13 +244,13 @@ public sealed class AppPages(
         switch (await SettleAsync(context.Request, origin, ct))
         {
             case Settled.ViewerUnchecked or Settled.AccessUnchecked:
-                await ReadAnswerAsync(context, AppContentPolicy.Closed, OriginAnswer.Envelope(
+                await CallAnswerAsync(context, AppContentPolicy.Closed, OriginAnswer.Envelope(
                     StatusCodes.Status503ServiceUnavailable, ToolError.TransientDependency(
                         "Who is asking, or whether this app is shared with them, could not be checked just now, so nothing was asked.",
                         "Ask again in a moment.")));
                 return;
             case Settled.Open { Session: var session, App: var app, Served: var served }:
-                await ReadAnswerAsync(context, AppContentPolicy.For(served.Manifest, settings.Cdns),
+                await CallAnswerAsync(context, AppContentPolicy.For(served.Manifest, settings.Cdns),
                     await asks.AskAsync(context.Request, app, session, served, ct));
                 return;
             default:
@@ -473,7 +473,7 @@ public sealed class AppPages(
     }
 
     // The agent's answer as it came, under the origin's policy, kept by nothing: a read is one viewer's.
-    private static async Task ReadAnswerAsync(HttpContext context, string policy, OriginAnswer answer)
+    private static async Task CallAnswerAsync(HttpContext context, string policy, OriginAnswer answer)
     {
         var response = context.Response;
         response.StatusCode = answer.Status;

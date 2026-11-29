@@ -17,16 +17,16 @@ namespace Infrastructure.Agents;
 //
 // The household decides on every call whether the agent acts for the viewer at all, as for a turn
 // (HouseholdStanding): the assertion an app session holds may be five minutes old.
-public sealed class AppReader(
+public sealed class AppCallRunner(
     AssertionVerifier assertions, CheckCallVerifier checks, HouseholdStanding standing, ReadRegistryCache registries, VfsBridgeSettings bridge,
-    ILogger<AppReader> logger)
+    ILogger<AppCallRunner> logger)
 {
     // Null where who reads or writes is not believed (AppViewerCredential): an assertion that is none, a forgery, out
     // of date, another channel's, the guest's or nobody's; a check's call token that is not this agent's for
     // the apps server, naming a person; or both at once. Who reads is that person, of their household, and
     // nothing else the request says.
-    public async Task<AppReadAnswer?> AnswerAsync(
-        string? assertion, string? checkCallToken, string operation, AppReadRequest request, CancellationToken ct)
+    public async Task<AppCallAnswer?> AnswerAsync(
+        string? assertion, string? checkCallToken, string operation, AppCallRequest request, CancellationToken ct)
     {
         var admission = await AppViewerCredential.VerifyAsync(assertion, checkCallToken, AppChannels.Apps, assertions, checks, ct);
         if (admission is not TurnAdmission.Admitted { Identity: { Account: not null } viewer })
@@ -39,7 +39,7 @@ public sealed class AppReader(
 
         if (await standing.RefusalAsync([viewer.TenantId], viewer, ct) is { } refusal)
         {
-            return AppReadAnswer.Refused(Refused(refusal));
+            return AppCallAnswer.Refused(Refused(refusal));
         }
 
         ReadLease lease;
@@ -49,7 +49,7 @@ public sealed class AppReader(
         }
         catch (AgentNotFoundException)
         {
-            return AppReadAnswer.Refused(ToolError.PermissionDenied(
+            return AppCallAnswer.Refused(ToolError.PermissionDenied(
                 $"The household no longer has {request.App.Agent}, the agent that built this app, so the app reads and writes nothing.",
                 "Build the app again with one of the household's agents."));
         }
@@ -60,7 +60,7 @@ public sealed class AppReader(
             // A check presses every button its page has, once a viewport, so its call writes nowhere: decided here,
             // from the credential this verified, never from anything the request says.
             var call = registry.Call(viewer, bridge.MaxFileBytes, writesNowhere: checkCallToken is not null);
-            return AppReads.Operations.Writes.Contains(operation)
+            return AppCalls.Operations.Writes.Contains(operation)
                 ? await new AppWrite(call, request.App.Writes, registry.Offline).RunAsync(operation, request.Arguments, ct)
                 : await new AppRead(call, request.App.Reads, registry.Offline).RunAsync(operation, request.Arguments, ct);
         }

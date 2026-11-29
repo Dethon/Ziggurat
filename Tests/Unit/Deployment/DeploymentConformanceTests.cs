@@ -1087,7 +1087,7 @@ public class DeploymentConformanceTests
         apps["MCP__SHAREDSECRET"].ShouldBe(compose.Service("agent").Environment[$"MCP__SECRETS__{dialled.Name}"]);
         foreach (var host in DeploymentFiles.Caddyfile().Hosts.Where(h => !h.Name.StartsWith('(')))
         {
-            RouteFor(host, global::Domain.Apps.AppReads.AgentRoute("read"))?.Upstream.ShouldNotBe("agent:8080", host.Name);
+            RouteFor(host, global::Domain.Apps.AppCalls.AgentRoute("read"))?.Upstream.ShouldNotBe("agent:8080", host.Name);
         }
     }
 

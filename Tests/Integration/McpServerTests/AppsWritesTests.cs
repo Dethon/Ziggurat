@@ -26,7 +26,7 @@ public sealed class AppsWritesTests : IAsyncLifetime
 
     private HomeActionsServer _ha = null!;
     private TextFileServer _notes = null!;
-    private AppReadsAgent _agent = null!;
+    private AppCallsAgent _agent = null!;
     private AppsServer _apps = null!;
     private string _id = null!;
 
@@ -40,7 +40,7 @@ public sealed class AppsWritesTests : IAsyncLifetime
             Id = "jonas", Name = "Jonas", Model = "m", McpServerEndpoints = [_ha.Endpoint, _notes.Endpoint], EnabledFeatures = ["filesystem"],
             WhitelistPatterns = ["domain__filesystem__*"]
         });
-        _agent = await AppReadsAgent.StartAsync(households);
+        _agent = await AppCallsAgent.StartAsync(households);
         _apps = await AppsServer.StartAsync(settings => settings with { AgentUrl = _agent.Address });
         _id = await PublishedLightsAsync(_apps);
     }
@@ -69,7 +69,7 @@ public sealed class AppsWritesTests : IAsyncLifetime
     {
         var host = _apps.Published("lights", _id);
 
-        using var run = await _apps.ReadAsync(host, AppReads.Operations.Run, _turnOn, _apps.SessionFor(AppsServer.Her, host));
+        using var run = await _apps.ReadAsync(host, AppCalls.Operations.Run, _turnOn, _apps.SessionFor(AppsServer.Her, host));
 
         var body = JsonNode.Parse(await run.Content.ReadAsStringAsync())!;
         run.StatusCode.ShouldBe(HttpStatusCode.OK, body.ToJsonString());
@@ -88,17 +88,17 @@ public sealed class AppsWritesTests : IAsyncLifetime
         var session = _apps.SessionFor(AppsServer.Her, host);
         string OnDisk(string path) => Path.Combine(_notes.Directory, path);
 
-        var created = await OkAsync(_apps.ReadAsync(host, AppReads.Operations.Create,
+        var created = await OkAsync(_apps.ReadAsync(host, AppCalls.Operations.Create,
             new JsonObject { ["filePath"] = "/notes/lists/todo.md", ["content"] = "eggs\n" }, session));
-        var edited = await OkAsync(_apps.ReadAsync(host, AppReads.Operations.Edit, new JsonObject
+        var edited = await OkAsync(_apps.ReadAsync(host, AppCalls.Operations.Edit, new JsonObject
         {
             ["filePath"] = "/notes/lists/todo.md",
             ["edits"] = new JsonArray(new JsonObject { ["oldString"] = "eggs", ["newString"] = "bread" })
         }, session));
-        var moved = await OkAsync(_apps.ReadAsync(host, AppReads.Operations.Move,
+        var moved = await OkAsync(_apps.ReadAsync(host, AppCalls.Operations.Move,
             new JsonObject { ["sourcePath"] = "/notes/lists/todo.md", ["destinationPath"] = "/notes/lists/done.md" }, session));
         (await File.ReadAllTextAsync(OnDisk("lists/done.md"))).ShouldBe("bread\n");
-        var removed = await OkAsync(_apps.ReadAsync(host, AppReads.Operations.Remove,
+        var removed = await OkAsync(_apps.ReadAsync(host, AppCalls.Operations.Remove,
             new JsonObject { ["path"] = "/notes/lists/done.md" }, session));
 
         created["filePath"]!.GetValue<string>().ShouldBe("/notes/lists/todo.md");
@@ -120,10 +120,10 @@ public sealed class AppsWritesTests : IAsyncLifetime
         var preview = _apps.Preview("lights", _id);
         var unlock = Run("/ha/lock.front/unlock");
 
-        using var servedLight = await _apps.ReadAsync(published, AppReads.Operations.Run, _turnOn, _apps.SessionFor(AppsServer.Her, published));
-        using var servedLock = await _apps.ReadAsync(published, AppReads.Operations.Run, unlock, _apps.SessionFor(AppsServer.Her, published));
-        using var treeLight = await _apps.ReadAsync(preview, AppReads.Operations.Run, _turnOn, _apps.SessionFor(AppsServer.Her, preview));
-        using var treeLock = await _apps.ReadAsync(preview, AppReads.Operations.Run, unlock, _apps.SessionFor(AppsServer.Her, preview));
+        using var servedLight = await _apps.ReadAsync(published, AppCalls.Operations.Run, _turnOn, _apps.SessionFor(AppsServer.Her, published));
+        using var servedLock = await _apps.ReadAsync(published, AppCalls.Operations.Run, unlock, _apps.SessionFor(AppsServer.Her, published));
+        using var treeLight = await _apps.ReadAsync(preview, AppCalls.Operations.Run, _turnOn, _apps.SessionFor(AppsServer.Her, preview));
+        using var treeLock = await _apps.ReadAsync(preview, AppCalls.Operations.Run, unlock, _apps.SessionFor(AppsServer.Her, preview));
 
         servedLight.StatusCode.ShouldBe(HttpStatusCode.OK);
         treeLock.StatusCode.ShouldBe(HttpStatusCode.OK);
@@ -145,13 +145,13 @@ public sealed class AppsWritesTests : IAsyncLifetime
         _apps.Spaces.Share(AppsServer.Her.TenantId, _id,
             approved: new AppReach { Writes = ["/ha/light.kitchen/turn_on", "/notes/lists/**"] });
 
-        using var his = await _apps.ReadAsync(host, AppReads.Operations.Run, _turnOn, _apps.SessionFor(AppsServer.Him, host));
-        using var hers = await _apps.ReadAsync(host, AppReads.Operations.Run, _turnOn, _apps.SessionFor(AppsServer.Her, host));
-        using var tree = await _apps.ReadAsync(preview, AppReads.Operations.Run, _turnOn, _apps.SessionFor(AppsServer.Her, preview));
-        var listed = await OkAsync(_apps.ReadAsync(host, AppReads.Operations.Create, list, _apps.SessionFor(AppsServer.Him, host)));
+        using var his = await _apps.ReadAsync(host, AppCalls.Operations.Run, _turnOn, _apps.SessionFor(AppsServer.Him, host));
+        using var hers = await _apps.ReadAsync(host, AppCalls.Operations.Run, _turnOn, _apps.SessionFor(AppsServer.Her, host));
+        using var tree = await _apps.ReadAsync(preview, AppCalls.Operations.Run, _turnOn, _apps.SessionFor(AppsServer.Her, preview));
+        var listed = await OkAsync(_apps.ReadAsync(host, AppCalls.Operations.Create, list, _apps.SessionFor(AppsServer.Him, host)));
         _apps.Spaces.Share(AppsServer.Her.TenantId, _id,
             approved: new AppReach { Writes = ["/ha/light.*/turn_*", "/notes/lists/**"] });
-        var approved = await OkAsync(_apps.ReadAsync(host, AppReads.Operations.Run, _turnOn, _apps.SessionFor(AppsServer.Him, host)));
+        var approved = await OkAsync(_apps.ReadAsync(host, AppCalls.Operations.Run, _turnOn, _apps.SessionFor(AppsServer.Him, host)));
 
         var refusal = await RefusedAsync(his, "/ha/light.kitchen/turn_on");
         refusal["message"]!.GetValue<string>().ShouldContain("granted /notes/lists/**");
@@ -173,8 +173,8 @@ public sealed class AppsWritesTests : IAsyncLifetime
         var host = _apps.Published("lights", _id);
         _apps.Spaces.Share(AppsServer.Her.TenantId, _id, approved: approvesReads ? new AppReach { Reads = ["/ha"] } : null);
 
-        using var his = await _apps.ReadAsync(host, AppReads.Operations.Run, _turnOn, _apps.SessionFor(AppsServer.Him, host));
-        using var hers = await _apps.ReadAsync(host, AppReads.Operations.Run, _turnOn, _apps.SessionFor(AppsServer.Her, host));
+        using var his = await _apps.ReadAsync(host, AppCalls.Operations.Run, _turnOn, _apps.SessionFor(AppsServer.Him, host));
+        using var hers = await _apps.ReadAsync(host, AppCalls.Operations.Run, _turnOn, _apps.SessionFor(AppsServer.Her, host));
 
         await RefusedAsync(his, "no writes");
         await RefusedAsync(hers, "no writes");
@@ -189,9 +189,9 @@ public sealed class AppsWritesTests : IAsyncLifetime
         var host = _apps.Published("lights", _id);
         var page = await _apps.GetAsync(host, "/missing.css", _apps.SessionFor(AppsServer.Him, host));
 
-        using var signedOut = await _apps.ReadAsync(host, AppReads.Operations.Run, _turnOn, session: null);
-        using var stranger = await _apps.ReadAsync(host, AppReads.Operations.Run, _turnOn, _apps.SessionFor(AppsServer.Him, host));
-        using var foreign = await _apps.ReadAsync(host, AppReads.Operations.Run, _turnOn, _apps.SessionFor(AppsServer.Her, host),
+        using var signedOut = await _apps.ReadAsync(host, AppCalls.Operations.Run, _turnOn, session: null);
+        using var stranger = await _apps.ReadAsync(host, AppCalls.Operations.Run, _turnOn, _apps.SessionFor(AppsServer.Him, host));
+        using var foreign = await _apps.ReadAsync(host, AppCalls.Operations.Run, _turnOn, _apps.SessionFor(AppsServer.Her, host),
             origin: $"https://other-abc123.{AppsServer.AppsDomain}");
 
         foreach (var answer in new[] { signedOut, stranger, foreign })
@@ -218,19 +218,19 @@ public sealed class AppsWritesTests : IAsyncLifetime
         var read = new JsonObject { ["filePath"] = "/notes/lists/shopping.md" };
 
         var answers = new List<HttpStatusCode>();
-        foreach (var operation in new[] { AppReads.Operations.Run, AppReads.Operations.Read, AppReads.Operations.Run, AppReads.Operations.Read })
+        foreach (var operation in new[] { AppCalls.Operations.Run, AppCalls.Operations.Read, AppCalls.Operations.Run, AppCalls.Operations.Read })
         {
-            using var answer = await apps.ReadAsync(host, operation, operation == AppReads.Operations.Run ? _turnOn : read, session);
+            using var answer = await apps.ReadAsync(host, operation, operation == AppCalls.Operations.Run ? _turnOn : read, session);
             answers.Add(answer.StatusCode);
         }
 
-        using var past = await apps.ReadAsync(host, AppReads.Operations.Run, _turnOn, session);
-        using var pastCreate = await apps.ReadAsync(host, AppReads.Operations.Create,
+        using var past = await apps.ReadAsync(host, AppCalls.Operations.Run, _turnOn, session);
+        using var pastCreate = await apps.ReadAsync(host, AppCalls.Operations.Create,
             new JsonObject { ["filePath"] = "/notes/lists/loop.md", ["content"] = "loop\n" }, session);
-        using var stillRead = await apps.ReadAsync(host, AppReads.Operations.Read, read, session);
-        using var another = await apps.ReadAsync(host, AppReads.Operations.Run, _turnOn, apps.SessionFor(AppsServer.Her, host));
+        using var stillRead = await apps.ReadAsync(host, AppCalls.Operations.Read, read, session);
+        using var another = await apps.ReadAsync(host, AppCalls.Operations.Run, _turnOn, apps.SessionFor(AppsServer.Her, host));
         clock.Advance(TimeSpan.FromMinutes(1));
-        using var nextMinute = await apps.ReadAsync(host, AppReads.Operations.Run, _turnOn, session);
+        using var nextMinute = await apps.ReadAsync(host, AppCalls.Operations.Run, _turnOn, session);
 
         answers.ShouldAllBe(status => status == HttpStatusCode.OK);
         foreach (var refused in new[] { past, pastCreate })
@@ -259,8 +259,8 @@ public sealed class AppsWritesTests : IAsyncLifetime
         var host = apps.Preview("lights", await PublishedLightsAsync(apps));
         var check = apps.CheckSessionFor(AppsServer.Her, host, "call-token", apps.Clock.GetUtcNow().AddSeconds(30));
 
-        using var first = await apps.ReadAsync(host, AppReads.Operations.Run, _turnOn, check);
-        using var second = await apps.ReadAsync(host, AppReads.Operations.Run, _turnOn, check);
+        using var first = await apps.ReadAsync(host, AppCalls.Operations.Run, _turnOn, check);
+        using var second = await apps.ReadAsync(host, AppCalls.Operations.Run, _turnOn, check);
 
         first.StatusCode.ShouldNotBe(HttpStatusCode.TooManyRequests);
         second.StatusCode.ShouldBe(HttpStatusCode.TooManyRequests);

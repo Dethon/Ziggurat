@@ -151,9 +151,9 @@ public sealed record AppErrorRead
 
     private IEnumerable<string> OwnProblems()
     {
-        if (!AppReads.Operations.Reads.Contains(Operation))
+        if (!AppCalls.Operations.Reads.Contains(Operation))
         {
-            yield return $"read.operation is one of {string.Join(", ", AppReads.Operations.Reads)}.";
+            yield return $"read.operation is one of {string.Join(", ", AppCalls.Operations.Reads)}.";
         }
 
         if (Path is { Length: 0 or > AppErrorReport.MaxRoute } || Path is { } path && path[0] != '/')
@@ -182,9 +182,9 @@ public sealed record AppErrorWrite
 
     private IEnumerable<string> OwnProblems()
     {
-        if (!AppReads.Operations.Writes.Contains(Operation))
+        if (!AppCalls.Operations.Writes.Contains(Operation))
         {
-            yield return $"write.operation is one of {string.Join(", ", AppReads.Operations.Writes)}.";
+            yield return $"write.operation is one of {string.Join(", ", AppCalls.Operations.Writes)}.";
         }
 
         if (!IsVirtualPath(Path) || !IsVirtualPath(Destination))
@@ -192,7 +192,7 @@ public sealed record AppErrorWrite
             yield return $"write.path and write.destination are virtual paths, '/' and at most {AppErrorReport.MaxRoute} characters.";
         }
 
-        if (Destination is not null && Operation != AppReads.Operations.Move)
+        if (Destination is not null && Operation != AppCalls.Operations.Move)
         {
             yield return "write.destination is given for a move alone.";
         }

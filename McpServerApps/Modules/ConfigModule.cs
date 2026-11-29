@@ -30,8 +30,8 @@ public static class ConfigModule
             // The household's published apps, for its owners' spaces page on the accounts service.
             .AddPublishedAppsListing(settings.Listeners)
             .AddPersonsAppsListing(settings.Listeners)
-            // A built app's reads, handed to the agent with this server's own credential (AgentReads).
-            .AddHttpClient<AgentReads>(client => client.Timeout = TimeSpan.FromSeconds(30)).Services
+            // A built app's reads, handed to the agent with this server's own credential (AgentCalls).
+            .AddHttpClient<AgentCalls>(client => client.Timeout = TimeSpan.FromSeconds(30)).Services
             // A built app's asks, sent to its building agent on this server's own channel and waited on whole.
             .AddSingleton<AskConversations>()
             .AddSingleton<AskCaps>()

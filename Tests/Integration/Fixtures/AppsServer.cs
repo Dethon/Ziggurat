@@ -195,7 +195,7 @@ public sealed class AppsServer : IAsyncDisposable
     public async Task<HttpResponseMessage> ReadAsync(
         string host, string operation, JsonObject arguments, string? session, string? origin = null)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Post, $"{PagesAddress}{AppReads.OriginPath}/{operation}")
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"{PagesAddress}{AppCalls.OriginPath}/{operation}")
         {
             Content = new StringContent(arguments.ToJsonString(), System.Text.Encoding.UTF8, "application/json")
         };

@@ -459,7 +459,7 @@ public sealed record AppAskAnswer
 }
 
 // One write a check's ask made nowhere: the file tool's call its model made (an operation of
-// AppReads.Operations.Writes, or Copy), its path (a move's or copy's source, Destination the other end) and
+// AppCalls.Operations.Writes, or Copy), its path (a move's or copy's source, Destination the other end) and
 // a run's words, never a file's content or an edit's text. The shape of a check report's write and of
 // `apps.writes`, so it says it was mocked, which every one of these was. The agent sends them beside its reply
 // (MockedWritesData, as ReplyContentType.Data) and the apps server hands them on (MockedWritesIn).
@@ -488,10 +488,10 @@ public sealed record AppAskWrite
     // arguments; null for a tool that writes nothing (MockedWritesTests holds every write tool to a reading).
     public static AppAskWrite? Of(MockedCall call) => call.Tool switch
     {
-        VfsTextCreateTool.Name => At(AppReads.Operations.Create, call, "filePath"),
-        VfsTextEditTool.Name => At(AppReads.Operations.Edit, call, "filePath"),
-        VfsRemoveTool.Name => At(AppReads.Operations.Remove, call, "path"),
-        VfsMoveTool.Name => At(AppReads.Operations.Move, call, "sourcePath") is { } move
+        VfsTextCreateTool.Name => At(AppCalls.Operations.Create, call, "filePath"),
+        VfsTextEditTool.Name => At(AppCalls.Operations.Edit, call, "filePath"),
+        VfsRemoveTool.Name => At(AppCalls.Operations.Remove, call, "path"),
+        VfsMoveTool.Name => At(AppCalls.Operations.Move, call, "sourcePath") is { } move
             ? move with { Destination = Text(call, "destinationPath") }
             : null,
         VfsCopyTool.Name => At(Copy, call, "sourcePath") is { } copy
@@ -500,7 +500,7 @@ public sealed record AppAskWrite
         VfsExecTool.Name => Text(call, "command") is { } command && BareAction.Parse(command, quotedLineBreaks: true) is { } action
             ? new AppAskWrite
             {
-                Operation = AppReads.Operations.Run,
+                Operation = AppCalls.Operations.Run,
                 Path = Text(call, "path") is { } cwd ? $"{cwd.TrimEnd('/')}/{action.Name}" : action.Name,
                 Args = action.Args,
                 ExitCode = call.Answer["exitCode"] is JsonValue code && code.TryGetValue<int>(out var exit) ? exit : null

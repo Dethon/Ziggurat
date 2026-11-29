@@ -28,7 +28,7 @@ public sealed class AppsReadsTests : IAsyncLifetime
     private static readonly JsonObject _notes = new() { ["path"] = "/sugary", ["sql"] = "select notes from meals" };
 
     private SugaryServer _sugary = null!;
-    private AppReadsAgent _agent = null!;
+    private AppCallsAgent _agent = null!;
     private AppsServer _apps = null!;
     private string _id = null!;
 
@@ -43,7 +43,7 @@ public sealed class AppsReadsTests : IAsyncLifetime
             Id = "jonas", Name = "Jonas", Model = "m", McpServerEndpoints = [_sugary.Endpoint], EnabledFeatures = ["filesystem"],
             WhitelistPatterns = ["domain__filesystem__*"]
         });
-        _agent = await AppReadsAgent.StartAsync(households, new SharedServers { Sugary = _sugary.Endpoint });
+        _agent = await AppCallsAgent.StartAsync(households, new SharedServers { Sugary = _sugary.Endpoint });
         _apps = await AppsServer.StartAsync(settings => settings with { AgentUrl = _agent.Address });
         _id = AppsServer.IdIn(await _apps.AppAsync(AppsServer.Her, "glucose"));
         await _apps.CreateAsync(AppsServer.Her, "/glucose/index.html", "<h1>Glucose</h1>");
@@ -62,7 +62,7 @@ public sealed class AppsReadsTests : IAsyncLifetime
     {
         var host = _apps.Published("glucose", _id);
 
-        using var read = await _apps.ReadAsync(host, AppReads.Operations.Query, _notes, _apps.SessionFor(AppsServer.Her, host));
+        using var read = await _apps.ReadAsync(host, AppCalls.Operations.Query, _notes, _apps.SessionFor(AppsServer.Her, host));
 
         var body = JsonNode.Parse(await read.Content.ReadAsStringAsync())!;
         read.StatusCode.ShouldBe(HttpStatusCode.OK, body.ToJsonString());
@@ -82,10 +82,10 @@ public sealed class AppsReadsTests : IAsyncLifetime
         var published = _apps.Published("glucose", _id);
         var preview = _apps.Preview("glucose", _id);
 
-        using var served = await _apps.ReadAsync(published, AppReads.Operations.Query, _notes, _apps.SessionFor(AppsServer.Her, published));
+        using var served = await _apps.ReadAsync(published, AppCalls.Operations.Query, _notes, _apps.SessionFor(AppsServer.Her, published));
         served.StatusCode.ShouldBe(HttpStatusCode.OK);
 
-        using var tree = await _apps.ReadAsync(preview, AppReads.Operations.Query, _notes, _apps.SessionFor(AppsServer.Her, preview));
+        using var tree = await _apps.ReadAsync(preview, AppCalls.Operations.Query, _notes, _apps.SessionFor(AppsServer.Her, preview));
         tree.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
         var refused = JsonNode.Parse(await tree.Content.ReadAsStringAsync())!;
         refused["errorCode"]!.GetValue<string>().ShouldBe(ToolError.Codes.PermissionDenied);
@@ -103,11 +103,11 @@ public sealed class AppsReadsTests : IAsyncLifetime
         var preview = _apps.Preview("glucose", _id);
         _apps.Spaces.Share(AppsServer.Her.TenantId, _id, approved: AppReach.None);
 
-        using var his = await _apps.ReadAsync(host, AppReads.Operations.Query, _notes, _apps.SessionFor(AppsServer.Him, host));
-        using var hers = await _apps.ReadAsync(host, AppReads.Operations.Query, _notes, _apps.SessionFor(AppsServer.Her, host));
-        using var tree = await _apps.ReadAsync(preview, AppReads.Operations.Query, _notes, _apps.SessionFor(AppsServer.Her, preview));
+        using var his = await _apps.ReadAsync(host, AppCalls.Operations.Query, _notes, _apps.SessionFor(AppsServer.Him, host));
+        using var hers = await _apps.ReadAsync(host, AppCalls.Operations.Query, _notes, _apps.SessionFor(AppsServer.Her, host));
+        using var tree = await _apps.ReadAsync(preview, AppCalls.Operations.Query, _notes, _apps.SessionFor(AppsServer.Her, preview));
         _apps.Spaces.Share(AppsServer.Her.TenantId, _id, approved: new AppReach { Reads = ["/sugary"] });
-        using var approved = await _apps.ReadAsync(host, AppReads.Operations.Query, _notes, _apps.SessionFor(AppsServer.Him, host));
+        using var approved = await _apps.ReadAsync(host, AppCalls.Operations.Query, _notes, _apps.SessionFor(AppsServer.Him, host));
 
         foreach (var refused in new[] { his, hers })
         {
@@ -132,8 +132,8 @@ public sealed class AppsReadsTests : IAsyncLifetime
         var host = _apps.Published("glucose", _id);
         var page = await _apps.GetAsync(host, "/missing.css", _apps.SessionFor(AppsServer.Him, host));
 
-        using var signedOut = await _apps.ReadAsync(host, AppReads.Operations.Query, _notes, session: null);
-        using var stranger = await _apps.ReadAsync(host, AppReads.Operations.Query, _notes, _apps.SessionFor(AppsServer.Him, host));
+        using var signedOut = await _apps.ReadAsync(host, AppCalls.Operations.Query, _notes, session: null);
+        using var stranger = await _apps.ReadAsync(host, AppCalls.Operations.Query, _notes, _apps.SessionFor(AppsServer.Him, host));
 
         foreach (var answer in new[] { signedOut, stranger })
         {
@@ -151,7 +151,7 @@ public sealed class AppsReadsTests : IAsyncLifetime
         var host = _apps.Published("glucose", _id);
         var page = await _apps.GetAsync(host, "/missing.css", _apps.SessionFor(AppsServer.Him, host));
 
-        using var foreign = await _apps.ReadAsync(host, AppReads.Operations.Query, _notes, _apps.SessionFor(AppsServer.Her, host),
+        using var foreign = await _apps.ReadAsync(host, AppCalls.Operations.Query, _notes, _apps.SessionFor(AppsServer.Her, host),
             origin: $"https://other-abc123.{AppsServer.AppsDomain}");
 
         foreign.StatusCode.ShouldBe(HttpStatusCode.NotFound);
@@ -167,7 +167,7 @@ public sealed class AppsReadsTests : IAsyncLifetime
         var id = AppsServer.IdIn(await apps.AppAsync(AppsServer.Her, "glucose"));
         var preview = apps.Preview("glucose", id);
 
-        using var read = await apps.ReadAsync(preview, AppReads.Operations.Query, _notes, apps.SessionFor(AppsServer.Her, preview));
+        using var read = await apps.ReadAsync(preview, AppCalls.Operations.Query, _notes, apps.SessionFor(AppsServer.Her, preview));
 
         read.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
         var refused = JsonNode.Parse(await read.Content.ReadAsStringAsync())!;

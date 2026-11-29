@@ -281,7 +281,7 @@ public static partial class AppOriginFiles
 
           // A refused read or write is reported as the read or write it was: its operation, its path (a move's
           // destination too) and its envelope, never what it would have written.
-          const writes = {{JsonSerializer.Serialize(AppReads.Operations.Writes)}};
+          const writes = {{JsonSerializer.Serialize(AppCalls.Operations.Writes)}};
           const pathOf = path => typeof path === 'string' && path.startsWith('/') ? clip(path, {{AppErrorReport.MaxRoute}}) : undefined;
           const refused = (operation, path, envelope, destination) => {
             const error = new ReadError(operation, path, envelope);
@@ -313,14 +313,14 @@ public static partial class AppOriginFiles
             if (!inCheck || !writes.includes(operation)) {
               return;
             }
-            const destination = operation === '{{AppReads.Operations.Move}}' ? args.destinationPath : undefined;
-            const said = operation === '{{AppReads.Operations.Run}}' ? words(args.{{AppReads.RunArguments.Args}}) : undefined;
+            const destination = operation === '{{AppCalls.Operations.Move}}' ? args.destinationPath : undefined;
+            const said = operation === '{{AppCalls.Operations.Run}}' ? words(args.{{AppCalls.RunArguments.Args}}) : undefined;
             written.push(Object.freeze({
               operation,
               ...(typeof path === 'string' ? { path } : {}),
               ...(typeof destination === 'string' ? { destination } : {}),
               ...(said ? { args: said } : {}),
-              ...(operation === '{{AppReads.Operations.Run}}' && typeof answer?.exitCode === 'number' ? { exitCode: answer.exitCode } : {}),
+              ...(operation === '{{AppCalls.Operations.Run}}' && typeof answer?.exitCode === 'number' ? { exitCode: answer.exitCode } : {}),
               ...(answer?.ok === false
                 ? { errorCode: answer.errorCode, message: answer.message }
                 : answer?.mocked === true ? { mocked: true } : {})
@@ -340,7 +340,7 @@ public static partial class AppOriginFiles
               keep(operation, path, args, envelope);
             }
             throw refused(operation, path, envelope?.ok === false ? envelope : unanswered(response.status),
-              operation === '{{AppReads.Operations.Move}}' ? args.destinationPath : undefined);
+              operation === '{{AppCalls.Operations.Move}}' ? args.destinationPath : undefined);
           };
           const json = async (operation, path, args) => {
             const answer = await (await send(operation, path, args)).json();
@@ -398,13 +398,13 @@ public static partial class AppOriginFiles
             query: (path, sql, options = {}) => json('query', path, { ...options, path, sql }),
             blob: async path => (await send('blob', path, { path })).blob(),
             create: (filePath, content, options = {}) =>
-              json('{{AppReads.Operations.Create}}', filePath, { ...options, filePath, content }),
-            edit: (filePath, edits) => json('{{AppReads.Operations.Edit}}', filePath, { filePath, edits }),
-            remove: path => json('{{AppReads.Operations.Remove}}', path, { path }),
+              json('{{AppCalls.Operations.Create}}', filePath, { ...options, filePath, content }),
+            edit: (filePath, edits) => json('{{AppCalls.Operations.Edit}}', filePath, { filePath, edits }),
+            remove: path => json('{{AppCalls.Operations.Remove}}', path, { path }),
             move: (sourcePath, destinationPath, options = {}) =>
-              json('{{AppReads.Operations.Move}}', sourcePath, { ...options, sourcePath, destinationPath }),
-            run: (path, args = []) => json('{{AppReads.Operations.Run}}', path,
-              { {{AppReads.RunArguments.Path}}: path, {{AppReads.RunArguments.Args}}: args }),
+              json('{{AppCalls.Operations.Move}}', sourcePath, { ...options, sourcePath, destinationPath }),
+            run: (path, args = []) => json('{{AppCalls.Operations.Run}}', path,
+              { {{AppCalls.RunArguments.Path}}: path, {{AppCalls.RunArguments.Args}}: args }),
             ask,
             get writes() {
               return Object.freeze([...written]);

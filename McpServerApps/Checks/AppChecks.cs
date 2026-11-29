@@ -289,12 +289,12 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
         page.Response += (_, response) =>
         {
             // A POST alone: a navigation there is answered with the app's own index, which is no write.
-            if (response.Request.Method == HttpMethods.Post && IsOn(response.Url, preview, $"{AppReads.OriginPath}/")
+            if (response.Request.Method == HttpMethods.Post && IsOn(response.Url, preview, $"{AppCalls.OriginPath}/")
                 && WriteOperation(response.Url) is { } operation)
             {
                 seen.Writes.Enqueue(WrittenAsync(response, operation, seen));
             }
-            else if (response.Status == StatusCodes.Status422UnprocessableEntity && IsOn(response.Url, preview, $"{AppReads.OriginPath}/"))
+            else if (response.Status == StatusCodes.Status422UnprocessableEntity && IsOn(response.Url, preview, $"{AppCalls.OriginPath}/"))
             {
                 seen.EnvelopeUrls.Enqueue(response.Url);
                 seen.Refusals.Enqueue(RefusedAsync(response));
@@ -445,7 +445,7 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
 
     // The write a /_vfs/<operation> on the preview is, or null for a read.
     private static string? WriteOperation(string url) =>
-        new Uri(url).AbsolutePath[(AppReads.OriginPath.Length + 1)..] is var operation && AppReads.Operations.Writes.Contains(operation)
+        new Uri(url).AbsolutePath[(AppCalls.OriginPath.Length + 1)..] is var operation && AppCalls.Operations.Writes.Contains(operation)
             ? operation
             : null;
 
@@ -484,16 +484,16 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
         var arguments = Parsed(asked) as JsonObject;
         var (path, destination) = operation switch
         {
-            AppReads.Operations.Create or AppReads.Operations.Edit => (TextAt(arguments, "filePath"), (string?)null),
-            AppReads.Operations.Move => (TextAt(arguments, "sourcePath"), TextAt(arguments, "destinationPath")),
-            _ => (TextAt(arguments, AppReads.RunArguments.Path), (string?)null)
+            AppCalls.Operations.Create or AppCalls.Operations.Edit => (TextAt(arguments, "filePath"), (string?)null),
+            AppCalls.Operations.Move => (TextAt(arguments, "sourcePath"), TextAt(arguments, "destinationPath")),
+            _ => (TextAt(arguments, AppCalls.RunArguments.Path), (string?)null)
         };
         return new CheckWrite(operation, path, destination,
-            operation == AppReads.Operations.Run ? Words(arguments?[AppReads.RunArguments.Args]) : null,
+            operation == AppCalls.Operations.Run ? Words(arguments?[AppCalls.RunArguments.Args]) : null,
             refused is null && body is JsonObject answered && answered["mocked"] is JsonValue mocked
                             && mocked.TryGetValue<bool>(out var said) && said ? true : null,
             refused?.ErrorCode, refused?.Message,
-            operation == AppReads.Operations.Run && refused is null ? ExitCodeOf(body) : null);
+            operation == AppCalls.Operations.Run && refused is null ? ExitCodeOf(body) : null);
     }
 
     // Null where the fields are not the envelope's types (FromEnvelope reads them as strings).
@@ -626,7 +626,7 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
     // off the tools' envelope; a page gone before the body was read leaves the why unsaid.
     private static async Task<RefusedRead> RefusedAsync(IResponse response)
     {
-        var operation = new Uri(response.Url).AbsolutePath[(AppReads.OriginPath.Length + 1)..];
+        var operation = new Uri(response.Url).AbsolutePath[(AppCalls.OriginPath.Length + 1)..];
         var path = PathOf(response.Request.PostData);
         try
         {
