@@ -50,3 +50,11 @@ ordinal `CheckWrites.Begin` gives each viewport; the key is the session cookie a
 behaves the same at every size; outside a check a session's budget is unchanged (keyed on the cookie alone), and a
 write past it within one viewport is still refused. Test: `AppChecksTests.AChecksWritesAMinute_AreCountedPerViewport`
 (limit 1, one write per load, two viewports: both mocked), red first.
+
+**Smoke pass 23 fixes (2026-11-29), D5.** The per-minute refusal said `retryable: false` while its hint said the app
+may write again within the minute. Retryability is the code's (`tool-errors.md`): `quota_exceeded` is a period's
+limit that asking again soon changes nothing for (the asks' daily cap keeps it), so `AppCalls.WritesCapped` is now
+429 **`rate_limited`** (retryable, the taxonomy's "wait, then make fewer calls"), hint unchanged. The wire code a page
+or a check sees changed (`refused write: rate_limited: …`); the skill says `rate_limited`. Tests:
+`AppsWritesTests.ASessionPastItsWritesAMinute_IsAnswered429_AndNothingIsForwarded` (code and `retryable: true`),
+`AChecksSession_CountsItsWritesToo`, `AppChecksTests.ARefusedWrite_…`, red first.

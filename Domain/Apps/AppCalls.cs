@@ -24,8 +24,9 @@ public static class AppCalls
     public static string AgentRoute(string operation) => $"{AgentPath}/{operation}";
 
     // A session past its writes a minute (the apps server's Writes:PerSessionPerMinute): one broken loop is
-    // one session, so a page cannot switch a light or create a schedule as often as it loops.
-    public static ToolErrorResult WritesCapped(int limit) => ToolError.Result(ToolError.Codes.QuotaExceeded,
+    // one session, so a page cannot switch a light or create a schedule as often as it loops. A rate, freed
+    // within the minute, so `rate_limited` (retryable), never a period's `quota_exceeded`.
+    public static ToolErrorResult WritesCapped(int limit) => ToolError.Result(ToolError.Codes.RateLimited,
         $"This page has reached its limit of {limit} writes a minute, so nothing was written.",
         "Show that the app is writing too often; it may write again within the minute.");
 

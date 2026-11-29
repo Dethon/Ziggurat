@@ -138,7 +138,7 @@ action-file runs. Outside a check, the author's own preview writes for real.
   before app, the one 404), forwarded with the origin's own manifest's writes (the served commit's
   when published; the tree's on the preview; Within the approval while shared), and answered
   `no-store`. Past `Writes:PerSessionPerMinute` (appsettings, per app session) it is 429
-  `quota_exceeded` naming the limit, before forwarding. A check's session counts too, each viewport
+  `rate_limited` (retryable: the minute frees it; `quota_exceeded` until smoke pass 23) naming the limit, before forwarding. A check's session counts too, each viewport
   apart (smoke pass 23: one budget across viewports made the second size look rate-limited).
 
 ### The agent's write

@@ -150,7 +150,7 @@ public record AppErrorSettings
 public record AppWriteSettings
 {
     // One broken loop is one session: past this many writes in its minute a write is answered 429
-    // `quota_exceeded` and forwarded nowhere. A check's session counts each viewport's apart, so a check
+    // `rate_limited` and forwarded nowhere. A check's session counts each viewport's apart, so a check
     // shows an app that writes too often at whatever size, and the same page the same at every size.
     public int PerSessionPerMinute { get; init; } = 30;
 }

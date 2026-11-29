@@ -242,7 +242,7 @@ public sealed class AppsWritesTests : IAsyncLifetime
     }
 
     // One broken loop cannot flood the household: a session past its writes a minute is answered 429
-    // `quota_exceeded`, naming the limit, and nothing is forwarded until its minute is out. Reads are not
+    // `rate_limited` (retryable: its minute frees it), naming the limit, and nothing is forwarded until its minute is out. Reads are not
     // counted, and another session has a minute of its own.
     [Fact]
     public async Task ASessionPastItsWritesAMinute_IsAnswered429_AndNothingIsForwarded()
@@ -276,7 +276,8 @@ public sealed class AppsWritesTests : IAsyncLifetime
             refused.StatusCode.ShouldBe(HttpStatusCode.TooManyRequests);
             refused.Headers.CacheControl!.NoStore.ShouldBeTrue();
             var envelope = JsonNode.Parse(await refused.Content.ReadAsStringAsync())!;
-            envelope["errorCode"]!.GetValue<string>().ShouldBe(ToolError.Codes.QuotaExceeded);
+            envelope["errorCode"]!.GetValue<string>().ShouldBe(ToolError.Codes.RateLimited);
+            envelope["retryable"]!.GetValue<bool>().ShouldBeTrue();
             envelope["message"]!.GetValue<string>().ShouldContain("2 writes a minute");
         }
 
@@ -302,7 +303,7 @@ public sealed class AppsWritesTests : IAsyncLifetime
 
         first.StatusCode.ShouldNotBe(HttpStatusCode.TooManyRequests);
         second.StatusCode.ShouldBe(HttpStatusCode.TooManyRequests);
-        JsonNode.Parse(await second.Content.ReadAsStringAsync())!["errorCode"]!.GetValue<string>().ShouldBe(ToolError.Codes.QuotaExceeded);
+        JsonNode.Parse(await second.Content.ReadAsStringAsync())!["errorCode"]!.GetValue<string>().ShouldBe(ToolError.Codes.RateLimited);
         _ha.Ran.ShouldBeEmpty();
     }
 

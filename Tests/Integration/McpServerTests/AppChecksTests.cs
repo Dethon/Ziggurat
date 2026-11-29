@@ -1015,17 +1015,17 @@ public sealed class AppChecksTests(PlaywrightBrowserServer browserServer) : ICla
         ran["exitCode"]!.GetValue<int>().ShouldBe(0, ran.ToJsonString());
         var viewport = (await ReportAsync(server, "lists"))["viewports"]!.AsArray().Single()!;
         viewport["assertions"]!.AsArray().ShouldHaveSingleItem()!["message"]!.GetValue<string>()
-            .ShouldBe("already_exists quota_exceeded", viewport.ToJsonString());
+            .ShouldBe("already_exists rate_limited", viewport.ToJsonString());
         viewport["failedRequests"]!.AsArray().ShouldBeEmpty(viewport.ToJsonString());
         viewport["refusedReads"]!.AsArray().ShouldBeEmpty(viewport.ToJsonString());
         viewport["console"]!.AsArray().ShouldNotContain(c => c!["type"]!.GetValue<string>() == "error", viewport.ToJsonString());
         var writes = viewport["writes"]!.AsArray();
         writes.Select(w => (w!["operation"]!.GetValue<string>(), w["path"]!.GetValue<string>(), w["errorCode"]!.GetValue<string>(), w["mocked"]))
-            .ShouldBe([("create", "/notes/lists/shopping.md", "already_exists", null), ("create", "/notes/lists/todo.md", "quota_exceeded", null)],
+            .ShouldBe([("create", "/notes/lists/shopping.md", "already_exists", null), ("create", "/notes/lists/todo.md", "rate_limited", null)],
                 writes.ToJsonString());
         var stdout = ran["stdout"]!.GetValue<string>();
         stdout.ShouldContain($"refused write: already_exists: {writes[0]!["message"]!.GetValue<string>()}", Case.Sensitive, stdout);
-        stdout.ShouldContain("refused write: quota_exceeded: This page has reached its limit of 1 writes a minute", Case.Sensitive, stdout);
+        stdout.ShouldContain("refused write: rate_limited: This page has reached its limit of 1 writes a minute", Case.Sensitive, stdout);
         stdout.ShouldContain("0 failed requests", Case.Sensitive, stdout);
         stdout.ShouldContain("0 mocked and 2 refused writes", Case.Sensitive, stdout);
         stdout.ShouldNotContain("failed request:", Case.Sensitive, stdout);

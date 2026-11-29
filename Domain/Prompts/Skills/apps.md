@@ -88,7 +88,7 @@ A refused read throws `apps.ReadError`, carrying `errorCode`, `message`, `hint` 
 - `apps.edit(filePath, edits)`, `edits` a list of `{oldString, newString, replaceAll}`; `apps.remove(path)`; `apps.move(sourcePath, destinationPath, {overwrite})`, both ends covered. Each answers as its file tool does; a write's arguments are at most 64 KiB.
 - `apps.run(path, args)` → `{stdout, stderr, exitCode}`: the action file at `path`, `args` its words as a list of strings, never a command line; a failing action answers, never throws.
 
-Writes are real, on the preview too; only a check's are mocked. A schedule or watch the page writes fires later as the viewer, to the household's default delivery unless it names one. A refusal throws `apps.ReadError` (with `operation`), as a read's; `quota_exceeded` is past 30 writes a minute in one viewer's session: write on a tap, never in a loop.
+Writes are real, on the preview too; only a check's are mocked. A schedule or watch the page writes fires later as the viewer, to the household's default delivery unless it names one. A refusal throws `apps.ReadError` (with `operation`), as a read's; `rate_limited` is past 30 writes a minute in one viewer's session: write on a tap, never in a loop.
 
 ### Asking the assistant
 
