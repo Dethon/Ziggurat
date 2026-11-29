@@ -133,3 +133,13 @@ does; the summary line ends `(exit N)` where N is not 0. The skill names `exitCo
   the third's (the server limit's half was asserted nowhere); with his check made to arrive 3 s late the old case
   went red and this one passes. Its held read now outlasts `AgentCalls`' 30 s timeout: with the neighbour's start
   delayed 31 s the case went red until it did. Both delays were temporary.
+
+**Smoke pass 23 fixes (2026-11-29), D2.** A missing file read as bytes on Home Assistant's mounts (`apps.blob`,
+`fs_blob_read` of `/watchers/nope/watch.json`) was `transient_dependency`, retryable, in a check's `refused read:` line
+and to a page: the HA backends' byte stream throws its `not_found` as `FileSystemOperationException`, nothing on the
+server's `fs_blob_read` path caught it, and the call-tool filter read it by its `IOException` base. Now the one fs_*
+registrar (`FileSystemServerTools`, every server's) answers a thrown refusal as the envelope it carries, as an
+`FsResult`'s error (hint kept, no `ToolCallFailed` logged), and `ToolError.CodeFor` reads its code. Tests:
+`Tests/Integration/McpServers/FileSystemServerToolsTests` (fs_read and fs_blob_read alike `not_found` with the
+backend's hint; a streamed write's `permission_denied` its own), `ToolErrorTaxonomyTests.AFileSystemRefusalThrown_IsMappedByItsOwnCode`,
+all red first.

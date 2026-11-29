@@ -208,12 +208,24 @@ public static class FileSystemServerTools
             // refusal, which names what the mount can do instead; the byte streams have no envelope
             // there and are refused here. The move-out check is the one whose default allows (ADR
             // 0015), so a filesystem with no rule answers it as allowed.
-            return operations.Contains(toolName)
-                   || toolName == FileSystemOperations.MoveOutCheck
-                   || FileSystemOperations.All.Single(o => o.ToolName == toolName).Capability is not null
-                ? await operation(As(backend, call))
-                : FsError.Fail<T>(ToolError.Codes.UnsupportedOperation,
+            if (!operations.Contains(toolName)
+                && toolName != FileSystemOperations.MoveOutCheck
+                && FileSystemOperations.All.Single(o => o.ToolName == toolName).Capability is null)
+            {
+                return FsError.Fail<T>(ToolError.Codes.UnsupportedOperation,
                     $"The {backend.FilesystemName} filesystem does not support '{toolName}'.");
+            }
+
+            // A byte stream has no envelope and throws its refusal: answered as the envelope it carries, as an
+            // FsResult's error is, never left to the filter, which would log a missing file as a failure.
+            try
+            {
+                return await operation(As(backend, call));
+            }
+            catch (FileSystemOperationException refused)
+            {
+                return new FsResult<T>.Err(refused.Error);
+            }
         }
 
         // The filesystem the agent named, or null for a call that named none — an agent from before

@@ -1,5 +1,6 @@
 using System.Net.Sockets;
 using System.Text.Json.Nodes;
+using Domain.DTOs.FileSystem;
 using Domain.Exceptions;
 
 namespace Domain.Tools;
@@ -180,6 +181,8 @@ public static class ToolError
         OperationCanceledException => Codes.Timeout,
         HttpRequestException http => FromStatus((int?)http.StatusCode),
         SocketException => Codes.TransientDependency,
+        // A byte stream's refusal carries its envelope; only another IOException is the transport failing.
+        FileSystemOperationException refused => refused.Error.ErrorCode,
         IOException => Codes.TransientDependency,
         _ => Codes.InternalError
     };
