@@ -70,3 +70,8 @@
   itself, never forwarded: 503 `transient_dependency` (unreadable) or 422 `permission_denied` (refused, or no
   assertion to read the spaces on). The preview reads no spaces and writes as before.
   `AppsWritesTests.AnApprovalThatCannotBeRead_GrantsTheAuthorsPublishedOriginNoWrites`.
+
+**Smoke pass 23 fixes (2026-11-29), D4.** The spaces page's lede said an app space reads and talks "to no more than an
+owner approved", nothing of writes; it now says "reading, writing and talking to no more than an owner approved"
+(copy only, no icon). Test: `HouseholdSpacesE2ETests.AnOwner_AddsASpace_FindsItInTheChat_EditsIt_AndRemovesIt` asserts
+the lede, red first.
