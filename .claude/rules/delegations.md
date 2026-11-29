@@ -103,7 +103,7 @@ token, for exactly what the call writes:
   (`McpFileSystemBackend`), and the approval client refuses such a call as asked (`StartsLaterTurns`;
   `channels.md`, the app-turn bullet). A page's write is **no turn's**, said by
   `ConversationContext.OutsideATurn` (set only by `ConversationContext.OutsideATurnOf`, in
-  `ReadRegistry.CallerFor`; on the wire only when true, missing reads as a turn), and is signed a delegation
+  `ViewerRegistry.CallerFor`; on the wire only when true, missing reads as a turn), and is signed a delegation
   as its viewer (`chn` `apps`), so what it leaves fires as them.
 - **Where a write naming no delivery answers is `ConversationContext.AnswersAt`**: the turn's origin, none
   outside a turn. A watch naming no `deliverTo` takes it through `WatchDelegation.OriginDelivery` on all

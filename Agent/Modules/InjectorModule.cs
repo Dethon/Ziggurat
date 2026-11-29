@@ -180,7 +180,7 @@ public static class InjectorModule
                 // A household agent's mounts read outside any conversation (a built app's reads), over
                 // what its turns are built from. Optional parts as the factory's: a host with no relay
                 // reaches no household server, and one with no call tokens signs nothing.
-                .AddSingleton(sp => new AgentReadRegistries(
+                .AddSingleton(sp => new ViewerRegistries(
                     sp.GetRequiredService<IAgentDefinitionProvider>(),
                     sp.GetRequiredService<McpCredentials>(),
                     sp.GetRequiredService<TimeProvider>(),

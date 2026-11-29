@@ -33,7 +33,7 @@ See also: `tunnel.md` (wire, opening, registry, back-calls), `tunnel-forwarding.
 - The household travels as data: `ConversationGroup` passes the verified identity's tenant (a person's or **the guest's**) to `IAgentFactory.Create(..., tenantId)` → `AgentSpec.TenantId`; a worker takes its parent's via `SpawnContext.TenantId`.
 - **Resolved at every turn's start** (`OwnServerEndpoints`, beside the outposts in `SessionReach.ResolveAsync`, which `McpAgent` reconciles each turn over), in definition order (mounts claim their names in that order), through **`IOwnServers`**: the deployment's `RelayedOwnServers` (the open tunnel's endpoint, bound to that generation); in-process stacks register their own — `EvalStack.OwnServers` (a name stands for compose server `mcp-<name>`), `Tests/InProcessOwnServers.cs` — and **no tunnel runs in either**.
 - A registered agent may name a household server too: the name reaches only the turn's own household's server, and the call token still names the person.
-- **A registry read outside any conversation** (`AgentReadRegistries`, `.claude/rules/virtual-filesystem.md`) resolves the household's servers through the same `SessionReach`, offline and not-set-up alike, and **never its outposts**.
+- **A registry read outside any conversation** (`ViewerRegistries`, `.claude/rules/virtual-filesystem.md`) resolves the household's servers through the same `SessionReach`, offline and not-set-up alike, and **never its outposts**.
 
 ### The synthetic address
 

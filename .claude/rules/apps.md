@@ -12,7 +12,7 @@ paths:
   - "DockerCompose/caddy/Caddyfile"
   - "Agent/App/AppCallsApi.cs"
   - "Infrastructure/Agents/AppCallRunner.cs"
-  - "Infrastructure/Agents/ReadRegistryCache.cs"
+  - "Infrastructure/Agents/ViewerRegistryCache.cs"
   - "Infrastructure/Extensions/AppCallsExtensions.cs"
   - "McpServerApps/Serving/AgentCalls.cs"
   - "Domain/Apps/AppCalls.cs"
@@ -27,7 +27,7 @@ paths:
   - "Tests/Integration/Agents/AppReadsApiTests.cs"
   - "Tests/Integration/Agents/AppWritesApiTests.cs"
   - "Tests/Integration/Agents/AppWritesLaterTurnsTests.cs"
-  - "Tests/Integration/Agents/ReadRegistryCacheTests.cs"
+  - "Tests/Integration/Agents/ViewerRegistryCacheTests.cs"
   - "Domain/Security/CheckCallVerifier.cs"
   - "Tests/Integration/McpServerTests/AppChecksTests.cs"
   - "Tests/Integration/Fixtures/PlaywrightBrowserServer.cs"
@@ -321,7 +321,7 @@ library is `AppOriginFiles.Library`, whose refusal is `apps.ReadError` carrying 
   bridge's byte read (`vfsBridge:maxFileBytes`). `permission_denied`: an operation neither in
   `AppCalls.Operations.Reads` nor `.Writes` (`AppRefusals.NoOperation`), a mount point (resolved, else the first segment)
   not in `reads` — **checked per request**, since the cached registry is shared by every app of that agent
-  and viewer — and a tool the agent is not offered or whose whitelist would ask (`ReadRegistry.Offered`,
+  and viewer — and a tool the agent is not offered or whose whitelist would ask (`ViewerRegistry.Offered`,
   `Permission`). A malformed argument is `invalid_argument` (`ToolError.CodeFor`); a read mount missing
   while a household server is offline is `transient_dependency` naming it; an agent the household no longer
   has refuses every read.
@@ -348,12 +348,12 @@ library is `AppOriginFiles.Library`, whose refusal is `apps.ReadError` carrying 
   exactly those words (`BareAction.Render`) on the action's directory, gated on `exec` offered and unasked,
   never a command line or a sandbox, 200 `{ stdout, stderr, exitCode }` — a failing action is its own
   answer, not an envelope. **A page's write may leave a later turn** (user's decision, 2026-11-28): its
-  caller is no turn's (`ConversationContext.OutsideATurnOf`, `ReadRegistry.CallerFor`), so a schedule or
+  caller is no turn's (`ConversationContext.OutsideATurnOf`, `ViewerRegistry.CallerFor`), so a schedule or
   watch it writes is signed a delegation as the viewer and fires as them, and one naming no delivery names
   none (`AnswersAt`), its fire going to `Domain/delivery.json`'s default, never the `apps` channel; an
   ask's call still leaves none (`delegations.md`, `DelegatedWrites.MayBeLeftBy`). `/schedules/jonas/**`
   covers a schedule's create (at its directory or its `schedule.json`), edit and remove. **A check's write is a validated no-op**
-  (`ReadRegistry.Call(…, writesNowhere)`, from the verified call token alone — nothing forwarded beside it, argument
+  (`ViewerRegistry.Call(…, writesNowhere)`, from the verified call token alone — nothing forwarded beside it, argument
   or header, turns it on or off; an assertion's write, the author's preview included, is always real): the same
   `AppWrite`, the same gate on **that write's tool alone** and the same tool call or action call, on a `VfsCall` whose
   every mount is seen through its `WriteMock` (the virtual-filesystem rule's "A call may write nowhere"), so nothing
@@ -368,7 +368,7 @@ library is `AppOriginFiles.Library`, whose refusal is `apps.ReadError` carrying 
   too), after it is settled and before its body is read or anything forwarded; past it 429
   `quota_exceeded` naming the limit and its value (`AppCalls.WritesCapped`), `no-store`, until the
   session's minute is out. Reads are never counted, and `/_errors` keeps a count of its own.
-- **The cache** (`ReadRegistryCache`): one registry per (household, agent, person), single-flight, leased
+- **The cache** (`ViewerRegistryCache`): one registry per (household, agent, person), single-flight, leased
   per read; a stale one (`IsStaleAsync`) is rebuilt, one idle `appCalls:registryIdle` let go, an evicted one
   disposed when its last lease ends, a failed build never kept.
 - **Wiring** (`AGENTURL`, the credential pair, the route off the proxy) is conformance-checked.

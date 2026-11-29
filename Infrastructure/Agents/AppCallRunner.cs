@@ -12,13 +12,13 @@ namespace Infrastructure.Agents;
 // A built app's read or write, for the viewer the accounts service vouches for — or, for a check, the
 // person the agent's own token for the call that ran it names (CheckCallVerifier) — and the app the apps
 // server names: through the building agent's mounts as a turn of it would see them, every call signed as
-// the viewer (ReadRegistryCache over AgentReadRegistries), a read the file tool's own (AppRead), a write
+// the viewer (ViewerRegistryCache over ViewerRegistries), a read the file tool's own (AppRead), a write
 // the file tool's own or the bridge's action call (AppWrite). Whether a write came from a check is this verification's alone to say.
 //
 // The household decides on every call whether the agent acts for the viewer at all, as for a turn
 // (HouseholdStanding): the assertion an app session holds may be five minutes old.
 public sealed class AppCallRunner(
-    AssertionVerifier assertions, CheckCallVerifier checks, HouseholdStanding standing, ReadRegistryCache registries, VfsBridgeSettings bridge,
+    AssertionVerifier assertions, CheckCallVerifier checks, HouseholdStanding standing, ViewerRegistryCache registries, VfsBridgeSettings bridge,
     ILogger<AppCallRunner> logger)
 {
     // Null where who reads or writes is not believed (AppViewerCredential): an assertion that is none, a forgery, out
@@ -42,7 +42,7 @@ public sealed class AppCallRunner(
             return AppCallAnswer.Refused(Refused(refusal));
         }
 
-        ReadLease lease;
+        ViewerRegistryLease lease;
         try
         {
             lease = await registries.LeaseAsync(viewer, request.App.Agent, ct);

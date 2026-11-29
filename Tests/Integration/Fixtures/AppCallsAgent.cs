@@ -53,7 +53,7 @@ public sealed class AppCallsAgent : IAsyncDisposable
 
     public AgentHouseholds Households { get; }
 
-    public ReadRegistryCache Registries => _app.Services.GetRequiredService<ReadRegistryCache>();
+    public ViewerRegistryCache Registries => _app.Services.GetRequiredService<ViewerRegistryCache>();
 
     public static async Task<AppCallsAgent> StartAsync(
         AgentHouseholds households,
@@ -74,10 +74,10 @@ public sealed class AppCallsAgent : IAsyncDisposable
                 .AddSingleton(shared)
                 .AddSingleton<IAgentDefinitionProvider>(definitions)
                 .AddSingleton<IAccountStanding>(new HouseholdAccountStanding(households))
-                .AddSingleton(new AgentReadRegistries(
+                .AddSingleton(new ViewerRegistries(
                     definitions, McpTestSecret.Credentials, TimeProvider.System,
                     new InProcessOwnServers(online ?? new Dictionary<string, string>()), McpTestSecret.CallTokens))
-                .AddAppCalls(new VfsBridgeSettings { MaxFileBytes = maxFileBytes }, new AppReadSettings());
+                .AddAppCalls(new VfsBridgeSettings { MaxFileBytes = maxFileBytes }, new AppCallSettings());
             var built = builder.Build();
             built.MapAppCalls();
             return built;

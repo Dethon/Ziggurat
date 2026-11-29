@@ -11,7 +11,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Infrastructure.Agents;
 
-// The mounts of one of a household's agents, read outside any conversation: what a built app reads its
+// The mounts of one of a household's agents, reached outside any conversation: what a built app reads and writes its
 // viewer's data through. Built for a person of that household by the one build a turn's session goes
 // through (SessionReach) over the same definition — withheld by the household's features, and by the
 // own servers it has not set up or that are offline as of this build — so it mounts what a turn of
@@ -20,7 +20,7 @@ namespace Infrastructure.Agents;
 // Only the household's own agents: a person's registered agent is found for its owner alone, and apps
 // are built by the household's. Never its outposts, whatever the definition says: a machine is
 // somebody's own computer, reached for the person at it, and an app reads the household's data.
-public sealed class AgentReadRegistries(
+public sealed class ViewerRegistries(
     IAgentDefinitionProvider definitions,
     McpCredentials credentials,
     TimeProvider clock,
@@ -33,7 +33,7 @@ public sealed class AgentReadRegistries(
     // `viewer` is the identity the agent verified, as a turn's is (AssertionVerifier.VerifyTurnAsync's
     // admission), never one read off a request: its household is the household read, and its person
     // the one every call is signed as. The guest and nobody read nothing.
-    public async Task<ReadRegistry> BuildAsync(IdentityClaims viewer, string agentId, CancellationToken ct)
+    public async Task<ViewerRegistry> BuildAsync(IdentityClaims viewer, string agentId, CancellationToken ct)
     {
         var account = viewer.Account
                       ?? throw new ArgumentException("a registry is read by a person of a household", nameof(viewer));
@@ -67,8 +67,8 @@ public sealed class AgentReadRegistries(
             callTokens,
             TimeZones.Named(household.TimeZone) ?? TimeZoneInfo.Local), ct);
 
-        return new ReadRegistry(
-            session, reach, reached, HouseholdNow, household.AsBuilt(definition.Id), ReadRegistry.CallerFor(viewer, definition.Id),
+        return new ViewerRegistry(
+            session, reach, reached, HouseholdNow, household.AsBuilt(definition.Id), ViewerRegistry.CallerFor(viewer, definition.Id),
             new ToolPermission(new ToolPatternMatcher(definition.WhitelistPatterns).IsMatch),
             FileSystemToolFeature.Offers(filesystemTools));
     }
@@ -77,7 +77,7 @@ public sealed class AgentReadRegistries(
 // One build of an agent's mounts for one person, owning the clients it dialled until disposed. The
 // registry's backends act for nobody until bound (FileSystemResolution.As, VfsCall): bind them to
 // Caller, the person this registry was built for.
-public sealed class ReadRegistry : IAsyncDisposable
+public sealed class ViewerRegistry : IAsyncDisposable
 {
     private readonly ThreadSession _session;
     private readonly SessionReach _reach;
@@ -85,7 +85,7 @@ public sealed class ReadRegistry : IAsyncDisposable
     private readonly Func<CancellationToken, Task<HouseholdAgents>> _household;
     private readonly AgentAsBuilt? _builtFrom;
 
-    internal ReadRegistry(
+    internal ViewerRegistry(
         ThreadSession session, SessionReach reach, ServerReach reached,
         Func<CancellationToken, Task<HouseholdAgents>> household, AgentAsBuilt? builtFrom, ConversationContext caller,
         ToolPermission permission, Func<string, bool> offered)

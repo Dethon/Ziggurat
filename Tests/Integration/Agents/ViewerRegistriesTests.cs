@@ -24,7 +24,7 @@ namespace Tests.Integration.Agents;
 // A registry read outside any conversation — what a built app reads its viewer's data through — over
 // the wire, against servers in process: built for a person of a household and one of its agents, it
 // mounts what a turn of that agent would and signs every call as that person.
-public sealed class AgentReadRegistriesTests
+public sealed class ViewerRegistriesTests
 {
     private const string Household = "0123456789abcdef0123456789abcdef";
 
@@ -161,7 +161,7 @@ public sealed class AgentReadRegistriesTests
         households.Add(Household, Agents(Jonas()));
         var custom = new CustomAgentRegistry();
         await custom.AddAsync(Fran, Jonas() with { Id = "custom-1" });
-        var registries = new AgentReadRegistries(
+        var registries = new ViewerRegistries(
             new AgentDefinitionProvider(new HouseholdAgentSource(households, new SharedServers()), custom),
             McpTestSecret.Credentials, TimeProvider.System, callTokens: McpTestSecret.CallTokens);
 
@@ -187,7 +187,7 @@ public sealed class AgentReadRegistriesTests
     }
 
     // The meals' notes the person's registry reads at /sugary, every call signed as they are.
-    private static async Task<IReadOnlyList<string?>> NotesAsync(AgentReadRegistries registries, Account person)
+    private static async Task<IReadOnlyList<string?>> NotesAsync(ViewerRegistries registries, Account person)
     {
         await using var read = await registries.BuildAsync(Viewer(person), "jonas", CancellationToken.None);
         var sugary = read.Registry.Resolve("/sugary/meals.parquet").ShouldBeOfType<FsResult<FileSystemResolution>.Ok>().Value
@@ -203,7 +203,7 @@ public sealed class AgentReadRegistriesTests
         Id = "jonas", Name = "Jonas", Model = "m", McpServerEndpoints = endpoints, EnabledFeatures = ["filesystem"]
     };
 
-    private static IReadOnlyList<string> Mounts(ReadRegistry read) =>
+    private static IReadOnlyList<string> Mounts(ViewerRegistry read) =>
         [.. read.Registry.GetMounts().Select(m => m.MountPoint).Order()];
 
     // A turn of the agent for her, as the household's conversation would run it.
@@ -264,7 +264,7 @@ public sealed class AgentReadRegistriesTests
     private static AgentDefinitionProvider Definitions(FakeHouseholds households, SharedServers shared) =>
         new(new HouseholdAgentSource(households, shared), new CustomAgentRegistry());
 
-    private static AgentReadRegistries Registries(
+    private static ViewerRegistries Registries(
         FakeHouseholds households, SharedServers shared, IReadOnlyDictionary<string, string>? online = null) =>
         new(
             Definitions(households, shared),

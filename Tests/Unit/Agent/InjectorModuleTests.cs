@@ -192,10 +192,10 @@ public class InjectorModuleTests
         services.AddSingleton(Mock.Of<IAgentDefinitionProvider>());
         using var provider = services.BuildServiceProvider();
 
-        provider.GetRequiredService<AgentReadRegistries>().ShouldBeSameAs(provider.GetRequiredService<AgentReadRegistries>());
+        provider.GetRequiredService<ViewerRegistries>().ShouldBeSameAs(provider.GetRequiredService<ViewerRegistries>());
     }
 
-    // A built app's reads are answered by the deployment's composition, over its read registries, kept
+    // A built app's reads are answered by the deployment's composition, over its viewer registries, kept
     // for as long as the agent's settings say, and at the bridge's per-file ceiling.
     [Fact]
     public async Task ConfigureAgents_AnswersAppReads()
@@ -203,7 +203,7 @@ public class InjectorModuleTests
         var settings = Settings(openRouterKey: "key") with
         {
             Signing = TestSigningKeys.Settings(TestSigningKeys.Agent),
-            AppCalls = new AppReadSettings { RegistryIdle = TimeSpan.FromMinutes(7) }
+            AppCalls = new AppCallSettings { RegistryIdle = TimeSpan.FromMinutes(7) }
         };
         var services = new ServiceCollection().AddLogging();
         services.ConfigureAgents(settings, new CommandLineParams(), new ConfigurationBuilder().Build());
@@ -216,7 +216,7 @@ public class InjectorModuleTests
         await using var provider = services.BuildServiceProvider();
 
         provider.GetRequiredService<AppCallRunner>().ShouldBeSameAs(provider.GetRequiredService<AppCallRunner>());
-        provider.GetRequiredService<AppReadSettings>().RegistryIdle.ShouldBe(TimeSpan.FromMinutes(7));
+        provider.GetRequiredService<AppCallSettings>().RegistryIdle.ShouldBe(TimeSpan.FromMinutes(7));
     }
 
     // A built app's check asks on the agent's own call token for the apps server: the deployment's monitor is
