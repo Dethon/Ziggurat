@@ -232,15 +232,19 @@ public sealed class AppChecksTests(PlaywrightBrowserServer browserServer) : ICla
             """<!doctype html><html lang="en"><head><title>Meals</title><script type="module" src="/main.js"></script></head><body><p id="meal">loading</p></body></html>""");
         await server.CreateAsync(AppsServer.Him, "/meals/main.js",
             """
-            const meals = await apps.query('/sugary', 'select notes from meals');
-            document.getElementById('meal').textContent = meals.rows.map(row => row[0]).join(', ');
+            globalThis.loaded = (async () => {
+              const meals = await apps.query('/sugary', 'select notes from meals');
+              document.getElementById('meal').textContent = meals.rows.map(row => row[0]).join(', ');
+            })();
             """);
+        await server.CreateAsync(AppsServer.Him, "/meals/checks/meal.js",
+            "await globalThis.loaded; return document.getElementById('meal').textContent;");
 
         var ran = await server.ExecAsync(AppsServer.Him, "/meals", "./check --viewport 800x600");
 
         ran["exitCode"]!.GetValue<int>().ShouldBe(0, ran.ToJsonString());
         var viewport = (await ReportAsync(server, "meals", AppsServer.Him))["viewports"]![0]!;
-        viewport["accessibility"]!.GetValue<string>().ShouldContain("paragraph: his paella", Case.Sensitive, viewport.ToJsonString());
+        viewport["assertions"]!.AsArray().ShouldHaveSingleItem()!["message"]!.GetValue<string>().ShouldBe("his paella", viewport.ToJsonString());
         viewport["failedRequests"]!.AsArray().ShouldBeEmpty();
     }
 
@@ -293,15 +297,22 @@ public sealed class AppChecksTests(PlaywrightBrowserServer browserServer) : ICla
             """<!doctype html><html lang="en"><head><title>Glucose</title><script type="module" src="/main.js"></script><script type="module" src="/unhandled.js"></script></head><body><p id="state">loading</p></body></html>""");
         await server.CreateAsync(AppsServer.Her, "/glucose/main.js",
             """
-            try {
-              await apps.query('/sugary', 'select count(*) from glucose');
-            } catch (e) {
-              document.getElementById('state').textContent = e.errorCode;
-            }
+            globalThis.loaded = (async () => {
+              try {
+                await apps.query('/sugary', 'select count(*) from glucose');
+              } catch (e) {
+                document.getElementById('state').textContent = e.errorCode;
+              }
+            })();
             """);
-        await server.CreateAsync(AppsServer.Her, "/glucose/unhandled.js", "await apps.glob('/sugary/people', '*');");
+        await server.CreateAsync(AppsServer.Her, "/glucose/unhandled.js",
+            "globalThis.unhandled = apps.glob('/sugary/people', '*'); await globalThis.unhandled;");
         await server.CreateAsync(AppsServer.Her, "/glucose/checks/state.js",
-            "const state = document.getElementById('state').textContent; if (state !== 'permission_denied') throw new Error(state); return state;");
+            """
+            await globalThis.loaded;
+            await globalThis.unhandled.catch(() => {});
+            const state = document.getElementById('state').textContent; if (state !== 'permission_denied') throw new Error(state); return state;
+            """);
 
         var ran = await server.ExecAsync(AppsServer.Her, "/glucose", "./check --viewport 800x600");
 
@@ -362,16 +373,22 @@ public sealed class AppChecksTests(PlaywrightBrowserServer browserServer) : ICla
         await server.CreateAsync(AppsServer.Her, "/glucose/main.js",
             """
             const schema = { name: 'carbs', schema: { type: 'object', properties: { grams: { type: 'number', minimum: 0 } } } };
-            const codes = [];
-            for (const text of ['carbs', 'carbs again']) {
-              try {
-                await apps.ask(text, { schema });
-              } catch (e) {
-                codes.push(e.errorCode);
+            globalThis.asked = (async () => {
+              const codes = [];
+              for (const text of ['carbs', 'carbs again']) {
+                try {
+                  await apps.ask(text, { schema });
+                } catch (e) {
+                  codes.push(e.errorCode);
+                }
               }
-            }
-            document.getElementById('state').textContent = codes.join(' ');
+              document.getElementById('state').textContent = codes.join(' ');
+              return codes.join(' ');
+            })();
             """);
+        // What the page made of its asks is waited for, not given the page's settling to arrive in: two asks'
+        // round trips can outlast it on a loaded machine, and the viewport would close on the second.
+        await server.CreateAsync(AppsServer.Her, "/glucose/checks/asked.js", "return await globalThis.asked;");
 
         var ran = await server.ExecAsync(AppsServer.Her, "/glucose", "./check --viewport 800x600");
         await answering;
@@ -383,7 +400,9 @@ public sealed class AppChecksTests(PlaywrightBrowserServer browserServer) : ICla
         var viewport = (await ReportAsync(server, "glucose"))["viewports"]!.AsArray().Single()!;
         viewport["failedRequests"]!.AsArray().ShouldBeEmpty(viewport.ToJsonString());
         viewport["console"]!.AsArray().ShouldNotContain(c => c!["type"]!.GetValue<string>() == "error", viewport.ToJsonString());
-        viewport["accessibility"]!.GetValue<string>().ShouldContain("transient_dependency invalid_reply");
+        var shown = viewport["assertions"]!.AsArray().ShouldHaveSingleItem()!;
+        shown["passed"]!.GetValue<bool>().ShouldBeTrue(viewport.ToJsonString());
+        shown["message"]!.GetValue<string>().ShouldBe("transient_dependency invalid_reply");
         var failed = viewport["failedAsks"]!.AsArray();
         failed.Count.ShouldBe(2, viewport.ToJsonString());
         var refused = failed.Single(a => a!["errorCode"]!.GetValue<string>() == "transient_dependency")!;
@@ -454,16 +473,20 @@ public sealed class AppChecksTests(PlaywrightBrowserServer browserServer) : ICla
             """<!doctype html><html lang="en"><head><title>Kitchen</title><script type="module" src="/main.js"></script></head><body><p id="state">loading</p></body></html>""");
         await server.CreateAsync(AppsServer.Her, "/kitchen/main.js",
             """
-            const said = [];
-            for (const text of ['Start the pasta timer and light the kitchen', 'Clear the list', 'Say hello']) {
-              try {
-                said.push((await apps.ask(text)).text);
-              } catch (e) {
-                said.push(e.errorCode);
+            globalThis.asked = (async () => {
+              const said = [];
+              for (const text of ['Start the pasta timer and light the kitchen', 'Clear the list', 'Say hello']) {
+                try {
+                  said.push((await apps.ask(text)).text);
+                } catch (e) {
+                  said.push(e.errorCode);
+                }
               }
-            }
-            document.getElementById('state').textContent = said.join(' ');
+              document.getElementById('state').textContent = said.join(' ');
+            })();
             """);
+        // Three asks' round trips can outlast the page's settling on a loaded machine: they are waited for.
+        await server.CreateAsync(AppsServer.Her, "/kitchen/checks/asked.js", "await globalThis.asked;");
 
         var ran = await server.ExecAsync(AppsServer.Her, "/kitchen", "./check --viewport 800x600");
         await answering;
@@ -593,6 +616,7 @@ public sealed class AppChecksTests(PlaywrightBrowserServer browserServer) : ICla
         await household.ListsAppAsync(server);
         await server.CreateAsync(AppsServer.Her, "/lists/checks/add.js",
             """
+            await globalThis.loaded;
             document.getElementById('add').click();
             await globalThis.added;
             return document.getElementById('state').textContent;
@@ -628,6 +652,7 @@ public sealed class AppChecksTests(PlaywrightBrowserServer browserServer) : ICla
         await household.ListsAppAsync(server);
         const string pressed =
             """
+            await globalThis.loaded;
             document.getElementById('add').click();
             await globalThis.added;
             """;
@@ -847,22 +872,27 @@ public sealed class AppChecksTests(PlaywrightBrowserServer browserServer) : ICla
         await household.ListsAppAsync(server);
         await server.CreateAsync(AppsServer.Her, "/lists/main.js",
             """
-            const codes = [];
-            for (const path of ['/notes/lists/shopping.md', '/notes/lists/todo.md']) {
-              try {
-                await apps.create(path, 'eggs\n');
-              } catch (e) {
-                codes.push(e.errorCode);
+            globalThis.loaded = (async () => {
+              const codes = [];
+              for (const path of ['/notes/lists/shopping.md', '/notes/lists/todo.md']) {
+                try {
+                  await apps.create(path, 'eggs\n');
+                } catch (e) {
+                  codes.push(e.errorCode);
+                }
               }
-            }
-            document.getElementById('state').textContent = codes.join(' ');
+              document.getElementById('state').textContent = codes.join(' ');
+            })();
             """, overwrite: true);
+        await server.CreateAsync(AppsServer.Her, "/lists/checks/state.js",
+            "await globalThis.loaded; return document.getElementById('state').textContent;");
 
         var ran = await server.ExecAsync(AppsServer.Her, "/lists", "./check --viewport 800x600");
 
         ran["exitCode"]!.GetValue<int>().ShouldBe(0, ran.ToJsonString());
         var viewport = (await ReportAsync(server, "lists"))["viewports"]!.AsArray().Single()!;
-        viewport["accessibility"]!.GetValue<string>().ShouldContain("already_exists quota_exceeded", Case.Sensitive, viewport.ToJsonString());
+        viewport["assertions"]!.AsArray().ShouldHaveSingleItem()!["message"]!.GetValue<string>()
+            .ShouldBe("already_exists quota_exceeded", viewport.ToJsonString());
         viewport["failedRequests"]!.AsArray().ShouldBeEmpty(viewport.ToJsonString());
         viewport["refusedReads"]!.AsArray().ShouldBeEmpty(viewport.ToJsonString());
         viewport["console"]!.AsArray().ShouldNotContain(c => c!["type"]!.GetValue<string>() == "error", viewport.ToJsonString());
@@ -1203,15 +1233,17 @@ public sealed class AppChecksTests(PlaywrightBrowserServer browserServer) : ICla
                 """<!doctype html><html lang="en"><head><title>Lists</title><script type="module" src="/main.js"></script></head><body><button id="add">Add</button><p id="state">loading</p></body></html>""");
             await server.CreateAsync(AppsServer.Her, "/lists/main.js",
                 """
-                const on = await apps.run('/ha/light.kitchen/turn_on', ['brightness=50']);
-                const state = document.getElementById('state');
-                state.textContent = `ran ${on.exitCode} ${on.mocked}`;
-                document.getElementById('add').addEventListener('click', () => {
-                  globalThis.added = (async () => {
-                    const created = await apps.create('/notes/lists/todo.md', 'eggs\n');
-                    state.textContent = `created ${created.filePath} ${created.mocked}`;
-                  })();
-                });
+                globalThis.loaded = (async () => {
+                  const on = await apps.run('/ha/light.kitchen/turn_on', ['brightness=50']);
+                  const state = document.getElementById('state');
+                  state.textContent = `ran ${on.exitCode} ${on.mocked}`;
+                  document.getElementById('add').addEventListener('click', () => {
+                    globalThis.added = (async () => {
+                      const created = await apps.create('/notes/lists/todo.md', 'eggs\n');
+                      state.textContent = `created ${created.filePath} ${created.mocked}`;
+                    })();
+                  });
+                })();
                 """);
         }
 

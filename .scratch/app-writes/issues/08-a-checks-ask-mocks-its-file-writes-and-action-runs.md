@@ -108,3 +108,13 @@
 - Review pass B: `AppAskWrite` is `AppWriteEntry` (`Mocked` a stamped `bool?`, set by `AppWriteEntry.Of` and by
   `AppAsks.MockedWritesIn`); `AppAskWrite.Copy` is `AppCalls.Operations.Copy`, outside `Operations.Writes` since
   `AppWrite` plans every write it does not name as a run. `MockedWrites.OptionsKey`/`ContextKey` are one `Key`.
+- Review pass D: a check's tests whose page asks, reads or writes on load no longer rely on that work ending
+  within `Checks:Settle`: under load two asks' round trips outlast it, the viewport closes on the second (the
+  agent gets a `/cancel`, the answering loop counts it) and the snapshot says "loading". The page keeps its
+  work as a promise and an assertion file waits on it (`globalThis.loaded`/`asked`), the claim read off the
+  assertion's message rather than the accessibility snapshot; `ListsAppAsync` attaches its button only once its
+  load-time run answered, so its assertions wait for that too. Seen red, then green: the two ask cases with
+  `Settle` at 50 ms and the stub's replies held (the `/cancel` counted as a turn; a 2-minute cancel). The read,
+  refused-read, refused-write and lists cases were converted for the same shape but never seen red. No case
+  now asserts the accessibility snapshot of what load-time calls rendered. The original failure's message
+  was never found.

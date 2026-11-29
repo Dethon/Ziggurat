@@ -88,3 +88,13 @@ does; the summary line ends `(exit N)` where N is not 0. The skill names `exitCo
   `APageReplacingFetch_CannotShowTheCheckAFakeWrite` (the library's captured `fetch`). Found on the way and fixed:
   a page that never read a write's answer body held the check to its deadline (the harness waited for the body);
   under 400 it is no longer read (`AWriteWhoseAnswerThePageNeverReads_DoesNotHoldTheCheckToItsDeadline`).
+- Review pass D: a check's tests whose page asks, reads or writes on load no longer rely on that work ending
+  within `Checks:Settle`: under load two asks' round trips outlast it, the viewport closes on the second (the
+  agent gets a `/cancel`, the answering loop counts it) and the snapshot says "loading". The page keeps its
+  work as a promise and an assertion file waits on it (`globalThis.loaded`/`asked`), the claim read off the
+  assertion's message rather than the accessibility snapshot; `ListsAppAsync` attaches its button only once its
+  load-time run answered, so its assertions wait for that too. Seen red, then green: the two ask cases with
+  `Settle` at 50 ms and the stub's replies held (the `/cancel` counted as a turn; a 2-minute cancel). The read,
+  refused-read, refused-write and lists cases were converted for the same shape but never seen red. No case
+  now asserts the accessibility snapshot of what load-time calls rendered. The original failure's message
+  was never found.
