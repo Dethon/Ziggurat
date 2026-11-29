@@ -45,4 +45,5 @@
   now has an uncaught move reported once as a `write` with its destination.
 - **Not shown**: a member's report keeping an approved write mount over the wire (needs 05's approval of
   writes; unit-pinned only). 05 could add one assertion to the member test once `AppReach.Writes` exists.
-
+- Review pass B: `AppErrorWrite` stays its own strict inbound shape (no words, mocked or exit code), sharing
+  `AppCalls.WriteTargets` for which operation has a destination; `AppReads.Operations` is `AppCalls.Operations`.

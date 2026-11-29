@@ -40,4 +40,5 @@
   another session and the next minute admitted, nothing past it reaches the mount),
   `AppsWritesTests.AChecksSession_CountsItsWritesToo`; `AppsRuntimeErrorsTests` unchanged and green on the
   extracted limiter.
-
+- Review pass B: `AppReads.WritesCapped` is `AppCalls.WritesCapped`; the 64 KiB body bound is the wire's
+  `AppCalls.MaxArgumentBytes` (was `AppPages.MaxArgumentBytes`).

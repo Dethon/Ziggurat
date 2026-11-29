@@ -23,6 +23,8 @@ paths:
   - "Domain/Tools/FileSystem/MockedWrites.cs"
   - "Tests/Unit/Domain/Tools/FileSystem/MockedWritesTests.cs"
   - "Domain/Tools/FileSystem/Bridge/AppArguments.cs"
+  - "Domain/Tools/FileSystem/Bridge/AppRefusals.cs"
+  - "Domain/Tools/FileSystem/Bridge/AppCallAnswer.cs"
   - "Tests/Integration/Fixtures/AppCallsAgent.cs"
   - "Tests/Integration/Agents/AppReadsApiTests.cs"
   - "Tests/Integration/Agents/AppWritesApiTests.cs"
@@ -75,13 +77,11 @@ by the apps server (`McpServerApps`, container `mcp-apps`); its **app manifest**
   refusal names the limit and its value.
 - **The `apps` skill** (`Domain/Prompts/Skills/apps.md`) is served by this server, so it reaches exactly the
   agents offered `/apps`; `AppsSkillTests` holds every name it teaches to the code — every manifest field,
-  library export (and `apps.writes`, on `apps` alone), `apps.ask` option and answer key (never the preview's
-  `mockedWrites`, which no page reads: it teaches `askWrites`), every code `AppAsks` spells, a malformed ask's
-  and the library's own (not the deleted-app race's `not_found`), every write call's arguments and options, an
-  edit's keys, a run's answer, the schedules and watches patterns it teaches (each covering an entry and its
-  file), `CheckWrite`'s and `CheckAskWrites`' fields, the two summary lines and every errors kind — and every
-  ask and write limit it states (`Writes:PerSessionPerMinute`, the 64 KiB body) to the shipped settings, so
-  changing a limit changes the sentence.
+  library export (`apps.writes` on `apps` alone), `apps.ask` option and answer key, every code `AppAsks` spells,
+  a malformed ask's and the library's own (not the deleted-app race's `not_found`), every call's arguments
+  (`AppCalls.Arguments`), a run's answer, the schedules and watches patterns it teaches, `AppWriteEntry`'s and
+  `CheckAskWrites`' fields, the summary lines and every errors kind — and every limit it states to the shipped
+  settings, so changing a limit changes the sentence. It never names the preview's `mockedWrites` (no page reads it).
 - **Create, rename, delete, publish and rollback run one at a time per household**
   (`BuiltAppStore.OneAtATimeAsync`).
 
@@ -229,22 +229,15 @@ Spec `.scratch/app-asks/spec.md`; wire `Domain/Apps/AppAsks`; the library's `app
   watch, or a `web_login`, is refused as an asked call whatever the agent's whitelist says, so an app's text
   never runs later as a full turn of the viewer (`channels.md`, the app-turn bullet). Other never-asking
   writes run.
-- **A check's ask writes nowhere** (`MockedWrites`, `Domain/Tools/FileSystem`): the conversation group makes one for
-  a message admitted on a check's call token alone (`AppTurns.IsChecks`), carried `TurnRunOptions.MockedWrites` →
-  `McpAgent`'s chat options (an app turn's only) → each call's own arguments (`ToolApprovalChatClient`, beside
-  `ToolPermission`), never ambient. Past every gate the approval client holds a call to (a write a later turn acts
-  on still refused first, the whitelist, the exec screen), each file tool call runs under a `WriteMock` of its own
-  (`MockedWrites.Carried`, the wrapper every file tool is offered through): the tool runs as ever, every mount it
-  resolves seen through the mock's view (the virtual-filesystem rule's "A call may write nowhere"), and a success that
-  judged a write answers the tool's own shape with `mocked: true` and is kept as a `MockedCall`. An exec runs one
-  bare action (`BareAction.Parse`) judged as a page's run, anything else refused `permission_denied`
-  (`MockedBackend.NoBareAction`), and no command reaches a sandbox. Other tools run as for any ask.
-  `MockedWritesTests` drives every offered file tool under the mock and fails on one with no case, or one that
-  mocked a write with no reading (`AppAskWrite.Of`). Each
-  mocked write (`AppAskWrite`: operation, path, `destination`, a run's `args` and `exitCode`; `copy` is an ask's alone) is sent
-  beside the reply as its call returns (`AppAsks.MockedWritesData` as a `ReplyContentType.Data` chunk,
-  `ConversationGroup.WithMockedWrites`), so a turn that then fails has said them; `AgentTurns` keeps every data chunk on
-  `TurnReply.Data`, which `AppAsks.MockedWritesIn` reads.
+- **A check's ask writes nowhere** (`MockedWrites`): made by the conversation group for a message admitted on a
+  check's call token alone (`AppTurns.IsChecks`), carried on the turn's run options and then on each call's own
+  arguments (`ToolApprovalChatClient`), never ambient. Past every gate of the approval client, each file tool call
+  runs under a `WriteMock` of its own (`MockedWrites.Carried`; what it judges: `virtual-filesystem.md`, "A call may
+  write nowhere"); an exec runs one bare action or is refused `permission_denied` (`MockedBackend.NoBareAction`),
+  never in a sandbox. Each mocked write (`AppWriteEntry.Of`; `copy` is an ask's alone) is said as its call returns,
+  a `ReplyContentType.Data` chunk (`AppAsks.MockedWritesData`, read back by `AppAsks.MockedWritesIn`;
+  `mcp-hosting.md`), so a turn that then fails has said them. `MockedWritesTests` fails on an offered file tool
+  with no case, or one that mocked a write with no reading.
 - **Conversations** (`AskConversations` over `OpenConversations`, keyed by app id and viewer `Account`,
   carrying the building agent): none named opens one; a named one continues only if this app and viewer
   opened it, within `Asks:FollowUpWindow` of its last turn, on the same building agent (the agent's history
@@ -276,9 +269,8 @@ Spec `.scratch/app-asks/spec.md`; wire `Domain/Apps/AppAsks`; the library's `app
   (names the limit, `freesAt` unless the cap is none: `AppAsks.Capped`); 503 nobody polling; 504 `timeout`.
   **On the preview alone**, since published viewers may be any member: an unparsed reply rides as `reply`
   (`InvalidReply`), a failed turn's own words (often a provider's refusal) as `failure` (`Failed`), clipped, and
-  what a check's ask mocked as `mockedWrites` (`AppAsks.MockedWritesField`, `AppAskWrite`s in the shape of a
-  `CheckWrite`) beside the answer or any envelope a reply came to (200, 422); never on the published origin,
-  whatever the agent sent.
+  what a check's ask mocked as `mockedWrites` (`AppAsks.MockedWritesField`, `AppWriteEntry`s) beside the answer
+  or any envelope a reply came to (200, 422); never on the published origin, whatever the agent sent.
 
 ## App sign-in
 
@@ -303,8 +295,8 @@ Spec `.scratch/app-asks/spec.md`; wire `Domain/Apps/AppAsks`; the library's `app
 A built app reads and writes the household as its viewer (wire in `Domain/Apps/AppCalls`; the client
 library is `AppOriginFiles.Library`, whose refusal is `apps.ReadError` carrying the envelope).
 
-- **`POST /_vfs/<operation>` on the origin** (`AppPages.ReadAsync`), one JSON object of the tool's arguments
-  (≤ 64 KiB), **from a page of that origin alone** (the `Origin` authority is the Host: sibling apps are
+- **`POST /_vfs/<operation>` on the origin** (`AppPages.CallAsync`), one JSON object of the tool's arguments
+  (≤ `AppCalls.MaxArgumentBytes`), **from a page of that origin alone** (the `Origin` authority is the Host: sibling apps are
   same-site and carry this cookie). Settled as a page is, then forwarded (`AgentCalls`) with **the reads and
   writes of the origin's own manifest** — the served commit's, so a tree edit widens nothing until published, and no
   more than approved while shared — the building agent from `app.meta.json`, and the session's assertion,
@@ -313,61 +305,48 @@ library is `AppOriginFiles.Library`, whose refusal is `apps.ReadError` carrying 
 - **The agent's route** `POST /internal/app-calls/<operation>` (`AppCallsApi`, never routed by Caddy)
   believes **the apps server's own credential** (`MCP_SECRET_APPS`; the agent API's secret opens nothing
   here) for the app, and for who reads **the viewer's `apps` assertion** (a person) or, from a check, the
-  agent's own call token (`AppCalls.CheckCallTokenHeader`), never both; no other header. Then, per read
+  agent's own call token (`AppCalls.CheckCallTokenHeader`), never both; no other header. Then, per call
   (`AppCallRunner`), the household's standing as a turn's (`HouseholdStanding`: a refusal `permission_denied`,
-  unreadable `transient_dependency`), the registry, and `AppRead`. 200 the tool's JSON or the bytes, 422 the
+  unreadable `transient_dependency`), the registry, and `AppRead` or `AppWrite`. 200 the tool's JSON or the bytes, 422 the
   envelope, 401 not believed — what `AgentCalls` passes on.
 - **What is read** (`AppRead`): each operation the file tool's own call (`VfsCall.ToolAsync`), the blob the
-  bridge's byte read (`vfsBridge:maxFileBytes`). `permission_denied`: an operation neither in
-  `AppCalls.Operations.Reads` nor `.Writes` (`AppRefusals.NoOperation`), a mount point (resolved, else the first segment)
+  bridge's byte read (`vfsBridge:maxFileBytes`). `permission_denied`: an operation neither
+  `AppCalls.Operations.IsRead` nor `IsWrite` (`AppRefusals.NoOperation`), a mount point (resolved, else the first segment)
   not in `reads` — **checked per request**, since the cached registry is shared by every app of that agent
   and viewer — and a tool the agent is not offered or whose whitelist would ask (`ViewerRegistry.Offered`,
   `Permission`). A malformed argument is `invalid_argument` (`ToolError.CodeFor`); a read mount missing
   while a household server is offline is `transient_dependency` naming it; an agent the household no longer
   has refuses every read.
-- **Writes** (spec `.scratch/app-writes/spec.md`): `AppManifest.Writes`, fs_glob patterns on virtual paths
-  (`IsWritePattern`: a slash and a mount's name written out — a slug, so no wildcard — never `/apps`, no
-  empty, `.` or `..` segment, no backslash, expandable braces), so an owner reads which mount an app writes
-  and an app never changes apps. The wire's operations are `AppCalls.Operations.Reads` and `.Writes`
-  (`create`, `edit`, `remove`, `move` by the text create, text edit, remove and move tools' own argument
-  names; `run`, `{ path, args }`, `AppCalls.RunArguments`); `/_vfs/<write>` is settled and forwarded exactly
-  as a read, `AppCallScope.Writes` the origin's own manifest's (served commit's; the tree's on the preview).
-  `AppCallRunner` hands a write to **`AppWrite`** over the same `VfsCall`, standing and registry reused, judged
-  in this order, every path before anything runs: arguments (each of the tool's type; `edits` objects of
-  string `oldString`/`newString` and flag `replaceAll`; `content` a string, never coerced; `args` strings),
-  every path absolute, two segments at least, none empty, `.` or `..` (`**` and a bare mount would cover a
-  climb), a run's last a `BareAction.IsName`, else `invalid_argument` naming the argument; **every path**
-  (a move's both ends) covered by a pattern **as spelled** (`GlobRegex.CompileMatcher(…, ignoreCase:
-  false)`: a grant names paths, a disk is case-sensitive) or a bare mount point's subtree, else
-  `permission_denied` naming the uncovered one; an unmounted mount while a household server is offline
-  `transient_dependency`; the check (below); then the call. **A covered directory goes whole**: a remove or
-  move of `/notes/lists` takes what lies under it, which the pattern alone might not match (a timer's
-  cancel is its directory's remove). A file write is **the tool's own call** (`VfsCall.ToolAsync`, every
-  path gated on served and on the tool offered and unasked, a move's destination as much as its source),
-  answered with the tool's own result or envelope; a run is **`VfsCall.ActionAsync`**: one bare action of
-  exactly those words (`BareAction.Render`) on the action's directory, gated on `exec` offered and unasked,
-  never a command line or a sandbox, 200 `{ stdout, stderr, exitCode }` — a failing action is its own
-  answer, not an envelope. **A page's write may leave a later turn** (user's decision, 2026-11-28): its
-  caller is no turn's (`ConversationContext.OutsideATurnOf`, `ViewerRegistry.CallerFor`), so a schedule or
-  watch it writes is signed a delegation as the viewer and fires as them, and one naming no delivery names
-  none (`AnswersAt`), its fire going to `Domain/delivery.json`'s default, never the `apps` channel; an
-  ask's call still leaves none (`delegations.md`, `DelegatedWrites.MayBeLeftBy`). `/schedules/jonas/**`
-  covers a schedule's create (at its directory or its `schedule.json`), edit and remove. **A check's write is a validated no-op**
-  (`ViewerRegistry.Call(…, writesNowhere)`, from the verified call token alone — nothing forwarded beside it, argument
-  or header, turns it on or off; an assertion's write, the author's preview included, is always real): the same
-  `AppWrite`, the same gate on **that write's tool alone** and the same tool call or action call, on a `VfsCall` whose
-  every mount is seen through its `WriteMock` (the virtual-filesystem rule's "A call may write nowhere"), so nothing
-  is signed or delegated. Refused, it is the envelope a real write gets; judged, the tool's success shape on the
-  caller's paths with `mocked: true` (`VfsCall.Answered`; a run `{ stdout: "", stderr: "", exitCode: 0, mocked: true }`, or of
-  an action not there exit `BareAction.NotFoundExit` with `BareAction.NotFound`'s stderr, as the catalogs answer one). The library's `apps.create(filePath, content, options)`, `apps.edit(filePath, edits)`,
-  `apps.remove(path)`, `apps.move(sourcePath, destinationPath, options)` and `apps.run(path, args = [])`
-  throw `apps.ReadError` (with `operation`; a move's `path` its source), reported to `/_errors` as kind
-  `write` ("Runtime errors"); in a check they are kept on `apps.writes` ("Checks").
-- **The write rate** (`Writes:PerSessionPerMinute`, the apps server's appsettings alone, 30): a page's
-  writes are counted per app session (`SessionMinutes`, keyed on its cookie; a check's session counts
-  too), after it is settled and before its body is read or anything forwarded; past it 429
-  `quota_exceeded` naming the limit and its value (`AppCalls.WritesCapped`), `no-store`, until the
-  session's minute is out. Reads are never counted, and `/_errors` keeps a count of its own.
+- **Writes** (spec `.scratch/app-writes/spec.md`): `AppManifest.Writes` are fs_glob patterns on virtual paths
+  (`IsWritePattern`: a mount's name written out, never `/apps`; no empty, `.` or `..` segment, no backslash), so
+  an owner reads which mount an app writes. The operations are `AppCalls.Operations.Writes` (`create`, `edit`,
+  `remove`, `move` by their tools' own arguments; `run`, `{ path, args }`), the arguments `AppCalls.Arguments`,
+  a write's paths those `AppCalls.WriteTargets` names; settled and forwarded exactly as a read, with
+  `AppCallScope.Writes` the origin's own manifest's (served commit's; the tree's on the preview).
+- **`AppWrite` judges every path before anything runs**, in order: arguments (the tool's types, never coerced)
+  and paths (absolute, two segments at least, none empty, `.` or `..`, since `**` would cover a climb; a run's
+  last a `BareAction.IsName`), else `invalid_argument` naming the argument; every path (a move's both ends)
+  covered by a pattern **as spelled** (`GlobRegex.CompileMatcher(…, ignoreCase: false)`) or a bare mount point's
+  subtree, else `permission_denied` naming it; an unmounted mount while a household server is offline
+  `transient_dependency`; then the call. A covered directory is removed or moved whole.
+- **A file write is the tool's own call** (`VfsCall.ToolAsync`, every path gated on served and on the tool
+  offered and unasked), answered with the tool's own result or envelope; **a run is `VfsCall.ActionAsync`**: one
+  bare action of exactly those words (`BareAction.Render`) on the action's directory, gated on `exec`, never a
+  command line or a sandbox, 200 `{ stdout, stderr, exitCode }` (a failing action is its own answer).
+- **A page's write is no turn's** (user's decision, 2026-11-28): a schedule or watch it writes fires as the
+  viewer, to the default delivery (`delegations.md`, "A built app's ask delegates nothing"; an ask's still
+  leaves nothing). `/schedules/jonas/**` covers a schedule's create, edit and remove.
+- **A check's write is a validated no-op**: `ViewerRegistry.MockedCall`, chosen from the verified call token alone
+  (nothing forwarded turns it on or off; an assertion's write, the preview's included, is real), is the same
+  `AppWrite` and gates on a `VfsCall` seen through its `WriteMock` (`virtual-filesystem.md`). Refused, the
+  envelope a real write gets; judged, the tool's success shape with `mocked: true` (`VfsCall.Answered`; a run of
+  an action not there exits `BareAction.NotFoundExit` with `BareAction.NotFound`'s stderr).
+- **The library's writes** (`apps.create`, `edit`, `remove`, `move`, `run`) throw `apps.ReadError` (with
+  `operation`; the name published apps already catch), reported to `/_errors` as kind `write`; in a check they
+  are kept on `apps.writes` ("Checks").
+- **The write rate** (`Writes:PerSessionPerMinute`, the apps server's appsettings alone, 30): counted per app
+  session (`SessionMinutes`; a check's counts too), after it is settled and before its body is read; past it 429
+  `quota_exceeded` (`AppCalls.WritesCapped`), `no-store`. Reads are never counted; `/_errors` counts its own.
 - **The cache** (`ViewerRegistryCache`): one registry per (household, agent, person), single-flight, leased
   per read; a stale one (`IsStaleAsync`) is rebuilt, one idle `appCalls:registryIdle` let go, an evicted one
   disposed when its last lease ends, a failed build never kept.
@@ -392,30 +371,25 @@ library is `AppOriginFiles.Library`, whose refusal is `apps.ReadError` carrying 
   is a `refusedReads` entry (operation, path, code, message), and Chromium's console line for that address
   is dropped, since the page may well have shown it as it should. Any other answer of 400 or worse there
   (no session, nobody answering) stays a failed request.
-- **Nor is a write** (`AppChecks.ReadWrite`, read off the network, never the library): every POST to
-  `/_vfs/<write>` on the preview is a `writes` entry (`CheckWrite`: operation, `path` — a move's source, `destination` its other
-  end — a run's `args` and answered `exitCode`, never content or edits), in the order answered: under 400 `mocked: true` where the
-  answer says so; 400 to 499 with the tools' envelope (422, the rate's 429) refused, `errorCode` and `message`,
-  its console line dropped; anything else (no session's 404, a 5xx) stays a failed request. Summary lines
-  `mocked write: <operation> <path> [words] [(exit <n>)]` (words as `BareAction.Quote` spells them, the exit only
-  where it is not 0) and
-  `refused write: <code>: <message>`; neither changes the exit code.
-- **`apps.writes`** is the same entries (a run's `exitCode` included), kept by the library in the page as answered (a refused one 400 to 499
-  with the envelope alone), a frozen copy per read, and **empty outside a check**: a check's session alone is
-  served `AppOriginFiles.CheckLibrary`/`CheckModule` (`AppPages.GeneratedAsync` on
-  `ViewerProof.CheckCall`), so nothing the page sends or sets turns it on. It is no named export of the module
-  (an export would be what it held at load).
+- **Nor is a write** (read off the network, never the library): every POST `/_vfs/<write>` on the preview is a
+  `writes` entry (`AppWriteEntry`, in the order answered, never content or edits): under 400, mocked where the
+  answer says so (`WriteMock.MockedField`); 400 to 499 with the tools' envelope, refused (`errorCode`,
+  `message`), its console line dropped; anything else a failed request. Summary lines `mocked write: <operation>
+  <path> [words] [(exit <n>)]` (the exit only where it is not 0) and `refused write: <code>: <message>`; neither
+  changes the exit code.
+- **`apps.writes`** is the same entries in the same shape (a refusal only where the report reads its envelope),
+  kept by the library as answered, a frozen copy per read, and **empty outside a check**: only a check's session
+  is served `AppOriginFiles.CheckLibrary`/`CheckModule` (`AppPages.GeneratedAsync` on `ViewerProof.CheckCall`).
+  It is no named export of the module (an export would be what it held at load).
 - **Nor is a failed ask**: a `/_ask` on the preview answered 400 or worse **with the tools' envelope** (any
   status: 400, 410, 422, 429, 503, 504) is a `failedAsks` entry (status, the ask's `text` when sent as JSON,
   code, message, hint, and the preview's `reply` or `failure`), its console line dropped, a summary line
   `failed ask: <code>: <message>` with what the agent said or the reply beside it; an envelope naming no
   code is `internal_error`, as the taxonomy reads one (`AppChecks.ReadFailedAsk`); an answer that is no
   envelope (the origin's 404, fields that are not strings) stays a failed request. Neither changes the exit code.
-- **An ask's writes are listed under it**: every POST `/_ask` on the preview, whatever its status, whose answer
-  names `mockedWrites` is an `askWrites` entry (`CheckAskWrites`: status, the ask's `text`, its `writes` as
-  `CheckWrite`s, mocked; `AppChecks.ReadAskWrites`), apart from the page's own `writes` and from `apps.writes`.
-  The counts line says `<n> mocked by asks`; each is a `mocked write: <operation> <path> [words] (by the ask:
-  <text>)` line after the page's mocked writes. Neither changes the exit code.
+- **An ask's writes are listed under it**: a POST `/_ask` on the preview whose answer names `mockedWrites` is an
+  `askWrites` entry (`CheckAskWrites`), apart from `writes` and `apps.writes`; counted as `<n> mocked by asks`,
+  each a `mocked write: … (by the ask: <text>)` line after the page's. Neither changes the exit code.
 - **A check's asks are real turns** (`AppTurnAgentTests`, `AppsAsksTests`): the page asks as the check's
   person on its call token, against the tree's manifest and instructions, counted toward the app's cap,
   each waited on no longer than the check has left (`Checks:Settle` and every viewport reloading the page
@@ -469,9 +443,9 @@ What a page met in somebody's browser (wire in `Domain/Apps/AppErrors`), for the
   `POST /_errors`; a thrown value that is no Error is named by its type alone, so what the app held never
   leaves the page. A failed ask (kind `ask`, `AppErrorAsk`) carries its envelope's code, message and hint
   alone — **never the ask's text, schema, images or a `reply`/`failure` riding on the envelope** (the strict
-  shape refuses them). A failed write (kind `write`, `AppErrorWrite`: any of `Operations.Writes`, a 429
-  included) carries its operation, path, a move's `destination` (for a move alone) and the envelope —
-  **never its content, edits or words**.
+  shape refuses them). A failed write (kind `write`, `AppErrorWrite`, a 429
+  included) carries its operation, path, the other end where `AppCalls.WriteTargets` names one, and the
+  envelope — **never its content, edits or words**.
 - **`POST /_errors`** (`AppErrorReports`): from a page of that origin alone, settled as a read (the one
   404). **The body is the page's word only for what went wrong**, parsed strictly (`AppErrorReport.Parse`);
   **the server stamps the rest** (time, user agent, viewer, origin, `retryable` from this side's taxonomy);
@@ -479,9 +453,8 @@ What a page met in somebody's browser (wire in `Domain/Apps/AppErrors`), for the
 - **Only the author's own report keeps the page's text.** A member's is **reduced** (`AppErrorReduction`):
   kind, a standard error name, frames and route only where they name a file the origin serves (in the
   origin's own spelling), a read's operation, mount point (only one the manifest reads) and code, a write's
-  operation, each end's mount point (only one a granted write pattern's first segment names:
-  `AppErrorReduction.Write` over the served manifest's writes, so nothing while a shared app's approval
-  names none) and code, an ask's or a write's code alone (no error type), and `reduced`
+  operation, code and each end's mount point only where a granted write pattern names it
+  (`AppErrorReduction.Write`), an ask's code alone (no error type), and `reduced`
   (`AppErrorReduction.Note`). No message, stack, user agent or hint: a bounded numeric channel, so
   an error carries nothing past the approved reach.
 - **Kept** at `<app>/errors` (`AppErrorLog`: newest first, the newest `Errors:Kept`, written unescaped since

@@ -96,8 +96,7 @@ token, for exactly what the call writes:
 - The transport removes both keys from every call and writes the delegation only for a person, so
   neither a model nor a caller can put one there.
 - **A built app's ask delegates nothing; its page's own write does** (`DelegatedWrites.MayBeLeftBy`, asked of
-  the call's `ConversationContext`, never its identity: a page's, an ask's, a check's and a fire's a page's
-  schedule delegated are all identities on the `apps` channel). Refused is an **app turn's** call — the one
+  the call's `ConversationContext`, never its identity: every one of them is an identity on the `apps` channel). Refused is an **app turn's** call — the one
   turn whose origin is the `apps` channel (no topic; that channel starts app turns alone): the transport signs
   it none, the mount proxy refuses its write a later turn would act on before anything is sent
   (`McpFileSystemBackend`), and the approval client refuses such a call as asked (`StartsLaterTurns`;

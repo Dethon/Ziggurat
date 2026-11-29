@@ -60,3 +60,11 @@
 **Review pass A (2026-11-29).** A run's entry also carries its answered `exitCode` (`CheckWrite.ExitCode`, `apps.writes`,
 an ask's `AppAskWrite.ExitCode`), since a check's run of an action not there now answers 200 exit 127 as the real run
 does; the summary line ends `(exit N)` where N is not 0. The skill names `exitCode` in the entry.
+- Review pass B: `CheckWrite` is gone; a report entry, an ask's mocked write and what `apps.writes` keeps are
+  one record, `Domain/Apps/AppWriteEntry` (field order operation, path, destination, args, exitCode, mocked,
+  errorCode, message), its paths named by `AppCalls.WriteTargets`, which the library interpolates.
+  `AppChecks.ReadWrite`/`ReadAskWrites` are private again, held through the report
+  (`AppChecksTests.EachAnswerAPagesWriteGets_IsListedAsTheWriteItWas_OrAFailedRequest`, one check over a stub agent);
+  `AppChecksWriteTests` is deleted. Its cases for malformed `mockedWrites` entries are gone with the tolerance:
+  this server writes that field itself. The library now keeps a refused write only where the report reads its
+  envelope (code and message absent or strings), which the new test found diverging.

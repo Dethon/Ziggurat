@@ -105,3 +105,6 @@
 - A run of no action now ends exit 127 mocked and is said back with `exitCode` (`AppAskWrite.ExitCode`, every
   run's), `ACheckAsksRunOfNoAction_EndsExit127AsTheRealRunWould_AndIsSentBackSo`; the summary line adds `(exit N)`
   where N is not 0. A copy is judged by the real transfer, as a move.
+- Review pass B: `AppAskWrite` is `AppWriteEntry` (`Mocked` a stamped `bool?`, set by `AppWriteEntry.Of` and by
+  `AppAsks.MockedWritesIn`); `AppAskWrite.Copy` is `AppCalls.Operations.Copy`, outside `Operations.Writes` since
+  `AppWrite` plans every write it does not name as a run. `MockedWrites.OptionsKey`/`ContextKey` are one `Key`.

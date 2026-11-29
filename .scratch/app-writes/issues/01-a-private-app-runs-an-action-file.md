@@ -30,4 +30,13 @@
 - **Checks**: a check's refused `run` is today a `refusedReads` entry (it is a 422 under `/_vfs/`); 07 splits writes out.
 - **Skill**: forced by `AppsSkillTests` (every manifest field and export taught): a short "Writing the household" section (the field, its rule, `apps.run`, that shared apps and checks write nothing yet); body budget 2600 → 2730. Ticket 10 rewrites it.
 - Tests: `AppWritesApiTests` (new, agent route over the wire, `HomeActionsServer` fixture in `AppReadsAgent.cs`), `AppsWritesTests` (new, apps server in process), `AppManifestTests`, `McpAppsServerTests.AWritePatternUnderApps_IsRefusedOnEveryWayIn`, `AppsServingInABrowserTests.APublishedApp_RunsAnActionThroughTheClientLibrary_AndShowsWhatItDid`.
-
+- Review pass B (naming): the wire is no longer widened in place under its read names. `AppReads` is
+  `AppCalls` (`Domain/Apps/AppCalls.cs`), `AppReadRequest`/`AppReadScope`/`AppReadAnswer` are
+  `AppCallRequest`/`AppCallScope`/`AppCallAnswer` (its own file in `Bridge/`), the agent route is
+  `POST /internal/app-calls/<operation>` (`AppCallsApi`, `MapAppCalls`), `AppReader` is `AppCallRunner`,
+  `AgentReads` (apps server) is `AgentCalls.CallAsync`, `AddAppReads` is `AddAppCalls`, and the test fixture
+  `AppReadsAgent` is `AppCallsAgent.CallAsync`. The registries are `ViewerRegistries`/`ViewerRegistry`/
+  `ViewerRegistryCache`/`ViewerRegistryLease`, their settings `AppCallSettings` under `appCalls`
+  (`appCalls:registryIdle`). `AppCalls.RunArguments` folded into `AppCalls.Arguments` (every argument name, reads
+  and writes); `Operations.IsRead`/`IsWrite` replace `Reads.Contains`/`Writes.Contains`. The page's
+  `apps.ReadError` keeps its name: published apps catch it.

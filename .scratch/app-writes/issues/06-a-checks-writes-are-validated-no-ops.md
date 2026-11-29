@@ -54,3 +54,6 @@
 - Residual: a mocked cross-mount byte write cannot tell a destination that takes no bytes (the proxy's advertised
   `fs_blob_write` is not on `FileSystemMount`), so such a transfer is mocked where the real one is refused
   `unsupported_operation`. Remove and move answers now say "this call's writes are made nowhere".
+- Review pass B: `ReadRegistry.Call(…, writesNowhere)` is two entry points, `ViewerRegistry.Call` and
+  `ViewerRegistry.MockedCall`; `VfsCall` takes the `WriteMock` itself, never a flag. The `mocked` field is
+  `WriteMock.MockedField`.
