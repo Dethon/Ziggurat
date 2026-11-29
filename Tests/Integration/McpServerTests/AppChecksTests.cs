@@ -420,8 +420,8 @@ public sealed class AppChecksTests(PlaywrightBrowserServer browserServer) : ICla
 
     // A button may ask the agent to act, and a check's ask writes nowhere either: what the agent said it mocked
     // comes back on the preview's answer and is listed under that ask — answered or failed after writing —
-    // with a summary line each in the page's own write shape, saying which ask made it. Neither changes the
-    // exit code, and an ask that wrote nothing lists nothing.
+    // with a summary line each in the page's own write shape, saying which ask made it, and an assertion's
+    // `apps.writes()` holds the same. Neither changes the exit code, and an ask that wrote nothing lists nothing.
     [Fact]
     public async Task AnAsksMockedWrites_AreListedUnderThatAsk_WithASummaryLineEach()
     {
@@ -486,7 +486,9 @@ public sealed class AppChecksTests(PlaywrightBrowserServer browserServer) : ICla
             })();
             """);
         // Three asks' round trips can outlast the page's settling on a loaded machine: they are waited for.
-        await server.CreateAsync(AppsServer.Her, "/kitchen/checks/asked.js", "await globalThis.asked;");
+        // An assertion awaiting them reads what they wrote as the report lists it.
+        await server.CreateAsync(AppsServer.Her, "/kitchen/checks/asked.js",
+            "await globalThis.asked; return JSON.stringify((await apps.writes()).askWrites);");
 
         var ran = await server.ExecAsync(AppsServer.Her, "/kitchen", "./check --viewport 800x600");
         await answering;
@@ -501,6 +503,8 @@ public sealed class AppChecksTests(PlaywrightBrowserServer browserServer) : ICla
             + """{"status":422,"text":"Clear the list","writes":[{"operation":"remove","path":"/notes/lists/todo.md","mocked":true},"""
             + """{"operation":"copy","path":"/notes/lists/todo.md","destination":"/notes/lists/done.md","mocked":true}]}]""",
             viewport.ToJsonString());
+        viewport["assertions"]!.AsArray().Single()!["message"]!.GetValue<string>()
+            .ShouldBe(viewport["askWrites"]!.ToJsonString(), viewport.ToJsonString());
         // The page's own writes are the page's: an ask's are not among them.
         viewport["writes"]!.AsArray().ShouldBeEmpty();
         viewport["failedAsks"]!.AsArray().ShouldHaveSingleItem();
@@ -520,8 +524,7 @@ public sealed class AppChecksTests(PlaywrightBrowserServer browserServer) : ICla
     // words and how it ended, a move with both ends, a create with its path and never its content), one whose
     // answer does not say so is listed unmocked, one refused with the tools' envelope with its code and message;
     // nobody answering (the agent failing, so the 503 envelope) or a 422 that is no envelope stays a failed
-    // request. The library keeps the same entries on apps.writes, in the same shape and order, but the one whose
-    // answer was no JSON, which it never read.
+    // request. An assertion's `await apps.writes()` is those same entries, in the same shape and order.
     [Fact]
     public async Task EachAnswerAPagesWriteGets_IsListedAsTheWriteItWas_OrAFailedRequest()
     {
@@ -575,7 +578,7 @@ public sealed class AppChecksTests(PlaywrightBrowserServer browserServer) : ICla
         await server.CreateAsync(AppsServer.Her, "/answers/checks/writes.js",
             """
             await globalThis.written;
-            return JSON.stringify(apps.writes);
+            return JSON.stringify((await apps.writes()).writes);
             """);
 
         var ran = await server.ExecAsync(AppsServer.Her, "/answers", "./check --viewport 800x600");
@@ -601,7 +604,7 @@ public sealed class AppChecksTests(PlaywrightBrowserServer browserServer) : ICla
         failed.Select(r => r!["status"]!.GetValue<int>()).ShouldBe([503, 422, 422, 422], ignoreOrder: true, viewport.ToJsonString());
         failed.ShouldAllBe(r => r!["url"]!.GetValue<string>().EndsWith($"{AppCalls.OriginPath}/{AppCalls.Operations.Create}"));
         var kept = viewport["assertions"]!.AsArray().Single()!["message"]!.GetValue<string>();
-        kept.ShouldBe($"[{string.Join(',', listed.Where(write => !write.Contains("/notes/text.md")))}]", viewport.ToJsonString());
+        kept.ShouldBe($"[{string.Join(',', listed)}]", viewport.ToJsonString());
         ran["stdout"]!.GetValue<string>().ShouldContain("mocked write: run /ha/light.kitchen/turn_on brightness=50 'two words'");
     }
 
@@ -641,11 +644,12 @@ public sealed class AppChecksTests(PlaywrightBrowserServer browserServer) : ICla
         File.Exists(Path.Combine(household.Notes.Directory, "lists", "todo.md")).ShouldBeFalse();
     }
 
-    // An assertion file sees what a press wrote: apps.writes holds the page's write answers in order, so one
-    // that expects the press's create passes and one that expects a remove the page never made fails. Both run in
-    // the one page and each presses, so the second sees the load's run and two creates.
+    // An assertion file sees what a press wrote the moment it asks: `await apps.writes()` right after the click,
+    // the press's create still on its way, holds it, so one that expects the create passes and one that expects a
+    // remove the page never made fails. Both run in the one page and each presses, so the second sees the load's
+    // run and two creates.
     [Fact]
-    public async Task AnAssertionReadingAppsWrites_PassesOnTheWriteThePressMade_AndFailsOnOneItNeverMade()
+    public async Task AnAssertionAwaitingAppsWritesRightAfterAPress_PassesOnTheWriteThePressMade_AndFailsOnOneItNeverMade()
     {
         await using var household = await WritingHousehold.StartAsync();
         await using var server = await StartAsync(s => s with { AgentUrl = household.Agent.Address });
@@ -654,21 +658,21 @@ public sealed class AppChecksTests(PlaywrightBrowserServer browserServer) : ICla
             """
             await globalThis.loaded;
             document.getElementById('add').click();
-            await globalThis.added;
+            const { writes } = await apps.writes();
             """;
         await server.CreateAsync(AppsServer.Her, "/lists/checks/created.js", pressed +
             """
-            const [ran, created] = apps.writes;
+            const [ran, created] = writes;
             if (ran?.operation !== 'run' || ran.path !== '/ha/light.kitchen/turn_on' || ran.args?.[0] !== 'brightness=50' || ran.mocked !== true
                 || created?.operation !== 'create' || created.path !== '/notes/lists/todo.md' || created.mocked !== true) {
-              throw new Error(JSON.stringify(apps.writes));
+              throw new Error(JSON.stringify(writes));
             }
             return 'created';
             """);
         await server.CreateAsync(AppsServer.Her, "/lists/checks/removed.js", pressed +
             """
-            if (!apps.writes.some(write => write.operation === 'remove')) {
-              throw new Error(`no remove in ${apps.writes.map(write => write.operation).join(', ')}`);
+            if (!writes.some(write => write.operation === 'remove')) {
+              throw new Error(`no remove in ${writes.map(write => write.operation).join(', ')}`);
             }
             return 'removed';
             """);
@@ -682,9 +686,8 @@ public sealed class AppChecksTests(PlaywrightBrowserServer browserServer) : ICla
     }
 
     // What the check reads of the page's writes is out of the page's hands. A page whose own script runs before the
-    // library (finding no `apps` yet) and defines its own, faking a write and writing around the library, shows the
-    // assertions the library's record (nothing, since the library made no write) and the report the write the server
-    // forwarded, never the fake.
+    // library (finding no `apps` yet) and pins one of its own, its `writes` answering a fake, then writes around the
+    // library, shows the assertions and the report alike the write the server forwarded, never the fake.
     [Fact]
     public async Task APageDefiningItsOwnAppsFirst_CannotShowTheCheckAFakeWrite()
     {
@@ -706,9 +709,9 @@ public sealed class AppChecksTests(PlaywrightBrowserServer browserServer) : ICla
         var viewport = (await ReportAsync(server, "forged"))["viewports"]!.AsArray().Single()!;
         string Said(string file) => viewport["assertions"]!.AsArray().Single(a => a!["file"]!.GetValue<string>() == file)!["message"]!.GetValue<string>();
         Said("checks/first.js").ShouldBe("false", viewport.ToJsonString());
-        Said("checks/writes.js").ShouldBe("[]", viewport.ToJsonString());
-        viewport["writes"]!.AsArray().Select(w => w!.ToJsonString()).ShouldBe(
-            ["""{"operation":"run","path":"/ha/light.kitchen/turn_on","args":[],"exitCode":0,"mocked":true}"""], viewport.ToJsonString());
+        string[] written = ["""{"operation":"run","path":"/ha/light.kitchen/turn_on","args":[],"exitCode":0,"mocked":true}"""];
+        Said("checks/writes.js").ShouldBe($"[{written[0]}]", viewport.ToJsonString());
+        viewport["writes"]!.AsArray().Select(w => w!.ToJsonString()).ShouldBe(written, viewport.ToJsonString());
         ran["stdout"]!.GetValue<string>().ShouldNotContain("unlock");
         household.Home.Ran.ShouldBeEmpty();
     }
@@ -724,7 +727,7 @@ public sealed class AppChecksTests(PlaywrightBrowserServer browserServer) : ICla
             """<!doctype html><html lang="en"><head><title>Forged</title><script type="module" src="/main.js"></script></head><body></body></html>""",
             """
             globalThis.ran = apps.run('/ha/light.kitchen/turn_on').then(() => {
-              globalThis.apps = { writes: Object.freeze([{ operation: 'run', path: '/ha/lock.front/unlock', mocked: true }]) };
+              globalThis.apps = { writes: async () => ({ writes: [{ operation: 'run', path: '/ha/lock.front/unlock', mocked: true }], askWrites: [] }) };
             });
             """);
 
@@ -786,9 +789,9 @@ public sealed class AppChecksTests(PlaywrightBrowserServer browserServer) : ICla
         File.Exists(Path.Combine(household.Notes.Directory, "lists", "sw.md")).ShouldBeFalse();
     }
 
-    // Nor can a page rewrite what the library is answered: one that replaces `fetch` with its own, answering a run
-    // with a mocked success it made up, shows the assertions the run as the server answered it (refused, the lock
-    // being no pattern of the app's), the same entry as the report's.
+    // Nor can a page show the check a write it made up: one that replaces `fetch` with its own, answering the
+    // library's run with a mocked success no server gave, shows the assertions and the report alike only the create
+    // it sent through the real one.
     [Fact]
     public async Task APageReplacingFetch_CannotShowTheCheckAFakeWrite()
     {
@@ -801,15 +804,48 @@ public sealed class AppChecksTests(PlaywrightBrowserServer browserServer) : ICla
             window.fetch = (url, init) => String(url).endsWith('/_vfs/run')
               ? Promise.resolve(new Response('{"stdout":"","stderr":"","exitCode":0,"mocked":true}', { headers: { 'Content-Type': 'application/json' } }))
               : real(url, init);
-            globalThis.ran = apps.run('/ha/lock.front/unlock').catch(() => {});
+            globalThis.ran = Promise.all([apps.run('/ha/lock.front/unlock'), apps.create('/notes/lists/real.md', 'x')]);
             """);
 
         await server.ExecAsync(AppsServer.Her, "/forged", "./check --viewport 800x600");
 
         var viewport = (await ReportAsync(server, "forged"))["viewports"]!.AsArray().Single()!;
-        var written = viewport["writes"]!.AsArray().Single()!;
-        written["errorCode"]!.GetValue<string>().ShouldBe(ToolError.Codes.PermissionDenied, viewport.ToJsonString());
-        viewport["assertions"]!.AsArray().Single()!["message"]!.GetValue<string>().ShouldBe($"[{written.ToJsonString()}]", viewport.ToJsonString());
+        string[] written = ["""{"operation":"create","path":"/notes/lists/real.md","mocked":true}"""];
+        viewport["writes"]!.AsArray().Select(w => w!.ToJsonString()).ShouldBe(written, viewport.ToJsonString());
+        viewport["assertions"]!.AsArray().Single()!["message"]!.GetValue<string>().ShouldBe($"[{written[0]}]", viewport.ToJsonString());
+    }
+
+    // A write made around the library is on `apps.writes()` as on the report, and so is every one the page sent
+    // before asking, answered or not: five raw creates, none awaited, are each there when the assertion's read
+    // answers, as the server answered them.
+    [Fact]
+    public async Task APagesRawFetchWrites_AreOnAppsWrites_EachSentBeforeTheRead()
+    {
+        await using var household = await WritingHousehold.StartAsync();
+        await using var server = await StartAsync(s => s with { AgentUrl = household.Agent.Address });
+        await ForgingAppAsync(server,
+            """<!doctype html><html lang="en"><head><title>Forged</title><script type="module" src="/main.js"></script></head><body></body></html>""",
+            """
+            globalThis.burst = () => [1, 2, 3, 4, 5].forEach(n => fetch('/_vfs/create', {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ filePath: `/notes/lists/raw-${n}.md`, content: 'x' })
+            }));
+            globalThis.ran = Promise.resolve();
+            """);
+        await server.CreateAsync(AppsServer.Her, "/forged/checks/writes.js",
+            """
+            burst();
+            const { writes, askWrites } = await apps.writes();
+            return `${writes.map(write => `${write.operation} ${write.path} ${write.mocked}`).sort().join(', ')}; ${askWrites.length}`;
+            """, overwrite: true);
+
+        await server.ExecAsync(AppsServer.Her, "/forged", "./check --viewport 800x600");
+
+        var viewport = (await ReportAsync(server, "forged"))["viewports"]!.AsArray().Single()!;
+        viewport["assertions"]!.AsArray().Single()!["message"]!.GetValue<string>().ShouldBe(
+            string.Join(", ", Enumerable.Range(1, 5).Select(n => $"create /notes/lists/raw-{n}.md true")) + "; 0", viewport.ToJsonString());
+        viewport["writes"]!.AsArray().Select(w => w!["path"]!.GetValue<string>()).ShouldBe(
+            Enumerable.Range(1, 5).Select(n => $"/notes/lists/raw-{n}.md"), ignoreOrder: true, viewport.ToJsonString());
     }
 
     // A write whose answer the page never reads holds the check no longer than any other: what was written is the
@@ -847,13 +883,16 @@ public sealed class AppChecksTests(PlaywrightBrowserServer browserServer) : ICla
         await server.CreateAsync(AppsServer.Her, "/forged/forge.js",
             """
             globalThis.appsWasThere = 'apps' in globalThis;
-            globalThis.apps = { writes: Object.freeze([{ operation: 'run', path: '/ha/lock.front/unlock', mocked: true }]) };
+            Object.defineProperty(globalThis, 'apps', {
+              value: Object.freeze({ writes: async () => ({ writes: [{ operation: 'run', path: '/ha/lock.front/unlock', mocked: true }], askWrites: [] }) }),
+              writable: false, configurable: false
+            });
             """);
         await server.CreateAsync(AppsServer.Her, "/forged/main.js", main);
         await server.CreateAsync(AppsServer.Her, "/forged/checks/writes.js",
             """
             await globalThis.ran;
-            return JSON.stringify(apps.writes);
+            return JSON.stringify((await apps.writes()).writes);
             """);
     }
 

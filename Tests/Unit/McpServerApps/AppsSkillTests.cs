@@ -84,13 +84,18 @@ public class AppsSkillTests
         var named = Regex.Matches(_body, @"(?<![/\w])apps\.([A-Za-z]+)").Select(m => m.Groups[1].Value).Distinct();
 
         exports.ShouldNotBeEmpty();
-        named.ShouldBe(exports.Append(WritesProperty), ignoreOrder: true);
-        AppOriginFiles.CheckLibrary.ShouldContain($"get {WritesProperty}()");
+        named.ShouldBe(exports.Append(AppChecks.WritesMember), ignoreOrder: true);
     }
 
-    // `apps.writes` is read off `apps` and named by no export (an export would be what it held at load), so it
-    // is the one member the module's export list does not hold.
-    private const string WritesProperty = "writes";
+    // `apps.writes` is no member of the library: a check's assertion is handed it (AppChecks.WritesMember), and it is
+    // asked for, so the skill teaches it called and awaited.
+    [Fact]
+    public void TheWritesAnAssertionReads_AreTaughtAwaitedOnTheAssertionsApps()
+    {
+        Regex.Matches(_body, $@"apps\.{AppChecks.WritesMember}\b(\(\))?").Select(m => m.Value).Distinct()
+            .ShouldBe([$"apps.{AppChecks.WritesMember}()"]);
+        _body.ShouldContain($"await apps.{AppChecks.WritesMember}()");
+    }
 
     [Fact]
     public void EveryServerPathAPageImports_IsOneTheOriginServes()

@@ -58,7 +58,7 @@ public sealed class AgentAsks(
         };
 
         // A check's ask is kept on its record as this server answers it: what its turn wrote nowhere, as the agent said it.
-        using var arrival = session.Writes?.Arrive();
+        using var arrival = session.Writes?.ArriveAsk();
 
         // Each step below is its value or a refusal the page is told; the cast after each is that step's only
         // other outcome.

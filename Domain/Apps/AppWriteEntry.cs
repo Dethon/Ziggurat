@@ -4,11 +4,12 @@ using Domain.Tools.FileSystem;
 
 namespace Domain.Apps;
 
-// One write as a check lists it, a page's (the check's report and `apps.writes`, which the client library keeps in
-// this shape) or one a check's ask made nowhere (said beside its reply, AppAsks.MockedWritesData, then listed under
-// that ask): its operation (a write of AppCalls.Operations, or Copy for an ask's), its paths by the arguments
-// AppCalls.WriteTargets names, a run's words and how it ended, never a file's content or an edit's text; then
-// either Mocked (the answer said it was made nowhere) or the envelope's code and message it was refused with.
+// One write as a check lists it, a page's (the check's report and an assertion's `apps.writes()`, both read off the
+// apps server's own record, CheckWrites) or one a check's ask made nowhere (said beside its reply,
+// AppAsks.MockedWritesData, then listed under that ask): its operation (a write of AppCalls.Operations, or Copy for an
+// ask's), its paths by the arguments AppCalls.WriteTargets names, a run's words and how it ended, never a file's
+// content or an edit's text; then either Mocked (the answer said it was made nowhere) or the envelope's code and
+// message it was refused with.
 public sealed record AppWriteEntry
 {
     public required string Operation { get; init; }

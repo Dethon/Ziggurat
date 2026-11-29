@@ -1,4 +1,4 @@
-# apps — description 96 / 110 tokens, body 3119 / 3120 tokens, served by mcp-apps
+# apps — description 96 / 110 tokens, body 3120 / 3120 tokens, served by mcp-apps
 
 ================================================================================================
 
@@ -100,7 +100,7 @@ if (meals.length === 0) throw new Error('no meals listed');
 return `${meals.length} meals`;
 ```
 
-A check's writes are judged and answered as real (a missing action exits 127) but made nowhere, `mocked: true`. An assertion reads the page's entries on `apps.writes` (on `apps`, never imported).
+A check's writes are judged and answered as real (a missing action exits 127) but made nowhere, `mocked: true`. An assertion's `await apps.writes()` is this viewport's `{ writes, askWrites }` so far.
 
 Exit 1 means an assertion failed or the check did not finish; past the household's limit it waits. Run it bare: piped, the sandbox's timeout applies.
 

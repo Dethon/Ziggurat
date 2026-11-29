@@ -258,10 +258,10 @@ public class AppsServingInABrowserTests
         violations.ShouldBeEmpty();
     }
 
-    // apps.writes is a check's alone: a person's preview and the published origin keep none of their writes
-    // there, a real one made just now included, and nothing the page does to it puts one there.
+    // The library keeps no writes anywhere: what a check's assertion reads of them is the check's own, so a
+    // person's preview and the published origin, a real write made just now, have no `writes` on `apps`.
     [Fact]
-    public async Task OutsideACheck_AppsWritesIsEmpty_AfterARealWrite_OnThePreviewAndThePublishedOrigin()
+    public async Task TheLibrary_KeepsNoWrites_AfterARealWrite_OnThePreviewAndThePublishedOrigin()
     {
         await using var notes = await TextFileServer.StartAsync("notes", new Dictionary<string, string>());
         var households = new AgentHouseholds();
@@ -281,9 +281,7 @@ public class AppsServingInABrowserTests
         await server.CreateAsync(AppsServer.Her, "/lists/main.js",
             """
             const created = await apps.create(`/notes/lists/${location.hostname.split('.')[0]}.md`, 'eggs\n');
-            try { apps.writes.push({ operation: 'create', mocked: true }); } catch { }
-            try { apps.writes = [{ operation: 'create', mocked: true }]; } catch { }
-            document.getElementById('writes').textContent = `${created.mocked} ${Array.isArray(apps.writes)} ${apps.writes.length}`;
+            document.getElementById('writes').textContent = `${created.mocked} ${'writes' in apps}`;
             """);
         await server.ExecAsync(AppsServer.Her, "/lists", "./publish");
         using var playwright = await Playwright.CreateAsync();
@@ -297,7 +295,7 @@ public class AppsServingInABrowserTests
 
             await page.GotoAsync(origin + "/");
 
-            await Assertions.Expect(page.Locator("#writes")).ToHaveTextAsync("undefined true 0");
+            await Assertions.Expect(page.Locator("#writes")).ToHaveTextAsync("undefined false");
             File.Exists(Path.Combine(notes.Directory, "lists", $"{host.Split('.')[0]}.md")).ShouldBeTrue(host);
         }
     }

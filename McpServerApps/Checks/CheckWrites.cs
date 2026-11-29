@@ -10,8 +10,9 @@ namespace McpServerApps.Checks;
 // What a check's page wrote, as this server forwarded it and answered it (AppPages.CallAsync), and what each of its
 // asks' turns wrote nowhere (AgentAsks) — never what the page was answered or says it holds: a write made around the
 // library, or by a worker no page event sees, is here; one an app's own service worker made up, never forwarded, is
-// not. Kept per viewport (Begin), each under the viewport it arrived in, in the order answered; held by the check's
-// app session alone, which no page can open or name.
+// not. Kept per viewport (Begin), each under the viewport it arrived in, in the order answered, and before it is
+// answered, so a write the page has its answer to is here; held by the check's app session alone, which no page can
+// open or name. It is the one record: the report and an assertion's `apps.writes()` both read Listed.
 public sealed class CheckWrites
 {
     private readonly Lock _gate = new();
@@ -19,11 +20,27 @@ public sealed class CheckWrites
     private int _arriving;
     private TaskCompletionSource? _settled;
 
-    // The writes of one viewport.
+    // The writes of one viewport, and the writes still being answered there.
     public sealed class ViewportWrites
     {
-        public ConcurrentQueue<AppWriteEntry> Writes { get; } = new();
-        public ConcurrentQueue<CheckAskWrites> AskWrites { get; } = new();
+        private readonly ConcurrentQueue<AppWriteEntry> _writes = new();
+        private readonly ConcurrentQueue<CheckAskWrites> _askWrites = new();
+        private readonly ConcurrentDictionary<Arrival, Task> _answering = new();
+
+        // What the viewport wrote so far, as a check lists it: the report's `writes` and `askWrites`.
+        public ListedWrites Listed(int max) => new([.. _writes.Take(max)], [.. _askWrites.Take(max)]);
+
+        // The writes this viewport is answering now (never its asks, which may take a turn's length), once each is kept
+        // or given up on; one arriving after it is asked is not waited for.
+        public Task AnsweredAsync() => Task.WhenAll(_answering.Values);
+
+        internal void Wrote(AppWriteEntry write) => _writes.Enqueue(write);
+
+        internal void AskWrote(CheckAskWrites asked) => _askWrites.Enqueue(asked);
+
+        internal void Answering(Arrival write, Task answered) => _answering[write] = answered;
+
+        internal void Answered(Arrival write) => _answering.TryRemove(write, out _);
     }
 
     // The viewport opening now: what arrives from here on is its.
@@ -35,13 +52,19 @@ public sealed class CheckWrites
         }
     }
 
-    // A write or an ask arriving: what it is answered is kept under the viewport it arrived in, once answered.
-    public Arrival Arrive()
+    // A write arriving: what it is answered is kept under the viewport it arrived in, and the viewport waits on it
+    // until it is answered.
+    public Arrival ArriveWrite() => Arrive(write: true);
+
+    // An ask arriving: what its turn wrote is kept under the viewport it arrived in, once answered.
+    public Arrival ArriveAsk() => Arrive(write: false);
+
+    private Arrival Arrive(bool write)
     {
         lock (_gate)
         {
             _arriving++;
-            return new Arrival(this, _current);
+            return new Arrival(this, _current, write);
         }
     }
 
@@ -68,31 +91,59 @@ public sealed class CheckWrites
         settled?.TrySetResult();
     }
 
-    public sealed class Arrival(CheckWrites writes, ViewportWrites into) : IDisposable
+    public sealed class Arrival : IDisposable
     {
+        private readonly CheckWrites _writes;
+        private readonly ViewportWrites _into;
+        private readonly TaskCompletionSource? _answered;
         private int _left;
 
+        internal Arrival(CheckWrites writes, ViewportWrites into, bool write)
+        {
+            (_writes, _into) = (writes, into);
+            if (write)
+            {
+                _answered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                into.Answering(this, _answered.Task);
+            }
+        }
+
+        // Kept before the page is answered; the viewport waits on the write no longer.
         public void Wrote(AppWriteEntry? write)
         {
             if (write is not null)
             {
-                into.Writes.Enqueue(write);
+                _into.Wrote(write);
             }
+
+            Recorded();
         }
 
         public void AskWrote(CheckAskWrites? asked)
         {
             if (asked is not null)
             {
-                into.AskWrites.Enqueue(asked);
+                _into.AskWrote(asked);
             }
         }
 
         public void Dispose()
         {
-            if (Interlocked.Exchange(ref _left, 1) == 0)
+            if (Interlocked.Exchange(ref _left, 1) != 0)
             {
-                writes.Left();
+                return;
+            }
+
+            Recorded();
+            _writes.Left();
+        }
+
+        private void Recorded()
+        {
+            if (_answered is not null)
+            {
+                _into.Answered(this);
+                _answered.TrySetResult();
             }
         }
     }
@@ -104,7 +155,7 @@ public sealed class CheckWrites
     public static AppWriteEntry? Read(string operation, int status, JsonObject? asked, string? answer)
     {
         var body = Parsed(answer);
-        var refused = status is >= 400 and < 500 ? Envelope(body) : null;
+        var refused = Refusal(status, body);
         if (status >= 400 && refused is null)
         {
             return null;
@@ -120,6 +171,12 @@ public sealed class CheckWrites
         };
     }
 
+    // Whether a write's answer is one Read lists refused, a page's to handle: what the harness reads of the answer the
+    // page was given (its console line dropped), never what was written.
+    public static bool IsRefusal(int status, string? answer) => Refusal(status, Parsed(answer)) is not null;
+
+    private static ToolErrorResult? Refusal(int status, JsonNode? body) => status is >= 400 and < 500 ? Envelope(body) : null;
+
     // Null where the fields are not the envelope's types (FromEnvelope reads them as strings).
     private static ToolErrorResult? Envelope(JsonNode? body)
     {
@@ -133,7 +190,7 @@ public sealed class CheckWrites
         }
     }
 
-    internal static JsonNode? Parsed(string? json)
+    private static JsonNode? Parsed(string? json)
     {
         try
         {
@@ -145,3 +202,7 @@ public sealed class CheckWrites
         }
     }
 }
+
+// What one viewport wrote, as the report lists it under `writes` and `askWrites` and an assertion's `apps.writes()`
+// answers it.
+public sealed record ListedWrites(IReadOnlyList<AppWriteEntry> Writes, IReadOnlyList<CheckAskWrites> AskWrites);

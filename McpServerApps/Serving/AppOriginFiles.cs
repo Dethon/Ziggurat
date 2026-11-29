@@ -4,8 +4,6 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Domain.Apps;
 using Domain.DTOs.WebChat;
-using Domain.Tools;
-using Domain.Tools.FileSystem;
 
 namespace McpServerApps.Serving;
 
@@ -199,16 +197,11 @@ public static partial class AppOriginFiles
     //   under the server's own limit a session (Errors:PerSessionPerMinute).
     // - Reporting never throws into the app, and a report that fails is dropped, never reported itself.
     //
-    // In a check (inCheck: pinned by the check itself, CheckPin) it keeps each write it made, in the order answered,
-    // on a read-only `writes`, as the check's report lists them (AppWriteEntry, in its order): the operation, the path
-    // (a move's destination too), a run's words and exit code, and `mocked: true` where the answer said so, or a
-    // refusal's code and message. Outside a check it is empty. Its `fetch` is the one there when it was made, before
-    // any of the app's scripts, so no script of the app's rewrites what it is answered.
-    private static string Reader(bool inCheck) =>
+    // It keeps nothing of what it wrote: a check's assertion reads that off the server's own record (AppChecks).
+    private static readonly string _reader =
         $$"""
         (() => {
           'use strict';
-          const fetch = globalThis.fetch.bind(globalThis);
           class ReadError extends Error {
             constructor(operation, path, envelope) {
               super(envelope.message);
@@ -313,36 +306,6 @@ public static partial class AppOriginFiles
             : { ok: false, errorCode: 'transient_dependency', retryable: true,
                 message: `The request was not answered (HTTP ${status}).`, hint: 'Try again in a moment.' };
 
-          // A write answered, or refused with the tools' envelope (400 to 499, as the check's report counts it);
-          // anything else (nobody answering) is no write of the page's to keep.
-          const inCheck = {{(inCheck ? "true" : "false")}};
-          const written = [];
-          const words = args => Array.isArray(args) && args.every(word => typeof word === 'string') ? Object.freeze([...args]) : undefined;
-          // A refusal's code and message as the check's report reads them (ToolErrorResult.FromEnvelope): either absent
-          // or a string, else no envelope.
-          const refusalOf = answer => answer?.ok === false && [answer.errorCode, answer.message].every(field => field == null || typeof field === 'string')
-            ? { errorCode: answer.errorCode ?? '{{ToolError.Codes.InternalError}}', message: answer.message ?? '' }
-            : undefined;
-          const keep = (operation, args, answer) => {
-            if (!inCheck || !isWrite(operation)) {
-              return;
-            }
-            const path = args?.[targets[operation].path];
-            const destination = destinationOf(operation, args);
-            const run = operation === '{{AppCalls.Operations.Run}}';
-            const said = run ? words(args.{{AppCalls.Arguments.Args}}) : undefined;
-            written.push(Object.freeze({
-              operation,
-              ...(typeof path === 'string' ? { path } : {}),
-              ...(typeof destination === 'string' ? { destination } : {}),
-              ...(said ? { args: said } : {}),
-              ...(run && typeof answer?.exitCode === 'number' ? { exitCode: answer.exitCode } : {}),
-              ...(answer?.ok === false
-                ? refusalOf(answer)
-                : answer?.{{WriteMock.MockedField}} === true ? { {{WriteMock.MockedField}}: true } : {})
-            }));
-          };
-
           const send = async (operation, path, args) => {
             const response = await fetch(`{{AppCalls.OriginPath}}/${operation}`, {
               method: 'POST', credentials: 'same-origin', cache: 'no-store',
@@ -352,16 +315,9 @@ public static partial class AppOriginFiles
               return response;
             }
             const envelope = await response.json().catch(() => null);
-            if (refusalOf(envelope) && response.status < 500) {
-              keep(operation, args, envelope);
-            }
             throw refused(operation, path, envelope?.ok === false ? envelope : unanswered(response.status), destinationOf(operation, args));
           };
-          const json = async (operation, path, args) => {
-            const answer = await (await send(operation, path, args)).json();
-            keep(operation, args, answer);
-            return answer;
-          };
+          const json = async (operation, path, args) => (await send(operation, path, args)).json();
 
           const failed = envelope => {
             const error = new AskError(envelope);
@@ -421,9 +377,6 @@ public static partial class AppOriginFiles
             run: (path, args = []) => json('{{AppCalls.Operations.Run}}', path,
               { {{AppCalls.Arguments.Path}}: path, {{AppCalls.Arguments.Args}}: args }),
             ask,
-            get writes() {
-              return Object.freeze([...written]);
-            },
             ReadError,
             AskError
           });
@@ -431,39 +384,14 @@ public static partial class AppOriginFiles
         """;
 
     // A classic script, run before the app's own scripts, so `apps` is there for every one of them.
-    public static readonly string Library = LibraryFor(Reader(inCheck: false));
+    public static readonly string Library =
+        "// Generated by the apps server: the client library a built app reads and writes the household and asks its assistant through.\n"
+        + "globalThis.apps ??= " + _reader + ";\n";
 
     // The same library as an ES module, for an app that imports it.
-    public static readonly string Module = ModuleFor(Reader(inCheck: false));
-
-    // Where a check pins its library: a property of the window, neither writable nor configurable, so no script of
-    // the page replaces it, defines it first or shadows it with a global of its own.
-    public const string PinnedName = "__zigguratApps";
-
-    // What a check runs in every document before any script of the page (an init script, beyond the page's policy):
-    // the library keeping the page's writes, pinned, on the preview alone. The library a check's session is served
-    // (CheckLibrary, CheckModule) is that one, so a page writing through `apps` writes through it, and an assertion
-    // reads it whatever the page made of `apps`.
-    public static string CheckPin(string previewOrigin) =>
-        $"if (location.origin === {JsonSerializer.Serialize(previewOrigin)}) {{\n"
-        + $"  Object.defineProperty(window, '{PinnedName}', {{ value: {Reader(inCheck: true)}, writable: false, configurable: false, enumerable: false }});\n"
-        + "}\n";
-
-    // The library a check's session is served: the pinned one (CheckPin), or one of its own where none is.
-    public static readonly string CheckLibrary = LibraryFor(Checked);
-
-    public static readonly string CheckModule = ModuleFor(Checked);
-
-    private static string Checked => $"(window.{PinnedName} ?? {Reader(inCheck: true)})";
-
-    private static string LibraryFor(string reader) =>
+    public static readonly string Module =
         "// Generated by the apps server: the client library a built app reads and writes the household and asks its assistant through.\n"
-        + "globalThis.apps ??= " + reader + ";\n";
-
-    // `writes` is read off `apps` alone: an export would be what it held when the module loaded.
-    private static string ModuleFor(string reader) =>
-        "// Generated by the apps server: the client library a built app reads and writes the household and asks its assistant through.\n"
-        + "const apps = (globalThis.apps ??= " + reader + ");\n"
+        + "const apps = (globalThis.apps ??= " + _reader + ");\n"
         + "export default apps;\n"
         + "export const { read, glob, info, search, query, blob, create, edit, remove, move, run, ask, ReadError, AskError } = apps;\n";
 

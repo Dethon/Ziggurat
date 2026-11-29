@@ -116,7 +116,7 @@ public sealed class AppPages(
 
         if (request.Path.StartsWithSegments(AppOriginFiles.Prefix.TrimEnd('/')))
         {
-            await GeneratedAsync(context, policy, served, version, session.Proof is ViewerProof.CheckCall, ct);
+            await GeneratedAsync(context, policy, served, version, ct);
             return;
         }
 
@@ -215,7 +215,7 @@ public sealed class AppPages(
 
         // A check's write is kept as this server answers it, before the page sees the answer: what the check reports
         // is what was forwarded and answered here, never what the page says or was answered.
-        using var arrival = record.Arrive();
+        using var arrival = record.ArriveWrite();
         var (answer, arguments) = await ForwardedAsync(context, operation, open, keeping: true);
         arrival.Wrote(CheckWrites.Read(operation, answer.Status, arguments, Encoding.UTF8.GetString(answer.Body)));
         await CallAnswerAsync(context, policy, answer);
@@ -545,11 +545,8 @@ public sealed class AppPages(
             Encoding.UTF8.GetBytes(AppOriginFiles.RemovedPage));
     }
 
-    // The server's own files under /_app/, which no file of the app's can replace. A check's session is served
-    // the library that keeps the page's writes (AppOriginFiles.CheckLibrary): the session is the server's word,
-    // which nothing the page sends or sets can change.
-    private static async Task GeneratedAsync(
-        HttpContext context, string policy, ServedFiles served, string? version, bool inCheck, CancellationToken ct)
+    // The server's own files under /_app/, which no file of the app's can replace.
+    private static async Task GeneratedAsync(HttpContext context, string policy, ServedFiles served, string? version, CancellationToken ct)
     {
         var manifest = served.Manifest;
         var (type, body) = context.Request.Path.Value switch
@@ -558,8 +555,8 @@ public sealed class AppPages(
             AppOriginFiles.IconPath => ("image/svg+xml", AppIcon.Svg(manifest, await served.IconDrawingAsync(ct))),
             AppOriginFiles.WorkerPath => ("text/javascript", AppOriginFiles.Worker(version)),
             AppOriginFiles.RegisterPath => ("text/javascript", AppOriginFiles.Register),
-            AppOriginFiles.LibraryPath => ("text/javascript", inCheck ? AppOriginFiles.CheckLibrary : AppOriginFiles.Library),
-            AppOriginFiles.ModulePath => ("text/javascript", inCheck ? AppOriginFiles.CheckModule : AppOriginFiles.Module),
+            AppOriginFiles.LibraryPath => ("text/javascript", AppOriginFiles.Library),
+            AppOriginFiles.ModulePath => ("text/javascript", AppOriginFiles.Module),
             _ => (null, null)
         };
         if (body is null)
