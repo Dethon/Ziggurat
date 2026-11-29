@@ -235,40 +235,15 @@ public sealed class VfsCall
             : await WholeAsync(resolution, path, MaxFileBytes, ct);
     }
 
-    // A file whole off a mount already resolved and gated, up to `maxFileBytes`: its bytes where the mount
-    // has them, else the text it renders. The bytes are the file as it is, never the text read's numbered
-    // and paginated lines, so it is also what a mocked edit is judged against (MockedBackend).
-    internal static async Task<BridgeAnswer<byte[]>> WholeAsync(
-        FileSystemResolution resolution, string path, long maxFileBytes, CancellationToken ct)
-    {
-        try
+    private static async Task<BridgeAnswer<byte[]>> WholeAsync(
+        FileSystemResolution resolution, string path, long maxFileBytes, CancellationToken ct) =>
+        await WholeFile.ReadAsync(resolution, maxFileBytes, ct) switch
         {
-            using var bytes = new MemoryStream();
-            await foreach (var chunk in resolution.Backend.ReadChunksAsync(resolution.RelativePath, ct))
-            {
-                if (bytes.Length + chunk.Length > maxFileBytes)
-                {
-                    return TooLarge<byte[]>(path, maxFileBytes);
-                }
-
-                bytes.Write(chunk.Span);
-            }
-
-            return new BridgeAnswer<byte[]>.Ok(bytes.ToArray());
-        }
-        catch (NotSupportedException)
-        {
-            return Within(path, maxFileBytes, await ReadTextAsync(resolution, ct));
-        }
-        catch (FileSystemOperationException ex) when (ex.Error.ErrorCode == ToolError.Codes.UnsupportedOperation)
-        {
-            return Within(path, maxFileBytes, await ReadTextAsync(resolution, ct));
-        }
-        catch (FileSystemOperationException ex)
-        {
-            return BridgeAnswer<byte[]>.From(ex.Error);
-        }
-    }
+            WholeFile.Read { Bytes: var bytes } => new BridgeAnswer<byte[]>.Ok(bytes),
+            WholeFile.TooLarge => TooLarge<byte[]>(path, maxFileBytes),
+            WholeFile.Refused { Error: var error } => BridgeAnswer<byte[]>.From(error),
+            _ => throw new InvalidOperationException("A whole file is read, too large or refused.")
+        };
 
     // A file the command wrote, whole, as the equivalent tool call would write it: text as a create
     // with overwrite (the text tool, which applies the mount's own rules about what it authors as
@@ -518,11 +493,6 @@ public sealed class VfsCall
         return new BridgeAnswer<T>.Refused(Errnos.Denied, null);
     }
 
-    private static async Task<BridgeAnswer<byte[]>> ReadTextAsync(FileSystemResolution resolution, CancellationToken ct) =>
-        (await resolution.Backend.ReadAsync(resolution.RelativePath, null, null, ct)).TryGetValue(out var text, out var error)
-            ? new BridgeAnswer<byte[]>.Ok(Encoding.UTF8.GetBytes(text.Content))
-            : BridgeAnswer<byte[]>.From(error);
-
     // The one gate every operation passes: the path names a mount this call serves, and the tool
     // the operation stands for would run unasked. A call that would put the question to a person is
     // refused instead — a syscall never waits on anyone. Then the path resolved as this conversation sees
@@ -591,11 +561,6 @@ public sealed class VfsCall
 
     // Everything before the last name; empty for a path at the root.
     private static string ParentOf(string path) => path.TrimEnd('/')[..path.TrimEnd('/').LastIndexOf('/')];
-
-    private static BridgeAnswer<byte[]> Within(string path, long maxFileBytes, BridgeAnswer<byte[]> answer) =>
-        answer is BridgeAnswer<byte[]>.Ok { Value.LongLength: var length } && length > maxFileBytes
-            ? TooLarge<byte[]>(path, maxFileBytes)
-            : answer;
 
     private BridgeAnswer<T> TooLarge<T>(string path) => TooLarge<T>(path, MaxFileBytes);
 

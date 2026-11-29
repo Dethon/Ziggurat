@@ -17,9 +17,12 @@ public sealed record BareAction(string Name, IReadOnlyList<string> Args)
     public static string Render(string name, IReadOnlyList<string> args) =>
         string.Join(' ', args.Select(Quote).Prepend($"./{name}"));
 
-    public static BareAction? Parse(string command)
+    // `quotedLineBreaks`: a line break inside single quotes is read as the character of its word it is to bash. Off
+    // for the screen and the route, which also keep an action to one line; on for a judge that runs nothing and
+    // asks only whether the line runs one action file (MockedBackend), so whatever Render writes reads back.
+    public static BareAction? Parse(string command, bool quotedLineBreaks = false)
     {
-        var words = Words(command);
+        var words = Words(command, quotedLineBreaks);
         if (words is not [var first, ..] || !first.StartsWith("./", StringComparison.Ordinal))
         {
             return null;
@@ -64,7 +67,7 @@ public sealed record BareAction(string Name, IReadOnlyList<string> Args)
 
     // The words bash would pass, or null where bash would do anything but split on spaces and tabs
     // and remove quotes.
-    private static List<string>? Words(string command)
+    private static List<string>? Words(string command, bool quotedLineBreaks)
     {
         var words = new List<string>();
         var word = new StringBuilder();
@@ -93,7 +96,7 @@ public sealed record BareAction(string Name, IReadOnlyList<string> Args)
             {
                 case '\'':
                     var close = command.IndexOf('\'', i + 1);
-                    if (close < 0 || command.AsSpan(i + 1, close - i - 1).ContainsAny('\n', '\r'))
+                    if (close < 0 || (!quotedLineBreaks && command.AsSpan(i + 1, close - i - 1).ContainsAny('\n', '\r')))
                     {
                         return null;
                     }

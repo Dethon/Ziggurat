@@ -90,6 +90,20 @@ public class BareActionTests
     public void ABareAction_RendersAsTheBridgeQuotesAnActionsWords(string command, string rendered) =>
         BareAction.Parse(command).ShouldNotBeNull().Command.ShouldBe(rendered);
 
+    // A judge that runs nothing (a mocked exec) asks only whether a line runs one action file: a line break inside
+    // single quotes is a character of its word to bash, so it reads back what Render wrote for any words, while the
+    // screen's and route's reading still keeps a line to one line, and a break outside quotes is refused by both.
+    [Fact]
+    public void QuotedLineBreaks_ReadBackWhatRenderWrote_OnlyWhenAsked()
+    {
+        IReadOnlyList<string> words = ["two\nlines", "a\rb", "x; rm -rf /", "", "it's", """{"brightness":50}"""];
+        var rendered = BareAction.Render("turn_on", words);
+
+        BareAction.Parse(rendered, quotedLineBreaks: true).ShouldNotBeNull().Args.ShouldBe(words);
+        BareAction.Parse(rendered).ShouldBeNull();
+        BareAction.Parse("./turn_on\n./turn_off", quotedLineBreaks: true).ShouldBeNull();
+    }
+
     // The parser's one promise, checked against bash itself: whatever it accepts, bash splits into
     // the same words. Generated lines mix the pieces bash treats specially — quotes of both kinds,
     // escapes, globs that would match files in the directory, braces, tildes, comments, operators,

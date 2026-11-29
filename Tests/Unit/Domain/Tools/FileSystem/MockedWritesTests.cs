@@ -11,6 +11,7 @@ using Domain.DTOs.FileSystem;
 using Domain.Tools;
 using Domain.Tools.FileSystem;
 using Domain.Tools.FileSystem.Bridge;
+using Domain.Tools.Text;
 using Infrastructure.Agents;
 using Microsoft.Extensions.AI;
 using Shouldly;
@@ -96,6 +97,30 @@ public class MockedWritesTests
         answer["hint"]!.GetValue<string>().ShouldBe($"/home supports: {VfsFileReadTool.Name}, {VfsFileInfoTool.Name}. Use one of those, or another mount.");
         home.Changes.ShouldBeEmpty();
         mocked.Drain().ShouldBeEmpty();
+    }
+
+    // An edit is judged by the matching the mount publishes, an empty one included: the disk's edit refuses one
+    // naming no replacement, a rendered record's (TextEdits.Apply) takes it as the nothing it changes.
+    [Theory]
+    [InlineData(TextEditMatching.Unique, false)]
+    [InlineData(TextEditMatching.First, true)]
+    public async Task AnEditNamingNoReplacement_IsJudgedByTheMountsMatching(TextEditMatching matching, bool mocked)
+    {
+        var home = new RecordingHome();
+        var registry = new VirtualFileSystemRegistry();
+        registry.Mount(new FileSystemMount("home", "/home", "A home") { EditMatching = matching }, home);
+        var edit = new FileSystemToolFeature(registry).GetTools(new FeatureConfig()).Single(f => Leaf(f) == VfsTextEditTool.Name);
+        var turn = new MockedWrites();
+
+        var answer = JsonSerializer.SerializeToNode(await edit.InvokeAsync(Arguments("""{"filePath":"/home/a.md","edits":[]}""", turn)))!;
+
+        (answer["mocked"]?.GetValue<bool>() == true).ShouldBe(mocked, answer.ToJsonString());
+        if (!mocked)
+        {
+            answer["message"]!.GetValue<string>().ShouldBe(TextEditTool.NoEditsMessage);
+        }
+
+        home.Changes.ShouldBeEmpty();
     }
 
     // Under the mock no command reaches a shell: a session with a sandbox and a bridge mints no bridge call and

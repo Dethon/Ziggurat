@@ -3,7 +3,6 @@ using Domain.Contracts;
 using Domain.DTOs;
 using Domain.DTOs.FileSystem;
 using Domain.Tools.Files;
-using Domain.Tools.FileSystem.Bridge;
 using Domain.Tools.Text;
 
 namespace Domain.Tools.FileSystem;
@@ -82,16 +81,14 @@ internal sealed class MockedBackend(IFileSystemBackend inner, FileSystemMount? m
             return unoffered;
         }
 
-        if (edits.Count == 0)
+        switch (await WholeFile.ReadAsync(new FileSystemResolution(inner, path, mountPoint), mock.MaxFileBytes, ct))
         {
-            return FsError.Invalid<FsEditResult>(TextEditTool.NoEditsMessage);
-        }
-
-        switch (await VfsCall.WholeAsync(new FileSystemResolution(inner, path, mountPoint), Virtual(path), mock.MaxFileBytes, ct))
-        {
-            case BridgeAnswer<byte[]>.Refused { Error: { } error }:
+            case WholeFile.Refused { Error: var error }:
                 return new FsResult<FsEditResult>.Err(error);
-            case BridgeAnswer<byte[]>.Ok { Value: var bytes } when Text(bytes) is { } text:
+            case WholeFile.TooLarge:
+                return FsError.Invalid<FsEditResult>(
+                    $"{Virtual(path)} is larger than {mock.MaxFileBytes} bytes, the most a mocked edit reads to judge it.");
+            case WholeFile.Read { Bytes: var bytes } when Text(bytes) is { } text:
                 return TextEdits.Judge(mount?.EditMatching ?? TextEditMatching.Unique, text, edits).TryGetValue(out var applied, out var unmatched)
                     ? Judged(new FsEditResult
                     {
@@ -176,7 +173,7 @@ internal sealed class MockedBackend(IFileSystemBackend inner, FileSystemMount? m
             return unoffered;
         }
 
-        if (BareAction.Parse(command) is not { } action)
+        if (BareAction.Parse(command, quotedLineBreaks: true) is not { } action)
         {
             return new FsResult<FsExecResult>.Err(NoBareAction);
         }
@@ -202,10 +199,10 @@ internal sealed class MockedBackend(IFileSystemBackend inner, FileSystemMount? m
             ? [.. (listed.Executables ?? []).Select(e => e.TrimEnd('/')[(e.TrimEnd('/').LastIndexOf('/') + 1)..])]
             : [];
 
-    // A command line under the mock that is no one action file run by itself.
+    // A command line under the mock that is no one action file run by itself: what it would change cannot be judged.
     public static readonly ToolErrorResult NoBareAction = ToolError.PermissionDenied(
-        "In a check, an app's ask runs one action file by itself or nothing: this command line is no such run, and "
-        + "behind a check's mock nothing may run for real.",
+        "This call's writes are made nowhere (a check's), so it runs one action file by itself or nothing: this command "
+        + "line is no such run, and what a command line would change cannot be judged without running it.",
         "Run one action file as `./<name> <words>`, nothing chained, piped, redirected or substituted, or answer without running it.");
 
     // Where the mount publishes operations without the tool's, the refusal its own call would have answered: the
@@ -223,7 +220,7 @@ internal sealed class MockedBackend(IFileSystemBackend inner, FileSystemMount? m
 
     private async Task<FsResult<T>?> ThereAsync<T>(string path, CancellationToken ct) where T : class =>
         (await WhatIsAtAsync(path, ct)).TryGetValue(out var there, out var unreadable)
-            ? there.Exists ? null : new FsResult<T>.Err(VfsCall.NotFoundError(Virtual(path)))
+            ? there.Exists ? null : FsError.NotFound<T>(Virtual(path))
             : new FsResult<T>.Err(unreadable);
 
     // The mount's info, a path it answers not found for being nothing there, as much as one it answers absent. A

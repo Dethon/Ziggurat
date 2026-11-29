@@ -56,3 +56,7 @@
   at `PerSessionPerMinute = 1`; exit 0); `AppsServingInABrowserTests.OutsideACheck_AppsWritesIsEmpty_AfterARealWrite_OnThePreviewAndThePublishedOrigin`
   (a real create, then a push and an assignment that change nothing); `AppChecksWriteTests` (unit).
 - Deploy: `BareAction` is in Domain, so base-sdk first.
+
+**Review pass A (2026-11-29).** A run's entry also carries its answered `exitCode` (`CheckWrite.ExitCode`, `apps.writes`,
+an ask's `AppAskWrite.ExitCode`), since a check's run of an action not there now answers 200 exit 127 as the real run
+does; the summary line ends `(exit N)` where N is not 0. The skill names `exitCode` in the entry.

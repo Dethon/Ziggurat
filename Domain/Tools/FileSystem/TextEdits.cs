@@ -37,7 +37,8 @@ public static class TextEdits
     }
 
     // The edits laid over a text as a mount that edits by `matching` lays them, for a judge that is not that mount
-    // (a mocked call): how many each replaced, or why the mount would refuse them.
+    // (a mocked call): how many each replaced, or why the mount would refuse them — the disk's edit refuses none at
+    // all, a rendered record's takes it as the nothing it changes.
     public static FsResult<IReadOnlyList<FsEditDetail>> Judge(TextEditMatching matching, string text, IReadOnlyList<TextEdit> edits)
     {
         if (matching == TextEditMatching.First)
@@ -45,6 +46,11 @@ public static class TextEdits
             return Apply(text, edits).TryGetValue(out var applied, out var refused)
                 ? new FsResult<IReadOnlyList<FsEditDetail>>.Ok(applied.Details)
                 : new FsResult<IReadOnlyList<FsEditDetail>>.Err(refused);
+        }
+
+        if (edits.Count == 0)
+        {
+            return FsError.Invalid<IReadOnlyList<FsEditDetail>>(TextEditTool.NoEditsMessage);
         }
 
         return TextEditTool.Apply(text, edits).TryGetValue(out var edited, out var unmatched)

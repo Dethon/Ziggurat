@@ -188,6 +188,23 @@ public sealed class AppWritesApiTests
         ha.Ran.ShouldBeEmpty();
     }
 
+    // A check's run is mocked whatever its words are, as the real run takes them: each word stays one word however
+    // it is spelled — punctuation a shell would act on, JSON, nothing at all, a quote, a line break — so a check
+    // never refuses a press its page's real run would make.
+    [Fact]
+    public async Task ACheck_MocksARunWhateverItsWords()
+    {
+        await using var ha = await HomeActionsServer.StartAsync();
+        await using var agent = await AgentOverAsync(Jonas(ha.Endpoint));
+
+        var ran = await MockedAsync(agent.ReadAsync(AppReads.Operations.Run, _lightsApp,
+            Run("/ha/light.kitchen/turn_on", "x; rm -rf /", """{"brightness":50}""", "", "it's", "two\nlines"),
+            assertion: null, callToken: TestCheckCalls.Of(SugaryServer.Her)));
+
+        ran["exitCode"]!.GetValue<int>().ShouldBe(0);
+        ha.Ran.ShouldBeEmpty();
+    }
+
     // A check's file writes are each judged as the tool's own call would be and then made nowhere: answered
     // with the tool's own success shape and `mocked: true`, on the paths the page asked in, the edit's
     // replacements counted on the file as it is (its old text spanning lines, as the disk holds it), and the

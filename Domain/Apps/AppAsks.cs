@@ -485,7 +485,7 @@ public sealed record AppAskWrite
     public bool Mocked => true;
 
     // A file tool call the ask made nowhere (MockedCall) as the write it would have been, read off the tool's own
-    // arguments; null for a tool that writes nothing (CheckTurnFileToolsTests holds every write tool to a reading).
+    // arguments; null for a tool that writes nothing (MockedWritesTests holds every write tool to a reading).
     public static AppAskWrite? Of(MockedCall call) => call.Tool switch
     {
         VfsTextCreateTool.Name => At(AppReads.Operations.Create, call, "filePath"),
@@ -497,7 +497,7 @@ public sealed record AppAskWrite
         VfsCopyTool.Name => At(Copy, call, "sourcePath") is { } copy
             ? copy with { Destination = Text(call, "destinationPath") }
             : null,
-        VfsExecTool.Name => Text(call, "command") is { } command && BareAction.Parse(command) is { } action
+        VfsExecTool.Name => Text(call, "command") is { } command && BareAction.Parse(command, quotedLineBreaks: true) is { } action
             ? new AppAskWrite
             {
                 Operation = AppReads.Operations.Run,
