@@ -365,7 +365,7 @@ public sealed class AppActions(BuiltAppStore store, AppChecks checks, string app
 
     // A write as the page asked it: the operation, its path (a move's both ends), a run's words as its line spells
     // them, and how a run ended where it ended badly (a mocked run of an action not there ends 127).
-    private static IEnumerable<string> Written(CheckWrite write) =>
+    private static IEnumerable<string> Written(AppWriteEntry write) =>
         new[] { write.Operation, write.Path, write.Destination }.OfType<string>()
             .Concat((write.Args ?? []).Select(BareAction.Quote))
             .Concat(write.ExitCode is { } code and not 0 ? [$"(exit {code})"] : []);

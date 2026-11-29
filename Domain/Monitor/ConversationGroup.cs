@@ -1646,9 +1646,9 @@ internal sealed class ConversationGroup(
         }
     }
 
-    // A check's ask's mocked calls as the apps channel reads them (AppAskWrite.Of).
-    private static IReadOnlyList<AppAskWrite> Said(MockedWrites? mocked) =>
-        mocked is null ? [] : [.. mocked.Drain().Select(AppAskWrite.Of).OfType<AppAskWrite>()];
+    // A check's ask's mocked calls as the apps channel reads them (AppWriteEntry.Of).
+    private static IReadOnlyList<AppWriteEntry> Said(MockedWrites? mocked) =>
+        mocked is null ? [] : [.. mocked.Drain().Select(AppWriteEntry.Of).OfType<AppWriteEntry>()];
 
     // Whether a household is the home, whose fires' prompts the operator's dashboard may show. One
     // that cannot be read is not: the prompt is left out rather than shown by mistake.

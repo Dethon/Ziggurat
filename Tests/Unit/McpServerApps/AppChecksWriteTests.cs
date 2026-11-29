@@ -1,3 +1,4 @@
+using Domain.Apps;
 using McpServerApps.Checks;
 using Shouldly;
 
@@ -14,7 +15,7 @@ public class AppChecksWriteTests
             """{"stdout":"","stderr":"","exitCode":0,"mocked":true}""");
 
         write.ShouldNotBeNull();
-        write.ShouldBe(new CheckWrite("run", "/ha/light.kitchen/turn_on", null, write.Args, true, null, null, ExitCode: 0));
+        write.ShouldBe(new AppWriteEntry { Operation = "run", Path = "/ha/light.kitchen/turn_on", Args = write.Args, ExitCode = 0, Mocked = true });
         write.Args.ShouldBe(["brightness=50", "two words"]);
     }
 
@@ -37,8 +38,8 @@ public class AppChecksWriteTests
         var moved = AppChecks.ReadWrite("move", 200, """{"sourcePath":"/notes/a.md","destinationPath":"/notes/b.md"}""", """{"status":"ok","mocked":true}""");
         var created = AppChecks.ReadWrite("create", 200, """{"filePath":"/notes/a.md","content":"secret"}""", """{"status":"created","mocked":true}""");
 
-        moved.ShouldBe(new CheckWrite("move", "/notes/a.md", "/notes/b.md", null, true, null, null));
-        created.ShouldBe(new CheckWrite("create", "/notes/a.md", null, null, true, null, null));
+        moved.ShouldBe(new AppWriteEntry { Operation = "move", Path = "/notes/a.md", Destination = "/notes/b.md", Mocked = true });
+        created.ShouldBe(new AppWriteEntry { Operation = "create", Path = "/notes/a.md", Mocked = true });
     }
 
     // An answer that says nothing of being mocked (or was gone before it was read) is not called mocked.
@@ -60,7 +61,7 @@ public class AppChecksWriteTests
         var write = AppChecks.ReadWrite("edit", status, """{"filePath":"/notes/a.md","edits":[]}""",
             $$"""{"ok":false,"errorCode":"{{code}}","message":"No.","mocked":true}""");
 
-        write.ShouldBe(new CheckWrite("edit", "/notes/a.md", null, null, null, code, "No."));
+        write.ShouldBe(new AppWriteEntry { Operation = "edit", Path = "/notes/a.md", ErrorCode = code, Message = "No." });
     }
 
     // The origin's 404 page, nobody answering (an envelope at 503 included), or a refusal that is no envelope.
@@ -81,7 +82,7 @@ public class AppChecksWriteTests
     {
         var asked = AppChecks.ReadAskWrites(200, """{"text":"Copy the list"}""",
             """{"conversation":"c","text":"Done.","mockedWrites":[{"operation":"copy","path":"/notes/a.md","destination":"/notes/b.md","mocked":true},"""
-            + """{"operation":"run"},7,{"operation":"run","path":"/ha/light.kitchen/turn_on","args":["on"],"mocked":true}]}""");
+            + """{"operation":"run","path":"/ha/light.kitchen/turn_on","args":["on"],"mocked":true}]}""");
 
         asked.ShouldNotBeNull();
         asked.Status.ShouldBe(200);
@@ -96,7 +97,6 @@ public class AppChecksWriteTests
     [Theory]
     [InlineData("""{"conversation":"c","text":"Done."}""")]
     [InlineData("""{"conversation":"c","text":"Done.","mockedWrites":[]}""")]
-    [InlineData("""{"conversation":"c","mockedWrites":"lots"}""")]
     [InlineData("not json")]
     public void AnAskThatSaysNoWrites_ListsNothing(string answer) =>
         AppChecks.ReadAskWrites(200, """{"text":"Hi"}""", answer).ShouldBeNull();

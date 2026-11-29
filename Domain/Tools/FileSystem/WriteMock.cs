@@ -21,6 +21,9 @@ public sealed class WriteMock(IReadOnlyList<FileSystemMount> mounts, long maxFil
 {
     public const string ContextKey = "WriteMock";
 
+    // The field a mocked call's answer says it with, which every reader of one reads by.
+    public const string MockedField = "mocked";
+
     // One view per backend, so two paths on one mount still share a backend: Transfer and the bridge's rename
     // tell a move within a mount from one across two by the backend's identity.
     private readonly ConcurrentDictionary<IFileSystemBackend, IFileSystemBackend> _views =
@@ -53,7 +56,7 @@ public sealed class WriteMock(IReadOnlyList<FileSystemMount> mounts, long maxFil
     {
         if (Judged && answer is JsonObject success && !(success["ok"] is JsonValue ok && ok.TryGetValue<bool>(out var said) && !said))
         {
-            success["mocked"] = true;
+            success[MockedField] = true;
         }
 
         return answer;

@@ -471,8 +471,8 @@ public sealed class AppChecksTests(PlaywrightBrowserServer browserServer) : ICla
         viewport["askWrites"]!.ToJsonString().ShouldBe(
             """[{"status":200,"text":"Start the pasta timer and light the kitchen","writes":["""
             + """{"operation":"create","path":"/timers/pasta/timer.json","mocked":true},"""
-            + """{"operation":"run","path":"/ha/light.kitchen/turn_on","args":["brightness=50"],"mocked":true,"exitCode":0},"""
-            + """{"operation":"run","path":"/ha/light.kitchen/explode","args":[],"mocked":true,"exitCode":127}]},"""
+            + """{"operation":"run","path":"/ha/light.kitchen/turn_on","args":["brightness=50"],"exitCode":0,"mocked":true},"""
+            + """{"operation":"run","path":"/ha/light.kitchen/explode","args":[],"exitCode":127,"mocked":true}]},"""
             + """{"status":422,"text":"Clear the list","writes":[{"operation":"remove","path":"/notes/lists/todo.md","mocked":true}]}]""",
             viewport.ToJsonString());
         // The page's own writes are the page's: an ask's are not among them.
@@ -512,7 +512,7 @@ public sealed class AppChecksTests(PlaywrightBrowserServer browserServer) : ICla
         viewport["assertions"]!.AsArray().ShouldHaveSingleItem()!["message"]!.GetValue<string>()
             .ShouldBe("created /notes/lists/todo.md true", viewport.ToJsonString());
         viewport["writes"]!.AsArray().Select(w => w!.ToJsonString()).ShouldBe([
-            """{"operation":"run","path":"/ha/light.kitchen/turn_on","args":["brightness=50"],"mocked":true,"exitCode":0}""",
+            """{"operation":"run","path":"/ha/light.kitchen/turn_on","args":["brightness=50"],"exitCode":0,"mocked":true}""",
             """{"operation":"create","path":"/notes/lists/todo.md","mocked":true}"""
         ], viewport.ToJsonString());
         viewport["failedRequests"]!.AsArray().ShouldBeEmpty(viewport.ToJsonString());

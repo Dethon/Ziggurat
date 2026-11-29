@@ -10,7 +10,7 @@ namespace Domain.Tools.FileSystem;
 // A turn whose file tools write nowhere, and the calls it made that way: each file tool call of the turn runs under
 // a WriteMock of its own (Carried, the one wrapper every file tool is offered through), and a call that judged a
 // write and answered a success is kept here, its tool, its arguments and its answer, for whoever made the turn to
-// say back (a check's ask: AppAskWrite.Of). Made by the turn's maker and carried on the turn's own run options,
+// say back (a check's ask: AppWriteEntry.Of). Made by the turn's maker and carried on the turn's own run options,
 // then on each call's own arguments (ToolApprovalChatClient), never ambient: no other turn, and no worker, sees it.
 public sealed class MockedWrites
 {
@@ -56,7 +56,7 @@ public sealed class MockedWrites
             var mock = new WriteMock(registry.GetMounts(), VfsBridgeSettings.DefaultMaxFileBytes);
             arguments.Context![WriteMock.ContextKey] = mock;
             var result = await base.InvokeCoreAsync(arguments, cancellationToken);
-            if (!mock.Judged || Node(result) is not JsonObject answered || mock.Answered(answered)["mocked"] is null)
+            if (!mock.Judged || Node(result) is not JsonObject answered || mock.Answered(answered)[WriteMock.MockedField] is null)
             {
                 return result;
             }

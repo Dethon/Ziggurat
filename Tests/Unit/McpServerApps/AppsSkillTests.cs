@@ -117,7 +117,7 @@ public class AppsSkillTests
         var options = Regex.Match(shape.Groups["args"].Value, @"\{([^}]*)\}");
         if (options.Success)
         {
-            Names(options.Groups[1].Value).ShouldAllBe(option => AppReadSource.Contains($"\"{option}\""));
+            Names(options.Groups[1].Value).ShouldBeSubsetOf(Constants(typeof(AppCalls.Arguments)));
         }
     }
 
@@ -283,7 +283,7 @@ public class AppsSkillTests
             .ShouldBe(Names(library.Groups["params"].Value).Select(p => p.Split('=')[0].Trim()).Where(p => p != "options"));
         if (options.Success)
         {
-            Names(options.Groups["options"].Value).ShouldAllBe(option => AppWriteSource.Contains($"\"{option}\""));
+            Names(options.Groups["options"].Value).ShouldBeSubsetOf(Constants(typeof(AppCalls.Arguments)));
         }
     }
 
@@ -294,7 +294,7 @@ public class AppsSkillTests
         var run = Regex.Match(_body, @"`apps\.run\([^`]*\)` → `\{(?<keys>[^}]*)\}`");
 
         edits.Success.ShouldBeTrue("the skill shows an edit's objects");
-        Names(edits.Groups["keys"].Value).ShouldAllBe(key => AppArgumentsSource.Contains($"\"{key}\""));
+        Names(edits.Groups["keys"].Value).ShouldBe([AppCalls.Arguments.OldString, AppCalls.Arguments.NewString, AppCalls.Arguments.ReplaceAll], ignoreOrder: true);
         run.Success.ShouldBeTrue("the skill shows a run's answer");
         Names(run.Groups["keys"].Value).ShouldBe(JsonNames(typeof(BridgeActionResult)), ignoreOrder: true);
     }
@@ -311,7 +311,7 @@ public class AppsSkillTests
         section.ShouldContain($"`{AppCalls.WritesCapped(1).ErrorCode}`");
         section.ShouldContain("`apps.ReadError` (with `operation`)");
         AppOriginFiles.Module.ShouldContain("this.operation =");
-        section.ShouldContain($"{AppPages.MaxArgumentBytes / 1024} KiB");
+        section.ShouldContain($"{AppCalls.MaxArgumentBytes / 1024} KiB");
         Ticked(section).Where(t => Regex.IsMatch(t, "^[a-z]+_[a-z_]+$"))
             .ShouldBeSubsetOf(Constants(typeof(ToolError.Codes)));
     }
@@ -328,7 +328,7 @@ public class AppsSkillTests
         Ticked(Paragraph($"- `{AppChecks.ReportFile}`")).ShouldContain("writes");
         Ticked(Paragraph($"- `{AppChecks.ReportFile}`")).ShouldContain("askWrites");
         entry.Where(t => !summaryLines.Contains(t) && t != "askWrites")
-            .ShouldBe(JsonNames(typeof(CheckWrite)).Concat(JsonNames(typeof(CheckAskWrites))).Distinct(), ignoreOrder: true);
+            .ShouldBe(JsonNames(typeof(AppWriteEntry)).Concat(JsonNames(typeof(CheckAskWrites))).Distinct(), ignoreOrder: true);
         summaryLines.ShouldAllBe(line => entry.Contains(line));
         AppActionsSource.ShouldContain("$\"refused write: {");
         AppActionsSource.ShouldContain("$\"mocked write: {");
@@ -404,15 +404,6 @@ public class AppsSkillTests
         Ticked(Paragraph("- A failed ask's entry"))
             .ShouldBeSubsetOf(JsonNames(typeof(FailedAsk)));
     }
-
-    private static readonly string AppReadSource = File.ReadAllText(
-        Path.Combine(TestHelpers.FindSolutionRoot(), "Domain", "Tools", "FileSystem", "Bridge", "AppRead.cs"));
-
-    private static readonly string AppWriteSource = File.ReadAllText(
-        Path.Combine(TestHelpers.FindSolutionRoot(), "Domain", "Tools", "FileSystem", "Bridge", "AppWrite.cs"));
-
-    private static readonly string AppArgumentsSource = File.ReadAllText(
-        Path.Combine(TestHelpers.FindSolutionRoot(), "Domain", "Tools", "FileSystem", "Bridge", "AppArguments.cs"));
 
     private static readonly string AppActionsSource = File.ReadAllText(
         Path.Combine(TestHelpers.FindSolutionRoot(), "McpServerApps", "Vfs", "AppActions.cs"));

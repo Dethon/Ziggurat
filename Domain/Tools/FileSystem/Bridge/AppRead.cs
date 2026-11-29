@@ -45,35 +45,35 @@ public sealed class AppRead(VfsCall call, IReadOnlyList<string> reads, IReadOnly
         {
             case AppCalls.Operations.Read:
                 {
-                    var path = AppArguments.Required(arguments, VfsFileReadTool.FilePathParameter);
-                    var (offset, limit) = (AppArguments.Number(arguments, "offset"), AppArguments.Number(arguments, "limit"));
+                    var path = AppArguments.Required(arguments, AppCalls.Arguments.FilePath);
+                    var (offset, limit) = (AppArguments.Number(arguments, AppCalls.Arguments.Offset), AppArguments.Number(arguments, AppCalls.Arguments.Limit));
                     return Tool(path, VfsFileReadTool.Name,
                         (registry, caller) => new VfsFileReadTool(registry).RunAsync(path, offset, limit, caller, ct));
                 }
             case AppCalls.Operations.Glob:
                 {
-                    var path = AppArguments.Required(arguments, "basePath");
-                    var pattern = AppArguments.Required(arguments, "pattern");
+                    var path = AppArguments.Required(arguments, AppCalls.Arguments.BasePath);
+                    var pattern = AppArguments.Required(arguments, AppCalls.Arguments.Pattern);
                     return Tool(path, VfsGlobFilesTool.Name,
                         (registry, caller) => new VfsGlobFilesTool(registry).RunAsync(path, pattern, caller, ct));
                 }
             case AppCalls.Operations.Info:
                 {
-                    var path = AppArguments.Required(arguments, "path");
+                    var path = AppArguments.Required(arguments, AppCalls.Arguments.Path);
                     return Tool(path, VfsFileInfoTool.Name, (registry, caller) => new VfsFileInfoTool(registry).RunAsync(path, caller, ct));
                 }
             case AppCalls.Operations.Search:
                 {
                     // One file where the read names one, as the tool prefers it, else a directory.
-                    var query = AppArguments.Required(arguments, "query");
-                    var filePath = AppArguments.Text(arguments, "filePath");
-                    var directoryPath = AppArguments.Text(arguments, "directoryPath");
+                    var query = AppArguments.Required(arguments, AppCalls.Arguments.Query);
+                    var filePath = AppArguments.Text(arguments, AppCalls.Arguments.FilePath);
+                    var directoryPath = AppArguments.Text(arguments, AppCalls.Arguments.DirectoryPath);
                     var path = filePath ?? directoryPath ?? throw new ArgumentException("filePath or directoryPath is required.");
-                    var regex = AppArguments.Flag(arguments, "regex") ?? false;
-                    var filePattern = AppArguments.Text(arguments, "filePattern");
-                    var maxResults = AppArguments.Number(arguments, "maxResults") ?? 50;
-                    var contextLines = AppArguments.Number(arguments, "contextLines") ?? 1;
-                    var outputMode = AppArguments.Text(arguments, "outputMode") is { } mode
+                    var regex = AppArguments.Flag(arguments, AppCalls.Arguments.Regex) ?? false;
+                    var filePattern = AppArguments.Text(arguments, AppCalls.Arguments.FilePattern);
+                    var maxResults = AppArguments.Number(arguments, AppCalls.Arguments.MaxResults) ?? 50;
+                    var contextLines = AppArguments.Number(arguments, AppCalls.Arguments.ContextLines) ?? 1;
+                    var outputMode = AppArguments.Text(arguments, AppCalls.Arguments.OutputMode) is { } mode
                         ? Enum.Parse<VfsTextSearchOutputMode>(mode, ignoreCase: true)
                         : VfsTextSearchOutputMode.Content;
                     return Tool(path, VfsTextSearchTool.Name, (registry, caller) => new VfsTextSearchTool(registry).RunAsync(
@@ -81,9 +81,9 @@ public sealed class AppRead(VfsCall call, IReadOnlyList<string> reads, IReadOnly
                 }
             case AppCalls.Operations.Query:
                 {
-                    var path = AppArguments.Required(arguments, "path");
-                    var sql = AppArguments.Required(arguments, "sql");
-                    var maxRows = AppArguments.Number(arguments, "maxRows") ?? VfsQueryTool.DefaultMaxRows;
+                    var path = AppArguments.Required(arguments, AppCalls.Arguments.Path);
+                    var sql = AppArguments.Required(arguments, AppCalls.Arguments.Sql);
+                    var maxRows = AppArguments.Number(arguments, AppCalls.Arguments.MaxRows) ?? VfsQueryTool.DefaultMaxRows;
                     return Tool(path, VfsQueryTool.Name,
                         (registry, caller) => new VfsQueryTool(registry).RunAsync(path, sql, maxRows, caller, ct));
                 }
@@ -91,7 +91,7 @@ public sealed class AppRead(VfsCall call, IReadOnlyList<string> reads, IReadOnly
                 {
                     // The bridge's own read: the bytes where the mount has them, its rendered text where it has
                     // none, refused the moment it passes the call's ceiling.
-                    var path = AppArguments.Required(arguments, "path");
+                    var path = AppArguments.Required(arguments, AppCalls.Arguments.Path);
                     return new Planned(path, async () => await call.ReadAsync(path, ct) switch
                     {
                         BridgeAnswer<byte[]>.Ok ok => new AppCallAnswer.Bytes(ok.Value),

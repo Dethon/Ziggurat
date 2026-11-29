@@ -6,7 +6,6 @@ using Domain.DTOs.Channel;
 using Domain.Exceptions;
 using Domain.Monitor;
 using Domain.Tools;
-using Domain.Tools.FileSystem;
 
 namespace Domain.Apps;
 
@@ -35,23 +34,24 @@ public static class AppAsks
     // The envelope's field carrying what the agent said of a turn it failed, on the preview alone (Failed).
     public const string FailureField = "failure";
 
-    // The field carrying the writes a check's ask made nowhere (AppAskWrite), on the preview alone, beside the
+    // The field carrying the writes a check's ask made nowhere (AppWriteEntry), on the preview alone, beside the
     // answer or the envelope as `reply` and `failure` ride: only a check mocks, and only its author reads one.
     public const string MockedWritesField = "mockedWrites";
 
     // What a check's ask made nowhere, as the agent says it beside the turn's answer (ReplyContentType.Data): a JSON
-    // array of AppAskWrite, one chunk per update that mocked any.
-    public static string MockedWritesData(IReadOnlyList<AppAskWrite> writes) =>
+    // array of AppWriteEntry, one chunk per update that mocked any.
+    public static string MockedWritesData(IReadOnlyList<AppWriteEntry> writes) =>
         JsonSerializer.Serialize(writes, ChannelProtocol.SerializerOptions);
 
     // Every write the turn's data chunks said, in order. Only a check's ask sends any, all of them writes; a chunk
     // that is no list of writes says none, so what the turn answers is never lost over what it said beside.
-    public static IReadOnlyList<AppAskWrite> MockedWritesIn(IReadOnlyList<string> data) =>
+    public static IReadOnlyList<AppWriteEntry> MockedWritesIn(IReadOnlyList<string> data) =>
         [.. data.SelectMany(chunk =>
         {
             try
             {
-                return JsonSerializer.Deserialize<List<AppAskWrite>>(chunk, ChannelProtocol.SerializerOptions) ?? [];
+                return (JsonSerializer.Deserialize<List<AppWriteEntry>>(chunk, ChannelProtocol.SerializerOptions) ?? [])
+                    .Select(write => write with { Mocked = true }).ToList();
             }
             catch (JsonException)
             {
@@ -60,7 +60,7 @@ public static class AppAsks
         })];
 
     // The writes on an answer of the preview's: none adds nothing, so an ask that wrote nothing reads as before.
-    public static JsonObject WithMockedWrites(JsonObject answer, IReadOnlyList<AppAskWrite> writes, bool preview)
+    public static JsonObject WithMockedWrites(JsonObject answer, IReadOnlyList<AppWriteEntry> writes, bool preview)
     {
         if (preview && writes.Count > 0)
         {
@@ -455,65 +455,7 @@ public sealed record AppAskAnswer
 
     // A check's ask on the preview alone (AppAsks.MockedWritesField): what its model wrote, made nowhere.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public IReadOnlyList<AppAskWrite>? MockedWrites { get; init; }
-}
-
-// One write a check's ask made nowhere: the file tool's call its model made (an operation of
-// AppCalls.Operations.Writes, or Copy), its path (a move's or copy's source, Destination the other end) and
-// a run's words, never a file's content or an edit's text. The shape of a check report's write and of
-// `apps.writes`, so it says it was mocked, which every one of these was. The agent sends them beside its reply
-// (MockedWritesData, as ReplyContentType.Data) and the apps server hands them on (MockedWritesIn).
-public sealed record AppAskWrite
-{
-    // The copy tool's call, which an ask may make and a page never does.
-    public const string Copy = "copy";
-
-    public required string Operation { get; init; }
-
-    public required string Path { get; init; }
-
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public string? Destination { get; init; }
-
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public IReadOnlyList<string>? Args { get; init; }
-
-    // How a run ended: 0 for an action file there, 127 for one not there, as the real run would end.
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public int? ExitCode { get; init; }
-
-    public bool Mocked => true;
-
-    // A file tool call the ask made nowhere (MockedCall) as the write it would have been, read off the tool's own
-    // arguments; null for a tool that writes nothing (MockedWritesTests holds every write tool to a reading).
-    public static AppAskWrite? Of(MockedCall call) => call.Tool switch
-    {
-        VfsTextCreateTool.Name => At(AppCalls.Operations.Create, call, "filePath"),
-        VfsTextEditTool.Name => At(AppCalls.Operations.Edit, call, "filePath"),
-        VfsRemoveTool.Name => At(AppCalls.Operations.Remove, call, "path"),
-        VfsMoveTool.Name => At(AppCalls.Operations.Move, call, "sourcePath") is { } move
-            ? move with { Destination = Text(call, "destinationPath") }
-            : null,
-        VfsCopyTool.Name => At(Copy, call, "sourcePath") is { } copy
-            ? copy with { Destination = Text(call, "destinationPath") }
-            : null,
-        VfsExecTool.Name => Text(call, "command") is { } command && BareAction.Parse(command, quotedLineBreaks: true) is { } action
-            ? new AppAskWrite
-            {
-                Operation = AppCalls.Operations.Run,
-                Path = Text(call, "path") is { } cwd ? $"{cwd.TrimEnd('/')}/{action.Name}" : action.Name,
-                Args = action.Args,
-                ExitCode = call.Answer["exitCode"] is JsonValue code && code.TryGetValue<int>(out var exit) ? exit : null
-            }
-            : null,
-        _ => null
-    };
-
-    private static AppAskWrite? At(string operation, MockedCall call, string pathArgument) =>
-        Text(call, pathArgument) is { } path ? new AppAskWrite { Operation = operation, Path = path } : null;
-
-    private static string? Text(MockedCall call, string name) =>
-        call.Arguments[name] is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
+    public IReadOnlyList<AppWriteEntry>? MockedWrites { get; init; }
 }
 
 // An image as the page sent it: its name, and its bytes, whatever the page said they are.

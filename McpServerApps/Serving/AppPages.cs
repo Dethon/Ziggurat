@@ -218,7 +218,7 @@ public sealed class AppPages(
         {
             await CallAnswerAsync(context, policy, OriginAnswer.Envelope(StatusCodes.Status400BadRequest,
                 ToolError.Result(ToolError.Codes.InvalidArgument,
-                    $"A read's or a write's body is one JSON object of its arguments, at most {MaxArgumentBytes} bytes.")));
+                    $"A read's or a write's body is one JSON object of its arguments, at most {AppCalls.MaxArgumentBytes} bytes.")));
             return;
         }
 
@@ -427,13 +427,9 @@ public sealed class AppPages(
         Uri.TryCreate(request.Headers.Origin.ToString(), UriKind.Absolute, out var origin)
         && string.Equals(origin.Authority, request.Host.Value, StringComparison.OrdinalIgnoreCase);
 
-    // A read's arguments are a path, a pattern or a statement, a run's a path and its words: small. A body
-    // larger is never held, so this bounds a create's content and an edit's edits too, as the apps skill says.
-    internal const int MaxArgumentBytes = 64 * 1024;
-
     private static async Task<JsonObject?> ArgumentsAsync(HttpRequest request, CancellationToken ct)
     {
-        if (await BodyAsync(request, MaxArgumentBytes, ct) is not { } body)
+        if (await BodyAsync(request, AppCalls.MaxArgumentBytes, ct) is not { } body)
         {
             return null;
         }

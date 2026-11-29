@@ -58,38 +58,38 @@ public sealed class AppWrite(VfsCall call, IReadOnlyList<string> writes, IReadOn
         {
             case AppCalls.Operations.Create:
                 {
-                    var filePath = FilePath(arguments, "filePath");
-                    var content = AppArguments.Required(arguments, "content");
-                    var overwrite = AppArguments.Flag(arguments, "overwrite") ?? false;
-                    var createDirectories = AppArguments.Flag(arguments, "createDirectories") ?? true;
+                    var filePath = FilePath(arguments, AppCalls.Arguments.FilePath);
+                    var content = AppArguments.Required(arguments, AppCalls.Arguments.Content);
+                    var overwrite = AppArguments.Flag(arguments, AppCalls.Arguments.Overwrite) ?? false;
+                    var createDirectories = AppArguments.Flag(arguments, AppCalls.Arguments.CreateDirectories) ?? true;
                     return Tool([filePath], VfsTextCreateTool.Name, (registry, caller) =>
                         new VfsTextCreateTool(registry).RunAsync(filePath, content, overwrite, createDirectories, caller, ct));
                 }
             case AppCalls.Operations.Edit:
                 {
-                    var filePath = FilePath(arguments, "filePath");
-                    var edits = AppArguments.Edits(arguments, "edits");
+                    var filePath = FilePath(arguments, AppCalls.Arguments.FilePath);
+                    var edits = AppArguments.Edits(arguments, AppCalls.Arguments.Edits);
                     return Tool([filePath], VfsTextEditTool.Name, (registry, caller) =>
                         new VfsTextEditTool(registry).RunAsync(filePath, edits, caller, ct));
                 }
             case AppCalls.Operations.Remove:
                 {
-                    var path = FilePath(arguments, "path");
+                    var path = FilePath(arguments, AppCalls.Arguments.Path);
                     return Tool([path], VfsRemoveTool.Name, (registry, caller) => new VfsRemoveTool(registry).RunAsync(path, caller, ct));
                 }
             case AppCalls.Operations.Move:
                 {
-                    var sourcePath = FilePath(arguments, "sourcePath");
-                    var destinationPath = FilePath(arguments, "destinationPath");
-                    var overwrite = AppArguments.Flag(arguments, "overwrite") ?? false;
-                    var createDirectories = AppArguments.Flag(arguments, "createDirectories") ?? true;
+                    var sourcePath = FilePath(arguments, AppCalls.Arguments.SourcePath);
+                    var destinationPath = FilePath(arguments, AppCalls.Arguments.DestinationPath);
+                    var overwrite = AppArguments.Flag(arguments, AppCalls.Arguments.Overwrite) ?? false;
+                    var createDirectories = AppArguments.Flag(arguments, AppCalls.Arguments.CreateDirectories) ?? true;
                     return Tool([sourcePath, destinationPath], VfsMoveTool.Name, (registry, caller) =>
                         new VfsMoveTool(registry).RunAsync(sourcePath, destinationPath, overwrite, createDirectories, caller, ct));
                 }
             default:
                 {
-                    var path = ActionPath(AppArguments.Required(arguments, AppCalls.RunArguments.Path));
-                    var args = AppArguments.Words(arguments, AppCalls.RunArguments.Args);
+                    var path = ActionPath(AppArguments.Required(arguments, AppCalls.Arguments.Path));
+                    var args = AppArguments.Words(arguments, AppCalls.Arguments.Args);
                     return new Planned([path], async () => await call.ActionAsync(path, args, ct) switch
                     {
                         BridgeAnswer<BridgeActionResult>.Ok { Value: var ran } => AppCallAnswer.Of(call.Answered(Ran(ran))),
@@ -137,7 +137,7 @@ public sealed class AppWrite(VfsCall call, IReadOnlyList<string> writes, IReadOn
         IsWritablePath(path) && BareAction.IsName(path[(path.LastIndexOf('/') + 1)..])
             ? path
             : throw new ArgumentException(
-                $"{AppCalls.RunArguments.Path} '{path}' is no action file's path: an absolute virtual path such as "
+                $"{AppCalls.Arguments.Path} '{path}' is no action file's path: an absolute virtual path such as "
                 + "/ha/light.kitchen/turn_on, its mount first and the action's name last, with no empty, . or .. segment.");
 
     // Covered as each pattern spells it (case and all); a pattern naming a mount point alone, everything

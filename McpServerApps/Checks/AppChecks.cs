@@ -6,6 +6,7 @@ using System.Text.Json.Serialization;
 using Domain.Apps;
 using Domain.Contracts;
 using Domain.Tools;
+using Domain.Tools.FileSystem;
 using McpServerApps.Serving;
 using McpServerApps.Settings;
 using McpServerApps.Store;
@@ -452,7 +453,7 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
     // A write the page made, judged and made nowhere (mocked) or refused with the tools' envelope, which the page
     // may well have handled: either is a write of the report's, never a failure. Anything else answered there
     // (no session's 404, nobody answering) stays a failed request.
-    private static async Task<CheckWrite?> WrittenAsync(IResponse response, string operation, ViewportRun seen)
+    private static async Task<AppWriteEntry?> WrittenAsync(IResponse response, string operation, ViewportRun seen)
     {
         if (ReadWrite(operation, response.Status, response.Request.PostData, await AnswerAsync(response)) is { } write)
         {
@@ -472,7 +473,7 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
     // unsaid); 400 to 499 with the tools' envelope a write refused, its code and message as the taxonomy reads
     // them (the rate's 429 too); anything else null. What it wrote is what the page asked: its paths, and a
     // run's words, never a file's content or an edit's text.
-    internal static CheckWrite? ReadWrite(string operation, int status, string? asked, string? answer)
+    internal static AppWriteEntry? ReadWrite(string operation, int status, string? asked, string? answer)
     {
         var body = Parsed(answer);
         var refused = status is >= 400 and < 500 ? Envelope(body) : null;
@@ -481,19 +482,14 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
             return null;
         }
 
-        var arguments = Parsed(asked) as JsonObject;
-        var (path, destination) = operation switch
+        return AppWriteEntry.Asked(operation, Parsed(asked) as JsonObject) with
         {
-            AppCalls.Operations.Create or AppCalls.Operations.Edit => (TextAt(arguments, "filePath"), (string?)null),
-            AppCalls.Operations.Move => (TextAt(arguments, "sourcePath"), TextAt(arguments, "destinationPath")),
-            _ => (TextAt(arguments, AppCalls.RunArguments.Path), (string?)null)
+            ExitCode = operation == AppCalls.Operations.Run && refused is null ? AppWriteEntry.ExitCodeOf(body) : null,
+            Mocked = refused is null && body is JsonObject answered && answered[WriteMock.MockedField] is JsonValue mocked
+                     && mocked.TryGetValue<bool>(out var said) && said ? true : null,
+            ErrorCode = refused?.ErrorCode,
+            Message = refused?.Message
         };
-        return new CheckWrite(operation, path, destination,
-            operation == AppCalls.Operations.Run ? Words(arguments?[AppCalls.RunArguments.Args]) : null,
-            refused is null && body is JsonObject answered && answered["mocked"] is JsonValue mocked
-                            && mocked.TryGetValue<bool>(out var said) && said ? true : null,
-            refused?.ErrorCode, refused?.Message,
-            operation == AppCalls.Operations.Run && refused is null ? ExitCodeOf(body) : null);
     }
 
     // Null where the fields are not the envelope's types (FromEnvelope reads them as strings).
@@ -520,15 +516,6 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
             return null;
         }
     }
-
-    // A run's words as the page sent them, a missing list none (the agent's `[]`); null for a list that is no words.
-    private static IReadOnlyList<string>? Words(JsonNode? args) => args switch
-    {
-        null => [],
-        JsonArray words when words.All(w => w is JsonValue v && v.GetValueKind() == JsonValueKind.String) =>
-            [.. words.Select(w => w!.GetValue<string>())],
-        _ => null
-    };
 
     // An ask answered with the tools' envelope is the page's to handle, as a refused read is: what it asked, why
     // it failed, and on the preview what fixes it (the reply that was no JSON, the agent's own words for a turn
@@ -569,22 +556,19 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
     private static async Task<CheckAskWrites?> AskWritesAsync(IResponse response) =>
         await AnswerAsync(response) is { } answer ? ReadAskWrites(response.Status, response.Request.PostData, answer) : null;
 
-    // Each entry of the answer's mockedWrites (AppAsks.MockedWritesField) as the page's own writes read, mocked; an
-    // entry that is not one is left out.
+    // The answer's mockedWrites (AppAsks.MockedWritesField), which this server wrote itself (AppAsks.WithMockedWrites).
     internal static CheckAskWrites? ReadAskWrites(int status, string? asked, string answer)
     {
-        var writes = (Parsed(answer)?[AppAsks.MockedWritesField] as JsonArray ?? [])
-            .OfType<JsonObject>()
-            .Where(write => TextAt(write, "operation") is not null && TextAt(write, "path") is not null)
-            .Select(write => new CheckWrite(TextAt(write, "operation")!, TextAt(write, "path"), TextAt(write, "destination"),
-                write["args"] is JsonArray ? Words(write["args"]) : null, true, null, null, ExitCodeOf(write)))
-            .ToList();
-        return writes.Count == 0 ? null : new CheckAskWrites(status, AskedText(asked), writes);
+        try
+        {
+            var writes = Parsed(answer)?[AppAsks.MockedWritesField]?.Deserialize<IReadOnlyList<AppWriteEntry>>(_json) ?? [];
+            return writes.Count == 0 ? null : new CheckAskWrites(status, AskedText(asked), writes);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
-
-    // How a run ended, where the answer says it as a number.
-    private static int? ExitCodeOf(JsonNode? body) =>
-        body?["exitCode"] is JsonValue value && value.TryGetValue<int>(out var code) ? code : null;
 
     private static string? TextAt(JsonNode? body, string name) =>
         body?[name] is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
@@ -748,7 +732,7 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
         public ConcurrentQueue<PolicyViolation> Violations { get; } = new();
         public ConcurrentQueue<Task<RefusedRead>> Refusals { get; } = new();
         public ConcurrentQueue<Task<FailedAsk?>> FailedAsks { get; } = new();
-        public ConcurrentQueue<Task<CheckWrite?>> Writes { get; } = new();
+        public ConcurrentQueue<Task<AppWriteEntry?>> Writes { get; } = new();
         public ConcurrentQueue<Task<CheckAskWrites?>> AskWrites { get; } = new();
 
         // The addresses answered with the tools' envelope: a refused read's, a failed ask's, a refused write's.
@@ -785,7 +769,7 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
             [
                 .. FailedAsks.Where(ask => ask.IsCompletedSuccessfully).Select(ask => ask.Result).OfType<FailedAsk>().Take(MaxEntries)
             ],
-            Writes = [.. Writes.Where(write => write.IsCompletedSuccessfully).Select(write => write.Result).OfType<CheckWrite>().Take(MaxEntries)],
+            Writes = [.. Writes.Where(write => write.IsCompletedSuccessfully).Select(write => write.Result).OfType<AppWriteEntry>().Take(MaxEntries)],
             AskWrites =
             [
                 .. AskWrites.Where(ask => ask.IsCompletedSuccessfully).Select(ask => ask.Result).OfType<CheckAskWrites>().Take(MaxEntries)
@@ -872,7 +856,7 @@ public sealed record ViewportReport
 
     // Every write the page made, in the order answered: each made nowhere (a check's writes are mocked) or
     // refused with the tools' envelope, which is the page's to handle, so neither is a failure.
-    public required IReadOnlyList<CheckWrite> Writes { get; init; }
+    public required IReadOnlyList<AppWriteEntry> Writes { get; init; }
 
     // The asks whose turns wrote, each with the writes its turn made nowhere (a check's ask is mocked too), in
     // the order answered; an ask that wrote nothing is not here.
@@ -888,17 +872,9 @@ public sealed record FailedRequest(string Method, string Url, int? Status, strin
 
 public sealed record RefusedRead(string Operation, string? Path, string? ErrorCode, string? Message);
 
-// One write a check's page made: its operation, its path (a move's source, Destination its other end), a run's
-// words (Args), and either Mocked (the answer said it was made nowhere) or the envelope's code and message; a run
-// answered also says how it ended (ExitCode: a mocked run of an action not there ends 127, as the real one would).
-// The client library keeps the same entries, in a check alone, on `apps.writes`.
-public sealed record CheckWrite(
-    string Operation, string? Path, string? Destination, IReadOnlyList<string>? Args, bool? Mocked, string? ErrorCode, string? Message,
-    int? ExitCode = null);
-
 // An ask whose turn wrote: its status, what it asked (Text, when it was JSON), and each write its turn made
 // nowhere, in the shape of the page's own (Mocked, never refused: a refused call is the model's to read).
-public sealed record CheckAskWrites(int Status, string? Text, IReadOnlyList<CheckWrite> Writes);
+public sealed record CheckAskWrites(int Status, string? Text, IReadOnlyList<AppWriteEntry> Writes);
 
 // An ask answered with the tools' envelope: its status, what it asked (Text, when it was JSON), the envelope's
 // code, message and hint, and on the preview the reply that was no JSON (Reply) or the agent's own words for

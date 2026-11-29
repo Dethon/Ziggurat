@@ -192,7 +192,7 @@ public sealed record AppErrorWrite
             yield return $"write.path and write.destination are virtual paths, '/' and at most {AppErrorReport.MaxRoute} characters.";
         }
 
-        if (Destination is not null && Operation != AppCalls.Operations.Move)
+        if (Destination is not null && AppCalls.Operations.IsWrite(Operation) && AppCalls.WriteTargets[Operation].Destination is null)
         {
             yield return "write.destination is given for a move alone.";
         }

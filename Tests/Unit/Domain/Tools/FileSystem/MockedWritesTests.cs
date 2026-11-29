@@ -21,7 +21,7 @@ namespace Tests.Unit.Domain.Tools.FileSystem;
 // A turn whose writes are made nowhere (a check's ask) must change nothing through any file tool the session
 // offers: each tool is driven as the model calls it, with the turn's MockedWrites on its arguments as the approval
 // client puts it there, against a mount that records every change it is asked to make. Every offered tool needs a
-// case here, and every call that mocked a write needs a reading as the ask's write (AppAskWrite.Of), so a tool added
+// case here, and every call that mocked a write needs a reading as the ask's write (AppWriteEntry.Of), so a tool added
 // later cannot be offered to a check's ask without either — the test names the one missing.
 public class MockedWritesTests
 {
@@ -67,7 +67,7 @@ public class MockedWritesTests
 
         home.Changes.ShouldBeEmpty($"{tool} changed the mount in a check's ask");
         var said = mocked.Drain()
-            .Select(call => AppAskWrite.Of(call) ?? throw new ShouldAssertException($"{call.Tool} mocked a write that has no reading as an ask's write"))
+            .Select(call => AppWriteEntry.Of(call) ?? throw new ShouldAssertException($"{call.Tool} mocked a write that has no reading as an ask's write"))
             .Select(w => JsonSerializer.Serialize(w, JsonSerializerOptions.Web)).ToList();
         if (_mocked.TryGetValue(tool, out var write))
         {

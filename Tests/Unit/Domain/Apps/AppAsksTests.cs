@@ -27,8 +27,8 @@ public class AppAsksTests
     [Fact]
     public void MockedWritesIn_ReadsEveryChunksWritesInOrder_AndAChunkThatIsNoneAsNone()
     {
-        IReadOnlyList<AppAskWrite> first = [new() { Operation = "create", Path = "/timers/pasta/timer.json" }];
-        IReadOnlyList<AppAskWrite> second = [new() { Operation = "run", Path = "/ha/light.kitchen/turn_on", Args = ["on"] }];
+        IReadOnlyList<AppWriteEntry> first = [new() { Operation = "create", Path = "/timers/pasta/timer.json" }];
+        IReadOnlyList<AppWriteEntry> second = [new() { Operation = "run", Path = "/ha/light.kitchen/turn_on", Args = ["on"] }];
 
         var read = AppAsks.MockedWritesIn([AppAsks.MockedWritesData(first), "not writes", "{}", AppAsks.MockedWritesData(second)]);
 

@@ -48,8 +48,12 @@ public static class AppCalls
         public const string Remove = "remove";
         public const string Move = "move";
 
-        // One action file run, `{ path, args }` (RunArguments).
+        // One action file run, `{ path, args }`.
         public const string Run = "run";
+
+        // The copy tool's call, which a check's ask may make nowhere and a page never does: no write of the wire's
+        // (Writes), since AppWrite plans every write it does not name as a run.
+        public const string Copy = "copy";
 
         public static readonly IReadOnlyList<string> Reads = [Read, Glob, Info, Search, Query, Blob];
 
@@ -60,14 +64,67 @@ public static class AppCalls
         public static bool IsWrite(string operation) => Writes.Contains(operation, StringComparer.Ordinal);
     }
 
-    // A run's arguments: the action file's virtual path and its words, each one word whatever it holds,
-    // rendered for the mount as one bare action and never read as a command line.
-    public static class RunArguments
+    // The arguments an operation takes, by the names its file tool takes them; a run's (Path, Args), which no tool
+    // takes, are the action file's virtual path and its words, each one word whatever it holds, rendered for the
+    // mount as one bare action and never read as a command line.
+    public static class Arguments
     {
+        public const string FilePath = "filePath";
         public const string Path = "path";
+        public const string BasePath = "basePath";
+        public const string Pattern = "pattern";
+        public const string Offset = "offset";
+        public const string Limit = "limit";
+        public const string Query = "query";
+        public const string DirectoryPath = "directoryPath";
+        public const string Regex = "regex";
+        public const string FilePattern = "filePattern";
+        public const string MaxResults = "maxResults";
+        public const string ContextLines = "contextLines";
+        public const string OutputMode = "outputMode";
+        public const string Sql = "sql";
+        public const string MaxRows = "maxRows";
+        public const string Content = "content";
+        public const string Overwrite = "overwrite";
+        public const string CreateDirectories = "createDirectories";
+        public const string Edits = "edits";
+        public const string OldString = "oldString";
+        public const string NewString = "newString";
+        public const string ReplaceAll = "replaceAll";
+        public const string SourcePath = "sourcePath";
+        public const string DestinationPath = "destinationPath";
         public const string Args = "args";
     }
+
+    // Which arguments name a write's paths: the one it changes (a move's or a copy's source) and a move's or a
+    // copy's other end. What AppWrite gates, a check lists (AppWriteEntry) and the client library reports.
+    public static readonly IReadOnlyDictionary<string, WriteTarget> WriteTargets = new Dictionary<string, WriteTarget>(StringComparer.Ordinal)
+    {
+        [Operations.Create] = new(Arguments.FilePath, null),
+        [Operations.Edit] = new(Arguments.FilePath, null),
+        [Operations.Remove] = new(Arguments.Path, null),
+        [Operations.Move] = new(Arguments.SourcePath, Arguments.DestinationPath),
+        [Operations.Copy] = new(Arguments.SourcePath, Arguments.DestinationPath),
+        [Operations.Run] = new(Arguments.Path, null)
+    };
+
+    // A body is one JSON object of the operation's arguments, this large at most. A read's arguments are a path, a
+    // pattern or a statement, a run's a path and its words: small. A body larger is never held, so this bounds a
+    // create's content and an edit's edits too, as the apps skill says.
+    public const int MaxArgumentBytes = 64 * 1024;
+
+    // A run's words as a page or a model sent them: none given is none, and null for anything but a list of strings.
+    public static IReadOnlyList<string>? Words(JsonNode? args) => args switch
+    {
+        null => [],
+        JsonArray words when words.All(w => w is JsonValue value && value.GetValueKind() == System.Text.Json.JsonValueKind.String) =>
+            [.. words.Select(w => w!.GetValue<string>())],
+        _ => null
+    };
 }
+
+// The argument naming a write's path, and the one naming its other end where it has one.
+public sealed record WriteTarget(string Path, string? Destination);
 
 // One read or write as the apps server forwards it.
 public sealed record AppCallRequest
