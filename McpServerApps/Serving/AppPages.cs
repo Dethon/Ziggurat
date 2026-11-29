@@ -186,7 +186,7 @@ public sealed class AppPages(
         var settled = await SettleAsync(context.Request, origin, ct);
         if (settled is Settled.ViewerUnchecked or Settled.AccessUnchecked)
         {
-            var (who, nothing, again) = AppCalls.Operations.Writes.Contains(operation)
+            var (who, nothing, again) = AppCalls.Operations.IsWrite(operation)
                 ? ("writer", "nothing was written", "Write again in a moment.")
                 : ("reader", "nothing was read", "Read again in a moment.");
             await CallAnswerAsync(context, AppContentPolicy.Closed, OriginAnswer.Envelope(
@@ -206,7 +206,7 @@ public sealed class AppPages(
         }
 
         var policy = AppContentPolicy.For(served.Manifest, settings.Cdns);
-        if (AppCalls.Operations.Writes.Contains(operation)
+        if (AppCalls.Operations.IsWrite(operation)
             && !_writes.Admitted(context.Request.Cookies[AppSessions.CookieName] ?? ""))
         {
             await CallAnswerAsync(context, policy, OriginAnswer.Envelope(StatusCodes.Status429TooManyRequests,

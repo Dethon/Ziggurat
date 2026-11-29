@@ -64,7 +64,7 @@ public sealed class AgentCalls(HttpClient http, AppsSettings settings, ILogger<A
     }
 
     private static OriginAnswer Unavailable(string operation, string why) =>
-        OriginAnswer.Envelope(StatusCodes.Status503ServiceUnavailable, AppCalls.Operations.Writes.Contains(operation)
+        OriginAnswer.Envelope(StatusCodes.Status503ServiceUnavailable, AppCalls.Operations.IsWrite(operation)
             ? ToolError.TransientDependency($"The household could not be reached just now: {why}. Nothing was written.", "Write again in a moment.")
             : ToolError.TransientDependency($"The household could not be read just now: {why}. Nothing was read.", "Read again in a moment."));
 }

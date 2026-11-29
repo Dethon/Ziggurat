@@ -54,6 +54,10 @@ public static class AppCalls
         public static readonly IReadOnlyList<string> Reads = [Read, Glob, Info, Search, Query, Blob];
 
         public static readonly IReadOnlyList<string> Writes = [Create, Edit, Remove, Move, Run];
+
+        public static bool IsRead(string operation) => Reads.Contains(operation, StringComparer.Ordinal);
+
+        public static bool IsWrite(string operation) => Writes.Contains(operation, StringComparer.Ordinal);
     }
 
     // A run's arguments: the action file's virtual path and its words, each one word whatever it holds,

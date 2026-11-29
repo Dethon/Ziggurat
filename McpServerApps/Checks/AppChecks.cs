@@ -445,7 +445,7 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
 
     // The write a /_vfs/<operation> on the preview is, or null for a read.
     private static string? WriteOperation(string url) =>
-        new Uri(url).AbsolutePath[(AppCalls.OriginPath.Length + 1)..] is var operation && AppCalls.Operations.Writes.Contains(operation)
+        new Uri(url).AbsolutePath[(AppCalls.OriginPath.Length + 1)..] is var operation && AppCalls.Operations.IsWrite(operation)
             ? operation
             : null;
 

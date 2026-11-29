@@ -22,7 +22,7 @@ public sealed class AppWrite(VfsCall call, IReadOnlyList<string> writes, IReadOn
 {
     public async Task<AppCallAnswer> RunAsync(string operation, JsonObject arguments, CancellationToken ct)
     {
-        if (!AppCalls.Operations.Writes.Contains(operation))
+        if (!AppCalls.Operations.IsWrite(operation))
         {
             return AppCallAnswer.Refused(AppRefusals.NoOperation(operation));
         }

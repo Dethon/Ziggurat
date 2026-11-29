@@ -151,7 +151,7 @@ public sealed record AppErrorRead
 
     private IEnumerable<string> OwnProblems()
     {
-        if (!AppCalls.Operations.Reads.Contains(Operation))
+        if (!AppCalls.Operations.IsRead(Operation))
         {
             yield return $"read.operation is one of {string.Join(", ", AppCalls.Operations.Reads)}.";
         }
@@ -182,7 +182,7 @@ public sealed record AppErrorWrite
 
     private IEnumerable<string> OwnProblems()
     {
-        if (!AppCalls.Operations.Writes.Contains(Operation))
+        if (!AppCalls.Operations.IsWrite(Operation))
         {
             yield return $"write.operation is one of {string.Join(", ", AppCalls.Operations.Writes)}.";
         }

@@ -18,7 +18,7 @@ public sealed class AppRead(VfsCall call, IReadOnlyList<string> reads, IReadOnly
 {
     public async Task<AppCallAnswer> RunAsync(string operation, JsonObject arguments, CancellationToken ct)
     {
-        if (!AppCalls.Operations.Reads.Contains(operation))
+        if (!AppCalls.Operations.IsRead(operation))
         {
             return AppCallAnswer.Refused(AppRefusals.NoOperation(operation));
         }

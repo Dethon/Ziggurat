@@ -281,14 +281,14 @@ public static partial class AppOriginFiles
 
           // A refused read or write is reported as the read or write it was: its operation, its path (a move's
           // destination too) and its envelope, never what it would have written.
-          const writes = {{JsonSerializer.Serialize(AppCalls.Operations.Writes)}};
+          const isWrite = operation => {{JsonSerializer.Serialize(AppCalls.Operations.Writes)}}.includes(operation);
           const pathOf = path => typeof path === 'string' && path.startsWith('/') ? clip(path, {{AppErrorReport.MaxRoute}}) : undefined;
           const refused = (operation, path, envelope, destination) => {
             const error = new ReadError(operation, path, envelope);
             reported.add(error);
             const message = clip(envelope.message, {{AppErrorReport.MaxMessage}});
             const answered = { errorCode: envelope.errorCode, message: message ?? '', hint: clip(envelope.hint, {{AppErrorReport.MaxMessage}}) };
-            report(writes.includes(operation)
+            report(isWrite(operation)
               ? {
                   kind: '{{AppErrors.Kinds.Write}}', message: message ?? 'The write failed.',
                   write: { operation, path: pathOf(path), destination: pathOf(destination), envelope: answered }
@@ -310,7 +310,7 @@ public static partial class AppOriginFiles
           const written = [];
           const words = args => Array.isArray(args) && args.every(word => typeof word === 'string') ? Object.freeze([...args]) : undefined;
           const keep = (operation, path, args, answer) => {
-            if (!inCheck || !writes.includes(operation)) {
+            if (!inCheck || !isWrite(operation)) {
               return;
             }
             const destination = operation === '{{AppCalls.Operations.Move}}' ? args.destinationPath : undefined;
