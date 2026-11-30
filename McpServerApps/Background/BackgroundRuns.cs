@@ -28,13 +28,15 @@ public sealed class BackgroundRuns(
     // One run, as every call it makes is answered.
     private sealed record Run(BuiltApp App, Account Person, AppManifest Granted, ViewerProof Proof, RunState State);
 
-    public async Task RunAsync(BuiltApp app, Account person, CancellationToken ct)
+    // False when none of the script could be run, so its run is still to be made: not when there is none to
+    // make, nor however one ended.
+    public async Task<bool> RunAsync(BuiltApp app, Account person, CancellationToken ct)
     {
         using var state = states.Open(app, person);
         if (await StandingAsync(app, person, ct) is not { Opening: { App: var now, Served: var served }, Proof: var proof }
             || served.Manifest.Background is not { Script: var path })
         {
-            return;
+            return true;
         }
 
         var limit = settings.Background.MaxScriptBytes;
@@ -42,7 +44,7 @@ public sealed class BackgroundRuns(
             is not AppScriptRead.Read { Text: var script })
         {
             logger.LogWarning("App {App} serves no background script that can be run", now.Id);
-            return;
+            return true;
         }
 
         var run = new Run(now, person, served.Manifest, proof, state);
@@ -56,6 +58,8 @@ public sealed class BackgroundRuns(
             // How, never what: the script's error and console hold what it read.
             logger.LogInformation("A background run of app {App} ended as {Outcome}", now.Id, end.Outcome);
         }
+
+        return !end.NeverRan;
     }
 
     // The first of their sessions that stands. One that is over is passed over and its devices forgotten; one

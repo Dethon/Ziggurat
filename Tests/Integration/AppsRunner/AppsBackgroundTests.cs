@@ -348,9 +348,9 @@ public class AppsBackgroundTests(AppsRunnerContainer container) : AppsBackground
         never.Where(secret => sent.Any(message => message.Contains(secret, StringComparison.OrdinalIgnoreCase))).ShouldBeEmpty();
     }
 
-    // However a run goes, the next is due when it would have been.
+    // However a run goes, the next is due when it would have been, and none is made again before.
     [Fact]
-    public async Task ARunThatFails_OrCannotStart_LeavesTheNextOneDueOnTime()
+    public async Task ARunThatFails_LeavesTheNextOneDueOnTime()
     {
         await using var server = await RunningAsync(TellsNotes + "\nthrow new Error('after telling');");
         var host = Share(server);
@@ -358,10 +358,6 @@ public class AppsBackgroundTests(AppsRunnerContainer container) : AppsBackground
 
         await PassAsync(Interval);
         Told().Count.ShouldBe(1);
-        Runner.Down = true;
-        await PassAsync(Interval);
-        Told().Count.ShouldBe(1);
-        Runner.Down = false;
         await PassAsync(Interval);
 
         Told().Count.ShouldBe(2);

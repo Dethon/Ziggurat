@@ -11,19 +11,21 @@ using Microsoft.Extensions.Logging;
 namespace McpServerApps.Background;
 
 // Works through the background runs that are due, one at a time (the apps runner takes one, and refuses
-// another): each app's script, for each person who turned its notifications on.
+// another) and households in turn (WaitingRuns): each app's script, for each person who turned its
+// notifications on. What has come due is looked for again before each, so nobody waits out a backlog that
+// was there first. A run none of which could be run (a runner that is busy or away) stays where it was, and
+// is tried again at the next poll.
 //
 // When a run is due is worked out, not kept: every app and person has a place of their own in the
 // interval (NextAfter), so runs are spread over it, still are after a restart, and none bunch up when the
-// server was down or a run was long. A due run is one, however many of its times went by while it waited,
-// and its next is the first time still to come.
+// server was down or a run was long. A due run is one, however many of its times went by while it waited
+// or was under way, and its next is the first time still to come.
 public sealed class BackgroundPoller(
     BuiltAppStore store, NotificationDevices devices, BackgroundRuns runs, AppsSettings settings, TimeProvider clock,
     ILogger<BackgroundPoller> logger) : BackgroundService
 {
-    private readonly record struct Subject(string Household, string App, Account Person);
-
-    private readonly Dictionary<Subject, (int EveryMinutes, DateTimeOffset Next)> _next = [];
+    private readonly Dictionary<RunSubject, (int EveryMinutes, DateTimeOffset Next)> _next = [];
+    private readonly WaitingRuns _waiting = new();
 
     // When due runs were last looked for, or looking began. Whoever is first seen now came since then, so
     // theirs are planned from there: from now, a time of theirs just gone by would cost a whole interval.
@@ -39,9 +41,11 @@ public sealed class BackgroundPoller(
             try
             {
                 await Task.Delay(settings.Background.Poll, clock, stoppingToken);
-                foreach (var (app, person) in await DueAsync(stoppingToken))
+                await LookAsync(stoppingToken);
+                while (_waiting.Next is { } run && await RunAsync(run, stoppingToken))
                 {
-                    await RunAsync(app, person, stoppingToken);
+                    _waiting.Ran(run);
+                    await LookAsync(stoppingToken);
                 }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -55,24 +59,36 @@ public sealed class BackgroundPoller(
         }
     }
 
-    private async Task RunAsync(BuiltApp app, Account person, CancellationToken ct)
+    // False while none of it could be run. A run judged to be no run is over, and so is one that failed.
+    private async Task<bool> RunAsync(WaitingRun run, CancellationToken ct)
     {
+        var late = clock.GetUtcNow() - run.Due;
         try
         {
-            await runs.RunAsync(app, person, ct);
+            if (!await runs.RunAsync(run.App, run.Subject.Person, ct))
+            {
+                return false;
+            }
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             // Its type alone: what failed may hold what the run read.
-            logger.LogError("A background run of app {App} failed here: {Failure}", app.Id, ex.GetType().Name);
+            logger.LogError("A background run of app {App} failed here: {Failure}", run.App.Id, ex.GetType().Name);
         }
+
+        if (late > run.Every)
+        {
+            // The app alone, never whose run it was.
+            logger.LogWarning("A background run of app {App} started later than its whole interval", run.App.Id);
+        }
+
+        return true;
     }
 
-    private async Task<IReadOnlyList<(BuiltApp App, Account Person)>> DueAsync(CancellationToken ct)
+    private async Task LookAsync(CancellationToken ct)
     {
         var (since, now) = (_looked, clock.GetUtcNow());
         _looked = now;
-        var due = new List<(BuiltApp App, Account Person)>();
         foreach (var household in store.Households())
         {
             if (await ReadAsync(() => store.ListAsync(household, ct), household, ct) is not { } apps)
@@ -91,13 +107,13 @@ public sealed class BackgroundPoller(
                 Forget(subject => subject.App == app.Id && !scheduled.People.Contains(subject.Person));
                 foreach (var person in scheduled.People)
                 {
-                    var subject = new Subject(household, app.Id, person);
+                    var subject = new RunSubject(household, app.Id, person);
                     var next = _next.TryGetValue(subject, out var planned) && planned.EveryMinutes == scheduled.EveryMinutes
                         ? planned.Next
                         : NextAfter(since, scheduled.EveryMinutes, subject);
                     if (next <= now)
                     {
-                        due.Add((app, person));
+                        _waiting.Add(new WaitingRun(subject, app, next, TimeSpan.FromMinutes(scheduled.EveryMinutes)));
                         next = NextAfter(now, scheduled.EveryMinutes, subject);
                     }
 
@@ -105,8 +121,6 @@ public sealed class BackgroundPoller(
                 }
             }
         }
-
-        return due;
     }
 
     private sealed record Scheduled(int EveryMinutes, IReadOnlyList<Account> People);
@@ -131,8 +145,9 @@ public sealed class BackgroundPoller(
         }
     }
 
-    private void Forget(Func<Subject, bool> gone)
+    private void Forget(Func<RunSubject, bool> gone)
     {
+        _waiting.Forget(gone);
         foreach (var subject in _next.Keys.Where(gone).ToList())
         {
             _next.Remove(subject);
@@ -156,7 +171,7 @@ public sealed class BackgroundPoller(
 
     // The first of this subject's own times after now: the interval's, moved by a place in it that is
     // always the same for this app and person.
-    private static DateTimeOffset NextAfter(DateTimeOffset now, int everyMinutes, Subject subject)
+    private static DateTimeOffset NextAfter(DateTimeOffset now, int everyMinutes, RunSubject subject)
     {
         var interval = everyMinutes * 60L;
         var hash = SHA256.HashData(Encoding.UTF8.GetBytes($"{subject.App}\n{subject.Person.TenantId}\n{subject.Person.UserId}"));

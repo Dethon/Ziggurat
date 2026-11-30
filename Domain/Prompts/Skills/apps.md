@@ -40,9 +40,9 @@ description-budget: 110
 # 3830 since an app works while it is closed: its background script's fields and bounds, whom it runs as, and that
 # it is one file with no imports, page, network or writes, each of which an agent would otherwise write one around
 # and learn of from a notification that never came (measured 3,829 on 2026-11-30).
-# 4010 since a script remembers: without state, its first look and telling before remembering, an agent writes one
-# that notifies at every run, or never again after a push that failed (measured 4,009 on 2026-11-30).
-body-budget: 4010
+# 4020 since a script remembers: without state, its first look and telling before remembering, an agent writes one
+# that notifies at every run, or never again after a push that failed (measured 4,013 with a run's call limit, on 2026-11-30).
+body-budget: 4020
 served-by: mcp-apps
 claims:
 # The trigger claim: a request of this kind loads the skill. No scenario cites it yet: the eval stack
@@ -136,7 +136,7 @@ A refusal throws `apps.NotificationError`, with an AskError's `errorCode`, `mess
 
 A published app can watch something and notify while nobody has it open: `"background": {"script": "background.js", "everyMinutes": 15}` in app.json, `script` a `.js` file by its path from the repository root (100 KB at most), `everyMinutes` a whole number, 5 to 1440. The served commit's script runs at that interval **as each person who turned the app's notifications on**, and for nobody else; so the page needs the button that turns them on, and an alert can be one interval late (what cannot wait is a watch).
 
-A script is one file run as the body of an async function (top-level `await` works): no `import`, no npm, no page, DOM or storage, and no network of its own. It has the global `apps` with the page's reads (`read`, `glob`, `info`, `search`, `query`, `blob`; one answer 4 MB at most), `apps.notify` and their errors. It changes nothing: no writes, whatever `writes` says. It has 30 seconds, and runs one at a time with everyone else's, so read little and end; `await` every call (one unfinished when the script ends is dropped), and a timer or worker left running is stopped as too long. A run that fails is tried again at its next time.
+A script is one file run as the body of an async function (top-level `await` works): no `import`, no npm, no page, DOM or storage, and no network of its own. It has the global `apps` with the page's reads (`read`, `glob`, `info`, `search`, `query`, `blob`; one answer 4 MB at most), `apps.notify` and their errors. It changes nothing: no writes, whatever `writes` says. It has 30 seconds and 200 calls, and runs one at a time with everyone else's, so read little and end; `await` every call (one unfinished when the script ends is dropped), and a timer or worker left running is stopped as too long. A run that fails is tried again at its next time.
 
 It remembers one JSON value per person (64 KB at most), theirs alone, kept only when the run ends without an error and forgotten with their last device: `await apps.state.get()` (null at first) and `await apps.state.set(value)`, refused as `apps.CallError`. Compare with it, so it tells a change and not every look; stay quiet on the first look; and `set` after `notify`, which fails when no device took it, so that the next run tries again:
 

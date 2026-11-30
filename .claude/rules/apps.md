@@ -323,8 +323,12 @@ manifest on every way in, its file at publish and at each run (`AppBackground.Re
 refuses a manifest naming it**, so after a rollback such an app serves nothing until the server moves forward.
 It runs only with `Background:Runner` (compose) **and** push keys; a page's notifications need the keys alone.
 
-- **`BackgroundPoller` works through due runs one at a time**, one for each app and person with its notifications
-  on (`NotificationDevices.PeopleAsync`). **When one is due is worked out, never kept**: each app and person has a
+- **`BackgroundPoller` works through due runs one at a time and households in turn** (`WaitingRuns`: the household
+  whose last run was longest ago, then its longest waiting), one for each app and person with its notifications on
+  (`NotificationDevices.PeopleAsync`). It looks for what has come due again before each run, so another
+  household's goes after at most one more. Each waits once, and is judged when it starts. **A run none of which ran
+  (`ScriptEnd.NeverRan`: the runner busy, away or unable to start it) stays waiting**, tried again at the next poll;
+  one that starts later than its whole interval is logged with the app's id alone. **When one is due is worked out, never kept**: each app and person has a
   fixed place in the interval (`NextAfter`), so runs are spread, still are after a restart, and missed times are
   not made up. Someone first seen is planned from the last poll (`_looked`), or a time of theirs just gone by would
   cost them an interval. A run that fails changes no time, and one household's or app's unreadable files stop
@@ -345,8 +349,9 @@ It runs only with `Background:Runner` (compose) **and** push keys; a page's noti
   meanwhile or not. A run opens its state **before** its person is judged; keep that order.
 - **`ScriptRunner`: the connection is the run.** Only the script, its time and its calls' answers are sent: no
   assertion, session, endpoint, address, or id of the person, household or app
-  (`NothingThatOpensAnything_OrSaysWhoseRunItIs_ReachesTheRunner`). It reads messages strictly and holds the time
-  itself too, on the machine's own clock. A call that fails here is refused `internal_error`, never left
+  (`NothingThatOpensAnything_OrSaysWhoseRunItIs_ReachesTheRunner`). It reads messages strictly, refuses
+  calls past `Background:MaxCalls`, and holds the time itself too (dialling 10 s; a run `Deadline` and 15 s more),
+  so a runner that stops answering costs its own run alone. A call that fails here is refused `internal_error`, never left
   unanswered; one still going as the script ends is cancelled. A run's error and console never reach a log.
 - **`apps` in a script is `ScriptLibrary`, its reads and their errors the page's own text** (`AppLibrary`; what a page
   has no form of throws `apps.CallError`), on one line

@@ -112,7 +112,8 @@ public abstract class AppsBackgroundDriver(AppsRunnerContainer container) : Apps
     }
 
     protected async Task<AppsServer> RunningAsync(
-        string? script, Func<AppsSettings, AppsSettings>? configure = null, IReadOnlyList<string>? writes = null)
+        string? script, Func<AppsSettings, AppsSettings>? configure = null, IReadOnlyList<string>? writes = null,
+        Action<IServiceCollection>? services = null)
     {
         var (server, _) = await PublishedAsync(
             s =>
@@ -124,7 +125,11 @@ public abstract class AppsBackgroundDriver(AppsRunnerContainer container) : Apps
                 };
                 return configure?.Invoke(running) ?? running;
             },
-            services: services => services.Replace(ServiceDescriptor.Singleton<TimeProvider>(Clock)));
+            services: registered =>
+            {
+                registered.Replace(ServiceDescriptor.Singleton<TimeProvider>(Clock));
+                services?.Invoke(registered);
+            });
         if (script is not null)
         {
             await WriteAsync(server, script, withManifest: true, writes);

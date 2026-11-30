@@ -196,6 +196,9 @@ public record AppBackgroundSettings
 
     public int MaxScriptBytes { get; init; } = 100_000;
 
+    // How many calls one run may make; past it each is refused.
+    public int MaxCalls { get; init; } = 200;
+
     // The most a script may remember for one person, in bytes of its JSON.
     public int MaxStateBytes { get; init; } = 64 * 1024;
 

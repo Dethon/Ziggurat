@@ -14,9 +14,9 @@ namespace McpServerApps.Background;
 // and what its calls are answered with.
 //
 // What comes back is a script's word, passed on by a launcher that shares its container: read strictly,
-// and bounded. This holds the time as well as the launcher does, on the machine's own clock, so a runner
+// and bounded, its calls by number too. This holds the time as well as the launcher does, so a runner
 // that stops answering ends the run here.
-public sealed class ScriptRunner(AppsSettings settings, ILogger<ScriptRunner> logger)
+public sealed class ScriptRunner(AppsSettings settings, TimeProvider clock, ILogger<ScriptRunner> logger)
 {
     // How long a connection, and all that is not the script's own time (its process starting and ending),
     // may take. The launcher gives a start five seconds.
@@ -32,15 +32,12 @@ public sealed class ScriptRunner(AppsSettings settings, ILogger<ScriptRunner> lo
     public async Task<ScriptEnd> RunAsync(string script, ScriptCalls calls, CancellationToken ct)
     {
         var logs = new List<ScriptLog>();
-        using var running = CancellationTokenSource.CreateLinkedTokenSource(ct);
         using var socket = new ClientWebSocket();
         try
         {
-            using (var connecting = CancellationTokenSource.CreateLinkedTokenSource(ct))
-            {
-                connecting.CancelAfter(_connecting);
-                await socket.ConnectAsync(new Uri(settings.Background.Runner), connecting.Token);
-            }
+            using var connecting = new CancellationTokenSource(_connecting, clock);
+            using var dialling = CancellationTokenSource.CreateLinkedTokenSource(ct, connecting.Token);
+            await socket.ConnectAsync(new Uri(settings.Background.Runner), dialling.Token);
         }
         catch (Exception ex) when (ex is WebSocketException or SocketException or HttpRequestException
                                    || (ex is OperationCanceledException && !ct.IsCancellationRequested))
@@ -49,7 +46,8 @@ public sealed class ScriptRunner(AppsSettings settings, ILogger<ScriptRunner> lo
             return new ScriptEnd(ScriptEnd.Unreachable, null, logs);
         }
 
-        running.CancelAfter(settings.Background.Deadline + _aside);
+        using var time = new CancellationTokenSource(settings.Background.Deadline + _aside, clock);
+        using var running = CancellationTokenSource.CreateLinkedTokenSource(ct, time.Token);
         using var sending = new SemaphoreSlim(1, 1);
         using var answering = new SemaphoreSlim(CallsAtOnce, CallsAtOnce);
         var answers = new List<Task>();
@@ -63,8 +61,14 @@ public sealed class ScriptRunner(AppsSettings settings, ILogger<ScriptRunner> lo
             {
                 switch (message)
                 {
-                    case ScriptMessage.Call call:
+                    case ScriptMessage.Call call when answers.Count < settings.Background.MaxCalls:
                         answers.Add(AnswerAsync(call));
+                        break;
+                    // Answered before the next message is read, so however many there are, one waits at a time.
+                    case ScriptMessage.Call { Id: var id }:
+                        await SendAsync(socket, sending, AnswerTo(id, new ScriptAnswer.Refused(ToolError.Result(
+                            ToolError.Codes.QuotaExceeded, $"A run makes at most {settings.Background.MaxCalls} calls.",
+                            "Read more at once, such as one query in place of many reads."))), running.Token);
                         break;
                     case ScriptMessage.Log { Entry: var entry } when logs.Count < MaxLogs:
                         logs.Add(entry);
@@ -99,18 +103,7 @@ public sealed class ScriptRunner(AppsSettings settings, ILogger<ScriptRunner> lo
                 await answering.WaitAsync(running.Token);
                 try
                 {
-                    var answer = new JsonObject { ["type"] = "answer", ["id"] = call.Id };
-                    switch (await AnswerOrRefuseAsync(call))
-                    {
-                        case ScriptAnswer.Value { Json: var value }:
-                            answer["value"] = value;
-                            break;
-                        case ScriptAnswer.Refused { Envelope: var envelope }:
-                            answer["error"] = envelope;
-                            break;
-                    }
-
-                    await SendAsync(socket, sending, answer, running.Token);
+                    await SendAsync(socket, sending, AnswerTo(call.Id, await AnswerOrRefuseAsync(call)), running.Token);
                 }
                 finally
                 {
@@ -138,6 +131,22 @@ public sealed class ScriptRunner(AppsSettings settings, ILogger<ScriptRunner> lo
                     ToolError.Result(ToolError.Codes.InternalError, "The call failed on the server.", "Try it again at the next run."));
             }
         }
+    }
+
+    private static JsonObject AnswerTo(long id, ScriptAnswer answer)
+    {
+        var message = new JsonObject { ["type"] = "answer", ["id"] = id };
+        switch (answer)
+        {
+            case ScriptAnswer.Value { Json: var value }:
+                message["value"] = value;
+                break;
+            case ScriptAnswer.Refused { Envelope: var envelope }:
+                message["error"] = envelope;
+                break;
+        }
+
+        return message;
     }
 
     private static async Task SendAsync(ClientWebSocket socket, SemaphoreSlim sending, JsonObject message, CancellationToken ct)

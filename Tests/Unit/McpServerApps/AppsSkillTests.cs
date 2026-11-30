@@ -411,6 +411,7 @@ public class AppsSkillTests
         section.ShouldContain($"{limits.Deadline.TotalSeconds:0} seconds");
         section.ShouldContain($"{limits.MaxScriptBytes / 1000} KB");
         section.ShouldContain($"{limits.MaxStateBytes / 1024} KB");
+        section.ShouldContain($"{limits.MaxCalls} calls");
         section.ShouldContain($"{limits.MaxAnswerBytes / 1024 / 1024} MB");
         MembersIn(section).Except(ScriptLibrary.Members).ShouldBeEmpty();
         ScriptLibrary.Members.Where(member => !Regex.IsMatch(_body, $@"\b{member}\b")).ShouldBeEmpty();

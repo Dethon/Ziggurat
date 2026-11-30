@@ -31,6 +31,14 @@ public sealed class RecordingRunner : IAsyncDisposable
     // an IOException from it ends the connection there.
     public Func<string, Task>? FromRunner { get; set; }
 
+    // Held at the door for as long as this takes, as a runner that takes a connection and never answers does.
+    public Func<Task>? Dialled { get; set; }
+
+    // The most runs there were at once.
+    public int MostAtOnce { get; private set; }
+
+    private int _now;
+
     // Turned away at the door, as a runner that is down or starting is.
     public volatile bool Down;
 
@@ -57,6 +65,7 @@ public sealed class RecordingRunner : IAsyncDisposable
             return;
         }
 
+        await (Dialled?.Invoke().WaitAsync(context.RequestAborted) ?? Task.CompletedTask);
         Interlocked.Increment(ref _runs);
         _toRunner.Enqueue($"{context.Request.Path}{context.Request.QueryString}");
         foreach (var header in context.Request.Headers)
@@ -68,9 +77,17 @@ public sealed class RecordingRunner : IAsyncDisposable
         using var real = new ClientWebSocket();
         var ct = context.RequestAborted;
         await real.ConnectAsync(runner, ct);
-        await Task.WhenAny(PumpAsync(asked, real, Keep, ct), PumpAsync(real, asked, said => FromRunner?.Invoke(said) ?? Task.CompletedTask, ct));
+        MostAtOnce = Math.Max(MostAtOnce, Interlocked.Increment(ref _now));
+        var ended = await Task.WhenAny(
+            PumpAsync(asked, real, Keep, ct), PumpAsync(real, asked, said => FromRunner?.Invoke(said) ?? Task.CompletedTask, ct));
+        Interlocked.Decrement(ref _now);
         real.Abort();
-        asked.Abort();
+        // Only where it was cut: after a close that was passed on, an abort can take what was sent before it,
+        // the end of the run among it, back from a reader that has not got to it yet.
+        if (!await ended)
+        {
+            asked.Abort();
+        }
     }
 
     private Task Keep(string sent)
@@ -79,7 +96,8 @@ public sealed class RecordingRunner : IAsyncDisposable
         return Task.CompletedTask;
     }
 
-    private static async Task PumpAsync(WebSocket from, WebSocket to, Func<string, Task> passing, CancellationToken ct)
+    // Whether it ended with a close, passed on.
+    private static async Task<bool> PumpAsync(WebSocket from, WebSocket to, Func<string, Task> passing, CancellationToken ct)
     {
         var buffer = new byte[64 * 1024];
         using var message = new MemoryStream();
@@ -91,7 +109,7 @@ public sealed class RecordingRunner : IAsyncDisposable
                 if (read.MessageType == WebSocketMessageType.Close)
                 {
                     await to.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, null, ct);
-                    return;
+                    return true;
                 }
 
                 message.Write(buffer, 0, read.Count);
@@ -106,6 +124,7 @@ public sealed class RecordingRunner : IAsyncDisposable
         catch (Exception ex) when (ex is WebSocketException or IOException or OperationCanceledException or ObjectDisposedException)
         {
             // Either side gone ends the run, as it would with nothing between them.
+            return false;
         }
     }
 
