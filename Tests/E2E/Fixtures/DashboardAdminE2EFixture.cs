@@ -141,7 +141,7 @@ public partial class DashboardAdminE2EFixture : E2EFixtureBase
         _caddy = TestContainers.Container("caddy:2-alpine")
             .WithNetwork(_network)
             .WithPortBinding(_caddyPort, 80)
-            .WithResourceMapping(Encoding.UTF8.GetBytes(caddyfile), "/etc/caddy/Caddyfile")
+            .WithResourceMapping(Encoding.UTF8.GetBytes(caddyfile), FilePath.Of("/etc/caddy/Caddyfile"))
             // Everything is behind the operator's check, which answers a script signed out with 401.
             .WithWaitStrategy(Wait.ForUnixContainer()
                 .UntilHttpRequestIsSucceeded(r => r.ForPort(80).ForPath("/").ForStatusCode(System.Net.HttpStatusCode.Unauthorized)))

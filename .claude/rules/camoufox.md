@@ -19,6 +19,9 @@ The `camoufox` service is an anti-detect Firefox for scraping, reached at `ws://
 **Bumping `Microsoft.Playwright` is a two-sided change.** The connect handshake demands an exact client/server minor match — a mismatch fails hard with HTTP 428 `Playwright version mismatch`. `DockerCompose/camoufox/Dockerfile` moves in lockstep with the .NET projects' version: both the `mcr.microsoft.com/playwright:vX.Y.Z-noble` base and `playwright-core@X.Y.Z`. Camoufox's bundled Firefox carries an older juggler protocol, so a newer playwright-core can send fields it rejects:
 - `patch-viewport.js` strips the `screenSize`/`isMobile` fields 1.61 added (upstream [camoufox#653](https://github.com/daijro/camoufox/issues/653); their Python library pins `playwright<1.61`).
 - `patch-interception.js` strips the `bypassServiceWorker` 1.64 added to `Network.setRequestInterception`, without which every route and every context restored from storage state failed.
+- `patch-downloads.js` strips the `legacyInterceptor` 1.65 added to `Browser.setDownloadOptions`, without which every new context failed.
+
+A newer injected script can also reach a browser bug: `patch-labelledby.js` keeps 1.65 from reading `ariaLabelledByElements`, which crashes the page once two script worlds have read it on one element (`CamoufoxLabelledByCrashTests`). Our own scripts must not read it either.
 
 Every `patch-*.js` script is anchor-checked and **exits 1 when its anchor disappears**, so a bump fails the image build loudly instead of shipping a broken browser. Rebuild the image and run `Tests/Integration/Clients/` after any bump. `CamoufoxPlaywrightVersionTests` pins the two sides' minors to each other.
 
