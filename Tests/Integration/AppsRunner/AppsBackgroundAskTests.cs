@@ -15,7 +15,7 @@ namespace Tests.Integration.AppsRunner;
 // A background script asks its building agent as its page would, and uses the answer. The agent is played
 // over the wire by its own channel connection; what it may not do in such a turn is its own side's
 // (AppTurnAgentTests, McpFileSystemBackendChangesNothingTests).
-[Collection(AppsRunnerCollection.Name)]
+[Collection(AppsRunnerLanes.Scripts)]
 public class AppsBackgroundAskTests(AppsRunnerContainer container) : AppsBackgroundDriver(container)
 {
     private const string Instructions = "Say whether the freezer is worth telling.";

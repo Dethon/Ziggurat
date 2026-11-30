@@ -14,7 +14,7 @@ namespace Tests.Integration.AppsRunner;
 
 // A background script that fails is in the app's errors, for the agent to fix: the author's own run with
 // its words, at the lines of the file they wrote; another member's as no more than their page's error says.
-[Collection(AppsRunnerCollection.Name)]
+[Collection(AppsRunnerLanes.Scripts)]
 public class AppsBackgroundErrorsTests(AppsRunnerContainer container) : AppsBackgroundDriver(container)
 {
     private readonly RecordingMetricsPublisher _metrics = new();

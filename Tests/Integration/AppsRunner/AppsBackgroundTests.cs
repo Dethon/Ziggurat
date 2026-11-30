@@ -22,7 +22,7 @@ namespace Tests.Integration.AppsRunner;
 // Against the agent's real route over Sugary, whose log is each person's own, so who a script reads as
 // shows. The clock is the test's, shared by the apps server and the agent; a relay in front of the runner
 // keeps what is sent to it.
-[Collection(AppsRunnerCollection.Name)]
+[Collection(AppsRunnerLanes.Scripts)]
 public class AppsBackgroundTests(AppsRunnerContainer container) : AppsBackgroundDriver(container)
 {
     [Fact]

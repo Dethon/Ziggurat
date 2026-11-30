@@ -6,7 +6,7 @@ namespace Tests.Integration.AppsRunner;
 
 // How a run that does not end by itself is ended, and that its process goes with it: the runner takes one
 // script at a time, so one left behind would be in the next one's way.
-[Collection(AppsRunnerCollection.Name)]
+[Collection(AppsRunnerLanes.Protocol)]
 public class AppsRunnerEndingTests(AppsRunnerContainer runner)
 {
     private static readonly TimeSpan _deadline = TimeSpan.FromSeconds(1);

@@ -13,7 +13,7 @@ namespace Tests.Integration.AppsRunner;
 
 // Many people's background scripts over one runner: spread over their intervals, one at a time, households
 // in turn, each at most once waiting, and nothing that is slow, stuck or down holding the rest up for good.
-[Collection(AppsRunnerCollection.Name)]
+[Collection(AppsRunnerLanes.Checks)]
 public class AppsBackgroundTurnsTests(AppsRunnerContainer container) : AppsBackgroundDriver(container)
 {
     [Fact]

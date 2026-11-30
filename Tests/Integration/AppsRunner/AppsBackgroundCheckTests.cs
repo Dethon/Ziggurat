@@ -13,7 +13,7 @@ namespace Tests.Integration.AppsRunner;
 // A check runs the working tree's background script twice, in the runner that will run it and as the
 // check's person on its call token: from nothing, then from what that run saved. It shows what a real run
 // would do, and leaves nothing of it. In real Chromium beside it, as every check is.
-[Collection(AppsRunnerCollection.Name)]
+[Collection(AppsRunnerLanes.Checks)]
 public class AppsBackgroundCheckTests(AppsRunnerContainer container) : AppsBackgroundDriver(container)
 {
     private const string FirstOf = "empty state";

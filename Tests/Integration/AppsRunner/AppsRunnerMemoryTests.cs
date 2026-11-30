@@ -11,7 +11,7 @@ namespace Tests.Integration.AppsRunner;
 // ticket 01 of .scratch/app-notifications records the thousands behind it, to be run again on any change
 // to it or to Deno. One script runs at a time because the kernel, with four at once, now and then ended an
 // ordinary one too.
-[Collection(AppsRunnerCollection.Name)]
+[Collection(AppsRunnerLanes.Memory)]
 public class AppsRunnerMemoryTests(AppsRunnerContainer runner, ITestOutputHelper output)
 {
 
@@ -90,8 +90,10 @@ public class AppsRunnerMemoryTests(AppsRunnerContainer runner, ITestOutputHelper
         string kind, string hog, int rounds, int atLeast, bool byTheKernel)
     {
         var launcher = await runner.LauncherAsync();
-        foreach (var round in Enumerable.Range(1, rounds))
+        var exhausted = 0;
+        for (var round = 1; exhausted < rounds; round++)
         {
+            round.ShouldBeLessThanOrEqualTo(rounds * 2, $"only {exhausted} of {rounds} took the memory in their time");
             var killedBefore = await runner.KilledForMemoryAsync();
             var (hogsEnd, hogsRun) = await ScriptRun.ToItsEndAsync(runner.Address, hog, TimeSpan.FromSeconds(25));
             var (end, run) = await ScriptRun.ToItsEndAsync(runner.Address, Ordinary);
@@ -99,11 +101,20 @@ public class AppsRunnerMemoryTests(AppsRunnerContainer runner, ITestOutputHelper
 
             var held = Held(hogsRun);
             output.WriteLine($"{kind} round {round}: held {held}, ended {hogsEnd["outcome"]}, kernel kills {killed}");
+            end["outcome"]!.GetValue<string>().ShouldBe("done", $"the script straight after, round {round}");
+            run.Logs.ShouldBe([$"sum {20 * 1024 * 1024 * 3 + 4}"]);
+            // Stopped for its time first, as one is on a machine whose every core is busy, it took no memory to
+            // speak of: its round shows nothing of the gate, so it is no round of it, and is held to all but that.
+            if (hogsEnd["outcome"]!.GetValue<string>() == "deadline")
+            {
+                killed.ShouldBe(0, $"nothing was ended for memory, round {round}");
+                continue;
+            }
+
             hogsEnd["outcome"]!.GetValue<string>().ShouldBe("memory", $"round {round}");
             held.ShouldBeGreaterThanOrEqualTo(atLeast, "the memory was really taken");
             killed.ShouldBe(byTheKernel ? 1 : 0, "the kernel ends what the heap limit does not cover, and only that");
-            end["outcome"]!.GetValue<string>().ShouldBe("done", $"the script straight after, round {round}");
-            run.Logs.ShouldBe([$"sum {20 * 1024 * 1024 * 3 + 4}"]);
+            exhausted++;
         }
 
         (await runner.LauncherAsync()).ShouldBe(launcher, "the same launcher ran every script");

@@ -8,19 +8,39 @@ using Tests.Unit.Deployment;
 
 namespace Tests.Integration.AppsRunner;
 
-[CollectionDefinition(Name)]
-public class AppsRunnerCollection : ICollectionFixture<AppsRunnerContainer>
+// A runner takes one script at a time, so the tests sharing one wait for each other: four lanes with a
+// runner each, the memory gate's apart from the rest since it fills its container. Every name holds
+// "AppsRunner", which HeavyFirstCollectionOrderer starts early.
+public static class AppsRunnerLanes
 {
-    public const string Name = "AppsRunner";
+    public const string Protocol = "AppsRunner protocol";
+    public const string Memory = "AppsRunner memory";
+    public const string Scripts = "AppsRunner scripts";
+    public const string Checks = "AppsRunner checks";
 }
+
+[CollectionDefinition(AppsRunnerLanes.Protocol)]
+public class AppsRunnerProtocolLane : ICollectionFixture<AppsRunnerContainer>;
+
+[CollectionDefinition(AppsRunnerLanes.Memory)]
+public class AppsRunnerMemoryLane : ICollectionFixture<AppsRunnerContainer>;
+
+[CollectionDefinition(AppsRunnerLanes.Scripts)]
+public class AppsRunnerScriptsLane : ICollectionFixture<AppsRunnerContainer>;
+
+[CollectionDefinition(AppsRunnerLanes.Checks)]
+public class AppsRunnerChecksLane : ICollectionFixture<AppsRunnerContainer>;
 
 // The apps runner's real image, built from its own directory and started under the limits and the
 // hardening compose ships it with, read off the compose file: a test against a looser container would
-// prove nothing about the deployed one. One container for every test of the collection.
+// prove nothing about the deployed one. One container for every test of a lane.
 public sealed class AppsRunnerContainer : IAsyncLifetime
 {
     private const string Image = "apps-runner-tests:latest";
     private const int Port = 8080;
+
+    // Once, whichever lane is first.
+    private static readonly Lazy<Task> _built = new(BuildAsync);
 
     private IContainer? _container;
 
@@ -30,7 +50,7 @@ public sealed class AppsRunnerContainer : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
-        await BuildAsync();
+        await _built.Value;
         var shipped = DeploymentFiles.Compose().Service("apps-runner");
         _container = TestContainers.Container(Image, "apps-runner")
             .WithPortBinding(Port, true)

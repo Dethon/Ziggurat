@@ -13,7 +13,7 @@ namespace Tests.Integration.AppsRunner;
 
 // What a background script remembers between runs: one value for each person and app, kept only when a run
 // ends normally, and gone with that person's last device whatever took it.
-[Collection(AppsRunnerCollection.Name)]
+[Collection(AppsRunnerLanes.Checks)]
 public class AppsBackgroundStateTests(AppsRunnerContainer container) : AppsBackgroundDriver(container)
 {
     // Tells its viewer what it remembered, then remembers something else.

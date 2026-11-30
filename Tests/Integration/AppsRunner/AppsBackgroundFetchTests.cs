@@ -19,7 +19,7 @@ namespace Tests.Integration.AppsRunner;
 // What a background script fetches of the public web: the origins its app was granted, read as text, each
 // address judged on every hop. The names and addresses are arranged (ArrangedNetwork), and every dial that
 // gets that far reaches a real https server here (ArrangedSite).
-[Collection(AppsRunnerCollection.Name)]
+[Collection(AppsRunnerLanes.Scripts)]
 public class AppsBackgroundFetchTests(AppsRunnerContainer container) : AppsBackgroundDriver(container)
 {
     private const string Shop = "https://shop.example.org";

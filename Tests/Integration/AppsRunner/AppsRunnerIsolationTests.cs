@@ -6,7 +6,7 @@ namespace Tests.Integration.AppsRunner;
 // What a script can reach: nothing but the calls it makes. Each way out is tried from the script itself and
 // from where its permissions might differ (a worker, a module of its own making), against files that are
 // there, since a file that is absent is refused for the wrong reason.
-[Collection(AppsRunnerCollection.Name)]
+[Collection(AppsRunnerLanes.Protocol)]
 public class AppsRunnerIsolationTests(AppsRunnerContainer runner)
 {
     // Says how each attempt came out: its error's name, or that it went through.

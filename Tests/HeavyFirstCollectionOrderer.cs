@@ -31,8 +31,8 @@ public class HeavyFirstCollectionOrderer : ITestCollectionOrderer
         // The sandbox image's fifty-two cases behind one container: unnamed, it was offered its thread
         // anywhere from 5 s to 65 s in, and the late runs ended on it.
         "SandboxE2E",
-        // The apps runner's one container, its memory gate and the deadlines it waits out: about half a
-        // minute in one chain, since it runs one script at a time.
+        // The apps runner's four lanes (AppsRunnerLanes), each a chain over a container of its own, since a
+        // runner takes one script at a time: its memory gate, the deadlines it waits out, a Chromium a check.
         "AppsRunner",
         // Longer chains before shorter ones: there are more of these than threads, and a chain of
         // half a minute offered its thread late is what the run then ends on (EvalWebTests started

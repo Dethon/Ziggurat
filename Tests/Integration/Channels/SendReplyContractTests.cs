@@ -31,10 +31,10 @@ public class SendReplyContractTests
 
     [Theory]
     [MemberData(nameof(Servers))]
-    public void ChannelServerRegistration_DeclaresTheTurnKeyOnSendReply(
+    public async Task ChannelServerRegistration_DeclaresTheTurnKeyOnSendReply(
         string channelId, Action<IServiceCollection> configureChannel)
     {
-        var parameters = SendReplyParametersOf(configureChannel);
+        var parameters = await SendReplyParametersOfAsync(configureChannel);
 
         parameters.ShouldContain(
             TurnKeyParameter, $"{channelId} must accept the turn key its replies are answering under");
@@ -46,10 +46,10 @@ public class SendReplyContractTests
     // make every one of them a breaking change for a channel server deployed a version behind.
     [Theory]
     [MemberData(nameof(Servers))]
-    public void ChannelServerRegistration_LeavesTheTwoNewParametersOptional(
+    public async Task ChannelServerRegistration_LeavesTheTwoNewParametersOptional(
         string channelId, Action<IServiceCollection> configureChannel)
     {
-        var schema = SendReplySchemaOf(configureChannel);
+        var schema = await SendReplySchemaOfAsync(configureChannel);
 
         var required = schema.TryGetProperty("required", out var value)
             ? value.EnumerateArray().Select(item => item.GetString()).ToList()
@@ -60,19 +60,19 @@ public class SendReplyContractTests
             AgentInitiatedParameter, $"{channelId} must not require the agent-initiated flag");
     }
 
-    private static IReadOnlyList<string> SendReplyParametersOf(Action<IServiceCollection> configure) =>
-        SendReplySchemaOf(configure)
+    private static async Task<IReadOnlyList<string>> SendReplyParametersOfAsync(Action<IServiceCollection> configure) =>
+        (await SendReplySchemaOfAsync(configure))
             .GetProperty("properties")
             .EnumerateObject()
             .Select(property => property.Name)
             .ToList();
 
-    private static JsonElement SendReplySchemaOf(Action<IServiceCollection> configure)
+    private static async Task<JsonElement> SendReplySchemaOfAsync(Action<IServiceCollection> configure)
     {
         var services = new ServiceCollection();
         configure(services);
 
-        using var provider = services.BuildServiceProvider();
+        await using var provider = services.BuildServiceProvider();
         return provider.GetServices<McpServerTool>()
             .Single(tool => tool.ProtocolTool.Name == ChannelProtocol.SendReplyTool)
             .ProtocolTool.InputSchema;

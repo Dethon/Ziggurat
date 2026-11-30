@@ -5,7 +5,7 @@ namespace Tests.Integration.AppsRunner;
 
 // The runner's connection, against its real image: what a script may do, what ends it, and that nothing
 // one does reaches another.
-[Collection(AppsRunnerCollection.Name)]
+[Collection(AppsRunnerLanes.Protocol)]
 public class AppsRunnerTests(AppsRunnerContainer runner)
 {
     [Fact]
