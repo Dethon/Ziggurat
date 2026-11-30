@@ -28,7 +28,7 @@ public class AgentApiTests
     private const string Secret = "s3cret";
     private const string Home = "home";
     private const string UnsetAssertion = "(signed for the user)";
-    private static readonly Account Alice = new(Home, "alice");
+    private static readonly Account _alice = new(Home, "alice");
 
     private static readonly CustomAgentRegistration _registration = new()
     {
@@ -80,7 +80,7 @@ public class AgentApiTests
     public async Task Get_WithTheSecret_ListsTheForwardedPersonsCatalogue()
     {
         var provider = new Mock<IAgentDefinitionProvider>(MockBehavior.Strict);
-        provider.Setup(p => p.GetAllAsync(Alice.TenantId, Alice, It.IsAny<CancellationToken>())).ReturnsAsync([_registered]);
+        provider.Setup(p => p.GetAllAsync(_alice.TenantId, _alice, It.IsAny<CancellationToken>())).ReturnsAsync([_registered]);
         await using var app = await StartAsync(provider.Object, Secret);
         using var client = app.GetTestClient();
 
@@ -95,7 +95,7 @@ public class AgentApiTests
     public async Task Post_WithTheSecret_RegistersTheAgentForTheForwardedPerson()
     {
         var provider = new Mock<IAgentDefinitionProvider>(MockBehavior.Strict);
-        provider.Setup(p => p.RegisterCustomAgentAsync(Alice, It.IsAny<CustomAgentRegistration>(), It.IsAny<CancellationToken>()))
+        provider.Setup(p => p.RegisterCustomAgentAsync(_alice, It.IsAny<CustomAgentRegistration>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(_registered);
         await using var app = await StartAsync(provider.Object, Secret);
         using var client = app.GetTestClient();
@@ -106,14 +106,14 @@ public class AgentApiTests
         (await response.Content.ReadFromJsonAsync<AgentCatalogEntry>())
             .ShouldBe(new AgentCatalogEntry("custom-1", "Helper", "Helps"));
         provider.Verify(p => p.RegisterCustomAgentAsync(
-            Alice, It.Is<CustomAgentRegistration>(r => r.Name == "Helper"), It.IsAny<CancellationToken>()), Times.Once);
+            _alice, It.Is<CustomAgentRegistration>(r => r.Name == "Helper"), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
     public async Task Delete_WithTheSecret_UnregistersTheForwardedPersonsAgent()
     {
         var provider = new Mock<IAgentDefinitionProvider>(MockBehavior.Strict);
-        provider.Setup(p => p.UnregisterCustomAgentAsync(Alice, "custom-1", It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        provider.Setup(p => p.UnregisterCustomAgentAsync(_alice, "custom-1", It.IsAny<CancellationToken>())).ReturnsAsync(true);
         await using var app = await StartAsync(provider.Object, Secret);
         using var client = app.GetTestClient();
 
@@ -121,7 +121,7 @@ public class AgentApiTests
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         (await response.Content.ReadFromJsonAsync<bool>()).ShouldBeTrue();
-        provider.Verify(p => p.UnregisterCustomAgentAsync(Alice, "custom-1", It.IsAny<CancellationToken>()), Times.Once);
+        provider.Verify(p => p.UnregisterCustomAgentAsync(_alice, "custom-1", It.IsAny<CancellationToken>()), Times.Once);
     }
 
     // Through the real catalogue: what alice registers, bob neither lists nor takes back, and alice
@@ -152,9 +152,9 @@ public class AgentApiTests
             new TheoryData<string, string, string?>(), (data, verb) =>
             {
                 data.Add(verb, "none", null);
-                data.Add(verb, "forged", TestAssertions.Forged(Alice, AppChannels.SexyTime));
-                data.Add(verb, "for the chat hub", TestAssertions.Of(Alice, ChannelIds.SignalR));
-                data.Add(verb, "the guest", TestAssertions.OfGuest(Alice.TenantId, AppChannels.SexyTime));
+                data.Add(verb, "forged", TestAssertions.Forged(_alice, AppChannels.SexyTime));
+                data.Add(verb, "for the chat hub", TestAssertions.Of(_alice, ChannelIds.SignalR));
+                data.Add(verb, "the guest", TestAssertions.OfGuest(_alice.TenantId, AppChannels.SexyTime));
                 return data;
             });
 
@@ -178,12 +178,12 @@ public class AgentApiTests
     public async Task AnAssertionNamingAlice_UnderAHeaderNamingMallory_ListsAlicesCatalogue()
     {
         var provider = new Mock<IAgentDefinitionProvider>(MockBehavior.Strict);
-        provider.Setup(p => p.GetAllAsync(Alice.TenantId, Alice, It.IsAny<CancellationToken>())).ReturnsAsync([_registered]);
+        provider.Setup(p => p.GetAllAsync(_alice.TenantId, _alice, It.IsAny<CancellationToken>())).ReturnsAsync([_registered]);
         await using var app = await StartAsync(provider.Object, Secret);
         using var client = app.GetTestClient();
 
         using var response = await client.SendAsync(Request(
-            "GET", "Bearer " + Secret, user: "mallory", assertion: TestAssertions.Of(Alice, AppChannels.SexyTime)));
+            "GET", "Bearer " + Secret, user: "mallory", assertion: TestAssertions.Of(_alice, AppChannels.SexyTime)));
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         (await response.Content.ReadFromJsonAsync<AgentCatalogEntry[]>())

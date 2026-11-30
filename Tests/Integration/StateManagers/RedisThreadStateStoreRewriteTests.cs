@@ -21,7 +21,7 @@ namespace Tests.Integration.StateManagers;
 [Trait("Category", "Integration")]
 public class RedisThreadStateStoreRewriteTests(TopicSearchFixture redis) : IClassFixture<TopicSearchFixture>
 {
-    private static readonly TopicViewer Anyone = new("anyone", "home");
+    private static readonly TopicViewer _anyone = new("anyone", "home");
 
     private readonly string _agentId = $"agent-rewrite-{Guid.NewGuid():N}";
     private readonly long _chatId = Random.Shared.NextInt64(1_000_000, 9_000_000);
@@ -58,12 +58,12 @@ public class RedisThreadStateStoreRewriteTests(TopicSearchFixture redis) : IClas
     {
         var store = await SeededAsync(("u1", "user", "plant the damsons"), ("a1", "assistant", "done"),
             ("u2", "user", "and the quinces"), ("a2", "assistant", "planted"));
-        (await store.SearchTopicsAsync(_agentId, "default", Anyone, "quinces", null, 10)).Topics.ShouldNotBeEmpty();
+        (await store.SearchTopicsAsync(_agentId, "default", _anyone, "quinces", null, 10)).Topics.ShouldNotBeEmpty();
 
         await store.RewriteAsync(Key, new CutFrom("u2", "a2"));
 
-        (await store.SearchTopicsAsync(_agentId, "default", Anyone, "quinces", null, 10)).Topics.ShouldBeEmpty();
-        (await store.SearchTopicsAsync(_agentId, "default", Anyone, "damsons", null, 10)).Topics.ShouldNotBeEmpty();
+        (await store.SearchTopicsAsync(_agentId, "default", _anyone, "quinces", null, 10)).Topics.ShouldBeEmpty();
+        (await store.SearchTopicsAsync(_agentId, "default", _anyone, "damsons", null, 10)).Topics.ShouldNotBeEmpty();
     }
 
     [Fact]

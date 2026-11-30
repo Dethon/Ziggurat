@@ -59,7 +59,7 @@ public static class GlucoseStatistics
             return new GlucoseFigures(inPeriod.Count, coverage, null, null, null, null, null, null, null, null, null, null);
         }
 
-        double Share(Func<double, bool> holds) => weighed.Where(w => holds(w.Value)).Sum(w => w.Minutes) / covered;
+        double share(Func<double, bool> holds) => weighed.Where(w => holds(w.Value)).Sum(w => w.Minutes) / covered;
 
         var mean = weighed.Sum(w => w.Value * w.Minutes) / covered;
         var sd = Math.Sqrt(weighed.Sum(w => w.Minutes * (w.Value - mean) * (w.Value - mean)) / covered);
@@ -69,11 +69,11 @@ public static class GlucoseStatistics
             mean,
             Gmi(mean),
             sd / mean,
-            Share(v => v < VeryLowBelow),
-            Share(v => v < LowBelow),
-            Share(v => v >= targetLow && v <= targetHigh),
-            Share(v => v > HighAbove),
-            Share(v => v > VeryHighAbove),
+            share(v => v < VeryLowBelow),
+            share(v => v < LowBelow),
+            share(v => v >= targetLow && v <= targetHigh),
+            share(v => v > HighAbove),
+            share(v => v > VeryHighAbove),
             Extreme(inPeriod.MinBy(r => r.MgPerDl)),
             Extreme(inPeriod.MaxBy(r => r.MgPerDl)));
     }

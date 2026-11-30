@@ -36,7 +36,10 @@ decides), and **what to do instead** (the hint).
   `ToolResponse.Create(Exception)` for tool servers and `CallToolErrorFilter`'s default for the four
   channel servers, which passed no error result and used to hand back a bare exception message. The
   distinctions are the ones a caller acts on differently — 401 is `authentication`, 403 is
-  `permission_denied`, 429 is `rate_limited`, 5xx and a dead socket are `transient_dependency`.
+  `permission_denied`, 429 is `rate_limited`, 5xx and a dead socket are `transient_dependency`. A byte stream's refusal is thrown as
+  `FileSystemOperationException` carrying its envelope: `CodeFor` reads its code (never the
+  `IOException` it derives from), and the fs_* registrar (`FileSystemServerTools`) answers it as the
+  envelope it carries, as an `FsResult`'s error, so a missing file read as bytes is `not_found` on every server.
 - **"Not available" is four answers, and `CapabilityState` makes the code say which.** `Absent`
   (nothing of that name — `not_found`), `Unavailable` (it exists and is not answering —
   `transient_dependency`, the only retryable one), `Unassigned` (it exists and this caller was not

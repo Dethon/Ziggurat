@@ -77,8 +77,8 @@ public record AgentSettings
     public ExecScreenSettings ExecScreen { get; init; } = new();
     public VfsBridgeSettings VfsBridge { get; init; } = new();
 
-    // How long a built app's read registry is kept with nobody reading through it.
-    public AppReadSettings AppReads { get; init; } = new();
+    // How long a built app's viewer registry is kept with nobody calling through it.
+    public AppCallSettings AppCalls { get; init; } = new();
 
     // Where a household server's back-calls reach beside the agent: the shared Lemonade.
     public required BackCallSettings BackCalls { get; init; }

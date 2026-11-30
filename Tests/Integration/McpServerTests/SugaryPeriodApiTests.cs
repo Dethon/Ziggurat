@@ -27,10 +27,10 @@ public class SugaryPeriodApiTests
 
     // Days relative to today in the home's zone, for the rule about the future.
     private static string FromToday(int days) =>
-        DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, Madrid).DateTime).AddDays(days)
+        DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, _madrid).DateTime).AddDays(days)
             .ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
-    private static readonly TimeZoneInfo Madrid = TimeZoneInfo.FindSystemTimeZoneById("Europe/Madrid");
+    private static readonly TimeZoneInfo _madrid = TimeZoneInfo.FindSystemTimeZoneById("Europe/Madrid");
 
     private static async Task<JsonNode> ReadAsync(HttpResponseMessage response) =>
         (await response.Content.ReadFromJsonAsync<JsonNode>(_json))!;

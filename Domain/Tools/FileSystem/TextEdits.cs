@@ -1,11 +1,12 @@
 using Domain.DTOs;
 using Domain.DTOs.FileSystem;
+using Domain.Tools.Text;
 
 namespace Domain.Tools.FileSystem;
 
 // Applying a list of text edits to a rendered file, for the virtual mounts whose "file" is a
-// record rendered on read. The watch mount runs the whole loop through `Apply`; the schedule and
-// the print queue keep their own loops and share only `ReplaceFirstOrAll`, which each had copied.
+// record rendered on read (TextEditMatching.First). The watch and schedule mounts run the whole loop
+// through `Apply`; the print queue keeps its own and shares only `ReplaceFirstOrAll`.
 // One edit replaces its first occurrence, or every one when it says so, and reports how many it
 // touched — an edit whose text is not there is the caller's error, said by name.
 public static class TextEdits
@@ -33,6 +34,28 @@ public static class TextEdits
         }
 
         return new FsResult<Applied>.Ok(new Applied(text, details));
+    }
+
+    // The edits laid over a text as a mount that edits by `matching` lays them, for a judge that is not that mount
+    // (a mocked call): how many each replaced, or why the mount would refuse them — the disk's edit refuses none at
+    // all, a rendered record's takes it as the nothing it changes.
+    public static FsResult<IReadOnlyList<FsEditDetail>> Judge(TextEditMatching matching, string text, IReadOnlyList<TextEdit> edits)
+    {
+        if (matching == TextEditMatching.First)
+        {
+            return Apply(text, edits).TryGetValue(out var applied, out var refused)
+                ? new FsResult<IReadOnlyList<FsEditDetail>>.Ok(applied.Details)
+                : new FsResult<IReadOnlyList<FsEditDetail>>.Err(refused);
+        }
+
+        if (edits.Count == 0)
+        {
+            return FsError.Invalid<IReadOnlyList<FsEditDetail>>(TextEditTool.NoEditsMessage);
+        }
+
+        return TextEditTool.Apply(text, edits).TryGetValue(out var edited, out var unmatched)
+            ? new FsResult<IReadOnlyList<FsEditDetail>>.Ok(edited.Edits)
+            : new FsResult<IReadOnlyList<FsEditDetail>>.Err(unmatched);
     }
 
     private static int Count(string text, string value) =>

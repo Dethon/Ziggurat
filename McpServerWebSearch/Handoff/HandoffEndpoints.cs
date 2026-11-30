@@ -355,19 +355,19 @@ public static class HandoffInputMessage
         {
             using var document = JsonDocument.Parse(json);
             var root = document.RootElement;
-            double Number(string name) => root.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : 0;
-            string? Text(string name) => root.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+            double number(string name) => root.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : 0;
+            string? text(string name) => root.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
 
-            return Text("type") switch
+            return text("type") switch
             {
-                "mousemove" => new HandoffInput.MouseMove(Number("x"), Number("y")),
-                "mousedown" => new HandoffInput.MouseDown(Number("x"), Number("y"), Text("button") ?? "left"),
-                "mouseup" => new HandoffInput.MouseUp(Number("x"), Number("y"), Text("button") ?? "left"),
-                "wheel" => new HandoffInput.Wheel(Number("dx"), Number("dy")),
-                "keydown" when Text("key") is { Length: > 0 } key => new HandoffInput.KeyDown(key),
-                "keyup" when Text("key") is { Length: > 0 } key => new HandoffInput.KeyUp(key),
-                "text" when Text("value") is { } value => new HandoffInput.Text(value),
-                "resize" => new HandoffInput.Resize((int)Number("width"), (int)Number("height")),
+                "mousemove" => new HandoffInput.MouseMove(number("x"), number("y")),
+                "mousedown" => new HandoffInput.MouseDown(number("x"), number("y"), text("button") ?? "left"),
+                "mouseup" => new HandoffInput.MouseUp(number("x"), number("y"), text("button") ?? "left"),
+                "wheel" => new HandoffInput.Wheel(number("dx"), number("dy")),
+                "keydown" when text("key") is { Length: > 0 } key => new HandoffInput.KeyDown(key),
+                "keyup" when text("key") is { Length: > 0 } key => new HandoffInput.KeyUp(key),
+                "text" when text("value") is { } value => new HandoffInput.Text(value),
+                "resize" => new HandoffInput.Resize((int)number("width"), (int)number("height")),
                 _ => null
             };
         }

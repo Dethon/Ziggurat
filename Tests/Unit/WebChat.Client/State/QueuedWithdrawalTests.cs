@@ -18,7 +18,7 @@ namespace Tests.Unit.WebChat.Client.State;
 // into the composer to be reworked and sent again.
 public sealed class QueuedWithdrawalTests
 {
-    private static readonly AttachmentReference Photo = new()
+    private static readonly AttachmentReference _photo = new()
     {
         Id = "7-42/abc",
         FileName = "photo.png",
@@ -34,14 +34,14 @@ public sealed class QueuedWithdrawalTests
         Seed(client);
         transport.Raise("OnQueueChanged", new QueueChangedNotification("topic-1",
             [new QueuedMessageItem("q1", "the queued words", 1, "fran", "Fran", DateTimeOffset.UnixEpoch)], Revision: 5));
-        transport.Answer("TakeBackQueued", new ReturnedMessage("q1", "the queued words", [Photo], null));
+        transport.Answer("TakeBackQueued", new ReturnedMessage("q1", "the queued words", [_photo], null));
 
         client.Dispatcher.Dispatch(new EditQueuedMessage("topic-1", "q1"));
 
         await TestChat.Eventually(() => client.Composer.State.For("topic-1").Count == 1);
         var file = client.Composer.State.For("topic-1").ShouldHaveSingleItem();
         (file.Status, file.Reference, file.FileName, file.MediaType).ShouldBe(
-            (AttachmentStatus.Ready, Photo, "photo.png", "image/png"));
+            (AttachmentStatus.Ready, _photo, "photo.png", "image/png"));
         var returned = client.Composer.State.Handed.ShouldNotBeNull();
         ComposerSelectors.Place("half a thought", returned).ShouldBe("the queued words\n\nhalf a thought");
         ComposerSelectors.Place("", returned).ShouldBe("the queued words");
@@ -114,20 +114,20 @@ public sealed class QueuedWithdrawalTests
         await using var client = new ScriptedChatClient();
         await client.ConnectAsync();
         Seed(client);
-        var held = Photo with { Id = "7-42/held", FileName = "held.png" };
-        var second = Photo with { Id = "7-42/second", FileName = "second.png" };
+        var held = _photo with { Id = "7-42/held", FileName = "held.png" };
+        var second = _photo with { Id = "7-42/second", FileName = "second.png" };
         client.Dispatcher.Dispatch(new ReturnToComposer("topic-1", [new ReturnedMessage("q0", "", [held], null)]));
 
         client.Dispatcher.Dispatch(new ReturnToComposer("topic-1",
         [
-            new ReturnedMessage("q1", "first queued", [Photo], null),
+            new ReturnedMessage("q1", "first queued", [_photo], null),
             new ReturnedMessage("q2", "second queued", [second], null)
         ]));
 
         var returned = client.Composer.State.Handed.ShouldNotBeNull();
         ComposerSelectors.Place("typed", returned).ShouldBe("first queued\n\nsecond queued\n\ntyped");
         client.Composer.State.For("topic-1").Select(file => file.Reference!.Id).ShouldBe(
-            ["7-42/held", Photo.Id, "7-42/second"]);
+            ["7-42/held", _photo.Id, "7-42/second"]);
         client.Composer.State.For("topic-1").ShouldAllBe(file => file.Status == AttachmentStatus.Ready);
     }
 

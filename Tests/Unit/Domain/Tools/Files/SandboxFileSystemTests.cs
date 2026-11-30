@@ -75,7 +75,7 @@ public class SandboxFileSystemTests
             await sandbox.CopyAsync("home/a/x.py", "home/b/y.py", false, true, CancellationToken.None);
             await sandbox.MoveAsync("home/b/y.py", "home/c/z.py", CancellationToken.None);
             await sandbox.WriteBlobAsync("home/d/blob.bin", Convert.ToBase64String([1, 2]), 0, false, true, CancellationToken.None);
-            await sandbox.WriteChunksAsync("home/e/chunks.bin", Chunks(), false, true, CancellationToken.None);
+            await sandbox.WriteChunksAsync("home/e/chunks.bin", chunks(), false, true, CancellationToken.None);
 
             wrote.ShouldBe([
                 Path.Combine(home, "a", "x.py"),
@@ -91,7 +91,7 @@ public class SandboxFileSystemTests
             Directory.Delete(root, true);
         }
 
-        static async IAsyncEnumerable<ReadOnlyMemory<byte>> Chunks()
+        static async IAsyncEnumerable<ReadOnlyMemory<byte>> chunks()
         {
             await Task.Yield();
             yield return new byte[] { 1, 2, 3 };

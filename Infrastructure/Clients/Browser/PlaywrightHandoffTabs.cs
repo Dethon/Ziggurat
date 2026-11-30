@@ -133,8 +133,8 @@ internal sealed class PlaywrightHandoffTabs(Func<string, Task<IBrowserContext>> 
         }
 
         var viewport = page.ViewportSize ?? new PageViewportSizeResult { Width = 1920, Height = 1080 };
-        float X(double fraction) => (float)(Math.Clamp(fraction, 0, 1) * viewport.Width);
-        float Y(double fraction) => (float)(Math.Clamp(fraction, 0, 1) * viewport.Height);
+        float xAt(double fraction) => (float)(Math.Clamp(fraction, 0, 1) * viewport.Width);
+        float yAt(double fraction) => (float)(Math.Clamp(fraction, 0, 1) * viewport.Height);
 
         if (input is HandoffInput.Resize resize)
         {
@@ -151,14 +151,14 @@ internal sealed class PlaywrightHandoffTabs(Func<string, Task<IBrowserContext>> 
             switch (input)
             {
                 case HandoffInput.MouseMove move:
-                    await page.Mouse.MoveAsync(X(move.X), Y(move.Y));
+                    await page.Mouse.MoveAsync(xAt(move.X), yAt(move.Y));
                     break;
                 case HandoffInput.MouseDown down:
-                    await page.Mouse.MoveAsync(X(down.X), Y(down.Y));
+                    await page.Mouse.MoveAsync(xAt(down.X), yAt(down.Y));
                     await page.Mouse.DownAsync(new MouseDownOptions { Button = ButtonOf(down.Button) });
                     break;
                 case HandoffInput.MouseUp up:
-                    await page.Mouse.MoveAsync(X(up.X), Y(up.Y));
+                    await page.Mouse.MoveAsync(xAt(up.X), yAt(up.Y));
                     await page.Mouse.UpAsync(new MouseUpOptions { Button = ButtonOf(up.Button) });
                     break;
                 case HandoffInput.Wheel wheel:

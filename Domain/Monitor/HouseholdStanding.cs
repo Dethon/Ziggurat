@@ -6,7 +6,7 @@ using Microsoft.Extensions.Logging;
 namespace Domain.Monitor;
 
 // Whether a household lets the agent act for whoever something is for: the one rule a person's turn, a
-// fire (ConversationGroup) and a built app's read (AppReader) are held to. An assertion or a delegation
+// fire (ConversationGroup) and a built app's read (AppCallRunner) are held to. An assertion or a delegation
 // says who it is for as of when it was signed — an assertion Telegram kept for minutes, a delegation as
 // old as its schedule, an app session's held for five — so the households it names are asked, every
 // time rather than once (a group outlives its turns, so a household suspended mid-conversation has its

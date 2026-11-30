@@ -11,6 +11,11 @@ namespace Domain.Monitor;
 // ordinary turn of its channel.
 internal static class AppTurns
 {
+    // Whether an admitted message is a check's ask: only such an ask keeps its call token past Believed, and an
+    // admitted one was believed on that token alone (AppViewerCredential: neither unverified nor beside an
+    // assertion). Its file writes and action runs are then made nowhere (MockedWrites).
+    public static bool IsChecks(ChannelMessage admitted) => admitted is { AppTurn: not null, CheckCallToken: not null };
+
     public static bool IsAppsEndpoint(IHouseholdChannel channel) =>
         channel.ChannelId == AppChannels.Apps && HouseholdChannels.HouseholdOf(channel).IsEvery;
 

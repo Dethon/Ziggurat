@@ -334,8 +334,9 @@ public sealed class McpAgent : DisposableAgent
             .FirstOrDefault(c => c is not null);
 
         var steering = (options as TurnRunOptions)?.Steering;
+        var mocked = (options as TurnRunOptions)?.MockedWrites;
         options = AreTheAgentsToBuild(options)
-            ? CreateRunOptions(Surface(reconciled, turnConfig), conversationContext, turnConfig, steering)
+            ? CreateRunOptions(Surface(reconciled, turnConfig), conversationContext, turnConfig, steering, mocked)
             : options;
 
         // What the reply streams goes to the history as it passes, so a reply the person stops is kept
@@ -461,7 +462,7 @@ public sealed class McpAgent : DisposableAgent
 
     private ChatClientAgentRunOptions CreateRunOptions(
         (IList<AITool> Tools, string Instructions) surface, ConversationContext? conversationContext, TurnConfig turnConfig,
-        TurnSteering? steering)
+        TurnSteering? steering, MockedWrites? mocked)
     {
         return new ChatClientAgentRunOptions(new ChatOptions
         {
@@ -483,12 +484,12 @@ public sealed class McpAgent : DisposableAgent
             ResponseFormat = turnConfig.ResponseFormat is { } format
                 ? ChatResponseFormat.ForJsonSchema(format.Schema, format.Name)
                 : null,
-            AdditionalProperties = BuildTurnProperties(conversationContext, turnConfig, steering)
+            AdditionalProperties = BuildTurnProperties(conversationContext, turnConfig, steering, mocked)
         });
     }
 
     private AdditionalPropertiesDictionary BuildTurnProperties(
-        ConversationContext? conversationContext, TurnConfig turnConfig, TurnSteering? steering)
+        ConversationContext? conversationContext, TurnConfig turnConfig, TurnSteering? steering, MockedWrites? mocked)
     {
         var properties = BuildConversationContextProperties(conversationContext);
         // Where the tool loop reads it after each call, on this turn's options alone.
@@ -508,6 +509,13 @@ public sealed class McpAgent : DisposableAgent
         if (turnConfig.App is not null)
         {
             properties[ToolApprovalChatClient.AsksNobodyKey] = true;
+
+            // A check's ask writes nowhere: its file tools judge each write and make it nowhere (MockedWrites). Only
+            // on an app's ask, the one turn a check makes.
+            if (mocked is not null)
+            {
+                properties[MockedWrites.Key] = mocked;
+            }
         }
 
         return properties;

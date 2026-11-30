@@ -149,7 +149,7 @@ public class RedisThreadStateStoreTests(RedisFixture redisFixture) : IClassFixtu
         await store.SaveTopicAsync(new TopicMetadata("t-h-away", 311, 0, "agent-households", "Theirs", now, now,
             TenantId: "away", Shared: true));
 
-        var listed = (await store.GetTopicPageAsync("agent-households", "default", Anyone, null, 10)).Topics;
+        var listed = (await store.GetTopicPageAsync("agent-households", "default", _anyone, null, 10)).Topics;
         var listedAway = (await store.GetTopicPageAsync("agent-households", "default", new TopicViewer("laura", "away"), null, 10)).Topics;
 
         listed.Select(t => t.TopicId).ShouldBe(["t-h-ours"]);
@@ -186,7 +186,7 @@ public class RedisThreadStateStoreTests(RedisFixture redisFixture) : IClassFixtu
         await store.SaveTopicAsync(new TopicMetadata("t-s2", 301, 0, "agent-slug", "Space2", now, null,
             SpaceSlug: "space-b", TenantId: "home"));
 
-        var filtered = (await store.GetTopicPageAsync("agent-slug", "space-a", Anyone, null, 10)).Topics;
+        var filtered = (await store.GetTopicPageAsync("agent-slug", "space-a", _anyone, null, 10)).Topics;
 
         filtered.ShouldContain(t => t.TopicId == "t-s1");
         filtered.ShouldNotContain(t => t.TopicId == "t-s2");
@@ -206,13 +206,13 @@ public class RedisThreadStateStoreTests(RedisFixture redisFixture) : IClassFixtu
                 SpaceSlug: slug, TenantId: "home"));
         }
 
-        var first = await store.GetTopicPageAsync("agent-merge", "default", Anyone, null, 3, alsoSpaces: ["attic"]);
-        var second = await store.GetTopicPageAsync("agent-merge", "default", Anyone, first.NextCursor, 3, alsoSpaces: ["attic"]);
+        var first = await store.GetTopicPageAsync("agent-merge", "default", _anyone, null, 3, alsoSpaces: ["attic"]);
+        var second = await store.GetTopicPageAsync("agent-merge", "default", _anyone, first.NextCursor, 3, alsoSpaces: ["attic"]);
 
         first.Topics.Select(t => t.TopicId).ShouldBe(["t-m-3", "t-m-2", "t-m-1"]);
         second.Topics.Select(t => t.TopicId).ShouldBe(["t-m-0"]);
         second.NextCursor.ShouldBeNull();
-        (await store.GetTopicPageAsync("agent-merge", "default", Anyone, null, 10)).Topics.Select(t => t.TopicId)
+        (await store.GetTopicPageAsync("agent-merge", "default", _anyone, null, 10)).Topics.Select(t => t.TopicId)
             .ShouldBe(["t-m-2", "t-m-0"], "a space alone lists its own");
     }
 
@@ -390,7 +390,7 @@ public class RedisThreadStateStoreTests(RedisFixture redisFixture) : IClassFixtu
         await store.AppendMessagesAsync(
             HistoryKey("agent-stamp", 500, 7), [new ChatMessage(ChatRole.User, "put the kettle on")]);
 
-        var topic = ((await store.GetTopicPageAsync("agent-stamp", "default", Anyone, null, 10)).Topics).ShouldHaveSingleItem();
+        var topic = ((await store.GetTopicPageAsync("agent-stamp", "default", _anyone, null, 10)).Topics).ShouldHaveSingleItem();
         topic.LastMessageAt.ShouldBe(clock.GetUtcNow());
     }
 
@@ -410,7 +410,7 @@ public class RedisThreadStateStoreTests(RedisFixture redisFixture) : IClassFixtu
         await store.AppendMessagesAsync(
             HistoryKey("agent-order", 510), [new ChatMessage(ChatRole.User, "still talking")]);
 
-        var topics = (await store.GetTopicPageAsync("agent-order", "default", Anyone, null, 10)).Topics;
+        var topics = (await store.GetTopicPageAsync("agent-order", "default", _anyone, null, 10)).Topics;
         topics.Select(t => t.TopicId).ShouldBe(["t-old", "t-new"]);
     }
 
@@ -424,7 +424,7 @@ public class RedisThreadStateStoreTests(RedisFixture redisFixture) : IClassFixtu
         await WriteTopicRecordDirectlyAsync(new TopicMetadata(
             "t-unindexed", 520, 0, "agent-unindexed", "Ghost", DateTimeOffset.UtcNow, null, TenantId: "home"));
 
-        ((await store.GetTopicPageAsync("agent-unindexed", "default", Anyone, null, 10)).Topics).ShouldBeEmpty();
+        ((await store.GetTopicPageAsync("agent-unindexed", "default", _anyone, null, 10)).Topics).ShouldBeEmpty();
     }
 
     [Fact]
@@ -436,7 +436,7 @@ public class RedisThreadStateStoreTests(RedisFixture redisFixture) : IClassFixtu
 
         await store.DeleteTopicAsync("home", "agent-delete", 530, "t-gone");
 
-        ((await store.GetTopicPageAsync("agent-delete", "default", Anyone, null, 10)).Topics).ShouldBeEmpty();
+        ((await store.GetTopicPageAsync("agent-delete", "default", _anyone, null, 10)).Topics).ShouldBeEmpty();
     }
 
     // Written on the same path that stamps the last-write time, so a row can be drawn without
@@ -455,7 +455,7 @@ public class RedisThreadStateStoreTests(RedisFixture redisFixture) : IClassFixtu
             new ChatMessage(ChatRole.Assistant, "cold and bright all afternoon")
         ]);
 
-        var topic = (await store.GetTopicPageAsync("agent-snippet", "default", Anyone, null, 10)).Topics
+        var topic = (await store.GetTopicPageAsync("agent-snippet", "default", _anyone, null, 10)).Topics
             .ShouldHaveSingleItem();
         topic.LastMessageSnippet.ShouldBe("cold and bri…");
     }
@@ -472,7 +472,7 @@ public class RedisThreadStateStoreTests(RedisFixture redisFixture) : IClassFixtu
         await store.AppendMessagesAsync(HistoryKey("agent-snippet-md", 561),
             [new ChatMessage(ChatRole.Assistant, "1. **Receta** (`/vault/receta.md`)")]);
 
-        var topic = (await store.GetTopicPageAsync("agent-snippet-md", "default", Anyone, null, 10)).Topics
+        var topic = (await store.GetTopicPageAsync("agent-snippet-md", "default", _anyone, null, 10)).Topics
             .ShouldHaveSingleItem();
         topic.LastMessageSnippet.ShouldBe("1. Receta (/vault/re…");
     }
@@ -525,12 +525,12 @@ public class RedisThreadStateStoreTests(RedisFixture redisFixture) : IClassFixtu
         var key = HistoryKey("agent-drop", 591);
         await store.AppendMessagesAsync(key, [new ChatMessage(ChatRole.User, "one"), new ChatMessage(ChatRole.Assistant, "two")]);
         await store.AppendMessagesAsync(key, [new ChatMessage(ChatRole.User, "Hola"), new ChatMessage(ChatRole.Assistant, "refused")]);
-        await store.MarkTopicReadAsync("home", "agent-drop", 591, "t-drop", Anyone.UserId);
+        await store.MarkTopicReadAsync("home", "agent-drop", 591, "t-drop", _anyone.UserId);
 
         await store.DropTailAsync(key, 2);
 
         (await store.GetMessagesAsync(key))!.Select(m => m.Text).ShouldBe(["one", "two"]);
-        var topic = (await store.GetTopicPageAsync("agent-drop", "default", Anyone, null, 10)).Topics.ShouldHaveSingleItem();
+        var topic = (await store.GetTopicPageAsync("agent-drop", "default", _anyone, null, 10)).Topics.ShouldHaveSingleItem();
         topic.MessageCount.ShouldBe(2);
         topic.ReadPosition.ShouldBe(2);
     }
@@ -546,7 +546,7 @@ public class RedisThreadStateStoreTests(RedisFixture redisFixture) : IClassFixtu
         await store.AppendMessagesAsync(HistoryKey("agent-snippet-json", 562),
             [new ChatMessage(ChatRole.Assistant, """{"items":[{"name":"cooked macaroni","portion":"about 200 g","grams":200}],"notes":["Sauce may add sugar."]}""")]);
 
-        var topic = (await store.GetTopicPageAsync("agent-snippet-json", "default", Anyone, null, 10)).Topics
+        var topic = (await store.GetTopicPageAsync("agent-snippet-json", "default", _anyone, null, 10)).Topics
             .ShouldHaveSingleItem();
         topic.LastMessageSnippet.ShouldBe("cooked macaroni · about 200 g · Sauce may add sugar.");
     }
@@ -562,7 +562,7 @@ public class RedisThreadStateStoreTests(RedisFixture redisFixture) : IClassFixtu
         await store.AppendMessagesAsync(HistoryKey("agent-count", 580),
             [new ChatMessage(ChatRole.User, "one"), new ChatMessage(ChatRole.Assistant, "two")]);
 
-        var topic = (await store.GetTopicPageAsync("agent-count", "default", Anyone, null, 10)).Topics
+        var topic = (await store.GetTopicPageAsync("agent-count", "default", _anyone, null, 10)).Topics
             .ShouldHaveSingleItem();
         topic.MessageCount.ShouldBe(2);
         topic.ReadPosition.ShouldBe(0);
@@ -587,7 +587,7 @@ public class RedisThreadStateStoreTests(RedisFixture redisFixture) : IClassFixtu
             new ChatMessage(ChatRole.Assistant, "two things")
         ]);
 
-        var topic = (await store.GetTopicPageAsync("agent-tools", "default", Anyone, null, 10)).Topics
+        var topic = (await store.GetTopicPageAsync("agent-tools", "default", _anyone, null, 10)).Topics
             .ShouldHaveSingleItem();
         topic.MessageCount.ShouldBe(2);
     }
@@ -605,8 +605,8 @@ public class RedisThreadStateStoreTests(RedisFixture redisFixture) : IClassFixtu
         await redisFixture.Connection.GetDatabase()
             .KeyDeleteAsync("topic@home:agent-dangling:601:t-agent-dangling-1");
 
-        var first = await store.GetTopicPageAsync("agent-dangling", "default", Anyone, null, 2);
-        var second = await store.GetTopicPageAsync("agent-dangling", "default", Anyone, first.NextCursor, 2);
+        var first = await store.GetTopicPageAsync("agent-dangling", "default", _anyone, null, 2);
+        var second = await store.GetTopicPageAsync("agent-dangling", "default", _anyone, first.NextCursor, 2);
 
         first.NextCursor.ShouldNotBeNull();
         second.Topics.Select(t => t.Name).ShouldBe(["topic-0"]);
@@ -627,7 +627,7 @@ public class RedisThreadStateStoreTests(RedisFixture redisFixture) : IClassFixtu
         await store.AppendMessagesAsync(
             HistoryKey("agent-wide", wideChatId), [new ChatMessage(ChatRole.Assistant, "a reply")]);
 
-        var topic = (await store.GetTopicPageAsync("agent-wide", "default", Anyone, null, 10)).Topics
+        var topic = (await store.GetTopicPageAsync("agent-wide", "default", _anyone, null, 10)).Topics
             .ShouldHaveSingleItem();
         topic.ChatId.ShouldBe(wideChatId);
         topic.MessageCount.ShouldBe(1);
@@ -644,9 +644,9 @@ public class RedisThreadStateStoreTests(RedisFixture redisFixture) : IClassFixtu
             "t-wide-read", wideChatId, 0, "agent-wide-read", "Wide id", DateTimeOffset.UtcNow, null,
             MessageCount: 2, TenantId: "home"));
 
-        await store.MarkTopicReadAsync("home", "agent-wide-read", wideChatId, "t-wide-read", Anyone.UserId);
+        await store.MarkTopicReadAsync("home", "agent-wide-read", wideChatId, "t-wide-read", _anyone.UserId);
 
-        var topic = (await store.GetTopicPageAsync("agent-wide-read", "default", Anyone, null, 10)).Topics
+        var topic = (await store.GetTopicPageAsync("agent-wide-read", "default", _anyone, null, 10)).Topics
             .ShouldHaveSingleItem();
         topic.ChatId.ShouldBe(wideChatId);
         topic.ReadPosition.ShouldBe(2);
@@ -663,9 +663,9 @@ public class RedisThreadStateStoreTests(RedisFixture redisFixture) : IClassFixtu
         await store.AppendMessagesAsync(HistoryKey("agent-read", 590),
             [new ChatMessage(ChatRole.User, "one"), new ChatMessage(ChatRole.Assistant, "two")]);
 
-        await store.MarkTopicReadAsync("home", "agent-read", 590, "t-read", Anyone.UserId);
+        await store.MarkTopicReadAsync("home", "agent-read", 590, "t-read", _anyone.UserId);
 
-        var topic = (await store.GetTopicPageAsync("agent-read", "default", Anyone, null, 10)).Topics
+        var topic = (await store.GetTopicPageAsync("agent-read", "default", _anyone, null, 10)).Topics
             .ShouldHaveSingleItem();
         topic.ReadPosition.ShouldBe(topic.MessageCount);
     }
@@ -719,13 +719,13 @@ public class RedisThreadStateStoreTests(RedisFixture redisFixture) : IClassFixtu
             {
                 store.AppendMessagesAsync(
                     HistoryKey("agent-race", 650), [new ChatMessage(ChatRole.Assistant, $"reply {i}")]),
-                store.MarkTopicReadAsync("home", "agent-race", 650, "t-race", Anyone.UserId)
+                store.MarkTopicReadAsync("home", "agent-race", 650, "t-race", _anyone.UserId)
             }));
         }
 
-        await store.MarkTopicReadAsync("home", "agent-race", 650, "t-race", Anyone.UserId);
+        await store.MarkTopicReadAsync("home", "agent-race", 650, "t-race", _anyone.UserId);
 
-        var topic = (await store.GetTopicPageAsync("agent-race", "default", Anyone, null, 10)).Topics
+        var topic = (await store.GetTopicPageAsync("agent-race", "default", _anyone, null, 10)).Topics
             .ShouldHaveSingleItem();
         topic.MessageCount.ShouldBe(100);
         topic.ReadPosition.ShouldBe(100);
@@ -740,15 +740,15 @@ public class RedisThreadStateStoreTests(RedisFixture redisFixture) : IClassFixtu
         var store = NewStore(clock);
         await SeedTopicsAsync(store, clock, "agent-page", count: 5);
 
-        var first = await store.GetTopicPageAsync("agent-page", "default", Anyone, cursor: null, pageSize: 2);
+        var first = await store.GetTopicPageAsync("agent-page", "default", _anyone, cursor: null, pageSize: 2);
 
         first.Topics.Select(t => t.Name).ShouldBe(["topic-4", "topic-3"]);
         first.NextCursor.ShouldNotBeNull();
 
-        var second = await store.GetTopicPageAsync("agent-page", "default", Anyone, first.NextCursor, pageSize: 2);
+        var second = await store.GetTopicPageAsync("agent-page", "default", _anyone, first.NextCursor, pageSize: 2);
         second.Topics.Select(t => t.Name).ShouldBe(["topic-2", "topic-1"]);
 
-        var third = await store.GetTopicPageAsync("agent-page", "default", Anyone, second.NextCursor, pageSize: 2);
+        var third = await store.GetTopicPageAsync("agent-page", "default", _anyone, second.NextCursor, pageSize: 2);
         third.Topics.Select(t => t.Name).ShouldBe(["topic-0"]);
         third.NextCursor.ShouldBeNull();
     }
@@ -763,13 +763,13 @@ public class RedisThreadStateStoreTests(RedisFixture redisFixture) : IClassFixtu
         var store = NewStore(clock);
         TopicMetadata[] oldestFirst =
         [
-            Owned("t-mine-old", 801, "mine old", Fran),
-            Owned("t-shared", 802, "laura shared", Laura) with { Shared = true },
-            Owned("t-laura-1", 803, "laura private 1", Laura),
+            Owned("t-mine-old", 801, "mine old", _fran),
+            Owned("t-shared", 802, "laura shared", _laura) with { Shared = true },
+            Owned("t-laura-1", 803, "laura private 1", _laura),
             Topic("t-legacy", 804, "agent-private", clock.GetUtcNow()) with { Name = "nobody's" },
-            Owned("t-laura-2", 805, "laura private 2", Laura),
-            Owned("t-laura-3", 806, "laura private 3", Laura),
-            Owned("t-mine-new", 807, "mine new", Fran)
+            Owned("t-laura-2", 805, "laura private 2", _laura),
+            Owned("t-laura-3", 806, "laura private 3", _laura),
+            Owned("t-mine-new", 807, "mine new", _fran)
         ];
         foreach (var topic in oldestFirst)
         {
@@ -777,9 +777,9 @@ public class RedisThreadStateStoreTests(RedisFixture redisFixture) : IClassFixtu
             clock.Advance(TimeSpan.FromMinutes(1));
         }
 
-        var first = await store.GetTopicPageAsync("agent-private", "default", AsFran, null, 2);
-        var second = await store.GetTopicPageAsync("agent-private", "default", AsFran, first.NextCursor, 2);
-        var third = await store.GetTopicPageAsync("agent-private", "default", AsFran, second.NextCursor, 2);
+        var first = await store.GetTopicPageAsync("agent-private", "default", _asFran, null, 2);
+        var second = await store.GetTopicPageAsync("agent-private", "default", _asFran, first.NextCursor, 2);
+        var third = await store.GetTopicPageAsync("agent-private", "default", _asFran, second.NextCursor, 2);
 
         first.Topics.Select(t => t.TopicId).ShouldBe(["t-mine-new", "t-legacy"]);
         second.Topics.Select(t => t.TopicId).ShouldBe(["t-shared", "t-mine-old"]);
@@ -793,14 +793,14 @@ public class RedisThreadStateStoreTests(RedisFixture redisFixture) : IClassFixtu
     {
         var clock = new FakeTimeProvider(new DateTimeOffset(2026, 4, 4, 0, 0, 0, TimeSpan.Zero));
         var store = NewStore(clock);
-        await store.SaveTopicAsync(Owned("t-laura", 811, "laura private", Laura, "agent-sees-all") with { CreatedAt = clock.GetUtcNow() });
+        await store.SaveTopicAsync(Owned("t-laura", 811, "laura private", _laura, "agent-sees-all") with { CreatedAt = clock.GetUtcNow() });
         clock.Advance(TimeSpan.FromMinutes(1));
         await store.SaveTopicAsync(Owned("t-elsewhere", 812, "another household", new Account("away", "stranger"), "agent-sees-all")
             with
         { Shared = true, CreatedAt = clock.GetUtcNow() });
 
         var page = await store.GetTopicPageAsync(
-            "agent-sees-all", "default", AsFran with { SeesAll = true }, null, 10);
+            "agent-sees-all", "default", _asFran with { SeesAll = true }, null, 10);
 
         page.Topics.Select(t => t.TopicId).ShouldBe(["t-laura"]);
     }
@@ -814,11 +814,11 @@ public class RedisThreadStateStoreTests(RedisFixture redisFixture) : IClassFixtu
         var store = NewStore(clock);
         TopicMetadata[] oldestFirst =
         [
-            Owned("t-f-mine", 821, "mine", Fran, "agent-filtered"),
-            Owned("t-f-shared", 822, "laura shared", Laura, "agent-filtered") with { Shared = true },
-            Owned("t-f-laura-1", 823, "laura private 1", Laura, "agent-filtered"),
-            Owned("t-f-laura-2", 824, "laura private 2", Laura, "agent-filtered"),
-            Owned("t-f-laura-3", 825, "laura private 3", Laura, "agent-filtered")
+            Owned("t-f-mine", 821, "mine", _fran, "agent-filtered"),
+            Owned("t-f-shared", 822, "laura shared", _laura, "agent-filtered") with { Shared = true },
+            Owned("t-f-laura-1", 823, "laura private 1", _laura, "agent-filtered"),
+            Owned("t-f-laura-2", 824, "laura private 2", _laura, "agent-filtered"),
+            Owned("t-f-laura-3", 825, "laura private 3", _laura, "agent-filtered")
         ];
         foreach (var topic in oldestFirst)
         {
@@ -826,10 +826,10 @@ public class RedisThreadStateStoreTests(RedisFixture redisFixture) : IClassFixtu
             clock.Advance(TimeSpan.FromMinutes(1));
         }
 
-        var seesAll = AsFran with { SeesAll = true };
+        var seesAll = _asFran with { SeesAll = true };
         var mine = await store.GetTopicPageAsync("agent-filtered", "default", seesAll, null, 2, filter: TopicFilter.Mine);
         var lauras = await store.GetTopicPageAsync(
-            "agent-filtered", "default", seesAll, null, 10, filter: TopicFilter.Of(Laura.UserId));
+            "agent-filtered", "default", seesAll, null, 10, filter: TopicFilter.Of(_laura.UserId));
 
         mine.Topics.Select(t => t.TopicId).ShouldBe(["t-f-shared", "t-f-mine"]);
         lauras.Topics.Select(t => t.TopicId).ShouldBe(["t-f-laura-3", "t-f-laura-2", "t-f-laura-1", "t-f-shared"]);
@@ -850,8 +850,8 @@ public class RedisThreadStateStoreTests(RedisFixture redisFixture) : IClassFixtu
         await store.SaveTopicAsync(new TopicMetadata(
             "t-top", 702, 0, "agent-tied", "top", clock.GetUtcNow(), clock.GetUtcNow(), TenantId: "home"));
 
-        var first = await store.GetTopicPageAsync("agent-tied", "default", Anyone, null, 2);
-        var second = await store.GetTopicPageAsync("agent-tied", "default", Anyone, first.NextCursor, 2);
+        var first = await store.GetTopicPageAsync("agent-tied", "default", _anyone, null, 2);
+        var second = await store.GetTopicPageAsync("agent-tied", "default", _anyone, first.NextCursor, 2);
 
         first.Topics.Select(t => t.TopicId).ShouldBe(["t-top", "t-tied-b"]);
         second.Topics.Select(t => t.TopicId).ShouldBe(["t-tied-a"]);
@@ -868,7 +868,7 @@ public class RedisThreadStateStoreTests(RedisFixture redisFixture) : IClassFixtu
         await store.AppendMessagesAsync(
             HistoryKey("agent-bump", 600), [new ChatMessage(ChatRole.User, "back again")]);
 
-        var page = await store.GetTopicPageAsync("agent-bump", "default", Anyone, cursor: null, pageSize: 3);
+        var page = await store.GetTopicPageAsync("agent-bump", "default", _anyone, cursor: null, pageSize: 3);
 
         page.Topics.Select(t => t.Name).ShouldBe(["topic-0", "topic-2", "topic-1"]);
     }
@@ -888,8 +888,8 @@ public class RedisThreadStateStoreTests(RedisFixture redisFixture) : IClassFixtu
         await store.AppendMessagesAsync(
             HistoryKey("agent-archive", 610), [new ChatMessage(ChatRole.User, "still here")]);
 
-        var ordinary = await store.GetTopicPageAsync("agent-archive", "default", Anyone, null, 10);
-        var archived = await store.GetTopicPageAsync("agent-archive", "default", Anyone, null, 10, archived: true);
+        var ordinary = await store.GetTopicPageAsync("agent-archive", "default", _anyone, null, 10);
+        var archived = await store.GetTopicPageAsync("agent-archive", "default", _anyone, null, 10, archived: true);
 
         ordinary.Topics.Select(t => t.TopicId).ShouldBe(["t-fresh"]);
         archived.Topics.Select(t => t.TopicId).ShouldBe(["t-stale"]);
@@ -904,14 +904,14 @@ public class RedisThreadStateStoreTests(RedisFixture redisFixture) : IClassFixtu
         await store.SaveTopicAsync(Topic("t-back", 620, "agent-unarchive", clock.GetUtcNow()));
 
         clock.Advance(TimeSpan.FromDays(31));
-        (await store.GetTopicPageAsync("agent-unarchive", "default", Anyone, null, 10)).Topics.ShouldBeEmpty();
+        (await store.GetTopicPageAsync("agent-unarchive", "default", _anyone, null, 10)).Topics.ShouldBeEmpty();
 
         await store.AppendMessagesAsync(
             HistoryKey("agent-unarchive", 620), [new ChatMessage(ChatRole.User, "back again")]);
 
-        (await store.GetTopicPageAsync("agent-unarchive", "default", Anyone, null, 10))
+        (await store.GetTopicPageAsync("agent-unarchive", "default", _anyone, null, 10))
             .Topics.Select(t => t.TopicId).ShouldBe(["t-back"]);
-        (await store.GetTopicPageAsync("agent-unarchive", "default", Anyone, null, 10, archived: true))
+        (await store.GetTopicPageAsync("agent-unarchive", "default", _anyone, null, 10, archived: true))
             .Topics.ShouldBeEmpty();
     }
 
@@ -925,9 +925,9 @@ public class RedisThreadStateStoreTests(RedisFixture redisFixture) : IClassFixtu
         clock.Advance(TimeSpan.FromDays(31));
 
         var first = await store.GetTopicPageAsync(
-            "agent-archive-page", "default", Anyone, null, 2, archived: true);
+            "agent-archive-page", "default", _anyone, null, 2, archived: true);
         var second = await store.GetTopicPageAsync(
-            "agent-archive-page", "default", Anyone, first.NextCursor, 2, archived: true);
+            "agent-archive-page", "default", _anyone, first.NextCursor, 2, archived: true);
 
         first.Topics.Select(t => t.Name).ShouldBe(["topic-2", "topic-1"]);
         second.Topics.Select(t => t.Name).ShouldBe(["topic-0"]);
@@ -947,7 +947,7 @@ public class RedisThreadStateStoreTests(RedisFixture redisFixture) : IClassFixtu
         (await redisFixture.Connection.GetDatabase().SortedSetLengthAsync(indexKey)).ShouldBe(1);
 
         clock.Advance(TimeSpan.FromDays(61));
-        await store.GetTopicPageAsync("agent-purge", "default", Anyone, null, 10);
+        await store.GetTopicPageAsync("agent-purge", "default", _anyone, null, 10);
 
         (await redisFixture.Connection.GetDatabase().SortedSetLengthAsync(indexKey)).ShouldBe(0);
     }
@@ -963,7 +963,7 @@ public class RedisThreadStateStoreTests(RedisFixture redisFixture) : IClassFixtu
         var db = redisFixture.Connection.GetDatabase();
         await db.KeyExpireAsync("topic@home:agent-keep:680:t-keep", TimeSpan.FromDays(10));
 
-        await store.MarkTopicReadAsync("home", "agent-keep", 680, "t-keep", Anyone.UserId);
+        await store.MarkTopicReadAsync("home", "agent-keep", 680, "t-keep", _anyone.UserId);
 
         var ttl = await db.KeyTimeToLiveAsync("topic@home:agent-keep:680:t-keep");
         ttl.ShouldNotBeNull();
@@ -1014,13 +1014,13 @@ public class RedisThreadStateStoreTests(RedisFixture redisFixture) : IClassFixtu
     private static TopicMetadata Topic(string topicId, long chatId, string agentId, DateTimeOffset at) =>
         new(topicId, chatId, 0, agentId, topicId, at, at, TenantId: "home");
 
-    private static readonly Account Fran = new("home", "fran");
-    private static readonly Account Laura = new("home", "laura");
-    private static readonly TopicViewer AsFran = new(Fran.UserId, Fran.TenantId);
+    private static readonly Account _fran = new("home", "fran");
+    private static readonly Account _laura = new("home", "laura");
+    private static readonly TopicViewer _asFran = new(_fran.UserId, _fran.TenantId);
 
     // Every topic these tests write is nobody's unless a test owns it, and a topic nobody owns is its
     // household's, so a viewer of the household who is no one in particular reads them all.
-    private static readonly TopicViewer Anyone = new("anyone", "home");
+    private static readonly TopicViewer _anyone = new("anyone", "home");
 
     private static TopicMetadata Owned(
         string topicId, long chatId, string name, Account owner, string agentId = "agent-private") =>

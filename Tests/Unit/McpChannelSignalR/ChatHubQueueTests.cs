@@ -240,7 +240,7 @@ public sealed class ChatHubQueueTests : IAsyncLifetime
         var wire = Read(fran.SendMessage(TopicId, "first", "c-1", null, null, CancellationToken.None));
         await AgentWasSentAsync("first");
 
-        (await fran.EnqueueMessage(TopicId, "second", "c-2", null, [Photo])).ShouldBeTrue();
+        (await fran.EnqueueMessage(TopicId, "second", "c-2", null, [_photo])).ShouldBeTrue();
         (await fran.EnqueueMessage(TopicId, "third", "c-3", null)).ShouldBeTrue();
 
         Latest(told).Items.Select(i => (i.Content, i.FileCount, i.SenderName)).ShouldBe(
@@ -270,7 +270,7 @@ public sealed class ChatHubQueueTests : IAsyncLifetime
         var fran = HubFor(new SignedInCaller());
         var wire = Read(fran.SendMessage(TopicId, "first", "c-1", null, null, CancellationToken.None));
         await AgentWasSentAsync("first");
-        (await fran.EnqueueMessage(TopicId, "second", "c-2", null, [Photo])).ShouldBeTrue();
+        (await fran.EnqueueMessage(TopicId, "second", "c-2", null, [_photo])).ShouldBeTrue();
 
         var asked = await fran.GetQueue(TopicId);
 
@@ -529,7 +529,7 @@ public sealed class ChatHubQueueTests : IAsyncLifetime
         var wire = Read(fran.SendMessage(TopicId, "first", "c-1", null, null, CancellationToken.None));
         await AgentWasSentAsync("first");
 
-        async Task QueueFiveAsync(ChatHub hub, string who)
+        async Task queueFiveAsync(ChatHub hub, string who)
         {
             foreach (var n in Enumerable.Range(1, 5))
             {
@@ -537,7 +537,7 @@ public sealed class ChatHubQueueTests : IAsyncLifetime
             }
         }
 
-        await Task.WhenAll(Task.Run(() => QueueFiveAsync(fran, "fran")), Task.Run(() => QueueFiveAsync(marta, "marta")));
+        await Task.WhenAll(Task.Run(() => queueFiveAsync(fran, "fran")), Task.Run(() => queueFiveAsync(marta, "marta")));
         var shown = (await fran.GetQueue(TopicId)).Items.Select(item => item.Content).ToList();
 
         foreach (var next in shown)
@@ -563,7 +563,7 @@ public sealed class ChatHubQueueTests : IAsyncLifetime
         var wire = Read(fran.SendMessage(TopicId, "first", "c-1", null, null, CancellationToken.None));
         await AgentWasSentAsync("first");
         (await marta.EnqueueMessage(TopicId, "marta one", "c-2", null)).ShouldBeTrue();
-        (await fran.EnqueueMessage(TopicId, "fran one", "c-3", null, [Photo])).ShouldBeTrue();
+        (await fran.EnqueueMessage(TopicId, "fran one", "c-3", null, [_photo])).ShouldBeTrue();
         (await marta.EnqueueMessage(TopicId, "marta two", "c-4", null)).ShouldBeTrue();
 
         await fran.CancelTopic(TopicId);
@@ -575,7 +575,7 @@ public sealed class ChatHubQueueTests : IAsyncLifetime
         (await fran.GetQueue(TopicId)).Items.ShouldBeEmpty();
         var frans = await fran.TakeReturned(TopicId);
         frans.Select(m => m.Content).ShouldBe(["fran one"]);
-        frans[0].Attachments.ShouldBe([Photo]);
+        frans[0].Attachments.ShouldBe([_photo]);
         (await marta.TakeReturned(TopicId)).Select(m => m.Content).ShouldBe(["marta one", "marta two"]);
     }
 
@@ -970,13 +970,13 @@ public sealed class ChatHubQueueTests : IAsyncLifetime
         var wire = Read(fran.SendMessage(TopicId, "first", "c-1", null, null, CancellationToken.None));
         await AgentWasSentAsync("first");
         var patch = new AgentConfigPatch { Model = "sees/pictures", ReasoningEffort = "high" };
-        (await fran.EnqueueMessage(TopicId, "second", "c-2", patch, [Photo])).ShouldBeTrue();
+        (await fran.EnqueueMessage(TopicId, "second", "c-2", patch, [_photo])).ShouldBeTrue();
         var second = (await fran.GetQueue(TopicId)).Items.ShouldHaveSingleItem();
 
         var taken = await fran.TakeBackQueued(TopicId, second.Id);
 
         (taken.Id, taken.Content, taken.ConfigPatch).ShouldBe((second.Id, "second", patch));
-        taken.Attachments.ShouldBe([Photo]);
+        taken.Attachments.ShouldBe([_photo]);
         (await fran.GetQueue(TopicId)).Items.ShouldBeEmpty();
         await FinishTurnAsync("answer one");
         await wire.Ended;
@@ -1996,7 +1996,7 @@ public sealed class ChatHubQueueTests : IAsyncLifetime
             new AgentKey(elsewhere ? "8:99" : ConversationId, "jack"), "default", "photo.png", "image/png",
             new MemoryStream([1, 2, 3]), CancellationToken.None);
 
-    private static readonly AttachmentReference Photo = new()
+    private static readonly AttachmentReference _photo = new()
     {
         Id = "7-42/abc",
         FileName = "photo.png",

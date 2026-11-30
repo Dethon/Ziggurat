@@ -14,8 +14,8 @@ namespace Tests.Unit.WebChat.Client.State;
 // is remembered on this device; anyone else is shown everything they see, which is theirs anyway.
 public sealed class TopicFilterEffectTests : IDisposable
 {
-    private static readonly SignedInPerson Olga = new("olga", "Olga", null, "home", ["member", "sees-all"]);
-    private static readonly SignedInPerson Laura = new("laura", "Laura", null, "home", ["member"]);
+    private static readonly SignedInPerson _olga = new("olga", "Olga", null, "home", ["member", "sees-all"]);
+    private static readonly SignedInPerson _laura = new("laura", "Laura", null, "home", ["member"]);
 
     private readonly Dispatcher _dispatcher = new();
     private readonly TopicsStore _topicsStore;
@@ -36,7 +36,7 @@ public sealed class TopicFilterEffectTests : IDisposable
     [Fact]
     public async Task SomeoneWhoSeesAll_ReadsTheirOwnByDefault_AndIsNamedTheHouseholdsPeople()
     {
-        _dispatcher.Dispatch(new SignedIn(Olga));
+        _dispatcher.Dispatch(new SignedIn(_olga));
 
         await Eventually.Until(() => _topicsStore.State.People.Count == 2, "the household's people to be named");
         _topicsStore.State.Filter.ShouldBe(TopicFilter.Mine);
@@ -47,7 +47,7 @@ public sealed class TopicFilterEffectTests : IDisposable
     {
         _storage.Seed(TopicFilterEffect.StorageKey, "of:fran");
 
-        _dispatcher.Dispatch(new SignedIn(Olga));
+        _dispatcher.Dispatch(new SignedIn(_olga));
 
         await Eventually.Until(() => _topicsStore.State.Filter == TopicFilter.Of("fran"), "the remembered pick");
     }
@@ -55,7 +55,7 @@ public sealed class TopicFilterEffectTests : IDisposable
     [Fact]
     public async Task APick_IsListedAndRemembered()
     {
-        _dispatcher.Dispatch(new SignedIn(Olga));
+        _dispatcher.Dispatch(new SignedIn(_olga));
         await Eventually.Until(() => _topicsStore.State.Filter == TopicFilter.Mine, "the default");
 
         _dispatcher.Dispatch(new ChooseTopicFilter(TopicFilter.Everyone));
@@ -72,7 +72,7 @@ public sealed class TopicFilterEffectTests : IDisposable
     {
         _storage.Seed(TopicFilterEffect.StorageKey, "of:gone");
 
-        _dispatcher.Dispatch(new SignedIn(Olga));
+        _dispatcher.Dispatch(new SignedIn(_olga));
 
         await Eventually.Until(() => _topicsStore.State.People.Count == 2, "the household's people to be named");
         await Eventually.Until(() => _topicsStore.State.Filter == TopicFilter.Mine, "the list to be the person's own");
@@ -86,7 +86,7 @@ public sealed class TopicFilterEffectTests : IDisposable
         _storage.Seed(TopicFilterEffect.StorageKey, "of:fran");
         _dispatcher.Dispatch(new FilterTopics(TopicFilter.Mine));
 
-        _dispatcher.Dispatch(new SignedIn(Laura));
+        _dispatcher.Dispatch(new SignedIn(_laura));
 
         await Eventually.Until(() => _topicsStore.State.Filter == TopicFilter.Everyone, "the list to be everything");
         _topicsStore.State.People.ShouldBeEmpty();
@@ -98,7 +98,7 @@ public sealed class TopicFilterEffectTests : IDisposable
     public async Task ThePeople_AreAskedAgainOnceConnected_WhenTheFirstAskFoundNoConnection()
     {
         _topicService.NotLive = true;
-        _dispatcher.Dispatch(new SignedIn(Olga));
+        _dispatcher.Dispatch(new SignedIn(_olga));
         await Eventually.Settle();
         _topicsStore.State.People.ShouldBeEmpty();
 

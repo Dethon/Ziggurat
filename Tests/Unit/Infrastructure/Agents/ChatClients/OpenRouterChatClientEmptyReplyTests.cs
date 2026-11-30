@@ -13,7 +13,7 @@ namespace Tests.Unit.Infrastructure.Agents.ChatClients;
 // it is done; asked once more, the model carries on.
 public class OpenRouterChatClientEmptyReplyTests
 {
-    private static readonly ChatMessage[] AfterAToolResult =
+    private static readonly ChatMessage[] _afterAToolResult =
     [
         new(ChatRole.User, "make the band another colour"),
         new(ChatRole.Assistant, [new FunctionCallContent("call-1", "domain__filesystem__text_edit", new Dictionary<string, object?>())]),
@@ -26,9 +26,9 @@ public class OpenRouterChatClientEmptyReplyTests
     private static ChatResponseUpdate Finish(ChatFinishReason finish, params AIContent[] contents) =>
         new(ChatRole.Assistant, contents) { ResponseId = "resp", FinishReason = finish };
 
-    private static readonly ChatResponseUpdate[] Empty = [Finish(ChatFinishReason.Stop)];
+    private static readonly ChatResponseUpdate[] _empty = [Finish(ChatFinishReason.Stop)];
 
-    private static readonly ChatResponseUpdate[] Call =
+    private static readonly ChatResponseUpdate[] _call =
     [
         Update(new FunctionCallContent("call-2", "domain__filesystem__exec", new Dictionary<string, object?> { ["command"] = "./check" })),
         Finish(ChatFinishReason.ToolCalls)
@@ -48,7 +48,7 @@ public class OpenRouterChatClientEmptyReplyTests
     [Fact]
     public async Task AnEmptyReplyAfterAToolResult_IsAskedAgain_AndWhatComesBackIsTheReply()
     {
-        var (response, asked) = await AskAsync(AfterAToolResult, rounds: [Empty, Call]);
+        var (response, asked) = await AskAsync(_afterAToolResult, rounds: [_empty, _call]);
 
         asked.ShouldBe(2);
         response.Messages.SelectMany(m => m.Contents).OfType<FunctionCallContent>()
@@ -61,7 +61,7 @@ public class OpenRouterChatClientEmptyReplyTests
     {
         var thoughtOnly = new[] { Update(new TextReasoningContent("Fine, re-run the check.")), Finish(ChatFinishReason.Stop, new TextContent("\n\n")) };
 
-        var (response, asked) = await AskAsync(AfterAToolResult, rounds: [thoughtOnly, [Finish(ChatFinishReason.Stop, new TextContent("Done."))]]);
+        var (response, asked) = await AskAsync(_afterAToolResult, rounds: [thoughtOnly, [Finish(ChatFinishReason.Stop, new TextContent("Done."))]]);
 
         asked.ShouldBe(2);
         response.Text.ShouldEndWith("Done.");
@@ -70,7 +70,7 @@ public class OpenRouterChatClientEmptyReplyTests
     [Fact]
     public async Task AnEmptyReplyAskedAgain_IsAskedOnceMoreOnly()
     {
-        var (_, asked) = await AskAsync(AfterAToolResult, rounds: [Empty, Empty, Call]);
+        var (_, asked) = await AskAsync(_afterAToolResult, rounds: [_empty, _empty, _call]);
 
         asked.ShouldBe(2);
     }
@@ -80,7 +80,7 @@ public class OpenRouterChatClientEmptyReplyTests
     [Fact]
     public async Task AnEmptyReplyToThePersonsMessage_IsNotAskedAgain()
     {
-        var (_, asked) = await AskAsync([new ChatMessage(ChatRole.User, "ok")], rounds: [Empty, Call]);
+        var (_, asked) = await AskAsync([new ChatMessage(ChatRole.User, "ok")], rounds: [_empty, _call]);
 
         asked.ShouldBe(1);
     }
@@ -88,7 +88,7 @@ public class OpenRouterChatClientEmptyReplyTests
     [Fact]
     public async Task AReplyCutForLength_IsNotAskedAgain()
     {
-        var (_, asked) = await AskAsync(AfterAToolResult, rounds: [[Finish(ChatFinishReason.Length)], Call]);
+        var (_, asked) = await AskAsync(_afterAToolResult, rounds: [[Finish(ChatFinishReason.Length)], _call]);
 
         asked.ShouldBe(1);
     }
@@ -97,7 +97,7 @@ public class OpenRouterChatClientEmptyReplyTests
     [Fact]
     public async Task AHostThatRetriesNothing_IsNotAskedAgain()
     {
-        var (_, asked) = await AskAsync(AfterAToolResult, maxRetries: 0, rounds: [Empty, Call]);
+        var (_, asked) = await AskAsync(_afterAToolResult, maxRetries: 0, rounds: [_empty, _call]);
 
         asked.ShouldBe(1);
     }
@@ -108,9 +108,9 @@ public class OpenRouterChatClientEmptyReplyTests
     {
         var metrics = new RecordingMetrics();
         ChatResponseUpdate[] emptyBilled = [Finish(ChatFinishReason.Stop, new UsageContent(new UsageDetails { InputTokenCount = 67545, OutputTokenCount = 91 }))];
-        ChatResponseUpdate[] callBilled = [.. Call, Update(new UsageContent(new UsageDetails { InputTokenCount = 67600, OutputTokenCount = 90 }))];
+        ChatResponseUpdate[] callBilled = [.. _call, Update(new UsageContent(new UsageDetails { InputTokenCount = 67600, OutputTokenCount = 90 }))];
 
-        await AskAsync(AfterAToolResult, metrics: metrics, rounds: [emptyBilled, callBilled]);
+        await AskAsync(_afterAToolResult, metrics: metrics, rounds: [emptyBilled, callBilled]);
 
         metrics.Events.OfType<TokenUsageEvent>().Select(e => e.InputTokens).ShouldBe([67545, 67600]);
     }

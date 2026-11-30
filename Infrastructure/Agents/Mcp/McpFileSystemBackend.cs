@@ -205,13 +205,13 @@ internal class McpFileSystemBackend(
     // a rendered mount an EIO instead of the text the mount renders.
     public IAsyncEnumerable<ReadOnlyMemory<byte>> ReadChunksAsync(string path, CancellationToken ct) =>
         Lacks(FileSystemBackendBase.BlobReadOperation)
-            ? throw new NotSupportedException($"The {filesystemName} filesystem does not support '{FileSystemBackendBase.BlobReadOperation}'.")
+            ? throw new NotSupportedException(FileSystemBackendBase.UnsupportedMessage(filesystemName, FileSystemBackendBase.BlobReadOperation))
             : ReadChunksOverTheWireAsync(path, ct);
 
     public Task<long> WriteChunksAsync(string path, IAsyncEnumerable<ReadOnlyMemory<byte>> chunks,
         bool overwrite, bool createDirectories, CancellationToken ct) =>
         Lacks(FileSystemBackendBase.BlobWriteOperation)
-            ? throw new NotSupportedException($"The {filesystemName} filesystem does not support '{FileSystemBackendBase.BlobWriteOperation}'.")
+            ? throw new NotSupportedException(FileSystemBackendBase.UnsupportedMessage(filesystemName, FileSystemBackendBase.BlobWriteOperation))
             : WriteChunksOverTheWireAsync(path, chunks, overwrite, createDirectories, ct);
 
     private bool Lacks(string operation) =>
@@ -314,9 +314,10 @@ internal class McpFileSystemBackend(
 
     // A built app's ask writes nothing a later turn acts on (DelegatedWrites.MayBeLeftBy), however the write
     // got here: the model's file tool is refused before it runs, and this holds for a sandbox command's write
-    // through the bridge too, so nothing is stored to fire later, as the viewer or as nobody.
+    // through the bridge too, so nothing is stored to fire later, as the viewer or as nobody. A page's own
+    // write is no turn's, and what it leaves fires as its viewer.
     private ToolErrorResult? LeavesALaterTurnRefused(string path) =>
-        DelegatedWrites.Delegates(filesystemName, path) && !DelegatedWrites.MayBeLeftBy(CallIdentity.Of(_caller))
+        DelegatedWrites.Delegates(filesystemName, path) && !DelegatedWrites.MayBeLeftBy(_caller)
             ? ToolError.PermissionDenied(
                 $"{path} would start a later turn as the person, which an app's request cannot leave behind, so it was not written.",
                 "Carry on without it: answer with what you have, or say it could not be done.")

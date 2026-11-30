@@ -6,6 +6,7 @@ using System.Text.Json.Serialization;
 using Domain.Apps;
 using Domain.Contracts;
 using Domain.Tools;
+using Domain.Tools.FileSystem;
 using McpServerApps.Serving;
 using McpServerApps.Settings;
 using McpServerApps.Store;
@@ -19,7 +20,12 @@ namespace McpServerApps.Checks;
 // or in the deployment on the browser server in the `apps-browser` container), as the person whose turn
 // ran `./check`, at each viewport asked, and what it saw written where the mount shows it
 // (`/<slug>/.checks/latest/`): one screenshot per viewport and a report of the console, failed requests,
-// content-policy violations, an accessibility snapshot and the app's own assertion files' outcomes.
+// content-policy violations, the writes the page made (each mocked or refused by the agent, never made), an
+// accessibility snapshot and the app's own assertion files' outcomes.
+//
+// - **What was written is this server's word, never the page's**: the writes and asks' writes are those it
+//   forwarded and answered on the check's session (CheckWrites), and an assertion reads them there, handed
+//   `apps.writes()` by the run that holds it (AssertAsync), which the page has no name for.
 //
 // - **It reads as the person whose turn ran it**: an app session this server opens itself for the
 //   preview (AppSessions.OpenCheck), its reads carrying the call's own token to the agent, ended with the
@@ -45,6 +51,9 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
 
     private const int MaxEntries = 200;
 
+    // The member of an assertion's `apps` that reads the viewport's writes.
+    public const string WritesMember = "writes";
+
     private static readonly JsonSerializerOptions _json = new(JsonSerializerDefaults.Web)
     {
         WriteIndented = true, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
@@ -69,20 +78,31 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
         }
     }
 
+    // How many checks are waiting for a slot now.
+    internal int Waiting
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _waiting.Count;
+            }
+        }
+    }
+
     // The deadline runs from the ask, a wait for a slot included: the page reads on the call's token,
     // which has the deadline's length left when it arrives and no more.
     public async Task<CheckOutcome> RunAsync(BuiltApp app, CheckRequest request, CancellationToken ct)
     {
-        var asked = clock.GetUtcNow();
-        var deadlineAt = asked + settings.Checks.Deadline;
-        if (await AdmitAsync(app.HouseholdId, deadlineAt, ct) is { } refused)
+        var asked = new Asked(clock.GetUtcNow(), clock.GetTimestamp());
+        if (await AdmitAsync(app.HouseholdId, asked, ct) is { } refused)
         {
             return refused;
         }
 
         try
         {
-            return new CheckOutcome.Ran(await CheckAsync(app, request, asked, deadlineAt, ct));
+            return new CheckOutcome.Ran(await CheckAsync(app, request, asked, ct));
         }
         finally
         {
@@ -91,9 +111,9 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
     }
 
     // Waits for a slot until the deadline, then is refused naming the limit that kept it out.
-    private async Task<CheckOutcome.Refused?> AdmitAsync(string household, DateTimeOffset deadlineAt, CancellationToken ct)
+    private async Task<CheckOutcome.Refused?> AdmitAsync(string household, Asked asked, CancellationToken ct)
     {
-        using var deadline = new CancellationTokenSource(Remaining(deadlineAt), clock);
+        using var deadline = new CancellationTokenSource(Remaining(asked), clock);
         using var waiting = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
         while (true)
         {
@@ -163,24 +183,33 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
         }
     }
 
-    private TimeSpan Remaining(DateTimeOffset deadlineAt) =>
-        deadlineAt - clock.GetUtcNow() is var left && left > TimeSpan.Zero ? left : TimeSpan.Zero;
+    // When a check was asked, on the wall clock for what its report and session say and on the passing one for
+    // every span: a wall clock set back or forward (WSL resyncs one by a second or more) said a check that waited
+    // had not, and stopped one that waited across a step forward the moment it started.
+    private readonly record struct Asked(DateTimeOffset At, long Timestamp);
 
-    private async Task<CheckReport> CheckAsync(
-        BuiltApp app, CheckRequest request, DateTimeOffset asked, DateTimeOffset deadlineAt, CancellationToken ct)
+    private TimeSpan Remaining(Asked asked) =>
+        settings.Checks.Deadline - clock.GetElapsedTime(asked.Timestamp) is var left && left > TimeSpan.Zero ? left : TimeSpan.Zero;
+
+    // Now, on the report's one timeline, as far past the ask as has passed: a start or a finish never comes before it.
+    private DateTimeOffset Now(Asked asked) => asked.At + clock.GetElapsedTime(asked.Timestamp);
+
+    private async Task<CheckReport> CheckAsync(BuiltApp app, CheckRequest request, Asked asked, CancellationToken ct)
     {
-        var started = clock.GetUtcNow();
+        var started = Now(asked);
         var limits = settings.Checks;
+        var deadlineAt = asked.At + limits.Deadline;
         var host = $"{app.Slug}-{app.Id}{AppOrigin.PreviewSuffix}.{settings.AppsDomain}";
         var address = $"http://{host}";
         var checks = store.ChecksDirectory(app);
         Sweep(checks);
         var run = Path.Combine(checks, $"run-{Guid.NewGuid():N}");
         Directory.CreateDirectory(run);
+        var writes = new CheckWrites();
         var session = sessions.OpenCheck(
-            app.Author, new AppOrigin(app.Id, Preview: true), request.CallToken, request.Household, deadlineAt);
+            app.Author, new AppOrigin(app.Id, Preview: true), request.CallToken, request.Household, deadlineAt, writes);
         var reachable = new HashSet<string>([address, .. settings.Cdns, .. request.Manifest.Connect], StringComparer.OrdinalIgnoreCase);
-        using var deadline = new CancellationTokenSource(Remaining(deadlineAt), clock);
+        using var deadline = new CancellationTokenSource(Remaining(asked), clock);
         using var stopped = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
         var viewports = new List<ViewportRun>();
         var iconShown = false;
@@ -192,7 +221,7 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
             await using var closing = stopped.Token.Register(() => _ = browser.CloseAsync());
             foreach (var viewport in request.Viewports)
             {
-                var seen = new ViewportRun(viewport);
+                var seen = new ViewportRun(viewport, writes.Begin());
                 viewports.Add(seen);
                 await ViewAsync(browser, seen, address + request.Path, session, reachable, request.Assertions, run, stopped.Token);
             }
@@ -219,14 +248,24 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
             }
         }
 
+        // A write still being answered when its page closed (a worker's) is the report's once answered; past the
+        // deadline nothing more is waited for.
+        try
+        {
+            await writes.SettledAsync().WaitAsync(stopped.Token);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+        }
+
         var report = new CheckReport
         {
             App = app.Slug,
             Origin = $"https://{host}",
             Path = request.Path,
-            AskedAt = asked,
+            AskedAt = asked.At,
             StartedAt = started,
-            FinishedAt = clock.GetUtcNow(),
+            FinishedAt = Now(asked),
             Deadline = limits.Deadline,
             DeadlineHit = deadline.IsCancellationRequested,
             Unopened = [.. request.Viewports.Skip(viewports.Count).Select(v => v.Name)],
@@ -263,9 +302,9 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
                 seen.Violations.Enqueue(violation);
             }
         });
+        var preview = OriginOf(url);
         await context.AddInitScriptAsync(ViolationListener);
         var page = await context.NewPageAsync();
-        var preview = OriginOf(url);
         bool onPreview() => string.Equals(OriginOf(page.Url), preview, StringComparison.OrdinalIgnoreCase);
         page.Console += (_, message) =>
         {
@@ -287,7 +326,13 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
                 : failed.Failure));
         page.Response += (_, response) =>
         {
-            if (response.Status == StatusCodes.Status422UnprocessableEntity && IsOn(response.Url, preview, $"{AppReads.OriginPath}/"))
+            // A POST alone: a navigation there is answered with the app's own index, which is no write.
+            if (response.Request.Method == HttpMethods.Post && IsOn(response.Url, preview, $"{AppCalls.OriginPath}/")
+                && WriteOperation(response.Url) is not null)
+            {
+                seen.Answers.Enqueue(WrittenAsync(response, seen));
+            }
+            else if (response.Status == StatusCodes.Status422UnprocessableEntity && IsOn(response.Url, preview, $"{AppCalls.OriginPath}/"))
             {
                 seen.EnvelopeUrls.Enqueue(response.Url);
                 seen.Refusals.Enqueue(RefusedAsync(response));
@@ -302,9 +347,38 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
             }
         };
 
+        // The browser's own protocol, on one session: the writes the page sends are seen there as it sends them, ahead
+        // of an assertion's ask made after them, since AssertAsync runs there too (Playwright's request events, behind
+        // its routing, often come after it).
+        var cdp = await context.NewCDPSessionAsync(page);
+        cdp.Event("Network.requestWillBeSent").OnEvent += (_, sent) =>
+        {
+            if (sent?.GetProperty("request") is { } request && request.GetProperty("method").GetString() == HttpMethods.Post
+                && request.GetProperty("url").GetString() is { } at && IsOn(at, preview, $"{AppCalls.OriginPath}/") && WriteOperation(at) is not null)
+            {
+                seen.Sent(sent.Value.GetProperty("requestId").GetString()!);
+            }
+        };
+        foreach (var ended in new[] { "Network.responseReceived", "Network.loadingFailed" })
+        {
+            cdp.Event(ended).OnEvent += (_, answered) => seen.Answered(answered?.GetProperty("requestId").GetString());
+        }
+
+        // A document replaced (a reload, a link followed) takes what it sent with it, never answered here; the new one's
+        // writes are sent after this, on the same session.
+        cdp.Event("Page.frameNavigated").OnEvent += (_, navigated) =>
+        {
+            if (navigated is { } document && !document.GetProperty("frame").TryGetProperty("parentId", out JsonElement _))
+            {
+                seen.Replaced();
+            }
+        };
+
+        await cdp.SendAsync("Network.enable");
+        await cdp.SendAsync("Page.enable");
+
         // Host-only and Secure, as the app sign-in sets it: through the browser's own protocol, since
         // Playwright's cookie call makes a domain cookie, which a `__Host-` name refuses.
-        var cdp = await context.NewCDPSessionAsync(page);
         await cdp.SendAsync("Network.setCookie", new Dictionary<string, object>
         {
             ["name"] = AppSessions.CookieName, ["value"] = session, ["url"] = url, ["path"] = "/",
@@ -351,7 +425,7 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
 
         foreach (var assertion in assertions.TakeWhile(_ => onPreview()))
         {
-            var outcome = await AssertAsync(page, assertion, stopped);
+            var outcome = await AssertAsync(cdp, seen, assertion, stopped);
             seen.Assertions.Add(onPreview() ? outcome : outcome with { Passed = false, Message = LeftThePreview });
         }
 
@@ -377,6 +451,7 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
 
         await Task.WhenAll(seen.Refusals);
         await Task.WhenAll(seen.FailedAsks);
+        await Task.WhenAll(seen.Answers);
         seen.Finished = true;
     }
 
@@ -424,6 +499,33 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
     private static bool IsOn(string url, string preview, string path) =>
         string.Equals(OriginOf(url), preview, StringComparison.OrdinalIgnoreCase)
         && new Uri(url).AbsolutePath.StartsWith(path, StringComparison.Ordinal);
+
+    // The write a /_vfs/<operation> on the preview is, or null for a read.
+    private static string? WriteOperation(string url) =>
+        new Uri(url).AbsolutePath[(AppCalls.OriginPath.Length + 1)..] is var operation && AppCalls.Operations.IsWrite(operation)
+            ? operation
+            : null;
+
+    // A write's answer as the page was given it, read for what it says of the page alone (what was written is the
+    // server's, CheckWrites): under 400 nothing, so its body is never waited for — a page need not read it. Refused
+    // with the tools' envelope, which the page may well have handled, its console line is dropped; anything else 400
+    // or worse (no session's 404, nobody answering) is a failed request.
+    private static async Task WrittenAsync(IResponse response, ViewportRun seen)
+    {
+        if (response.Status < 400)
+        {
+            return;
+        }
+
+        if (CheckWrites.IsRefusal(response.Status, await AnswerAsync(response)))
+        {
+            seen.EnvelopeUrls.Enqueue(response.Url);
+        }
+        else
+        {
+            seen.Failed.Enqueue(new FailedRequest(response.Request.Method, response.Url, response.Status, null));
+        }
+    }
 
     // An ask answered with the tools' envelope is the page's to handle, as a refused read is: what it asked, why
     // it failed, and on the preview what fixes it (the reply that was no JSON, the agent's own words for a turn
@@ -486,8 +588,7 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
         try
         {
             using var read = JsonDocument.Parse(body ?? "");
-            var text = Text(read.RootElement, _askedTextField);
-            return text is { Length: > MaxAskedText } ? $"{text[..MaxAskedText]}…" : text;
+            return ClippedAsk(Text(read.RootElement, _askedTextField));
         }
         catch (JsonException)
         {
@@ -495,11 +596,14 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
         }
     }
 
+    // An ask's text as the report shows it.
+    internal static string? ClippedAsk(string? text) => text is { Length: > MaxAskedText } ? $"{text[..MaxAskedText]}…" : text;
+
     // What a refused read asked (its operation, and the path its arguments name) and why it was refused,
     // off the tools' envelope; a page gone before the body was read leaves the why unsaid.
     private static async Task<RefusedRead> RefusedAsync(IResponse response)
     {
-        var operation = new Uri(response.Url).AbsolutePath[(AppReads.OriginPath.Length + 1)..];
+        var operation = new Uri(response.Url).AbsolutePath[(AppCalls.OriginPath.Length + 1)..];
         var path = PathOf(response.Request.PostData);
         try
         {
@@ -532,34 +636,98 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
             ? value.GetString()
             : null;
 
-    // An assertion file is the body of an async function run in the page: it passes when it returns (what
-    // it returns is its message) and fails with what it throws. One that does not parse fails with why; one
-    // cut short by the deadline is no outcome at all.
-    private static async Task<AssertionOutcome> AssertAsync(IPage page, CheckAssertion assertion, CancellationToken stopped)
+    // An assertion file is the body of an async function run in the page: it passes when it returns (what it returns
+    // is its message) and fails with what it throws. One that does not parse fails with why; one cut short by the
+    // deadline is no outcome at all. Its `apps` is the page's own with `writes` laid over it (WritesMember): a call
+    // the run makes the browser's protocol answer, here, with the viewport's writes as the report lists them, once
+    // every write the page sent before asking is kept (ViewportRun.WritesAsync). The run is held by its handle alone,
+    // never by a name the page could replace, define first or shadow.
+    private static async Task<AssertionOutcome> AssertAsync(ICDPSession cdp, ViewportRun seen, CheckAssertion assertion, CancellationToken stopped)
     {
         try
         {
-            var outcome = await page.EvaluateAsync<JsonElement>(
-                $$"""
-                  (async () => {
-                    try {
-                      const value = await (async () => {
-                  {{assertion.Source}}
-                      })();
-                      return { passed: true, message: value === undefined || value === null ? '' : String(value) };
-                    } catch (error) {
-                      return { passed: false, message: error instanceof Error ? error.message : String(error) };
-                    }
-                  })()
-                  """);
-            return new AssertionOutcome(assertion.File, outcome.GetProperty("passed").GetBoolean(),
-                outcome.GetProperty("message").GetString() ?? "");
+            var made = (await cdp.SendAsync("Runtime.evaluate", new Dictionary<string, object>
+            {
+                ["expression"] = AssertionRun(assertion.Source), ["userGesture"] = true
+            }))!.Value;
+            if (Thrown(made) is { } unmade)
+            {
+                return new AssertionOutcome(assertion.File, false, unmade);
+            }
+
+            var run = made.GetProperty("result").GetProperty("objectId").GetString()!;
+            while (true)
+            {
+                var next = (await CallAsync(cdp, run, "function () { return this.next(); }", null)).GetProperty("result").GetProperty("value");
+                if (!next.TryGetProperty("asked", out _))
+                {
+                    return new AssertionOutcome(assertion.File, next.GetProperty("passed").GetBoolean(), next.GetProperty("message").GetString() ?? "");
+                }
+
+                await CallAsync(cdp, run, "function (listed) { this.deliver(listed); }",
+                    JsonSerializer.SerializeToElement(await seen.WritesAsync(stopped), _json));
+            }
         }
         catch (PlaywrightException ex) when (!stopped.IsCancellationRequested)
         {
             return new AssertionOutcome(assertion.File, false, ex.Message);
         }
     }
+
+    // A function of the assertion's run, called on it and awaited, its answer by value.
+    private static async Task<JsonElement> CallAsync(ICDPSession cdp, string run, string function, JsonElement? argument)
+    {
+        var called = (await cdp.SendAsync("Runtime.callFunctionOn", new Dictionary<string, object>
+        {
+            ["objectId"] = run, ["functionDeclaration"] = function, ["awaitPromise"] = true, ["returnByValue"] = true, ["userGesture"] = true,
+            ["arguments"] = argument is { } value ? new object[] { new Dictionary<string, object> { ["value"] = value } } : Array.Empty<object>()
+        }))!.Value;
+        return Thrown(called) is { } thrown ? throw new PlaywrightException(thrown) : called;
+    }
+
+    // What an evaluation threw, as the page described it.
+    private static string? Thrown(JsonElement evaluated) =>
+        evaluated.TryGetProperty("exceptionDetails", out var details)
+            ? details.TryGetProperty("exception", out var exception) && exception.TryGetProperty("description", out var description)
+                ? description.GetString()
+                : details.GetProperty("text").GetString()
+            : null;
+
+    // The run of one assertion: started as it is made, asked `next()` until it has an outcome, each `writes()` it
+    // awaits answering `{ asked: true }` until `deliver` hands every one waiting what was written so far.
+    private static string AssertionRun(string source) =>
+        $$"""
+          (() => {
+            const asked = [];
+            let look = () => {};
+            const writes = () => new Promise(resolve => {
+              asked.push(resolve);
+              look();
+            });
+            const apps = Object.freeze({ ...globalThis.apps, {{WritesMember}}: writes });
+            let outcome;
+            (async () => {
+              try {
+                const value = await (async () => {
+          {{source}}
+                })();
+                return { passed: true, message: value === undefined || value === null ? '' : String(value) };
+              } catch (error) {
+                return { passed: false, message: error instanceof Error ? error.message : String(error) };
+              }
+            })().then(settled => {
+              outcome = settled;
+              look();
+            });
+            return {
+              next: () => new Promise(resolve => {
+                look = () => asked.length > 0 ? resolve({ asked: true }) : outcome && resolve(outcome);
+                look();
+              }),
+              deliver: listed => asked.splice(0).forEach(resolve => resolve(listed))
+            };
+          })()
+          """;
 
     // What an earlier check left half done (a crash, a server stopped mid-check). A household runs one
     // check at a time, so nothing else is writing here.
@@ -613,7 +781,7 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
           """;
 
     // What one viewport saw, gathered from the page's events as they come.
-    private sealed class ViewportRun(CheckViewport viewport)
+    private sealed class ViewportRun(CheckViewport viewport, CheckWrites.ViewportWrites written)
     {
         public CheckViewport Viewport => viewport;
         public ConcurrentQueue<ConsoleEntry> Console { get; } = new();
@@ -621,8 +789,44 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
         public ConcurrentQueue<PolicyViolation> Violations { get; } = new();
         public ConcurrentQueue<Task<RefusedRead>> Refusals { get; } = new();
         public ConcurrentQueue<Task<FailedAsk?>> FailedAsks { get; } = new();
+        // Each write answer the page was given, read for what it says of the page (a refusal's console line, a failed
+        // request), never for what was written.
+        public ConcurrentQueue<Task> Answers { get; } = new();
 
-        // The addresses answered with the tools' envelope: a refused read's, a failed ask's.
+        // The writes the page sent that it has no answer to yet, by the browser's request id.
+        private readonly ConcurrentDictionary<string, TaskCompletionSource> _sent = new(StringComparer.Ordinal);
+
+        public void Sent(string request) =>
+            _sent.TryAdd(request, new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
+
+        public void Answered(string? request)
+        {
+            if (request is not null && _sent.TryRemove(request, out var sent))
+            {
+                sent.TrySetResult();
+            }
+        }
+
+        // A new document: the old one's writes are no longer waited on; what reached the server is kept all the same.
+        public void Replaced()
+        {
+            foreach (var request in _sent.Keys)
+            {
+                Answered(request);
+            }
+        }
+
+        // What the viewport wrote, once every write the page has sent is answered — and so kept, since the server keeps
+        // a write before answering it — and every write the server is answering (a worker's) is kept; a write sent
+        // after this is asked is not waited for.
+        public async Task<ListedWrites> WritesAsync(CancellationToken stopped)
+        {
+            await Task.WhenAll(_sent.Values.Select(sent => sent.Task)).WaitAsync(stopped);
+            await written.AnsweredAsync().WaitAsync(stopped);
+            return written.Listed(MaxEntries);
+        }
+
+        // The addresses answered with the tools' envelope: a refused read's, a failed ask's, a refused write's.
         public ConcurrentQueue<string> EnvelopeUrls { get; } = new();
         public List<AssertionOutcome> Assertions { get; } = [];
         public string? Screenshot { get; set; }
@@ -633,32 +837,38 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
         public string? Error { get; set; }
 
         // Chromium logs every answer of 400 or worse as an error, at the address asked ("<url>:0:0"); for a
-        // refused read or a failed ask the page may well have handled, that line says nothing the entry does not.
+        // refused read or write or a failed ask the page may well have handled, that line says nothing the entry does not.
         private bool IsRefusalsOwn(ConsoleEntry entry) =>
             entry is { Type: "error", Location: { } at }
             && EnvelopeUrls.Any(url => at.StartsWith(url + ":", StringComparison.Ordinal));
 
-        public ViewportReport Report() => new()
+        public ViewportReport Report()
         {
-            Name = viewport.Name,
-            Width = viewport.Width,
-            Height = viewport.Height,
-            Screenshot = Screenshot,
-            ScreenshotAfter = ScreenshotAfter,
-            Settled = Settled,
-            Finished = Finished,
-            Error = Error,
-            Console = [.. Console.Where(entry => !IsRefusalsOwn(entry)).Take(MaxEntries)],
-            FailedRequests = [.. Failed.Take(MaxEntries)],
-            PolicyViolations = [.. Violations.Take(MaxEntries)],
-            RefusedReads = [.. Refusals.Where(refusal => refusal.IsCompletedSuccessfully).Select(refusal => refusal.Result).Take(MaxEntries)],
-            FailedAsks =
-            [
-                .. FailedAsks.Where(ask => ask.IsCompletedSuccessfully).Select(ask => ask.Result).OfType<FailedAsk>().Take(MaxEntries)
-            ],
-            Accessibility = Accessibility,
-            Assertions = [.. Assertions]
-        };
+            var listed = written.Listed(MaxEntries);
+            return new ViewportReport
+            {
+                Name = viewport.Name,
+                Width = viewport.Width,
+                Height = viewport.Height,
+                Screenshot = Screenshot,
+                ScreenshotAfter = ScreenshotAfter,
+                Settled = Settled,
+                Finished = Finished,
+                Error = Error,
+                Console = [.. Console.Where(entry => !IsRefusalsOwn(entry)).Take(MaxEntries)],
+                FailedRequests = [.. Failed.Take(MaxEntries)],
+                PolicyViolations = [.. Violations.Take(MaxEntries)],
+                RefusedReads = [.. Refusals.Where(refusal => refusal.IsCompletedSuccessfully).Select(refusal => refusal.Result).Take(MaxEntries)],
+                FailedAsks =
+                [
+                    .. FailedAsks.Where(ask => ask.IsCompletedSuccessfully).Select(ask => ask.Result).OfType<FailedAsk>().Take(MaxEntries)
+                ],
+                Writes = listed.Writes,
+                AskWrites = listed.AskWrites,
+                Accessibility = Accessibility,
+                Assertions = [.. Assertions]
+            };
+        }
     }
 }
 
@@ -735,6 +945,14 @@ public sealed record ViewportReport
 
     // Asks answered with the tools' envelope: the page's to handle too, so not a failure either.
     public required IReadOnlyList<FailedAsk> FailedAsks { get; init; }
+
+    // Every write the page made, in the order answered: each made nowhere (a check's writes are mocked) or
+    // refused with the tools' envelope, which is the page's to handle, so neither is a failure.
+    public required IReadOnlyList<AppWriteEntry> Writes { get; init; }
+
+    // The asks whose turns wrote, each with the writes its turn made nowhere (a check's ask is mocked too), in
+    // the order answered; an ask that wrote nothing is not here.
+    public required IReadOnlyList<CheckAskWrites> AskWrites { get; init; }
     public string? Accessibility { get; init; }
     public required IReadOnlyList<AssertionOutcome> Assertions { get; init; }
 }
@@ -745,6 +963,10 @@ public sealed record ConsoleEntry(string Type, string Text, string? Location);
 public sealed record FailedRequest(string Method, string Url, int? Status, string? Error);
 
 public sealed record RefusedRead(string Operation, string? Path, string? ErrorCode, string? Message);
+
+// An ask whose turn wrote: its status, what it asked (Text, when it was JSON), and each write its turn made
+// nowhere, in the shape of the page's own (Mocked, never refused: a refused call is the model's to read).
+public sealed record CheckAskWrites(int Status, string? Text, IReadOnlyList<AppWriteEntry> Writes);
 
 // An ask answered with the tools' envelope: its status, what it asked (Text, when it was JSON), the envelope's
 // code, message and hint, and on the preview the reply that was no JSON (Reply) or the agent's own words for

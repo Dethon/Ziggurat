@@ -44,7 +44,7 @@ internal sealed record SessionShape(
 
 // The servers one agent's sessions reach, asked afresh each time, and the one build of a session over
 // them: a turn's (McpAgent, reconciled at every turn's start) and a registry read outside any
-// conversation (AgentReadRegistries) are built here alike, so the second mounts what the first would.
+// conversation (ViewerRegistries) are built here alike, so the second mounts what the first would.
 //
 // Asking is a lookup, never a dial: the household's servers and machines are asked where they are
 // now, and the own servers it never set up are withheld by name (HouseholdAgents.NotSetUp, asked of

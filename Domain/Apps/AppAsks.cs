@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
+using Domain.DTOs.Channel;
 using Domain.Exceptions;
 using Domain.Monitor;
 using Domain.Tools;
@@ -32,6 +33,42 @@ public static class AppAsks
 
     // The envelope's field carrying what the agent said of a turn it failed, on the preview alone (Failed).
     public const string FailureField = "failure";
+
+    // The field carrying the writes a check's ask made nowhere (AppWriteEntry), on the preview alone, beside the
+    // answer or the envelope as `reply` and `failure` ride: only a check mocks, and only its author reads one.
+    public const string MockedWritesField = "mockedWrites";
+
+    // What a check's ask made nowhere, as the agent says it beside the turn's answer (ReplyContentType.Data): a JSON
+    // array of AppWriteEntry, one chunk per update that mocked any.
+    public static string MockedWritesData(IReadOnlyList<AppWriteEntry> writes) =>
+        JsonSerializer.Serialize(writes, ChannelProtocol.SerializerOptions);
+
+    // Every write the turn's data chunks said, in order. Only a check's ask sends any, all of them writes; a chunk
+    // that is no list of writes says none, so what the turn answers is never lost over what it said beside.
+    public static IReadOnlyList<AppWriteEntry> MockedWritesIn(IReadOnlyList<string> data) =>
+        [.. data.SelectMany(chunk =>
+        {
+            try
+            {
+                return (JsonSerializer.Deserialize<List<AppWriteEntry>>(chunk, ChannelProtocol.SerializerOptions) ?? [])
+                    .Select(write => write with { Mocked = true }).ToList();
+            }
+            catch (JsonException)
+            {
+                return [];
+            }
+        })];
+
+    // The writes on an answer of the preview's: none adds nothing, so an ask that wrote nothing reads as before.
+    public static JsonObject WithMockedWrites(JsonObject answer, IReadOnlyList<AppWriteEntry> writes, bool preview)
+    {
+        if (preview && writes.Count > 0)
+        {
+            answer[MockedWritesField] = JsonSerializer.SerializeToNode(writes, JsonSerializerOptions.Web);
+        }
+
+        return answer;
+    }
 
     // The envelope's field carrying when a capped app's next ask is counted (Capped), ISO 8601; absent when
     // none ever is.
@@ -415,6 +452,10 @@ public sealed record AppAskAnswer
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public JsonElement? Value { get; init; }
+
+    // A check's ask on the preview alone (AppAsks.MockedWritesField): what its model wrote, made nowhere.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<AppWriteEntry>? MockedWrites { get; init; }
 }
 
 // An image as the page sent it: its name, and its bytes, whatever the page said they are.

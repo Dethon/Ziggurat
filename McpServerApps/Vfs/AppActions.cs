@@ -2,6 +2,7 @@ using Domain.Apps;
 using Domain.Contracts;
 using Domain.DTOs.FileSystem;
 using Domain.Tools;
+using Domain.Tools.FileSystem;
 using McpServerApps.Checks;
 using McpServerApps.Publishing;
 using McpServerApps.Store;
@@ -54,7 +55,7 @@ public sealed class AppActions(BuiltAppStore store, AppChecks checks, string app
             Rollback when args is [var revision] => await RollbackAsync(app, cwd, revision, ct),
             Rollback => Exec(cwd, "", $"usage: ./{Rollback} <rev> — a commit from ./{History}.", 2),
             Check => await CheckAsync(app, cwd, args, caller, ct),
-            _ => Exec(cwd, "", $"command not found: {action}\navailable: {string.Join(", ", Actions)}", 127)
+            _ => Exec(cwd, "", BareAction.NotFound(action, Actions), BareAction.NotFoundExit)
         };
 
     // The publish itself runs one at a time per household; what of it waits on an owner is asked after, of
@@ -164,7 +165,7 @@ public sealed class AppActions(BuiltAppStore store, AppChecks checks, string app
         var sharing = await AppSharing.OfAsync(household, app, ct);
         if (sharing is not AppSharing.Read { SharedAs: var space })
         {
-            return "whether the household's owners approved what it reads, talks to and asks with could not be checked just now: while the "
+            return "whether the household's owners approved what it reads, talks to, asks with and writes could not be checked just now: while the "
                    + "household shares the app as a space, it is granted no more than they approved\n";
         }
 
@@ -175,7 +176,8 @@ public sealed class AppActions(BuiltAppStore store, AppChecks checks, string app
 
         var asked = beyond.Reads.Select(read => $"reading {read}")
             .Concat(beyond.Connect.Select(origin => $"talking to {origin}"))
-            .Concat(beyond.Asks.Select(server => $"its asks using {server}"));
+            .Concat(beyond.Asks.Select(server => $"its asks using {server}"))
+            .Concat(beyond.Writes.Select(pattern => $"writing {pattern}"));
         return $"the household shares it as the space '{space.Name}', and an owner has not approved all it now asks: until one "
                + $"approves it on the spaces page, it is not granted {string.Join(", ", asked)} — for anyone, you included. "
                + "Tell the person, so they can ask an owner\n";
@@ -290,7 +292,9 @@ public sealed class AppActions(BuiltAppStore store, AppChecks checks, string app
         {
             var counts = $"- {v.Name}: {v.Console.Count(c => c.Type is "error" or "uncaught")} console errors, {v.FailedRequests.Count} failed requests, "
                          + $"{v.PolicyViolations.Count} policy violations, {v.RefusedReads.Count} refused reads, "
-                         + $"{v.FailedAsks.Count} failed asks, assertions "
+                         + $"{v.FailedAsks.Count} failed asks, {v.Writes.Count(w => w.ErrorCode is null)} mocked and "
+                         + $"{v.Writes.Count(w => w.ErrorCode is not null)} refused writes, "
+                         + $"{v.AskWrites.Sum(a => a.Writes.Count)} mocked by asks, assertions "
                          + $"{v.Assertions.Count(a => a.Passed)} passed and {v.Assertions.Count(a => !a.Passed)} failed"
                          + (v.Settled ? "" : " (the page never went quiet)")
                          + (v.Finished || !report.DeadlineHit ? "" : $" (cut short at the deadline: {Unrun(v, assertions)})");
@@ -345,12 +349,26 @@ public sealed class AppActions(BuiltAppStore store, AppChecks checks, string app
             .Concat(v.FailedAsks.Select(a => $"failed ask: {a.ErrorCode}" + (a.Message is { } why ? $": {why}" : "")
                                              + (a.Failure is { } said ? $" (the agent said: {said})" : "")
                                              + (a.Reply is { } reply ? $" (its reply: {reply})" : "")))
+            .Concat(v.Writes.Where(w => w.ErrorCode is not null).Select(w => $"refused write: {w.ErrorCode}: {w.Message}"))
+            // Last, so the cap cuts what a press would have written before anything that went wrong.
+            .Concat(v.Writes.Where(w => w.ErrorCode is null).Select(w => $"{(w.Mocked == true ? "mocked write" : "write")}: "
+                                                                          + string.Join(' ', Written(w))))
+            // An ask's in the same shape, saying which ask made it.
+            .Concat(v.AskWrites.SelectMany(a => a.Writes.Select(w => $"mocked write: {string.Join(' ', Written(w))}"
+                                                                      + (a.Text is { } asked ? $" (by the ask: {asked})" : " (by an ask)"))))
             .Select(line => $"  {Clip(line)}")
             .ToList();
         return all.Count <= MaxDetailLines
             ? all
             : [.. all.Take(MaxDetailLines), $"  and {all.Count - MaxDetailLines} more in {AppChecks.ReportFile}"];
     }
+
+    // A write as the page asked it: the operation, its path (a move's both ends), a run's words as its line spells
+    // them, and how a run ended where it ended badly (a mocked run of an action not there ends 127).
+    private static IEnumerable<string> Written(AppWriteEntry write) =>
+        new[] { write.Operation, write.Path, write.Destination }.OfType<string>()
+            .Concat((write.Args ?? []).Select(BareAction.Quote))
+            .Concat(write.ExitCode is { } code and not 0 ? [$"(exit {code})"] : []);
 
     // Where a console line came from, before its text so clipping keeps it: Chromium's line for a failed
     // load names the address only here. The preview's own addresses by path, a load's ":0:0" dropped.

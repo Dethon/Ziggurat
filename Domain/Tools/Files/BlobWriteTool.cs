@@ -6,6 +6,9 @@ public class BlobWriteTool(string rootPath)
 {
     private readonly PathJail _jail = new(rootPath);
 
+    // A byte write onto a file there without overwrite, named once for every judge of one (a mocked transfer too).
+    public static string AlreadyExistsMessage(string path) => $"File already exists: {path}";
+
     protected const string Description = """
         Writes a chunk of raw bytes (base64-encoded) to a file at the given offset.
         Used by the agent's cross-filesystem transfer machinery to stream binary content.
@@ -48,7 +51,7 @@ public class BlobWriteTool(string rootPath)
         {
             if (File.Exists(resolved) && !overwrite)
             {
-                return FsError.AlreadyExists<FsBlobWriteResult>($"File already exists: {path}");
+                return FsError.AlreadyExists<FsBlobWriteResult>(AlreadyExistsMessage(path));
             }
             File.WriteAllBytes(resolved, bytes);
         }

@@ -33,7 +33,7 @@ public sealed class ShippedDefinition(string path, TestAgents agents)
     // so its copy leaves them out instead. The jonas template's scenarios are a household with no home
     // and no library (its no-home reminder, its countdowns as schedules); the nabu template's, one whose
     // home answers.
-    private static readonly IReadOnlyDictionary<string, string[]> NeverSetUp = new Dictionary<string, string[]>
+    private static readonly IReadOnlyDictionary<string, string[]> _neverSetUp = new Dictionary<string, string[]>
     {
         [AgentTemplates.Jonas] = ["homeassistant", "library"]
     };
@@ -62,7 +62,7 @@ public sealed class ShippedDefinition(string path, TestAgents agents)
     }
 
     private static AgentDefinition SetUp(AgentDefinition template) =>
-        NeverSetUp.TryGetValue(template.Id, out var withheld)
+        _neverSetUp.TryGetValue(template.Id, out var withheld)
             ? template with { McpServerEndpoints = [.. template.McpServerEndpoints.Where(e => !withheld.Contains(e))] }
             : template;
 

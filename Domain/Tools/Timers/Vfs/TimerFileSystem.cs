@@ -386,8 +386,8 @@ public sealed class TimerFileSystem(
                 script == TimerPath.DismissFileName
                     ? $"{TimerPath.DismissFileName} takes no arguments: it already silences every "
                       + "alert on every satellite. Run it on its own."
-                    : $"command not found: {script}\navailable: {TimerPath.DismissFileName}",
-                127,
+                    : BareAction.NotFound(script, [TimerPath.DismissFileName]),
+                BareAction.NotFoundExit,
                 path);
         }
 

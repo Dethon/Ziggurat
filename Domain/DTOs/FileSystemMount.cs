@@ -6,6 +6,10 @@ public record FileSystemMount(string Name, string MountPoint, string Description
     // derived at discovery from its advertised fs_* tool set. Empty when unknown.
     public IReadOnlyList<string> Capabilities { get; init; } = [];
 
+    // Whether a call of the tool reaches this mount's operation: a mount that published no operations (an older
+    // server) is taken to offer it, as the tool's own call would find out only by making it.
+    public bool Offers(string toolName) => Capabilities.Count == 0 || Capabilities.Contains(toolName);
+
     // The writable, persistent directory under this mount, as the backend spells it, or null where
     // the mount declares none — which is most of them. An attachment lands here, and a mount that
     // declares nothing lands nothing rather than falling back to the mount root (ADR 0025).
@@ -29,4 +33,13 @@ public record FileSystemMount(string Name, string MountPoint, string Description
     // Where the mount shares its mount point with other filesystems (FileSystemUnion), or null
     // where it is the only thing there — which is every mount but a union's members.
     public FileSystemUnion? Union { get; init; }
+
+    // How the mount's edit lays edits over a file (TextEditMatching): the disk's unless the mount published
+    // otherwise, which a server from before the claim never did.
+    public TextEditMatching EditMatching { get; init; } = TextEditMatching.Unique;
+
+    // Whether a streamed byte write (fs_blob_write, transfer machinery no capability names) reaches this mount: a
+    // cross-mount copy or move onto one that takes none is refused. A mount that published no operations (an older
+    // server) is taken to, as its proxy tries the write.
+    public bool TakesBytes { get; init; } = true;
 }

@@ -63,6 +63,29 @@ public class HouseholdSpacesProblemsTests
         HouseholdSections.SpacesSchema.Read(older).Spaces[1].Approved.ShouldBe(new AppReach { Reads = ["/sugary"] });
     }
 
+    // The paths an app writes are approved beside its reads, read back as saved; a section saved before
+    // approvals named writes reads as approving none.
+    [Fact]
+    public void AnAppSpacesApprovedWrites_AreKeptAsSaved_AndNoneWhereTheSectionNamesNone()
+    {
+        var approved = new AppReach { Reads = ["/ha"], Writes = ["/ha/light.*/turn_*", "/timers"] };
+        var section = new SpacesSection { Spaces = [HouseholdSpace.Default, _shared with { Approved = approved }] };
+        var older = HouseholdSections.SpacesSchema.Write(section);
+        older["spaces"]![1]!["approved"]!.AsObject().Remove("writes");
+
+        HouseholdSections.SpacesSchema.Problems(HouseholdSections.SpacesSchema.Write(section)).ShouldBeEmpty();
+        HouseholdSections.SpacesSchema.Read(HouseholdSections.SpacesSchema.Write(section)).Spaces[1].Approved.ShouldBe(approved);
+        HouseholdSections.SpacesSchema.Problems(older).ShouldBeEmpty();
+        HouseholdSections.SpacesSchema.Read(older).Spaces[1].Approved.ShouldBe(new AppReach { Reads = ["/ha"] });
+        // Written even when none is approved, which is why a rollback past this field needs it removed.
+        HouseholdSections.SpacesSchema.Write(HouseholdSections.SpacesSchema.Read(older))["spaces"]![1]!["approved"]!["writes"].ShouldNotBeNull();
+    }
+
+    [Fact]
+    public void AnApprovedWriteOfNoWritePattern_IsRefused() =>
+        ProblemsOf(HouseholdSpace.Default, _shared with { Approved = new AppReach { Writes = ["/*/turn_on"] } })
+            .ShouldHaveSingleItem().ShouldContain("approved writes");
+
     [Fact]
     public void AnApprovedServerOfNoServersName_IsRefused() =>
         ProblemsOf(HouseholdSpace.Default, _shared with { Approved = new AppReach { Asks = ["mcp-vault:8080"] } })

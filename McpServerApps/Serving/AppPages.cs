@@ -8,6 +8,7 @@ using Domain.DTOs.Household;
 using Domain.Tools;
 using Mcp.Hosting;
 using McpServerApps.Asks;
+using McpServerApps.Checks;
 using McpServerApps.Publishing;
 using McpServerApps.Settings;
 using McpServerApps.Store;
@@ -25,9 +26,13 @@ namespace McpServerApps.Serving;
 // and anything that is no app, gets one answer, byte for byte, so a stranger cannot tell an app that
 // exists from one that does not.
 public sealed class AppPages(
-    BuiltAppStore store, AppViewers viewers, AgentReads reads, AgentAsks asks, AppErrorReports reports,
-    IHouseholdConfiguration households, AppsSettings settings, ILogger<AppPages> logger)
+    BuiltAppStore store, AppViewers viewers, AgentCalls agent, AgentAsks asks, AppErrorReports reports,
+    IHouseholdConfiguration households, AppsSettings settings, TimeProvider clock, ILogger<AppPages> logger)
 {
+    // A page's writes, counted per app session (a check's per viewport, so its page writes as at any one size)
+    // before anything is forwarded; reads are not.
+    private readonly SessionMinutes _writes = new(clock, settings.Writes.PerSessionPerMinute);
+
     private static readonly FileExtensionContentTypeProvider _types = new()
     {
         Mappings = { [".mjs"] = "text/javascript", [".webmanifest"] = "application/manifest+json", [".wasm"] = "application/wasm" }
@@ -46,10 +51,10 @@ public sealed class AppPages(
         }
 
         if (origin is not null && HttpMethods.IsPost(request.Method)
-            && request.Path.StartsWithSegments(AppReads.OriginPath, out var operation)
+            && request.Path.StartsWithSegments(AppCalls.OriginPath, out var operation)
             && !store.IsRemoved(origin.Id))
         {
-            await ReadAsync(context, origin, operation.Value?.TrimStart('/') ?? "");
+            await CallAsync(context, origin, operation.Value?.TrimStart('/') ?? "");
             return;
         }
 
@@ -80,6 +85,7 @@ public sealed class AppPages(
         }
 
         ServedFiles served;
+        AppSession session;
         switch (await SettleAsync(request, origin, ct))
         {
             case Settled.ViewerUnchecked:
@@ -93,6 +99,7 @@ public sealed class AppPages(
                 return;
             case Settled.Open open:
                 served = open.Served;
+                session = open.Session;
                 break;
             default:
                 await NotFoundAsync(context);
@@ -164,11 +171,12 @@ public sealed class AppPages(
         await AppAnswerAsync(context, policy, StatusCodes.Status200OK, type, bytes);
     }
 
-    // A page's read of the household (the client library's POST to /_vfs/<operation>): the viewer and the
-    // app settled as for a page — the one 404 for anyone who may not open it — then handed to the agent
-    // with the reads of the origin's own manifest (the served commit's, or the tree's on the preview) and
-    // the assertion the app session holds, renewed just now if it was due. Never kept by anyone between.
-    private async Task ReadAsync(HttpContext context, AppOrigin origin, string operation)
+    // A page's read or write of the household (the client library's POST to /_vfs/<operation>): the viewer
+    // and the app settled as for a page — the one 404 for anyone who may not open it — then handed to the
+    // agent with the reads and writes of the origin's own manifest (the served commit's, or the tree's on
+    // the preview) and the assertion the app session holds, renewed just now if it was due. What each
+    // operation may do is the agent's to judge. Never kept by anyone between, but a check's write by its record.
+    private async Task CallAsync(HttpContext context, AppOrigin origin, string operation)
     {
         var ct = context.RequestAborted;
         if (!FromThisOrigin(context.Request))
@@ -180,16 +188,19 @@ public sealed class AppPages(
         var settled = await SettleAsync(context.Request, origin, ct);
         if (settled is Settled.ViewerUnchecked or Settled.AccessUnchecked)
         {
-            await ReadAnswerAsync(context, AppContentPolicy.Closed, OriginAnswer.Envelope(
+            var (who, nothing, again) = AppCalls.Operations.IsWrite(operation)
+                ? ("writer", "nothing was written", "Write again in a moment.")
+                : ("reader", "nothing was read", "Read again in a moment.");
+            await CallAnswerAsync(context, AppContentPolicy.Closed, OriginAnswer.Envelope(
                 StatusCodes.Status503ServiceUnavailable, ToolError.TransientDependency(
                     settled is Settled.ViewerUnchecked
-                        ? "Who is reading could not be checked just now, so nothing was read."
-                        : "Whether this app is shared with the reader could not be checked just now, so nothing was read.",
-                    "Read again in a moment.")));
+                        ? $"Who the {who} is could not be checked just now, so {nothing}."
+                        : $"Whether this app is shared with the {who} could not be checked just now, so {nothing}.",
+                    again)));
             return;
         }
 
-        if (settled is not Settled.Open { Session: var session, App: var app, Served: var served }
+        if (settled is not Settled.Open { Session: var session, Served: var served } open
             || operation.Length == 0 || operation.Contains('/'))
         {
             await NotFoundAsync(context);
@@ -197,16 +208,57 @@ public sealed class AppPages(
         }
 
         var policy = AppContentPolicy.For(served.Manifest, settings.Cdns);
-        if (await ArgumentsAsync(context.Request, ct) is not { } arguments)
+        if (!AppCalls.Operations.IsWrite(operation) || session.Writes is not { } record)
         {
-            await ReadAnswerAsync(context, policy, OriginAnswer.Envelope(StatusCodes.Status400BadRequest,
-                ToolError.Result(ToolError.Codes.InvalidArgument,
-                    $"A read's body is one JSON object of the tool's arguments, at most {MaxArgumentBytes} bytes.")));
+            await CallAnswerAsync(context, policy, (await ForwardedAsync(context, operation, open, arrival: null)).Answer);
             return;
         }
 
-        var scope = new AppReadScope { Id = app.Id, Agent = app.BuildingAgent, Reads = served.Manifest.Reads };
-        await ReadAnswerAsync(context, policy, await reads.ReadAsync(operation, scope, arguments, session.Proof, ct));
+        // A check's write is kept as this server answers it, before the page sees the answer: what the check reports
+        // is what was forwarded and answered here, never what the page says or was answered.
+        using var arrival = record.ArriveWrite();
+        var (answer, arguments) = await ForwardedAsync(context, operation, open, arrival);
+        arrival.Wrote(CheckWrites.Read(operation, answer.Status, arguments, Encoding.UTF8.GetString(answer.Body)));
+        await CallAnswerAsync(context, policy, answer);
+    }
+
+    // What a settled read or write is answered, with the arguments it was read with: a write the origin is withheld
+    // or one past its rate refused before its body is read (but for a check's record, whose arrival keeps it), a body
+    // that is no object of arguments refused, anything else the agent's answer. A write is counted under its app
+    // session, a check's under the viewport it arrived in.
+    private async Task<(OriginAnswer Answer, JsonObject? Arguments)> ForwardedAsync(
+        HttpContext context, string operation, Settled.Open open, CheckWrites.Arrival? arrival)
+    {
+        var ct = context.RequestAborted;
+        var (session, app, served) = (open.Session, open.App, open.Served);
+        async Task<JsonObject?> keptAsync() => arrival is not null ? await ArgumentsAsync(context.Request, ct) : null;
+        if (AppCalls.Operations.IsWrite(operation) && open.WritesWithheld is { } withheld)
+        {
+            return (OriginAnswer.Envelope(
+                withheld.ErrorCode == ToolError.Codes.TransientDependency
+                    ? StatusCodes.Status503ServiceUnavailable
+                    : StatusCodes.Status422UnprocessableEntity, withheld), await keptAsync());
+        }
+
+        var cookie = context.Request.Cookies[AppSessions.CookieName] ?? "";
+        if (AppCalls.Operations.IsWrite(operation)
+            && !_writes.Admitted(arrival is null ? cookie : $"{cookie} viewport {arrival.Viewport}"))
+        {
+            return (OriginAnswer.Envelope(StatusCodes.Status429TooManyRequests, AppCalls.WritesCapped(_writes.Limit)), await keptAsync());
+        }
+
+        if (await ArgumentsAsync(context.Request, ct) is not { } arguments)
+        {
+            return (OriginAnswer.Envelope(StatusCodes.Status400BadRequest,
+                ToolError.Result(ToolError.Codes.InvalidArgument,
+                    $"A read's or a write's body is one JSON object of its arguments, at most {AppCalls.MaxArgumentBytes} bytes.")), null);
+        }
+
+        var scope = new AppCallScope
+        {
+            Id = app.Id, Agent = app.BuildingAgent, Reads = served.Manifest.Reads, Writes = served.Manifest.Writes
+        };
+        return (await agent.CallAsync(operation, scope, arguments, session.Proof, ct), arguments);
     }
 
     // A page's ask of its assistant (the client library's POST to /_ask): the viewer and the app settled as
@@ -224,13 +276,13 @@ public sealed class AppPages(
         switch (await SettleAsync(context.Request, origin, ct))
         {
             case Settled.ViewerUnchecked or Settled.AccessUnchecked:
-                await ReadAnswerAsync(context, AppContentPolicy.Closed, OriginAnswer.Envelope(
+                await CallAnswerAsync(context, AppContentPolicy.Closed, OriginAnswer.Envelope(
                     StatusCodes.Status503ServiceUnavailable, ToolError.TransientDependency(
                         "Who is asking, or whether this app is shared with them, could not be checked just now, so nothing was asked.",
                         "Ask again in a moment.")));
                 return;
             case Settled.Open { Session: var session, App: var app, Served: var served }:
-                await ReadAnswerAsync(context, AppContentPolicy.For(served.Manifest, settings.Cdns),
+                await CallAnswerAsync(context, AppContentPolicy.For(served.Manifest, settings.Cdns),
                     await asks.AskAsync(context.Request, app, session, served, ct));
                 return;
             default:
@@ -294,8 +346,8 @@ public sealed class AppPages(
         {
             case Access.Unchecked:
                 return Settled.AccessUnchecked.Instance;
-            case Access.Open { SharedAs: var sharedAs } when await ServedAsync(app, origin, sharedAs, ct) is { } served:
-                return new Settled.Open(session, app, served);
+            case Access.Open open when await ServedAsync(app, origin, open, ct) is { } served:
+                return new Settled.Open(session, app, served, open.WritesWithheld);
             default:
                 return Settled.Closed.Instance;
         }
@@ -303,7 +355,8 @@ public sealed class AppPages(
 
     private abstract record Settled
     {
-        public sealed record Open(AppSession Session, BuiltApp App, ServedFiles Served) : Settled;
+        // WritesWithheld: why the origin writes nothing (Access.Open), null where it writes what it is served.
+        public sealed record Open(AppSession Session, BuiltApp App, ServedFiles Served, ToolErrorResult? WritesWithheld = null) : Settled;
 
         // Who is asking could not be checked just now.
         public sealed record ViewerUnchecked : Settled
@@ -341,7 +394,8 @@ public sealed class AppPages(
     // Open names the space sharing the app, whose approved reach bounds what the published origin grants
     // every viewer, its author too. The author's published origin is asked the section as well, but never
     // closed by it: what cannot be read, or is refused, opens their own app under its whole manifest, which
-    // reaches nobody's data but theirs.
+    // reaches nobody's data but theirs — but for its writes, which need an owner's approval while it is shared,
+    // so an approval not read grants none (WritesWithheld). The preview asks nothing of the section.
     private async Task<Access> AccessAsync(AppSession session, BuiltApp app, AppOrigin origin, CancellationToken ct)
     {
         var author = session.Person == app.Author;
@@ -353,7 +407,7 @@ public sealed class AppPages(
         if (origin.Preview || session.Person.TenantId != app.HouseholdId
                            || session.Proof is not ViewerProof.Assertion { Token: var assertion })
         {
-            return author ? new Access.Open(null) : Access.Closed.Instance;
+            return author ? new Access.Open(null, _approvalRefused) : Access.Closed.Instance;
         }
 
         switch (await AppSharing.OfAsync(CallHousehold.OfPerson(app.HouseholdId, assertion, households), app, ct))
@@ -362,19 +416,29 @@ public sealed class AppPages(
                 return author || sharedAs is not null ? new Access.Open(sharedAs) : Access.Closed.Instance;
             case AppSharing.Unreadable { Cause: var cause }:
                 logger.LogWarning(cause, "Could not read household {Household}'s spaces for app {App}", app.HouseholdId, app.Id);
-                return author ? new Access.Open(null) : Access.Unchecked.Instance;
+                return author ? new Access.Open(null, _approvalUnreadable) : Access.Unchecked.Instance;
             case AppSharing.Refused { Cause: var cause }:
                 logger.LogWarning(cause, "The accounts service refused household {Household}'s spaces for app {App}", app.HouseholdId, app.Id);
-                return author ? new Access.Open(null) : Access.Closed.Instance;
+                return author ? new Access.Open(null, _approvalRefused) : Access.Closed.Instance;
             default:
                 throw new InvalidOperationException("The spaces are read, unreadable or refused.");
         }
     }
 
+    // What a write is answered while the author's published origin is open on an approval not read.
+    private static readonly ToolErrorResult _approvalUnreadable = ToolError.TransientDependency(
+        "Whether an owner approved this app's writes could not be checked just now, so nothing was written.",
+        "Write again in a moment.");
+
+    private static readonly ToolErrorResult _approvalRefused = ToolError.PermissionDenied(
+        "Whether an owner approved this app's writes could not be read on this session, so nothing was written.",
+        "Reload the app to sign in again; while it is shared it writes only what an owner approved.");
+
     private abstract record Access
     {
-        // SharedAs: the app space sharing the app, none when it is not shared.
-        public sealed record Open(HouseholdSpace? SharedAs) : Access;
+        // SharedAs: the app space sharing the app, none when it is not shared. WritesWithheld: why the origin
+        // writes nothing — the approval could not be read, so it grants none — null where it was read.
+        public sealed record Open(HouseholdSpace? SharedAs, ToolErrorResult? WritesWithheld = null) : Access;
 
         public sealed record Closed : Access
         {
@@ -407,12 +471,9 @@ public sealed class AppPages(
         Uri.TryCreate(request.Headers.Origin.ToString(), UriKind.Absolute, out var origin)
         && string.Equals(origin.Authority, request.Host.Value, StringComparison.OrdinalIgnoreCase);
 
-    // A read's arguments are a path, a pattern or a statement: small. A body larger is never held.
-    private const int MaxArgumentBytes = 64 * 1024;
-
     private static async Task<JsonObject?> ArgumentsAsync(HttpRequest request, CancellationToken ct)
     {
-        if (await BodyAsync(request, MaxArgumentBytes, ct) is not { } body)
+        if (await BodyAsync(request, AppCalls.MaxArgumentBytes, ct) is not { } body)
         {
             return null;
         }
@@ -452,7 +513,7 @@ public sealed class AppPages(
     }
 
     // The agent's answer as it came, under the origin's policy, kept by nothing: a read is one viewer's.
-    private static async Task ReadAnswerAsync(HttpContext context, string policy, OriginAnswer answer)
+    private static async Task CallAnswerAsync(HttpContext context, string policy, OriginAnswer answer)
     {
         var response = context.Response;
         response.StatusCode = answer.Status;
@@ -519,8 +580,8 @@ public sealed class AppPages(
     // What an origin serves: the served commit's root for the published app (nothing until the first
     // publish), the working tree's for the preview, each with the manifest it was written with — the
     // published one's reach, while the app is shared, no more than an owner approved (sharedAs), so every
-    // policy, read and ask on that origin is granted only that.
-    private async Task<ServedFiles?> ServedAsync(BuiltApp app, AppOrigin origin, HouseholdSpace? sharedAs, CancellationToken ct)
+    // policy, read, write and ask on that origin is granted only that; an approval not read grants no writes.
+    private async Task<ServedFiles?> ServedAsync(BuiltApp app, AppOrigin origin, Access.Open access, CancellationToken ct)
     {
         var repository = store.Repository(app);
         if (origin.Preview)
@@ -533,14 +594,19 @@ public sealed class AppPages(
         }
 
         return app.PublishedCommit is { } commit && await store.PublishedManifestAsync(app, ct) is { } published
-            ? new CommitFiles(sharedAs is null ? published : Granted(published, sharedAs.Approved), repository, commit, app.PinnedAt(commit))
+            ? new CommitFiles(access switch
+            {
+                { SharedAs: { } sharedAs } => Granted(published, sharedAs.Approved),
+                { WritesWithheld: not null } => published with { Writes = [] },
+                _ => published
+            }, repository, commit, app.PinnedAt(commit))
             : null;
     }
 
     private static AppManifest Granted(AppManifest manifest, AppReach? approved)
     {
         var granted = AppReach.Of(manifest).Within(approved);
-        return manifest with { Reads = granted.Reads, Connect = granted.Connect, Asks = granted.Asks };
+        return manifest with { Reads = granted.Reads, Connect = granted.Connect, Asks = granted.Asks, Writes = granted.Writes };
     }
 
     // The path's segments, or null for one that tries to leave the root or reach git.

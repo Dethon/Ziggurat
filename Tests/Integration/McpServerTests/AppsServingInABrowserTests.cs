@@ -100,7 +100,7 @@ public class AppsServingInABrowserTests
             Id = "jonas", Name = "Jonas", Model = "m", McpServerEndpoints = [sugary.Endpoint], EnabledFeatures = ["filesystem"],
             WhitelistPatterns = ["domain__filesystem__*"]
         });
-        await using var agent = await AppReadsAgent.StartAsync(households, new global::Domain.DTOs.SharedServers { Sugary = sugary.Endpoint });
+        await using var agent = await AppCallsAgent.StartAsync(households, new global::Domain.DTOs.SharedServers { Sugary = sugary.Endpoint });
         await using var server = await AppsServer.StartAsync(s => s with { AppsDomain = LocalAppsDomain, AgentUrl = agent.Address });
         var id = AppsServer.IdIn(await server.AppAsync(AppsServer.Her, "glucose"));
         await server.CreateAsync(AppsServer.Her, "/glucose/index.html",
@@ -134,6 +134,170 @@ public class AppsServingInABrowserTests
         await Assertions.Expect(page.Locator("#readme")).ToHaveTextAsync("/sugary/README.md");
         await Assertions.Expect(page.Locator("#refused")).ToHaveTextAsync("true permission_denied /vault/a.md false");
         violations.ShouldBeEmpty();
+    }
+
+    // A published app runs an action file through the client library, from the module and the classic script
+    // alike: the action's words go as they are, the page reads what the action printed and how it ended, and a
+    // run its writes do not cover is a ReadError carrying the tools' envelope, the operation and the path.
+    [Fact]
+    public async Task APublishedApp_RunsAnActionThroughTheClientLibrary_AndShowsWhatItDid()
+    {
+        await using var ha = await HomeActionsServer.StartAsync();
+        var households = new AgentHouseholds();
+        households.Add(AppsServer.Her.TenantId, new global::Domain.DTOs.AgentDefinition
+        {
+            Id = "jonas", Name = "Jonas", Model = "m", McpServerEndpoints = [ha.Endpoint], EnabledFeatures = ["filesystem"],
+            WhitelistPatterns = ["domain__filesystem__*"]
+        });
+        await using var agent = await AppCallsAgent.StartAsync(households);
+        await using var server = await AppsServer.StartAsync(s => s with { AppsDomain = LocalAppsDomain, AgentUrl = agent.Address });
+        var id = AppsServer.IdIn(await server.AppAsync(AppsServer.Her, "lights"));
+        await server.CreateAsync(AppsServer.Her, "/lights/app.json",
+            """{"name":"Lights","accentColor":"#e9601f","description":"The kitchen's lights.","writes":["/ha/light.*/turn_*"]}""",
+            overwrite: true);
+        await server.CreateAsync(AppsServer.Her, "/lights/index.html",
+            """<!doctype html><html><head><script type="module" src="/main.js"></script></head><body><p id="on"></p><p id="off"></p><p id="refused"></p></body></html>""");
+        await server.CreateAsync(AppsServer.Her, "/lights/main.js",
+            """
+            import { run } from '/_app/apps.mjs';
+            const on = await run('/ha/light.kitchen/turn_on', ['brightness=50']);
+            document.getElementById('on').textContent = `${on.exitCode} ${on.stdout.trim()}`;
+            const off = await globalThis.apps.run('/ha/light.kitchen/turn_off');
+            document.getElementById('off').textContent = `${off.exitCode}`;
+            try {
+              await run('/ha/lock.front/unlock');
+            } catch (error) {
+              document.getElementById('refused').textContent =
+                `${error instanceof globalThis.apps.ReadError} ${error.errorCode} ${error.operation} ${error.path}`;
+            }
+            """);
+        await server.ExecAsync(AppsServer.Her, "/lights", "./publish");
+        var host = server.Published("lights", id);
+        var origin = $"http://{host}:{server.Settings.Listeners.Pages}";
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await LaunchAsync(playwright);
+        var page = await (await browser.NewContextAsync()).NewPageAsync();
+        await SetAppCookieAsync(page, origin, server.SessionFor(AppsServer.Her, host));
+        var violations = await ViolationsAsync(page);
+
+        await page.GotoAsync(origin + "/");
+
+        await Assertions.Expect(page.Locator("#on")).ToHaveTextAsync("0 light.kitchen: turn_on");
+        await Assertions.Expect(page.Locator("#off")).ToHaveTextAsync("0");
+        await Assertions.Expect(page.Locator("#refused")).ToHaveTextAsync("true permission_denied run /ha/lock.front/unlock");
+        ha.Ran.ShouldBe([
+            $"{AppsServer.Her.UserId} on apps: light.kitchen ./turn_on brightness=50",
+            $"{AppsServer.Her.UserId} on apps: light.kitchen ./turn_off"
+        ]);
+        violations.ShouldBeEmpty();
+    }
+
+    // A published app creates, edits, moves and removes files through the client library, from the module and
+    // the classic script alike, each by the file tool's own arguments and answered with the tool's own result;
+    // a move whose destination its writes do not cover is a ReadError carrying the tools' envelope, and
+    // leaves both ends as they were.
+    [Fact]
+    public async Task APublishedApp_WritesFilesThroughTheClientLibrary_AndShowsWhatEachWriteAnswered()
+    {
+        await using var notes = await TextFileServer.StartAsync("notes", new Dictionary<string, string>
+        {
+            ["lists/shopping.md"] = "milk\n", ["lists/old.md"] = "gone\n"
+        });
+        var households = new AgentHouseholds();
+        households.Add(AppsServer.Her.TenantId, new global::Domain.DTOs.AgentDefinition
+        {
+            Id = "jonas", Name = "Jonas", Model = "m", McpServerEndpoints = [notes.Endpoint], EnabledFeatures = ["filesystem"],
+            WhitelistPatterns = ["domain__filesystem__*"]
+        });
+        await using var agent = await AppCallsAgent.StartAsync(households);
+        await using var server = await AppsServer.StartAsync(s => s with { AppsDomain = LocalAppsDomain, AgentUrl = agent.Address });
+        var id = AppsServer.IdIn(await server.AppAsync(AppsServer.Her, "lists"));
+        await server.CreateAsync(AppsServer.Her, "/lists/app.json",
+            """{"name":"Lists","accentColor":"#e9601f","description":"The household's lists.","writes":["/notes/lists/**"]}""",
+            overwrite: true);
+        await server.CreateAsync(AppsServer.Her, "/lists/index.html",
+            """<!doctype html><html><head><script type="module" src="/main.js"></script></head><body><p id="created"></p><p id="edited"></p><p id="moved"></p><p id="overwritten"></p><p id="removed"></p><p id="refused"></p></body></html>""");
+        await server.CreateAsync(AppsServer.Her, "/lists/main.js",
+            """
+            import { create, edit, move, remove } from '/_app/apps.mjs';
+            const show = (id, text) => document.getElementById(id).textContent = text;
+            show('created', (await create('/notes/lists/todo.md', 'eggs\n')).filePath);
+            show('edited', `${(await globalThis.apps.edit('/notes/lists/todo.md', [{ oldString: 'eggs', newString: 'bread' }])).totalOccurrencesReplaced}`);
+            show('moved', (await move('/notes/lists/todo.md', '/notes/lists/done.md')).destination);
+            show('overwritten', (await globalThis.apps.create('/notes/lists/shopping.md', 'oat milk\n', { overwrite: true })).filePath);
+            show('removed', (await remove('/notes/lists/old.md')).originalPath);
+            try {
+              await globalThis.apps.move('/notes/lists/done.md', '/notes/done.md');
+            } catch (error) {
+              show('refused', `${error instanceof globalThis.apps.ReadError} ${error.errorCode} ${error.operation} ${error.path}`);
+            }
+            """);
+        await server.ExecAsync(AppsServer.Her, "/lists", "./publish");
+        var host = server.Published("lists", id);
+        var origin = $"http://{host}:{server.Settings.Listeners.Pages}";
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await LaunchAsync(playwright);
+        var page = await (await browser.NewContextAsync()).NewPageAsync();
+        await SetAppCookieAsync(page, origin, server.SessionFor(AppsServer.Her, host));
+        var violations = await ViolationsAsync(page);
+
+        await page.GotoAsync(origin + "/");
+
+        await Assertions.Expect(page.Locator("#created")).ToHaveTextAsync("/notes/lists/todo.md");
+        await Assertions.Expect(page.Locator("#edited")).ToHaveTextAsync("1");
+        await Assertions.Expect(page.Locator("#moved")).ToHaveTextAsync("/notes/lists/done.md");
+        await Assertions.Expect(page.Locator("#overwritten")).ToHaveTextAsync("/notes/lists/shopping.md");
+        await Assertions.Expect(page.Locator("#removed")).ToHaveTextAsync("/notes/lists/old.md");
+        await Assertions.Expect(page.Locator("#refused")).ToHaveTextAsync("true permission_denied move /notes/lists/done.md");
+        string onDisk(string path) => Path.Combine(notes.Directory, path);
+        (await File.ReadAllTextAsync(onDisk("lists/done.md"))).ShouldBe("bread\n");
+        (await File.ReadAllTextAsync(onDisk("lists/shopping.md"))).ShouldBe("oat milk\n");
+        File.Exists(onDisk("lists/todo.md")).ShouldBeFalse();
+        File.Exists(onDisk("lists/old.md")).ShouldBeFalse();
+        File.Exists(onDisk("done.md")).ShouldBeFalse();
+        violations.ShouldBeEmpty();
+    }
+
+    // The library keeps no writes anywhere: what a check's assertion reads of them is the check's own, so a
+    // person's preview and the published origin, a real write made just now, have no `writes` on `apps`.
+    [Fact]
+    public async Task TheLibrary_KeepsNoWrites_AfterARealWrite_OnThePreviewAndThePublishedOrigin()
+    {
+        await using var notes = await TextFileServer.StartAsync("notes", new Dictionary<string, string>());
+        var households = new AgentHouseholds();
+        households.Add(AppsServer.Her.TenantId, new global::Domain.DTOs.AgentDefinition
+        {
+            Id = "jonas", Name = "Jonas", Model = "m", McpServerEndpoints = [notes.Endpoint], EnabledFeatures = ["filesystem"],
+            WhitelistPatterns = ["domain__filesystem__*"]
+        });
+        await using var agent = await AppCallsAgent.StartAsync(households);
+        await using var server = await AppsServer.StartAsync(s => s with { AppsDomain = LocalAppsDomain, AgentUrl = agent.Address });
+        var id = AppsServer.IdIn(await server.AppAsync(AppsServer.Her, "lists"));
+        await server.CreateAsync(AppsServer.Her, "/lists/app.json",
+            """{"name":"Lists","accentColor":"#e9601f","description":"The household's lists.","writes":["/notes/lists/**"]}""",
+            overwrite: true);
+        await server.CreateAsync(AppsServer.Her, "/lists/index.html",
+            """<!doctype html><html><head><script type="module" src="/main.js"></script></head><body><p id="writes"></p></body></html>""");
+        await server.CreateAsync(AppsServer.Her, "/lists/main.js",
+            """
+            const created = await apps.create(`/notes/lists/${location.hostname.split('.')[0]}.md`, 'eggs\n');
+            document.getElementById('writes').textContent = `${created.mocked} ${'writes' in apps}`;
+            """);
+        await server.ExecAsync(AppsServer.Her, "/lists", "./publish");
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await LaunchAsync(playwright);
+
+        foreach (var host in new[] { server.Preview("lists", id), server.Published("lists", id) })
+        {
+            var origin = $"http://{host}:{server.Settings.Listeners.Pages}";
+            var page = await (await browser.NewContextAsync()).NewPageAsync();
+            await SetAppCookieAsync(page, origin, server.SessionFor(AppsServer.Her, host));
+
+            await page.GotoAsync(origin + "/");
+
+            await Assertions.Expect(page.Locator("#writes")).ToHaveTextAsync("undefined false");
+            File.Exists(Path.Combine(notes.Directory, "lists", $"{host.Split('.')[0]}.md")).ShouldBeTrue(host);
+        }
     }
 
     // A published app asks its assistant through the client library, from the module and the classic
@@ -235,7 +399,8 @@ public class AppsServingInABrowserTests
 
     // A published app that breaks in a person's browser tells the agent why, through the library alone:
     // an uncaught error (thrown fifty times by one loop, reported once), an unhandled rejection, and two
-    // failed reads — one the app caught, one it did not, each reported once as the read it was. A value
+    // failed reads — one the app caught, one it did not, each reported once as the read it was — and a failed
+    // write it did not catch, reported once as the write it was. A value
     // that is not an Error is named by its type, so what the app held never leaves the page.
     [Fact]
     public async Task APublishedAppThatThrows_HasItsErrorsReportedToItsErrorsFile_OnceEach()
@@ -252,6 +417,7 @@ public class AppsServingInABrowserTests
               document.body.dataset.caught = error.errorCode;
             }
             globalThis.apps.query('/sugary', 'select notes from meals');
+            globalThis.apps.move('/notes/lists/a.md', '/notes/b.md');
             for (let i = 0; i < 50; i++) {
               setTimeout(() => { throw new TypeError('rows is undefined'); }, 0);
             }
@@ -271,12 +437,17 @@ public class AppsServingInABrowserTests
         await Assertions.Expect(page.Locator("body")).ToHaveAttributeAsync("data-caught", "transient_dependency");
 
         IReadOnlyList<System.Text.Json.Nodes.JsonNode> entries = [];
-        await Eventually.Until(async () => (entries = await ErrorsAsync(server)).Count >= 5, "the page's five errors are reported");
+        await Eventually.Until(async () => (entries = await ErrorsAsync(server)).Count >= 6, "the page's six errors are reported");
         await Eventually.Settle();
         entries = await ErrorsAsync(server);
 
-        entries.Select(e => $"{e["kind"]} {e["read"]?["path"]}".Trim()).Order().ToList().ShouldBe(
-            ["error", "read /sugary", "read /vault/a.md", "rejection", "rejection"], string.Join("\n", entries));
+        entries.Select(e => $"{e["kind"]} {e["read"]?["path"] ?? e["write"]?["path"]}".Trim()).Order().ToList().ShouldBe(
+            ["error", "read /sugary", "read /vault/a.md", "rejection", "rejection", "write /notes/lists/a.md"], string.Join("\n", entries));
+        // A failed write says which it was, a move's both ends, and how it was answered (nobody, here).
+        var write = entries.Single(e => e["write"] is not null)["write"]!;
+        write["operation"]!.GetValue<string>().ShouldBe("move");
+        write["destination"]!.GetValue<string>().ShouldBe("/notes/b.md");
+        write["envelope"]!["errorCode"]!.GetValue<string>().ShouldBe("transient_dependency");
         entries.ShouldContain(e => e["kind"]!.GetValue<string>() == "error"
                                    && e["message"]!.GetValue<string>() == "TypeError: rows is undefined");
         entries.ShouldContain(e => e["message"]!.GetValue<string>() == "Error: the chart never drew"

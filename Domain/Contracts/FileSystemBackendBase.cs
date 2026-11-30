@@ -79,6 +79,11 @@ public abstract class FileSystemBackendBase : IFileSystemBackend
     // workspace, a shell or a landing target is refused as one.
     public virtual FileSystemUnion? Union => null;
 
+    // How this mount's edit lays edits over a file: the disk's matching unless it says otherwise, which a mount
+    // rendering a record as its file does (TextEditMatching.First). Published so a judge that is not the mount (a
+    // mocked edit) refuses only what this mount's edit would.
+    public virtual TextEditMatching EditMatching => TextEditMatching.Unique;
+
     // A caller-supplied pattern can be pathological, so every search matches under a bounded
     // timeout. Overridable because a test needs to trip it without waiting a real second.
     protected virtual TimeSpan SearchMatchTimeout => TimeSpan.FromSeconds(1);
@@ -249,22 +254,20 @@ public abstract class FileSystemBackendBase : IFileSystemBackend
     // looking for another wording of the same call. The list is the mount's own overrides, so it
     // cannot drift from the tools the server advertises.
     protected FsResult<T> Unsupported<T>(string operation) where T : class =>
-        new FsResult<T>.Err(CapabilityError.For(
+        new FsResult<T>.Err(UnsupportedError(
+            FilesystemName, MountPoint, operation,
+            [.. FileSystemOperations.SupportedBy(GetType()).Where(o => o.Capability is not null).Select(o => o.Capability!)]));
+
+    // The one spelling of the refusal, for a caller holding the mount rather than the backend: what a mount
+    // publishes (FileSystemMount.Capabilities) is these same overrides, read off the wire.
+    public static ToolErrorResult UnsupportedError(
+        string filesystemName, string mountPoint, string operation, IReadOnlyList<string> supported) =>
+        CapabilityError.For(
             CapabilityState.Unsupported,
-            UnsupportedMessage(operation),
-            SupportedOperationsHint()));
-
-    private string SupportedOperationsHint()
-    {
-        var supported = FileSystemOperations.SupportedBy(GetType())
-            .Where(o => o.Capability is not null)
-            .Select(o => o.Capability!)
-            .ToList();
-
-        return supported.Count == 0
-            ? $"Nothing on {MountPoint} can be called directly; use another mount."
-            : $"{MountPoint} supports: {string.Join(", ", supported)}. Use one of those, or another mount.";
-    }
+            UnsupportedMessage(filesystemName, operation),
+            supported.Count == 0
+                ? $"Nothing on {mountPoint} can be called directly; use another mount."
+                : $"{mountPoint} supports: {string.Join(", ", supported)}. Use one of those, or another mount.");
 
     protected static FsResult<T> NotFound<T>(string path) where T : class => FsError.NotFound<T>(path);
 
@@ -405,6 +408,8 @@ public abstract class FileSystemBackendBase : IFileSystemBackend
             });
         });
 
-    private string UnsupportedMessage(string operation) =>
-        $"The {FilesystemName} filesystem does not support '{operation}'.";
+    private string UnsupportedMessage(string operation) => UnsupportedMessage(FilesystemName, operation);
+
+    public static string UnsupportedMessage(string filesystemName, string operation) =>
+        $"The {filesystemName} filesystem does not support '{operation}'.";
 }

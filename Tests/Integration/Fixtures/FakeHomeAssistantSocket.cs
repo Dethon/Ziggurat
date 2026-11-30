@@ -138,15 +138,15 @@ public sealed class FakeHomeAssistantSocket : IAsyncDisposable
         var series = new JsonArray();
         if (atStart.State is not null)
         {
-            series.Add(Point(atStart.State, from));
+            series.Add(point(atStart.State, from));
         }
         foreach (var change in ordered.Where(c => c.At > from && c.At <= to))
         {
-            series.Add(Point(change.State, change.At));
+            series.Add(point(change.State, change.At));
         }
         return series.Count == 0 ? [] : [series];
 
-        static JsonObject Point(string state, DateTimeOffset at) => new()
+        static JsonObject point(string state, DateTimeOffset at) => new()
         {
             ["state"] = state,
             ["last_changed"] = at.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss.ffffff'+00:00'", CultureInfo.InvariantCulture)

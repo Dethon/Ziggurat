@@ -90,6 +90,20 @@ public class BareActionTests
     public void ABareAction_RendersAsTheBridgeQuotesAnActionsWords(string command, string rendered) =>
         BareAction.Parse(command).ShouldNotBeNull().Command.ShouldBe(rendered);
 
+    // A judge that runs nothing (a mocked exec) asks only whether a line runs one action file: a line break inside
+    // single quotes is a character of its word to bash, so it reads back what Render wrote for any words, while the
+    // screen's and route's reading still keeps a line to one line, and a break outside quotes is refused by both.
+    [Fact]
+    public void QuotedLineBreaks_ReadBackWhatRenderWrote_OnlyWhenAsked()
+    {
+        IReadOnlyList<string> words = ["two\nlines", "a\rb", "x; rm -rf /", "", "it's", """{"brightness":50}"""];
+        var rendered = BareAction.Render("turn_on", words);
+
+        BareAction.Parse(rendered, quotedLineBreaks: true).ShouldNotBeNull().Args.ShouldBe(words);
+        BareAction.Parse(rendered).ShouldBeNull();
+        BareAction.Parse("./turn_on\n./turn_off", quotedLineBreaks: true).ShouldBeNull();
+    }
+
     // The parser's one promise, checked against bash itself: whatever it accepts, bash splits into
     // the same words. Generated lines mix the pieces bash treats specially — quotes of both kinds,
     // escapes, globs that would match files in the directory, braces, tildes, comments, operators,
@@ -103,7 +117,7 @@ public class BareActionTests
         var random = new Random(20261118);
         var lines = Enumerable.Range(0, 20000)
             .Select(_ => "./x " + Generated(random))
-            .Concat(HandPicked)
+            .Concat(_handPicked)
             .Distinct()
             .Select(line => (Line: line, Action: BareAction.Parse(line)))
             .Where(c => c.Action is not null)
@@ -143,7 +157,7 @@ public class BareActionTests
             .Select(p => p.First.Command).Take(10).ToList().ShouldBeEmpty();
     }
 
-    private static readonly string[] HandPicked =
+    private static readonly string[] _handPicked =
     [
         "./x \"a\\$b\"", "./x \"a\\`b\"", "./x \"a\\\\b\"", "./x \"a\\\"b\"", "./x \"a\\xb\"",
         "./x \\*", "./x \\~", "./x \\#a", "./x a\\ b", "./x \\'", "./x '\\'", "./x \"'\"", "./x '\"'",
@@ -151,7 +165,7 @@ public class BareActionTests
         "./x señal 'ñ'", "./x \u00e9\u0301"
     ];
 
-    private static readonly string[] Pieces =
+    private static readonly string[] _pieces =
     [
         "a", "b", "ab", "x-y", "--flag", "k=v", "1,2", "a.b", "a/b", "@", "%", "+", ":", "ñ",
         " ", "  ", "\t", "\u00a0", "\u2003",
@@ -175,7 +189,7 @@ public class BareActionTests
                     sb.Append('"').Append(Inner(random, '"')).Append('"');
                     break;
                 default:
-                    sb.Append(Pieces[random.Next(Pieces.Length)]);
+                    sb.Append(_pieces[random.Next(_pieces.Length)]);
                     break;
             }
         }
@@ -191,7 +205,7 @@ public class BareActionTests
         var count = random.Next(0, 4);
         for (var i = 0; i < count; i++)
         {
-            sb.Append(random.Next(6) == 0 ? quote.ToString() : Pieces[random.Next(Pieces.Length)]);
+            sb.Append(random.Next(6) == 0 ? quote.ToString() : _pieces[random.Next(_pieces.Length)]);
         }
 
         return sb.ToString();

@@ -9,11 +9,11 @@ namespace Tests.Unit.McpServerSugary;
 // whose date she has moved since, is told about as it now stands.
 public class PenRulesTests
 {
-    private static readonly DateOnly Opened = new(2026, 10, 1);
+    private static readonly DateOnly _opened = new(2026, 10, 1);
 
     private static Pen Pen(int days = 28, DateOnly? replacedOn = null) => new()
     {
-        Id = Guid.NewGuid(), Kind = DoseKind.Rapid, Insulin = "Fiasp", OpenedOn = Opened, Days = days,
+        Id = Guid.NewGuid(), Kind = DoseKind.Rapid, Insulin = "Fiasp", OpenedOn = _opened, Days = days,
         ReplacedOn = replacedOn
     };
 
@@ -56,7 +56,7 @@ public class PenRulesTests
         var pen = Pen();
         pen.Sent(PenReminder.Tomorrow);
 
-        pen.OpenedOn = Opened.AddDays(3);
+        pen.OpenedOn = _opened.AddDays(3);
 
         PenRules.Due(pen, new DateOnly(2026, 10, 31)).ShouldBe(PenReminder.Tomorrow);
     }
@@ -73,21 +73,21 @@ public class PenRulesTests
     [InlineData("Fiasp", 121, PenRules.DaysOutOfRange)]
     [InlineData("Fiasp", null, PenRules.DaysOutOfRange)]
     public void APen_NeedsAnInsulinAndItsDays(string? insulin, int? days, string? problem) =>
-        PenRules.Problem(insulin, Opened, days, today: Opened).ShouldBe(problem);
+        PenRules.Problem(insulin, _opened, days, today: _opened).ShouldBe(problem);
 
     [Fact]
     public void APen_IsNotOpenedAfterTomorrow()
     {
-        PenRules.Problem("Fiasp", Opened.AddDays(1), 28, today: Opened).ShouldBeNull();
-        PenRules.Problem("Fiasp", Opened.AddDays(2), 28, today: Opened).ShouldBe(PenRules.OpenedInFuture);
+        PenRules.Problem("Fiasp", _opened.AddDays(1), 28, today: _opened).ShouldBeNull();
+        PenRules.Problem("Fiasp", _opened.AddDays(2), 28, today: _opened).ShouldBe(PenRules.OpenedInFuture);
     }
 
     [Fact]
     public void APen_NeedsTheDayItWasOpened() =>
-        PenRules.Problem("Fiasp", null, 28, today: Opened).ShouldBe(PenRules.NoOpenedOn);
+        PenRules.Problem("Fiasp", null, 28, today: _opened).ShouldBe(PenRules.NoOpenedOn);
 
     [Fact]
     public void AnInsulinName_IsKeptShort() =>
-        PenRules.Problem(new string('x', PenRules.MaxInsulin + 1), Opened, 28, today: Opened)
+        PenRules.Problem(new string('x', PenRules.MaxInsulin + 1), _opened, 28, today: _opened)
             .ShouldBe(PenRules.InsulinTooLong);
 }

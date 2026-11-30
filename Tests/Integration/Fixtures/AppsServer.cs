@@ -102,7 +102,7 @@ public sealed class AppsServer : IAsyncDisposable
         // Both listeners are taken together, and a bind lost to either is retried on two fresh ports.
         var first = mcpPort;
 
-        int Next()
+        int next()
         {
             if (first is not { } reserved)
             {
@@ -144,7 +144,7 @@ public sealed class AppsServer : IAsyncDisposable
             var built = builder.Build();
             built.MapMcp("/mcp");
             return built;
-        }, Next);
+        }, next);
 
         var client = await McpClient.CreateAsync(McpTestSecret.Transport($"http://localhost:{settings!.Listeners.Mcp}/mcp"));
         return new AppsServer(app, client, settings, spaces, appAsks);
@@ -195,7 +195,7 @@ public sealed class AppsServer : IAsyncDisposable
     public async Task<HttpResponseMessage> ReadAsync(
         string host, string operation, JsonObject arguments, string? session, string? origin = null)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Post, $"{PagesAddress}{AppReads.OriginPath}/{operation}")
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"{PagesAddress}{AppCalls.OriginPath}/{operation}")
         {
             Content = new StringContent(arguments.ToJsonString(), System.Text.Encoding.UTF8, "application/json")
         };
@@ -348,7 +348,7 @@ public sealed class AppsServer : IAsyncDisposable
     public string CheckSessionFor(Account person, string host, string callToken, DateTimeOffset expiresAt) =>
         Sessions.OpenCheck(person, AppOrigin.Parse(host, Settings.AppsDomain)!, callToken,
             Mcp.Hosting.CallHousehold.OfPerson(person.TenantId, callToken, _app.Services.GetRequiredService<IHouseholdConfiguration>()),
-            expiresAt);
+            expiresAt, new McpServerApps.Checks.CheckWrites());
 
     // A chat-client turn of this person's on one of the household's agents, its principal as the hub
     // stamps it; the test transport signs the call for that person.

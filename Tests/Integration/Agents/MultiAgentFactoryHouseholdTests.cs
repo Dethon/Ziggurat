@@ -337,7 +337,7 @@ public sealed class MultiAgentFactoryHouseholdTests : IAsyncLifetime
     [Fact]
     public async Task AnAgentTheHouseholdChangedSinceItWasBuilt_SaysItIsStale()
     {
-        AgentsSection Agents(string instructions) => new()
+        AgentsSection agents(string instructions) => new()
         {
             DefaultAgent = "ana",
             Agents =
@@ -346,18 +346,18 @@ public sealed class MultiAgentFactoryHouseholdTests : IAsyncLifetime
                 new HouseholdAgent { Id = "sugary", Template = "sugary", Name = "Sugary" }
             ]
         };
-        _households.Add(Household, isHome: false, Settings(), Agents("Rhyme."));
+        _households.Add(Household, isHome: false, Settings(), agents("Rhyme."));
         await using var agent = await Factory().CreateAsync(
             new AgentKey("conv-1", "ana"), "fran", "ana", Mock.Of<IToolApprovalHandler>(), tenantId: Household);
 
         (await agent.IsStaleAsync(CancellationToken.None)).ShouldBeFalse();
 
-        _households.Add(Household, isHome: false, Settings(), Agents("Rhyme."), new FeaturesSection { Memory = false });
+        _households.Add(Household, isHome: false, Settings(), agents("Rhyme."), new FeaturesSection { Memory = false });
         (await agent.IsStaleAsync(CancellationToken.None)).ShouldBeTrue();
 
-        _households.Add(Household, isHome: false, Settings(), Agents("Sign every reply."));
+        _households.Add(Household, isHome: false, Settings(), agents("Sign every reply."));
         (await agent.IsStaleAsync(CancellationToken.None)).ShouldBeTrue();
-        _households.Add(Household, isHome: false, Settings() with { MaxToolRounds = 20 }, Agents("Rhyme."));
+        _households.Add(Household, isHome: false, Settings() with { MaxToolRounds = 20 }, agents("Rhyme."));
         (await agent.IsStaleAsync(CancellationToken.None)).ShouldBeTrue();
     }
 

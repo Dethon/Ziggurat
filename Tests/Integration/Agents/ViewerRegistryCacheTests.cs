@@ -10,10 +10,10 @@ using Tests.Integration.Fixtures;
 
 namespace Tests.Integration.Agents;
 
-// A built app reads on every page it shows, so the read registry it reads through is kept per household,
+// A built app reads on every page it shows, so the viewer registry it reads through is kept per household,
 // agent and viewer while it is used, and built again only when the household changed the agent or its
 // servers since, or nobody read through it for a while — against servers in process, over the wire.
-public sealed class ReadRegistryCacheTests
+public sealed class ViewerRegistryCacheTests
 {
     private const string Household = "0123456789abcdef0123456789abcdef";
 
@@ -47,7 +47,7 @@ public sealed class ReadRegistryCacheTests
         var online = new Dictionary<string, string> { ["vault"] = vault.Endpoint };
         await using var cache = Cache(households, online, new FakeTimeProvider());
 
-        ReadRegistry connected;
+        ViewerRegistry connected;
         await using (var lease = await cache.LeaseAsync(_fran, "jonas", CancellationToken.None))
         {
             connected = lease.Registry;
@@ -100,19 +100,19 @@ public sealed class ReadRegistryCacheTests
         var clock = new FakeTimeProvider();
         await using var cache = Cache(households, new Dictionary<string, string>(), clock);
 
-        ReadRegistry first;
+        ViewerRegistry first;
         await using (var lease = await cache.LeaseAsync(_fran, "jonas", CancellationToken.None))
         {
             first = lease.Registry;
         }
 
-        clock.Advance(new AppReadSettings().RegistryIdle - TimeSpan.FromSeconds(1));
+        clock.Advance(new AppCallSettings().RegistryIdle - TimeSpan.FromSeconds(1));
         await using (var lease = await cache.LeaseAsync(_fran, "jonas", CancellationToken.None))
         {
             lease.Registry.ShouldBeSameAs(first);
         }
 
-        clock.Advance(new AppReadSettings().RegistryIdle);
+        clock.Advance(new AppCallSettings().RegistryIdle);
         await using (var lease = await cache.LeaseAsync(_fran, "jonas", CancellationToken.None))
         {
             lease.Registry.ShouldNotBeSameAs(first);
@@ -120,14 +120,14 @@ public sealed class ReadRegistryCacheTests
         }
     }
 
-    private static async Task<string> ReadAsync(ReadRegistry registry, string path)
+    private static async Task<string> ReadAsync(ViewerRegistry registry, string path)
     {
         var resolution = registry.Registry.Resolve(path).ShouldBeOfType<FsResult<FileSystemResolution>.Ok>().Value.As(registry.Caller);
         var read = await resolution.Backend.ReadAsync(resolution.RelativePath, null, null, CancellationToken.None);
         return read.ShouldBeOfType<FsResult<FsReadResult>.Ok>().Value.Content;
     }
 
-    private static IReadOnlyList<string> Mounts(ReadRegistry read) =>
+    private static IReadOnlyList<string> Mounts(ViewerRegistry read) =>
         [.. read.Registry.GetMounts().Select(m => m.MountPoint).Order()];
 
     private static AgentDefinition Jonas(params string[] endpoints) => new()
@@ -135,12 +135,12 @@ public sealed class ReadRegistryCacheTests
         Id = "jonas", Name = "Jonas", Model = "m", McpServerEndpoints = endpoints, EnabledFeatures = ["filesystem"]
     };
 
-    private static ReadRegistryCache Cache(
+    private static ViewerRegistryCache Cache(
         AgentHouseholds households, IReadOnlyDictionary<string, string> online, TimeProvider clock)
     {
         var definitions = new AgentDefinitionProvider(new HouseholdAgentSource(households, new SharedServers()), new CustomAgentRegistry());
-        return new ReadRegistryCache(
-            new AgentReadRegistries(definitions, McpTestSecret.Credentials, clock, new InProcessOwnServers(online), McpTestSecret.CallTokens),
-            clock, new AppReadSettings());
+        return new ViewerRegistryCache(
+            new ViewerRegistries(definitions, McpTestSecret.Credentials, clock, new InProcessOwnServers(online), McpTestSecret.CallTokens),
+            clock, new AppCallSettings());
     }
 }

@@ -34,6 +34,9 @@ public partial class HouseholdSpacesE2ETests(WebChatE2EFixture fixture)
         try
         {
             await OpenSpacesAsync(page);
+            // An app space's reach is what the owner approves, its writes too.
+            await Assertions.Expect(page.Locator(".admin-lede").First)
+                .ToContainTextAsync("reading, writing and talking to no more than an owner approved");
             await page.Locator("input[name=newSpaceSlug]").FillAsync(slug);
             await page.Locator("input[name=newSpaceName]").FillAsync(added);
             await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Add space" }).ClickAsync();

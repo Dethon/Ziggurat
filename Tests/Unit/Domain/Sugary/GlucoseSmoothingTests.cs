@@ -127,16 +127,16 @@ public class GlucoseSmoothingTests
     [InlineData(20)]
     public void ASensorsWobble_IsAveragedOut(int period)
     {
-        static double Truth(int minute) => 120 + 30 * Math.Sin(minute / 60.0);
+        static double truth(int minute) => 120 + 30 * Math.Sin(minute / 60.0);
         var wobbly = Enumerable.Range(0, 240)
-            .Select(minute => At(minute, Truth(minute) + 4 * Math.Sin(minute * 2 * Math.PI / period)))
+            .Select(minute => At(minute, truth(minute) + 4 * Math.Sin(minute * 2 * Math.PI / period)))
             .ToArray();
 
         var smoothed = GlucoseSmoothing.Of(wobbly);
 
         var middle = Enumerable.Range(60, 120).ToList();
-        Rms(middle.Select(m => smoothed[m].MgPerDl - Truth(m)))
-            .ShouldBeLessThan(Rms(middle.Select(m => wobbly[m].MgPerDl - Truth(m))) / 4);
+        Rms(middle.Select(m => smoothed[m].MgPerDl - truth(m)))
+            .ShouldBeLessThan(Rms(middle.Select(m => wobbly[m].MgPerDl - truth(m))) / 4);
     }
 
     // A dip to 65 from 120; the narrowest spends about seven minutes under 70.

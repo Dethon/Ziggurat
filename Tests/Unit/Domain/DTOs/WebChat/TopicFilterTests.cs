@@ -12,7 +12,7 @@ public class TopicFilterTests
     private const string Fran = "fran";
     private const string Laura = "laura";
 
-    private static readonly TopicViewer SeesAll = new(Olga, Home, SeesAll: true);
+    private static readonly TopicViewer _seesAll = new(Olga, Home, SeesAll: true);
 
     private static TopicMetadata Topic(string? owner, bool shared = false, string? tenant = Home) =>
         new($"t-{owner}-{shared}", 1, 1, "jonas", "a topic", DateTimeOffset.UnixEpoch, null,
@@ -27,7 +27,7 @@ public class TopicFilterTests
     [InlineData(Fran, false, false)]
     public void Mine_ListsWhatThePersonWouldSeeWithoutSeeingAll(string? owner, bool shared, bool listed)
     {
-        SeesAll.Lists(Topic(owner, shared), TopicFilter.Mine).ShouldBe(listed);
+        _seesAll.Lists(Topic(owner, shared), TopicFilter.Mine).ShouldBe(listed);
     }
 
     [Theory]
@@ -37,7 +37,7 @@ public class TopicFilterTests
     [InlineData(Fran, false)]
     public void Everyone_ListsEveryTopicThePersonSees(string? owner, bool shared)
     {
-        SeesAll.Lists(Topic(owner, shared), TopicFilter.Everyone).ShouldBeTrue();
+        _seesAll.Lists(Topic(owner, shared), TopicFilter.Everyone).ShouldBeTrue();
     }
 
     // One person's: theirs, shared or not, and nobody else's — not the reader's own, not nobody's.
@@ -49,7 +49,7 @@ public class TopicFilterTests
     [InlineData(null, false, false)]
     public void APerson_ListsThatPersonsTopicsAlone(string? owner, bool shared, bool listed)
     {
-        SeesAll.Lists(Topic(owner, shared), TopicFilter.Of(Fran)).ShouldBe(listed);
+        _seesAll.Lists(Topic(owner, shared), TopicFilter.Of(Fran)).ShouldBe(listed);
     }
 
     // A filter can never show what the rule hides: a person's private topic stays hidden from a member
@@ -61,13 +61,13 @@ public class TopicFilterTests
 
         laura.Lists(Topic(Fran), TopicFilter.Of(Fran)).ShouldBeFalse();
         laura.Lists(Topic(Fran), TopicFilter.Everyone).ShouldBeFalse();
-        SeesAll.Lists(Topic(Fran, tenant: "elsewhere"), TopicFilter.Of(Fran)).ShouldBeFalse();
+        _seesAll.Lists(Topic(Fran, tenant: "elsewhere"), TopicFilter.Of(Fran)).ShouldBeFalse();
     }
 
     // A client from before filters asks for nothing and is answered everything it sees.
     [Fact]
     public void NoFilter_IsEveryone()
     {
-        SeesAll.Lists(Topic(Fran), null).ShouldBeTrue();
+        _seesAll.Lists(Topic(Fran), null).ShouldBeTrue();
     }
 }

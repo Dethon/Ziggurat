@@ -47,7 +47,7 @@ public static class CallTurn
 
         // The token the gate verified this call by, as it came: proof, to the agent that signed it and to
         // nobody else, that this call's person asked for what the server does for them now — a built app's
-        // check, whose page reads as them (AppReads.CheckCallTokenHeader). It names one server, this one,
+        // check, whose page reads as them (AppCalls.CheckCallTokenHeader). It names one server, this one,
         // and lives two minutes. Null on a call no gate checked.
         public string? VerifiedToken =>
             call.Items.TryGetValue(VerifiedTokenKey, out var token) && token is string { Length: > 0 } verified ? verified : null;

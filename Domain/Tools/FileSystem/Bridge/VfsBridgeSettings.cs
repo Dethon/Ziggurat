@@ -7,5 +7,8 @@ namespace Domain.Tools.FileSystem.Bridge;
 // tools are not bound by this: a copy streams.
 public sealed record VfsBridgeSettings
 {
-    public long MaxFileBytes { get; init; } = 64 * 1024 * 1024;
+    // Also the ceiling a check's ask reads a file under to judge an edit it mocks, where no bridge is asked.
+    public const long DefaultMaxFileBytes = 64 * 1024 * 1024;
+
+    public long MaxFileBytes { get; init; } = DefaultMaxFileBytes;
 }

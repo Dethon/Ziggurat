@@ -30,7 +30,7 @@ public static class TranscriptSteps
         List<TurnStep> pending = [];
         ChatMessage? lastWords = null;
 
-        void Settle()
+        void settle()
         {
             if (pending.Count > 0 && lastWords is not null)
             {
@@ -45,7 +45,7 @@ public static class TranscriptSteps
         {
             if (message.Role == ChatRole.User)
             {
-                Settle();
+                settle();
                 continue;
             }
 
@@ -74,7 +74,7 @@ public static class TranscriptSteps
             pending.AddRange(calls);
         }
 
-        Settle();
+        settle();
         return before.Keys.Concat(after.Keys)
             .Distinct(_byReference)
             .ToDictionary(

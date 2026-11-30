@@ -610,7 +610,7 @@ public sealed class StreamingService(
     // kept a while after its stream ends on a busy host, so the first read can come before it: asked
     // again, a little later each time, until what the page drew is named. Six seconds of asking ran out
     // before a loaded agent kept a reply, and the row read after it never got the reply's preview.
-    private static readonly TimeSpan[] LearnAgainAfter =
+    private static readonly TimeSpan[] _learnAgainAfter =
     [
         TimeSpan.Zero, TimeSpan.FromMilliseconds(500), TimeSpan.FromSeconds(1.5), TimeSpan.FromSeconds(4),
         TimeSpan.FromSeconds(8), TimeSpan.FromSeconds(16)
@@ -622,7 +622,7 @@ public sealed class StreamingService(
     {
         try
         {
-            foreach (var wait in LearnAgainAfter)
+            foreach (var wait in _learnAgainAfter)
             {
                 await Task.Delay(wait);
                 var revision = messagesStore.State.Revision;

@@ -700,15 +700,15 @@ public sealed class ChatHubTopicVisibilityTests(TopicSearchFixture redis)
         var lauras = await StartTopicAsync(laura, "Laura's pear tart");
         var olgas = await StartTopicAsync(olga, "Olga's fig roll");
 
-        async Task<IEnumerable<string>> Listed(TopicFilter filter) =>
+        async Task<IEnumerable<string>> listed(TopicFilter filter) =>
             (await olga.InvokeAsync<TopicPage>("GetTopicPageFiltered", _agent, "default", null, 50, false, filter))
             .Topics.Select(t => t.TopicId).Where(id => id == frans.TopicId || id == lauras.TopicId || id == olgas.TopicId);
 
-        (await Listed(TopicFilter.Mine)).ShouldBe([olgas.TopicId]);
-        (await Listed(TopicFilter.Of(Fran))).ShouldBe([frans.TopicId]);
+        (await listed(TopicFilter.Mine)).ShouldBe([olgas.TopicId]);
+        (await listed(TopicFilter.Of(Fran))).ShouldBe([frans.TopicId]);
         // Which topics, not in what order: three started within the same few milliseconds tie on
         // their times, and a loaded run listed them in another order.
-        (await Listed(TopicFilter.Everyone)).ShouldBe([olgas.TopicId, lauras.TopicId, frans.TopicId], ignoreOrder: true);
+        (await listed(TopicFilter.Everyone)).ShouldBe([olgas.TopicId, lauras.TopicId, frans.TopicId], ignoreOrder: true);
         (await olga.InvokeAsync<TopicPage>("GetTopicPage", _agent, "default", null, 50, false))
             .Topics.Select(t => t.TopicId).ShouldContain(frans.TopicId);
     }

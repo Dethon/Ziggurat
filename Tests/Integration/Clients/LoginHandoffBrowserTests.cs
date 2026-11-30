@@ -100,16 +100,16 @@ public class LoginHandoffBrowserTests(IsolatedSessionBrowserFixture fixture, Red
             frame.MessageType.ShouldBe(WebSocketMessageType.Binary);
             buffer[0].ShouldBe((byte)0xFF, "a frame is a JPEG");
 
-            async Task SendAsync(string json) => await socket.SendAsync(
+            async Task sendAsync(string json) => await socket.SendAsync(
                 Encoding.UTF8.GetBytes(json), WebSocketMessageType.Text, true, CancellationToken.None);
-            await SendAsync("""{"type":"mousedown","x":0.5,"y":0.09}""");
-            await SendAsync("""{"type":"mouseup","x":0.5,"y":0.09}""");
-            await SendAsync("""{"type":"text","value":"fran"}""");
-            await SendAsync("""{"type":"mousedown","x":0.5,"y":0.37}""");
-            await SendAsync("""{"type":"mouseup","x":0.5,"y":0.37}""");
-            await SendAsync("""{"type":"text","value":"s3cret"}""");
-            await SendAsync("""{"type":"keydown","key":"Enter"}""");
-            await SendAsync("""{"type":"keyup","key":"Enter"}""");
+            await sendAsync("""{"type":"mousedown","x":0.5,"y":0.09}""");
+            await sendAsync("""{"type":"mouseup","x":0.5,"y":0.09}""");
+            await sendAsync("""{"type":"text","value":"fran"}""");
+            await sendAsync("""{"type":"mousedown","x":0.5,"y":0.37}""");
+            await sendAsync("""{"type":"mouseup","x":0.5,"y":0.37}""");
+            await sendAsync("""{"type":"text","value":"s3cret"}""");
+            await sendAsync("""{"type":"keydown","key":"Enter"}""");
+            await sendAsync("""{"type":"keyup","key":"Enter"}""");
 
             // The typing landed once the person's context holds the cookie the form set.
             var probe = $"probe-{Guid.NewGuid():N}";

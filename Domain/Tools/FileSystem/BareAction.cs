@@ -17,9 +17,12 @@ public sealed record BareAction(string Name, IReadOnlyList<string> Args)
     public static string Render(string name, IReadOnlyList<string> args) =>
         string.Join(' ', args.Select(Quote).Prepend($"./{name}"));
 
-    public static BareAction? Parse(string command)
+    // `quotedLineBreaks`: a line break inside single quotes is read as the character of its word it is to bash. Off
+    // for the screen and the route, which also keep an action to one line; on for a judge that runs nothing and
+    // asks only whether the line runs one action file (MockedBackend), so whatever Render writes reads back.
+    public static BareAction? Parse(string command, bool quotedLineBreaks = false)
     {
-        var words = Words(command);
+        var words = Words(command, quotedLineBreaks);
         if (words is not [var first, ..] || !first.StartsWith("./", StringComparison.Ordinal))
         {
             return null;
@@ -31,12 +34,24 @@ public sealed record BareAction(string Name, IReadOnlyList<string> Args)
             : null;
     }
 
-    private static string Quote(string word) =>
+    // How an action file's catalog ends a run of an action it does not have: bash's own exit for a command not found.
+    public const int NotFoundExit = 127;
+
+    // What a catalog prints on stderr for an action it does not have, with the ones it does: one wording for the
+    // catalogs that share it (timers, schedules, apps) and for a mocked run, which can know no catalog's own words.
+    public static string NotFound(string name, IReadOnlyList<string> available) =>
+        available.Count == 0
+            ? $"command not found: {name}"
+            : $"command not found: {name}\navailable: {string.Join(", ", available)}";
+
+    // One word as the line spells it, quoted only where bash would read it as something else.
+    public static string Quote(string word) =>
         word.Length > 0 && word.All(c => char.IsAsciiLetterOrDigit(c) || "-_./=:,@%+".Contains(c))
             ? word
             : $"'{word.Replace("'", "'\\''")}'";
 
-    private static bool IsName(string name) =>
+    // An action's name as the line names it: nothing a tokenizer could read as more than one word.
+    public static bool IsName(string name) =>
         name is not ("" or "." or "..")
         && name.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-' or '.' or '+');
 
@@ -52,7 +67,7 @@ public sealed record BareAction(string Name, IReadOnlyList<string> Args)
 
     // The words bash would pass, or null where bash would do anything but split on spaces and tabs
     // and remove quotes.
-    private static List<string>? Words(string command)
+    private static List<string>? Words(string command, bool quotedLineBreaks)
     {
         var words = new List<string>();
         var word = new StringBuilder();
@@ -81,7 +96,7 @@ public sealed record BareAction(string Name, IReadOnlyList<string> Args)
             {
                 case '\'':
                     var close = command.IndexOf('\'', i + 1);
-                    if (close < 0 || command.AsSpan(i + 1, close - i - 1).ContainsAny('\n', '\r'))
+                    if (close < 0 || (!quotedLineBreaks && command.AsSpan(i + 1, close - i - 1).ContainsAny('\n', '\r')))
                     {
                         return null;
                     }

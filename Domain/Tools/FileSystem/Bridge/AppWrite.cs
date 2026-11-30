@@ -1,0 +1,159 @@
+using System.Text.Json.Nodes;
+using Domain.Apps;
+using Domain.Contracts;
+using Domain.DTOs;
+using Microsoft.Extensions.AI;
+
+namespace Domain.Tools.FileSystem.Bridge;
+
+// One write of a built app's, through the bridge's meaning layer, AppRead's sibling over the same VfsCall:
+// a create, edit, remove or move is the file tool's own call (VfsCall.ToolAsync), by the tool's own
+// arguments and answered with the tool's own result, as AppRead's reads are; a run is the bridge's action
+// call (VfsCall.ActionAsync), one bare action of the page's words on the action's directory, answered with
+// what the action printed and how it ended, as a sandbox script's run is. Allowed only where the call would
+// run unasked (VfsCall's gate: the tool offered and whitelisted) and only at paths one of the app's write
+// patterns covers (`writes`: its manifest's, no more than an owner approved while the household shares it)
+// — a move's both ends.
+// `offline`: the household's own servers the agent names that this build did not reach.
+// A check's write is this same write on a call that writes nowhere (VfsCall made so, from the check's verified
+// call token alone): judged here and by the call's own gate as a real one is, then by the mount's view under the
+// mock (WriteMock), and answered as the tool would answer, with `mocked: true` — nothing here knows which it is.
+public sealed class AppWrite(VfsCall call, IReadOnlyList<string> writes, IReadOnlyList<string> offline)
+{
+    public async Task<AppCallAnswer> RunAsync(string operation, JsonObject arguments, CancellationToken ct)
+    {
+        if (!AppCalls.Operations.IsWrite(operation))
+        {
+            return AppCallAnswer.Refused(AppRefusals.NoOperation(operation));
+        }
+
+        // Only reading the arguments is the caller's to get wrong, and every way of getting them wrong is an
+        // ArgumentException; a fault past them is the fault it is.
+        Planned write;
+        try
+        {
+            write = Plan(operation, arguments, ct);
+        }
+        catch (ArgumentException ex)
+        {
+            return AppCallAnswer.Refused(ToolError.Result(ToolError.CodeFor(ex), ex.Message));
+        }
+
+        var again = operation == AppCalls.Operations.Run
+            ? "Run it again once it is back; nothing ran."
+            : "Write again once it is back; nothing was written.";
+        if ((write.Paths.Select(Uncovered).FirstOrDefault(r => r is not null)
+             ?? write.Paths.Select(path => AppRefusals.Unmounted(call, path, offline, again)).FirstOrDefault(r => r is not null)) is { } refusal)
+        {
+            return AppCallAnswer.Refused(refusal);
+        }
+
+        return await write.Run();
+    }
+
+    // The paths a write changes, by the arguments the tool takes them in, and the tool's own call on them.
+    private Planned Plan(string operation, JsonObject arguments, CancellationToken ct)
+    {
+        switch (operation)
+        {
+            case AppCalls.Operations.Create:
+                {
+                    var filePath = FilePath(arguments, AppCalls.Arguments.FilePath);
+                    var content = AppArguments.Required(arguments, AppCalls.Arguments.Content);
+                    var overwrite = AppArguments.Flag(arguments, AppCalls.Arguments.Overwrite) ?? false;
+                    var createDirectories = AppArguments.Flag(arguments, AppCalls.Arguments.CreateDirectories) ?? true;
+                    return Tool([filePath], VfsTextCreateTool.Name, (registry, caller) =>
+                        new VfsTextCreateTool(registry).RunAsync(filePath, content, overwrite, createDirectories, caller, ct));
+                }
+            case AppCalls.Operations.Edit:
+                {
+                    var filePath = FilePath(arguments, AppCalls.Arguments.FilePath);
+                    var edits = AppArguments.Edits(arguments, AppCalls.Arguments.Edits);
+                    return Tool([filePath], VfsTextEditTool.Name, (registry, caller) =>
+                        new VfsTextEditTool(registry).RunAsync(filePath, edits, caller, ct));
+                }
+            case AppCalls.Operations.Remove:
+                {
+                    var path = FilePath(arguments, AppCalls.Arguments.Path);
+                    return Tool([path], VfsRemoveTool.Name, (registry, caller) => new VfsRemoveTool(registry).RunAsync(path, caller, ct));
+                }
+            case AppCalls.Operations.Move:
+                {
+                    var sourcePath = FilePath(arguments, AppCalls.Arguments.SourcePath);
+                    var destinationPath = FilePath(arguments, AppCalls.Arguments.DestinationPath);
+                    var overwrite = AppArguments.Flag(arguments, AppCalls.Arguments.Overwrite) ?? false;
+                    var createDirectories = AppArguments.Flag(arguments, AppCalls.Arguments.CreateDirectories) ?? true;
+                    return Tool([sourcePath, destinationPath], VfsMoveTool.Name, (registry, caller) =>
+                        new VfsMoveTool(registry).RunAsync(sourcePath, destinationPath, overwrite, createDirectories, caller, ct));
+                }
+            default:
+                {
+                    var path = ActionPath(AppArguments.Required(arguments, AppCalls.Arguments.Path));
+                    var args = AppArguments.Words(arguments, AppCalls.Arguments.Args);
+                    return new Planned([path], async () => await call.ActionAsync(path, args, ct) switch
+                    {
+                        BridgeAnswer<BridgeActionResult>.Ok { Value: var ran } => AppCallAnswer.Of(call.Answered(Ran(ran))),
+                        BridgeAnswer<BridgeActionResult>.Refused { Error: { } error } => AppCallAnswer.Refused(error),
+                        _ => throw new InvalidOperationException("A refused run carries its envelope.")
+                    });
+                }
+        }
+    }
+
+    // What an action printed and how it ended, as the bridge's route spells it.
+    private static JsonObject Ran(BridgeActionResult ran) =>
+        new() { ["stdout"] = ran.Stdout, ["stderr"] = ran.Stderr, ["exitCode"] = ran.ExitCode };
+
+    private Planned Tool(
+        IReadOnlyList<string> paths, string toolName, Func<IVirtualFileSystemRegistry, AIFunctionArguments, Task<JsonNode>> run) =>
+        new(paths, async () => AppCallAnswer.Of(await call.ToolAsync(paths, toolName, run)));
+
+    // A write's paths and its tool's own call on them.
+    private sealed record Planned(IReadOnlyList<string> Paths, Func<Task<AppCallAnswer>> Run);
+
+    // A path as the patterns judge it: absolute, a mount and a name under it at least, no empty, `.` or
+    // `..` segment — `**` and a mount point alone match anything after them, so a path that climbs would
+    // pass a grant for somewhere it never ends up.
+    private static bool IsWritablePath(string path)
+    {
+        var segments = path.StartsWith('/') ? path[1..].Split('/') : [];
+        return segments.Length >= 2
+               && segments.All(s => s is not ("" or "." or "..") && !s.Contains('\\') && !s.Any(char.IsControl));
+    }
+
+    private static string FilePath(JsonObject arguments, string name)
+    {
+        var path = AppArguments.Required(arguments, name);
+        return IsWritablePath(path)
+            ? path
+            : throw new ArgumentException(
+                $"{name} '{path}' is no path an app writes: an absolute virtual path such as /notes/lists/shopping.md, "
+                + "its mount first, with no empty, . or .. segment.");
+    }
+
+    // An action file's path: a writable path whose name is one word to a mount's tokenizer, so nothing of the
+    // path reaches the action as words of its own.
+    private static string ActionPath(string path) =>
+        IsWritablePath(path) && BareAction.IsName(path[(path.LastIndexOf('/') + 1)..])
+            ? path
+            : throw new ArgumentException(
+                $"{AppCalls.Arguments.Path} '{path}' is no action file's path: an absolute virtual path such as "
+                + "/ha/light.kitchen/turn_on, its mount first and the action's name last, with no empty, . or .. segment.");
+
+    // Covered as each pattern spells it (case and all); a pattern naming a mount point alone, everything
+    // under it. A pattern the manifest's rule would refuse covers nothing, wherever it came from. A covered
+    // directory is removed or moved whole, what lies under it included.
+    private ToolErrorResult? Uncovered(string path) =>
+        writes.Where(AppManifest.IsWritePattern).Any(pattern => Covers(pattern, path))
+            ? null
+            : ToolError.PermissionDenied(
+                $"{path} is outside what this app writes: it is granted {(writes.Count == 0 ? "no writes" : string.Join(", ", writes))}.",
+                "Cover the path with a pattern in the manifest's writes and publish the app again. While the household shares "
+                + "the app as a space, a pattern beyond what an owner approved, as written, waits on an owner approving it on the "
+                + "spaces page.");
+
+    private static bool Covers(string pattern, string path) =>
+        pattern.IndexOf('/', 1) < 0
+            ? path.StartsWith(pattern + "/", StringComparison.Ordinal)
+            : GlobRegex.CompileMatcher(pattern, ignoreCase: false)(path);
+}

@@ -10,13 +10,13 @@ namespace Tests.Unit.Deployment;
 // pip install after torch's reads.
 public class TseExtractorImageTests
 {
-    private static readonly string Dockerfile = File.ReadAllText(
+    private static readonly string _dockerfile = File.ReadAllText(
         Path.Combine(TestHelpers.FindSolutionRoot(), "DockerCompose", "tse-extractor", "Dockerfile"));
 
     [Fact]
     public void EveryPipInstallAfterTorch_IsConstrainedToNumPyOne()
     {
-        var lines = Dockerfile.Split('\n');
+        var lines = _dockerfile.Split('\n');
         var constraint = Array.FindIndex(lines, l => l.StartsWith("ENV PIP_CONSTRAINT=", StringComparison.Ordinal));
         var torch = Array.FindIndex(lines, l => l.Contains("\"torch==2.1.2\"", StringComparison.Ordinal));
         var installs = lines.Select((l, i) => (l, i))
@@ -27,7 +27,7 @@ public class TseExtractorImageTests
         constraint.ShouldBeGreaterThan(-1, "the image sets no pip constraint");
         installs.ShouldNotBeEmpty();
         installs.ShouldAllBe(i => i > constraint);
-        Dockerfile.ShouldContain("numpy<2");
+        _dockerfile.ShouldContain("numpy<2");
         var file = lines[constraint]["ENV PIP_CONSTRAINT=".Length..].Trim();
         lines.Take(constraint).Any(l => l.Contains("numpy<2", StringComparison.Ordinal) && l.Contains(file, StringComparison.Ordinal))
             .ShouldBeTrue($"nothing writes numpy<2 into {file}");

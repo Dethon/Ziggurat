@@ -74,7 +74,7 @@ internal static class AgentSpecProjection
         };
 
     // A definition's endpoints as every session of it dials them: a turn's, and a registry read outside
-    // any conversation (AgentReadRegistries); each named as a built app's ask declares it.
+    // any conversation (ViewerRegistries); each named as a built app's ask declares it.
     public static IReadOnlyList<McpServerEndpoint> Endpoints(
         AgentDefinition definition, McpCredentials credentials, DeploymentEndpoints deployment, SharedServers shared) =>
     [

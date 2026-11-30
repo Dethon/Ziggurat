@@ -15,7 +15,7 @@ namespace Tests.Unit.McpChannelTelegram;
 // in the chat sees the keyboard and is told it isn't theirs.
 public class TelegramBotServiceApprovalTests : IDisposable
 {
-    private static readonly IReadOnlyList<ToolApprovalRequest> ARequest =
+    private static readonly IReadOnlyList<ToolApprovalRequest> _aRequest =
         [new ToolApprovalRequest(null, "tool", new Dictionary<string, object?>())];
 
     private readonly TelegramPollingHarness _harness = new();
@@ -43,7 +43,7 @@ public class TelegramBotServiceApprovalTests : IDisposable
         await _harness.RunAsync();
 
         var approval = RequestApprovalTool.RunAsync(
-            "100:100", ApprovalMode.Request, ARequest, PersonsTurn("alice"), _services);
+            "100:100", ApprovalMode.Request, _aRequest, PersonsTurn("alice"), _services);
 
         await _harness.TapAsync(TelegramPollingHarness.BobId, "tool_approve");
         await Eventually.Settle();
@@ -73,7 +73,7 @@ public class TelegramBotServiceApprovalTests : IDisposable
         _harness.Accounts.Suspend("household-casa");
 
         var approval = RequestApprovalTool.RunAsync(
-            "100:100", ApprovalMode.Request, ARequest, PersonsTurn("alice"), _services);
+            "100:100", ApprovalMode.Request, _aRequest, PersonsTurn("alice"), _services);
 
         await _harness.TapAsync(TelegramPollingHarness.BobId, "tool_approve");
         await Eventually.Settle();
@@ -103,7 +103,7 @@ public class TelegramBotServiceApprovalTests : IDisposable
         sender.ShouldBe($"{TelegramPollingHarness.BobId}");
 
         var approval = RequestApprovalTool.RunAsync(
-            "100:100", ApprovalMode.Request, ARequest, PersonsTurn("bob"), _services);
+            "100:100", ApprovalMode.Request, _aRequest, PersonsTurn("bob"), _services);
         await _harness.TapAsync(TelegramPollingHarness.BobId, "tool_reject");
 
         (await approval.WaitAsync(TimeSpan.FromSeconds(5))).ShouldBe("denied");
@@ -124,7 +124,7 @@ public class TelegramBotServiceApprovalTests : IDisposable
         await _harness.RunAsync();
 
         var wake = PersonsTurn("alice") with { OriginKind = MessageOriginKind.Login };
-        var approval = RequestApprovalTool.RunAsync("100:100", ApprovalMode.Request, ARequest, wake, _services);
+        var approval = RequestApprovalTool.RunAsync("100:100", ApprovalMode.Request, _aRequest, wake, _services);
 
         await _harness.TapAsync(TelegramPollingHarness.BobId, "tool_approve");
         await Eventually.Settle();
@@ -150,7 +150,7 @@ public class TelegramBotServiceApprovalTests : IDisposable
         await _harness.RunAsync();
 
         var unsigned = PersonsTurn("alice") with { Principal = null };
-        var approval = RequestApprovalTool.RunAsync("100:100", ApprovalMode.Request, ARequest, unsigned, _services);
+        var approval = RequestApprovalTool.RunAsync("100:100", ApprovalMode.Request, _aRequest, unsigned, _services);
 
         await _harness.TapAsync(TelegramPollingHarness.AliceId, "tool_approve");
         await Eventually.Settle();

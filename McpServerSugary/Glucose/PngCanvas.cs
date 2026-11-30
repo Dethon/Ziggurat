@@ -116,11 +116,11 @@ public sealed class PngCanvas(int width, int height)
             return;
         }
 
-        byte Mix(byte top, byte bottom) => (byte)Math.Round(((top * over) + (bottom * under * (1 - over))) / alpha);
+        byte mix(byte top, byte bottom) => (byte)Math.Round(((top * over) + (bottom * under * (1 - over))) / alpha);
 
-        _pixels[at] = Mix(colour.R, _pixels[at]);
-        _pixels[at + 1] = Mix(colour.G, _pixels[at + 1]);
-        _pixels[at + 2] = Mix(colour.B, _pixels[at + 2]);
+        _pixels[at] = mix(colour.R, _pixels[at]);
+        _pixels[at + 1] = mix(colour.G, _pixels[at + 1]);
+        _pixels[at + 2] = mix(colour.B, _pixels[at + 2]);
         _pixels[at + 3] = (byte)Math.Round(alpha * 255);
     }
 

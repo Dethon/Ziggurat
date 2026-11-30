@@ -125,7 +125,7 @@ internal sealed partial class WebChatStack
     public int AppsPort { get; private set; }
 
     // The stack's second household's agent that reads what a built app reads: the vault, unasked
-    // (`.claude/rules/apps.md`, "The app read API": an app reads only where its building agent's call
+    // (`.claude/rules/apps.md`, "The app call API": an app reads only where its building agent's call
     // would run unasked). Its own agent in the second household, so the home's picker, which every
     // collection reads, is unchanged; that household also has the apps feature on.
     public const string AppReaderAgent = "app-reader";

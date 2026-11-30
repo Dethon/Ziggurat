@@ -169,7 +169,7 @@ it is; `readsSugaryLogs` and `usesSugary`: `.claude/rules/sugary.md`), disable a
   - a name is at most `AdminSpaces.NameLength`; a space opens on one of the household's agents or none;
   - **a slug is set when a space is added and never edited**: a new slug is a new space.
   - **an app space** (`appId`) shares one of the household's published apps with every member. `AdminSpaces.Apps`
-    lists them (`AdminSpaceApp`: author by their name now, `reads`, `connect`, `asks`, link) from the apps server's
+    lists them (`AdminSpaceApp`: author by their name now, `reads`, `connect`, `asks`, `writes`, link) from the apps server's
     listing (`HouseholdAppsClient`, `AccountsSettings.AppsUrl` = `APPSURL`, within `AppsTimeout`), asked on an
     assertion this service signs for the gate-verified owner on `AppChannels.PublishedApps` (as usage's), and
     only for a household with the `apps` feature (else none, nobody asked); null when it could not be asked,
@@ -195,7 +195,8 @@ it is; `readsSugaryLogs` and `usesSugary`: `.claude/rules/sugary.md`), disable a
 - **The pages**: `/admin/features` (`HouseholdFeaturesPage`) and `/admin/spaces` (`HouseholdSpacesPage`:
   Remove not offered for the default space; changes are the page's until "Save spaces" sends the list in
   order; an app space shows its app's facts (`AppSharedFacts`) in place of name, colour and agent — what is
-  approved, and apart from it what its published version asks beyond that, with "Approve what it asks"
+  approved (writes beside reads, origins and servers, saying a pattern is approved only as written and a
+  folder it covers is removed or moved whole), and apart from it what its published version asks beyond that, with "Approve what it asks"
   (`SpaceDraft.Approve`; the draft carries the loaded approval back, or the merge would take it away) — and
   "Share an app" offers the listed apps no space shares yet (`SpaceDrafts.Shareable`/`Share`: the app's slug,
   else the first free `<slug>-<n>`, approving the reach shown)). `HouseholdSpacesE2ETests` edits a tagged space in the home and never saves features (the home's

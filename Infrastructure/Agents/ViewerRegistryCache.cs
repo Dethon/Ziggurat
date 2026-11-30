@@ -2,23 +2,23 @@ using Domain.Security.Signing;
 
 namespace Infrastructure.Agents;
 
-// Each (household, agent, person)'s read registry, kept while it is used: a built app reads on every
+// Each (household, agent, person)'s viewer registry, kept while it is used: a built app reads on every
 // page it shows, and building one dials every server the agent names. Kept as an open conversation's
 // session is kept, and dropped as it is: every lease asks whether the household has since defined the
-// agent otherwise or its servers changed (ReadRegistry.IsStaleAsync), and a stale one is rebuilt. One
-// nobody has leased for AppReadSettings.RegistryIdle is let go, its clients with it.
+// agent otherwise or its servers changed (ViewerRegistry.IsStaleAsync), and a stale one is rebuilt. One
+// nobody has leased for AppCallSettings.RegistryIdle is let go, its clients with it.
 //
 // A registry is disposed only once nothing holds it: evicted while a read runs on it, it lasts until
 // that read ends.
-public sealed class ReadRegistryCache(AgentReadRegistries registries, TimeProvider clock, AppReadSettings settings)
+public sealed class ViewerRegistryCache(ViewerRegistries registries, TimeProvider clock, AppCallSettings settings)
     : IAsyncDisposable
 {
     private readonly Lock _gate = new();
     private readonly Dictionary<Key, Entry> _entries = [];
 
-    // `viewer` is the identity the agent verified (AgentReadRegistries.BuildAsync's); it throws what the
+    // `viewer` is the identity the agent verified (ViewerRegistries.BuildAsync's); it throws what the
     // build throws (an agent the household lacks, a viewer who is no person), keeping nothing.
-    public async Task<ReadLease> LeaseAsync(IdentityClaims viewer, string agentId, CancellationToken ct)
+    public async Task<ViewerRegistryLease> LeaseAsync(IdentityClaims viewer, string agentId, CancellationToken ct)
     {
         var account = viewer.Account
                       ?? throw new ArgumentException("a registry is read by a person of a household", nameof(viewer));
@@ -34,7 +34,7 @@ public sealed class ReadRegistryCache(AgentReadRegistries registries, TimeProvid
                 var registry = await entry.Build.Value.WaitAsync(ct);
                 if (made || rebuilt || !await registry.IsStaleAsync(ct))
                 {
-                    return new ReadLease(registry, () => ReleaseAsync(entry, evict: false));
+                    return new ViewerRegistryLease(registry, () => ReleaseAsync(entry, evict: false));
                 }
 
                 await ReleaseAsync(entry, evict: true);
@@ -68,14 +68,14 @@ public sealed class ReadRegistryCache(AgentReadRegistries registries, TimeProvid
         }
     }
 
-    private (Entry Entry, bool Made) Take(Key key, Func<Task<ReadRegistry>> build)
+    private (Entry Entry, bool Made) Take(Key key, Func<Task<ViewerRegistry>> build)
     {
         lock (_gate)
         {
             var made = !_entries.TryGetValue(key, out var entry);
             if (made)
             {
-                entry = new Entry(key, new Lazy<Task<ReadRegistry>>(build));
+                entry = new Entry(key, new Lazy<Task<ViewerRegistry>>(build));
                 _entries[key] = entry;
             }
 
@@ -140,10 +140,10 @@ public sealed class ReadRegistryCache(AgentReadRegistries registries, TimeProvid
     private sealed record Key(string HouseholdId, string AgentId, string UserId);
 
     // Guarded by the cache's lock, all but the build.
-    private sealed class Entry(Key key, Lazy<Task<ReadRegistry>> build)
+    private sealed class Entry(Key key, Lazy<Task<ViewerRegistry>> build)
     {
         public Key Key { get; } = key;
-        public Lazy<Task<ReadRegistry>> Build { get; } = build;
+        public Lazy<Task<ViewerRegistry>> Build { get; } = build;
         public int Leases { get; set; }
         public DateTimeOffset LastUsed { get; set; }
         public bool Evicted { get; set; }
@@ -151,15 +151,15 @@ public sealed class ReadRegistryCache(AgentReadRegistries registries, TimeProvid
 }
 
 // One read's hold on a cached registry: disposing it lets the cache let the registry go.
-public sealed class ReadLease(ReadRegistry registry, Func<ValueTask> release) : IAsyncDisposable
+public sealed class ViewerRegistryLease(ViewerRegistry registry, Func<ValueTask> release) : IAsyncDisposable
 {
-    public ReadRegistry Registry { get; } = registry;
+    public ViewerRegistry Registry { get; } = registry;
 
     public ValueTask DisposeAsync() => release();
 }
 
-// How long a read registry nobody is reading through is kept. A generic tunable, the agent's alone.
-public sealed record AppReadSettings
+// How long a viewer registry nobody is calling through is kept. A generic tunable, the agent's alone.
+public sealed record AppCallSettings
 {
     public TimeSpan RegistryIdle { get; init; } = TimeSpan.FromMinutes(2);
 }

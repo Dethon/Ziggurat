@@ -23,7 +23,7 @@ public class SugaryClipApiTests
 {
     // A turn is sent once its clip is read, which the server allows its own bound for: a busy machine's
     // ffmpeg is still inside it when a shorter wait here gives up. The wait only ever bounds a failure.
-    internal static readonly TimeSpan Wait = TimeSpan.FromSeconds(new ClipSettings().TimeoutSeconds) + TimeSpan.FromSeconds(30);
+    internal static readonly TimeSpan _wait = TimeSpan.FromSeconds(new ClipSettings().TimeoutSeconds) + TimeSpan.FromSeconds(30);
 
     internal const string Estimate =
         """
@@ -372,7 +372,7 @@ public class SugaryClipApiTests
 
     internal static async Task<ChannelMessage> NextTurnAsync(McpChannelConnection agent)
     {
-        using var cts = new CancellationTokenSource(Wait);
+        using var cts = new CancellationTokenSource(_wait);
         return await agent.Messages.FirstAsync(cts.Token);
     }
 

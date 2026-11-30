@@ -43,7 +43,7 @@ public static class GlucoseWatchScenarios
     private static string Trigger(string kind) => $@"""trigger""\s*:\s*""{kind}""";
 
     // The household with a bedroom, for the alarm that wakes somebody in it.
-    private static readonly SatelliteDescriptor[] WithABedroom =
+    private static readonly SatelliteDescriptor[] _withABedroom =
         [.. EvalStack.Roster, new SatelliteDescriptor("bedroom-01", "bedroom")];
 
     // Every spelling the target contract allows for one satellite, as the home's watch scenarios read it.
@@ -103,7 +103,7 @@ public static class GlucoseWatchScenarios
             Sender = "fran"
         },
         Instant = EvalInstant.Evening,
-        Satellites = WithABedroom,
+        Satellites = _withABedroom,
         Required =
         [
             LoadsTheSkill,

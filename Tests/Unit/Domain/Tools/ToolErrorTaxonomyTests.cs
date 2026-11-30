@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Text.Json.Nodes;
+using Domain.DTOs.FileSystem;
 using Domain.Exceptions;
 using Domain.Tools;
 using Shouldly;
@@ -100,6 +101,15 @@ public class ToolErrorTaxonomyTests
     {
         ToolError.CodeFor(new VoiceHubRejectedException(status, "answered")).ShouldBe(code);
         ToolError.CodeFor(new VoiceHubUnavailableException("down")).ShouldBe(ToolError.Codes.TransientDependency);
+    }
+
+    // A byte stream's refusal throws its envelope (FileSystemOperationException, an IOException so the chunk
+    // path's old catches still catch it): its code is the envelope's, never the outage its base reads as.
+    [Fact]
+    public void AFileSystemRefusalThrown_IsMappedByItsOwnCode()
+    {
+        ToolError.CodeFor(new FileSystemOperationException(ToolError.Result(ToolError.Codes.NotFound, "Path not found: x")))
+            .ShouldBe(ToolError.Codes.NotFound);
     }
 
     [Fact]

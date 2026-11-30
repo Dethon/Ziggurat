@@ -109,6 +109,14 @@ public sealed class AppsRuntimeErrorsTests : IAsyncLifetime
     [InlineData("""{"kind":"ask","message":"m","route":"/","ask":{"text":"How many carbs?","envelope":{"errorCode":"invalid_reply","message":"no"}}}""")]
     [InlineData("""{"kind":"ask","message":"m","route":"/","ask":{"envelope":{"errorCode":"made_up","message":"no"}}}""")]
     [InlineData("""{"kind":"ask","message":"m","route":"/","read":{"operation":"query","path":"/sugary","envelope":{"errorCode":"permission_denied","message":"no"}}}""")]
+    [InlineData("""{"kind":"write","message":"m","route":"/"}""")]
+    [InlineData("""{"kind":"error","message":"m","route":"/","write":{"operation":"run","path":"/ha/light.kitchen/turn_on","envelope":{"errorCode":"permission_denied","message":"no"}}}""")]
+    [InlineData("""{"kind":"write","message":"m","route":"/","write":{"operation":"read","path":"/notes/a.md","envelope":{"errorCode":"permission_denied","message":"no"}}}""")]
+    [InlineData("""{"kind":"write","message":"m","route":"/","write":{"operation":"create","path":"/notes/a.md","content":"her lentils","envelope":{"errorCode":"permission_denied","message":"no"}}}""")]
+    [InlineData("""{"kind":"write","message":"m","route":"/","write":{"operation":"create","path":"/notes/a.md","destination":"/notes/b.md","envelope":{"errorCode":"permission_denied","message":"no"}}}""")]
+    [InlineData("""{"kind":"write","message":"m","route":"/","write":{"operation":"move","path":"/notes/a.md","destination":"notes/b.md","envelope":{"errorCode":"permission_denied","message":"no"}}}""")]
+    [InlineData("""{"kind":"write","message":"m","route":"/","write":{"operation":"run","path":"/ha/light.kitchen/turn_on","envelope":{"errorCode":"made_up","message":"no"}}}""")]
+    [InlineData("""{"kind":"write","message":"m","route":"/","read":{"operation":"read","path":"/notes/a.md","envelope":{"errorCode":"permission_denied","message":"no"}}}""")]
     [InlineData("[1,2,3]")]
     public async Task AReportOutsideTheShape_IsRefused_AndNotKept(string body)
     {
@@ -128,13 +136,13 @@ public sealed class AppsRuntimeErrorsTests : IAsyncLifetime
     {
         var host = _apps.Published("glucose", _id);
         var session = _apps.SessionFor(AppsServer.Her, host);
-        string Body(int length) => new JsonObject
+        string body(int length) => new JsonObject
         {
             ["kind"] = "error", ["message"] = "m", ["route"] = "/", [field] = field == "route" ? "/" + new string('a', length - 1) : new string('a', length)
         }.ToJsonString();
 
-        using var over = await _apps.ReportAsync(host, Body(cap + 1), session);
-        using var at = await _apps.ReportAsync(host, Body(cap), session);
+        using var over = await _apps.ReportAsync(host, body(cap + 1), session);
+        using var at = await _apps.ReportAsync(host, body(cap), session);
 
         over.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         at.StatusCode.ShouldBe(HttpStatusCode.NoContent);
@@ -159,6 +167,31 @@ public sealed class AppsRuntimeErrorsTests : IAsyncLifetime
         read["envelope"]!["errorCode"]!.GetValue<string>().ShouldBe("transient_dependency");
         read["envelope"]!["hint"]!.GetValue<string>().ShouldBe("Add /vault");
         read["envelope"]!["retryable"]!.GetValue<bool>().ShouldBeTrue();
+    }
+
+    // A failed or refused write says which write it was — its operation, its path and a move's destination —
+    // and how the household answered; the envelope's retryability is this side's taxonomy's.
+    [Fact]
+    public async Task ARefusedWrite_IsKept_WithItsOperationPathsAndEnvelope()
+    {
+        var host = _apps.Published("glucose", _id);
+
+        using var reported = await _apps.ReportAsync(host,
+            """{"kind":"write","message":"No write pattern covers /notes/done.md","route":"/","write":{"operation":"move","path":"/notes/lists/todo.md","destination":"/notes/done.md","envelope":{"errorCode":"permission_denied","message":"No write pattern covers /notes/done.md","hint":"Add it to writes","retryable":true}}}""",
+            _apps.SessionFor(AppsServer.Her, host));
+
+        reported.StatusCode.ShouldBe(HttpStatusCode.NoContent, await reported.Content.ReadAsStringAsync());
+        var entry = (await EntriesAsync()).ShouldHaveSingleItem();
+        entry["kind"]!.GetValue<string>().ShouldBe("write");
+        entry["message"]!.GetValue<string>().ShouldBe("No write pattern covers /notes/done.md");
+        var write = entry["write"]!;
+        write["operation"]!.GetValue<string>().ShouldBe("move");
+        write["path"]!.GetValue<string>().ShouldBe("/notes/lists/todo.md");
+        write["destination"]!.GetValue<string>().ShouldBe("/notes/done.md");
+        write["envelope"]!["errorCode"]!.GetValue<string>().ShouldBe("permission_denied");
+        write["envelope"]!["message"]!.GetValue<string>().ShouldBe("No write pattern covers /notes/done.md");
+        write["envelope"]!["hint"]!.GetValue<string>().ShouldBe("Add it to writes");
+        write["envelope"]!["retryable"]!.GetValue<bool>().ShouldBeFalse();
     }
 
     // The newest Errors:Kept are kept, newest first; an older one drops as a newer arrives.
@@ -302,7 +335,9 @@ public sealed class AppsRuntimeErrorsTests : IAsyncLifetime
         var check = apps.CheckSessionFor(AppsServer.Her, host, "call-token", apps.Clock.GetUtcNow().AddSeconds(30));
 
         using var first = await apps.ReportAsync(host, Uncaught, check);
-        using var second = await apps.ReportAsync(host, """{"kind":"error","message":"again","route":"/"}""", check);
+        using var second = await apps.ReportAsync(host,
+            """{"kind":"write","message":"no","route":"/","write":{"operation":"run","path":"/ha/light.kitchen/turn_on","envelope":{"errorCode":"permission_denied","message":"no"}}}""",
+            check);
 
         first.StatusCode.ShouldBe(HttpStatusCode.NoContent);
         second.StatusCode.ShouldBe(HttpStatusCode.NoContent);
@@ -382,6 +417,15 @@ public sealed class AppsRuntimeErrorsTests : IAsyncLifetime
                 {
                     ["envelope"] = new JsonObject { ["errorCode"] = "invalid_reply", ["message"] = canary, ["hint"] = canary }
                 }
+            },
+            new JsonObject
+            {
+                ["kind"] = "write", ["message"] = $"TypeError: {canary}", ["route"] = "/",
+                ["write"] = new JsonObject
+                {
+                    ["operation"] = "move", ["path"] = $"/{canary}/a.md", ["destination"] = $"/sugary/{canary}",
+                    ["envelope"] = new JsonObject { ["errorCode"] = "permission_denied", ["message"] = canary, ["hint"] = canary }
+                }
             }
         };
 
@@ -410,6 +454,14 @@ public sealed class AppsRuntimeErrorsTests : IAsyncLifetime
         entries[4]["name"].ShouldBeNull();
         entries[4]["ask"]!.ToJsonString().ShouldBe("""{"envelope":{"errorCode":"invalid_reply","retryable":false}}""");
         metrics.Published.OfType<ErrorEvent>().ElementAt(4).Message.ShouldBe($"glucose-{id}: ask: invalid_reply");
+        // A write's report is its operation, its code and only a mount its granted writes name (this approval
+        // names none, so neither end's mount is kept, not even one it reads): no error type, no path below.
+        entries[5]["name"].ShouldBeNull();
+        entries[5]["write"]!.ToJsonString().ShouldBe("""{"operation":"move","envelope":{"errorCode":"permission_denied","retryable":false}}""");
+        var written = metrics.Published.OfType<ErrorEvent>().ElementAt(5);
+        written.Message.ShouldBe($"glucose-{id}: write: permission_denied");
+        written.TenantId.ShouldBe(AppsServer.Him.TenantId);
+        written.ErrorType.ShouldBe(AppErrors.ErrorType);
         metrics.Published.OfType<ErrorEvent>().First().Message.ShouldBe($"glucose-{id}: error: TypeError");
 
         using var hers = await apps.ReportAsync(host, bodies[0].ToJsonString(), apps.SessionFor(AppsServer.Her, host),
@@ -420,6 +472,57 @@ public sealed class AppsRuntimeErrorsTests : IAsyncLifetime
         own["stack"]!.GetValue<string>().ShouldContain($"/{canary}.js:1:1");
         own["route"]!.GetValue<string>().ShouldBe($"/{canary}");
         metrics.Published.OfType<ErrorEvent>().Last().Message.ShouldContain(canary);
+    }
+
+    // A shared app's member reports the writes that failed in their browser: each keeps a mount only where a
+    // write pattern the published origin grants names it, and the origin grants what the served manifest asks
+    // within an owner's approval. So the mount of an approved pattern is kept, at either end of a move, and the
+    // mount of a pattern the manifest asks but no owner approved is cut like one it never named.
+    [Fact]
+    public async Task AnotherMembersFailedWrite_KeepsTheMountOfAnApprovedPattern_AndCutsOneOnlyTheManifestAsks()
+    {
+        await using var apps = await AppsServer.StartAsync();
+        var id = AppsServer.IdIn(await apps.AppAsync(AppsServer.Her, "glucose"));
+        await apps.CreateAsync(AppsServer.Her, "/glucose/app.json",
+            """{"name":"Glucose today","accentColor":"#e9601f","description":"My glucose today.","reads":["/sugary"],"writes":["/timers","/notes/lists/**"]}""",
+            overwrite: true);
+        await apps.CreateAsync(AppsServer.Her, "/glucose/index.html", "<p>Glucose</p>");
+        await apps.ExecAsync(AppsServer.Her, "/glucose", "./publish");
+        apps.Spaces.Share(AppsServer.Her.TenantId, id, approved: new AppReach { Reads = ["/sugary"], Writes = ["/timers"] });
+        var host = apps.Published("glucose", id);
+        var his = apps.SessionFor(AppsServer.Him, host);
+        static JsonObject failed(string operation, string path, string? destination = null)
+        {
+            var write = new JsonObject
+            {
+                ["operation"] = operation, ["path"] = path,
+                ["envelope"] = new JsonObject { ["errorCode"] = "transient_dependency", ["message"] = "the voice hub is unreachable" }
+            };
+            if (destination is not null)
+            {
+                write["destination"] = destination;
+            }
+
+            return new JsonObject { ["kind"] = "write", ["message"] = "ReadError", ["route"] = "/", ["write"] = write };
+        }
+
+        foreach (var body in new[]
+                 {
+                     failed("move", "/timers/pasta", "/notes/lists/pasta"), failed("move", "/notes/lists/rice", "/timers/rice"),
+                     failed("create", "/notes/lists/shopping.md")
+                 })
+        {
+            using var reported = await apps.ReportAsync(host, body.ToJsonString(), his);
+            reported.StatusCode.ShouldBe(HttpStatusCode.NoContent, await reported.Content.ReadAsStringAsync());
+        }
+
+        var writes = (await EntriesAsync(apps)).Reverse().Select(e => e["write"]!.ToJsonString()).ToList();
+        writes.ShouldBe(
+        [
+            """{"operation":"move","path":"/timers","envelope":{"errorCode":"transient_dependency","retryable":true}}""",
+            """{"operation":"move","destination":"/timers","envelope":{"errorCode":"transient_dependency","retryable":true}}""",
+            """{"operation":"create","envelope":{"errorCode":"transient_dependency","retryable":true}}"""
+        ]);
     }
 
     // The errors as the agent reads them: one JSON object a line, newest first.

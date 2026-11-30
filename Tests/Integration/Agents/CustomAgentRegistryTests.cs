@@ -130,7 +130,7 @@ public class CustomAgentRegistryTests(RedisFixture redis) : IClassFixture<RedisF
     {
         var registry = new CustomAgentRegistry(new RedisCustomAgentStore(redis.Connection));
         await registry.StartAsync(CancellationToken.None);
-        return FixedHouseholdAgents.Provider(registry, BuiltIn);
+        return FixedHouseholdAgents.Provider(registry, _builtIn);
     }
 
     private static MultiAgentFactory Factory(IAgentDefinitionProvider definitions) =>
@@ -155,7 +155,7 @@ public class CustomAgentRegistryTests(RedisFixture redis) : IClassFixture<RedisF
         return app;
     }
 
-    private static readonly AgentDefinition BuiltIn =
+    private static readonly AgentDefinition _builtIn =
         new() { Id = "jonas", Name = "Jonas", Model = "m", McpServerEndpoints = [] };
 
     private static async Task<AgentCatalogEntry> RegisterAsync(HttpClient client, Account person)

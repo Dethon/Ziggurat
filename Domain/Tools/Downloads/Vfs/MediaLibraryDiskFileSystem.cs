@@ -18,7 +18,7 @@ public sealed class MediaLibraryDiskFileSystem(
 {
     public const string Name = "media";
 
-    private static readonly string DownloadsUnlisted =
+    private static readonly string _downloadsUnlisted =
         $"The download client is not answering, so live downloads under {MediaFilesystem.DownloadsSubdir}/ "
         + "are missing from this list; every file on disk is here as usual.";
 
@@ -95,7 +95,7 @@ public sealed class MediaLibraryDiskFileSystem(
             // downloads. With nothing on disk either there is nothing to list, and the failure is
             // the client's.
             return onDisk
-                ? new FsResult<FsGlobResult>.Ok(entries with { Note = DownloadsUnlisted })
+                ? new FsResult<FsGlobResult>.Ok(entries with { Note = _downloadsUnlisted })
                 : new FsResult<FsGlobResult>.Err(new ToolErrorResult
                 {
                     ErrorCode = ToolError.CodeFor(ex),

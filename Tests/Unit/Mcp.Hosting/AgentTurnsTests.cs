@@ -44,6 +44,26 @@ public sealed class AgentTurnsTests
         (await reply.WaitAsync(_wait)).ShouldBe(new TurnReply.Failed("refused"));
     }
 
+    // What the turn says beside its answer comes as data chunks of its own, opaque here, and rides the reply as
+    // sent and in order whatever the turn came to — a failure after them included, since the error ends the wait.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ItsDataChunks_RideItsReply_AsSentAndInOrder_AnsweredOrFailed(bool failed)
+    {
+        var reply = Send();
+        var turnKey = (await _agent.FirstAsync(_wait)).TurnKey!;
+
+        Reply(turnKey, null, """[{"operation":"create"}]""", ReplyContentType.Data);
+        Reply(turnKey, null, "not json at all", ReplyContentType.Data);
+        Reply(turnKey, "messageA", failed ? "refused" : "Done.", failed ? ReplyContentType.Error : ReplyContentType.Text);
+        Reply(turnKey, null, "", ReplyContentType.StreamComplete, isComplete: true);
+
+        var answered = await reply.WaitAsync(_wait);
+        answered.ShouldBeOfType(failed ? typeof(TurnReply.Failed) : typeof(TurnReply.Answered));
+        answered.Data.ShouldBe(["""[{"operation":"create"}]""", "not json at all"]);
+    }
+
     [Fact]
     public async Task ATurnThatEndsWithNoText_IsUnanswered()
     {

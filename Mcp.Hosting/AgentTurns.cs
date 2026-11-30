@@ -14,6 +14,11 @@ public abstract record TurnReply
     {
     }
 
+    // What the turn said beside its answer for this server (ReplyContentType.Data), each chunk's content as sent and
+    // in order, whatever the turn then came to: opaque here, read by the server whose turn asked for it. None for a
+    // turn that said none.
+    public IReadOnlyList<string> Data { get; init; } = [];
+
     public sealed record Answered(string Text) : TurnReply;
 
     // The agent reported an error on the turn: a refused request, a provider that failed.
@@ -110,6 +115,7 @@ internal sealed class PendingTurn : IDisposable
     private readonly AgentTurns _turns;
     private readonly TaskCompletionSource<TurnReply> _reply = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly List<(string? MessageId, StringBuilder Text)> _messages = [];
+    private readonly List<string> _data = [];
     private readonly Lock _gate = new();
 
     internal PendingTurn(string turnKey, AgentTurns turns)
@@ -131,8 +137,11 @@ internal sealed class PendingTurn : IDisposable
                 case ReplyContentType.Text:
                     Append(chunk.MessageId, chunk.Content);
                     break;
+                case ReplyContentType.Data:
+                    _data.Add(chunk.Content);
+                    break;
                 case ReplyContentType.Error:
-                    _reply.TrySetResult(new TurnReply.Failed(chunk.Content));
+                    _reply.TrySetResult(new TurnReply.Failed(chunk.Content) { Data = Said() });
                     break;
             }
 
@@ -157,9 +166,13 @@ internal sealed class PendingTurn : IDisposable
     }
 
     private TurnReply Final() =>
-        _messages.Count > 0 && _messages[^1].Text.ToString() is var text && !string.IsNullOrWhiteSpace(text)
+        (_messages.Count > 0 && _messages[^1].Text.ToString() is var text && !string.IsNullOrWhiteSpace(text)
             ? new TurnReply.Answered(text)
-            : new TurnReply.Unanswered();
+            : new TurnReply.Unanswered() as TurnReply) with
+        { Data = Said() };
+
+    // None as the one empty list every reply starts with, so a reply that said nothing beside equals one made without.
+    private IReadOnlyList<string> Said() => _data.Count == 0 ? [] : [.. _data];
 
     public void Dispose() => _turns.Close(TurnKey);
 }

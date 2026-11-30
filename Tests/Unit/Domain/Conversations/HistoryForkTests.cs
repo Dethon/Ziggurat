@@ -9,7 +9,7 @@ namespace Tests.Unit.Domain.Conversations;
 // turn, or up to a person's message, whose words go back to the composer to be sent differently.
 public class HistoryForkTests
 {
-    private static readonly IReadOnlyList<ChatMessage> Line =
+    private static readonly IReadOnlyList<ChatMessage> _line =
     [
         Message("u1", ChatRole.User), Message("call", ChatRole.Assistant), Message("result", ChatRole.Tool),
         Message("a1", ChatRole.Assistant), Message("u2", ChatRole.User), Message("a2", ChatRole.Assistant)
@@ -18,7 +18,7 @@ public class HistoryForkTests
     [Fact]
     public void FromAReply_CopiesThroughTheEndOfItsTurn()
     {
-        var fork = HistoryFork.Of(Line, "call").ShouldNotBeNull();
+        var fork = HistoryFork.Of(_line, "call").ShouldNotBeNull();
 
         fork.Messages.Select(m => m.Text).ShouldBe(["u1", "call", "result", "a1"]);
         fork.ComposerText.ShouldBeNull();
@@ -27,7 +27,7 @@ public class HistoryForkTests
     [Fact]
     public void FromAPersonsMessage_CopiesWhatCameBefore_AndHandsItsWordsBack()
     {
-        var fork = HistoryFork.Of(Line, "u2").ShouldNotBeNull();
+        var fork = HistoryFork.Of(_line, "u2").ShouldNotBeNull();
 
         fork.Messages.Select(m => m.Text).ShouldBe(["u1", "call", "result", "a1"]);
         fork.ComposerText.ShouldBe("u2");
@@ -37,14 +37,14 @@ public class HistoryForkTests
     [Fact]
     public void TheCopy_IsNamedAfresh()
     {
-        var fork = HistoryFork.Of(Line, "a2").ShouldNotBeNull();
+        var fork = HistoryFork.Of(_line, "a2").ShouldNotBeNull();
 
-        fork.Messages.Select(m => m.GetEntryId()).ShouldAllBe(id => id != null && !Line.Any(o => o.GetEntryId() == id));
-        Line[0].GetEntryId().ShouldBe("u1");
+        fork.Messages.Select(m => m.GetEntryId()).ShouldAllBe(id => id != null && !_line.Any(o => o.GetEntryId() == id));
+        _line[0].GetEntryId().ShouldBe("u1");
     }
 
     [Fact]
-    public void AMessageNotOnTheLine_ForksNothing() => HistoryFork.Of(Line, "gone").ShouldBeNull();
+    public void AMessageNotOnTheLine_ForksNothing() => HistoryFork.Of(_line, "gone").ShouldBeNull();
 
     private static ChatMessage Message(string id, ChatRole role)
     {

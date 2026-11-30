@@ -28,6 +28,10 @@ public sealed class VfsCall
     // a stranger to itself.
     private readonly ConcurrentDictionary<IFileSystemBackend, IFileSystemBackend> _views =
         new(ReferenceEqualityComparer.Instance);
+
+    // Set where this call writes nowhere (a built app's check): every mount it resolves, and every tool it runs,
+    // sees through it, after the gate has let the call through as it lets a real one.
+    private readonly WriteMock? _mock;
     private int _revoked;
 
     public VfsCall(
@@ -37,7 +41,8 @@ public sealed class VfsCall
         Func<string, bool>? offered,
         IReadOnlyList<FileSystemMount> served,
         ConversationContext? caller,
-        long maxFileBytes)
+        long maxFileBytes,
+        WriteMock? mock = null)
     {
         MaxFileBytes = maxFileBytes;
         Token = token;
@@ -46,6 +51,7 @@ public sealed class VfsCall
         _offered = offered;
         _caller = caller;
         _served = served.ToDictionary(m => ServedMount.NameOf(m.MountPoint), StringComparer.OrdinalIgnoreCase);
+        _mock = mock;
     }
 
     public string Token { get; }
@@ -105,26 +111,35 @@ public sealed class VfsCall
     }
 
     // A file tool's own call, answered as the tool answers it, for a caller that wants the tool's result
-    // rather than a syscall's: a built app's reads. The same mounts as every operation here, and the
-    // tool resolves its paths as this call's caller, as a turn's call does.
-    public async Task<JsonNode> ToolAsync(
-        string path, string toolName, Func<IVirtualFileSystemRegistry, AIFunctionArguments, Task<JsonNode>> run)
-    {
-        if (!Served(path))
-        {
-            return NotFoundError(path).ToNode();
-        }
+    // rather than a syscall's: a built app's reads and writes. The same mounts as every operation here, and
+    // the tool resolves its paths as this call's caller, as a turn's call does — through this call's mock where
+    // it writes nowhere, its answer then the mock's.
+    public Task<JsonNode> ToolAsync(
+        string path, string toolName, Func<IVirtualFileSystemRegistry, AIFunctionArguments, Task<JsonNode>> run) =>
+        ToolAsync([path], toolName, run);
 
-        if (Unasked(toolName) is { } refusal)
+    // Every path the call touches is gated, a move's destination as much as its source: the tool resolves
+    // each on the whole registry, which holds mounts this call does not serve (the sandbox, an outpost).
+    public async Task<JsonNode> ToolAsync(
+        IReadOnlyList<string> paths, string toolName, Func<IVirtualFileSystemRegistry, AIFunctionArguments, Task<JsonNode>> run)
+    {
+        if (Gate(paths, toolName) is { } refusal)
         {
             return refusal.ToNode();
         }
 
-        return await run(_registry, new AIFunctionArguments
+        var context = new Dictionary<object, object?> { [ConversationContext.ContextKey] = _caller };
+        if (_mock is not null)
         {
-            Context = new Dictionary<object, object?> { [ConversationContext.ContextKey] = _caller }
-        });
+            context[WriteMock.ContextKey] = _mock;
+        }
+
+        return Answered(await run(_registry, new AIFunctionArguments { Context = context }));
     }
+
+    // An answer of this call's as a caller hands it on: `mocked: true` on a success where this call writes nowhere
+    // and judged a write (WriteMock.Answered), as it came otherwise.
+    public JsonNode Answered(JsonNode answer) => _mock?.Answered(answer) ?? answer;
 
     // The mount point a path resolves to here, or null where none is mounted.
     public string? MountPointOf(string path) =>
@@ -215,39 +230,20 @@ public sealed class VfsCall
     // go and the rest is never asked for.
     public async Task<BridgeAnswer<byte[]>> ReadAsync(string path, CancellationToken ct)
     {
-        if (Resolve<byte[]>(path, VfsFileReadTool.Name, out var resolution) is { } refused)
-        {
-            return refused;
-        }
-
-        try
-        {
-            using var bytes = new MemoryStream();
-            await foreach (var chunk in resolution.Backend.ReadChunksAsync(resolution.RelativePath, ct))
-            {
-                if (bytes.Length + chunk.Length > MaxFileBytes)
-                {
-                    return TooLarge<byte[]>(path);
-                }
-
-                bytes.Write(chunk.Span);
-            }
-
-            return new BridgeAnswer<byte[]>.Ok(bytes.ToArray());
-        }
-        catch (NotSupportedException)
-        {
-            return Within(path, await ReadTextAsync(resolution, ct));
-        }
-        catch (FileSystemOperationException ex) when (ex.Error.ErrorCode == ToolError.Codes.UnsupportedOperation)
-        {
-            return Within(path, await ReadTextAsync(resolution, ct));
-        }
-        catch (FileSystemOperationException ex)
-        {
-            return BridgeAnswer<byte[]>.From(ex.Error);
-        }
+        return Resolve<byte[]>(path, VfsFileReadTool.Name, out var resolution) is { } refused
+            ? refused
+            : await WholeAsync(resolution, path, MaxFileBytes, ct);
     }
+
+    private static async Task<BridgeAnswer<byte[]>> WholeAsync(
+        FileSystemResolution resolution, string path, long maxFileBytes, CancellationToken ct) =>
+        await WholeFile.ReadAsync(resolution, maxFileBytes, ct) switch
+        {
+            WholeFile.Read { Bytes: var bytes } => new BridgeAnswer<byte[]>.Ok(bytes),
+            WholeFile.TooLarge => TooLarge<byte[]>(path, maxFileBytes),
+            WholeFile.Refused { Error: var error } => BridgeAnswer<byte[]>.From(error),
+            _ => throw new InvalidOperationException("A whole file is read, too large or refused.")
+        };
 
     // A file the command wrote, whole, as the equivalent tool call would write it: text as a create
     // with overwrite (the text tool, which applies the mount's own rules about what it authors as
@@ -448,9 +444,7 @@ public sealed class VfsCall
     // settled before the gate asks, so it is read off the mount's operations rather than found out
     // from a refusal. A mount that published no operations is taken to author text.
     private bool AuthorsText(string path) =>
-        !_served.TryGetValue(MountName(path), out var mount)
-        || mount.Capabilities.Count == 0
-        || mount.Capabilities.Contains(VfsTextCreateTool.Name);
+        !_served.TryGetValue(MountName(path), out var mount) || mount.Offers(VfsTextCreateTool.Name);
 
     // Text is what decodes as UTF-8 and holds no NUL: what a person would call a text file, and
     // what the text tool can carry as a string.
@@ -499,25 +493,17 @@ public sealed class VfsCall
         return new BridgeAnswer<T>.Refused(Errnos.Denied, null);
     }
 
-    private static async Task<BridgeAnswer<byte[]>> ReadTextAsync(FileSystemResolution resolution, CancellationToken ct) =>
-        (await resolution.Backend.ReadAsync(resolution.RelativePath, null, null, ct)).TryGetValue(out var text, out var error)
-            ? new BridgeAnswer<byte[]>.Ok(Encoding.UTF8.GetBytes(text.Content))
-            : BridgeAnswer<byte[]>.From(error);
-
     // The one gate every operation passes: the path names a mount this call serves, and the tool
     // the operation stands for would run unasked. A call that would put the question to a person is
-    // refused instead — a syscall never waits on anyone.
+    // refused instead — a syscall never waits on anyone. Then the path resolved as this conversation sees
+    // its mount: the operation runs on the bridge's own request, where no turn is in flight to read the
+    // caller from.
     private BridgeAnswer<T>? Resolve<T>(string path, string toolName, out FileSystemResolution resolution)
     {
         resolution = null!;
-        if (!Served(path))
+        if (Gate([path], toolName) is { } refusal)
         {
-            return NotFound<T>(path);
-        }
-
-        if (Unasked(toolName) is { } refusal)
-        {
-            return new BridgeAnswer<T>.Refused(Errnos.Denied, refusal);
+            return BridgeAnswer<T>.From(refusal);
         }
 
         if (!_registry.Resolve(path).TryGetValue(out var resolved, out var error))
@@ -525,13 +511,24 @@ public sealed class VfsCall
             return BridgeAnswer<T>.From(error);
         }
 
-        // The backend as this conversation sees it: the operation runs on the bridge's own request,
-        // where no turn is in flight to read the caller from.
-        resolution = resolved.Backend is ICallerBoundBackend bound
-            ? resolved with { Backend = _views.GetOrAdd(resolved.Backend, _ => bound.As(_caller)) }
-            : resolved;
+        resolution = Bound(resolved);
         return null;
     }
+
+    // Bound to this call's caller, then seen through its mock where it writes nowhere, so the mock reads as them.
+    private FileSystemResolution Bound(FileSystemResolution resolved)
+    {
+        var bound = resolved.Backend is ICallerBoundBackend view
+            ? resolved with { Backend = _views.GetOrAdd(resolved.Backend, _ => view.As(_caller)) }
+            : resolved;
+        return _mock?.Over(bound) ?? bound;
+    }
+
+    // Every path names a mount this call serves, and the tool the operation stands for would run unasked.
+    private ToolErrorResult? Gate(IReadOnlyList<string> paths, string toolName) =>
+        paths.FirstOrDefault(path => !Served(path)) is { } unserved
+            ? NotFoundError(unserved)
+            : Unasked(toolName);
 
     // Through the mounts a caller may do only what the session's own tools could, unasked: a tool the
     // agent was never given is refused too. Null where the tool would run.
@@ -565,22 +562,19 @@ public sealed class VfsCall
     // Everything before the last name; empty for a path at the root.
     private static string ParentOf(string path) => path.TrimEnd('/')[..path.TrimEnd('/').LastIndexOf('/')];
 
-    private BridgeAnswer<byte[]> Within(string path, BridgeAnswer<byte[]> answer) =>
-        answer is BridgeAnswer<byte[]>.Ok { Value.LongLength: var length } && length > MaxFileBytes
-            ? TooLarge<byte[]>(path)
-            : answer;
+    private BridgeAnswer<T> TooLarge<T>(string path) => TooLarge<T>(path, MaxFileBytes);
 
-    private BridgeAnswer<T> TooLarge<T>(string path) =>
+    private static BridgeAnswer<T> TooLarge<T>(string path, long maxFileBytes) =>
         new BridgeAnswer<T>.Refused(Errnos.TooLarge, new ToolErrorResult
         {
             ErrorCode = ToolError.Codes.InvalidArgument,
-            Message = $"{path} is larger than {MaxFileBytes} bytes, the most a command can read or write "
+            Message = $"{path} is larger than {maxFileBytes} bytes, the most a command can read or write "
                       + "through a mount. The file tools are not bound by this."
         });
 
     private static BridgeAnswer<T> NotFound<T>(string path) => new BridgeAnswer<T>.Refused(Errnos.NotFound, NotFoundError(path));
 
-    private static ToolErrorResult NotFoundError(string path) => new()
+    internal static ToolErrorResult NotFoundError(string path) => new()
     {
         ErrorCode = ToolError.Codes.NotFound,
         Message = $"Path not found: {path}"

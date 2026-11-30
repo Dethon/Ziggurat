@@ -8,10 +8,10 @@ namespace Tests.Unit.McpServerSugary;
 // longer in hourly means, and a stretch with no reading has no point, so the line breaks there.
 public class GlucoseCurveTests
 {
-    private static readonly DateTimeOffset Start = new(2026, 11, 18, 8, 0, 0, TimeSpan.Zero);
+    private static readonly DateTimeOffset _start = new(2026, 11, 18, 8, 0, 0, TimeSpan.Zero);
 
     private static SensorReading At(double minutes, double mgPerDl) =>
-        new(Start.AddMinutes(minutes), mgPerDl, GlucoseTrend.Unknown);
+        new(_start.AddMinutes(minutes), mgPerDl, GlucoseTrend.Unknown);
 
     [Theory]
     [InlineData(1, null)]
@@ -28,7 +28,7 @@ public class GlucoseCurveTests
     {
         var points = GlucoseCurve.Of([At(5, 120), At(0, 100)], null);
 
-        points.ShouldBe([new GlucosePoint(Start, 100), new GlucosePoint(Start.AddMinutes(5), 120)]);
+        points.ShouldBe([new GlucosePoint(_start, 100), new GlucosePoint(_start.AddMinutes(5), 120)]);
     }
 
     [Fact]
@@ -38,8 +38,8 @@ public class GlucoseCurveTests
 
         points.ShouldBe(
         [
-            new GlucosePoint(Start.AddMinutes(7.5), 110.3),
-            new GlucosePoint(Start.AddMinutes(22.5), 200)
+            new GlucosePoint(_start.AddMinutes(7.5), 110.3),
+            new GlucosePoint(_start.AddMinutes(22.5), 200)
         ]);
     }
 
@@ -48,6 +48,6 @@ public class GlucoseCurveTests
     {
         var points = GlucoseCurve.Of([At(0, 100), At(130, 150)], TimeSpan.FromHours(1));
 
-        points.Select(p => p.At).ShouldBe([Start.AddMinutes(30), Start.AddMinutes(150)]);
+        points.Select(p => p.At).ShouldBe([_start.AddMinutes(30), _start.AddMinutes(150)]);
     }
 }

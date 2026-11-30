@@ -500,7 +500,7 @@ public sealed class AppsAsksTests : IAsyncLifetime
     {
         const string said = "An error occurred: Provider returned 400: {\"error\":\"invalid schema: 'minimum' is not supported\"}";
 
-        async Task<JsonNode> FailedFromAsync(string host)
+        async Task<JsonNode> failedFromAsync(string host)
         {
             var answer = _apps.AskAsync(host, """{"text":"Hi"}""", _apps.SessionFor(AppsServer.Her, host));
             var turn = await NextTurnAsync(_agent);
@@ -511,8 +511,8 @@ public sealed class AppsAsksTests : IAsyncLifetime
             return JsonNode.Parse(await response.Content.ReadAsStringAsync())!;
         }
 
-        var previewed = await FailedFromAsync(_apps.Preview("glucose", _id));
-        var published = await FailedFromAsync(_apps.Published("glucose", _id));
+        var previewed = await failedFromAsync(_apps.Preview("glucose", _id));
+        var published = await failedFromAsync(_apps.Published("glucose", _id));
 
         previewed["errorCode"]!.GetValue<string>().ShouldBe(ToolError.Codes.TransientDependency);
         previewed[AppAsks.FailureField]!.GetValue<string>().ShouldBe(said);
@@ -527,7 +527,7 @@ public sealed class AppsAsksTests : IAsyncLifetime
     {
         var said = TurnFailure.Answer(new ResponseFormatRefusedException("HTTP 400 (: ) Invalid JSON schema at \"#/properties/a/type\""));
 
-        async Task<JsonNode> FailedFromAsync(string host)
+        async Task<JsonNode> failedFromAsync(string host)
         {
             var answer = _apps.AskAsync(host, """{"text":"Hi"}""", _apps.SessionFor(AppsServer.Her, host));
             var turn = await NextTurnAsync(_agent);
@@ -538,8 +538,8 @@ public sealed class AppsAsksTests : IAsyncLifetime
             return JsonNode.Parse(await response.Content.ReadAsStringAsync())!;
         }
 
-        var previewed = await FailedFromAsync(_apps.Preview("glucose", _id));
-        var published = await FailedFromAsync(_apps.Published("glucose", _id));
+        var previewed = await failedFromAsync(_apps.Preview("glucose", _id));
+        var published = await failedFromAsync(_apps.Published("glucose", _id));
 
         previewed["errorCode"]!.GetValue<string>().ShouldBe(ToolError.Codes.InvalidArgument);
         previewed["retryable"]!.GetValue<bool>().ShouldBeFalse();
@@ -629,6 +629,60 @@ public sealed class AppsAsksTests : IAsyncLifetime
         turn.AppTurn!.Instructions.ShouldBe(Tree);
         using var response = await answer;
         response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+    }
+
+    // A check's ask writes nowhere, and the agent says what it would have written on the ask's reply, as its
+    // calls return. The preview's answer hands those writes on, beside the text or the envelope as `reply` and
+    // `failure` ride there, so the check's report can list them under the ask: an answered ask and one failed
+    // after it wrote alike.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task APreviewAsk_AnswersTheWritesItsTurnMocked_BesideItsAnswerOrItsFailure(bool failed)
+    {
+        var preview = _apps.Preview("glucose", _id);
+        var session = _apps.CheckSessionFor(AppsServer.Her, preview, "a-call-token", _apps.Clock.GetUtcNow().AddMinutes(1));
+
+        var answer = _apps.AskAsync(preview, """{"text":"Start the pasta timer and light the kitchen"}""", session);
+        var turn = await NextTurnAsync(_agent);
+        await SendAsync(turn, ReplyContentType.Data, """[{"operation":"create","path":"/timers/pasta/timer.json","mocked":true}]""");
+        await SendAsync(turn, ReplyContentType.Data,
+            """[{"operation":"run","path":"/ha/light.kitchen/turn_on","args":["brightness=50"],"mocked":true}]""");
+        if (failed)
+        {
+            await SendAsync(turn, ReplyContentType.Error, "Provider returned 502");
+        }
+        else
+        {
+            await SendAsync(turn, ReplyContentType.Text, "Done.");
+        }
+
+        await SendAsync(turn, ReplyContentType.StreamComplete, "", isComplete: true);
+
+        using var response = await answer;
+        var body = JsonNode.Parse(await response.Content.ReadAsStringAsync())!;
+        response.StatusCode.ShouldBe(failed ? HttpStatusCode.UnprocessableEntity : HttpStatusCode.OK, body.ToJsonString());
+        body[AppAsks.MockedWritesField]!.ToJsonString().ShouldBe(
+            """[{"operation":"create","path":"/timers/pasta/timer.json","mocked":true},"""
+            + """{"operation":"run","path":"/ha/light.kitchen/turn_on","args":["brightness=50"],"mocked":true}]""");
+    }
+
+    // The published origin's viewers may be anyone of the household, and only a check mocks: whatever the agent
+    // said of writes, the published answer carries none.
+    [Fact]
+    public async Task APublishedAsk_NeverAnswersMockedWrites()
+    {
+        var host = _apps.Published("glucose", _id);
+
+        var answer = _apps.AskAsync(host, """{"text":"Start the pasta timer"}""", _apps.SessionFor(AppsServer.Her, host));
+        var turn = await NextTurnAsync(_agent);
+        await SendAsync(turn, ReplyContentType.Data, """[{"operation":"create","path":"/timers/pasta/timer.json","mocked":true}]""");
+        await ReplyAsync(turn, "Done.");
+
+        using var response = await answer;
+        var body = await response.Content.ReadAsStringAsync();
+        response.StatusCode.ShouldBe(HttpStatusCode.OK, body);
+        JsonNode.Parse(body)!.AsObject().ContainsKey(AppAsks.MockedWritesField).ShouldBeFalse(body);
     }
 
     // A check's asks are real turns, so they count toward the app's cap as anyone's do, read on the check's own

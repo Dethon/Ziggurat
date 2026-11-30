@@ -58,7 +58,7 @@ public static partial class AppOriginFiles
           const VERSION = {{JsonSerializer.Serialize(version)}};
           const PREFIX = 'app-files';
           const CACHE = `${PREFIX}-${VERSION ?? 'preview'}`;
-          const PASSED_BY = ['/_vfs/', '{{AppAsks.OriginPath}}', '{{AppErrors.OriginPath}}', '{{AppSignIn.CallbackPath}}', '{{WorkerPath}}'];
+          const PASSED_BY = ['{{AppCalls.OriginPath}}/', '{{AppAsks.OriginPath}}', '{{AppErrors.OriginPath}}', '{{AppSignIn.CallbackPath}}', '{{WorkerPath}}'];
           const ROOT = '/';
           // The version each page was served at, by the window it opened in.
           const served = new Map();
@@ -172,7 +172,11 @@ public static partial class AppOriginFiles
 
     // How a built app reads the household: each of the file tools' reads, by the tool's own arguments,
     // answered with the tool's own result — and a refusal thrown as a ReadError carrying the tools'
-    // envelope (errorCode, message, retryable, hint), with the path it was about. And how it asks its
+    // envelope (errorCode, message, retryable, hint), with the operation and the path it was about. How it
+    // writes it: create, edit, remove and move, each by the file tool's own arguments and answered with the
+    // tool's own result (a move's path is its source), and run, an action file's path and its words,
+    // answered with what the action printed and its exit code, a refusal thrown as the same ReadError. And
+    // how it asks its
     // assistant (AppAsks): the text, answered with the reply's text and the conversation it was given in —
     // or, asked with options.schema ({name, schema}), the reply's JSON as value — a refusal thrown as an
     // AskError carrying the envelope (an unreadable reply's words as reply, on the preview alone);
@@ -182,16 +186,19 @@ public static partial class AppOriginFiles
     // are installed once whichever loads first.
     //
     // It also tells the server what went wrong (POST /_errors, AppErrors): every uncaught error, unhandled
-    // rejection, failed or refused read and failed ask, so the agent can see why an app broke on somebody's phone.
-    // - What went wrong, never what was read or asked: a read's operation, path and envelope; an ask's
+    // rejection, failed or refused read or write and failed ask, so the agent can see why an app broke on somebody's phone.
+    // - What went wrong, never what was read, written or asked: a read's operation, path and envelope; a
+    //   write's operation, path, a move's destination and envelope (never its content, edits or words); an ask's
     //   envelope's code, message and hint (never its text, nor a reply that rides on it); an Error's name,
     //   message and stack; a thrown or rejected value that is no Error by its type alone.
-    // - A failed read or ask is reported as such, once: its ReadError or AskError is never reported again as
+    // - A failed read, write or ask is reported as such, once: its ReadError or AskError is never reported again as
     //   the rejection or uncaught error it becomes when the app does not catch it.
     // - One broken loop is one report: the same error is sent once a page, and at most ten a minute, well
     //   under the server's own limit a session (Errors:PerSessionPerMinute).
     // - Reporting never throws into the app, and a report that fails is dropped, never reported itself.
-    private static readonly string Reader =
+    //
+    // It keeps nothing of what it wrote: a check's assertion reads that off the server's own record (AppChecks).
+    private static readonly string _reader =
         $$"""
         (() => {
           'use strict';
@@ -227,7 +234,7 @@ public static partial class AppOriginFiles
           let sent = 0;
           const report = body => {
             try {
-              const key = JSON.stringify([body.kind, body.message, body.read?.operation, body.read?.path]);
+              const key = JSON.stringify([body.kind, body.message, body.read?.operation, body.read?.path, body.write?.operation, body.write?.path, body.write?.destination]);
               const now = Date.now();
               if (now - minute >= 60000) {
                 minute = now;
@@ -269,30 +276,38 @@ public static partial class AppOriginFiles
               ...described(event.reason, `A promise was rejected with ${typeOf(event.reason)}, not an Error`) });
           });
 
-          const refused = (operation, path, envelope) => {
+          // A refused read or write is reported as the read or write it was: its operation, its path (a move's
+          // destination too) and its envelope, never what it would have written.
+          const isWrite = operation => {{JsonSerializer.Serialize(AppCalls.Operations.Writes)}}.includes(operation);
+          // The arguments naming each write's paths (AppCalls.WriteTargets): what it changes, and a move's other end.
+          const targets = {{JsonSerializer.Serialize(AppCalls.WriteTargets, JsonSerializerOptions.Web)}};
+          const destinationOf = (operation, args) => isWrite(operation) && targets[operation].destination
+            ? args?.[targets[operation].destination]
+            : undefined;
+          const pathOf = path => typeof path === 'string' && path.startsWith('/') ? clip(path, {{AppErrorReport.MaxRoute}}) : undefined;
+          const refused = (operation, path, envelope, destination) => {
             const error = new ReadError(operation, path, envelope);
             reported.add(error);
             const message = clip(envelope.message, {{AppErrorReport.MaxMessage}});
-            report({
-              kind: '{{AppErrors.Kinds.Read}}', message: message ?? 'The read failed.',
-              read: {
-                operation,
-                path: typeof path === 'string' && path.startsWith('/') ? clip(path, {{AppErrorReport.MaxRoute}}) : undefined,
-                envelope: { errorCode: envelope.errorCode, message: message ?? '', hint: clip(envelope.hint, {{AppErrorReport.MaxMessage}}) }
-              }
-            });
+            const answered = { errorCode: envelope.errorCode, message: message ?? '', hint: clip(envelope.hint, {{AppErrorReport.MaxMessage}}) };
+            report(isWrite(operation)
+              ? {
+                  kind: '{{AppErrors.Kinds.Write}}', message: message ?? 'The write failed.',
+                  write: { operation, path: pathOf(path), destination: pathOf(destination), envelope: answered }
+                }
+              : { kind: '{{AppErrors.Kinds.Read}}', message: message ?? 'The read failed.', read: { operation, path: pathOf(path), envelope: answered } });
             return error;
           };
 
           // Not the tools' envelope: no app session (the origin's one 404), or nobody answered.
           const unanswered = status => status === 404 || status === 401
             ? { ok: false, errorCode: 'authentication', retryable: false,
-                message: 'This app is not signed in, so nothing was read.', hint: 'Reload the page to sign in again.' }
+                message: 'This app is not signed in, so nothing was read or written.', hint: 'Reload the page to sign in again.' }
             : { ok: false, errorCode: 'transient_dependency', retryable: true,
-                message: `The read was not answered (HTTP ${status}).`, hint: 'Read again in a moment.' };
+                message: `The request was not answered (HTTP ${status}).`, hint: 'Try again in a moment.' };
 
           const send = async (operation, path, args) => {
-            const response = await fetch(`/_vfs/${operation}`, {
+            const response = await fetch(`{{AppCalls.OriginPath}}/${operation}`, {
               method: 'POST', credentials: 'same-origin', cache: 'no-store',
               headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(args)
             });
@@ -300,7 +315,7 @@ public static partial class AppOriginFiles
               return response;
             }
             const envelope = await response.json().catch(() => null);
-            throw refused(operation, path, envelope?.ok === false ? envelope : unanswered(response.status));
+            throw refused(operation, path, envelope?.ok === false ? envelope : unanswered(response.status), destinationOf(operation, args));
           };
           const json = async (operation, path, args) => (await send(operation, path, args)).json();
 
@@ -353,6 +368,14 @@ public static partial class AppOriginFiles
               json('search', options.filePath ?? options.directoryPath, { ...options, query }),
             query: (path, sql, options = {}) => json('query', path, { ...options, path, sql }),
             blob: async path => (await send('blob', path, { path })).blob(),
+            create: (filePath, content, options = {}) =>
+              json('{{AppCalls.Operations.Create}}', filePath, { ...options, filePath, content }),
+            edit: (filePath, edits) => json('{{AppCalls.Operations.Edit}}', filePath, { filePath, edits }),
+            remove: path => json('{{AppCalls.Operations.Remove}}', path, { path }),
+            move: (sourcePath, destinationPath, options = {}) =>
+              json('{{AppCalls.Operations.Move}}', sourcePath, { ...options, sourcePath, destinationPath }),
+            run: (path, args = []) => json('{{AppCalls.Operations.Run}}', path,
+              { {{AppCalls.Arguments.Path}}: path, {{AppCalls.Arguments.Args}}: args }),
             ask,
             ReadError,
             AskError
@@ -362,15 +385,15 @@ public static partial class AppOriginFiles
 
     // A classic script, run before the app's own scripts, so `apps` is there for every one of them.
     public static readonly string Library =
-        "// Generated by the apps server: the client library a built app reads the household and asks its assistant through.\n"
-        + "globalThis.apps ??= " + Reader + ";\n";
+        "// Generated by the apps server: the client library a built app reads and writes the household and asks its assistant through.\n"
+        + "globalThis.apps ??= " + _reader + ";\n";
 
     // The same library as an ES module, for an app that imports it.
     public static readonly string Module =
-        "// Generated by the apps server: the client library a built app reads the household and asks its assistant through.\n"
-        + "const apps = (globalThis.apps ??= " + Reader + ");\n"
+        "// Generated by the apps server: the client library a built app reads and writes the household and asks its assistant through.\n"
+        + "const apps = (globalThis.apps ??= " + _reader + ");\n"
         + "export default apps;\n"
-        + "export const { read, glob, info, search, query, blob, ask, ReadError, AskError } = apps;\n";
+        + "export const { read, glob, info, search, query, blob, create, edit, remove, move, run, ask, ReadError, AskError } = apps;\n";
 
     // What this server's generated files are, so a new build's library or worker is a new version.
     private static readonly string _filesStamp = Convert.ToHexStringLower(SHA256.HashData(

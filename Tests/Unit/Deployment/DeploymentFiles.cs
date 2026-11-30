@@ -50,12 +50,12 @@ public static class DeploymentFiles
                                && declared is YamlMappingNode map
             ? map.Children.ToDictionary(c => ((YamlScalarNode)c.Key).Value!, c => c.Value as YamlMappingNode)
             : [];
-        bool Flag(YamlMappingNode? settings, string key) =>
+        bool flag(YamlMappingNode? settings, string key) =>
             settings is not null && settings.Children.TryGetValue(new YamlScalarNode(key), out var value)
                                  && value is YamlScalarNode { Value: "true" };
         return new ComposeFile(services,
-            declaredNetworks.ToDictionary(n => n.Key, n => Flag(n.Value, "external")),
-            declaredNetworks.Where(n => Flag(n.Value, "internal")).Select(n => n.Key).ToHashSet());
+            declaredNetworks.ToDictionary(n => n.Key, n => flag(n.Value, "external")),
+            declaredNetworks.Where(n => flag(n.Value, "internal")).Select(n => n.Key).ToHashSet());
     }
 
     private static IReadOnlyDictionary<string, string> PlaceholdersIn(string directory) =>

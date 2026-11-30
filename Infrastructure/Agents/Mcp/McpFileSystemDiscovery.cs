@@ -178,7 +178,11 @@ internal static class McpFileSystemDiscovery
             OccupiedNames = metadata.OccupiedNames,
             Union = metadata.Union is { RouteBy: { Length: > 0 } routeBy } union
                 ? new FileSystemUnion(routeBy, union.Claims ?? [], union.Fallback)
-                : null
+                : null,
+            EditMatching = Enum.TryParse<TextEditMatching>(metadata.EditMatching, ignoreCase: true, out var matching) && Enum.IsDefined(matching)
+                ? matching
+                : TextEditMatching.Unique,
+            TakesBytes = operations.Contains($"fs_{FileSystemBackendBase.BlobWriteOperation}")
         }, operations);
     }
 
@@ -199,11 +203,12 @@ internal static class McpFileSystemDiscovery
     // Operations is null where the server published none, which is not the empty list a mount
     // serving nothing would publish.
     // Union is null for a mount that keeps its mount point to itself, and one that names no pointer to
-    // route by reads as none: with nothing to read, no new entry could be placed.
+    // route by reads as none: with nothing to read, no new entry could be placed. EditMatching absent or unknown
+    // reads as the disk's, the stricter: a judge of an edit then refuses more than the mount might, never less.
     private record FileSystemResourceMetadata(
         string Name, string MountPoint, string? Description, string? Workspace, bool LandingTarget,
         string? ShellReach, IReadOnlyList<string>? OccupiedNames, IReadOnlyList<string>? Operations,
-        UnionMetadata? Union);
+        UnionMetadata? Union, string? EditMatching);
 
     private record UnionMetadata(string? RouteBy, IReadOnlyList<string>? Claims, bool Fallback);
 }
