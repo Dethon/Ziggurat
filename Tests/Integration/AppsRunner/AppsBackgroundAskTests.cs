@@ -230,14 +230,16 @@ public class AppsBackgroundAskTests(AppsRunnerContainer container) : AppsBackgro
         await Should.ThrowAsync<OperationCanceledException>(async () => await agent.Messages.FirstAsync(settled.Token));
     }
 
-    // A model may write half of a character too, which no answer can carry: the script is told so at once,
-    // rather than left to wait out its time, and its next call is answered.
-    [Fact]
-    public async Task AnAnswerThatCannotBeSent_IsRefusedAtOnce()
+    // A model may answer what can be read and not sent on: half of a character, or JSON nested too deep. It is
+    // an invalid reply, as a page's is, and the script goes on.
+    [Theory]
+    [InlineData("""{"why":"cut \ud83d"}""", 0)]
+    [InlineData("""{"why":DEEP}""", 62)]
+    public async Task AReplyThatCannotBeSentOn_IsAnInvalidReply(string reply, int nested)
     {
         await using var server = await AskingAsync(
             """
-            const schema = { name: 'worth', schema: { type: 'object', properties: { why: { type: 'string' } }, required: ['why'], additionalProperties: false } };
+            const schema = { name: 'worth', schema: { type: 'object', properties: { why: {} }, required: ['why'], additionalProperties: false } };
             const said = await apps.ask('Worth telling?', { schema }).then(() => 'answered', (error) => `${error.name} ${error.errorCode}`);
             await apps.notify({ title: 'Answer', body: said });
             """);
@@ -246,11 +248,11 @@ public class AppsBackgroundAskTests(AppsRunnerContainer container) : AppsBackgro
         await TurnOnAsync(server, host, server.SessionFor(AppsServer.Her, host), "her-phone");
 
         var passing = PassAsync(Interval);
-        await ReplyAsync(agent, await NextTurnAsync(agent), """{"why":"cut \ud83d"}""");
+        await ReplyAsync(agent, await NextTurnAsync(agent),
+            reply.Replace("DEEP", new string('[', nested) + new string(']', nested)));
         await passing;
 
-        Told().ShouldHaveSingleItem().Body.ShouldStartWith("AskError ");
-        Runner.Runs.ShouldBe(1);
+        Told().ShouldHaveSingleItem().Body.ShouldBe("AskError invalid_reply");
     }
 
     [Fact]

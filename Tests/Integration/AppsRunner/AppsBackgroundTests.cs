@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -184,6 +185,52 @@ public class AppsBackgroundTests(AppsRunnerContainer container) : AppsBackground
         set(false);
         await PassAsync(Interval);
         Told().ShouldBe([("her-phone", "her lentils"), ("his-phone", "his paella")], ignoreOrder: true);
+    }
+
+    // Whatever a call came to, an answer that cannot be sent is refused at once: unanswered, the script would
+    // wait out its time. The rest of its calls are answered.
+    [Fact]
+    public async Task AnAnswerThatCannotBeSent_IsRefusedAtOnce()
+    {
+        await using var server = await RunningAsync(script: null);
+        var runner = server.Services.GetRequiredService<ScriptRunner>();
+        var asked = new ConcurrentQueue<string>();
+        var deep = Enumerable.Range(0, 80).Aggregate((JsonNode)new JsonArray(), (inner, _) => new JsonArray(inner));
+
+        var end = await runner.RunAsync(
+            "const said = await call('deep', {}).then(() => 'answered', (error) => error.errorCode);\nawait call(said, {});",
+            (name, _, _) =>
+            {
+                asked.Enqueue(name);
+                return Task.FromResult<ScriptAnswer>(new ScriptAnswer.Value(name == "deep" ? deep : null));
+            },
+            CancellationToken.None);
+
+        end.Outcome.ShouldBe(ScriptEnd.Done);
+        asked.ShouldBe(["deep", "internal_error"]);
+    }
+
+    // A run already picked may wait for the runner, behind a check: turned off meanwhile, it is not made, and
+    // nothing of theirs is asked about for it.
+    [Fact]
+    public async Task TurnedOffWhileItsRunWaits_ItDoesNotRun()
+    {
+        await using var server = await RunningAsync(TellsNotes);
+        var host = Share(server);
+        var hers = server.SessionFor(AppsServer.Her, host);
+        await TurnOnAsync(server, host, hers, "her-phone");
+        var turns = server.Services.GetRequiredService<RunnerTurns>();
+        var held = await turns.ForACheckAsync(CancellationToken.None);
+        var passing = PassAsync(Interval);
+        await Eventually.Until(() => turns.Waiting == 1, "the run to wait for the runner");
+
+        (await SaidAsync(await TurnOffAsync(server, host, hers))).ShouldBe("off");
+        var asked = SignIns.Renewed.Count;
+        held.Dispose();
+        await passing;
+
+        Runner.Runs.ShouldBe(0);
+        SignIns.Renewed.Count.ShouldBe(asked);
     }
 
     [Fact]

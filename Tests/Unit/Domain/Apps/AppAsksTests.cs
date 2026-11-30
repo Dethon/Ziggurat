@@ -240,6 +240,7 @@ public class AppAsksTests
     [InlineData("""{"grams":12}""", """{"grams":12}""")]
     [InlineData(" \n{\"grams\":12}\n", """{"grams":12}""")]
     [InlineData("[1,2]", "[1,2]")]
+    [InlineData("""{"why":"whole \ud83d\ude00, \\ud83d"}""", """{"why":"whole \ud83d\ude00, \\ud83d"}""")]
     public void AReplyToASchema_IsItsJson(string reply, string value) =>
         AppAsks.ReadReply(reply).ShouldBeOfType<AppAskReplyRead.Parsed>().Value.GetRawText().ShouldBe(value);
 
@@ -251,6 +252,17 @@ public class AppAsksTests
     [InlineData("{\"grams\":")]
     public void AReplyThatIsNotJsonWhole_IsUnparsed(string reply) =>
         AppAsks.ReadReply(reply).ShouldBeOfType<AppAskReplyRead.Unparsed>();
+
+    // JSON that can be read and not sent on is no answer either: half of a character, as a string cut through
+    // an emoji has, or nested deeper than what it is sent inside may hold.
+    [Theory]
+    [InlineData("""{"why":"cut \ud83d"}""", 0)]
+    [InlineData("""{"\ude00":1}""", 0)]
+    [InlineData("""{"why":DEEP}""", 62)]
+    [InlineData("""{"why":DEEP}""", 63)]
+    public void AReplyThatCannotBeSentOn_IsUnparsed(string reply, int nested) =>
+        AppAsks.ReadReply(reply.Replace("DEEP", new string('[', nested) + new string(']', nested)))
+            .ShouldBeOfType<AppAskReplyRead.Unparsed>();
 
     // The reply's own words are kept for the author's preview alone: anywhere else they could carry what the
     // model read for one viewer to whoever reads the app's errors.

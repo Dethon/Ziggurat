@@ -131,6 +131,24 @@ public class AppsNotificationsTests : AppsNotificationsDriver
         Push.Sent.ShouldBeEmpty();
     }
 
+    // Until somebody turns an app's on, its page does nothing to them: no session of theirs is asked about,
+    // so no device of WebChat's is removed for it.
+    [Fact]
+    public async Task UntilTheyAreTurnedOn_NothingOfTheirsIsAskedAboutOrRemoved()
+    {
+        var (server, id) = await PublishedAsync();
+        await using var _ = server;
+        var host = server.Published("freezer", id);
+        Phones.Add(AppsServer.Her, Endpoint("her-phone"), "an-ended-session");
+        SignIns.End("an-ended-session");
+
+        await ShouldBeAsync(await SendAsync(server, host, server.SessionFor(AppsServer.Her, host)),
+            HttpStatusCode.UnprocessableEntity, "not_found");
+
+        SignIns.Renewed.ShouldBeEmpty();
+        Phones.Of(AppsServer.Her).ShouldBe([Endpoint("her-phone")]);
+    }
+
     // Devices that all went leave the choice: nothing arrives, which the page is told, until WebChat's are
     // on somewhere again.
     [Fact]
