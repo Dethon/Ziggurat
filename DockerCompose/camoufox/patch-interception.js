@@ -6,7 +6,8 @@
 // Camoufox's juggler declares only `enabled`, and its Dispatcher validates params strictly, so
 // every route and every context made with storage state failed with:
 //   Found property "<root>.bypassServiceWorker" - true which is not described in this scheme
-// Sending `enabled` alone restores the exact 1.63 wire shape, which Camoufox accepts.
+// Sending `enabled` alone restores the exact 1.63 wire shape, which Camoufox accepts. Its juggler
+// describes the field from 159.0-beta.42 on, so this guard goes when the pin reaches that build.
 const fs = require('fs');
 
 const file = process.env.PW_CORE_BUNDLE || '/app/node_modules/playwright-core/lib/coreBundle.js';

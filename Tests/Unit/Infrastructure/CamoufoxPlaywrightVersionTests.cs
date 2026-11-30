@@ -26,7 +26,7 @@ public partial class CamoufoxPlaywrightVersionTests
         core.ShouldBe(client, "the camoufox playwright-core must be the Playwright minor the .NET client speaks");
     }
 
-    // @camoufox/camoufox is stamped with the one browser build released beside it and fetches
+    // camoufox is stamped with the one browser build released beside it and fetches
     // exactly that, so the browser moves only when this version does. The older camoufox-js took
     // whatever release was newest at build time: a rebuild could swap the browser with no diff
     // here, and the build it settled on deadlocked every request once uBlock Origin ran.
@@ -38,8 +38,10 @@ public partial class CamoufoxPlaywrightVersionTests
 
         dockerfile.ShouldNotContain("camoufox-js", Case.Sensitive,
             "camoufox-js fetches the newest browser release, not one paired with the library");
+        dockerfile.ShouldNotContain("@camoufox/camoufox", Case.Sensitive,
+            "upstream renamed it to camoufox, and nothing newer is published under the old name");
         LibraryVersion().IsMatch(dockerfile).ShouldBeTrue(
-            "the camoufox sidecar must install @camoufox/camoufox at an exact version");
+            "the camoufox sidecar must install camoufox at an exact version");
     }
 
     private static string MinorOf(Match match)
@@ -57,6 +59,6 @@ public partial class CamoufoxPlaywrightVersionTests
     [GeneratedRegex(@"playwright-core@(?<major>\d+)\.(?<minor>\d+)")]
     private static partial Regex CoreVersion();
 
-    [GeneratedRegex(@"@camoufox/camoufox@\d+\.\d+\.\d+(-[\w.]+)?\s")]
+    [GeneratedRegex(@"\scamoufox@\d+\.\d+\.\d+(-[\w.]+)?\s")]
     private static partial Regex LibraryVersion();
 }

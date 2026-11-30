@@ -2,7 +2,7 @@
 // page's process in the Camoufox Firefox build.
 //
 // playwright-core 1.65 started naming elements by the `ariaLabelledByElements` property and
-// resolves the aria-labelledby ids itself only when that is empty. In Camoufox (156.0.1-beta.34)
+// resolves the aria-labelledby ids itself only when that is empty. In Camoufox (up to 159.0-beta.43)
 // two script worlds reading the property on one element kill the content process ("Page crashed").
 // Playwright's own world, the one our scripts run in and the page's are all different worlds, so a
 // role lookup from a second one, or after the page's own script had read the property, was enough.

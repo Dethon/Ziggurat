@@ -4,8 +4,8 @@
 // presented differently on each launch, so it fails the build here instead.
 const fs = require('fs');
 const zlib = require('zlib');
-const { launchOptions } = require('@camoufox/camoufox');
-const { generateFingerprint } = require('@camoufox/camoufox/dist/fingerprints.js');
+const { launchOptions } = require('camoufox');
+const { generateFingerprint } = require('camoufox/dist/fingerprints.js');
 
 function configOf(options) {
     return Object.entries(options.env)
