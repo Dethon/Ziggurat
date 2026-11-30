@@ -203,14 +203,13 @@ internal sealed class McpClientManager : IAsyncDisposable
             c.Server,
             [.. await c.Client.ListToolsAsync(cancellationToken: ct)],
             c.Endpoint.Origin is McpEndpointOrigin.Dynamic,
-            c.Endpoint.Offline,
-            c.Endpoint.Reconnected)));
+            new ServerLink(c.Endpoint.Offline, c.Endpoint.Reconnected))));
 
     private static AITool[] Qualified(IEnumerable<DialledServer> servers, IReadImageStore? readImageStore) =>
     [
         .. servers
             .SelectMany(s => s.Tools.Select(t =>
-                new QualifiedMcpTool(s.Server.Qualifier, t, readImageStore, s.Offline, s.Reconnected)))
+                new QualifiedMcpTool(s.Server.Qualifier, t, readImageStore, s.Link)))
             .Select(t => t.WithProgress(new Progress<ProgressNotificationValue>()))
     ];
 

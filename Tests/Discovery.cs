@@ -20,7 +20,7 @@ internal static class Discovery
         VirtualFileSystemRegistry registry, bool isMachine, params McpClient[] clients) =>
         await McpFileSystemDiscovery.DiscoverAndMountAsync(
             await Task.WhenAll(clients.Select(async client => new DialledServer(
-                client, ServerAddress.FromUrl("http://localhost/mcp")!, [.. await client.ListToolsAsync()], isMachine))),
+                client, ServerAddress.FromUrl("http://localhost/mcp")!, [.. await client.ListToolsAsync()], isMachine, new ServerLink()))),
             registry,
             NullLogger.Instance,
             CancellationToken.None);

@@ -22,14 +22,17 @@ namespace Infrastructure.Agents.Mcp;
 //
 // `localZone` is the zone the agent tells the model its time in (its TimeProvider's), which a write's
 // offset-less runAt is read in when it is delegated; a backend built outside a session takes the
-// machine's.
+// machine's. `link` is the way to the server as its session reached it (ServerLink); none for a server
+// not on a tunnel.
 internal class McpFileSystemBackend(
     McpClient client,
     string filesystemName,
     IReadOnlySet<string>? advertisedOperations,
     ILogger? logger = null,
-    TimeZoneInfo? localZone = null) : IFileSystemBackend, IBridgedExecBackend, ICallerBoundBackend
+    TimeZoneInfo? localZone = null,
+    ServerLink? link = null) : IFileSystemBackend, IBridgedExecBackend, ICallerBoundBackend
 {
+    private readonly ServerLink _link = link ?? new ServerLink();
     private readonly TimeZoneInfo _localZone = localZone ?? TimeZoneInfo.Local;
 
     // Who every call this view makes acts for, as the caller that asked for the view named them: a
@@ -399,25 +402,40 @@ internal class McpFileSystemBackend(
             }
         }
 
+        // The server away — a household's tunnel closed, a container down — is not the mount lacking
+        // the operation: another mount is not the remedy. What became of the call is said no further
+        // than it is known: "not done" invites a model to run a command a second time.
+        var subject = $"The server of the '{filesystemName}' filesystem";
+        var changes = FileSystemOperations.CanChange(toolName);
         CallToolResult result;
         try
         {
-            result = await client.CallToolAsync(new CallToolRequestParams
+            var (answer, away) = await _link.SendAsync(
+                subject,
+                changes,
+                call => client.CallToolAsync(new CallToolRequestParams
+                {
+                    Name = toolName,
+                    Arguments = args.ToDictionary(a => a.Key, a => JsonSerializer.SerializeToElement(a.Value)),
+                    Meta = meta
+                }, call).AsTask(),
+                ct);
+            if (away is not null)
             {
-                Name = toolName,
-                Arguments = args.ToDictionary(a => a.Key, a => JsonSerializer.SerializeToElement(a.Value)),
-                Meta = meta
-            }, ct);
+                return away.ToNode();
+            }
+
+            result = answer!;
+        }
+        catch (HttpRequestException ex) when (ex.HttpRequestError is HttpRequestError.ConnectionError
+                                                  or HttpRequestError.NameResolutionError
+                                                  or HttpRequestError.SecureConnectionError)
+        {
+            return ServerLink.Unreachable(subject, ex.Message).ToNode();
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException)
         {
-            // The server did not answer at all — a household's tunnel closed, a container down. That is
-            // the server away, not the mount lacking the operation: another mount is not the remedy.
-            return ToolError.Create(
-                ToolError.Codes.TransientDependency,
-                $"The '{filesystemName}' filesystem's server did not answer, so the '{toolName}' operation was not done: {ex.Message}",
-                hint: "Tell the user it is unreachable; calling it again this turn gets the same answer. "
-                      + "You cannot retry it yourself after this reply, so do not promise to.");
+            return ServerLink.Lost(subject, $"stopped answering ({ex.Message})", changes).ToNode();
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

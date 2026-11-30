@@ -18,7 +18,8 @@ internal sealed class RelayHandler(OpenTunnel tunnel, HttpMessageHandler connect
     {
         if (!tunnel.IsOpen)
         {
-            throw new HttpRequestException($"{tunnel.ServerName} went offline: its tunnel closed");
+            throw new HttpRequestException(
+                HttpRequestError.ConnectionError, $"{tunnel.ServerName} went offline: its tunnel closed");
         }
 
         if (presents)

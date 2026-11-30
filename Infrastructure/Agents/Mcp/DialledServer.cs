@@ -13,12 +13,10 @@ namespace Infrastructure.Agents.Mcp;
 // a server says about itself is its own word, and which endpoints are machines is the agent's own
 // knowledge.
 //
-// Offline and Reconnected are the endpoint's (McpServerEndpoint): what says its tunnel closed, and
-// whether a newer one has opened since.
+// Link is how it stands from here on (ServerLink): what every call to it goes through.
 internal sealed record DialledServer(
     McpClient Client,
     ServerAddress Server,
     IReadOnlyList<McpClientTool> Tools,
-    bool IsMachine = false,
-    CancellationToken Offline = default,
-    Func<bool>? Reconnected = null);
+    bool IsMachine,
+    ServerLink Link);

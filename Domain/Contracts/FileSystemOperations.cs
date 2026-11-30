@@ -22,6 +22,10 @@ public sealed record FileSystemOperation
     // writes advertises nothing rather than a tool that works below one chunk and fails above it.
     public string? AlternateMethodName { get; init; }
 
+    // Whether a call can change something, so that one whose outcome nobody heard is worth checking
+    // before it is made again.
+    public bool Changes { get; init; }
+
     // Null for the two byte-streaming operations: they are the agent's transfer machinery, not
     // something the model calls, so they have no domain tool and appear in no capability list.
     public string? ToolKey { get; init; }
@@ -60,28 +64,29 @@ public static class FileSystemOperations
         Op("fs_read", nameof(IFileSystemBackend.ReadAsync), typeof(FsReadResult),
             VfsFileReadTool.Key, VfsFileReadTool.Name),
         Op("fs_create", nameof(IFileSystemBackend.CreateAsync), typeof(FsCreateResult),
-            VfsTextCreateTool.Key, VfsTextCreateTool.Name),
+            VfsTextCreateTool.Key, VfsTextCreateTool.Name, changes: true),
         Op("fs_edit", nameof(IFileSystemBackend.EditAsync), typeof(FsEditResult),
-            VfsTextEditTool.Key, VfsTextEditTool.Name),
+            VfsTextEditTool.Key, VfsTextEditTool.Name, changes: true),
         Op("fs_glob", nameof(IFileSystemBackend.GlobAsync), typeof(FsGlobResult),
             VfsGlobFilesTool.Key, VfsGlobFilesTool.Name),
         Op("fs_search", nameof(IFileSystemBackend.SearchAsync), typeof(FsSearchResult),
             VfsTextSearchTool.Key, VfsTextSearchTool.Name),
         Op("fs_move", nameof(IFileSystemBackend.MoveAsync), typeof(FsMoveResult),
-            VfsMoveTool.Key, VfsMoveTool.Name),
+            VfsMoveTool.Key, VfsMoveTool.Name, changes: true),
         Op("fs_copy", nameof(IFileSystemBackend.CopyAsync), typeof(FsCopyResult),
-            VfsCopyTool.Key, VfsCopyTool.Name),
+            VfsCopyTool.Key, VfsCopyTool.Name, changes: true),
         Op("fs_delete", nameof(IFileSystemBackend.DeleteAsync), typeof(FsRemoveResult),
-            VfsRemoveTool.Key, VfsRemoveTool.Name),
+            VfsRemoveTool.Key, VfsRemoveTool.Name, changes: true),
         Op("fs_info", nameof(IFileSystemBackend.InfoAsync), typeof(FsInfoResult),
             VfsFileInfoTool.Key, VfsFileInfoTool.Name),
         Op("fs_exec", nameof(IFileSystemBackend.ExecAsync), typeof(FsExecResult),
-            VfsExecTool.Key, VfsExecTool.Name),
+            VfsExecTool.Key, VfsExecTool.Name, changes: true),
         Op("fs_query", nameof(IFileSystemBackend.QueryAsync), typeof(FsQueryResult),
             VfsQueryTool.Key, VfsQueryTool.Name),
         Op("fs_blob_read", nameof(IFileSystemBackend.ReadChunksAsync), typeof(FsBlobReadResult),
             alternate: nameof(FileSystemBackendBase.ReadBlobAsync)),
-        Op("fs_blob_write", nameof(FileSystemBackendBase.WriteBlobAsync), typeof(FsBlobWriteResult)),
+        Op("fs_blob_write", nameof(FileSystemBackendBase.WriteBlobAsync), typeof(FsBlobWriteResult),
+            changes: true),
 
         // Transfer machinery like the two above, so it has no tool key and no capability: the model
         // never calls it, and it appears in no mount's capability list. It is also the one operation
@@ -96,9 +101,11 @@ public static class FileSystemOperations
     public static readonly IReadOnlySet<string> ToolNames =
         All.Select(o => o.ToolName).ToHashSet(StringComparer.Ordinal);
 
+    public static bool CanChange(string toolName) => All.Any(o => o.Changes && o.ToolName == toolName);
+
     private static FileSystemOperation Op(
         string toolName, string methodName, Type resultType, string? key = null, string? capability = null,
-        string? alternate = null) =>
+        string? alternate = null, bool changes = false) =>
         new()
         {
             ToolName = toolName,
@@ -106,6 +113,7 @@ public static class FileSystemOperations
             ResultType = resultType,
             ToolKey = key,
             Capability = capability,
-            AlternateMethodName = alternate
+            AlternateMethodName = alternate,
+            Changes = changes
         };
 }

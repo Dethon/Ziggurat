@@ -172,6 +172,7 @@ internal sealed class RelayHost : IAsyncDisposable
 internal sealed class TunnelledServer : IAsyncDisposable
 {
     private readonly WebApplication _app;
+    private int _disposed;
 
     private TunnelledServer(WebApplication app) => _app = app;
 
@@ -238,10 +239,16 @@ internal sealed class TunnelledServer : IAsyncDisposable
         ReconnectAtMost = TimeSpan.FromMilliseconds(200)
     };
 
+    // Once, however often asked: a test stops its server partway through, and `await using` stops it
+    // when the test fails before that. One left running redials its relay's port, which the next
+    // test's relay may have been given, and is the first thing that relay refuses.
     public async ValueTask DisposeAsync()
     {
-        await _app.StopAsync();
-        await _app.DisposeAsync();
+        if (Interlocked.Exchange(ref _disposed, 1) == 0)
+        {
+            await _app.StopAsync();
+            await _app.DisposeAsync();
+        }
     }
 
     // A call that stays in flight until its caller gives up, so a test can drop the tunnel under it.
@@ -256,6 +263,15 @@ internal sealed class TunnelledServer : IAsyncDisposable
 
         // The server's own token for the call fired: the caller's cancel reached the tool.
         public static bool WasCancelled(string call) => _cancelled.ContainsKey(call);
+
+        // A mount's operations, held open the same way, the path naming the call.
+        [McpServerTool(Name = "fs_exec")]
+        [Description("Waits until the call is cancelled.")]
+        public static Task<string> Exec(string path, CancellationToken ct) => Wait(path, ct);
+
+        [McpServerTool(Name = "fs_info")]
+        [Description("Waits until the call is cancelled.")]
+        public static Task<string> Info(string path, CancellationToken ct) => Wait(path, ct);
 
         [McpServerTool(Name = "wait")]
         [Description("Waits until the call is cancelled.")]

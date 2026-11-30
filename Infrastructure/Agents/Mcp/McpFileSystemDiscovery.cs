@@ -95,7 +95,7 @@ internal static class McpFileSystemDiscovery
                 .OfType<DiscoveredMount>()
                 .Select(d => (
                     d.Mount,
-                    new McpFileSystemBackend(server.Client, d.Mount.Name, d.Operations, logger, localZone)))
+                    new McpFileSystemBackend(server.Client, d.Mount.Name, d.Operations, logger, localZone, server.Link)))
         ];
     }
 
