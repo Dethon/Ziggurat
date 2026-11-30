@@ -163,7 +163,7 @@ public sealed class ChatHubTopicVisibilityTests(TopicSearchFixture redis)
 
     public static TheoryData<string> CallsByName =>
     [
-        "GetHistory", "MarkTopicRead", "SaveTopic", "DeleteTopic", "SetTopicShared", "CancelTopic",
+        "GetHistory", "MarkTopicRead", "SaveTopic", "DeleteTopic", "SetTopicShared", "SetTopicArchived", "CancelTopic",
         "SendMessage", "EnqueueMessage", "ResumeStream", "ResumeStreamFrom", "GetStreamState", "IsProcessing",
         "CreateUploadTicket", "GetPendingApprovalForTopic"
     ];
@@ -176,6 +176,7 @@ public sealed class ChatHubTopicVisibilityTests(TopicSearchFixture redis)
         "SaveTopic" => connection.InvokeAsync("SaveTopic", topic with { Name = "Laura's now" }, false),
         "DeleteTopic" => connection.InvokeAsync("DeleteTopic", topic.AgentId, topic.TopicId, topic.ChatId, topic.ThreadId),
         "SetTopicShared" => connection.InvokeAsync("SetTopicShared", topic.AgentId, topic.ChatId, topic.TopicId, true),
+        "SetTopicArchived" => connection.InvokeAsync("SetTopicArchived", topic.AgentId, topic.ChatId, topic.TopicId, true),
         "CancelTopic" => connection.InvokeAsync("CancelTopic", topic.TopicId),
         "SendMessage" => ReadAllAsync(connection.StreamAsync<ChatStreamMessage>(
             "SendMessage", topic.TopicId, "let me in", null, null, null)),
@@ -261,12 +262,13 @@ public sealed class ChatHubTopicVisibilityTests(TopicSearchFixture redis)
         turn.Sender.ShouldBe("Laura");
     }
 
-    // Continuing a shared topic is anyone's who sees it; what it is called and whether it exists stay
-    // its owner's to say.
+    // Continuing a shared topic is anyone's who sees it; what it is called, whether it exists and whether
+    // it is archived, for everyone who lists it, stay its owner's to say.
     [Theory]
     [InlineData("SaveTopic")]
+    [InlineData("SetTopicArchived")]
     [InlineData("DeleteTopic")]
-    public async Task ASharedTopic_IsRenamedOrDeletedByItsOwnerAlone(string call)
+    public async Task ASharedTopic_IsRenamedArchivedOrDeletedByItsOwnerAlone(string call)
     {
         var fran = await ConnectAsync(Fran);
         var laura = await ConnectAsync(Laura);
@@ -278,6 +280,7 @@ public sealed class ChatHubTopicVisibilityTests(TopicSearchFixture redis)
         refusal.Message.ShouldContain("Only the person whose conversation this is");
         var stored = (await _store.GetTopicAsync(Home, _agent, topic.ChatId, topic.TopicId)).ShouldNotBeNull();
         stored.Name.ShouldBe("Fran's plum jam");
+        stored.ArchivedByHand.ShouldBeFalse();
     }
 
     [Fact]
@@ -421,7 +424,10 @@ public sealed class ChatHubTopicVisibilityTests(TopicSearchFixture redis)
     }
 
     public static TheoryData<string> ChangesByName =>
-        ["SaveTopic", "DeleteTopic", "SetTopicShared", "CancelTopic", "SendMessage", "EnqueueMessage", "CreateUploadTicket"];
+    [
+        "SaveTopic", "DeleteTopic", "SetTopicShared", "SetTopicArchived", "CancelTopic", "SendMessage", "EnqueueMessage",
+        "CreateUploadTicket"
+    ];
 
     // How far a topic was read is each person's: someone who sees all reads another person's private
     // topic for themselves — their badge clears, its owner's stays. Before, their read was never kept

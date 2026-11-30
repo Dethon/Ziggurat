@@ -71,7 +71,7 @@ public sealed class ChatHub(
     private const string ReadOnlyConversation = "Only the person whose conversation this is can change it until they share it.";
 
     // Continuing a shared topic is not deciding it: its name and whether it exists stay its owner's.
-    private const string OwnersConversation = "Only the person whose conversation this is can rename or delete it.";
+    private const string OwnersConversation = "Only the person whose conversation this is can rename, archive or delete it.";
 
     // Another household's space is answered as one that does not exist, so naming it tells nothing.
     private const string NoSuchSpace = "No such space.";
@@ -1019,6 +1019,27 @@ public sealed class ChatHub(
         }
 
         await queueNews.TellUnsharedOrLogAsync(unsharing.Moved.Select(m => (m.Sender, m.Message.CorrelationId)));
+    }
+
+    // Archived before its age would be, or taken back. A topic is archived for everyone who lists it, so
+    // it is for whoever may delete it. Told as any change to it is, so every list holding its row lets it
+    // go or takes it back. Not while a reply is written: the reply's end is a write, which would bring it
+    // straight back.
+    public async Task SetTopicArchived(string agentId, long chatId, string topicId, bool archived)
+    {
+        var stored = await threadStore.GetTopicAsync(SignedIn.TenantId, agentId, chatId, topicId)
+                     ?? throw new HubException(NoSuchConversation);
+        RequireMayRenameOrDelete(stored);
+        if (archived && streamService.IsStreaming(topicId))
+        {
+            throw new HubException(TopicRefusals.ReplyRunning);
+        }
+
+        var changed = await threadStore.SetTopicArchivedAsync(SignedIn.TenantId, agentId, chatId, topicId, archived)
+                      ?? throw new HubException(NoSuchConversation);
+        var heardIn = HeardIn(changed.SpaceSlug);
+        await hubSender.SendToTopicAsync(changed, heardIn, "OnTopicChanged",
+            new TopicChangedNotification(TopicChangeType.Updated, topicId, changed, heardIn));
     }
 
     // On the server, so it covers conversations this client never loaded — which is every
