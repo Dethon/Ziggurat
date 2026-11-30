@@ -18,10 +18,14 @@ internal static class Discovery
 
     private static async Task<IReadOnlyList<string>> MountAsync(
         VirtualFileSystemRegistry registry, bool isMachine, params McpClient[] clients) =>
-        await McpFileSystemDiscovery.DiscoverAndMountAsync(
+        McpFileSystemDiscovery.Mount(
             await Task.WhenAll(clients.Select(async client => new DialledServer(
-                client, ServerAddress.FromUrl("http://localhost/mcp")!, [.. await client.ListToolsAsync()], isMachine, new ServerLink()))),
+                client,
+                ServerAddress.FromUrl("http://localhost/mcp")!,
+                [.. await client.ListToolsAsync()],
+                await McpFileSystemDiscovery.DescribeAsync(client, NullLogger.Instance, CancellationToken.None),
+                isMachine,
+                new ServerLink()))),
             registry,
-            NullLogger.Instance,
-            CancellationToken.None);
+            NullLogger.Instance);
 }

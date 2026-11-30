@@ -19,7 +19,7 @@ namespace Infrastructure.Tunnels;
 // this tunnel to the server's /mcp listener — nothing it sends goes onto the network. Each request
 // presents the tunnel's credential to the server's /mcp gate, which asks for exactly that, and is
 // preceded by the agent's keys whenever they have changed since the server was last handed them.
-public sealed class OpenTunnel : IAsyncDisposable
+public sealed class OpenTunnel : ITunnelOpening, IAsyncDisposable
 {
     private readonly TunnelMux _mux;
     private readonly SigningKeyStore _keys;
@@ -79,11 +79,11 @@ public sealed class OpenTunnel : IAsyncDisposable
 
     // What the agent dials this opening at, bound to it: its tools are this generation's (ADR 0012),
     // and a call made after it closed fails as the server going offline.
-    public McpServerEndpoint Endpoint => McpServerEndpoint.Relayed(Address, Client, Generation, Closed);
+    public McpServerEndpoint Endpoint => McpServerEndpoint.Relayed(Address, Client, Generation, Closed, this);
 
     // The same, for a machine: dynamic, so a tunnel that closes between a session's compose and its
     // dial costs that session the mount and nothing else (ADR 0027).
-    public McpServerEndpoint OutpostEndpoint => McpServerEndpoint.RelayedOutpost(Address, Client, Generation, Closed);
+    public McpServerEndpoint OutpostEndpoint => McpServerEndpoint.RelayedOutpost(Address, Client, Generation, Closed, this);
 
     // What the agent's call tokens for this server are signed for, its tools qualified with and its
     // prompts cached under.
@@ -96,11 +96,20 @@ public sealed class OpenTunnel : IAsyncDisposable
 
     public HttpClient Client { get; }
 
-    // Until it closes, paused or not.
+    // Until it closes, paused or not: what is already going through it goes on, and waits while it is
+    // paused. Whoever would start something asks IsConnected.
     public bool IsOpen => !_closing.IsCancellationRequested && !_mux.IsClosed;
 
     // Whether its connection has dropped and it may still be carried on.
     public bool IsPaused => IsOpen && _mux.IsPaused;
+
+    public bool IsConnected => IsOpen && _mux.IsConnected;
+
+    public long Resumes => _mux.Resumes;
+
+    public Task<bool> ConnectedAsync(CancellationToken ct) => _mux.ConnectedAsync(ct);
+
+    public Task DroppedAsync(CancellationToken ct) => _mux.DroppedAsync(ct);
 
     // Completes once it has closed, and why it did, where an end said.
     internal Task Completion => _mux.Completion;
@@ -108,6 +117,8 @@ public sealed class OpenTunnel : IAsyncDisposable
     internal string? Reason => _mux.Reason;
 
     internal int OpenStreams => _mux.OpenStreams;
+
+    internal int Outstanding => _mux.Outstanding;
 
     // The home household's server of that name: what a request naming no household is for
     // (TunnelRegistry.FindHome), and what a channel endpoint named by server name follows.

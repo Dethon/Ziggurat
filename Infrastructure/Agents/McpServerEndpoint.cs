@@ -67,6 +67,14 @@ public sealed record McpServerEndpoint(string Address, McpEndpointOrigin Origin)
     // failed because the server went offline. Never cancelled for an endpoint not on a tunnel.
     public CancellationToken Offline { get; private init; }
 
+    // That opening itself, whose connection may drop and be carried on before it closes. Null for
+    // everything not on a tunnel.
+    public ITunnelOpening? Opening { get; private init; }
+
+    // How often it had been carried on when it was looked up. A carried on tunnel keeps its generation,
+    // so this is what says that a server which could not be reached then may be reached now.
+    public long Resumes { get; private init; }
+
     // Whether that server has opened a newer tunnel since — so a call that finds this one closed is
     // told the server is back rather than away. Null for everything not on a tunnel.
     public Func<bool>? Reconnected { get; init; }
@@ -100,16 +108,19 @@ public sealed record McpServerEndpoint(string Address, McpEndpointOrigin Origin)
     // A household's server through its open tunnel. Its address is a URL on the synthetic name, which
     // the client never resolves: every connection it makes is a stream of the tunnel.
     public static McpServerEndpoint Relayed(
-        ServerAddress server, HttpClient through, long? generation = null, CancellationToken offline = default) =>
+        ServerAddress server, HttpClient through, long? generation = null, CancellationToken offline = default,
+        ITunnelOpening? opening = null) =>
         new($"http://{server.Name}/mcp", McpEndpointOrigin.Configured)
         {
-            Server = server, Through = through, Generation = generation, Offline = offline
+            Server = server, Through = through, Generation = generation, Offline = offline,
+            Opening = opening, Resumes = opening?.Resumes ?? 0
         };
 
     // An outpost through its open tunnel: reached the same way, but dynamic — the machine decides
     // whether it is there, and a tunnel that closes between the session's compose and its dial costs
     // the session that mount and nothing else (ADR 0027).
     public static McpServerEndpoint RelayedOutpost(
-        ServerAddress server, HttpClient through, long? generation = null, CancellationToken offline = default) =>
-        Relayed(server, through, generation, offline) with { Origin = McpEndpointOrigin.Dynamic };
+        ServerAddress server, HttpClient through, long? generation = null, CancellationToken offline = default,
+        ITunnelOpening? opening = null) =>
+        Relayed(server, through, generation, offline, opening) with { Origin = McpEndpointOrigin.Dynamic };
 }

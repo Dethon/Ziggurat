@@ -119,6 +119,18 @@ internal sealed class TunnelCarrier(bool counted, Action violated)
         }
     }
 
+    // How many messages the other end may not have had: sent and not acknowledged, or not yet sent.
+    public int Outstanding
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _held.Count;
+            }
+        }
+    }
+
     // Starts again, for a new socket, from the first message the other end has not had: how many there
     // are to send again or for the first time, or null when that many is not something it can have had.
     // What this end has had goes with its own answer, so no ack of it is still owed.

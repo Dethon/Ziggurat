@@ -94,7 +94,12 @@ public class TunnelRandomCutsTests(RedisFixture redis, ITestOutputHelper output)
         await Eventually.Until(
             () => _relay.Registry.Find(household, ServerName) is not null && _server.IsAdmitted, "the tunnel opens");
         _opening = _relay.Registry.Find(household, ServerName)!;
-        _toServer = new HttpClient(_relay.Registry.StreamsTo(household, ServerName, HttpTag))
+        // Through the opening itself, which carries a new request through a pause as it does an old one:
+        // what asks for the server each time is told that it is not there.
+        _toServer = new HttpClient(new SocketsHttpHandler
+        {
+            ConnectCallback = async (_, ct) => await _opening.OpenStreamAsync(HttpTag, ct)
+        })
         {
             BaseAddress = new Uri("http://voice.tunnel"),
             Timeout = Timeout.InfiniteTimeSpan

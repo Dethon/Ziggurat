@@ -7,13 +7,22 @@ internal readonly record struct Sent<T>(T? Answer, ToolErrorResult? Away);
 
 // The way to one server a session reached, as its endpoint says it stands (McpServerEndpoint): `offline`
 // is cancelled when the tunnel it is bound to closes, and `reconnected` says whether the server has
-// opened a newer one since. A server not on a tunnel never goes offline this way: it has neither.
+// opened a newer one since; `opening` is that tunnel, whose connection may drop and be carried on
+// meanwhile. A server not on a tunnel never goes offline this way: it has none of them.
 //
 // The model's own tools (QualifiedMcpTool) and the mounts (McpFileSystemBackend) both call through it,
 // so a call is waited on, given up and explained one way. What it says is only what is known: a call
 // made after the tunnel closed was not sent, and one the tunnel closed under may have done anything.
-internal sealed record ServerLink(CancellationToken Offline = default, Func<bool>? Reconnected = null)
+//
+// A call made while the tunnel is paused waits here, before anything of it is written: stopped, or
+// with the tunnel closed, it is then certain that nothing was sent. One on its way when the connection
+// drops waits inside the tunnel instead, and nobody can say how far it got.
+internal sealed record ServerLink(
+    CancellationToken Offline = default, Func<bool>? Reconnected = null, ITunnelOpening? Opening = null)
 {
+    public static ServerLink To(McpServerEndpoint endpoint) =>
+        new(endpoint.Offline, endpoint.Reconnected, endpoint.Opening);
+
     // A subject that opens a sentence, as it reads inside one. A server's own name is always lowercase.
     private static string Within(string subject) => char.ToLowerInvariant(subject[0]) + subject[1..];
 
@@ -28,7 +37,7 @@ internal sealed record ServerLink(CancellationToken Offline = default, Func<bool
     public async Task<Sent<T>> SendAsync<T>(
         string subject, bool changes, Func<CancellationToken, Task<T>> send, CancellationToken ct)
     {
-        if (Offline.IsCancellationRequested)
+        if (Offline.IsCancellationRequested || (Opening is { } opening && !await opening.ConnectedAsync(ct)))
         {
             return new Sent<T>(default, NotSent(subject));
         }

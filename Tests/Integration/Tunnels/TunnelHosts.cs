@@ -230,7 +230,9 @@ internal sealed class TunnelledServer : IAsyncDisposable
         // What its tunnel's waits are told by.
         TimeProvider? clock = null,
         // Where its logs go besides the console.
-        ILoggerProvider? logs = null)
+        ILoggerProvider? logs = null,
+        // What else it serves.
+        Action<IMcpServerBuilder>? mcp = null)
     {
         var builder = WebApplication.CreateBuilder();
         if (logs is not null)
@@ -270,6 +272,7 @@ internal sealed class TunnelledServer : IAsyncDisposable
             .WithTools<CallTokenGateTests.WhoTools>()
             .WithTools<WaitTools>()
             .WithTools<HeldTools>();
+        mcp?.Invoke(server);
         if (delegations is not null)
         {
             builder.Services.AddSingleton(delegations);

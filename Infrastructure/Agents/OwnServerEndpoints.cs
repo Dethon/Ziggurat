@@ -1,4 +1,5 @@
 using Domain.DTOs.Tunnel;
+using Domain.Security;
 
 namespace Infrastructure.Agents;
 
@@ -29,6 +30,20 @@ public sealed record OwnServerResolution(
     ];
 
     public bool ReachesTheSameServersAs(OwnServerResolution other) => ServerState.Same(States, other.States);
+
+    // As though these had been found offline: what a session that could not reach them went without,
+    // named as any server that was not there, and compared as one.
+    public OwnServerResolution Without(IReadOnlySet<ServerAddress> servers)
+    {
+        var gone = Endpoints
+            .Where(e => e.Through is not null && e.Server is { } server && servers.Contains(server))
+            .ToList();
+        var names = gone.Select(e => e.Server!.Qualifier).ToHashSet(StringComparer.Ordinal);
+        return new OwnServerResolution(
+            [.. Endpoints.Except(gone)],
+            [.. States.Where(s => names.Contains(s.Name) || Unresolved.Contains(s.Name)).Select(s => s.Name)],
+            [.. States.Select(s => names.Contains(s.Name) ? s with { Online = false, Generation = null } : s)]);
+    }
 }
 
 // A household's own servers named in an agent's endpoint list, resolved to where they are reached

@@ -720,7 +720,7 @@ public sealed class McpAgent : DisposableAgent
                 await existing.Session.DisposeAsync();
             }
 
-            var newSession = await SessionReach.BuildAsync(reach, new SessionShape(
+            var (newSession, reached) = await SessionReach.BuildAsync(reach, new SessionShape(
                 _name, _userId, _description, domainTools, _filesystemEnabledTools, _loggerFactory,
                 _promptCache, _readImages, _bridge, _noTools, _withheldTools, _callTokens,
                 // A write's bare time is read in the household's zone, as the server that keeps the
@@ -728,7 +728,7 @@ public sealed class McpAgent : DisposableAgent
                 // fire at.
                 Zone), ct);
 
-            var reconciled = new ReconciledSession(newSession, reach);
+            var reconciled = new ReconciledSession(newSession, reached);
             _threadSessions[thread] = reconciled;
             return reconciled;
         }, ct);

@@ -93,6 +93,15 @@ public sealed class TunnelMux : IAsyncDisposable
     // An end that has said it is over is never carried on, though its socket may still be closing. One
     // with no socket is over in the same step (OverNow): between the two it could still be carried on.
 
+    private long _resumes;
+
+    // Any change to whether it is connected.
+    private readonly Pulse _changed = new();
+
+    // Under the gate. One whose first socket has not begun has not dropped, and is no paused one: the
+    // relay registers a tunnel just before it begins (TunnelRelay).
+    private bool Connected => _pause is null && !_ending;
+
     private sealed class Pause(long since)
     {
         public long Since => since;
@@ -153,9 +162,59 @@ public sealed class TunnelMux : IAsyncDisposable
         }
     }
 
+    // Whether it is neither paused nor over, and no end has said that it is.
+    public bool IsConnected
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return Connected;
+            }
+        }
+    }
+
+    // How often it has been carried on.
+    public long Resumes
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _resumes;
+            }
+        }
+    }
+
+    // True once it is connected, at once if it is. False once it is over, when it never will be.
+    public Task<bool> ConnectedAsync(CancellationToken ct) => WaitAsync(connected: true, ct);
+
+    // Completes once it is not connected, at once if it is not.
+    public Task DroppedAsync(CancellationToken ct) => WaitAsync(connected: false, ct);
+
+    private async Task<bool> WaitAsync(bool connected, CancellationToken ct)
+    {
+        while (true)
+        {
+            var changed = _changed.Next;
+            lock (_gate)
+            {
+                if (Connected == connected || _ending)
+                {
+                    return Connected;
+                }
+            }
+
+            await changed.WaitAsync(ct);
+        }
+    }
+
     // How many of the other end's messages have been handled: what a resume says this end has had.
     // Only meaningful while the tunnel is paused, when nothing more can be.
     public long Received => _carrier.HandledSoFar;
+
+    // How many messages the other end may not have had.
+    public int Outstanding => _carrier.Outstanding;
 
     // How many streams are open. A tunnel that let one go for good no longer counts it.
     public int OpenStreams => _streams.Count;
@@ -223,8 +282,10 @@ public sealed class TunnelMux : IAsyncDisposable
                 pause.Timer?.Dispose();
                 _pause = null;
                 _socket = socket;
+                _resumes++;
             }
 
+            _changed.Fire();
             _running = CarryAsync(socket, answers ? new TunnelResumed(_carrier.HandledSoFar) : null, ct);
             return new Resumption.CarriedOn(paused, sent, _running);
         }
@@ -309,6 +370,7 @@ public sealed class TunnelMux : IAsyncDisposable
             }
         }
 
+        _changed.Fire();
         if (over)
         {
             Shut();
@@ -557,6 +619,7 @@ public sealed class TunnelMux : IAsyncDisposable
                 var pause = new Pause(_clock.GetTimestamp());
                 _pause = pause;
                 pause.Timer = _clock.CreateTimer(_ => Expired(pause), null, _wait, Timeout.InfiniteTimeSpan);
+                _changed.Fire();
                 return;
             }
 
@@ -603,6 +666,7 @@ public sealed class TunnelMux : IAsyncDisposable
     // Once, by whoever made it over, and outside the gate: what waits on the tunnel's close runs here.
     private void Shut()
     {
+        _changed.Fire();
         _closed.Cancel();
         _carrier.End();
         foreach (var id in _streams.Keys)

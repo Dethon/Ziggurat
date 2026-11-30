@@ -58,6 +58,8 @@ public class HeavyFirstCollectionOrderer : ITestCollectionOrderer
         "HouseholdChannelServersTests",
         // Three seeds of three seconds each: the cuts take the time they take.
         "TunnelRandomCutsTests",
+        // A drop at each step of a session build, for each kind of server: some twenty seconds together.
+        "TunnelPausedTests",
         // Eighty-one hub cases, a quarter-second settle in most: twelve seconds in one class, and late
         // in discovery order, so it started at 65 s and was the run's last class to finish.
         "ChatHubQueueTests",

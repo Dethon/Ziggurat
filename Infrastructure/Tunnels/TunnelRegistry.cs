@@ -44,18 +44,19 @@ public sealed class TunnelRegistry(ILogger<TunnelRegistry>? logger = null)
         }
     }
 
-    // A household's server of that name, while its tunnel is open: one whose socket has closed and
-    // that is still on its way out is no tunnel to reach it through, so no caller checks again.
     // Whether the server of that opening has opened a newer one since: what a call bound to a closed
     // opening says, so a turn that waited across a reconnect is told the server is back.
     public Func<bool> ReopenedSince(OpenTunnel tunnel) =>
         () => Find(tunnel.TenantId, tunnel.ServerName) is { } now && now.Generation > tunnel.Generation;
 
+    // A household's server of that name, while its tunnel is connected: what anything that would start
+    // something asks, so no caller checks again. A paused tunnel is not there to start anything on, as
+    // one that is on its way out is not, whereas what is already going through it waits (OpenTunnel).
     public OpenTunnel? Find(string tenantId, string serverName)
     {
         lock (_lock)
         {
-            return _open.GetValueOrDefault((tenantId, serverName)) is { IsOpen: true } open ? open : null;
+            return _open.GetValueOrDefault((tenantId, serverName)) is { IsConnected: true } open ? open : null;
         }
     }
 
@@ -81,7 +82,7 @@ public sealed class TunnelRegistry(ILogger<TunnelRegistry>? logger = null)
     {
         lock (_lock)
         {
-            return _open.Values.FirstOrDefault(t => t.IsHome(serverName) && t.IsOpen);
+            return _open.Values.FirstOrDefault(t => t.IsHome(serverName) && t.IsConnected);
         }
     }
 

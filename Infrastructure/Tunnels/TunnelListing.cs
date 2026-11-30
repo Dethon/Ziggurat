@@ -15,7 +15,7 @@ public sealed class TunnelListing(TunnelRegistry registry, ILogger<TunnelListing
 
     public async Task<IReadOnlyList<ConnectedServer>> ListAsync(string tenantId, CancellationToken ct) =>
         await Task.WhenAll(registry.Open
-            .Where(tunnel => tunnel.TenantId == tenantId && tunnel.IsOpen)
+            .Where(tunnel => tunnel.TenantId == tenantId && tunnel.IsConnected)
             .OrderBy(tunnel => tunnel.ServerName, StringComparer.Ordinal)
             .Select(async tunnel => new ConnectedServer(
                 tunnel.ServerName, tunnel.Generation, tunnel.OpenedAt, await ToolsOfAsync(tunnel, ct), tunnel.CredentialId)));

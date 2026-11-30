@@ -9,23 +9,24 @@ using ModelContextProtocol.Protocol;
 
 namespace Infrastructure.Agents.Mcp;
 
+// One mount as its server described it, not yet read, and where the description was found, for the log.
+internal sealed record MountDescription(string Source, string Json);
+
 internal static class McpFileSystemDiscovery
 {
     private const string ResourcePrefix = "filesystem://";
 
     // Answers the mount names it refused, because a shadowed mount is the one way a filesystem can
     // be perfectly valid and simply not there.
-    public static async Task<IReadOnlyList<string>> DiscoverAndMountAsync(
+    public static IReadOnlyList<string> Mount(
         IReadOnlyList<DialledServer> servers,
         VirtualFileSystemRegistry registry,
         ILogger logger,
-        CancellationToken ct,
         TimeZoneInfo? localZone = null)
     {
-        var perServer = await Task.WhenAll(servers
-            .Select(async server => (
-                Mounts: await GatherMountsAsync(server, logger, localZone, ct),
-                server.IsMachine)));
+        var perServer = servers
+            .Select(server => (Mounts: MountsOf(server, logger, localZone), server.IsMachine))
+            .ToList();
 
         // In the order the endpoints were dialled. A mount point already taken is a collision the
         // newcomer loses: it is shadowed, the existing mount is untouched, and the fact is logged,
@@ -76,8 +77,14 @@ internal static class McpFileSystemDiscovery
         return shadowed;
     }
 
-    private static async Task<IReadOnlyList<(FileSystemMount Mount, McpFileSystemBackend Backend)>> GatherMountsAsync(
-        DialledServer server, ILogger logger, TimeZoneInfo? localZone, CancellationToken ct)
+    // What a server says it serves: declared with its connection, or read off its resources. All that is
+    // asked of a server for its mounts, while it is being reached (McpClientManager).
+    public static async Task<IReadOnlyList<MountDescription>> DescribeAsync(
+        McpClient client, ILogger? logger, CancellationToken ct) =>
+        DeclaredMounts(client, logger) ?? await ReadResourcesAsync(client, logger, ct);
+
+    private static IReadOnlyList<(FileSystemMount Mount, McpFileSystemBackend Backend)> MountsOf(
+        DialledServer server, ILogger logger, TimeZoneInfo? localZone)
     {
         // Tool registration is per server, so the tool list is the union of every filesystem the
         // server serves; each description says which of them are its own, and one from before that
@@ -85,12 +92,10 @@ internal static class McpFileSystemDiscovery
         // model-facing part of it: the move-out check is advertised like any other operation, and
         // the proxy asks it only of a mount that has it.
         var advertised = AdvertisedOperations(server.Tools.Select(t => t.Name));
-        var descriptions = DeclaredMounts(server.Client, logger)
-                           ?? await ReadResourcesAsync(server.Client, logger, ct);
 
         return
         [
-            .. descriptions
+            .. server.Mounts
                 .Select(d => TryReadMount(d, advertised, logger))
                 .OfType<DiscoveredMount>()
                 .Select(d => (
@@ -99,14 +104,11 @@ internal static class McpFileSystemDiscovery
         ];
     }
 
-    // One mount's description and where it was found, for the log.
-    private sealed record Description(string Source, string Json);
-
     // What the server declared with the connection itself: its mounts, for no further request. Null
     // for a server that declared none this agent can read — one from before the extension, or one
     // whose value is no list of mounts — which is asked for its resources as every server once was.
     // It is the server's own word exactly as its resources are, and goes through the same reading.
-    private static IReadOnlyList<Description>? DeclaredMounts(McpClient client, ILogger logger)
+    private static IReadOnlyList<MountDescription>? DeclaredMounts(McpClient client, ILogger? logger)
     {
         if (client.ServerCapabilities.Extensions?.TryGetValue(FileSystemServerResource.Extension, out var declared) is not true)
         {
@@ -120,18 +122,18 @@ internal static class McpFileSystemDiscovery
             return
             [
                 .. mounts.EnumerateArray().Select((mount, at) =>
-                    new Description($"{FileSystemServerResource.Extension} of {client.ServerInfo?.Name}, mount {at}", mount.GetRawText()))
+                    new MountDescription($"{FileSystemServerResource.Extension} of {client.ServerInfo?.Name}, mount {at}", mount.GetRawText()))
             ];
         }
 
-        logger.LogWarning(
+        logger?.LogWarning(
             "{Server} declares {Extension} with no list of mounts, so its filesystem resources are read instead",
             client.ServerInfo?.Name, FileSystemServerResource.Extension);
         return null;
     }
 
-    private static async Task<IReadOnlyList<Description>> ReadResourcesAsync(
-        McpClient client, ILogger logger, CancellationToken ct)
+    private static async Task<IReadOnlyList<MountDescription>> ReadResourcesAsync(
+        McpClient client, ILogger? logger, CancellationToken ct)
     {
         if (client.ServerCapabilities.Resources is null)
         {
@@ -146,21 +148,21 @@ internal static class McpFileSystemDiscovery
                 try
                 {
                     var content = await client.ReadResourceAsync(resource.Uri, cancellationToken: ct);
-                    return new Description(
+                    return new MountDescription(
                         resource.Uri, string.Join("", content.Contents.OfType<TextResourceContents>().Select(c => c.Text)));
                 }
-                catch (Exception ex)
+                catch (Exception ex) when (ex is not OperationCanceledException)
                 {
-                    logger.LogWarning(ex, "Failed to read filesystem resource at {Uri}", resource.Uri);
+                    logger?.LogWarning(ex, "Failed to read filesystem resource at {Uri}", resource.Uri);
                     return null;
                 }
             }));
 
-        return [.. read.OfType<Description>()];
+        return [.. read.OfType<MountDescription>()];
     }
 
     private static DiscoveredMount? TryReadMount(
-        Description description, IReadOnlySet<string> advertised, ILogger logger)
+        MountDescription description, IReadOnlySet<string> advertised, ILogger logger)
     {
         try
         {

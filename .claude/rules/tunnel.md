@@ -105,6 +105,12 @@ and calls**, so nothing inside sees more than a wait, and no call is ever made t
   the server goes on trying.
 - **A paused tunnel is over in one step** (`TunnelMux.OverNow`): between saying that it is ending and its
   being over, it could be carried on.
+- **What is going through a paused tunnel waits; nothing new starts on one.** `Closed`,
+  `McpServerEndpoint.Offline`, streams, pooled connections, `OpenStreamAsync`, `RelayHandler` and back-calls
+  see an open tunnel, and so do revocation and suspension (`Open`). `Find`, `FindHome`, `StreamsTo`,
+  `IOutposts.Live` and `TunnelListing` ask `IsConnected`: not there. One whose first connection has not begun
+  counts as connected, since it is registered first. The agent's side waits on `ITunnelOpening`, which
+  `OpenTunnel` is (`own-servers.md`, "A paused server"; `TunnelPausedTests`).
 - **The resume id is a secret** (256 random bits, in both processes' memory alone): never a header, URL,
   log at any level, metric or error. A resume must say all of its fields (`JsonRequired`); one that does
   not read is closed `NotResumed`, with no tunnel touched.
@@ -206,15 +212,15 @@ is one connection generation (ADR 0012): `Generation` process-wide and increasin
 `Client` an `HttpClient` whose every connection is a stream to the `mcp` listener, failing
 `HttpRequestException("<name> went offline: its tunnel closed")` once gone.
 
-- `Find(tenantId, serverName)`: an open tunnel or none (one closing is none, so no caller checks
-  `IsOpen` again). `Open`: a snapshot.
+- `Find(tenantId, serverName)`: a connected tunnel or none (one paused or closing is none, so no caller
+  checks again). `Open`: a snapshot, paused ones included.
 - `WatchAsync(ct)`: every open tunnel as `TunnelOpened`, then each `TunnelOpened` /
   `TunnelClosed(tunnel, reason)`, nothing missed between; a replacement publishes the old
   `TunnelClosed(Replaced)` before the new `TunnelOpened`.
 - `StreamsTo(tenantId, serverName, tag)`: an `HttpMessageHandler` for the agent's **own** requests to a
   household server's listener (the Lemonade forwarder's `chat`), presenting nothing. Every request asks
   `Find` first and drops a stale pool (`CurrentTunnelStreams`), so a revoked tunnel still carrying bytes
-  is never ridden and another household's same-named server never is; none open fails `"<name> is
+  is never ridden and another household's same-named server never is; none connected fails `"<name> is
   offline: its tunnel is not open"`. Tested in `TunnelStreamsTests`.
 - A server that opens a new tunnel **replaces** its old one (closed `Replaced`), paused or not. Nothing
   carries over between generations. One that carries its tunnel on has the same generation, and
