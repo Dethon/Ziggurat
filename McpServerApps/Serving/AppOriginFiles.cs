@@ -252,17 +252,7 @@ public static partial class AppOriginFiles
           'use strict';
         {{AppLibrary.ReadError}}
 
-          class AskError extends Error {
-            constructor(envelope) {
-              super(envelope.message);
-              this.name = 'AskError';
-              this.errorCode = envelope.errorCode;
-              this.reply = envelope.{{AppAsks.ReplyField}};
-              this.retryable = envelope.retryable === true;
-              this.hint = envelope.hint;
-              this.envelope = envelope;
-            }
-          }
+        {{AppLibrary.AskError}}
 
         {{AppLibrary.NotificationError}}
 

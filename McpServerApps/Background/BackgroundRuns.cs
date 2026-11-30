@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using Domain.Apps;
 using Domain.DTOs.Channel;
 using Domain.Tools;
+using McpServerApps.Asks;
 using McpServerApps.Notifications;
 using McpServerApps.Serving;
 using McpServerApps.Settings;
@@ -19,14 +20,19 @@ namespace McpServerApps.Background;
 //
 // Every call it makes is answered here, for that person, whatever the script says of itself: the page's
 // reads, forwarded as a page's are with no writes at all, notifications to that same person, which
-// AppNotifier judges again, the public pages its app was granted (ScriptFetches), and what the app remembers for them, kept once the run has ended as it should.
+// AppNotifier judges again, the public pages its app was granted (ScriptFetches), the app's own asks, marked as background ones so the
+// agent changes nothing for them (AgentAsks), and what the app remembers for them, kept once the run has ended as it should.
 // Any other call is refused.
 public sealed class BackgroundRuns(
-    NotificationDevices devices, BackgroundStates states, AppStandings standings, ScriptRunner runner, ScriptFetches fetches, AgentCalls agent, AppNotifier notifier,
+    NotificationDevices devices, BackgroundStates states, AppStandings standings, ScriptRunner runner, ScriptFetches fetches, AgentAsks asks, AgentCalls agent, AppNotifier notifier,
     AppsSettings settings, ILogger<BackgroundRuns> logger)
 {
     // One run, as every call it makes is answered.
-    private sealed record Run(BuiltApp App, Account Person, AppManifest Granted, ViewerProof Proof, RunState State);
+    private sealed record Run(BuiltApp App, Account Person, ServedFiles Served, ViewerProof Proof, RunState State)
+    {
+        // As this person is granted it.
+        public AppManifest Granted => Served.Manifest;
+    }
 
     // False when none of the script could be run, so its run is still to be made: not when there is none to
     // make, nor however one ended.
@@ -47,7 +53,7 @@ public sealed class BackgroundRuns(
             return true;
         }
 
-        var run = new Run(now, person, served.Manifest, proof, state);
+        var run = new Run(now, person, served, proof, state);
         var end = await runner.RunAsync(ScriptLibrary.With(script), (name, args, running) => AnswerAsync(run, name, args, running), ct);
         if (end.Outcome == ScriptEnd.Done)
         {
@@ -93,10 +99,11 @@ public sealed class BackgroundRuns(
             _ when AppCalls.Operations.IsRead(name) => ReadAsync(run, name, args, ct),
             AppNotifications.Operations.Notify => NotifyAsync(run, args, ct),
             ScriptLibrary.Fetch => FetchAsync(run, args, ct),
+            ScriptLibrary.Ask => AskAsync(run, args, ct),
             ScriptLibrary.GetState => RememberedAsync(run, ct),
             ScriptLibrary.SetState => Task.FromResult(Remember(run, args)),
             _ => Task.FromResult<ScriptAnswer>(new ScriptAnswer.Refused(ToolError.PermissionDenied(
-                "A background script reads, fetches, remembers and notifies, and makes no other call: it changes nothing.",
+                "A background script reads, fetches, asks, remembers and notifies, and makes no other call: it changes nothing.",
                 "Do it from the app's page, when the person taps.")))
         };
 
@@ -104,6 +111,53 @@ public sealed class BackgroundRuns(
         fetches.GetAsync(
             args is JsonObject { Count: 1 } asked && asked["url"] is JsonValue text && text.TryGetValue<string>(out var url) ? url : null,
             run.Granted.Connect, ct);
+
+    // The page's ask, its images inside its one object: `files`, each a name and its bytes in base64, and
+    // what is left the page's own JSON, judged as that is. It ends with the run: `ct` is the run's.
+    private async Task<ScriptAnswer> AskAsync(Run run, JsonNode? args, CancellationToken ct)
+    {
+        if (args is not JsonObject asked || ImagesOf(asked) is not { } images)
+        {
+            return new ScriptAnswer.Refused(ToolError.Result(ToolError.Codes.InvalidArgument,
+                "An ask is one object, the images in its files each a name and its bytes in base64."));
+        }
+
+        var json = new JsonObject(asked.Where(field => field.Key != AppAsks.FilesField)
+            .Select(field => KeyValuePair.Create(field.Key, field.Value?.DeepClone())));
+        var asker = new AppAsker(run.Person, run.Proof) { Wait = settings.Asks.Timeout, Background = true };
+        var answer = await asks.AskAsync(
+            run.App, run.Served, asker, JsonSerializer.SerializeToUtf8Bytes(json), images, arrival: null, ct);
+        return answer.Status == StatusCodes.Status200OK
+            ? new ScriptAnswer.Value(JsonNode.Parse(answer.Body))
+            : new ScriptAnswer.Refused(EnvelopeOf(answer));
+    }
+
+    // Null where they are not what they should be.
+    private static IReadOnlyList<AppAskUpload>? ImagesOf(JsonObject asked)
+    {
+        if (!asked.TryGetPropertyValue(AppAsks.FilesField, out var files))
+        {
+            return [];
+        }
+
+        try
+        {
+            return files.Deserialize<List<AskImage>>(AppNotifications.Json) is { } sent && sent.All(image => image is not null)
+                ? [.. sent.Select(image => new AppAskUpload(image.Name, image.Base64))]
+                : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private sealed record AskImage
+    {
+        public required string Name { get; init; }
+
+        public required byte[] Base64 { get; init; }
+    }
 
     private static async Task<ScriptAnswer> RememberedAsync(Run run, CancellationToken ct) =>
         new ScriptAnswer.Value(await run.State.GetAsync(ct) is { } json ? JsonNode.Parse(json) : null);
@@ -191,6 +245,6 @@ public sealed class BackgroundRuns(
             // No envelope: answered as no answer is.
         }
 
-        return ToolError.TransientDependency("The household could not be read just now.", "Read again at the next run.").ToNode();
+        return ToolError.TransientDependency("That could not be answered just now.", "Try it again at the next run.").ToNode();
     }
 }

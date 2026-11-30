@@ -95,7 +95,7 @@ public abstract class AppsBackgroundDriver(AppsRunnerContainer container) : Apps
 
     protected static async Task WriteAsync(
         AppsServer server, string script, bool withManifest = false, IReadOnlyList<string>? writes = null,
-        IReadOnlyList<string>? connect = null)
+        IReadOnlyList<string>? connect = null, Action<JsonObject>? change = null)
     {
         if (withManifest)
         {
@@ -107,6 +107,7 @@ public abstract class AppsBackgroundDriver(AppsRunnerContainer container) : Apps
                 ["writes"] = new JsonArray([.. (writes ?? []).Select(w => (JsonNode)w)]),
                 ["background"] = new JsonObject { ["script"] = "background.js", ["everyMinutes"] = EveryMinutes }
             };
+            change?.Invoke(manifest);
             await server.CreateAsync(AppsServer.Her, "/freezer/app.json", manifest.ToJsonString(), overwrite: true);
         }
 
@@ -115,7 +116,8 @@ public abstract class AppsBackgroundDriver(AppsRunnerContainer container) : Apps
 
     protected async Task<AppsServer> RunningAsync(
         string? script, Func<AppsSettings, AppsSettings>? configure = null, IReadOnlyList<string>? writes = null,
-        Action<IServiceCollection>? services = null, IReadOnlyList<string>? connect = null)
+        Action<IServiceCollection>? services = null, IReadOnlyList<string>? connect = null,
+        Action<JsonObject>? manifest = null, IReadOnlyDictionary<string, string>? files = null)
     {
         var (server, _) = await PublishedAsync(
             s =>
@@ -132,9 +134,14 @@ public abstract class AppsBackgroundDriver(AppsRunnerContainer container) : Apps
                 registered.Replace(ServiceDescriptor.Singleton<TimeProvider>(Clock));
                 services?.Invoke(registered);
             });
+        foreach (var (path, content) in files ?? new Dictionary<string, string>())
+        {
+            await server.CreateAsync(AppsServer.Her, $"/freezer/{path}", content);
+        }
+
         if (script is not null)
         {
-            await WriteAsync(server, script, withManifest: true, writes, connect);
+            await WriteAsync(server, script, withManifest: true, writes, connect, manifest);
             await ShouldRunAsync(server, "./publish");
         }
 

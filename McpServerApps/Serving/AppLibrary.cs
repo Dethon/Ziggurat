@@ -1,3 +1,5 @@
+using Domain.Apps;
+
 namespace McpServerApps.Serving;
 
 // The parts of the client library a page (AppOriginFiles) and a background script (ScriptLibrary) both
@@ -32,6 +34,21 @@ internal static class AppLibrary
             }
           }
         """;
+
+    public const string AskError =
+        $$"""
+            class AskError extends Error {
+              constructor(envelope) {
+                super(envelope.message);
+                this.name = 'AskError';
+                this.errorCode = envelope.errorCode;
+                this.reply = envelope.{{AppAsks.ReplyField}};
+                this.retryable = envelope.retryable === true;
+                this.hint = envelope.hint;
+                this.envelope = envelope;
+              }
+            }
+          """;
 
     public const string NotificationError =
         """

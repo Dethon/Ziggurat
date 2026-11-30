@@ -63,7 +63,7 @@ public class AppsBackgroundStateTests(AppsRunnerContainer container) : AppsBackg
             await apps.state.set({ n: 1 });
             const circular = {};
             circular.self = circular;
-            for (const value of ['x'.repeat(65535), '€'.repeat(30000), undefined, circular, 10n]) {
+            for (const value of ['x'.repeat(65535), '€'.repeat(30000), undefined, circular, 10n, 'x'.repeat(2_000_000)]) {
               try {
                 await apps.state.set(value);
                 seen.push('kept');
@@ -83,11 +83,11 @@ public class AppsBackgroundStateTests(AppsRunnerContainer container) : AppsBackg
         await PassAsync(Interval);
         Told().Select(told => told.Body).ShouldBe(
         [
-            "null", .. Enumerable.Repeat("true,true,invalid_argument", 5), .. Enumerable.Repeat("invalid_argument", 4), """{"n":1}"""
+            "null", .. Enumerable.Repeat("true,true,invalid_argument", 6), .. Enumerable.Repeat("invalid_argument", 4), """{"n":1}"""
         ]);
 
         await PassAsync(Interval);
-        Told()[11].Body.ShouldBe("""{"n":1}""");
+        Told()[12].Body.ShouldBe("""{"n":1}""");
     }
 
     public enum Ends

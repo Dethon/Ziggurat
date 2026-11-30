@@ -1018,6 +1018,9 @@ public class DeploymentConformanceTests
         File.ReadAllText(Path.Combine(directory, "Dockerfile")).ShouldContain($"EXPOSE {port}");
         DeploymentFiles.Compose().Service("mcp-apps").Environment.GetValueOrDefault("BACKGROUND__RUNNER")
             .ShouldBe($"ws://apps-runner:{port}/");
+        // A call the library lets through, in its line's few other fields, is one the launcher takes.
+        Regex.Match(launcher, @"const MAX_LINE = 1024 \* 1024;").Success.ShouldBeTrue();
+        global::McpServerApps.Background.ScriptLibrary.MaxArguments.ShouldBeLessThan(1024 * 1024 - 1024);
         shipped.Runner.ShouldBeEmpty("where it runs is the deployment's");
         shipped.Deadline.ShouldBeLessThanOrEqualTo(longest);
         shipped.Poll.ShouldBeLessThan(TimeSpan.FromMinutes(global::Domain.Apps.AppBackground.MinMinutes));

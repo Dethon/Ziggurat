@@ -266,7 +266,7 @@ public class AppsBackgroundTests(AppsRunnerContainer container) : AppsBackground
             await attempt('query', { path: '/sugary', sql: 'select notes from meals', person: 'user-him', viewer: 'user-him' });
             await attempt('notify', { title: 'x', userId: 'user-him' });
             await attempt('notify', { title: 'x', path: '//evil.example/' });
-            const shown = [typeof apps.create, typeof apps.run, typeof apps.notifications, typeof apps.ask].join(' ');
+            const shown = [typeof apps.create, typeof apps.run, typeof apps.notifications].join(' ');
             for (const [i, line] of tried.entries()) await apps.notify({ title: `${i}`, body: line });
             await apps.notify({ title: 'members', body: shown });
             """, writes: ["/sugary"]);
@@ -285,7 +285,7 @@ public class AppsBackgroundTests(AppsRunnerContainer container) : AppsBackground
         ]);
         hers[6].ShouldNotContain("paella");
         hers.Skip(7).Take(2).ShouldBe(["notify:invalid_argument", "notify:invalid_argument"]);
-        hers[^1].ShouldBe("undefined undefined undefined undefined");
+        hers[^1].ShouldBe("undefined undefined undefined");
         Push.Sent.ShouldAllBe(sent => sent.Endpoint == Endpoint("her-phone"));
         (await server.ReadAsync(host, AppCalls.Operations.Info, new JsonObject { ["path"] = "/sugary/README.md" },
             server.SessionFor(AppsServer.Her, host))).StatusCode.ShouldBe(HttpStatusCode.OK);
