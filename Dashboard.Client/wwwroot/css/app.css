@@ -393,11 +393,13 @@ button { cursor: pointer; }
 /* ---------- KPIs ---------- */
 .kpi-row {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
     gap: 0.9rem;
 }
 
 .kpi-card {
+    --kpi-size: 1.6rem;
+    container-type: inline-size;
     display: flex;
     flex-direction: column;
     justify-content: space-between;
@@ -432,12 +434,14 @@ button { cursor: pointer; }
 
 .kpi-swatch { align-self: flex-start; margin-top: 0.3em; width: 8px; height: 8px; border-radius: 2px; background: var(--kpi-color, var(--primary)); flex-shrink: 0; }
 
+/* The full size until the figure is wider than its card (--kpi-ems is KpiCard's upper bound on
+   its width), then whatever fits. The line keeps the full size's height, so a row stays level. */
 .kpi-value {
-    font-size: 1.6rem;
+    font-size: min(var(--kpi-size), 100cqi / var(--kpi-ems));
     font-weight: 650;
     letter-spacing: -0.02em;
     font-variant-numeric: tabular-nums;
-    line-height: 1.15;
+    line-height: calc(var(--kpi-size) * 1.15);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -980,9 +984,8 @@ button { cursor: pointer; }
     .events-table { max-height: 480px; }
 
     .kpi-row { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6rem; }
-    .kpi-card { padding: 0.75rem 0.85rem 0.8rem; }
+    .kpi-card { --kpi-size: 1.3rem; padding: 0.75rem 0.85rem 0.8rem; }
     .kpi-label { font-size: 0.72rem; margin-bottom: 0.3rem; }
-    .kpi-value { font-size: 1.3rem; }
 
     .health-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.4rem; }
     .health-item { padding: 0.5rem 0.6rem; column-gap: 0.5rem; }

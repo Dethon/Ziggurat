@@ -79,6 +79,9 @@ A component carries no `<style>` block and there is no `.razor.css`: a `<style>`
 global anyway and rendered once per instance, and nine pages' copies of the same table rules had
 drifted apart. A table's columns are a class beside `events-table` (`tbl-tokens`, `tbl-voice`…)
 setting `--cols` and the `--table-min` it scrolls sideways below; a new table adds one line there.
+A KPI's figure is never cut or abbreviated: `KpiCard` bounds its width (`--kpi-ems`, widest font
+assumed) and `.kpi-value` shrinks to fit, so its size is `--kpi-size`, never a `font-size` of its own
+(`DashboardKpiE2ETests`).
 The chart colours are `ChartTheme`'s, since ApexCharts writes them into SVG attributes the custom
 properties never reach — a validated categorical order for the dark surface, and one hue for a
 single-series bar chart.

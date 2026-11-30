@@ -1,6 +1,8 @@
+@using System.Globalization
 @* A headline figure. Its colour marks the family it belongs to with a small swatch rather than
-   painting the number, so a row of seven stays calm and the figures read as figures. *@
-<div class="kpi-card" style="--kpi-color: @Color;">
+   painting the number, so a row of seven stays calm and the figures read as figures. A figure too
+   long for its card is drawn smaller, never cut: the stylesheet sizes it by --kpi-ems. *@
+<div class="kpi-card" style="--kpi-color: @Color; --kpi-ems: @Ems;">
     <div class="kpi-label"><span class="kpi-swatch" aria-hidden="true"></span>@Label</div>
     <div class="kpi-value">@Value</div>
 </div>
@@ -9,4 +11,18 @@
     [Parameter, EditorRequired] public string Label { get; set; } = "";
     [Parameter, EditorRequired] public string Value { get; set; } = "";
     [Parameter] public string Color { get; set; } = "var(--accent-blue)";
+
+    // At most how wide the value is, in ems of its own font. The font is whichever the reader's
+    // system has, so each width is an upper bound, taken from DejaVu Sans Bold, the widest the stack
+    // falls back to. Invariant, since CSS reads no decimal comma.
+    private string Ems => Math.Max(1, Value.Sum(WidestEms)).ToString("0.##", CultureInfo.InvariantCulture);
+
+    private static double WidestEms(char c) => c switch
+    {
+        '.' or ',' => 0.38,
+        'm' or 'w' or 'M' or 'W' or '%' => 1.1,
+        _ when char.IsWhiteSpace(c) => 0.38,
+        _ when char.IsUpper(c) => 0.87,
+        _ => 0.7
+    };
 }
