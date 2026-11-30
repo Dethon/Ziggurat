@@ -16,8 +16,6 @@ namespace Tests.Integration.AppsRunner;
 [Collection(AppsRunnerCollection.Name)]
 public class AppsBackgroundTurnsTests(AppsRunnerContainer container) : AppsBackgroundDriver(container)
 {
-    private readonly AppsRunnerContainer _container = container;
-
     [Fact]
     public async Task RunsAreSpreadOverTheirInterval_AndAsTheyWereAfterARestart()
     {
@@ -154,7 +152,7 @@ public class AppsBackgroundTurnsTests(AppsRunnerContainer container) : AppsBackg
         const int hour = 60;
         await using var server = await RunningAsync(script: null);
         await OnAsync(server, AppsServer.Her, "waiting", hour);
-        await using (var other = await ScriptRun.StartAsync(_container.Address, "await call('until', {});", TimeSpan.FromSeconds(30)))
+        await using (var other = await ScriptRun.StartAsync(Container.Address, "await call('until', {});", TimeSpan.FromSeconds(30)))
         {
             await PassAsync(TimeSpan.FromMinutes(hour));
             Runner.Runs.ShouldBeGreaterThan(0);

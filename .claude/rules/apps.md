@@ -365,6 +365,14 @@ It runs only with `Background:Runner` (compose) **and** push keys; a page's noti
   calls past `Background:MaxCalls`, and holds the time itself too (dialling 10 s; a run `Deadline` and 15 s more),
   so a runner that stops answering costs its own run alone. A call that fails here is refused `internal_error`, never left
   unanswered; one still going as the script ends is cancelled. A run's error and console never reach a log.
+- **A failed run is an errors entry of kind `background`** (`BackgroundErrors`, `AppErrorBackground`: how it ended and
+  the commit), which no page may post (`AppErrors.Kinds.Reported`). A skipped run, or one none of which ran, is no
+  failure. The author's keeps its words, its stack in their own file's lines (`ScriptStack`: V8 counts two lines of
+  its function and one of the library first, **measured on the real image, so rerun its tests after a Deno or
+  library change**). Another member's keeps how it ended, a standard name, and places the served script really
+  has; nobody's console is kept. How a run ended is the launcher's own words alone (`ScriptEnd.Said`). **A stack is
+  cut before any pattern reads it** (`MaxRead`): whole, one made to be slow held every run up for most of a minute.
+  The same failure (how, name, line) is kept once a day for each commit and person, in memory.
 - **`apps` in a script is `ScriptLibrary`, its reads and their errors the page's own text** (`AppLibrary`; what a page
   has no form of throws `apps.CallError`), on one line
   so the script starts on the second. No comment may be put in either. It refuses a call whose arguments pass
@@ -613,7 +621,8 @@ What a page met in somebody's browser (wire in `Domain/Apps/AppErrors`), for the
   origin's own spelling), a read's operation, mount point (only one the manifest reads) and code, a write's
   operation, code and each end's mount point only where a granted write pattern names it
   (`AppErrorReduction.Write`), an ask's code alone (no error type), and `reduced`
-  (`AppErrorReduction.Note`). No message, stack, user agent or hint: a bounded numeric channel, so
+  (`AppErrorReduction.Note`), a background run's how it ended and its places in the served script
+  ("Background scripts"). No message, stack, user agent or hint: a bounded numeric channel, so
   an error carries nothing past the approved reach.
 - **Kept** at `<app>/errors` (`AppErrorLog`: newest first, the newest `Errors:Kept`, written unescaped since
   it is never served; never committed or counted; a deleted app's report is dropped), shown read-only at

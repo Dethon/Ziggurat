@@ -229,6 +229,11 @@ public sealed record ScriptEnd(string Outcome, ScriptError? Error, IReadOnlyList
     public const string Lost = "lost";
 
     public bool NeverRan => Outcome is Busy or Unstarted or Unreachable;
+
+    // The launcher's words for it (launcher.mjs). Kept where an app's author reads them, so nothing else it
+    // might say is one.
+    internal static readonly IReadOnlyList<string> Said =
+        [Done, "threw", "deadline", "memory", "output", "protocol", "died", Busy, Unstarted];
 }
 
 // A message of the launcher's, read by its exact shape, or null.
@@ -252,7 +257,7 @@ internal abstract record ScriptMessage
             "call" when message["id"] is JsonValue id && id.TryGetValue<long>(out var number) && Text(message, "name") is { } name =>
                 new Call(number, name, message["args"]?.DeepClone()),
             "log" when Text(message, "level") is { } level && Text(message, "text") is { } text => new Log(new ScriptLog(level, text)),
-            "end" when Text(message, "outcome") is { } outcome => new End(outcome, ErrorOf(message["error"])),
+            "end" when Text(message, "outcome") is { } outcome && ScriptEnd.Said.Contains(outcome) => new End(outcome, ErrorOf(message["error"])),
             _ => null
         };
     }

@@ -86,6 +86,7 @@ public static class ConfigModule
                 .AddSingleton<ScriptRunner>()
                 .AddSingleton(sp => new ScriptFetches(
                     ScriptFetches.HandlerOn(sp.GetRequiredService<PublicDialler>()), settings, sp.GetRequiredService<TimeProvider>()))
+                .AddSingleton<BackgroundErrors>()
                 .AddSingleton<BackgroundRuns>()
                 .AddHostedService<BackgroundPoller>();
         }

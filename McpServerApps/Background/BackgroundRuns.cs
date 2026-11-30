@@ -24,8 +24,8 @@ namespace McpServerApps.Background;
 // agent changes nothing for them (AgentAsks), and what the app remembers for them, kept once the run has ended as it should.
 // Any other call is refused.
 public sealed class BackgroundRuns(
-    NotificationDevices devices, BackgroundStates states, AppStandings standings, ScriptRunner runner, ScriptFetches fetches, AgentAsks asks, AgentCalls agent, AppNotifier notifier,
-    AppsSettings settings, ILogger<BackgroundRuns> logger)
+    NotificationDevices devices, BackgroundStates states, AppStandings standings, ScriptRunner runner,
+    ScriptFetches fetches, AgentAsks asks, AgentCalls agent, AppNotifier notifier, BackgroundErrors errors, AppsSettings settings, ILogger<BackgroundRuns> logger)
 {
     // One run, as every call it makes is answered.
     private sealed record Run(BuiltApp App, Account Person, ServedFiles Served, ViewerProof Proof, RunState State)
@@ -63,6 +63,10 @@ public sealed class BackgroundRuns(
         {
             // How, never what: the script's error and console hold what it read.
             logger.LogInformation("A background run of app {App} ended as {Outcome}", now.Id, end.Outcome);
+            if (!end.NeverRan)
+            {
+                await errors.RecordAsync(now, person, path, script, end, ct);
+            }
         }
 
         return !end.NeverRan;

@@ -33,7 +33,13 @@ public static class AppErrors
         // it would have said.
         public const string Notify = "notify";
 
-        public static readonly IReadOnlyList<string> All = [Error, Rejection, Read, Write, Ask, Notify];
+        // A background script's run that failed: this server's alone to say, so no page may (Reported).
+        public const string Background = "background";
+
+        // What a page may report.
+        public static readonly IReadOnlyList<string> Reported = [Error, Rejection, Read, Write, Ask, Notify];
+
+        public static readonly IReadOnlyList<string> All = [.. Reported, Background];
     }
 }
 
@@ -99,9 +105,9 @@ public sealed record AppErrorReport
     // What is wrong with the report itself; a read's or an ask's own are theirs.
     private IEnumerable<string> OwnProblems()
     {
-        if (!AppErrors.Kinds.All.Contains(Kind))
+        if (!AppErrors.Kinds.Reported.Contains(Kind))
         {
-            yield return $"kind is one of {string.Join(", ", AppErrors.Kinds.All)}.";
+            yield return $"kind is one of {string.Join(", ", AppErrors.Kinds.Reported)}.";
         }
 
         if (Message.Length is 0 or > MaxMessage)
@@ -154,6 +160,16 @@ public sealed record AppErrorAsk
 public sealed record AppErrorNotify
 {
     public required AppErrorEnvelope Envelope { get; init; }
+}
+
+// A failed run of the app's background script: how it ended (a script that threw, or what stopped it), and
+// the published commit it was of.
+public sealed record AppErrorBackground
+{
+    public required string Ended { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Commit { get; init; }
 }
 
 // A failed or refused read: which operation, on what virtual path, and the tools' envelope it was
@@ -278,7 +294,8 @@ public sealed record AppErrorEntry
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Stack { get; init; }
 
-    // A reduced report's stack: each place in the app's own files, `/path:line:column`, innermost first.
+    // A reduced report's stack: each place in the app's own files, `/path:line:column` as its origin serves
+    // it (a background script's by its path in the repository), innermost first.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<string>? Frames { get; init; }
 
@@ -308,6 +325,10 @@ public sealed record AppErrorEntry
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public AppErrorNotify? Notify { get; init; }
+
+    // A background script's run, which has no route nor user agent.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public AppErrorBackground? Background { get; init; }
 
     // Set on another member's report, saying what of it was kept and what to do instead.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

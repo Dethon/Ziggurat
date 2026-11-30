@@ -16,13 +16,15 @@ namespace Domain.Apps;
 // - a write's operation, each end's mount point when one of the origin's write patterns names that mount,
 //   and its envelope's code (and no error type: its message is the envelope's words);
 // - an ask's or a notification's envelope's code alone (and no error type: its message is the server's or the page's words).
+// - a background run's: how it ended, in this server's words, its error's standard type, and its stack's
+//   places that are in the script this server itself served (ScriptStack), with no words of the script's.
 // What remains is a numeric channel (which frames, their lines and columns, which kind, type and served
 // route), bounded by the frames and the per-session minute.
 public static partial class AppErrorReduction
 {
     public const string Note =
         "Another member's report: only what the server could check is kept (the error's type, its places in the app's "
-        + "own files, a served route, a read's or a write's operation, mount and code, an ask's or a notification's code), never the text their page wrote. Ask them "
+        + "own files, a served route, a read's or a write's operation, mount and code, an ask's or a notification's code, how a background run ended), never the text their page or its script wrote. Ask them "
         + "what they did, or run ./check.";
 
     public const int MaxFrames = 10;

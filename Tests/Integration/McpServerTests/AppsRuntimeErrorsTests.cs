@@ -96,6 +96,9 @@ public sealed class AppsRuntimeErrorsTests : IAsyncLifetime
     [InlineData("""{"kind":"error","message":"m","route":"/","rows":[["her lentils"]]}""")]
     [InlineData("""{"kind":"error","message":"m","route":"/","viewer":"user-him"}""")]
     [InlineData("""{"kind":"panic","message":"m","route":"/"}""")]
+    // A background script's is this server's alone to say.
+    [InlineData("""{"kind":"background","message":"m","route":"/"}""")]
+    [InlineData("""{"kind":"error","message":"m","route":"/","background":{"ended":"threw","commit":"x"}}""")]
     [InlineData("""{"kind":"error","route":"/"}""")]
     [InlineData("""{"kind":"error","message":"m","route":"/?glucose=180"}""")]
     [InlineData("""{"kind":"read","message":"m","route":"/"}""")]

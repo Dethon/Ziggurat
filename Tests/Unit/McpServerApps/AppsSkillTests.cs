@@ -220,6 +220,7 @@ public class AppsSkillTests
     {
         var path = $"/apps/<slug>/{AppsFileSystem.ErrorsOutput}";
         var words = JsonNames(typeof(AppErrorEntry))
+            .Concat(JsonNames(typeof(AppErrorBackground)))
             .Concat(AppErrors.Kinds.All)
             .Append(AppErrorEntry.Published)
             .Append(AppErrorEntry.Preview)

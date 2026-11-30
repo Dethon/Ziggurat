@@ -30,6 +30,7 @@ public abstract class AppsBackgroundDriver(AppsRunnerContainer container) : Apps
         await apps.notify({ title: 'Notes', body: rows.map((row) => row[0]).join(', ') });
         """;
 
+    protected AppsRunnerContainer Container { get; } = container;
     protected ArmedClock Clock { get; } = new();
     protected SugaryServer Sugary { get; private set; } = null!;
     protected TextFileServer Notes { get; private set; } = null!;
@@ -54,7 +55,7 @@ public abstract class AppsBackgroundDriver(AppsRunnerContainer container) : Apps
             WhitelistPatterns = ["domain__filesystem__*"]
         });
         Agent = await AppCallsAgent.StartAsync(households, new SharedServers { Sugary = Sugary.Endpoint }, clock: Clock);
-        Runner = await RecordingRunner.StartAsync(container.Address);
+        Runner = await RecordingRunner.StartAsync(Container.Address);
     }
 
     public async Task DisposeAsync()
