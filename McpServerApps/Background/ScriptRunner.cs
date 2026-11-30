@@ -1,5 +1,6 @@
 using System.Net.Sockets;
 using System.Net.WebSockets;
+using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -31,8 +32,6 @@ public sealed class ScriptRunner(AppsSettings settings, TimeProvider clock, ILog
     // several times its size on the way.
     private static readonly JsonSerializerOptions _plain = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
-    private static readonly JsonDocumentOptions _strict = new() { AllowDuplicateProperties = false };
-
     // `record`, where there is one, is kept as the run goes.
     public async Task<ScriptEnd> RunAsync(string script, ScriptCalls calls, CancellationToken ct, ScriptRecord? record = null)
     {
@@ -57,10 +56,10 @@ public sealed class ScriptRunner(AppsSettings settings, TimeProvider clock, ILog
         var answers = new List<Task>();
         try
         {
-            await SendAsync(socket, sending, new JsonObject
+            await SendAsync(socket, sending, Bytes(new JsonObject
             {
                 ["type"] = "run", ["script"] = script, ["deadlineMs"] = (int)settings.Background.Deadline.TotalMilliseconds
-            }, running.Token);
+            }), running.Token);
             while (await ReceiveAsync(socket, running.Token) is { } message)
             {
                 switch (message)
@@ -74,7 +73,7 @@ public sealed class ScriptRunner(AppsSettings settings, TimeProvider clock, ILog
                             ToolError.Codes.QuotaExceeded, $"A run makes at most {settings.Background.MaxCalls} calls.",
                             "Read more at once, such as one query in place of many reads."));
                         record?.Answered(name, past);
-                        await SendAsync(socket, sending, AnswerTo(id, past), running.Token);
+                        await SendAsync(socket, sending, Bytes(AnswerTo(id, past)), running.Token);
                         break;
                     case ScriptMessage.Log { Entry: var entry }:
                         record?.Said(entry);
@@ -107,9 +106,9 @@ public sealed class ScriptRunner(AppsSettings settings, TimeProvider clock, ILog
                 await answering.WaitAsync(running.Token);
                 try
                 {
-                    var answer = await AnswerOrRefuseAsync(call);
+                    var (answer, message) = await AnswerOrRefuseAsync(call);
                     record?.Answered(call.Name, answer);
-                    await SendAsync(socket, sending, AnswerTo(call.Id, answer), running.Token);
+                    await SendAsync(socket, sending, message, running.Token);
                 }
                 finally
                 {
@@ -122,19 +121,25 @@ public sealed class ScriptRunner(AppsSettings settings, TimeProvider clock, ILog
             }
         }
 
-        // However a call fails here, the script is answered: unanswered, it would wait out its time.
-        async Task<ScriptAnswer> AnswerOrRefuseAsync(ScriptMessage.Call call)
+        // However a call fails here, the script is answered, with what can be sent: unanswered, it would wait
+        // out its time.
+        async Task<(ScriptAnswer Answer, byte[] Message)> AnswerOrRefuseAsync(ScriptMessage.Call call)
         {
+            (ScriptAnswer, byte[]) with(ScriptAnswer answer) => (answer, Bytes(AnswerTo(call.Id, answer)));
             try
             {
-                return await calls(call.Name, call.Args, running.Token);
+                return with(call.Cut
+                    ? new ScriptAnswer.Refused(ToolError.Result(ToolError.Codes.InvalidArgument,
+                        "What was sent has half of a character, as a string cut through an emoji does.",
+                        "Cut text by its characters ([...text].slice), or mend it (text.toWellFormed())."))
+                    : await calls(call.Name, call.Args, running.Token));
             }
             catch (Exception ex) when (!running.IsCancellationRequested)
             {
                 // Its type alone: what failed may hold what the run read.
                 logger.LogError("A background script's call failed here: {Failure}", ex.GetType().Name);
-                return new ScriptAnswer.Refused(
-                    ToolError.Result(ToolError.Codes.InternalError, "The call failed on the server.", "Try it again at the next run."));
+                return with(new ScriptAnswer.Refused(
+                    ToolError.Result(ToolError.Codes.InternalError, "The call failed on the server.", "Try it again at the next run.")));
             }
         }
     }
@@ -155,13 +160,14 @@ public sealed class ScriptRunner(AppsSettings settings, TimeProvider clock, ILog
         return message;
     }
 
-    private static async Task SendAsync(ClientWebSocket socket, SemaphoreSlim sending, JsonObject message, CancellationToken ct)
+    private static byte[] Bytes(JsonObject message) => JsonSerializer.SerializeToUtf8Bytes(message, _plain);
+
+    private static async Task SendAsync(ClientWebSocket socket, SemaphoreSlim sending, byte[] message, CancellationToken ct)
     {
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(message, _plain);
         await sending.WaitAsync(ct);
         try
         {
-            await socket.SendAsync(bytes, WebSocketMessageType.Text, true, ct);
+            await socket.SendAsync(message, WebSocketMessageType.Text, true, ct);
         }
         finally
         {
@@ -191,7 +197,7 @@ public sealed class ScriptRunner(AppsSettings settings, TimeProvider clock, ILog
             body.Write(buffer, 0, received.Count);
         } while (!received.EndOfMessage);
 
-        return ScriptMessage.Read(JsonNode.Parse(body.ToArray(), documentOptions: _strict))
+        return ScriptMessage.Read(Encoding.UTF8.GetString(body.GetBuffer(), 0, (int)body.Length))
                ?? throw new IOException("the apps runner sent no message this server knows");
     }
 }
@@ -240,15 +246,21 @@ public sealed record ScriptEnd(string Outcome, ScriptError? Error)
 // A message of the launcher's, read by its exact shape, or null.
 internal abstract record ScriptMessage
 {
-    public sealed record Call(long Id, string Name, JsonNode? Args) : ScriptMessage;
+    // Cut: what it said had half of a character (HalfCharacters), and Args, with it replaced, are not what the
+    // script sent.
+    public sealed record Call(long Id, string Name, JsonNode? Args, bool Cut) : ScriptMessage;
 
     public sealed record Log(ScriptLog Entry) : ScriptMessage;
 
     public sealed record End(string Outcome, ScriptError? Error) : ScriptMessage;
 
-    public static ScriptMessage? Read(JsonNode? json)
+    private static readonly JsonDocumentOptions _strict = new() { AllowDuplicateProperties = false };
+
+    // Throws a JsonException for what is no JSON.
+    public static ScriptMessage? Read(string said)
     {
-        if (json is not JsonObject message)
+        var whole = HalfCharacters.Replaced(said);
+        if (JsonNode.Parse(whole, documentOptions: _strict) is not JsonObject message)
         {
             return null;
         }
@@ -256,7 +268,7 @@ internal abstract record ScriptMessage
         return Text(message, "type") switch
         {
             "call" when message["id"] is JsonValue id && id.TryGetValue<long>(out var number) && Text(message, "name") is { } name =>
-                new Call(number, name, message["args"]?.DeepClone()),
+                new Call(number, name, message["args"]?.DeepClone(), Cut: whole != said),
             "log" when Text(message, "level") is { } level && Text(message, "text") is { } text => new Log(new ScriptLog(level, text)),
             "end" when Text(message, "outcome") is { } outcome && ScriptEnd.Said.Contains(outcome) => new End(outcome, ErrorOf(message["error"])),
             _ => null

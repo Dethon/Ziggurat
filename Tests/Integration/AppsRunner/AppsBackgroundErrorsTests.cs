@@ -21,6 +21,9 @@ public class AppsBackgroundErrorsTests(AppsRunnerContainer container) : AppsBack
 
     [Theory]
     [InlineData("await Promise.reject(new TypeError('no such thing'));", "threw", "TypeError: no such thing")]
+    [InlineData("async function main() { await apps.state.get(); throw new TypeError('late'); } setTimeout(() => {}, 300); await null; main(); await new Promise((done) => setTimeout(done, 200));", "threw", "TypeError: late")]
+    [InlineData("setTimeout(() => { throw new TypeError('late'); }, 20);", "threw", "TypeError: late")]
+    [InlineData("console.log('half '+'\\ud83d'); throw new Error('half \\ud83d');", "threw", "Error: half \uFFFD")]
     [InlineData("const a = ;", "threw", "SyntaxError: Unexpected token ';'")]
     [InlineData("import x from 'y';", "threw", "SyntaxError: Cannot use import statement outside a module")]
     [InlineData("throw 'a string';", "threw", "string: a string")]

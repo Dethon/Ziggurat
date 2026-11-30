@@ -18,10 +18,11 @@ public sealed class ScriptState(Func<CancellationToken, Task<string?>> kept)
     // JSON, or null before any was kept.
     public async Task<string?> GetAsync(CancellationToken ct) => _set ?? await kept(ct);
 
-    // False, and what was there stays, for what is not one JSON value of at most that many bytes.
+    // False, and what was there stays, for what is not one JSON value of at most that many bytes,
+    // or could not be read back (HalfCharacters).
     public bool TrySet(string? json, int maxBytes)
     {
-        if (json is null || Encoding.UTF8.GetByteCount(json) > maxBytes)
+        if (json is null || Encoding.UTF8.GetByteCount(json) > maxBytes || HalfCharacters.In(json))
         {
             return false;
         }

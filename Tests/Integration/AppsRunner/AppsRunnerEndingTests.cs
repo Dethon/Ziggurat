@@ -36,6 +36,36 @@ public class AppsRunnerEndingTests(AppsRunnerContainer runner)
         (await ScriptRun.ToItsEndAsync(runner.Address, "console.log('next');")).Run.Logs.ShouldBe(["next"]);
     }
 
+    // A script's end is its process's: what it left running may still fail once its body has returned, and
+    // that is how it ended, never `done`.
+    [Theory]
+    [InlineData("async function main() { throw new RangeError('late'); } main();")]
+    [InlineData("setTimeout(() => { throw new RangeError('late'); }, 20);")]
+    [InlineData("setTimeout(() => Promise.reject(new RangeError('late')), 20);")]
+    [InlineData("setTimeout(() => {}, 20); queueMicrotask(() => { throw new RangeError('late'); });")]
+    [InlineData("Promise.reject(new RangeError('late')); await new Promise((done) => setTimeout(done, 200));")]
+    public async Task AScriptThatFailsOnceItsBodyHasReturned_ThrewIt(string script)
+    {
+        var (end, _) = await ScriptRun.ToItsEndAsync(runner.Address, script);
+
+        end["outcome"]!.GetValue<string>().ShouldBe("threw", end.ToJsonString());
+        end["error"]!["name"]!.GetValue<string>().ShouldBe("RangeError");
+        end["error"]!["message"]!.GetValue<string>().ShouldBe("late");
+    }
+
+    // Nor is a word of its own the end of it: a process that then failed did not end as it should. What it
+    // left running and what ends well is still done.
+    [Theory]
+    [InlineData("Deno.stdout.writeSync(new TextEncoder().encode('{\"type\":\"done\"}\\n')); Deno.exit(1);", "died")]
+    [InlineData("Deno.exitCode = 3;", "died")]
+    [InlineData("setTimeout(() => console.log('later'), 20);", "done")]
+    public async Task HowTheProcessEnded_HasTheLastWord(string script, string outcome)
+    {
+        var (end, _) = await ScriptRun.ToItsEndAsync(runner.Address, script);
+
+        end["outcome"]!.GetValue<string>().ShouldBe(outcome, end.ToJsonString());
+    }
+
     // Whoever asked for the run is gone, so nobody will answer it: a server that stopped, or gave up.
     [Fact]
     public async Task ALostConnection_EndsItsScript_AndFreesTheRunner()

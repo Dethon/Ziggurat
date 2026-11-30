@@ -230,6 +230,29 @@ public class AppsBackgroundAskTests(AppsRunnerContainer container) : AppsBackgro
         await Should.ThrowAsync<OperationCanceledException>(async () => await agent.Messages.FirstAsync(settled.Token));
     }
 
+    // A model may write half of a character too, which no answer can carry: the script is told so at once,
+    // rather than left to wait out its time, and its next call is answered.
+    [Fact]
+    public async Task AnAnswerThatCannotBeSent_IsRefusedAtOnce()
+    {
+        await using var server = await AskingAsync(
+            """
+            const schema = { name: 'worth', schema: { type: 'object', properties: { why: { type: 'string' } }, required: ['why'], additionalProperties: false } };
+            const said = await apps.ask('Worth telling?', { schema }).then(() => 'answered', (error) => `${error.name} ${error.errorCode}`);
+            await apps.notify({ title: 'Answer', body: said });
+            """);
+        var host = Share(server);
+        var agent = await server.AgentAsync();
+        await TurnOnAsync(server, host, server.SessionFor(AppsServer.Her, host), "her-phone");
+
+        var passing = PassAsync(Interval);
+        await ReplyAsync(agent, await NextTurnAsync(agent), """{"why":"cut \ud83d"}""");
+        await passing;
+
+        Told().ShouldHaveSingleItem().Body.ShouldStartWith("AskError ");
+        Runner.Runs.ShouldBe(1);
+    }
+
     [Fact]
     public async Task WithNobodyListening_OrNoInstructions_AnAskIsRefused_AndTheRunGoesOn()
     {

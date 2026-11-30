@@ -64,17 +64,33 @@ for (const level of ["debug", "log", "info", "warn", "error"]) {
     });
 }
 
-try {
-  const AsyncFunction = (async () => {}).constructor;
-  await new AsyncFunction("call", script)(call);
-  say({ type: "done" });
-} catch (error) {
-  say({
+// How the script ended is said once: what it threw, first of all, even once its body has returned, and
+// otherwise as this process runs out of anything left to do.
+let returned = false;
+let told = false;
+const tellOnce = (message) => {
+  if (!told) {
+    told = true;
+    say(message);
+  }
+};
+const threw = (error) =>
+  tellOnce({
     type: "threw",
     error: error instanceof Error
       ? { name: String(error.name), message: String(error.message), stack: String(error.stack) }
       : { name: typeof error, message: String(error) },
   });
+globalThis.addEventListener("error", (event) => threw(event.error));
+globalThis.addEventListener("unhandledrejection", (event) => threw(event.reason));
+globalThis.addEventListener("unload", () => returned && tellOnce({ type: "done" }));
+
+try {
+  const AsyncFunction = (async () => {}).constructor;
+  await new AsyncFunction("call", script)(call);
+  returned = true;
+} catch (error) {
+  threw(error);
 }
 
 // Standard input would hold the process open; anything else the script left running still does.

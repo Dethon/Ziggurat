@@ -98,7 +98,7 @@ public sealed class BackgroundCalls(ScriptFetches fetches, AgentAsks asks, Agent
         && run.State.TrySet(json, settings.Background.MaxStateBytes)
             ? new ScriptAnswer.Value(null)
             : new ScriptAnswer.Refused(ToolError.Result(ToolError.Codes.InvalidArgument,
-                $"What is remembered is one JSON value of at most {settings.Background.MaxStateBytes} bytes, nested at most 32 deep.",
+                $"What is remembered is one JSON value of at most {settings.Background.MaxStateBytes} bytes, nested at most 32 deep, with no half of a character (a string cut through an emoji).",
                 "Keep only what the next run compares with. What was kept before is as it was."));
 
     private async Task<ScriptAnswer> ReadAsync(ScriptCaller run, string operation, JsonNode? args, CancellationToken ct)

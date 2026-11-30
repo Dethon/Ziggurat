@@ -119,7 +119,7 @@ async function lastOf(stream) {
   return kept;
 }
 
-// How a process that never said how its script ended came to its end.
+// How a process that never said how its script ended, or said it ended well and then failed, came to its end.
 const diedOf = (status, errors) =>
   status.signal === "SIGKILL" || /heap limit|out of memory/i.test(errors) ? "memory" : "died";
 
@@ -248,7 +248,8 @@ async function run(socket, { script, deadlineMs }) {
   if (ended !== null) {
     return { type: "end", outcome: ended };
   }
-  return result === null
+  // A process that failed did not end well, whatever was said in it.
+  return result === null || (result.type === "done" && !status.success)
     ? { type: "end", outcome: diedOf(status, await errors) }
     : { type: "end", outcome: result.type, error: result.error };
 }
