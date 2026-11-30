@@ -166,10 +166,10 @@ public sealed class CreateConversationTool
         // (buffered replay + live subscription) without any client changes. Only those that may see
         // the topic are woken, since a private one's activity is its owner's business.
         var spaceSlug = session.SpaceSlug ?? "default";
-        var topic = await services.GetRequiredService<IThreadStateStore>()
-            .GetTopicByChatIdAndThreadIdAsync(session.AgentId, session.ChatId, session.ThreadId);
-        await services.GetRequiredService<IHubNotificationSender>().SendToTopicAsync(
-            topic, spaceSlug, "OnStreamStarted", new StreamStartedNotification(topicId, spaceSlug));
+        var store = services.GetRequiredService<IThreadStateStore>();
+        var topic = await store.GetTopicByChatIdAndThreadIdAsync(session.AgentId, session.ChatId, session.ThreadId);
+        await services.GetRequiredService<IHubNotificationSender>()
+            .TellTurnStartedAsync(store, topic, topicId, spaceSlug);
 
         return conversationId;
     }

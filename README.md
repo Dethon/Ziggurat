@@ -460,8 +460,7 @@ into the kit. Home Assistant's first run is described in
 | `volumes/agent-keys`                    | The agent's signing key; losing it means schedules and watches need `Agent.dll redelegate`  |
 | Kit volumes                             | Vault, media, sandbox home, Home Assistant, voice profiles, the browser's identity, the print spool |
 
-Topics are archived and then purged on the horizons set in `Domain/retention.json`; a person can also
-archive one sooner from its row, and the next message in it brings it back.
+Topics are archived and then purged on the horizons set in `Domain/retention.json`.
 
 ## Testing
 

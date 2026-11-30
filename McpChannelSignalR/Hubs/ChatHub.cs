@@ -563,9 +563,8 @@ public sealed class ChatHub(
         // streaming already and ignores it. Told as an agent-initiated turn's start is, to those who may
         // see the topic, once the turn has started, since a stop may have taken it back. A message
         // enqueued behind a running reply needs no telling: whoever follows the stream receives it on it.
-        await hubSender.SendToTopicAsync(
-            await threadStore.TopicOfAsync(session), sender.SpaceSlug, "OnStreamStarted",
-            new StreamStartedNotification(topicId, sender.SpaceSlug));
+        await hubSender.TellTurnStartedAsync(
+            threadStore, await threadStore.TopicOfAsync(session), topicId, sender.SpaceSlug);
 
         await foreach (var chunk in FollowAsync(topicId, carried, subscription, linkedToken, cancellationToken))
         {

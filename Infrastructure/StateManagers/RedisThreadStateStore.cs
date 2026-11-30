@@ -975,7 +975,9 @@ public sealed class RedisThreadStateStore(
     }
 
     // Beside the space's ordering and scored the same: the topics archived by hand. Each topic is in one
-    // of the two.
+    // of the two. Not a score moved below the cutoff, which a rename would put back, the purge trim take
+    // early and a changed horizon undo; nor a mark read past in the one ordering, where a page of the
+    // archive would cost every recent topic of the space.
     public static string ArchivedByHandKey(string household, string agentId, string spaceSlug)
     {
         return $"topics-archived@{household}:{agentId}:{spaceSlug}";

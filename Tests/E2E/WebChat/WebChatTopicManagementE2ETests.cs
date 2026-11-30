@@ -1,4 +1,5 @@
 using Microsoft.Playwright;
+using Shouldly;
 using Tests.E2E.Fixtures;
 
 namespace Tests.E2E.WebChat;
@@ -244,29 +245,32 @@ public class WebChatTopicManagementE2ETests(WebChatE2EFixture fixture)
     }
 
     // Archived from its row, a conversation leaves the list and stays open; the archive lists it and
-    // gives it back, and writing in it gives it back too.
+    // gives it back. Written in, it is back in every list as its turn starts: the person's other device,
+    // which let its row go, shows it again with the reply.
     [SkippableFact]
     public async Task ArchiveTopic_MovesItToTheArchive_UntilItIsMovedBackOrWrittenIn()
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
 
-        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
+        var tag = Guid.NewGuid().ToString("N")[..4];
+        var (_, session) = await fixture.PersonAsync($"Archiver {tag}", "member");
+        var page = await fixture.CreatePageSignedInAsync(session);
         await WebChatE2ETests.GotoWebChatAsync(page, fixture.WebChatUrl);
         await WebChatE2ETests.SelectAgentAsync(page);
-
-        var tag = Guid.NewGuid().ToString("N")[..4];
-        var chatInput = page.Locator("textarea.chat-input");
-        await chatInput.FillAsync($"Archive {tag} for E2E — answer in one short sentence.");
-        await chatInput.PressAsync("Enter");
-        await page.Locator(".chat-message.assistant .message-content").First
-            .WaitForAsync(new LocatorWaitForOptions { Timeout = 60_000 });
-        await WebChatE2ETests.WaitForRowsToStopMovingAsync(page, tag);
-
-        var row = page.Locator(".topic-item", new PageLocatorOptions { HasText = $"Archive {tag}" });
+        var row = await StartAndSettleAsync(page, tag);
         var said = page.Locator(".message-content", new PageLocatorOptions { HasText = $"Archive {tag} for E2E" }).First;
         var toggle = page.GetByLabel("Show archived conversations");
-        var hidden = new LocatorAssertionsToBeHiddenOptions { Timeout = 10_000 };
-        var visible = new LocatorAssertionsToBeVisibleOptions { Timeout = 30_000 };
+
+        await using var elsewhere = await page.Context.Browser!.NewContextAsync(new BrowserNewContextOptions
+        {
+            IgnoreHTTPSErrors = true,
+            StorageState = await page.Context.StorageStateAsync()
+        });
+        var other = await elsewhere.NewPageAsync();
+        await WebChatE2ETests.GotoWebChatAsync(other, fixture.WebChatUrl);
+        await WebChatE2ETests.SelectAgentAsync(other);
+        var otherRow = other.Locator(".topic-item", new PageLocatorOptions { HasText = $"Archive {tag}" });
+        await Assertions.Expect(otherRow).ToBeVisibleAsync(_shown);
 
         async Task ChooseAsync(string action)
         {
@@ -275,27 +279,87 @@ public class WebChatTopicManagementE2ETests(WebChatE2EFixture fixture)
             await WebChatE2ETests.ClickThroughApprovalsAsync(page, row.GetByLabel(action));
         }
 
-        // Waited for, as archiving is refused while a reply is written.
-        await Assertions.Expect(row.Locator(".topic-streaming-indicator")).ToBeHiddenAsync(
-            new LocatorAssertionsToBeHiddenOptions { Timeout = 30_000 });
         await ChooseAsync("Archive conversation");
-
-        await Assertions.Expect(row).ToBeHiddenAsync(hidden);
-        await Assertions.Expect(said).ToBeVisibleAsync(visible);
+        await Assertions.Expect(row).ToBeHiddenAsync(_gone);
+        await Assertions.Expect(otherRow).ToBeHiddenAsync(_gone);
+        await Assertions.Expect(said).ToBeVisibleAsync(_shown);
 
         await WebChatE2ETests.ClickThroughApprovalsAsync(page, toggle);
-        await Assertions.Expect(row).ToBeVisibleAsync(visible);
+        await Assertions.Expect(row).ToBeVisibleAsync(_shown);
         await ChooseAsync("Move back to conversations");
-        await Assertions.Expect(row).ToBeHiddenAsync(hidden);
+        await Assertions.Expect(row).ToBeHiddenAsync(_gone);
+        await Assertions.Expect(otherRow).ToBeVisibleAsync(_shown);
 
         await WebChatE2ETests.ClickThroughApprovalsAsync(page, toggle);
-        await Assertions.Expect(row).ToBeVisibleAsync(visible);
+        await Assertions.Expect(row).ToBeVisibleAsync(_shown);
         await ChooseAsync("Archive conversation");
-        await Assertions.Expect(row).ToBeHiddenAsync(hidden);
+        await Assertions.Expect(row).ToBeHiddenAsync(_gone);
+        await Assertions.Expect(otherRow).ToBeHiddenAsync(_gone);
 
+        var chatInput = page.Locator("textarea.chat-input");
         await chatInput.FillAsync($"One more thing {tag} — answer in one short sentence.");
         await chatInput.PressAsync("Enter");
 
-        await Assertions.Expect(row).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 60_000 });
+        await Assertions.Expect(row).ToBeVisibleAsync(_shown);
+        await Assertions.Expect(otherRow).ToBeVisibleAsync(_shown);
+        await WebChatE2ETests.ClickThroughApprovalsAsync(other, otherRow);
+        await Assertions.Expect(other.Locator(".chat-message.user", new PageLocatorOptions { HasText = $"One more thing {tag}" }))
+            .ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = 60_000 });
+    }
+
+    // On a phone the row's actions are tapped inside the sheet: neither tap opens the conversation
+    // under it, which would drop the sheet, and the three buttons leave the name its room.
+    [SkippableFact]
+    public async Task ArchiveTopic_OnAPhone_IsTwoTapsInTheOpenSheet()
+    {
+        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
+
+        var tag = Guid.NewGuid().ToString("N")[..4];
+        var (_, session) = await fixture.PersonAsync($"Phone archiver {tag}", "member");
+        var page = await fixture.CreatePageSignedInAsync(session, isMobile: true);
+        await WebChatE2ETests.GotoWebChatAsync(page, fixture.WebChatUrl);
+        await WebChatE2ETests.SelectAgentAsync(page);
+        var row = await StartAndSettleAsync(page, tag);
+
+        await page.Locator(".hearth-handle").TapAsync();
+        await page.Locator(".hearth-handle").TapAsync();
+        var sheet = page.Locator(".hearth.detent-full");
+        await Assertions.Expect(sheet).ToBeVisibleAsync(_shown);
+        await Assertions.Expect(row).ToBeVisibleAsync(_shown);
+
+        await row.GetByLabel("Archive or delete conversation").TapAsync();
+        var archive = row.GetByLabel("Archive conversation");
+        await Assertions.Expect(archive).ToBeVisibleAsync(_shown);
+        var name = (await row.Locator(".topic-name").BoundingBoxAsync()).ShouldNotBeNull();
+        name.Width.ShouldBeGreaterThan(120);
+        var cancel = (await row.GetByLabel("Cancel").BoundingBoxAsync()).ShouldNotBeNull();
+        (cancel.X + cancel.Width).ShouldBeLessThanOrEqualTo(page.ViewportSize!.Width);
+
+        await archive.TapAsync();
+
+        await Assertions.Expect(row).ToBeHiddenAsync(_gone);
+        await Assertions.Expect(sheet).ToBeVisibleAsync(_shown);
+    }
+
+    private static readonly LocatorAssertionsToBeHiddenOptions _gone = new() { Timeout = 30_000 };
+    private static readonly LocatorAssertionsToBeVisibleOptions _shown = new() { Timeout = 30_000 };
+
+    // Settled on the row's own preview of the reply, which the store writes as it keeps the turn: an
+    // archive asked for between the reply's end and that write would be undone by it.
+    private static async Task<ILocator> StartAndSettleAsync(IPage page, string tag)
+    {
+        var chatInput = page.Locator("textarea.chat-input");
+        await chatInput.FillAsync($"Archive {tag} for E2E — answer in one short sentence.");
+        await chatInput.PressAsync("Enter");
+        await page.Locator(".chat-message.assistant .message-content").First
+            .WaitForAsync(new LocatorWaitForOptions { Timeout = 60_000 });
+        await WebChatE2ETests.WaitForRowsToStopMovingAsync(page, tag);
+
+        var row = page.Locator(".topic-item", new PageLocatorOptions { HasText = $"Archive {tag}" });
+        await Assertions.Expect(row.Locator(".topic-preview")).Not.ToBeEmptyAsync(
+            new LocatorAssertionsToBeEmptyOptions { Timeout = 30_000 });
+        await Assertions.Expect(row.Locator(".topic-streaming-indicator")).ToHaveCountAsync(
+            0, new LocatorAssertionsToHaveCountOptions { Timeout = 30_000 });
+        return row;
     }
 }

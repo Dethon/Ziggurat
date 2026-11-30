@@ -129,7 +129,7 @@
                                             <Icon Glyph="Icons.Unarchive" Size="16" />
                                         </button>
                                     }
-                                    else if (!_showingArchived || _search.Length > 0)
+                                    else if (!_showingArchived || !string.IsNullOrWhiteSpace(_search))
                                     {
                                         <button class="topic-action-btn" @onclick="() => Archive(topic, true)"
                                                 aria-label="Archive conversation" title="Archive conversation">
