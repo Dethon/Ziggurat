@@ -272,27 +272,27 @@ public class WebChatTopicManagementE2ETests(WebChatE2EFixture fixture)
         var otherRow = other.Locator(".topic-item", new PageLocatorOptions { HasText = $"Archive {tag}" });
         await Assertions.Expect(otherRow).ToBeVisibleAsync(_shown);
 
-        async Task ChooseAsync(string action)
+        async Task chooseAsync(string action)
         {
             await row.HoverAsync();
             await WebChatE2ETests.ClickThroughApprovalsAsync(page, row.GetByLabel("Archive or delete conversation"));
             await WebChatE2ETests.ClickThroughApprovalsAsync(page, row.GetByLabel(action));
         }
 
-        await ChooseAsync("Archive conversation");
+        await chooseAsync("Archive conversation");
         await Assertions.Expect(row).ToBeHiddenAsync(_gone);
         await Assertions.Expect(otherRow).ToBeHiddenAsync(_gone);
         await Assertions.Expect(said).ToBeVisibleAsync(_shown);
 
         await WebChatE2ETests.ClickThroughApprovalsAsync(page, toggle);
         await Assertions.Expect(row).ToBeVisibleAsync(_shown);
-        await ChooseAsync("Move back to conversations");
+        await chooseAsync("Move back to conversations");
         await Assertions.Expect(row).ToBeHiddenAsync(_gone);
         await Assertions.Expect(otherRow).ToBeVisibleAsync(_shown);
 
         await WebChatE2ETests.ClickThroughApprovalsAsync(page, toggle);
         await Assertions.Expect(row).ToBeVisibleAsync(_shown);
-        await ChooseAsync("Archive conversation");
+        await chooseAsync("Archive conversation");
         await Assertions.Expect(row).ToBeHiddenAsync(_gone);
         await Assertions.Expect(otherRow).ToBeHiddenAsync(_gone);
 
