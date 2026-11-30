@@ -166,8 +166,7 @@ public class SeveralFileSystemsPerServerTests
         await using var server = await StartAsync();
         var registry = new VirtualFileSystemRegistry();
 
-        await McpFileSystemDiscovery.DiscoverAndMountAsync(
-            [server.Client], new HashSet<McpClient>(), registry, NullLogger.Instance, CancellationToken.None);
+        await Discovery.MountAsync(registry, server.Client);
 
         var mounts = registry.GetMounts().ToDictionary(m => m.Name);
         mounts["alpha"].Capabilities.ShouldBe([VfsFileReadTool.Name, VfsFileInfoTool.Name]);

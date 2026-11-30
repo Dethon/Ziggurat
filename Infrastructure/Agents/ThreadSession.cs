@@ -141,7 +141,7 @@ internal sealed class ThreadSessionBuilder(
             ?? Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance;
         var fsRegistry = new VirtualFileSystemRegistry();
         var shadowed = await McpFileSystemDiscovery.DiscoverAndMountAsync(
-            clientManager.Clients, clientManager.DynamicClients, fsRegistry, fsLogger, ct, localZone);
+            clientManager.DialledServers, fsRegistry, fsLogger, ct, localZone);
 
         if (fsRegistry.GetMounts().Count > 0)
         {

@@ -324,8 +324,7 @@ public class SandboxAppBuildE2ETests(SandboxE2EFixture fixture) : IAsyncLifetime
     private async Task<VfsCall> MintAsync(CancellationToken ct)
     {
         var registry = new VirtualFileSystemRegistry();
-        (await McpFileSystemDiscovery.DiscoverAndMountAsync(
-            [_appsClient!], new HashSet<McpClient>(), registry, NullLogger.Instance, ct)).ShouldBeEmpty();
+        (await Discovery.MountAsync(registry, _appsClient!)).ShouldBeEmpty();
         var call = fixture.Bridge.Mint(registry, BridgeFixtures.Everything, null,
             AppsServer.TurnOf(AppsServer.Her));
         call.ServedNames.ShouldBe(["apps"]);

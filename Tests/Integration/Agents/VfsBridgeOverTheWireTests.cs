@@ -96,9 +96,7 @@ public class VfsBridgeOverTheWireTests
                 .AddFileSystemResource<GlucoseWatches>();
         });
         var registry = new VirtualFileSystemRegistry();
-        var shadowed = await McpFileSystemDiscovery.DiscoverAndMountAsync(
-            [server.Client], new HashSet<ModelContextProtocol.Client.McpClient>(), registry,
-            Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance, CancellationToken.None);
+        var shadowed = await Discovery.MountAsync(registry, server.Client);
         var caller = new global::Domain.DTOs.Channel.ConversationContext(
             "jonas", "conv-1", "fran", new global::Domain.DTOs.Channel.ReplyTarget("telegram", "conv-1"));
         var call = new VfsBridge(new FakeTimeProvider(), new VfsBridgeSettings()).Mint(registry, BridgeFixtures.Everything, null, caller);

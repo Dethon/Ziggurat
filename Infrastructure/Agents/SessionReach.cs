@@ -93,7 +93,8 @@ internal sealed class SessionReach(
 
         // Asked about by name later, when the model tries a path on a machine that is not here.
         OutpostEndpoints.DeclareUnreachable(
-            session.FileSystemRegistry, reach.Composed.Outposts, session.ClientManager.DialledServers);
+            session.FileSystemRegistry, reach.Composed.Outposts,
+            [.. session.ClientManager.DialledServers.Select(s => s.Server)]);
         return session;
     }
 

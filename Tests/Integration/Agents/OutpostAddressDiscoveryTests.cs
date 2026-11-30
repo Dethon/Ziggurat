@@ -1,11 +1,8 @@
 using Domain.Security;
 using Infrastructure.Agents;
-using Infrastructure.Agents.Mcp;
 using Infrastructure.Utils;
 using Mcp.Hosting;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging.Abstractions;
-using ModelContextProtocol.Client;
 using Shouldly;
 using Tests.Integration.McpServers;
 using Tests.Unit.Domain.Tools.FileSystem.Bridge;
@@ -40,8 +37,7 @@ public class OutpostAddressDiscoveryTests
         await using var server = await ServerPublishing("laptop");
         var registry = new VirtualFileSystemRegistry();
 
-        var refused = await McpFileSystemDiscovery.DiscoverAndMountAsync(
-            [server.Client], new HashSet<McpClient> { server.Client }, registry, NullLogger.Instance, CancellationToken.None);
+        var refused = await Discovery.MountMachineAsync(registry, server.Client);
 
         registry.GetMounts().ShouldBeEmpty();
         refused.ShouldBe(["laptop"]);
@@ -53,8 +49,7 @@ public class OutpostAddressDiscoveryTests
         await using var server = await ServerPublishing("laptop");
         var registry = new VirtualFileSystemRegistry();
 
-        var refused = await McpFileSystemDiscovery.DiscoverAndMountAsync(
-            [server.Client], new HashSet<McpClient>(), registry, NullLogger.Instance, CancellationToken.None);
+        var refused = await Discovery.MountAsync(registry, server.Client);
 
         registry.GetMounts().Select(m => m.MountPoint).ShouldBe(["/laptop"]);
         refused.ShouldBeEmpty();

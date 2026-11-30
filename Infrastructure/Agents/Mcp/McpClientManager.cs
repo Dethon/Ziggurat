@@ -13,9 +13,11 @@ namespace Infrastructure.Agents.Mcp;
 
 internal sealed class McpClientManager : IAsyncDisposable
 {
-    // A dial that produced a client: the server it reached, and what says that server went offline
-    // (McpServerEndpoint.Offline).
-    private sealed record Dialled(McpClient Client, ServerAddress Server, CancellationToken Offline, Func<bool>? Reconnected);
+    // A dial that produced a client, and the endpoint it was made for.
+    private sealed record Dialled(McpClient Client, McpServerEndpoint Endpoint)
+    {
+        public ServerAddress Server { get; } = ServerOf(Endpoint);
+    }
 
     // A tool server is dialled on the way into a session, so a server that is down is paid for by
     // the turn waiting behind it. The SDK's default is a minute; the retry below cannot shorten
@@ -25,17 +27,13 @@ internal sealed class McpClientManager : IAsyncDisposable
     // connection's own dial.
     private static readonly TimeSpan _initializationTimeout = TimeSpan.FromSeconds(10);
 
-    public IReadOnlyList<McpClient> Clients { get; }
+    // The servers whose dial produced a client, in the order their endpoints were given. An outpost
+    // whose dial was dropped is named absent by these, never by its mount name, which a configured
+    // mount can coincidentally hold — the server its tunnel was admitted as is the one thing that is
+    // the machine's own.
+    public IReadOnlyList<DialledServer> DialledServers { get; }
 
-    // The clients whose endpoint is a machine's (an outpost's tunnel). Discovery reads this: what such
-    // a server says about itself is its own word, and which endpoints are machines is the agent's own
-    // knowledge.
-    public IReadOnlySet<McpClient> DynamicClients { get; }
-
-    // The servers whose dial produced a client. An outpost whose dial was dropped is named absent by
-    // these, never by its mount name, which a configured mount can coincidentally hold — the server
-    // its tunnel was admitted as is the one thing that is the machine's own.
-    public IReadOnlyList<ServerAddress> DialledServers { get; }
+    public IReadOnlyList<McpClient> Clients => [.. DialledServers.Select(s => s.Client)];
 
     public IReadOnlyList<AITool> Tools { get; }
     public IReadOnlyList<PromptSection> Prompts { get; }
@@ -47,15 +45,11 @@ internal sealed class McpClientManager : IAsyncDisposable
     private bool _isDisposed;
 
     private McpClientManager(
-        IReadOnlyList<McpClient> clients,
-        IReadOnlySet<McpClient> dynamicClients,
-        IReadOnlyList<ServerAddress> dialledServers,
+        IReadOnlyList<DialledServer> dialledServers,
         IReadOnlyList<AITool> tools,
         IReadOnlyList<PromptSection> prompts,
         IReadOnlyList<PromptSkill> skills)
     {
-        Clients = clients;
-        DynamicClients = dynamicClients;
         DialledServers = dialledServers;
         Tools = tools;
         Prompts = prompts;
@@ -76,23 +70,13 @@ internal sealed class McpClientManager : IAsyncDisposable
     {
         var clientsWithEndpoints = await CreateClientsWithRetry(
             name, description, endpoints, handlers, callTokens, logger, ct);
-        var toolsTask = LoadTools(clientsWithEndpoints, readImageStore, ct);
+        var serversTask = ListTools(clientsWithEndpoints, ct);
         var promptsTask = LoadPrompts(clientsWithEndpoints, userId, promptCache, ct);
         var skillsTask = LoadSkills(clientsWithEndpoints, promptCache, logger, ct);
-        await Task.WhenAll(toolsTask, promptsTask, skillsTask);
-        var clients = clientsWithEndpoints.Select(c => c.Client).ToArray();
-        var dialled = clientsWithEndpoints.Select(c => c.Server).ToArray();
-        var dynamicServers = endpoints
-            .Where(e => e.Origin is McpEndpointOrigin.Dynamic)
-            .Select(e => e.Server)
-            .OfType<ServerAddress>()
-            .ToHashSet();
-        var dynamicClients = clientsWithEndpoints
-            .Where(c => dynamicServers.Contains(c.Server))
-            .Select(c => c.Client)
-            .ToHashSet();
+        await Task.WhenAll(serversTask, promptsTask, skillsTask);
+        var servers = await serversTask;
         return new McpClientManager(
-            clients, dynamicClients, dialled, await toolsTask, await promptsTask, await skillsTask);
+            servers, Qualified(servers, readImageStore), await promptsTask, await skillsTask);
     }
 
     public async ValueTask DisposeAsync()
@@ -103,9 +87,9 @@ internal sealed class McpClientManager : IAsyncDisposable
         }
 
         _isDisposed = true;
-        foreach (var client in Clients)
+        foreach (var server in DialledServers)
         {
-            await client.DisposeAsync();
+            await server.Client.DisposeAsync();
         }
     }
 
@@ -150,7 +134,7 @@ internal sealed class McpClientManager : IAsyncDisposable
                 },
                 cancellationToken: ct);
 
-            Dialled dialled(McpClient client) => new(client, ServerOf(endpoint), endpoint.Offline, endpoint.Reconnected);
+            Dialled dialled(McpClient client) => new(client, endpoint);
 
             // A household server's tunnel is dialled once: an opening that failed its handshake is a
             // generation that is going, and waiting out the retry would not bring it back. Gone by the
@@ -213,23 +197,22 @@ internal sealed class McpClientManager : IAsyncDisposable
     internal static IClientTransport Signed(IClientTransport transport, ServerAddress server, CallTokens? callTokens) =>
         callTokens is null ? transport : new SigningClientTransport(transport, callTokens, TokenAudiences.CallTo(server));
 
-    private static async Task<AITool[]> LoadTools(
-        IEnumerable<Dialled> clients,
-        IReadImageStore? readImageStore,
-        CancellationToken ct)
-    {
-        var tasks = clients.Select(async c =>
-        {
-            var tools = await c.Client.ListToolsAsync(cancellationToken: ct);
-            return tools.Select(t => new QualifiedMcpTool(c.Server.Qualifier, t, readImageStore, c.Offline, c.Reconnected));
-        });
+    private static Task<DialledServer[]> ListTools(IEnumerable<Dialled> clients, CancellationToken ct) =>
+        Task.WhenAll(clients.Select(async c => new DialledServer(
+            c.Client,
+            c.Server,
+            [.. await c.Client.ListToolsAsync(cancellationToken: ct)],
+            c.Endpoint.Origin is McpEndpointOrigin.Dynamic,
+            c.Endpoint.Offline,
+            c.Endpoint.Reconnected)));
 
-        var results = await Task.WhenAll(tasks);
-        return results
-            .SelectMany(t => t)
+    private static AITool[] Qualified(IEnumerable<DialledServer> servers, IReadImageStore? readImageStore) =>
+    [
+        .. servers
+            .SelectMany(s => s.Tools.Select(t =>
+                new QualifiedMcpTool(s.Server.Qualifier, t, readImageStore, s.Offline, s.Reconnected)))
             .Select(t => t.WithProgress(new Progress<ProgressNotificationValue>()))
-            .ToArray<AITool>();
-    }
+    ];
 
     // A household's server reached through its tunnel is sent over the tunnel's own client, which
     // presents the tunnel's credential; everything else is dialled at its URL.

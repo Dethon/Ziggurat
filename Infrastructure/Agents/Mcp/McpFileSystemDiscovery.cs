@@ -15,18 +15,17 @@ internal static class McpFileSystemDiscovery
     // Answers the mount names it refused, because a shadowed mount is the one way a filesystem can
     // be perfectly valid and simply not there.
     public static async Task<IReadOnlyList<string>> DiscoverAndMountAsync(
-        IReadOnlyList<McpClient> clients,
-        IReadOnlySet<McpClient> dynamicClients,
+        IReadOnlyList<DialledServer> servers,
         VirtualFileSystemRegistry registry,
         ILogger logger,
         CancellationToken ct,
         TimeZoneInfo? localZone = null)
     {
-        var perClient = await Task.WhenAll(clients
-            .Where(c => c.ServerCapabilities.Resources is not null)
-            .Select(async client => (
-                Mounts: await GatherMountsAsync(client, logger, localZone, ct),
-                Registered: dynamicClients.Contains(client))));
+        var perServer = await Task.WhenAll(servers
+            .Where(s => s.Client.ServerCapabilities.Resources is not null)
+            .Select(async server => (
+                Mounts: await GatherMountsAsync(server, logger, localZone, ct),
+                server.IsMachine)));
 
         // In the order the endpoints were dialled. A mount point already taken is a collision the
         // newcomer loses: it is shadowed, the existing mount is untouched, and the fact is logged,
@@ -34,15 +33,15 @@ internal static class McpFileSystemDiscovery
         // never appeared. Outposts publish machine addresses, so the newcomer that loses is a
         // machine whose name another machine already has.
         var shadowed = new List<string>();
-        foreach (var (mount, backend, registered) in perClient
-                     .SelectMany(c => c.Mounts.Select(m => (m.Mount, m.Backend, c.Registered))))
+        foreach (var (mount, backend, isMachine) in perServer
+                     .SelectMany(s => s.Mounts.Select(m => (m.Mount, m.Backend, s.IsMachine))))
         {
             // What keeps a machine apart from the deployment's mounts — never served into a sandbox
             // command, listed as a machine — reads its address, and the address is the machine's
             // own word. Which endpoints are machines is this hub's own knowledge (an outpost's
             // tunnel): a mount from one that is not at a machine address would pass for a
             // deployment mount, so it is not mounted, and is answered with the shadowed.
-            if (registered && !OutpostMountPoint.Addresses(mount.MountPoint))
+            if (isMachine && !OutpostMountPoint.Addresses(mount.MountPoint))
             {
                 shadowed.Add(mount.Name);
                 logger.LogWarning(
@@ -78,8 +77,9 @@ internal static class McpFileSystemDiscovery
     }
 
     private static async Task<IReadOnlyList<(FileSystemMount Mount, McpFileSystemBackend Backend)>> GatherMountsAsync(
-        McpClient client, ILogger logger, TimeZoneInfo? localZone, CancellationToken ct)
+        DialledServer server, ILogger logger, TimeZoneInfo? localZone, CancellationToken ct)
     {
+        var client = server.Client;
         var resources = await client.ListResourcesAsync(cancellationToken: ct);
         var filesystemResources = resources
             .Where(r => r.Uri.StartsWith(ResourcePrefix, StringComparison.OrdinalIgnoreCase))
@@ -95,8 +95,7 @@ internal static class McpFileSystemDiscovery
         // that says nothing gets the whole list. The backends get the whole set, not just the
         // model-facing part of it: the move-out check is advertised like any other operation, and
         // the proxy asks it only of a mount that has it.
-        var advertisedTools = await client.ListToolsAsync(cancellationToken: ct);
-        var advertised = AdvertisedOperations(advertisedTools.Select(t => t.Name));
+        var advertised = AdvertisedOperations(server.Tools.Select(t => t.Name));
 
         var mounts = await Task.WhenAll(filesystemResources.Select(async resource =>
         {
