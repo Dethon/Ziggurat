@@ -46,10 +46,29 @@ over one WebSocket, and nothing more** (it knows nothing of MCP, pages or upgrad
   reset before admission.
 - **A close from either end ends a stream in both directions**; a reset or the tunnel's end makes the
   next read throw `IOException`.
-- **What arrives waits until it is read**, up to 64 frames per stream, then the reader stops for the
-  whole tunnel: a stream nobody reads holds up its own tunnel and no other.
+- **Two protocols, agreed before there is a stream.** The server offers the newest it speaks
+  (`X-Ziggurat-Tunnel-Protocol`), and a relay that takes protocol 2 says so by putting `resume` in
+  `TunnelAdmitted`, which is left out otherwise. With an older peer, or an end held to `Protocol: 1`
+  (`TunnelSettings`, the way to turn protocol 2 off), everything after the offer is what it always was.
+  `admitted` is read and written on the `TunnelSocket` itself, before there is a mux.
+- **Protocol 2: each stream has a window** (`TunnelStream.Window`, 2 MiB each way), and reading credits
+  the other end (`Credit`), so a stream nobody reads holds up only itself. **The reader never waits** —
+  for a stream's reader, another stream or a send: what it has to say is posted to the one writer
+  (`TunnelCarrier`). An end whose reader can wait stops hearing the acks and credits the other is waiting
+  on. A callback the mux makes from the reader must not wait either (`accept` runs off it).
+- **Every message is counted and kept until it is acknowledged** (`TunnelCarrier`), from the first after
+  `admitted`; an ack is a running total and is not counted. `Open` and `Data` wait while 4 MiB is kept, or
+  while more than a little is queued for the socket (so a short call is never behind megabytes of a file);
+  closes, resets, credits and keys never wait, and past 8 MiB the tunnel closes. Nothing kept is merged,
+  replaced or dropped. Every message also costs a fixed overhead, so tiny ones are bounded too.
+- A peer that does what the protocol never does (past a window, a credit or ack that cannot be) has its
+  tunnel closed `ProtocolViolation`; a credit for a stream that has just ended is ordinary.
+- **Protocol 1**: what arrives waits until it is read, up to 64 frames per stream, then the reader stops
+  for the whole tunnel. Nothing is kept once it is written.
 
-Tested at the round trip (`TunnelRelayTests`), never frame by frame.
+Tested at the round trip (`TunnelRelayTests`; streams beside each other, `TunnelFlowTests`), never frame by
+frame, except what an end says to a peer that is not this code: an older one, or one that breaks the
+protocol (`TunnelWireTests`).
 
 ### A stream is a TCP connection to one of the server's own listeners
 

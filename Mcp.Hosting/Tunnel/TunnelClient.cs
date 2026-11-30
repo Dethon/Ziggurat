@@ -1,9 +1,9 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Security;
 using System.Net.Sockets;
 using System.Net.WebSockets;
 using System.Security.Cryptography.X509Certificates;
-using System.Text.Json;
 using Domain.DTOs.Tunnel;
 using Domain.Security;
 using Microsoft.AspNetCore.Hosting.Server;
@@ -109,20 +109,26 @@ internal sealed class TunnelClient(
 
     private async Task<Outcome> OpenAsync(IReadOnlyDictionary<string, int> listeners, CancellationToken ct)
     {
-        using var socket = new ClientWebSocket();
-        socket.Options.SetRequestHeader("Authorization", SharedSecret.Header(settings.Credential));
-        socket.Options.SetRequestHeader(TunnelProtocol.ServerHeader, settings.ServerName);
-        socket.Options.KeepAliveInterval = settings.KeepAlive;
-        socket.Options.KeepAliveTimeout = settings.KeepAliveTimeout;
+        using var webSocket = new ClientWebSocket();
+        webSocket.Options.SetRequestHeader("Authorization", SharedSecret.Header(settings.Credential));
+        webSocket.Options.SetRequestHeader(TunnelProtocol.ServerHeader, settings.ServerName);
+        if (settings.Protocol >= TunnelProtocol.Resumable)
+        {
+            webSocket.Options.SetRequestHeader(
+                TunnelProtocol.ProtocolHeader, TunnelProtocol.Resumable.ToString(CultureInfo.InvariantCulture));
+        }
+
+        webSocket.Options.KeepAliveInterval = settings.KeepAlive;
+        webSocket.Options.KeepAliveTimeout = settings.KeepAliveTimeout;
         if (_hubAuthority is not null)
         {
-            socket.Options.RemoteCertificateValidationCallback = (_, certificate, sent, errors) =>
+            webSocket.Options.RemoteCertificateValidationCallback = (_, certificate, sent, errors) =>
                 IssuedForTheHub(certificate, sent, errors, _hubAuthority);
         }
 
         try
         {
-            await socket.ConnectAsync(new Uri(settings.Hub), ct);
+            await webSocket.ConnectAsync(new Uri(settings.Hub), ct);
         }
         catch (Exception ex) when (ex is WebSocketException or HttpRequestException or IOException
                                        || (ex is OperationCanceledException && !ct.IsCancellationRequested))
@@ -135,31 +141,11 @@ internal sealed class TunnelClient(
             return Outcome.Failed;
         }
 
-        var admitted = false;
-        TunnelMux? opened = null;
-        await using var mux = new TunnelMux(
-            socket,
-            TunnelEnd.Server,
-            (json, _) =>
-            {
-                if (Control(json))
-                {
-                    admitted = true;
-                    // Back-calls go out only once the relay has said who this tunnel is for.
-                    link.Admitted(opened!);
-                }
-
-                return Task.CompletedTask;
-            },
-            (stream, tag) => PipeAsync(stream, tag, listeners, ct));
-        opened = mux;
-        try
+        var socket = new TunnelSocket(webSocket);
+        var admitted = await AdmittedAsync(socket, ct);
+        if (admitted is not null)
         {
-            await mux.RunAsync(ct);
-        }
-        finally
-        {
-            link.Ended(mux);
+            await CarryAsync(socket, admitted, listeners, ct);
         }
 
         if (ct.IsCancellationRequested)
@@ -167,16 +153,16 @@ internal sealed class TunnelClient(
             return Outcome.Failed;
         }
 
-        var reason = mux.CloseStatusDescription ?? "the connection dropped";
-        if (mux.CloseStatus == WebSocketCloseStatus.PolicyViolation)
+        var reason = socket.CloseStatusDescription ?? "the connection dropped";
+        if (socket.CloseStatus == WebSocketCloseStatus.PolicyViolation)
         {
             logger.LogError(
                 "The relay {Verdict} this server's tunnel as {ServerName}: {Reason}",
-                admitted ? "closed" : "refused", settings.ServerName, reason);
+                admitted is not null ? "closed" : "refused", settings.ServerName, reason);
             return Outcome.Refused;
         }
 
-        if (!admitted)
+        if (admitted is null)
         {
             logger.LogWarning("The tunnel to {Hub} closed before the relay admitted it: {Reason}", settings.Hub, reason);
             return Outcome.Failed;
@@ -186,31 +172,59 @@ internal sealed class TunnelClient(
         return Outcome.Admitted;
     }
 
-    // Whether this message admitted the tunnel. A message that does not read is logged and skipped:
-    // it is the relay's word, and a relay newer than this server may say things it does not know.
-    private bool Control(string json)
+    // What the relay says first, or null when it closed the socket, or it went away, before saying it.
+    // Nothing else comes before it, and a relay newer than this server may say things it does not know.
+    private static async Task<TunnelAdmitted?> AdmittedAsync(TunnelSocket socket, CancellationToken ct)
     {
         try
         {
-            switch (JsonSerializer.Deserialize<TunnelControl>(json, TunnelProtocol.SerializerOptions))
+            while (await socket.ReceiveAsync(ct) is { } message)
             {
-                case TunnelAdmitted admitted:
-                    trust.Admit(admitted.TenantId, admitted.Audience, admitted.Keys);
-                    logger.LogInformation(
-                        "The relay admitted this server's tunnel as {ServerName} of household {TenantId}",
-                        admitted.ServerName, admitted.TenantId);
-                    return true;
-                case TunnelKeys keys:
-                    trust.Rotate(keys.Keys);
-                    return false;
-                default:
-                    return false;
+                if (message.Control() is TunnelAdmitted admitted)
+                {
+                    return admitted;
+                }
             }
         }
-        catch (JsonException ex)
+        catch (Exception ex) when (TunnelSocket.IsGone(ex))
         {
-            logger.LogWarning(ex, "The relay sent a control message this server does not read");
-            return false;
+        }
+
+        return null;
+    }
+
+    // Until the tunnel ends. The relay takes protocol 2 by saying how to resume it, and only where this
+    // server offered it.
+    private async Task CarryAsync(
+        TunnelSocket socket, TunnelAdmitted admitted, IReadOnlyDictionary<string, int> listeners, CancellationToken ct)
+    {
+        trust.Admit(admitted.TenantId, admitted.Audience, admitted.Keys);
+        logger.LogInformation(
+            "The relay admitted this server's tunnel as {ServerName} of household {TenantId}",
+            admitted.ServerName, admitted.TenantId);
+
+        await using var mux = new TunnelMux(
+            TunnelEnd.Server,
+            admitted.Resume is not null ? settings.Protocol : TunnelProtocol.Plain,
+            (control, _) =>
+            {
+                if (control is TunnelKeys keys)
+                {
+                    trust.Rotate(keys.Keys);
+                }
+
+                return Task.CompletedTask;
+            },
+            (stream, tag) => PipeAsync(stream, tag, listeners, ct));
+        // Back-calls go out only once the relay has said who this tunnel is for.
+        link.Admitted(mux);
+        try
+        {
+            await mux.RunAsync(socket, ct);
+        }
+        finally
+        {
+            link.Ended(mux);
         }
     }
 

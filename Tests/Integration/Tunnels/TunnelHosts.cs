@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Net;
+using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using Agent.App;
@@ -87,7 +88,10 @@ internal sealed class RelayHost : IAsyncDisposable
         // a hub the servers reach at wss://.
         HubCertificate? certificate = null,
         // Where the relay's logs go besides the console, for a test reading what an operator would see.
-        ILoggerProvider? logs = null)
+        ILoggerProvider? logs = null,
+        // What the shared Lemonade's stand-in does with a request instead of answering it at once.
+        Func<HttpContext, Task>? audio = null,
+        TunnelSettings? tunnel = null)
     {
         // Picked ahead rather than bound on port 0: the shared Lemonade's stand-in is this host itself,
         // named in the back-call settings before it listens.
@@ -120,7 +124,7 @@ internal sealed class RelayHost : IAsyncDisposable
             .AddSingleton(new McpCredentials(sharedServers ?? new Dictionary<string, string>()))
             .AddSingleton<IConnectionMultiplexer>(_ => ConnectionMultiplexer.Connect(redis))
             .AddTunnelRelay(
-                new TunnelSettings(),
+                tunnel ?? new TunnelSettings(),
                 new AccountsClientConfig { BaseUrl = accounts.Address.ToString() },
                 agentCredential,
                 new BackCallSettings { LemonadeUrl = $"http://127.0.0.1:{listening}" });
@@ -136,9 +140,14 @@ internal sealed class RelayHost : IAsyncDisposable
             reached.Enqueue(ReachedTarget.Of(http));
             return Results.Json(new TopicMinted("topic-1", "conversation-1"));
         });
-        app.MapPost("/v1/audio/{verb}", (HttpContext http) =>
+        app.MapPost("/v1/audio/{verb}", async (HttpContext http) =>
         {
             reached.Enqueue(ReachedTarget.Of(http));
+            if (audio is not null)
+            {
+                await audio(http);
+            }
+
             return Results.Text("spoken");
         });
         await app.StartAsync();
@@ -189,7 +198,10 @@ internal sealed class TunnelledServer : IAsyncDisposable
         string hubAuthority = "", IDelegationStore? delegations = null,
         // Listeners beside /mcp's, each a loopback port the relay reaches under its tag, answering the
         // routes `routes` maps.
-        IReadOnlyDictionary<string, int>? listeners = null, Action<WebApplication>? routes = null)
+        IReadOnlyDictionary<string, int>? listeners = null, Action<WebApplication>? routes = null,
+        // Listeners the relay reaches under their tags that are not this host's: a socket of the test's.
+        IReadOnlyDictionary<string, int>? elsewhere = null,
+        Func<TunnelSettings, TunnelSettings>? tunnel = null)
     {
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseKestrel(options =>
@@ -200,7 +212,8 @@ internal sealed class TunnelledServer : IAsyncDisposable
                 options.Listen(IPAddress.Loopback, port);
             }
         });
-        foreach (var (tag, port) in listeners ?? new Dictionary<string, int>())
+        foreach (var (tag, port) in (listeners ?? new Dictionary<string, int>())
+                 .Concat(elsewhere ?? new Dictionary<string, int>()))
         {
             builder.Services.AddTunnelListener(tag, port);
         }
@@ -208,11 +221,11 @@ internal sealed class TunnelledServer : IAsyncDisposable
         var server = builder.Services
             .AddToolServer(new Settings(new McpGateSettings
             {
-                Tunnel = Quick(hub, credential, serverName) with
+                Tunnel = (tunnel ?? (settings => settings))(Quick(hub, credential, serverName) with
                 {
                     BackCalls = backCalls ?? [],
                     HubCertificateAuthority = hubAuthority
-                }
+                })
             }))
             .WithTools<CallTokenGateTests.WhoTools>()
             .WithTools<WaitTools>();
@@ -385,6 +398,59 @@ internal sealed class TunnelledChannelServer : IAsyncDisposable
             replies.Create(existingConversationId);
             return existingConversationId ?? $"minted-{Guid.NewGuid():N}";
         }
+    }
+}
+
+// A listener of a tunnelled server's that is no HTTP: whatever a connection sends comes straight back,
+// for as long as it is open.
+internal sealed class EchoListener : IAsyncDisposable
+{
+    private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
+    private readonly CancellationTokenSource _stopping = new();
+    private readonly Task _accepting;
+
+    public EchoListener()
+    {
+        _listener.Start();
+        _accepting = AcceptAsync();
+    }
+
+    public int Port => ((IPEndPoint)_listener.LocalEndpoint).Port;
+
+    private async Task AcceptAsync()
+    {
+        try
+        {
+            while (true)
+            {
+                _ = EchoAsync(await _listener.AcceptTcpClientAsync(_stopping.Token));
+            }
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or SocketException or ObjectDisposedException)
+        {
+        }
+    }
+
+    private async Task EchoAsync(TcpClient connection)
+    {
+        using (connection)
+        {
+            try
+            {
+                await connection.GetStream().CopyToAsync(connection.GetStream(), _stopping.Token);
+            }
+            catch (Exception ex) when (ex is IOException or OperationCanceledException or SocketException)
+            {
+            }
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await _stopping.CancelAsync();
+        _listener.Stop();
+        await _accepting;
+        _stopping.Dispose();
     }
 }
 

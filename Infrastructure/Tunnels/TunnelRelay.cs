@@ -1,4 +1,5 @@
 using System.Net.WebSockets;
+using System.Security.Cryptography;
 using Domain.Contracts;
 using Domain.DTOs.Metrics;
 using Domain.DTOs.Tunnel;
@@ -34,9 +35,6 @@ public sealed class TunnelRelay(
 {
     public const string RefusedErrorType = "TunnelRefused";
 
-    // How long a refused or unverified tunnel is given to answer its close before it is dropped.
-    private static readonly TimeSpan _closeGrace = TimeSpan.FromSeconds(5);
-
     public async Task AcceptAsync(HttpContext context)
     {
         if (!context.WebSockets.IsWebSocketRequest)
@@ -47,43 +45,63 @@ public sealed class TunnelRelay(
 
         var presented = SharedSecret.Bearer(context.Request.Headers.Authorization.ToString()) ?? "";
         var claimed = context.Request.Headers[TunnelProtocol.ServerHeader].ToString();
+        var protocol = Agreed(context.Request.Headers[TunnelProtocol.ProtocolHeader].ToString());
         var ct = context.RequestAborted;
-        using var socket = await context.WebSockets.AcceptWebSocketAsync(new WebSocketAcceptContext
+        using var webSocket = await context.WebSockets.AcceptWebSocketAsync(new WebSocketAcceptContext
         {
             KeepAliveInterval = settings.KeepAlive,
             KeepAliveTimeout = settings.KeepAliveTimeout
         });
 
-        // A server-opened stream is a back-call, which the gateway takes once the tunnel is admitted
-        // and only to its allowlist; with no gateway, each is reset.
-        OpenTunnel? admitted = null;
-        await using var mux = new TunnelMux(
-            socket,
-            TunnelEnd.Relay,
-            (_, _) => Task.CompletedTask,
-            backCalls is null ? null : (stream, tag) => backCalls.AcceptAsync(Volatile.Read(ref admitted), stream, tag));
+        var socket = new TunnelSocket(webSocket);
         switch (await VerifyAsync(presented, claimed, ct))
         {
             case TunnelVerdict.Opens { Credential: var credential }:
-                await RelayAsync(mux, credential, presented, tunnel => Volatile.Write(ref admitted, tunnel), ct);
+                await RelayAsync(socket, credential, presented, protocol, ct);
                 break;
             case TunnelVerdict.Refused { Reason: var reason, TenantId: var household }:
                 Report(claimed, reason, household);
-                await EndAsync(mux, WebSocketCloseStatus.PolicyViolation, reason.ToString());
+                await socket.RefuseAsync(WebSocketCloseStatus.PolicyViolation, reason.ToString());
                 break;
             default:
-                await EndAsync(mux, WebSocketCloseStatus.InternalServerError, TunnelProtocol.Unverified);
+                await socket.RefuseAsync(WebSocketCloseStatus.InternalServerError, TunnelProtocol.Unverified);
                 break;
         }
     }
 
+    // The newest protocol both ends speak. A server from before the second says nothing.
+    private int Agreed(string offered) =>
+        int.TryParse(offered, out var newest)
+            ? Math.Clamp(newest, TunnelProtocol.Plain, Math.Clamp(settings.Protocol, TunnelProtocol.Plain, TunnelProtocol.Resumable))
+            : TunnelProtocol.Plain;
+
     private async Task RelayAsync(
-        TunnelMux mux, TunnelCredentialVerified credential, string presented, Action<OpenTunnel> admit, CancellationToken ct)
+        TunnelSocket socket, TunnelCredentialVerified credential, string presented, int protocol, CancellationToken ct)
     {
+        // A server-opened stream is a back-call, which the gateway takes only to its allowlist; with no
+        // gateway, each is reset. Nothing the server sends is read before the tunnel is admitted.
+        OpenTunnel? admitted = null;
+        await using var mux = new TunnelMux(
+            TunnelEnd.Relay,
+            protocol,
+            (_, _) => Task.CompletedTask,
+            backCalls is null ? null : (stream, tag) => backCalls.AcceptAsync(Volatile.Read(ref admitted), stream, tag));
+        var resume = protocol >= TunnelProtocol.Resumable
+            ? new ResumeGrant(Convert.ToHexString(RandomNumberGenerator.GetBytes(32)), settings.ResumeWait)
+            : null;
         await using var tunnel = new OpenTunnel(
-            credential, presented, registry.NextGeneration(), clock.GetUtcNow(), mux, keys);
-        admit(tunnel);
-        await tunnel.SendAsync(tunnel.Admitted, ct);
+            credential, presented, registry.NextGeneration(), clock.GetUtcNow(), mux, keys, resume);
+        Volatile.Write(ref admitted, tunnel);
+        try
+        {
+            await socket.SendAsync(tunnel.Admitted, ct);
+        }
+        catch (Exception ex) when (TunnelSocket.IsGone(ex))
+        {
+            return;
+        }
+
+        var running = mux.RunAsync(socket, ct);
         if (registry.Add(tunnel) is { } replaced)
         {
             await replaced.CloseAsync(WebSocketCloseStatus.PolicyViolation, TunnelProtocol.Replaced);
@@ -98,11 +116,11 @@ public sealed class TunnelRelay(
             _ = tunnel.CloseAsync(WebSocketCloseStatus.EndpointUnavailable, TunnelProtocol.Restarting));
         try
         {
-            await mux.RunAsync(ct);
+            await running;
         }
         finally
         {
-            var reason = mux.CloseStatusDescription is { Length: > 0 } description ? description : "the connection dropped";
+            var reason = socket.CloseStatusDescription is { Length: > 0 } description ? description : "the connection dropped";
             registry.Remove(tunnel, reason);
             logger.LogInformation(
                 "The tunnel of {ServerName} for household {TenantId} closed (generation {Generation}): {Reason}",
@@ -145,12 +163,5 @@ public sealed class TunnelRelay(
                 ? $"A tunnel claiming server '{claimed}' was refused: {reason}"
                 : $"A tunnel claiming server '{claimed}' of household {household} was refused: {reason}"
         });
-    }
-
-    private static async Task EndAsync(TunnelMux mux, WebSocketCloseStatus status, string reason)
-    {
-        await mux.CloseAsync(status, reason, CancellationToken.None);
-        using var grace = new CancellationTokenSource(_closeGrace);
-        await mux.RunAsync(grace.Token);
     }
 }

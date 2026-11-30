@@ -44,6 +44,14 @@ public sealed record TunnelSettings
 
     public TimeSpan ReconnectAtMost { get; init; } = TimeSpan.FromMinutes(1);
 
+    // The newest protocol this end speaks (TunnelProtocol). Set to 1 it is an end from before protocol
+    // 2, which is the way to turn resuming off for one server or for the whole deployment.
+    public int Protocol { get; init; } = TunnelProtocol.Resumable;
+
+    // How long each end of a protocol 2 tunnel waits, from when it notices that the connection dropped,
+    // for the server to carry it on. The relay tells the server, so one number holds at both ends.
+    public TimeSpan ResumeWait { get; init; } = TimeSpan.FromMinutes(1);
+
     // The back-calls this server makes (BackCallProtocol's tags), each at a loopback port of its own
     // (MCP__TUNNEL__BACKCALLS__<tag>): whatever the server dials there goes over its tunnel to that
     // deployment service, so a client pointed at `http://127.0.0.1:<port>` — the accounts resolver,

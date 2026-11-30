@@ -24,7 +24,7 @@ internal sealed class RelayHandler(OpenTunnel tunnel, HttpMessageHandler connect
 
         if (presents)
         {
-            await tunnel.SendKeysIfChangedAsync(cancellationToken);
+            tunnel.SendKeysIfChanged();
             request.Headers.Remove("Authorization");
             request.Headers.TryAddWithoutValidation("Authorization", SharedSecret.Header(tunnel.Presented));
         }

@@ -16,7 +16,11 @@
       // A dropped or failed tunnel is retried after the first, doubling up to the most; a refused one
       // waits the most.
       "reconnectAfter": "00:00:01",
-      "reconnectAtMost": "00:01:00"
+      "reconnectAtMost": "00:01:00",
+
+      // A dropped tunnel keeps its calls for this long, from when each end notices the drop, and goes
+      // on with them if the server is back by then. The relay tells the server its own.
+      "resumeWait": "00:01:00"
     }
   }
 }

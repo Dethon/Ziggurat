@@ -17,6 +17,18 @@ public static class TunnelProtocol
     // neither lands in a URL a proxy logs.
     public const string ServerHeader = "X-Ziggurat-Tunnel-Server";
 
+    // The newest protocol the server speaks, on its upgrade. A relay that takes it says so in what it
+    // admits the tunnel with (TunnelAdmitted.Resume); a relay from before it ignores the header, and a
+    // server from before it sends none, and either way the tunnel is protocol 1's.
+    public const string ProtocolHeader = "X-Ziggurat-Tunnel-Protocol";
+
+    // What the first tunnels spoke: frames as they come, and nothing kept once it is sent.
+    public const int Plain = 1;
+
+    // Every stream has a window of its own, and every message is counted and kept until the other end
+    // says it arrived.
+    public const int Resumable = 2;
+
     // What the relay opens a stream for: the server's /mcp listener. A stream is a TCP connection to
     // one of the server's own listeners, so its gates see what they always saw.
     public const string McpTag = "mcp";
@@ -37,6 +49,9 @@ public static class TunnelProtocol
     public const string Revoked = nameof(TunnelCredentialRefusal.Revoked);
     public const string Suspended = nameof(TunnelCredentialRefusal.Suspended);
 
+    // What either end says of the other when it does something the protocol never does.
+    public const string Violated = "ProtocolViolation";
+
     public static JsonSerializerOptions SerializerOptions { get; } = new(JsonSerializerDefaults.Web);
 }
 
@@ -49,8 +64,21 @@ public abstract record TunnelControl;
 // The relay's answer to a credential it verified: the household and the server the tunnel is for,
 // the name the agent's call tokens for it are signed for (its synthetic ServerAddress.Name), and the
 // agent's published keys (a JWKS) to check them with. Nothing else tells a tunnelled server who it is.
+//
+// Resume is there when the relay took protocol 2, which is what makes the tunnel one, and is left out
+// of a protocol 1 tunnel's message, which is then the one it always was.
 [PublicAPI]
-public sealed record TunnelAdmitted(string TenantId, string ServerName, string Audience, string Keys) : TunnelControl;
+public sealed record TunnelAdmitted(
+    string TenantId,
+    string ServerName,
+    string Audience,
+    string Keys,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ResumeGrant? Resume = null) : TunnelControl;
+
+// What a server needs to carry this opening on after its connection drops: the id that names it, which
+// both ends hold in memory alone, and how long each end waits for it once it notices the drop.
+[PublicAPI]
+public sealed record ResumeGrant(string Id, TimeSpan Wait);
 
 // The agent's published keys again, after a rotation or a retirement, before any call signed with a
 // key the server has not been handed.
