@@ -26,7 +26,6 @@ public sealed class ScriptRunner(AppsSettings settings, TimeProvider clock, ILog
 
     // The launcher's bound on a line is a million characters, at most three bytes each, in an envelope.
     private const int MaxMessageBytes = 4 * 1024 * 1024;
-    private const int MaxLogs = 100;
     private const int CallsAtOnce = 4;
     // Read by a JSON parser alone, never in a page: escaped no more than JSON needs, so a page's text is not
     // several times its size on the way.
@@ -34,9 +33,9 @@ public sealed class ScriptRunner(AppsSettings settings, TimeProvider clock, ILog
 
     private static readonly JsonDocumentOptions _strict = new() { AllowDuplicateProperties = false };
 
-    public async Task<ScriptEnd> RunAsync(string script, ScriptCalls calls, CancellationToken ct)
+    // `record`, where there is one, is kept as the run goes.
+    public async Task<ScriptEnd> RunAsync(string script, ScriptCalls calls, CancellationToken ct, ScriptRecord? record = null)
     {
-        var logs = new List<ScriptLog>();
         using var socket = new ClientWebSocket();
         try
         {
@@ -48,7 +47,7 @@ public sealed class ScriptRunner(AppsSettings settings, TimeProvider clock, ILog
                                    || (ex is OperationCanceledException && !ct.IsCancellationRequested))
         {
             logger.LogWarning("The apps runner could not be reached: {Failure}", ex.GetType().Name);
-            return new ScriptEnd(ScriptEnd.Unreachable, null, logs);
+            return new ScriptEnd(ScriptEnd.Unreachable, null);
         }
 
         using var time = new CancellationTokenSource(settings.Background.Deadline + _aside, clock);
@@ -70,28 +69,28 @@ public sealed class ScriptRunner(AppsSettings settings, TimeProvider clock, ILog
                         answers.Add(AnswerAsync(call));
                         break;
                     // Answered before the next message is read, so however many there are, one waits at a time.
-                    case ScriptMessage.Call { Id: var id }:
-                        await SendAsync(socket, sending, AnswerTo(id, new ScriptAnswer.Refused(ToolError.Result(
+                    case ScriptMessage.Call { Id: var id, Name: var name }:
+                        var past = new ScriptAnswer.Refused(ToolError.Result(
                             ToolError.Codes.QuotaExceeded, $"A run makes at most {settings.Background.MaxCalls} calls.",
-                            "Read more at once, such as one query in place of many reads."))), running.Token);
+                            "Read more at once, such as one query in place of many reads."));
+                        record?.Answered(name, past);
+                        await SendAsync(socket, sending, AnswerTo(id, past), running.Token);
                         break;
-                    case ScriptMessage.Log { Entry: var entry } when logs.Count < MaxLogs:
-                        logs.Add(entry);
-                        break;
-                    case ScriptMessage.Log:
+                    case ScriptMessage.Log { Entry: var entry }:
+                        record?.Said(entry);
                         break;
                     case ScriptMessage.End { Outcome: var outcome, Error: var error }:
-                        return new ScriptEnd(outcome, error, logs);
+                        return new ScriptEnd(outcome, error);
                 }
             }
 
-            return new ScriptEnd(ScriptEnd.Lost, null, logs);
+            return new ScriptEnd(ScriptEnd.Lost, null);
         }
         catch (Exception ex) when (ex is WebSocketException or IOException or JsonException
                                    || (ex is OperationCanceledException && !ct.IsCancellationRequested))
         {
             logger.LogWarning("A run in the apps runner was lost: {Failure}", ex.GetType().Name);
-            return new ScriptEnd(ScriptEnd.Lost, null, logs);
+            return new ScriptEnd(ScriptEnd.Lost, null);
         }
         finally
         {
@@ -108,7 +107,9 @@ public sealed class ScriptRunner(AppsSettings settings, TimeProvider clock, ILog
                 await answering.WaitAsync(running.Token);
                 try
                 {
-                    await SendAsync(socket, sending, AnswerTo(call.Id, await AnswerOrRefuseAsync(call)), running.Token);
+                    var answer = await AnswerOrRefuseAsync(call);
+                    record?.Answered(call.Name, answer);
+                    await SendAsync(socket, sending, AnswerTo(call.Id, answer), running.Token);
                 }
                 finally
                 {
@@ -216,7 +217,7 @@ public sealed record ScriptLog(string Level, string Text);
 public sealed record ScriptError(string Name, string Message, string? Stack);
 
 // How a run ended: the launcher's word (launcher.mjs), or this server's where the launcher had none.
-public sealed record ScriptEnd(string Outcome, ScriptError? Error, IReadOnlyList<ScriptLog> Logs)
+public sealed record ScriptEnd(string Outcome, ScriptError? Error)
 {
     public const string Done = "done";
 

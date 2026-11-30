@@ -1,4 +1,4 @@
-# apps — description 96 / 110 tokens, body 4369 / 4370 tokens, served by mcp-apps
+# apps — description 96 / 110 tokens, body 4509 / 4510 tokens, served by mcp-apps
 
 ================================================================================================
 
@@ -107,6 +107,8 @@ const now = Number(rows[0][0]), before = await apps.state.get();
 if (before !== null && now > before) await apps.notify({ title: `${now - before} more meals` });
 await apps.state.set(now);
 ```
+
+`./check` runs the tree's script twice beside the page, published or not: first from empty state, then from what that run saved, so one that tells on its first look, or again with no change, shows. Both act as you read here, notify nobody and keep nothing; a run that fails or cannot be run makes it exit 1, a refused call the script handles does not. **Their asks are real and counted**, so a check may make the same one twice. Its summary has each run's ending, error, refused calls and mocked notifications; `report.json`'s `background` adds the console.
 
 ### An npm build (a household with a sandbox)
 

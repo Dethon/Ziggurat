@@ -1,14 +1,11 @@
 using System.Net;
 using System.Text.Json.Nodes;
 using Domain.Apps;
-using Domain.Channels;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
 using Domain.Security;
 using Infrastructure.Clients.Channels;
 using McpServerApps.Settings;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using Shouldly;
 using Tests.Integration.Fixtures;
 using static Tests.Integration.Fixtures.AskTurns;
@@ -293,8 +290,5 @@ public class AppsBackgroundAskTests(AppsRunnerContainer container) : AppsBackgro
                 written["instructions"] = "instructions.md";
                 manifest?.Invoke(written);
             },
-            // Whether the agent is listening is told by when it last polled, in real time as it does: on the
-            // test's clock it would look gone at the first interval.
-            services: services => services.Replace(ServiceDescriptor.Singleton(sp =>
-                ActivatorUtilities.CreateInstance<ChannelInbox>(sp, TimeProvider.System))));
+            services: RealInbox);
 }

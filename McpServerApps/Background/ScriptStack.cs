@@ -9,6 +9,11 @@ namespace McpServerApps.Background;
 // has that line and column.
 internal static partial class ScriptStack
 {
+    // How much of a stack is read, before anything is looked for in it: more than is kept, since putting it
+    // in its file's lines shortens it. It may come with a megabyte made slow to search, and every run waits
+    // on this one: unbounded, one took most of a minute.
+    private const int MaxRead = AppErrorReport.MaxStack * 2;
+
     // The two lines V8 puts before a function's body, and the library's (ScriptLibrary.Text).
     private const int Before = 3;
 
@@ -16,7 +21,7 @@ internal static partial class ScriptStack
     public static IReadOnlyList<AppErrorPlace> Places(string? stack, string path, string script)
     {
         var lines = LineBreak().Split(script);
-        return [.. (stack ?? "").Split('\n').Select(line => PlaceOn(line, path, lines)).OfType<AppErrorPlace>()];
+        return [.. Read(stack ?? "").Split('\n').Select(line => PlaceOn(line, path, lines)).OfType<AppErrorPlace>()];
     }
 
     // As its author reads it: each place in their script named by its file, and no line of what runs it.
@@ -28,12 +33,14 @@ internal static partial class ScriptStack
         }
 
         var lines = LineBreak().Split(script);
-        return string.Join('\n', stack.Split('\n')
+        return string.Join('\n', Read(stack).Split('\n')
             .Select(line => PlaceOn(line, path, lines) is { } place ? Location().Replace(line, $"{place}${{close}}")
                 : Runner().IsMatch(line) ? null
                 : line)
             .OfType<string>());
     }
+
+    private static string Read(string stack) => stack.Length > MaxRead ? stack[..MaxRead] : stack;
 
     private static AppErrorPlace? PlaceOn(string stackLine, string path, IReadOnlyList<string> script)
     {

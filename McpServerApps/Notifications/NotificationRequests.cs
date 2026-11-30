@@ -37,9 +37,6 @@ public sealed class NotificationRequests(
     private const string EnableTakes = "enable takes { endpoint, p256dh, auth }, as a browser's push service makes them.";
     private const string DisableTakes = "disable takes { endpoint }.";
 
-    private static readonly ToolErrorResult None = ToolError.Result(ToolError.Codes.UnsupportedOperation,
-        "This deployment sends no notifications.", "Show the app without them.");
-
     // Longer than any push service's endpoint.
     private const int MaxEndpoint = 2048;
 
@@ -65,7 +62,7 @@ public sealed class NotificationRequests(
 
         if (!settings.WebPush.IsConfigured && operation != AppNotifications.Operations.Status)
         {
-            return Refused(None);
+            return Refused(AppNotifications.Unavailable);
         }
 
         if (operation == AppNotifications.Operations.Notify && !_sent.Admitted(request.Cookies[AppSessions.CookieName] ?? ""))
@@ -129,7 +126,7 @@ public sealed class NotificationRequests(
     {
         if (!settings.WebPush.IsConfigured)
         {
-            return (Refused(None), null);
+            return (Refused(AppNotifications.Unavailable), null);
         }
 
         static OriginAnswer mocked(string field, JsonNode value) => Ok(new JsonObject { [field] = value, [WriteMock.MockedField] = true });

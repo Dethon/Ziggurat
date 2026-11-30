@@ -96,9 +96,9 @@ public class PromptStalenessTests
     // Skills walk the same two directions as prompts. Found the way the agent finds them: off each
     // server's real registration, as the resources it would publish.
     [Fact]
-    public void Manifest_EverySkillAServerServes_IsDeclaredAndAttributedToThatServer()
+    public async Task Manifest_EverySkillAServerServes_IsDeclaredAndAttributedToThatServer()
     {
-        var served = ServedSkills();
+        var served = await ServedSkillsAsync();
 
         served.ShouldNotBeEmpty("no MCP server skills were found; the scan itself is broken");
 
@@ -114,9 +114,9 @@ public class PromptStalenessTests
     }
 
     [Fact]
-    public void Manifest_EverySkillDeclaration_MatchesASkillSomeServerActuallyServes()
+    public async Task Manifest_EverySkillDeclaration_MatchesASkillSomeServerActuallyServes()
     {
-        var served = ServedSkills();
+        var served = await ServedSkillsAsync();
 
         PromptManifest.Skills
             .Where(s => !served.Contains((s.Name, s.ServedBy)))
@@ -543,20 +543,21 @@ public class PromptStalenessTests
     // Every skill body resource each server's real registration publishes, named with the service
     // the deployment dials that server as. The compose service name is the row's id under the
     // `mcp-` prefix every tool server shares.
-    private static IReadOnlySet<(string Name, string Service)> ServedSkills() =>
-        McpServerRegistrations.All
-            .SelectMany(row =>
+    private static async Task<IReadOnlySet<(string Name, string Service)>> ServedSkillsAsync() =>
+        (await Task.WhenAll(McpServerRegistrations.All
+            .Select(async row =>
             {
                 var services = new ServiceCollection();
                 row.Configure(services);
-                using var provider = services.BuildServiceProvider();
+                await using var provider = services.BuildServiceProvider();
                 return provider.GetServices<McpServerResource>()
                     .Select(resource => resource.ProtocolResourceTemplate.UriTemplate)
                     .Where(uri => uri != SkillServerResources.IndexAddress
                                   && uri.StartsWith("skills://", StringComparison.Ordinal))
                     .Select(uri => (Name: uri["skills://".Length..].Split('/')[0], Service: "mcp-" + row.Id))
                     .ToList();
-            })
+            })))
+            .SelectMany(skills => skills)
             .ToHashSet();
 
     // Loaded from the test output, where every server this solution builds has been copied. Asking

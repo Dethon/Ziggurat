@@ -1,6 +1,4 @@
 using System.Collections.Concurrent;
-using System.Text;
-using System.Text.Json;
 using Domain.DTOs.Channel;
 using McpServerApps.Store;
 
@@ -75,15 +73,10 @@ public sealed class BackgroundStates(BuiltAppStore store)
     }
 }
 
-// One run's hold on what its app remembers for its person: what it sets is its own until the run has ended
-// as it should (KeepAsync), and is nobody's otherwise.
+// One run's hold on what its app remembers for its person: kept only where the run ended as it should
+// (KeepAsync), and only while they have a device.
 public sealed class RunState(BackgroundStates states, BuiltApp app, Account person) : IDisposable
 {
-    // Deeper is refused: what it is answered inside is deeper still.
-    private static readonly JsonDocumentOptions _takes = new() { MaxDepth = 32, AllowDuplicateProperties = false };
-
-    private volatile string? _set;
-
     internal BuiltApp App => app;
 
     internal Account Person => person;
@@ -91,31 +84,9 @@ public sealed class RunState(BackgroundStates states, BuiltApp app, Account pers
     // The person has had no device since: there is nobody to remember it for.
     internal volatile bool Over;
 
-    // JSON, or null before any was kept.
-    public async Task<string?> GetAsync(CancellationToken ct) => _set ?? await states.ReadAsync(app, person, ct);
+    public ScriptState Value { get; } = new(ct => states.ReadAsync(app, person, ct));
 
-    // False, and what was there stays, for what is not one JSON value of at most that many bytes.
-    public bool TrySet(string? json, int maxBytes)
-    {
-        if (json is null || Encoding.UTF8.GetByteCount(json) > maxBytes)
-        {
-            return false;
-        }
-
-        try
-        {
-            using var _ = JsonDocument.Parse(json, _takes);
-        }
-        catch (JsonException)
-        {
-            return false;
-        }
-
-        _set = json;
-        return true;
-    }
-
-    public Task KeepAsync(CancellationToken ct) => _set is { } json ? states.KeepAsync(this, json, ct) : Task.CompletedTask;
+    public Task KeepAsync(CancellationToken ct) => Value.Set is { } json ? states.KeepAsync(this, json, ct) : Task.CompletedTask;
 
     public void Dispose() => states.Close(this);
 }

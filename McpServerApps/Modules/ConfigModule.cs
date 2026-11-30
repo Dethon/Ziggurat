@@ -52,6 +52,13 @@ public static class ConfigModule
             // The one way this server reaches an address an app chose.
             .AddSingleton<IEgressNetwork, SystemEgressNetwork>()
             .AddSingleton<PublicDialler>()
+            // A background script's runs, the timer's (below) and a check's.
+            .AddSingleton<RunnerTurns>()
+            .AddSingleton<ScriptRunner>()
+            .AddSingleton<BackgroundCalls>()
+            .AddSingleton<BackgroundChecks>()
+            .AddSingleton(sp => new ScriptFetches(
+                ScriptFetches.HandlerOn(sp.GetRequiredService<PublicDialler>()), settings, sp.GetRequiredService<TimeProvider>()))
             // A check runs the preview in a browser of its own, as the person whose turn asked.
             .AddSingleton<AppChecks>()
             .AddSingleton(sp => new AppsFileSystem(
@@ -78,14 +85,11 @@ public static class ConfigModule
                 settings.WebPush.PublicKey!, settings.WebPush.PrivateKey!, settings.WebPush.Subject!));
         }
 
-        // A background script tells somebody something, so it needs both somewhere to run and keys to tell
-        // them with. Without either none runs, and what a page sends needs the keys alone.
+        // On the timer a background script tells somebody something, so it needs both somewhere to run and keys
+        // to tell them with. Without either none runs, and what a page sends needs the keys alone.
         if (settings.Background.Runner.Length > 0 && settings.WebPush.IsConfigured)
         {
             services
-                .AddSingleton<ScriptRunner>()
-                .AddSingleton(sp => new ScriptFetches(
-                    ScriptFetches.HandlerOn(sp.GetRequiredService<PublicDialler>()), settings, sp.GetRequiredService<TimeProvider>()))
                 .AddSingleton<BackgroundErrors>()
                 .AddSingleton<BackgroundRuns>()
                 .AddHostedService<BackgroundPoller>();

@@ -23,11 +23,6 @@ public sealed class BackgroundErrors(AppErrorLog log, TimeProvider clock, IMetri
 {
     private static readonly TimeSpan _once = TimeSpan.FromDays(1);
 
-    // How much of a stack is read, before anything is looked for in it: more than is kept, since putting it
-    // in its file's lines shortens it. It may come with a megabyte made slow to search, and every run waits
-    // on this one: unbounded, one took most of a minute.
-    private const int MaxRead = AppErrorReport.MaxStack * 2;
-
     private readonly IMetricsPublisher _metrics = metrics ?? NoOpMetricsPublisher.Instance;
     private readonly ConcurrentDictionary<Failure, DateTimeOffset> _kept = new();
 
@@ -37,8 +32,7 @@ public sealed class BackgroundErrors(AppErrorLog log, TimeProvider clock, IMetri
         BuiltApp app, Account person, string path, string script, ScriptEnd end, CancellationToken ct)
     {
         var now = clock.GetUtcNow();
-        var stack = Clip(end.Error?.Stack, MaxRead);
-        var places = ScriptStack.Places(stack, path, script).Take(AppErrorReduction.MaxFrames).ToList();
+        var places = ScriptStack.Places(end.Error?.Stack, path, script).Take(AppErrorReduction.MaxFrames).ToList();
         var name = end.Error is { Name: var thrown } ? AppErrorReduction.NameOf(thrown) : null;
         var failure = new Failure(app.Id, app.PublishedCommit, person, end.Outcome, name, places.FirstOrDefault()?.Line);
         foreach (var old in _kept.Where(kept => now - kept.Value >= _once))
@@ -63,7 +57,7 @@ public sealed class BackgroundErrors(AppErrorLog log, TimeProvider clock, IMetri
             ? entry with
             {
                 Message = end.Error is { } error ? Clip($"{error.Name}: {error.Message}", AppErrorReport.MaxMessage) : null,
-                Stack = Clip(ScriptStack.Readable(stack, path, script), AppErrorReport.MaxStack)
+                Stack = Clip(ScriptStack.Readable(end.Error?.Stack, path, script), AppErrorReport.MaxStack)
             }
             : entry with
             {

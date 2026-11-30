@@ -48,7 +48,9 @@ description-budget: 110
 # change, with the sum that says why, or one person's script spends the whole app's day (measured 4,319 on 2026-11-30).
 # 4370 since a script's failed run is in the errors: how it ended and that each failure is there once a day, or an
 # agent reads its absence as a script that works (measured 4,369 on 2026-11-30).
-body-budget: 4370
+# 4510 since a check runs the script twice: what the two runs show, what makes it exit 1, and that their asks are
+# real, or an agent publishes one that tells at every run, or checks away the app's day (measured 4,509 on 2026-11-30).
+body-budget: 4510
 served-by: mcp-apps
 claims:
 # The trigger claim: a request of this kind loads the skill. No scenario cites it yet: the eval stack
@@ -156,6 +158,8 @@ const now = Number(rows[0][0]), before = await apps.state.get();
 if (before !== null && now > before) await apps.notify({ title: `${now - before} more meals` });
 await apps.state.set(now);
 ```
+
+`./check` runs the tree's script twice beside the page, published or not: first from empty state, then from what that run saved, so one that tells on its first look, or again with no change, shows. Both act as you read here, notify nobody and keep nothing; a run that fails or cannot be run makes it exit 1, a refused call the script handles does not. **Their asks are real and counted**, so a check may make the same one twice. Its summary has each run's ending, error, refused calls and mocked notifications; `report.json`'s `background` adds the console.
 
 ### An npm build (a household with a sandbox)
 

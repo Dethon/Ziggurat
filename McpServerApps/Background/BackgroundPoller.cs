@@ -21,7 +21,7 @@ namespace McpServerApps.Background;
 // server was down or a run was long. A due run is one, however many of its times went by while it waited
 // or was under way, and its next is the first time still to come.
 public sealed class BackgroundPoller(
-    BuiltAppStore store, NotificationDevices devices, BackgroundRuns runs, AppsSettings settings, TimeProvider clock,
+    BuiltAppStore store, NotificationDevices devices, BackgroundRuns runs, RunnerTurns turns, AppsSettings settings, TimeProvider clock,
     ILogger<BackgroundPoller> logger) : BackgroundService
 {
     private readonly Dictionary<RunSubject, (int EveryMinutes, DateTimeOffset Next)> _next = [];
@@ -42,9 +42,8 @@ public sealed class BackgroundPoller(
             {
                 await Task.Delay(settings.Background.Poll, clock, stoppingToken);
                 await LookAsync(stoppingToken);
-                while (_waiting.Next is { } run && await RunAsync(run, stoppingToken))
+                while (_waiting.Next is not null && await RunNextAsync(stoppingToken))
                 {
-                    _waiting.Ran(run);
                     await LookAsync(stoppingToken);
                 }
             }
@@ -57,6 +56,19 @@ public sealed class BackgroundPoller(
                 logger.LogError(ex, "Looking for the background runs that are due failed; looking again at the next poll");
             }
         }
+    }
+
+    // The next run, as it is once the runner is ours: a check's may go ahead of it first (RunnerTurns).
+    private async Task<bool> RunNextAsync(CancellationToken ct)
+    {
+        using var turn = await turns.ForTheTimerAsync(ct);
+        if (_waiting.Next is not { } run || !await RunAsync(run, ct))
+        {
+            return false;
+        }
+
+        _waiting.Ran(run);
+        return true;
     }
 
     // False while none of it could be run. A run judged to be no run is over, and so is one that failed.

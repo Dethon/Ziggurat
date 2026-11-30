@@ -69,9 +69,9 @@ public class AppsSkillTests
 
     // The flags an action takes, as the mount describes its exec.
     [Fact]
-    public void EveryFlagItPasses_IsOneTheMountsActionsTake()
+    public async Task EveryFlagItPasses_IsOneTheMountsActionsTake()
     {
-        using var provider = ConfiguredServer();
+        await using var provider = ConfiguredServer();
         var exec = provider.GetRequiredService<AppsFileSystem>().DescribeExec;
 
         Regex.Matches(_body, @"--[a-z]+").Select(m => m.Value).Distinct()
@@ -418,6 +418,7 @@ public class AppsSkillTests
                               + $"against a cap of {ShippedSettings().Asks.DailyCap} for the whole app");
         section.ShouldContain($"{limits.MaxFetchBytes / 1024 / 1024} MB at most, in {limits.FetchTimeout.TotalSeconds:0} seconds, through {limits.MaxRedirects} redirects");
         section.ShouldContain($"{limits.MaxAnswerBytes / 1024 / 1024} MB");
+        section.ShouldContain($"`{AppChecks.ReportFile}`'s `{JsonNamingPolicy.CamelCase.ConvertName(nameof(CheckReport.Background))}`");
         MembersIn(section).Except(ScriptLibrary.Members).ShouldBeEmpty();
         ScriptLibrary.Members.Where(member => !Regex.IsMatch(_body, $@"\b{member}\b")).ShouldBeEmpty();
     }

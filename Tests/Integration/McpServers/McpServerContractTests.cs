@@ -29,10 +29,10 @@ public class McpServerContractTests
     // resolves a second instance would hand two halves of itself two different configurations.
     [Theory]
     [MemberData(nameof(Servers))]
-    public void EveryServer_ResolvesItsSettingsAsASingleton(string id)
+    public async Task EveryServer_ResolvesItsSettingsAsASingleton(string id)
     {
         var row = McpServerRegistrations.Get(id);
-        using var server = new ConfiguredServer(row);
+        await using var server = new ConfiguredServer(row);
 
         var settings = server.Provider.GetService(row.Settings.GetType());
 
@@ -43,9 +43,9 @@ public class McpServerContractTests
 
     [Theory]
     [MemberData(nameof(Servers))]
-    public void EveryServer_RegistersTheMcpHost(string id)
+    public async Task EveryServer_RegistersTheMcpHost(string id)
     {
-        using var server = new ConfiguredServer(McpServerRegistrations.Get(id));
+        await using var server = new ConfiguredServer(McpServerRegistrations.Get(id));
 
         // Both halves are asserted on the descriptors the two calls add, not by resolving IOptions:
         // an IOptions<T> resolves to a default instance whether or not anyone configured it, so
@@ -63,10 +63,10 @@ public class McpServerContractTests
     // registration because the behaviour over the wire is McpSecretGateTests', written once.
     [Theory]
     [MemberData(nameof(Servers))]
-    public void EveryServer_GatesItsMcpEndpointBehindTheSecretItsSettingsCarry(string id)
+    public async Task EveryServer_GatesItsMcpEndpointBehindTheSecretItsSettingsCarry(string id)
     {
         var row = McpServerRegistrations.Get(id);
-        using var server = new ConfiguredServer(row);
+        await using var server = new ConfiguredServer(row);
 
         var gates = server.Services
             .Where(descriptor => descriptor.ServiceType == typeof(IStartupFilter))
@@ -85,9 +85,9 @@ public class McpServerContractTests
     // The outpost is not part of the deployment: its /mcp asks for the tunnel credential the relay
     // presents — never the deployment's secret, which a machine on somebody's desk does not have.
     [Fact]
-    public void TheOutpost_GatesItsMcpEndpointBehindItsTunnelCredential()
+    public async Task TheOutpost_GatesItsMcpEndpointBehindItsTunnelCredential()
     {
-        using var server = new ConfiguredServer(McpServerRegistrations.Get("outpost"));
+        await using var server = new ConfiguredServer(McpServerRegistrations.Get("outpost"));
 
         server.Services
             .Select(descriptor => descriptor.ImplementationInstance)
@@ -101,10 +101,10 @@ public class McpServerContractTests
     // registration because the behaviour over the wire is CallTokenGateTests', written once.
     [Theory]
     [MemberData(nameof(DeploymentServers))]
-    public void EveryDeploymentServer_ChecksCallTokensForTheNameItsSettingsCarry(string id)
+    public async Task EveryDeploymentServer_ChecksCallTokensForTheNameItsSettingsCarry(string id)
     {
         var row = McpServerRegistrations.Get(id);
-        using var server = new ConfiguredServer(row);
+        await using var server = new ConfiguredServer(row);
 
         var gate = server.Provider.GetService<CallTokenGate>();
 
@@ -117,9 +117,9 @@ public class McpServerContractTests
     // The outpost checks a tool call's token like every server, with the keys its tunnel delivers
     // rather than any it could be pointed at.
     [Fact]
-    public void TheOutpost_ChecksCallTokensAgainstWhatItsTunnelDelivers()
+    public async Task TheOutpost_ChecksCallTokensAgainstWhatItsTunnelDelivers()
     {
-        using var server = new ConfiguredServer(McpServerRegistrations.Get("outpost"));
+        await using var server = new ConfiguredServer(McpServerRegistrations.Get("outpost"));
 
         server.Provider.GetService<CallTokenGate>().ShouldNotBeNull("the outpost must check every tool call's token");
         server.Provider.GetService<TunnelTrust>().ShouldNotBeNull("the outpost checks tokens against its tunnel's keys");
@@ -133,11 +133,11 @@ public class McpServerContractTests
     // result the agent's pump will retry.
     [Theory]
     [MemberData(nameof(Servers))]
-    public void EveryServer_HasExactlyOneCallToolFilter(string id)
+    public async Task EveryServer_HasExactlyOneCallToolFilter(string id)
     {
-        using var server = new ConfiguredServer(McpServerRegistrations.Get(id));
+        await using var server = new ConfiguredServer(McpServerRegistrations.Get(id));
 
-        McpServerProbe.CallToolFilterCount(server.Services)
+        (await McpServerProbe.CallToolFilterCountAsync(server.Services))
             .ShouldBe(1, $"{id} must have exactly one call-tool filter");
     }
 
@@ -147,9 +147,9 @@ public class McpServerContractTests
     // stated.
     [Theory]
     [MemberData(nameof(DualRoleServers))]
-    public void EveryDualRoleServer_AdvertisesTheChannelProtocolTools(string id)
+    public async Task EveryDualRoleServer_AdvertisesTheChannelProtocolTools(string id)
     {
-        using var server = new ConfiguredServer(McpServerRegistrations.Get(id));
+        await using var server = new ConfiguredServer(McpServerRegistrations.Get(id));
 
         var tools = server.Provider.GetServices<McpServerTool>()
             .Select(tool => tool.ProtocolTool.Name).ToList();
@@ -166,9 +166,9 @@ public class McpServerContractTests
     [InlineData("signalr")]
     [InlineData("telegram")]
     [InlineData("voice")]
-    public void EveryChannelAFireIsDeliveredTo_AdvertisesCreateConversation(string id)
+    public async Task EveryChannelAFireIsDeliveredTo_AdvertisesCreateConversation(string id)
     {
-        using var server = new ConfiguredServer(McpServerRegistrations.Get(id));
+        await using var server = new ConfiguredServer(McpServerRegistrations.Get(id));
 
         server.Provider.GetServices<McpServerTool>().Select(tool => tool.ProtocolTool.Name)
             .ShouldContain(ChannelProtocol.CreateConversationTool, $"{id} must advertise create_conversation");
@@ -179,10 +179,10 @@ public class McpServerContractTests
     // an agent finds the advertisement gone.
     [Theory]
     [MemberData(nameof(Skills))]
-    public void EveryServer_ServesEverySkillTheManifestSaysItDoes(string skillName)
+    public async Task EveryServer_ServesEverySkillTheManifestSaysItDoes(string skillName)
     {
         var declaration = PromptManifest.FindSkill(skillName)!;
-        using var server = new ConfiguredServer(McpServerRegistrations.Get(declaration.ServedBy["mcp-".Length..]));
+        await using var server = new ConfiguredServer(McpServerRegistrations.Get(declaration.ServedBy["mcp-".Length..]));
 
         var addresses = server.Provider.GetServices<McpServerResource>()
             .Select(resource => resource.ProtocolResourceTemplate.UriTemplate)
@@ -209,9 +209,9 @@ public class McpServerContractTests
     // column's own check: a channel row has an inbox and an emitter, a tool row has neither.
     [Theory]
     [MemberData(nameof(ChannelServers))]
-    public void EveryChannelServer_RegistersTheInboxAndTheEmitter(string id)
+    public async Task EveryChannelServer_RegistersTheInboxAndTheEmitter(string id)
     {
-        using var server = new ConfiguredServer(McpServerRegistrations.Get(id));
+        await using var server = new ConfiguredServer(McpServerRegistrations.Get(id));
 
         server.Services.ShouldContain(
             descriptor => descriptor.ServiceType == typeof(ChannelInbox),
@@ -223,9 +223,9 @@ public class McpServerContractTests
 
     [Theory]
     [MemberData(nameof(ToolOnlyServers))]
-    public void EveryToolOnlyServer_RegistersNoChannel(string id)
+    public async Task EveryToolOnlyServer_RegistersNoChannel(string id)
     {
-        using var server = new ConfiguredServer(McpServerRegistrations.Get(id));
+        await using var server = new ConfiguredServer(McpServerRegistrations.Get(id));
 
         server.Services.ShouldNotContain(
             descriptor => descriptor.ServiceType == typeof(ChannelInbox),
@@ -239,9 +239,9 @@ public class McpServerContractTests
     // constructor; SignalR resolves it only when the method is called, so one the channel's module does
     // not register fails that call alone and nothing at start-up.
     [Fact]
-    public void EveryServiceAChatHubMethodTakes_IsRegisteredByTheChannelsModule()
+    public async Task EveryServiceAChatHubMethodTakes_IsRegisteredByTheChannelsModule()
     {
-        using var server = new ConfiguredServer(McpServerRegistrations.Get("signalr"));
+        await using var server = new ConfiguredServer(McpServerRegistrations.Get("signalr"));
         var registered = server.Provider.GetRequiredService<IServiceProviderIsService>();
 
         var taken = typeof(global::McpChannelSignalR.Hubs.ChatHub).GetMethods()
@@ -266,7 +266,7 @@ public class McpServerContractTests
     // shipped server or here. There each instance lives exactly as long as the process; here a row
     // is configured once per theory case, so without this wrapper every case would leak a
     // multiplexer whose background reconnect loop runs until the test process exits.
-    private sealed class ConfiguredServer : IDisposable
+    private sealed class ConfiguredServer : IAsyncDisposable
     {
         private ServiceProvider? _provider;
 
@@ -276,9 +276,10 @@ public class McpServerContractTests
 
         public ServiceProvider Provider => _provider ??= Services.BuildServiceProvider();
 
-        public void Dispose()
+        // As a host disposes them: some of what a server registers has only that.
+        public async ValueTask DisposeAsync()
         {
-            _provider?.Dispose();
+            await (_provider?.DisposeAsync() ?? ValueTask.CompletedTask);
             foreach (var instance in Services.Select(descriptor => descriptor.ImplementationInstance))
             {
                 switch (instance)
@@ -287,7 +288,7 @@ public class McpServerContractTests
                         disposable.Dispose();
                         break;
                     case IAsyncDisposable asyncDisposable:
-                        asyncDisposable.DisposeAsync().AsTask().GetAwaiter().GetResult();
+                        await asyncDisposable.DisposeAsync();
                         break;
                 }
             }

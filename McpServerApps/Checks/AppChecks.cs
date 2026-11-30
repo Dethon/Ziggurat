@@ -7,6 +7,7 @@ using Domain.Apps;
 using Domain.Contracts;
 using Domain.Tools;
 using Domain.Tools.FileSystem;
+using McpServerApps.Background;
 using McpServerApps.Serving;
 using McpServerApps.Settings;
 using McpServerApps.Store;
@@ -34,9 +35,12 @@ namespace McpServerApps.Checks;
 //   in the page, where the app's own code runs; the page reaches only its origin, the CDNs and its
 //   manifest's `connect` origins — anything else, a navigation onto the deployment's network included, is
 //   aborted and reported.
+// - **Its background script runs twice beside it** (BackgroundChecks), once a check and not once a viewport.
 // - **A check past a limit waits for a slot**, inside its own deadline, which runs from when it was
 //   asked; one past its deadline is stopped and says so.
-public sealed class AppChecks(AppsSettings settings, AppSessions sessions, BuiltAppStore store, TimeProvider clock, ILogger<AppChecks> logger)
+public sealed class AppChecks(
+    AppsSettings settings, AppSessions sessions, BuiltAppStore store, BackgroundChecks background, TimeProvider clock,
+    ILogger<AppChecks> logger)
 {
     public const string LatestDirectory = "latest";
     public const string ReportFile = "report.json";
@@ -211,6 +215,8 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
         var reachable = new HashSet<string>([address, .. settings.Cdns, .. request.Manifest.Connect], StringComparer.OrdinalIgnoreCase);
         using var deadline = new CancellationTokenSource(Remaining(asked), clock);
         using var stopped = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
+        // Beside the viewports, since each may take most of the check; it ends with the check.
+        var script = background.RunAsync(app, request, () => Remaining(asked), stopped.Token);
         var viewports = new List<ViewportRun>();
         var iconShown = false;
         string? failure = null;
@@ -242,6 +248,7 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
         finally
         {
             sessions.End(session);
+            await script;
             if (ct.IsCancellationRequested)
             {
                 Directory.Delete(run, recursive: true);
@@ -271,7 +278,8 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
             Unopened = [.. request.Viewports.Skip(viewports.Count).Select(v => v.Name)],
             IconShown = iconShown,
             Error = failure,
-            Viewports = [.. viewports.Select(v => v.Report())]
+            Viewports = [.. viewports.Select(v => v.Report())],
+            Background = await script
         };
         await File.WriteAllTextAsync(Path.Combine(run, ReportFile), JsonSerializer.Serialize(report, _json), CancellationToken.None);
         Publish(checks, run);
@@ -924,6 +932,9 @@ public sealed record CheckReport
     public bool IconShown { get; init; }
     public string? Error { get; init; }
     public required IReadOnlyList<ViewportReport> Viewports { get; init; }
+
+    // Its background script's two runs; none where it has no script.
+    public CheckScript? Background { get; init; }
 }
 
 public sealed record ViewportReport

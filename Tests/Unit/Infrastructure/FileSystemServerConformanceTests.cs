@@ -235,10 +235,10 @@ public class FileSystemServerConformanceTests
     // ever assert that the registrar agrees with itself.
     [Theory]
     [MemberData(nameof(Backends))]
-    public void EveryFilesystemServer_RegistersTheToolsAndTheMountItAdvertises(
+    public async Task EveryFilesystemServer_RegistersTheToolsAndTheMountItAdvertises(
         string name, string serverId, Type backendType)
     {
-        using var provider = ConfiguredServer(serverId);
+        await using var provider = ConfiguredServer(serverId);
 
         var registered = provider.GetServices<McpServerTool>()
             .Select(tool => tool.ProtocolTool.Name)
@@ -345,15 +345,12 @@ public class FileSystemServerConformanceTests
             ["apps"] = AppsMount()
         };
 
-    private static AppsFileSystem AppsMount()
-    {
-        var settings = new AppsSettings { AppsDomain = "apps.test" };
-        var store = new BuiltAppStore(settings, TimeProvider.System);
-        return new AppsFileSystem(store,
-            new global::McpServerApps.Checks.AppChecks(settings, new global::McpServerApps.Serving.AppSessions(TimeProvider.System, settings),
-                store, TimeProvider.System, Microsoft.Extensions.Logging.Abstractions.NullLogger<global::McpServerApps.Checks.AppChecks>.Instance),
-            "apps.test", settings.Background.MaxScriptBytes);
-    }
+    // As its own server registers it: its checks reach most of that server.
+    private static AppsFileSystem AppsMount() =>
+        global::McpServerApps.Modules.ConfigModule
+            .ConfigureApps(new ServiceCollection().AddLogging(), new AppsSettings { AppsDomain = "apps.test" })
+            .BuildServiceProvider()
+            .GetRequiredService<AppsFileSystem>();
 
     // The other half of the same idea. A mount's identity used to be written three times per server
     // — in the backend, in the resource address, and in the resource body's name and mount point —

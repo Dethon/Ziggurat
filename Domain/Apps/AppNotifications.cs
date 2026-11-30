@@ -66,6 +66,10 @@ public static class AppNotifications
     public const int MaxBodyBytes = 8 * 1024;
 
     // Strict: a field the shape does not name, or one given twice, refuses the whole body.
+    // The deployment has no keys to notify with.
+    public static readonly ToolErrorResult Unavailable = ToolError.Result(ToolError.Codes.UnsupportedOperation,
+        "This deployment sends no notifications.", "Show the app without them.");
+
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,

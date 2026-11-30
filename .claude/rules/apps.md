@@ -323,6 +323,8 @@ manifest on every way in, its file at publish and at each run (`AppBackground.Re
 refuses a manifest naming it**, so after a rollback such an app serves nothing until the server moves forward.
 It runs only with `Background:Runner` (compose) **and** push keys; a page's notifications need the keys alone.
 
+- **Whoever runs a script holds a turn with the runner** (`RunnerTurns`): a check's go ahead of the timer's that
+  are waiting, and a held turn is never taken. The poller picks its next run once it has one.
 - **`BackgroundPoller` works through due runs one at a time and households in turn** (`WaitingRuns`: the household
   whose last run was longest ago, then its longest waiting), one for each app and person with its notifications on
   (`NotificationDevices.PeopleAsync`). It looks for what has come due again before each run, so another
@@ -337,7 +339,8 @@ It runs only with `Background:Runner` (compose) **and** push keys; a page's noti
   sessions stands; what has ended takes its devices, anything else is skipped, the author's included), then runs
   **the served commit's** script under the manifest as that person is granted it. The tree and the preview never
   run on the timer, and a script published later needs no new consent (user's decision, 2026-11-30).
-- **A run's calls are answered here, for its person, whatever the script says**: the page's reads
+- **A run's calls are answered in one place, `BackgroundCalls`, the timer's and a check's alike**, for the run's
+  person whatever the script says (`ScriptCaller` is all that differs: proof, files, state, whom it tells): the page's reads
   (`AgentCalls`, `Writes` always empty), `notify` to that same person (`AppNotifier`, which judges again and
   counts their day), `fetch`, `ask` and its state. Any other name is `permission_denied`: **a background script changes nothing**. An answer is
   at most `Background:MaxAnswerBytes`.
@@ -523,6 +526,14 @@ library is `AppOriginFiles.Library`, whose refusal is `apps.ReadError` carrying 
   each waited on no longer than the check has left (`Checks:Settle` and every viewport reloading the page
   mean an ask made on load is made once per viewport).
 
+- **A check runs the background script twice** (`BackgroundChecks`), once a check beside the viewports: the tree's
+  script under the tree's manifest, on the call's own token (never an assertion), from empty state and then from what
+  the first saved (empty again, and said so, where that did not end `done`). Both hold **one** turn, whose wait and
+  runs end with the check (`cut short`, `never started`). Reads, fetches and asks are real, and **asks are counted
+  and marked background, so the agent refuses their changes rather than mocking them**; notifications are judged,
+  against the check's own count, and told to nobody. No real state is read or kept, and nothing goes to the app's errors.
+  Any run that is not `done`, and a script that could not be run, makes the check exit 1. What a run said and was
+  refused is kept as it goes (`ScriptRecord`, a check's alone), so one cut short still has it.
 - **It reads and asks as the call's own token** (`FileSystemCaller.CallToken`; `CallHouseholdConformanceTests` keeps
   every other reader out), on an app session of its own (`AppSessions.OpenCheck`, with the call's
   `call.Household` for its asks' cap; a call proving no household runs no check): the preview only, never
