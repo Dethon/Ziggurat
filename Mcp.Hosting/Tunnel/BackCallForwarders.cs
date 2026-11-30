@@ -101,16 +101,24 @@ internal sealed class BackCallForwarders(TunnelSettings settings, TunnelLink lin
                 return;
             }
 
+            // A client that hangs up no longer wants what it asked for, and the stream's end withdraws what
+            // of it had not arrived (TunnelMux.Withdraw): a killed command's request must not be completed
+            // by what it left behind.
+            using var ending = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            await using var network = connection.GetStream();
+            Task ended;
+            Task[] copying;
             await using (stream)
-            await using (var network = connection.GetStream())
             {
-                try
-                {
-                    await Task.WhenAny(stream.CopyToAsync(network, ct), network.CopyToAsync(stream, ct));
-                }
-                catch (Exception ex) when (ex is IOException or OperationCanceledException or SocketException)
-                {
-                }
+                copying = [stream.CopyToAsync(network, ending.Token), ReadAhead.CopyAsync(network, stream, ending.Token)];
+                ended = await Task.WhenAny(copying);
+            }
+
+            await ending.CancelAsync();
+            await Task.WhenAll(copying).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            if (ended.Exception?.InnerException is { } failed and not OperationCanceledException)
+            {
+                logger.LogDebug("A '{Tag}' back-call ended: {Reason}", tag, failed.Message);
             }
         }
     }

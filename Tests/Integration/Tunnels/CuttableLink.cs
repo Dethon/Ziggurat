@@ -11,22 +11,27 @@ namespace Tests.Integration.Tunnels;
 // through a message — and while it is down a new connection is refused.
 internal sealed class CuttableLink : IAsyncDisposable
 {
-    private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
+    private readonly TcpListener _listener;
     private readonly CancellationTokenSource _stopping = new();
     private readonly ConcurrentDictionary<Connection, bool> _open = new();
     private readonly int _hub;
     private readonly Task _accepting;
     private int _made;
 
-    public CuttableLink(int hub)
+    // `on` every address for a server in a container, which is told HubFromContainers.
+    public CuttableLink(int hub, IPAddress? on = null)
     {
         _hub = hub;
+        _listener = new TcpListener(on ?? IPAddress.Loopback, 0);
         _listener.Start();
         _accepting = AcceptAsync();
     }
 
     // Where the server is told its hub is.
     public string Hub => $"ws://localhost:{((IPEndPoint)_listener.LocalEndpoint).Port}{TunnelProtocol.Path}";
+
+    public string HubFromContainers =>
+        $"ws://host.docker.internal:{((IPEndPoint)_listener.LocalEndpoint).Port}{TunnelProtocol.Path}";
 
     // A connection made while it is down is reset at once. One already made is not touched.
     public bool Down { get; set; }

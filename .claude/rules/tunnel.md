@@ -64,6 +64,14 @@ over one WebSocket, and nothing more** (it knows nothing of MCP, pages or upgrad
   closes, resets, credits and keys never wait, and past 8 MiB the tunnel closes. Nothing kept is merged,
   replaced or dropped: one not yet acknowledged may already have arrived. Every message also costs a
   fixed overhead, so tiny ones are bounded too.
+- **Whoever opened a stream withdraws what it wrote on it when it closes or resets it** (`TunnelMux.Withdraw`,
+  protocol 2): its kept `Data` is emptied, never removed, so the counts agree. The opener is the client of
+  what the stream carries, and a client that hung up must not have its request done a minute later. **The
+  other end's `Data` is never withdrawn**: it may close right after its whole answer.
+- **A client on the server's machine is known to have hung up before the last of what it wrote is sent**
+  (`ReadAhead`, every back-call). Its bytes otherwise wait in its connection's own buffers (megabytes), with
+  its end hidden behind them, and what it left would complete its request after a pause. The last chunk
+  in hand goes only when nothing on the connection is unread (`ReadAheadTests`, `TunnelWithdrawnTests`).
 - A peer that does what the protocol never does (past a window, a credit or ack that cannot be) has its
   tunnel closed `ProtocolViolation`; a credit for a stream that has just ended is ordinary.
 - **Protocol 1**: what arrives waits until it is read, up to 64 frames per stream, then the reader stops
@@ -111,6 +119,10 @@ and calls**, so nothing inside sees more than a wait, and no call is ever made t
   `IOutposts.Live` and `TunnelListing` ask `IsConnected`: not there. One whose first connection has not begun
   counts as connected, since it is registered first. The agent's side waits on `ITunnelOpening`, which
   `OpenTunnel` is (`own-servers.md`, "A paused server"; `TunnelPausedTests`).
+- **What a stopped call leaves running.** Its server hears of the stop once the tunnel is carried on, and
+  ends it then, with its whole process tree. Otherwise it ends when the server's own wait does: on an
+  outpost up to about 40 s to notice a silent drop, plus the 60 s. A command's own timeout goes on running
+  throughout, and its answer arrives once the tunnel is carried on.
 - **The resume id is a secret** (256 random bits, in both processes' memory alone): never a header, URL,
   log at any level, metric or error. A resume must say all of its fields (`JsonRequired`); one that does
   not read is closed `NotResumed`, with no tunnel touched.

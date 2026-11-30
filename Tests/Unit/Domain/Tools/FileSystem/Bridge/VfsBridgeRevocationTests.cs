@@ -66,6 +66,38 @@ public class VfsBridgeRevocationTests
         _vault.Files["a.md"].ShouldBe("old\n");
     }
 
+    // A daemon that could not say its command was killed is gone before what it had asked for is done.
+    // What was already being made is finished, and the result waits for it, so its list is whole;
+    // anything that arrives meanwhile is dropped, as after any kill.
+    [Fact]
+    public async Task AnExecThatReturnsWhileAChangeIsBeingMade_WaitsForIt_AndLetsNothingElseIn()
+    {
+        var disk = new ActingDisk { Waits = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously) };
+        VfsCall? served = null;
+        Task? making = null;
+        var run = new VfsExecTool(BridgeFixtures.Registry(
+            (new ScriptedSandbox(_bridge, async (call, _) =>
+            {
+                served = call;
+                making = call.WriteAsync("/notes/late.md", "late"u8.ToArray(), isNew: true, CancellationToken.None);
+                await Eventually.Until(() => disk.Reached, "it is being made");
+                return BridgeFixtures.Ran("") with { TimedOut = true, ExitCode = -1 };
+            }), ScriptedSandbox.Mount, ShellReach.Contained),
+            (disk, "/notes", null)), _bridge).RunAsync("/sandbox", "slow", arguments: BridgeFixtures.Whitelisted);
+        await Eventually.Until(() => served is { Revoked: true }, "the command has returned");
+        await Eventually.Settle();
+        run.IsCompleted.ShouldBeFalse();
+
+        await served!.DeleteAsync("/notes/todo.md", CancellationToken.None);
+        disk.Waits.SetResult();
+
+        (await run)["vfsChanges"]!.AsArray()
+            .Select(c => (c!["path"]!.GetValue<string>(), c["status"]!.GetValue<string>()))
+            .ShouldBe([("/notes/todo.md", VfsChange.Statuses.Dropped), ("/notes/late.md", VfsChange.Statuses.Applied)]);
+        await making!;
+        disk.Changes.ShouldBe(["create late.md"]);
+    }
+
     // A revoked token still answers, so what arrives after the kill is recorded rather than lost;
     // only the exec returning ends it.
     [Fact]

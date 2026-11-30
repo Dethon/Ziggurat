@@ -31,6 +31,8 @@ public class HeavyFirstCollectionOrderer : ITestCollectionOrderer
         // The sandbox image's fifty-two cases behind one container: unnamed, it was offered its thread
         // anywhere from 5 s to 65 s in, and the late runs ended on it.
         "SandboxE2E",
+        // The sandbox image again, a container per case, one of which waits out a command's own timeout.
+        "SandboxOverTunnelE2ETests",
         // Longer chains before shorter ones: there are more of these than threads, and a chain of
         // half a minute offered its thread late is what the run then ends on (EvalWebTests started
         // at 54 s behind the short classes then listed above it and finished at 100).
@@ -60,6 +62,8 @@ public class HeavyFirstCollectionOrderer : ITestCollectionOrderer
         "TunnelRandomCutsTests",
         // A drop at each step of a session build, for each kind of server: some twenty seconds together.
         "TunnelPausedTests",
+        // Calls given up while a tunnel is down, each with a server, a machine or a sandbox's port of its own.
+        "TunnelWithdrawnTests",
         // Eighty-one hub cases, a quarter-second settle in most: twelve seconds in one class, and late
         // in discovery order, so it started at 65 s and was the run's last class to finish.
         "ChatHubQueueTests",

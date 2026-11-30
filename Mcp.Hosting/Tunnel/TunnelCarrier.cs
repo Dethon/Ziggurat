@@ -156,6 +156,33 @@ internal sealed class TunnelCarrier(bool counted, Action violated)
         return left;
     }
 
+    // Puts these in place of messages that the other end may not have had. Each is still one message, so
+    // both ends count alike, and one that did arrive is passed over as it always is. Only the messages
+    // not yet written for this socket are still queued: one being written now is let go of as what it was
+    // when it was taken (Written).
+    public void Replace(Func<Message, Message?> replacement)
+    {
+        lock (_gate)
+        {
+            var queued = false;
+            for (var node = _held.First; node is not null; node = node.Next)
+            {
+                queued |= node == _next;
+                if (replacement(node.Value) is not { } replaced)
+                {
+                    continue;
+                }
+
+                var less = node.Value.Cost - replaced.Cost;
+                _size -= less;
+                _queued -= queued ? less : 0;
+                node.Value = replaced;
+            }
+        }
+
+        _room.Fire();
+    }
+
     // Somebody waiting for room may no longer want it.
     public void Reconsider() => _room.Fire();
 

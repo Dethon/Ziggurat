@@ -451,6 +451,7 @@ public sealed class TunnelMux : IAsyncDisposable
     {
         if (_streams.TryRemove(id, out _))
         {
+            Withdraw(id);
             _carrier.Post(FrameOf(Frame.Close, id, []));
         }
 
@@ -460,9 +461,29 @@ public sealed class TunnelMux : IAsyncDisposable
     internal void SendReset(uint id, string reason)
     {
         _streams.TryRemove(id, out _);
+        Withdraw(id);
         _carrier.Post(FrameOf(Frame.Reset, id, Encoding.UTF8.GetBytes(reason)));
         _carrier.Reconsider();
     }
+
+    // Nothing more of what this end wrote on a stream it opened may arrive. Whoever opened one is the
+    // client of what it carries, and a client that hangs up no longer wants what it asked for: carried on
+    // a minute later, it would still be done. Nothing is added to it meanwhile, since the stream has
+    // ended (SendDataAsync). What was written on a stream the other end opened is the answer to that
+    // end's own request, and may be all written just before the close, so it always arrives.
+    private void Withdraw(uint id)
+    {
+        if (_resumable && id % 2 == _parity)
+        {
+            _carrier.Replace(message => IsDataOf(id, message) ? FrameOf(Frame.Data, id, []) : null);
+        }
+    }
+
+    private static bool IsDataOf(uint id, TunnelCarrier.Message message) =>
+        message.Type == WebSocketMessageType.Binary
+        && message.Bytes.Length > HeaderLength
+        && (Frame)message.Bytes.Span[0] is Frame.Data
+        && BinaryPrimitives.ReadUInt32BigEndian(message.Bytes.Span[1..]) == id;
 
     private static TunnelCarrier.Message FrameOf(Frame frame, uint id, ReadOnlySpan<byte> payload)
     {

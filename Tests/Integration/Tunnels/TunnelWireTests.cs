@@ -234,6 +234,210 @@ public class TunnelWireTests(RedisFixture redis) : IClassFixture<RedisFixture>, 
         _relay.Registry.Find(_household, ServerName).ShouldBeSameAs(tunnel);
     }
 
+    // Whoever opened a stream is the client of what it carries, and one that has hung up no longer wants
+    // what it asked for: what of it had not arrived does not arrive later. Its messages are still there,
+    // emptied, so both ends go on counting alike. `had` is what the server says has reached it: the open,
+    // a part of what was written, or all of it with every ack lost.
+    [Theory]
+    [InlineData(1, false, false)]
+    [InlineData(2, false, false)]
+    [InlineData(2, true, false)]
+    [InlineData(4, false, false)]
+    [InlineData(4, true, false)]
+    [InlineData(1, false, true)]
+    public async Task AStreamItsOpenerEnds_SendsNothingMoreOfWhatItWrote(int had, bool reset, bool writtenWhilePaused)
+    {
+        await using var first = await OpenedAsync();
+        var tunnel = _relay.Registry.Find(_household, ServerName)!;
+        var stream = await tunnel.OpenStreamAsync("mcp", CancellationToken.None);
+        var (_, id, _) = await first.FrameAsync();
+        if (writtenWhilePaused)
+        {
+            await PausedAsync(first, tunnel);
+        }
+
+        foreach (var word in new[] { "one", "two", "three" })
+        {
+            await stream.WriteAsync(Encoding.UTF8.GetBytes(word));
+            if (!writtenWhilePaused)
+            {
+                Encoding.UTF8.GetString((await first.FrameAsync()).Payload).ShouldBe(word);
+            }
+        }
+
+        if (!writtenWhilePaused)
+        {
+            await PausedAsync(first, tunnel);
+        }
+
+        if (reset)
+        {
+            stream.Reset("enough");
+        }
+
+        await stream.DisposeAsync();
+        await using var second = await ResumedAsync(first.Id, had, attempt: 1);
+        (await second.ControlAsync()).ShouldNotBeNull()["type"]!.GetValue<string>().ShouldBe("resumed");
+
+        for (var i = had; i < 4; i++)
+        {
+            (await second.FrameAsync()).ShouldSatisfyAllConditions(
+                f => f.Frame.ShouldBe(Data), f => f.Id.ShouldBe(id), f => f.Payload.ShouldBeEmpty());
+        }
+
+        (await second.FrameAsync()).Frame.ShouldBe(reset ? Reset : Close);
+        await using var next = await tunnel.OpenStreamAsync("mcp", CancellationToken.None);
+        (await second.FrameAsync()).Frame.ShouldBe(Open);
+
+        // The open, three messages, the end and the next open: that many can have arrived, and no more.
+        await second.SendAsync(Ack, 0, Count(6));
+        await Eventually.Until(() => tunnel.Outstanding == 0, "all of it is let go of");
+        tunnel.IsConnected.ShouldBeTrue();
+        await second.SendAsync(Ack, 0, Count(7));
+        (await second.ClosedAsync()).ShouldBe(TunnelProtocol.Violated);
+    }
+
+    // What a stream's opener gave up no longer takes up room that others are waiting for.
+    [Fact]
+    public async Task WhatItsOpenerGaveUp_MakesRoom()
+    {
+        await using var first = await OpenedAsync();
+        var tunnel = _relay.Registry.Find(_household, ServerName)!;
+        var given = await tunnel.OpenStreamAsync("mcp", CancellationToken.None);
+        await using var other = await tunnel.OpenStreamAsync("mcp", CancellationToken.None);
+        await first.FrameAsync();
+        await first.FrameAsync();
+        await PausedAsync(first, tunnel);
+        await other.WriteAsync("before"u8.ToArray());
+        var writing = given.WriteAsync(new byte[1024 * 1024]).AsTask();
+        var waiting = other.WriteAsync("after"u8.ToArray()).AsTask();
+        await Eventually.Settle();
+        writing.IsCompleted.ShouldBeFalse();
+        waiting.IsCompleted.ShouldBeFalse();
+
+        await given.DisposeAsync();
+
+        await Should.ThrowAsync<IOException>(writing.WaitAsync(_promptly));
+        await waiting.WaitAsync(_promptly);
+        await using var second = await ResumedAsync(first.Id, received: 2, attempt: 1);
+        (await second.ControlAsync()).ShouldNotBeNull()["type"]!.GetValue<string>().ShouldBe("resumed");
+        Encoding.UTF8.GetString((await second.FrameAsync()).Payload).ShouldBe("before", "another stream's is left alone");
+        var frame = await second.FrameAsync();
+        for (; frame.Frame == Data && frame.Payload.Length == 0; frame = await second.FrameAsync())
+        {
+        }
+
+        frame.Frame.ShouldBe(Close);
+        Encoding.UTF8.GetString((await second.FrameAsync()).Payload).ShouldBe("after");
+    }
+
+    // Nor does what had been written and not acknowledged. It is let go of as the little it has become, so
+    // counted as what it was it would take up that room for as long as the tunnel lasts.
+    [Fact]
+    public async Task WhatItsOpenerGaveUpAfterItWasWritten_MakesRoom()
+    {
+        await using var server = await OpenedAsync();
+        var tunnel = _relay.Registry.Find(_household, ServerName)!;
+        var streams = new List<TunnelStream>();
+        for (var i = 0; i < 3; i++)
+        {
+            streams.Add(await tunnel.OpenStreamAsync("mcp", CancellationToken.None));
+        }
+
+        // As much as may be kept, which is two windows: all of it written, and none of it acknowledged.
+        var filling = streams.Take(2).Select(s => s.WriteAsync(new byte[4 * 1024 * 1024]).AsTask()).ToList();
+        await SettledAsync(tunnel);
+        var waiting = streams[2].WriteAsync("after"u8.ToArray()).AsTask();
+        await Eventually.Settle();
+        waiting.IsCompleted.ShouldBeFalse();
+
+        await streams[0].DisposeAsync();
+
+        await waiting.WaitAsync(_promptly);
+        await streams[1].DisposeAsync();
+        await Task.WhenAll(filling.Select(f => Should.ThrowAsync<IOException>(f)));
+    }
+
+    // And it was never waiting for the socket, so letting it go leaves no more room to queue than there was.
+    [Fact]
+    public async Task WhatItsOpenerGaveUpAfterItWasWritten_LeavesNoMoreRoomToQueue()
+    {
+        await using var server = await OpenedAsync();
+        var tunnel = _relay.Registry.Find(_household, ServerName)!;
+        var given = await tunnel.OpenStreamAsync("mcp", CancellationToken.None);
+        var other = await tunnel.OpenStreamAsync("mcp", CancellationToken.None);
+        await given.WriteAsync(new byte[1024 * 1024]);
+        await SettledAsync(tunnel);
+        await given.DisposeAsync();
+        await PausedAsync(server, tunnel);
+
+        var writing = other.WriteAsync(new byte[512 * 1024]).AsTask();
+        await Eventually.Settle();
+
+        writing.IsCompleted.ShouldBeFalse();
+        await other.DisposeAsync();
+        await Should.ThrowAsync<IOException>(writing.WaitAsync(_promptly));
+    }
+
+    // Everything that can be sent has been.
+    private static async Task SettledAsync(OpenTunnel tunnel)
+    {
+        int before;
+        do
+        {
+            before = tunnel.Outstanding;
+            await Eventually.Settle();
+        }
+        while (tunnel.Outstanding != before);
+    }
+
+    // Whoever did not open a stream is the one that answers on it, and may end it as soon as it has: here
+    // the relay's own gateway, asked to close its connection after its answer. Its answer still arrives.
+    [Fact]
+    public async Task AnAnswerWhoseConnectionWasClosedAfterIt_StillArrivesWhole()
+    {
+        await using var first = await OpenedAsync();
+        var tunnel = _relay.Registry.Find(_household, ServerName)!;
+        await first.SendAsync(Open, 2, Encoding.UTF8.GetBytes(BackCallProtocol.Metrics));
+        await first.SendAsync(Data, 2, Encoding.ASCII.GetBytes(
+            "POST /nowhere HTTP/1.1\r\nHost: x\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"));
+        var answer = await AnswerAsync(first);
+        answer.ShouldStartWith("HTTP/1.1 403");
+        await PausedAsync(first, tunnel);
+
+        await using var second = await ResumedAsync(first.Id, received: 0, attempt: 1);
+        (await second.ControlAsync()).ShouldNotBeNull()["type"]!.GetValue<string>().ShouldBe("resumed");
+
+        (await AnswerAsync(second)).ShouldBe(answer);
+    }
+
+    // What comes on the one stream there is, until it ends.
+    private static async Task<string> AnswerAsync(TunnelPeer server)
+    {
+        var answer = new StringBuilder();
+        var frame = await server.FrameAsync();
+        for (; frame.Frame is Data or Credit; frame = await server.FrameAsync())
+        {
+            answer.Append(frame.Frame == Data ? Encoding.UTF8.GetString(frame.Payload) : "");
+        }
+
+        frame.Frame.ShouldBe(Close);
+        return answer.ToString();
+    }
+
+    private static async Task PausedAsync(TunnelPeer server, OpenTunnel tunnel)
+    {
+        await server.DisposeAsync();
+        await Eventually.Until(() => tunnel.IsPaused, "the relay notices");
+    }
+
+    private static byte[] Count(long count)
+    {
+        var bytes = new byte[sizeof(long)];
+        BinaryPrimitives.WriteInt64BigEndian(bytes, count);
+        return bytes;
+    }
+
     // The relay's answer can be lost with the connection it was on. Only what the server says it has had
     // lets go of anything, so it asks again and is answered the same.
     [Fact]

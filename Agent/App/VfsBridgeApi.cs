@@ -18,6 +18,10 @@ public static class VfsBridgeApi
 {
     public const string Route = "/api/vfs-bridge";
 
+    // What the daemon gives an operation (`HttpBridge::new`), for one that it is no longer there to
+    // give up on (MakingAsync).
+    private static readonly TimeSpan _changeWithin = TimeSpan.FromSeconds(120);
+
     public static void MapVfsBridge(this IEndpointRouteBuilder app)
     {
         var bridge = app.MapGroup(Route);
@@ -46,16 +50,18 @@ public static class VfsBridgeApi
         bridge.MapPost("/write", (HttpContext http, IVfsBridge vfs, string path, CancellationToken ct, bool @new = false) =>
             WithCall(http, vfs, async call => Json(
                 await BodyWithinAsync(http, call.MaxFileBytes, ct) is { } content
-                    ? await call.WriteAsync(path, content, @new, ct)
+                    ? await MakingAsync(ct, making => call.WriteAsync(path, content, @new, making))
                     : call.WriteTooLarge(path, @new),
                 _ => new { })));
 
         bridge.MapPost("/delete", (HttpContext http, IVfsBridge vfs, string path, CancellationToken ct) =>
-            WithCall(http, vfs, async call => Json(await call.DeleteAsync(path, ct), _ => new { })));
+            WithCall(http, vfs, async call => Json(
+                await MakingAsync(ct, making => call.DeleteAsync(path, making)), _ => new { })));
 
         // `overwrite` says something is already at `to`, which the bridge judges as a write there.
         bridge.MapPost("/rename", (HttpContext http, IVfsBridge vfs, string path, string to, CancellationToken ct, bool overwrite = false) =>
-            WithCall(http, vfs, async call => Json(await call.RenameAsync(path, to, overwrite, ct), _ => new { })));
+            WithCall(http, vfs, async call => Json(
+                await MakingAsync(ct, making => call.RenameAsync(path, to, overwrite, making)), _ => new { })));
 
         // The launcher is about to kill the command: whatever its kill flushes arrives revoked and is
         // dropped. The token keeps answering, so the drops are recorded, until exec returns.
@@ -115,6 +121,16 @@ public static class VfsBridgeApi
         }
 
         return body.ToArray();
+    }
+
+    // A change that has begun is finished, and logged as it ended, whether or not its daemon is still
+    // there: given up partway, nobody could say what was done. One whose daemon has already gone does not
+    // begin.
+    private static async Task<T> MakingAsync<T>(CancellationToken request, Func<CancellationToken, Task<T>> change)
+    {
+        request.ThrowIfCancellationRequested();
+        using var within = new CancellationTokenSource(_changeWithin);
+        return await change(within.Token);
     }
 
     private static async Task<IResult> WithCall(HttpContext http, IVfsBridge vfs, Func<VfsCall, Task<IResult>> answer) =>

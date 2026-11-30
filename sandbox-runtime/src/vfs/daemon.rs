@@ -94,9 +94,15 @@ pub fn run() -> io::Result<()> {
     for line in lines {
         match line?.trim() {
             "exit" => break,
+            "revoke" if vfs.revoke() => say("revoked")?,
+            // Gone, rather than only silent, so that every request it has out is hung up on: on a
+            // tunnel that is down one can wait for a minute to be delivered, and would then be
+            // applied. It also answers the command's own calls, which cannot be killed while they
+            // wait for an answer. The unit takes it as a daemon that said nothing, and the mount
+            // answers nothing from here. What the agent was already doing, it finishes and lists.
             "revoke" => {
-                vfs.revoke();
-                say("revoked")?;
+                eprintln!("vfs-daemon: the bridge was not told that the command is killed, so nothing more is asked of it");
+                std::process::exit(1);
             }
             _ => {}
         }
