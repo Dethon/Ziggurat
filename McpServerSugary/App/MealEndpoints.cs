@@ -54,10 +54,16 @@ public static class MealEndpoints
         meals.MapGet("/{id:guid}/photo", PhotoAsync);
     }
 
+    // Newest first and paged, and bounded to [from, to) when the Glucose tab asks for its period, as
+    // doses and exercise are.
     private static async Task<IReadOnlyList<MealDto>> ListAsync(
-        SugaryDbContext db, CancellationToken ct, int skip = 0, int take = 50)
+        SugaryDbContext db, CancellationToken ct, DateTimeOffset? from = null, DateTimeOffset? to = null,
+        int skip = 0, int take = 50)
     {
+        var lower = from ?? DateTimeOffset.MinValue;
+        var upper = to ?? DateTimeOffset.MaxValue;
         var rows = await db.Meals.AsNoTracking()
+            .Where(m => m.EatenAt >= lower && m.EatenAt < upper)
             .OrderByDescending(m => m.EatenAt)
             .Skip(Math.Max(0, skip))
             .Take(Math.Clamp(take, 1, 200))
