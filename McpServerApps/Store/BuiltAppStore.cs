@@ -78,6 +78,13 @@ public sealed class BuiltAppStore(AppsSettings settings, TimeProvider clock)
         return [.. apps.OfType<BuiltApp>().OrderBy(app => app.Slug, StringComparer.Ordinal)];
     }
 
+    // Every household with a directory here: what the server does for nobody's request goes through them
+    // all. What is beside the households has a dotted name.
+    public IReadOnlyList<string> Households() =>
+        Directory.Exists(Root)
+            ? [.. Directory.EnumerateDirectories(Root).Select(Path.GetFileName).OfType<string>().Where(name => !name.StartsWith('.'))]
+            : [];
+
     // An app by its id alone, whichever household holds it: what an app origin's label names.
     public async Task<BuiltApp?> FindAsync(string id, CancellationToken ct)
     {

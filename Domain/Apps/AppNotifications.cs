@@ -79,6 +79,8 @@ public static class AppNotifications
 // subject, a later one of the same replacing it.
 public sealed record AppNotification(string Title, string? Body = null, string? Path = null, string? Tag = null)
 {
+    public const string Takes = "a notification is { title, body, path, tag }, its title required.";
+
     public const int MaxTitle = 80;
     public const int MaxBody = 240;
     public const int MaxPath = 300;

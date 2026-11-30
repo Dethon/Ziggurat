@@ -1,0 +1,253 @@
+using System.Net.Sockets;
+using System.Net.WebSockets;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Domain.Tools;
+using McpServerApps.Settings;
+using Microsoft.Extensions.Logging;
+
+namespace McpServerApps.Background;
+
+// One script run in the apps runner (DockerCompose/apps-runner), over one connection: the script goes out
+// on it, each call the script makes comes back and is answered, and the last message says how it ended.
+// The connection is the run. Nothing sent says whose it is or opens anything: the script's text, its time
+// and what its calls are answered with.
+//
+// What comes back is a script's word, passed on by a launcher that shares its container: read strictly,
+// and bounded. This holds the time as well as the launcher does, on the machine's own clock, so a runner
+// that stops answering ends the run here.
+public sealed class ScriptRunner(AppsSettings settings, ILogger<ScriptRunner> logger)
+{
+    // How long a connection, and all that is not the script's own time (its process starting and ending),
+    // may take. The launcher gives a start five seconds.
+    private static readonly TimeSpan _connecting = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan _aside = TimeSpan.FromSeconds(15);
+
+    // The launcher's bound on a line is a million characters, at most three bytes each, in an envelope.
+    private const int MaxMessageBytes = 4 * 1024 * 1024;
+    private const int MaxLogs = 100;
+    private const int CallsAtOnce = 4;
+    private static readonly JsonDocumentOptions _strict = new() { AllowDuplicateProperties = false };
+
+    public async Task<ScriptEnd> RunAsync(string script, ScriptCalls calls, CancellationToken ct)
+    {
+        var logs = new List<ScriptLog>();
+        using var running = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        using var socket = new ClientWebSocket();
+        try
+        {
+            using (var connecting = CancellationTokenSource.CreateLinkedTokenSource(ct))
+            {
+                connecting.CancelAfter(_connecting);
+                await socket.ConnectAsync(new Uri(settings.Background.Runner), connecting.Token);
+            }
+        }
+        catch (Exception ex) when (ex is WebSocketException or SocketException or HttpRequestException
+                                   || (ex is OperationCanceledException && !ct.IsCancellationRequested))
+        {
+            logger.LogWarning("The apps runner could not be reached: {Failure}", ex.GetType().Name);
+            return new ScriptEnd(ScriptEnd.Unreachable, null, logs);
+        }
+
+        running.CancelAfter(settings.Background.Deadline + _aside);
+        using var sending = new SemaphoreSlim(1, 1);
+        using var answering = new SemaphoreSlim(CallsAtOnce, CallsAtOnce);
+        var answers = new List<Task>();
+        try
+        {
+            await SendAsync(socket, sending, new JsonObject
+            {
+                ["type"] = "run", ["script"] = script, ["deadlineMs"] = (int)settings.Background.Deadline.TotalMilliseconds
+            }, running.Token);
+            while (await ReceiveAsync(socket, running.Token) is { } message)
+            {
+                switch (message)
+                {
+                    case ScriptMessage.Call call:
+                        answers.Add(AnswerAsync(call));
+                        break;
+                    case ScriptMessage.Log { Entry: var entry } when logs.Count < MaxLogs:
+                        logs.Add(entry);
+                        break;
+                    case ScriptMessage.Log:
+                        break;
+                    case ScriptMessage.End { Outcome: var outcome, Error: var error }:
+                        return new ScriptEnd(outcome, error, logs);
+                }
+            }
+
+            return new ScriptEnd(ScriptEnd.Lost, null, logs);
+        }
+        catch (Exception ex) when (ex is WebSocketException or IOException or JsonException
+                                   || (ex is OperationCanceledException && !ct.IsCancellationRequested))
+        {
+            logger.LogWarning("A run in the apps runner was lost: {Failure}", ex.GetType().Name);
+            return new ScriptEnd(ScriptEnd.Lost, null, logs);
+        }
+        finally
+        {
+            // What a run is still waiting for ends with it (an ask's turn among them), before it is over here.
+            await running.CancelAsync();
+            await Task.WhenAll(answers);
+            socket.Abort();
+        }
+
+        async Task AnswerAsync(ScriptMessage.Call call)
+        {
+            try
+            {
+                await answering.WaitAsync(running.Token);
+                try
+                {
+                    var answer = new JsonObject { ["type"] = "answer", ["id"] = call.Id };
+                    switch (await AnswerOrRefuseAsync(call))
+                    {
+                        case ScriptAnswer.Value { Json: var value }:
+                            answer["value"] = value;
+                            break;
+                        case ScriptAnswer.Refused { Envelope: var envelope }:
+                            answer["error"] = envelope;
+                            break;
+                    }
+
+                    await SendAsync(socket, sending, answer, running.Token);
+                }
+                finally
+                {
+                    answering.Release();
+                }
+            }
+            catch (Exception ex) when (ex is OperationCanceledException or WebSocketException or ObjectDisposedException)
+            {
+                // The run is over: there is nobody to answer.
+            }
+        }
+
+        // However a call fails here, the script is answered: unanswered, it would wait out its time.
+        async Task<ScriptAnswer> AnswerOrRefuseAsync(ScriptMessage.Call call)
+        {
+            try
+            {
+                return await calls(call.Name, call.Args, running.Token);
+            }
+            catch (Exception ex) when (!running.IsCancellationRequested)
+            {
+                // Its type alone: what failed may hold what the run read.
+                logger.LogError("A background script's call failed here: {Failure}", ex.GetType().Name);
+                return new ScriptAnswer.Refused(
+                    ToolError.Result(ToolError.Codes.InternalError, "The call failed on the server.", "Try it again at the next run."));
+            }
+        }
+    }
+
+    private static async Task SendAsync(ClientWebSocket socket, SemaphoreSlim sending, JsonObject message, CancellationToken ct)
+    {
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(message);
+        await sending.WaitAsync(ct);
+        try
+        {
+            await socket.SendAsync(bytes, WebSocketMessageType.Text, true, ct);
+        }
+        finally
+        {
+            sending.Release();
+        }
+    }
+
+    // The next message, or null once the runner has closed the connection.
+    private static async Task<ScriptMessage?> ReceiveAsync(ClientWebSocket socket, CancellationToken ct)
+    {
+        using var body = new MemoryStream();
+        var buffer = new byte[16 * 1024];
+        ValueWebSocketReceiveResult received;
+        do
+        {
+            received = await socket.ReceiveAsync(buffer.AsMemory(), ct);
+            if (received.MessageType == WebSocketMessageType.Close)
+            {
+                return null;
+            }
+
+            if (body.Length + received.Count > MaxMessageBytes)
+            {
+                throw new IOException("the apps runner sent more than a message may be");
+            }
+
+            body.Write(buffer, 0, received.Count);
+        } while (!received.EndOfMessage);
+
+        return ScriptMessage.Read(JsonNode.Parse(body.ToArray(), documentOptions: _strict))
+               ?? throw new IOException("the apps runner sent no message this server knows");
+    }
+}
+
+// How each call of one run is answered, whoever it is for: the run's own, never the script's word.
+public delegate Task<ScriptAnswer> ScriptCalls(string name, JsonNode? args, CancellationToken ct);
+
+public abstract record ScriptAnswer
+{
+    public sealed record Value(JsonNode? Json) : ScriptAnswer;
+
+    // Thrown to the script with the envelope's fields.
+    public sealed record Refused(JsonObject Envelope) : ScriptAnswer
+    {
+        public Refused(ToolErrorResult error) : this(error.ToNode())
+        {
+        }
+    }
+}
+
+public sealed record ScriptLog(string Level, string Text);
+
+public sealed record ScriptError(string Name, string Message, string? Stack);
+
+// How a run ended: the launcher's word (launcher.mjs), or this server's where the launcher had none.
+public sealed record ScriptEnd(string Outcome, ScriptError? Error, IReadOnlyList<ScriptLog> Logs)
+{
+    public const string Done = "done";
+
+    // None of the script ran: another was running, or no process could be started for it.
+    public const string Busy = "busy";
+    public const string Unstarted = "unstarted";
+
+    // This server's own: the runner could not be dialled, or stopped answering.
+    public const string Unreachable = "unreachable";
+    public const string Lost = "lost";
+
+    public bool NeverRan => Outcome is Busy or Unstarted or Unreachable;
+}
+
+// A message of the launcher's, read by its exact shape, or null.
+internal abstract record ScriptMessage
+{
+    public sealed record Call(long Id, string Name, JsonNode? Args) : ScriptMessage;
+
+    public sealed record Log(ScriptLog Entry) : ScriptMessage;
+
+    public sealed record End(string Outcome, ScriptError? Error) : ScriptMessage;
+
+    public static ScriptMessage? Read(JsonNode? json)
+    {
+        if (json is not JsonObject message)
+        {
+            return null;
+        }
+
+        return Text(message, "type") switch
+        {
+            "call" when message["id"] is JsonValue id && id.TryGetValue<long>(out var number) && Text(message, "name") is { } name =>
+                new Call(number, name, message["args"]?.DeepClone()),
+            "log" when Text(message, "level") is { } level && Text(message, "text") is { } text => new Log(new ScriptLog(level, text)),
+            "end" when Text(message, "outcome") is { } outcome => new End(outcome, ErrorOf(message["error"])),
+            _ => null
+        };
+    }
+
+    private static ScriptError? ErrorOf(JsonNode? json) =>
+        json is JsonObject error && Text(error, "name") is { } name && Text(error, "message") is { } message
+            ? new ScriptError(name, message, Text(error, "stack"))
+            : null;
+
+    private static string? Text(JsonObject json, string field) =>
+        json[field] is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
+}

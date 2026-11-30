@@ -31,6 +31,10 @@ public sealed class NotificationDevices(BuiltAppStore store)
     public async Task<IReadOnlyList<NotificationDevice>> OfAsync(BuiltApp app, Account person, CancellationToken ct) =>
         [.. (await ReadAsync(app, ct) ?? []).Where(device => device.Is(person))];
 
+    // Everyone who has this app's notifications on somewhere.
+    public async Task<IReadOnlyList<Account>> PeopleAsync(BuiltApp app, CancellationToken ct) =>
+        [.. (await ReadAsync(app, ct) ?? []).Select(device => new Account(device.TenantId, device.UserId)).Distinct()];
+
     // An endpoint is one browser on this app's origin, and a browser is whoever last turned notifications
     // on there. A person has at most `most` of them with an app; one saved again is no other.
     public async Task<DeviceSaved> SaveAsync(BuiltApp app, NotificationDevice device, int most, CancellationToken ct)

@@ -1002,6 +1002,27 @@ public class DeploymentConformanceTests
         runner.OomScoreAdjustment.ShouldBe(-1000);
     }
 
+    // The apps server dials the runner by its name, at the port its launcher listens on, and asks for no
+    // longer than the launcher gives: past that a script is stopped there, whatever the settings say.
+    [Fact]
+    public void TheAppsServer_RunsBackgroundScriptsOnTheRunner_WithinItsLongest()
+    {
+        var directory = Path.Combine(DeploymentFiles.Directory, "apps-runner");
+        var launcher = File.ReadAllText(Path.Combine(directory, "launcher.mjs"));
+        var port = Regex.Match(launcher, @"const PORT = (\d+);").Groups[1].Value;
+        var longest = TimeSpan.FromMilliseconds(int.Parse(Regex.Match(launcher, @"const LONGEST = ([\d_]+);").Groups[1].Value.Replace("_", "")));
+        var shipped = new ConfigurationBuilder()
+            .AddJsonFile(Path.Combine(TestHelpers.FindSolutionRoot(), "McpServerApps", "appsettings.json")).Build()
+            .GetSection("Background").Get<global::McpServerApps.Settings.AppBackgroundSettings>().ShouldNotBeNull();
+
+        File.ReadAllText(Path.Combine(directory, "Dockerfile")).ShouldContain($"EXPOSE {port}");
+        DeploymentFiles.Compose().Service("mcp-apps").Environment.GetValueOrDefault("BACKGROUND__RUNNER")
+            .ShouldBe($"ws://apps-runner:{port}/");
+        shipped.Runner.ShouldBeEmpty("where it runs is the deployment's");
+        shipped.Deadline.ShouldBeLessThanOrEqualTo(longest);
+        shipped.Poll.ShouldBeLessThan(TimeSpan.FromMinutes(global::Domain.Apps.AppBackground.MinMinutes));
+    }
+
     // What a process with no permissions can reach is that Deno's own doing, so it is one exact Deno, and
     // neither the launcher nor a script is started able to fetch anything or with more than it needs.
     [Fact]

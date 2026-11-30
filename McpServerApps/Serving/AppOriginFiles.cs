@@ -250,18 +250,7 @@ public static partial class AppOriginFiles
         $$"""
         (() => {
           'use strict';
-          class ReadError extends Error {
-            constructor(operation, path, envelope) {
-              super(envelope.message);
-              this.name = 'ReadError';
-              this.operation = operation;
-              this.path = path;
-              this.errorCode = envelope.errorCode;
-              this.retryable = envelope.retryable === true;
-              this.hint = envelope.hint;
-              this.envelope = envelope;
-            }
-          }
+        {{AppLibrary.ReadError}}
 
           class AskError extends Error {
             constructor(envelope) {
@@ -275,16 +264,7 @@ public static partial class AppOriginFiles
             }
           }
 
-          class NotificationError extends Error {
-            constructor(envelope) {
-              super(envelope.message);
-              this.name = 'NotificationError';
-              this.errorCode = envelope.errorCode;
-              this.retryable = envelope.retryable === true;
-              this.hint = envelope.hint;
-              this.envelope = envelope;
-            }
-          }
+        {{AppLibrary.NotificationError}}
 
           const clip = (text, length) => typeof text === 'string' && text.length > 0 ? text.slice(0, length) : undefined;
           const reported = new WeakSet();
@@ -524,12 +504,7 @@ public static partial class AppOriginFiles
           };
 
           return Object.freeze({
-            read: (filePath, options = {}) => json('read', filePath, { ...options, filePath }),
-            glob: (basePath, pattern) => json('glob', basePath, { basePath, pattern }),
-            info: path => json('info', path, { path }),
-            search: (query, options = {}) =>
-              json('search', options.filePath ?? options.directoryPath, { ...options, query }),
-            query: (path, sql, options = {}) => json('query', path, { ...options, path, sql }),
+        {{AppLibrary.Reads}}
             blob: async path => (await send('blob', path, { path })).blob(),
             create: (filePath, content, options = {}) =>
               json('{{AppCalls.Operations.Create}}', filePath, { ...options, filePath, content }),

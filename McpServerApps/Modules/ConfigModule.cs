@@ -5,6 +5,7 @@ using Infrastructure.Metrics;
 using Infrastructure.Utils;
 using Mcp.Hosting;
 using McpServerApps.Asks;
+using McpServerApps.Background;
 using McpServerApps.Checks;
 using McpServerApps.Egress;
 using McpServerApps.Notifications;
@@ -53,7 +54,8 @@ public static class ConfigModule
             // A check runs the preview in a browser of its own, as the person whose turn asked.
             .AddSingleton<AppChecks>()
             .AddSingleton(sp => new AppsFileSystem(
-                sp.GetRequiredService<BuiltAppStore>(), sp.GetRequiredService<AppChecks>(), settings.AppsDomain))
+                sp.GetRequiredService<BuiltAppStore>(), sp.GetRequiredService<AppChecks>(), settings.AppsDomain,
+                settings.Background.MaxScriptBytes))
             // The calling household's agent names, asked with this server's own credential on the
             // call's token: only the household's own agents build apps. A save is heard on Redis when
             // the server has it; without, a renamed or added agent reaches it when its kept answer runs out.
@@ -73,6 +75,16 @@ public static class ConfigModule
                     Timeout = TimeSpan.FromSeconds(15), MaxResponseContentBufferSize = 64 * 1024
                 },
                 settings.WebPush.PublicKey!, settings.WebPush.PrivateKey!, settings.WebPush.Subject!));
+        }
+
+        // A background script tells somebody something, so it needs both somewhere to run and keys to tell
+        // them with. Without either none runs, and what a page sends needs the keys alone.
+        if (settings.Background.Runner.Length > 0 && settings.WebPush.IsConfigured)
+        {
+            services
+                .AddSingleton<ScriptRunner>()
+                .AddSingleton<BackgroundRuns>()
+                .AddHostedService<BackgroundPoller>();
         }
 
         // The check browser's one way out, where it has a proxy to go through (in the deployment its network

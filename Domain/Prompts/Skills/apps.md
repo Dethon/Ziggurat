@@ -37,7 +37,10 @@ description-budget: 110
 # that spends somebody's day in its first minutes (measured 3,468 on 2026-11-30).
 # 3540 since a check mocks notifications: what its page is answered and what the report and an assertion show of
 # them, which an agent would otherwise read as a prompt that never came (measured 3,535 on 2026-11-30).
-body-budget: 3540
+# 3830 since an app works while it is closed: its background script's fields and bounds, whom it runs as, and that
+# it is one file with no imports, page, network or writes, each of which an agent would otherwise write one around
+# and learn of from a notification that never came (measured 3,829 on 2026-11-30).
+body-budget: 3830
 served-by: mcp-apps
 claims:
 # The trigger claim: a request of this kind loads the skill. No scenario cites it yet: the eval stack
@@ -126,6 +129,12 @@ A published app notifies **whoever is using it**, never anybody else, on the dev
 - `apps.notify({title, body, path, tag})` → `{devices}`, how many were told: `title` at most 80 characters, `body` 240, `path` where in the app a tap leads, and a later one with the same `tag` replaces it.
 
 A refusal throws `apps.NotificationError`, with an AskError's `errorCode`, `message`, `retryable` and `hint`: `not_found` is no device turned on, so offer the button; `transient_dependency` is nobody to be told just now. An app may tell one person 50 a day (`quota_exceeded`, free at `envelope.freesAt`), its page 10 a minute (`rate_limited`), on at most 10 devices: notify of what they asked for, never in a loop. Signing out, or losing the app, turns them off.
+
+### Working while closed
+
+A published app can watch something and notify while nobody has it open: `"background": {"script": "background.js", "everyMinutes": 15}` in app.json, `script` a `.js` file by its path from the repository root (100 KB at most), `everyMinutes` a whole number, 5 to 1440. The served commit's script runs at that interval **as each person who turned the app's notifications on**, and for nobody else; so the page needs the button that turns them on, and an alert can be one interval late (what cannot wait is a watch).
+
+A script is one file run as the body of an async function (top-level `await` works): no `import`, no npm, no page, DOM or storage, and no network of its own. It has the global `apps` with the page's reads (`read`, `glob`, `info`, `search`, `query`, `blob`; one answer 4 MB at most), `apps.notify` and their errors. It changes nothing: no writes, whatever `writes` says. It has 30 seconds, and runs one at a time with everyone else's, so read little and end; `await` every call (one unfinished when the script ends is dropped), and a timer or worker left running is stopped as too long. A run that fails is tried again at its next time.
 
 ### An npm build (a household with a sandbox)
 

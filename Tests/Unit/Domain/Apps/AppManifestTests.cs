@@ -20,7 +20,8 @@ public class AppManifestTests
                                    "instructions": "asks/instructions.md",
                                    "asks": ["vault", "sugary", "homeassistant"],
                                    "model": "z-ai/glm-5.3-flash",
-                                   "writes": ["/ha/light.*/turn_*", "/timers", "/calendar/alarms/{create_event,delete_event}"]
+                                   "writes": ["/ha/light.*/turn_*", "/timers", "/calendar/alarms/{create_event,delete_event}"],
+                                   "background": { "script": "src/background.js", "everyMinutes": 15 }
                                  }
                                  """;
 
@@ -40,6 +41,7 @@ public class AppManifestTests
         manifest.Asks.ShouldBe(["vault", "sugary", "homeassistant"]);
         manifest.Model.ShouldBe("z-ai/glm-5.3-flash");
         manifest.Writes.ShouldBe(["/ha/light.*/turn_*", "/timers", "/calendar/alarms/{create_event,delete_event}"]);
+        manifest.Background.ShouldBe(new AppBackground("src/background.js", 15));
     }
 
     [Fact]
@@ -57,6 +59,24 @@ public class AppManifestTests
         manifest.Asks.ShouldBeEmpty();
         manifest.Model.ShouldBeNull();
         manifest.Writes.ShouldBeEmpty();
+        manifest.Background.ShouldBeNull();
+    }
+
+    // Every rule a background breaks is said at once, as the rest of the manifest's are, and its bounds are
+    // themselves allowed.
+    [Fact]
+    public void ABackground_IsJudgedWhole_AndItsBoundsAreAllowed()
+    {
+        static string with(string background) =>
+            $$"""{"name":"A","accentColor":"#abc","description":"B","background":{{background}}}""";
+
+        AppManifest.Parse(with("""{"script":"a.txt","everyMinutes":1,"often":true}"""))
+            .ShouldBeOfType<AppManifestParse.Refused>().Problems.Count.ShouldBe(3);
+        foreach (var minutes in new[] { 5, 1440 })
+        {
+            AppManifest.Parse(with($$"""{"script":"a.js","everyMinutes":{{minutes}}}"""))
+                .ShouldBeOfType<AppManifestParse.Valid>().Manifest.Background.ShouldBe(new AppBackground("a.js", minutes));
+        }
     }
 
     // A model is named as the agent's patchable models name it: a provider's id or a local box's, kept as
@@ -93,6 +113,24 @@ public class AppManifestTests
     [InlineData("""{"name":"A","accentColor":"#abc","description":"B","icon":"/../icon.svg"}""", "icon '/../icon.svg'")]
     [InlineData("""{"name":"A","accentColor":"#abc","description":"B","icon":"/_app/icon.svg"}""", "icon '/_app/icon.svg'")]
     [InlineData("""{"name":"A","accentColor":"#abc","description":"B","icon":"https://example.org/i.svg"}""", "icon 'https://example.org/i.svg'")]
+    // A background is the script run while the app is closed, a .js file of the repository, and how often.
+    [InlineData("""{"name":"A","accentColor":"#abc","description":"B","background":"background.js"}""", "background must be an object")]
+    [InlineData("""{"name":"A","accentColor":"#abc","description":"B","background":[]}""", "background must be an object")]
+    [InlineData("""{"name":"A","accentColor":"#abc","description":"B","background":{"everyMinutes":15}}""", "background.script is required")]
+    [InlineData("""{"name":"A","accentColor":"#abc","description":"B","background":{"script":"background.js"}}""", "background.everyMinutes is required")]
+    [InlineData("""{"name":"A","accentColor":"#abc","description":"B","background":{"script":"background.js","everyMinutes":4}}""", "background.everyMinutes")]
+    [InlineData("""{"name":"A","accentColor":"#abc","description":"B","background":{"script":"background.js","everyMinutes":1441}}""", "background.everyMinutes")]
+    [InlineData("""{"name":"A","accentColor":"#abc","description":"B","background":{"script":"background.js","everyMinutes":7.5}}""", "background.everyMinutes")]
+    [InlineData("""{"name":"A","accentColor":"#abc","description":"B","background":{"script":"background.js","everyMinutes":"15"}}""", "background.everyMinutes")]
+    [InlineData("""{"name":"A","accentColor":"#abc","description":"B","background":{"script":"background.js","everyMinutes":99999999999}}""", "background.everyMinutes")]
+    [InlineData("""{"name":"A","accentColor":"#abc","description":"B","background":{"script":7,"everyMinutes":15}}""", "background.script must be a string")]
+    [InlineData("""{"name":"A","accentColor":"#abc","description":"B","background":{"script":"/background.js","everyMinutes":15}}""", "background.script '/background.js'")]
+    [InlineData("""{"name":"A","accentColor":"#abc","description":"B","background":{"script":"background.mjs","everyMinutes":15}}""", "background.script 'background.mjs'")]
+    [InlineData("""{"name":"A","accentColor":"#abc","description":"B","background":{"script":"../background.js","everyMinutes":15}}""", "background.script '../background.js'")]
+    [InlineData("""{"name":"A","accentColor":"#abc","description":"B","background":{"script":"node_modules/a.js","everyMinutes":15}}""", "background.script 'node_modules/a.js'")]
+    [InlineData("""{"name":"A","accentColor":"#abc","description":"B","background":{"script":"src\\a.js","everyMinutes":15}}""", "background.script")]
+    [InlineData("""{"name":"A","accentColor":"#abc","description":"B","background":{"script":".git/a.js","everyMinutes":15}}""", "background.script '.git/a.js'")]
+    [InlineData("""{"name":"A","accentColor":"#abc","description":"B","background":{"script":"a.js","everyMinutes":15,"cron":"* * * * *"}}""", "unknown field 'background.cron'")]
     // The instructions are a markdown file of the repository, named from its root, wherever the app serves.
     [InlineData("""{"name":"A","accentColor":"#abc","description":"B","instructions":"/instructions.md"}""", "instructions '/instructions.md'")]
     [InlineData("""{"name":"A","accentColor":"#abc","description":"B","instructions":"instructions.txt"}""", "instructions 'instructions.txt'")]

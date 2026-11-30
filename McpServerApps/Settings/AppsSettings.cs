@@ -56,6 +56,8 @@ public record AppsSettings : IMcpHostSettings
 
     public AppNotificationSettings Notifications { get; init; } = new();
 
+    public AppBackgroundSettings Background { get; init; } = new();
+
     // The deployment's retention policy, read from Domain's retention.json like every host's: an ask's images
     // wait in the upload store as long as an attachment is kept anywhere (ADR-0020).
     public RetentionSettings Retention { get; init; } = new();
@@ -175,6 +177,28 @@ public record AppNotificationSettings
 
     // One person's with one app: each is asked about and pushed to at every send.
     public int DevicesPerViewer { get; init; } = 10;
+}
+
+// How a built app's background script (its manifest's `background`) is run while the app is closed: in the
+// apps runner, one script at a time.
+public record AppBackgroundSettings
+{
+    // Where the apps runner's launcher listens (BACKGROUND__RUNNER), on the network the two share alone.
+    // Empty runs no script: an app's page still notifies.
+    public string Runner { get; init; } = "";
+
+    // How often due runs are looked for; the least an app's own interval may be is AppBackground.MinMinutes.
+    public TimeSpan Poll { get; init; } = TimeSpan.FromSeconds(15);
+
+    // How long a script may run once it has started. The runner stops one at 30 seconds whatever is said
+    // here: while one runs no other does.
+    public TimeSpan Deadline { get; init; } = TimeSpan.FromSeconds(30);
+
+    public int MaxScriptBytes { get; init; } = 100_000;
+
+    // The most one call may be answered with, in bytes as the script is sent it: more is refused, so a
+    // script asks for less rather than running out of room.
+    public int MaxAnswerBytes { get; init; } = 4 * 1024 * 1024;
 }
 
 // How far a check (`./check`, Checks/AppChecks) may go. A check past a limit waits for a slot within its

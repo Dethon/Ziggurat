@@ -372,6 +372,10 @@ services:
       CHECKS__BROWSER__ENDPOINT: ws://apps-browser:10080/
       CHECKS__BROWSER__PAGES: mcp-apps:8081
       CHECKS__BROWSER__PROXY: mcp-apps:8082
+      # Where an app's background script runs (apps-runner below), dialled on the network the two share alone:
+      # one connection a run, carrying the script and what its calls are answered with, and nothing that
+      # opens anything. Without it no script runs.
+      BACKGROUND__RUNNER: ws://apps-runner:8080/
       # The keys a built app's notifications are pushed with, WebChat's and Sugary's own; without them no app
       # has notifications. A push service's address is the page's word, so it is dialled only if public.
       WEBPUSH__SUBJECT: ${WEBPUSH__SUBJECT}
@@ -389,6 +393,8 @@ services:
       redis:
         condition: service_healthy
       apps-browser:
+        condition: service_started
+      apps-runner:
         condition: service_started
 
   # The browser a built app's check runs in (McpServerApps/Checks, DockerCompose/apps-browser): a

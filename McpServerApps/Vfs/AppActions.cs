@@ -12,7 +12,7 @@ namespace McpServerApps.Vfs;
 // An app's action files, the closed catalog the apps mount runs in an app's directory (as /timers' and
 // /schedules' are): ./publish, ./history, ./rollback and ./check, each answered as a command's exit and
 // output, never a shell. The mount resolves the app and the action; what each does is here.
-public sealed class AppActions(BuiltAppStore store, AppChecks checks, string appsDomain)
+public sealed class AppActions(BuiltAppStore store, AppChecks checks, string appsDomain, int maxScriptBytes)
 {
     public const string Publish = "publish";
     public const string History = "history";
@@ -90,6 +90,11 @@ public sealed class AppActions(BuiltAppStore store, AppChecks checks, string app
                 return (Exec(cwd, "", $"nothing published: {icon}", 1), null);
             }
 
+            if (await BackgroundProblemAsync(repository, manifest, ct) is { } background)
+            {
+                return (Exec(cwd, "", $"nothing published: {background}", 1), null);
+            }
+
             if (await InstructionsProblemAsync(repository, manifest, ct) is { } instructions)
             {
                 return (Exec(cwd, "", $"nothing published: {instructions}", 1), null);
@@ -141,6 +146,14 @@ public sealed class AppActions(BuiltAppStore store, AppChecks checks, string app
             ? null
             : $"the icon {icon} is not an SVG drawing: a whole <svg> document of the SVG namespace, at most {AppIcon.MaxBytes / 1024} KiB.";
     }
+
+    // The background script the manifest names is read from the commit at each run, as it is here.
+    private async Task<string?> BackgroundProblemAsync(AppRepository repository, AppManifest manifest, CancellationToken ct) =>
+        manifest.Background is { Script: var path }
+        && AppBackground.ReadScript(path, await repository.TreeFileAsync(path, maxScriptBytes + 1, ct), maxScriptBytes)
+            is AppScriptRead.Refused { Problem: var problem }
+            ? problem
+            : null;
 
     // The instructions the manifest names are what its asks are answered with: a file the commit will hold
     // (never a link, which commits as one and reads as its target's name), read as an ask would read it.

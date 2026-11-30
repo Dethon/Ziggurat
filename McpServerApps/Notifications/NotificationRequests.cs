@@ -36,7 +36,6 @@ public sealed class NotificationRequests(
     private const string PrepareTakes = "prepare takes {}.";
     private const string EnableTakes = "enable takes { endpoint, p256dh, auth }, as a browser's push service makes them.";
     private const string DisableTakes = "disable takes { endpoint }.";
-    private const string NotifyTakes = "a notification is { title, body, path, tag }, its title required.";
 
     private static readonly ToolErrorResult None = ToolError.Result(ToolError.Codes.UnsupportedOperation,
         "This deployment sends no notifications.", "Show the app without them.");
@@ -90,7 +89,7 @@ public sealed class NotificationRequests(
                 : Malformed(DisableTakes),
             _ => await ReadAsync<AppNotification>(request, ct) is { } notification
                 ? await NotifyAsync(app, session, notification, ct)
-                : Malformed(NotifyTakes)
+                : Malformed(AppNotification.Takes)
         };
     }
 
@@ -158,7 +157,7 @@ public sealed class NotificationRequests(
 
         if (await ReadAsync<AppNotification>(request, ct) is not { } notification)
         {
-            return (Malformed(NotifyTakes), null);
+            return (Malformed(AppNotification.Takes), null);
         }
 
         return notification.Problems().ToList() is { Count: > 0 } problems ? (Malformed(string.Join(" ", problems)), notification)

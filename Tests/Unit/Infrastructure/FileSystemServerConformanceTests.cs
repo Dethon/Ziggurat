@@ -352,7 +352,7 @@ public class FileSystemServerConformanceTests
         return new AppsFileSystem(store,
             new global::McpServerApps.Checks.AppChecks(settings, new global::McpServerApps.Serving.AppSessions(TimeProvider.System, settings),
                 store, TimeProvider.System, Microsoft.Extensions.Logging.Abstractions.NullLogger<global::McpServerApps.Checks.AppChecks>.Instance),
-            "apps.test");
+            "apps.test", settings.Background.MaxScriptBytes);
     }
 
     // The other half of the same idea. A mount's identity used to be written three times per server

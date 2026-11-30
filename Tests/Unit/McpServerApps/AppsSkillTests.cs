@@ -9,6 +9,7 @@ using Domain.Prompts;
 using Domain.Tools;
 using Domain.Tools.FileSystem;
 using Domain.Tools.FileSystem.Bridge;
+using McpServerApps.Background;
 using McpServerApps.Checks;
 using McpServerApps.Publishing;
 using McpServerApps.Serving;
@@ -387,6 +388,25 @@ public class AppsSkillTests
         _appActionsSource.ShouldContain("$\"refused write: {");
         _appActionsSource.ShouldContain("$\"mocked write: {");
         _body.ShouldNotContain(AppAsks.MockedWritesField);
+    }
+
+    // A background script is taught by the manifest's own fields and bounds, its limits the shipped ones, and
+    // every member it is said to have is one it is given.
+    [Fact]
+    public void ABackgroundScript_IsTaughtByItsFieldsBoundsAndMembers()
+    {
+        var section = Regex.Match(_body, @"### Working while closed\n(?<body>.*?)\n### ", RegexOptions.Singleline).Groups["body"].Value;
+        var limits = ShippedSettings().Background;
+
+        var example = Regex.Match(section, "`\"background\": (?<json>\\{[^`]*\\})`").Groups["json"].Value;
+        AppManifest.Parse($$"""{"name":"A","accentColor":"#abc","description":"B","background":{{example}}}""")
+            .ShouldBeOfType<AppManifestParse.Valid>().Manifest.Background.ShouldNotBeNull();
+        section.ShouldContain($"{AppBackground.MinMinutes} to {AppBackground.MaxMinutes}");
+        section.ShouldContain($"{limits.Deadline.TotalSeconds:0} seconds");
+        section.ShouldContain($"{limits.MaxScriptBytes / 1000} KB");
+        section.ShouldContain($"{limits.MaxAnswerBytes / 1024 / 1024} MB");
+        Regex.Matches(section, @"apps\.([A-Za-z]+)").Select(m => m.Groups[1].Value).Distinct()
+            .ShouldAllBe(member => Regex.IsMatch(ScriptLibrary.Text, $@"\b{member}\b"));
     }
 
     // Every word a device's notifications can be in is taught, and every member, bound and field of one.

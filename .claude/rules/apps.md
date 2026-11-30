@@ -315,6 +315,35 @@ Spec `.scratch/app-notifications/spec.md`; wire `Domain/Apps/AppNotifications`; 
   never is. A refused one is an errors entry of kind `notify` (`AppErrorNotify`: the envelope alone; a member's,
   its code).
 
+## Background scripts
+
+An app's `background` (`AppBackground`: `script`, a repository `.js`; `everyMinutes`, 5 to 1440), judged with the
+manifest on every way in, its file at publish and at each run (`AppBackground.ReadScript`). **An older server
+refuses a manifest naming it**, so after a rollback such an app serves nothing until the server moves forward.
+It runs only with `Background:Runner` (compose) **and** push keys; a page's notifications need the keys alone.
+
+- **`BackgroundPoller` works through due runs one at a time**, one for each app and person with its notifications
+  on (`NotificationDevices.PeopleAsync`). **When one is due is worked out, never kept**: each app and person has a
+  fixed place in the interval (`NextAfter`), so runs are spread, still are after a restart, and missed times are
+  not made up. Someone first seen is planned from the last poll (`_looked`), or a time of theirs just gone by would
+  cost them an interval. A run that fails changes no time, and one household's or app's unreadable files stop
+  nobody else's runs and forget none of its own times.
+- **`BackgroundRuns` judges a run as it starts, on nothing kept** (`AppStandings`, on whichever of the person's
+  sessions stands; what has ended takes its devices, anything else is skipped, the author's included), then runs
+  **the served commit's** script under the manifest as that person is granted it. The tree and the preview never
+  run on the timer, and a script published later needs no new consent (user's decision, 2026-11-30).
+- **A run's calls are answered here, for its person, whatever the script says**: the page's reads
+  (`AgentCalls`, `Writes` always empty) and `notify` to that same person (`AppNotifier`, which judges again and
+  counts their day). Any other name is `permission_denied`: **a background script changes nothing**. An answer is
+  at most `Background:MaxAnswerBytes`.
+- **`ScriptRunner`: the connection is the run.** Only the script, its time and its calls' answers are sent: no
+  assertion, session, endpoint, address, or id of the person, household or app
+  (`NothingThatOpensAnything_OrSaysWhoseRunItIs_ReachesTheRunner`). It reads messages strictly and holds the time
+  itself too, on the machine's own clock. A call that fails here is refused `internal_error`, never left
+  unanswered; one still going as the script ends is cancelled. A run's error and console never reach a log.
+- **`apps` in a script is `ScriptLibrary`, its reads and errors the page's own text** (`AppLibrary`), on one line
+  so the script starts on the second. No comment may be put in either.
+
 ## App sign-in
 
 `AppViewers`; wire in `Domain/Apps/AppSignIn`; the accounts side in `accounts.md`, "The app sign-in".

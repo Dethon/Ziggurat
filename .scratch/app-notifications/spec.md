@@ -208,7 +208,8 @@ reports what it would have sent.
 ### The timer
 
 - Each viewer of each app with a subscribed device and a served script has a next run, offset so that runs are
-  spread out. Runs of one viewer and app never overlap. Ticks missed while the server was down or busy are not
+  spread out. **It is worked out, never stored**: each has a place of its own in the interval, always the same, so
+  runs stay spread after a restart. Runs of one viewer and app never overlap. Ticks missed while the server was down or busy are not
   made up.
 - **A poller works through the due runs one at a time**, taking households in turn, so one household's due runs
   never all go ahead of another's. A check's runs go ahead of the timer's, since somebody is waiting, but stop no
@@ -258,12 +259,12 @@ reports what it would have sent.
 
 ### Storage and privacy
 
-- Subscriptions, state, next runs and daily counts are kept beside the app's repository. They are never in the
+- Subscriptions, state and daily counts are kept beside the app's repository. They are never in the
   working tree, committed, served, listed on the mount or counted toward the quota, and they go with the app.
   Writes are atomic and made one at a time for each app, and none can bring back an app being deleted.
 - An endpoint on an app's origin has one owner, the person who last turned notifications on there. Taking it
   over removes it from its earlier owner. Nobody can list or remove another person's.
-- Turning off the last device, or losing it any other way, deletes that viewer's state and next run. The daily
+- Turning off the last device, or losing it any other way, deletes that viewer's state, and they have no next run. The daily
   count stays until it expires, so turning notifications off and on does not reset it.
 - Notification text, state, fetched content and endpoints never reach logs, metrics or the errors file.
 - A failed run is an errors entry of a new kind, `background`. The author's own keeps its message and stack.

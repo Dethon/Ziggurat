@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -191,6 +192,64 @@ public class AppsPublishingTests
         var published = await server.ExecAsync(AppsServer.Her, "/casa", "./publish");
 
         published["exitCode"]!.GetValue<int>().ShouldBe(0, published.ToJsonString());
+    }
+
+    // A background script is read from the commit at each run, so a commit never holds one that is no
+    // script: missing, a link, empty, not text or over its bound refuses the publish, naming it.
+    [Theory]
+    [InlineData("missing", "is not a file of the app")]
+    [InlineData("link", "is not a file of the app")]
+    [InlineData("empty", "is empty")]
+    [InlineData("bytes", "is not UTF-8 text")]
+    [InlineData("over", "is over the")]
+    public async Task Publish_RefusesABackgroundScriptThatIsNone(string what, string words)
+    {
+        await using var server = await AppsServer.StartAsync();
+        var created = await server.CreateAsync(AppsServer.Her, "/casa/app.json",
+            """{"name":"Casa","accentColor":"#c2410c","description":"Mine.","root":"dist","background":{"script":"src/background.js","everyMinutes":15}}""");
+        await server.CreateAsync(AppsServer.Her, "/casa/dist/index.html", "<h1>Casa</h1>");
+        await server.CreateAsync(AppsServer.Her, "/casa/src/other.js", "console.log('other');");
+        var app = (await server.Store.FindAsync(AppsServer.IdIn(created["note"]!.GetValue<string>()), CancellationToken.None)).ShouldNotBeNull();
+        var source = Path.Combine(server.Store.Repository(app).WorkTree, "src");
+        switch (what)
+        {
+            case "link":
+                File.CreateSymbolicLink(Path.Combine(source, "background.js"), Path.Combine(source, "other.js"));
+                break;
+            case "empty":
+                await File.WriteAllTextAsync(Path.Combine(source, "background.js"), " \n ");
+                break;
+            case "bytes":
+                await File.WriteAllBytesAsync(Path.Combine(source, "background.js"), [0xC3, 0x28]);
+                break;
+            case "over":
+                await File.WriteAllTextAsync(Path.Combine(source, "background.js"), new string(' ', server.Settings.Background.MaxScriptBytes) + "1");
+                break;
+        }
+
+        var refused = await server.ExecAsync(AppsServer.Her, "/casa", "./publish");
+
+        refused["exitCode"]!.GetValue<int>().ShouldBe(1, refused.ToJsonString());
+        refused["stderr"]!.GetValue<string>().ShouldStartWith("nothing published");
+        refused["stderr"]!.GetValue<string>().ShouldContain($"the background script src/background.js {words}");
+        Stdout(await server.ExecAsync(AppsServer.Her, "/casa", "./history")).ShouldStartWith("no commits yet");
+    }
+
+    // Outside the served root the script is the app's source: it publishes, and is never served.
+    [Fact]
+    public async Task Publish_TakesABackgroundScript_AndNeverServesIt()
+    {
+        await using var server = await AppsServer.StartAsync();
+        var created = await server.CreateAsync(AppsServer.Her, "/casa/app.json",
+            """{"name":"Casa","accentColor":"#c2410c","description":"Mine.","root":"dist","background":{"script":"src/background.js","everyMinutes":15}}""");
+        var host = server.Published("casa", AppsServer.IdIn(created["note"]!.GetValue<string>()));
+        await server.CreateAsync(AppsServer.Her, "/casa/dist/index.html", "<h1>Casa</h1>");
+        await server.CreateAsync(AppsServer.Her, "/casa/src/background.js", "console.log('hello');");
+
+        (await server.ExecAsync(AppsServer.Her, "/casa", "./publish"))["exitCode"]!.GetValue<int>().ShouldBe(0);
+
+        (await server.GetAsync(host, "/src/background.js", server.SessionFor(AppsServer.Her, host))).StatusCode
+            .ShouldBe(HttpStatusCode.NotFound);
     }
 
     [Fact]
