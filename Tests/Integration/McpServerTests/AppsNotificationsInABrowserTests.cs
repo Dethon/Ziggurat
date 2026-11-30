@@ -192,7 +192,7 @@ public class AppsNotificationsInABrowserTests
         await app.DeliverAsync(new { title = "Absolute", path = "https://evil.example/" });
         await app.DeliverAsync("not an object");
 
-        var shown = await app.ShownOnceAsync(all => all.Count == 4 && all.All(n => n.GetProperty("body").GetString() != "It is at -8 °C"));
+        var shown = await app.ShownOnceAsync(displayed: 5, all => all.Count == 4 && all.All(n => n.GetProperty("body").GetString() != "It is at -8 °C"));
         var freezer = shown.Single(n => n.GetProperty("title").GetString() == "Freezer");
         freezer.GetProperty("body").GetString().ShouldBe("It is at -4 °C");
         freezer.GetProperty("icon").GetString().ShouldBe($"{app.Origin}{AppOriginFiles.IconPath}");
@@ -290,6 +290,7 @@ public class AppsNotificationsInABrowserTests
         private IPlaywright _playwright = null!;
         private IBrowser _browser = null!;
         private ICDPSession? _cdp;
+        private int _displayed;
         private string _registration = "";
 
         public required AppsServer Server { get; init; }
@@ -352,6 +353,17 @@ public class AppsNotificationsInABrowserTests
             };
             await _cdp.SendAsync("ServiceWorker.enable");
             _registration = await registration.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            _cdp.Event("BackgroundService.backgroundServiceEventReceived").OnEvent += (_, update) =>
+            {
+                var name = update?.GetProperty("backgroundServiceEvent").GetProperty("eventName").GetString();
+                if (name == "Notification displayed")
+                {
+                    Interlocked.Increment(ref _displayed);
+                }
+            };
+            await _cdp.SendAsync("BackgroundService.startObserving", new Dictionary<string, object> { ["service"] = "notifications" });
+            await _cdp.SendAsync("BackgroundService.setRecording",
+                new Dictionary<string, object> { ["service"] = "notifications", ["shouldRecord"] = true });
         }
 
         public Task DeliverAsync(object payload) => _cdp!.SendAsync("ServiceWorker.deliverPushMessage", new Dictionary<string, object>
@@ -360,8 +372,11 @@ public class AppsNotificationsInABrowserTests
             ["data"] = payload as string ?? JsonSerializer.Serialize(payload)
         });
 
-        public async Task<IReadOnlyList<JsonElement>> ShownOnceAsync(Func<IReadOnlyList<JsonElement>, bool> settled)
+        // Read only once the browser has said it displayed that many: a read while one is being shown can lose
+        // it, kept and not yet displayed, for good.
+        public async Task<IReadOnlyList<JsonElement>> ShownOnceAsync(int displayed, Func<IReadOnlyList<JsonElement>, bool> settled)
         {
+            await Eventually.Until(() => Volatile.Read(ref _displayed) >= displayed, $"{displayed} notifications to be displayed");
             IReadOnlyList<JsonElement> shown = [];
             await Eventually.Until(async () =>
             {
