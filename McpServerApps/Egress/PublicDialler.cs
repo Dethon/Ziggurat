@@ -15,25 +15,31 @@ public sealed class PublicDialler(IEgressNetwork network)
 {
     private static readonly TimeSpan _deadline = TimeSpan.FromSeconds(10);
 
+    // What dialling the host would be judged now, nothing dialled: for refusing an address as it is given.
+    // Dialling judges it again.
+    public async Task<Judged> JudgeAsync(string host, CancellationToken ct)
+    {
+        using var resolving = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        resolving.CancelAfter(_deadline);
+        try
+        {
+            var addresses = IPAddress.TryParse(host, out var literal) ? [literal] : await network.ResolveAsync(host, resolving.Token);
+            return addresses.Count == 0 || addresses.Any(a => !EgressAddresses.IsPublic(a))
+                ? new Judged.NotPublic(addresses)
+                : new Judged.Public(addresses);
+        }
+        catch (Exception ex) when (ex is SocketException or OperationCanceledException && !ct.IsCancellationRequested)
+        {
+            return new Judged.Unresolved();
+        }
+    }
+
     public async Task<Dialled> DialAsync(string host, int port, CancellationToken ct)
     {
-        IReadOnlyList<IPAddress> addresses;
-        using (var resolving = CancellationTokenSource.CreateLinkedTokenSource(ct))
+        var judged = await JudgeAsync(host, ct);
+        if (judged is not Judged.Public { Addresses: var addresses })
         {
-            resolving.CancelAfter(_deadline);
-            try
-            {
-                addresses = IPAddress.TryParse(host, out var literal) ? [literal] : await network.ResolveAsync(host, resolving.Token);
-            }
-            catch (Exception ex) when (ex is SocketException or OperationCanceledException && !ct.IsCancellationRequested)
-            {
-                return new Dialled.Unresolved();
-            }
-        }
-
-        if (addresses.Count == 0 || addresses.Any(a => !EgressAddresses.IsPublic(a)))
-        {
-            return new Dialled.NotPublic(addresses);
+            return judged is Judged.NotPublic { Addresses: var refused } ? new Dialled.NotPublic(refused) : new Dialled.Unresolved();
         }
 
         foreach (var address in addresses)
@@ -63,6 +69,8 @@ public sealed class PublicDialler(IEgressNetwork network)
         AllowAutoRedirect = false,
         UseCookies = false,
         ActivityHeadersPropagator = null,
+        // A kept connection is a kept judgment, so it is not kept long.
+        PooledConnectionLifetime = TimeSpan.FromMinutes(2),
         ConnectCallback = async (context, ct) =>
         {
             var (host, port) = (context.DnsEndPoint.Host, context.DnsEndPoint.Port);
@@ -75,6 +83,17 @@ public sealed class PublicDialler(IEgressNetwork network)
             };
         }
     };
+}
+
+// What a host's addresses were judged.
+public abstract record Judged
+{
+    public sealed record Public(IReadOnlyList<IPAddress> Addresses) : Judged;
+
+    // Not every address is public, or it answered with none.
+    public sealed record NotPublic(IReadOnlyList<IPAddress> Addresses) : Judged;
+
+    public sealed record Unresolved : Judged;
 }
 
 // What dialling a host came to.

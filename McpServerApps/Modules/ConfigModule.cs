@@ -1,11 +1,13 @@
 using Domain.Prompts;
 using Infrastructure.Clients.Accounts;
+using Infrastructure.Clients.Push;
 using Infrastructure.Metrics;
 using Infrastructure.Utils;
 using Mcp.Hosting;
 using McpServerApps.Asks;
 using McpServerApps.Checks;
 using McpServerApps.Egress;
+using McpServerApps.Notifications;
 using McpServerApps.Serving;
 using McpServerApps.Settings;
 using McpServerApps.Store;
@@ -24,6 +26,11 @@ public static class ConfigModule
             .AddSingleton(sp => new BuiltAppStore(settings, sp.GetRequiredService<TimeProvider>()))
             .AddSingleton<AppSessions>()
             .AddSingleton<AppViewers>()
+            .AddSingleton<SessionRenewals>()
+            // Who has an app's notifications on where, and telling them.
+            .AddSingleton<NotificationDevices>()
+            .AddSingleton<AppNotifier>()
+            .AddSingleton<NotificationRequests>()
             // What an app's pages report went wrong, kept per app beside its repository.
             .AddSingleton<AppErrorLog>()
             .AddSingleton<AppErrorReports>()
@@ -53,6 +60,18 @@ public static class ConfigModule
             // the `apps` assertions they answer verified against the accounts service's keys.
             .AddAccountResolver(settings.Accounts, settings.Mcp.SharedSecret)
             .AddAssertionVerifier(settings.Accounts.JwksUrl, settings.Mcp.TokenVerification);
+
+        // A push service's address is whatever an app's page said it was, so it is dialled as any address an
+        // app chose. It answers nothing anybody reads.
+        if (settings.WebPush.IsConfigured)
+        {
+            services.AddSingleton<IPushMessageSender>(sp => new ModernWebPushSender(
+                new HttpClient(sp.GetRequiredService<PublicDialler>().CreateHandler())
+                {
+                    Timeout = TimeSpan.FromSeconds(15), MaxResponseContentBufferSize = 64 * 1024
+                },
+                settings.WebPush.PublicKey!, settings.WebPush.PrivateKey!, settings.WebPush.Subject!));
+        }
 
         // The check browser's one way out, where it has a proxy to go through (in the deployment its network
         // has no other): the public internet alone.

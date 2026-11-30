@@ -50,6 +50,10 @@ public record AppsSettings : IMcpHostSettings
 
     public AppAskSettings Asks { get; init; } = new();
 
+    // The deployment's VAPID keys (WEBPUSH__*), shared with WebChat and Sugary: an app's notifications are
+    // pushed with them, to subscriptions of its own origin. Without them no app has notifications.
+    public WebPushConfig WebPush { get; init; } = new();
+
     // The deployment's retention policy, read from Domain's retention.json like every host's: an ask's images
     // wait in the upload store as long as an attachment is kept anywhere (ADR-0020).
     public RetentionSettings Retention { get; init; } = new();

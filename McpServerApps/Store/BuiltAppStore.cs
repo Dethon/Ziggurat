@@ -34,7 +34,7 @@ public sealed record BuiltApp
 
 // The volume: `<storage>/<household>/<id>/` holds an app's metadata (`app.meta.json`), its git
 // directory (`git/`), its working tree (`tree/`), what its checks saw (`checks/`), what its pages reported
-// (`errors`) and how many asks it was sent (`asks`). Repositories are named by id, never by slug, so
+// (`errors`), how many asks it was sent (`asks`) and who has its notifications on where (`devices`). Repositories are named by id, never by slug, so
 // a renamed app keeps its links. Creating, renaming, deleting and publishing run one at a time per
 // household, so a quota or a slug is never decided on a listing another call is changing.
 public sealed class BuiltAppStore(AppsSettings settings, TimeProvider clock)
@@ -186,12 +186,16 @@ public sealed class BuiltAppStore(AppsSettings settings, TimeProvider clock)
     // reason. Shown nowhere: the cap's refusal says what an app needs of it.
     public string AskCountsFile(BuiltApp app) => Path.Combine(AppDirectory(app), "asks");
 
-    // The repository as a whole: its working tree and its history. A check's output, the reported errors and
-    // the ask counts are the server's, bounded by the server, and spend nothing of the app's.
+    // Who has the app's notifications on and where (Notifications/NotificationDevices), beside the repository
+    // for the same reason. Shown nowhere: whose devices there are is nobody's to list.
+    public string DevicesFile(BuiltApp app) => Path.Combine(AppDirectory(app), "devices");
+
+    // The repository as a whole: its working tree and its history. A check's output, the reported errors, the
+    // ask counts and the devices are the server's, bounded by the server, and spend nothing of the app's.
     public long SizeOf(BuiltApp app)
     {
         var checks = ChecksDirectory(app) + Path.DirectorySeparatorChar;
-        string[] servers = [ErrorsFile(app), AskCountsFile(app)];
+        string[] servers = [ErrorsFile(app), AskCountsFile(app), DevicesFile(app)];
         return new DirectoryInfo(AppDirectory(app)).EnumerateFiles("*", SearchOption.AllDirectories)
             .Where(file => !file.FullName.StartsWith(checks, StringComparison.Ordinal)
                            && !servers.Any(kept => file.FullName.StartsWith(kept, StringComparison.Ordinal)))

@@ -372,6 +372,11 @@ services:
       CHECKS__BROWSER__ENDPOINT: ws://apps-browser:10080/
       CHECKS__BROWSER__PAGES: mcp-apps:8081
       CHECKS__BROWSER__PROXY: mcp-apps:8082
+      # The keys a built app's notifications are pushed with, WebChat's and Sugary's own; without them no app
+      # has notifications. A push service's address is the page's word, so it is dialled only if public.
+      WEBPUSH__SUBJECT: ${WEBPUSH__SUBJECT}
+      WEBPUSH__PUBLICKEY: ${WEBPUSH__PUBLICKEY}
+      WEBPUSH__PRIVATEKEY: ${WEBPUSH__PRIVATEKEY}
     networks:
       - jackbot
       - apps-browser

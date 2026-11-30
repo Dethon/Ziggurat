@@ -13,6 +13,9 @@ public sealed class RecordingPushSender : IPushMessageSender
 
     public HashSet<string> Gone { get; } = [];
 
+    // What sending to an endpoint throws, when a test says it fails.
+    public Func<string, Exception?>? Fails { get; set; }
+
     public IReadOnlyList<(string Endpoint, JsonNode Payload)> Sent
     {
         get
@@ -29,6 +32,11 @@ public sealed class RecordingPushSender : IPushMessageSender
         if (Gone.Contains(endpoint))
         {
             throw new WebPushSendException("Gone", HttpStatusCode.Gone);
+        }
+
+        if (Fails?.Invoke(endpoint) is { } failure)
+        {
+            throw failure;
         }
 
         lock (_lock)

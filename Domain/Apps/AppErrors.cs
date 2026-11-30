@@ -6,7 +6,7 @@ namespace Domain.Apps;
 
 // A built app's runtime errors, spelled once for the client library that reports them and the apps
 // server that keeps them: an uncaught error, an unhandled rejection, a read the household refused or
-// never answered, a write it refused or never answered, or an ask that failed, POSTed to OriginPath on the app's own origin.
+// never answered, a write it refused or never answered, an ask that failed, or a notification it refused, POSTed to OriginPath on the app's own origin.
 public static class AppErrors
 {
     public const string OriginPath = "/_errors";
@@ -29,7 +29,11 @@ public static class AppErrors
         // An ask that failed: it carries the envelope it was answered with, never what it asked or got back.
         public const string Ask = "ask";
 
-        public static readonly IReadOnlyList<string> All = [Error, Rejection, Read, Write, Ask];
+        // A notification, or turning them on or off, that was refused: it carries the envelope, never what
+        // it would have said.
+        public const string Notify = "notify";
+
+        public static readonly IReadOnlyList<string> All = [Error, Rejection, Read, Write, Ask, Notify];
     }
 }
 
@@ -49,6 +53,8 @@ public sealed record AppErrorReport
     public AppErrorWrite? Write { get; init; }
 
     public AppErrorAsk? Ask { get; init; }
+
+    public AppErrorNotify? Notify { get; init; }
 
     public const int MaxMessage = 1000;
     public const int MaxStack = 8000;
@@ -83,6 +89,7 @@ public sealed record AppErrorReport
             .Concat(report.Read?.Problems() ?? [])
             .Concat(report.Write?.Problems() ?? [])
             .Concat(report.Ask?.Envelope.Problems("ask.envelope") ?? [])
+            .Concat(report.Notify?.Envelope.Problems("notify.envelope") ?? [])
             .ToList();
         return problems.Count == 0
             ? new AppErrorReportParse.Valid(report)
@@ -127,12 +134,24 @@ public sealed record AppErrorReport
         {
             yield return "ask is given for an ask's error and for no other.";
         }
+
+        if ((Kind == AppErrors.Kinds.Notify) != (Notify is not null))
+        {
+            yield return "notify is given for a notification's error and for no other.";
+        }
     }
 }
 
 // A failed ask: the tools' envelope it was answered with, and nothing else of it — its text, schema, images
 // and any reply are what the app asked and got, and stay in the page.
 public sealed record AppErrorAsk
+{
+    public required AppErrorEnvelope Envelope { get; init; }
+}
+
+// A refused notification: the tools' envelope it was answered with, and nothing else of it. Its words are
+// what the app would have told one person, and stay in the page.
+public sealed record AppErrorNotify
 {
     public required AppErrorEnvelope Envelope { get; init; }
 }
@@ -286,6 +305,9 @@ public sealed record AppErrorEntry
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public AppErrorAsk? Ask { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public AppErrorNotify? Notify { get; init; }
 
     // Set on another member's report, saying what of it was kept and what to do instead.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

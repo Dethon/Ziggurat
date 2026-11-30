@@ -236,6 +236,33 @@ public sealed class AppsServer : IAsyncDisposable
         return response;
     }
 
+    // A built app's page turning its viewer's notifications on or off, or sending them one, through the client
+    // library: a POST to the origin's /_notifications/<operation>. origin: another page's, as a sibling
+    // app's would send it.
+    public Task<HttpResponseMessage> NotifyAsync(
+        string host, string operation, JsonObject body, string? session, string? origin = null) =>
+        PostAsync(host, $"{AppNotifications.OriginPath}/{operation}", body.ToJsonString(), session, origin);
+
+    public async Task<HttpResponseMessage> PostAsync(
+        string host, string path, string body, string? session, string? origin = null)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, PagesAddress + path)
+        {
+            Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json")
+        };
+        request.Headers.Host = host;
+        request.Headers.Add("X-Forwarded-Proto", "https");
+        request.Headers.Add("Origin", origin ?? $"https://{host}");
+        if (session is not null)
+        {
+            request.Headers.Add("Cookie", $"{AppSessions.CookieName}={session}");
+        }
+
+        var response = await _browser.SendAsync(request);
+        await response.Content.LoadIntoBufferAsync();
+        return response;
+    }
+
     // A built app's page asking its assistant through the client library: its JSON POSTed to the origin's
     // /_ask with the app session's cookie and the page's own Origin, as the browser sends them. The page
     // gives up when ct is cancelled. origin: another page's, as a sibling app's would send it.
@@ -338,9 +365,9 @@ public sealed class AppsServer : IAsyncDisposable
 
     // An app session for this person on that origin, as the app sign-in would open one, its assertion
     // fresh.
-    public string SessionFor(Account person, string host) =>
-        Sessions.Open(person, "accounts-session-1", AppOrigin.Parse(host, Settings.AppsDomain)!,
-            TestAssertions.Of(person, AppChannels.Apps, now: Clock.GetUtcNow(), sessionId: "accounts-session-1"),
+    public string SessionFor(Account person, string host, string accountsSession = "accounts-session-1") =>
+        Sessions.Open(person, accountsSession, AppOrigin.Parse(host, Settings.AppsDomain)!,
+            TestAssertions.Of(person, AppChannels.Apps, now: Clock.GetUtcNow(), sessionId: accountsSession),
             Clock.GetUtcNow().AddHours(1));
 
     // A check's session for this person on that origin, as `./check` opens one, on its call token, reading the

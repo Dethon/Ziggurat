@@ -197,7 +197,7 @@ public class DeploymentConformanceTests
     [InlineData("LOGINS__STATEKEY", new[] { "household-migration" })]
     [InlineData("HOUSEHOLD_MIGRATION_SECRET", new[] { "accounts", "household-migration" })]
     [InlineData("TELEGRAM_SHARED_BOT_TOKEN", new[] { "mcp-channel-telegram" })]
-    [InlineData("WEBPUSH__PRIVATEKEY", new[] { "mcp-channel-signalr", "mcp-sugary" })]
+    [InlineData("WEBPUSH__PRIVATEKEY", new[] { "mcp-channel-signalr", "mcp-sugary", "mcp-apps" })]
     [InlineData("SUGARY_SEALING_KEY", new[] { "mcp-sugary" })]
     [InlineData("AGENTAPI__SHAREDSECRET", new[] { "agent", "accounts" })]
     [InlineData("HOUSEHOLD_CONFIG_MASTER_KEY", new[] { "accounts" })]
@@ -965,6 +965,21 @@ public class DeploymentConformanceTests
 
         within.ShouldBeGreaterThan(deadline);
         within.ShouldBeGreaterThanOrEqualTo(longest);
+    }
+
+    // An app's notifications are pushed with the keys WebChat and Sugary push with, handed over by name.
+    [Fact]
+    public void TheAppsServer_PushesWithTheDeploymentsOwnKeys()
+    {
+        var compose = DeploymentFiles.Compose();
+        string[] keys = ["WEBPUSH__SUBJECT", "WEBPUSH__PUBLICKEY", "WEBPUSH__PRIVATEKEY"];
+
+        foreach (var key in keys)
+        {
+            compose.Service("mcp-apps").Environment.GetValueOrDefault(key).ShouldBe($"${{{key}}}");
+            compose.Service("mcp-sugary").Environment.GetValueOrDefault(key).ShouldBe($"${{{key}}}");
+            DeploymentFiles.Placeholders().Keys.ShouldContain(key);
+        }
     }
 
     // A check runs the agent's code in a browser, so the browser runs where nothing is to be had: a

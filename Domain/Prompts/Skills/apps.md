@@ -30,7 +30,10 @@ description-budget: 110
 # Held at 3120 since smoke pass 23: that a check's writes leave the household unchanged (a build fought it over six
 # checks) and that a page's schedule or watch answers in a new chat (two told the person it came back here), paid
 # for by the errors paragraph's wording and its repeated fix-check-publish line (measured 3,119 on 2026-11-29).
-body-budget: 3120
+# 3400 since an app notifies whoever is using it: the calls, each word a device can be in, that the prompt
+# needs a tap and an iPhone the app installed, and its bounds, each of which an agent would otherwise learn
+# from a button that did nothing on somebody's phone (measured 3,394 on 2026-11-30).
+body-budget: 3400
 served-by: mcp-apps
 claims:
 # The trigger claim: a request of this kind loads the skill. No scenario cites it yet: the eval stack
@@ -110,6 +113,16 @@ Each ask is a turn of the agent that built the app, for the viewer, paid from th
 
 A refused ask throws `apps.AskError`, carrying `errorCode`, `message`, `retryable`, `hint`, `reply` and `envelope` (the whole answer). Show it in the page as a sentence; ask again only if `retryable` (`transient_dependency`, `timeout`), once or on the person's tap, never in a loop: a sent ask counts even when it fails. `invalid_argument`: a malformed ask, or a schema the model's provider refused (fix it: the preview's `failure` says why); `permission_denied`: no instructions, or refused for this viewer or app; `invalid_reply`: the reply was no JSON; `conversation_expired`: ask afresh without it; `quota_exceeded`: the household's limit on this app (200 a day unless an owner sets another), free again at `envelope.freesAt`; `authentication`: reload to sign in.
 
+### Notifying the viewer
+
+A published app notifies **whoever is using it**, never anybody else, on the devices where they turned it on; their browser's permission is the only consent. Not on the preview, and a check refuses it.
+
+- `apps.notifications.status()` → `on`, `off`, `blocked` (they refused; only the browser's settings undo it), `install` (an iPhone or iPad: add the app to the home screen first) or `unavailable`.
+- `apps.notifications.enable()` and `apps.notifications.disable()` act on this device and answer the same words. Call `enable` only from a tap on a button, never on load, or the browser shows no prompt; word the button by `status()`.
+- `apps.notify({title, body, path, tag})` → `{devices}`, how many were told: `title` at most 80 characters, `body` 240, `path` where in the app a tap leads, and a later one with the same `tag` replaces it.
+
+A refusal throws `apps.NotificationError`, with an AskError's `errorCode`, `message`, `retryable` and `hint`: `not_found` is no device turned on, so offer the button.
+
 ### An npm build (a household with a sandbox)
 
 Keep the project in the sandbox home (`~/apps/<slug>`) and install and build there: `node_modules` is refused under `/apps`. Copy the source and the build in by name, replacing the last copy, whose old bundles would publish too (`rm -rf /apps/<slug>/src /apps/<slug>/dist && cp -r package.json package-lock.json src dist /apps/<slug>/`), read `vfsChanges`, and set `"root": "dist"`. Publishing commits everything written, whatever a `.gitignore` says. Without a sandbox, write static files.
@@ -147,4 +160,4 @@ A check's asks are real and counted, answering within the check's 5 minutes; the
 
 ### When it breaks
 
-`/apps/<slug>/errors`, once a page has reported one, holds what viewers' browsers met (the library reports uncaught errors, unhandled rejections and failed reads, writes and asks itself; one the app swallows never arrives), newest first, a JSON object a line: `time`, `kind` (`error`, `rejection`, `read`, `write`, `ask`), `message`, `stack`, `route`, `read` (a failed read's path and envelope), `write` (its paths and envelope, never what it wrote), `ask` (a failed ask's code, message and hint, never what was asked), `viewer` and `origin` (`published` or `preview`). Another member's entry is `reduced` to `name` (the error type), `frames` (places in the app's files), a read's or write's mounts and code, and an ask's code: ask them, or check.
+`/apps/<slug>/errors`, once a page has reported one, holds what viewers' browsers met (the library reports uncaught errors, unhandled rejections and failed reads, writes, asks and notifications itself; one the app swallows never arrives), newest first, a JSON object a line: `time`, `kind` (`error`, `rejection`, `read`, `write`, `ask`, `notify`), `message`, `stack`, `route`, `read` (a failed read's path and envelope), `write` (its paths and envelope, never what it wrote), `ask` and `notify` (a failed one's code, message and hint, never what was asked or said), `viewer` and `origin` (`published` or `preview`). Another member's entry is `reduced` to `name` (the error type), `frames` (places in the app's files), a read's or write's mounts and code, and an ask's or notification's code: ask them, or check.

@@ -69,7 +69,7 @@ by the apps server (`McpServerApps`, container `mcp-apps`); its **app manifest**
   through `AppRepository` alone: argument lists, no system/global config, hooks or signing, empty
   `--template=`, a deadline, `add --all --force` with conversions unset, a model's revision after
   `--end-of-options`. The volume (`<household>/<id>/`: `app.meta.json`, `git/`, `tree/`, `checks/`,
-  `errors`, `asks`) is laid out on `BuiltAppStore`; a deleted app leaves a `.removed/<id>` tombstone, and asks'
+  `errors`, `asks`, `devices`) is laid out on `BuiltAppStore`; a deleted app leaves a `.removed/<id>` tombstone, and asks'
   images wait in `.uploads/` beside the households.
 - **Ids** (`BuiltAppId`): cryptographic, unique across households; the repository and the link
   (`<slug>-<id>[-preview].<AppsDomain>`) are named by id, so a rename keeps links. `AppsDomain` (compose
@@ -119,7 +119,7 @@ by the apps server (`McpServerApps`, container `mcp-apps`); its **app manifest**
   `ApprovalReading` says when an author was let in on an approval not read): the published origin to its author and, while an app space, every member of its
   household; the preview to its author alone. **The viewer is settled before the app is looked up**, so a
   sessionless page goes to sign in whether or not the app exists. Anyone who may not open it, an unknown
-  label, a non-GET (but the `/_vfs/*`, `/_ask` and `/_errors` POSTs), an unpublished app: **one 404, byte for byte**,
+  label, a non-GET (but the `/_vfs/*`, `/_ask`, `/_notifications/*` and `/_errors` POSTs), an unpublished app: **one 404, byte for byte**,
   under `AppContentPolicy.Closed`.
 - **App sessions** (`AppSessions`): a host-only `__Host-app-session` cookie opens one `AppOrigin` (never
   published and preview both) until `Sessions:Lifetime`, keeping the accounts `sid` and the latest `apps`
@@ -156,7 +156,7 @@ by the apps server (`McpServerApps`, container `mcp-apps`); its **app manifest**
   publish, a narrowed approval or a new build is new worker bytes, and the new worker drops every other
   `app-files-*` cache. **A navigation reaches the server first**; the kept page answers only when the
   network fails; a page served at another version loads from the network until the new worker takes over.
-  The preview is network first. `/_vfs/`, `/_ask`, `/_errors`, `/_app/sign-in` and `/_app/sw.js` are never cached.
+  The preview is network first. `/_vfs/`, `/_ask`, `/_notifications/`, `/_errors`, `/_app/sign-in` and `/_app/sw.js` are never cached.
   Residual: a shell opened offline after a narrowing runs the old policy until it is back online.
 - **A deleted app's origin**: navigations a 410, `/_app/sw.js` a worker that clears, unregisters and
   reloads. Its id stays taken (`BuiltAppStore.IdTaken`), so no later app inherits its storage.
@@ -275,6 +275,31 @@ Spec `.scratch/app-asks/spec.md`; wire `Domain/Apps/AppAsks`; the library's `app
   what a check's ask mocked as `mockedWrites` (`AppAsks.MockedWritesField`, `AppWriteEntry`s) beside the answer
   or any envelope a reply came to (200, 422); never on the published origin, whatever the agent sent.
 
+## Notifications
+
+Spec `.scratch/app-notifications/spec.md`; wire `Domain/Apps/AppNotifications`; the library's `apps.notify`,
+`apps.notifications` and `apps.NotificationError` (the envelope, as `AskError`).
+
+- **The recipient is the viewer who asked, always**: no operation names one or lists devices. The browser's own
+  permission is the only consent (user's decision, 2026-11-30): `AppReach` has no field for it, and scripts
+  published later need no new one. The published origin's alone; on the preview `unsupported_operation`, from a
+  check's session `permission_denied`, both before anything is judged or kept.
+- **`POST /_notifications/<operation>`** (`status`, `prepare`, `enable`, `disable`, `notify`;
+  `NotificationRequests`), strict bodies, settled exactly as a read. `enable()` asks `prepare` before the prompt or
+  the push API, so what the server refuses prompts nobody; nothing is asked on load.
+- **A device** (`NotificationDevices`, `<app>/devices`) keeps its person, endpoint, keys and the accounts session it
+  was turned on from; an endpoint is whoever last turned it on there. **What is kept opens nothing**
+  (`AppNotifier`): each send renews every device's own session, then asks `AppAccess` on its assertion, and goes
+  on only where the opening's approval is `Settled`, so an unread one sends nothing, the author's included. What
+  cannot be checked is not sent.
+- **A push endpoint is a string the page chose**: https and judged public when kept (`PublicDialler.JudgeAsync`),
+  and dialled by `PublicDialler` when sent to.
+- **`path` is this origin's own**, judged by the server (`AppNotification.IsOwnPath`) and again by the worker, which
+  shows the app's icon. The bounds keep the payload within a push's one 4,096-byte record.
+- **Nothing of a notification or an endpoint is logged**, so a push failure's exception, whose words hold both,
+  never is. A refused one is an errors entry of kind `notify` (`AppErrorNotify`: the envelope alone; a member's,
+  its code).
+
 ## App sign-in
 
 `AppViewers`; wire in `Domain/Apps/AppSignIn`; the accounts side in `accounts.md`, "The app sign-in".
@@ -288,7 +313,8 @@ Spec `.scratch/app-asks/spec.md`; wire `Domain/Apps/AppAsks`; the library's `app
   person, household and `sid`; then 303 to `AppSignIn.SamePath(path)`. A refused code is 400 and never
   redirected again; an outage or an unverifiable assertion 503. Cookies are `Secure; HttpOnly; Path=/;
   SameSite=Lax`, no `Domain`.
-- **Renewal** after `Sessions:AssertionKept` (at most half the accounts `AssertionLifetime`,
+- **Renewal** (`SessionRenewals`, the one check of whether a session still stands for a person, with or without a
+  page: the fresh assertion, verified and naming the same person and `sid`) after `Sessions:AssertionKept` (at most half the accounts `AssertionLifetime`,
   conformance-checked), via `IAppSignIns.RenewAsync`: nobody, a suspended household, or another person or
   `sid` **ends the session**; an outage or unverifiable answer **is a 503 and ends nothing**.
   `EndedAppSessionsListener` ends every session of a person on `SessionsEnded`.
@@ -463,7 +489,7 @@ What a page met in somebody's browser (wire in `Domain/Apps/AppErrors`), for the
   `POST /_errors`; a thrown value that is no Error is named by its type alone, so what the app held never
   leaves the page. A failed ask (kind `ask`, `AppErrorAsk`) carries its envelope's code, message and hint
   alone — **never the ask's text, schema, images or a `reply`/`failure` riding on the envelope** (the strict
-  shape refuses them). A failed write (kind `write`, `AppErrorWrite`, a 429
+  shape refuses them); a refused notification (kind `notify`) likewise. A failed write (kind `write`, `AppErrorWrite`, a 429
   included) carries its operation, path, the other end where `AppCalls.WriteTargets` names one, and the
   envelope — **never its content, edits or words**.
 - **`POST /_errors`** (`AppErrorReports`): from a page of that origin alone, settled as a read (the one

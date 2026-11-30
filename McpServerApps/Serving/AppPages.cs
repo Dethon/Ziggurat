@@ -5,6 +5,7 @@ using Domain.Apps;
 using Domain.Tools;
 using McpServerApps.Asks;
 using McpServerApps.Checks;
+using McpServerApps.Notifications;
 using McpServerApps.Settings;
 using McpServerApps.Store;
 using Microsoft.AspNetCore.Http;
@@ -21,7 +22,7 @@ namespace McpServerApps.Serving;
 // exists from one that does not.
 public sealed class AppPages(
     BuiltAppStore store, AppViewers viewers, AppAccess access, AgentCalls agent, AgentAsks asks, AppErrorReports reports,
-    AppsSettings settings, TimeProvider clock)
+    NotificationRequests notifications, AppsSettings settings, TimeProvider clock)
 {
     // A page's writes, counted per app session (a check's per viewport, so its page writes as at any one size)
     // before anything is forwarded; reads are not.
@@ -63,6 +64,14 @@ public sealed class AppPages(
             && !store.IsRemoved(origin.Id))
         {
             await AskAsync(context, origin);
+            return;
+        }
+
+        if (origin is not null && HttpMethods.IsPost(request.Method)
+            && request.Path.StartsWithSegments(AppNotifications.OriginPath, out var about)
+            && !store.IsRemoved(origin.Id))
+        {
+            await NotificationsAsync(context, origin, about.Value?.TrimStart('/') ?? "");
             return;
         }
 
@@ -278,6 +287,37 @@ public sealed class AppPages(
             case Settled.Open { Session: var session, App: var app, Served: var served }:
                 await CallAnswerAsync(context, AppContentPolicy.For(served.Manifest, settings.Cdns),
                     await asks.AskAsync(context.Request, app, session, served, ct));
+                return;
+            default:
+                await NotFoundAsync(context);
+                return;
+        }
+    }
+
+    // A page's word about its viewer's notifications (the client library's POST to /_notifications/<operation>):
+    // the viewer and the app settled as for a read — the one 404 for anyone who may not open it, and for what
+    // is no operation — then answered (NotificationRequests). Never kept by anyone between.
+    private async Task NotificationsAsync(HttpContext context, AppOrigin origin, string operation)
+    {
+        var ct = context.RequestAborted;
+        if (!FromThisOrigin(context.Request))
+        {
+            await NotFoundAsync(context);
+            return;
+        }
+
+        switch (await SettleAsync(context.Request, origin, ct))
+        {
+            case Settled.ViewerUnchecked or Settled.AccessUnchecked:
+                await CallAnswerAsync(context, AppContentPolicy.Closed, OriginAnswer.Envelope(
+                    StatusCodes.Status503ServiceUnavailable, ToolError.TransientDependency(
+                        "Who is asking, or whether this app is shared with them, could not be checked just now, so nothing was done.",
+                        "Try again in a moment.")));
+                return;
+            case Settled.Open { Session: var session, App: var app, Served: var served }
+                when AppNotifications.Operations.All.Contains(operation, StringComparer.Ordinal):
+                await CallAnswerAsync(context, AppContentPolicy.For(served.Manifest, settings.Cdns),
+                    await notifications.AnswerAsync(operation, context.Request, app, session, ct));
                 return;
             default:
                 await NotFoundAsync(context);

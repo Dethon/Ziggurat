@@ -58,7 +58,7 @@ public static partial class AppOriginFiles
           const VERSION = {{JsonSerializer.Serialize(version)}};
           const PREFIX = 'app-files';
           const CACHE = `${PREFIX}-${VERSION ?? 'preview'}`;
-          const PASSED_BY = ['{{AppCalls.OriginPath}}/', '{{AppAsks.OriginPath}}', '{{AppErrors.OriginPath}}', '{{AppSignIn.CallbackPath}}', '{{WorkerPath}}'];
+          const PASSED_BY = ['{{AppCalls.OriginPath}}/', '{{AppAsks.OriginPath}}', '{{AppNotifications.OriginPath}}/', '{{AppErrors.OriginPath}}', '{{AppSignIn.CallbackPath}}', '{{WorkerPath}}'];
           const ROOT = '/';
           // The version each page was served at, by the window it opened in.
           const served = new Map();
@@ -132,6 +132,50 @@ public static partial class AppOriginFiles
             }
             event.respondWith(VERSION === null ? networkFirst(event) : request.mode === 'navigate' ? navigate(event) : file(event));
           });
+
+          // A notification leads to this origin alone: the server judged its path, and so does this, since a
+          // push is only as trusted as whoever holds its keys.
+          const home = new URL(ROOT, self.location.origin).href;
+          const leadsTo = path => {
+            try {
+              const url = new URL(typeof path === 'string' && path.startsWith('/') ? path : ROOT, self.location.origin);
+              return url.origin === self.location.origin ? url.href : home;
+            } catch {
+              return home;
+            }
+          };
+
+          self.addEventListener('push', event => {
+            let said = null;
+            try {
+              said = event.data?.json() ?? null;
+            } catch {
+              // Not a notification of this app's.
+            }
+            if (typeof said?.title !== 'string') {
+              return;
+            }
+            event.waitUntil(self.registration.showNotification(said.title, {
+              body: said.body ?? '', icon: '{{IconPath}}', data: { url: leadsTo(said.path) },
+              ...(said.tag ? { tag: said.tag, renotify: true } : {})
+            }));
+          });
+
+          self.addEventListener('notificationclick', event => {
+            event.notification.close();
+            const url = event.notification.data?.url ?? home;
+            event.waitUntil((async () => {
+              const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+              const open = windows.find(client => new URL(client.url).origin === self.location.origin);
+              if (!open) {
+                return self.clients.openWindow(url);
+              }
+              // Focused first: the browser allows it only just after the tap. A window this worker does not
+              // control cannot be moved, so the place is opened instead.
+              const focused = await open.focus();
+              return (focused ?? open).navigate(url).catch(() => self.clients.openWindow(url));
+            })());
+          });
           """;
 
     // What a removed app's origin answers its worker's update check with: a worker that takes over,
@@ -197,6 +241,10 @@ public static partial class AppOriginFiles
     //   under the server's own limit a session (Errors:PerSessionPerMinute).
     // - Reporting never throws into the app, and a report that fails is dropped, never reported itself.
     //
+    // And it notifies its viewer (AppNotifications): notifications.status, enable and disable for the device
+    // the page is on, each answering how things stand there as one word, and notify, a refusal of any
+    // thrown as a NotificationError carrying the envelope. Nothing of the browser's is asked as a page loads.
+    //
     // It keeps nothing of what it wrote: a check's assertion reads that off the server's own record (AppChecks).
     private static readonly string _reader =
         $$"""
@@ -221,6 +269,17 @@ public static partial class AppOriginFiles
               this.name = 'AskError';
               this.errorCode = envelope.errorCode;
               this.reply = envelope.{{AppAsks.ReplyField}};
+              this.retryable = envelope.retryable === true;
+              this.hint = envelope.hint;
+              this.envelope = envelope;
+            }
+          }
+
+          class NotificationError extends Error {
+            constructor(envelope) {
+              super(envelope.message);
+              this.name = 'NotificationError';
+              this.errorCode = envelope.errorCode;
               this.retryable = envelope.retryable === true;
               this.hint = envelope.hint;
               this.envelope = envelope;
@@ -360,6 +419,96 @@ public static partial class AppOriginFiles
             throw failed(envelope?.ok === false ? envelope : unasked(response.status));
           };
 
+          // Not the tools' envelope: no app session (the origin's one 404), or nobody answered.
+          const untold = status => status === 404 || status === 401
+            ? { ok: false, errorCode: 'authentication', retryable: false,
+                message: 'This app is not signed in, so nothing was done.', hint: 'Reload the page to sign in again.' }
+            : { ok: false, errorCode: 'transient_dependency', retryable: true,
+                message: `The request was not answered (HTTP ${status}).`, hint: 'Try again in a moment.' };
+
+          // A refusal is reported by its envelope alone, never with what would have been said.
+          const unnotified = envelope => {
+            const error = new NotificationError(envelope);
+            reported.add(error);
+            const message = clip(envelope.message, {{AppErrorReport.MaxMessage}});
+            report({
+              kind: '{{AppErrors.Kinds.Notify}}', message: message ?? 'The notification failed.',
+              notify: { envelope: { errorCode: envelope.errorCode, message: message ?? '', hint: clip(envelope.hint, {{AppErrorReport.MaxMessage}}) } }
+            });
+            return error;
+          };
+
+          const about = async (operation, body = {}) => {
+            const response = await fetch(`{{AppNotifications.OriginPath}}/${operation}`, {
+              method: 'POST', credentials: 'same-origin', cache: 'no-store',
+              headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+            });
+            const answer = await response.json().catch(() => null);
+            if (response.ok && answer) {
+              return answer;
+            }
+            throw unnotified(answer?.ok === false ? answer : untold(response.status));
+          };
+
+          // What of this device or browser stands in the way, or null. An iPhone's or iPad's has push only in
+          // an installed app (an iPad says it is a Mac, with a touch screen).
+          const inTheWay = () => {
+            if (!('serviceWorker' in navigator && 'PushManager' in globalThis && 'Notification' in globalThis)) {
+              const apple = /iPhone|iPad|iPod/.test(navigator.userAgent)
+                || (navigator.userAgent.includes('Macintosh') && navigator.maxTouchPoints > 1);
+              return apple && !matchMedia('(display-mode: standalone)').matches ? 'install' : 'unavailable';
+            }
+            return Notification.permission === 'denied' ? 'blocked' : null;
+          };
+          const pushes = async () => (await navigator.serviceWorker.ready).pushManager;
+          const bytesOf = key => Uint8Array.from(
+            atob(key.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(key.length / 4) * 4, '=')), c => c.charCodeAt(0));
+          const madeWith = (subscription, key) => {
+            const used = new Uint8Array(subscription.options?.applicationServerKey ?? []);
+            return used.length === key.length && used.every((byte, i) => byte === key[i]);
+          };
+
+          const status = async () => {
+            const stands = inTheWay();
+            const made = stands ? null : await (await pushes()).getSubscription();
+            const { available, on } = await about('{{AppNotifications.Operations.Status}}', made ? { endpoint: made.endpoint } : {});
+            return !available ? 'unavailable' : stands ?? (on && Notification.permission === 'granted' ? 'on' : 'off');
+          };
+
+          // The server first, so what it refuses prompts nobody; then the browser's own prompt, which shows
+          // only for a tap.
+          const enable = async () => {
+            const { publicKey } = await about('{{AppNotifications.Operations.Prepare}}');
+            const stands = inTheWay();
+            if (stands) {
+              return stands;
+            }
+            const permission = await Notification.requestPermission();
+            if (permission !== 'granted') {
+              return permission === 'denied' ? 'blocked' : 'off';
+            }
+            const key = bytesOf(publicKey);
+            const manager = await pushes();
+            let made = await manager.getSubscription();
+            if (made && !madeWith(made, key)) {
+              await made.unsubscribe();
+              made = null;
+            }
+            made ??= await manager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+            const { endpoint, keys } = made.toJSON();
+            await about('{{AppNotifications.Operations.Enable}}', { endpoint, p256dh: keys.p256dh, auth: keys.auth });
+            return 'on';
+          };
+
+          const disable = async () => {
+            const made = inTheWay() === null ? await (await pushes()).getSubscription() : null;
+            if (made) {
+              await about('{{AppNotifications.Operations.Disable}}', { endpoint: made.endpoint });
+              await made.unsubscribe();
+            }
+            return inTheWay() ?? 'off';
+          };
+
           return Object.freeze({
             read: (filePath, options = {}) => json('read', filePath, { ...options, filePath }),
             glob: (basePath, pattern) => json('glob', basePath, { basePath, pattern }),
@@ -377,8 +526,11 @@ public static partial class AppOriginFiles
             run: (path, args = []) => json('{{AppCalls.Operations.Run}}', path,
               { {{AppCalls.Arguments.Path}}: path, {{AppCalls.Arguments.Args}}: args }),
             ask,
+            notify: notification => about('{{AppNotifications.Operations.Notify}}', notification),
+            notifications: Object.freeze({ status, enable, disable }),
             ReadError,
-            AskError
+            AskError,
+            NotificationError
           });
         })()
         """;
@@ -393,7 +545,7 @@ public static partial class AppOriginFiles
         "// Generated by the apps server: the client library a built app reads and writes the household and asks its assistant through.\n"
         + "const apps = (globalThis.apps ??= " + _reader + ");\n"
         + "export default apps;\n"
-        + "export const { read, glob, info, search, query, blob, create, edit, remove, move, run, ask, ReadError, AskError } = apps;\n";
+        + "export const { read, glob, info, search, query, blob, create, edit, remove, move, run, ask, notify, notifications, ReadError, AskError, NotificationError } = apps;\n";
 
     // What this server's generated files are, so a new build's library or worker is a new version.
     private static readonly string _filesStamp = Convert.ToHexStringLower(SHA256.HashData(

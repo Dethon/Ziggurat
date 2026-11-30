@@ -389,6 +389,29 @@ public class AppsSkillTests
         _body.ShouldNotContain(AppAsks.MockedWritesField);
     }
 
+    // Every word a device's notifications can be in is taught, and every member, bound and field of one.
+    [Fact]
+    public void Notifications_AreTaughtByTheLibrarysWords_AndTheWiresBounds()
+    {
+        var section = Regex.Match(_body, @"### Notifying the viewer\n(?<body>.*?)\n### ", RegexOptions.Singleline).Groups["body"].Value;
+
+        section.ShouldNotBeEmpty();
+        foreach (var word in new[] { "on", "off", "blocked", "install", "unavailable" })
+        {
+            section.ShouldContain($"`{word}`");
+            AppOriginFiles.Module.ShouldContain($"'{word}'");
+        }
+
+        section.ShouldContain("`apps.notifications.status()`");
+        section.ShouldContain("`apps.notifications.enable()`");
+        section.ShouldContain("`apps.notifications.disable()`");
+        section.ShouldContain("`apps.notify({title, body, path, tag})`");
+        section.ShouldContain($"{AppNotification.MaxTitle} characters");
+        section.ShouldContain($"`body` {AppNotification.MaxBody}");
+        section.ShouldContain("a tap");
+        Regex.Matches(section, "`([a-z]+_[a-z]+)`").Select(m => m.Groups[1].Value).ShouldAllBe(code => ToolError.IsKnown(code));
+    }
+
     // What an AskError carries is what its class sets, and the envelope's own fields are the wire's.
     [Fact]
     public void TheAskErrorsFields_AreTheLibrarysAndTheWires()
