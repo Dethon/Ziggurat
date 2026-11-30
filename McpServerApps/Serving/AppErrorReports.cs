@@ -35,7 +35,7 @@ public sealed class AppErrorReports(AppErrorLog log, AppsSettings settings, Time
 
     private readonly SessionMinutes _minutes = new(clock, settings.Errors.PerSessionPerMinute);
 
-    internal async Task ReportAsync(HttpContext context, BuiltApp app, AppSession session, AppPages.ServedFiles served, CancellationToken ct)
+    internal async Task ReportAsync(HttpContext context, BuiltApp app, AppSession session, ServedFiles served, CancellationToken ct)
     {
         var request = context.Request;
         if (session.Proof is ViewerProof.CheckCall)
@@ -92,7 +92,7 @@ public sealed class AppErrorReports(AppErrorLog log, AppsSettings settings, Time
     // Another member's report, kept as no more than the server checks against what the origin serves
     // (AppErrorReduction): their page's text never reaches the author, who reads this file.
     private static async Task<AppErrorEntry> ReducedAsync(
-        AppErrorEntry entry, AppErrorReport report, string authority, AppPages.ServedFiles served, CancellationToken ct)
+        AppErrorEntry entry, AppErrorReport report, string authority, ServedFiles served, CancellationToken ct)
     {
         // The first places on the origin, each path looked up once (a stack is the page's to make long) and
         // kept in the origin's own spelling.

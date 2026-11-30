@@ -2,19 +2,13 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Domain.Apps;
-using Domain.Contracts;
-using Domain.DTOs.Channel;
-using Domain.DTOs.Household;
 using Domain.Tools;
-using Mcp.Hosting;
 using McpServerApps.Asks;
 using McpServerApps.Checks;
-using McpServerApps.Publishing;
 using McpServerApps.Settings;
 using McpServerApps.Store;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.StaticFiles;
-using Microsoft.Extensions.Logging;
 
 namespace McpServerApps.Serving;
 
@@ -22,12 +16,12 @@ namespace McpServerApps.Serving;
 // id), who is asking from the app session the origin's own cookie names (AppViewers, which sends a page
 // opened with none to the app sign-in and completes it on the way back). The published origin serves
 // the served commit, to its author and, while the household shares it as an app space, to every member
-// of its household; the preview the working tree, to its author alone (AccessAsync). Anyone else,
+// of its household; the preview the working tree, to its author alone (AppAccess). Anyone else,
 // and anything that is no app, gets one answer, byte for byte, so a stranger cannot tell an app that
 // exists from one that does not.
 public sealed class AppPages(
-    BuiltAppStore store, AppViewers viewers, AgentCalls agent, AgentAsks asks, AppErrorReports reports,
-    IHouseholdConfiguration households, AppsSettings settings, TimeProvider clock, ILogger<AppPages> logger)
+    BuiltAppStore store, AppViewers viewers, AppAccess access, AgentCalls agent, AgentAsks asks, AppErrorReports reports,
+    AppsSettings settings, TimeProvider clock)
 {
     // A page's writes, counted per app session (a check's per viewport, so its page writes as at any one size)
     // before anything is forwarded; reads are not.
@@ -121,7 +115,7 @@ public sealed class AppPages(
             return;
         }
 
-        if (Segments(request.Path.Value ?? "/") is not { } segments)
+        if (ServedFiles.Segments(request.Path.Value ?? "/") is not { } segments)
         {
             await AppAnswerAsync(context, policy, StatusCodes.Status404NotFound);
             return;
@@ -322,7 +316,7 @@ public sealed class AppPages(
 
     // Who is asking and what of the origin they may have, settled the one way for a page, a read and a
     // report: the viewer before whether the app is there, so nobody learns whether an app exists by asking;
-    // then whether this viewer may open it (AccessAsync), and what the origin serves them. Each caller says
+    // then whether this viewer may open it and what the origin serves them (AppAccess). Each caller says
     // how it answers each outcome.
     private async Task<Settled> SettleAsync(HttpRequest request, AppOrigin origin, CancellationToken ct)
     {
@@ -337,25 +331,22 @@ public sealed class AppPages(
             return Settled.Nobody.Instance;
         }
 
-        if (await store.FindAsync(origin.Id, ct) is not { } app)
+        return await access.OfAsync(session.Person, session.Proof, origin, ct) switch
         {
-            return Settled.Closed.Instance;
-        }
-
-        switch (await AccessAsync(session, app, origin, ct))
-        {
-            case Access.Unchecked:
-                return Settled.AccessUnchecked.Instance;
-            case Access.Open open when await ServedAsync(app, origin, open, ct) is { } served:
-                return new Settled.Open(session, app, served, open.WritesWithheld);
-            default:
-                return Settled.Closed.Instance;
-        }
+            AppOpening.Open open => new Settled.Open(session, open.App, open.Served, open.Approval switch
+            {
+                ApprovalReading.Unreadable => _approvalUnreadable,
+                ApprovalReading.Refused => _approvalRefused,
+                _ => null
+            }),
+            AppOpening.Unchecked => Settled.AccessUnchecked.Instance,
+            _ => Settled.Closed.Instance
+        };
     }
 
     private abstract record Settled
     {
-        // WritesWithheld: why the origin writes nothing (Access.Open), null where it writes what it is served.
+        // WritesWithheld: why the origin writes nothing (its approval was not read), null where it writes what it is served.
         public sealed record Open(AppSession Session, BuiltApp App, ServedFiles Served, ToolErrorResult? WritesWithheld = null) : Settled;
 
         // Who is asking could not be checked just now.
@@ -383,48 +374,6 @@ public sealed class AppPages(
         }
     }
 
-    // Who may open an app's origins, its pages, reads and reports alike: its author; and the published
-    // origin, while the household shares the app as an app space, every member of the app's household —
-    // the household's spaces section's word, read on the viewer's own `apps` assertion, so an id another
-    // household names opens nothing. A disabled member holds no app session for long: disabling ends their
-    // sessions (EndedAppSessionsListener), and a renewal answers nobody. Whether the app is shared that
-    // cannot be read just now is Unchecked for anyone but its author, never closed nor open: an outage is
-    // no unsharing.
-    //
-    // Open names the space sharing the app, whose approved reach bounds what the published origin grants
-    // every viewer, its author too. The author's published origin is asked the section as well, but never
-    // closed by it: what cannot be read, or is refused, opens their own app under its whole manifest, which
-    // reaches nobody's data but theirs — but for its writes, which need an owner's approval while it is shared,
-    // so an approval not read grants none (WritesWithheld). The preview asks nothing of the section.
-    private async Task<Access> AccessAsync(AppSession session, BuiltApp app, AppOrigin origin, CancellationToken ct)
-    {
-        var author = session.Person == app.Author;
-        if (author && origin.Preview)
-        {
-            return new Access.Open(null);
-        }
-
-        if (origin.Preview || session.Person.TenantId != app.HouseholdId
-                           || session.Proof is not ViewerProof.Assertion { Token: var assertion })
-        {
-            return author ? new Access.Open(null, _approvalRefused) : Access.Closed.Instance;
-        }
-
-        switch (await AppSharing.OfAsync(CallHousehold.OfPerson(app.HouseholdId, assertion, households), app, ct))
-        {
-            case AppSharing.Read { SharedAs: var sharedAs }:
-                return author || sharedAs is not null ? new Access.Open(sharedAs) : Access.Closed.Instance;
-            case AppSharing.Unreadable { Cause: var cause }:
-                logger.LogWarning(cause, "Could not read household {Household}'s spaces for app {App}", app.HouseholdId, app.Id);
-                return author ? new Access.Open(null, _approvalUnreadable) : Access.Unchecked.Instance;
-            case AppSharing.Refused { Cause: var cause }:
-                logger.LogWarning(cause, "The accounts service refused household {Household}'s spaces for app {App}", app.HouseholdId, app.Id);
-                return author ? new Access.Open(null, _approvalRefused) : Access.Closed.Instance;
-            default:
-                throw new InvalidOperationException("The spaces are read, unreadable or refused.");
-        }
-    }
-
     // What a write is answered while the author's published origin is open on an approval not read.
     private static readonly ToolErrorResult _approvalUnreadable = ToolError.TransientDependency(
         "Whether an owner approved this app's writes could not be checked just now, so nothing was written.",
@@ -433,23 +382,6 @@ public sealed class AppPages(
     private static readonly ToolErrorResult _approvalRefused = ToolError.PermissionDenied(
         "Whether an owner approved this app's writes could not be read on this session, so nothing was written.",
         "Reload the app to sign in again; while it is shared it writes only what an owner approved.");
-
-    private abstract record Access
-    {
-        // SharedAs: the app space sharing the app, none when it is not shared. WritesWithheld: why the origin
-        // writes nothing — the approval could not be read, so it grants none — null where it was read.
-        public sealed record Open(HouseholdSpace? SharedAs, ToolErrorResult? WritesWithheld = null) : Access;
-
-        public sealed record Closed : Access
-        {
-            public static readonly Closed Instance = new();
-        }
-
-        public sealed record Unchecked : Access
-        {
-            public static readonly Unchecked Instance = new();
-        }
-    }
 
     // Plain and self-contained, as the closed policy loads nothing.
     private const string AccessUnchecked =
@@ -577,48 +509,6 @@ public sealed class AppPages(
         await AppAnswerAsync(context, policy, StatusCodes.Status200OK, $"{type}; charset=utf-8", Encoding.UTF8.GetBytes(body));
     }
 
-    // What an origin serves: the served commit's root for the published app (nothing until the first
-    // publish), the working tree's for the preview, each with the manifest it was written with — the
-    // published one's reach, while the app is shared, no more than an owner approved (sharedAs), so every
-    // policy, read, write and ask on that origin is granted only that; an approval not read grants no writes.
-    private async Task<ServedFiles?> ServedAsync(BuiltApp app, AppOrigin origin, Access.Open access, CancellationToken ct)
-    {
-        var repository = store.Repository(app);
-        if (origin.Preview)
-        {
-            var manifestFile = Path.Combine(repository.WorkTree, AppManifest.FileName);
-            return File.Exists(manifestFile) && AppManifest.Parse(await File.ReadAllTextAsync(manifestFile, ct)) is
-                AppManifestParse.Valid { Manifest: var manifest }
-                ? new WorkingTreeFiles(manifest, repository)
-                : null;
-        }
-
-        return app.PublishedCommit is { } commit && await store.PublishedManifestAsync(app, ct) is { } published
-            ? new CommitFiles(access switch
-            {
-                { SharedAs: { } sharedAs } => Granted(published, sharedAs.Approved),
-                { WritesWithheld: not null } => published with { Writes = [] },
-                _ => published
-            }, repository, commit, app.PinnedAt(commit))
-            : null;
-    }
-
-    private static AppManifest Granted(AppManifest manifest, AppReach? approved)
-    {
-        var granted = AppReach.Of(manifest).Within(approved);
-        return manifest with { Reads = granted.Reads, Connect = granted.Connect, Asks = granted.Asks, Writes = granted.Writes };
-    }
-
-    // The path's segments, or null for one that tries to leave the root or reach git.
-    private static IReadOnlyList<string>? Segments(string path)
-    {
-        var segments = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
-        return segments.Any(s => s is "." or ".." || s.Contains('\\') || s.Any(char.IsControl)
-                                 || s.Equals(".git", StringComparison.OrdinalIgnoreCase))
-            ? null
-            : segments;
-    }
-
     private static bool IsNavigation(HttpRequest request) =>
         request.Headers["Sec-Fetch-Mode"] == "navigate" || request.Headers.Accept.ToString().Contains("text/html");
 
@@ -655,94 +545,5 @@ public sealed class AppPages(
         response.Headers["Referrer-Policy"] = "no-referrer";
         response.ContentType = "text/plain; charset=utf-8";
         await response.WriteAsync("Not found.", context.RequestAborted);
-    }
-
-    // What an origin serves at a page's path: one of the server's own files under /_app/, else the app's
-    // (a directory too), else nothing.
-    internal abstract record ServedFiles(AppManifest Manifest)
-    {
-        // A path below the manifest's root, its segments already checked.
-        public abstract Task<CommittedEntry?> EntryAsync(string relative, CancellationToken ct);
-
-        // The bytes of the icon the manifest names, where this origin serves a file there.
-        public async Task<byte[]?> IconDrawingAsync(CancellationToken ct) =>
-            Manifest.Icon is { } icon && await EntryAsync(AppIcon.Relative(icon), ct) is CommittedEntry.File { Bytes: var bytes }
-                ? bytes
-                : null;
-
-        // A file of the app's repository by its path from the repository's root, wherever the origin serves
-        // (the instructions): its first limit bytes, or null for none there.
-        public abstract Task<byte[]?> RepositoryFileAsync(string path, int limit, CancellationToken ct);
-
-        // The outside code its pages may load (AppContentPolicy): a commit's as its publish recorded it, the
-        // working tree's as a publish would find it now, so the check sees what publishing would serve.
-        public abstract Task<PinnedCode> PinnedAsync(CancellationToken ct);
-
-        // The origin's own spelling of a path a page named, when it serves a file there (one of the server's
-        // own under /_app/, else the app's) or, asked for, a directory: never the page's spelling, whose
-        // slashes are the page's to choose.
-        public async Task<string?> ServedPathAsync(string path, bool directories, CancellationToken ct)
-        {
-            if (Segments(path) is not { } segments)
-            {
-                return null;
-            }
-
-            var canonical = "/" + string.Join('/', segments);
-            if (AppOriginFiles.Paths.Contains(canonical))
-            {
-                return canonical;
-            }
-
-            return canonical.StartsWith(AppOriginFiles.Prefix, StringComparison.Ordinal) ? null
-                : await EntryAsync(string.Join('/', segments), ct) switch
-                {
-                    CommittedEntry.File => canonical,
-                    CommittedEntry.Directory when directories => canonical,
-                    _ => null
-                };
-        }
-    }
-
-    internal sealed record WorkingTreeFiles(AppManifest Manifest, AppRepository Repository) : ServedFiles(Manifest)
-    {
-        private string Root => Path.Combine(Repository.WorkTree, Manifest.Root);
-
-        public override Task<byte[]?> RepositoryFileAsync(string path, int limit, CancellationToken ct) =>
-            Repository.TreeFileAsync(path, limit, ct);
-
-        public override async Task<CommittedEntry?> EntryAsync(string relative, CancellationToken ct)
-        {
-            var full = Path.GetFullPath(Path.Combine(Root, relative));
-            if (!full.StartsWith(Path.GetFullPath(Root), StringComparison.Ordinal))
-            {
-                return null;
-            }
-
-            // A link would serve whatever it points at, inside the app or not: the tree serves files.
-            if (File.Exists(full) && new FileInfo(full).LinkTarget is null)
-            {
-                return new CommittedEntry.File(await File.ReadAllBytesAsync(full, ct));
-            }
-
-            return Directory.Exists(full) && new DirectoryInfo(full).LinkTarget is null ? new CommittedEntry.Directory() : null;
-        }
-
-        public override async Task<PinnedCode> PinnedAsync(CancellationToken ct) =>
-            Directory.Exists(Root) ? (await OutsideCodePinning.CheckRootAsync(Root, ct)).Pinned : PinnedCode.None;
-    }
-
-    internal sealed record CommitFiles(AppManifest Manifest, AppRepository Repository, string Commit, PinnedCode Pinned)
-        : ServedFiles(Manifest)
-    {
-        public override Task<PinnedCode> PinnedAsync(CancellationToken ct) => Task.FromResult(Pinned);
-
-        public override async Task<byte[]?> RepositoryFileAsync(string path, int limit, CancellationToken ct) =>
-            await Repository.EntryAsync(Commit, path, ct) is CommittedEntry.File { Bytes: var bytes }
-                ? bytes.Length > limit ? bytes[..limit] : bytes
-                : null;
-
-        public override Task<CommittedEntry?> EntryAsync(string relative, CancellationToken ct) =>
-            Repository.EntryAsync(Commit, string.Join('/', new[] { Manifest.Root, relative }.Where(p => p.Length > 0)), ct);
     }
 }

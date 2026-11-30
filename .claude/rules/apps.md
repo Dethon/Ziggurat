@@ -114,8 +114,9 @@ by the apps server (`McpServerApps`, container `mcp-apps`); its **app manifest**
   site has **no `forward_auth`**, and nothing else of the deployment is on that domain
   (`DeploymentConformanceTests`).
 - **The app is the Host's label, by id** (`AppOrigin.Parse`); the slug is ignored.
-- **Who opens what** (`AppPages.AccessAsync`, settled for pages, reads, asks and reports alike by
-  `AppPages.SettleAsync`): the published origin to its author and, while an app space, every member of its
+- **Who opens what, and what of it they are granted, is one judgment** (`AppAccess`, of a person and their proof,
+  with no request; `AppPages.SettleAsync` asks it for pages, reads, writes, asks and reports alike, and
+  `ApprovalReading` says when an author was let in on an approval not read): the published origin to its author and, while an app space, every member of its
   household; the preview to its author alone. **The viewer is settled before the app is looked up**, so a
   sessionless page goes to sign in whether or not the app exists. Anyone who may not open it, an unknown
   label, a non-GET (but the `/_vfs/*`, `/_ask` and `/_errors` POSTs), an unpublished app: **one 404, byte for byte**,
@@ -177,7 +178,7 @@ An **app space** is a household space sharing a published app (`HouseholdSpace.A
   missed, by the next renewal answering nobody.
 - **The approval holds** (`HouseholdSpace.Approved`, an `AppReach`: `reads`, `connect`, the servers its
   `asks` may use and its `writes`): while shared, the published origin grants **every viewer, its author too**, only the
-  served manifest's reach `Within` it (`AppPages.ServedAsync` narrows once, for both policies, the reads,
+  served manifest's reach `Within` it (`AppAccess` narrows once, for both policies, the reads,
   the writes and an ask's servers); a read or write `Beyond` it is `permission_denied` naming an owner's
   approval. **Every entry is covered only by the same string**: an approved write pattern covers that
   pattern as written, never a broader or narrower one (`/ha/light.kitchen/turn_on` approves no
