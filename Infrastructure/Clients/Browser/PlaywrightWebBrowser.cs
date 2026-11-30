@@ -19,7 +19,8 @@ public class PlaywrightWebBrowser(
     ModalDismisser? modalDismisser = null,
     IMetricsPublisher? metricsPublisher = null,
     IPersonStateStore? personStates = null,
-    TimeSpan? workDeadline = null)
+    TimeSpan? workDeadline = null,
+    TimeSpan? connectDeadline = null)
     : IWebBrowser, IHandoffBrowser, IPersonContexts, IAsyncDisposable
 {
     private IPlaywright? _playwright;
@@ -56,6 +57,11 @@ public class PlaywrightWebBrowser(
     private const int DefaultOperationTimeoutMs = 15_000;
     private const int ConnectionRetryAttempts = 3;
     private const int ConnectionRetryDelayMs = 2_000;
+
+    // How long connecting, and then making the first context, may each take. Both happen under
+    // _initLock, which every browse connects behind, and neither has a bound of its own: the
+    // Playwright driver failing to start can leave its start unanswered for ever.
+    private readonly TimeSpan _connectDeadline = connectDeadline ?? TimeSpan.FromSeconds(60);
 
     // How long a click that changed nothing it can see waits for a popup it may have opened. The
     // browser reports one only when the new page says it is ready: tens of milliseconds usually,
@@ -1439,9 +1445,11 @@ public class PlaywrightWebBrowser(
                 await ResetStaleConnectionAsync();
             }
 
-            _browser = await ConnectBrowserAsync();
+            _browser = await WithinConnectDeadlineAsync(ConnectBrowserAsync(), CloseAsync);
 
-            _anonymous = await NewContextAsync(_browser);
+            var connected = _browser;
+            _anonymous = await WithinConnectDeadlineAsync(NewContextAsync(connected), _ => Task.CompletedTask,
+                () => CloseAsync(connected));
 
             _initialized = true;
             return ++_connectionGeneration;
@@ -1449,6 +1457,47 @@ public class PlaywrightWebBrowser(
         finally
         {
             _initLock.Release();
+        }
+    }
+
+    // Gives up on a step of connecting that does not answer in time, so the next caller starts afresh.
+    // `closeLate` closes what the step makes if it answers after all; `abandon` ends what it waits on.
+    private async Task<T> WithinConnectDeadlineAsync<T>(Task<T> step, Func<T, Task> closeLate, Func<Task>? abandon = null)
+    {
+        try
+        {
+            return await step.WaitAsync(_connectDeadline);
+        }
+        catch (TimeoutException) when (!step.IsCompleted)
+        {
+            _ = CloseLateAsync();
+            _ = abandon?.Invoke();
+            throw new InvalidOperationException(
+                $"Could not connect to Camoufox: no answer within {_connectDeadline.TotalSeconds:0.##} s.");
+        }
+
+        async Task CloseLateAsync()
+        {
+            try
+            {
+                await closeLate(await step);
+            }
+            catch (Exception)
+            {
+                // It failed in the end, so it made nothing to close.
+            }
+        }
+    }
+
+    private static async Task CloseAsync(IBrowser browser)
+    {
+        try
+        {
+            await browser.CloseAsync();
+        }
+        catch (PlaywrightException)
+        {
+            // Already gone.
         }
     }
 

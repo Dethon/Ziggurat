@@ -16,16 +16,18 @@ RUN dotnet publish "./McpServerApps.csproj" -c $BUILD_CONFIGURATION -o /app/publ
 
 FROM base AS final
 WORKDIR /app
-# Each built app is a git repository, versioned through the git CLI (McpServerApps/Store).
+# Each built app is a git repository, versioned through the git CLI (McpServerApps/Store). The Node
+# that Playwright's .NET client starts (its driver) needs libatomic, which this image lacks.
 USER root
 RUN apt-get update \
- && apt-get install -y --no-install-recommends git \
+ && apt-get install -y --no-install-recommends git libatomic1 \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=publish /app/publish .
 # A check's browser runs in the apps-browser container (DockerCompose/apps-browser), never here, so this
 # image carries no browser: only the Playwright driver the package publishes (made executable above),
-# which the client drives that browser through.
+# which the client drives that browser through. Run once here, so one that cannot start fails the build.
 USER $APP_UID
+RUN .playwright/node/*/node .playwright/package/cli.js --version
 # The server names both its listeners itself (Listeners in appsettings.json); the image's default
 # port would only be overridden, with a warning on every start.
 ENV ASPNETCORE_HTTP_PORTS=

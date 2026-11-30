@@ -15,8 +15,14 @@ RUN dotnet publish "./McpServerWebSearch.csproj" -c $BUILD_CONFIGURATION -o /app
 # Stage 3: Final runtime image (browser runs in Camoufox sidecar)
 FROM mcr.microsoft.com/dotnet/aspnet:11.0 AS final
 WORKDIR /app
+# The Node that Playwright's .NET client starts (its driver) needs libatomic, which this image lacks.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends libatomic1 \
+ && rm -rf /var/lib/apt/lists/*
 COPY --from=publish /app/publish .
-RUN chmod -R +x .playwright/
+# Run once here: a driver that cannot start can hang every browse, so it fails the build instead.
+RUN chmod -R +x .playwright/ \
+ && .playwright/node/*/node .playwright/package/cli.js --version
 # The server names both its listeners itself (Listeners in appsettings.json); the image's default
 # port would only be overridden, with a warning on every start.
 ENV ASPNETCORE_HTTP_PORTS=
