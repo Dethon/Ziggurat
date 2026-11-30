@@ -342,6 +342,50 @@ fn exit_code(status: std::process::ExitStatus) -> i32 {
 // The command's group first, then every descendant the subreaper collected, until none is left:
 // a process can fork between the listing and the kill, so one pass is not enough. The call's
 // daemon is the unit's child too, and is spared: its last commits still have to land.
+fn kill_tree(child: &mut Child, spare: Option<i32>) {
+    unsafe {
+        libc::kill(-(child.id() as i32), libc::SIGKILL);
+    }
+    let me = std::process::id() as i32;
+    for _ in 0..10 {
+        let living: Vec<i32> = proctree::descendants(me, &proctree::read_parents())
+            .into_iter()
+            .filter(|&pid| Some(pid) != spare)
+            .collect();
+        if living.is_empty() {
+            break;
+        }
+        living.iter().for_each(|&pid| unsafe {
+            libc::kill(pid, libc::SIGKILL);
+        });
+        reap_orphans();
+    }
+    let _ = child.wait();
+}
+
+// Orphans the subreaper inherited are its to wait for, or they linger as zombies until it exits.
+fn reap_orphans() {
+    let mut status = 0;
+    while unsafe { libc::waitpid(-1, &mut status, libc::WNOHANG) } > 0 {}
+}
+
+/// The unit's configuration, as the launcher passes it in the environment.
+pub fn config_from_env(vars: &HashMap<String, String>) -> Option<UnitConfig> {
+    let number = |name: &str| vars.get(name)?.parse::<u32>().ok();
+    Some(UnitConfig {
+        puid: number("PUID")?,
+        pgid: number("PGID")?,
+        server_uid: number("SANDBOX_SERVER_UID")?,
+        daemon_uid: number("SANDBOX_DAEMON_UID")?,
+        home: vars.get("SANDBOX_HOME")?.clone(),
+        groups: vars
+            .get("SANDBOX_COMMAND_GROUPS")?
+            .split(',')
+            .filter_map(|g| g.parse().ok())
+            .collect(),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -405,48 +449,4 @@ mod tests {
         assert!(matches!(ending, Ending::Finished));
         assert_eq!(status, Some(7));
     }
-}
-
-fn kill_tree(child: &mut Child, spare: Option<i32>) {
-    unsafe {
-        libc::kill(-(child.id() as i32), libc::SIGKILL);
-    }
-    let me = std::process::id() as i32;
-    for _ in 0..10 {
-        let living: Vec<i32> = proctree::descendants(me, &proctree::read_parents())
-            .into_iter()
-            .filter(|&pid| Some(pid) != spare)
-            .collect();
-        if living.is_empty() {
-            break;
-        }
-        living.iter().for_each(|&pid| unsafe {
-            libc::kill(pid, libc::SIGKILL);
-        });
-        reap_orphans();
-    }
-    let _ = child.wait();
-}
-
-// Orphans the subreaper inherited are its to wait for, or they linger as zombies until it exits.
-fn reap_orphans() {
-    let mut status = 0;
-    while unsafe { libc::waitpid(-1, &mut status, libc::WNOHANG) } > 0 {}
-}
-
-/// The unit's configuration, as the launcher passes it in the environment.
-pub fn config_from_env(vars: &HashMap<String, String>) -> Option<UnitConfig> {
-    let number = |name: &str| vars.get(name)?.parse::<u32>().ok();
-    Some(UnitConfig {
-        puid: number("PUID")?,
-        pgid: number("PGID")?,
-        server_uid: number("SANDBOX_SERVER_UID")?,
-        daemon_uid: number("SANDBOX_DAEMON_UID")?,
-        home: vars.get("SANDBOX_HOME")?.clone(),
-        groups: vars
-            .get("SANDBOX_COMMAND_GROUPS")?
-            .split(',')
-            .filter_map(|g| g.parse().ok())
-            .collect(),
-    })
 }
