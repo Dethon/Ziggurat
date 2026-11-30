@@ -12,6 +12,6 @@
 - [ ] Asks are real and counted, so both runs may make the same one. **Their file writes and `exec` are refused as on the timer, not mocked**, although a check's page asks are mocked. The agent must tell the two apart on what it verified.
 - [ ] The report gives each run's ending, console, error, refused calls and mocked notifications. The summary lists failures and mocked notifications for each.
 - [ ] A run that fails or is stopped makes the check exit 1. A refused call the script handles does not. If the first run does not end normally, the second starts from empty state, and the report says so.
-- [ ] The runs keep to the check's deadline and concurrency, and the report says when one was cut short or never started. Without a runner, the check says that the script could not be run and does not pass.
+- [ ] The runs go ahead of the timer's waiting runs but never stop one under way. Waiting counts against the check's deadline, and the report says how long they waited and when a run was cut short or never started. Without a runner, the check says that the script could not be run and does not pass.
 - [ ] A check's failed run is in its report and not in the app's errors.
 - [ ] The skill teaches the two runs and that their asks may be made twice. The skill tests and snapshot pass, and the apps rules are updated.

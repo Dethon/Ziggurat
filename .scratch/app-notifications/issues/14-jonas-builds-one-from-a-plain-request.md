@@ -2,7 +2,7 @@
 
 **What to build:** Somebody asks for an app that tells them when something changes, and the agent has what it needs to build, check and publish one. The earlier tickets taught each new name as they added it. This one makes that teaching whole, and drives everything on a local stack. See the spec's "Deployment, teaching and vocabulary".
 
-**Blocked by:** 05: Notifications are limited and stop when they should; 08: Many background scripts run without holding each other up; 11: A failed background script reaches the app's errors; 13: A check runs the background script twice
+**Blocked by:** 05: Notifications are limited and stop when they should; 08: Many background scripts take turns fairly; 11: A failed background script reaches the app's errors; 13: A check runs the background script twice
 
 **Status:** ready-for-agent
 

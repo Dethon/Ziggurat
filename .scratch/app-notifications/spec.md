@@ -101,7 +101,7 @@ reports what it would have sent.
 53. As the operator, I want one household's script unable to read another's script or state, so that the shared runner is no way between them.
 54. As the operator, I want a script that loops, hangs or uses too much memory stopped without stopping others, so that one app cannot break the rest.
 55. As the operator, I want sends and fetches to reach only public addresses, so that no app reaches the LAN, the host or the deployment.
-56. As the operator, I want the runs at once, their length, output and calls bounded, so that the load is predictable.
+56. As the operator, I want scripts run one at a time, and their length, output and calls bounded, so that the load is predictable.
 57. As the operator, I want a suspended household, or one with the `apps` feature off, to run and send nothing, so that its standing holds here too.
 58. As the operator, I want the deployment's existing push keys used, so that there is no new secret to manage.
 59. As the operator, I want deleting an app to delete its subscriptions and state, so that nothing outlives it.
@@ -189,11 +189,16 @@ reports what it would have sent.
   so a script finishing its work does not prove the process ended. The server's disconnection kills it too.
 - An ask made inside a run counts against that deadline and is cancelled at its end.
 - **Memory:** the JavaScript heap has a 64 MB limit, which does not cover typed arrays or WASM memory. Both
-  passed 384 MB in the prototype, where it stopped. The container's memory limit is therefore the bound. Each
-  script process is made likelier than the launcher to be chosen when memory runs out, and few run at once.
-- **The first ticket is a gate.** It must show, repeatedly and at the configured concurrency, that scripts
-  exhausting memory through typed arrays, WASM memory and workers leave the launcher and the other scripts
-  running. If it cannot, everything that needs the runner stops and the user chooses the runtime or isolation
+  passed 384 MB in the prototype, where it stopped. The container's memory limit is therefore the bound. A
+  script's process is made likelier than the launcher to be chosen when memory runs out.
+- **The runner runs one script at a time** (the user's decision, 2026-11-30). It was first built to run four at
+  once under one limit. There the kernel sometimes also ended the ordinary script beside scripts exhausting
+  memory through workers: once within four rounds of the gate test and once in 103 of a probe. One at a time, no
+  other script is there to be ended, or to be read under `/proc`. The launcher itself refuses a second
+  run while one is running, until that script's process has ended.
+- **The first ticket is a gate.** It must show, repeatedly, that a script exhausting memory through the
+  JavaScript heap, typed arrays, WASM memory or workers leaves the launcher running, and that the next script
+  runs normally straight after it. If it cannot, everything that needs the runner stops and the user chooses the runtime or isolation
   again. The shared access module, the dialler, page notifications and their part of a check do not need it and
   may go on (the user's decision, 2026-11-30).
 - The container is hardened as the checks' browser is: no secret, setting, volume, published port or
@@ -205,8 +210,11 @@ reports what it would have sent.
 - Each viewer of each app with a subscribed device and a served script has a next run, offset so that runs are
   spread out. Runs of one viewer and app never overlap. Ticks missed while the server was down or busy are not
   made up.
-- Runs at once are bounded for the deployment and for each household, and a household's waiting runs do not
-  hold up another's. Time comes from the server's injected clock.
+- **A poller works through the due runs one at a time**, taking households in turn, so one household's due runs
+  never all go ahead of another's. A check's runs go ahead of the timer's, since somebody is waiting, but stop no
+  run already under way. At the 30-second deadline, 10 runs fit in 5 minutes at worst. A due run waits its
+  turn, and a viewer and app have at most one waiting. How late runs start is measured. If it ever matters,
+  more runner containers can be added, each running one script. Time comes from the server's injected clock.
 - A failed run keeps the state as it was and waits for its next tick. State is saved only when a run ends
   normally, so a killed script leaves no half-made comparison.
 - A notification counts toward its limit once the server accepts it. If no device took it, the script's call
@@ -245,7 +253,7 @@ reports what it would have sent.
 - Page notifications are limited for each app session a minute. Page and background notifications together
   are limited for each app and viewer a day. That count is stored, so a restart does not reset it.
 - Devices for each app and viewer, the size of a script, its 64 KB state, calls, fetched bytes, output,
-  deadline and concurrency are bounded too. All are tunables in the apps server's own settings, not compose.
+  deadline are bounded too. All are tunables in the apps server's own settings, not compose.
 - A refusal names its limit. The skill's numbers are held to the shipped settings, as its others are.
 
 ### Storage and privacy
@@ -321,11 +329,12 @@ roughly 90 seconds is measured.
    - network, file, environment, subprocess, FFI, signal and worker access, each refused;
    - **static, JSON, text, literal dynamic and worker imports of a file that exists**, none of which may be
      read. An absent file would pass for the wrong reason. The same imports are tried from inside a `data:`
-     module and a `data:` worker. All scripts share a user id, so they are also aimed at a running sibling's
-     standard input and environment under `/proc`, and at the launcher's;
+     module and a `data:` worker. The launcher shares the script's user id, so they are also aimed at its
+     standard input and environment under `/proc`;
    - an endless loop, a worker left open, a disconnection, and too much output or malformed messages;
-   - the memory gate: ordinary scripts beside each kind of memory use, at full concurrency and repeated. Each
-     ordinary script must finish with the right answer, and the launcher must then run another.
+   - a second run while one is running, which is refused and leaves the first alone;
+   - the memory gate: each kind of memory use, repeated, with an ordinary script straight after each. It must
+     finish with the right answer, on the same launcher.
 
    Each test asserts why a process ended and that the misuse really happened, so neither a script that failed
    to start nor a watcher that measured nothing can pass.
@@ -387,9 +396,9 @@ the error reduction keep their existing unit tests and gain cases.
   not enough. A watcher in the launcher, reading each process's memory, was **not** tested: its reads failed
   and the prototype hid the errors. A 256 MB data-segment limit does not work, because Deno cannot start.
 - Deno's permissions are enforced inside its own process. The container is the wall, and what makes an escape
-  worth little is that the runner holds no secrets and no data at rest. It still handles several households'
-  running scripts at once, so someone who escaped could reach those. Separate containers for each household
-  would close that, at a cost this spec does not take on.
+  worth little is that the runner holds no secrets and no data at rest. Every household's
+  scripts pass through it, one at a time, so someone who escaped and stayed could reach later ones. Separate
+  containers for each household would close that, at a cost this spec does not take on.
 - The browser was considered first because checks already have one. A script needs no page, and a Chromium
   for each run would cost far more. What is given up is the DOM and pages that need JavaScript.
 - The user's two examples were a Home Assistant sensor and a change on a public page. The phone pass at the
