@@ -44,7 +44,11 @@ public record TopicMetadata(
 
     // A topic over a conversation another channel goes on showing — a review copy, a voice
     // conversation — so it is forked, never rewritten (TopicMirrors).
-    bool Mirrored = false)
+    bool Mirrored = false,
+
+    // Somebody archived it before its age would have. Cleared by the next write to it, with nothing
+    // else asked to; a topic archived by its age alone carries nothing (ADR 0024).
+    bool ArchivedByHand = false)
 {
     // The topic as this person reads it: their own position, or the one from before for whoever has none.
     public TopicMetadata ReadFor(string? userId) =>

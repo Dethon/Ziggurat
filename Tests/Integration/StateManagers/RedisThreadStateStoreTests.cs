@@ -873,7 +873,7 @@ public class RedisThreadStateStoreTests(RedisFixture redisFixture) : IClassFixtu
         page.Topics.Select(t => t.Name).ShouldBe(["topic-0", "topic-2", "topic-1"]);
     }
 
-    // Archived is where a topic sits in the index and never a state it carries: the cutoff is
+    // Archived by age is where a topic sits in the index and never a state it carries: the cutoff is
     // subtracted from the current time when the range is built, so the boundary moves with the
     // clock and nothing is written on either side of it.
     [Fact]
@@ -895,7 +895,8 @@ public class RedisThreadStateStoreTests(RedisFixture redisFixture) : IClassFixtu
         archived.Topics.Select(t => t.TopicId).ShouldBe(["t-stale"]);
     }
 
-    // No archive verb and no unarchive verb: the write that moved its score is the whole of it.
+    // Age archives and a write brings back, with nothing told to either: the write that moved its
+    // score is the whole of it.
     [Fact]
     public async Task AppendMessagesAsync_ToAnArchivedTopic_ReturnsItToTheOrdinaryList()
     {
@@ -931,6 +932,188 @@ public class RedisThreadStateStoreTests(RedisFixture redisFixture) : IClassFixtu
 
         first.Topics.Select(t => t.Name).ShouldBe(["topic-2", "topic-1"]);
         second.Topics.Select(t => t.Name).ShouldBe(["topic-0"]);
+    }
+
+    // Archived by hand, a topic keeps its last write: its place among the archived rows is by it, and
+    // nothing about when it is purged moves.
+    [Fact]
+    public async Task SetTopicArchivedAsync_MovesTheTopicToTheArchive_AndBack()
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 6, 4, 0, 0, 0, TimeSpan.Zero));
+        var store = NewStore(clock, archiveHorizon: TimeSpan.FromDays(30));
+        const string agent = "agent-by-hand";
+        await store.SaveTopicAsync(Topic("t-done", 900, agent, clock.GetUtcNow()));
+        clock.Advance(TimeSpan.FromMinutes(1));
+        await store.SaveTopicAsync(Topic("t-open", 901, agent, clock.GetUtcNow()));
+        var db = redisFixture.Connection.GetDatabase();
+        await db.KeyExpireAsync($"topic@home:{agent}:900:t-done", TimeSpan.FromDays(10));
+
+        var archived = await store.SetTopicArchivedAsync("home", agent, 900, "t-done", archived: true);
+
+        archived.ShouldNotBeNull().ArchivedByHand.ShouldBeTrue();
+        (await ListedAsync(store, agent)).ShouldBe(["t-open"]);
+        (await ListedAsync(store, agent, archived: true)).ShouldBe(["t-done"]);
+        (await db.KeyTimeToLiveAsync($"topic@home:{agent}:900:t-done"))!.Value.ShouldBeLessThanOrEqualTo(TimeSpan.FromDays(10));
+
+        var restored = await store.SetTopicArchivedAsync("home", agent, 900, "t-done", archived: false);
+
+        restored.ShouldNotBeNull().ArchivedByHand.ShouldBeFalse();
+        (await ListedAsync(store, agent)).ShouldBe(["t-open", "t-done"]);
+        (await ListedAsync(store, agent, archived: true)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task SetTopicArchivedAsync_ATopicThatIsGone_ArchivesNothing()
+    {
+        var store = NewStore();
+
+        (await store.SetTopicArchivedAsync("home", "agent-by-hand-gone", 902, "t-never", archived: true)).ShouldBeNull();
+
+        (await ListedAsync(store, "agent-by-hand-gone", archived: true)).ShouldBeEmpty();
+    }
+
+    // The same promise age makes: whoever writes in an archived topic, it is current again.
+    [Fact]
+    public async Task AppendMessagesAsync_ToATopicArchivedByHand_ReturnsItToTheOrdinaryList()
+    {
+        var store = NewStore();
+        const string agent = "agent-by-hand-write";
+        await store.SaveTopicAsync(Topic("t-back", 903, agent, DateTimeOffset.UtcNow));
+        await store.SetTopicArchivedAsync("home", agent, 903, "t-back", archived: true);
+        (await ListedAsync(store, agent, archived: true)).ShouldBe(["t-back"]);
+
+        await store.AppendMessagesAsync(HistoryKey(agent, 903), [new ChatMessage(ChatRole.User, "one more thing")]);
+
+        (await ListedAsync(store, agent)).ShouldBe(["t-back"]);
+        (await ListedAsync(store, agent, archived: true)).ShouldBeEmpty();
+        (await store.GetTopicAsync("home", agent, 903, "t-back"))!.ArchivedByHand.ShouldBeFalse();
+    }
+
+    // A rename, a share, a read and a rewrite are not writing in it. A WebChat chat id is a 63-bit
+    // hash, which the scripts must not round.
+    [Fact]
+    public async Task ATopicArchivedByHand_StaysArchived_ThroughWhatIsNotAWrite()
+    {
+        var store = NewStore();
+        const string agent = "agent-by-hand-kept";
+        const long chatId = 6917529027641081857;
+        await store.SaveTopicAsync(Topic("t-kept", chatId, agent, DateTimeOffset.UtcNow));
+        await store.AppendMessagesAsync(HistoryKey(agent, chatId), [new ChatMessage(ChatRole.User, "hello")]);
+
+        var archived = await store.SetTopicArchivedAsync("home", agent, chatId, "t-kept", archived: true);
+        archived.ShouldNotBeNull().ChatId.ShouldBe(chatId);
+        await store.SaveTopicAsync(archived with { Name = "Renamed" }, keepTtl: true);
+        await store.MarkTopicReadAsync("home", agent, chatId, "t-kept", _anyone.UserId);
+        var entryId = (await store.GetHistoryAsync(agent, chatId, 0))[0].EntryId!;
+        (await store.RewriteAsync(HistoryKey(agent, chatId), new CutFrom(entryId, entryId))).ShouldBeOfType<Rewritten>();
+
+        (await ListedAsync(store, agent)).ShouldBeEmpty();
+        (await ListedAsync(store, agent, archived: true)).ShouldBe(["t-kept"]);
+    }
+
+    // One list by last write, whichever way each topic came to be archived, so a page of it ends where
+    // the next begins even when a topic archived by hand is newer than the horizon.
+    [Fact]
+    public async Task GetTopicPageAsync_TheArchive_PagesThoseArchivedByHandAndByAgeAsOneList()
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 6, 5, 0, 0, 0, TimeSpan.Zero));
+        var store = NewStore(clock, archiveHorizon: TimeSpan.FromDays(30));
+        const string agent = "agent-by-hand-paged";
+
+        async Task saveAsync(string topicId, long chatId, string slug = "default")
+        {
+            clock.Advance(TimeSpan.FromMinutes(1));
+            await store.SaveTopicAsync(Topic(topicId, chatId, agent, clock.GetUtcNow()) with { SpaceSlug = slug });
+        }
+
+        await saveAsync("t-aged-1", 910);
+        await saveAsync("t-old-by-hand", 911);
+        await saveAsync("t-aged-2", 912, "attic");
+        clock.Advance(TimeSpan.FromDays(31));
+        await saveAsync("t-by-hand-1", 913);
+        await saveAsync("t-current", 914);
+        await saveAsync("t-by-hand-2", 915, "attic");
+        await store.SetTopicArchivedAsync("home", agent, 911, "t-old-by-hand", archived: true);
+        await store.SetTopicArchivedAsync("home", agent, 913, "t-by-hand-1", archived: true);
+        await store.SetTopicArchivedAsync("home", agent, 915, "t-by-hand-2", archived: true);
+
+        List<string> read = [];
+        string? cursor = null;
+        do
+        {
+            var page = await store.GetTopicPageAsync(
+                agent, "default", _anyone, cursor, 2, archived: true, alsoSpaces: ["attic"]);
+            read.AddRange(page.Topics.Select(t => t.TopicId));
+            cursor = page.NextCursor;
+        } while (cursor is not null && read.Count < 20);
+
+        read.ShouldBe(["t-by-hand-2", "t-by-hand-1", "t-aged-2", "t-old-by-hand", "t-aged-1"]);
+        (await ListedAsync(store, agent)).ShouldBe(["t-current"]);
+    }
+
+    // Past the horizon age alone keeps it archived, so taking the mark off would bring nothing back:
+    // the row is not told it was archived by hand, and offers no way back but writing in it.
+    [Fact]
+    public async Task GetTopicPageAsync_ATopicArchivedByHandAndThenOld_IsArchivedByItsAgeAlone()
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 6, 6, 0, 0, 0, TimeSpan.Zero));
+        var store = NewStore(clock, archiveHorizon: TimeSpan.FromDays(30));
+        const string agent = "agent-by-hand-old";
+        await store.SaveTopicAsync(Topic("t-old", 920, agent, clock.GetUtcNow()));
+        await store.SetTopicArchivedAsync("home", agent, 920, "t-old", archived: true);
+        (await store.GetTopicPageAsync(agent, "default", _anyone, null, 10, archived: true))
+            .Topics.Single().ArchivedByHand.ShouldBeTrue();
+
+        clock.Advance(TimeSpan.FromDays(31));
+
+        (await store.GetTopicPageAsync(agent, "default", _anyone, null, 10, archived: true))
+            .Topics.Single().ArchivedByHand.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task ATopicArchivedByHand_IsDeletedFromTheArchiveToo()
+    {
+        var store = NewStore();
+        const string agent = "agent-by-hand-deleted";
+        await store.SaveTopicAsync(Topic("t-gone", 921, agent, DateTimeOffset.UtcNow));
+        await store.SetTopicArchivedAsync("home", agent, 921, "t-gone", archived: true);
+        (await ListedAsync(store, agent, archived: true)).ShouldBe(["t-gone"]);
+
+        await store.DeleteTopicAsync("home", agent, 921, "t-gone");
+
+        (await redisFixture.Connection.GetDatabase()
+            .KeyExistsAsync(RedisThreadStateStore.ArchivedByHandKey("home", agent, "default"))).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task GetTopicPageAsync_TrimsThoseArchivedByHandBelowThePurgeCutoff()
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 7, 2, 0, 0, 0, TimeSpan.Zero));
+        var store = NewStore(clock, archiveHorizon: TimeSpan.FromDays(30), purgeHorizon: TimeSpan.FromDays(60));
+        const string agent = "agent-by-hand-purged";
+        await store.SaveTopicAsync(Topic("t-purged", 922, agent, clock.GetUtcNow()));
+        await store.SetTopicArchivedAsync("home", agent, 922, "t-purged", archived: true);
+        (await ListedAsync(store, agent, archived: true)).ShouldBe(["t-purged"]);
+
+        clock.Advance(TimeSpan.FromDays(61));
+        await store.GetTopicPageAsync(agent, "default", _anyone, null, 10);
+
+        (await redisFixture.Connection.GetDatabase()
+            .KeyExistsAsync(RedisThreadStateStore.ArchivedByHandKey("home", agent, "default"))).ShouldBeFalse();
+    }
+
+    // A removed space whose every topic was archived still holds them.
+    [Fact]
+    public async Task SpacesHoldingTopicsAsync_ASpaceWithOnlyTopicsArchivedByHand_IsHeld()
+    {
+        var store = NewStore();
+        var household = $"home-{Guid.NewGuid():N}";
+        await store.SaveTopicAsync(Topic("t-attic", 923, "agent-by-hand-held", DateTimeOffset.UtcNow)
+            with
+        { SpaceSlug = "attic", TenantId = household });
+        (await store.SetTopicArchivedAsync(household, "agent-by-hand-held", 923, "t-attic", archived: true)).ShouldNotBeNull();
+
+        (await store.SpacesHoldingTopicsAsync(household)).ShouldBe(["attic"]);
     }
 
     // Expiry drops a topic's record but leaves its index member behind, and those members sit
@@ -1010,6 +1193,10 @@ public class RedisThreadStateStoreTests(RedisFixture redisFixture) : IClassFixtu
         ttl.ShouldNotBeNull();
         ttl!.Value.ShouldBeGreaterThan(TimeSpan.FromDays(364));
     }
+
+    private static async Task<IEnumerable<string>> ListedAsync(
+        RedisThreadStateStore store, string agentId, bool archived = false) =>
+        (await store.GetTopicPageAsync(agentId, "default", _anyone, null, 10, archived)).Topics.Select(t => t.TopicId);
 
     private static TopicMetadata Topic(string topicId, long chatId, string agentId, DateTimeOffset at) =>
         new(topicId, chatId, 0, agentId, topicId, at, at, TenantId: "home");

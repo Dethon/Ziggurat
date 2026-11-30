@@ -41,8 +41,10 @@ public interface IThreadStateStore
     // every topic: the list is read one way only, so a new caller cannot reintroduce a fetch
     // whose cost grows with everything the space has ever had. The cursor is where the last page
     // ended, so reaching an old conversation costs what reaching a recent one costs.
-    // Archived reads the same index below the archive cutoff. Nothing marks a topic archived and
-    // nothing unmarks it — see ADR 0024.
+    // Archived reads the same index below the archive cutoff, which nothing marks a topic for, and with
+    // it those archived by hand (SetTopicArchivedAsync), as one list by last write — see ADR 0024. A
+    // topic past the cutoff is told as archived by its age alone, whatever was done by hand: taking
+    // the mark off would not bring it back.
     // A page holds only what the viewer may know exists, and is filled from below whatever it
     // passed over, so another person's private topics never cut a page short or end the list.
     // alsoSpaces are other slugs listed beside the space's own as one list by last write: the default
@@ -67,6 +69,12 @@ public interface IThreadStateStore
     // horizon back, or search returns a topic whose transcript expired months before its record.
     Task SaveTopicAsync(TopicMetadata topic, bool keepTtl = false);
     Task DeleteTopicAsync(string tenantId, string agentId, long chatId, string topicId);
+
+    // Archives a topic before its age would, or takes that back; whatever is next written to it takes
+    // it back too. Not a write itself: its last write, and so its place among the archived rows and
+    // when it is purged, stay. Answers the topic as it now stands, null for one that is gone.
+    Task<TopicMetadata?> SetTopicArchivedAsync(
+        string tenantId, string agentId, long chatId, string topicId, bool archived);
 
     // Moves the topic's read position up to what it currently holds. Asked of the store rather
     // than told by a caller, so a message that landed while the reader was reading is not
