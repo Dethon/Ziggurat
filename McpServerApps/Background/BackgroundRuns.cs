@@ -18,14 +18,19 @@ namespace McpServerApps.Background;
 // it, so a run reaches what their page would and no more.
 //
 // Every call it makes is answered here, for that person, whatever the script says of itself: the page's
-// reads, forwarded as a page's are with no writes at all, and notifications to that same person, which
-// AppNotifier judges again. Any other call is refused.
+// reads, forwarded as a page's are with no writes at all, notifications to that same person, which
+// AppNotifier judges again, and what the app remembers for them, kept once the run has ended as it should.
+// Any other call is refused.
 public sealed class BackgroundRuns(
-    NotificationDevices devices, AppStandings standings, ScriptRunner runner, AgentCalls agent, AppNotifier notifier,
+    NotificationDevices devices, BackgroundStates states, AppStandings standings, ScriptRunner runner, AgentCalls agent, AppNotifier notifier,
     AppsSettings settings, ILogger<BackgroundRuns> logger)
 {
+    // One run, as every call it makes is answered.
+    private sealed record Run(BuiltApp App, Account Person, AppManifest Granted, ViewerProof Proof, RunState State);
+
     public async Task RunAsync(BuiltApp app, Account person, CancellationToken ct)
     {
+        using var state = states.Open(app, person);
         if (await StandingAsync(app, person, ct) is not { Opening: { App: var now, Served: var served }, Proof: var proof }
             || served.Manifest.Background is not { Script: var path })
         {
@@ -40,9 +45,13 @@ public sealed class BackgroundRuns(
             return;
         }
 
-        var end = await runner.RunAsync(ScriptLibrary.With(script),
-            (name, args, running) => AnswerAsync(now, person, served.Manifest, proof, name, args, running), ct);
-        if (end.Outcome != ScriptEnd.Done)
+        var run = new Run(now, person, served.Manifest, proof, state);
+        var end = await runner.RunAsync(ScriptLibrary.With(script), (name, args, running) => AnswerAsync(run, name, args, running), ct);
+        if (end.Outcome == ScriptEnd.Done)
+        {
+            await state.KeepAsync(ct);
+        }
+        else
         {
             // How, never what: the script's error and console hold what it read.
             logger.LogInformation("A background run of app {App} ended as {Outcome}", now.Id, end.Outcome);
@@ -74,19 +83,31 @@ public sealed class BackgroundRuns(
         return null;
     }
 
-    private Task<ScriptAnswer> AnswerAsync(
-        BuiltApp app, Account person, AppManifest granted, ViewerProof proof, string name, JsonNode? args, CancellationToken ct) =>
+    private Task<ScriptAnswer> AnswerAsync(Run run, string name, JsonNode? args, CancellationToken ct) =>
         name switch
         {
-            _ when AppCalls.Operations.IsRead(name) => ReadAsync(app, granted, proof, name, args, ct),
-            AppNotifications.Operations.Notify => NotifyAsync(app, person, args, ct),
+            _ when AppCalls.Operations.IsRead(name) => ReadAsync(run, name, args, ct),
+            AppNotifications.Operations.Notify => NotifyAsync(run, args, ct),
+            ScriptLibrary.GetState => RememberedAsync(run, ct),
+            ScriptLibrary.SetState => Task.FromResult(Remember(run, args)),
             _ => Task.FromResult<ScriptAnswer>(new ScriptAnswer.Refused(ToolError.PermissionDenied(
-                "A background script reads and notifies, and makes no other call: it changes nothing.",
+                "A background script reads, remembers and notifies, and makes no other call: it changes nothing.",
                 "Do it from the app's page, when the person taps.")))
         };
 
-    private async Task<ScriptAnswer> ReadAsync(
-        BuiltApp app, AppManifest granted, ViewerProof proof, string operation, JsonNode? args, CancellationToken ct)
+    private static async Task<ScriptAnswer> RememberedAsync(Run run, CancellationToken ct) =>
+        new ScriptAnswer.Value(await run.State.GetAsync(ct) is { } json ? JsonNode.Parse(json) : null);
+
+    // Its JSON as text, so what no JSON can say is refused here like anything else.
+    private ScriptAnswer Remember(Run run, JsonNode? args) =>
+        args is JsonObject { Count: 1 } set && set["json"] is JsonValue text && text.TryGetValue<string>(out var json)
+        && run.State.TrySet(json, settings.Background.MaxStateBytes)
+            ? new ScriptAnswer.Value(null)
+            : new ScriptAnswer.Refused(ToolError.Result(ToolError.Codes.InvalidArgument,
+                $"What is remembered is one JSON value of at most {settings.Background.MaxStateBytes} bytes, nested at most 32 deep.",
+                "Keep only what the next run compares with. What was kept before is as it was."));
+
+    private async Task<ScriptAnswer> ReadAsync(Run run, string operation, JsonNode? args, CancellationToken ct)
     {
         if (args is not JsonObject arguments
             || JsonSerializer.SerializeToUtf8Bytes(arguments).Length > AppCalls.MaxArgumentBytes)
@@ -95,8 +116,8 @@ public sealed class BackgroundRuns(
                 $"A read takes one object of its arguments, at most {AppCalls.MaxArgumentBytes} bytes."));
         }
 
-        var scope = new AppCallScope { Id = app.Id, Agent = app.BuildingAgent, Reads = granted.Reads };
-        var answer = await agent.CallAsync(operation, scope, arguments, proof, ct);
+        var scope = new AppCallScope { Id = run.App.Id, Agent = run.App.BuildingAgent, Reads = run.Granted.Reads };
+        var answer = await agent.CallAsync(operation, scope, arguments, run.Proof, ct);
         if (answer.Status != StatusCodes.Status200OK)
         {
             return new ScriptAnswer.Refused(EnvelopeOf(answer));
@@ -114,7 +135,7 @@ public sealed class BackgroundRuns(
             : JsonNode.Parse(answer.Body));
     }
 
-    private async Task<ScriptAnswer> NotifyAsync(BuiltApp app, Account person, JsonNode? args, CancellationToken ct)
+    private async Task<ScriptAnswer> NotifyAsync(Run run, JsonNode? args, CancellationToken ct)
     {
         AppNotification? notification;
         try
@@ -136,7 +157,7 @@ public sealed class BackgroundRuns(
             return new ScriptAnswer.Refused(ToolError.Result(ToolError.Codes.InvalidArgument, string.Join(" ", problems)));
         }
 
-        return await notifier.SendAsync(app, person, notification, ct) switch
+        return await notifier.SendAsync(run.App, run.Person, notification, ct) switch
         {
             NotificationOutcome.Told { Devices: var told } => new ScriptAnswer.Value(new JsonObject { ["devices"] = told }),
             NotificationOutcome.Capped { Limit: var limit, FreesAt: var freesAt } =>

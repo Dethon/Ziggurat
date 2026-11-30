@@ -27,6 +27,10 @@ public sealed class RecordingRunner : IAsyncDisposable
 
     public IReadOnlyList<string> SentToRunner => [.. _toRunner];
 
+    // Told each message of the runner's before it is passed on, so a test can act while a run is under way;
+    // an IOException from it ends the connection there.
+    public Func<string, Task>? FromRunner { get; set; }
+
     // Turned away at the door, as a runner that is down or starting is.
     public volatile bool Down;
 
@@ -64,11 +68,18 @@ public sealed class RecordingRunner : IAsyncDisposable
         using var real = new ClientWebSocket();
         var ct = context.RequestAborted;
         await real.ConnectAsync(runner, ct);
-        await Task.WhenAny(PumpAsync(asked, real, _toRunner, ct), PumpAsync(real, asked, null, ct));
+        await Task.WhenAny(PumpAsync(asked, real, Keep, ct), PumpAsync(real, asked, said => FromRunner?.Invoke(said) ?? Task.CompletedTask, ct));
         real.Abort();
+        asked.Abort();
     }
 
-    private static async Task PumpAsync(WebSocket from, WebSocket to, ConcurrentQueue<string>? kept, CancellationToken ct)
+    private Task Keep(string sent)
+    {
+        _toRunner.Enqueue(sent);
+        return Task.CompletedTask;
+    }
+
+    private static async Task PumpAsync(WebSocket from, WebSocket to, Func<string, Task> passing, CancellationToken ct)
     {
         var buffer = new byte[64 * 1024];
         using var message = new MemoryStream();
@@ -84,15 +95,15 @@ public sealed class RecordingRunner : IAsyncDisposable
                 }
 
                 message.Write(buffer, 0, read.Count);
-                await to.SendAsync(buffer.AsMemory(0, read.Count), read.MessageType, read.EndOfMessage, ct);
                 if (read.EndOfMessage)
                 {
-                    kept?.Enqueue(Encoding.UTF8.GetString(message.ToArray()));
+                    await passing(Encoding.UTF8.GetString(message.ToArray()));
+                    await to.SendAsync(message.ToArray().AsMemory(), read.MessageType, true, ct);
                     message.SetLength(0);
                 }
             }
         }
-        catch (Exception ex) when (ex is WebSocketException or OperationCanceledException or ObjectDisposedException)
+        catch (Exception ex) when (ex is WebSocketException or IOException or OperationCanceledException or ObjectDisposedException)
         {
             // Either side gone ends the run, as it would with nothing between them.
         }

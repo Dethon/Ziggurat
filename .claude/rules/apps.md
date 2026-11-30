@@ -71,7 +71,8 @@ by the apps server (`McpServerApps`, container `mcp-apps`); its **app manifest**
   through `AppRepository` alone: argument lists, no system/global config, hooks or signing, empty
   `--template=`, a deadline, `add --all --force` with conversions unset, a model's revision after
   `--end-of-options`. The volume (`<household>/<id>/`: `app.meta.json`, `git/`, `tree/`, `checks/`,
-  `errors`, `asks`, `devices`, `notified`) is laid out on `BuiltAppStore`; a deleted app leaves a `.removed/<id>` tombstone, and asks'
+  `errors`, `asks`, `devices`, `notified`, `state`) is laid out on `BuiltAppStore`, each list in it read and
+  rewritten whole by `KeptList`, which never makes a deleted app's directory again; a deleted app leaves a `.removed/<id>` tombstone, and asks'
   images wait in `.uploads/` beside the households.
 - **Ids** (`BuiltAppId`): cryptographic, unique across households; the repository and the link
   (`<slug>-<id>[-preview].<AppsDomain>`) are named by id, so a rename keeps links. `AppsDomain` (compose
@@ -333,15 +334,22 @@ It runs only with `Background:Runner` (compose) **and** push keys; a page's noti
   **the served commit's** script under the manifest as that person is granted it. The tree and the preview never
   run on the timer, and a script published later needs no new consent (user's decision, 2026-11-30).
 - **A run's calls are answered here, for its person, whatever the script says**: the page's reads
-  (`AgentCalls`, `Writes` always empty) and `notify` to that same person (`AppNotifier`, which judges again and
-  counts their day). Any other name is `permission_denied`: **a background script changes nothing**. An answer is
+  (`AgentCalls`, `Writes` always empty), `notify` to that same person (`AppNotifier`, which judges again and
+  counts their day) and its state. Any other name is `permission_denied`: **a background script changes nothing**. An answer is
   at most `Background:MaxAnswerBytes`.
+- **What a script remembers** (`apps.state`, `BackgroundStates`, `<app>/state`) is one JSON value for each person
+  and app (`Background:MaxStateBytes`), shown to nobody, the author included. **It is kept only when the run ends
+  `done`**; until then what was set is that run's own (`RunState`). **A person's last device, however it goes, takes
+  it**: every change of devices passes `NotificationDevices.ChangeAsync`, which forgets whoever it leaves with
+  none before and after it writes, and ends what a run under way holds, so that run brings nothing back, on again
+  meanwhile or not. A run opens its state **before** its person is judged; keep that order.
 - **`ScriptRunner`: the connection is the run.** Only the script, its time and its calls' answers are sent: no
   assertion, session, endpoint, address, or id of the person, household or app
   (`NothingThatOpensAnything_OrSaysWhoseRunItIs_ReachesTheRunner`). It reads messages strictly and holds the time
   itself too, on the machine's own clock. A call that fails here is refused `internal_error`, never left
   unanswered; one still going as the script ends is cancelled. A run's error and console never reach a log.
-- **`apps` in a script is `ScriptLibrary`, its reads and errors the page's own text** (`AppLibrary`), on one line
+- **`apps` in a script is `ScriptLibrary`, its reads and their errors the page's own text** (`AppLibrary`; what a page
+  has no form of throws `apps.CallError`), on one line
   so the script starts on the second. No comment may be put in either.
 
 ## App sign-in

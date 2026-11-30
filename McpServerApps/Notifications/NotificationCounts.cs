@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Text.Json;
 using Domain.DTOs.Channel;
 using McpServerApps.Store;
 
@@ -11,7 +10,6 @@ namespace McpServerApps.Notifications;
 // and rewritten one at a time, so two together never both take the last one.
 public sealed class NotificationCounts(BuiltAppStore store, TimeProvider clock)
 {
-    private static readonly JsonSerializerOptions _json = new(JsonSerializerDefaults.Web);
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _apps = new(StringComparer.Ordinal);
 
     private sealed record Minute(DateTimeOffset Start, int Count);
@@ -41,7 +39,7 @@ public sealed class NotificationCounts(BuiltAppStore store, TimeProvider clock)
             var count = minutes.FirstOrDefault(minute => minute.Start == start)?.Count ?? 0;
             var counted = new Told(person.TenantId, person.UserId,
                 [.. minutes.Where(minute => minute.Start != start), new Minute(start, count + 1)]);
-            return await WriteAsync(app, [.. everyone.Where(told => !theirs(told)), counted], ct)
+            return await KeptList.WriteAsync<Told>(store.NotifiedFile(app), [.. everyone.Where(told => !theirs(told)), counted], ct)
                 ? new NotificationCount.Counted()
                 : new NotificationCount.Gone();
         }
@@ -52,45 +50,15 @@ public sealed class NotificationCounts(BuiltAppStore store, TimeProvider clock)
     }
 
     // Whoever still has any counting, or null when the app is gone.
-    private async Task<IReadOnlyList<Told>?> ReadAsync(BuiltApp app, DateTimeOffset now, CancellationToken ct)
-    {
-        try
-        {
-            await using var stream = File.OpenRead(store.NotifiedFile(app));
-            var everyone = await JsonSerializer.DeserializeAsync<List<Told>>(stream, _json, ct) ?? [];
-            return
+    private async Task<IReadOnlyList<Told>?> ReadAsync(BuiltApp app, DateTimeOffset now, CancellationToken ct) =>
+        await KeptList.ReadAsync<Told>(store.NotifiedFile(app), ct) is { } everyone
+            ?
             [
                 .. everyone
                     .Select(told => told with { Minutes = [.. told.Minutes.Where(minute => RollingDay.StillCounts(minute.Start, now))] })
                     .Where(told => told.Minutes.Count > 0)
-            ];
-        }
-        catch (FileNotFoundException)
-        {
-            return [];
-        }
-        catch (DirectoryNotFoundException)
-        {
-            return null;
-        }
-    }
-
-    // False when the app was deleted meanwhile: its directory is never made again.
-    private async Task<bool> WriteAsync(BuiltApp app, IReadOnlyList<Told> everyone, CancellationToken ct)
-    {
-        var file = store.NotifiedFile(app);
-        var temp = file + ".tmp";
-        try
-        {
-            await File.WriteAllTextAsync(temp, JsonSerializer.Serialize(everyone, _json), ct);
-            File.Move(temp, file, overwrite: true);
-            return true;
-        }
-        catch (DirectoryNotFoundException)
-        {
-            return false;
-        }
-    }
+            ]
+            : null;
 }
 
 public abstract record NotificationCount

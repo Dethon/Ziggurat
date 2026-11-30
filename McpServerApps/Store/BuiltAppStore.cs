@@ -201,12 +201,17 @@ public sealed class BuiltAppStore(AppsSettings settings, TimeProvider clock)
     // apart from their devices, so turning notifications off and on lifts no limit.
     public string NotifiedFile(BuiltApp app) => Path.Combine(AppDirectory(app), "notified");
 
+    // What its background script remembers for each person who has its notifications on
+    // (Background/BackgroundStates). Shown nowhere, its author included: it holds what a script read as them.
+    public string StateFile(BuiltApp app) => Path.Combine(AppDirectory(app), "state");
+
     // The repository as a whole: its working tree and its history. A check's output, the reported errors, the
-    // ask counts, the devices and the notifications sent are the server's, bounded by the server, and spend nothing of the app's.
+    // ask counts, the devices, the notifications sent and what its script remembers are the server's, bounded by the
+    // server, and spend nothing of the app's.
     public long SizeOf(BuiltApp app)
     {
         var checks = ChecksDirectory(app) + Path.DirectorySeparatorChar;
-        string[] servers = [ErrorsFile(app), AskCountsFile(app), DevicesFile(app), NotifiedFile(app)];
+        string[] servers = [ErrorsFile(app), AskCountsFile(app), DevicesFile(app), NotifiedFile(app), StateFile(app)];
         return new DirectoryInfo(AppDirectory(app)).EnumerateFiles("*", SearchOption.AllDirectories)
             .Where(file => !file.FullName.StartsWith(checks, StringComparison.Ordinal)
                            && !servers.Any(kept => file.FullName.StartsWith(kept, StringComparison.Ordinal)))

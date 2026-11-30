@@ -5,6 +5,7 @@ using Domain.DTOs;
 using Domain.DTOs.Channel;
 using Domain.DTOs.Household;
 using Domain.DTOs.Sugary;
+using McpServerApps.Background;
 using McpServerApps.Settings;
 using McpServerSugary.Store;
 using Microsoft.Extensions.DependencyInjection;
@@ -20,54 +21,8 @@ namespace Tests.Integration.AppsRunner;
 // shows. The clock is the test's, shared by the apps server and the agent; a relay in front of the runner
 // keeps what is sent to it.
 [Collection(AppsRunnerCollection.Name)]
-public class AppsBackgroundTests(AppsRunnerContainer container) : AppsNotificationsDriver, IAsyncLifetime
+public class AppsBackgroundTests(AppsRunnerContainer container) : AppsBackgroundDriver(container)
 {
-    private const int EveryMinutes = 5;
-    private static readonly TimeSpan _poll = TimeSpan.FromMinutes(1);
-    private static readonly TimeSpan _interval = TimeSpan.FromMinutes(EveryMinutes);
-
-    // Tells its viewer what their own log says.
-    private const string TellsNotes =
-        """
-        const { rows } = await apps.query('/sugary', 'select notes from meals');
-        await apps.notify({ title: 'Notes', body: rows.map((row) => row[0]).join(', ') });
-        """;
-
-    private readonly ArmedClock _clock = new();
-    private SugaryServer _sugary = null!;
-    private TextFileServer _notes = null!;
-    private AppCallsAgent _agent = null!;
-    private RecordingRunner _runner = null!;
-
-    public async Task InitializeAsync()
-    {
-        _sugary = await SugaryServer.StartAsync(sugaryPeople: new HouseholdSugaryPeople(
-        [
-            new SugaryPerson(AppsServer.Her.UserId, "Her", ReadsEveryLog: false),
-            new SugaryPerson(AppsServer.Him.UserId, "Him", ReadsEveryLog: false)
-        ]));
-        await SaveMealAsync(AppsServer.Her, "her lentils");
-        await SaveMealAsync(AppsServer.Him, "his paella");
-        _notes = await TextFileServer.StartAsync("notes", new Dictionary<string, string> { ["kept.md"] = "as it was" });
-        var households = new AgentHouseholds();
-        households.Add(AppsServer.Her.TenantId, new AgentDefinition
-        {
-            Id = "jonas", Name = "Jonas", Model = "m", McpServerEndpoints = [_sugary.Endpoint, _notes.Endpoint],
-            EnabledFeatures = ["filesystem"],
-            WhitelistPatterns = ["domain__filesystem__*"]
-        });
-        _agent = await AppCallsAgent.StartAsync(households, new SharedServers { Sugary = _sugary.Endpoint }, clock: _clock);
-        _runner = await RecordingRunner.StartAsync(container.Address);
-    }
-
-    public async Task DisposeAsync()
-    {
-        await _runner.DisposeAsync();
-        await _agent.DisposeAsync();
-        await _notes.DisposeAsync();
-        await _sugary.DisposeAsync();
-    }
-
     [Fact]
     public async Task WithEveryPageClosed_AScriptTellsEachPersonWhatItReadAsThem_AndRunsForNobodyElse()
     {
@@ -75,14 +30,14 @@ public class AppsBackgroundTests(AppsRunnerContainer container) : AppsNotificati
         var host = Share(server);
         await TurnOnAsync(server, host, server.SessionFor(AppsServer.Her, host), "her-phone");
 
-        await PassAsync(_interval);
-        _runner.Runs.ShouldBe(1, "he never turned them on");
+        await PassAsync(Interval);
+        Runner.Runs.ShouldBe(1, "he never turned them on");
         Told().ShouldBe([("her-phone", "her lentils")]);
 
         await TurnOnAsync(server, host, server.SessionFor(AppsServer.Him, host), "his-phone");
-        await PassAsync(_interval);
+        await PassAsync(Interval);
 
-        _runner.Runs.ShouldBe(3);
+        Runner.Runs.ShouldBe(3);
         Told().Skip(1).ShouldBe([("her-phone", "her lentils"), ("his-phone", "his paella")], ignoreOrder: true);
     }
 
@@ -94,14 +49,14 @@ public class AppsBackgroundTests(AppsRunnerContainer container) : AppsNotificati
         await using var server = await RunningAsync("await apps.notify({ title: 'Which', body: 'first' });");
         var host = Share(server);
         await TurnOnAsync(server, host, server.SessionFor(AppsServer.Her, host), "her-phone");
-        await PassAsync(_interval);
+        await PassAsync(Interval);
 
         await WriteAsync(server, "await apps.notify({ title: 'Which', body: 'second' });");
-        await PassAsync(_interval);
+        await PassAsync(Interval);
         await ShouldRunAsync(server, "./publish");
-        await PassAsync(_interval);
+        await PassAsync(Interval);
         await ShouldRunAsync(server, "./rollback HEAD~1");
-        await PassAsync(_interval);
+        await PassAsync(Interval);
 
         Told().Select(told => told.Body).ShouldBe(["first", "first", "second", "first"]);
     }
@@ -113,14 +68,14 @@ public class AppsBackgroundTests(AppsRunnerContainer container) : AppsNotificati
         await using var server = await RunningAsync(script: null);
         var host = Share(server);
         await TurnOnAsync(server, host, server.SessionFor(AppsServer.Her, host), "her-phone");
-        await PassAsync(_interval);
-        _runner.Runs.ShouldBe(0);
+        await PassAsync(Interval);
+        Runner.Runs.ShouldBe(0);
 
         await WriteAsync(server, TellsNotes, withManifest: true);
-        await PassAsync(_interval);
-        _runner.Runs.ShouldBe(0);
+        await PassAsync(Interval);
+        Runner.Runs.ShouldBe(0);
         await ShouldRunAsync(server, "./publish");
-        await PassAsync(_interval);
+        await PassAsync(Interval);
 
         Told().ShouldBe([("her-phone", "her lentils")]);
     }
@@ -143,10 +98,10 @@ public class AppsBackgroundTests(AppsRunnerContainer container) : AppsNotificati
         await TurnOnAsync(server, host, server.SessionFor(AppsServer.Her, host), "her-phone");
         await TurnOnAsync(server, host, server.SessionFor(AppsServer.Him, host), "his-phone");
 
-        await PassAsync(_interval);
+        await PassAsync(Interval);
         Told().Select(told => told.Body).ShouldBe(Enumerable.Repeat("true ReadError query /sugary permission_denied false true true", 2));
         Share(server);
-        await PassAsync(_interval);
+        await PassAsync(Interval);
 
         Told().Skip(2).Select(told => told.Body).ShouldBe(["went through", "went through"]);
     }
@@ -162,16 +117,16 @@ public class AppsBackgroundTests(AppsRunnerContainer container) : AppsNotificati
         await TurnOnAsync(server, host, server.SessionFor(AppsServer.Her, host, "session-laptop"), "her-laptop");
         SignIns.End("session-phone");
 
-        await PassAsync(_interval);
+        await PassAsync(Interval);
         Told().ShouldBe([("her-laptop", "her lentils")]);
 
         SignIns.End("session-laptop");
-        await PassAsync(_interval);
+        await PassAsync(Interval);
         SignIns.Restore("session-phone");
         SignIns.Restore("session-laptop");
-        await PassAsync(_interval);
+        await PassAsync(Interval);
 
-        _runner.Runs.ShouldBe(1);
+        Runner.Runs.ShouldBe(1);
         (await StatusAsync(server, host, server.SessionFor(AppsServer.Her, host), "her-laptop")).ShouldBe((true, false));
     }
 
@@ -212,11 +167,11 @@ public class AppsBackgroundTests(AppsRunnerContainer container) : AppsNotificati
         }
 
         set(true);
-        await PassAsync(_interval);
-        _runner.Runs.ShouldBe(0);
+        await PassAsync(Interval);
+        Runner.Runs.ShouldBe(0);
 
         set(false);
-        await PassAsync(_interval);
+        await PassAsync(Interval);
         Told().ShouldBe([("her-phone", "her lentils"), ("his-phone", "his paella")], ignoreOrder: true);
     }
 
@@ -229,7 +184,7 @@ public class AppsBackgroundTests(AppsRunnerContainer container) : AppsNotificati
         await TurnOnAsync(server, host, server.SessionFor(AppsServer.Him, host), "his-phone");
 
         server.Spaces.Unshare(AppsServer.Her.TenantId);
-        await PassAsync(_interval);
+        await PassAsync(Interval);
 
         Told().ShouldBe([("her-phone", "her lentils")]);
         Share(server);
@@ -257,10 +212,10 @@ public class AppsBackgroundTests(AppsRunnerContainer container) : AppsNotificati
         var hers = server.SessionFor(AppsServer.Her, host);
         await TurnOnAsync(server, host, hers, "her-phone");
 
-        await PassAsync(_interval);
+        await PassAsync(Interval);
 
         // The answers as they went to the script: one for each read, in the order it asked.
-        var answered = _runner.SentToRunner.Where(sent => sent.Contains("\"answer\"")).Select(sent => JsonNode.Parse(sent)!).ToList();
+        var answered = Runner.SentToRunner.Where(sent => sent.Contains("\"answer\"")).Select(sent => JsonNode.Parse(sent)!).ToList();
         async Task<JsonNode> page(string operation, JsonObject arguments) =>
             JsonNode.Parse(await (await server.ReadAsync(host, operation, arguments, hers)).Content.ReadAsStringAsync())!;
         var blob = await (await server.ReadAsync(host, AppCalls.Operations.Blob, new JsonObject { ["path"] = "/sugary/README.md" }, hers))
@@ -276,6 +231,18 @@ public class AppsBackgroundTests(AppsRunnerContainer container) : AppsNotificati
         expected.Select((answer, i) => JsonNode.DeepEquals(answered[i + 1]["value"], answer))
             .ShouldBe(Enumerable.Repeat(true, expected.Length));
         answered[^1]["error"]!["errorCode"]!.GetValue<string>().ShouldBe("permission_denied");
+    }
+
+    [Fact]
+    public async Task WhatAScriptIsGiven_IsExactlyWhatItIsTaught()
+    {
+        await using var server = await RunningAsync("await apps.notify({ title: 'Members', body: Object.keys(apps).join() });");
+        var host = Share(server);
+        await TurnOnAsync(server, host, server.SessionFor(AppsServer.Her, host), "her-phone");
+
+        await PassAsync(Interval);
+
+        Told().Single().Body.Split(',').ShouldBe(ScriptLibrary.Members, ignoreOrder: true);
     }
 
     // The bridge is the runner's connection and its few calls: no write is among them whatever the manifest
@@ -308,7 +275,7 @@ public class AppsBackgroundTests(AppsRunnerContainer container) : AppsNotificati
         await TurnOnAsync(server, host, server.SessionFor(AppsServer.Him, host, "his-session"), "his-phone");
         SignIns.End("his-session");
 
-        await PassAsync(_interval);
+        await PassAsync(Interval);
 
         var hers = Push.Sent.OrderBy(sent => int.TryParse(sent.Payload["title"]!.GetValue<string>(), out var n) ? n : 99)
             .Select(sent => sent.Payload["body"]!.GetValue<string>()).ToList();
@@ -346,14 +313,14 @@ public class AppsBackgroundTests(AppsRunnerContainer container) : AppsNotificati
         var hers = server.SessionFor(AppsServer.Her, host);
         await TurnOnAsync(server, host, hers, "her-phone");
 
-        await PassAsync(_interval);
+        await PassAsync(Interval);
 
         Told().ShouldBe([("her-phone", "permission_denied permission_denied permission_denied permission_denied")]);
-        Directory.GetFiles(_notes.Directory).Select(Path.GetFileName).ShouldBe(["kept.md"]);
-        (await File.ReadAllTextAsync(Path.Combine(_notes.Directory, "kept.md"))).ShouldBe("as it was");
+        Directory.GetFiles(Notes.Directory).Select(Path.GetFileName).ShouldBe(["kept.md"]);
+        (await File.ReadAllTextAsync(Path.Combine(Notes.Directory, "kept.md"))).ShouldBe("as it was");
         (await server.ReadAsync(host, AppCalls.Operations.Create,
             new JsonObject { ["filePath"] = "/notes/new.md", ["content"] = "from the page" }, hers)).StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await File.ReadAllTextAsync(Path.Combine(_notes.Directory, "new.md"))).ShouldBe("from the page");
+        (await File.ReadAllTextAsync(Path.Combine(Notes.Directory, "new.md"))).ShouldBe("from the page");
     }
 
     // Nothing that opens anything, nor says whose run it is, is ever sent to where the agent's code runs.
@@ -366,16 +333,16 @@ public class AppsBackgroundTests(AppsRunnerContainer container) : AppsNotificati
         var session = server.SessionFor(AppsServer.Her, host, "secret-session");
         await TurnOnAsync(server, host, session, "secret-device");
 
-        await PassAsync(_interval);
+        await PassAsync(Interval);
 
         Told().ShouldBe([("secret-device", "her lentils")]);
-        var sent = _runner.SentToRunner;
+        var sent = Runner.SentToRunner;
         sent.ShouldContain(message => message.Contains("\"run\""));
         sent.ShouldContain(message => message.Contains("her lentils"), "the read's own answer is what a script is for");
         string[] never =
         [
             "eyJ", "secret", "push.example.org", session, AppsServer.Her.UserId, AppsServer.Her.TenantId, app.Id, host,
-            AppsServer.AppsDomain, server.PagesAddress, _agent.Address, _sugary.Endpoint, "Cookie", "Authorization", "Bearer",
+            AppsServer.AppsDomain, server.PagesAddress, Agent.Address, Sugary.Endpoint, "Cookie", "Authorization", "Bearer",
             server.Settings.Mcp.SharedSecret, server.Settings.WebPush.PrivateKey!, server.Settings.WebPush.PublicKey!
         ];
         never.Where(secret => sent.Any(message => message.Contains(secret, StringComparison.OrdinalIgnoreCase))).ShouldBeEmpty();
@@ -389,16 +356,16 @@ public class AppsBackgroundTests(AppsRunnerContainer container) : AppsNotificati
         var host = Share(server);
         await TurnOnAsync(server, host, server.SessionFor(AppsServer.Her, host), "her-phone");
 
-        await PassAsync(_interval);
+        await PassAsync(Interval);
         Told().Count.ShouldBe(1);
-        _runner.Down = true;
-        await PassAsync(_interval);
+        Runner.Down = true;
+        await PassAsync(Interval);
         Told().Count.ShouldBe(1);
-        _runner.Down = false;
-        await PassAsync(_interval);
+        Runner.Down = false;
+        await PassAsync(Interval);
 
         Told().Count.ShouldBe(2);
-        _runner.Runs.ShouldBe(2);
+        Runner.Runs.ShouldBe(2);
     }
 
     // One app's, or one household's, unreadable files are its own trouble: everybody else's scripts run.
@@ -418,7 +385,7 @@ public class AppsBackgroundTests(AppsRunnerContainer container) : AppsNotificati
         var broken = Directory.CreateDirectory(Path.Combine(server.Settings.StoragePath, "a-broken-household", "brokenapp"));
         await File.WriteAllTextAsync(Path.Combine(broken.FullName, "app.meta.json"), "not json");
 
-        await PassAsync(_interval);
+        await PassAsync(Interval);
 
         Told().ShouldBe([("her-phone", "her lentils")]);
     }
@@ -439,9 +406,9 @@ public class AppsBackgroundTests(AppsRunnerContainer container) : AppsNotificati
         var app = (await server.Store.ListAsync(AppsServer.Her.TenantId, CancellationToken.None)).Single();
         await File.WriteAllTextAsync(server.Store.NotifiedFile(app), "not json");
 
-        await PassAsync(_interval);
+        await PassAsync(Interval);
 
-        var answered = _runner.SentToRunner.Where(sent => sent.Contains("\"answer\"")).ToList();
+        var answered = Runner.SentToRunner.Where(sent => sent.Contains("\"answer\"")).ToList();
         answered.Count.ShouldBe(2);
         JsonNode.Parse(answered[0])!["error"]!["errorCode"]!.GetValue<string>().ShouldBe("internal_error");
         answered[0].ShouldNotContain("json", Case.Insensitive);
@@ -467,7 +434,7 @@ public class AppsBackgroundTests(AppsRunnerContainer container) : AppsNotificati
         var hers = server.SessionFor(AppsServer.Her, host);
         await TurnOnAsync(server, host, hers, "her-phone");
 
-        await PassAsync(_interval);
+        await PassAsync(Interval);
 
         Push.Sent.Select(sent => sent.Payload["title"]!.GetValue<string>()).ShouldBe(["n0", "n1"]);
         await ShouldBeAsync(await SendAsync(server, host, hers), HttpStatusCode.TooManyRequests, "quota_exceeded");
@@ -486,7 +453,7 @@ public class AppsBackgroundTests(AppsRunnerContainer container) : AppsNotificati
         var host = Share(server);
         await TurnOnAsync(server, host, server.SessionFor(AppsServer.Her, host), "her-phone");
 
-        await PassAsync(_interval);
+        await PassAsync(Interval);
 
         Told().Select(told => told.Body).ShouldBe(["invalid_argument"]);
     }
@@ -511,108 +478,21 @@ public class AppsBackgroundTests(AppsRunnerContainer container) : AppsNotificati
             s => s with
             {
                 StoragePath = copy,
-                AgentUrl = _agent.Address,
-                Background = s.Background with { Runner = runner ? _runner.Address : "", Poll = _poll },
+                AgentUrl = Agent.Address,
+                Background = s.Background with { Runner = runner ? Runner.Address : "", Poll = Poll },
                 WebPush = keys ? s.WebPush : new WebPushConfig()
             },
-            services: services => services.Replace(ServiceDescriptor.Singleton<TimeProvider>(_clock)));
+            services: services => services.Replace(ServiceDescriptor.Singleton<TimeProvider>(Clock)));
         Share(server);
         var hers = server.SessionFor(AppsServer.Her, host);
 
         for (var step = 0; step < EveryMinutes * 2; step++)
         {
-            _clock.Advance(_poll);
+            Clock.Advance(Poll);
             await Eventually.Settle();
         }
 
-        _runner.Runs.ShouldBe(0);
+        Runner.Runs.ShouldBe(0);
         (await SendAsync(server, host, hers)).IsSuccessStatusCode.ShouldBe(keys);
-    }
-
-    // Any interval holds one run of each, wherever in it theirs falls (an app's id, and so its place, is
-    // new each time). The loop is at its wait again once everything due at the last one has run, so each
-    // step's runs are over before the next: an advance runs the callback that ends the wait it was at
-    // before it returns, so one live after that is the next.
-    private async Task PassAsync(TimeSpan span)
-    {
-        for (var passed = TimeSpan.Zero; passed < span; passed += _poll)
-        {
-            await _clock.WaitForLiveAsync(_poll);
-            _clock.Advance(_poll);
-        }
-
-        await _clock.WaitForLiveAsync(_poll);
-    }
-
-    private IReadOnlyList<(string Device, string Body)> Told() =>
-        [.. Push.Sent.Select(sent => (sent.Endpoint[(sent.Endpoint.LastIndexOf('/') + 1)..], sent.Payload["body"]!.GetValue<string>()))];
-
-    private static string Share(AppsServer server, AppReach? approved = null)
-    {
-        var app = server.Store.ListAsync(AppsServer.Her.TenantId, CancellationToken.None).GetAwaiter().GetResult().Single();
-        server.Spaces.Share(AppsServer.Her.TenantId, app.Id, approved: approved ?? new AppReach { Reads = ["/sugary"] });
-        return server.Published("freezer", app.Id);
-    }
-
-    private static async Task ShouldRunAsync(AppsServer server, string action) =>
-        (await server.ExecAsync(AppsServer.Her, "/freezer", action))["exitCode"]!.GetValue<int>().ShouldBe(0);
-
-    private static async Task WriteAsync(
-        AppsServer server, string script, bool withManifest = false, IReadOnlyList<string>? writes = null)
-    {
-        if (withManifest)
-        {
-            var manifest = new JsonObject
-            {
-                ["name"] = "Freezer", ["accentColor"] = "#2f7d6d", ["description"] = "The freezer.",
-                ["reads"] = new JsonArray("/sugary"),
-                ["writes"] = new JsonArray([.. (writes ?? []).Select(w => (JsonNode)w)]),
-                ["background"] = new JsonObject { ["script"] = "background.js", ["everyMinutes"] = EveryMinutes }
-            };
-            await server.CreateAsync(AppsServer.Her, "/freezer/app.json", manifest.ToJsonString(), overwrite: true);
-        }
-
-        await server.CreateAsync(AppsServer.Her, "/freezer/background.js", script, overwrite: true);
-    }
-
-    private async Task<AppsServer> RunningAsync(
-        string? script, Func<AppsSettings, AppsSettings>? configure = null, IReadOnlyList<string>? writes = null)
-    {
-        var (server, _) = await PublishedAsync(
-            s =>
-            {
-                var running = s with
-                {
-                    AgentUrl = _agent.Address,
-                    Background = s.Background with { Runner = _runner.Address, Poll = _poll }
-                };
-                return configure?.Invoke(running) ?? running;
-            },
-            services: services => services.Replace(ServiceDescriptor.Singleton<TimeProvider>(_clock)));
-        if (script is not null)
-        {
-            await WriteAsync(server, script, withManifest: true, writes);
-            await ShouldRunAsync(server, "./publish");
-        }
-
-        return server;
-    }
-
-    private async Task SaveMealAsync(Account person, string notes)
-    {
-        await using var db = _sugary.Services.GetRequiredService<SugaryStore>().For(person);
-        db.Meals.Add(new Meal
-        {
-            Id = Guid.NewGuid(),
-            EatenAt = DateTimeOffset.Parse("2026-10-11T12:00:00Z"),
-            Notes = notes,
-            Outcome = MealOutcome.High,
-            FirstEstimate = new Interval(30, 40, 55),
-            Items = [],
-            CarbsLow = 30,
-            Carbs = 40,
-            CarbsHigh = 55
-        });
-        await db.SaveChangesAsync();
     }
 }

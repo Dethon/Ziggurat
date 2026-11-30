@@ -30,6 +30,7 @@ public static class ConfigModule
             .AddSingleton<SessionRenewals>()
             // Who has an app's notifications on where, and telling them.
             .AddSingleton<AppStandings>()
+            .AddSingleton<BackgroundStates>()
             .AddSingleton<NotificationDevices>()
             .AddSingleton<NotificationCounts>()
             .AddSingleton<AppNotifier>()

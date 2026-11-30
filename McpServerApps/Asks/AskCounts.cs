@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Text.Json;
 using McpServerApps.Store;
 
 namespace McpServerApps.Asks;
@@ -12,7 +11,6 @@ namespace McpServerApps.Asks;
 // Counted by the minute an ask was sent in (RollingDay). Each app's file is read and rewritten one ask at a time, so two asks never both take the last slot.
 public sealed class AskCounts(BuiltAppStore store, TimeProvider clock)
 {
-    private static readonly JsonSerializerOptions _json = new(JsonSerializerDefaults.Web);
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _apps = new(StringComparer.Ordinal);
 
     private sealed record Minute(DateTimeOffset Start, int Asks);
@@ -55,41 +53,13 @@ public sealed class AskCounts(BuiltAppStore store, TimeProvider clock)
         });
 
     // The minutes still counting, or null when the app is gone.
-    private async Task<IReadOnlyList<Minute>?> CountedAsync(BuiltApp app, DateTimeOffset now, CancellationToken ct)
-    {
-        var file = store.AskCountsFile(app);
-        try
-        {
-            await using var stream = File.OpenRead(file);
-            var minutes = await JsonSerializer.DeserializeAsync<List<Minute>>(stream, _json, ct) ?? [];
-            return [.. minutes.Where(minute => RollingDay.StillCounts(minute.Start, now))];
-        }
-        catch (FileNotFoundException)
-        {
-            return [];
-        }
-        catch (DirectoryNotFoundException)
-        {
-            return null;
-        }
-    }
+    private async Task<IReadOnlyList<Minute>?> CountedAsync(BuiltApp app, DateTimeOffset now, CancellationToken ct) =>
+        await KeptList.ReadAsync<Minute>(store.AskCountsFile(app), ct) is { } minutes
+            ? [.. minutes.Where(minute => RollingDay.StillCounts(minute.Start, now))]
+            : null;
 
-    // False when the app was deleted meanwhile: its directory is never made again.
-    private async Task<bool> SaveAsync(BuiltApp app, IReadOnlyList<Minute> minutes, CancellationToken ct)
-    {
-        var file = store.AskCountsFile(app);
-        var temp = file + ".tmp";
-        try
-        {
-            await File.WriteAllTextAsync(temp, JsonSerializer.Serialize(minutes.OrderBy(minute => minute.Start), _json), ct);
-            File.Move(temp, file, overwrite: true);
-            return true;
-        }
-        catch (DirectoryNotFoundException)
-        {
-            return false;
-        }
-    }
+    private Task<bool> SaveAsync(BuiltApp app, IReadOnlyList<Minute> minutes, CancellationToken ct) =>
+        KeptList.WriteAsync(store.AskCountsFile(app), minutes.OrderBy(minute => minute.Start), ct);
 
     private async Task<T> OneAtATimeAsync<T>(BuiltApp app, CancellationToken ct, Func<Task<T>> work)
     {

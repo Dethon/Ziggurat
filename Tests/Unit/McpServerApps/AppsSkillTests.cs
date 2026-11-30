@@ -79,15 +79,21 @@ public class AppsSkillTests
             .ShouldBeEmpty();
     }
 
+    // What a background script is taught, whose `apps` is its own (ScriptLibrary) and not the page's.
+    private static readonly string _background =
+        Regex.Match(_body, @"### Working while closed\n(?<body>.*?)\n### ", RegexOptions.Singleline).Groups["body"].Value;
+
+    private static IEnumerable<string> MembersIn(string text) =>
+        Regex.Matches(text, @"(?<![/\w])apps\.([A-Za-z]+)").Select(m => m.Groups[1].Value).Distinct();
+
     [Fact]
     public void EveryLibraryMemberItCalls_IsExportedByTheLibrary_AndEveryExportIsTaught()
     {
         var exports = Regex.Match(AppOriginFiles.Module, @"export const \{ ([^}]*) \} = apps;").Groups[1].Value
             .Split(',', StringSplitOptions.TrimEntries);
-        var named = Regex.Matches(_body, @"(?<![/\w])apps\.([A-Za-z]+)").Select(m => m.Groups[1].Value).Distinct();
 
         exports.ShouldNotBeEmpty();
-        named.ShouldBe(exports.Append(AppChecks.WritesMember), ignoreOrder: true);
+        MembersIn(_body.Replace(_background, "")).ShouldBe(exports.Append(AppChecks.WritesMember), ignoreOrder: true);
     }
 
     // `apps.writes` is no member of the library: a check's assertion is handed it (AppChecks.WritesMember), and it is
@@ -395,7 +401,7 @@ public class AppsSkillTests
     [Fact]
     public void ABackgroundScript_IsTaughtByItsFieldsBoundsAndMembers()
     {
-        var section = Regex.Match(_body, @"### Working while closed\n(?<body>.*?)\n### ", RegexOptions.Singleline).Groups["body"].Value;
+        var section = _background;
         var limits = ShippedSettings().Background;
 
         var example = Regex.Match(section, "`\"background\": (?<json>\\{[^`]*\\})`").Groups["json"].Value;
@@ -404,9 +410,10 @@ public class AppsSkillTests
         section.ShouldContain($"{AppBackground.MinMinutes} to {AppBackground.MaxMinutes}");
         section.ShouldContain($"{limits.Deadline.TotalSeconds:0} seconds");
         section.ShouldContain($"{limits.MaxScriptBytes / 1000} KB");
+        section.ShouldContain($"{limits.MaxStateBytes / 1024} KB");
         section.ShouldContain($"{limits.MaxAnswerBytes / 1024 / 1024} MB");
-        Regex.Matches(section, @"apps\.([A-Za-z]+)").Select(m => m.Groups[1].Value).Distinct()
-            .ShouldAllBe(member => Regex.IsMatch(ScriptLibrary.Text, $@"\b{member}\b"));
+        MembersIn(section).Except(ScriptLibrary.Members).ShouldBeEmpty();
+        ScriptLibrary.Members.Where(member => !Regex.IsMatch(_body, $@"\b{member}\b")).ShouldBeEmpty();
     }
 
     // Every word a device's notifications can be in is taught, and every member, bound and field of one.

@@ -1,4 +1,4 @@
-# apps — description 96 / 110 tokens, body 3829 / 3830 tokens, served by mcp-apps
+# apps — description 96 / 110 tokens, body 4009 / 4010 tokens, served by mcp-apps
 
 ================================================================================================
 
@@ -94,6 +94,15 @@ A refusal throws `apps.NotificationError`, with an AskError's `errorCode`, `mess
 A published app can watch something and notify while nobody has it open: `"background": {"script": "background.js", "everyMinutes": 15}` in app.json, `script` a `.js` file by its path from the repository root (100 KB at most), `everyMinutes` a whole number, 5 to 1440. The served commit's script runs at that interval **as each person who turned the app's notifications on**, and for nobody else; so the page needs the button that turns them on, and an alert can be one interval late (what cannot wait is a watch).
 
 A script is one file run as the body of an async function (top-level `await` works): no `import`, no npm, no page, DOM or storage, and no network of its own. It has the global `apps` with the page's reads (`read`, `glob`, `info`, `search`, `query`, `blob`; one answer 4 MB at most), `apps.notify` and their errors. It changes nothing: no writes, whatever `writes` says. It has 30 seconds, and runs one at a time with everyone else's, so read little and end; `await` every call (one unfinished when the script ends is dropped), and a timer or worker left running is stopped as too long. A run that fails is tried again at its next time.
+
+It remembers one JSON value per person (64 KB at most), theirs alone, kept only when the run ends without an error and forgotten with their last device: `await apps.state.get()` (null at first) and `await apps.state.set(value)`, refused as `apps.CallError`. Compare with it, so it tells a change and not every look; stay quiet on the first look; and `set` after `notify`, which fails when no device took it, so that the next run tries again:
+
+```js
+const { rows } = await apps.query('/sugary', 'select count(*) from meals');
+const now = Number(rows[0][0]), before = await apps.state.get();
+if (before !== null && now > before) await apps.notify({ title: `${now - before} more meals` });
+await apps.state.set(now);
+```
 
 ### An npm build (a household with a sandbox)
 
