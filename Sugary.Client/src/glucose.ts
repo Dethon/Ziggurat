@@ -207,10 +207,15 @@ export interface Frame {
 const LONGEST_STEP = 20 * 60_000;
 const number = (value: number) => String(Number(value.toFixed(1)));
 
-// The line as SVG path data, one segment per stretch with readings: a step longer than twenty minutes
-// (or two buckets, for means) is the sensor silent, and a line across it would draw values nobody read.
+export interface XY {
+  x: number;
+  y: number;
+}
+
+// Where the line runs, one run per stretch with readings: a step longer than twenty minutes (or two
+// buckets, for means) is the sensor silent, and a line across it would draw values nobody read.
 // A value past the frame is held at its edge.
-export function curveSegments(points: readonly GlucosePoint[], bucketMinutes: number | null, frame: Frame): string[] {
+export function curveRuns(points: readonly GlucosePoint[], bucketMinutes: number | null, frame: Frame): XY[][] {
   const gap = Math.max(LONGEST_STEP, 2 * (bucketMinutes ?? 0) * 60_000);
   const x = (at: number) => ((at - frame.from) / (frame.to - frame.from)) * frame.width;
   const y = (mgPerDl: number) => {
@@ -218,7 +223,7 @@ export function curveSegments(points: readonly GlucosePoint[], bucketMinutes: nu
     return ((frame.high - clamped) / (frame.high - frame.low)) * frame.height;
   };
 
-  const runs = points
+  return points
     .map((point) => ({ at: Date.parse(point.at), mgPerDl: point.mgPerDl }))
     .toSorted((a, b) => a.at - b.at)
     .reduce<{ at: number; mgPerDl: number }[][]>((so, point) => {
@@ -230,14 +235,18 @@ export function curveSegments(points: readonly GlucosePoint[], bucketMinutes: nu
         so.push([point]);
       }
       return so;
-    }, []);
-
-  return runs.map((run) => {
-    const [first, ...rest] = run;
-    const start = `M${number(x(first.at))},${number(y(first.mgPerDl))}`;
-    return rest.length === 0 ? `${start}h0` : start + rest.map((p) => `L${number(x(p.at))},${number(y(p.mgPerDl))}`).join("");
-  });
+    }, [])
+    .map((run) => run.map((point) => ({ x: x(point.at), y: y(point.mgPerDl) })));
 }
+
+// The line as SVG path data, a segment per run.
+export const curvePath = ([first, ...rest]: readonly XY[]) => {
+  const start = `M${number(first.x)},${number(first.y)}`;
+  return rest.length === 0 ? `${start}h0` : start + rest.map((p) => `L${number(p.x)},${number(p.y)}`).join("");
+};
+
+export const curveSegments = (points: readonly GlucosePoint[], bucketMinutes: number | null, frame: Frame): string[] =>
+  curveRuns(points, bucketMinutes, frame).map(curvePath);
 
 // How high the chart reaches: enough for her highest, at least 250, at most what a sensor reads.
 export const chartTop = (points: readonly GlucosePoint[]) =>

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "./api";
 import { timeline } from "./log";
-import { barWidth, entriesIn, fitLabels, marksOf, pointed, sessionSpan, timeTicks } from "./overlay";
+import { barWidth, entriesIn, marksOf, placeLabels, pointed, runBoxes, sessionSpan, timeTicks, type Box } from "./overlay";
 import type { Dose, Exercise, Meal } from "./types";
 
 const HOUR = 3_600_000;
@@ -143,18 +143,51 @@ describe("what she points at", () => {
 });
 
 describe("the labels", () => {
-  const label = (x: number, value: number, y = 20) => ({ id: `${x}`, x, y, width: 20, value });
+  const label = (x: number, value: number, spots = [{ x, y: 20 }], kind = "rapid") => ({ id: `${x}`, kind, width: 20, value, spots });
+  const placed = (labels: ReturnType<typeof label>[], taken: Box[] = []) => placeLabels(labels, taken, 200);
 
   it("give way to the larger value where two would overlap", () => {
-    expect(ids(fitLabels([label(50, 1), label(60, 4), label(100, 2)], 200))).toEqual(["60", "100"]);
+    expect(ids(placed([label(50, 1), label(60, 4), label(100, 2)]))).toEqual(["60", "100"]);
   });
 
-  it("share a column when one is well under the other", () => {
-    expect(fitLabels([label(50, 1), label(52, 4, 60)], 200)).toHaveLength(2);
+  it("take their next place when the first is taken", () => {
+    expect(placed([label(50, 4), label(52, 1, [{ x: 52, y: 20 }, { x: 80, y: 20 }])])).toEqual([
+      { id: "50", x: 50, y: 20 },
+      { id: "52", x: 80, y: 20 },
+    ]);
+  });
+
+  it("never cover the curve or a bar", () => {
+    const curve = { left: 55, right: 56, top: 0, bottom: 100 };
+    expect(placed([label(50, 4, [{ x: 50, y: 20 }, { x: 80, y: 20 }])], [curve])).toEqual([{ id: "50", x: 80, y: 20 }]);
+    expect(placed([label(50, 4)], [curve])).toEqual([]);
   });
 
   it("stay inside the chart", () => {
-    expect(fitLabels([label(2, 1), label(199, 1)], 200).map(({ x }) => x)).toEqual([10, 190]);
+    expect(placed([label(2, 1), label(199, 1)]).map(({ x }) => x)).toEqual([10, 190]);
+  });
+
+  it("are left off a kind most of whose bars would have none, and kept on the other", () => {
+    const crowded = [50, 52, 54, 56, 58].map((x) => label(x, x));
+    expect(ids(placed([...crowded, label(120, 30, [{ x: 120, y: 60 }], "carbs")]))).toEqual(["120"]);
+  });
+});
+
+describe("where the curve runs", () => {
+  it("is boxed a step at a time, so nothing fits through a steep one, and is open where the sensor was silent", () => {
+    const boxes = runBoxes([
+      [
+        { x: 0, y: 10 },
+        { x: 5, y: 90 },
+        { x: 10, y: 40 },
+      ],
+      [{ x: 50, y: 20 }],
+    ]);
+    expect(boxes).toEqual([
+      { left: 0, right: 5, top: 10, bottom: 90 },
+      { left: 5, right: 10, top: 40, bottom: 90 },
+      { left: 50, right: 50, top: 20, bottom: 20 },
+    ]);
   });
 });
 

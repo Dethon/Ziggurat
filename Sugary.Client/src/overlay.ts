@@ -1,5 +1,6 @@
 import { shownTotal } from "./carbs";
 import { MAX_HOURS } from "./exercise";
+import type { XY } from "./glucose";
 import type { Entry } from "./log";
 import type { Exercise } from "./types";
 
@@ -15,6 +16,10 @@ const FULL_UNITS = 10;
 
 // As many of what she points at as the line over the chart has room for.
 const MOST_POINTED = 3;
+
+// The longest period it is drawn over, in days: past it the bars are closer together than they are wide.
+// The list under the chart holds every period.
+export const LONGEST_DRAWN = 14;
 
 export interface Window {
   from: number;
@@ -104,39 +109,80 @@ export function pointed(entries: readonly Entry[], at: number, reach: number, no
     .map(({ entry }) => entry);
 }
 
+export interface Box {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
+// Where the curve runs, a box a step: each holds the whole rise or fall between two readings.
+export const runBoxes = (runs: readonly (readonly XY[])[]): Box[] =>
+  runs.flatMap((run) =>
+    (run.length === 1 ? [run[0]] : run.slice(0, -1)).map((from, step) => {
+      const to = run[step + 1] ?? from;
+      return { left: from.x, right: to.x, top: Math.min(from.y, to.y), bottom: Math.max(from.y, to.y) };
+    }),
+  );
+
 export interface Label {
   id: string;
-  // Its middle, its line and its width, as drawn.
-  x: number;
-  y: number;
+  kind: string;
   width: number;
   value: number;
+  // Where its middle may go, the best first.
+  spots: readonly XY[];
+}
+
+export interface Placed extends XY {
+  id: string;
 }
 
 const LABEL_HEIGHT = 12;
-const LABEL_GAP = 3;
+const LABEL_GAP = 1.5;
+// The share of a kind's bars that must have their amount, or none has: a few would say which fitted,
+// not which matter.
+const ENOUGH_LABELLED = 0.6;
 
-// The labels that fit, each kept inside the chart, the larger value winning where two would overlap.
-// One left out is still read by pointing at its bar, and in the list under the chart.
-export function fitLabels(labels: readonly Label[], chartWidth: number): Label[] {
-  return labels
-    .map((label) => ({ ...label, x: Math.min(chartWidth - label.width / 2, Math.max(label.width / 2, label.x)) }))
+// The labels that fit inside the chart without touching one another or what is `taken`: the curve, whose
+// every reading must be seen, and the bars. The larger value has first pick. One left out is still read
+// by pointing at its bar, and in the list under the chart.
+export function placeLabels(labels: readonly Label[], taken: readonly Box[], chartWidth: number): Placed[] {
+  const { placed } = labels
     .toSorted((a, b) => b.value - a.value)
-    .reduce<Label[]>(
-      (kept, label) =>
-        kept.some(
-          (other) =>
-            Math.abs(other.x - label.x) < (other.width + label.width) / 2 + LABEL_GAP &&
-            Math.abs(other.y - label.y) < LABEL_HEIGHT,
-        )
-          ? kept
-          : [...kept, label],
-      [],
+    .reduce<{ placed: (Placed & { kind: string })[]; boxes: Box[] }>(
+      (so, label) => {
+        const half = label.width / 2;
+        const fit = label.spots
+          .map(({ x, y }) => ({ x: Math.min(chartWidth - half, Math.max(half, x)), y }))
+          .map((spot) => ({
+            spot,
+            box: {
+              left: spot.x - half - LABEL_GAP,
+              right: spot.x + half + LABEL_GAP,
+              top: spot.y - LABEL_HEIGHT / 2,
+              bottom: spot.y + LABEL_HEIGHT / 2,
+            },
+          }))
+          .find(({ box }) => !taken.some((other) => overlap(box, other)) && !so.boxes.some((other) => overlap(box, other)));
+        if (fit) {
+          so.placed.push({ id: label.id, kind: label.kind, ...fit.spot });
+          so.boxes.push(fit.box);
+        }
+        return so;
+      },
+      { placed: [], boxes: [] },
     );
+  const of = (list: readonly { kind: string }[], kind: string) => list.filter((label) => label.kind === kind).length;
+  return placed
+    .filter(({ kind }) => of(placed, kind) >= ENOUGH_LABELLED * of(labels, kind))
+    .map(({ id, x, y }) => ({ id, x, y }));
 }
 
+const overlap = (a: Box, b: Box) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+
 // In hours: whole parts of a day, then whole days and weeks.
-const STEPS = [1, 2, 3, 4, 6, 12, 24, 48, 7 * 24, 14 * 24, 28 * 24];
+const STEPS = [1, 2, 3, 4, 6, 12, 24, 48, 3 * 24, 7 * 24, 14 * 24, 28 * 24];
 
 // The times to name along a period, at most `most`: whole hours, or midnights, of the phone's own clock.
 // Counted from the midnight before it, so a step over a clock change still lands on the hour.

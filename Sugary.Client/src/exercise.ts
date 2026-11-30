@@ -21,6 +21,9 @@ export function startNow(kind: Exclude<ExerciseKind, "other">, now = new Date())
   return { kind, name: null, startedAt: now.toISOString(), endedAt: null, note: null };
 }
 
+// What a session is called: its kind, or what she named another one.
+export const sessionName = (session: Exercise, t: Translate) => session.name ?? t(`exercise_${session.kind}`);
+
 // The session still going, if any: the server keeps only one running at a time.
 export function running(sessions: readonly Exercise[]): Exercise | null {
   return sessions.find((session) => session.endedAt === null) ?? null;

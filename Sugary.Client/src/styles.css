@@ -2762,7 +2762,7 @@ h1.marked .icon {
   gap: var(--space-1);
 }
 
-.glucose-chart svg {
+.glucose-chart > svg {
   width: 100%;
   height: auto;
   touch-action: pan-y;
@@ -2770,9 +2770,16 @@ h1.marked .icon {
 
 .glucose-curve-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-2);
+  gap: var(--space-3) var(--space-2);
+}
+
+/* Under the title and the smoothing switch, or between them on a card wide enough for the three. */
+.glucose-shows {
+  order: 1;
+  flex-basis: 100%;
 }
 
 .glucose-readout {
@@ -2857,6 +2864,12 @@ h1.marked .icon {
   stroke-width: 1;
 }
 
+.glucose-chart-time {
+  stroke: var(--color-line);
+  stroke-width: 1;
+  opacity: 0.6;
+}
+
 .glucose-chart-label {
   fill: var(--color-muted);
   font-size: 11px;
@@ -2880,6 +2893,227 @@ h1.marked .icon {
   fill: var(--color-ink);
   stroke: var(--color-surface);
   stroke-width: 2;
+}
+
+/* What she logged, drawn behind her curve (components/LoggedMarks.tsx): carbs and exercise see-through,
+   so the band, the curve's one measure, still reads under them; a mark she points at stands out. */
+.logged-carbs rect {
+  fill: var(--color-logged-carbs);
+  fill-opacity: 0.35;
+}
+
+.logged-carbs line {
+  stroke: var(--color-logged-carbs);
+  stroke-width: 2;
+}
+
+.logged-carbs.logged-pointed rect {
+  fill-opacity: 0.8;
+}
+
+.logged-rapid {
+  fill: var(--color-logged-rapid);
+  fill-opacity: 0.75;
+}
+
+.logged-rapid.logged-pointed {
+  fill-opacity: 1;
+}
+
+.logged-basal {
+  fill: var(--color-muted);
+  stroke: var(--color-surface);
+  stroke-width: 1;
+}
+
+.logged-basal.logged-pointed {
+  fill: var(--color-ink);
+}
+
+.logged-hatch {
+  stroke: var(--color-muted);
+  stroke-width: 1.5;
+}
+
+.logged-band {
+  opacity: 0.45;
+}
+
+.logged-session {
+  fill: var(--color-muted);
+}
+
+.logged-pointed > .logged-band {
+  opacity: 0.8;
+}
+
+.logged-pointed > .logged-session {
+  fill: var(--color-ink);
+}
+
+/* An amount keeps a rim of the card's colour, so it reads over the band and the lines of the day. */
+.logged-labels text {
+  fill: var(--color-ink);
+  paint-order: stroke;
+  stroke: var(--color-surface);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+}
+
+.mark-key {
+  flex: none;
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.mark-key-glucose {
+  stroke: var(--color-ink);
+}
+
+.mark-key-range {
+  fill: var(--color-glucose-band);
+  stroke: var(--color-glucose-band-edge);
+  stroke-width: 1;
+}
+
+.mark-key-carbs {
+  stroke: var(--color-logged-carbs);
+  stroke-linecap: butt;
+}
+
+.mark-key-carbs rect {
+  fill: var(--color-logged-carbs);
+  fill-opacity: 0.35;
+  stroke: none;
+}
+
+.mark-key-rapid {
+  fill: var(--color-logged-rapid);
+}
+
+.mark-key-basal {
+  fill: var(--color-muted);
+}
+
+.mark-key-exercise {
+  stroke: var(--color-muted);
+  stroke-width: 1.2;
+}
+
+.glucose-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-label);
+  color: var(--color-muted);
+}
+
+.glucose-key li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Two lines on a phone and one on a wider card, whatever she points at, so the chart under it never
+   moves; a mark with no room left drops out whole. */
+.glucose-readout-logged {
+  --line: 1.5rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  column-gap: var(--space-3);
+  height: calc(2 * var(--line));
+  overflow: hidden;
+  line-height: var(--line);
+}
+
+.glucose-readout-logged.glucose-readout-wide {
+  height: var(--line);
+}
+
+.glucose-readout-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+/* Her log of the curve's period, under it. */
+.logged-unreadable {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--text-meta);
+  color: var(--color-caution);
+}
+
+.logged-list {
+  max-height: min(28rem, 60vh);
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.logged-row {
+  display: flex;
+  gap: var(--space-4);
+  padding-block: var(--space-2);
+  font-size: var(--text-meta);
+  /* A long period is hundreds of rows, few of them in sight. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 60px;
+}
+
+.logged-row + .logged-row {
+  border-top: 1px solid var(--color-line);
+}
+
+.logged-when {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  width: 4rem;
+  color: var(--color-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.logged-when strong {
+  color: var(--color-ink);
+}
+
+.logged-what {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.logged-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px var(--space-3);
+  color: var(--color-muted);
+}
+
+.logged-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.logged-chip strong {
+  color: var(--color-ink);
+}
+
+.logged-detail {
+  color: var(--color-muted);
+  overflow-wrap: anywhere;
 }
 
 .glucose-bands {
@@ -3144,7 +3378,8 @@ h1.marked .icon {
 /* Glucose's tray of what the period chooses, and its head: a desktop's, on a phone no box at all and
    its title unsaid, the periods sitting over the curve as they always did. */
 .glucose-period,
-.glucose-period-head {
+.glucose-period-head,
+.glucose-curve {
   display: contents;
 }
 
@@ -3825,6 +4060,32 @@ h1.marked .icon {
 
   .glucose-period-head > .segmented {
     width: min(24rem, 100%);
+  }
+
+  .glucose-curve {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    min-width: 0;
+    container: curve / inline-size;
+  }
+
+  .glucose-shows > .segment {
+    min-height: 36px;
+  }
+
+  /* On the title's line and adding no height to it, as the smoothing switch beside it. */
+  @container curve (min-width: 40rem) {
+    .glucose-curve-head {
+      column-gap: var(--space-4);
+    }
+
+    .glucose-shows {
+      order: 0;
+      flex: 0 1 20rem;
+      margin-block: -10px;
+      margin-inline-start: auto;
+    }
   }
 
   /* A side narrower than the phone's column (a laptop's 1024 px) lays her four record tiles out two
