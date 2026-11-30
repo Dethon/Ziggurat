@@ -12,6 +12,7 @@ public sealed class StandInSignIns(TimeProvider clock) : IAppSignIns
 {
     private static readonly IReadOnlyList<Account> _people = [AppsServer.Her, AppsServer.Him, AppsServer.Neighbour];
     private readonly ConcurrentDictionary<string, byte> _ended = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, Account> _given = new(StringComparer.Ordinal);
     private readonly ConcurrentQueue<(string UserId, string SessionId)> _renewed = new();
 
     // Every renewal fails as an accounts service that cannot be asked does.
@@ -24,23 +25,36 @@ public sealed class StandInSignIns(TimeProvider clock) : IAppSignIns
 
     public IReadOnlyList<(string UserId, string SessionId)> Renewed => [.. _renewed];
 
+    // Run as each renewal is asked: what changes while something is being judged.
+    public Func<Task>? Renewing { get; set; }
+
     public void End(string sessionId) => _ended[sessionId] = 0;
+
+    // This session's renewal names somebody else from now on.
+    public void GiveTo(string sessionId, Account person) => _given[sessionId] = person;
+
+    public void Restore(string sessionId)
+    {
+        _ended.TryRemove(sessionId, out _);
+        _given.TryRemove(sessionId, out _);
+    }
 
     public Task<ResolvedAccount?> RedeemAsync(string code, string origin, CancellationToken ct) =>
         Task.FromResult<ResolvedAccount?>(null);
 
-    public Task<ResolvedAccount?> RenewAsync(string userId, string sessionId, CancellationToken ct)
+    public async Task<ResolvedAccount?> RenewAsync(string userId, string sessionId, CancellationToken ct)
     {
         _renewed.Enqueue((userId, sessionId));
+        await (Renewing?.Invoke() ?? Task.CompletedTask);
         if (Down)
         {
             throw new HttpRequestException("the accounts service is down");
         }
 
-        var person = Names ?? _people.Single(p => p.UserId == userId);
-        return Task.FromResult(_ended.ContainsKey(sessionId)
+        var person = Names ?? _given.GetValueOrDefault(sessionId) ?? _people.Single(p => p.UserId == userId);
+        return _ended.ContainsKey(sessionId)
             ? null
             : new ResolvedAccount(person, "Someone",
-                TestAssertions.Of(person, AppChannels.Apps, now: clock.GetUtcNow(), sessionId: sessionId), Suspended));
+                TestAssertions.Of(person, AppChannels.Apps, now: clock.GetUtcNow(), sessionId: sessionId), Suspended);
     }
 }

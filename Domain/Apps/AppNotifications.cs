@@ -1,6 +1,8 @@
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
+using Domain.Tools;
 
 namespace Domain.Apps;
 
@@ -29,6 +31,35 @@ public static class AppNotifications
         public const string Notify = "notify";
 
         public static readonly IReadOnlyList<string> All = [Status, Prepare, Enable, Disable, Notify];
+    }
+
+    // When a notification may be sent again, beside an envelope whose day is spent.
+    public const string FreesAtField = "freesAt";
+
+    public static ToolErrorResult TooOften(int limit) => ToolError.RateLimited(
+        $"This page has reached its limit of {limit} notifications a minute, so nothing was sent.",
+        "Show that the app is notifying too often; it may again within the minute.");
+
+    public static readonly ToolErrorResult NoDevice = ToolError.Result(ToolError.Codes.NotFound,
+        "Notifications are on for none of this person's devices.",
+        "Offer a button that turns them on (apps.notifications.enable).");
+
+    public static readonly ToolErrorResult NotNow = ToolError.TransientDependency(
+        "None of this person's devices could be told just now.", "Try again in a moment.");
+
+    public static JsonObject Capped(int limit, DateTimeOffset? freesAt)
+    {
+        var envelope = ToolError.Result(ToolError.Codes.QuotaExceeded,
+            $"This app has reached its limit of {limit} notifications to this person over the last 24 hours, so nothing was sent.",
+            freesAt is { } at
+                ? $"Show that it has reached its limit; it may notify them again from {at:yyyy-MM-dd HH:mm} UTC."
+                : "Show that this app may not notify anyone.").ToNode();
+        if (freesAt is { } next)
+        {
+            envelope[FreesAtField] = next.ToString("O");
+        }
+
+        return envelope;
     }
 
     // A whole body's bound: the largest, a subscription's, is a few hundred bytes.

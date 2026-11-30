@@ -1,4 +1,4 @@
-# apps — description 96 / 110 tokens, body 3394 / 3400 tokens, served by mcp-apps
+# apps — description 96 / 110 tokens, body 3468 / 3470 tokens, served by mcp-apps
 
 ================================================================================================
 
@@ -87,7 +87,7 @@ A published app notifies **whoever is using it**, never anybody else, on the dev
 - `apps.notifications.enable()` and `apps.notifications.disable()` act on this device and answer the same words. Call `enable` only from a tap on a button, never on load, or the browser shows no prompt; word the button by `status()`.
 - `apps.notify({title, body, path, tag})` → `{devices}`, how many were told: `title` at most 80 characters, `body` 240, `path` where in the app a tap leads, and a later one with the same `tag` replaces it.
 
-A refusal throws `apps.NotificationError`, with an AskError's `errorCode`, `message`, `retryable` and `hint`: `not_found` is no device turned on, so offer the button.
+A refusal throws `apps.NotificationError`, with an AskError's `errorCode`, `message`, `retryable` and `hint`: `not_found` is no device turned on, so offer the button; `transient_dependency` is nobody to be told just now. An app may tell one person 50 a day (`quota_exceeded`, free at `envelope.freesAt`), its page 10 a minute (`rate_limited`), on at most 10 devices: notify of what they asked for, never in a loop. Signing out, or losing the app, turns them off.
 
 ### An npm build (a household with a sandbox)
 

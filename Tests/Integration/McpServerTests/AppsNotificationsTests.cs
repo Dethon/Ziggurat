@@ -21,14 +21,8 @@ namespace Tests.Integration.McpServerTests;
 // what it sends reaches that person's devices alone, whoever built the app. Driven over the origin as the
 // client library drives it, against the push sender's seam and a stand-in for the accounts service's word
 // on each session.
-public class AppsNotificationsTests
+public class AppsNotificationsTests : AppsNotificationsDriver
 {
-    private const string Title = "Freezer";
-
-    private readonly RecordingPushSender _push = new();
-    private readonly ArrangedNetwork _network = new();
-    private StandInSignIns _signIns = null!;
-
     [Fact]
     public async Task WhatAPageSends_ReachesItsViewersDevicesAlone_WhoeverBuiltTheApp()
     {
@@ -45,9 +39,9 @@ public class AppsNotificationsTests
             new JsonObject { ["title"] = Title, ["body"] = "It is at -8 °C", ["path"] = "/today?d=1", ["tag"] = "freezer" }, his);
 
         sent.StatusCode.ShouldBe(HttpStatusCode.OK);
-        _push.Sent.Select(s => s.Endpoint).ShouldBe([Endpoint("his-phone"), Endpoint("his-laptop")], ignoreOrder: true);
+        Push.Sent.Select(s => s.Endpoint).ShouldBe([Endpoint("his-phone"), Endpoint("his-laptop")], ignoreOrder: true);
         var expected = JsonNode.Parse("""{"title":"Freezer","body":"It is at -8 °C","path":"/today?d=1","tag":"freezer"}""");
-        _push.Sent.ShouldAllBe(s => JsonNode.DeepEquals(s.Payload, expected));
+        Push.Sent.ShouldAllBe(s => JsonNode.DeepEquals(s.Payload, expected));
     }
 
     // A device is turned off alone, by its own person, and the others still hear.
@@ -70,7 +64,7 @@ public class AppsNotificationsTests
 
         (await StatusAsync(server, host, hers, "her-phone")).ShouldBe((true, false));
         (await SendAsync(server, host, hers)).StatusCode.ShouldBe(HttpStatusCode.OK);
-        _push.Sent.ShouldHaveSingleItem().Endpoint.ShouldBe(Endpoint("her-laptop"));
+        Push.Sent.ShouldHaveSingleItem().Endpoint.ShouldBe(Endpoint("her-laptop"));
     }
 
     // One browser is whoever last turned notifications on there.
@@ -87,9 +81,9 @@ public class AppsNotificationsTests
         await TurnOnAsync(server, host, his, "kitchen-tablet");
 
         await ShouldBeAsync(await SendAsync(server, host, hers), HttpStatusCode.UnprocessableEntity, "not_found");
-        _push.Sent.ShouldBeEmpty();
+        Push.Sent.ShouldBeEmpty();
         (await SendAsync(server, host, his)).StatusCode.ShouldBe(HttpStatusCode.OK);
-        _push.Sent.ShouldHaveSingleItem();
+        Push.Sent.ShouldHaveSingleItem();
     }
 
     // Each device stands on the session it was turned on from, asked about at every send.
@@ -103,21 +97,20 @@ public class AppsNotificationsTests
         await TurnOnAsync(server, host, onPhone, "her-phone");
         await TurnOnAsync(server, host, server.SessionFor(AppsServer.Her, host, "session-laptop"), "her-laptop");
         await SendAsync(server, host, onPhone);
-        _push.Sent.Count.ShouldBe(2);
-        _signIns.Renewed.ShouldBe(
+        Push.Sent.Count.ShouldBe(2);
+        SignIns.Renewed.ShouldBe(
             [(AppsServer.Her.UserId, "session-phone"), (AppsServer.Her.UserId, "session-laptop")], ignoreOrder: true);
 
-        _signIns.End("session-laptop");
+        SignIns.End("session-laptop");
         (await SendAsync(server, host, onPhone)).StatusCode.ShouldBe(HttpStatusCode.OK);
 
-        _push.Sent.Skip(2).ShouldHaveSingleItem().Endpoint.ShouldBe(Endpoint("her-phone"));
+        Push.Sent.Skip(2).ShouldHaveSingleItem().Endpoint.ShouldBe(Endpoint("her-phone"));
     }
 
     public enum Unvouched
     {
         Down,
         Suspended,
-        SomebodyElse,
         SpacesDown,
         SpacesRefused
     }
@@ -127,7 +120,6 @@ public class AppsNotificationsTests
     [Theory]
     [InlineData(Unvouched.Down)]
     [InlineData(Unvouched.Suspended)]
-    [InlineData(Unvouched.SomebodyElse)]
     [InlineData(Unvouched.SpacesDown)]
     [InlineData(Unvouched.SpacesRefused)]
     public async Task WhatCannotBeVouchedForNow_IsNotSent_EvenToItsAuthor(Unvouched how)
@@ -140,9 +132,8 @@ public class AppsNotificationsTests
 
         void set(bool on)
         {
-            _signIns.Down = on && how == Unvouched.Down;
-            _signIns.Suspended = on && how == Unvouched.Suspended;
-            _signIns.Names = on && how == Unvouched.SomebodyElse ? AppsServer.Him : null;
+            SignIns.Down = on && how == Unvouched.Down;
+            SignIns.Suspended = on && how == Unvouched.Suspended;
             server.Spaces.Down = on && how == Unvouched.SpacesDown;
             server.Spaces.Refuses = on && how == Unvouched.SpacesRefused;
         }
@@ -150,7 +141,7 @@ public class AppsNotificationsTests
         set(true);
         (await server.GetAsync(host, "/", hers, navigate: true)).StatusCode.ShouldBe(HttpStatusCode.OK, "her page still opens");
         await ShouldBeAsync(await SendAsync(server, host, hers), HttpStatusCode.ServiceUnavailable, "transient_dependency");
-        _push.Sent.ShouldBeEmpty();
+        Push.Sent.ShouldBeEmpty();
 
         set(false);
         (await SendAsync(server, host, hers)).StatusCode.ShouldBe(HttpStatusCode.OK);
@@ -170,8 +161,8 @@ public class AppsNotificationsTests
     [InlineData("")]
     public async Task AnEndpointThisServerWouldNotDial_IsRefused_AndNothingIsKept(string endpoint)
     {
-        _network.Answer("redis", IPAddress.Parse("172.18.0.2"));
-        _network.Answer("both.example.org", IPAddress.Parse("93.184.215.14"), IPAddress.Parse("10.0.0.7"));
+        Network.Answer("redis", IPAddress.Parse("172.18.0.2"));
+        Network.Answer("both.example.org", IPAddress.Parse("93.184.215.14"), IPAddress.Parse("10.0.0.7"));
         var (server, id) = await PublishedAsync();
         await using var _ = server;
         var host = server.Published("freezer", id);
@@ -181,15 +172,15 @@ public class AppsNotificationsTests
 
         await ShouldBeAsync(refused, HttpStatusCode.BadRequest, "invalid_argument");
         await ShouldBeAsync(await SendAsync(server, host, hers), HttpStatusCode.UnprocessableEntity, "not_found");
-        _network.Dialled.ShouldBeEmpty();
+        Network.Dialled.ShouldBeEmpty();
     }
 
     // And judged again as it is sent to, by the shipped sender: one that turned private is never dialled.
     [Fact]
     public async Task AnEndpointThatTurnedPrivate_IsNeverDialled()
     {
-        _network.Answer("turns.example.org", IPAddress.Parse("93.184.215.14"));
-        _network.Answer("turns.example.org", IPAddress.Parse("192.168.5.45"));
+        Network.Answer("turns.example.org", IPAddress.Parse("93.184.215.14"));
+        Network.Answer("turns.example.org", IPAddress.Parse("192.168.5.45"));
         var (server, id) = await PublishedAsync(shippedSender: true);
         await using var _ = server;
         var host = server.Published("freezer", id);
@@ -199,8 +190,8 @@ public class AppsNotificationsTests
 
         await ShouldBeAsync(await SendAsync(server, host, hers), HttpStatusCode.ServiceUnavailable, "transient_dependency");
 
-        _network.Asked("turns.example.org").ShouldBe(2);
-        _network.Dialled.ShouldBeEmpty();
+        Network.Asked("turns.example.org").ShouldBe(2);
+        Network.Dialled.ShouldBeEmpty();
     }
 
     // The shipped sender does dial an endpoint that stays public: the case above is the judgment's doing.
@@ -215,7 +206,7 @@ public class AppsNotificationsTests
 
         await SendAsync(server, host, hers);
 
-        _network.Dialled.ShouldBe([new IPEndPoint(IPAddress.Parse("93.184.215.14"), 443)]);
+        Network.Dialled.ShouldBe([new IPEndPoint(IPAddress.Parse("93.184.215.14"), 443)]);
     }
 
     [Theory]
@@ -262,7 +253,7 @@ public class AppsNotificationsTests
         var refused = await server.PostAsync(host, $"{AppNotifications.OriginPath}/{AppNotifications.Operations.Notify}", body, hers);
 
         await ShouldBeAsync(refused, HttpStatusCode.BadRequest, "invalid_argument");
-        _push.Sent.ShouldBeEmpty();
+        Push.Sent.ShouldBeEmpty();
     }
 
     // The longest of everything, in letters of three and four bytes and ones JSON writes as two or six: what
@@ -347,7 +338,7 @@ public class AppsNotificationsTests
                 HttpStatusCode.UnprocessableEntity, "permission_denied");
         }
 
-        _network.Asked("push.example.org").ShouldBe(0);
+        Network.Asked("push.example.org").ShouldBe(0);
         await ShouldHaveNothingOnAsync(server, id);
     }
 
@@ -404,7 +395,7 @@ public class AppsNotificationsTests
         await using (var restarted = await StartAsync(s => s with { StoragePath = copy }))
         {
             (await SendAsync(restarted, host, restarted.SessionFor(AppsServer.Her, host))).StatusCode.ShouldBe(HttpStatusCode.OK);
-            _push.Sent.ShouldHaveSingleItem().Endpoint.ShouldBe(Endpoint("her-phone"));
+            Push.Sent.ShouldHaveSingleItem().Endpoint.ShouldBe(Endpoint("her-phone"));
         }
 
         server.Store.SizeOf(app).ShouldBe(size);
@@ -420,7 +411,7 @@ public class AppsNotificationsTests
     public async Task NothingOfANotificationOrADevice_ReachesALogOrTheErrors()
     {
         var logs = new KeptLogs();
-        _push.Fails = endpoint => new WebPushSendException($"Push to {endpoint} failed: secret-answer", HttpStatusCode.BadGateway);
+        Push.Fails = endpoint => new WebPushSendException($"Push to {endpoint} failed: secret-answer", HttpStatusCode.BadGateway);
         var (server, id) = await PublishedAsync(
             services: s => s.AddLogging(logging => logging.SetMinimumLevel(LogLevel.Trace).AddProvider(logs)));
         await using var _ = server;
@@ -493,100 +484,7 @@ public class AppsNotificationsTests
         var hers = server.SessionFor(AppsServer.Her, host);
         (await StatusAsync(server, host, hers, "her-phone")).ShouldBe((true, false));
         await ShouldBeAsync(await SendAsync(server, host, hers), HttpStatusCode.UnprocessableEntity, "not_found");
-        _push.Sent.ShouldBeEmpty();
-    }
-
-    private static async Task ShouldBeAsync(HttpResponseMessage answer, HttpStatusCode status, string errorCode)
-    {
-        var body = await answer.Content.ReadAsStringAsync();
-        answer.StatusCode.ShouldBe(status, body);
-        var envelope = JsonNode.Parse(body)!;
-        envelope["ok"]!.GetValue<bool>().ShouldBeFalse();
-        envelope["errorCode"]!.GetValue<string>().ShouldBe(errorCode);
-    }
-
-    private static Task<HttpResponseMessage> SendAsync(AppsServer server, string host, string session) =>
-        server.NotifyAsync(host, AppNotifications.Operations.Notify, new JsonObject { ["title"] = Title }, session);
-
-    private static async Task<(bool Available, bool On)> StatusAsync(AppsServer server, string host, string session, string device)
-    {
-        var answer = await server.NotifyAsync(host, AppNotifications.Operations.Status, Device(device), session);
-        answer.StatusCode.ShouldBe(HttpStatusCode.OK);
-        var status = JsonNode.Parse(await answer.Content.ReadAsStringAsync())!;
-        return (status["available"]!.GetValue<bool>(), status["on"]!.GetValue<bool>());
-    }
-
-    private async Task<(AppsServer Server, string Id)> PublishedAsync(
-        Func<AppsSettings, AppsSettings>? configure = null, bool shippedSender = false, Action<IServiceCollection>? services = null)
-    {
-        var server = await StartAsync(configure, shippedSender, services);
-        var id = AppsServer.IdIn(await server.AppAsync(AppsServer.Her, "freezer", "Freezer"));
-        await server.CreateAsync(AppsServer.Her, "/freezer/index.html", "<h1>Freezer</h1>");
-        await server.ExecAsync(AppsServer.Her, "/freezer", "./publish");
-        return (server, id);
-    }
-
-    private Task<AppsServer> StartAsync(
-        Func<AppsSettings, AppsSettings>? configure = null, bool shippedSender = false, Action<IServiceCollection>? services = null)
-    {
-        _network.Answer("push.example.org", IPAddress.Parse("93.184.215.14"));
-        return AppsServer.StartAsync(
-            s => (configure ?? (x => x))(s with { WebPush = Keys() }),
-            registered =>
-            {
-                registered.Replace(ServiceDescriptor.Singleton<IAppSignIns>(sp =>
-                    _signIns = new StandInSignIns(sp.GetRequiredService<TimeProvider>())));
-                registered.Replace(ServiceDescriptor.Singleton<IEgressNetwork>(_network));
-                if (!shippedSender)
-                {
-                    registered.Replace(ServiceDescriptor.Singleton<IPushMessageSender>(_push));
-                }
-
-                services?.Invoke(registered);
-            });
-    }
-
-    private static Task<HttpResponseMessage> TurnOnAsync(AppsServer server, string host, string session, string device) =>
-        server.NotifyAsync(host, AppNotifications.Operations.Enable, Subscription(Endpoint(device)), session);
-
-    private static string Endpoint(string device) => $"https://push.example.org/{device}";
-
-    private static JsonObject Device(string device) => new() { ["endpoint"] = Endpoint(device) };
-
-    // What a browser's push service makes: a P-256 point, uncompressed, and sixteen random bytes.
-    private static JsonObject Subscription(string endpoint)
-    {
-        using var key = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
-        return new JsonObject
-        {
-            ["endpoint"] = endpoint,
-            ["p256dh"] = Point(key.ExportParameters(false).Q),
-            ["auth"] = Base64Url(RandomNumberGenerator.GetBytes(16))
-        };
-    }
-
-    private static WebPushConfig Keys()
-    {
-        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-        var made = key.ExportParameters(true);
-        return new WebPushConfig
-        {
-            PublicKey = Point(made.Q), PrivateKey = Base64Url(made.D!), Subject = "mailto:test@example.org"
-        };
-    }
-
-    private static string Point(ECPoint point) => Base64Url([0x04, .. point.X!, .. point.Y!]);
-
-    private static string Base64Url(byte[] bytes) =>
-        Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
-
-    private static void CopyDirectory(string from, string to)
-    {
-        Directory.CreateDirectory(to);
-        Directory.EnumerateDirectories(from, "*", SearchOption.AllDirectories).ToList()
-            .ForEach(directory => Directory.CreateDirectory(directory.Replace(from, to)));
-        Directory.EnumerateFiles(from, "*", SearchOption.AllDirectories).ToList()
-            .ForEach(file => File.Copy(file, file.Replace(from, to)));
+        Push.Sent.ShouldBeEmpty();
     }
 
     // Every line any logger wrote, its exception's words included.

@@ -28,7 +28,9 @@ public static class ConfigModule
             .AddSingleton<AppViewers>()
             .AddSingleton<SessionRenewals>()
             // Who has an app's notifications on where, and telling them.
+            .AddSingleton<AppStandings>()
             .AddSingleton<NotificationDevices>()
+            .AddSingleton<NotificationCounts>()
             .AddSingleton<AppNotifier>()
             .AddSingleton<NotificationRequests>()
             // What an app's pages report went wrong, kept per app beside its repository.

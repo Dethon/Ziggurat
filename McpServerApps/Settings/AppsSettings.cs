@@ -54,6 +54,8 @@ public record AppsSettings : IMcpHostSettings
     // pushed with them, to subscriptions of its own origin. Without them no app has notifications.
     public WebPushConfig WebPush { get; init; } = new();
 
+    public AppNotificationSettings Notifications { get; init; } = new();
+
     // The deployment's retention policy, read from Domain's retention.json like every host's: an ask's images
     // wait in the upload store as long as an attachment is kept anywhere (ADR-0020).
     public RetentionSettings Retention { get; init; } = new();
@@ -157,6 +159,22 @@ public record AppWriteSettings
     // `rate_limited` and forwarded nowhere. A check's session counts each viewport's apart, so a check
     // shows an app that writes too often at whatever size, and the same page the same at every size.
     public int PerSessionPerMinute { get; init; } = 30;
+}
+
+// How much a built app may notify the person using it. Their own permission is the only consent, so this
+// is what stands between a broken app and somebody's lock screen.
+public record AppNotificationSettings
+{
+    // One broken loop is one session: past this many in its minute a page's notification is answered 429
+    // `rate_limited` and judged no further.
+    public int PerSessionPerMinute { get; init; } = 10;
+
+    // One person from one app in any 24 hours, from its page and whatever else of it notifies: 429
+    // `quota_exceeded` past it, whatever they turn off and on and whatever restarts.
+    public int PerViewerPerDay { get; init; } = 50;
+
+    // One person's with one app: each is asked about and pushed to at every send.
+    public int DevicesPerViewer { get; init; } = 10;
 }
 
 // How far a check (`./check`, Checks/AppChecks) may go. A check past a limit waits for a slot within its

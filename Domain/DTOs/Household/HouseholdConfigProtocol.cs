@@ -32,6 +32,10 @@ public static class HouseholdConfigProtocol
     // the household's daily caps on its apps' asks.
     public const string AppAsksView = "app-asks";
 
+    // The apps server's, on the same proofs: whether the household's `apps` feature is on, and nothing else of
+    // its features. What an agent does is told by the agent; a built app's notifications ask no agent.
+    public const string AppsFeatureView = "apps-feature";
+
     // The Telegram server's: every household's bots at once, since it polls them from startup,
     // before any call names a household.
     public const string TelegramBotsView = "telegram-bots";

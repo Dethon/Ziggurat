@@ -13,8 +13,11 @@ namespace McpServerApps.Notifications;
 // A page's word about its viewer's notifications, once AppPages has settled who they are and that they may
 // open the app. They are the published app's: on the preview nothing is turned on or sent.
 public sealed class NotificationRequests(
-    NotificationDevices devices, AppNotifier notifier, PublicDialler dialler, AppsSettings settings)
+    NotificationDevices devices, AppNotifier notifier, PublicDialler dialler, AppsSettings settings, TimeProvider clock)
 {
+    // One broken loop is one app session, whatever it would send.
+    private readonly SessionMinutes _sent = new(clock, settings.Notifications.PerSessionPerMinute);
+
     private sealed record Nothing;
 
     private sealed record Device(string Endpoint);
@@ -45,6 +48,11 @@ public sealed class NotificationRequests(
         {
             return Refused(ToolError.Result(ToolError.Codes.UnsupportedOperation,
                 "This deployment sends no notifications.", "Show the app without them."));
+        }
+
+        if (operation == AppNotifications.Operations.Notify && !_sent.Admitted(request.Cookies[AppSessions.CookieName] ?? ""))
+        {
+            return OriginAnswer.Envelope(StatusCodes.Status429TooManyRequests, AppNotifications.TooOften(_sent.Limit));
         }
 
         return operation switch
@@ -95,7 +103,15 @@ public sealed class NotificationRequests(
 
         var device = new NotificationDevice(
             session.Person.TenantId, session.Person.UserId, made.Endpoint, made.P256dh, made.Auth, sessionId);
-        return await devices.SaveAsync(app, device, ct) ? Ok(new JsonObject { ["on"] = true }) : Gone();
+        var most = settings.Notifications.DevicesPerViewer;
+        return await devices.SaveAsync(app, device, most, ct) switch
+        {
+            DeviceSaved.Saved => Ok(new JsonObject { ["on"] = true }),
+            DeviceSaved.Full => Refused(ToolError.Result(ToolError.Codes.QuotaExceeded,
+                $"This app's notifications are already on for {most} devices of this person's, its limit.",
+                "Show that they can be turned off on another device first.")),
+            _ => Gone()
+        };
     }
 
     private async Task<OriginAnswer> DisableAsync(BuiltApp app, AppSession session, string endpoint, CancellationToken ct) =>
@@ -111,11 +127,11 @@ public sealed class NotificationRequests(
 
         return await notifier.SendAsync(app, session.Person, notification, ct) switch
         {
-            null => Refused(ToolError.Result(ToolError.Codes.NotFound,
-                "Notifications are on for none of this person's devices.", "Offer a button that turns them on (apps.notifications.enable).")),
-            0 => OriginAnswer.Envelope(StatusCodes.Status503ServiceUnavailable, ToolError.TransientDependency(
-                "None of this person's devices could be told just now.", "Try again in a moment.")),
-            var told => Ok(new JsonObject { ["devices"] = told })
+            NotificationOutcome.Told { Devices: var told } => Ok(new JsonObject { ["devices"] = told }),
+            NotificationOutcome.Capped { Limit: var limit, FreesAt: var freesAt } =>
+                OriginAnswer.Json(StatusCodes.Status429TooManyRequests, AppNotifications.Capped(limit, freesAt)),
+            NotificationOutcome.NoDevice => Refused(AppNotifications.NoDevice),
+            _ => OriginAnswer.Envelope(StatusCodes.Status503ServiceUnavailable, AppNotifications.NotNow)
         };
     }
 

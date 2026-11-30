@@ -93,7 +93,12 @@ public static class InternalCallers
         // Only the household's own agents build apps: the apps server checks a turn's agent against them.
         // The spaces say which of its apps the household shares (app spaces), so every member may open one
         // and none is deleted while shared. The app asks say how many asks a day each app may send.
-        [Apps] = [HouseholdConfigProtocol.AgentNamesView, HouseholdConfigProtocol.SpacesView, HouseholdConfigProtocol.AppAsksView],
+        // Whether the apps feature is on says whether its apps may notify anyone, which asks no agent.
+        [Apps] =
+        [
+            HouseholdConfigProtocol.AgentNamesView, HouseholdConfigProtocol.SpacesView, HouseholdConfigProtocol.AppAsksView,
+            HouseholdConfigProtocol.AppsFeatureView
+        ],
         [SignalR] = [HouseholdConfigProtocol.SpacesView, HouseholdConfigProtocol.AgentNamesView, HouseholdConfigProtocol.MemberNamesView],
         [Telegram] = [HouseholdConfigProtocol.TelegramBotsView, HouseholdConfigProtocol.AgentNamesView]
     };

@@ -381,6 +381,10 @@ public sealed record FeaturesSection
     public bool Apps { get; init; }
 }
 
+// What the apps server reads of the features section: its own switch.
+[PublicAPI]
+public sealed record AppsFeature(bool On);
+
 // The household's chat-client spaces. A household that saved none has the one default space.
 [PublicAPI]
 public sealed record SpacesSection

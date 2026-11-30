@@ -216,6 +216,8 @@ public class TimerFileSystemJourneyTests
 
         public Task<AppAsksSection> AppAsksAsync(CancellationToken ct) => Task.FromResult(new AppAsksSection());
 
+        public Task<AppsFeature> AppsFeatureAsync(CancellationToken ct) => Task.FromResult(new AppsFeature(true));
+
         public Task<HouseholdSugaryPeople> SugaryPeopleAsync(CancellationToken ct) =>
             Task.FromResult(new HouseholdSugaryPeople([]));
     }

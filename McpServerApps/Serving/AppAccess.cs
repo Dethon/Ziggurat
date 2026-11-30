@@ -32,7 +32,7 @@ public sealed class AppAccess(BuiltAppStore store, IHouseholdConfiguration house
     {
         if (await store.FindAsync(origin.Id, ct) is not { } app)
         {
-            return AppOpening.Closed.Instance;
+            return new AppOpening.Closed(Ended: true);
         }
 
         switch (await SharingAsync(person, proof, app, origin, ct))
@@ -41,8 +41,10 @@ public sealed class AppAccess(BuiltAppStore store, IHouseholdConfiguration house
                 return AppOpening.Unchecked.Instance;
             case Sharing.Open open when await ServedAsync(app, origin, open, ct) is { } served:
                 return new AppOpening.Open(app, served, open.Approval);
+            case Sharing.Closed { Ended: var ended }:
+                return new AppOpening.Closed(ended);
             default:
-                return AppOpening.Closed.Instance;
+                return new AppOpening.Closed(Ended: false);
         }
     }
 
@@ -57,19 +59,21 @@ public sealed class AppAccess(BuiltAppStore store, IHouseholdConfiguration house
 
         if (origin.Preview || person.TenantId != app.HouseholdId || proof is not ViewerProof.Assertion { Token: var assertion })
         {
-            return author ? new Sharing.Open(null, ApprovalReading.Refused) : Sharing.Closed.Instance;
+            return author
+                ? new Sharing.Open(null, ApprovalReading.Refused)
+                : new Sharing.Closed(Ended: person.TenantId != app.HouseholdId);
         }
 
         switch (await AppSharing.OfAsync(CallHousehold.OfPerson(app.HouseholdId, assertion, households), app, ct))
         {
             case AppSharing.Read { SharedAs: var sharedAs }:
-                return author || sharedAs is not null ? new Sharing.Open(sharedAs) : Sharing.Closed.Instance;
+                return author || sharedAs is not null ? new Sharing.Open(sharedAs) : new Sharing.Closed(Ended: true);
             case AppSharing.Unreadable { Cause: var cause }:
                 logger.LogWarning(cause, "Could not read household {Household}'s spaces for app {App}", app.HouseholdId, app.Id);
                 return author ? new Sharing.Open(null, ApprovalReading.Unreadable) : Sharing.Unchecked.Instance;
             case AppSharing.Refused { Cause: var cause }:
                 logger.LogWarning(cause, "The accounts service refused household {Household}'s spaces for app {App}", app.HouseholdId, app.Id);
-                return author ? new Sharing.Open(null, ApprovalReading.Refused) : Sharing.Closed.Instance;
+                return author ? new Sharing.Open(null, ApprovalReading.Refused) : new Sharing.Closed(Ended: false);
             default:
                 throw new InvalidOperationException("The spaces are read, unreadable or refused.");
         }
@@ -112,10 +116,7 @@ public sealed class AppAccess(BuiltAppStore store, IHouseholdConfiguration house
         // SharedAs: the app space sharing the app, none when it is not shared.
         public sealed record Open(HouseholdSpace? SharedAs, ApprovalReading Approval = ApprovalReading.Settled) : Sharing;
 
-        public sealed record Closed : Sharing
-        {
-            public static readonly Closed Instance = new();
-        }
+        public sealed record Closed(bool Ended) : Sharing;
 
         public sealed record Unchecked : Sharing
         {
@@ -131,11 +132,11 @@ internal abstract record AppOpening
     // author's own published app alone.
     public sealed record Open(BuiltApp App, ServedFiles Served, ApprovalReading Approval) : AppOpening;
 
-    // No such app, one this viewer may not open, or nothing served there yet.
-    public sealed record Closed : AppOpening
-    {
-        public static readonly Closed Instance = new();
-    }
+    // No such app, one this viewer may not open, or nothing served there now: one answer to a page. Ended is
+    // what is known to be over, so what was kept for this viewer may go: the app was removed, is no longer
+    // shared with them or is another household's. A read that was refused, or an app serving nothing just
+    // now, has ended nothing.
+    public sealed record Closed(bool Ended) : AppOpening;
 
     // Whether the app is shared with this viewer could not be read just now.
     public sealed record Unchecked : AppOpening

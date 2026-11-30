@@ -69,7 +69,7 @@ by the apps server (`McpServerApps`, container `mcp-apps`); its **app manifest**
   through `AppRepository` alone: argument lists, no system/global config, hooks or signing, empty
   `--template=`, a deadline, `add --all --force` with conversions unset, a model's revision after
   `--end-of-options`. The volume (`<household>/<id>/`: `app.meta.json`, `git/`, `tree/`, `checks/`,
-  `errors`, `asks`, `devices`) is laid out on `BuiltAppStore`; a deleted app leaves a `.removed/<id>` tombstone, and asks'
+  `errors`, `asks`, `devices`, `notified`) is laid out on `BuiltAppStore`; a deleted app leaves a `.removed/<id>` tombstone, and asks'
   images wait in `.uploads/` beside the households.
 - **Ids** (`BuiltAppId`): cryptographic, unique across households; the repository and the link
   (`<slug>-<id>[-preview].<AppsDomain>`) are named by id, so a rename keeps links. `AppsDomain` (compose
@@ -167,7 +167,7 @@ An **app space** is a household space sharing a published app (`HouseholdSpace.A
 `admin-owner-pages.md`, the hub's in `chat-hub.md`).
 
 - **The household's `spaces` section is the one truth**; the apps server keeps no copy. `mcp-apps` may read
-  that view, `app-asks` and `agent-names` alone (`InternalCallers`), on the call token for the mount and on **the
+  that view, `app-asks`, `apps-feature` and `agent-names` alone (`InternalCallers`), on the call token for the mount and on **the
   viewer's own `apps` assertion** for an origin (`CallHousehold.OfPerson`), kept a minute or until a save is
   heard.
 - **Access**: the author always; anyone else must be of the app's household (`tid` equal), on the published
@@ -288,10 +288,23 @@ Spec `.scratch/app-notifications/spec.md`; wire `Domain/Apps/AppNotifications`; 
   `NotificationRequests`), strict bodies, settled exactly as a read. `enable()` asks `prepare` before the prompt or
   the push API, so what the server refuses prompts nobody; nothing is asked on load.
 - **A device** (`NotificationDevices`, `<app>/devices`) keeps its person, endpoint, keys and the accounts session it
-  was turned on from; an endpoint is whoever last turned it on there. **What is kept opens nothing**
-  (`AppNotifier`): each send renews every device's own session, then asks `AppAccess` on its assertion, and goes
-  on only where the opening's approval is `Settled`, so an unread one sends nothing, the author's included. What
-  cannot be checked is not sent.
+  was turned on from; an endpoint is whoever last turned it on there, and a person has at most
+  `Notifications:DevicesPerViewer` with an app. **What is kept opens nothing.**
+- **`AppStandings` is the one judgment of whether anything may be done now for a person with no page open**
+  (each send, per device's session, after it is asked for): `SessionRenewals`, then `AppAccess` on that assertion
+  with its approval `Settled` (an unread one is not now, the author's included), then the household's `apps`
+  feature (the `apps-feature` view; pages do not ask it). **Only what has ended removes what was kept**:
+  `SessionOver` (ended, or naming somebody else) that session's devices, `AccessOver` (`AppOpening.Closed.Ended`:
+  removed, unshared, another household's) all of that person's, a push service's 404 or 410 that device
+  (`NotificationDevices.ForgetAsync`, exactly as judged, so one turned on again meanwhile stays). **Anything else
+  is `NotNow`** and removes nothing: an outage, a suspension, the feature off or unreadable, a read refused, and
+  an app serving nothing just now (a rolled-back server may not read its manifest).
+- **Limits** (`AppNotificationSettings`, the apps server's appsettings alone): a page's
+  `PerSessionPerMinute` (429 `rate_limited`, before its body is read), and `PerViewerPerDay` for one person and
+  app over 24 hours from whatever notifies (429 `quota_exceeded`, with `freesAt`; `NotificationCounts`,
+  `<app>/notified`, apart from the devices so turning them off and on lifts nothing). Counted once there is
+  somebody to tell, so a refused one costs nothing and one no push service took still counts. `RollingDay` is
+  the day asks and notifications both count in.
 - **A push endpoint is a string the page chose**: https and judged public when kept (`PublicDialler.JudgeAsync`),
   and dialled by `PublicDialler` when sent to.
 - **`path` is this origin's own**, judged by the server (`AppNotification.IsOwnPath`) and again by the worker, which

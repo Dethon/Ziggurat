@@ -33,7 +33,9 @@ description-budget: 110
 # 3400 since an app notifies whoever is using it: the calls, each word a device can be in, that the prompt
 # needs a tap and an iPhone the app installed, and its bounds, each of which an agent would otherwise learn
 # from a button that did nothing on somebody's phone (measured 3,394 on 2026-11-30).
-body-budget: 3400
+# 3470 since notifying is bounded and may be refused for now: without the limits an agent would design an app
+# that spends somebody's day in its first minutes (measured 3,468 on 2026-11-30).
+body-budget: 3470
 served-by: mcp-apps
 claims:
 # The trigger claim: a request of this kind loads the skill. No scenario cites it yet: the eval stack
@@ -121,7 +123,7 @@ A published app notifies **whoever is using it**, never anybody else, on the dev
 - `apps.notifications.enable()` and `apps.notifications.disable()` act on this device and answer the same words. Call `enable` only from a tap on a button, never on load, or the browser shows no prompt; word the button by `status()`.
 - `apps.notify({title, body, path, tag})` → `{devices}`, how many were told: `title` at most 80 characters, `body` 240, `path` where in the app a tap leads, and a later one with the same `tag` replaces it.
 
-A refusal throws `apps.NotificationError`, with an AskError's `errorCode`, `message`, `retryable` and `hint`: `not_found` is no device turned on, so offer the button.
+A refusal throws `apps.NotificationError`, with an AskError's `errorCode`, `message`, `retryable` and `hint`: `not_found` is no device turned on, so offer the button; `transient_dependency` is nobody to be told just now. An app may tell one person 50 a day (`quota_exceeded`, free at `envelope.freesAt`), its page 10 a minute (`rate_limited`), on at most 10 devices: notify of what they asked for, never in a loop. Signing out, or losing the app, turns them off.
 
 ### An npm build (a household with a sandbox)
 

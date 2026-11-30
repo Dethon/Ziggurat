@@ -13,6 +13,13 @@ public sealed record NotificationDevice(
     public bool Is(Account person) => TenantId == person.TenantId && UserId == person.UserId;
 }
 
+public enum DeviceSaved
+{
+    Saved,
+    Full,
+    AppGone
+}
+
 // Who has each app's notifications on, and where, kept beside the repository (BuiltAppStore.DevicesFile):
 // over a restart, gone with the app, and never in what a publish, the preview, the mount or the quota
 // sees. Each app's file is read and rewritten one change at a time, whole.
@@ -25,9 +32,22 @@ public sealed class NotificationDevices(BuiltAppStore store)
         [.. (await ReadAsync(app, ct) ?? []).Where(device => device.Is(person))];
 
     // An endpoint is one browser on this app's origin, and a browser is whoever last turned notifications
-    // on there. False when the app was deleted meanwhile.
-    public Task<bool> SaveAsync(BuiltApp app, NotificationDevice device, CancellationToken ct) =>
-        ChangeAsync(app, kept => [.. kept.Where(d => d.Endpoint != device.Endpoint), device], ct);
+    // on there. A person has at most `most` of them with an app; one saved again is no other.
+    public async Task<DeviceSaved> SaveAsync(BuiltApp app, NotificationDevice device, int most, CancellationToken ct)
+    {
+        var full = false;
+        var written = await ChangeAsync(app, kept =>
+        {
+            var others = kept.Where(d => d.Endpoint != device.Endpoint).ToList();
+            full = others.Count(d => d.Is(new Account(device.TenantId, device.UserId))) >= most;
+            return full ? kept : [.. others, device];
+        }, ct);
+        return full ? DeviceSaved.Full : written ? DeviceSaved.Saved : DeviceSaved.AppGone;
+    }
+
+    // Exactly these, as they were judged: one turned on again meanwhile is another, and stays.
+    public Task ForgetAsync(BuiltApp app, IReadOnlyCollection<NotificationDevice> judged, CancellationToken ct) =>
+        judged.Count == 0 ? Task.CompletedTask : ChangeAsync(app, kept => [.. kept.Except(judged)], ct);
 
     public Task<bool> RemoveAsync(BuiltApp app, Account person, string endpoint, CancellationToken ct) =>
         ChangeAsync(app, kept => [.. kept.Where(d => !(d.Is(person) && d.Endpoint == endpoint))], ct);

@@ -409,6 +409,11 @@ public class AppsSkillTests
         section.ShouldContain($"{AppNotification.MaxTitle} characters");
         section.ShouldContain($"`body` {AppNotification.MaxBody}");
         section.ShouldContain("a tap");
+        var limits = ShippedSettings().Notifications;
+        section.ShouldContain($"{limits.PerSessionPerMinute} a minute");
+        section.ShouldContain($"{limits.PerViewerPerDay} a day");
+        section.ShouldContain($"{limits.DevicesPerViewer} devices");
+        section.ShouldContain($"`envelope.{AppNotifications.FreesAtField}`");
         Regex.Matches(section, "`([a-z]+_[a-z]+)`").Select(m => m.Groups[1].Value).ShouldAllBe(code => ToolError.IsKnown(code));
     }
 
