@@ -214,10 +214,10 @@ public class WebChatTopicManagementE2ETests(WebChatE2EFixture fixture)
         // sibling test can raise the full-viewport overlay at any moment and intercept these
         // clicks.
         //
-        // A row renders the delete button or the confirm pair and never both, so an attempt has to
+        // A row renders the button that opens its actions or the actions and never both, so an attempt has to
         // ask which state the row is in rather than assume it is back where the last attempt
         // started. Retrying both clicks together looks equivalent and is not: the first click has
-        // already put the row in confirm mode, so every later attempt waited out its timeout on a
+        // already opened the row's actions, so every later attempt waited out its timeout on a
         // button that cannot come back, and one intercepted confirm click failed the test three
         // attempts later for the wrong reason.
         var confirmDelete = ourTopic.Locator(".confirm-delete-btn");
@@ -228,7 +228,7 @@ public class WebChatTopicManagementE2ETests(WebChatE2EFixture fixture)
             {
                 if (await confirmDelete.CountAsync() == 0)
                 {
-                    await ourTopic.Locator(".delete-btn").ClickAsync(new LocatorClickOptions { Timeout = 5_000 });
+                    await ourTopic.Locator(".topic-actions-btn").ClickAsync(new LocatorClickOptions { Timeout = 5_000 });
                 }
 
                 await confirmDelete.ClickAsync(new LocatorClickOptions { Timeout = 5_000 });
@@ -241,5 +241,61 @@ public class WebChatTopicManagementE2ETests(WebChatE2EFixture fixture)
         }
 
         await Assertions.Expect(ourTopic).ToBeHiddenAsync(new LocatorAssertionsToBeHiddenOptions { Timeout = 10_000 });
+    }
+
+    // Archived from its row, a conversation leaves the list and stays open; the archive lists it and
+    // gives it back, and writing in it gives it back too.
+    [SkippableFact]
+    public async Task ArchiveTopic_MovesItToTheArchive_UntilItIsMovedBackOrWrittenIn()
+    {
+        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
+
+        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
+        await WebChatE2ETests.GotoWebChatAsync(page, fixture.WebChatUrl);
+        await WebChatE2ETests.SelectAgentAsync(page);
+
+        var tag = Guid.NewGuid().ToString("N")[..4];
+        var chatInput = page.Locator("textarea.chat-input");
+        await chatInput.FillAsync($"Archive {tag} for E2E — answer in one short sentence.");
+        await chatInput.PressAsync("Enter");
+        await page.Locator(".chat-message.assistant .message-content").First
+            .WaitForAsync(new LocatorWaitForOptions { Timeout = 60_000 });
+        await WebChatE2ETests.WaitForRowsToStopMovingAsync(page, tag);
+
+        var row = page.Locator(".topic-item", new PageLocatorOptions { HasText = $"Archive {tag}" });
+        var said = page.Locator(".message-content", new PageLocatorOptions { HasText = $"Archive {tag} for E2E" }).First;
+        var toggle = page.GetByLabel("Show archived conversations");
+        var hidden = new LocatorAssertionsToBeHiddenOptions { Timeout = 10_000 };
+        var visible = new LocatorAssertionsToBeVisibleOptions { Timeout = 30_000 };
+
+        async Task ChooseAsync(string action)
+        {
+            await row.HoverAsync();
+            await WebChatE2ETests.ClickThroughApprovalsAsync(page, row.GetByLabel("Archive or delete conversation"));
+            await WebChatE2ETests.ClickThroughApprovalsAsync(page, row.GetByLabel(action));
+        }
+
+        // Waited for, as archiving is refused while a reply is written.
+        await Assertions.Expect(row.Locator(".topic-streaming-indicator")).ToBeHiddenAsync(
+            new LocatorAssertionsToBeHiddenOptions { Timeout = 30_000 });
+        await ChooseAsync("Archive conversation");
+
+        await Assertions.Expect(row).ToBeHiddenAsync(hidden);
+        await Assertions.Expect(said).ToBeVisibleAsync(visible);
+
+        await WebChatE2ETests.ClickThroughApprovalsAsync(page, toggle);
+        await Assertions.Expect(row).ToBeVisibleAsync(visible);
+        await ChooseAsync("Move back to conversations");
+        await Assertions.Expect(row).ToBeHiddenAsync(hidden);
+
+        await WebChatE2ETests.ClickThroughApprovalsAsync(page, toggle);
+        await Assertions.Expect(row).ToBeVisibleAsync(visible);
+        await ChooseAsync("Archive conversation");
+        await Assertions.Expect(row).ToBeHiddenAsync(hidden);
+
+        await chatInput.FillAsync($"One more thing {tag} — answer in one short sentence.");
+        await chatInput.PressAsync("Enter");
+
+        await Assertions.Expect(row).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 60_000 });
     }
 }

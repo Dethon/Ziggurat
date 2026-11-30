@@ -1,6 +1,6 @@
 # 0024 — The topic index is the list, and archived is a range in it
 
-Status: accepted
+Status: accepted, amended in place on 2026-11-30 (a person can archive a topic by hand — see below)
 Date: 2026-08-12
 
 ## Context
@@ -81,7 +81,7 @@ does nothing about topics already stored. It remains worth doing separately.
   voice rollovers; afterwards it holds six months of them, roughly six times the rows and
   twelve times the stored bytes. Pagination is what absorbs that, which makes it the
   load-bearing part of this design rather than a nicety.
-- A reader looking for the archiving code will not find any. There is no flag, no job and no
+- (For archiving by age; the amendment adds archiving by hand.) A reader looking for the archiving code will not find any. There is no flag, no job and no
   archive verb — only a cutoff subtracted from the current time when a range is built. The
   absence is the design and is easy to mistake for an omission.
 - Read state changes meaning. A last-read message id becomes a position, and the existing ids
@@ -95,3 +95,23 @@ does nothing about topics already stored. It remains worth doing separately.
 - Attachment retention moves from its own 30-day clock onto the purge horizon, so a topic and
   the files sent to it now die together at twelve months instead of the files going eleven
   months early.
+
+## Amendment (2026-11-30) — a topic can be archived by hand
+
+Archived by age stays what is decided above: a range, with no flag, sweeper or verb. Archiving one
+topic before its age would is a decision about that topic, which a last-write score cannot say, so it
+is carried. `TopicMetadata.ArchivedByHand` says it, and the topic moves from the space's index to an
+ordering of its own beside it (`topics-archived@…`), under the same last-write score. The archive is
+the index below the cutoff merged with that ordering, as one list by last write; the ordinary list
+reads exactly what it did.
+
+- **Un-archiving is still nobody's to remember.** The one script that stamps a write clears the mark,
+  and one script places a topic in whichever ordering its record says, read again as it places, so a
+  reply and an archiving that cross agree in the end.
+- **Moving the score below the cutoff instead** was rejected: a rename re-scores from the last write
+  and would un-archive it, the purge trim would take it early, a changed horizon would bring it back,
+  and neither the row nor the client could tell it could be moved back.
+- **Filtering marked topics out of the one index** was rejected: a page of the archive would cost
+  every recent topic in the space.
+- Archiving is not a write: it moves neither the topic's last write nor its purge. Past the cutoff the
+  mark changes nothing, so a page no longer tells of it.
