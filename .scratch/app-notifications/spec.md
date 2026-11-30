@@ -1,0 +1,396 @@
+# Built apps that notify their viewer
+
+Status: ready-for-agent
+
+## Problem Statement
+
+A built app works only while somebody is looking at it. An app showing the freezer's temperature cannot
+say that it is warming, and one following a public page cannot say that the page changed. The person has
+to remember to open the app, which is what they wanted the app to save them from.
+
+The apps server serves static files, so nothing of an app runs once its page is closed. An app can create
+a watch or a schedule, but each fire is a turn of the agent, paid from the household's credit, and its
+answer arrives in a new chat rather than from the app. Nothing shows a notification as the app's own or
+opens the app when it is tapped.
+
+## Solution
+
+A built app may notify **the person using it**, whoever built it, on the devices where that person turned
+its notifications on. Consent is that person's, given through the browser's own permission prompt. No
+owner approves it, and the approved reach gains no field.
+
+What is worth a notification differs from app to app (a Home Assistant sensor, a public page), so the app
+decides. Its open page can notify at once. Its **background script**, shipped in its repository, can notify
+while the app is closed. The apps server runs the script on a timer, as each viewer who turned
+notifications on. The script reads what the app may read, fetches the origins the app was granted,
+compares them with what it saved last time, and notifies when that is worth doing. A run uses no model
+unless the script asks the assistant.
+
+Scripts need no browser. Each run is a process with no permissions in a container of its own, the
+**apps runner**, which holds no secret, session or household data at rest. The apps server makes every
+call a script asks for, with the checks it applies to a page.
+
+In a check, nobody is subscribed and nothing is sent. The check runs the script in the real runner and
+reports what it would have sent.
+
+## User Stories
+
+### The person using an app
+
+1. As a household member, I want an app to tell me when a sensor passes a value, so that I need not keep the app open.
+2. As a household member, I want an app to tell me when a public page changes, so that I need not keep visiting it.
+3. As a household member, I want an app's open page to notify me too, so that something finishing on one device reaches my others.
+4. As a household member, I want notifications from an app somebody else built to come to me and not to its author, so that the app works for whoever uses it.
+5. As a household member, I want nobody else to receive my notifications, so that what the app read as me stays mine.
+6. As a household member, I want to turn an app's notifications on with a tap and my browser's own prompt, so that nothing notifies me without my agreement.
+7. As a household member, I want to decide for each app, so that agreeing to one says nothing about another.
+8. As a household member, I want to turn notifications on for each device separately, so that my phone can notify me while my computer stays quiet.
+9. As a household member, I want to turn them off on a device, so that it stops there at once and goes on elsewhere.
+10. As a household member, I want the script to stop running for me once my last device is off, so that nothing reads as me for no reason.
+11. As a household member, I want what the script saved for me deleted at that point, so that nothing of mine is kept unused.
+12. As a household member, I want blocking notifications in the browser to stop them, so that I do not depend on the app's own switch.
+13. As a household member, I want the app to say whether notifications are on, off, blocked or unavailable here, so that I know why none arrives.
+14. As an iPhone user, I want to be told to install the app first where that is needed, so that the switch does not just fail.
+15. As a household member, I want a notification to carry the app's icon and the app's words, so that I know what sent it and why.
+16. As a household member, I want a tap to open the app at the place the notification is about, so that I land on what changed.
+17. As a household member, I want a tap to focus the app if it is already open, so that I do not collect windows.
+18. As a household member, I want a newer notification on the same subject to replace the older, so that a moving value does not fill my screen.
+19. As a household member, I want a limit on how many notifications an app may send me a day, so that a broken app cannot flood me.
+20. As a household member, I want signing out or revoking a device's session to end its notifications, so that a phone I gave away hears nothing.
+21. As a household member, I want the script to continue on my other sessions when one ends, so that losing one device does not stop the rest.
+22. As a household member, I want notifications to survive a restart of the server, so that I need not turn them on again.
+23. As a household member, I want an outage to delay a run rather than turn anything off, so that an outage is never taken for a sign-out.
+24. As a person signing in on a shared browser, I want its notifications for an app to become mine when I turn them on, so that it never shows the last person's.
+25. As a person who loses access to an app, I want its script to stop reading as me and its notifications to end, so that closed means closed.
+
+### The author and the building agent
+
+26. As an author, I want to ask for "tell me when X changes" in plain words, so that the agent chooses what to compare and how often.
+27. As the building agent, I want to name a script and an interval in the app manifest, so that the timer needs nothing else.
+28. As the building agent, I want a bad path or interval refused on every way a manifest is written, so that I fix it in one go.
+29. As the building agent, I want publishing to refuse a script that is missing, empty, a link, not text or too large, so that a broken script is never served.
+30. As the building agent, I want the script to have the page's read calls with the same arguments and results, so that I learn one library.
+31. As the building agent, I want to fetch a granted public origin without CORS, so that an ordinary page can be followed.
+32. As the building agent, I want small JSON state for each viewer, so that a script can tell a change from a first look.
+33. As the building agent, I want to ask the assistant about what changed, so that judging it costs a turn only then.
+34. As the building agent, I want to learn that each ask counts toward the app's daily cap, so that I do not spend it on every run.
+35. As the building agent, I want a refused call to answer the tools' envelope, so that the script can handle it as the page does.
+36. As the building agent, I want to learn that a background script changes nothing, so that I do not build an app around a write.
+37. As the building agent, I want to learn that the permission needs a tap, so that I never ask for it as the page loads.
+38. As the building agent, I want to learn that there is no DOM and that no page's JavaScript runs, so that I choose a source a script can read.
+39. As the building agent, I want to learn that a script is one file with no imports, so that I do not split or bundle it wrongly.
+40. As an author, I want a failed run in the app's errors, so that the agent can see why notifications stopped.
+41. As an author, I want only the served commit's script to run on the timer, so that work in progress never notifies anyone.
+42. As an author, I want a publish or a rollback to change the script that runs next, so that it always matches the app served.
+
+### Checking
+
+43. As the building agent, I want a check to run the script in the runtime that will run it, so that passing means it works.
+44. As the building agent, I want it run from empty state and then from what that run saved, so that I see one that notifies on its first look or with no change.
+45. As the building agent, I want each run's console, error and would-be notifications reported, so that I can fix it without waiting for a timer.
+46. As the building agent, I want the page's switch and notifications mocked and listed, so that I can assert on them.
+47. As an author, I want a check to subscribe no device and send nothing, so that checking notifies nobody.
+48. As the building agent, I want to learn that a check's asks are real and may be made by both runs, so that I know what they cost.
+
+### Security and the deployment
+
+49. As an owner, I want a shared app's script held to the reach I approved, so that running in the background widens nothing.
+50. As an owner, I want a script to talk only to outside origins I approved, so that it can send data nowhere a page could not.
+51. As a member, I want the author never to see my saved state, console output, notifications or error messages, so that running another member's app does not show them my data.
+52. As the operator, I want agent-written code never to run beside secrets or stored data, so that escaping the runtime finds neither.
+53. As the operator, I want one household's script unable to read another's script or state, so that the shared runner is no way between them.
+54. As the operator, I want a script that loops, hangs or uses too much memory stopped without stopping others, so that one app cannot break the rest.
+55. As the operator, I want sends and fetches to reach only public addresses, so that no app reaches the LAN, the host or the deployment.
+56. As the operator, I want the runs at once, their length, output and calls bounded, so that the load is predictable.
+57. As the operator, I want a suspended household, or one with the `apps` feature off, to run and send nothing, so that its standing holds here too.
+58. As the operator, I want the deployment's existing push keys used, so that there is no new secret to manage.
+59. As the operator, I want deleting an app to delete its subscriptions and state, so that nothing outlives it.
+
+## Implementation Decisions
+
+### Recipient and consent
+
+- The recipient is always the viewer whose page or run asked. No call names a recipient, device or list.
+- The browser's permission is the only consent (the user's decision, 2026-11-30). `AppReach`, the owners' spaces
+  page and the household's spaces section do not change. Fetching still needs its origin in `connect`, which
+  an owner approves for an app space.
+- Notifications belong to the published origin. On the preview, turning them on answers that they work once
+  the app is published. A check's session is mocked (below).
+
+### The manifest
+
+- `background` is optional, with `script` and `everyMinutes`. `script` is a repository path judged as
+  `instructions` is, but for a `.js` file. `everyMinutes` is a whole number from 5 to 1,440. An unknown
+  field refuses the manifest.
+- The script is read from the served commit at each run and is never served for it. Publishing checks the
+  file itself. An app without `background` can still notify from its page.
+- An older apps server refuses a manifest naming `background`, so after a rollback of the server an app
+  published with one does not open until the server moves forward again.
+
+### The client library
+
+- The page gains `apps.notifications.enable()`, `.disable()` and `.status()`, and
+  `apps.notify({ title, body, path, tag })`. Refusals are thrown with the tools' envelope and reported as
+  other failed calls are, never with a notification's text.
+- A script has the global `apps` with the page's reads, `apps.notify`, `apps.fetch(url)`, `apps.state.get()`,
+  `apps.state.set(value)` and `apps.ask`. It has no write calls and no `notifications` member.
+- `path` is an absolute path on the app's own origin and never another origin. Title, body, tag and path are
+  bounded so that the encrypted message fits well within the push sender's single 4 KB record.
+- The generated worker shows the notification with the app's icon. A tap focuses an open window and moves it
+  there, or opens one. Nothing reads the address from a push without the same-origin rule being applied again.
+- The new endpoints are POSTs from the origin's own pages only, settled exactly as a read: the viewer before
+  the app, then the one 404. They are never cached, by the worker or anything else.
+
+### One judgment of access and reach
+
+- Deciding who may open an app, which commit is served and how the approval narrows it moves from the page
+  handler into one module. Pages, reads, writes, asks, reports and background runs all use it, so a run
+  cannot drift from a page. That step changes no behaviour.
+- A run forwards its reads to the agent's app call route, as a page's are, with the served manifest's narrowed
+  `reads` and the viewer's `apps` assertion. The agent's route and its rules do not change.
+
+### Who a run acts for
+
+- A subscription keeps the viewer, the push service's endpoint and keys, and the accounts session it was made
+  on. **The stored record alone opens nothing.** This keeps the rule that made app sessions live only in memory.
+- Each run and each send renews a subscribing session through the apps server's existing renewal. Its verified
+  answer must name the same person and the same session, and its fresh assertion is the run's proof.
+- A run needs one living session of the viewer's. A device is sent to only while its own session lives.
+- Nobody, another person or another session removes that device. A suspended household or an outage skips and
+  keeps it. A device the push service says is gone is removed.
+- Access is then judged afresh. A confirmed closed app removes the viewer's subscriptions. Anything unreadable
+  skips the run, **including for the author**, whose page would open. A refused spaces read also skips it.
+- The household's `apps` feature must be on for a run or a send. Today, turning it off refuses asks and leaves
+  open pages working, and the apps server has no view that says so. The accounts service gains a narrow view of
+  that one switch, which the apps server alone reads on the viewer's assertion. It is kept and refreshed as the
+  spaces view is. Off or unreadable skips the run or send and removes nothing. Pages do not change.
+- Access and session are checked again before a send, since a run may outlast a sign-out or an unsharing.
+
+### The apps runner
+
+- One new container with a launcher, which starts one Deno process a run. The launcher is itself a small Deno
+  program, so the image holds one runtime and the repository gains no crate. The image is built from a directory
+  of its own beside the checks' browser's, with no .NET in it. Deno is pinned by exact version and digest (2.9.8
+  was probed). The launcher is granted only what starting scripts and listening need. A script runs with no permissions, prompts, remote or npm modules, configuration file or
+  inherited environment.
+- **A script is never a file, and no run's data is written to disk.** A fixed bootstrap in the image gets the
+  script over standard input and evaluates it as the body of an async function. Deno loads a module's static
+  imports, and dynamic imports written as literals, **without asking its read permission**. A script run as a
+  file with no permissions read another script, another JSON file and the password file (prototype,
+  2026-11-30). Through the bootstrap, static imports were a syntax error, while a dynamic import and a worker
+  of a file were refused. This rule must not be relaxed to support modules.
+- The script reaches the launcher only over standard input and output, as JSON lines. The apps server dials
+  the launcher with one connection a run, so the connection says which run it is, never a field the script
+  wrote. Assertions, cookies, session ids, push endpoints and addresses never enter the runner.
+- Whatever comes from the runner is untrusted. Messages are strict and bounded, only known operations are
+  accepted, and calls, output and console lines are counted and capped. The script shares its process with the
+  bootstrap, so no check in the bootstrap counts as security.
+- A run has a wall-clock deadline of 30 seconds, ending in a kill. A worker left open keeps the process alive,
+  so a script finishing its work does not prove the process ended. The server's disconnection kills it too.
+- An ask made inside a run counts against that deadline and is cancelled at its end.
+- **Memory:** the JavaScript heap has a 64 MB limit, which does not cover typed arrays or WASM memory. Both
+  passed 384 MB in the prototype, where it stopped. The container's memory limit is therefore the bound. Each
+  script process is made likelier than the launcher to be chosen when memory runs out, and few run at once.
+- **The first ticket is a gate.** It must show, repeatedly and at the configured concurrency, that scripts
+  exhausting memory through typed arrays, WASM memory and workers leave the launcher and the other scripts
+  running. If it cannot, everything that needs the runner stops and the user chooses the runtime or isolation
+  again. The shared access module, the dialler, page notifications and their part of a check do not need it and
+  may go on (the user's decision, 2026-11-30).
+- The container is hardened as the checks' browser is: no secret, setting, volume, published port or
+  capability, a read-only filesystem and no privilege gain. It also has memory and process limits. Its
+  network is internal, shared with the apps server alone, and is not the browser's.
+
+### The timer
+
+- Each viewer of each app with a subscribed device and a served script has a next run, offset so that runs are
+  spread out. Runs of one viewer and app never overlap. Ticks missed while the server was down or busy are not
+  made up.
+- Runs at once are bounded for the deployment and for each household, and a household's waiting runs do not
+  hold up another's. Time comes from the server's injected clock.
+- A failed run keeps the state as it was and waits for its next tick. State is saved only when a run ends
+  normally, so a killed script leaves no half-made comparison.
+- A notification counts toward its limit once the server accepts it. If no device took it, the script's call
+  fails, so the script can leave its state unchanged and try again at its next run.
+- The agent's viewer registry is let go after 2 idle minutes, so runs at least 5 minutes apart rebuild it each
+  time. The timer's ticket measures that cost, and the 5-minute minimum is raised if it is too high.
+
+### Fetching
+
+- `apps.fetch` is a GET over https to an origin in the served manifest's `connect`, narrowed by the approval.
+  It sends no cookie, credential or header the script chose, and answers the status, content type, text and
+  final address. Time and size are bounded, and only text and JSON are returned. No page's JavaScript runs.
+- **One public-only dialler**, in the apps server beside that rule, makes fetches and push sends (under the
+  shared push sender), using the check browser's egress rule. A name is
+  resolved once, every address must be public, and one of those addresses is dialled, never the name again.
+  TLS still verifies the name. Automatic redirects and environment proxies are off.
+- Each redirect of a fetch is judged again against `connect` and the address rule, up to a small limit.
+- **A push endpoint is a string the page chose**, so it is judged the same way: https, public, no redirects.
+  Otherwise an app could make the apps server post into the deployment's network.
+
+### Asks and writes
+
+- **A background script writes nothing.** The bridge has no write operation, whatever `writes` the manifest has.
+- A background ask is an ordinary app ask: the app's instructions, approved servers, model and daily cap, with
+  no chat and no memory. Its turn is marked as a background one. The agent believes the mark as it believes the
+  rest of an app turn, and a background turn's **file writes and action runs are refused**, so an ask is not a
+  way around the rule above. An ordinary ask may also run sandbox commands, which could write through the
+  bridge, so a background turn's `exec` is refused whole. A refusal at the mount proxy stands behind this.
+- Other MCP tools among the app's approved `asks` still run when they need no approval, because nothing says
+  which of them write. This is the known gap in "writes nothing", and the skill says so.
+- The default cap is 200 asks a day for the whole app, while one viewer's script asking every 5 minutes would
+  make 288. The skill says to ask only after a change. The cap itself does not change.
+
+### Limits
+
+- Page notifications are limited for each app session a minute. Page and background notifications together
+  are limited for each app and viewer a day. That count is stored, so a restart does not reset it.
+- Devices for each app and viewer, the size of a script, its 64 KB state, calls, fetched bytes, output,
+  deadline and concurrency are bounded too. All are tunables in the apps server's own settings, not compose.
+- A refusal names its limit. The skill's numbers are held to the shipped settings, as its others are.
+
+### Storage and privacy
+
+- Subscriptions, state, next runs and daily counts are kept beside the app's repository. They are never in the
+  working tree, committed, served, listed on the mount or counted toward the quota, and they go with the app.
+  Writes are atomic and made one at a time for each app, and none can bring back an app being deleted.
+- An endpoint on an app's origin has one owner, the person who last turned notifications on there. Taking it
+  over removes it from its earlier owner. Nobody can list or remove another person's.
+- Turning off the last device, or losing it any other way, deletes that viewer's state and next run. The daily
+  count stays until it expires, so turning notifications off and on does not reset it.
+- Notification text, state, fetched content and endpoints never reach logs, metrics or the errors file.
+- A failed run is an errors entry of a new kind, `background`. The author's own keeps its message and stack.
+  Another member's is reduced to what a member's page error already shows, with no console output or text.
+  Repeats of one failure are limited, so a short interval does not push other entries out.
+
+### Checks
+
+- Turning notifications on asks the server first, and the library acts on its answer before it asks for
+  permission or touches the browser's push API. A check is answered as mocked at that point, so it never
+  depends on how its browser treats a prompt or a push service it cannot reach.
+- A check's session is known by its own call token. Turning notifications on or off and `apps.notify` from
+  its page are judged, then answered as mocked. Nothing is stored or sent, and no browser subscription is
+  made, so a check does not depend on a push service. The server records these, not the page.
+- A check of an app with a script runs the working tree's script twice in the real runner, as the check's
+  person on its call token: first from empty state, then from the state the first run saved. That state is
+  then discarded. It happens once a check, not once a viewport, within the check's deadline and limits.
+- The report gains the page's mocked notifications and, for each run, how it ended, its console, its error and
+  its mocked notifications. The summary lists failures and mocked notifications. A script that fails or is
+  stopped makes the check exit 1, as a failed assertion does. A refused call that it handles does not.
+- A check's background asks are real, count toward the cap, and have their file writes and action runs refused
+  as on the timer. They are not mocked, so the check shows what a real run would get.
+
+### Deployment, teaching and vocabulary
+
+- The apps server gets the deployment's existing push keys, as WebChat and Sugary have them. Without them,
+  status answers unavailable, nobody is asked for permission and no script runs on the timer. The runner's
+  address is a compose entry. Without it, page notifications still work and scripts do not run.
+- The apps skill teaches all of this. It has 1 token left of its 3,120, so its budget is raised to what is
+  measured, with the reason beside it as before. No ADR is written unless the user asks for one.
+- The glossary gains **Background script** and **Apps runner**. Its "Built app" entry still says that an app
+  changes nothing, which app writes made untrue, so that is corrected too.
+- The apps rules gain the contracts above, above all that a script is never a file, what a run acts on, and
+  the one public-only dialler.
+
+## Testing Decisions
+
+A good test drives a service through the surface its callers use and asserts what they see: answers and
+envelopes, what reached the push sender, what the mount and the check report show, and which processes are
+still running. It inspects no internal type and waits for a condition, never a fixed time. Every test talks to
+`FakeOpenRouter`, and none spends money. The user agreed these seams on 2026-11-30, including that the apps
+server's tests use **the real runner container**, never a fake runner. Those tests need Docker, as other
+integration tests do. One runner container is shared where tests allow it, and its effect on the suite's
+roughly 90 seconds is measured.
+
+1. **The apps server over HTTP and MCP, in process: the main seam.** It has a fake clock, stand-ins for the
+   accounts service and the household's spaces, a recording push sender and the real runner. A test turns
+   notifications on, moves the clock past the interval and looks at what was sent. It covers:
+   - the manifest and publish refusals, and that a publish or rollback changes the script that runs;
+   - only the viewer being notified, each device's own switch, an endpoint changing owner, the limits, and a
+     restart on the same volume;
+   - ended, mismatched and unreachable sessions, suspension, the feature being off, unsharing, a narrowed
+     approval, and unreadable or refused spaces, for a member and for the author;
+   - reads, state kept only after a normal end, no overlapping runs and no made-up ticks;
+   - fetches outside `connect`, redirects off it, and fetch or push addresses that are private or that resolve
+     to both public and private ones. The network is a stand-in, as in the egress tests;
+   - an author's and a member's failed runs, with no text in the errors, logs or metrics;
+   - a check in real Chromium and the real runner that subscribes nobody, sends nothing and reports both runs.
+
+   Prior art: the apps reads, writes, spaces, publishing, runtime error and check tests, the egress tests, and
+   Sugary's push and reminder tests.
+2. **The runner's connection, against its real image: the one new seam.** It covers:
+   - network, file, environment, subprocess, FFI, signal and worker access, each refused;
+   - **static, JSON, text, literal dynamic and worker imports of a file that exists**, none of which may be
+     read. An absent file would pass for the wrong reason. The same imports are tried from inside a `data:`
+     module and a `data:` worker. All scripts share a user id, so they are also aimed at a running sibling's
+     standard input and environment under `/proc`, and at the launcher's;
+   - an endless loop, a worker left open, a disconnection, and too much output or malformed messages;
+   - the memory gate: ordinary scripts beside each kind of memory use, at full concurrency and repeated. Each
+     ordinary script must finish with the right answer, and the launcher must then run another.
+
+   Each test asserts why a process ended and that the misuse really happened, so neither a script that failed
+   to start nor a watcher that measured nothing can pass.
+3. **The agent's app turn.** A background ask's file writes and action runs are refused and change nothing.
+   An ordinary ask still writes as before. The mark is believed only where an app turn is. Prior art: the app
+   turn and approval client tests.
+4. **Real Chromium on an app's origin.** Permission is asked for only from a tap. A push delivered through
+   DevTools is shown with the app's icon, its tag replaces an older one, and its address stays on the origin.
+   Full Chromium is needed because the headless shell denies notifications. Prior art: the apps serving
+   browser tests and the WebChat push test. A browser test cannot tap a notification, so the tap is tested
+   through the worker's handler and by hand on a phone.
+5. **The deployment conformance tests** hold the runner's hardening, limits, pin and network, the push keys
+   given to the apps server, and that nothing else joins the runner's network.
+
+The skill tests hold every new name, code and number to the code. The public-address rule, the manifest and
+the error reduction keep their existing unit tests and gain cases.
+
+## Out of Scope
+
+- Notifying anyone but the viewer, including the app's author or everyone in an app space.
+- An owner's approval or switch for notifications, or a list of who has them on.
+- Background writes, and telling which other MCP tools write.
+- Instant events. A sensor alert can be up to one interval late, and watches and schedules do not deliver to
+  an app. A page can still create either, and it answers in a chat as today.
+- Notifications the page sets for a later time.
+- Following pages that need JavaScript, a login or a request other than a GET, and reading a page as a DOM.
+- Imports, npm packages or several files in a script.
+- Running the preview's script on a timer.
+- Running scripts in a household's sandbox.
+- Sounds, buttons, pictures or replies in a notification, and delivery by Telegram or voice.
+- WebChat's and Sugary's push subscriptions. They also send to an endpoint the browser supplied without
+  judging its address. Their pages are ours, but a signed-in person can post any address. That gap exists
+  today, and the dialler here could later close it.
+
+## Further Notes
+
+- **`ready-for-agent` means fully specified, not approved to build.** The user has not given a go-ahead. They
+  set aside the question asking for one, to clarify something they have not yet named.
+- **The user decided**: the person using the app is the one notified; the viewer's browser permission is the
+  only consent; each app decides its own triggers, through a background script; and the test seams. They
+  doubted that a browser was needed, and it is not.
+- **Not confirmed one by one by the user**, who approved the tickets built on them: Deno and a new container; the 5-minute minimum; no background writes; no
+  notifications on the preview; every limit, including one on notifications a day; and the new view of the
+  `apps` feature.
+- **Consent covers later scripts too.** It was first decided before background scripts were, so the user was asked
+  again and kept it (2026-11-30). Turning on an app's notifications also allows the scripts it publishes later,
+  with no new approval by the viewer or an owner, as new page code needs none. They stay within the approved
+  reach.
+- **Nothing is implemented.** The work is 15 tickets, approved by the user as listed (2026-11-30). Each says what
+  blocks it. The skill tests fail on a library export, manifest field or errors kind that the skill does not
+  teach, so each ticket teaches the names it adds, and the last agent ticket makes that teaching whole. Only the
+  memory gate stops work for a decision, and only the tickets that need the runner.
+- Prototype figures (2026-11-30, this machine, a container with no network or capabilities and a read-only
+  filesystem): an empty script took 10 to 16 ms from start to exit over 6 runs, and a near-empty one used
+  28 MB of memory. The Deno image is 161 MB, against 1.44 GB for the checks' browser. These were
+  measured by running scripts as files, so they are measured again through the bootstrap.
+- **What the prototype did not prove.** In both runs of a fast typed-array hog in a 512 MB container, the
+  kernel killed the hog, and the ordinary script and the launcher survived. Two runs of one kind of hog are
+  not enough. A watcher in the launcher, reading each process's memory, was **not** tested: its reads failed
+  and the prototype hid the errors. A 256 MB data-segment limit does not work, because Deno cannot start.
+- Deno's permissions are enforced inside its own process. The container is the wall, and what makes an escape
+  worth little is that the runner holds no secrets and no data at rest. It still handles several households'
+  running scripts at once, so someone who escaped could reach those. Separate containers for each household
+  would close that, at a cost this spec does not take on.
+- The browser was considered first because checks already have one. A script needs no page, and a Chromium
+  for each run would cost far more. What is given up is the DOM and pages that need JavaScript.
+- The user's two examples were a Home Assistant sensor and a change on a public page. The phone pass at the
+  end uses both, with an app somebody other than the person notified built.
