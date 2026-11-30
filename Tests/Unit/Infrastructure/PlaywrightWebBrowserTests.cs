@@ -267,6 +267,44 @@ public class PlaywrightWebBrowserTests : IAsyncLifetime
         connections.Count.ShouldBe(2);
     }
 
+    // A Playwright driver that cannot start sometimes leaves its start unanswered for ever. That
+    // attempt holds the lock every browse connects behind, so unbounded it stopped every browse until
+    // the container restarted.
+    [Fact]
+    public async Task EnsureInitializedAsync_AfterAnAttemptThatNeverAnswers_FailsItAndConnectsOnTheNext()
+    {
+        var never = new TaskCompletionSource<IBrowser>();
+        var working = ConnectedBrowser();
+        var attempts = new Queue<Task<IBrowser>>([never.Task, Task.FromResult(working.Object)]);
+        await using var browser = new PlaywrightWebBrowser(
+            browserFactory: attempts.Dequeue, connectDeadline: TimeSpan.FromMilliseconds(50));
+
+        var refused = await Should.ThrowAsync<InvalidOperationException>(
+            () => browser.EnsureInitializedAsync().WaitAsync(TimeSpan.FromSeconds(30)));
+        refused.Message.ShouldContain("Camoufox");
+
+        await browser.EnsureInitializedAsync().WaitAsync(TimeSpan.FromSeconds(30));
+        attempts.ShouldBeEmpty();
+
+        // The abandoned attempt answering after all leaves no second browser connected.
+        var late = ConnectedBrowser();
+        var closed = new TaskCompletionSource();
+        late.Setup(b => b.CloseAsync(It.IsAny<BrowserCloseOptions?>()))
+            .Callback(() => closed.TrySetResult()).Returns(Task.CompletedTask);
+        never.SetResult(late.Object);
+        await closed.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        working.Verify(b => b.CloseAsync(It.IsAny<BrowserCloseOptions?>()), Times.Never);
+    }
+
+    private static Mock<IBrowser> ConnectedBrowser()
+    {
+        var browser = new Mock<IBrowser>();
+        browser.SetupGet(b => b.IsConnected).Returns(true);
+        browser.Setup(b => b.NewContextAsync(It.IsAny<BrowserNewContextOptions?>()))
+            .ReturnsAsync(new Mock<IBrowserContext>().Object);
+        return browser;
+    }
+
     // A reconnect replaces every context the dead connection made, a person's included: the next
     // browse as that person gets a context on the new connection, and the old ones are closed.
     [Fact]

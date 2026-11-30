@@ -1068,6 +1068,21 @@ public class DeploymentConformanceTests
         pins.ShouldAllBe(pin => pin == client);
     }
 
+    // The .NET client starts the Node its package ships, which needs libraries the runtime image may not
+    // have: 1.65's needs libatomic, and without it every browse hung in production while the suite, whose
+    // driver runs on the machine testing it, was green. So each image that starts the driver runs it as
+    // it is built, in its final stage, and a bump that needs another library fails the build.
+    [Theory]
+    [InlineData("McpServerWebSearch")]
+    [InlineData("McpServerApps")]
+    public void AnImageThatStartsThePlaywrightDriver_RunsItWhenItIsBuilt(string project)
+    {
+        var dockerfile = File.ReadAllText(Path.Combine(TestHelpers.FindSolutionRoot(), project, "Dockerfile"));
+        var final = dockerfile[dockerfile.LastIndexOf("\nFROM ", StringComparison.Ordinal)..];
+
+        final.ShouldMatch(@"(?m)^(RUN| &&) \.playwright/node/\*/node \.playwright/package/cli\.js --version$");
+    }
+
     private static string BrowserDockerfile() =>
         File.ReadAllText(Path.Combine(DeploymentFiles.Directory, "apps-browser", "Dockerfile"));
 
