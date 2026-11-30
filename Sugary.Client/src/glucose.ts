@@ -34,6 +34,11 @@ export const DEFAULT_VIEW: GlucoseView = "smoothed";
 const DEFAULT_PERIOD = 1;
 const VIEWS: readonly GlucoseView[] = ["smoothed", "raw"];
 
+// What the chart draws: her glucose alone, or with the meals, insulin and exercise she logged over it.
+export const SHOWS = ["glucose", "log"] as const;
+export type Shows = (typeof SHOWS)[number];
+const DEFAULT_SHOWS: Shows = "glucose";
+
 // LibreLinkUp's regions, for an account the global address does not place by itself.
 export const REGIONS = ["ae", "ap", "au", "ca", "de", "eu", "eu2", "fr", "jp", "la", "ru", "us"] as const;
 export type Period = (typeof PERIODS)[number];
@@ -44,20 +49,23 @@ export const periodLabel = (days: Period, t: Translate) =>
 export interface GlucoseLook {
   period: Period;
   view: GlucoseView;
+  shows: Shows;
 }
 
-// The period and the switch as she left them, kept on the device: through a reload and through
+// The period, the switch and what the chart draws, as she left them, kept on the device: through a reload and through
 // closing the app.
 const LOOK = "sugary.glucose.look";
 
 export const rememberLook = (look: GlucoseLook) => store(LOOK, look);
 
-// Each read on its own, and only if still offered: the server refuses any other period or view.
+// Each read on its own, and only if still offered: the server refuses any other period or view, and
+// the chart draws nothing else.
 export function rememberedLook(): GlucoseLook {
   const kept = load<Partial<GlucoseLook>>(LOOK, {});
   return {
     period: PERIODS.find((days) => days === kept.period) ?? DEFAULT_PERIOD,
     view: VIEWS.find((view) => view === kept.view) ?? DEFAULT_VIEW,
+    shows: SHOWS.find((shows) => shows === kept.shows) ?? DEFAULT_SHOWS,
   };
 }
 

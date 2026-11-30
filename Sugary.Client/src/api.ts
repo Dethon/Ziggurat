@@ -140,8 +140,24 @@ export function estimateForm(input: EstimateInput): FormData {
   return form;
 }
 
-// The most the server answers in one page of doses or sessions.
+// The most the server answers in one page of meals, doses or sessions.
 const RECORD_PAGE = 200;
+
+// A page of a list, newest first, bounded to what happened since `from` where one is given.
+const pageOf = <T>(path: string, from: string | null, skip: number, take: number) =>
+  request<T[]>(`${path}?skip=${skip}&take=${take}${from ? `&from=${encodeURIComponent(from)}` : ""}`);
+
+// All of a list since `from` (the whole of it, with none), newest first, a page at a time.
+async function everyPage<T>(page: (skip: number) => Promise<T[]>): Promise<T[]> {
+  const all: T[] = [];
+  for (;;) {
+    const next = await page(all.length);
+    all.push(...next);
+    if (next.length < RECORD_PAGE) {
+      return all;
+    }
+  }
+}
 
 export const api = {
   session: () => request<SessionState>("/session"),
@@ -158,7 +174,8 @@ export const api = {
 
   product: (barcode: string) => request<PackagedFood>(`/products/${encodeURIComponent(barcode)}`),
 
-  meals: (skip = 0, take = 50) => request<Meal[]>(`/meals?skip=${skip}&take=${take}`),
+  meals: (skip = 0, take = 50) => pageOf<Meal>("/meals", null, skip, take),
+  allMeals: (from: string | null) => everyPage((skip) => pageOf<Meal>("/meals", from, skip, RECORD_PAGE)),
   createMeal: (meal: SaveMeal) => request<Meal>("/meals", json("POST", meal)),
   // `loaded` is what the sheet opened with: the server keeps whatever another phone changed since.
   updateMeal: (id: string, meal: SaveMeal, loaded: SaveMeal) =>
@@ -174,37 +191,14 @@ export const api = {
     return response.blob();
   },
 
-  doses: (from: string | null, skip = 0, take = RECORD_PAGE) =>
-    request<Dose[]>(`/doses?skip=${skip}&take=${take}${from ? `&from=${encodeURIComponent(from)}` : ""}`),
-  // Every dose since from (all of them, with none), newest first, a page at a time.
-  async allDoses(from: string | null): Promise<Dose[]> {
-    const doses: Dose[] = [];
-    for (;;) {
-      const page = await api.doses(from, doses.length);
-      doses.push(...page);
-      if (page.length < RECORD_PAGE) {
-        return doses;
-      }
-    }
-  },
+  allDoses: (from: string | null) => everyPage((skip) => pageOf<Dose>("/doses", from, skip, RECORD_PAGE)),
   createDose: (dose: SaveDose) => request<Dose>("/doses", json("POST", dose)),
   updateDose: (id: string, dose: SaveDose, loaded: SaveDose) =>
     request<Dose>(`/doses/${id}`, json("PUT", { ...dose, loaded })),
   deleteDose: (id: string) => request<void>(`/doses/${id}`, { method: "DELETE" }),
 
-  exercise: (from: string | null, skip = 0, take = RECORD_PAGE) =>
-    request<Exercise[]>(`/exercise?skip=${skip}&take=${take}${from ? `&from=${encodeURIComponent(from)}` : ""}`),
-  // Every session started since from (all of them, with none), newest first, a page at a time.
-  async allExercise(from: string | null): Promise<Exercise[]> {
-    const sessions: Exercise[] = [];
-    for (;;) {
-      const page = await api.exercise(from, sessions.length);
-      sessions.push(...page);
-      if (page.length < RECORD_PAGE) {
-        return sessions;
-      }
-    }
-  },
+  // By when each session started.
+  allExercise: (from: string | null) => everyPage((skip) => pageOf<Exercise>("/exercise", from, skip, RECORD_PAGE)),
   createExercise: (session: SaveExercise) => request<Exercise>("/exercise", json("POST", session)),
   updateExercise: (id: string, session: SaveExercise, loaded: SaveExercise) =>
     request<Exercise>(`/exercise/${id}`, json("PUT", { ...session, loaded })),
