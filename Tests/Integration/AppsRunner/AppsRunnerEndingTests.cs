@@ -1,0 +1,132 @@
+using System.Diagnostics;
+using System.Text.Json.Nodes;
+using Shouldly;
+
+namespace Tests.Integration.AppsRunner;
+
+// How a run that does not end by itself is ended, and that its process goes with it: the runner takes one
+// script at a time, so one left behind would be in the next one's way.
+[Collection(AppsRunnerCollection.Name)]
+public class AppsRunnerEndingTests(AppsRunnerContainer runner)
+{
+    private static readonly TimeSpan _deadline = TimeSpan.FromSeconds(1);
+
+    [Theory]
+    [InlineData("console.log('began'); for (;;) {}")]
+    [InlineData("console.log('began'); await new Promise(() => setInterval(() => {}, 1000));")]
+    [InlineData("console.log('began'); await call('neverAnswered', {});")]
+    [InlineData("console.log('began'); new Worker('data:application/javascript,setInterval(() => {}, 1000)', { type: 'module' });")]
+    [InlineData("console.log('began'); new Worker('data:application/javascript,for (;;) {}', { type: 'module' });")]
+    [InlineData("console.log('began'); setInterval(() => {}, 1000);")]
+    public async Task AScriptStillGoingAtItsDeadline_IsEnded_AndNothingOfItIsLeft(string script)
+    {
+        await using var run = await ScriptRun.StartAsync(runner.Address, script, _deadline);
+        var clock = Stopwatch.StartNew();
+
+        JsonObject? end = null;
+        while (end is null && await run.NextAsync() is { } message)
+        {
+            end = message["type"]!.GetValue<string>() == "end" ? message : null;
+        }
+
+        end.ShouldNotBeNull()["outcome"]!.GetValue<string>().ShouldBe("deadline");
+        clock.Elapsed.ShouldBeGreaterThan(_deadline * 0.9);
+        run.Logs.ShouldBe(["began"]);
+        (await runner.ScriptsAsync()).ShouldBe(0);
+        (await ScriptRun.ToItsEndAsync(runner.Address, "console.log('next');")).Run.Logs.ShouldBe(["next"]);
+    }
+
+    // Whoever asked for the run is gone, so nobody will answer it: a server that stopped, or gave up.
+    [Fact]
+    public async Task ALostConnection_EndsItsScript_AndFreesTheRunner()
+    {
+        var run = await ScriptRun.StartAsync(runner.Address, "await call('begun', {}); for (;;) {}");
+        (await run.NextAsync())!["name"]!.GetValue<string>().ShouldBe("begun");
+        await run.SendAsync(new JsonObject { ["type"] = "answer", ["id"] = 1, ["value"] = true });
+        (await runner.ScriptsAsync()).ShouldBe(1);
+
+        run.Drop();
+
+        await Eventually.Until(async () => await runner.ScriptsAsync() == 0, "the script of a lost connection to be ended");
+        (await ScriptRun.ToItsEndAsync(runner.Address, "console.log('next');")).Run.Logs.ShouldBe(["next"]);
+        await run.DisposeAsync();
+    }
+
+    // The script shares its process with what speaks for it, so whatever is written there is a stranger's:
+    // anything that is none of the few messages, or past their bounds, ends that run and no other.
+    [Theory]
+    [InlineData("not json")]
+    [InlineData("[]")]
+    [InlineData("null")]
+    [InlineData("{\"type\":\"end\",\"outcome\":\"done\"}")]
+    [InlineData("{\"type\":\"ready\"}")]
+    [InlineData("{\"type\":\"call\",\"id\":\"1\",\"name\":\"read\",\"args\":{}}")]
+    [InlineData("{\"type\":\"call\",\"id\":1.5,\"name\":\"read\",\"args\":{}}")]
+    [InlineData("{\"type\":\"call\",\"id\":1,\"name\":{},\"args\":{}}")]
+    [InlineData("{\"type\":\"call\",\"id\":1,\"name\":\"read\",\"args\":{},\"person\":\"somebody-else\"}")]
+    [InlineData("{\"type\":\"log\",\"level\":\"shout\",\"text\":\"x\"}")]
+    [InlineData("{\"type\":\"log\",\"level\":\"log\",\"text\":{}}")]
+    [InlineData("{\"type\":\"threw\",\"error\":{\"name\":1,\"message\":\"x\"}}")]
+    [InlineData("{\"type\":\"done\",\"outcome\":\"memory\"}")]
+    public async Task ALineThatIsNoneOfTheMessages_EndsTheRun_AndNothingOfItIsPassedOn(string line)
+    {
+        var (end, run) = await ScriptRun.ToItsEndAsync(runner.Address,
+            $"Deno.stdout.writeSync(new TextEncoder().encode({JsonValue.Create(line + "\n").ToJsonString()})); await new Promise(() => setInterval(() => {{}}, 1000));");
+
+        end["outcome"]!.GetValue<string>().ShouldBe("protocol");
+        run.Said.ShouldHaveSingleItem();
+        (await runner.ScriptsAsync()).ShouldBe(0);
+    }
+
+    [Theory]
+    [InlineData("a line longer than any message", "await call('read', { text: 'x'.repeat(2 * 1024 * 1024) });")]
+    [InlineData("a line that never ends", "const chunk = new TextEncoder().encode('x'.repeat(65536)); for (;;) Deno.stdout.writeSync(chunk);")]
+    [InlineData("more lines than a run may say", "for (let i = 0; ; i++) console.log(i);")]
+    [InlineData("more bytes than a run may say", "const text = 'x'.repeat(200000); for (;;) console.log(text);")]
+    [InlineData("calls without end", "for (;;) call('read', {}).catch(() => {});")]
+    public async Task MoreThanARunMaySay_EndsIt(string what, string script)
+    {
+        var (end, _) = await ScriptRun.ToItsEndAsync(runner.Address, script);
+
+        end["outcome"]!.GetValue<string>().ShouldBe("output", what);
+        (await runner.ScriptsAsync()).ShouldBe(0);
+        (await ScriptRun.ToItsEndAsync(runner.Address, "console.log('next');")).Run.Logs.ShouldBe(["next"]);
+    }
+
+    // Answers nobody reads are not kept without end either: the launcher's memory is every run's.
+    [Fact]
+    public async Task AnswersAScriptNeverReads_EndTheRun_PastTheirBound()
+    {
+        var launcher = await runner.LauncherAsync();
+        var (end, run) = await ScriptRun.ToItsEndAsync(runner.Address,
+            "for (let i = 0; i < 60; i++) call('read', {}); for (;;) {}",
+            answer: (_, _) => JsonValue.Create(new string('x', 900_000)));
+
+        end["outcome"]!.GetValue<string>().ShouldBe("output", $"{run.Unanswered} unanswered");
+        (await runner.LauncherAsync()).ShouldBe(launcher, "what it would not keep did not end the launcher either");
+        (await ScriptRun.ToItsEndAsync(runner.Address, "console.log('next');")).Run.Logs.ShouldBe(["next"]);
+    }
+
+    [Fact]
+    public async Task AScriptThatThrows_SaysWhat_AndAnAnswersErrorIsThrownToIt()
+    {
+        var (end, run) = await ScriptRun.ToItsEndAsync(runner.Address, "console.warn('before', { a: 1 }); throw new RangeError('too far');");
+
+        end["outcome"]!.GetValue<string>().ShouldBe("threw");
+        end["error"]!["name"]!.GetValue<string>().ShouldBe("RangeError");
+        end["error"]!["message"]!.GetValue<string>().ShouldBe("too far");
+        run.Said[0]["level"]!.GetValue<string>().ShouldBe("warn");
+        run.Logs.ShouldBe(["before { a: 1 }"]);
+
+        await using var refused = await ScriptRun.StartAsync(runner.Address,
+            "try { await call('read', {}); } catch (error) { console.log(error.errorCode, error.message); }");
+        await refused.NextAsync();
+        await refused.SendAsync(new JsonObject
+        {
+            ["type"] = "answer", ["id"] = 1,
+            ["error"] = new JsonObject { ["errorCode"] = "permission_denied", ["message"] = "not granted" }
+        });
+        (await refused.EndAsync())["outcome"]!.GetValue<string>().ShouldBe("done");
+        refused.Logs.ShouldBe(["permission_denied not granted"]);
+    }
+}

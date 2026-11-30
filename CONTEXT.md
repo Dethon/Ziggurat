@@ -708,6 +708,11 @@ it, reported back into the app as screenshots, what the page logged and refused,
 assertions.
 _Avoid_: test run, smoke test, lint
 
+**Apps runner**:
+Where a built app's background script runs: a container of its own holding nothing, which runs one
+script at a time with no permissions and makes none of the calls it asks for itself.
+_Avoid_: sandbox (the household's, where the model's commands run), worker, executor
+
 **App space**:
 A household space whose page is a built app an owner shared, found by every member in the space
 switcher. It holds no conversations, and its app cannot be deleted while it is one.

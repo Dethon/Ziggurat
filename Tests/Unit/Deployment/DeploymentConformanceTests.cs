@@ -273,7 +273,7 @@ public class DeploymentConformanceTests
             .Where(s => s.Image == "mcp-sandbox:latest" || s.Dockerfile == "McpServerSandbox/Dockerfile")
             .Select(s => s.Name)
             .ShouldBeEmpty();
-        compose.Networks.Keys.ShouldBe(["jackbot", "apps-browser"]);
+        compose.Networks.Keys.ShouldBe(["jackbot", "apps-browser", "apps-runner"]);
         compose.Service("agent").Networks.ShouldBe(["jackbot"]);
         DeploymentFiles.Placeholders().Keys.ShouldNotContain("MCP_SECRET_SANDBOX");
     }
@@ -965,6 +965,63 @@ public class DeploymentConformanceTests
 
         within.ShouldBeGreaterThan(deadline);
         within.ShouldBeGreaterThanOrEqualTo(longest);
+    }
+
+    // A background script is the agent's code too, so it runs where nothing is to be had: as the checks'
+    // browser does, with no scratch space even, since no run's data is ever written. Its network is neither
+    // the deployment's nor the browser's. What bounds a script is the container's memory, with no swap and
+    // more than the heap limit, and its launcher is exempt from the kernel's choice of what to end there
+    // (AppsRunnerMemoryTests run it under exactly these).
+    [Fact]
+    public void TheAppsRunner_HoldsNothing_IsBounded_AndSharesANetworkWithTheAppsServerAlone()
+    {
+        var compose = DeploymentFiles.Compose();
+        var runner = compose.Service("apps-runner");
+
+        runner.Environment.ShouldBeEmpty();
+        runner.EnvFiles.ShouldBeEmpty();
+        runner.Volumes.ShouldBeEmpty();
+        runner.Tmpfs.ShouldBeEmpty();
+        runner.Ports.ShouldBeEmpty();
+        runner.Devices.ShouldBeEmpty();
+        runner.CapAdd.ShouldBeEmpty();
+        runner.CapDrop.ShouldBe(["ALL"]);
+        runner.Privileged.ShouldBeFalse();
+        runner.ReadOnly.ShouldBeTrue();
+        runner.Init.ShouldBeTrue();
+        runner.SecurityOpt.ShouldBe(["no-new-privileges:true"]);
+        runner.NetworkMode.ShouldBeNull();
+        runner.Networks.ShouldBe(["apps-runner"]);
+        compose.InternalNetworks.ShouldContain("apps-runner");
+        compose.Services.Values.Where(s => s.Networks.Contains("apps-runner")).Select(s => s.Name)
+            .ShouldBe(["mcp-apps", "apps-runner"], ignoreOrder: true);
+
+        runner.MemoryLimit.ShouldBe(256L << 20);
+        runner.MemoryAndSwapLimit.ShouldBe(runner.MemoryLimit, "no swap");
+        runner.PidsLimit.ShouldBe(4096);
+        runner.OomScoreAdjustment.ShouldBe(-1000);
+    }
+
+    // What a process with no permissions can reach is that Deno's own doing, so it is one exact Deno, and
+    // neither the launcher nor a script is started able to fetch anything or with more than it needs.
+    [Fact]
+    public void TheAppsRunner_IsOneExactDeno_AndAScriptIsStartedWithNoPermission()
+    {
+        var directory = Path.Combine(DeploymentFiles.Directory, "apps-runner");
+        var dockerfile = File.ReadAllText(Path.Combine(directory, "Dockerfile"));
+        var launcher = File.ReadAllText(Path.Combine(directory, "launcher.mjs"));
+        string[] fetchNothing = ["--no-prompt", "--no-remote", "--no-npm", "--no-config", "--no-lock"];
+
+        dockerfile.ShouldMatch(@"(?m)^FROM denoland/deno:alpine-\d+\.\d+\.\d+@sha256:[0-9a-f]{64}$");
+        dockerfile.ShouldContain("USER deno");
+        Regex.Matches(dockerfile, "--allow-[a-z]+[^\"]*").Select(m => m.Value)
+            .ShouldBe(["--allow-net=0.0.0.0:8080", "--allow-run=/bin/sh"]);
+        fetchNothing.ShouldAllBe(flag => dockerfile.Contains($"\"{flag}\""));
+        var script = Regex.Match(launcher, @"const DENO = \[(?<args>.*?)\];", RegexOptions.Singleline).Groups["args"].Value;
+        script.ShouldNotBeEmpty();
+        fetchNothing.ShouldAllBe(flag => script.Contains($"\"{flag}\""));
+        script.ShouldNotContain("--allow");
+        launcher.ShouldContain("clearEnv: true");
     }
 
     // An app's notifications are pushed with the keys WebChat and Sugary push with, handed over by name.

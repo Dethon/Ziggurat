@@ -34,6 +34,8 @@ paths:
   - "Tests/Integration/McpServerTests/AppChecksTests.cs"
   - "Tests/Integration/Fixtures/PlaywrightBrowserServer.cs"
   - "DockerCompose/apps-browser/**"
+  - "DockerCompose/apps-runner/**"
+  - "Tests/Integration/AppsRunner/**"
   - "DockerCompose/seccomp/ziggurat-apps-browser.json"
   - "Domain/Apps/PublishedApps.cs"
   - "Accounts/Admin/HouseholdAppsClient.cs"
@@ -501,6 +503,39 @@ library is `AppOriginFiles.Library`, whose refusal is `apps.ReadError` carrying 
   browser; the summary names a viewport cut short (how many assertions ran), those never opened and an
   icon not drawn. Piped in a sandbox command, `./check` is a bridged action: `ACTION_WITHIN`
   (`sandbox-runtime/src/vfs/http.rs`) outlasts the deadline (`DeploymentConformanceTests`).
+
+## The apps runner
+
+Where a background script runs (`DockerCompose/apps-runner`: `launcher.mjs`, `bootstrap.mjs`; spec
+`.scratch/app-notifications/spec.md`): a container of its own holding no secret, setting, volume, port, capability
+or scratch space, on an `internal` network with `mcp-apps` alone, one Deno process a run with **no permissions**
+(`DeploymentConformanceTests` pins it all, and Deno by version and digest). A change to either file, to Deno or to
+the container's limits reruns `Tests/Integration/AppsRunner` **and the thousands of rounds ticket 01 records**:
+each failure those answer is a few in a thousand, which the suite's rounds will miss.
+
+- **A script is never a file nor a module, and no run's data is written to disk.** It comes over standard input
+  and is evaluated as an async function's body. Deno loads a module's static imports, and its literal dynamic
+  ones, **without asking its read permission**: a script run as a file read another's. Never relax this to
+  support modules. `bootstrap.mjs` is the one file a script can read (as text: Deno has it loaded), so nothing
+  secret, and nothing of anybody's, goes in it. `node:net` reports a refusal on its `error` event, never by throwing.
+- **One script at a time**, held by the launcher (`busy` otherwise), the next taken only once the last one's
+  process has ended: no other script to read under `/proc`, or for the kernel to end in the greedy one's place.
+- **Memory is bounded by the container** (`mem_limit`, no swap): the heap limit covers neither typed arrays nor
+  WASM memory. Three things together make that safe, and none is enough alone:
+  - the launcher is **exempt** (`oom_score_adj: -1000`) and a script's process raises its own score before it
+    becomes Deno: with a score that was only lower, the kernel ended the launcher too;
+  - a process **waits for the memory the last one left** before it becomes Deno, since an ended process is gone
+    before its memory is;
+  - a script is **sent only to a process that has said it is ready**, and one that fails before that has run
+    none of it and is started again (`START_WITHIN`, then `unstarted`): with the container still full, even the
+    shell could not start.
+- **Whatever its process says is a stranger's**: strict lines (`read` in `launcher.mjs`), each kind's own fields
+  alone, bounded a line, in all, in number and in what it is answered (`protocol`, `output`). The bootstrap
+  shares the script's process, so nothing in it is security. A run is its connection's: nothing in a message
+  says whose it is, and nothing that opens anything is ever sent here.
+- **How a run ended** (`end.outcome`): `done`, `threw` (its `error`), `deadline` (30 s at most from when it is
+  ready; a worker or timer left going is still running), `memory`, `output`, `protocol`, `died`, and with none
+  of the script run, `busy` and `unstarted`. A lost connection ends its script.
 
 ## Runtime errors
 

@@ -287,6 +287,25 @@ public sealed record ComposeService(
 
     public bool Privileged { get; init; }
 
+    // Whether its own filesystem is read-only, the scratch space it is given in memory, and whether an
+    // init reaps what its processes leave.
+    public bool ReadOnly { get; init; }
+
+    public IReadOnlyList<string> Tmpfs { get; init; } = [];
+
+    public bool Init { get; init; }
+
+    // Its memory limit, that limit with swap counted in (equal: no swap), both in bytes, and how many
+    // processes and threads it may hold; 0 is no limit.
+    public long MemoryLimit { get; init; }
+
+    public long MemoryAndSwapLimit { get; init; }
+
+    public long PidsLimit { get; init; }
+
+    // How willing the kernel is to end its processes when memory runs out: -1000 is never, 0 the default.
+    public long OomScoreAdjustment { get; init; }
+
     public static ComposeService From(string name, YamlMappingNode node) => new(
         name,
         [.. Sequence(node, "ports").Select(PublishedPort.Parse)],
@@ -319,8 +338,25 @@ public sealed record ComposeService(
         CapAdd = Sequence(node, "cap_add"),
         CapDrop = Sequence(node, "cap_drop"),
         SecurityOpt = Sequence(node, "security_opt"),
-        Privileged = Child(node, "privileged") is YamlScalarNode { Value: "true" }
+        Privileged = Child(node, "privileged") is YamlScalarNode { Value: "true" },
+        ReadOnly = Child(node, "read_only") is YamlScalarNode { Value: "true" },
+        Tmpfs = Sequence(node, "tmpfs"),
+        Init = Child(node, "init") is YamlScalarNode { Value: "true" },
+        MemoryLimit = BytesOf(Value(node, "mem_limit")),
+        MemoryAndSwapLimit = BytesOf(Value(node, "memswap_limit")),
+        PidsLimit = Value(node, "pids_limit") is { Length: > 0 } pids ? long.Parse(pids) : 0,
+        OomScoreAdjustment = Value(node, "oom_score_adj") is { Length: > 0 } score ? long.Parse(score) : 0
     };
+
+    // Compose's sizes as the deployment writes them: a whole number of `m` or `g`.
+    private static long BytesOf(string size) => size.Length == 0
+        ? 0
+        : long.Parse(size[..^1]) * (size[^1] switch
+        {
+            'm' => 1L << 20,
+            'g' => 1L << 30,
+            _ => throw new FormatException($"'{size}' is no size in m or g")
+        });
 
     // Each file as a path, whether written bare or as `{ path, required }`.
     private static IReadOnlyList<string> EnvFilesOf(YamlMappingNode node) => Child(node, "env_file") switch

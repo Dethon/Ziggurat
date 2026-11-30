@@ -4,20 +4,20 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] The image is pinned by exact version and digest. Its launcher is a small Deno program granted only what listening and starting scripts need. Each script process has no permissions, prompts, remote or npm modules, configuration file or inherited environment.
-- [ ] **A script is never a file and no run's data is written to disk**: the fixed bootstrap gets it over standard input and evaluates it as the body of an async function. Top-level `await` works in it.
-- [ ] Against the real image, none of these reads a file that exists: static, JSON, text, literal dynamic and worker imports, each tried in the script and from inside a `data:` module and a `data:` worker. They are also aimed at the launcher's standard input and environment under `/proc`. A test first shows its target file is there.
-- [ ] Network, file, environment, subprocess, FFI and signal access are each refused, in the script and in a worker.
-- [ ] One connection is one run. Calls and answers are JSON lines over the script's standard input and output. Unknown, malformed, oversized or too many messages, and too much output, end that run alone.
-- [ ] An endless loop, a script that never settles and one that leaves a worker open are each killed at the deadline. A disconnection kills the run. No process is left behind, which the test checks.
-- [ ] **The launcher runs one script at a time.** A second run while one is running is refused as busy and leaves the first alone. The next is taken only once the last script's process has ended, however it ended.
-- [ ] **The gate**: a script exhausting memory through the JavaScript heap, typed arrays, WASM memory or workers is ended, each kind repeated. The ordinary script straight after each finishes with the right answer, on the same launcher. Each test proves that the memory was really taken and why the process ended. Rounds and limits are recorded under Comments.
-- [ ] Start-to-exit time and memory through the bootstrap are measured again and recorded.
-- [ ] Compose runs it with no secret, setting, volume, published port, capability or privilege gain, a read-only filesystem, and memory and process limits. Its internal network is shared with the apps server alone and is not the checks' browser's. The deployment conformance tests hold all of this and the pin.
-- [ ] The runner's tests share a container where they can. Their effect on the suite's time is measured and recorded.
-- [ ] The apps rules state the runner's contract, and the glossary gains **Apps runner**.
+- [x] The image is pinned by exact version and digest. Its launcher is a small Deno program granted only what listening and starting scripts need. Each script process has no permissions, prompts, remote or npm modules, configuration file or inherited environment.
+- [x] **A script is never a file and no run's data is written to disk**: the fixed bootstrap gets it over standard input and evaluates it as the body of an async function. Top-level `await` works in it.
+- [x] Against the real image, none of these reads a file that exists: static, JSON, text, literal dynamic and worker imports, each tried in the script and from inside a `data:` module and a `data:` worker. They are also aimed at the launcher's standard input and environment under `/proc`. A test first shows its target file is there.
+- [x] Network, file, environment, subprocess, FFI and signal access are each refused, in the script and in a worker.
+- [x] One connection is one run. Calls and answers are JSON lines over the script's standard input and output. Unknown, malformed, oversized or too many messages, and too much output, end that run alone.
+- [x] An endless loop, a script that never settles and one that leaves a worker open are each killed at the deadline. A disconnection kills the run. No process is left behind, which the test checks.
+- [x] **The launcher runs one script at a time.** A second run while one is running is refused as busy and leaves the first alone. The next is taken only once the last script's process has ended, however it ended.
+- [x] **The gate**: a script exhausting memory through the JavaScript heap, typed arrays, WASM memory or workers is ended, each kind repeated. The ordinary script straight after each finishes with the right answer, on the same launcher. Each test proves that the memory was really taken and why the process ended. Rounds and limits are recorded under Comments.
+- [x] Start-to-exit time and memory through the bootstrap are measured again and recorded.
+- [x] Compose runs it with no secret, setting, volume, published port, capability or privilege gain, a read-only filesystem, and memory and process limits. Its internal network is shared with the apps server alone and is not the checks' browser's. The deployment conformance tests hold all of this and the pin.
+- [x] The runner's tests share a container where they can. Their effect on the suite's time is measured and recorded.
+- [x] The apps rules state the runner's contract, and the glossary gains **Apps runner**.
 
 ## Comments
 
@@ -49,3 +49,52 @@ nothing itself.
 the launcher refuses a second run while one is running. With no other script there, none can be ended in another's
 place. The four-container layout measured above is not needed, and stays the way to add capacity later. The spec,
 this ticket, 08 and 13 were changed to match, and the gate now tests a script and the one after it.
+
+**The gate passed with one script at a time (2026-11-30): 6,060 rounds, no failures.** Each round ran a script that
+exhausts memory, then an ordinary one straight after it, on the same container. It had 256 MB, no swap, a limit of
+4,096 processes and threads, and started exempt (`oom_score_adj: -1000`).
+
+| What exhausts memory | Rounds | Ended for memory | Next script failed | Container restarts |
+|---|---|---|---|---|
+| Workers that each hold 4 MB | 1,000 | 1,000 | 0 | 0 |
+| Workers started without end | 1,000 | 1,000 | 0 | 0 |
+| WASM memory | 1,000 | 1,000 | 0 | 0 |
+| The JavaScript heap | 60 | 60 | 0 | 0 |
+| Typed arrays | 3,000 | 3,000 | 0 | 0 |
+
+The committed launcher, bootstrap and Dockerfile are exactly the ones tested (by hash). The suite repeats 10 rounds
+a kind (3 for the heap). There it also checks how much each script held, the kernel's own count of what it ended,
+and that the same launcher process ran every script. **Those few rounds will miss failures this rare**, so run
+thousands again after a change to the launcher, the bootstrap, Deno or the container's limits.
+
+**It failed twice on the way, after the move to one script at a time.** Each part of the fix was needed:
+
+1. **The kernel ended the launcher** right after the script. The kernel's log showed both in the same second. A lower
+   score than the script's did not prevent it, so the launcher is now exempt. Without the exemption, 300 typed-array
+   rounds restarted the container 4 times, with or without the wait below.
+2. **The next script found the container still full.** The ended process was gone before its memory was. A script now
+   starts only once usage is under 128 MB. Without that wait, 2 of 300 rounds failed, both with about 255 MB in use.
+   With it, a probe had none in 300, but the real launcher still failed.
+3. **Even the shell that waits could not always start** (`can't fork: Out of memory`), in 9 of 1,200 rounds. A script
+   is now sent only to a process that has said it is ready. One that fails before that has run none of the script
+   and is started again, for up to 5 seconds, then the run ends as `unstarted`. An earlier build with this had 0
+   failures in 3,000.
+
+**What later tickets build on:**
+
+- A connection sends `{ type: "run", script, deadlineMs }`, then is sent `call` (`id`, `name`, `args`) and `log` messages.
+  It answers each call with `{ type: "answer", id, value }` or an `error`, whose fields are thrown to the script. The
+  last message is `{ type: "end", outcome, error? }`. The outcomes are in `.claude/rules/apps.md`, "The apps runner".
+  `busy` and `unstarted` mean that none of the script ran. The script is given `call` alone: 06 builds `apps` on it.
+- A script may say 1,000 lines, 1 MB in one and 8 MB in all, and be answered 16 MB. 10 decides how an ask's images fit.
+- `bootstrap.mjs` is **the one file a script can read**, as text, since Deno has already loaded it. It is fixed and
+  public. Nothing secret, and nothing of anybody's, may go in it. Every other file was refused in every form of
+  import that Deno supports, from modules and from workers, the launcher's own files in `/proc` among them.
+  `with { type: "bytes" }` is not supported by this Deno. **A module that imports the bootstrap waits for itself**,
+  so its run ends at the deadline.
+- The launcher cannot read the cgroup's files without every permission, so the shell reads them.
+- **Cost, through the bootstrap:** from connecting to the end of an empty script took 19 ms (median of 50; p95 23,
+  longest 40). A near-empty script held 34 to 35 MB (5 runs). The container peaked at 78 MB in those runs.
+- **Suite time:** 51 tests in one chain of about a minute. They do not make the suite longer: it took 147 s with them
+  and 147 s without. It ends on the Camoufox tests, not on these. The roughly 90 s in the spec is older than this
+  branch's base.

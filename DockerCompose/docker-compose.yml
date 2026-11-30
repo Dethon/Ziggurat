@@ -380,6 +380,7 @@ services:
     networks:
       - jackbot
       - apps-browser
+      - apps-runner
     depends_on:
       mcp-apps-volume:
         condition: service_completed_successfully
@@ -423,6 +424,40 @@ services:
       - seccomp=${REPOSITORY_PATH}/DockerCompose/seccomp/ziggurat-apps-browser.json
     networks:
       - apps-browser
+
+  # Where a built app's background script runs (DockerCompose/apps-runner): one Deno process a run, with no
+  # permissions, spoken to over its standard input and output. It holds nothing, as apps-browser holds
+  # nothing, and writes nothing: no secret, setting, volume, port, capability or scratch space. mcp-apps
+  # alone shares its network, which has no way out, and makes every call a script asks for.
+  #
+  # One script runs at a time. Deno's heap limit (64 MB) covers neither typed arrays nor WASM memory, so the
+  # memory limit below is what bounds a script: at it the kernel ends the script and leaves the launcher,
+  # which takes the next. The launcher is exempt (`oom_score_adj`, inherited by each script's process, which
+  # raises its own before it runs anything): merely less likely, it was ended too. With four scripts at once
+  # another was now and then ended in the greedy one's place. No swap, so a script cannot spread into the host's. The process limit counts threads, and is
+  # high enough that memory always runs out first (AppsRunnerMemoryTests).
+  apps-runner:
+    image: apps-runner:latest
+    logging:
+      options:
+        max-size: "5m"
+        max-file: "3"
+    container_name: apps-runner
+    build:
+      context: ./apps-runner
+    restart: unless-stopped
+    init: true
+    read_only: true
+    mem_limit: 256m
+    memswap_limit: 256m
+    oom_score_adj: -1000
+    pids_limit: 4096
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - apps-runner
 
   lemonade:
     image: lemonade:latest
@@ -825,6 +860,10 @@ networks:
   # mcp-apps and the browser its checks run in, and nothing else of the deployment's. Internal: no
   # route out of the host, so the browser's only egress is mcp-apps's proxy.
   apps-browser:
+    internal: true
+  # mcp-apps and the runner its background scripts run in, and nothing else of the deployment's, the checks'
+  # browser included. Internal: no route out of the host, and a script has no network permission anyway.
+  apps-runner:
     internal: true
 
 volumes:
