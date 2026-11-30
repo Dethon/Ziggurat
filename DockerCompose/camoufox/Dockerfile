@@ -11,17 +11,16 @@ ENV NPM_CONFIG_FETCH_RETRIES=5 \
     NPM_CONFIG_FETCH_RETRY_MAXTIMEOUT=120000 \
     NPM_CONFIG_FETCH_TIMEOUT=300000
 
-# Each @camoufox/camoufox release is stamped with the browser build released beside it, and
-# `camoufox fetch` installs exactly that one, so the browser changes only when this version does
-# -- updating Camoufox is bumping it. 0.5.7-beta.6 pairs with 156.0.1-beta.34, a prerelease taken
-# on purpose: every build before 156.0.1-beta.32 installed uBlock Origin once per window, and a
-# request then waited on a listener that had gone away, stalling the whole browser a few parallel
-# browses in (daijro/camoufox#185). Its peer range says playwright-core <1.63, but the version here
-# must match the .NET client's, and with patch-viewport.js it passes the integration suite --
-# hence --legacy-peer-deps.
+# Each camoufox release is stamped with the browser build released beside it, and `camoufox fetch`
+# installs exactly that one, so the browser changes only when this version does -- updating
+# Camoufox is bumping it. 0.5.9 pairs with 158.0.1-beta.41. Never go below 156.0.1-beta.32: every
+# build before it installed uBlock Origin once per window, and a request then waited on a listener
+# that had gone away, stalling the whole browser a few parallel browses in (daijro/camoufox#185).
+# Its peer range says playwright-core <1.63, but the version here must match the .NET client's, and
+# with the patches below it passes the integration suite -- hence --legacy-peer-deps.
 RUN set -eu; \
     for attempt in 1 2 3; do \
-        if npm install --legacy-peer-deps @camoufox/camoufox@0.5.7-beta.6 playwright-core@1.65.1 && npx camoufox fetch; then \
+        if npm install --legacy-peer-deps camoufox@0.5.9 playwright-core@1.65.1 && npx camoufox fetch; then \
             exit 0; \
         fi; \
         echo "camoufox fetch attempt ${attempt} failed; retrying in 15s"; \
@@ -35,13 +34,9 @@ COPY patch-playwright.js .
 RUN node patch-playwright.js
 
 # Playwright's client/server version check is an exact minor match, so playwright-core here must
-# track Microsoft.Playwright in the .NET projects. Since 1.61 it sends juggler viewport fields
-# Camoufox's Firefox build does not describe (see patch-viewport.js).
-COPY patch-viewport.js .
-RUN node patch-viewport.js
-
-# Since 1.64 it also sends a request-interception field Camoufox's build does not describe, which
-# failed every route and every context restored from storage state (see patch-interception.js).
+# track Microsoft.Playwright in the .NET projects. Since 1.64 it sends a request-interception field
+# Camoufox's build does not describe, which failed every route and every context restored from
+# storage state (see patch-interception.js).
 COPY patch-interception.js .
 RUN node patch-interception.js
 
