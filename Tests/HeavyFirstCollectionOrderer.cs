@@ -50,6 +50,8 @@ public class HeavyFirstCollectionOrderer : ITestCollectionOrderer
         "AppChecksTests",
         // A Chromium per case, ten of them: about ten seconds alone, more under the full run.
         "AppsServingInABrowserTests",
+        // An apps server a case, a Chromium in some: each class ten seconds or more under the full run.
+        "AppsNotifications",
         // Home Assistant cold-starts on a freshly seeded /config and does not serve its API until
         // the integration loader has run — seconds on an idle machine, but it was being offered a
         // thread behind every unit test and then racing a three-minute readiness cap against a

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Domain.Apps;
 using Microsoft.Playwright;
 using Shouldly;
 using Tests.E2E.Fixtures;
@@ -44,6 +45,66 @@ public class WebChatPushE2ETests(WebChatE2EFixture fixture)
 
         (await app.ShownOnceAsync(shown => shown.Count > 0))
             .ShouldHaveSingleItem().GetProperty("body").GetString().ShouldBe("Shown elsewhere");
+    }
+
+    // A built app's notification (the apps server's AppNotification.Pushed), on WebChat's own page: shown all
+    // the same, as the server titled and tagged it, so a later one of its subject replaces it alone and a
+    // conversation's stays. It leads to the app.
+    [SkippableFact]
+    public async Task AnAppsPush_IsShownWhileWebChatIsOpen_UnderTheAppsName_BesideAConversations()
+    {
+        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
+        await using var app = await PushedApp.OpenAsync(fixture);
+        string pushed(string body) => new AppNotification("Cold again", body, "/today", "topic:topic 7")
+            .Pushed("abc123", "Freezer", "https://freezer-abc123.apps.example/");
+
+        await app.DeliverAsync("Three flats fit your budget", "/elsewhere");
+        await app.DeliverAsync(pushed("It is at -8 °C"));
+        await app.DeliverAsync(pushed("It is at -4 °C"));
+
+        var shown = await app.ShownOnceAsync(all => all.Any(n => n.GetProperty("body").GetString() == "It is at -4 °C")
+                                                    && all.All(n => n.GetProperty("body").GetString() != "It is at -8 °C"));
+        shown.Count.ShouldBe(2);
+        var apps = shown.Single(n => n.GetProperty("tag").GetString() == "app:abc123:topic:topic 7");
+        apps.GetProperty("title").GetString().ShouldBe("Freezer: Cold again");
+        apps.GetProperty("url").GetString().ShouldBe("https://freezer-abc123.apps.example/today");
+        shown.ShouldContain(n => n.GetProperty("tag").GetString() == "topic:topic 7");
+    }
+
+    // A tap cannot be made here, so the worker's own handler is run with one: an app's opens a window of its
+    // own and leaves WebChat's be, and WebChat's own still moves the window that is open.
+    [SkippableTheory]
+    [InlineData(true, "open https://freezer-abc123.apps.example/today")]
+    [InlineData(false, "navigate /elsewhere")]
+    public async Task ATap_OnAnApps_OpensTheApp_AndMovesNoWebChatWindow(bool apps, string expected)
+    {
+        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
+        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
+        await WebChatE2ETests.GotoWebChatAsync(page, fixture.WebChatUrl);
+
+        var happened = await page.EvaluateAsync<string[]>(
+            """
+            async data => {
+              const happened = [], handlers = {}, waits = [];
+              const window = { url: location.href, focus: async () => window,
+                               navigate: async url => { happened.push(`navigate ${url}`); return window; } };
+              const self = {
+                location, registration: {}, addEventListener: (type, handler) => { handlers[type] = handler; },
+                clients: { matchAll: async () => [window], openWindow: async url => { happened.push(`open ${url}`); } }
+              };
+              new Function('self', await (await fetch('/push-handler.js')).text())(self);
+              handlers.notificationclick({
+                notification: { close: () => happened.push('close'), data }, waitUntil: promise => waits.push(promise)
+              });
+              await Promise.all(waits);
+              return happened;
+            }
+            """,
+            apps
+                ? new { url = "https://freezer-abc123.apps.example/today", app = (string?)"abc123" }
+                : new { url = "/elsewhere", app = (string?)null });
+
+        happened.ShouldBe(["close", expected]);
     }
 
     private sealed class PushedApp : IAsyncDisposable
@@ -116,19 +177,22 @@ public class WebChatPushE2ETests(WebChatE2EFixture fixture)
         }
 
         public Task DeliverAsync(string body, string url) =>
+            DeliverAsync(JsonSerializer.Serialize(new
+            {
+                title = "Apartment search",
+                body,
+                url,
+                spaceSlug = "default",
+                agentId = "jonas",
+                topicId = "topic 7"
+            }));
+
+        public Task DeliverAsync(string payload) =>
             _cdp.SendAsync("ServiceWorker.deliverPushMessage", new Dictionary<string, object>
             {
                 ["origin"] = _origin,
                 ["registrationId"] = _registrationId,
-                ["data"] = JsonSerializer.Serialize(new
-                {
-                    title = "Apartment search",
-                    body,
-                    url,
-                    spaceSlug = "default",
-                    agentId = "jonas",
-                    topicId = "topic 7"
-                })
+                ["data"] = payload
             });
 
         // Asked until the notifications shown satisfy the test: the worker shows them as each push

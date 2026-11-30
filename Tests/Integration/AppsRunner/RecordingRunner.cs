@@ -37,6 +37,7 @@ public sealed class RecordingRunner : IAsyncDisposable
     // The most runs there were at once.
     public int MostAtOnce { get; private set; }
 
+    private readonly Lock _most = new();
     private int _now;
 
     // Turned away at the door, as a runner that is down or starting is.
@@ -77,7 +78,12 @@ public sealed class RecordingRunner : IAsyncDisposable
         using var real = new ClientWebSocket();
         var ct = context.RequestAborted;
         await real.ConnectAsync(runner, ct);
-        MostAtOnce = Math.Max(MostAtOnce, Interlocked.Increment(ref _now));
+        var now = Interlocked.Increment(ref _now);
+        lock (_most)
+        {
+            MostAtOnce = Math.Max(MostAtOnce, now);
+        }
+
         var ended = await Task.WhenAny(
             PumpAsync(asked, real, Keep, ct), PumpAsync(real, asked, said => FromRunner?.Invoke(said) ?? Task.CompletedTask, ct));
         Interlocked.Decrement(ref _now);

@@ -32,13 +32,13 @@ description-budget: 130
 # Held at 3120 since smoke pass 23: that a check's writes leave the household unchanged (a build fought it over six
 # checks) and that a page's schedule or watch answers in a new chat (two told the person it came back here), paid
 # for by the errors paragraph's wording and its repeated fix-check-publish line (measured 3,119 on 2026-11-29).
-# 3400 since an app notifies whoever is using it: the calls, each word a device can be in, that the prompt
-# needs a tap and an iPhone the app installed, and its bounds, each of which an agent would otherwise learn
-# from a button that did nothing on somebody's phone (measured 3,394 on 2026-11-30).
+# 3400 since an app notifies whoever is using it: the calls, each word they answer, that only a tap turns them
+# on, where WebChat's come in, and its bounds, each of which an agent would otherwise learn from a button that
+# did nothing on somebody's phone (measured 3,394 on 2026-11-30).
 # 3470 since notifying is bounded and may be refused for now: without the limits an agent would design an app
 # that spends somebody's day in its first minutes (measured 3,468 on 2026-11-30).
 # 3540 since a check mocks notifications: what its page is answered and what the report and an assertion show of
-# them, which an agent would otherwise read as a prompt that never came (measured 3,535 on 2026-11-30).
+# them, which an agent would otherwise read as notifications that never came (measured 3,535 on 2026-11-30).
 # 3830 since an app works while it is closed: its background script's fields and bounds, whom it runs as, and that
 # it is one file with no imports, page, network or writes, each of which an agent would otherwise write one around
 # and learn of from a notification that never came (measured 3,829 on 2026-11-30).
@@ -136,17 +136,17 @@ A refused ask throws `apps.AskError`, carrying `errorCode`, `message`, `retryabl
 
 ### Notifying the viewer
 
-A published app notifies **whoever is using it**, never anybody else, on the devices where they turned it on; their browser's permission is the only consent. Not on the preview; a check mocks it.
+A published app notifies **whoever is using it**, never anybody else, once they turn it on, on every device where they have WebChat's notifications, shown there under the app's name. Not on the preview; a check mocks it.
 
-- `apps.notifications.status()` → `on`, `off`, `blocked` (they refused; only the browser's settings undo it), `install` (an iPhone or iPad: add the app to the home screen first) or `unavailable`.
-- `apps.notifications.enable()` and `apps.notifications.disable()` act on this device and answer the same words. Call `enable` only from a tap on a button, never on load, or the browser shows no prompt; word the button by `status()`.
+- `apps.notifications.status()` → `on`, `off`, `unavailable` or `webchat`: WebChat's are on nowhere, so nothing arrives; link to `apps.notifications.webChat`, which opens it and turns them on.
+- `apps.notifications.enable()` and `apps.notifications.disable()` answer likewise; at `webchat`, `enable` turned nothing on. A tap is their only consent, also to your script running as them: call `enable` only from a button, never on load; word it by `status()`.
 - `apps.notify({title, body, path, tag})` → `{devices}`, how many were told: `title` at most 80 characters, `body` 240, `path` where in the app a tap leads, and a later one with the same `tag` replaces it.
 
-A refusal throws `apps.NotificationError`, with an AskError's `errorCode`, `message`, `retryable` and `hint`: `not_found` is no device turned on, so offer the button; `transient_dependency` is nobody to be told just now. An app may tell one person 50 a day (`quota_exceeded`, free at `envelope.freesAt`), its page 10 a minute (`rate_limited`), on at most 10 devices: notify of what they asked for, never in a loop. Signing out, or losing the app, turns them off.
+A refusal throws `apps.NotificationError`, with an AskError's `errorCode`, `message`, `retryable` and `hint`: `not_found` is off or no device, so show `status()`; `transient_dependency` is nobody to be told just now. An app may tell one person 300 a day (`quota_exceeded`, free at `envelope.freesAt`), its page 10 a minute (`rate_limited`): notify of what they asked for, never in a loop. Turning them off or losing the app ends them; signing out, only there.
 
 ### Working while closed
 
-A published app can watch something and notify while nobody has it open: `"background": {"script": "background.js", "everyMinutes": 15}` in app.json, `script` a `.js` file by its path from the repository root (100 KB at most), `everyMinutes` a whole number, 5 to 1440. The served commit's script runs at that interval **as each person who turned the app's notifications on**, and for nobody else; so the page needs the button that turns them on.
+A published app can watch something and notify while nobody has it open: `"background": {"script": "background.js", "everyMinutes": 15}` in app.json, `script` a `.js` file by its path from the repository root (100 KB at most), `everyMinutes` a whole number, 5 to 1440. The served commit's script runs at that interval **as each person who turned the app's notifications on**, and for nobody else; so the page needs that button.
 
 Choose what it reads by where the value is: a mount in `reads` (a home sensor's `state.json` under `/ha`, through `apps.blob`; a log through `apps.query`), or a public page or feed in `connect`. Compare the one value that matters, never a whole page or a time that always differs, and leave a margin where a reading wavers. Take the longest interval that still helps, since an alert comes up to one interval late, and later when others' scripts are waiting; what cannot wait is a watch.
 
@@ -156,7 +156,7 @@ A script is one file run as the body of an async function (top-level `await` wor
 
 `await apps.ask(text, {schema, files, conversation})` asks as the page does, with the same answers and `apps.AskError`, inside the run's 30 seconds. Nobody is there, so the answer comes from what may be read: in that turn no file is written and no action or command runs (another server's own tools that need no approval still do). Its conversations and the page's are never each other's. **Ask only after a change, never at every run**: every 5 minutes is 288 asks a day for one person, against a cap of 200 for the whole app.
 
-It remembers one JSON value per person (64 KB at most), theirs alone, kept only when the run ends without an error and forgotten with their last device: `await apps.state.get()` (null at first) and `await apps.state.set(value)`, refused as `apps.CallError`. Compare with it, so it tells a change and not every look; stay quiet on the first look; and `set` after `notify`, which fails when no device took it, so that the next run tries again:
+It remembers one JSON value per person (64 KB at most), theirs alone, kept only when the run ends without an error and forgotten once its notifications end for them: `await apps.state.get()` (null at first) and `await apps.state.set(value)`, refused as `apps.CallError`. Compare with it, so it tells a change and not every look; stay quiet on the first look; and `set` after `notify`, which fails when no device took it, so that the next run tries again:
 
 ```js
 const { rows } = await apps.query('/sugary', 'select count(*) from meals');
@@ -188,7 +188,7 @@ if (meals.length === 0) throw new Error('no meals listed');
 return `${meals.length} meals`;
 ```
 
-A check's writes are judged and answered as real (a missing action exits 127) but made nowhere, `mocked: true`, so later reads and writes see the household unchanged (no file it created): an assertion's `await apps.writes()` is this viewport's `{ writes, askWrites, notifications }` so far. Its notifications reach nobody: each viewport starts with them off, `enable` turns them on with no prompt, and each `notifications` entry is an `operation` (`enable`, `disable`, `notify`), a notify's fields, then `mocked` or an `errorCode`.
+A check's writes are judged and answered as real (a missing action exits 127) but made nowhere, `mocked: true`, so later reads and writes see the household unchanged (no file it created): an assertion's `await apps.writes()` is this viewport's `{ writes, askWrites, notifications }` so far. Its notifications reach nobody: each viewport starts with them off, `enable` turns them on, and each `notifications` entry is an `operation` (`enable`, `disable`, `notify`), a notify's fields, then `mocked` or an `errorCode`.
 
 Exit 1: an assertion failed or the check did not finish; past the household's limit it waits. Run it bare: piped, the sandbox's timeout applies.
 

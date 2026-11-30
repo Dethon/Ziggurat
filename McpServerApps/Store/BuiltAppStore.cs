@@ -34,8 +34,9 @@ public sealed record BuiltApp
 
 // The volume: `<storage>/<household>/<id>/` holds an app's metadata (`app.meta.json`), its git
 // directory (`git/`), its working tree (`tree/`), what its checks saw (`checks/`), what its pages reported
-// (`errors`), how many asks it was sent (`asks`) who has its notifications on where (`devices`) and how many it sent them (`notified`). Repositories are named by id, never by slug, so
-// a renamed app keeps its links. Creating, renaming, deleting and publishing run one at a time per
+// (`errors`), how many asks it was sent (`asks`), who turned its notifications on (`choices`),
+// how many it sent them (`notified`) and what its script remembers of them (`state`). Repositories are
+// named by id, never by slug, so a renamed app keeps its links. Creating, renaming, deleting and publishing run one at a time per
 // household, so a quota or a slug is never decided on a listing another call is changing.
 public sealed class BuiltAppStore(AppsSettings settings, TimeProvider clock)
 {
@@ -193,12 +194,12 @@ public sealed class BuiltAppStore(AppsSettings settings, TimeProvider clock)
     // reason. Shown nowhere: the cap's refusal says what an app needs of it.
     public string AskCountsFile(BuiltApp app) => Path.Combine(AppDirectory(app), "asks");
 
-    // Who has the app's notifications on and where (Notifications/NotificationDevices), beside the repository
-    // for the same reason. Shown nowhere: whose devices there are is nobody's to list.
-    public string DevicesFile(BuiltApp app) => Path.Combine(AppDirectory(app), "devices");
+    // Who turned the app's notifications on (Notifications/NotificationChoices), beside the repository for
+    // the same reason. Shown nowhere: whoever did is nobody else's to list.
+    public string ChoicesFile(BuiltApp app) => Path.Combine(AppDirectory(app), "choices");
 
     // How many notifications each person had from the app over the last day (Notifications/NotificationCounts),
-    // apart from their devices, so turning notifications off and on lifts no limit.
+    // apart from who turned them on, so turning notifications off and on lifts no limit.
     public string NotifiedFile(BuiltApp app) => Path.Combine(AppDirectory(app), "notified");
 
     // What its background script remembers for each person who has its notifications on
@@ -206,12 +207,12 @@ public sealed class BuiltAppStore(AppsSettings settings, TimeProvider clock)
     public string StateFile(BuiltApp app) => Path.Combine(AppDirectory(app), "state");
 
     // The repository as a whole: its working tree and its history. A check's output, the reported errors, the
-    // ask counts, the devices, the notifications sent and what its script remembers are the server's, bounded by the
+    // ask counts, who turned notifications on, the notifications sent and what its script remembers are the server's, bounded by the
     // server, and spend nothing of the app's.
     public long SizeOf(BuiltApp app)
     {
         var checks = ChecksDirectory(app) + Path.DirectorySeparatorChar;
-        string[] servers = [ErrorsFile(app), AskCountsFile(app), DevicesFile(app), NotifiedFile(app), StateFile(app)];
+        string[] servers = [ErrorsFile(app), AskCountsFile(app), ChoicesFile(app), NotifiedFile(app), StateFile(app)];
         return new DirectoryInfo(AppDirectory(app)).EnumerateFiles("*", SearchOption.AllDirectories)
             .Where(file => !file.FullName.StartsWith(checks, StringComparison.Ordinal)
                            && !servers.Any(kept => file.FullName.StartsWith(kept, StringComparison.Ordinal)))

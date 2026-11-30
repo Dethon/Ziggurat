@@ -46,6 +46,45 @@ public sealed class RedisPushSubscriptionStoreTests(RedisFixture fixture)
     private PushSubscriptionDto CreateSubscription(string endpoint = "https://fcm.googleapis.com/fcm/send/abc123") =>
         new(endpoint, "BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUb...", "tBHItJI5svbpC7sc9d8M2w==");
 
+    // Every phone of theirs, in whichever spaces it was subscribed, once each and with the session it was
+    // subscribed on; nobody else's.
+    [Fact]
+    public async Task GetByPersonAsync_IsEveryPhoneOfTheirsOnceWithItsSession_AndNobodyElses()
+    {
+        var mine = $"test-user-{Guid.NewGuid():N}";
+        var hers = $"test-user-{Guid.NewGuid():N}";
+        _createdUserIds.AddRange([mine, hers]);
+        var phone = CreateSubscription($"https://push.example/{mine}-phone") with { SessionId = "session-phone" };
+        var old = CreateSubscription($"https://push.example/{mine}-old");
+        await _store.SaveAsync(As(mine), phone);
+        await _store.SaveAsync(As(mine), phone, "kitchen");
+        await _store.SaveAsync(As(mine), old, "kitchen");
+        await _store.SaveAsync(As(hers), CreateSubscription($"https://push.example/{hers}"));
+
+        (await _store.GetByPersonAsync(mine)).ShouldBe([phone, old], ignoreOrder: true);
+        (await _store.GetByPersonAsync($"test-user-{Guid.NewGuid():N}")).ShouldBeEmpty();
+    }
+
+    // A browser is whoever last subscribed it. Its last owner's copy may outlive the change (a save
+    // cut short between its writes), and names a phone that is no longer theirs.
+    [Fact]
+    public async Task GetByPersonAsync_APhoneSomebodyElseHasNow_IsTheirsAlone()
+    {
+        var mine = $"test-user-{Guid.NewGuid():N}";
+        var hers = $"test-user-{Guid.NewGuid():N}";
+        _createdUserIds.AddRange([mine, hers]);
+        var tablet = CreateSubscription($"https://push.example/{mine}-tablet");
+        await _store.SaveAsync(As(mine), tablet);
+        var db = fixture.Connection.GetDatabase();
+        var left = await db.HashGetAsync($"push:subs:{mine}", tablet.Endpoint);
+
+        await _store.SaveAsync(As(hers), tablet);
+        await db.HashSetAsync($"push:subs:{mine}", tablet.Endpoint, left);
+
+        (await _store.GetByPersonAsync(mine)).ShouldBeEmpty();
+        (await _store.GetByPersonAsync(hers)).ShouldHaveSingleItem().ShouldBe(tablet);
+    }
+
     // A phone is its owner's to unsubscribe: somebody naming another person's endpoint — a page of
     // theirs that once had it, a shared tablet — takes nothing of theirs away.
     [Fact]

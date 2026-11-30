@@ -5,7 +5,7 @@ using McpServerApps.Serving;
 namespace McpServerApps.Background;
 
 // What a background script is given before it runs: the global `apps`, with the page's reads, by its own
-// text (AppLibrary), its notifications and asks, what it fetches and what it remembers. Every member is a call this server answers (BackgroundRuns);
+// text (AppLibrary), its notifications and asks, what it fetches and what it remembers. Every member is a call this server answers (BackgroundCalls);
 // nothing here decides anything, since the script shares its process. It has no writes, and nothing that
 // turns notifications on or off.
 public static class ScriptLibrary

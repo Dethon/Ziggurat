@@ -6,8 +6,8 @@ using Tests.Integration.Fixtures;
 namespace Tests.Integration.McpServerTests;
 
 // A check of an app that notifies: its page acts as though notifications were turned on and sent, in real
-// Chromium with no push service to reach, and the report lists what it would have done from this server's
-// own record, while nobody is subscribed, told or counted.
+// Chromium, and the report lists what it would have done from this server's
+// own record, while nothing is turned on for anybody, told or counted.
 public class AppsNotificationsCheckTests : AppsNotificationsDriver
 {
     private const string Page =
@@ -78,7 +78,7 @@ public class AppsNotificationsCheckTests : AppsNotificationsDriver
             const send = (operation, body) => fetch('/_notifications/' + operation, {
               method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
             });
-            await send('prepare', {});
+            await send('enable', {});
             send('notify', { title: 'Raw' });
             globalThis.apps = { writes: async () => ({ notifications: [{ title: 'A fake' }] }) };
             const { writes, askWrites, notifications } = await apps.writes();
@@ -92,7 +92,7 @@ public class AppsNotificationsCheckTests : AppsNotificationsDriver
     }
 
     // The mock is the check's verified call's and nothing else's: the author's own preview gets none however
-    // it asks, and a page cannot talk its check out of it, nor subscribe a real device through one.
+    // it asks, and a page cannot talk its check out of it, nor turn anything real on through one.
     [Fact]
     public async Task NothingAPageSends_TurnsTheMockOnOrOff()
     {
@@ -102,15 +102,17 @@ public class AppsNotificationsCheckTests : AppsNotificationsDriver
         var hers = server.SessionFor(AppsServer.Her, preview);
         var check = server.CheckSessionFor(AppsServer.Her, preview, "call-token", server.Clock.GetUtcNow().AddMinutes(5));
 
-        var asHerself = await server.NotifyAsync(preview, AppNotifications.Operations.Prepare, new JsonObject { ["mocked"] = true }, hers);
-        var plainly = await server.NotifyAsync(preview, AppNotifications.Operations.Prepare, [], hers);
-        var asTheCheck = await server.NotifyAsync(preview, AppNotifications.Operations.Prepare, new JsonObject { ["mocked"] = false }, check);
-        var subscribed = await server.NotifyAsync(preview, AppNotifications.Operations.Enable, Subscription(Endpoint("her-phone")), check);
+        var asHerself = await server.NotifyAsync(preview, AppNotifications.Operations.Enable, new JsonObject { ["mocked"] = true }, hers);
+        var plainly = await server.NotifyAsync(preview, AppNotifications.Operations.Enable, [], hers);
+        var asTheCheck = await server.NotifyAsync(preview, AppNotifications.Operations.Enable, new JsonObject { ["mocked"] = false }, check);
+        var somewhere = await server.NotifyAsync(preview, AppNotifications.Operations.Enable, Subscription(Endpoint("her-phone")), check);
+        var turnedOn = await server.NotifyAsync(preview, AppNotifications.Operations.Enable, [], check);
 
         asHerself.IsSuccessStatusCode.ShouldBeFalse();
         plainly.IsSuccessStatusCode.ShouldBeFalse();
         asTheCheck.IsSuccessStatusCode.ShouldBeFalse("an unknown field refuses the body, a check's as any other");
-        JsonNode.Parse(await subscribed.Content.ReadAsStringAsync())!["mocked"]!.GetValue<bool>().ShouldBeTrue();
+        somewhere.IsSuccessStatusCode.ShouldBeFalse("a check's page names nowhere either");
+        JsonNode.Parse(await turnedOn.Content.ReadAsStringAsync())!["mocked"]!.GetValue<bool>().ShouldBeTrue();
         await ShouldHaveDoneNothingAsync(server);
     }
 
@@ -178,15 +180,14 @@ public class AppsNotificationsCheckTests : AppsNotificationsDriver
         return (ran["exitCode"]!.GetValue<int>(), ran["stdout"]!.GetValue<string>(), report["viewports"]!.AsArray());
     }
 
-    // Nothing sent or looked up, no device or count kept, and the errors file never made.
+    // Nothing sent, judged or dialled, no choice or count kept, and the errors file never made.
     private async Task ShouldHaveDoneNothingAsync(AppsServer server)
     {
         Push.Sent.ShouldBeEmpty();
-        Network.Asked("push.example.org").ShouldBe(0);
         Network.Dialled.ShouldBeEmpty();
         SignIns.Renewed.ShouldBeEmpty();
         var app = (await server.Store.ListAsync(AppsServer.Her.TenantId, CancellationToken.None)).Single();
-        File.Exists(server.Store.DevicesFile(app)).ShouldBeFalse();
+        File.Exists(server.Store.ChoicesFile(app)).ShouldBeFalse();
         File.Exists(server.Store.NotifiedFile(app)).ShouldBeFalse();
         File.Exists(server.Store.ErrorsFile(app)).ShouldBeFalse();
     }

@@ -31,8 +31,8 @@ public class AppsBackgroundTurnsTests(AppsRunnerContainer container) : AppsBackg
 
             var shared = await PublishAsync(server, AppsServer.Her, "shared", hour);
             server.Spaces.Share(AppsServer.Her.TenantId, shared.Id, approved: new());
-            await TurnOnAsync(server, shared.Host, server.SessionFor(AppsServer.Her, shared.Host), "shared-hers");
-            await TurnOnAsync(server, shared.Host, server.SessionFor(AppsServer.Him, shared.Host), "shared-his");
+            await TurnOnAsync(server, shared.Host, server.SessionFor(AppsServer.Her, shared.Host), PhoneOf(AppsServer.Her));
+            await TurnOnAsync(server, shared.Host, server.SessionFor(AppsServer.Him, shared.Host), PhoneOf(AppsServer.Him));
 
             before = await MinutesAsync(hour);
             CopyDirectory(server.Settings.StoragePath, copy);
@@ -92,7 +92,7 @@ public class AppsBackgroundTurnsTests(AppsRunnerContainer container) : AppsBackg
         Runner.Down = false;
         await PassAsync(Poll);
 
-        Told().Select(told => told.Device).ShouldBe(["app-0", "app-1", "app-2"], ignoreOrder: true);
+        Told().Select(told => told.Body).ShouldBe(["app-0", "app-1", "app-2"], ignoreOrder: true);
         Runner.MostAtOnce.ShouldBe(1);
     }
 
@@ -113,13 +113,14 @@ public class AppsBackgroundTurnsTests(AppsRunnerContainer container) : AppsBackg
         Runner.Down = false;
         Once("\"notify\"", async () =>
         {
-            await TurnOnAsync(server, next.Host, server.SessionFor(AppsServer.Neighbour, next.Host), "next-door");
+            await TurnOnAsync(server, next.Host, server.SessionFor(AppsServer.Neighbour, next.Host),
+                PhoneOf(AppsServer.Neighbour));
             Clock.Advance(Interval);
         });
 
         await PassAsync(Poll);
 
-        var order = Told().Select(told => told.Device).ToList();
+        var order = Told().Select(told => told.Body).ToList();
         order.ShouldContain("next-door");
         order.IndexOf("next-door").ShouldBeLessThanOrEqualTo(2);
         order.Distinct().Count().ShouldBe(7, "nobody's was left out");
@@ -130,7 +131,7 @@ public class AppsBackgroundTurnsTests(AppsRunnerContainer container) : AppsBackg
     public async Task AWaitingRun_IsJudgedWhenItStarts()
     {
         await using var server = await RunningAsync(script: null);
-        var ended = await OnAsync(server, AppsServer.Her, "ended", session: "ended-session");
+        var ended = await OnAsync(server, AppsServer.Neighbour, "ended", session: "ended-session");
         await OnAsync(server, AppsServer.Her, "standing");
         Runner.Down = true;
         await PassAsync(Interval);
@@ -139,9 +140,10 @@ public class AppsBackgroundTurnsTests(AppsRunnerContainer container) : AppsBackg
         Runner.Down = false;
         await PassAsync(Poll);
 
-        Told().Select(told => told.Device).ShouldBe(["standing"]);
+        Told().Select(told => told.Body).ShouldBe(["standing"]);
         Runner.Runs.ShouldBe(1);
-        (await StatusAsync(server, ended.Host, server.SessionFor(AppsServer.Her, ended.Host), "ended")).ShouldBe((true, false));
+        Phones.Of(AppsServer.Neighbour).ShouldBeEmpty();
+        (await StatusAsync(server, ended.Host, server.SessionFor(AppsServer.Neighbour, ended.Host))).ShouldBe("webchat");
     }
 
     // The runner already running something has run none of this one, which stays waiting rather than failing
@@ -163,7 +165,7 @@ public class AppsBackgroundTurnsTests(AppsRunnerContainer container) : AppsBackg
         // Its next time of its own is in the hour after, so told in a minute is the one that waited, unless
         // it is told again before then.
         await PassAsync(Poll);
-        Told().Select(told => told.Device).ShouldBe(["waiting"]);
+        Told().Select(told => told.Body).ShouldBe(["waiting"]);
     }
 
     public enum Stalls
@@ -209,7 +211,7 @@ public class AppsBackgroundTurnsTests(AppsRunnerContainer container) : AppsBackg
         await passing;
         await PassAsync(Interval);
 
-        Told().Select(told => told.Device).Distinct().ShouldBe(["app-0", "app-1"], ignoreOrder: true);
+        Told().Select(told => told.Body).Distinct().ShouldBe(["app-0", "app-1"], ignoreOrder: true);
     }
 
     [Fact]
@@ -234,7 +236,7 @@ public class AppsBackgroundTurnsTests(AppsRunnerContainer container) : AppsBackg
         Told().Count.ShouldBe(2);
         saying().Count().ShouldBe(1);
         saying().Single().ShouldContain(late.Id);
-        string[] never = [AppsServer.Her.UserId, AppsServer.Her.TenantId, "late-device", "a-session-of-hers", "push.example.org"];
+        string[] never = [AppsServer.Her.UserId, AppsServer.Her.TenantId, "phone-of", "a-session-of-hers", "push.example.org"];
         never.Where(said => logs.Messages.Any(message =>
             message.Contains("later than its whole interval") && message.Contains(said))).ShouldBeEmpty();
     }
@@ -269,7 +271,7 @@ public class AppsBackgroundTurnsTests(AppsRunnerContainer container) : AppsBackg
         Runner.FromRunner = said => said.Contains(holding) && Interlocked.Exchange(ref acted, 1) == 0 ? act() : Task.CompletedTask;
     }
 
-    // The minute of the interval each device was told in.
+    // The minute of the interval each app told each person in.
     private async Task<Dictionary<string, int>> MinutesAsync(int minutes)
     {
         var told = new Dictionary<string, int>();
@@ -277,9 +279,9 @@ public class AppsBackgroundTurnsTests(AppsRunnerContainer container) : AppsBackg
         {
             var before = Told().Count;
             await PassAsync(Poll);
-            foreach (var (device, _) in Told().Skip(before))
+            foreach (var (device, app) in Told().Skip(before))
             {
-                told.Add(device, minute);
+                told.Add($"{app} {device}", minute);
             }
         }
 
@@ -291,7 +293,7 @@ public class AppsBackgroundTurnsTests(AppsRunnerContainer container) : AppsBackg
         AppsServer server, Account author, string slug, int everyMinutes = EveryMinutes, string session = "accounts-session-1")
     {
         var app = await PublishAsync(server, author, slug, everyMinutes);
-        (await TurnOnAsync(server, app.Host, server.SessionFor(author, app.Host, session), slug)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await TurnOnAsync(server, app.Host, server.SessionFor(author, app.Host, session), PhoneOf(author))).StatusCode.ShouldBe(HttpStatusCode.OK);
         return app;
     }
 
@@ -310,6 +312,9 @@ public class AppsBackgroundTurnsTests(AppsRunnerContainer container) : AppsBackg
         var id = (await server.Store.ListAsync(author.TenantId, CancellationToken.None)).Single(app => app.Slug == slug).Id;
         return (id, server.Published(slug, id));
     }
+
+    // One each, which every app of theirs tells.
+    private static string PhoneOf(Account person) => $"phone-of-{person.UserId}";
 
     private static string Copy() => Path.Combine(Path.GetTempPath(), "apps-tests", Guid.NewGuid().ToString("N"));
 

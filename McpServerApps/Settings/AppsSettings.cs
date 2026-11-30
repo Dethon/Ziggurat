@@ -51,7 +51,7 @@ public record AppsSettings : IMcpHostSettings
     public AppAskSettings Asks { get; init; } = new();
 
     // The deployment's VAPID keys (WEBPUSH__*), shared with WebChat and Sugary: an app's notifications are
-    // pushed with them, to subscriptions of its own origin. Without them no app has notifications.
+    // pushed with them, to WebChat's own subscriptions. Without them no app has notifications.
     public WebPushConfig WebPush { get; init; } = new();
 
     public AppNotificationSettings Notifications { get; init; } = new();
@@ -163,8 +163,8 @@ public record AppWriteSettings
     public int PerSessionPerMinute { get; init; } = 30;
 }
 
-// How much a built app may notify the person using it. Their own permission is the only consent, so this
-// is what stands between a broken app and somebody's lock screen.
+// How much a built app may notify the person using it. A tap in the app is the only consent, and its code
+// can stand in for one, so this is what stands between a broken app and somebody's lock screen.
 public record AppNotificationSettings
 {
     // One broken loop is one session: past this many in its minute a page's notification is answered 429
@@ -172,11 +172,9 @@ public record AppNotificationSettings
     public int PerSessionPerMinute { get; init; } = 10;
 
     // One person from one app in any 24 hours, from its page and whatever else of it notifies: 429
-    // `quota_exceeded` past it, whatever they turn off and on and whatever restarts.
-    public int PerViewerPerDay { get; init; } = 50;
-
-    // One person's with one app: each is asked about and pushed to at every send.
-    public int DevicesPerViewer { get; init; } = 10;
+    // `quota_exceeded` past it, whatever they turn off and on and whatever restarts. One for each run a day
+    // at the shortest interval (AppBackground.MinMinutes), and a few of its page's.
+    public int PerViewerPerDay { get; init; } = 300;
 }
 
 // How a built app's background script (its manifest's `background`) is run while the app is closed: in the
@@ -210,8 +208,8 @@ public record AppBackgroundSettings
     // The most a script may remember for one person, in bytes of its JSON.
     public int MaxStateBytes { get; init; } = 64 * 1024;
 
-    // The most one call may be answered with, in bytes as the script is sent it: more is refused, so a
-    // script asks for less rather than running out of room.
+    // The most one read may be answered with, in bytes as the agent answers it (a blob's before it is sent as
+    // base64, a third longer): more is refused, so a script asks for less rather than running out of room.
     public int MaxAnswerBytes { get; init; } = 4 * 1024 * 1024;
 }
 

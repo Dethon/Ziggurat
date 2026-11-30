@@ -71,8 +71,8 @@ by the apps server (`McpServerApps`, container `mcp-apps`); its **app manifest**
   through `AppRepository` alone: argument lists, no system/global config, hooks or signing, empty
   `--template=`, a deadline, `add --all --force` with conversions unset, a model's revision after
   `--end-of-options`. The volume (`<household>/<id>/`: `app.meta.json`, `git/`, `tree/`, `checks/`,
-  `errors`, `asks`, `devices`, `notified`, `state`) is laid out on `BuiltAppStore`, each list in it read and
-  rewritten whole by `KeptList`, which never makes a deleted app's directory again; a deleted app leaves a `.removed/<id>` tombstone, and asks'
+  `errors`, `asks`, `choices`, `notified`, `state`) is laid out on `BuiltAppStore`. Each list in it but `errors`
+  (`AppErrorLog`) is read and rewritten whole by `KeptList`, which never makes a deleted app's directory again; a deleted app leaves a `.removed/<id>` tombstone, and asks'
   images wait in `.uploads/` beside the households.
 - **Ids** (`BuiltAppId`): cryptographic, unique across households; the repository and the link
   (`<slug>-<id>[-preview].<AppsDomain>`) are named by id, so a rename keeps links. `AppsDomain` (compose
@@ -244,8 +244,8 @@ Spec `.scratch/app-asks/spec.md`; wire `Domain/Apps/AppAsks`; the library's `app
   a `ReplyContentType.Data` chunk (`AppAsks.MockedWritesData`, read back by `AppAsks.MockedWritesIn`;
   `mcp-hosting.md`), so a turn that then fails has said them. `MockedWritesTests` fails on an offered file tool
   with no case, or one that mocked a write with no reading.
-- **Conversations** (`AskConversations` over `OpenConversations`, keyed by app id and viewer `Account`,
-  carrying the building agent): none named opens one; a named one continues only if this app and viewer
+- **Conversations** (`AskConversations` over `OpenConversations`, keyed by app id, viewer `Account` and whether a
+  background script asked, carrying the building agent): none named opens one; a named one continues only if this app and viewer
   opened it, within `Asks:FollowUpWindow` of its last turn, on the same building agent (the agent's history
   is per conversation and agent). Anything else — unknown, another app's or viewer's (published and preview
   are one app), expired, lost to a restart (**in memory by design**) or to the deployment-wide ceiling
@@ -283,35 +283,52 @@ Spec `.scratch/app-asks/spec.md`; wire `Domain/Apps/AppAsks`; the library's `app
 Spec `.scratch/app-notifications/spec.md`; wire `Domain/Apps/AppNotifications`; the library's `apps.notify`,
 `apps.notifications` and `apps.NotificationError` (the envelope, as `AskError`).
 
-- **The recipient is the viewer who asked, always**: no operation names one or lists devices. The browser's own
-  permission is the only consent (user's decision, 2026-11-30): `AppReach` has no field for it, and scripts
-  published later need no new one. The published origin's alone; on the preview `unsupported_operation`,
-  before anything is judged or kept. A check's page is answered as a published one's, mocked ("Checks").
-- **`POST /_notifications/<operation>`** (`status`, `prepare`, `enable`, `disable`, `notify`;
-  `NotificationRequests`), strict bodies, settled exactly as a read. `enable()` asks `prepare` before the prompt or
-  the push API, so what the server refuses prompts nobody; nothing is asked on load.
-- **A device** (`NotificationDevices`, `<app>/devices`) keeps its person, endpoint, keys and the accounts session it
-  was turned on from; an endpoint is whoever last turned it on there, and a person has at most
-  `Notifications:DevicesPerViewer` with an app. **What is kept opens nothing.**
+- **The recipient is the viewer who asked, always, on their own WebChat devices**: no operation names a person,
+  device, address or key, and none lists one. **An app never says where a push goes** (user's decision,
+  2026-11-30): its page's code is its author's, so a subscription it handed over could be the author's, and
+  would be pushed what the app reads as its viewer.
+- **The button in the app is the consent** (user's decision, 2026-11-30): `AppReach` has no field for it, scripts
+  published later need no new one, and the app's code can turn it on with no tap. That is accepted because it
+  reaches nobody but the viewer; a change that lets it reach anybody else ends that.
+- **An app's code cannot add a WebChat device as its viewer**, which all of this rests on: the apps domain is
+  outside the session cookie's (`DeploymentConformanceTests`), that cookie is `SameSite=Lax`
+  (`PasskeyCeremoniesTests`), and the page's policy connects to its own origin and its granted ones alone. The
+  hub checks no `Origin`, so keep the first two.
+- **`POST /_notifications/<operation>`** (`status`, `enable`, `disable`, `notify`; `NotificationRequests`), strict
+  bodies, all but `notify`'s `{}`, settled exactly as a read. The first three answer one of
+  `AppNotifications.Statuses`; `webchat` is WebChat's on on none of their devices, where `enable` keeps nothing.
+  `GET /_app/webchat` (`apps.notifications.webChat`) redirects a viewer to WebChat, which asks the browser as it
+  opens. The published origin's alone: on the preview `unsupported_operation`, before anything is judged or
+  kept. A check's page is answered as a published one's, mocked ("Checks").
+- **The choice and the devices are two things.** `NotificationChoices` (`<app>/choices`) keeps who turned an app's
+  on. It ends only by turning it off, losing the app (`AccessOver`) or the app's deletion. `WebChatDevices` reads where they are told
+  from WebChat's store (`IPushSubscriptionStore.GetByPersonAsync`), whatever space each was added from; one with
+  no session recorded is not told. No devices, or a store that cannot be read, ends no choice, and unreadable is
+  not none. **The store is WebChat's**: the apps server adds nothing, and removes a device only by WebChat's
+  rules (its session is over, or its push service says 410), only as its person's, never for an app's reasons.
 - **`AppStandings` is the one judgment of whether anything may be done now for a person with no page open**
   (each send, per device's session, after it is asked for): `SessionRenewals`, then `AppAccess` on that assertion
   with its approval `Settled` (an unread one is not now, the author's included), then the household's `apps`
-  feature (the `apps-feature` view; pages do not ask it). **Only what has ended removes what was kept**:
-  `SessionOver` (ended, or naming somebody else) that session's devices, `AccessOver` (`AppOpening.Closed.Ended`:
-  removed, unshared, another household's) all of that person's, a push service's 404 or 410 that device
-  (`NotificationDevices.ForgetAsync`, exactly as judged, so one turned on again meanwhile stays). **Anything else
-  is `NotNow`** and removes nothing: an outage, a suspension, the feature off or unreadable, a read refused, and
-  an app serving nothing just now (a rolled-back server may not read its manifest).
+  feature (the `apps-feature` view; pages do not ask it). **Only what has ended ends anything**:
+  `SessionOver` (ended, or naming somebody else) that session's devices, and `AccessOver`
+  (`AppOpening.Closed.Ended`: removed, unshared, another household's) their choice. **Anything else
+  is `NotNow`** and ends nothing: an outage, a suspension, the feature off or unreadable, a read refused, and
+  an app serving nothing just now (a rolled-back server may not read its manifest). Once a send is judged, the choice
+  and the devices are read again (`AppNotifier`): what went or changed meanwhile is not told.
 - **Limits** (`AppNotificationSettings`, the apps server's appsettings alone): a page's
   `PerSessionPerMinute` (429 `rate_limited`, before its body is read), and `PerViewerPerDay` for one person and
   app over 24 hours from whatever notifies (429 `quota_exceeded`, with `freesAt`; `NotificationCounts`,
-  `<app>/notified`, apart from the devices so turning them off and on lifts nothing). Counted once there is
+  `<app>/notified`, apart from the choices so turning them off and on lifts nothing). Counted once there is
   somebody to tell, so a refused one costs nothing and one no push service took still counts. `RollingDay` is
   the day asks and notifications both count in.
-- **A push endpoint is a string the page chose**: https and judged public when kept (`PublicDialler.JudgeAsync`),
-  and dialled by `PublicDialler` when sent to.
-- **`path` is this origin's own**, judged by the server (`AppNotification.IsOwnPath`) and again by the worker, which
-  shows the app's icon. The bounds keep the payload within a push's one 4,096-byte record.
+- **A push endpoint is still somebody's word**, posted to WebChat's hub: the apps server dials it through
+  `PublicDialler` alone.
+- **What is shown is the server's to say** (`AppNotification.Pushed`): the title starts with the app's name, so it
+  is there however much is cut short and no app passes for WebChat; the tag is `app:<id>:<tag>`, so it replaces
+  nothing of WebChat's or another app's; `url` is this app's address and its `path`, judged
+  (`AppNotification.IsOwnPath`). WebChat's worker (`push-handler.js`) shows one with `app`, with WebChat's icon,
+  whatever is on screen, and a tap opens a window rather than moving WebChat's. **An older worker reads only
+  `title`, `body` and `url`, so keep them**. The bounds keep it within a push's one 4,096-byte record.
 - **Nothing of a notification or an endpoint is logged**, so a push failure's exception, whose words hold both,
   never is. A refused one is an errors entry of kind `notify` (`AppErrorNotify`: the envelope alone; a member's,
   its code).
@@ -321,13 +338,14 @@ Spec `.scratch/app-notifications/spec.md`; wire `Domain/Apps/AppNotifications`; 
 An app's `background` (`AppBackground`: `script`, a repository `.js`; `everyMinutes`, 5 to 1440), judged with the
 manifest on every way in, its file at publish and at each run (`AppBackground.ReadScript`). **An older server
 refuses a manifest naming it**, so after a rollback such an app serves nothing until the server moves forward.
-It runs only with `Background:Runner` (compose) **and** push keys; a page's notifications need the keys alone.
+It runs only with `Background:Runner` (compose) **and** push keys; a page's notifications need no runner. Both
+need the keys and WebChat's store (`AppNotifier.Available`, on Redis).
 
 - **Whoever runs a script holds a turn with the runner** (`RunnerTurns`): a check's go ahead of the timer's that
   are waiting, and a held turn is never taken. The poller picks its next run once it has one.
 - **`BackgroundPoller` works through due runs one at a time and households in turn** (`WaitingRuns`: the household
   whose last run was longest ago, then its longest waiting), one for each app and person with its notifications on
-  (`NotificationDevices.PeopleAsync`). It looks for what has come due again before each run, so another
+  (`NotificationChoices.PeopleAsync`). It looks for what has come due again before each run, so another
   household's goes after at most one more. Each waits once, and is judged when it starts. **A run none of which ran
   (`ScriptEnd.NeverRan`: the runner busy, away or unable to start it) stays waiting**, tried again at the next poll;
   one that starts later than its whole interval is logged with the app's id alone. **When one is due is worked out, never kept**: each app and person has a
@@ -335,15 +353,16 @@ It runs only with `Background:Runner` (compose) **and** push keys; a page's noti
   not made up. Someone first seen is planned from the last poll (`_looked`), or a time of theirs just gone by would
   cost them an interval. A run that fails changes no time, and one household's or app's unreadable files stop
   nobody else's runs and forget none of its own times.
-- **`BackgroundRuns` judges a run as it starts, on nothing kept** (`AppStandings`, on whichever of the person's
-  sessions stands; what has ended takes its devices, anything else is skipped, the author's included), then runs
+- **`BackgroundRuns` judges a run as it starts, on nothing kept** (`AppStandings`, on whichever session of
+  the person's WebChat devices stands, so with no device there is no run; what has ended goes as for a send, and
+  anything else is skipped, the author's included), then runs
   **the served commit's** script under the manifest as that person is granted it. The tree and the preview never
   run on the timer, and a script published later needs no new consent (user's decision, 2026-11-30).
 - **A run's calls are answered in one place, `BackgroundCalls`, the timer's and a check's alike**, for the run's
   person whatever the script says (`ScriptCaller` is all that differs: proof, files, state, whom it tells): the page's reads
   (`AgentCalls`, `Writes` always empty), `notify` to that same person (`AppNotifier`, which judges again and
-  counts their day), `fetch`, `ask` and its state. Any other name is `permission_denied`: **a background script changes nothing**. An answer is
-  at most `Background:MaxAnswerBytes`.
+  counts their day), `fetch`, `ask` and its state. Any other name is `permission_denied`: **a background script changes nothing**. A read's
+  answer is at most `Background:MaxAnswerBytes` (a blob's before its base64); the others have bounds of their own.
 - **`apps.fetch` (`ScriptFetches`)** is a GET of one https address and nothing else the script chose, of an origin
   in the manifest's `connect` as narrowed to the approval, compared as origins (scheme, host, port). **Every hop is
   judged before it is asked for**, the address given and each redirect (`MaxRedirects`) alike: https, no
@@ -358,16 +377,19 @@ It runs only with `Background:Runner` (compose) **and** push keys; a page's noti
   script asked about may hold a fetched page's words, and would be the history of a page's ask, which may write.
 - **What a script remembers** (`apps.state`, `BackgroundStates`, `<app>/state`) is one JSON value for each person
   and app (`Background:MaxStateBytes`), shown to nobody, the author included. **It is kept only when the run ends
-  `done`**; until then what was set is that run's own (`RunState`). **A person's last device, however it goes, takes
-  it**: every change of devices passes `NotificationDevices.ChangeAsync`, which forgets whoever it leaves with
-  none before and after it writes, and ends what a run under way holds, so that run brings nothing back, on again
+  `done`**; until then what was set is that run's own (`RunState`). **The choice's end takes
+  it, and losing every device does not**: every change of choices passes `NotificationChoices.ChangeAsync`, which
+  forgets whoever it drops before and after it writes, and ends what a run under way holds, so that run brings nothing back, on again
   meanwhile or not. A run opens its state **before** its person is judged; keep that order.
 - **`ScriptRunner`: the connection is the run.** Only the script, its time and its calls' answers are sent: no
   assertion, session, endpoint, address, or id of the person, household or app
   (`NothingThatOpensAnything_OrSaysWhoseRunItIs_ReachesTheRunner`). It reads messages strictly, refuses
   calls past `Background:MaxCalls`, and holds the time itself too (dialling 10 s; a run `Deadline` and 15 s more),
-  so a runner that stops answering costs its own run alone. A call that fails here is refused `internal_error`, never left
-  unanswered; one still going as the script ends is cancelled. A run's error and console never reach a log.
+  so a runner that stops answering costs its own run alone. A call that fails here, or whose answer cannot be sent,
+  is refused `internal_error`, never left unanswered; one still going as the script ends is cancelled. **JSON may
+  spell half of a character** (a string cut through an emoji), which reading as text throws, so it is found in the
+  raw message first (`HalfCharacters`): a call with one is refused `invalid_argument`, and so is what `state.set`
+  takes; elsewhere it becomes `U+FFFD`. A run's error and console never reach a log.
 - **A failed run is an errors entry of kind `background`** (`BackgroundErrors`, `AppErrorBackground`: how it ended and
   the commit), which no page may post (`AppErrors.Kinds.Reported`). A skipped run, or one none of which ran, is no
   failure. The author's keeps its words, its stack in their own file's lines (`ScriptStack`: V8 counts two lines of
@@ -511,12 +533,11 @@ library is `AppOriginFiles.Library`, whose refusal is `apps.ReadError` carrying 
   envelope (the origin's 404, fields that are not strings) stays a failed request. Neither changes the exit code.
 - **A check's notifications reach nobody** (`NotificationRequests.MockedAsync`, chosen by the session's verified
   `ViewerProof.CheckCall` alone): judged as real ones are (shape, the page's limit under its viewport, whether they
-  are on), answered `mocked: true`, and nothing looked up, kept, counted toward anyone's day or sent; an endpoint
-  is judged by its shape, never resolved. `NotificationsOn` is the viewport's own. Each word but `status` is kept
+  are on), answered `mocked: true`, and nothing looked up, kept, counted toward anyone's day or sent.
+  `NotificationsOn` is the viewport's own. Each word but `status` is kept
   on `CheckWrites` before it is answered (`AppNotificationEntry`), on a write's terms: the report's and
   `apps.writes()`'s `notifications`, waited on as writes are, a `mocked notification:` or `refused notification:`
-  line, no change to the exit code. **The library asks the server first** (`status` with no endpoint, `prepare`)
-  and goes no further on `mocked`, so a check touches neither the prompt nor the push API.
+  line, no change to the exit code.
 - **An ask's writes are listed under it**: an ask of the check's session whose turn wrote nowhere is an `askWrites`
   entry (`CheckAskWrites`, kept by `AgentAsks` on the session's `CheckWrites` as the agent said them), apart from
   `writes`; counted as `<n> mocked by asks`,
@@ -608,7 +629,10 @@ each failure those answer is a few in a thousand, which the suite's rounds will 
   alone, bounded a line, in all, in number and in what it is answered (`protocol`, `output`). The bootstrap
   shares the script's process, so nothing in it is security. A run is its connection's: nothing in a message
   says whose it is, and nothing that opens anything is ever sent here.
-- **How a run ended** (`end.outcome`): `done`, `threw` (its `error`), `deadline` (30 s at most from when it is
+- **How a run ended is how its process did**: the bootstrap says `done` only as the process runs out of things to
+  do, and what fails before then, once the script's body has returned too, as `threw`. The launcher takes no
+  `done` from a process that then failed (`died` or `memory`).
+- **Its outcomes** (`end.outcome`): `done`, `threw` (its `error`), `deadline` (30 s at most from when it is
   ready; a worker or timer left going is still running), `memory`, `output`, `protocol`, `died`, and with none
   of the script run, `busy` and `unstarted`. A lost connection ends its script.
 

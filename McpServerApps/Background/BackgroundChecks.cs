@@ -4,6 +4,7 @@ using Domain.Apps;
 using Domain.Tools;
 using Domain.Tools.FileSystem;
 using McpServerApps.Checks;
+using McpServerApps.Notifications;
 using McpServerApps.Serving;
 using McpServerApps.Settings;
 using McpServerApps.Store;
@@ -26,7 +27,7 @@ namespace McpServerApps.Background;
 //
 // Nothing here is an app error: it is in the report, and no person met it.
 public sealed class BackgroundChecks(
-    BuiltAppStore store, RunnerTurns turns, ScriptRunner runner, BackgroundCalls calls, AppsSettings settings, TimeProvider clock,
+    BuiltAppStore store, RunnerTurns turns, ScriptRunner runner, BackgroundCalls calls, AppNotifier notifier, AppsSettings settings, TimeProvider clock,
     ILogger<BackgroundChecks> logger)
 {
     private static readonly TimeSpan _busy = TimeSpan.FromSeconds(1);
@@ -148,7 +149,7 @@ public sealed class BackgroundChecks(
     // Judged as a real one is, against this check's own count in place of the day's, and told to nobody.
     private ScriptAnswer Mocked(AppNotification notification, List<AppNotificationEntry> notifications, ref int told)
     {
-        if (!settings.WebPush.IsConfigured)
+        if (!notifier.Available)
         {
             return new ScriptAnswer.Refused(AppNotifications.Unavailable);
         }

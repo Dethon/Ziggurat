@@ -132,50 +132,6 @@ public static partial class AppOriginFiles
             }
             event.respondWith(VERSION === null ? networkFirst(event) : request.mode === 'navigate' ? navigate(event) : file(event));
           });
-
-          // A notification leads to this origin alone: the server judged its path, and so does this, since a
-          // push is only as trusted as whoever holds its keys.
-          const home = new URL(ROOT, self.location.origin).href;
-          const leadsTo = path => {
-            try {
-              const url = new URL(typeof path === 'string' && path.startsWith('/') ? path : ROOT, self.location.origin);
-              return url.origin === self.location.origin ? url.href : home;
-            } catch {
-              return home;
-            }
-          };
-
-          self.addEventListener('push', event => {
-            let said = null;
-            try {
-              said = event.data?.json() ?? null;
-            } catch {
-              // Not a notification of this app's.
-            }
-            if (typeof said?.title !== 'string') {
-              return;
-            }
-            event.waitUntil(self.registration.showNotification(said.title, {
-              body: said.body ?? '', icon: '{{IconPath}}', data: { url: leadsTo(said.path) },
-              ...(said.tag ? { tag: said.tag, renotify: true } : {})
-            }));
-          });
-
-          self.addEventListener('notificationclick', event => {
-            event.notification.close();
-            const url = event.notification.data?.url ?? home;
-            event.waitUntil((async () => {
-              const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-              const open = windows.find(client => new URL(client.url).origin === self.location.origin);
-              if (!open) {
-                return self.clients.openWindow(url);
-              }
-              // Focused first: the browser allows it only just after the tap. A window this worker does not
-              // control cannot be moved, so the place is opened instead.
-              const focused = await open.focus();
-              return (focused ?? open).navigate(url).catch(() => self.clients.openWindow(url));
-            })());
-          });
           """;
 
     // What a removed app's origin answers its worker's update check with: a worker that takes over,
@@ -241,9 +197,10 @@ public static partial class AppOriginFiles
     //   under the server's own limit a session (Errors:PerSessionPerMinute).
     // - Reporting never throws into the app, and a report that fails is dropped, never reported itself.
     //
-    // And it notifies its viewer (AppNotifications): notifications.status, enable and disable for the device
-    // the page is on, each answering how things stand there as one word, and notify, a refusal of any
-    // thrown as a NotificationError carrying the envelope. Nothing of the browser's is asked as a page loads.
+    // And it notifies its viewer (AppNotifications): notifications.status, enable and disable, each answering
+    // how things stand for them as one word, notifications.webChat, where a link turns WebChat's on, and
+    // notify, a refusal of any thrown as a NotificationError carrying the envelope. It asks nothing of the
+    // browser's and names no device: they are told where WebChat tells them.
     //
     // It keeps nothing of what it wrote: a check's assertion reads that off the server's own record (AppChecks).
     private static readonly string _reader =
@@ -420,78 +377,7 @@ public static partial class AppOriginFiles
             throw unnotified(answer?.ok === false ? answer : untold(response.status));
           };
 
-          // What of this device or browser stands in the way, or null. An iPhone's or iPad's has push only in
-          // an installed app (an iPad says it is a Mac, with a touch screen).
-          const inTheWay = () => {
-            if (!('serviceWorker' in navigator && 'PushManager' in globalThis && 'Notification' in globalThis)) {
-              const apple = /iPhone|iPad|iPod/.test(navigator.userAgent)
-                || (navigator.userAgent.includes('Macintosh') && navigator.maxTouchPoints > 1);
-              return apple && !matchMedia('(display-mode: standalone)').matches ? 'install' : 'unavailable';
-            }
-            return Notification.permission === 'denied' ? 'blocked' : null;
-          };
-          const pushes = async () => (await navigator.serviceWorker.ready).pushManager;
-          const bytesOf = key => Uint8Array.from(
-            atob(key.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(key.length / 4) * 4, '=')), c => c.charCodeAt(0));
-          const madeWith = (subscription, key) => {
-            const used = new Uint8Array(subscription.options?.applicationServerKey ?? []);
-            return used.length === key.length && used.every((byte, i) => byte === key[i]);
-          };
-
-          // Each asks the server before anything of the browser's. A check is answered there (mocked), and goes
-          // no further, so it never depends on its browser's prompt or a push service it cannot reach.
-          const status = async () => {
-            const { available, on, mocked } = await about('{{AppNotifications.Operations.Status}}');
-            if (!available || mocked) {
-              return !available ? 'unavailable' : on ? 'on' : 'off';
-            }
-            const stands = inTheWay();
-            if (stands) {
-              return stands;
-            }
-            const made = Notification.permission === 'granted' ? await (await pushes()).getSubscription() : null;
-            return made && (await about('{{AppNotifications.Operations.Status}}', { endpoint: made.endpoint })).on ? 'on' : 'off';
-          };
-
-          // What the server refuses prompts nobody. The browser's own prompt shows only for a tap.
-          const enable = async () => {
-            const { publicKey, mocked } = await about('{{AppNotifications.Operations.Prepare}}');
-            if (mocked) {
-              return 'on';
-            }
-            const stands = inTheWay();
-            if (stands) {
-              return stands;
-            }
-            const permission = await Notification.requestPermission();
-            if (permission !== 'granted') {
-              return permission === 'denied' ? 'blocked' : 'off';
-            }
-            const key = bytesOf(publicKey);
-            const manager = await pushes();
-            let made = await manager.getSubscription();
-            if (made && !madeWith(made, key)) {
-              await made.unsubscribe();
-              made = null;
-            }
-            made ??= await manager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
-            const { endpoint, keys } = made.toJSON();
-            await about('{{AppNotifications.Operations.Enable}}', { endpoint, p256dh: keys.p256dh, auth: keys.auth });
-            return 'on';
-          };
-
-          const disable = async () => {
-            if ((await about('{{AppNotifications.Operations.Status}}')).mocked) {
-              await about('{{AppNotifications.Operations.Disable}}');
-              return 'off';
-            }
-            const made = inTheWay() === null ? await (await pushes()).getSubscription() : null;
-            if (made) {
-              await about('{{AppNotifications.Operations.Disable}}', { endpoint: made.endpoint });
-              await made.unsubscribe();
-            }
-            return inTheWay() ?? 'off';
-          };
+          const stands = async operation => (await about(operation)).{{AppNotifications.StatusField}};
 
           return Object.freeze({
         {{AppLibrary.Reads}}
@@ -506,7 +392,12 @@ public static partial class AppOriginFiles
               { {{AppCalls.Arguments.Path}}: path, {{AppCalls.Arguments.Args}}: args }),
             ask,
             notify: notification => about('{{AppNotifications.Operations.Notify}}', notification),
-            notifications: Object.freeze({ status, enable, disable }),
+            notifications: Object.freeze({
+              status: () => stands('{{AppNotifications.Operations.Status}}'),
+              enable: () => stands('{{AppNotifications.Operations.Enable}}'),
+              disable: () => stands('{{AppNotifications.Operations.Disable}}'),
+              webChat: '{{AppNotifications.WebChatPath}}'
+            }),
             ReadError,
             AskError,
             NotificationError

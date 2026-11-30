@@ -11,7 +11,7 @@ using Microsoft.Extensions.Logging;
 namespace McpServerApps.Serving;
 
 // Whether something may be done now for a person with a published app, with no page of theirs open: the
-// one judgment for whatever acts on what was only kept (a device they turned notifications on for). Their
+// one judgment for whatever acts on what was only kept (that they turned its notifications on). Their
 // session must still stand, they must be able to open the app on the assertion that gives, and the
 // household's `apps` feature must be on. It is held to more than a page is: an approval not read is not
 // now, the author's own app included.

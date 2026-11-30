@@ -1,7 +1,9 @@
+using Domain.Contracts;
 using Domain.Prompts;
 using Infrastructure.Clients.Accounts;
 using Infrastructure.Clients.Push;
 using Infrastructure.Metrics;
+using Infrastructure.StateManagers;
 using Infrastructure.Utils;
 using Mcp.Hosting;
 using McpServerApps.Asks;
@@ -28,10 +30,11 @@ public static class ConfigModule
             .AddSingleton<AppSessions>()
             .AddSingleton<AppViewers>()
             .AddSingleton<SessionRenewals>()
-            // Who has an app's notifications on where, and telling them.
+            // Who turned an app's notifications on, and telling them where WebChat's reach them.
             .AddSingleton<AppStandings>()
             .AddSingleton<BackgroundStates>()
-            .AddSingleton<NotificationDevices>()
+            .AddSingleton<NotificationChoices>()
+            .AddSingleton<WebChatDevices>()
             .AddSingleton<NotificationCounts>()
             .AddSingleton<AppNotifier>()
             .AddSingleton<NotificationRequests>()
@@ -73,8 +76,8 @@ public static class ConfigModule
             .AddAccountResolver(settings.Accounts, settings.Mcp.SharedSecret)
             .AddAssertionVerifier(settings.Accounts.JwksUrl, settings.Mcp.TokenVerification);
 
-        // A push service's address is whatever an app's page said it was, so it is dialled as any address an
-        // app chose. It answers nothing anybody reads.
+        // A push service's address is whatever somebody signed in to WebChat said it was, so it is dialled as
+        // any address somebody chose. It answers nothing anybody reads.
         if (settings.WebPush.IsConfigured)
         {
             services.AddSingleton<IPushMessageSender>(sp => new ModernWebPushSender(
@@ -102,8 +105,8 @@ public static class ConfigModule
             services.AddHostedService<CheckEgress>();
         }
 
-        // Where every way a person's sessions end is announced, which ends their app sessions at once, and
-        // the deployment's metrics feed, where a broken app is a household error the operator sees (and a
+        // Where every way a person's sessions end is announced, which ends their app sessions at once, the
+        // store WebChat's devices are in, without which no app has notifications, and the deployment's metrics feed, where a broken app is a household error the operator sees (and a
         // failed tool call too, by the shared filter). Connected when first asked, so a host run or a test
         // without Redis connects to nothing and publishes nothing.
         if (settings.RedisConnectionString.Length > 0)
@@ -111,6 +114,8 @@ public static class ConfigModule
             services
                 .AddSingleton<IConnectionMultiplexer>(_ => ConnectionMultiplexer.Connect(settings.RedisConnectionString))
                 .AddHostedService<EndedAppSessionsListener>()
+                // WebChat's devices, where an app's notifications go as its own do.
+                .AddSingleton<IPushSubscriptionStore, RedisPushSubscriptionStore>()
                 .AddMetricsPublishing(AppErrorReports.ServiceName);
         }
 

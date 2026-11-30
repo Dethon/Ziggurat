@@ -7,6 +7,18 @@ self.addEventListener('push', event => {
     }
     data ??= { title: 'New message', body: '' };
 
+    // A built app's (the apps server's, AppNotification.Pushed): its title already starts with the app's
+    // name, and it is not about anything WebChat has on screen, so it is always shown.
+    if (data.app) {
+        event.waitUntil(self.registration.showNotification(data.title, {
+            body: data.body,
+            icon: '/icon.svg',
+            data: { url: data.url, app: data.app },
+            ...(data.tag ? { tag: data.tag, renotify: true } : {})
+        }));
+        return;
+    }
+
     const spaceSlug = data.spaceSlug;
     let title = data.title;
     if (spaceSlug && spaceSlug !== 'default') {
@@ -53,6 +65,13 @@ function spacePage(path) {
 self.addEventListener('notificationclick', event => {
     event.notification.close();
     const url = event.notification.data?.url ?? '/';
+
+    // An app is its own site, which no window of WebChat's is moved to.
+    if (event.notification.data?.app) {
+        event.waitUntil(self.clients.openWindow(url));
+        return;
+    }
+
     event.waitUntil(
         self.clients.matchAll({ type: 'window' }).then(clients => {
             const existing = clients.find(c => new URL(c.url).origin === self.location.origin);

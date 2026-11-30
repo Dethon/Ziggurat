@@ -57,7 +57,7 @@ public class AppsNotificationsStopTests : AppsNotificationsDriver
         DateTimeOffset.Parse(body["freesAt"]!.GetValue<string>())
             .ShouldBe(_clock.GetUtcNow() + TimeSpan.FromDays(1) - TimeSpan.FromMinutes(10), TimeSpan.FromMinutes(1));
         await ShouldBeAsync(third, HttpStatusCode.TooManyRequests, "quota_exceeded");
-        await server.NotifyAsync(host, AppNotifications.Operations.Disable, Device("her-phone"), hers);
+        await TurnOffAsync(server, host, hers);
         await TurnOnAsync(server, host, hers, "her-phone");
         await ShouldBeAsync(await SendAsync(server, host, hers), HttpStatusCode.TooManyRequests, "quota_exceeded");
         (await SendAsync(server, host, his)).StatusCode.ShouldBe(HttpStatusCode.OK);
@@ -109,25 +109,8 @@ public class AppsNotificationsStopTests : AppsNotificationsDriver
         Push.Sent.Count.ShouldBe(3);
     }
 
-    [Fact]
-    public async Task APersonsDevices_AreBounded_EachViewersTheirOwn_AndOneIsItselfAgain()
-    {
-        await using var server = await ClockedAsync(n => n with { DevicesPerViewer = 2 });
-        var (host, hers) = await OnAsync(server);
-        server.Spaces.Share(AppsServer.Her.TenantId, AppOrigin.Parse(host, AppsServer.AppsDomain)!.Id);
-        await TurnOnAsync(server, host, hers, "her-laptop");
-
-        var third = await TurnOnAsync(server, host, hers, "her-tablet");
-
-        (await third.Content.ReadAsStringAsync()).ShouldContain("2 devices");
-        await ShouldBeAsync(third, HttpStatusCode.UnprocessableEntity, "quota_exceeded");
-        (await TurnOnAsync(server, host, hers, "her-phone")).StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await TurnOnAsync(server, host, server.SessionFor(AppsServer.Him, host), "his-phone")).StatusCode.ShouldBe(HttpStatusCode.OK);
-        await server.NotifyAsync(host, AppNotifications.Operations.Disable, Device("her-laptop"), hers);
-        (await TurnOnAsync(server, host, hers, "her-tablet")).StatusCode.ShouldBe(HttpStatusCode.OK);
-    }
-
-    // A session that ended, or that now names somebody else, takes its own devices with it and no others.
+    // A session that ended, or that now names somebody else, takes its own devices out of WebChat's and no others,
+    // as WebChat itself would, and the app's notifications stay on.
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -151,14 +134,13 @@ public class AppsNotificationsStopTests : AppsNotificationsDriver
         (await SendAsync(server, host, onPhone)).StatusCode.ShouldBe(HttpStatusCode.OK);
 
         Push.Sent.ShouldHaveSingleItem().Endpoint.ShouldBe(Endpoint("her-phone"));
-        SignIns.Restore("session-laptop");
-        (await StatusAsync(server, host, onPhone, "her-laptop")).ShouldBe((true, false));
-        (await StatusAsync(server, host, onPhone, "her-phone")).ShouldBe((true, true));
+        Phones.Of(AppsServer.Her).ShouldBe([Endpoint("her-phone")]);
+        (await StatusAsync(server, host, onPhone)).ShouldBe("on");
     }
 
     [Theory]
     [InlineData(HttpStatusCode.Gone, true)]
-    [InlineData(HttpStatusCode.NotFound, true)]
+    [InlineData(HttpStatusCode.NotFound, false)]
     [InlineData(HttpStatusCode.Forbidden, false)]
     [InlineData(HttpStatusCode.TooManyRequests, false)]
     [InlineData(HttpStatusCode.InternalServerError, false)]
@@ -171,8 +153,60 @@ public class AppsNotificationsStopTests : AppsNotificationsDriver
 
         (await SendAsync(server, host, hers)).StatusCode.ShouldBe(HttpStatusCode.OK);
 
-        (await StatusAsync(server, host, hers, "her-phone")).ShouldBe((true, !forgotten));
-        (await StatusAsync(server, host, hers, "her-laptop")).ShouldBe((true, true));
+        Phones.Of(AppsServer.Her).Contains(Endpoint("her-phone")).ShouldBe(!forgotten);
+        Phones.Of(AppsServer.Her).ShouldContain(Endpoint("her-laptop"));
+        (await StatusAsync(server, host, hers)).ShouldBe("on");
+    }
+
+    public enum Taken
+    {
+        TurnedOff,
+        DeviceRemoved,
+        DeviceSomebodyElses,
+        DeviceOnANewSession,
+        DevicesUnreadable
+    }
+
+    // Judging takes its time, so who and where are asked again after it: what was turned off, removed or
+    // taken over meanwhile is not told, and neither is one on a session nobody judged. Another device still is.
+    [Theory]
+    [InlineData(Taken.TurnedOff, 0)]
+    [InlineData(Taken.DeviceRemoved, 1)]
+    [InlineData(Taken.DeviceSomebodyElses, 1)]
+    [InlineData(Taken.DeviceOnANewSession, 1)]
+    [InlineData(Taken.DevicesUnreadable, 0)]
+    public async Task WhatIsTurnedOffOrTakenWhileASendIsJudged_IsNotTold(Taken what, int told)
+    {
+        await using var server = await ClockedAsync();
+        var (host, hers) = await OnAsync(server);
+        await TurnOnAsync(server, host, hers, "her-laptop");
+        SignIns.Renewing = async () =>
+        {
+            switch (what)
+            {
+                case Taken.TurnedOff:
+                    await TurnOffAsync(server, host, hers);
+                    break;
+                case Taken.DeviceRemoved:
+                    await Phones.RemoveAsync(AppsServer.Her.UserId, Endpoint("her-phone"));
+                    break;
+                case Taken.DeviceSomebodyElses:
+                    Phones.Add(AppsServer.Him, Endpoint("her-phone"), "his-session");
+                    break;
+                case Taken.DeviceOnANewSession:
+                    Phones.Add(AppsServer.Her, Endpoint("her-phone"), "a-newer-session");
+                    break;
+                case Taken.DevicesUnreadable:
+                    Phones.Down = true;
+                    break;
+            }
+        };
+
+        await SendAsync(server, host, hers);
+
+        Push.Sent.Select(s => s.Endpoint).ShouldBe(Enumerable.Repeat(Endpoint("her-laptop"), told));
+        Phones.Down = false;
+        (await StatusAsync(server, host, hers)).ShouldBe(what == Taken.TurnedOff ? "off" : "on");
     }
 
     public enum Meanwhile
@@ -189,22 +223,23 @@ public class AppsNotificationsStopTests : AppsNotificationsDriver
         NothingServed
     }
 
-    // Asked for while all was well, and changed while it was being judged: nothing leaves. Only what is
-    // known to have ended turns anything off; a feature off for now, a read that failed or was refused, and
-    // an app that serves nothing just now (as after a rollback that cannot read its manifest) do not.
+    // Asked for while all was well, and changed while it was being judged: nothing leaves. Only losing the
+    // app turns its notifications off, and only a session that ended takes its device; a feature off for now, a read that failed or was refused, and
+    // an app that serves nothing just now (as after a rollback that cannot read its manifest) do neither.
     [Theory]
-    [InlineData(Meanwhile.Unshared, false)]
-    [InlineData(Meanwhile.SessionEnded, false)]
-    [InlineData(Meanwhile.FeatureOff, true)]
-    [InlineData(Meanwhile.FeatureUnreadable, true)]
-    [InlineData(Meanwhile.FeatureRefused, true)]
-    [InlineData(Meanwhile.FeatureTimedOut, true)]
-    [InlineData(Meanwhile.SpacesUnreadable, true)]
-    [InlineData(Meanwhile.SpacesRefused, true)]
-    [InlineData(Meanwhile.Suspended, true)]
-    [InlineData(Meanwhile.NothingServed, true)]
-    public async Task WhatChangesWhileASendIsJudged_SendsNothing_AndOnlyWhatEndedTurnsThemOff(Meanwhile what, bool stillOn)
+    [InlineData(Meanwhile.Unshared, "off")]
+    [InlineData(Meanwhile.SessionEnded, "webchat")]
+    [InlineData(Meanwhile.FeatureOff, "on")]
+    [InlineData(Meanwhile.FeatureUnreadable, "on")]
+    [InlineData(Meanwhile.FeatureRefused, "on")]
+    [InlineData(Meanwhile.FeatureTimedOut, "on")]
+    [InlineData(Meanwhile.SpacesUnreadable, "on")]
+    [InlineData(Meanwhile.SpacesRefused, "on")]
+    [InlineData(Meanwhile.Suspended, "on")]
+    [InlineData(Meanwhile.NothingServed, "on")]
+    public async Task WhatChangesWhileASendIsJudged_SendsNothing_AndOnlyWhatEndedEndsAnything(Meanwhile what, string stands)
     {
+        var stillOn = stands == "on";
         await using var server = await ClockedAsync();
         var host = await PublishAsync(server);
         var id = AppOrigin.Parse(host, AppsServer.AppsDomain)!.Id;
@@ -228,7 +263,8 @@ public class AppsNotificationsStopTests : AppsNotificationsDriver
         Push.Sent.ShouldBeEmpty();
         SignIns.Renewing = null;
         await SetAsync(server, app, what, false);
-        (await StatusAsync(server, host, his, "his-phone")).ShouldBe((true, stillOn));
+        (await StatusAsync(server, host, his)).ShouldBe(stands);
+        Phones.Of(AppsServer.Him).Count.ShouldBe(stands == "webchat" ? 0 : 1);
         if (stillOn)
         {
             (await SendAsync(server, host, his)).StatusCode.ShouldBe(HttpStatusCode.OK);
@@ -254,7 +290,7 @@ public class AppsNotificationsStopTests : AppsNotificationsDriver
         await SetAsync(server, app, what, false);
 
         Push.Sent.ShouldBeEmpty();
-        (await StatusAsync(server, host, his, "his-phone")).ShouldBe((true, true));
+        (await StatusAsync(server, host, his)).ShouldBe("on");
     }
 
     // With the feature off the author's page still opens, as today, and tells nobody anything.

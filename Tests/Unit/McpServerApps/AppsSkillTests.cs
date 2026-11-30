@@ -430,12 +430,9 @@ public class AppsSkillTests
         var section = Regex.Match(_body, @"### Notifying the viewer\n(?<body>.*?)\n### ", RegexOptions.Singleline).Groups["body"].Value;
 
         section.ShouldNotBeEmpty();
-        foreach (var word in new[] { "on", "off", "blocked", "install", "unavailable" })
-        {
-            section.ShouldContain($"`{word}`");
-            AppOriginFiles.Module.ShouldContain($"'{word}'");
-        }
-
+        AppNotifications.Statuses.All.ShouldAllBe(word => section.Contains($"`{word}`"));
+        section.ShouldContain("`apps.notifications.webChat`");
+        AppOriginFiles.Module.ShouldContain($"webChat: '{AppNotifications.WebChatPath}'");
         section.ShouldContain("`apps.notifications.status()`");
         section.ShouldContain("`apps.notifications.enable()`");
         section.ShouldContain("`apps.notifications.disable()`");
@@ -446,7 +443,6 @@ public class AppsSkillTests
         var limits = ShippedSettings().Notifications;
         section.ShouldContain($"{limits.PerSessionPerMinute} a minute");
         section.ShouldContain($"{limits.PerViewerPerDay} a day");
-        section.ShouldContain($"{limits.DevicesPerViewer} devices");
         section.ShouldContain($"`envelope.{AppNotifications.FreesAtField}`");
         Regex.Matches(section, "`([a-z]+_[a-z]+)`").Select(m => m.Groups[1].Value).ShouldAllBe(code => ToolError.IsKnown(code));
     }

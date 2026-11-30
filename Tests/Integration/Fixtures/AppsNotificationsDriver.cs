@@ -2,10 +2,12 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
 using Domain.Apps;
+using Domain.Contracts;
 using Domain.DTOs;
 using Infrastructure.Clients.Accounts;
 using Infrastructure.Clients.Push;
 using McpServerApps.Egress;
+using McpServerApps.Serving;
 using McpServerApps.Settings;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -14,13 +16,14 @@ using Shouldly;
 namespace Tests.Integration.Fixtures;
 
 // A published app whose notifications a test drives over its origin as the client library does, on an
-// apps server whose push sender, network and accounts sessions are stood in for.
+// apps server whose push sender, network, accounts sessions and WebChat's devices are stood in for.
 public abstract class AppsNotificationsDriver
 {
     protected const string Title = "Freezer";
 
     protected RecordingPushSender Push { get; } = new();
     protected ArrangedNetwork Network { get; } = new();
+    protected StandInWebChatDevices Phones { get; } = new();
     protected StandInSignIns SignIns { get; private set; } = null!;
 
     protected static async Task ShouldBeAsync(HttpResponseMessage answer, HttpStatusCode status, string errorCode)
@@ -35,12 +38,15 @@ public abstract class AppsNotificationsDriver
     protected static Task<HttpResponseMessage> SendAsync(AppsServer server, string host, string session) =>
         server.NotifyAsync(host, AppNotifications.Operations.Notify, new JsonObject { ["title"] = Title }, session);
 
-    protected static async Task<(bool Available, bool On)> StatusAsync(AppsServer server, string host, string session, string device)
+    protected static async Task<string> StatusAsync(AppsServer server, string host, string session) =>
+        await SaidAsync(await server.NotifyAsync(host, AppNotifications.Operations.Status, [], session));
+
+    // How things stand for the viewer, as status, enable and disable answer it.
+    protected static async Task<string> SaidAsync(HttpResponseMessage answer)
     {
-        var answer = await server.NotifyAsync(host, AppNotifications.Operations.Status, Device(device), session);
-        answer.StatusCode.ShouldBe(HttpStatusCode.OK);
-        var status = JsonNode.Parse(await answer.Content.ReadAsStringAsync())!;
-        return (status["available"]!.GetValue<bool>(), status["on"]!.GetValue<bool>());
+        var body = await answer.Content.ReadAsStringAsync();
+        answer.StatusCode.ShouldBe(HttpStatusCode.OK, body);
+        return JsonNode.Parse(body)!.AsObject().ShouldHaveSingleItem().Value!.GetValue<string>();
     }
 
     protected async Task<(AppsServer Server, string Id)> PublishedAsync(
@@ -64,6 +70,7 @@ public abstract class AppsNotificationsDriver
                 registered.Replace(ServiceDescriptor.Singleton<IAppSignIns>(sp =>
                     SignIns = new StandInSignIns(sp.GetRequiredService<TimeProvider>())));
                 registered.Replace(ServiceDescriptor.Singleton<IEgressNetwork>(Network));
+                registered.Replace(ServiceDescriptor.Singleton<IPushSubscriptionStore>(Phones));
                 if (!shippedSender)
                 {
                     registered.Replace(ServiceDescriptor.Singleton<IPushMessageSender>(Push));
@@ -73,12 +80,19 @@ public abstract class AppsNotificationsDriver
             });
     }
 
-    protected static Task<HttpResponseMessage> TurnOnAsync(AppsServer server, string host, string session, string device) =>
-        server.NotifyAsync(host, AppNotifications.Operations.Enable, Subscription(Endpoint(device)), session);
+    // WebChat's notifications turned on on this device by the session's person, on their own accounts
+    // session, and then the app's by its page, which names nothing.
+    protected Task<HttpResponseMessage> TurnOnAsync(AppsServer server, string host, string session, string device)
+    {
+        var signedIn = server.Sessions.Find(session, AppOrigin.Parse(host, server.Settings.AppsDomain)!).ShouldNotBeNull();
+        Phones.Add(signedIn.Person, Endpoint(device), signedIn.Proof.ShouldBeOfType<ViewerProof.Assertion>().SessionId);
+        return server.NotifyAsync(host, AppNotifications.Operations.Enable, [], session);
+    }
+
+    protected static Task<HttpResponseMessage> TurnOffAsync(AppsServer server, string host, string session) =>
+        server.NotifyAsync(host, AppNotifications.Operations.Disable, [], session);
 
     protected static string Endpoint(string device) => $"https://push.example.org/{device}";
-
-    protected static JsonObject Device(string device) => new() { ["endpoint"] = Endpoint(device) };
 
     // What a browser's push service makes: a P-256 point, uncompressed, and sixteen random bytes.
     protected static JsonObject Subscription(string endpoint)

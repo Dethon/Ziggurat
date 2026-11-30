@@ -359,8 +359,9 @@ services:
       # against these keys.
       PUBLICBASEURL: https://assistants.herfluffness.com
       ACCOUNTS__JWKSURL: http://accounts:8080/accounts/internal/jwks
-      # Where the accounts service announces that a person's sessions ended, which ends their app sessions, and
-      # the metrics feed a broken app's errors reach the operator on.
+      # Where the accounts service announces that a person's sessions ended, which ends their app sessions;
+      # where WebChat keeps the devices an app's notifications go to; and the metrics feed a broken app's
+      # errors reach the operator on.
       REDISCONNECTIONSTRING: redis:6379,password=${REDIS_PASSWORD}
       # Where a built app's reads go: the agent's internal route, which believes MCP__SHAREDSECRET above,
       # the credential the agent holds for this server (MCP__SECRETS__mcp-apps there). No dependency: the
@@ -376,8 +377,9 @@ services:
       # one connection a run, carrying the script and what its calls are answered with, and nothing that
       # opens anything. Without it no script runs.
       BACKGROUND__RUNNER: ws://apps-runner:8080/
-      # The keys a built app's notifications are pushed with, WebChat's and Sugary's own; without them no app
-      # has notifications. A push service's address is the page's word, so it is dialled only if public.
+      # The keys a built app's notifications are pushed with, WebChat's and Sugary's own, to the devices
+      # WebChat keeps in Redis above; without either no app has notifications. A push service's address is
+      # somebody's word, so it is dialled only if public.
       WEBPUSH__SUBJECT: ${WEBPUSH__SUBJECT}
       WEBPUSH__PUBLICKEY: ${WEBPUSH__PUBLICKEY}
       WEBPUSH__PRIVATEKEY: ${WEBPUSH__PRIVATEKEY}

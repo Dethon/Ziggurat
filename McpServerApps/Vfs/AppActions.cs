@@ -345,19 +345,23 @@ public sealed class AppActions(BuiltAppStore store, AppChecks checks, string app
             yield return $"- {script.Script} waited {waited.TotalSeconds:0} s for the apps runner, which runs one script at a time";
         }
 
-        foreach (var (run, number) in script.Runs.Select((run, i) => (run, i + 1)))
+        foreach (var line in script.Runs.SelectMany((run, i) => Summarised(script.Script, run, i + 1)))
         {
-            var afresh = number > 1 && run.From == CheckScriptRun.Empty ? ", since run 1 did not end as it should" : "";
-            yield return $"- {script.Script}, run {number} (from {run.From}{afresh}): {run.Ended}, {Count(run.Console.Count, "console line")}, "
-                         + $"{Count(run.RefusedCalls.Count, "refused call")}, {Count(run.Notifications.Count, "mocked notification")}";
-            var details = (run.Error is { } error ? [$"threw: {error.Name}: {error.Message.Split('\n')[0]}{(error.At is { } at ? $" ({at})" : "")}"] : Enumerable.Empty<string>())
-                .Concat(run.RefusedCalls.Select(call => $"refused call: {call.Call}: {call.ErrorCode}: {call.Message}"))
-                .Concat(run.Notifications.Select(Told));
-            foreach (var line in Detailed(details))
-            {
-                yield return line;
-            }
+            yield return line;
         }
+    }
+
+    private static IEnumerable<string> Summarised(string script, CheckScriptRun run, int number)
+    {
+        var afresh = number > 1 && run.From == CheckScriptRun.Empty ? ", since run 1 did not end as it should" : "";
+        IEnumerable<string> threw = run.Error is { } error
+            ? [$"threw: {error.Name}: {error.Message.Split('\n')[0]}{(error.At is { } at ? $" ({at})" : "")}"]
+            : [];
+        return Detailed(threw
+                .Concat(run.RefusedCalls.Select(call => $"refused call: {call.Call}: {call.ErrorCode}: {call.Message}"))
+                .Concat(run.Notifications.Select(Told)))
+            .Prepend($"- {script}, run {number} (from {run.From}{afresh}): {run.Ended}, {Count(run.Console.Count, "console line")}, "
+                     + $"{Count(run.RefusedCalls.Count, "refused call")}, {Count(run.Notifications.Count, "mocked notification")}");
     }
 
     private static string Count(int count, string what) => $"{count} {what}{(count == 1 ? "" : "s")}";

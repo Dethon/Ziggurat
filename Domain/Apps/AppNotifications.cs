@@ -15,23 +15,41 @@ public static class AppNotifications
 
     public static class Operations
     {
-        // Whether notifications can be had here, and whether this viewer has them on the device named.
+        // How things stand for this viewer, as one of Statuses.
         public const string Status = "status";
 
-        // The key a browser subscribes with. Asked before anything of the browser's is, so what the
-        // server refuses never prompts anybody.
-        public const string Prepare = "prepare";
-
-        // What the browser's push service made, kept as this viewer's device.
+        // Turned on for this viewer, wherever they have WebChat's notifications: it names no device, so no
+        // app can say where they are told. Answered as status is, `webchat` when it turned nothing on.
         public const string Enable = "enable";
 
         public const string Disable = "disable";
 
-        // One notification, to every device this viewer turned this app's notifications on for.
+        // One notification, to every device this viewer has WebChat's notifications on.
         public const string Notify = "notify";
 
-        public static readonly IReadOnlyList<string> All = [Status, Prepare, Enable, Disable, Notify];
+        public static readonly IReadOnlyList<string> All = [Status, Enable, Disable, Notify];
     }
+
+    // What status, enable and disable answer, under StatusField.
+    public static class Statuses
+    {
+        public const string On = "on";
+        public const string Off = "off";
+
+        // WebChat's notifications are on on none of their devices, so there is nowhere to tell them.
+        public const string WebChat = "webchat";
+
+        // There are none here: on the preview, or in a deployment that sends none.
+        public const string Unavailable = "unavailable";
+
+        public static readonly IReadOnlyList<string> All = [On, Off, WebChat, Unavailable];
+    }
+
+    public const string StatusField = "status";
+
+    // Where a page links to have WebChat's notifications turned on: on its own origin, and sent on to WebChat,
+    // which asks its browser as it opens.
+    public const string WebChatPath = "/_app/webchat";
 
     // When a notification may be sent again, beside an envelope whose day is spent.
     public const string FreesAtField = "freesAt";
@@ -40,9 +58,13 @@ public static class AppNotifications
         $"This page has reached its limit of {limit} notifications a minute, so nothing was sent.",
         "Show that the app is notifying too often; it may again within the minute.");
 
-    public static readonly ToolErrorResult NoDevice = ToolError.Result(ToolError.Codes.NotFound,
-        "Notifications are on for none of this person's devices.",
+    public static readonly ToolErrorResult Off = ToolError.Result(ToolError.Codes.NotFound,
+        "This person has not turned this app's notifications on.",
         "Offer a button that turns them on (apps.notifications.enable).");
+
+    public static readonly ToolErrorResult NoDevice = ToolError.Result(ToolError.Codes.NotFound,
+        "This person has WebChat's notifications on on none of their devices.",
+        "Offer a link that opens WebChat, which turns them on (apps.notifications.webChat).");
 
     public static readonly ToolErrorResult NotNow = ToolError.TransientDependency(
         "None of this person's devices could be told just now.", "Try again in a moment.");
@@ -62,14 +84,14 @@ public static class AppNotifications
         return envelope;
     }
 
-    // A whole body's bound: the largest, a subscription's, is a few hundred bytes.
+    // A whole body's bound: the largest, a notification's, is some three thousand bytes.
     public const int MaxBodyBytes = 8 * 1024;
 
-    // Strict: a field the shape does not name, or one given twice, refuses the whole body.
-    // The deployment has no keys to notify with.
+    // The deployment has no keys to notify with, or nowhere WebChat keeps its devices.
     public static readonly ToolErrorResult Unavailable = ToolError.Result(ToolError.Codes.UnsupportedOperation,
         "This deployment sends no notifications.", "Show the app without them.");
 
+    // Strict: a field the shape does not name, or one given twice, refuses the whole body.
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
@@ -90,9 +112,9 @@ public sealed record AppNotification(string Title, string? Body = null, string? 
     public const int MaxPath = 300;
     public const int MaxTag = 60;
 
-    // What the worker is sent, in bytes. A push is one record of 4,096 with its encryption in it; this
-    // leaves room, whatever script the words are in.
-    public const int MaxPayloadBytes = 3000;
+    // What an app said, in bytes. A push is one record of 4,096 with its encryption in it; this leaves room
+    // for what the server adds (Pushed), whatever script the words are in.
+    public const int MaxBytes = 3000;
 
     // Words go as themselves: escaped, each letter outside ASCII would be six bytes.
     private static readonly JsonSerializerOptions _payload = new(JsonSerializerDefaults.Web)
@@ -100,7 +122,18 @@ public sealed record AppNotification(string Title, string? Body = null, string? 
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
     };
 
-    public string Payload() => JsonSerializer.Serialize(this, _payload);
+    // What WebChat's worker is sent (push-handler.js), with what is the server's to say. The app's name comes
+    // first, so it is there however much is cut short and no app passes for WebChat or another; where it
+    // leads is the app's own address; its tag is the app's own, so it replaces nothing else's. `app` is how
+    // the worker knows it is an app's, and one from before shows the title and body all the same.
+    public string Pushed(string appId, string appName, string appLink) => JsonSerializer.Serialize(new
+    {
+        app = appId,
+        title = $"{appName}: {Title}",
+        body = Body ?? "",
+        url = appLink.TrimEnd('/') + (Path ?? "/"),
+        tag = Tag is null ? null : $"app:{appId}:{Tag}"
+    }, _payload);
 
     public IEnumerable<string> Problems()
     {
@@ -124,9 +157,9 @@ public sealed record AppNotification(string Title, string? Body = null, string? 
             yield return $"tag is 1 to {MaxTag} characters on one line.";
         }
 
-        if (System.Text.Encoding.UTF8.GetByteCount(Payload()) > MaxPayloadBytes)
+        if (System.Text.Encoding.UTF8.GetByteCount(JsonSerializer.Serialize(this, _payload)) > MaxBytes)
         {
-            yield return $"the whole notification is at most {MaxPayloadBytes} bytes.";
+            yield return $"the whole notification is at most {MaxBytes} bytes.";
         }
     }
 

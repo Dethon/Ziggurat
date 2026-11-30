@@ -81,7 +81,7 @@ public sealed class CheckWrites
 
     // A write, or a word about notifications, arriving: what it is answered is kept under the viewport it arrived in, and the viewport waits on it
     // until it is answered.
-    public Arrival ArriveWrite() => Arrive(write: true);
+    public Arrival ArriveKept() => Arrive(write: true);
 
     // An ask arriving: what its turn wrote is kept under the viewport it arrived in, once answered.
     public Arrival ArriveAsk() => Arrive(write: false);

@@ -15,9 +15,10 @@ opens the app when it is tapped.
 
 ## Solution
 
-A built app may notify **the person using it**, whoever built it, on the devices where that person turned
-its notifications on. Consent is that person's, given through the browser's own permission prompt. No
-owner approves it, and the approved reach gains no field.
+A built app may notify **the person using it**, whoever built it, through WebChat's own notifications: on the
+devices where that person has them, opening the app when tapped. Consent is that person's, given with a
+button in the app. No owner approves it, and the approved reach gains no field. **An app never says where
+anything is sent** (ticket 16).
 
 What is worth a notification differs from app to app (a Home Assistant sensor, a public page), so the app
 decides. Its open page can notify at once. Its **background script**, shipped in its repository, can notify
@@ -30,7 +31,7 @@ Scripts need no browser. Each run is a process with no permissions in a containe
 **apps runner**, which holds no secret, session or household data at rest. The apps server makes every
 call a script asks for, with the checks it applies to a page.
 
-In a check, nobody is subscribed and nothing is sent. The check runs the script in the real runner and
+In a check, nothing is turned on and nothing is sent. The check runs the script in the real runner and
 reports what it would have sent.
 
 ## User Stories
@@ -39,28 +40,28 @@ reports what it would have sent.
 
 1. As a household member, I want an app to tell me when a sensor passes a value, so that I need not keep the app open.
 2. As a household member, I want an app to tell me when a public page changes, so that I need not keep visiting it.
-3. As a household member, I want an app's open page to notify me too, so that something finishing on one device reaches my others.
+3. As a household member, I want an app's open page to notify me too, so that something finishing on one device reaches all of mine.
 4. As a household member, I want notifications from an app somebody else built to come to me and not to its author, so that the app works for whoever uses it.
 5. As a household member, I want nobody else to receive my notifications, so that what the app read as me stays mine.
-6. As a household member, I want to turn an app's notifications on with a tap and my browser's own prompt, so that nothing notifies me without my agreement.
+6. As a household member, I want to turn an app's notifications on with one tap in the app, so that it is as simple as it sounds.
 7. As a household member, I want to decide for each app, so that agreeing to one says nothing about another.
-8. As a household member, I want to turn notifications on for each device separately, so that my phone can notify me while my computer stays quiet.
-9. As a household member, I want to turn them off on a device, so that it stops there at once and goes on elsewhere.
-10. As a household member, I want the script to stop running for me once my last device is off, so that nothing reads as me for no reason.
-11. As a household member, I want what the script saved for me deleted at that point, so that nothing of mine is kept unused.
-12. As a household member, I want blocking notifications in the browser to stop them, so that I do not depend on the app's own switch.
-13. As a household member, I want the app to say whether notifications are on, off, blocked or unavailable here, so that I know why none arrives.
-14. As an iPhone user, I want to be told to install the app first where that is needed, so that the switch does not just fail.
-15. As a household member, I want a notification to carry the app's icon and the app's words, so that I know what sent it and why.
+8. As a household member, I want an app's notifications on the devices where I have WebChat's, so that there is one set of devices to look after.
+9. As a household member, I want a device where I turn WebChat's notifications off, or sign out, to hear nothing of my apps either, so that it stops there at once and goes on elsewhere.
+10. As a household member, I want the script to run for me only while I have a device to be told on, so that nothing reads as me for no reason.
+11. As a household member, I want what the script saved for me deleted when I turn the app's notifications off, so that nothing of mine is kept unused.
+12. As a household member, I want an app's notifications to stay turned on when my last device goes, and to continue on my next one, so that a new phone is no work.
+13. As a household member, I want the app to say whether notifications are on, off or unavailable, or that WebChat's are on nowhere, so that I know why none arrives.
+14. As a household member with WebChat's notifications on nowhere, I want the app to link to WebChat, so that its button does not just fail.
+15. As a household member, I want a notification to start with the app's name, so that I know which app sent it and none can pass for WebChat.
 16. As a household member, I want a tap to open the app at the place the notification is about, so that I land on what changed.
-17. As a household member, I want a tap to focus the app if it is already open, so that I do not collect windows.
+17. As a household member, I want a tap to leave WebChat's window where it is, so that opening an app loses me no chat.
 18. As a household member, I want a newer notification on the same subject to replace the older, so that a moving value does not fill my screen.
 19. As a household member, I want a limit on how many notifications an app may send me a day, so that a broken app cannot flood me.
-20. As a household member, I want signing out or revoking a device's session to end its notifications, so that a phone I gave away hears nothing.
+20. As a household member, I want signing out of WebChat on a device, or revoking its session, to end its notifications, so that a phone I gave away hears nothing.
 21. As a household member, I want the script to continue on my other sessions when one ends, so that losing one device does not stop the rest.
 22. As a household member, I want notifications to survive a restart of the server, so that I need not turn them on again.
 23. As a household member, I want an outage to delay a run rather than turn anything off, so that an outage is never taken for a sign-out.
-24. As a person signing in on a shared browser, I want its notifications for an app to become mine when I turn them on, so that it never shows the last person's.
+24. As a person turning WebChat's notifications on in a shared browser, I want it to be mine from then on, so that it never shows the last person's.
 25. As a person who loses access to an app, I want its script to stop reading as me and its notifications to end, so that closed means closed.
 
 ### The author and the building agent
@@ -76,7 +77,7 @@ reports what it would have sent.
 34. As the building agent, I want to learn that each ask counts toward the app's daily cap, so that I do not spend it on every run.
 35. As the building agent, I want a refused call to answer the tools' envelope, so that the script can handle it as the page does.
 36. As the building agent, I want to learn that a background script changes nothing, so that I do not build an app around a write.
-37. As the building agent, I want to learn that the permission needs a tap, so that I never ask for it as the page loads.
+37. As the building agent, I want to learn that a tap is the only consent, so that I never turn notifications on as the page loads.
 38. As the building agent, I want to learn that there is no DOM and that no page's JavaScript runs, so that I choose a source a script can read.
 39. As the building agent, I want to learn that a script is one file with no imports, so that I do not split or bundle it wrongly.
 40. As an author, I want a failed run in the app's errors, so that the agent can see why notifications stopped.
@@ -89,7 +90,7 @@ reports what it would have sent.
 44. As the building agent, I want it run from empty state and then from what that run saved, so that I see one that notifies on its first look or with no change.
 45. As the building agent, I want each run's console, error and would-be notifications reported, so that I can fix it without waiting for a timer.
 46. As the building agent, I want the page's switch and notifications mocked and listed, so that I can assert on them.
-47. As an author, I want a check to subscribe no device and send nothing, so that checking notifies nobody.
+47. As an author, I want a check to turn nothing on and send nothing, so that checking notifies nobody.
 48. As the building agent, I want to learn that a check's asks are real and may be made by both runs, so that I know what they cost.
 
 ### Security and the deployment
@@ -104,15 +105,18 @@ reports what it would have sent.
 56. As the operator, I want scripts run one at a time, and their length, output and calls bounded, so that the load is predictable.
 57. As the operator, I want a suspended household, or one with the `apps` feature off, to run and send nothing, so that its standing holds here too.
 58. As the operator, I want the deployment's existing push keys used, so that there is no new secret to manage.
-59. As the operator, I want deleting an app to delete its subscriptions and state, so that nothing outlives it.
+59. As the operator, I want deleting an app to delete who turned its notifications on and what its script saved, so that nothing outlives it.
 
 ## Implementation Decisions
 
 ### Recipient and consent
 
-- The recipient is always the viewer whose page or run asked. No call names a recipient, device or list.
-- The browser's permission is the only consent (the user's decision, 2026-11-30). `AppReach`, the owners' spaces
-  page and the household's spaces section do not change. Fetching still needs its origin in `connect`, which
+- The recipient is always the viewer whose page or run asked, on their own WebChat devices. No call names a
+  recipient, device, address, key or list. A page's code is its author's, and a push subscription it handed over
+  could be the author's own, so it is never taken from one (ticket 16).
+- A button in the app is the only consent (the user's decision, 2026-11-30). App code could turn its notifications
+  on without a tap, which the user accepted because it reaches only the viewer's own devices. `AppReach`, the
+  owners' spaces page and the household's spaces section do not change. Fetching still needs its origin in `connect`, which
   an owner approves for an app space.
 - Notifications belong to the published origin. On the preview, turning them on answers that they work once
   the app is published. A check's session is mocked (below).
@@ -136,8 +140,13 @@ reports what it would have sent.
   `apps.state.set(value)`, `apps.ask` and the errors they throw. It has no write calls and no `notifications` member.
 - `path` is an absolute path on the app's own origin and never another origin. Title, body, tag and path are
   bounded so that the encrypted message fits well within the push sender's single 4 KB record.
-- The generated worker shows the notification with the app's icon. A tap focuses an open window and moves it
-  there, or opens one. Nothing reads the address from a push without the same-origin rule being applied again.
+- `enable`, `disable` and `status` take nothing, and answer `on`, `off`, `unavailable` or `webchat`. `webchat` means
+  that WebChat's notifications are on on none of their devices; `enable` then turns nothing on.
+  `apps.notifications.webChat` is a path on the app's origin that redirects to WebChat.
+- WebChat's worker shows the notification, whatever WebChat has on screen, and a tap opens the app in a window
+  of its own. The app's worker handles no push and its page makes no subscription. The server writes everything
+  shown: the app's name starts the title, the tag is the app's own, and the address is the app's with the `path`
+  it judged. A worker from before still shows the title and body.
 - The new endpoints are POSTs from the origin's own pages only, settled exactly as a read: the viewer before
   the app, then the one 404. They are never cached, by the worker or anything else.
 
@@ -151,20 +160,26 @@ reports what it would have sent.
 
 ### Who a run acts for
 
-- A subscription keeps the viewer, the push service's endpoint and keys, and the accounts session it was made
-  on. **The stored record alone opens nothing.** This keeps the rule that made app sessions live only in memory.
-- Each run and each send renews a subscribing session through the apps server's existing renewal. Its verified
+- **That somebody turned an app's notifications on, and the devices they are told on, are kept apart.** The first
+  is the apps server's: the person, for each app. The devices are WebChat's own, in its store, each with the
+  accounts session WebChat was signed in on there. **The stored record alone opens nothing.** This keeps the
+  rule that made app sessions live only in memory.
+- Each run and each send renews such a session through the apps server's existing renewal. Its verified
   answer must name the same person and the same session, and its fresh assertion is the run's proof.
-- A run needs one living session of the viewer's. A device is sent to only while its own session lives.
-- Nobody, another person or another session removes that device. A suspended household or an outage skips and
-  keeps it. A device the push service says is gone is removed.
-- Access is then judged afresh. A confirmed closed app removes the viewer's subscriptions. Anything unreadable
-  skips the run, **including for the author**, whose page would open. A refused spaces read also skips it.
+- A run needs one living session of the viewer's devices. A device is told only while its own session lives,
+  and one with no session recorded is not told.
+- Nobody, another person or another session removes that device from WebChat's store, as does its push service
+  saying 410, as WebChat itself would. It is only ever removed as that person's, and never because of an app. A
+  suspended household or an outage skips and keeps it.
+- Access is then judged afresh. A confirmed closed app turns its notifications off for that viewer. Anything unreadable,
+  WebChat's store included, skips the run, **including for the author**, whose page would open. A refused spaces
+  read also skips it. Having no device ends nothing.
 - The household's `apps` feature must be on for a run or a send. Today, turning it off refuses asks and leaves
   open pages working, and the apps server has no view that says so. The accounts service gains a narrow view of
   that one switch, which the apps server alone reads on the viewer's assertion. It is kept and refreshed as the
   spaces view is. Off or unreadable skips the run or send and removes nothing. Pages do not change.
 - Access and session are checked again before a send, since a run may outlast a sign-out or an unsharing.
+  After that, the choice and the devices are read again, so one that went meanwhile is not told.
 
 ### The apps runner
 
@@ -207,7 +222,7 @@ reports what it would have sent.
 
 ### The timer
 
-- Each viewer of each app with a subscribed device and a served script has a next run, offset so that runs are
+- Each viewer who turned on an app with a served script has a next run, offset so that runs are
   spread out. **It is worked out, never stored**: each has a place of its own in the interval, always the same, so
   runs stay spread after a restart. Runs of one viewer and app never overlap. Ticks missed while the server was down or busy are not
   made up.
@@ -233,8 +248,8 @@ reports what it would have sent.
   resolved once, every address must be public, and one of those addresses is dialled, never the name again.
   TLS still verifies the name. Automatic redirects and environment proxies are off.
 - Each redirect of a fetch is judged again against `connect` and the address rule, up to a small limit.
-- **A push endpoint is a string the page chose**, so it is judged the same way: https, public, no redirects.
-  Otherwise an app could make the apps server post into the deployment's network.
+- **A push endpoint is still a string somebody signed in posted**, to WebChat, so the apps server dials it the
+  same way: public, no redirects.
 
 ### Asks and writes
 
@@ -252,20 +267,21 @@ reports what it would have sent.
 ### Limits
 
 - Page notifications are limited for each app session a minute. Page and background notifications together
-  are limited for each app and viewer a day. That count is stored, so a restart does not reset it.
-- Devices for each app and viewer, the size of a script, its 64 KB state, calls, fetched bytes, output,
+  are limited to 300 for each app and viewer a day (the user's decision, 2026-11-30: one for each run at the shortest
+  interval, and a few more). That count is stored, so a restart does not reset it.
+- The size of a script, its 64 KB state, calls, fetched bytes, output,
   deadline are bounded too. All are tunables in the apps server's own settings, not compose.
 - A refusal names its limit. The skill's numbers are held to the shipped settings, as its others are.
 
 ### Storage and privacy
 
-- Subscriptions, state and daily counts are kept beside the app's repository. They are never in the
+- Who turned notifications on, state and daily counts are kept beside the app's repository. They are never in the
   working tree, committed, served, listed on the mount or counted toward the quota, and they go with the app.
   Writes are atomic and made one at a time for each app, and none can bring back an app being deleted.
-- An endpoint on an app's origin has one owner, the person who last turned notifications on there. Taking it
-  over removes it from its earlier owner. Nobody can list or remove another person's.
-- Turning off the last device, or losing it any other way, deletes that viewer's state, and they have no next run. The daily
-  count stays until it expires, so turning notifications off and on does not reset it.
+- A device has one owner in WebChat's store, the person who last turned WebChat's notifications on there.
+- Turning an app's notifications off, or losing the app, deletes that viewer's state and their next run. Losing
+  every device deletes neither, and nothing runs until there is a device again. The daily count stays until it
+  expires, so turning notifications off and on does not reset it.
 - Notification text, state, fetched content and endpoints never reach logs, metrics or the errors file.
 - A failed run is an errors entry of a new kind, `background`. The author's own keeps its message and stack.
   Another member's is reduced to what a member's page error already shows, with no console output or text.
@@ -273,12 +289,8 @@ reports what it would have sent.
 
 ### Checks
 
-- Turning notifications on asks the server first, and the library acts on its answer before it asks for
-  permission or touches the browser's push API. A check is answered as mocked at that point, so it never
-  depends on how its browser treats a prompt or a push service it cannot reach.
 - A check's session is known by its own call token. Turning notifications on or off and `apps.notify` from
-  its page are judged, then answered as mocked. Nothing is stored or sent, and no browser subscription is
-  made, so a check does not depend on a push service. The server records these, not the page.
+  its page are judged, then answered as mocked. Nothing is stored or sent. The server records these, not the page.
 - A check of an app with a script runs the working tree's script twice in the real runner, as the check's
   person on its call token: first from empty state, then from the state the first run saved. That state is
   then discarded. It happens once a check, not once a viewport, within the check's deadline and limits.
@@ -290,8 +302,9 @@ reports what it would have sent.
 
 ### Deployment, teaching and vocabulary
 
-- The apps server gets the deployment's existing push keys, as WebChat and Sugary have them. Without them,
-  status answers unavailable, nobody is asked for permission and no script runs on the timer. The runner's
+- The apps server gets the deployment's existing push keys, as WebChat and Sugary have them, and reads WebChat's
+  devices from the Redis it already uses. Without either, status answers unavailable and nothing is told.
+  Without the keys, no script runs on the timer. The runner's
   address is a compose entry. Without it, page notifications still work and scripts do not run.
 - The apps skill teaches all of this. Its budgets were raised to what was measured as each ticket added to it, with the
   reasons beside them. No ADR is written unless the user asks for one.
@@ -314,7 +327,7 @@ roughly 90 seconds is measured.
    accounts service and the household's spaces, a recording push sender and the real runner. A test turns
    notifications on, moves the clock past the interval and looks at what was sent. It covers:
    - the manifest and publish refusals, and that a publish or rollback changes the script that runs;
-   - only the viewer being notified, each device's own switch, an endpoint changing owner, the limits, and a
+   - only the viewer being notified, on their own WebChat devices, a page that names an address being refused, the limits, and a
      restart on the same volume;
    - ended, mismatched and unreachable sessions, suspension, the feature being off, unsharing, a narrowed
      approval, and unreadable or refused spaces, for a member and for the author;
@@ -322,7 +335,7 @@ roughly 90 seconds is measured.
    - fetches outside `connect`, redirects off it, and fetch or push addresses that are private or that resolve
      to both public and private ones. The network is a stand-in, as in the egress tests;
    - an author's and a member's failed runs, with no text in the errors, logs or metrics;
-   - a check in real Chromium and the real runner that subscribes nobody, sends nothing and reports both runs.
+   - a check in real Chromium and the real runner that turns nothing on, sends nothing and reports both runs.
 
    Prior art: the apps reads, writes, spaces, publishing, runtime error and check tests, the egress tests, and
    Sugary's push and reminder tests.
@@ -342,11 +355,11 @@ roughly 90 seconds is measured.
 3. **The agent's app turn.** A background ask's file writes and action runs are refused and change nothing.
    An ordinary ask still writes as before. The mark is believed only where an app turn is. Prior art: the app
    turn and approval client tests.
-4. **Real Chromium on an app's origin.** Permission is asked for only from a tap. A push delivered through
-   DevTools is shown with the app's icon, its tag replaces an older one, and its address stays on the origin.
-   Full Chromium is needed because the headless shell denies notifications. Prior art: the apps serving
-   browser tests and the WebChat push test. A browser test cannot tap a notification, so the tap is tested
-   through the worker's handler and by hand on a phone.
+4. **Real Chromium.** An app's page asks the browser for nothing, names nothing, and its link leads to WebChat. On
+   WebChat's page, its own worker is given an app's push through DevTools, and shows it under the app's name
+   beside a conversation's. Full Chromium is needed because the headless shell denies notifications. Prior art:
+   the apps serving browser tests and the WebChat push test. A browser test cannot tap a notification, so the
+   tap is tested through the worker's handler and by hand on a phone.
 5. **The deployment conformance tests** hold the runner's hardening, limits, pin and network, the push keys
    given to the apps server, and that nothing else joins the runner's network.
 
@@ -366,7 +379,7 @@ the error reduction keep their existing unit tests and gain cases.
 - Running the preview's script on a timer.
 - Running scripts in a household's sandbox.
 - Sounds, buttons, pictures or replies in a notification, and delivery by Telegram or voice.
-- WebChat's and Sugary's push subscriptions. They also send to an endpoint the browser supplied without
+- Judging the push addresses WebChat and Sugary send to themselves. They send to an endpoint the browser supplied without
   judging its address. Their pages are ours, but a signed-in person can post any address. That gap exists
   today, and the dialler here could later close it.
 
@@ -374,11 +387,12 @@ the error reduction keep their existing unit tests and gain cases.
 
 - **The user started the build on 2026-11-30**, with `/implement app-notifications`. Nothing is deployed without their
   approval, and 15 is theirs.
-- **The user decided**: the person using the app is the one notified; the viewer's browser permission is the
-  only consent; each app decides its own triggers, through a background script; and the test seams. They
+- **The user decided**: the person using the app is the one notified; their own consent is the only one, at first the
+  browser's permission and since ticket 16 a button in the app; WebChat's own notifications carry an app's,
+  and a tap leads into it; 300 a day from an app to a person; each app decides its own triggers, through a background script; and the test seams. They
   doubted that a browser was needed, and it is not.
 - **Not confirmed one by one by the user**, who approved the tickets built on them: Deno and a new container; the 5-minute minimum; no background writes; no
-  notifications on the preview; every limit, including one on notifications a day; and the new view of the
+  notifications on the preview; every limit but the one on notifications a day; and the new view of the
   `apps` feature.
 - **Consent covers later scripts too.** It was first decided before background scripts were, so the user was asked
   again and kept it (2026-11-30). Turning on an app's notifications also allows the scripts it publishes later,
@@ -395,6 +409,17 @@ the error reduction keep their existing unit tests and gain cases.
   - **XML is fetched** as well as text and JSON, so a script can read a feed (09).
   - **How a run ended must be one of the launcher's own words** (11), and **a stack is cut before it is read**.
   - **A check's two runs hold one turn with the runner** (13).
+- **What the code review found (2026-11-30).** As first built, an app's page gave the server the push subscription its
+  notifications were sent to. Nothing showed that it was the viewer's, so app code could give the author's and
+  have what the app read as each viewer pushed there. The user chose WebChat's notifications instead (ticket
+  16). Comments in 03 to 06, and in later tickets that mention devices or the prompt, describe the first design.
+  - **App code cannot add a device to WebChat as its viewer.** The app's content policy blocked every attempt from its
+    page. In Chromium with that policy switched off, a real app page still reached the chat hub without the
+    session cookie (`SameSite=Lax`, another site), and was refused. WebChat's own page was let in. The hub
+    checks no `Origin`, so this rests on the cookie and on the apps domain being another site.
+  - **A run that failed after its script returned was counted as done.** How its process ended now decides.
+  - **Half of a character** (a string cut through an emoji) broke a run. It is refused in a call and replaced
+    in a log or an error.
 - Prototype figures (2026-11-30, this machine, a container with no network or capabilities and a read-only
   filesystem): an empty script took 10 to 16 ms from start to exit over 6 runs, and a near-empty one used
   28 MB of memory. The Deno image is 161 MB, against 1.44 GB for the checks' browser. These were

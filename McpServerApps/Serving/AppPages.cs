@@ -118,6 +118,14 @@ public sealed class AppPages(
             context.Response.Headers[AppOriginFiles.VersionHeader] = version;
         }
 
+        // WebChat is another host's, which an app's own page is not told.
+        if (request.Path.Value == AppNotifications.WebChatPath && settings.PublicBaseUrl.Length > 0)
+        {
+            context.Response.Headers.Location = settings.PublicBaseUrl.TrimEnd('/') + "/";
+            await AppAnswerAsync(context, policy, StatusCodes.Status302Found);
+            return;
+        }
+
         if (request.Path.StartsWithSegments(AppOriginFiles.Prefix.TrimEnd('/')))
         {
             await GeneratedAsync(context, policy, served, version, ct);
@@ -219,7 +227,7 @@ public sealed class AppPages(
 
         // A check's write is kept as this server answers it, before the page sees the answer: what the check reports
         // is what was forwarded and answered here, never what the page says or was answered.
-        using var arrival = record.ArriveWrite();
+        using var arrival = record.ArriveKept();
         var (answer, arguments) = await ForwardedAsync(context, operation, open, arrival);
         arrival.Wrote(CheckWrites.Read(operation, answer.Status, arguments, Encoding.UTF8.GetString(answer.Body)));
         await CallAnswerAsync(context, policy, answer);

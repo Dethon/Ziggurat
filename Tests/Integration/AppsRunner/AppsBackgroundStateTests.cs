@@ -214,67 +214,113 @@ public class AppsBackgroundStateTests(AppsRunnerContainer container) : AppsBackg
         Told().ShouldBe([("her-phone", "her lentils"), ("his-phone", "his paella")], ignoreOrder: true);
     }
 
-    public enum LostBy
+    // JSON may spell half of a character (a string cut through an emoji), and no text holds one. Anything that
+    // has one is refused as the call is made, so nothing is kept that a later run could not be given; and
+    // printed, it is the replacement character. Either way the run goes on.
+    [Fact]
+    public async Task HalfACharacter_IsRefusedInACall_AndReplacedWherePrinted()
     {
-        TurningOff,
-        SomebodyElseOnIt,
-        TheSessionEnding,
-        Unsharing,
-        ThePushService
+        await using var server = await RunningAsync(
+            """
+            const half = '🎉'.slice(0, 1), said = [];
+            const attempt = (what) => what.then((value) => said.push(JSON.stringify(value ?? null)), (error) => said.push(`${error.name} ${error.errorCode}`));
+            console.log('printed', half);
+            await attempt(apps.state.set({ [half]: 1 }));
+            await attempt(apps.state.set(`cut ${half}`));
+            await attempt(apps.state.get());
+            await attempt(apps.notify({ title: half }));
+            await attempt(apps.query('/sugary', `select '${half}'`));
+            await attempt(apps.state.set('a whole 🎉, and a spelled \\ud83d'));
+            await attempt(apps.state.get());
+            await apps.notify({ title: 'Said', body: said.join(' | ') });
+            """);
+        var host = Share(server);
+        await TurnOnAsync(server, host, server.SessionFor(AppsServer.Her, host), "her-phone");
+
+        await PassAsync(Interval);
+
+        Told().ShouldHaveSingleItem().Body.ShouldBe(
+            "CallError invalid_argument | CallError invalid_argument | null | NotificationError invalid_argument | "
+            + "ReadError invalid_argument | null | \"a whole 🎉, and a spelled \\\\ud83d\"");
+        (await File.ReadAllTextAsync(server.Store.StateFile(await AppAsync(server)))).ShouldContain("a whole");
+        File.Exists(server.Store.ErrorsFile(await AppAsync(server))).ShouldBeFalse();
     }
 
-    // However the last device goes, what was remembered goes with it, and turning notifications on again
-    // starts anew. Losing one of two keeps it.
+    // Once they are off for somebody, what was remembered of them goes, and turning them on again starts anew.
     [Theory]
-    [InlineData(LostBy.TurningOff)]
-    [InlineData(LostBy.SomebodyElseOnIt)]
-    [InlineData(LostBy.TheSessionEnding)]
-    [InlineData(LostBy.Unsharing)]
-    [InlineData(LostBy.ThePushService)]
-    public async Task LosingTheLastDevice_HoweverItGoes_ForgetsWhatWasRemembered(LostBy how)
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TurningThemOff_OrLosingTheApp_ForgetsWhatWasRemembered(bool turningOff)
     {
         await using var server = await RunningAsync(TellsWhatItKept);
         var host = Share(server);
         var app = await AppAsync(server);
-        var his = server.SessionFor(AppsServer.Him, host, "his-session");
+        var his = server.SessionFor(AppsServer.Him, host);
         await TurnOnAsync(server, host, his, "his-phone");
-        await TurnOnAsync(server, host, his, "his-laptop");
+        await PassAsync(Interval * 2);
+        Told().Select(told => told.Body).ShouldBe(["null", Remembered]);
+
+        if (turningOff)
+        {
+            await TurnOffAsync(server, host, his);
+        }
+        else
+        {
+            server.Spaces.Unshare(AppsServer.Her.TenantId);
+            await PassAsync(Interval);
+            Share(server);
+        }
+
+        (await File.ReadAllTextAsync(server.Store.StateFile(app))).ShouldNotContain("remembered");
+        await TurnOnAsync(server, host, his, "his-phone");
         await PassAsync(Interval);
-        (await TurnOffAsync(server, host, his, "his-laptop")).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        Told().Skip(2).Select(told => told.Body).ShouldBe(["null"]);
+    }
+
+    public enum LostBy
+    {
+        SomebodyElseOnIt,
+        TheSessionEnding,
+        ThePushService
+    }
+
+    // A device is WebChat's, and losing the last turns nothing off: no run is made, what was remembered is
+    // kept, and the next device goes on from it.
+    [Theory]
+    [InlineData(LostBy.SomebodyElseOnIt)]
+    [InlineData(LostBy.TheSessionEnding)]
+    [InlineData(LostBy.ThePushService)]
+    public async Task LosingTheLastDevice_HoweverItGoes_KeepsWhatWasRemembered_ForTheNext(LostBy how)
+    {
+        await using var server = await RunningAsync(TellsWhatItKept);
+        var host = Share(server);
+        await TurnOnAsync(server, host, server.SessionFor(AppsServer.Him, host, "his-session"), "his-phone");
         await PassAsync(Interval);
-        Told().Select(told => told.Body).ShouldBe(["null", "null", Remembered]);
 
         switch (how)
         {
-            case LostBy.TurningOff:
-                await TurnOffAsync(server, host, his, "his-phone");
-                break;
             case LostBy.SomebodyElseOnIt:
-                await TurnOnAsync(server, host, server.SessionFor(AppsServer.Her, host), "his-phone");
+                Phones.Add(AppsServer.Her, Endpoint("his-phone"), "accounts-session-1");
                 break;
             case LostBy.TheSessionEnding:
                 SignIns.End("his-session");
                 await PassAsync(Interval);
-                SignIns.Restore("his-session");
-                break;
-            case LostBy.Unsharing:
-                server.Spaces.Unshare(AppsServer.Her.TenantId);
-                await PassAsync(Interval);
-                Share(server);
                 break;
             case LostBy.ThePushService:
                 Push.Gone.Add(Endpoint("his-phone"));
                 await PassAsync(Interval);
-                Push.Gone.Clear();
                 break;
         }
 
-        (await File.ReadAllTextAsync(server.Store.StateFile(app))).ShouldNotContain("remembered");
-        var before = Told().Count;
-        await TurnOnAsync(server, host, server.SessionFor(AppsServer.Him, host, "his-session"), "his-phone");
+        Phones.Of(AppsServer.Him).ShouldBeEmpty();
+        var runs = Runner.Runs;
+        await PassAsync(Interval * 2);
+        Runner.Runs.ShouldBe(runs, "there is nowhere to tell them");
+        Phones.Add(AppsServer.Him, Endpoint("his-laptop"), "his-newer-session");
         await PassAsync(Interval);
 
-        Told().Skip(before).Where(told => told.Device == "his-phone").Select(told => told.Body).ShouldBe(["null"]);
+        Told().ShouldBe([("his-phone", "null"), ("his-laptop", Remembered)]);
     }
 
     public enum Meanwhile
@@ -318,7 +364,7 @@ public class AppsBackgroundStateTests(AppsRunnerContainer container) : AppsBackg
                 return;
             }
 
-            await TurnOffAsync(server, host, hers, "her-phone");
+            await TurnOffAsync(server, host, hers);
             if (what == Meanwhile.OffAndOnAgain)
             {
                 await TurnOnAsync(server, host, hers, "her-phone");
@@ -339,9 +385,6 @@ public class AppsBackgroundStateTests(AppsRunnerContainer container) : AppsBackg
         Told().ShouldBeEmpty();
         Runner.Runs.ShouldBe(what == Meanwhile.OffAndOnAgain ? 2 : 1);
     }
-
-    private static Task<HttpResponseMessage> TurnOffAsync(AppsServer server, string host, string session, string device) =>
-        server.NotifyAsync(host, AppNotifications.Operations.Disable, Device(device), session);
 
     private static async Task<BuiltApp> AppAsync(AppsServer server) =>
         (await server.Store.ListAsync(AppsServer.Her.TenantId, CancellationToken.None)).Single();

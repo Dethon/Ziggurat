@@ -5,9 +5,9 @@ using McpServerApps.Store;
 namespace McpServerApps.Background;
 
 // What an app's background script remembers for each person between runs: one JSON value, kept beside the
-// repository (BuiltAppStore.StateFile) for as long as that person has the app's notifications on somewhere.
+// repository (BuiltAppStore.StateFile) for as long as that person has the app's notifications on.
 //
-// Losing the last device forgets it (NotificationDevices), and ends what any run under way holds: that run
+// Turning them off, or losing the app, forgets it (NotificationChoices), and ends what any run under way holds: that run
 // keeps nothing, even where they turned notifications on again before it ended.
 public sealed class BackgroundStates(BuiltAppStore store)
 {
@@ -74,14 +74,14 @@ public sealed class BackgroundStates(BuiltAppStore store)
 }
 
 // One run's hold on what its app remembers for its person: kept only where the run ended as it should
-// (KeepAsync), and only while they have a device.
+// (KeepAsync), and only while its notifications are on for them.
 public sealed class RunState(BackgroundStates states, BuiltApp app, Account person) : IDisposable
 {
     internal BuiltApp App => app;
 
     internal Account Person => person;
 
-    // The person has had no device since: there is nobody to remember it for.
+    // They were turned off for the person since: there is nobody to remember it for.
     internal volatile bool Over;
 
     public ScriptState Value { get; } = new(ct => states.ReadAsync(app, person, ct));

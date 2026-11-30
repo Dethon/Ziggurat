@@ -10,15 +10,16 @@ using Microsoft.Extensions.Logging;
 namespace McpServerApps.Background;
 
 // One run of an app's background script for one person who turned its notifications on, judged as it
-// starts and on nothing kept (AppStandings): on whichever of their sessions still stands, what has ended
-// taking its devices with it. The served commit's script runs, under the manifest as this person is granted
+// starts and on nothing kept (AppStandings): on whichever of the sessions their WebChat devices are on
+// still stands (so with none there is no run), what has ended going as it does when they are told
+// something (AppNotifier). The served commit's script runs, under the manifest as this person is granted
 // it, so a run reaches what their page would and no more.
 //
 // Every call it makes is answered for that person (BackgroundCalls): a notification is to them alone and
 // judged again as it is sent (AppNotifier), and what the script remembers is kept once the run has ended as
 // it should.
 public sealed class BackgroundRuns(
-    NotificationDevices devices, BackgroundStates states, AppStandings standings, ScriptRunner runner,
+    NotificationChoices choices, WebChatDevices devices, BackgroundStates states, AppStandings standings, ScriptRunner runner,
     BackgroundCalls calls, AppNotifier notifier, BackgroundErrors errors, AppsSettings settings, ILogger<BackgroundRuns> logger)
 {
     // False when none of the script could be run, so its run is still to be made: not when there is none to
@@ -65,11 +66,15 @@ public sealed class BackgroundRuns(
         return !end.NeverRan;
     }
 
-    // The first of their sessions that stands. One that is over is passed over and its devices forgotten; one
+    // The first of their sessions that stands. One that is over is passed over and its devices removed; one
     // nobody can speak for now is no reason to try the next, since what stops it stops them all.
     private async Task<AppStanding.Stands?> StandingAsync(BuiltApp app, Account person, CancellationToken ct)
     {
-        var theirs = await devices.OfAsync(app, person, ct);
+        if (!await choices.IsOnAsync(app, person, ct) || await devices.OfAsync(person, ct) is not { } theirs)
+        {
+            return null;
+        }
+
         foreach (var onSession in theirs.GroupBy(device => device.SessionId))
         {
             switch (await standings.OfAsync(app, person, onSession.Key, ct))
@@ -77,10 +82,10 @@ public sealed class BackgroundRuns(
                 case AppStanding.Stands stands:
                     return stands;
                 case AppStanding.SessionOver:
-                    await devices.ForgetAsync(app, [.. onSession], ct);
+                    await devices.ForgetAsync(person, [.. onSession], ct);
                     break;
                 case AppStanding.AccessOver:
-                    await devices.ForgetAsync(app, theirs, ct);
+                    await choices.TurnOffAsync(app, person, ct);
                     return null;
                 default:
                     return null;
@@ -96,6 +101,7 @@ public sealed class BackgroundRuns(
             NotificationOutcome.Told { Devices: var told } => new ScriptAnswer.Value(new JsonObject { ["devices"] = told }),
             NotificationOutcome.Capped { Limit: var limit, FreesAt: var freesAt } =>
                 new ScriptAnswer.Refused(AppNotifications.Capped(limit, freesAt)),
+            NotificationOutcome.Off => new ScriptAnswer.Refused(AppNotifications.Off),
             NotificationOutcome.NoDevice => new ScriptAnswer.Refused(AppNotifications.NoDevice),
             _ => new ScriptAnswer.Refused(AppNotifications.NotNow)
         };

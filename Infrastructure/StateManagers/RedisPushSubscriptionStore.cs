@@ -144,6 +144,27 @@ public sealed class RedisPushSubscriptionStore(IConnectionMultiplexer redis) : I
         return results;
     }
 
+    // Read and never repaired: an entry whose endpoint is somebody else's now is passed over.
+    public async Task<IReadOnlyList<PushSubscriptionDto>> GetByPersonAsync(string userId, CancellationToken ct = default)
+    {
+        var db = redis.GetDatabase();
+        var kept = await db.HashGetAllAsync($"{KeyPrefix}{userId}");
+        ct.ThrowIfCancellationRequested();
+        var owned = await Task.WhenAll(kept.Select(entry => IsOwnedByAsync(db, entry.Name.ToString(), userId)));
+        return [.. kept.Zip(owned).Where(read => read.Second).Select(read => Kept(read.First.Name!, read.First.Value))];
+    }
+
+    private static PushSubscriptionDto Kept(string endpoint, RedisValue value)
+    {
+        var data = JsonSerializer.Deserialize<JsonElement>(value.ToString());
+        return new PushSubscriptionDto(endpoint, data.GetProperty("P256dh").GetString()!, data.GetProperty("Auth").GetString()!)
+        {
+            SessionId = data.TryGetProperty("SessionId", out var session) && session.ValueKind == JsonValueKind.String
+                ? session.GetString()
+                : null
+        };
+    }
+
     public async Task<IReadOnlyList<(string UserId, PushSubscriptionDto Subscription)>> GetBySpaceAsync(
         string tenantId, string spaceSlug, CancellationToken ct = default)
     {
@@ -174,16 +195,7 @@ public sealed class RedisPushSubscriptionStore(IConnectionMultiplexer redis) : I
                 continue;
             }
 
-            var data = JsonSerializer.Deserialize<JsonElement>(hashValue.ToString());
-            results.Add((userId.ToString(), new PushSubscriptionDto(
-                endpoint,
-                data.GetProperty("P256dh").GetString()!,
-                data.GetProperty("Auth").GetString()!)
-            {
-                SessionId = data.TryGetProperty("SessionId", out var session) && session.ValueKind == JsonValueKind.String
-                    ? session.GetString()
-                    : null
-            }));
+            results.Add((userId.ToString(), Kept(endpoint, hashValue)));
         }
 
         return results;

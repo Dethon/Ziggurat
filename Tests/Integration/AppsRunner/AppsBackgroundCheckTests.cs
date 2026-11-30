@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json.Nodes;
 using Domain.DTOs;
 using McpServerApps.Background;
@@ -62,7 +63,7 @@ public class AppsBackgroundCheckTests(AppsRunnerContainer container) : AppsBackg
         stdout.ShouldContain("refused call: fetch: permission_denied: ");
 
         Push.Sent.ShouldBeEmpty();
-        string[] kept = [server.Store.StateFile(app), server.Store.NotifiedFile(app), server.Store.DevicesFile(app), server.Store.ErrorsFile(app)];
+        string[] kept = [server.Store.StateFile(app), server.Store.NotifiedFile(app), server.Store.ChoicesFile(app), server.Store.ErrorsFile(app)];
         kept.Where(File.Exists).ShouldBeEmpty();
         string[] never = ["eyJ", AppsServer.Her.UserId, AppsServer.Her.TenantId, app.Id, "porch", AppsServer.AppsDomain];
         never.Where(secret => Runner.SentToRunner.Any(message => message.Contains(secret, StringComparison.OrdinalIgnoreCase))).ShouldBeEmpty();
@@ -79,7 +80,7 @@ public class AppsBackgroundCheckTests(AppsRunnerContainer container) : AppsBackg
         await PassAsync(Interval);
         var app = (await server.Store.ListAsync(AppsServer.Her.TenantId, CancellationToken.None)).Single();
         string kept() => File.ReadAllText(server.Store.StateFile(app)) + File.ReadAllText(server.Store.NotifiedFile(app))
-                                                                      + File.ReadAllText(server.Store.DevicesFile(app));
+                                                                      + File.ReadAllText(server.Store.ChoicesFile(app));
         var before = kept();
         before.ShouldContain("the real one");
         await WriteAsync(server, "console.log(await apps.state.get());\nawait apps.state.set('the check\\'s');\nawait apps.notify({ title: 'Checked' });");
@@ -186,12 +187,12 @@ public class AppsBackgroundCheckTests(AppsRunnerContainer container) : AppsBackg
     {
         var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var go = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var order = new List<string>();
+        var order = new ConcurrentQueue<string>();
         Runner.FromRunner = async said =>
         {
             if (JsonNode.Parse(said)?["name"]?.GetValue<string>() is { } name && name.StartsWith("at ", StringComparison.Ordinal))
             {
-                order.Add(name);
+                order.Enqueue(name);
                 if (order.Count == 1)
                 {
                     reached.SetResult();
@@ -226,7 +227,7 @@ public class AppsBackgroundCheckTests(AppsRunnerContainer container) : AppsBackg
 
         exit.ShouldBe(0, stdout);
         // The seconds passed may reach another time of either app's, so what comes after these is no matter.
-        order.Skip(1).Take(3).ShouldBe(["at check", "at check", order[0] == "at timer-1" ? "at timer-2" : "at timer-1"]);
+        order.Skip(1).Take(3).ShouldBe(["at check", "at check", order.First() == "at timer-1" ? "at timer-2" : "at timer-1"]);
         Told().Select(told => told.Body).Distinct().ShouldBe(["timer-1", "timer-2"], ignoreOrder: true);
         Runner.MostAtOnce.ShouldBe(1);
         report["background"]!["waited"]!.GetValue<string>().ShouldBe("00:00:12");
@@ -237,12 +238,12 @@ public class AppsBackgroundCheckTests(AppsRunnerContainer container) : AppsBackg
     [Fact]
     public async Task AChecksRuns_GoAheadOfATimersRunThatAskedFirst()
     {
-        var order = new List<string>();
+        var order = new ConcurrentQueue<string>();
         Runner.FromRunner = said =>
         {
             if (JsonNode.Parse(said)?["name"]?.GetValue<string>() is { } name && name.StartsWith("at ", StringComparison.Ordinal))
             {
-                order.Add(name);
+                order.Enqueue(name);
             }
 
             return Task.CompletedTask;

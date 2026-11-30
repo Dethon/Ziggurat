@@ -361,7 +361,7 @@ public class AppsBackgroundFetchTests(AppsRunnerContainer container) : AppsBackg
             });
 
     // Her app is hers alone: nobody else's approval is in it.
-    private static async Task OnAsync(AppsServer server)
+    private async Task OnAsync(AppsServer server)
     {
         var app = (await server.Store.ListAsync(AppsServer.Her.TenantId, CancellationToken.None)).Single();
         var host = server.Published("freezer", app.Id);

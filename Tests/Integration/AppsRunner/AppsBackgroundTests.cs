@@ -108,10 +108,11 @@ public class AppsBackgroundTests(AppsRunnerContainer container) : AppsBackground
         Told().Skip(2).Select(told => told.Body).ShouldBe(["went through", "went through"]);
     }
 
-    // Any of a person's sessions that stands will do, and one that ended takes its own device with it; with
-    // none left nothing runs, nor comes back with them.
+    // Any session a device of theirs is on will do while it stands, and one that ended takes its own device with
+    // it. With none left nothing runs, and a session alone brings nothing back: WebChat's notifications on
+    // somewhere again do, with nothing turned on anew in the app.
     [Fact]
-    public async Task ARun_StandsOnAnySessionThatStillDoes_AndEndsWithTheLast()
+    public async Task ARun_StandsOnAnyDevicesSessionThatStillDoes_AndWaitsWhileThereIsNone()
     {
         await using var server = await RunningAsync(TellsNotes);
         var host = Share(server);
@@ -129,7 +130,12 @@ public class AppsBackgroundTests(AppsRunnerContainer container) : AppsBackground
         await PassAsync(Interval);
 
         Runner.Runs.ShouldBe(1);
-        (await StatusAsync(server, host, server.SessionFor(AppsServer.Her, host), "her-laptop")).ShouldBe((true, false));
+        Phones.Of(AppsServer.Her).ShouldBeEmpty();
+        (await StatusAsync(server, host, server.SessionFor(AppsServer.Her, host))).ShouldBe("webchat");
+
+        Phones.Add(AppsServer.Her, Endpoint("her-phone"), "session-phone");
+        await PassAsync(Interval);
+        Told().Skip(1).ShouldBe([("her-phone", "her lentils")]);
     }
 
     public enum ForNow
@@ -139,7 +145,8 @@ public class AppsBackgroundTests(AppsRunnerContainer container) : AppsBackground
         FeatureOff,
         FeatureUnreadable,
         SpacesUnreadable,
-        SpacesRefused
+        SpacesRefused,
+        DevicesUnreadable
     }
 
     // What only cannot be said now runs nothing, for the author as for anybody, and everything is as it was
@@ -151,6 +158,7 @@ public class AppsBackgroundTests(AppsRunnerContainer container) : AppsBackground
     [InlineData(ForNow.FeatureUnreadable)]
     [InlineData(ForNow.SpacesUnreadable)]
     [InlineData(ForNow.SpacesRefused)]
+    [InlineData(ForNow.DevicesUnreadable)]
     public async Task WhileItCannotBeSaid_NothingRuns_AndNothingIsTurnedOff(ForNow why)
     {
         await using var server = await RunningAsync(TellsNotes);
@@ -166,6 +174,7 @@ public class AppsBackgroundTests(AppsRunnerContainer container) : AppsBackground
             server.Feature.Down = on && why == ForNow.FeatureUnreadable;
             server.Spaces.Down = on && why == ForNow.SpacesUnreadable;
             server.Spaces.Refuses = on && why == ForNow.SpacesRefused;
+            Phones.Down = on && why == ForNow.DevicesUnreadable;
         }
 
         set(true);
@@ -190,7 +199,8 @@ public class AppsBackgroundTests(AppsRunnerContainer container) : AppsBackground
 
         Told().ShouldBe([("her-phone", "her lentils")]);
         Share(server);
-        (await StatusAsync(server, host, server.SessionFor(AppsServer.Him, host), "his-phone")).ShouldBe((true, false));
+        (await StatusAsync(server, host, server.SessionFor(AppsServer.Him, host))).ShouldBe("off");
+        Phones.Of(AppsServer.Him).ShouldBe([Endpoint("his-phone")], "losing an app takes no device of WebChat's");
     }
 
     // The script's reads are the page's own: the same arguments, the same answers.
@@ -266,7 +276,7 @@ public class AppsBackgroundTests(AppsRunnerContainer container) : AppsBackground
         await PassAsync(Interval * 2);
 
         Runner.Runs.ShouldBe(4);
-        Push.Sent.ShouldHaveSingleItem().Payload["title"]!.GetValue<string>().ShouldBe("Meals logged: 2");
+        Push.Sent.ShouldHaveSingleItem().Payload["title"]!.GetValue<string>().ShouldBe("Freezer: Meals logged: 2");
         File.Exists(server.Store.ErrorsFile((await server.Store.ListAsync(AppsServer.Her.TenantId, CancellationToken.None)).Single())).ShouldBeFalse();
     }
 
@@ -302,7 +312,7 @@ public class AppsBackgroundTests(AppsRunnerContainer container) : AppsBackground
 
         await PassAsync(Interval);
 
-        var hers = Push.Sent.OrderBy(sent => int.TryParse(sent.Payload["title"]!.GetValue<string>(), out var n) ? n : 99)
+        var hers = Push.Sent.OrderBy(sent => int.TryParse(sent.Payload["title"]!.GetValue<string>()["Freezer: ".Length..], out var n) ? n : 99)
             .Select(sent => sent.Payload["body"]!.GetValue<string>()).ToList();
         hers.Take(6).ShouldBe([
             "create:permission_denied", "remove:permission_denied", "run:permission_denied", "enable:permission_denied",
@@ -402,7 +412,7 @@ public class AppsBackgroundTests(AppsRunnerContainer container) : AppsBackground
         await server.CreateAsync(AppsServer.Her, "/attic/background.js", "await apps.notify({ title: 'x' });");
         (await server.ExecAsync(AppsServer.Her, "/attic", "./publish"))["exitCode"]!.GetValue<int>().ShouldBe(0);
         var attic = (await server.Store.ListAsync(AppsServer.Her.TenantId, CancellationToken.None)).Single(app => app.Slug == "attic");
-        await File.WriteAllTextAsync(server.Store.DevicesFile(attic), "not json");
+        await File.WriteAllTextAsync(server.Store.ChoicesFile(attic), "not json");
         var broken = Directory.CreateDirectory(Path.Combine(server.Settings.StoragePath, "a-broken-household", "brokenapp"));
         await File.WriteAllTextAsync(Path.Combine(broken.FullName, "app.meta.json"), "not json");
 
@@ -457,7 +467,7 @@ public class AppsBackgroundTests(AppsRunnerContainer container) : AppsBackground
 
         await PassAsync(Interval);
 
-        Push.Sent.Select(sent => sent.Payload["title"]!.GetValue<string>()).ShouldBe(["n0", "n1"]);
+        Push.Sent.Select(sent => sent.Payload["title"]!.GetValue<string>()).ShouldBe(["Freezer: n0", "Freezer: n1"]);
         await ShouldBeAsync(await SendAsync(server, host, hers), HttpStatusCode.TooManyRequests, "quota_exceeded");
     }
 

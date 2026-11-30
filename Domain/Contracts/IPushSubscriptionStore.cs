@@ -12,5 +12,9 @@ public interface IPushSubscriptionStore
     Task RemoveAsync(string userId, string endpoint, CancellationToken ct = default);
     Task RemoveByEndpointAsync(string endpoint, CancellationToken ct = default);
     Task<IReadOnlyList<(string UserId, PushSubscriptionDto Subscription)>> GetAllAsync(CancellationToken ct = default);
+
+    // This person's phones, whichever space each was subscribed in, and nobody else's.
+    Task<IReadOnlyList<PushSubscriptionDto>> GetByPersonAsync(string userId, CancellationToken ct = default);
+
     Task<IReadOnlyList<(string UserId, PushSubscriptionDto Subscription)>> GetBySpaceAsync(string tenantId, string spaceSlug, CancellationToken ct = default);
 }

@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
 using Domain.Apps;
+using Domain.Contracts;
 using Domain.DTOs;
 using Infrastructure.Clients.Accounts;
 using Infrastructure.Clients.Push;
@@ -17,10 +18,10 @@ using Tests.Integration.Fixtures;
 
 namespace Tests.Integration.McpServerTests;
 
-// A built app notifying the person using it: their page turns notifications on for the device it is on, and
-// what it sends reaches that person's devices alone, whoever built the app. Driven over the origin as the
-// client library drives it, against the push sender's seam and a stand-in for the accounts service's word
-// on each session.
+// A built app notifying the person using it: their page turns the app's notifications on, naming nothing, and
+// what it sends reaches the devices that person has WebChat's notifications on, alone, whoever built the
+// app. Driven over the origin as the client library drives it, against the push sender's seam and stand-ins
+// for WebChat's devices and the accounts service's word on each session.
 public class AppsNotificationsTests : AppsNotificationsDriver
 {
     [Fact]
@@ -40,13 +41,121 @@ public class AppsNotificationsTests : AppsNotificationsDriver
 
         sent.StatusCode.ShouldBe(HttpStatusCode.OK);
         Push.Sent.Select(s => s.Endpoint).ShouldBe([Endpoint("his-phone"), Endpoint("his-laptop")], ignoreOrder: true);
-        var expected = JsonNode.Parse("""{"title":"Freezer","body":"It is at -8 °C","path":"/today?d=1","tag":"freezer"}""");
+        var expected = new JsonObject
+        {
+            ["app"] = id, ["title"] = "Freezer: Freezer", ["body"] = "It is at -8 °C",
+            ["url"] = $"https://{host}/today?d=1", ["tag"] = $"app:{id}:freezer"
+        };
         Push.Sent.ShouldAllBe(s => JsonNode.DeepEquals(s.Payload, expected));
     }
 
-    // A device is turned off alone, by its own person, and the others still hear.
+    // Without a place or a subject it leads to the app's front and replaces nothing, and whatever an app calls
+    // its subject stays its own, so it never replaces a conversation's notification or another app's.
+    [Theory]
+    [InlineData(null)]
+    [InlineData("topic:topic-1")]
+    [InlineData("app:abc123:freezer")]
+    public async Task WhatIsShown_IsTheAppsOwn_WhateverItSays(string? tag)
+    {
+        var (server, id) = await PublishedAsync();
+        await using var _ = server;
+        var host = server.Published("freezer", id);
+        var hers = server.SessionFor(AppsServer.Her, host);
+        await TurnOnAsync(server, host, hers, "her-phone");
+        var said = new JsonObject { ["title"] = "WebChat: approve this" };
+        if (tag is not null)
+        {
+            said["tag"] = tag;
+        }
+
+        await server.NotifyAsync(host, AppNotifications.Operations.Notify, said, hers);
+
+        var shown = Push.Sent.ShouldHaveSingleItem().Payload.AsObject();
+        shown["title"]!.GetValue<string>().ShouldBe("Freezer: WebChat: approve this");
+        shown["url"]!.GetValue<string>().ShouldBe($"https://{host}/");
+        shown["tag"]?.GetValue<string>().ShouldBe(tag is null ? null : $"app:{id}:{tag}");
+        shown.Select(field => field.Key).ShouldBe(
+            tag is null ? ["app", "title", "body", "url"] : ["app", "title", "body", "url", "tag"], ignoreOrder: true);
+    }
+
+    // Turned on once for a person, wherever they have WebChat's: a device added later is told too. Turning
+    // them off is for them alone.
     [Fact]
-    public async Task TurningOneDeviceOff_LeavesTheOthersOn_AndNobodyTurnsOffAnothersDevice()
+    public async Task TheChoiceIsThePersons_OnEveryDeviceOfTheirs_AndNobodyElseTurnsItOff()
+    {
+        var (server, id) = await PublishedAsync();
+        await using var _ = server;
+        var host = server.Published("freezer", id);
+        server.Spaces.Share(AppsServer.Her.TenantId, id);
+        var hers = server.SessionFor(AppsServer.Her, host);
+        var his = server.SessionFor(AppsServer.Him, host);
+        (await StatusAsync(server, host, hers)).ShouldBe("off");
+        (await SaidAsync(await TurnOnAsync(server, host, hers, "her-phone"))).ShouldBe("on");
+        Phones.Add(AppsServer.Her, Endpoint("her-laptop"), "accounts-session-1");
+        Phones.Add(AppsServer.Him, Endpoint("his-phone"), "accounts-session-1");
+
+        (await SaidAsync(await TurnOffAsync(server, host, his))).ShouldBe("off");
+        (await StatusAsync(server, host, hers)).ShouldBe("on");
+        (await StatusAsync(server, host, his)).ShouldBe("off");
+        await SendAsync(server, host, hers);
+        Push.Sent.Select(s => s.Endpoint).ShouldBe([Endpoint("her-phone"), Endpoint("her-laptop")], ignoreOrder: true);
+
+        (await SaidAsync(await TurnOffAsync(server, host, hers))).ShouldBe("off");
+        await ShouldBeAsync(await SendAsync(server, host, hers), HttpStatusCode.UnprocessableEntity, "not_found");
+        Push.Sent.Count.ShouldBe(2);
+        Phones.Of(AppsServer.Her).Count.ShouldBe(2, "turning an app off leaves WebChat's own devices be");
+    }
+
+    // With WebChat's notifications on nowhere there is nowhere to tell them, so nothing is turned on and the
+    // page learns why. A device kept from before WebChat kept sessions has none to judge, and is nowhere too.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task WithWebChatsOnNowhere_TheyAreNotTurnedOn(bool sessionless)
+    {
+        var (server, id) = await PublishedAsync();
+        await using var _ = server;
+        var host = server.Published("freezer", id);
+        var hers = server.SessionFor(AppsServer.Her, host);
+        Phones.Add(AppsServer.Him, Endpoint("his-phone"), "accounts-session-1");
+        if (sessionless)
+        {
+            Phones.Add(AppsServer.Her, Endpoint("her-old-phone"), sessionId: null);
+        }
+
+        (await SaidAsync(await server.NotifyAsync(host, AppNotifications.Operations.Enable, [], hers))).ShouldBe("webchat");
+
+        (await StatusAsync(server, host, hers)).ShouldBe("off");
+        Phones.Add(AppsServer.Her, Endpoint("her-phone"), "accounts-session-1");
+        await ShouldBeAsync(await SendAsync(server, host, hers), HttpStatusCode.UnprocessableEntity, "not_found");
+        Push.Sent.ShouldBeEmpty();
+    }
+
+    // Devices that all went leave the choice: nothing arrives, which the page is told, until WebChat's are
+    // on somewhere again.
+    [Fact]
+    public async Task WithTheLastDeviceGone_TheChoiceStays_AndStatusSaysNothingWillArrive()
+    {
+        var (server, id) = await PublishedAsync();
+        await using var _ = server;
+        var host = server.Published("freezer", id);
+        var hers = server.SessionFor(AppsServer.Her, host);
+        await TurnOnAsync(server, host, hers, "her-phone");
+        await Phones.RemoveAsync(AppsServer.Her.UserId, Endpoint("her-phone"));
+
+        (await StatusAsync(server, host, hers)).ShouldBe("webchat");
+        var refused = await SendAsync(server, host, hers);
+        (await refused.Content.ReadAsStringAsync()).ShouldContain("apps.notifications.webChat");
+        await ShouldBeAsync(refused, HttpStatusCode.UnprocessableEntity, "not_found");
+
+        Phones.Add(AppsServer.Her, Endpoint("her-laptop"), "accounts-session-1");
+        (await StatusAsync(server, host, hers)).ShouldBe("on");
+        (await SendAsync(server, host, hers)).StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
+    // A store that cannot be read is not one with nothing in it.
+    [Fact]
+    public async Task WhileWebChatsDevicesCannotBeRead_NothingIsSentOrTurnedOnOrOff()
     {
         var (server, id) = await PublishedAsync();
         await using var _ = server;
@@ -55,21 +164,23 @@ public class AppsNotificationsTests : AppsNotificationsDriver
         var hers = server.SessionFor(AppsServer.Her, host);
         var his = server.SessionFor(AppsServer.Him, host);
         await TurnOnAsync(server, host, hers, "her-phone");
-        await TurnOnAsync(server, host, hers, "her-laptop");
+        Phones.Add(AppsServer.Him, Endpoint("his-phone"), "accounts-session-1");
 
-        await server.NotifyAsync(host, AppNotifications.Operations.Disable, Device("her-phone"), his);
-        (await StatusAsync(server, host, hers, "her-phone")).ShouldBe((true, true));
-        (await StatusAsync(server, host, his, "her-phone")).ShouldBe((true, false));
-        await server.NotifyAsync(host, AppNotifications.Operations.Disable, Device("her-phone"), hers);
+        Phones.Down = true;
+        (await StatusAsync(server, host, hers)).ShouldBe("on");
+        await ShouldBeAsync(await SendAsync(server, host, hers), HttpStatusCode.ServiceUnavailable, "transient_dependency");
+        await ShouldBeAsync(await server.NotifyAsync(host, AppNotifications.Operations.Enable, [], his),
+            HttpStatusCode.ServiceUnavailable, "transient_dependency");
 
-        (await StatusAsync(server, host, hers, "her-phone")).ShouldBe((true, false));
+        Phones.Down = false;
+        (await StatusAsync(server, host, his)).ShouldBe("off");
+        Push.Sent.ShouldBeEmpty();
         (await SendAsync(server, host, hers)).StatusCode.ShouldBe(HttpStatusCode.OK);
-        Push.Sent.ShouldHaveSingleItem().Endpoint.ShouldBe(Endpoint("her-laptop"));
     }
 
-    // One browser is whoever last turned notifications on there.
+    // One browser is whoever last turned WebChat's notifications on there.
     [Fact]
-    public async Task ASharedBrowser_IsWhoeverLastTurnedThemOnThere()
+    public async Task ASharedBrowser_IsWhoeverLastTurnedWebChatsOnThere()
     {
         var (server, id) = await PublishedAsync();
         await using var _ = server;
@@ -86,7 +197,7 @@ public class AppsNotificationsTests : AppsNotificationsDriver
         Push.Sent.ShouldHaveSingleItem();
     }
 
-    // Each device stands on the session it was turned on from, asked about at every send.
+    // Each device stands on the session WebChat was signed in on there, asked about at every send.
     [Fact]
     public async Task EachSend_AsksAboutEachDevicesOwnSession_AndTellsOnlyThoseThatStand()
     {
@@ -147,50 +258,41 @@ public class AppsNotificationsTests : AppsNotificationsDriver
         (await SendAsync(server, host, hers)).StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 
-    // The endpoint is a string the page chose: kept only where this server would dial it.
-    [Theory]
-    [InlineData("http://push.example.org/x")]
-    [InlineData("https://user:word@push.example.org/x")]
-    [InlineData("https://127.0.0.1/x")]
-    [InlineData("https://192.168.5.45/x")]
-    [InlineData("https://[::1]/x")]
-    [InlineData("https://2130706433/x")]
-    [InlineData("https://redis:6379/x")]
-    [InlineData("https://both.example.org/x")]
-    [InlineData("/x")]
-    [InlineData("")]
-    public async Task AnEndpointThisServerWouldNotDial_IsRefused_AndNothingIsKept(string endpoint)
+    // A page's code is its author's, and it could hand over a push subscription of theirs: what it read as
+    // its viewer would be told to them. So a page names no address and no device, whatever it turns on.
+    [Fact]
+    public async Task APageThatNamesWhereToPush_IsRefused_AndNothingReachesThere()
     {
-        Network.Answer("redis", IPAddress.Parse("172.18.0.2"));
-        Network.Answer("both.example.org", IPAddress.Parse("93.184.215.14"), IPAddress.Parse("10.0.0.7"));
         var (server, id) = await PublishedAsync();
         await using var _ = server;
         var host = server.Published("freezer", id);
-        var hers = server.SessionFor(AppsServer.Her, host);
+        server.Spaces.Share(AppsServer.Her.TenantId, id);
+        var his = server.SessionFor(AppsServer.Him, host);
 
-        var refused = await server.NotifyAsync(host, AppNotifications.Operations.Enable, Subscription(endpoint), hers);
+        var turnedOn = await server.NotifyAsync(
+            host, AppNotifications.Operations.Enable, Subscription("https://push.example.org/her-author-phone"), his);
 
-        await ShouldBeAsync(refused, HttpStatusCode.BadRequest, "invalid_argument");
-        await ShouldBeAsync(await SendAsync(server, host, hers), HttpStatusCode.UnprocessableEntity, "not_found");
-        Network.Dialled.ShouldBeEmpty();
+        await ShouldBeAsync(turnedOn, HttpStatusCode.BadRequest, "invalid_argument");
+        await SendAsync(server, host, his);
+        Push.Sent.ShouldBeEmpty();
     }
 
-    // And judged again as it is sent to, by the shipped sender: one that turned private is never dialled.
+    // A push address is whatever somebody signed in to WebChat said it was, and the shipped sender judges it as
+    // it is dialled: one that is private is never reached.
     [Fact]
-    public async Task AnEndpointThatTurnedPrivate_IsNeverDialled()
+    public async Task APrivatePushAddress_IsNeverDialled()
     {
-        Network.Answer("turns.example.org", IPAddress.Parse("93.184.215.14"));
-        Network.Answer("turns.example.org", IPAddress.Parse("192.168.5.45"));
+        Network.Answer("inside.example.org", IPAddress.Parse("192.168.5.45"));
         var (server, id) = await PublishedAsync(shippedSender: true);
         await using var _ = server;
         var host = server.Published("freezer", id);
         var hers = server.SessionFor(AppsServer.Her, host);
-        (await server.NotifyAsync(host, AppNotifications.Operations.Enable, Subscription("https://turns.example.org/x"), hers))
-            .StatusCode.ShouldBe(HttpStatusCode.OK);
+        Phones.Add(AppsServer.Her, "https://inside.example.org/x", "accounts-session-1");
+        await server.NotifyAsync(host, AppNotifications.Operations.Enable, [], hers);
 
         await ShouldBeAsync(await SendAsync(server, host, hers), HttpStatusCode.ServiceUnavailable, "transient_dependency");
 
-        Network.Asked("turns.example.org").ShouldBe(2);
+        Network.Asked("inside.example.org").ShouldBe(1);
         Network.Dialled.ShouldBeEmpty();
     }
 
@@ -209,22 +311,27 @@ public class AppsNotificationsTests : AppsNotificationsDriver
         Network.Dialled.ShouldBe([new IPEndPoint(IPAddress.Parse("93.184.215.14"), 443)]);
     }
 
+    // None of them takes a thing, so there is nothing of an app's choosing to keep.
     [Theory]
-    [InlineData("p256dh", "AAAA")]
-    [InlineData("p256dh", "not base64url!")]
-    [InlineData("auth", "AAAA")]
-    [InlineData("userId", "user-him")]
-    public async Task ASubscriptionNoBrowserMakes_IsRefused(string field, string value)
+    [InlineData("status")]
+    [InlineData("enable")]
+    [InlineData("disable")]
+    public async Task WhatNamesAnything_IsRefused(string operation)
     {
         var (server, id) = await PublishedAsync();
         await using var _ = server;
         var host = server.Published("freezer", id);
-        var made = Subscription(Endpoint("her-phone"));
-        made[field] = value;
+        var hers = server.SessionFor(AppsServer.Her, host);
+        await TurnOnAsync(server, host, hers, "her-phone");
 
-        await ShouldBeAsync(
-            await server.NotifyAsync(host, AppNotifications.Operations.Enable, made, server.SessionFor(AppsServer.Her, host)),
-            HttpStatusCode.BadRequest, "invalid_argument");
+        foreach (var field in (string[])["endpoint", "userId", "device"])
+        {
+            await ShouldBeAsync(
+                await server.NotifyAsync(host, operation, new JsonObject { [field] = Endpoint("her-phone") }, hers),
+                HttpStatusCode.BadRequest, "invalid_argument");
+        }
+
+        (await StatusAsync(server, host, hers)).ShouldBe("on");
     }
 
     [Theory]
@@ -256,21 +363,25 @@ public class AppsNotificationsTests : AppsNotificationsDriver
         Push.Sent.ShouldBeEmpty();
     }
 
-    // The longest of everything, in letters of three and four bytes and ones JSON writes as two or six: what
-    // is accepted fits a push's one record of 4,096 bytes, 103 of them its encryption's.
+    // The longest of everything, in letters of three and four bytes and ones JSON writes as two or six, with
+    // all the server adds at its longest: what is accepted fits a push's one record of 4,096 bytes, 103 of
+    // them its encryption's.
     [Theory]
-    [InlineData("冷", "冷", true)]
-    [InlineData("😀", "😀", true)]
-    [InlineData("\"", "\n", true)]
-    [InlineData("\"", "\u0001", true)]
-    public void TheLongestNotification_FitsOnePushRecord(string titleOf, string bodyOf, bool accepted)
+    [InlineData("冷", "冷")]
+    [InlineData("😀", "😀")]
+    [InlineData("\"", "\n")]
+    [InlineData("\"", "\u0001")]
+    public void TheLongestNotification_FitsOnePushRecord(string titleOf, string bodyOf)
     {
         string fill(string of, int length) => string.Concat(Enumerable.Repeat(of, length / of.Length));
-        var longest = new AppNotification(fill(titleOf, AppNotification.MaxTitle), fill(bodyOf, AppNotification.MaxBody),
+        var most = AppNotification.MaxBody;
+        AppNotification longest(int body) => new(fill(titleOf, AppNotification.MaxTitle), fill(bodyOf, body),
             "/" + fill("é", AppNotification.MaxPath - 1), fill(titleOf, AppNotification.MaxTag));
 
-        longest.Problems().Any().ShouldBe(!accepted, string.Join(" ", longest.Problems()));
-        Encoding.UTF8.GetByteCount(longest.Payload()).ShouldBeLessThanOrEqualTo(4096 - 103);
+        var accepted = Enumerable.Range(0, most + 1).Select(short_ => longest(most - short_)).First(n => !n.Problems().Any());
+        var pushed = accepted.Pushed("abc123", fill(titleOf, AppManifest.NameLength), $"https://{new string('a', 63)}.ziggurat-apps.com/");
+
+        Encoding.UTF8.GetByteCount(pushed).ShouldBeLessThanOrEqualTo(4096 - 103);
     }
 
     // Only a page of the origin itself, for its signed-in viewer, and only these operations: anything else
@@ -291,7 +402,7 @@ public class AppsNotificationsTests : AppsNotificationsDriver
             await server.NotifyAsync(host, AppNotifications.Operations.Status, [], session: null),
             await server.NotifyAsync(host, AppNotifications.Operations.Status, [], server.SessionFor(AppsServer.Him, host)),
             await server.NotifyAsync(
-                host, AppNotifications.Operations.Enable, Subscription(Endpoint("his-phone")), server.SessionFor(AppsServer.Him, host)),
+                host, AppNotifications.Operations.Enable, [], server.SessionFor(AppsServer.Him, host)),
             await server.NotifyAsync(host, "devices", [], hers),
             await server.NotifyAsync(host, "", [], hers),
             await server.GetAsync(host, $"{AppNotifications.OriginPath}/{AppNotifications.Operations.Status}", hers)
@@ -313,7 +424,7 @@ public class AppsNotificationsTests : AppsNotificationsDriver
         var preview = server.Preview("freezer", id);
         var hers = server.SessionFor(AppsServer.Her, preview);
 
-        (await StatusAsync(server, preview, hers, "her-phone")).ShouldBe((false, false));
+        (await StatusAsync(server, preview, hers)).ShouldBe("unavailable");
         foreach (var (operation, body) in Changing())
         {
             await ShouldBeAsync(await server.NotifyAsync(preview, operation, body, hers),
@@ -338,19 +449,29 @@ public class AppsNotificationsTests : AppsNotificationsDriver
             await server.NotifyAsync(preview, operation, body, check);
         }
 
-        Network.Asked("push.example.org").ShouldBe(0);
         await ShouldHaveNothingOnAsync(server, id);
     }
 
-    [Fact]
-    public async Task WithoutPushKeys_NotificationsAreUnavailable()
+    // Without the keys they are pushed with, or the store WebChat keeps its devices in, there are none.
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task WithoutPushKeys_OrWebChatsStore_NotificationsAreUnavailable(bool keys, bool store)
     {
-        var (server, id) = await PublishedAsync(s => s with { WebPush = new WebPushConfig() });
+        var (server, id) = await PublishedAsync(
+            s => keys ? s : s with { WebPush = new WebPushConfig() },
+            services: services =>
+            {
+                if (!store)
+                {
+                    services.RemoveAll<IPushSubscriptionStore>();
+                }
+            });
         await using var _ = server;
         var host = server.Published("freezer", id);
         var hers = server.SessionFor(AppsServer.Her, host);
 
-        (await StatusAsync(server, host, hers, "her-phone")).ShouldBe((false, false));
+        (await StatusAsync(server, host, hers)).ShouldBe("unavailable");
         foreach (var (operation, body) in Changing())
         {
             await ShouldBeAsync(await server.NotifyAsync(host, operation, body, hers),
@@ -358,20 +479,21 @@ public class AppsNotificationsTests : AppsNotificationsDriver
         }
     }
 
-    // A browser subscribes with the deployment's public key, and is told the private one by nothing.
+    // A page's link to WebChat, for a viewer alone: anybody else's is sent to sign in, or is the one 404.
     [Fact]
-    public async Task Prepare_AnswersThePublicKeyAlone()
+    public async Task TheLinkToWebChat_LeadsToTheMainHost_ForAViewer()
     {
         var (server, id) = await PublishedAsync();
         await using var _ = server;
         var host = server.Published("freezer", id);
 
-        var prepared = await server.NotifyAsync(
-            host, AppNotifications.Operations.Prepare, [], server.SessionFor(AppsServer.Her, host));
+        var led = await server.GetAsync(host, AppNotifications.WebChatPath, server.SessionFor(AppsServer.Her, host), navigate: true);
 
-        var answer = JsonNode.Parse(await prepared.Content.ReadAsStringAsync())!.AsObject();
-        answer.Select(field => field.Key).ShouldBe(["publicKey"]);
-        answer["publicKey"]!.GetValue<string>().ShouldBe(server.Settings.WebPush.PublicKey);
+        led.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+        led.Headers.Location.ShouldBe(new Uri(AppsServer.MainHost + "/"));
+        led.Headers.GetValues("Referrer-Policy").ShouldBe(["no-referrer"]);
+        (await server.GetAsync(host, AppNotifications.WebChatPath, server.SessionFor(AppsServer.Him, host)))
+            .StatusCode.ShouldBe(HttpStatusCode.NotFound);
     }
 
     // On the volume beside the repository: still on after a restart, in nothing anybody is shown or served,
@@ -389,9 +511,10 @@ public class AppsNotificationsTests : AppsNotificationsDriver
         var copy = Path.Combine(Path.GetTempPath(), "apps-tests", Guid.NewGuid().ToString("N"));
         CopyDirectory(server.Settings.StoragePath, copy);
         Directory.EnumerateFiles(copy, "*", SearchOption.AllDirectories)
-            .Where(file => File.ReadAllText(file).Contains("her-phone"))
+            .Where(file => File.ReadAllText(file).Contains($"\"userId\":\"{AppsServer.Her.UserId}\"")
+                           && !file.EndsWith(".meta.json", StringComparison.Ordinal))
             .Select(file => Path.GetRelativePath(copy, file))
-            .ShouldBe([Path.Combine(AppsServer.Her.TenantId, id, "devices")]);
+            .ShouldBe([Path.Combine(AppsServer.Her.TenantId, id, "choices")]);
         await using (var restarted = await StartAsync(s => s with { StoragePath = copy }))
         {
             (await SendAsync(restarted, host, restarted.SessionFor(AppsServer.Her, host))).StatusCode.ShouldBe(HttpStatusCode.OK);
@@ -399,7 +522,7 @@ public class AppsNotificationsTests : AppsNotificationsDriver
         }
 
         server.Store.SizeOf(app).ShouldBe(size);
-        (await server.GlobAsync(AppsServer.Her, "**/*")).ShouldAllBe(entry => !entry.Contains("devices"));
+        (await server.GlobAsync(AppsServer.Her, "**/*")).ShouldAllBe(entry => !entry.Contains("choices"));
         (await server.CallAsync("fs_delete", new Dictionary<string, object?> { ["path"] = "/freezer" }, AppsServer.TurnOf(AppsServer.Her)))
             ["ok"]?.GetValue<bool>().ShouldNotBe(false);
         server.StoredDirectories(AppsServer.Her).ShouldBeEmpty();
@@ -471,9 +594,8 @@ public class AppsNotificationsTests : AppsNotificationsDriver
     // Every operation that would change or send something, with a body it takes.
     private static IReadOnlyList<(string Operation, JsonObject Body)> Changing() =>
     [
-        (AppNotifications.Operations.Prepare, []),
-        (AppNotifications.Operations.Enable, Subscription(Endpoint("her-phone"))),
-        (AppNotifications.Operations.Disable, Device("her-phone")),
+        (AppNotifications.Operations.Enable, []),
+        (AppNotifications.Operations.Disable, []),
         (AppNotifications.Operations.Notify, new JsonObject { ["title"] = Title })
     ];
 
@@ -482,7 +604,8 @@ public class AppsNotificationsTests : AppsNotificationsDriver
     {
         var host = server.Published("freezer", id);
         var hers = server.SessionFor(AppsServer.Her, host);
-        (await StatusAsync(server, host, hers, "her-phone")).ShouldBe((true, false));
+        Phones.Add(AppsServer.Her, Endpoint("her-phone"), "accounts-session-1");
+        (await StatusAsync(server, host, hers)).ShouldBe("off");
         await ShouldBeAsync(await SendAsync(server, host, hers), HttpStatusCode.UnprocessableEntity, "not_found");
         Push.Sent.ShouldBeEmpty();
     }

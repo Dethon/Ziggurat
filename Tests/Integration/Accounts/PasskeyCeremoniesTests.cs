@@ -80,6 +80,8 @@ public class PasskeyCeremoniesTests : IAsyncLifetime
         check.Headers.GetValues("X-Ziggurat-Roles").ShouldBe(["owner"]);
     }
 
+    // Lax is also what keeps a built app's code, on a domain of its own, from opening the chat hub as whoever
+    // is viewing it, and so from adding a device of its author's to theirs. The hub checks no Origin.
     [Fact]
     public async Task TheSessionCookie_IsHttpOnlySecureAndLax()
     {

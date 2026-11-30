@@ -21,7 +21,7 @@ namespace McpServerApps.Background;
 // server was down or a run was long. A due run is one, however many of its times went by while it waited
 // or was under way, and its next is the first time still to come.
 public sealed class BackgroundPoller(
-    BuiltAppStore store, NotificationDevices devices, BackgroundRuns runs, RunnerTurns turns, AppsSettings settings, TimeProvider clock,
+    BuiltAppStore store, NotificationChoices choices, BackgroundRuns runs, RunnerTurns turns, AppsSettings settings, TimeProvider clock,
     ILogger<BackgroundPoller> logger) : BackgroundService
 {
     private readonly Dictionary<RunSubject, (int EveryMinutes, DateTimeOffset Next)> _next = [];
@@ -111,36 +111,36 @@ public sealed class BackgroundPoller(
             Forget(subject => subject.Household == household && apps.All(app => app.Id != subject.App));
             foreach (var app in apps)
             {
-                if (await ReadAsync(() => ScheduledAsync(app, ct), app.Id, ct) is not { } scheduled)
+                if (await ReadAsync(() => DueForAsync(app, ct), app.Id, ct) is not { } due)
                 {
                     continue;
                 }
 
-                Forget(subject => subject.App == app.Id && !scheduled.People.Contains(subject.Person));
-                foreach (var person in scheduled.People)
+                Forget(subject => subject.App == app.Id && !due.People.Contains(subject.Person));
+                foreach (var person in due.People)
                 {
                     var subject = new RunSubject(household, app.Id, person);
-                    var next = _next.TryGetValue(subject, out var planned) && planned.EveryMinutes == scheduled.EveryMinutes
+                    var next = _next.TryGetValue(subject, out var planned) && planned.EveryMinutes == due.EveryMinutes
                         ? planned.Next
-                        : NextAfter(since, scheduled.EveryMinutes, subject);
+                        : NextAfter(since, due.EveryMinutes, subject);
                     if (next <= now)
                     {
-                        _waiting.Add(new WaitingRun(subject, app, next, TimeSpan.FromMinutes(scheduled.EveryMinutes)));
-                        next = NextAfter(now, scheduled.EveryMinutes, subject);
+                        _waiting.Add(new WaitingRun(subject, app, next, TimeSpan.FromMinutes(due.EveryMinutes)));
+                        next = NextAfter(now, due.EveryMinutes, subject);
                     }
 
-                    _next[subject] = (scheduled.EveryMinutes, next);
+                    _next[subject] = (due.EveryMinutes, next);
                 }
             }
         }
     }
 
-    private sealed record Scheduled(int EveryMinutes, IReadOnlyList<Account> People);
+    private sealed record DueFor(int EveryMinutes, IReadOnlyList<Account> People);
 
-    private async Task<Scheduled> ScheduledAsync(BuiltApp app, CancellationToken ct) =>
-        File.Exists(store.DevicesFile(app)) && await ServedAsync(app, ct) is { EveryMinutes: var every }
-            ? new Scheduled(every, await devices.PeopleAsync(app, ct))
-            : new Scheduled(0, []);
+    private async Task<DueFor> DueForAsync(BuiltApp app, CancellationToken ct) =>
+        File.Exists(store.ChoicesFile(app)) && await ServedAsync(app, ct) is { EveryMinutes: var every }
+            ? new DueFor(every, await choices.PeopleAsync(app, ct))
+            : new DueFor(0, []);
 
     // One household's or app's unreadable files stop nobody else's runs, and lose nothing planned of its own:
     // null, and its times stay as they were.
