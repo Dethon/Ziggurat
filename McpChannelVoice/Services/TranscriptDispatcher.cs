@@ -27,7 +27,7 @@ public sealed class TranscriptDispatcher(
     // The guest's user id is fixed rather than the satellite's configured identity: an operator may
     // name a satellite after a person, and a guest's turn must never read as theirs. What keeps the
     // guest from anybody's memory and logins is the principal carrying no account.
-    private static readonly Principal Guest = new(ChannelIds.Voice, "household");
+    private static readonly Principal _guest = new(ChannelIds.Voice, "household");
 
     public async Task<bool> DispatchAsync(
         SatelliteSession session,
@@ -182,13 +182,13 @@ public sealed class TranscriptDispatcher(
     {
         try
         {
-            return new Speaker(Guest, session.Config.Identity, (await accounts.GuestAsync(ChannelIds.Voice, ct)).Assertion);
+            return new Speaker(_guest, session.Config.Identity, (await accounts.GuestAsync(ChannelIds.Voice, ct)).Assertion);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             logger.LogWarning(ex,
                 "Could not have the guest on {Satellite} vouched for; the agent will refuse the turn", session.SatelliteId);
-            return new Speaker(Guest, session.Config.Identity, null);
+            return new Speaker(_guest, session.Config.Identity, null);
         }
     }
 

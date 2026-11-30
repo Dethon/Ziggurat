@@ -13,7 +13,7 @@ namespace Tests.Unit.WebChat.Client.State;
 // whichever page of theirs takes them first: one showing the topic when told, or the next to open it.
 public sealed class ReturnedMessagesTests
 {
-    private static readonly AttachmentReference Photo = new()
+    private static readonly AttachmentReference _photo = new()
     {
         Id = "7-42/abc",
         FileName = "photo.png",
@@ -29,7 +29,7 @@ public sealed class ReturnedMessagesTests
         Seed(client, open: "topic-1");
         transport.Answer("TakeReturned", (IReadOnlyList<ReturnedMessage>)
         [
-            new ReturnedMessage("q1", "first queued", [Photo], null),
+            new ReturnedMessage("q1", "first queued", [_photo], null),
             new ReturnedMessage("q2", "second queued", [], null)
         ]);
 
@@ -39,7 +39,7 @@ public sealed class ReturnedMessagesTests
         ComposerSelectors.Place("typed", client.Composer.State.Handed!)
             .ShouldBe("first queued\n\nsecond queued\n\ntyped");
         var file = client.Composer.State.For("topic-1").ShouldHaveSingleItem();
-        (file.Status, file.Reference).ShouldBe((AttachmentStatus.Ready, Photo));
+        (file.Status, file.Reference).ShouldBe((AttachmentStatus.Ready, _photo));
         transport.Calls.ShouldContain(call =>
             call.MethodName == "TakeReturned" && call.Arguments.SequenceEqual(new object?[] { "topic-1" }));
     }
@@ -139,7 +139,7 @@ public sealed class ReturnedMessagesTests
         var transport = await client.ConnectAsync();
         Seed(client, open: "topic-2");
         transport.Answer("TakeUnshared", (IReadOnlyList<ReturnedMessage>)
-            [new ReturnedMessage("q1", "queued there", [Photo], null)]);
+            [new ReturnedMessage("q1", "queued there", [_photo], null)]);
 
         transport.Raise("OnQueueReturned", new QueueReturnedNotification("topic-1", "default", Unshared: true));
 

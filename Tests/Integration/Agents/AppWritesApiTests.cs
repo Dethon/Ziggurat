@@ -255,12 +255,12 @@ public sealed class AppWritesApiTests
         await using var notes = await TextFileServer.StartAsync("notes", new Dictionary<string, string> { ["lists/shopping.md"] = "milk\n" });
         await using var agent = await AgentOverAsync(Jonas(notes.Endpoint));
         var app = _lightsApp with { Writes = ["/notes/lists/**"] };
-        string OnDisk(string path) => Path.Combine(notes.Directory, path);
+        string onDisk(string path) => Path.Combine(notes.Directory, path);
 
         var created = await JsonAsync(agent.CallAsync(AppCalls.Operations.Create, app,
             new JsonObject { ["filePath"] = "/notes/lists/todo.md", ["content"] = "eggs\n" }, _her));
         created["filePath"]!.GetValue<string>().ShouldBe("/notes/lists/todo.md");
-        (await File.ReadAllTextAsync(OnDisk("lists/todo.md"))).ShouldBe("eggs\n");
+        (await File.ReadAllTextAsync(onDisk("lists/todo.md"))).ShouldBe("eggs\n");
 
         var edited = await JsonAsync(agent.CallAsync(AppCalls.Operations.Edit, app, new JsonObject
         {
@@ -269,19 +269,19 @@ public sealed class AppWritesApiTests
         }, _her));
         edited["filePath"]!.GetValue<string>().ShouldBe("/notes/lists/todo.md");
         edited["totalOccurrencesReplaced"]!.GetValue<int>().ShouldBe(1);
-        (await File.ReadAllTextAsync(OnDisk("lists/todo.md"))).ShouldBe("eggs\nbread\n");
+        (await File.ReadAllTextAsync(onDisk("lists/todo.md"))).ShouldBe("eggs\nbread\n");
 
         var moved = await JsonAsync(agent.CallAsync(AppCalls.Operations.Move, app,
             new JsonObject { ["sourcePath"] = "/notes/lists/todo.md", ["destinationPath"] = "/notes/lists/done/todo.md" }, _her));
         moved["destination"]!.GetValue<string>().ShouldBe("/notes/lists/done/todo.md");
-        File.Exists(OnDisk("lists/todo.md")).ShouldBeFalse();
-        (await File.ReadAllTextAsync(OnDisk("lists/done/todo.md"))).ShouldBe("eggs\nbread\n");
+        File.Exists(onDisk("lists/todo.md")).ShouldBeFalse();
+        (await File.ReadAllTextAsync(onDisk("lists/done/todo.md"))).ShouldBe("eggs\nbread\n");
 
         var removed = await JsonAsync(agent.CallAsync(AppCalls.Operations.Remove, app,
             new JsonObject { ["path"] = "/notes/lists/done/todo.md" }, _her));
         removed["originalPath"]!.GetValue<string>().ShouldBe("/notes/lists/done/todo.md");
-        File.Exists(OnDisk("lists/done/todo.md")).ShouldBeFalse();
-        (await File.ReadAllTextAsync(OnDisk("lists/shopping.md"))).ShouldBe("milk\n");
+        File.Exists(onDisk("lists/done/todo.md")).ShouldBeFalse();
+        (await File.ReadAllTextAsync(onDisk("lists/shopping.md"))).ShouldBe("milk\n");
     }
 
     // A kitchen app arms a countdown as the file tool would: its timer.json created under /timers, listed
@@ -295,14 +295,14 @@ public sealed class AppWritesApiTests
         households.Add(SugaryServer.Her.TenantId, Jonas(timers.Endpoint));
         await using var agent = await AppCallsAgent.StartAsync(households);
         var kitchen = _lightsApp with { Reads = ["/timers"], Writes = ["/timers"] };
-        JsonObject Timer(int seconds, string text) => new()
+        JsonObject timer(int seconds, string text) => new()
         {
             ["content"] = new JsonObject { ["durationSeconds"] = seconds, ["text"] = text }.ToJsonString()
         };
 
-        var pasta = Timer(2, "pasta is ready");
+        var pasta = timer(2, "pasta is ready");
         pasta["filePath"] = "/timers/pasta/timer.json";
-        var soup = Timer(600, "soup is ready");
+        var soup = timer(600, "soup is ready");
         soup["filePath"] = "/timers/soup/timer.json";
         var created = await JsonAsync(agent.CallAsync(AppCalls.Operations.Create, kitchen, pasta, _her));
         await JsonAsync(agent.CallAsync(AppCalls.Operations.Create, kitchen, soup, _her));
@@ -331,7 +331,7 @@ public sealed class AppWritesApiTests
         households.Add(SugaryServer.Her.TenantId, Jonas(timers.Endpoint));
         await using var agent = await AppCallsAgent.StartAsync(households);
         var kitchen = _lightsApp with { Reads = ["/timers"], Writes = ["/timers/*/timer.json"] };
-        JsonObject Timer(string id, string satellite) => new()
+        JsonObject timer(string id, string satellite) => new()
         {
             ["filePath"] = $"/timers/{id}/timer.json",
             ["content"] = new JsonObject
@@ -340,8 +340,8 @@ public sealed class AppWritesApiTests
             }.ToJsonString()
         };
 
-        await JsonAsync(agent.CallAsync(AppCalls.Operations.Create, kitchen, Timer("oven", "kitchen-01"), _her));
-        await RefusedAsync(agent.CallAsync(AppCalls.Operations.Create, kitchen, Timer("hob", "garage-01"), _her),
+        await JsonAsync(agent.CallAsync(AppCalls.Operations.Create, kitchen, timer("oven", "kitchen-01"), _her));
+        await RefusedAsync(agent.CallAsync(AppCalls.Operations.Create, kitchen, timer("hob", "garage-01"), _her),
             ToolError.Codes.NotFound, "kitchen-01");
         var listed = await JsonAsync(agent.CallAsync(AppCalls.Operations.Glob, kitchen,
             new JsonObject { ["basePath"] = "/timers", ["pattern"] = "*/" }, _her));
@@ -366,14 +366,14 @@ public sealed class AppWritesApiTests
         households.Add(SugaryServer.Her.TenantId, Jonas(timers.Endpoint));
         await using var agent = await AppCallsAgent.StartAsync(households);
         var kitchen = _lightsApp with { Reads = ["/timers"], Writes = ["/timers"] };
-        JsonObject Timer(string id, string text) => new()
+        JsonObject timer(string id, string text) => new()
         {
             ["filePath"] = $"/timers/{id}/timer.json",
             ["content"] = new JsonObject { ["durationSeconds"] = 2, ["text"] = text }.ToJsonString()
         };
 
-        await JsonAsync(WriteAsync(agent, AppCalls.Operations.Create, kitchen, Timer("pasta", "pasta is ready"), byCheck: false));
-        await MockedAsync(WriteAsync(agent, AppCalls.Operations.Create, kitchen, Timer("soup", "soup is ready"), byCheck: true));
+        await JsonAsync(WriteAsync(agent, AppCalls.Operations.Create, kitchen, timer("pasta", "pasta is ready"), byCheck: false));
+        await MockedAsync(WriteAsync(agent, AppCalls.Operations.Create, kitchen, timer("soup", "soup is ready"), byCheck: true));
         await MockedAsync(WriteAsync(agent, AppCalls.Operations.Remove, kitchen, new JsonObject { ["path"] = "/timers/pasta" }, byCheck: true));
         await RefusedAsync(WriteAsync(agent, AppCalls.Operations.Edit, kitchen, new JsonObject
         {
@@ -554,12 +554,12 @@ public sealed class AppWritesApiTests
         await using var docs = await TextFileServer.StartAsync("docs", new Dictionary<string, string> { ["a.md"] = "old\n" });
         await using var agent = await AgentOverAsync(Jonas(notes.Endpoint, docs.Endpoint));
         var app = _lightsApp with { Writes = ["/notes", "/docs"] };
-        JsonObject Move(string destination) => new() { ["sourcePath"] = "/notes/a.md", ["destinationPath"] = destination };
+        JsonObject move(string destination) => new() { ["sourcePath"] = "/notes/a.md", ["destinationPath"] = destination };
 
-        var real = await RefusedAsync(WriteAsync(agent, AppCalls.Operations.Move, app, Move("/docs/a.md"), byCheck: false), "", "");
-        await RefusedAsync(WriteAsync(agent, AppCalls.Operations.Move, app, Move("/docs/a.md"), byCheck: true),
+        var real = await RefusedAsync(WriteAsync(agent, AppCalls.Operations.Move, app, move("/docs/a.md"), byCheck: false), "", "");
+        await RefusedAsync(WriteAsync(agent, AppCalls.Operations.Move, app, move("/docs/a.md"), byCheck: true),
             real["errorCode"]!.GetValue<string>(), "");
-        var moved = await MockedAsync(WriteAsync(agent, AppCalls.Operations.Move, app, Move("/docs/b.md"), byCheck: true));
+        var moved = await MockedAsync(WriteAsync(agent, AppCalls.Operations.Move, app, move("/docs/b.md"), byCheck: true));
 
         moved["source"]!.GetValue<string>().ShouldBe("/notes/a.md");
         moved["destination"]!.GetValue<string>().ShouldBe("/docs/b.md");
@@ -621,12 +621,12 @@ public sealed class AppWritesApiTests
         await using var agent = await AgentOverAsync(Jonas(notes.Endpoint));
         var app = _lightsApp with { Writes = ["/notes"] };
         var saying = new Dictionary<string, string> { ["X-App-Check"] = "false", ["X-Mocked"] = "true" };
-        JsonObject Create(string name, bool mocked) =>
+        JsonObject create(string name, bool mocked) =>
             new() { ["filePath"] = $"/notes/{name}", ["content"] = "x", ["mocked"] = mocked, ["check"] = !mocked };
 
-        await MockedAsync(agent.CallAsync(AppCalls.Operations.Create, app, Create("checked.md", mocked: false),
+        await MockedAsync(agent.CallAsync(AppCalls.Operations.Create, app, create("checked.md", mocked: false),
             assertion: null, headers: saying, callToken: TestCheckCalls.Of(SugaryServer.Her)));
-        var real = await JsonAsync(agent.CallAsync(AppCalls.Operations.Create, app, Create("viewed.md", mocked: true), _her, headers: saying));
+        var real = await JsonAsync(agent.CallAsync(AppCalls.Operations.Create, app, create("viewed.md", mocked: true), _her, headers: saying));
 
         real["mocked"].ShouldBeNull();
         System.IO.Directory.GetFileSystemEntries(notes.Directory).ShouldBe([Path.Combine(notes.Directory, "viewed.md")]);

@@ -31,7 +31,7 @@ public class WebLoginHandoffTests(RedisFixture redis) : IClassFixture<RedisFixtu
     private const string PublicBase = "https://assistants.test";
 
     // Fran's and Ana's household's pages, which every link they are handed is under.
-    private static readonly string HouseholdPages = BrowsePagePath.For(Fran.TenantId);
+    private static readonly string _householdPages = BrowsePagePath.For(Fran.TenantId);
 
     private readonly FakeHandoffBrowser _browser = new();
     private readonly FakeTimeProvider _time = new(DateTimeOffset.UtcNow);
@@ -64,10 +64,10 @@ public class WebLoginHandoffTests(RedisFixture redis) : IClassFixture<RedisFixtu
         {
             RedisConnectionString = redis.ConnectionString,
             Handoff = s.Handoff with { PublicBaseUrl = PublicBase },
-            Logins = s.Logins with { StateKey = StateKey }
+            Logins = s.Logins with { StateKey = _stateKey }
         });
 
-    private static readonly string StateKey = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
+    private static readonly string _stateKey = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
 
     private const string ShopState =
         """{"cookies":[{"name":"sid","value":"shop-session","domain":".shop.test","path":"/"}],"origins":[]}""";
@@ -84,7 +84,7 @@ public class WebLoginHandoffTests(RedisFixture redis) : IClassFixture<RedisFixtu
         var path = PathOf(envelope["link"]!.GetValue<string>());
         var (client, _) = NewBrowserSession();
         (await client.PostAsync($"{path}/claim", null)).EnsureSuccessStatusCode();
-        (await client.PostAsync($"{HouseholdPages}/handoff/done", Json(doneBody))).EnsureSuccessStatusCode();
+        (await client.PostAsync($"{_householdPages}/handoff/done", Json(doneBody))).EnsureSuccessStatusCode();
     }
 
     public async Task DisposeAsync() => await _server.DisposeAsync();
@@ -115,7 +115,7 @@ public class WebLoginHandoffTests(RedisFixture redis) : IClassFixture<RedisFixtu
     {
         var link = await StartHandoffAsync();
 
-        link.ShouldStartWith($"{PublicBase}{HouseholdPages}/handoff/");
+        link.ShouldStartWith($"{PublicBase}{_householdPages}/handoff/");
         var opened = _browser.OpenedTabs.ShouldHaveSingleItem();
         opened.Person.ShouldBe(Fran.UserId);
         opened.Url.ShouldBe("https://shop.test/login");
@@ -178,7 +178,7 @@ public class WebLoginHandoffTests(RedisFixture redis) : IClassFixture<RedisFixtu
 
         (await mcpListener.GetAsync(path)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
         (await mcpListener.PostAsync($"{path}/claim", null)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
-        (await mcpListener.GetAsync($"{HouseholdPages}/logins/sites")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await mcpListener.GetAsync($"{_householdPages}/logins/sites")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
 
         // Nothing asked on the wrong listener spent the link.
         var (browser, _) = NewBrowserSession();
@@ -196,7 +196,7 @@ public class WebLoginHandoffTests(RedisFixture redis) : IClassFixture<RedisFixtu
         using var socket = new ClientWebSocket();
         socket.Options.Cookies = cookies;
         await Should.ThrowAsync<WebSocketException>(() => socket.ConnectAsync(
-            new Uri($"{_server.McpAddress.Replace("http", "ws")}{HouseholdPages}/handoff/live"), CancellationToken.None));
+            new Uri($"{_server.McpAddress.Replace("http", "ws")}{_householdPages}/handoff/live"), CancellationToken.None));
     }
 
     // Even holding the server's credential: the pages listener has no /mcp to present it to.
@@ -252,7 +252,7 @@ public class WebLoginHandoffTests(RedisFixture redis) : IClassFixture<RedisFixtu
         _time.Advance(TimeSpan.FromMinutes(1));
 
         await Eventually.Until(() => !_browser.IsHandoffOpen(tab), "the abandoned view's tab to close");
-        (await client.PostAsync($"{HouseholdPages}/handoff/done", Json("{}"))).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+        (await client.PostAsync($"{_householdPages}/handoff/done", Json("{}"))).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
     }
 
     // A ticket outliving its tab — the browser restarted under it — names a view that would be
@@ -276,13 +276,13 @@ public class WebLoginHandoffTests(RedisFixture redis) : IClassFixture<RedisFixtu
         var (other, _) = NewBrowserSession();
         (await claimer.PostAsync($"{path}/claim", null)).EnsureSuccessStatusCode();
 
-        (await other.PostAsync($"{HouseholdPages}/handoff/done", Json("{}"))).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+        (await other.PostAsync($"{_householdPages}/handoff/done", Json("{}"))).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
         _browser.IsHandoffOpen(tab).ShouldBeTrue();
 
-        (await claimer.PostAsync($"{HouseholdPages}/handoff/done", Json("""{"remember":true}"""))).StatusCode
+        (await claimer.PostAsync($"{_householdPages}/handoff/done", Json("""{"remember":true}"""))).StatusCode
             .ShouldBe(HttpStatusCode.NoContent);
         _browser.IsHandoffOpen(tab).ShouldBeFalse();
-        (await claimer.PostAsync($"{HouseholdPages}/handoff/done", Json("{}"))).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+        (await claimer.PostAsync($"{_householdPages}/handoff/done", Json("{}"))).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
     }
 
     [Fact]
@@ -291,7 +291,7 @@ public class WebLoginHandoffTests(RedisFixture redis) : IClassFixture<RedisFixtu
         var path = PathOf(await StartHandoffAsync());
         var (claimer, cookies) = NewBrowserSession();
         (await claimer.PostAsync($"{path}/claim", null)).EnsureSuccessStatusCode();
-        var live = new Uri($"{_server.PagesAddress.Replace("http", "ws")}{HouseholdPages}/handoff/live");
+        var live = new Uri($"{_server.PagesAddress.Replace("http", "ws")}{_householdPages}/handoff/live");
 
         using var stranger = new ClientWebSocket();
         await Should.ThrowAsync<WebSocketException>(() => stranger.ConnectAsync(live, CancellationToken.None));
@@ -354,12 +354,12 @@ public class WebLoginHandoffTests(RedisFixture redis) : IClassFixture<RedisFixtu
         var (other, _) = NewBrowserSession();
         (await claimer.PostAsync($"{path}/claim", null)).EnsureSuccessStatusCode();
 
-        (await other.GetAsync($"{HouseholdPages}/handoff/state")).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
-        (await claimer.GetStringAsync($"{HouseholdPages}/handoff/state")).ShouldContain("\"open\":true");
+        (await other.GetAsync($"{_householdPages}/handoff/state")).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+        (await claimer.GetStringAsync($"{_householdPages}/handoff/state")).ShouldContain("\"open\":true");
 
         await _browser.CloseHandoffAsync(_browser.OpenedTabs.Single().Id);
 
-        (await claimer.GetStringAsync($"{HouseholdPages}/handoff/state")).ShouldContain("\"open\":false");
+        (await claimer.GetStringAsync($"{_householdPages}/handoff/state")).ShouldContain("\"open\":false");
     }
 
     // An installed chat app has no Back button, so the page offers the way back to the chat when the
@@ -396,7 +396,7 @@ public class WebLoginHandoffTests(RedisFixture redis) : IClassFixture<RedisFixtu
         (await claimer.PostAsync($"{path}/claim", null)).EnsureSuccessStatusCode();
         var socket = new ClientWebSocket();
         socket.Options.Cookies = cookies;
-        await socket.ConnectAsync(new Uri($"{_server.PagesAddress.Replace("http", "ws")}{HouseholdPages}/handoff/live"),
+        await socket.ConnectAsync(new Uri($"{_server.PagesAddress.Replace("http", "ws")}{_householdPages}/handoff/live"),
             CancellationToken.None);
         return socket;
     }
@@ -433,7 +433,7 @@ public class WebLoginHandoffTests(RedisFixture redis) : IClassFixture<RedisFixtu
         var (client, _) = NewBrowserSession();
         (await client.PostAsync($"{path}/claim", null)).EnsureSuccessStatusCode();
 
-        (await client.PostAsync($"{HouseholdPages}/handoff/done", Json("{}"))).EnsureSuccessStatusCode();
+        (await client.PostAsync($"{_householdPages}/handoff/done", Json("{}"))).EnsureSuccessStatusCode();
 
         var wake = (await DrainAsync()).ShouldHaveSingleItem();
         wake.ConversationId.ShouldBe("tg-77");
@@ -692,7 +692,7 @@ public class WebLoginHandoffTests(RedisFixture redis) : IClassFixture<RedisFixtu
     {
         var envelope = Envelope(await _server.CallAsync("web_logins", [], from));
         var link = envelope["link"]!.GetValue<string>();
-        link.ShouldStartWith($"{PublicBase}{HouseholdPages}/logins/");
+        link.ShouldStartWith($"{PublicBase}{_householdPages}/logins/");
         var (client, _) = NewBrowserSession();
         (await client.GetAsync(PathOf(link))).StatusCode.ShouldBe(HttpStatusCode.OK);
         (await client.PostAsync($"{PathOf(link)}/claim", null)).EnsureSuccessStatusCode();
@@ -700,7 +700,7 @@ public class WebLoginHandoffTests(RedisFixture redis) : IClassFixture<RedisFixtu
     }
 
     private static async Task<IReadOnlyList<string>> SitesAsync(HttpClient page) =>
-        JsonNode.Parse(await page.GetStringAsync($"{HouseholdPages}/logins/sites"))!.AsArray()
+        JsonNode.Parse(await page.GetStringAsync($"{_householdPages}/logins/sites"))!.AsArray()
             .Select(site => site!["site"]!.GetValue<string>()).ToList();
 
     // The page is the account's, whichever channel asked for its link: a login handed off from
@@ -716,7 +716,7 @@ public class WebLoginHandoffTests(RedisFixture redis) : IClassFixture<RedisFixtu
 
         var fran = await OpenLoginsPageAsync(FromChatClient(Fran));
         (await SitesAsync(fran)).ShouldBe(["shop.test"]);
-        JsonNode.Parse(await fran.GetStringAsync($"{HouseholdPages}/logins/sites"))![0]!["domains"]!.AsArray()
+        JsonNode.Parse(await fran.GetStringAsync($"{_householdPages}/logins/sites"))![0]!["domains"]!.AsArray()
             .Select(domain => domain!.GetValue<string>()).ShouldBe(["shop.test"]);
         (await SitesAsync(await OpenLoginsPageAsync(FromTelegram(Ana, "ana_tg")))).ShouldBe(["bank.test"]);
     }
@@ -729,7 +729,7 @@ public class WebLoginHandoffTests(RedisFixture redis) : IClassFixture<RedisFixtu
         await FinishHandoffAsync("""{"remember":true}""");
         var page = await OpenLoginsPageAsync(FromTelegram(Fran));
 
-        (await page.PostAsync($"{HouseholdPages}/logins/forget", Json("""{"site":"shop.test"}"""))).EnsureSuccessStatusCode();
+        (await page.PostAsync($"{_householdPages}/logins/forget", Json("""{"site":"shop.test"}"""))).EnsureSuccessStatusCode();
 
         _browser.State.ShouldNotBeNull().ShouldNotContain("shop-session");
         var record = (await Store.LoadAsync(Fran.UserId)).ShouldNotBeNull();
@@ -748,11 +748,11 @@ public class WebLoginHandoffTests(RedisFixture redis) : IClassFixture<RedisFixtu
 
         (await first.PostAsync($"{once}/claim", null)).EnsureSuccessStatusCode();
         (await second.PostAsync($"{once}/claim", null)).StatusCode.ShouldBe(HttpStatusCode.Gone);
-        (await second.GetAsync($"{HouseholdPages}/logins/sites")).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+        (await second.GetAsync($"{_householdPages}/logins/sites")).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
 
         _time.Advance(TimeSpan.FromMinutes(10));
         (await second.PostAsync($"{late}/claim", null)).StatusCode.ShouldBe(HttpStatusCode.Gone);
-        (await first.GetAsync($"{HouseholdPages}/logins/sites")).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+        (await first.GetAsync($"{_householdPages}/logins/sites")).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
     }
 
     [Fact]
@@ -782,8 +782,8 @@ public class WebLoginHandoffTests(RedisFixture redis) : IClassFixture<RedisFixtu
         fire.UserId.ShouldBe(Fran.UserId);
         fire.AgentId.ShouldBe("jonas");
         fire.Origin!.Kind.ShouldBe(MessageOriginKind.Login);
-        fire.FireReport.ShouldNotBeNull().ShouldContain($"{PublicBase}{HouseholdPages}/handoff/");
-        fire.Content.ShouldNotContain($"{PublicBase}{HouseholdPages}/handoff/");
+        fire.FireReport.ShouldNotBeNull().ShouldContain($"{PublicBase}{_householdPages}/handoff/");
+        fire.Content.ShouldNotContain($"{PublicBase}{_householdPages}/handoff/");
     }
 
     // The satellite heard nobody it knows, so there is no account to log in as and no chat client
@@ -819,7 +819,7 @@ public class WebLoginHandoffTests(RedisFixture redis) : IClassFixture<RedisFixtu
         var (client, _) = NewBrowserSession();
         (await client.PostAsync($"{PathOf(link.TrimEnd('.', ')'))}/claim", null)).EnsureSuccessStatusCode();
 
-        (await client.PostAsync($"{HouseholdPages}/handoff/done", Json("{}"))).EnsureSuccessStatusCode();
+        (await client.PostAsync($"{_householdPages}/handoff/done", Json("{}"))).EnsureSuccessStatusCode();
 
         var wake = (await DrainAsync()).ShouldHaveSingleItem();
         wake.ConversationId.ShouldBe("voice-9");
@@ -836,7 +836,7 @@ public class WebLoginHandoffTests(RedisFixture redis) : IClassFixture<RedisFixtu
         (await client.PostAsync($"{path}/claim", null)).EnsureSuccessStatusCode();
         await _browser.CloseHandoffAsync(_browser.OpenedTabs.Single().Id);
 
-        (await client.PostAsync($"{HouseholdPages}/handoff/done", Json("{}"))).StatusCode.ShouldBe(HttpStatusCode.Gone);
+        (await client.PostAsync($"{_householdPages}/handoff/done", Json("{}"))).StatusCode.ShouldBe(HttpStatusCode.Gone);
 
         await Eventually.Settle();
         (await DrainAsync()).ShouldBeEmpty();
@@ -876,7 +876,7 @@ public class WebLoginHandoffTests(RedisFixture redis) : IClassFixture<RedisFixtu
         await StartHandoffAsync();
         var page = await OpenLoginsPageAsync(FromTelegram(Fran));
 
-        (await page.PostAsync($"{HouseholdPages}/logins/forget", Json("""{"site":"shop.test"}"""))).StatusCode
+        (await page.PostAsync($"{_householdPages}/logins/forget", Json("""{"site":"shop.test"}"""))).StatusCode
             .ShouldBe(HttpStatusCode.Conflict);
         (await Store.LoadAsync(Fran.UserId))!.Logins.Select(login => login.Site).ShouldBe(["shop.test"]);
     }
@@ -905,7 +905,7 @@ public class WebLoginHandoffTests(RedisFixture redis) : IClassFixture<RedisFixtu
         socket.Options.SetRequestHeader("Origin", "https://evil.example");
 
         await Should.ThrowAsync<WebSocketException>(() => socket.ConnectAsync(
-            new Uri($"{_server.PagesAddress.Replace("http", "ws")}{HouseholdPages}/handoff/live"), CancellationToken.None));
+            new Uri($"{_server.PagesAddress.Replace("http", "ws")}{_householdPages}/handoff/live"), CancellationToken.None));
     }
 
     // The login page's own requests must not arm a save that writes the half-made login while the

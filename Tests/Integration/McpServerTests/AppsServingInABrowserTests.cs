@@ -249,12 +249,12 @@ public class AppsServingInABrowserTests
         await Assertions.Expect(page.Locator("#overwritten")).ToHaveTextAsync("/notes/lists/shopping.md");
         await Assertions.Expect(page.Locator("#removed")).ToHaveTextAsync("/notes/lists/old.md");
         await Assertions.Expect(page.Locator("#refused")).ToHaveTextAsync("true permission_denied move /notes/lists/done.md");
-        string OnDisk(string path) => Path.Combine(notes.Directory, path);
-        (await File.ReadAllTextAsync(OnDisk("lists/done.md"))).ShouldBe("bread\n");
-        (await File.ReadAllTextAsync(OnDisk("lists/shopping.md"))).ShouldBe("oat milk\n");
-        File.Exists(OnDisk("lists/todo.md")).ShouldBeFalse();
-        File.Exists(OnDisk("lists/old.md")).ShouldBeFalse();
-        File.Exists(OnDisk("done.md")).ShouldBeFalse();
+        string onDisk(string path) => Path.Combine(notes.Directory, path);
+        (await File.ReadAllTextAsync(onDisk("lists/done.md"))).ShouldBe("bread\n");
+        (await File.ReadAllTextAsync(onDisk("lists/shopping.md"))).ShouldBe("oat milk\n");
+        File.Exists(onDisk("lists/todo.md")).ShouldBeFalse();
+        File.Exists(onDisk("lists/old.md")).ShouldBeFalse();
+        File.Exists(onDisk("done.md")).ShouldBeFalse();
         violations.ShouldBeEmpty();
     }
 

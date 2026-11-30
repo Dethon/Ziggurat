@@ -28,7 +28,7 @@ public sealed class ViewerRegistriesTests
 {
     private const string Household = "0123456789abcdef0123456789abcdef";
 
-    private static readonly Account Fran = new(Household, "fran");
+    private static readonly Account _fran = new(Household, "fran");
 
     // Her and Him share a household and keep their own logs.
     private static readonly HouseholdSugaryPeople _people = new(
@@ -80,7 +80,7 @@ public sealed class ViewerRegistriesTests
 
         await TurnAsync(households, shared, online, model);
         await using var read = await Registries(households, shared, online)
-            .BuildAsync(Viewer(Fran), "jonas", CancellationToken.None);
+            .BuildAsync(Viewer(_fran), "jonas", CancellationToken.None);
 
         var prompt = model.Requests[^1].SystemPrompt.ShouldNotBeNull();
         string[] all = ["/notes", "/schedules", "/vault"];
@@ -100,19 +100,19 @@ public sealed class ViewerRegistriesTests
         var online = new Dictionary<string, string> { ["vault"] = vault.Endpoint };
         var registries = Registries(households, new SharedServers(), online);
 
-        await using var connected = await registries.BuildAsync(Viewer(Fran), "jonas", CancellationToken.None);
+        await using var connected = await registries.BuildAsync(Viewer(_fran), "jonas", CancellationToken.None);
         Mounts(connected).ShouldBe(["/vault"]);
         (await connected.IsStaleAsync(CancellationToken.None)).ShouldBeFalse();
 
         online.Remove("vault");
         (await connected.IsStaleAsync(CancellationToken.None)).ShouldBeTrue();
-        await using var offline = await registries.BuildAsync(Viewer(Fran), "jonas", CancellationToken.None);
+        await using var offline = await registries.BuildAsync(Viewer(_fran), "jonas", CancellationToken.None);
         Mounts(offline).ShouldBeEmpty();
         offline.Offline.ShouldBe(["vault"]);
 
         online["vault"] = vault.Endpoint;
         (await offline.IsStaleAsync(CancellationToken.None)).ShouldBeTrue();
-        await using var back = await registries.BuildAsync(Viewer(Fran), "jonas", CancellationToken.None);
+        await using var back = await registries.BuildAsync(Viewer(_fran), "jonas", CancellationToken.None);
         Mounts(back).ShouldBe(["/vault"]);
         back.Offline.ShouldBeEmpty();
     }
@@ -127,7 +127,7 @@ public sealed class ViewerRegistriesTests
         var nabu = Jonas() with { Id = "nabu", Name = "Nabu" };
         households.Add(Household, Agents(Jonas(notes.Endpoint), nabu));
         await using var read = await Registries(households, new SharedServers { Scheduling = notes.Endpoint })
-            .BuildAsync(Viewer(Fran), "jonas", CancellationToken.None);
+            .BuildAsync(Viewer(_fran), "jonas", CancellationToken.None);
 
         households.Add(Household, Agents(Jonas(notes.Endpoint), nabu with { Name = "Voz" }));
         (await read.IsStaleAsync(CancellationToken.None)).ShouldBeFalse();
@@ -148,7 +148,7 @@ public sealed class ViewerRegistriesTests
         households.Add(Household, Agents(Jonas(notes.Endpoint) with { EnabledFeatures = [] }));
 
         await using var read = await Registries(households, new SharedServers())
-            .BuildAsync(Viewer(Fran), "jonas", CancellationToken.None);
+            .BuildAsync(Viewer(_fran), "jonas", CancellationToken.None);
 
         Mounts(read).ShouldBeEmpty();
     }
@@ -160,14 +160,14 @@ public sealed class ViewerRegistriesTests
         var households = new FakeHouseholds();
         households.Add(Household, Agents(Jonas()));
         var custom = new CustomAgentRegistry();
-        await custom.AddAsync(Fran, Jonas() with { Id = "custom-1" });
+        await custom.AddAsync(_fran, Jonas() with { Id = "custom-1" });
         var registries = new ViewerRegistries(
             new AgentDefinitionProvider(new HouseholdAgentSource(households, new SharedServers()), custom),
             McpTestSecret.Credentials, TimeProvider.System, callTokens: McpTestSecret.CallTokens);
 
         foreach (var agent in new[] { "nabu", "custom-1" })
         {
-            (await Should.ThrowAsync<AgentNotFoundException>(() => registries.BuildAsync(Viewer(Fran), agent, CancellationToken.None)))
+            (await Should.ThrowAsync<AgentNotFoundException>(() => registries.BuildAsync(Viewer(_fran), agent, CancellationToken.None)))
                 .AgentId.ShouldBe(agent);
         }
     }
@@ -221,7 +221,7 @@ public sealed class ViewerRegistriesTests
             services, Definitions(households, shared), new OpenRouterConfig { ApiUrl = model.ApiUrl, ApiKey = "deployment-key" },
             new DomainToolRegistry([]));
         await using var agent = await factory.CreateAsync(
-            new AgentKey("conv-1", "jonas"), Fran.UserId, "jonas", Mock.Of<IToolApprovalHandler>(), Fran, Household);
+            new AgentKey("conv-1", "jonas"), _fran.UserId, "jonas", Mock.Of<IToolApprovalHandler>(), _fran, Household);
 
         await agent.RunStreamingAsync([new ChatMessage(ChatRole.User, "hello")]).ToListAsync();
     }

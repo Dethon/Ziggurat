@@ -91,7 +91,7 @@ public class FileSystemToolFeature(
         var reach = ExecReach.Over(registry, reroutes: bridge is not null);
         // Each write beside whether it lands where a later turn acts on it (a schedule, a watch), read off the
         // path argument it writes, for a turn that may leave none (a built app's ask).
-        StartsLaterTurns Writing(string pathArgument) => new(call =>
+        StartsLaterTurns writing(string pathArgument) => new(call =>
             CallArguments.Text(call, pathArgument) is { } path
             && registry.Resolve(path).TryGetValue(out var at, out _)
             && DelegatedWrites.Delegates(at));
@@ -111,7 +111,7 @@ public class FileSystemToolFeature(
                                 TextArg.Coerce(args.TryGetValue("content", out var raw) ? raw : null)
                         }
                         : default
-                }), Writing("filePath")),
+                }), writing("filePath")),
                 call => touched.Changing(call, "filePath")),
             (VfsTextEditTool.Key, () => StartsLaterTurns.Carried(AIFunctionFactory.Create(
                 new VfsTextEditTool(registry).RunAsync,
@@ -125,7 +125,7 @@ public class FileSystemToolFeature(
                                 TextArg.CoerceEdits(args.TryGetValue("edits", out var raw) ? raw : null)
                         }
                         : default
-                }), Writing("filePath")),
+                }), writing("filePath")),
                 call => touched.Changing(call, "filePath")),
             // These two descriptions interpolate the walk budgets, so they cannot live in a
             // [Description] attribute and are handed to the factory here instead.
@@ -148,11 +148,11 @@ public class FileSystemToolFeature(
                 call => touched.Reading(call, CallArguments.Text(call, "filePath") is null ? "directoryPath" : "filePath")),
             (VfsMoveTool.Key, () => StartsLaterTurns.Carried(
                     AIFunctionFactory.Create(new VfsMoveTool(registry).RunAsync, name: $"domain__{Feature}__{VfsMoveTool.Name}"),
-                    Writing("destinationPath")),
+                    writing("destinationPath")),
                 call => touched.Changing(call, "sourcePath", "destinationPath")),
             (VfsCopyTool.Key, () => StartsLaterTurns.Carried(
                     AIFunctionFactory.Create(new VfsCopyTool(registry).RunAsync, name: $"domain__{Feature}__{VfsCopyTool.Name}"),
-                    Writing("destinationPath")),
+                    writing("destinationPath")),
                 call => touched.Reading(call, "sourcePath").And(touched.Changing(call, "destinationPath"))),
             (VfsRemoveTool.Key, () => AIFunctionFactory.Create(new VfsRemoveTool(registry).RunAsync, name: $"domain__{Feature}__{VfsRemoveTool.Name}"),
                 call => touched.Changing(call, "path")),

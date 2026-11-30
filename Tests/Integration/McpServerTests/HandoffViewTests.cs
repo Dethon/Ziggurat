@@ -24,7 +24,7 @@ public sealed class HandoffViewTests(RedisFixture redis) : IClassFixture<RedisFi
     private IBrowser _chromium = null!;
 
     // One key for the class, and nobody's logins remembered as each test starts: a Done saves them.
-    private static readonly string StateKey = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
+    private static readonly string _stateKey = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
 
     public async Task InitializeAsync()
     {
@@ -41,7 +41,7 @@ public sealed class HandoffViewTests(RedisFixture redis) : IClassFixture<RedisFi
             {
                 RedisConnectionString = redis.ConnectionString,
                 Handoff = s.Handoff with { PublicBaseUrl = "https://assistants.test" },
-                Logins = s.Logins with { StateKey = StateKey }
+                Logins = s.Logins with { StateKey = _stateKey }
             });
         _playwright = await Playwright.CreateAsync();
         _chromium = await _playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions
@@ -240,17 +240,17 @@ public sealed class HandoffViewTests(RedisFixture redis) : IClassFixture<RedisFi
     private static async Task DragAsync(IPage page, double x, double fromY, double toY)
     {
         var cdp = await page.Context.NewCDPSessionAsync(page);
-        Dictionary<string, object> Touch(string type, double y) => new()
+        Dictionary<string, object> touch(string type, double y) => new()
         {
             ["type"] = type,
             ["touchPoints"] = type == "touchEnd" ? Array.Empty<object>() : new object[] { new { x, y } }
         };
-        await cdp.SendAsync("Input.dispatchTouchEvent", Touch("touchStart", fromY));
+        await cdp.SendAsync("Input.dispatchTouchEvent", touch("touchStart", fromY));
         foreach (var step in Enumerable.Range(1, 10))
         {
-            await cdp.SendAsync("Input.dispatchTouchEvent", Touch("touchMove", fromY + (toY - fromY) * step / 10));
+            await cdp.SendAsync("Input.dispatchTouchEvent", touch("touchMove", fromY + (toY - fromY) * step / 10));
         }
 
-        await cdp.SendAsync("Input.dispatchTouchEvent", Touch("touchEnd", toY));
+        await cdp.SendAsync("Input.dispatchTouchEvent", touch("touchEnd", toY));
     }
 }

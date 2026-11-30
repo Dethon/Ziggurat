@@ -147,7 +147,7 @@ public partial class SeesAllWithdrawnE2ETests(WebChatE2EFixture fixture)
     private static async Task<string> DescribeAsync(IPage page, PageLog heard)
     {
         var quick = new LocatorInputValueOptions { Timeout = 2_000 };
-        async Task<string> Read(Func<Task<string>> read)
+        async Task<string> readOrReason(Func<Task<string>> read)
         {
             try
             {
@@ -161,11 +161,11 @@ public partial class SeesAllWithdrawnE2ETests(WebChatE2EFixture fixture)
 
         var composer = page.Locator("textarea.chat-input");
         return string.Join("\n",
-            $"composer: '{await Read(() => composer.InputValueAsync(quick))}', disabled: {await Read(async () => (await composer.IsDisabledAsync(new LocatorIsDisabledOptions { Timeout = 2_000 })).ToString())}",
-            $"filter: {await Read(() => page.GetByLabel("Whose conversations").InputValueAsync(quick))}",
-            $"connection: {await Read(async () => (await page.Locator(".connection-status").AllInnerTextsAsync()).FirstOrDefault() ?? "")}",
-            $"toasts: [{await Read(async () => string.Join(" | ", await page.Locator(".toast-message").AllInnerTextsAsync()))}]",
-            $"rows: [{await Read(async () => string.Join(" | ", await page.Locator(".topic-item").AllInnerTextsAsync()))}]",
+            $"composer: '{await readOrReason(() => composer.InputValueAsync(quick))}', disabled: {await readOrReason(async () => (await composer.IsDisabledAsync(new LocatorIsDisabledOptions { Timeout = 2_000 })).ToString())}",
+            $"filter: {await readOrReason(() => page.GetByLabel("Whose conversations").InputValueAsync(quick))}",
+            $"connection: {await readOrReason(async () => (await page.Locator(".connection-status").AllInnerTextsAsync()).FirstOrDefault() ?? "")}",
+            $"toasts: [{await readOrReason(async () => string.Join(" | ", await page.Locator(".toast-message").AllInnerTextsAsync()))}]",
+            $"rows: [{await readOrReason(async () => string.Join(" | ", await page.Locator(".topic-item").AllInnerTextsAsync()))}]",
             $"timeline:\n  {string.Join("\n  ", heard.Lines)}");
     }
 

@@ -136,13 +136,13 @@ public sealed class AppsRuntimeErrorsTests : IAsyncLifetime
     {
         var host = _apps.Published("glucose", _id);
         var session = _apps.SessionFor(AppsServer.Her, host);
-        string Body(int length) => new JsonObject
+        string body(int length) => new JsonObject
         {
             ["kind"] = "error", ["message"] = "m", ["route"] = "/", [field] = field == "route" ? "/" + new string('a', length - 1) : new string('a', length)
         }.ToJsonString();
 
-        using var over = await _apps.ReportAsync(host, Body(cap + 1), session);
-        using var at = await _apps.ReportAsync(host, Body(cap), session);
+        using var over = await _apps.ReportAsync(host, body(cap + 1), session);
+        using var at = await _apps.ReportAsync(host, body(cap), session);
 
         over.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         at.StatusCode.ShouldBe(HttpStatusCode.NoContent);
@@ -491,7 +491,7 @@ public sealed class AppsRuntimeErrorsTests : IAsyncLifetime
         apps.Spaces.Share(AppsServer.Her.TenantId, id, approved: new AppReach { Reads = ["/sugary"], Writes = ["/timers"] });
         var host = apps.Published("glucose", id);
         var his = apps.SessionFor(AppsServer.Him, host);
-        static JsonObject Failed(string operation, string path, string? destination = null)
+        static JsonObject failed(string operation, string path, string? destination = null)
         {
             var write = new JsonObject
             {
@@ -508,8 +508,8 @@ public sealed class AppsRuntimeErrorsTests : IAsyncLifetime
 
         foreach (var body in new[]
                  {
-                     Failed("move", "/timers/pasta", "/notes/lists/pasta"), Failed("move", "/notes/lists/rice", "/timers/rice"),
-                     Failed("create", "/notes/lists/shopping.md")
+                     failed("move", "/timers/pasta", "/notes/lists/pasta"), failed("move", "/notes/lists/rice", "/timers/rice"),
+                     failed("create", "/notes/lists/shopping.md")
                  })
         {
             using var reported = await apps.ReportAsync(host, body.ToJsonString(), his);

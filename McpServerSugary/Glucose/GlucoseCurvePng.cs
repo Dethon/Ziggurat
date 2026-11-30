@@ -47,15 +47,15 @@ public static class GlucoseCurvePng
         var stroke = Math.Max(1.5, area.Height / 70.0);
         var margin = stroke * 2.5;
 
-        double X(DateTimeOffset at) =>
+        double xAt(DateTimeOffset at) =>
             area.Left + margin + ((at - from) / (to - from) * (area.Width - 1 - (2 * margin)));
 
-        double Y(double mgPerDl) =>
+        double yAt(double mgPerDl) =>
             area.Top + area.Height - 1 - margin
             - ((Math.Clamp(mgPerDl, FloorMgPerDl, ceiling) - FloorMgPerDl) / (ceiling - FloorMgPerDl)
                * (area.Height - 1 - (2 * margin)));
 
-        DrawBand(canvas, area, (int)Math.Round(Y(targetHigh)), (int)Math.Round(Y(targetLow)), palette);
+        DrawBand(canvas, area, (int)Math.Round(yAt(targetHigh)), (int)Math.Round(yAt(targetLow)), palette);
 
         for (var i = 0; i < points.Count; i++)
         {
@@ -66,19 +66,19 @@ public static class GlucoseCurvePng
             {
                 var next = points[i + 1];
                 var colour = palette.Of((point.MgPerDl + next.MgPerDl) / 2, targetLow, targetHigh);
-                canvas.Line(X(point.At), Y(point.MgPerDl), X(next.At), Y(next.MgPerDl), stroke / 2, colour);
+                canvas.Line(xAt(point.At), yAt(point.MgPerDl), xAt(next.At), yAt(next.MgPerDl), stroke / 2, colour);
             }
             else if (!joinsLast)
             {
                 var colour = palette.Of(point.MgPerDl, targetLow, targetHigh);
-                canvas.Line(X(point.At), Y(point.MgPerDl), X(point.At), Y(point.MgPerDl), stroke, colour);
+                canvas.Line(xAt(point.At), yAt(point.MgPerDl), xAt(point.At), yAt(point.MgPerDl), stroke, colour);
             }
         }
 
         if (points.Count > 0)
         {
             var newest = points[^1];
-            var (x, y) = (X(newest.At), Y(newest.MgPerDl));
+            var (x, y) = (xAt(newest.At), yAt(newest.MgPerDl));
             canvas.Line(x, y, x, y, stroke * 1.5, palette.Of(newest.MgPerDl, targetLow, targetHigh));
         }
     }

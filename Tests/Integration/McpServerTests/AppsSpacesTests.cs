@@ -257,7 +257,7 @@ public class AppsSpacesTests
             overwrite: true);
         await server.ExecAsync(AppsServer.Her, "/glucose", "./publish");
         server.Spaces.Share(AppsServer.Her.TenantId, id, approved: new AppReach { Reads = ["/sugary"], Connect = ["https://api.example.com"] });
-        async Task<(string Header, string Worker)> VersionAsync()
+        async Task<(string Header, string Worker)> versionAsync()
         {
             var page = await server.GetAsync(host, "/", server.SessionFor(AppsServer.Him, host), navigate: true);
             var worker = await server.GetAsync(host, "/_app/sw.js", server.SessionFor(AppsServer.Him, host));
@@ -265,12 +265,12 @@ public class AppsSpacesTests
                 await worker.Content.ReadAsStringAsync());
         }
 
-        var approved = await VersionAsync();
+        var approved = await versionAsync();
         server.Spaces.Share(AppsServer.Her.TenantId, id, approved: new AppReach { Reads = ["/sugary"] });
-        var narrowed = await VersionAsync();
+        var narrowed = await versionAsync();
         await server.CreateAsync(AppsServer.Her, "/glucose/index.html", "<h1>Published again</h1>", overwrite: true);
         await server.ExecAsync(AppsServer.Her, "/glucose", "./publish");
-        var republished = await VersionAsync();
+        var republished = await versionAsync();
 
         new[] { approved.Header, narrowed.Header, republished.Header }.Distinct().Count().ShouldBe(3);
         approved.Worker.ShouldContain($"const VERSION = \"{approved.Header}\";");

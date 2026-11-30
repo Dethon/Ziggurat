@@ -102,7 +102,7 @@ public sealed class AppsServer : IAsyncDisposable
         // Both listeners are taken together, and a bind lost to either is retried on two fresh ports.
         var first = mcpPort;
 
-        int Next()
+        int next()
         {
             if (first is not { } reserved)
             {
@@ -144,7 +144,7 @@ public sealed class AppsServer : IAsyncDisposable
             var built = builder.Build();
             built.MapMcp("/mcp");
             return built;
-        }, Next);
+        }, next);
 
         var client = await McpClient.CreateAsync(McpTestSecret.Transport($"http://localhost:{settings!.Listeners.Mcp}/mcp"));
         return new AppsServer(app, client, settings, spaces, appAsks);

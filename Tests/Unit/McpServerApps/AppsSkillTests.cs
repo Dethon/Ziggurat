@@ -384,8 +384,8 @@ public class AppsSkillTests
         entry.Where(t => !summaryLines.Contains(t) && t != "askWrites")
             .ShouldBe(JsonNames(typeof(AppWriteEntry)).Concat(JsonNames(typeof(CheckAskWrites))).Distinct(), ignoreOrder: true);
         summaryLines.ShouldAllBe(line => entry.Contains(line));
-        AppActionsSource.ShouldContain("$\"refused write: {");
-        AppActionsSource.ShouldContain("$\"mocked write: {");
+        _appActionsSource.ShouldContain("$\"refused write: {");
+        _appActionsSource.ShouldContain("$\"mocked write: {");
         _body.ShouldNotContain(AppAsks.MockedWritesField);
     }
 
@@ -459,7 +459,7 @@ public class AppsSkillTests
             .ShouldBeSubsetOf(JsonNames(typeof(FailedAsk)));
     }
 
-    private static readonly string AppActionsSource = File.ReadAllText(
+    private static readonly string _appActionsSource = File.ReadAllText(
         Path.Combine(TestHelpers.FindSolutionRoot(), "McpServerApps", "Vfs", "AppActions.cs"));
 
     // The patterns a section teaches by name: each ticked glob of a mount's subtree, with the scheduling skill's

@@ -62,10 +62,10 @@ public static class AgentCatalogBuilder
             : household.Agents.FirstOrDefault()?.Id;
         return
         [
-            .. household.Agents.Select(agent => Entry(agent) with { IsHouseholdDefault = agent.Id == answersByDefault })
+            .. household.Agents.Select(agent => entryOf(agent) with { IsHouseholdDefault = agent.Id == answersByDefault })
         ];
 
-        AgentCatalogEntry Entry(HouseholdAgentName agent) =>
+        AgentCatalogEntry entryOf(HouseholdAgentName agent) =>
                 registered.FirstOrDefault(entry => entry.Id == agent.Id && entry.DefaultModel == agent.Model) is { } same
                     ? same with
                     {

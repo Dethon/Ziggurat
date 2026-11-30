@@ -42,12 +42,12 @@ public sealed class ViewerRegistries(
 
         var filesystemTools = AgentSpecProjection.ExtractFilesystemEnabledTools(definition.EnabledFeatures);
 
-        Task<HouseholdAgents> HouseholdNow(CancellationToken ct) => definitions.ForHouseholdAsync(account.TenantId, ct);
+        Task<HouseholdAgents> householdNow(CancellationToken ct) => definitions.ForHouseholdAsync(account.TenantId, ct);
         var reach = new SessionReach(
             AgentSpecProjection.Endpoints(definition, credentials, DeploymentEndpoints.Of(household), household.SharedServers),
             account.TenantId,
             household.WithheldServers,
-            HouseholdNow,
+            householdNow,
             ownServers,
             outposts: null,
             usesOutposts: false);
@@ -68,7 +68,7 @@ public sealed class ViewerRegistries(
             TimeZones.Named(household.TimeZone) ?? TimeZoneInfo.Local), ct);
 
         return new ViewerRegistry(
-            session, reach, reached, HouseholdNow, household.AsBuilt(definition.Id), ViewerRegistry.CallerFor(viewer, definition.Id),
+            session, reach, reached, householdNow, household.AsBuilt(definition.Id), ViewerRegistry.CallerFor(viewer, definition.Id),
             new ToolPermission(new ToolPatternMatcher(definition.WhitelistPatterns).IsMatch),
             FileSystemToolFeature.Offers(filesystemTools));
     }

@@ -10,7 +10,7 @@ namespace Tests.Unit.Domain.Conversations;
 // versions put aside there. Rewriting it is a pure step from one to the next.
 public class HistoryRewriteTests
 {
-    private static readonly DateTimeOffset Now = new(2026, 11, 15, 12, 0, 0, TimeSpan.Zero);
+    private static readonly DateTimeOffset _now = new(2026, 11, 15, 12, 0, 0, TimeSpan.Zero);
 
     [Fact]
     public void PutAside_KeepsTheTailAsAVersionOfItsSlot_AndEndsTheLineThere()
@@ -22,7 +22,7 @@ public class HistoryRewriteTests
         after.Messages.Select(m => m.GetEntryId()).ShouldBe(["u1"]);
         var slot = after.Versions["u1"];
         slot.Inactive.ShouldHaveSingleItem().Messages.Select(m => m.GetEntryId()).ShouldBe(["a1"]);
-        slot.ActiveMadeAt.ShouldBe(Now);
+        slot.ActiveMadeAt.ShouldBe(_now);
     }
 
     [Fact]
@@ -79,9 +79,9 @@ public class HistoryRewriteTests
     public void CutFrom_InASlotWithOtherVersions_ShowsTheNewestRemaining()
     {
         var history = Line(("u1", "user"), ("a1", "assistant"));
-        var once = Apply(history, new PutAside("u1", "a1"), Now);
+        var once = Apply(history, new PutAside("u1", "a1"), _now);
         once = once with { Messages = [.. once.Messages, Message("a2", "assistant")] };
-        var twice = Apply(once, new PutAside("u1", "a2"), Now.AddMinutes(1));
+        var twice = Apply(once, new PutAside("u1", "a2"), _now.AddMinutes(1));
         twice = twice with { Messages = [.. twice.Messages, Message("a3", "assistant")] };
 
         var after = Apply(twice, new CutFrom("a3", "a3"));
@@ -129,7 +129,7 @@ public class HistoryRewriteTests
         var history = new ConversationHistory([kept, Message("a1", "assistant"), dropped, Message("a2", "assistant")],
             new Dictionary<string, SlotVersions>());
 
-        var outcome = HistoryRewrite.Apply(history, new CutFrom("u2", "a2"), Now).ShouldBeOfType<Rewritten>();
+        var outcome = HistoryRewrite.Apply(history, new CutFrom("u2", "a2"), _now).ShouldBeOfType<Rewritten>();
 
         outcome.AttachmentsNoLongerHeld().ShouldBe(["c/gone"]);
     }
@@ -143,7 +143,7 @@ public class HistoryRewriteTests
         var history = new ConversationHistory([Message("u1", "user"), Message("a1", "assistant"), withFile],
             new Dictionary<string, SlotVersions>());
 
-        var outcome = HistoryRewrite.Apply(history, new PutAside("a1", "u2"), Now).ShouldBeOfType<Rewritten>();
+        var outcome = HistoryRewrite.Apply(history, new PutAside("a1", "u2"), _now).ShouldBeOfType<Rewritten>();
 
         outcome.AttachmentsNoLongerHeld().ShouldBeEmpty();
     }
@@ -178,9 +178,9 @@ public class HistoryRewriteTests
     public void PutAsideReply_OfAReplyDatedAfterTheRerollByAClockSetBack_StillComesBeforeWhatReplacesIt()
     {
         var history = Line(("u1", "user"), ("a1", "assistant"));
-        history.Messages[1].SetTimestamp(Now.AddSeconds(1.3));
+        history.Messages[1].SetTimestamp(_now.AddSeconds(1.3));
 
-        var after = Apply(history, new PutAsideReply("u1", "a1"), Now);
+        var after = Apply(history, new PutAsideReply("u1", "a1"), _now);
         after = after with { Messages = [.. after.Messages, Message("a2", "assistant")] };
 
         after.PositionAt("u1").ShouldBe(new VersionPosition(1, 2));
@@ -193,7 +193,7 @@ public class HistoryRewriteTests
         fire.SetSenderId(ServiceSenders.Scheduler);
         var history = new ConversationHistory([fire, Message("a1", "assistant")], new Dictionary<string, SlotVersions>());
 
-        HistoryRewrite.Apply(history, new PutAsideReply("fire", "a1"), Now)
+        HistoryRewrite.Apply(history, new PutAsideReply("fire", "a1"), _now)
             .ShouldBeOfType<RewriteRefused>().Reason.ShouldBe(RewriteRefusal.NotRerunnable);
     }
 
@@ -219,7 +219,7 @@ public class HistoryRewriteTests
             [Message("u1", "user"), Message("a1", "assistant"), fire, Message("a2", "assistant")],
             new Dictionary<string, SlotVersions>());
 
-        HistoryRewrite.Apply(history, new PutAsideFrom(entryId, "a2"), Now)
+        HistoryRewrite.Apply(history, new PutAsideFrom(entryId, "a2"), _now)
             .ShouldBeOfType<RewriteRefused>().Reason.ShouldBe(RewriteRefusal.NotRerunnable);
     }
 
@@ -229,7 +229,7 @@ public class HistoryRewriteTests
     public void EditInPlace_APersonsMessage_KeepsTheOldLineAsAVersion_AndCopiesWhatFollowed()
     {
         var original = Message("u1", "user");
-        original.SetTimestamp(Now.AddHours(-1));
+        original.SetTimestamp(_now.AddHours(-1));
         var history = new ConversationHistory([original, Message("a1", "assistant")], new Dictionary<string, SlotVersions>());
 
         var after = Apply(history, new EditInPlace("u1", "corrected", "a1"));
@@ -237,7 +237,7 @@ public class HistoryRewriteTests
         after.Messages.Select(m => (m.Role.Value, m.Text)).ShouldBe([("user", "corrected"), ("assistant", "a1")]);
         after.Messages.Select(m => m.GetEntryId()).ShouldNotContain("u1");
         after.Messages.Select(m => m.GetEntryId()).ShouldNotContain("a1");
-        after.Messages[0].GetTimestamp().ShouldBe(Now.AddHours(-1));
+        after.Messages[0].GetTimestamp().ShouldBe(_now.AddHours(-1));
         after.Versions[HistoryRewrite.Root].Inactive.Single().Messages.Select(m => m.GetEntryId()).ShouldBe(["u1", "a1"]);
         after.PositionAt(HistoryRewrite.Root).ShouldBe(new VersionPosition(1, 2));
     }
@@ -360,7 +360,7 @@ public class HistoryRewriteTests
     [Fact]
     public void ARewrite_OfALineThatChangedSinceThePageSawIt_IsRefused()
     {
-        var outcome = HistoryRewrite.Apply(Line(("u1", "user"), ("a1", "assistant")), new CutFrom("u1", "older"), Now);
+        var outcome = HistoryRewrite.Apply(Line(("u1", "user"), ("a1", "assistant")), new CutFrom("u1", "older"), _now);
 
         outcome.ShouldBeOfType<RewriteRefused>().Reason.ShouldBe(RewriteRefusal.Changed);
     }
@@ -368,7 +368,7 @@ public class HistoryRewriteTests
     [Fact]
     public void ARewrite_NamingNoMessageOfTheLine_IsRefused()
     {
-        var outcome = HistoryRewrite.Apply(Line(("u1", "user"), ("a1", "assistant")), new CutFrom("gone", "a1"), Now);
+        var outcome = HistoryRewrite.Apply(Line(("u1", "user"), ("a1", "assistant")), new CutFrom("gone", "a1"), _now);
 
         outcome.ShouldBeOfType<RewriteRefused>().Reason.ShouldBe(RewriteRefusal.NotFound);
     }
@@ -393,7 +393,7 @@ public class HistoryRewriteTests
     }
 
     private static ConversationHistory Apply(ConversationHistory history, HistoryRewrite rewrite, DateTimeOffset? now = null) =>
-        HistoryRewrite.Apply(history, rewrite, now ?? Now).ShouldBeOfType<Rewritten>().After;
+        HistoryRewrite.Apply(history, rewrite, now ?? _now).ShouldBeOfType<Rewritten>().After;
 
     private static AttachmentReference Attachment(string id) =>
         new() { Id = id, FileName = "f.png", MediaType = "image/png", SizeBytes = 1 };

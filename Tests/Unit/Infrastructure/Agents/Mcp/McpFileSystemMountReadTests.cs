@@ -11,8 +11,8 @@ namespace Tests.Unit.Infrastructure.Agents.Mcp;
 // as the claim not made.
 public class McpFileSystemMountReadTests
 {
-    private static readonly IReadOnlySet<string> Exec = new HashSet<string> { "fs_exec" };
-    private static readonly IReadOnlySet<string> None = new HashSet<string>();
+    private static readonly IReadOnlySet<string> _exec = new HashSet<string> { "fs_exec" };
+    private static readonly IReadOnlySet<string> _none = new HashSet<string>();
 
     [Theory]
     [InlineData("contained", ShellReach.Contained)]
@@ -20,7 +20,7 @@ public class McpFileSystemMountReadTests
     public void APublishedShellReach_IsCarriedOnTheMount(string published, ShellReach expected)
     {
         var mount = McpFileSystemDiscovery.ReadMount(
-            $$"""{"name":"box","mountPoint":"/box","description":"d","shellReach":"{{published}}"}""", Exec);
+            $$"""{"name":"box","mountPoint":"/box","description":"d","shellReach":"{{published}}"}""", _exec);
 
         mount.ShouldNotBeNull().Mount.ShellReach.ShouldBe(expected);
     }
@@ -30,7 +30,7 @@ public class McpFileSystemMountReadTests
     [InlineData("""{"name":"box","mountPoint":"/box","description":"d","shellReach":null}""")]
     public void NoShellReach_ReadsAsNone(string json)
     {
-        McpFileSystemDiscovery.ReadMount(json, Exec).ShouldNotBeNull().Mount.ShellReach.ShouldBeNull();
+        McpFileSystemDiscovery.ReadMount(json, _exec).ShouldNotBeNull().Mount.ShellReach.ShouldBeNull();
     }
 
     // A reach this agent does not know is not a reach it can reason about. Read as none rather than
@@ -39,7 +39,7 @@ public class McpFileSystemMountReadTests
     public void AnUnknownShellReach_ReadsAsNone()
     {
         McpFileSystemDiscovery.ReadMount(
-                """{"name":"box","mountPoint":"/box","description":"d","shellReach":"orbit"}""", None)
+                """{"name":"box","mountPoint":"/box","description":"d","shellReach":"orbit"}""", _none)
             .ShouldNotBeNull().Mount.ShellReach.ShouldBeNull();
     }
 
@@ -48,7 +48,7 @@ public class McpFileSystemMountReadTests
     {
         var mount = McpFileSystemDiscovery.ReadMount(
             """{"name":"box","mountPoint":"/box","description":"d","workspace":"home/u","landingTarget":true}""",
-            Exec)?.Mount;
+            _exec)?.Mount;
 
         mount.ShouldNotBeNull();
         mount.Workspace.ShouldBe("home/u");
@@ -64,7 +64,7 @@ public class McpFileSystemMountReadTests
     [InlineData("""{"name":"box","mountPoint":"/box","description":"d"}""", TextEditMatching.Unique)]
     [InlineData("""{"name":"box","mountPoint":"/box","description":"d","editMatching":"fuzzy"}""", TextEditMatching.Unique)]
     public void APublishedEditMatching_IsCarriedOnTheMount_AndNoneOrUnknownIsTheDisks(string json, TextEditMatching expected) =>
-        McpFileSystemDiscovery.ReadMount(json, None).ShouldNotBeNull().Mount.EditMatching.ShouldBe(expected);
+        McpFileSystemDiscovery.ReadMount(json, _none).ShouldNotBeNull().Mount.EditMatching.ShouldBe(expected);
 
     // Whether a streamed byte write reaches the mount (fs_blob_write, which no capability names) arrives on the
     // mount from the operations it is mounted with, so a judge of a transfer onto it refuses where its backend would.
@@ -79,7 +79,7 @@ public class McpFileSystemMountReadTests
     [Fact]
     public void ABodyWithNoName_IsNoMount()
     {
-        McpFileSystemDiscovery.ReadMount("""{"mountPoint":"/box"}""", None).ShouldBeNull();
+        McpFileSystemDiscovery.ReadMount("""{"mountPoint":"/box"}""", _none).ShouldBeNull();
     }
 
     // A server may serve several filesystems, so its tool list is the union of theirs; each
@@ -138,7 +138,7 @@ public class McpFileSystemMountReadTests
         body.ShouldContain("""
             "union":{"routeBy":"/triggers/*/trigger","claims":["glucose","sensor"],"fallback":false}
             """);
-        var union = McpFileSystemDiscovery.ReadMount(body, None).ShouldNotBeNull().Mount.Union.ShouldNotBeNull();
+        var union = McpFileSystemDiscovery.ReadMount(body, _none).ShouldNotBeNull().Mount.Union.ShouldNotBeNull();
         union.RouteBy.ShouldBe("/triggers/*/trigger");
         union.Claims.ShouldBe(["glucose", "sensor"]);
         union.Fallback.ShouldBeFalse();
@@ -148,7 +148,7 @@ public class McpFileSystemMountReadTests
     public void AFallbackUnion_ReadsWithNoClaims()
     {
         McpFileSystemDiscovery.ReadMount(
-                """{"name":"box","mountPoint":"/w","description":"d","union":{"routeBy":"/k","fallback":true}}""", None)
+                """{"name":"box","mountPoint":"/w","description":"d","union":{"routeBy":"/k","fallback":true}}""", _none)
             .ShouldNotBeNull().Mount.Union.ShouldBe(new FileSystemUnion("/k", [], true), new UnionComparer());
     }
 
@@ -158,7 +158,7 @@ public class McpFileSystemMountReadTests
     [InlineData("""{"name":"box","mountPoint":"/w","description":"d","union":{"claims":["x"]}}""")]
     public void NoUnionOrOneRoutingByNothing_ReadsAsNone(string json)
     {
-        McpFileSystemDiscovery.ReadMount(json, None).ShouldNotBeNull().Mount.Union.ShouldBeNull();
+        McpFileSystemDiscovery.ReadMount(json, _none).ShouldNotBeNull().Mount.Union.ShouldBeNull();
     }
 
     [Fact]

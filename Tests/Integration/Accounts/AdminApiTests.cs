@@ -46,15 +46,15 @@ public class AdminApiTests(RedisFixture redis) : IClassFixture<RedisFixture>
         var (household, ana) = await server.SeedHouseholdAsync("Casa", "Ana");
         var admin = server.Admin(await server.MintSessionAsync(ana));
 
-        var saved = await admin.PutAsync(AdminProtocol.Settings, Pérez);
+        var saved = await admin.PutAsync(AdminProtocol.Settings, _pérez);
 
         saved.StatusCode.ShouldBe(HttpStatusCode.OK);
         var answer = (await saved.Content.ReadFromJsonAsync<AdminSaved<HouseholdSettings>>())!;
-        answer.Value.ShouldBe(Pérez);
+        answer.Value.ShouldBe(_pérez);
         answer.Warning.ShouldNotBeNull("nothing was told: this server has no Redis");
-        (await (await admin.GetAsync(AdminProtocol.Settings)).Content.ReadFromJsonAsync<HouseholdSettings>()).ShouldBe(Pérez);
+        (await (await admin.GetAsync(AdminProtocol.Settings)).Content.ReadFromJsonAsync<HouseholdSettings>()).ShouldBe(_pérez);
         var (_, printed) = await server.RunAsync(AccountsCommand.GetHouseholdConfig, "--household", household, "--section", HouseholdSections.Settings);
-        HouseholdSections.SettingsSchema.Read(JsonNode.Parse(printed)!.AsObject()).ShouldBe(Pérez);
+        HouseholdSections.SettingsSchema.Read(JsonNode.Parse(printed)!.AsObject()).ShouldBe(_pérez);
     }
 
     [Fact]
@@ -84,7 +84,7 @@ public class AdminApiTests(RedisFixture redis) : IClassFixture<RedisFixture>
         var laura = server.Admin(await server.MintSessionAsync(await server.SeedMemberAsync("Laura")));
 
         (await laura.GetAsync(AdminProtocol.Settings)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-        (await laura.PutAsync(AdminProtocol.Settings, Pérez)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await laura.PutAsync(AdminProtocol.Settings, _pérez)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         (await laura.GetAsync(AdminProtocol.HouseholdChanges)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         (await laura.GetAsync(AdminProtocol.AllChanges)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         (await HomeSettingsAsync(server)).Name.ShouldBe("Home");
@@ -98,7 +98,7 @@ public class AdminApiTests(RedisFixture redis) : IClassFixture<RedisFixture>
         await using var server = await AccountsServer.StartAsync();
         var fran = await server.MintOperatorAsync("Fran");
         var (casa, ana) = await server.SeedHouseholdAsync("Casa", "Ana");
-        var request = new HttpRequestMessage(HttpMethod.Put, AdminProtocol.Settings) { Content = JsonContent.Create(Pérez) };
+        var request = new HttpRequestMessage(HttpMethod.Put, AdminProtocol.Settings) { Content = JsonContent.Create(_pérez) };
         request.Headers.Add(AdminProtocol.RequestHeader, AdminProtocol.RequestHeaderValue);
         request.Headers.Add(ForwardedAccount.AssertionHeader, await AssertionAsync(server, await server.MintSessionAsync(ana), AppChannels.Admin));
         request.Headers.Add(ForwardedAccount.UserHeader, fran.UserId);
@@ -110,7 +110,7 @@ public class AdminApiTests(RedisFixture redis) : IClassFixture<RedisFixture>
         saved.StatusCode.ShouldBe(HttpStatusCode.OK);
         (await HomeSettingsAsync(server)).Name.ShouldBe("Home");
         (await server.Service<global::Accounts.Configuration.HouseholdConfigStore>()
-            .ReadAsync(casa, HouseholdSections.SettingsSchema, CancellationToken.None))!.Name.ShouldBe(Pérez.Name);
+            .ReadAsync(casa, HouseholdSections.SettingsSchema, CancellationToken.None))!.Name.ShouldBe(_pérez.Name);
     }
 
     // Never the cookie alone, never the plain headers, and never an assertion signed for another
@@ -126,7 +126,7 @@ public class AdminApiTests(RedisFixture redis) : IClassFixture<RedisFixture>
         await using var server = await AccountsServer.StartAsync();
         var fran = await server.MintOperatorAsync("Fran");
         var session = await server.MintSessionAsync(fran.UserId);
-        var request = new HttpRequestMessage(HttpMethod.Put, AdminProtocol.Settings) { Content = JsonContent.Create(Pérez) };
+        var request = new HttpRequestMessage(HttpMethod.Put, AdminProtocol.Settings) { Content = JsonContent.Create(_pérez) };
         request.Headers.Add(AdminProtocol.RequestHeader, AdminProtocol.RequestHeaderValue);
         request.Headers.Add("Cookie", $"ziggurat_session={session}");
         switch (carrying)
@@ -172,7 +172,7 @@ public class AdminApiTests(RedisFixture redis) : IClassFixture<RedisFixture>
         var admin = server.Admin(await server.MintSessionAsync(fran.UserId));
 
         var refused = await admin.SendAsync(
-            new HttpRequestMessage(HttpMethod.Put, AdminProtocol.Settings) { Content = JsonContent.Create(Pérez) },
+            new HttpRequestMessage(HttpMethod.Put, AdminProtocol.Settings) { Content = JsonContent.Create(_pérez) },
             withAdminHeader: false);
 
         refused.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
@@ -229,9 +229,9 @@ public class AdminApiTests(RedisFixture redis) : IClassFixture<RedisFixture>
         var anaAdmin = server.Admin(await server.MintSessionAsync(ana));
         var franAdmin = server.Admin(await server.MintSessionAsync(fran.UserId));
         var first = server.Clock.GetUtcNow();
-        await anaAdmin.PutAsync(AdminProtocol.Settings, Pérez);
+        await anaAdmin.PutAsync(AdminProtocol.Settings, _pérez);
         server.Clock.Advance(TimeSpan.FromMinutes(5));
-        await anaAdmin.PutAsync(AdminProtocol.Settings, Pérez with { Language = "es" });
+        await anaAdmin.PutAsync(AdminProtocol.Settings, _pérez with { Language = "es" });
         server.Clock.Advance(TimeSpan.FromMinutes(5));
         await franAdmin.PutAsync(AdminProtocol.Settings, new { name = "Hogar", timeZone = TimeZoneInfo.Local.Id });
 
@@ -266,16 +266,16 @@ public class AdminApiTests(RedisFixture redis) : IClassFixture<RedisFixture>
         var agents = new HouseholdAgentSource(reader, new SharedServers());
         (await agents.ForAsync(household, CancellationToken.None)).TimeZone.ShouldBe(TimeZoneInfo.Local.Id);
 
-        var saved = await server.Admin(await server.MintSessionAsync(ana)).PutAsync(AdminProtocol.Settings, Pérez);
+        var saved = await server.Admin(await server.MintSessionAsync(ana)).PutAsync(AdminProtocol.Settings, _pérez);
 
         (await saved.Content.ReadFromJsonAsync<AdminSaved<HouseholdSettings>>())!.Warning.ShouldBeNull();
-        await Eventually.Until(async () => (await agents.ForAsync(household, CancellationToken.None)).TimeZone == Pérez.TimeZone,
+        await Eventually.Until(async () => (await agents.ForAsync(household, CancellationToken.None)).TimeZone == _pérez.TimeZone,
             "the announced save to reach the agent's reader");
         (await agents.ForAsync(household, CancellationToken.None)).Agents
-            .ShouldAllBe(agent => agent.Language == Pérez.Language);
+            .ShouldAllBe(agent => agent.Language == _pérez.Language);
     }
 
-    private static readonly HouseholdSettings Pérez = new() { Name = "Casa Pérez", TimeZone = "America/New_York", Language = "fr", MaxToolRounds = 25 };
+    private static readonly HouseholdSettings _pérez = new() { Name = "Casa Pérez", TimeZone = "America/New_York", Language = "fr", MaxToolRounds = 25 };
 
     private static async Task<IReadOnlyList<AdminChangeEntry>> ChangesAsync(AccountsServer.AdminClient admin) =>
         (await (await admin.GetAsync(AdminProtocol.HouseholdChanges)).Content.ReadFromJsonAsync<List<AdminChangeEntry>>())!;

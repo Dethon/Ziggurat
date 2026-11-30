@@ -27,10 +27,10 @@ public class SugaryOffTests
                 _asked++;
                 return _failure is { } failure
                     ? Task.FromException<HouseholdsWithSugaryOff>(failure)
-                    : Task.FromResult(new HouseholdsWithSugaryOff(["household-off"], [PersonOff]));
+                    : Task.FromResult(new HouseholdsWithSugaryOff(["household-off"], [_personOff]));
             });
 
-    private static readonly Account PersonOff = new("household-on", "user-off");
+    private static readonly Account _personOff = new("household-on", "user-off");
 
     private SugaryOff Households() => new(_configuration.Object, _clock, _logger.Object);
 
@@ -39,7 +39,7 @@ public class SugaryOffTests
     {
         var households = Households();
 
-        (await households.IsOffAsync(PersonOff, CancellationToken.None)).ShouldBeFalse();
+        (await households.IsOffAsync(_personOff, CancellationToken.None)).ShouldBeFalse();
         _clock.Advance(SugaryOff.AfterFailure - TimeSpan.FromSeconds(1));
         (await households.IsOffAsync(new Account("household-off", "user-any"), CancellationToken.None)).ShouldBeFalse();
         _asked.ShouldBe(1);
@@ -48,7 +48,7 @@ public class SugaryOffTests
         _clock.Advance(TimeSpan.FromSeconds(1));
 
         (await households.IsOffAsync(new Account("household-off", "user-any"), CancellationToken.None)).ShouldBeTrue();
-        (await households.IsOffAsync(PersonOff, CancellationToken.None)).ShouldBeTrue();
+        (await households.IsOffAsync(_personOff, CancellationToken.None)).ShouldBeTrue();
         (await households.IsOffAsync(new Account("household-on", "user-on"), CancellationToken.None)).ShouldBeFalse();
         _asked.ShouldBe(4, "an answer is asked each time; the reader is what keeps it");
     }

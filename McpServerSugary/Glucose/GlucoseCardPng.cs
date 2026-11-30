@@ -84,13 +84,13 @@ public static class GlucoseCardPng
         const double barbTurn = 140;
         var radius = size * StrokeShare;
 
-        (double X, double Y) Along(double fromX, double fromY, double angle, double length) =>
+        (double X, double Y) along(double fromX, double fromY, double angle, double length) =>
             (fromX + (Math.Cos(angle * Math.PI / 180) * length * size), fromY + (Math.Sin(angle * Math.PI / 180) * length * size));
 
-        var tip = Along(x, y, degrees, reach);
-        var tail = Along(x, y, degrees, -reach);
-        var left = Along(tip.X, tip.Y, degrees + barbTurn, barb);
-        var right = Along(tip.X, tip.Y, degrees - barbTurn, barb);
+        var tip = along(x, y, degrees, reach);
+        var tail = along(x, y, degrees, -reach);
+        var left = along(tip.X, tip.Y, degrees + barbTurn, barb);
+        var right = along(tip.X, tip.Y, degrees - barbTurn, barb);
         canvas.Line(tail.X, tail.Y, tip.X, tip.Y, radius, colour);
         canvas.Line(tip.X, tip.Y, left.X, left.Y, radius, colour);
         canvas.Line(tip.X, tip.Y, right.X, right.Y, radius, colour);

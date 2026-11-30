@@ -308,29 +308,29 @@ public class HouseholdAgentsTests
     [Fact]
     public void WhatAnAgentIsBuiltFrom_ChangesWithItsDefinitionZoneAndKey_AndOnlyWithThose()
     {
-        AgentsSection Section(string instructions = "Rhyme.", string name = "Ana") => new()
+        AgentsSection section(string instructions = "Rhyme.", string name = "Ana") => new()
         {
             DefaultAgent = "ana",
             Agents = [new HouseholdAgent { Id = "ana", Template = "jonas", Name = name, CustomInstructions = instructions }]
         };
-        AgentAsBuilt? Of(AgentHouseholdConfig config) => HouseholdAgents.Of(config, _shared).AsBuilt("ana");
-        var built = Of(Household(Section()));
+        AgentAsBuilt? of(AgentHouseholdConfig config) => HouseholdAgents.Of(config, _shared).AsBuilt("ana");
+        var built = of(Household(section()));
 
         built.ShouldNotBeNull();
-        Of(Household(Section())).ShouldBe(built);
-        Of(Household(Section(instructions: "Sign every reply."))).ShouldNotBe(built);
-        Of(Household(Section(name: "Anita"))).ShouldNotBe(built);
-        Of(Household(Section(), features: new FeaturesSection { Idealista = true, Timers = false })).ShouldNotBe(built);
-        Of(Household(Section(), features: new FeaturesSection { Idealista = true, Memory = false })).ShouldNotBe(built);
-        Of(Household(Section(), settings: new HouseholdSettings { Name = "Casa", TimeZone = "America/New_York" })).ShouldNotBe(built);
-        Of(Household(Section()) with { OpenRouterApiKey = "sk-or-a" }).ShouldNotBe(Of(Household(Section()) with { OpenRouterApiKey = "sk-or-b" }));
-        Of(Household(Section()) with { OpenRouterApiKey = "sk-or-a" }).ShouldBe(Of(Household(Section()) with { OpenRouterApiKey = "sk-or-a" }));
+        of(Household(section())).ShouldBe(built);
+        of(Household(section(instructions: "Sign every reply."))).ShouldNotBe(built);
+        of(Household(section(name: "Anita"))).ShouldNotBe(built);
+        of(Household(section(), features: new FeaturesSection { Idealista = true, Timers = false })).ShouldNotBe(built);
+        of(Household(section(), features: new FeaturesSection { Idealista = true, Memory = false })).ShouldNotBe(built);
+        of(Household(section(), settings: new HouseholdSettings { Name = "Casa", TimeZone = "America/New_York" })).ShouldNotBe(built);
+        of(Household(section()) with { OpenRouterApiKey = "sk-or-a" }).ShouldNotBe(of(Household(section()) with { OpenRouterApiKey = "sk-or-b" }));
+        of(Household(section()) with { OpenRouterApiKey = "sk-or-a" }).ShouldBe(of(Household(section()) with { OpenRouterApiKey = "sk-or-a" }));
         // The routing client is built with the household's box, so a box added, moved or removed is a
         // rebuild too.
-        Of(Household(Section()) with { Lemonade = new LemonadeBox("https://box.example.org/api/v1", "k") }).ShouldNotBe(built);
-        Of(Household(Section()) with { Lemonade = new LemonadeBox("https://box.example.org/api/v1", "k") })
-            .ShouldBe(Of(Household(Section()) with { Lemonade = new LemonadeBox("https://box.example.org/api/v1", "k") }));
-        HouseholdAgents.Of(Household(Section()), _shared).AsBuilt("someone-elses").ShouldBeNull();
+        of(Household(section()) with { Lemonade = new LemonadeBox("https://box.example.org/api/v1", "k") }).ShouldNotBe(built);
+        of(Household(section()) with { Lemonade = new LemonadeBox("https://box.example.org/api/v1", "k") })
+            .ShouldBe(of(Household(section()) with { Lemonade = new LemonadeBox("https://box.example.org/api/v1", "k") }));
+        HouseholdAgents.Of(Household(section()), _shared).AsBuilt("someone-elses").ShouldBeNull();
     }
 
     private static AgentHouseholdConfig Household(

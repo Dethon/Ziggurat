@@ -608,19 +608,19 @@ public sealed class AppsFileSystem(BuiltAppStore store, AppChecks checks, string
         var first = true;
         await foreach (var chunk in chunks.WithCancellation(ct))
         {
-            await WriteAsync(chunk.ToArray(), offset);
+            await writeAsync(chunk.ToArray(), offset);
             offset += chunk.Length;
             first = false;
         }
 
         if (first)
         {
-            await WriteAsync([], 0);
+            await writeAsync([], 0);
         }
 
         return offset;
 
-        async Task WriteAsync(byte[] bytes, long at)
+        async Task writeAsync(byte[] bytes, long at)
         {
             if (!(await WriteBlobAsync(path, Convert.ToBase64String(bytes), at, overwrite, createDirectories, ct))
                 .TryGetValue(out _, out var error))

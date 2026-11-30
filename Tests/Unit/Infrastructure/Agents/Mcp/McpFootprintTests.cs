@@ -104,20 +104,20 @@ public class McpFootprintTests
 
         var offered = (await server.Client.ListToolsAsync())
             .ToDictionary(tool => tool.Name, tool => (AIFunction)new QualifiedMcpTool("websearch", tool));
-        CallFootprint Footprint(string tool, IReadOnlyDictionary<string, object?> call) =>
+        CallFootprint footprint(string tool, IReadOnlyDictionary<string, object?> call) =>
             FootprintDeclaration.Of(offered[tool], call);
 
-        var archive = Footprint(WebBrowseTool.Name, Call(("url", "https://example.com/archive")));
-        var click = Footprint(WebActionTool.Name, Call(("ref", "e-1"), ("action", "Click")));
-        var search = Footprint(WebSearchTool.Name, Call(("query", "pasta")));
+        var archive = footprint(WebBrowseTool.Name, Call(("url", "https://example.com/archive")));
+        var click = footprint(WebActionTool.Name, Call(("ref", "e-1"), ("action", "Click")));
+        var search = footprint(WebSearchTool.Name, Call(("query", "pasta")));
 
         click.ConflictsWith(click).ShouldBeTrue();
         archive.ConflictsWith(click).ShouldBeTrue();
-        archive.ConflictsWith(Footprint(WebBrowseTool.Name, Call(("url", "https://example.com/edition/7")))).ShouldBeFalse();
+        archive.ConflictsWith(footprint(WebBrowseTool.Name, Call(("url", "https://example.com/edition/7")))).ShouldBeFalse();
         search.ConflictsWith(click).ShouldBeFalse();
         search.ConflictsWith(search).ShouldBeFalse();
         // And a tool that declared nothing is still ordered against all of them.
-        Footprint("throws", _none).ConflictsWith(search).ShouldBeTrue();
+        footprint("throws", _none).ConflictsWith(search).ShouldBeTrue();
     }
 
     private static CallFootprint Of<TTool>(IReadOnlyDictionary<string, object?> call)

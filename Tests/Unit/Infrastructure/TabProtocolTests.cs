@@ -984,12 +984,12 @@ public class TabProtocolTests
     // timeout of its own: on 2026-11-27 one browse of a torrent index waited on it for good,
     // holding its tab's lock and the turn that asked.
 
-    private static readonly TimeSpan WorkDeadline = TimeSpan.FromMinutes(3);
+    private static readonly TimeSpan _workDeadline = TimeSpan.FromMinutes(3);
 
     private static (BrowserSessionManager Manager, FakeTimeProvider Time) DeadlineManager()
     {
         var time = new FakeTimeProvider(DateTimeOffset.UtcNow);
-        return (new BrowserSessionManager(time, workDeadline: WorkDeadline), time);
+        return (new BrowserSessionManager(time, workDeadline: _workDeadline), time);
     }
 
     // A work that never finishes, and the moment it started.
@@ -1021,7 +1021,7 @@ public class TabProtocolTests
         var browse = manager.BrowseAsync("s1", "https://a.test/", ctx.Object, work);
         await entered;
 
-        time.Advance(WorkDeadline - TimeSpan.FromSeconds(1));
+        time.Advance(_workDeadline - TimeSpan.FromSeconds(1));
         browse.IsCompleted.ShouldBeFalse();
         time.Advance(TimeSpan.FromSeconds(1));
 
@@ -1040,7 +1040,7 @@ public class TabProtocolTests
 
         var wedged = manager.BrowseAsync("s1", "https://a.test/", ctx.Object, work);
         await entered;
-        time.Advance(WorkDeadline);
+        time.Advance(_workDeadline);
         await wedged.WaitAsync(TimeSpan.FromSeconds(10));
 
         var again = await manager.BrowseAsync("s1", "https://a.test/", ctx.Object, _ => Task.FromResult("second"))
@@ -1061,7 +1061,7 @@ public class TabProtocolTests
 
         var wedged = manager.BrowseAsync("s1", "https://a.test/", ctx.Object, work);
         await entered;
-        time.Advance(WorkDeadline);
+        time.Advance(_workDeadline);
         await wedged.WaitAsync(TimeSpan.FromSeconds(10));
 
         var other = await manager.BrowseAsync("s1", "https://b.test/", ctx.Object, async cx =>
@@ -1103,7 +1103,7 @@ public class TabProtocolTests
             return true;
         });
         await entered.Task;
-        time.Advance(WorkDeadline);
+        time.Advance(_workDeadline);
         await wedged.WaitAsync(TimeSpan.FromSeconds(10));
         resume.SetResult();
 
@@ -1133,7 +1133,7 @@ public class TabProtocolTests
             popup: new PopupAnswer<string>(
                 StampPolicy.Restamp(RefNamespace.Element), _ => Task.FromResult("popup")));
         await entered;
-        time.Advance(WorkDeadline);
+        time.Advance(_workDeadline);
 
         (await action.WaitAsync(TimeSpan.FromSeconds(10)))
             .ShouldBeOfType<TabOutcome<string>.Unresponsive>().Url.ShouldBe("https://a.test/");

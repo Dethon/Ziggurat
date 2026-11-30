@@ -63,22 +63,22 @@ public sealed class AppWritesLaterTurnsTests(McpSchedulingServerFixture scheduli
         await using var agent = await AgentOverAsync(scheduling.McpEndpoint);
         var chores = new AppCallScope { Id = "abc123", Agent = "jonas", Writes = ["/schedules/jonas/**"] };
         var check = TestCheckCalls.Of(SugaryServer.Her);
-        JsonObject Schedule(string name) => new()
+        JsonObject schedule(string name) => new()
         {
             ["filePath"] = $"/schedules/jonas/{name}",
             ["content"] = """{"prompt":"Remind me to water the plants","cron":"0 8 * * 1"}"""
         };
-        JsonObject Edit(string oldString) => new()
+        JsonObject edit(string oldString) => new()
         {
             ["filePath"] = $"/schedules/jonas/{kept}/schedule.json",
             ["edits"] = new JsonArray(new JsonObject { ["oldString"] = oldString, ["newString"] = "0 9 * * 1" })
         };
         var store = scheduling.Services.GetRequiredService<IScheduleStore>();
 
-        var created = await OkAsync(agent.CallAsync(AppCalls.Operations.Create, chores, Schedule(id), assertion: null, callToken: check));
-        await OkAsync(agent.CallAsync(AppCalls.Operations.Create, chores, Schedule(kept), _her));
-        var edited = await OkAsync(agent.CallAsync(AppCalls.Operations.Edit, chores, Edit("0 8 * * 1"), assertion: null, callToken: check));
-        using var unmatched = await agent.CallAsync(AppCalls.Operations.Edit, chores, Edit("0 7 * * 1"), assertion: null, callToken: check);
+        var created = await OkAsync(agent.CallAsync(AppCalls.Operations.Create, chores, schedule(id), assertion: null, callToken: check));
+        await OkAsync(agent.CallAsync(AppCalls.Operations.Create, chores, schedule(kept), _her));
+        var edited = await OkAsync(agent.CallAsync(AppCalls.Operations.Edit, chores, edit("0 8 * * 1"), assertion: null, callToken: check));
+        using var unmatched = await agent.CallAsync(AppCalls.Operations.Edit, chores, edit("0 7 * * 1"), assertion: null, callToken: check);
 
         created["mocked"]!.GetValue<bool>().ShouldBeTrue();
         edited["mocked"]!.GetValue<bool>().ShouldBeTrue();
@@ -99,7 +99,7 @@ public sealed class AppWritesLaterTurnsTests(McpSchedulingServerFixture scheduli
         await using var agent = await AgentOverAsync(scheduling.McpEndpoint);
         var chores = new AppCallScope { Id = "abc123", Agent = "jonas", Writes = ["/schedules/jonas/**"] };
         var store = scheduling.Services.GetRequiredService<IScheduleStore>();
-        JsonObject Edit() => new()
+        JsonObject edit() => new()
         {
             ["filePath"] = $"/schedules/jonas/{id}/schedule.json",
             ["edits"] = new JsonArray(new JsonObject { ["oldString"] = "water", ["newString"] = "feed" })
@@ -110,9 +110,9 @@ public sealed class AppWritesLaterTurnsTests(McpSchedulingServerFixture scheduli
             ["content"] = """{"prompt":"water the plants and water the lawn","cron":"0 8 * * 1"}"""
         }, _her));
 
-        var mocked = await OkAsync(agent.CallAsync(AppCalls.Operations.Edit, chores, Edit(), assertion: null, callToken: TestCheckCalls.Of(SugaryServer.Her)));
+        var mocked = await OkAsync(agent.CallAsync(AppCalls.Operations.Edit, chores, edit(), assertion: null, callToken: TestCheckCalls.Of(SugaryServer.Her)));
         var unchanged = (await store.GetAsync(_viewer.TenantId, id, CancellationToken.None)).ShouldNotBeNull().Prompt;
-        await OkAsync(agent.CallAsync(AppCalls.Operations.Edit, chores, Edit(), _her));
+        await OkAsync(agent.CallAsync(AppCalls.Operations.Edit, chores, edit(), _her));
 
         mocked["mocked"]!.GetValue<bool>().ShouldBeTrue();
         unchanged.ShouldBe("water the plants and water the lawn");

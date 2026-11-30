@@ -695,8 +695,8 @@ public sealed class RedisThreadStateStore(
         // names its bubble from this one (EntryIdNaming) and rewrites from it are not taken for stale.
         var wordlessIds = new Dictionary<ChatMessage, string?>(ReferenceEqualityComparer.Instance);
         string? callingId = null;
-        bool SaysSomething(ChatMessage m) => m.Role == ChatRole.Assistant && !string.IsNullOrWhiteSpace(TextOf(m));
-        bool StandsForAWordlessReply(ChatMessage m) =>
+        bool saysSomething(ChatMessage m) => m.Role == ChatRole.Assistant && !string.IsNullOrWhiteSpace(TextOf(m));
+        bool standsForAWordlessReply(ChatMessage m) =>
             m.Role == ChatRole.Tool && drawn.Contains(m) && string.IsNullOrWhiteSpace(TextOf(m));
         foreach (var message in messages)
         {
@@ -706,7 +706,7 @@ public sealed class RedisThreadStateStore(
             {
                 calling.Clear();
             }
-            else if (calling.Count > 0 && (SaysSomething(message) || StandsForAWordlessReply(message)))
+            else if (calling.Count > 0 && (saysSomething(message) || standsForAWordlessReply(message)))
             {
                 tools[message] = [.. calling.Distinct()];
                 calling.Clear();

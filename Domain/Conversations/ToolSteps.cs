@@ -91,18 +91,18 @@ public static class ToolSteps
             return null;
         }
 
-        string? Field(string name) => part
+        string? fieldOf(string name) => part
             .FirstOrDefault(p => string.Equals(p.Key, name, StringComparison.OrdinalIgnoreCase)).Value is JsonValue value
                                      && value.TryGetValue<string>(out var text)
             ? text
             : null;
 
         // A data part carries its type inside its data: URI rather than beside it.
-        var media = Field("mediaType")
-                    ?? (Field("uri") is ['d', 'a', 't', 'a', ':', ..] uri && uri.IndexOfAny([';', ',']) is var end and > 5
+        var media = fieldOf("mediaType")
+                    ?? (fieldOf("uri") is ['d', 'a', 't', 'a', ':', ..] uri && uri.IndexOfAny([';', ',']) is var end and > 5
                         ? uri[5..end]
                         : null);
-        return kind == "text" ? Field("text") ?? "" : $"[{media ?? kind}]";
+        return kind == "text" ? fieldOf("text") ?? "" : $"[{media ?? kind}]";
     }
 
     private static ToolCallOutcome OutcomeOf(JsonNode? node) => node switch

@@ -445,7 +445,7 @@ public sealed class AppChecksTests(PlaywrightBrowserServer browserServer) : ICla
             var answered = 0;
             await foreach (var turn in agent.Messages.WithCancellation(cts.Token))
             {
-                async Task SendAsync(ReplyContentType type, string content, bool isComplete = false) =>
+                async Task sendAsync(ReplyContentType type, string content, bool isComplete = false) =>
                     await agent.SendReplyAsync(new SendReplyParams
                     {
                         ConversationId = turn.ConversationId, Content = content, ContentType = type, IsComplete = isComplete,
@@ -454,24 +454,24 @@ public sealed class AppChecksTests(PlaywrightBrowserServer browserServer) : ICla
                 switch (turn.Content)
                 {
                     case "Start the pasta timer and light the kitchen":
-                        await SendAsync(ReplyContentType.Data,
+                        await sendAsync(ReplyContentType.Data,
                             """[{"operation":"create","path":"/timers/pasta/timer.json","mocked":true}]""");
-                        await SendAsync(ReplyContentType.Data,
+                        await sendAsync(ReplyContentType.Data,
                             """[{"operation":"run","path":"/ha/light.kitchen/turn_on","args":["brightness=50"],"exitCode":0,"mocked":true},"""
                             + """{"operation":"run","path":"/ha/light.kitchen/explode","args":[],"exitCode":127,"mocked":true}]""");
-                        await SendAsync(ReplyContentType.Text, "Done.");
+                        await sendAsync(ReplyContentType.Text, "Done.");
                         break;
                     case "Clear the list":
-                        await SendAsync(ReplyContentType.Data, """[{"operation":"remove","path":"/notes/lists/todo.md","mocked":true},"""
+                        await sendAsync(ReplyContentType.Data, """[{"operation":"remove","path":"/notes/lists/todo.md","mocked":true},"""
                             + """{"operation":"copy","path":"/notes/lists/todo.md","destination":"/notes/lists/done.md","mocked":true}]""");
-                        await SendAsync(ReplyContentType.Error, "Provider returned 502");
+                        await sendAsync(ReplyContentType.Error, "Provider returned 502");
                         break;
                     default:
-                        await SendAsync(ReplyContentType.Text, "Nothing to do.");
+                        await sendAsync(ReplyContentType.Text, "Nothing to do.");
                         break;
                 }
 
-                await SendAsync(ReplyContentType.StreamComplete, "", isComplete: true);
+                await sendAsync(ReplyContentType.StreamComplete, "", isComplete: true);
                 if (++answered == 3)
                 {
                     return;
@@ -719,10 +719,10 @@ public sealed class AppChecksTests(PlaywrightBrowserServer browserServer) : ICla
         var ran = await server.ExecAsync(AppsServer.Her, "/forged", "./check --viewport 800x600");
 
         var viewport = (await ReportAsync(server, "forged"))["viewports"]!.AsArray().Single()!;
-        string Said(string file) => viewport["assertions"]!.AsArray().Single(a => a!["file"]!.GetValue<string>() == file)!["message"]!.GetValue<string>();
-        Said("checks/first.js").ShouldBe("false", viewport.ToJsonString());
+        string said(string file) => viewport["assertions"]!.AsArray().Single(a => a!["file"]!.GetValue<string>() == file)!["message"]!.GetValue<string>();
+        said("checks/first.js").ShouldBe("false", viewport.ToJsonString());
         string[] written = ["""{"operation":"run","path":"/ha/light.kitchen/turn_on","args":[],"exitCode":0,"mocked":true}"""];
-        Said("checks/writes.js").ShouldBe($"[{written[0]}]", viewport.ToJsonString());
+        said("checks/writes.js").ShouldBe($"[{written[0]}]", viewport.ToJsonString());
         viewport["writes"]!.AsArray().Select(w => w!.ToJsonString()).ShouldBe(written, viewport.ToJsonString());
         ran["stdout"]!.GetValue<string>().ShouldNotContain("unlock");
         household.Home.Ran.ShouldBeEmpty();

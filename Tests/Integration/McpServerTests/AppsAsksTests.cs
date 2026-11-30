@@ -500,7 +500,7 @@ public sealed class AppsAsksTests : IAsyncLifetime
     {
         const string said = "An error occurred: Provider returned 400: {\"error\":\"invalid schema: 'minimum' is not supported\"}";
 
-        async Task<JsonNode> FailedFromAsync(string host)
+        async Task<JsonNode> failedFromAsync(string host)
         {
             var answer = _apps.AskAsync(host, """{"text":"Hi"}""", _apps.SessionFor(AppsServer.Her, host));
             var turn = await NextTurnAsync(_agent);
@@ -511,8 +511,8 @@ public sealed class AppsAsksTests : IAsyncLifetime
             return JsonNode.Parse(await response.Content.ReadAsStringAsync())!;
         }
 
-        var previewed = await FailedFromAsync(_apps.Preview("glucose", _id));
-        var published = await FailedFromAsync(_apps.Published("glucose", _id));
+        var previewed = await failedFromAsync(_apps.Preview("glucose", _id));
+        var published = await failedFromAsync(_apps.Published("glucose", _id));
 
         previewed["errorCode"]!.GetValue<string>().ShouldBe(ToolError.Codes.TransientDependency);
         previewed[AppAsks.FailureField]!.GetValue<string>().ShouldBe(said);
@@ -527,7 +527,7 @@ public sealed class AppsAsksTests : IAsyncLifetime
     {
         var said = TurnFailure.Answer(new ResponseFormatRefusedException("HTTP 400 (: ) Invalid JSON schema at \"#/properties/a/type\""));
 
-        async Task<JsonNode> FailedFromAsync(string host)
+        async Task<JsonNode> failedFromAsync(string host)
         {
             var answer = _apps.AskAsync(host, """{"text":"Hi"}""", _apps.SessionFor(AppsServer.Her, host));
             var turn = await NextTurnAsync(_agent);
@@ -538,8 +538,8 @@ public sealed class AppsAsksTests : IAsyncLifetime
             return JsonNode.Parse(await response.Content.ReadAsStringAsync())!;
         }
 
-        var previewed = await FailedFromAsync(_apps.Preview("glucose", _id));
-        var published = await FailedFromAsync(_apps.Published("glucose", _id));
+        var previewed = await failedFromAsync(_apps.Preview("glucose", _id));
+        var published = await failedFromAsync(_apps.Published("glucose", _id));
 
         previewed["errorCode"]!.GetValue<string>().ShouldBe(ToolError.Codes.InvalidArgument);
         previewed["retryable"]!.GetValue<bool>().ShouldBeFalse();

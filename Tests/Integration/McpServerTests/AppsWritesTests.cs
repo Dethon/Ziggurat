@@ -86,7 +86,7 @@ public sealed class AppsWritesTests : IAsyncLifetime
     {
         var host = _apps.Published("lights", _id);
         var session = _apps.SessionFor(AppsServer.Her, host);
-        string OnDisk(string path) => Path.Combine(_notes.Directory, path);
+        string onDisk(string path) => Path.Combine(_notes.Directory, path);
 
         var created = await OkAsync(_apps.ReadAsync(host, AppCalls.Operations.Create,
             new JsonObject { ["filePath"] = "/notes/lists/todo.md", ["content"] = "eggs\n" }, session));
@@ -97,7 +97,7 @@ public sealed class AppsWritesTests : IAsyncLifetime
         }, session));
         var moved = await OkAsync(_apps.ReadAsync(host, AppCalls.Operations.Move,
             new JsonObject { ["sourcePath"] = "/notes/lists/todo.md", ["destinationPath"] = "/notes/lists/done.md" }, session));
-        (await File.ReadAllTextAsync(OnDisk("lists/done.md"))).ShouldBe("bread\n");
+        (await File.ReadAllTextAsync(onDisk("lists/done.md"))).ShouldBe("bread\n");
         var removed = await OkAsync(_apps.ReadAsync(host, AppCalls.Operations.Remove,
             new JsonObject { ["path"] = "/notes/lists/done.md" }, session));
 
@@ -105,8 +105,8 @@ public sealed class AppsWritesTests : IAsyncLifetime
         edited["totalOccurrencesReplaced"]!.GetValue<int>().ShouldBe(1);
         moved["destination"]!.GetValue<string>().ShouldBe("/notes/lists/done.md");
         removed["originalPath"]!.GetValue<string>().ShouldBe("/notes/lists/done.md");
-        File.Exists(OnDisk("lists/todo.md")).ShouldBeFalse();
-        File.Exists(OnDisk("lists/done.md")).ShouldBeFalse();
+        File.Exists(onDisk("lists/todo.md")).ShouldBeFalse();
+        File.Exists(onDisk("lists/done.md")).ShouldBeFalse();
     }
 
     // The app writes what the origin's own manifest says: the published origin its served commit's, so a

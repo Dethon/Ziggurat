@@ -30,7 +30,7 @@ public class SugaryWidgetApiTests
 {
     private const string Session = "session-1";
 
-    private static readonly Account Reader = new("household-home", "user-reader");
+    private static readonly Account _reader = new("household-home", "user-reader");
 
     private sealed class Sessions : ISessionAccounts
     {
@@ -60,7 +60,7 @@ public class SugaryWidgetApiTests
     [
         new(SugaryServer.Her.UserId, "Her", ReadsEveryLog: false, UsesSugary: true),
         new(SugaryServer.Him.UserId, "Him", ReadsEveryLog: false, UsesSugary: true),
-        new(Reader.UserId, "Reader", ReadsEveryLog: true, UsesSugary: true)
+        new(_reader.UserId, "Reader", ReadsEveryLog: true, UsesSugary: true)
     ];
 
     private static Task<SugaryServer> StartAsync(Sessions sessions, List<SugaryPerson>? people = null) =>
@@ -323,8 +323,8 @@ public class SugaryWidgetApiTests
         var people = People();
         await using var server = await StartAsync(sessions, people);
         await SeedAsync(server, SugaryServer.Her, MinutesAgo(1, 99));
-        await SeedAsync(server, Reader, MinutesAgo(1, 140));
-        var token = await MintAsync(server, Reader, SugaryServer.Her.UserId);
+        await SeedAsync(server, _reader, MinutesAgo(1, 140));
+        var token = await MintAsync(server, _reader, SugaryServer.Her.UserId);
 
         var read = await NowBodyAsync(server, token);
         people[2] = people[2] with { ReadsEveryLog = false };

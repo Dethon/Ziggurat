@@ -10,23 +10,23 @@ namespace Tests.Unit.McpServerSugary;
 // nobody else and under no other key.
 public class GlucoseCredentialsTests
 {
-    private static readonly Account Her = new("household-home", "user-her");
-    private static readonly SealingKey Key = SealingKey.Generate();
+    private static readonly Account _her = new("household-home", "user-her");
+    private static readonly SealingKey _key = SealingKey.Generate();
 
     [Fact]
     public void ASealedPassword_OpensForItsOwnerUnderItsKey()
     {
-        var credentials = new GlucoseCredentials(Key);
+        var credentials = new GlucoseCredentials(_key);
 
-        var sealedPassword = credentials.Seal(Her, "correct horse");
+        var sealedPassword = credentials.Seal(_her, "correct horse");
 
-        credentials.Open(Her, sealedPassword).ShouldBe("correct horse");
+        credentials.Open(_her, sealedPassword).ShouldBe("correct horse");
     }
 
     [Fact]
     public void ASealedPassword_DoesNotHoldThePasswordInTheClear()
     {
-        var sealedPassword = new GlucoseCredentials(Key).Seal(Her, "correct horse");
+        var sealedPassword = new GlucoseCredentials(_key).Seal(_her, "correct horse");
 
         Encoding.UTF8.GetString(sealedPassword).ShouldNotContain("correct horse");
     }
@@ -36,8 +36,8 @@ public class GlucoseCredentialsTests
     [InlineData("household-next-door", "user-her")]
     public void ASealedPassword_DoesNotOpenForAnyoneElse(string tenantId, string userId)
     {
-        var credentials = new GlucoseCredentials(Key);
-        var sealedPassword = credentials.Seal(Her, "correct horse");
+        var credentials = new GlucoseCredentials(_key);
+        var sealedPassword = credentials.Seal(_her, "correct horse");
 
         credentials.Open(new Account(tenantId, userId), sealedPassword).ShouldBeNull();
     }
@@ -47,7 +47,7 @@ public class GlucoseCredentialsTests
     [Fact]
     public void ASealedPassword_DoesNotOpenForIdsThatJoinTheSame()
     {
-        var credentials = new GlucoseCredentials(Key);
+        var credentials = new GlucoseCredentials(_key);
         var sealedPassword = credentials.Seal(new Account("a/b", "c"), "correct horse");
 
         credentials.Open(new Account("a", "b/c"), sealedPassword).ShouldBeNull();
@@ -56,19 +56,19 @@ public class GlucoseCredentialsTests
     [Fact]
     public void ASealedPassword_DoesNotOpenUnderAnotherKey()
     {
-        var sealedPassword = new GlucoseCredentials(Key).Seal(Her, "correct horse");
+        var sealedPassword = new GlucoseCredentials(_key).Seal(_her, "correct horse");
 
-        new GlucoseCredentials(SealingKey.Generate()).Open(Her, sealedPassword).ShouldBeNull();
+        new GlucoseCredentials(SealingKey.Generate()).Open(_her, sealedPassword).ShouldBeNull();
     }
 
     [Fact]
     public void WithoutAKey_NothingIsSealedAndNothingOpens()
     {
-        var sealedPassword = new GlucoseCredentials(Key).Seal(Her, "correct horse");
+        var sealedPassword = new GlucoseCredentials(_key).Seal(_her, "correct horse");
         var none = new GlucoseCredentials(null);
 
         none.CanSeal.ShouldBeFalse();
-        none.Open(Her, sealedPassword).ShouldBeNull();
-        Should.Throw<InvalidOperationException>(() => none.Seal(Her, "correct horse"));
+        none.Open(_her, sealedPassword).ShouldBeNull();
+        Should.Throw<InvalidOperationException>(() => none.Seal(_her, "correct horse"));
     }
 }

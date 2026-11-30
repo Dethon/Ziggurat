@@ -111,7 +111,7 @@ public class LinkStoreTests
         var lolas = await links.MintInviteAsync(casa, lola, "Iker", Role.Member, CancellationToken.None);
         var operators = Minted(await links.MintRecoveryAsync(casa, fran.UserId, lola, CancellationToken.None));
 
-        async Task<HttpStatusCode[]> PablosAsync() =>
+        async Task<HttpStatusCode[]> pablosAsync() =>
         [
             (await server.Client().GetAsync(zoes.Url)).StatusCode,
             (await BeginAsync(server, zoes.Token)).StatusCode,
@@ -120,15 +120,15 @@ public class LinkStoreTests
         ];
 
         await SetAsync(server, pablo, u => u.Role = Role.Member);
-        (await PablosAsync()).ShouldAllBe(s => s == HttpStatusCode.Gone, "demoted");
+        (await pablosAsync()).ShouldAllBe(s => s == HttpStatusCode.Gone, "demoted");
         (await server.Client().GetAsync(lolas.Url)).StatusCode.ShouldBe(HttpStatusCode.OK);
         (await server.Client().GetAsync(operators.Url)).StatusCode.ShouldBe(HttpStatusCode.OK);
 
         await SetAsync(server, pablo, u => u.Role = Role.Owner);
-        (await PablosAsync()).ShouldAllBe(s => s == HttpStatusCode.OK, "an owner again");
+        (await pablosAsync()).ShouldAllBe(s => s == HttpStatusCode.OK, "an owner again");
 
         await SetAsync(server, pablo, u => u.DisabledAt = server.Clock.GetUtcNow());
-        (await PablosAsync()).ShouldAllBe(s => s == HttpStatusCode.Gone, "disabled");
+        (await pablosAsync()).ShouldAllBe(s => s == HttpStatusCode.Gone, "disabled");
     }
 
     private static async Task SetAsync(AccountsServer server, string userId, Action<User> change)

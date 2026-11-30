@@ -5,17 +5,17 @@ namespace WebChat.Client.Components;
 // own reads as a different control from the ones above it.
 public sealed record AgentRailLayout(int Columns, bool Stacked)
 {
-    private const int _besideMax = 3;
-    private const int _stackedMax = 5;
+    private const int BesideMax = 3;
+    private const int StackedMax = 5;
 
     public static AgentRailLayout For(int agents)
     {
-        if (agents <= _besideMax)
+        if (agents <= BesideMax)
         {
             return new AgentRailLayout(Math.Max(agents, 1), Stacked: false);
         }
 
-        var rows = (agents + _stackedMax - 1) / _stackedMax;
+        var rows = (agents + StackedMax - 1) / StackedMax;
         return new AgentRailLayout((agents + rows - 1) / rows, Stacked: true);
     }
 }

@@ -10,13 +10,13 @@ namespace Tests.Unit.McpServerSugary;
 // nothing rather than for the value either side of it; the figures here are worked by hand.
 public class GlucoseStatisticsTests
 {
-    private static readonly DateTimeOffset Start = new(2026, 11, 18, 8, 0, 0, TimeSpan.Zero);
+    private static readonly DateTimeOffset _start = new(2026, 11, 18, 8, 0, 0, TimeSpan.Zero);
 
     private static SensorReading At(double minutes, double mgPerDl) =>
-        new(Start.AddMinutes(minutes), mgPerDl, GlucoseTrend.Unknown);
+        new(_start.AddMinutes(minutes), mgPerDl, GlucoseTrend.Unknown);
 
     private static GlucoseFigures Over(double minutes, params SensorReading[] readings) =>
-        GlucoseStatistics.Of(readings, Start, Start.AddMinutes(minutes), 70, 180);
+        GlucoseStatistics.Of(readings, _start, _start.AddMinutes(minutes), 70, 180);
 
     [Fact]
     public void EvenReadings_WeighAlike()
@@ -42,8 +42,8 @@ public class GlucoseStatisticsTests
     {
         var figures = Over(20, At(0, 100), At(5, 62), At(10, 210), At(15, 130));
 
-        figures.Lowest.ShouldBe(new GlucosePoint(Start.AddMinutes(5), 62));
-        figures.Highest.ShouldBe(new GlucosePoint(Start.AddMinutes(10), 210));
+        figures.Lowest.ShouldBe(new GlucosePoint(_start.AddMinutes(5), 62));
+        figures.Highest.ShouldBe(new GlucosePoint(_start.AddMinutes(10), 210));
     }
 
     // A value held for a while happened when it was first reached.
@@ -52,8 +52,8 @@ public class GlucoseStatisticsTests
     {
         var figures = Over(25, At(0, 100), At(5, 62), At(10, 62), At(15, 210), At(20, 210));
 
-        figures.Lowest!.At.ShouldBe(Start.AddMinutes(5));
-        figures.Highest!.At.ShouldBe(Start.AddMinutes(15));
+        figures.Lowest!.At.ShouldBe(_start.AddMinutes(5));
+        figures.Highest!.At.ShouldBe(_start.AddMinutes(15));
     }
 
     [Fact]
@@ -199,7 +199,7 @@ public class GlucoseStatisticsTests
     public void InRange_IsHerRange()
     {
         var figures = GlucoseStatistics.Of(
-            [At(0, 75), At(5, 100), At(10, 150), At(15, 175)], Start, Start.AddMinutes(20), 80, 160);
+            [At(0, 75), At(5, 100), At(10, 150), At(15, 175)], _start, _start.AddMinutes(20), 80, 160);
 
         figures.InRange!.Value.ShouldBe(0.5, 1e-9);
         figures.Low!.Value.ShouldBe(0, 1e-9);

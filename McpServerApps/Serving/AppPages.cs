@@ -231,20 +231,20 @@ public sealed class AppPages(
     {
         var ct = context.RequestAborted;
         var (session, app, served) = (open.Session, open.App, open.Served);
-        async Task<JsonObject?> KeptAsync() => arrival is not null ? await ArgumentsAsync(context.Request, ct) : null;
+        async Task<JsonObject?> keptAsync() => arrival is not null ? await ArgumentsAsync(context.Request, ct) : null;
         if (AppCalls.Operations.IsWrite(operation) && open.WritesWithheld is { } withheld)
         {
             return (OriginAnswer.Envelope(
                 withheld.ErrorCode == ToolError.Codes.TransientDependency
                     ? StatusCodes.Status503ServiceUnavailable
-                    : StatusCodes.Status422UnprocessableEntity, withheld), await KeptAsync());
+                    : StatusCodes.Status422UnprocessableEntity, withheld), await keptAsync());
         }
 
         var cookie = context.Request.Cookies[AppSessions.CookieName] ?? "";
         if (AppCalls.Operations.IsWrite(operation)
             && !_writes.Admitted(arrival is null ? cookie : $"{cookie} viewport {arrival.Viewport}"))
         {
-            return (OriginAnswer.Envelope(StatusCodes.Status429TooManyRequests, AppCalls.WritesCapped(_writes.Limit)), await KeptAsync());
+            return (OriginAnswer.Envelope(StatusCodes.Status429TooManyRequests, AppCalls.WritesCapped(_writes.Limit)), await keptAsync());
         }
 
         if (await ArgumentsAsync(context.Request, ct) is not { } arguments)
@@ -407,7 +407,7 @@ public sealed class AppPages(
         if (origin.Preview || session.Person.TenantId != app.HouseholdId
                            || session.Proof is not ViewerProof.Assertion { Token: var assertion })
         {
-            return author ? new Access.Open(null, ApprovalRefused) : Access.Closed.Instance;
+            return author ? new Access.Open(null, _approvalRefused) : Access.Closed.Instance;
         }
 
         switch (await AppSharing.OfAsync(CallHousehold.OfPerson(app.HouseholdId, assertion, households), app, ct))
@@ -416,21 +416,21 @@ public sealed class AppPages(
                 return author || sharedAs is not null ? new Access.Open(sharedAs) : Access.Closed.Instance;
             case AppSharing.Unreadable { Cause: var cause }:
                 logger.LogWarning(cause, "Could not read household {Household}'s spaces for app {App}", app.HouseholdId, app.Id);
-                return author ? new Access.Open(null, ApprovalUnreadable) : Access.Unchecked.Instance;
+                return author ? new Access.Open(null, _approvalUnreadable) : Access.Unchecked.Instance;
             case AppSharing.Refused { Cause: var cause }:
                 logger.LogWarning(cause, "The accounts service refused household {Household}'s spaces for app {App}", app.HouseholdId, app.Id);
-                return author ? new Access.Open(null, ApprovalRefused) : Access.Closed.Instance;
+                return author ? new Access.Open(null, _approvalRefused) : Access.Closed.Instance;
             default:
                 throw new InvalidOperationException("The spaces are read, unreadable or refused.");
         }
     }
 
     // What a write is answered while the author's published origin is open on an approval not read.
-    private static readonly ToolErrorResult ApprovalUnreadable = ToolError.TransientDependency(
+    private static readonly ToolErrorResult _approvalUnreadable = ToolError.TransientDependency(
         "Whether an owner approved this app's writes could not be checked just now, so nothing was written.",
         "Write again in a moment.");
 
-    private static readonly ToolErrorResult ApprovalRefused = ToolError.PermissionDenied(
+    private static readonly ToolErrorResult _approvalRefused = ToolError.PermissionDenied(
         "Whether an owner approved this app's writes could not be read on this session, so nothing was written.",
         "Reload the app to sign in again; while it is shared it writes only what an owner approved.");
 

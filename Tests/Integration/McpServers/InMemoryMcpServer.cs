@@ -25,7 +25,7 @@ public static class InMemoryMcpServer
         string? webRoot = null)
     {
         var owned = port is null;
-        WebApplication Build(int on)
+        WebApplication build(int on)
         {
             var builder = WebApplication.CreateBuilder(new WebApplicationOptions { WebRootPath = webRoot });
             builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, on));
@@ -42,12 +42,12 @@ public static class InMemoryMcpServer
         WebApplication app;
         if (port is null)
         {
-            (var taken, app) = await TestPort.StartWebAsync(Build);
+            (var taken, app) = await TestPort.StartWebAsync(build);
             port = taken;
         }
         else
         {
-            app = Build(port.Value);
+            app = build(port.Value);
             await app.StartAsync();
         }
 

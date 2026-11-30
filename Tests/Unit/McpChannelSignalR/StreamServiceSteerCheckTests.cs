@@ -19,7 +19,7 @@ public sealed class StreamServiceSteerCheckTests : IDisposable
     private const string Topic = "topic-1";
     private const string Other = "topic-2";
 
-    private static readonly Account Fran = new("home", "fran");
+    private static readonly Account _fran = new("home", "fran");
 
     private readonly SessionService _sessions = new();
     private readonly GateClock _clock = new();
@@ -75,7 +75,7 @@ public sealed class StreamServiceSteerCheckTests : IDisposable
         var held = _streams.Hold(Topic)!.Value;
         _streams.Enqueue(held, Sender(Topic, 7, 42), new TurnMessage("steer me", null, null, null));
         var queued = _streams.QueueOf(Topic).Messages.Single();
-        var steer = _streams.Steer(Topic, queued.Id, Fran).ShouldBeOfType<Steered>().Message;
+        var steer = _streams.Steer(Topic, queued.Id, _fran).ShouldBeOfType<Steered>().Message;
         _streams.SteerHeard(Topic, steer);
         return steer;
     }
@@ -108,10 +108,10 @@ public sealed class StreamServiceSteerCheckTests : IDisposable
 
     // A person's turn running on the topic, whose own it is.
     private void Open(string topic) =>
-        _streams.OpenOrHold(topic, "first", Fran.UserId, Fran, CancellationToken.None);
+        _streams.OpenOrHold(topic, "first", _fran.UserId, _fran, CancellationToken.None);
 
     private static SenderSnapshot Sender(string topic, long chat, long thread) =>
-        new(topic, "session-1", new Principal(ChannelIds.SignalR, Fran.UserId, Fran), "Fran",
+        new(topic, "session-1", new Principal(ChannelIds.SignalR, _fran.UserId, _fran), "Fran",
             new ConversationIdentity(chat, thread), "jack", "default");
 
     private static SendReplyParams Reply(string words, bool isComplete, string? turnKey) => new()

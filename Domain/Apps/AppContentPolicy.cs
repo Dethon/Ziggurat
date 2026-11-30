@@ -20,18 +20,18 @@ public static class AppContentPolicy
     public static string For(
         AppManifest manifest, IReadOnlyList<string> cdns, PinnedCode? pinned = null, IReadOnlyList<string>? scriptHashes = null)
     {
-        string Sources(params IEnumerable<string>[] parts) => string.Join(' ', parts.SelectMany(p => p).Distinct(StringComparer.Ordinal));
-        IEnumerable<string> Pinned(IEnumerable<string> addresses) => addresses.SelectMany(address => PinnedCode.Sources(address, cdns));
+        string sources(params IEnumerable<string>[] parts) => string.Join(' ', parts.SelectMany(p => p).Distinct(StringComparer.Ordinal));
+        IEnumerable<string> pinnedSources(IEnumerable<string> addresses) => addresses.SelectMany(address => PinnedCode.Sources(address, cdns));
         string[] self = ["'self'"];
         var code = pinned ?? PinnedCode.None;
 
         return string.Join("; ",
             "default-src 'none'",
-            $"script-src {Sources(self, (scriptHashes ?? []).Select(hash => $"'{hash}'"), Pinned(code.Scripts))}",
-            $"style-src {Sources(self, ["'unsafe-inline'"], Pinned(code.Styles))}",
-            $"font-src {Sources(self, Pinned(code.Styles))}",
-            $"img-src {Sources(self, ["data:", "blob:"], cdns, manifest.Connect)}",
-            $"connect-src {Sources(self, manifest.Connect)}",
+            $"script-src {sources(self, (scriptHashes ?? []).Select(hash => $"'{hash}'"), pinnedSources(code.Scripts))}",
+            $"style-src {sources(self, ["'unsafe-inline'"], pinnedSources(code.Styles))}",
+            $"font-src {sources(self, pinnedSources(code.Styles))}",
+            $"img-src {sources(self, ["data:", "blob:"], cdns, manifest.Connect)}",
+            $"connect-src {sources(self, manifest.Connect)}",
             "manifest-src 'self'",
             "worker-src 'self'",
             "frame-ancestors 'none'",

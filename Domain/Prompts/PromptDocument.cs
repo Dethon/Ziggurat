@@ -242,7 +242,7 @@ public sealed partial record PromptDocument
                 continue;
             }
 
-            Close(current);
+            close(current);
             current = (marker.Groups[1].Value, []);
             if (parts.ContainsKey(current.Name!))
             {
@@ -250,10 +250,10 @@ public sealed partial record PromptDocument
             }
         }
 
-        Close(current);
+        close(current);
         return (body!, parts);
 
-        void Close((string? Name, List<string> Lines) segment)
+        void close((string? Name, List<string> Lines) segment)
         {
             var text = string.Join("\n", segment.Lines).Trim('\n');
             if (segment.Name is null)

@@ -224,7 +224,7 @@ public class DeliveryTargetResolver(
         var address = channelId == message.ChannelId ? message.SatelliteId : null;
         // A person's own message is vouched for by the channel it arrived on, whichever target the
         // turn resolves to; a fire carries only what its server stamped.
-        static Principal? PrincipalOf(ChannelMessage m) =>
+        static Principal? principalOf(ChannelMessage m) =>
             m.Principal ?? (m.Origin is null ? new Principal(m.ChannelId, m.Sender) : null);
 
         // An unprompted fire runs on behalf of the person its author named — a schedule's or a
@@ -237,6 +237,6 @@ public class DeliveryTargetResolver(
             new ReplyTarget(channelId, conversationId, address),
             message.ConfigPatch?.Model,
             message.Origin?.Kind,
-            PrincipalOf(message));
+            principalOf(message));
     }
 }

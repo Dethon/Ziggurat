@@ -306,13 +306,13 @@ public sealed class AppReadsApiTests
         var app = _glucoseApp with { Reads = ["/roles"] };
         var glob = new JsonObject { ["basePath"] = "/roles", ["pattern"] = "*" };
 
-        async Task<IReadOnlyList<string>> SeenAsync(string[] assertedRoles) =>
+        async Task<IReadOnlyList<string>> seenAsync(string[] assertedRoles) =>
             [.. (await JsonAsync(agent.CallAsync(AppCalls.Operations.Glob, app, glob,
                     TestAssertions.Of(SugaryServer.Her, AppChannels.Apps, roles: assertedRoles))))["entries"]!
                 .AsArray().Select(e => e!.GetValue<string>())];
 
-        (await SeenAsync(["member"])).ShouldBe(["/roles/member"]);
-        (await SeenAsync(["member", "sees-all"])).ShouldBe(["/roles/member", "/roles/sees-all"], ignoreOrder: true);
+        (await seenAsync(["member"])).ShouldBe(["/roles/member"]);
+        (await seenAsync(["member", "sees-all"])).ShouldBe(["/roles/member", "/roles/sees-all"], ignoreOrder: true);
     }
 
     // Neither half opens the route alone: the apps server's credential without a believable assertion,

@@ -18,7 +18,7 @@ namespace Tests.Unit.McpChannelSignalR;
 public sealed class StreamServiceSteerHeardTests : IDisposable
 {
     private const string Topic = "topic-1";
-    private static readonly Account Fran = new("home", "fran");
+    private static readonly Account _fran = new("home", "fran");
 
     private readonly SessionService _sessions = new();
     private readonly StreamService _streams;
@@ -66,7 +66,7 @@ public sealed class StreamServiceSteerHeardTests : IDisposable
 
         Drawn().ShouldBe(["first", "steer me"]);
         _streams.GetStreamState(Topic)!.BufferedMessages.Select(m => m.Content).ShouldContain("its answer");
-        _streams.QueueOf(Topic).RunningFor.ShouldBe(Fran.UserId);
+        _streams.QueueOf(Topic).RunningFor.ShouldBe(_fran.UserId);
         _streams.QueueOf(Topic).Steering!.ShouldBeEmpty();
         await _streams.WriteReplyAsync(Reply("", ReplyContentType.StreamComplete, isComplete: true, steer.Id));
         _streams.IsStreaming(Topic).ShouldBeFalse();
@@ -88,7 +88,7 @@ public sealed class StreamServiceSteerHeardTests : IDisposable
     // A person's turn running on the topic, whose own it is, its message drawn.
     private void Open()
     {
-        _streams.OpenOrHold(Topic, "first", Fran.UserId, Fran, CancellationToken.None);
+        _streams.OpenOrHold(Topic, "first", _fran.UserId, _fran, CancellationToken.None);
         _streams.WriteMessageAsync(Topic, PersonTurns.MessageOf(Sender(), new TurnMessage("first", null, null, null), DateTimeOffset.UtcNow));
     }
 
@@ -101,7 +101,7 @@ public sealed class StreamServiceSteerHeardTests : IDisposable
 
     // As SteerQueued takes it out of the queue, before it is sent.
     private QueuedMessage Steer(QueuedMessage queued) =>
-        _streams.Steer(Topic, queued.Id, Fran).ShouldBeOfType<Steered>().Message;
+        _streams.Steer(Topic, queued.Id, _fran).ShouldBeOfType<Steered>().Message;
 
     private Task EndTheRunningTurnAsync() =>
         _streams.WriteReplyAsync(Reply("", ReplyContentType.StreamComplete, isComplete: true, "first-turn"));
@@ -111,7 +111,7 @@ public sealed class StreamServiceSteerHeardTests : IDisposable
         [.. _streams.GetStreamState(Topic)!.BufferedMessages.Where(m => m.UserMessage is not null).Select(m => m.Content!)];
 
     private static SenderSnapshot Sender() =>
-        new(Topic, "session-1", new Principal(ChannelIds.SignalR, Fran.UserId, Fran), "Fran",
+        new(Topic, "session-1", new Principal(ChannelIds.SignalR, _fran.UserId, _fran), "Fran",
             new ConversationIdentity(7, 42), "jack", "default");
 
     private static SendReplyParams Reply(string words, ReplyContentType type, bool isComplete, string turnKey) => new()

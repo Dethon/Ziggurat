@@ -16,14 +16,14 @@ namespace Tests.Integration.McpServerTests;
 // and keeps their own log as it was; a reader Sugary is off for reads the others and has no log.
 public class SugaryViewingApiTests
 {
-    private static readonly Account Reader = new("household-home", "user-reader");
-    private static readonly Account Off = new("household-home", "user-off");
+    private static readonly Account _reader = new("household-home", "user-reader");
+    private static readonly Account _off = new("household-home", "user-off");
 
     private static HouseholdSugaryPeople People(bool readerUsesSugary = true) => new([
         new SugaryPerson(SugaryServer.Her.UserId, "Her", ReadsEveryLog: false, UsesSugary: true),
         new SugaryPerson(SugaryServer.Him.UserId, "Him", ReadsEveryLog: false, UsesSugary: true),
-        new SugaryPerson(Reader.UserId, "Reader", ReadsEveryLog: true, UsesSugary: readerUsesSugary),
-        new SugaryPerson(Off.UserId, "Off", ReadsEveryLog: false, UsesSugary: false)
+        new SugaryPerson(_reader.UserId, "Reader", ReadsEveryLog: true, UsesSugary: readerUsesSugary),
+        new SugaryPerson(_off.UserId, "Off", ReadsEveryLog: false, UsesSugary: false)
     ]);
 
     private static JsonObject Meal(string notes) => new()
@@ -56,7 +56,7 @@ public class SugaryViewingApiTests
     public async Task SomebodySugaryIsOffFor_IsRefusedTheWholeApp()
     {
         await using var server = await SugaryServer.StartAsync(sugaryPeople: People());
-        var off = server.As(Off);
+        var off = server.As(_off);
 
         (await CodeOf(await off.GetAsync("/api/session"), HttpStatusCode.Forbidden)).ShouldBe("sugary-not-yours");
         (await CodeOf(await off.GetAsync("/api/meals"), HttpStatusCode.Forbidden)).ShouldBe("sugary-not-yours");
@@ -70,12 +70,12 @@ public class SugaryViewingApiTests
     {
         await using var server = await SugaryServer.StartAsync(sugaryPeople: People());
 
-        var reader = (await server.As(Reader).GetFromJsonAsync<JsonNode>("/api/session"))!;
+        var reader = (await server.As(_reader).GetFromJsonAsync<JsonNode>("/api/session"))!;
         var her = (await server.As(SugaryServer.Her).GetFromJsonAsync<JsonNode>("/api/session"))!;
 
         reader["usesSugary"]!.GetValue<bool>().ShouldBeTrue();
         reader["people"]!.AsArray().Select(p => (p!["userId"]!.GetValue<string>(), p["displayName"]!.GetValue<string>()))
-            .ShouldBe([(SugaryServer.Her.UserId, "Her"), (SugaryServer.Him.UserId, "Him"), (Reader.UserId, "Reader")]);
+            .ShouldBe([(SugaryServer.Her.UserId, "Her"), (SugaryServer.Him.UserId, "Him"), (_reader.UserId, "Reader")]);
         her["usesSugary"]!.GetValue<bool>().ShouldBeTrue();
         her["people"]!.AsArray().ShouldBeEmpty();
     }
@@ -85,7 +85,7 @@ public class SugaryViewingApiTests
     {
         await using var server = await SugaryServer.StartAsync(sugaryPeople: People());
         var id = await SavedAsync(server.As(SugaryServer.Her), Meal("her paella"));
-        var reader = server.As(Reader);
+        var reader = server.As(_reader);
         await SavedAsync(reader, Meal("reader's toast"));
 
         var hers = (await reader.GetFromJsonAsync<JsonArray>($"/api/meals?person={SugaryServer.Her.UserId}"))!;
@@ -106,7 +106,7 @@ public class SugaryViewingApiTests
         await using var server = await SugaryServer.StartAsync(sugaryPeople: People());
         var her = server.As(SugaryServer.Her);
         var id = await SavedAsync(her, Meal("her paella"));
-        var reader = server.As(Reader);
+        var reader = server.As(_reader);
         var asHer = $"?person={SugaryServer.Her.UserId}";
 
         (await CodeOf(await reader.PostAsJsonAsync($"/api/meals{asHer}", Meal("planted")), HttpStatusCode.Forbidden))
@@ -137,7 +137,7 @@ public class SugaryViewingApiTests
             await db.SaveChangesAsync();
         }
 
-        var reader = server.As(Reader);
+        var reader = server.As(_reader);
         var now = (await reader.GetFromJsonAsync<JsonNode>($"/api/glucose/current?person={SugaryServer.Her.UserId}"))!;
         var link = (await reader.GetFromJsonAsync<JsonNode>($"/api/glucose/link?person={SugaryServer.Her.UserId}"))!;
         var hers = (await server.As(SugaryServer.Her).GetFromJsonAsync<JsonNode>("/api/glucose/link"))!;
@@ -162,7 +162,7 @@ public class SugaryViewingApiTests
     public async Task ThePantry_IsTheHouseholds_WhoeversLogIsOpen(bool readerUsesSugary)
     {
         await using var server = await SugaryServer.StartAsync(sugaryPeople: People(readerUsesSugary));
-        var reader = server.As(Reader);
+        var reader = server.As(_reader);
         var added = await reader.PostAsJsonAsync($"/api/foods?person={SugaryServer.Her.UserId}", Food("Pan de molde"));
         var plain = await reader.PostAsJsonAsync("/api/foods", Food("Arroz"));
 
@@ -170,7 +170,7 @@ public class SugaryViewingApiTests
         plain.StatusCode.ShouldBe(HttpStatusCode.Created, await plain.Content.ReadAsStringAsync());
         (await server.As(SugaryServer.Her).GetFromJsonAsync<JsonArray>("/api/foods"))!
             .Select(f => f!["name"]!.GetValue<string>()).ShouldBe(["Arroz", "Pan de molde"], ignoreOrder: true);
-        (await CodeOf(await server.As(Off).GetAsync("/api/foods"), HttpStatusCode.Forbidden)).ShouldBe("sugary-not-yours");
+        (await CodeOf(await server.As(_off).GetAsync("/api/foods"), HttpStatusCode.Forbidden)).ShouldBe("sugary-not-yours");
     }
 
     private static JsonObject Food(string name) => new()
@@ -189,9 +189,9 @@ public class SugaryViewingApiTests
 
         (await CodeOf(await server.As(SugaryServer.Him).GetAsync($"/api/meals?person={SugaryServer.Her.UserId}"),
             HttpStatusCode.Forbidden)).ShouldBe("not-granted");
-        (await CodeOf(await server.As(Reader).GetAsync($"/api/meals?person={Off.UserId}"), HttpStatusCode.Forbidden))
+        (await CodeOf(await server.As(_reader).GetAsync($"/api/meals?person={_off.UserId}"), HttpStatusCode.Forbidden))
             .ShouldBe("not-granted");
-        (await CodeOf(await server.As(Reader).GetAsync($"/api/meals?person={SugaryServer.Neighbour.UserId}"), HttpStatusCode.Forbidden))
+        (await CodeOf(await server.As(_reader).GetAsync($"/api/meals?person={SugaryServer.Neighbour.UserId}"), HttpStatusCode.Forbidden))
             .ShouldBe("not-granted");
     }
 
@@ -201,7 +201,7 @@ public class SugaryViewingApiTests
     {
         await using var server = await SugaryServer.StartAsync(sugaryPeople: People(readerUsesSugary: false));
         await SavedAsync(server.As(SugaryServer.Her), Meal("her paella"));
-        var reader = server.As(Reader);
+        var reader = server.As(_reader);
 
         var session = (await reader.GetFromJsonAsync<JsonNode>("/api/session"))!;
         var hers = (await reader.GetFromJsonAsync<JsonArray>($"/api/meals?person={SugaryServer.Her.UserId}"))!;
