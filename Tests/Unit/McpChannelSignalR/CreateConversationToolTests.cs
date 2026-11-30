@@ -219,7 +219,7 @@ public class CreateConversationToolTests
 
         _topics.Saved.ShouldHaveSingleItem().ArchivedByHand.ShouldBeFalse();
         _hubSender.Invocations
-            .Where(i => (string)i.Arguments[0] == "space:home:default:user:fran")
+            .Where(i => i.Arguments[0] is "space:home:default:user:fran")
             .Select(i => i.Arguments[1])
             .Where(method => method is "OnTopicChanged" or "OnStreamStarted")
             .ShouldBe(["OnTopicChanged", "OnStreamStarted"]);
