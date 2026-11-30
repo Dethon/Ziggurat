@@ -1,10 +1,6 @@
 using System.Net;
 using System.Security.Authentication;
-using System.Security.Cryptography;
-using System.Security.Cryptography.X509Certificates;
 using McpServerApps.Egress;
-using Microsoft.AspNetCore.Builder;
-using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Shouldly;
 using Tests.Integration.Fixtures;
@@ -21,55 +17,31 @@ public sealed class PublicDiallerTests : IAsyncLifetime
     private static readonly IPAddress _public = IPAddress.Parse("93.184.215.14");
 
     private readonly ArrangedNetwork _network = new();
-    private readonly List<HttpRequestHeaders> _requests = [];
-    private X509Certificate2 _authority = null!;
-    private WebApplication _server = null!;
+    private ArrangedSite _site = null!;
     private HttpClient _client = null!;
-
-    private sealed record HttpRequestHeaders(string Path, string? Cookie, string? TraceParent);
 
     public async Task InitializeAsync()
     {
-        (_authority, var certificate) = Certificates();
-        (var port, _server) = await TestPort.StartWebAsync(port =>
+        _site = await ArrangedSite.StartAsync(async context =>
         {
-            var builder = WebApplication.CreateBuilder();
-            builder.WebHost.UseKestrel(kestrel => kestrel.Listen(IPAddress.Loopback, port, at => at.UseHttps(certificate)));
-            var app = builder.Build();
-            app.Run(async context =>
+            context.Response.Cookies.Append("kept", "never");
+            if (context.Request.Path == "/moved")
             {
-                lock (_requests)
-                {
-                    _requests.Add(new HttpRequestHeaders(context.Request.Path, context.Request.Headers.Cookie, context.Request.Headers.TraceParent));
-                }
+                context.Response.Redirect($"https://{Site}/private");
+                return;
+            }
 
-                context.Response.Cookies.Append("kept", "never");
-                if (context.Request.Path == "/moved")
-                {
-                    context.Response.Redirect($"https://{Site}/private");
-                    return;
-                }
-
-                await context.Response.WriteAsync("hello");
-            });
-            return app;
-        });
-        _network.Reaches = new IPEndPoint(IPAddress.Loopback, port);
-
-        var handler = new PublicDialler(_network).CreateHandler();
-        handler.SslOptions.CertificateChainPolicy = new X509ChainPolicy
-        {
-            TrustMode = X509ChainTrustMode.CustomRootTrust, CustomTrustStore = { _authority }, RevocationMode = X509RevocationMode.NoCheck
-        };
-        _client = new HttpClient(handler);
+            await context.Response.WriteAsync("hello");
+        }, Site);
+        _network.Reaches = _site.At;
+        _client = new HttpClient(_site.Trust(new PublicDialler(_network).CreateHandler()));
     }
 
     public async Task DisposeAsync()
     {
         _client.Dispose();
-        await _server.DisposeAsync();
+        await _site.DisposeAsync();
         await _network.DisposeAsync();
-        _authority.Dispose();
     }
 
     [Fact]
@@ -91,7 +63,7 @@ public sealed class PublicDiallerTests : IAsyncLifetime
         var refused = await Should.ThrowAsync<HttpRequestException>(_client.GetStringAsync("https://other.example.org/"));
 
         refused.InnerException.ShouldBeOfType<AuthenticationException>();
-        Requests().ShouldBeEmpty();
+        _site.Requests.ShouldBeEmpty();
     }
 
     [Theory]
@@ -120,7 +92,7 @@ public sealed class PublicDiallerTests : IAsyncLifetime
         await ShouldBeRefusedAsync($"https://{host}/");
 
         _network.Dialled.ShouldBeEmpty();
-        Requests().ShouldBeEmpty();
+        _site.Requests.ShouldBeEmpty();
     }
 
     // A new connection asks the name again and judges what it answers then; nothing is dialled on an answer
@@ -155,8 +127,8 @@ public sealed class PublicDiallerTests : IAsyncLifetime
         using var again = await _client.GetAsync($"https://{Site}/");
 
         moved.StatusCode.ShouldBe(HttpStatusCode.Redirect);
-        Requests().Select(r => r.Path).ShouldBe(["/moved", "/"]);
-        Requests().ShouldAllBe(r => string.IsNullOrEmpty(r.Cookie) && string.IsNullOrEmpty(r.TraceParent));
+        _site.Requests.Select(r => r.Path).ShouldBe(["/moved", "/"]);
+        _site.Requests.ShouldAllBe(r => !r.Headers.ContainsKey("Cookie") && !r.Headers.ContainsKey("traceparent"));
     }
 
     // A proxy would dial for it, judging nothing. The process's own is never set here: the suite shares it.
@@ -166,31 +138,4 @@ public sealed class PublicDiallerTests : IAsyncLifetime
     private async Task ShouldBeRefusedAsync(string address) =>
         (await Should.ThrowAsync<HttpRequestException>(_client.GetStringAsync(address)))
         .InnerException.ShouldBeOfType<NotPublicAddressException>();
-
-    private IReadOnlyList<HttpRequestHeaders> Requests()
-    {
-        lock (_requests)
-        {
-            return [.. _requests];
-        }
-    }
-
-    private static (X509Certificate2 Authority, X509Certificate2 Site) Certificates()
-    {
-        var from = DateTimeOffset.UtcNow.AddDays(-1);
-        var until = DateTimeOffset.UtcNow.AddDays(2);
-        using var authorityKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-        var authority = new CertificateRequest("CN=Test authority", authorityKey, HashAlgorithmName.SHA256);
-        authority.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, false, 0, true));
-        var root = authority.CreateSelfSigned(from, until);
-
-        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-        var site = new CertificateRequest($"CN={Site}", key, HashAlgorithmName.SHA256);
-        var names = new SubjectAlternativeNameBuilder();
-        names.AddDnsName(Site);
-        site.CertificateExtensions.Add(names.Build());
-        using var signed = site.Create(root, from, until.AddHours(-1), RandomNumberGenerator.GetBytes(8));
-        using var withKey = signed.CopyWithPrivateKey(key);
-        return (root, X509CertificateLoader.LoadPkcs12(withKey.Export(X509ContentType.Pfx), null));
-    }
 }

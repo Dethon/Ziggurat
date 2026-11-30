@@ -19,10 +19,10 @@ namespace McpServerApps.Background;
 //
 // Every call it makes is answered here, for that person, whatever the script says of itself: the page's
 // reads, forwarded as a page's are with no writes at all, notifications to that same person, which
-// AppNotifier judges again, and what the app remembers for them, kept once the run has ended as it should.
+// AppNotifier judges again, the public pages its app was granted (ScriptFetches), and what the app remembers for them, kept once the run has ended as it should.
 // Any other call is refused.
 public sealed class BackgroundRuns(
-    NotificationDevices devices, BackgroundStates states, AppStandings standings, ScriptRunner runner, AgentCalls agent, AppNotifier notifier,
+    NotificationDevices devices, BackgroundStates states, AppStandings standings, ScriptRunner runner, ScriptFetches fetches, AgentCalls agent, AppNotifier notifier,
     AppsSettings settings, ILogger<BackgroundRuns> logger)
 {
     // One run, as every call it makes is answered.
@@ -92,12 +92,18 @@ public sealed class BackgroundRuns(
         {
             _ when AppCalls.Operations.IsRead(name) => ReadAsync(run, name, args, ct),
             AppNotifications.Operations.Notify => NotifyAsync(run, args, ct),
+            ScriptLibrary.Fetch => FetchAsync(run, args, ct),
             ScriptLibrary.GetState => RememberedAsync(run, ct),
             ScriptLibrary.SetState => Task.FromResult(Remember(run, args)),
             _ => Task.FromResult<ScriptAnswer>(new ScriptAnswer.Refused(ToolError.PermissionDenied(
-                "A background script reads, remembers and notifies, and makes no other call: it changes nothing.",
+                "A background script reads, fetches, remembers and notifies, and makes no other call: it changes nothing.",
                 "Do it from the app's page, when the person taps.")))
         };
+
+    private Task<ScriptAnswer> FetchAsync(Run run, JsonNode? args, CancellationToken ct) =>
+        fetches.GetAsync(
+            args is JsonObject { Count: 1 } asked && asked["url"] is JsonValue text && text.TryGetValue<string>(out var url) ? url : null,
+            run.Granted.Connect, ct);
 
     private static async Task<ScriptAnswer> RememberedAsync(Run run, CancellationToken ct) =>
         new ScriptAnswer.Value(await run.State.GetAsync(ct) is { } json ? JsonNode.Parse(json) : null);

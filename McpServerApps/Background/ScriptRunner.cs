@@ -1,5 +1,6 @@
 using System.Net.Sockets;
 using System.Net.WebSockets;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Domain.Tools;
@@ -27,6 +28,10 @@ public sealed class ScriptRunner(AppsSettings settings, TimeProvider clock, ILog
     private const int MaxMessageBytes = 4 * 1024 * 1024;
     private const int MaxLogs = 100;
     private const int CallsAtOnce = 4;
+    // Read by a JSON parser alone, never in a page: escaped no more than JSON needs, so a page's text is not
+    // several times its size on the way.
+    private static readonly JsonSerializerOptions _plain = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
     private static readonly JsonDocumentOptions _strict = new() { AllowDuplicateProperties = false };
 
     public async Task<ScriptEnd> RunAsync(string script, ScriptCalls calls, CancellationToken ct)
@@ -151,7 +156,7 @@ public sealed class ScriptRunner(AppsSettings settings, TimeProvider clock, ILog
 
     private static async Task SendAsync(ClientWebSocket socket, SemaphoreSlim sending, JsonObject message, CancellationToken ct)
     {
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(message);
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(message, _plain);
         await sending.WaitAsync(ct);
         try
         {

@@ -339,8 +339,15 @@ It runs only with `Background:Runner` (compose) **and** push keys; a page's noti
   run on the timer, and a script published later needs no new consent (user's decision, 2026-11-30).
 - **A run's calls are answered here, for its person, whatever the script says**: the page's reads
   (`AgentCalls`, `Writes` always empty), `notify` to that same person (`AppNotifier`, which judges again and
-  counts their day) and its state. Any other name is `permission_denied`: **a background script changes nothing**. An answer is
+  counts their day), `fetch` and its state. Any other name is `permission_denied`: **a background script changes nothing**. An answer is
   at most `Background:MaxAnswerBytes`.
+- **`apps.fetch` (`ScriptFetches`)** is a GET of one https address and nothing else the script chose, of an origin
+  in the manifest's `connect` as narrowed to the approval, compared as origins (scheme, host, port). **Every hop is
+  judged before it is asked for**, the address given and each redirect (`MaxRedirects`) alike: https, no
+  credentials, granted; then `PublicDialler` judges what it resolves to. Text, JSON and XML alone, at most
+  `MaxFetchBytes` **as decoded**, the redirects and the whole answer within `FetchTimeout`. Its client is its own,
+  never an `IHttpClientFactory`'s, whose logs name each address: **nothing fetched, nor any address, is logged**.
+  Tests replace the handler only to trust their own authority, so `AsShipped_…` holds the real registration.
 - **What a script remembers** (`apps.state`, `BackgroundStates`, `<app>/state`) is one JSON value for each person
   and app (`Background:MaxStateBytes`), shown to nobody, the author included. **It is kept only when the run ends
   `done`**; until then what was set is that run's own (`RunState`). **A person's last device, however it goes, takes

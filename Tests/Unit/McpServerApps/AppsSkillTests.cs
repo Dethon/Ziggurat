@@ -412,6 +412,7 @@ public class AppsSkillTests
         section.ShouldContain($"{limits.MaxScriptBytes / 1000} KB");
         section.ShouldContain($"{limits.MaxStateBytes / 1024} KB");
         section.ShouldContain($"{limits.MaxCalls} calls");
+        section.ShouldContain($"{limits.MaxFetchBytes / 1024 / 1024} MB at most, in {limits.FetchTimeout.TotalSeconds:0} seconds, through {limits.MaxRedirects} redirects");
         section.ShouldContain($"{limits.MaxAnswerBytes / 1024 / 1024} MB");
         MembersIn(section).Except(ScriptLibrary.Members).ShouldBeEmpty();
         ScriptLibrary.Members.Where(member => !Regex.IsMatch(_body, $@"\b{member}\b")).ShouldBeEmpty();

@@ -94,7 +94,8 @@ public abstract class AppsBackgroundDriver(AppsRunnerContainer container) : Apps
         (await server.ExecAsync(AppsServer.Her, "/freezer", action))["exitCode"]!.GetValue<int>().ShouldBe(0);
 
     protected static async Task WriteAsync(
-        AppsServer server, string script, bool withManifest = false, IReadOnlyList<string>? writes = null)
+        AppsServer server, string script, bool withManifest = false, IReadOnlyList<string>? writes = null,
+        IReadOnlyList<string>? connect = null)
     {
         if (withManifest)
         {
@@ -102,6 +103,7 @@ public abstract class AppsBackgroundDriver(AppsRunnerContainer container) : Apps
             {
                 ["name"] = "Freezer", ["accentColor"] = "#2f7d6d", ["description"] = "The freezer.",
                 ["reads"] = new JsonArray("/sugary"),
+                ["connect"] = new JsonArray([.. (connect ?? []).Select(c => (JsonNode)c)]),
                 ["writes"] = new JsonArray([.. (writes ?? []).Select(w => (JsonNode)w)]),
                 ["background"] = new JsonObject { ["script"] = "background.js", ["everyMinutes"] = EveryMinutes }
             };
@@ -113,7 +115,7 @@ public abstract class AppsBackgroundDriver(AppsRunnerContainer container) : Apps
 
     protected async Task<AppsServer> RunningAsync(
         string? script, Func<AppsSettings, AppsSettings>? configure = null, IReadOnlyList<string>? writes = null,
-        Action<IServiceCollection>? services = null)
+        Action<IServiceCollection>? services = null, IReadOnlyList<string>? connect = null)
     {
         var (server, _) = await PublishedAsync(
             s =>
@@ -132,7 +134,7 @@ public abstract class AppsBackgroundDriver(AppsRunnerContainer container) : Apps
             });
         if (script is not null)
         {
-            await WriteAsync(server, script, withManifest: true, writes);
+            await WriteAsync(server, script, withManifest: true, writes, connect);
             await ShouldRunAsync(server, "./publish");
         }
 

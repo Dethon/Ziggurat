@@ -4,18 +4,19 @@ using McpServerApps.Serving;
 namespace McpServerApps.Background;
 
 // What a background script is given before it runs: the global `apps`, with the page's reads, by its own
-// text (AppLibrary), its notifications and what it remembers. Every member is a call this server answers (BackgroundRuns);
+// text (AppLibrary), its notifications, what it fetches and what it remembers. Every member is a call this server answers (BackgroundRuns);
 // nothing here decides anything, since the script shares its process. It has no writes, and nothing that
 // turns notifications on or off.
 public static class ScriptLibrary
 {
     // The calls a page has no form of.
+    public const string Fetch = "fetch";
     public const string GetState = "state.get";
     public const string SetState = "state.set";
 
     // All that `apps` has in a script, as a test reads it back from the real runner.
     public static readonly IReadOnlyList<string> Members =
-        ["read", "glob", "info", "search", "query", "blob", "notify", "state", "CallError", "ReadError", "NotificationError"];
+        ["read", "glob", "info", "search", "query", "blob", "notify", "fetch", "state", "CallError", "ReadError", "NotificationError"];
 
     // On one line, so the script's first line follows it. A comment in it would swallow the rest.
     public static readonly string Text = string.Join(' ',
@@ -58,6 +59,7 @@ public static class ScriptLibrary
                 return new Blob([Uint8Array.from(atob(base64), c => c.charCodeAt(0))], { type: contentType });
               },
               notify: notification => asked('{{AppNotifications.Operations.Notify}}', notification, envelope => new NotificationError(envelope)),
+              fetch: (url, ...more) => its('{{Fetch}}', more.length === 0 ? { url: String(url) } : { url: String(url), more }),
               state: Object.freeze({
                 get: () => its('{{GetState}}', {}),
                 set: value => its('{{SetState}}', { json: jsonOf(value) })
