@@ -53,7 +53,7 @@
       <PackageReference Include="FluentResults" Version="4.0.0" />
       <PackageReference Include="JetBrains.Annotations" Version="2026.2.0" />
       <PackageReference Include="Microsoft.Agents.AI.Abstractions" Version="1.28.0" />
-      <PackageReference Include="Microsoft.Extensions.AI.Abstractions" Version="11.0.0" />
+      <PackageReference Include="Microsoft.Extensions.AI.Abstractions" Version="11.0.1" />
     </ItemGroup>
 
 </Project>

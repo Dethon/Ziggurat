@@ -823,7 +823,7 @@ internal sealed partial class WebChatStack
             // it: /data is a tmpfs, mounted at start over anything copied there at create. Not copied by
             // a shell entrypoint, which drops the CALLERS__<host> variables a hyphen makes no shell
             // name of. The commands run in the container read the same variable.
-            .WithResourceMapping(seededStore, SeededStorePath, AppUid, AppUid,
+            .WithResourceMapping(seededStore, FilePath.Of(SeededStorePath), AppUid, AppUid,
                 UnixFileModes.UserRead | UnixFileModes.UserWrite | UnixFileModes.GroupRead | UnixFileModes.OtherRead)
             .WithEnvironment("DATABASEPATH", SeededStorePath)
             .WithEnvironment("HOUSEHOLDCONFIG__MASTERKEY", _masterKey)
@@ -942,7 +942,7 @@ internal sealed partial class WebChatStack
             .WithNetworkAliases("agent")
             .WithCommand("--chat", "Web", "--reasoning")
             .WithExtraHost("host.docker.internal", "host-gateway")
-            .WithResourceMapping(e2EAppSettings, "/app/appsettings.json")
+            .WithResourceMapping(e2EAppSettings, FilePath.Of("/app/appsettings.json"))
             // Each server its own credential, as compose wires it: the agent holds them by host.
             .WithEnvironment("MCP__SECRETS__mcp-vault", McpTestSecret.For("mcp-vault"))
             .WithEnvironment("MCP__SECRETS__mcp-sugary", McpTestSecret.For("mcp-sugary"))
@@ -1034,7 +1034,7 @@ internal sealed partial class WebChatStack
             .WithNetworkAliases("caddy")
             .WithPortBinding(_caddyPort, 80)
             .WithPortBinding(AppsPort, 443)
-            .WithResourceMapping(caddyfileBytes, "/etc/caddy/Caddyfile")
+            .WithResourceMapping(caddyfileBytes, FilePath.Of("/etc/caddy/Caddyfile"))
             .WithWaitStrategy(Wait.ForUnixContainer()
                 .UntilHttpRequestIsSucceeded(r => r.ForPort(80).ForPath("/accounts/sign-in")))
             .Build();
