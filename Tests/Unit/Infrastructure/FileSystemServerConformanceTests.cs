@@ -22,6 +22,7 @@ using McpServerApps.Vfs;
 using McpServerSandbox.McpPrompts;
 using McpServerSugary.Tables;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using ModelContextProtocol.Server;
 using Moq;
 using Shouldly;
@@ -272,6 +273,18 @@ public class FileSystemServerConformanceTests
             .Mount.ShellReach.ShouldBe(_shellReaches[name], serverId);
         McpFileSystemDiscovery.ReadMount(FileSystemServerResource.Describe(configured), new HashSet<string>())!
             .Mount.EditMatching.ShouldBe(_editMatchings[name], serverId);
+
+        // What the server declares with its connection is what its resource publishes, and saying it
+        // again says the same: it is worked out once, so nothing in it may change under a running server.
+        var declared = provider.GetRequiredService<IOptions<McpServerOptions>>()
+            .Value.Capabilities!.Extensions![FileSystemServerResource.Extension];
+        ((JsonElement)declared).GetProperty("mounts").EnumerateArray()
+            .Select(m => m.GetProperty("name").GetString())
+            .ShouldBe(ServedBy(serverId), ignoreOrder: true, serverId);
+        ((JsonElement)declared).GetProperty("mounts").EnumerateArray()
+            .Single(m => m.GetProperty("name").GetString() == name).GetRawText()
+            .ShouldBe(FileSystemServerResource.Describe(configured), serverId);
+        FileSystemServerResource.Describe(configured).ShouldBe(FileSystemServerResource.Describe(configured), serverId);
 
         // Only a shell has a root of its own for the other mounts' links to collide with.
         var occupied = McpFileSystemDiscovery.ReadMount(FileSystemServerResource.Describe(configured), new HashSet<string>())!.Mount.OccupiedNames;

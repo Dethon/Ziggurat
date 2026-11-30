@@ -2,6 +2,7 @@ using System.Text.Json;
 using Domain.Contracts;
 using Domain.DTOs;
 using Domain.Outposts;
+using Infrastructure.Utils;
 using Microsoft.Extensions.Logging;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
@@ -22,7 +23,6 @@ internal static class McpFileSystemDiscovery
         TimeZoneInfo? localZone = null)
     {
         var perServer = await Task.WhenAll(servers
-            .Where(s => s.Client.ServerCapabilities.Resources is not null)
             .Select(async server => (
                 Mounts: await GatherMountsAsync(server, logger, localZone, ct),
                 server.IsMachine)));
@@ -79,52 +79,104 @@ internal static class McpFileSystemDiscovery
     private static async Task<IReadOnlyList<(FileSystemMount Mount, McpFileSystemBackend Backend)>> GatherMountsAsync(
         DialledServer server, ILogger logger, TimeZoneInfo? localZone, CancellationToken ct)
     {
-        var client = server.Client;
-        var resources = await client.ListResourcesAsync(cancellationToken: ct);
-        var filesystemResources = resources
-            .Where(r => r.Uri.StartsWith(ResourcePrefix, StringComparison.OrdinalIgnoreCase))
-            .ToList();
+        // Tool registration is per server, so the tool list is the union of every filesystem the
+        // server serves; each description says which of them are its own, and one from before that
+        // says nothing gets the whole list. The backends get the whole set, not just the
+        // model-facing part of it: the move-out check is advertised like any other operation, and
+        // the proxy asks it only of a mount that has it.
+        var advertised = AdvertisedOperations(server.Tools.Select(t => t.Name));
+        var descriptions = DeclaredMounts(server.Client, logger)
+                           ?? await ReadResourcesAsync(server.Client, logger, ct);
 
-        if (filesystemResources.Count == 0)
+        return
+        [
+            .. descriptions
+                .Select(d => TryReadMount(d, advertised, logger))
+                .OfType<DiscoveredMount>()
+                .Select(d => (
+                    d.Mount,
+                    new McpFileSystemBackend(server.Client, d.Mount.Name, d.Operations, logger, localZone)))
+        ];
+    }
+
+    // One mount's description and where it was found, for the log.
+    private sealed record Description(string Source, string Json);
+
+    // What the server declared with the connection itself: its mounts, for no further request. Null
+    // for a server that declared none this agent can read — one from before the extension, or one
+    // whose value is no list of mounts — which is asked for its resources as every server once was.
+    // It is the server's own word exactly as its resources are, and goes through the same reading.
+    private static IReadOnlyList<Description>? DeclaredMounts(McpClient client, ILogger logger)
+    {
+        if (client.ServerCapabilities.Extensions?.TryGetValue(FileSystemServerResource.Extension, out var declared) is not true)
+        {
+            return null;
+        }
+
+        if (declared is JsonElement { ValueKind: JsonValueKind.Object } extension
+            && extension.TryGetProperty("mounts", out var mounts)
+            && mounts.ValueKind is JsonValueKind.Array)
+        {
+            return
+            [
+                .. mounts.EnumerateArray().Select((mount, at) =>
+                    new Description($"{FileSystemServerResource.Extension} of {client.ServerInfo.Name}, mount {at}", mount.GetRawText()))
+            ];
+        }
+
+        logger.LogWarning(
+            "{Server} declares {Extension} with no list of mounts, so its filesystem resources are read instead",
+            client.ServerInfo.Name, FileSystemServerResource.Extension);
+        return null;
+    }
+
+    private static async Task<IReadOnlyList<Description>> ReadResourcesAsync(
+        McpClient client, ILogger logger, CancellationToken ct)
+    {
+        if (client.ServerCapabilities.Resources is null)
         {
             return [];
         }
 
-        // Tool registration is per server, so the tool list is the union of every filesystem the
-        // server serves; each resource says which of them are its own, and a resource from before
-        // that says nothing gets the whole list. The backends get the whole set, not just the
-        // model-facing part of it: the move-out check is advertised like any other operation, and
-        // the proxy asks it only of a mount that has it.
-        var advertised = AdvertisedOperations(server.Tools.Select(t => t.Name));
-
-        var mounts = await Task.WhenAll(filesystemResources.Select(async resource =>
-        {
-            try
+        var resources = await client.ListResourcesAsync(cancellationToken: ct);
+        var read = await Task.WhenAll(resources
+            .Where(r => r.Uri.StartsWith(ResourcePrefix, StringComparison.OrdinalIgnoreCase))
+            .Select(async resource =>
             {
-                var content = await client.ReadResourceAsync(resource.Uri, cancellationToken: ct);
-                var text = string.Join("", content.Contents
-                    .OfType<TextResourceContents>()
-                    .Select(c => c.Text));
-
-                var discovered = ReadMount(text, advertised);
-                if (discovered is null)
+                try
                 {
-                    logger.LogWarning("Invalid filesystem resource metadata at {Uri}", resource.Uri);
-                    return ((FileSystemMount Mount, McpFileSystemBackend Backend)?)null;
+                    var content = await client.ReadResourceAsync(resource.Uri, cancellationToken: ct);
+                    return new Description(
+                        resource.Uri, string.Join("", content.Contents.OfType<TextResourceContents>().Select(c => c.Text)));
                 }
+                catch (Exception ex)
+                {
+                    logger.LogWarning(ex, "Failed to read filesystem resource at {Uri}", resource.Uri);
+                    return null;
+                }
+            }));
 
-                var (mount, operations) = discovered;
-                var backend = new McpFileSystemBackend(client, mount.Name, operations, logger, localZone);
-                return (mount, backend);
-            }
-            catch (Exception ex)
+        return [.. read.OfType<Description>()];
+    }
+
+    private static DiscoveredMount? TryReadMount(
+        Description description, IReadOnlySet<string> advertised, ILogger logger)
+    {
+        try
+        {
+            if (ReadMount(description.Json, advertised) is { } mount)
             {
-                logger.LogWarning(ex, "Failed to read filesystem resource at {Uri}", resource.Uri);
-                return null;
+                return mount;
             }
-        }));
 
-        return mounts.Where(m => m is not null).Select(m => m!.Value).ToList();
+            logger.LogWarning("Invalid filesystem metadata at {Source}", description.Source);
+        }
+        catch (JsonException ex)
+        {
+            logger.LogWarning(ex, "Invalid filesystem metadata at {Source}", description.Source);
+        }
+
+        return null;
     }
 
     // A server advertises exactly the fs_* tools its backend implements (an operation it never
@@ -151,10 +203,10 @@ internal static class McpFileSystemDiscovery
             .Select(o => o.Capability!)
             .ToList();
 
-    // The mount a filesystem resource body describes and the operations it serves, or null for a
-    // body that names no mount. The operations are the ones the resource publishes among those the
-    // server advertised — a published operation with no tool behind it cannot be called — and the
-    // server's whole set where the resource publishes none, as every server did before one could
+    // The mount a description names and the operations it serves, or null for one that names no
+    // mount: the one reading of a description, whichever way it arrived. The operations are the ones
+    // it publishes among those the server advertised — a published operation with no tool behind it
+    // cannot be called — and the server's whole set where it publishes none, as every server did before one could
     // serve several filesystems (an outpost or a kit server may still be that old).
     internal static DiscoveredMount? ReadMount(string json, IReadOnlySet<string> serverOperations)
     {
