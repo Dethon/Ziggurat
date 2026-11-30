@@ -294,7 +294,9 @@ public sealed class AppActions(BuiltAppStore store, AppChecks checks, string app
                          + $"{v.PolicyViolations.Count} policy violations, {v.RefusedReads.Count} refused reads, "
                          + $"{v.FailedAsks.Count} failed asks, {v.Writes.Count(w => w.ErrorCode is null)} mocked and "
                          + $"{v.Writes.Count(w => w.ErrorCode is not null)} refused writes, "
-                         + $"{v.AskWrites.Sum(a => a.Writes.Count)} mocked by asks, assertions "
+                         + $"{v.AskWrites.Sum(a => a.Writes.Count)} mocked by asks, "
+                         + $"{v.Notifications.Count(n => n.ErrorCode is null)} mocked and "
+                         + $"{v.Notifications.Count(n => n.ErrorCode is not null)} refused notifications, assertions "
                          + $"{v.Assertions.Count(a => a.Passed)} passed and {v.Assertions.Count(a => !a.Passed)} failed"
                          + (v.Settled ? "" : " (the page never went quiet)")
                          + (v.Finished || !report.DeadlineHit ? "" : $" (cut short at the deadline: {Unrun(v, assertions)})");
@@ -350,12 +352,15 @@ public sealed class AppActions(BuiltAppStore store, AppChecks checks, string app
                                              + (a.Failure is { } said ? $" (the agent said: {said})" : "")
                                              + (a.Reply is { } reply ? $" (its reply: {reply})" : "")))
             .Concat(v.Writes.Where(w => w.ErrorCode is not null).Select(w => $"refused write: {w.ErrorCode}: {w.Message}"))
+            .Concat(v.Notifications.Where(n => n.ErrorCode is not null).Select(n => $"refused notification: {n.ErrorCode}: {n.Message}"))
             // Last, so the cap cuts what a press would have written before anything that went wrong.
             .Concat(v.Writes.Where(w => w.ErrorCode is null).Select(w => $"{(w.Mocked == true ? "mocked write" : "write")}: "
                                                                           + string.Join(' ', Written(w))))
             // An ask's in the same shape, saying which ask made it.
             .Concat(v.AskWrites.SelectMany(a => a.Writes.Select(w => $"mocked write: {string.Join(' ', Written(w))}"
                                                                       + (a.Text is { } asked ? $" (by the ask: {asked})" : " (by an ask)"))))
+            .Concat(v.Notifications.Where(n => n.ErrorCode is null).Select(n => $"mocked notification: "
+                + (n.Title is null ? n.Operation : n.Body is { Length: > 0 } body ? $"{n.Title}: {body}" : n.Title)))
             .Select(line => $"  {Clip(line)}")
             .ToList();
         return all.Count <= MaxDetailLines

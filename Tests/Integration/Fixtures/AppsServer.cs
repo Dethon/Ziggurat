@@ -433,6 +433,22 @@ public sealed class AppsServer : IAsyncDisposable
         return read["content"]?.GetValue<string>() ?? throw new InvalidOperationException(read.ToJsonString());
     }
 
+    // A file of the mount whole, as a copy streams it: the byte read, a chunk at a time, unnumbered.
+    public async Task<string> ReadWholeAsync(Account person, string path)
+    {
+        var bytes = new List<byte>();
+        while (true)
+        {
+            var chunk = await CallAsync("fs_blob_read",
+                new Dictionary<string, object?> { ["path"] = path, ["offset"] = bytes.Count, ["length"] = 256 * 1024 }, TurnOf(person));
+            bytes.AddRange(Convert.FromBase64String(chunk["contentBase64"]!.GetValue<string>()));
+            if (chunk["eof"]!.GetValue<bool>())
+            {
+                return System.Text.Encoding.UTF8.GetString([.. bytes]);
+            }
+        }
+    }
+
     // An app as the agent creates one: its manifest, then nothing else.
     public async Task<string> AppAsync(Account person, string slug, string name = "Glucose today")
     {

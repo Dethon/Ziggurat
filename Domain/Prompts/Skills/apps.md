@@ -35,7 +35,9 @@ description-budget: 110
 # from a button that did nothing on somebody's phone (measured 3,394 on 2026-11-30).
 # 3470 since notifying is bounded and may be refused for now: without the limits an agent would design an app
 # that spends somebody's day in its first minutes (measured 3,468 on 2026-11-30).
-body-budget: 3470
+# 3540 since a check mocks notifications: what its page is answered and what the report and an assertion show of
+# them, which an agent would otherwise read as a prompt that never came (measured 3,535 on 2026-11-30).
+body-budget: 3540
 served-by: mcp-apps
 claims:
 # The trigger claim: a request of this kind loads the skill. No scenario cites it yet: the eval stack
@@ -117,7 +119,7 @@ A refused ask throws `apps.AskError`, carrying `errorCode`, `message`, `retryabl
 
 ### Notifying the viewer
 
-A published app notifies **whoever is using it**, never anybody else, on the devices where they turned it on; their browser's permission is the only consent. Not on the preview, and a check refuses it.
+A published app notifies **whoever is using it**, never anybody else, on the devices where they turned it on; their browser's permission is the only consent. Not on the preview; a check mocks it.
 
 - `apps.notifications.status()` → `on`, `off`, `blocked` (they refused; only the browser's settings undo it), `install` (an iPhone or iPad: add the app to the home screen first) or `unavailable`.
 - `apps.notifications.enable()` and `apps.notifications.disable()` act on this device and answer the same words. Call `enable` only from a tap on a button, never on load, or the browser shows no prompt; word the button by `status()`.
@@ -134,7 +136,7 @@ Keep the project in the sandbox home (`~/apps/<slug>`) and install and build the
 `domain__filesystem__exec` `./check` in `/apps/<slug>` (`--viewport 390x844`, up to four; `--path /route`; `--only <file>.js`, repeatable, to run some of `checks/`) opens the preview, the working tree, in a browser as the person whose turn this is. Its output lists what went wrong; `/apps/<slug>/.checks/latest/` holds the rest:
 
 - `<W>x<H>.png` with `domain__filesystem__file_read`: what the page looks like, `<W>x<H>-after.png` where the assertions left it; `icon-512.png`, `icon-64.png` the installed icon.
-- `report.json`, per viewport: `console`, `failedRequests`, `policyViolations` (a fetch to an origin missing from connect shows here), `refusedReads` (reads refused this person, which the page shows as sentences), `failedAsks` (asks refused or failed), `writes`, `askWrites`, `accessibility` (the page's text and structure) and `assertions`.
+- `report.json`, per viewport: `console`, `failedRequests`, `policyViolations` (a fetch to an origin missing from connect shows here), `refusedReads` (reads refused this person, which the page shows as sentences), `failedAsks` (asks refused or failed), `writes`, `askWrites`, `notifications`, `accessibility` (the page's text and structure) and `assertions`.
 - A write's entry: `operation`, `path` (a move's source), `destination`, a run's `args` and `exitCode`, then `mocked` or a refusal's `errorCode` and `message`; the output prints a `mocked write:` or `refused write:` line each. An ask's in `askWrites`: `status`, `text` and its `writes`.
 - A failed ask's entry: `status`, `text`, `errorCode`, `message`, `hint`, and on the preview `reply` (a reply that was no JSON) or `failure` (the assistant's own words, such as a provider refusing the schema or model).
 
@@ -146,7 +148,7 @@ if (meals.length === 0) throw new Error('no meals listed');
 return `${meals.length} meals`;
 ```
 
-A check's writes are judged and answered as real (a missing action exits 127) but made nowhere, `mocked: true`, so later reads and writes see the household unchanged (no file it created): an assertion's `await apps.writes()` is this viewport's `{ writes, askWrites }` so far.
+A check's writes are judged and answered as real (a missing action exits 127) but made nowhere, `mocked: true`, so later reads and writes see the household unchanged (no file it created): an assertion's `await apps.writes()` is this viewport's `{ writes, askWrites, notifications }` so far. Its notifications reach nobody: each viewport starts with them off, `enable` turns them on with no prompt, and each `notifications` entry is an `operation` (`enable`, `disable`, `notify`), a notify's fields, then `mocked` or an `errorCode`.
 
 Exit 1: an assertion failed or the check did not finish; past the household's limit it waits. Run it bare: piped, the sandbox's timeout applies.
 

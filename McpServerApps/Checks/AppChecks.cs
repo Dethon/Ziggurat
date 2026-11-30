@@ -327,8 +327,7 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
         page.Response += (_, response) =>
         {
             // A POST alone: a navigation there is answered with the app's own index, which is no write.
-            if (response.Request.Method == HttpMethods.Post && IsOn(response.Url, preview, $"{AppCalls.OriginPath}/")
-                && WriteOperation(response.Url) is not null)
+            if (response.Request.Method == HttpMethods.Post && IsRecorded(response.Url, preview))
             {
                 seen.Answers.Enqueue(WrittenAsync(response, seen));
             }
@@ -354,7 +353,7 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
         cdp.Event("Network.requestWillBeSent").OnEvent += (_, sent) =>
         {
             if (sent?.GetProperty("request") is { } request && request.GetProperty("method").GetString() == HttpMethods.Post
-                && request.GetProperty("url").GetString() is { } at && IsOn(at, preview, $"{AppCalls.OriginPath}/") && WriteOperation(at) is not null)
+                && request.GetProperty("url").GetString() is { } at && IsRecorded(at, preview))
             {
                 seen.Sent(sent.Value.GetProperty("requestId").GetString()!);
             }
@@ -499,6 +498,12 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
     private static bool IsOn(string url, string preview, string path) =>
         string.Equals(OriginOf(url), preview, StringComparison.OrdinalIgnoreCase)
         && new Uri(url).AbsolutePath.StartsWith(path, StringComparison.Ordinal);
+
+    // What this server keeps on the check's own record as it answers it (CheckWrites): a write, or a word about
+    // notifications.
+    private static bool IsRecorded(string url, string preview) =>
+        IsOn(url, preview, $"{AppNotifications.OriginPath}/")
+        || (IsOn(url, preview, $"{AppCalls.OriginPath}/") && WriteOperation(url) is not null);
 
     // The write a /_vfs/<operation> on the preview is, or null for a read.
     private static string? WriteOperation(string url) =>
@@ -865,6 +870,7 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
                 ],
                 Writes = listed.Writes,
                 AskWrites = listed.AskWrites,
+                Notifications = listed.Notifications,
                 Accessibility = Accessibility,
                 Assertions = [.. Assertions]
             };
@@ -953,6 +959,10 @@ public sealed record ViewportReport
     // The asks whose turns wrote, each with the writes its turn made nowhere (a check's ask is mocked too), in
     // the order answered; an ask that wrote nothing is not here.
     public required IReadOnlyList<CheckAskWrites> AskWrites { get; init; }
+
+    // What the page did about notifications, in the order answered: turned on or off and sent nowhere, or
+    // refused with the tools' envelope, the page's to handle, so none is a failure.
+    public required IReadOnlyList<AppNotificationEntry> Notifications { get; init; }
     public string? Accessibility { get; init; }
     public required IReadOnlyList<AssertionOutcome> Assertions { get; init; }
 }

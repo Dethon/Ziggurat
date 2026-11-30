@@ -7,6 +7,9 @@ using Domain.Tools.FileSystem;
 
 namespace McpServerApps.Checks;
 
+// What a check's page did that outlasts it: what it did about notifications, as this server mocked or refused it
+// (NotificationRequests), in the same record on the same terms as what it wrote.
+//
 // What a check's page wrote, as this server forwarded it and answered it (AppPages.CallAsync), and what each of its
 // asks' turns wrote nowhere (AgentAsks) — never what the page was answered or says it holds: a write made around the
 // library, or by a worker no page event sees, is here; one an app's own service worker made up, never forwarded, is
@@ -29,10 +32,16 @@ public sealed class CheckWrites
 
         private readonly ConcurrentQueue<AppWriteEntry> _writes = new();
         private readonly ConcurrentQueue<CheckAskWrites> _askWrites = new();
+        private readonly ConcurrentQueue<AppNotificationEntry> _notifications = new();
         private readonly ConcurrentDictionary<Arrival, Task> _answering = new();
 
-        // What the viewport wrote so far, as a check lists it: the report's `writes` and `askWrites`.
-        public ListedWrites Listed(int max) => new([.. _writes.Take(max)], [.. _askWrites.Take(max)]);
+        // Whether the page has its mocked notifications on: each viewport starts with them off.
+        public volatile bool NotificationsOn;
+
+        // What the viewport wrote so far, as a check lists it: the report's `writes`, `askWrites` and
+        // `notifications`.
+        public ListedWrites Listed(int max) =>
+            new([.. _writes.Take(max)], [.. _askWrites.Take(max)], [.. _notifications.Take(max)]);
 
         // The writes this viewport is answering now (never its asks, which may take a turn's length), once each is kept
         // or given up on; one arriving after it is asked is not waited for.
@@ -41,6 +50,8 @@ public sealed class CheckWrites
         internal void Wrote(AppWriteEntry write) => _writes.Enqueue(write);
 
         internal void AskWrote(CheckAskWrites asked) => _askWrites.Enqueue(asked);
+
+        internal void Notified(AppNotificationEntry notification) => _notifications.Enqueue(notification);
 
         internal void Answering(Arrival write, Task answered) => _answering[write] = answered;
 
@@ -56,7 +67,19 @@ public sealed class CheckWrites
         }
     }
 
-    // A write arriving: what it is answered is kept under the viewport it arrived in, and the viewport waits on it
+    // Whether the viewport open now has its mocked notifications on.
+    public bool NotificationsOn
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _current.NotificationsOn;
+            }
+        }
+    }
+
+    // A write, or a word about notifications, arriving: what it is answered is kept under the viewport it arrived in, and the viewport waits on it
     // until it is answered.
     public Arrival ArriveWrite() => Arrive(write: true);
 
@@ -123,6 +146,20 @@ public sealed class CheckWrites
                 _into.Wrote(write);
             }
 
+            Recorded();
+        }
+
+        // Whether the viewport it arrived in has its mocked notifications on.
+        public bool NotificationsOn
+        {
+            get => _into.NotificationsOn;
+            set => _into.NotificationsOn = value;
+        }
+
+        // Kept before the page is answered, as a write is.
+        public void Notified(AppNotificationEntry notification)
+        {
+            _into.Notified(notification);
             Recorded();
         }
 
@@ -210,6 +247,8 @@ public sealed class CheckWrites
     }
 }
 
-// What one viewport wrote, as the report lists it under `writes` and `askWrites` and an assertion's `apps.writes()`
-// answers it.
-public sealed record ListedWrites(IReadOnlyList<AppWriteEntry> Writes, IReadOnlyList<CheckAskWrites> AskWrites);
+// What one viewport wrote and did about notifications, as the report lists it under `writes`, `askWrites` and
+// `notifications` and an assertion's `apps.writes()` answers it.
+public sealed record ListedWrites(
+    IReadOnlyList<AppWriteEntry> Writes, IReadOnlyList<CheckAskWrites> AskWrites,
+    IReadOnlyList<AppNotificationEntry> Notifications);

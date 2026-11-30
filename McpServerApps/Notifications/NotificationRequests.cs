@@ -2,6 +2,8 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Domain.Apps;
 using Domain.Tools;
+using Domain.Tools.FileSystem;
+using McpServerApps.Checks;
 using McpServerApps.Egress;
 using McpServerApps.Serving;
 using McpServerApps.Settings;
@@ -12,6 +14,10 @@ namespace McpServerApps.Notifications;
 
 // A page's word about its viewer's notifications, once AppPages has settled who they are and that they may
 // open the app. They are the published app's: on the preview nothing is turned on or sent.
+//
+// A check's page (its session's own proof says so, and nothing it sends) is answered as a published one
+// would be, and everything stops there: nobody's device, day or push service is looked at, and what it did
+// is kept on the check's record before it is answered (CheckWrites).
 public sealed class NotificationRequests(
     NotificationDevices devices, AppNotifier notifier, PublicDialler dialler, AppsSettings settings, TimeProvider clock)
 {
@@ -26,16 +32,30 @@ public sealed class NotificationRequests(
 
     private sealed record Subscription(string Endpoint, string P256dh, string Auth);
 
+    private const string StatusTakes = "status takes { endpoint } or {}.";
+    private const string PrepareTakes = "prepare takes {}.";
+    private const string EnableTakes = "enable takes { endpoint, p256dh, auth }, as a browser's push service makes them.";
+    private const string DisableTakes = "disable takes { endpoint }.";
+    private const string NotifyTakes = "a notification is { title, body, path, tag }, its title required.";
+
+    private static readonly ToolErrorResult None = ToolError.Result(ToolError.Codes.UnsupportedOperation,
+        "This deployment sends no notifications.", "Show the app without them.");
+
     // Longer than any push service's endpoint.
     private const int MaxEndpoint = 2048;
 
     internal async Task<OriginAnswer> AnswerAsync(
         string operation, HttpRequest request, BuiltApp app, AppSession session, CancellationToken ct)
     {
+        if (session is { Proof: ViewerProof.CheckCall, Writes: { } record })
+        {
+            return await MockedAsync(operation, request, record, ct);
+        }
+
         if (session.Proof is not ViewerProof.Assertion { SessionId: var sessionId })
         {
             return Refused(ToolError.PermissionDenied(
-                "A check turns no notifications on and sends none.", "Open the published app to use them."));
+                "Only a signed-in viewer has notifications.", "Open the published app to use them."));
         }
 
         if (session.Origin.Preview && operation != AppNotifications.Operations.Status)
@@ -46,8 +66,7 @@ public sealed class NotificationRequests(
 
         if (!settings.WebPush.IsConfigured && operation != AppNotifications.Operations.Status)
         {
-            return Refused(ToolError.Result(ToolError.Codes.UnsupportedOperation,
-                "This deployment sends no notifications.", "Show the app without them."));
+            return Refused(None);
         }
 
         if (operation == AppNotifications.Operations.Notify && !_sent.Admitted(request.Cookies[AppSessions.CookieName] ?? ""))
@@ -59,20 +78,92 @@ public sealed class NotificationRequests(
         {
             AppNotifications.Operations.Status => await ReadAsync<MaybeDevice>(request, ct) is { } asked
                 ? await StatusAsync(app, session, asked.Endpoint, ct)
-                : Malformed("status takes { endpoint } or {}."),
+                : Malformed(StatusTakes),
             AppNotifications.Operations.Prepare => await ReadAsync<Nothing>(request, ct) is not null
                 ? Ok(new JsonObject { ["publicKey"] = settings.WebPush.PublicKey })
-                : Malformed("prepare takes {}."),
+                : Malformed(PrepareTakes),
             AppNotifications.Operations.Enable => await ReadAsync<Subscription>(request, ct) is { } made
                 ? await EnableAsync(app, session, sessionId, made, ct)
-                : Malformed("enable takes { endpoint, p256dh, auth }."),
+                : Malformed(EnableTakes),
             AppNotifications.Operations.Disable => await ReadAsync<Device>(request, ct) is { } device
                 ? await DisableAsync(app, session, device.Endpoint, ct)
-                : Malformed("disable takes { endpoint }."),
+                : Malformed(DisableTakes),
             _ => await ReadAsync<AppNotification>(request, ct) is { } notification
                 ? await NotifyAsync(app, session, notification, ct)
-                : Malformed("a notification is { title, body, path, tag }, its title required.")
+                : Malformed(NotifyTakes)
         };
+    }
+
+    private async Task<OriginAnswer> MockedAsync(string operation, HttpRequest request, CheckWrites record, CancellationToken ct)
+    {
+        if (operation == AppNotifications.Operations.Status)
+        {
+            var available = settings.WebPush.IsConfigured;
+            return await ReadAsync<MaybeDevice>(request, ct) is null
+                ? Malformed(StatusTakes)
+                : Ok(new JsonObject
+                {
+                    ["available"] = available, ["on"] = available && record.NotificationsOn, [WriteMock.MockedField] = true
+                });
+        }
+
+        using var arrival = record.ArriveWrite();
+        var (answer, said) = await MockAsync(operation, request, arrival, ct);
+        var refused = answer.Status >= 400 ? ToolErrorResult.FromEnvelope(JsonNode.Parse(answer.Body)) : null;
+        arrival.Notified(new AppNotificationEntry
+        {
+            // Turning them on is asked for by `prepare`, which a check's page goes no further than.
+            Operation = operation == AppNotifications.Operations.Prepare ? AppNotifications.Operations.Enable : operation,
+            Title = said?.Title,
+            Body = said?.Body,
+            Path = said?.Path,
+            Tag = said?.Tag,
+            Mocked = refused is null ? true : null,
+            ErrorCode = refused?.ErrorCode,
+            Message = refused?.Message
+        });
+        return answer;
+    }
+
+    private async Task<(OriginAnswer Answer, AppNotification? Said)> MockAsync(
+        string operation, HttpRequest request, CheckWrites.Arrival arrival, CancellationToken ct)
+    {
+        if (!settings.WebPush.IsConfigured)
+        {
+            return (Refused(None), null);
+        }
+
+        static OriginAnswer mocked(string field, JsonNode value) => Ok(new JsonObject { [field] = value, [WriteMock.MockedField] = true });
+        switch (operation)
+        {
+            case AppNotifications.Operations.Prepare when await ReadAsync<Nothing>(request, ct) is null:
+                return (Malformed(PrepareTakes), null);
+            case AppNotifications.Operations.Enable when await ReadAsync<Subscription>(request, ct) is not { } made || HostOf(made) is null:
+                return (Malformed(EnableTakes), null);
+            case AppNotifications.Operations.Prepare or AppNotifications.Operations.Enable:
+                arrival.NotificationsOn = true;
+                return (mocked("on", true), null);
+            case AppNotifications.Operations.Disable when await ReadAsync<MaybeDevice>(request, ct) is null:
+                return (Malformed(DisableTakes), null);
+            case AppNotifications.Operations.Disable:
+                arrival.NotificationsOn = false;
+                return (mocked("on", false), null);
+        }
+
+        // Counted under its viewport, so a page behaves as it would at any one size.
+        if (!_sent.Admitted($"{request.Cookies[AppSessions.CookieName]} viewport {arrival.Viewport}"))
+        {
+            return (OriginAnswer.Envelope(StatusCodes.Status429TooManyRequests, AppNotifications.TooOften(_sent.Limit)), null);
+        }
+
+        if (await ReadAsync<AppNotification>(request, ct) is not { } notification)
+        {
+            return (Malformed(NotifyTakes), null);
+        }
+
+        return notification.Problems().ToList() is { Count: > 0 } problems ? (Malformed(string.Join(" ", problems)), notification)
+            : arrival.NotificationsOn ? (mocked("devices", 1), notification)
+            : (Refused(AppNotifications.NoDevice), notification);
     }
 
     private async Task<OriginAnswer> StatusAsync(BuiltApp app, AppSession session, string? endpoint, CancellationToken ct)
@@ -86,7 +177,7 @@ public sealed class NotificationRequests(
     private async Task<OriginAnswer> EnableAsync(
         BuiltApp app, AppSession session, string sessionId, Subscription made, CancellationToken ct)
     {
-        if (EndpointHost(made.Endpoint) is not { } host || !IsPoint(made.P256dh) || Bytes(made.Auth)?.Length != 16)
+        if (HostOf(made) is not { } host)
         {
             return Malformed("That is no subscription a browser's push service makes.");
         }
@@ -151,6 +242,10 @@ public sealed class NotificationRequests(
             return null;
         }
     }
+
+    // Where its push service is, or null for what no browser makes.
+    private static string? HostOf(Subscription made) =>
+        IsPoint(made.P256dh) && Bytes(made.Auth)?.Length == 16 ? EndpointHost(made.Endpoint) : null;
 
     private static string? EndpointHost(string endpoint) =>
         endpoint.Length <= MaxEndpoint && Uri.TryCreate(endpoint, UriKind.Absolute, out var address)

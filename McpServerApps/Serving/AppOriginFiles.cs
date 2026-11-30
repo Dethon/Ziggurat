@@ -468,17 +468,27 @@ public static partial class AppOriginFiles
             return used.length === key.length && used.every((byte, i) => byte === key[i]);
           };
 
+          // Each asks the server before anything of the browser's. A check is answered there (mocked), and goes
+          // no further, so it never depends on its browser's prompt or a push service it cannot reach.
           const status = async () => {
+            const { available, on, mocked } = await about('{{AppNotifications.Operations.Status}}');
+            if (!available || mocked) {
+              return !available ? 'unavailable' : on ? 'on' : 'off';
+            }
             const stands = inTheWay();
-            const made = stands ? null : await (await pushes()).getSubscription();
-            const { available, on } = await about('{{AppNotifications.Operations.Status}}', made ? { endpoint: made.endpoint } : {});
-            return !available ? 'unavailable' : stands ?? (on && Notification.permission === 'granted' ? 'on' : 'off');
+            if (stands) {
+              return stands;
+            }
+            const made = Notification.permission === 'granted' ? await (await pushes()).getSubscription() : null;
+            return made && (await about('{{AppNotifications.Operations.Status}}', { endpoint: made.endpoint })).on ? 'on' : 'off';
           };
 
-          // The server first, so what it refuses prompts nobody; then the browser's own prompt, which shows
-          // only for a tap.
+          // What the server refuses prompts nobody. The browser's own prompt shows only for a tap.
           const enable = async () => {
-            const { publicKey } = await about('{{AppNotifications.Operations.Prepare}}');
+            const { publicKey, mocked } = await about('{{AppNotifications.Operations.Prepare}}');
+            if (mocked) {
+              return 'on';
+            }
             const stands = inTheWay();
             if (stands) {
               return stands;
@@ -501,6 +511,10 @@ public static partial class AppOriginFiles
           };
 
           const disable = async () => {
+            if ((await about('{{AppNotifications.Operations.Status}}')).mocked) {
+              await about('{{AppNotifications.Operations.Disable}}');
+              return 'off';
+            }
             const made = inTheWay() === null ? await (await pushes()).getSubscription() : null;
             if (made) {
               await about('{{AppNotifications.Operations.Disable}}', { endpoint: made.endpoint });

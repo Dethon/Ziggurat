@@ -93,7 +93,7 @@ public class AppsNotificationsInABrowserTests
 
         await page.EvaluateAsync("steps.length = 0");
         await ClickAsync(page, "disable", "\"off\"");
-        (await app.StepsAsync()).ShouldBe(["disable", "unsubscribe"]);
+        (await app.StepsAsync()).ShouldBe(["status", "disable", "unsubscribe"]);
         await ClickAsync(page, "status", "\"off\"");
         app.Violations.ShouldBeEmpty();
     }

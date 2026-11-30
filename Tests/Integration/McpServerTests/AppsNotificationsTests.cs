@@ -323,7 +323,8 @@ public class AppsNotificationsTests : AppsNotificationsDriver
         await ShouldHaveNothingOnAsync(server, id);
     }
 
-    // Whatever a check's page asks for, it is refused before anything is judged, kept or sent.
+    // Whatever a check's page asks for, it is answered with nothing looked up, kept or sent (what it is
+    // answered: AppsNotificationsCheckTests).
     [Fact]
     public async Task ACheck_TurnsNothingOn_AndSendsNothing()
     {
@@ -334,8 +335,7 @@ public class AppsNotificationsTests : AppsNotificationsDriver
 
         foreach (var (operation, body) in Changing())
         {
-            await ShouldBeAsync(await server.NotifyAsync(preview, operation, body, check),
-                HttpStatusCode.UnprocessableEntity, "permission_denied");
+            await server.NotifyAsync(preview, operation, body, check);
         }
 
         Network.Asked("push.example.org").ShouldBe(0);

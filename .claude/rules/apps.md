@@ -282,8 +282,8 @@ Spec `.scratch/app-notifications/spec.md`; wire `Domain/Apps/AppNotifications`; 
 
 - **The recipient is the viewer who asked, always**: no operation names one or lists devices. The browser's own
   permission is the only consent (user's decision, 2026-11-30): `AppReach` has no field for it, and scripts
-  published later need no new one. The published origin's alone; on the preview `unsupported_operation`, from a
-  check's session `permission_denied`, both before anything is judged or kept.
+  published later need no new one. The published origin's alone; on the preview `unsupported_operation`,
+  before anything is judged or kept. A check's page is answered as a published one's, mocked ("Checks").
 - **`POST /_notifications/<operation>`** (`status`, `prepare`, `enable`, `disable`, `notify`;
   `NotificationRequests`), strict bodies, settled exactly as a read. `enable()` asks `prepare` before the prompt or
   the push API, so what the server refuses prompts nobody; nothing is asked on load.
@@ -425,7 +425,7 @@ library is `AppOriginFiles.Library`, whose refusal is `apps.ReadError` carrying 
   <path> [words] [(exit <n>)]` (the exit only where it is not 0) and `refused write: <code>: <message>`; neither
   changes the exit code.
 - **An assertion's `await apps.writes()` reads that record**, never a copy the page keeps: its viewport's `{ writes,
-  askWrites }` as the report lists them (`ViewportWrites.Listed`, the one projection). Its `apps` is the page's own
+  askWrites, notifications }` as the report lists them (`ViewportWrites.Listed`, the one projection). Its `apps` is the page's own
   with `writes` laid over it (`AppChecks.WritesMember`), run through the browser's protocol and held by a handle, so
   the page has no name to replace, define first or shadow. **It answers once every write the page sent before
   asking is answered** — `Network.requestWillBeSent` on the session the assertion runs on, so seen before the ask
@@ -440,6 +440,14 @@ library is `AppOriginFiles.Library`, whose refusal is `apps.ReadError` carrying 
   `failed ask: <code>: <message>` with what the agent said or the reply beside it; an envelope naming no
   code is `internal_error`, as the taxonomy reads one (`AppChecks.ReadFailedAsk`); an answer that is no
   envelope (the origin's 404, fields that are not strings) stays a failed request. Neither changes the exit code.
+- **A check's notifications reach nobody** (`NotificationRequests.MockedAsync`, chosen by the session's verified
+  `ViewerProof.CheckCall` alone): judged as real ones are (shape, the page's limit under its viewport, whether they
+  are on), answered `mocked: true`, and nothing looked up, kept, counted toward anyone's day or sent; an endpoint
+  is judged by its shape, never resolved. `NotificationsOn` is the viewport's own. Each word but `status` is kept
+  on `CheckWrites` before it is answered (`AppNotificationEntry`), on a write's terms: the report's and
+  `apps.writes()`'s `notifications`, waited on as writes are, a `mocked notification:` or `refused notification:`
+  line, no change to the exit code. **The library asks the server first** (`status` with no endpoint, `prepare`)
+  and goes no further on `mocked`, so a check touches neither the prompt nor the push API.
 - **An ask's writes are listed under it**: an ask of the check's session whose turn wrote nowhere is an `askWrites`
   entry (`CheckAskWrites`, kept by `AgentAsks` on the session's `CheckWrites` as the agent said them), apart from
   `writes`; counted as `<n> mocked by asks`,
