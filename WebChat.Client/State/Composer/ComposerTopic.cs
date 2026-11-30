@@ -73,7 +73,7 @@ public sealed class ComposerTopic(
             return topicId;
         }
 
-        var topic = topicsStore.State.Topics.FirstOrDefault(t => t.TopicId == topicId);
+        var topic = topicsStore.State.Find(topicId);
         if (topic is null)
         {
             return null;

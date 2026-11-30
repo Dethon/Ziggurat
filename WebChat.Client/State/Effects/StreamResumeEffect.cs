@@ -40,7 +40,7 @@ public sealed class StreamResumeEffect : IDisposable
                 return;
             }
 
-            var topic = topicsStore.State.Topics.FirstOrDefault(t => t.TopicId == action.TopicId);
+            var topic = topicsStore.State.Find(action.TopicId);
             if (topic is null)
             {
                 _pendingTopicIds.Add(action.TopicId);

@@ -114,22 +114,44 @@
                             </div>
                             <div class="topic-preview">@topic.LastMessageSnippet</div>
                         </div>
-                        @if (_deleteConfirmTopicId == topic.TopicId)
+                        @if (topic.MayRenameOrDelete(_signedInUserId))
                         {
-                            <div class="delete-confirm">
-                                <button class="confirm-delete-btn" @onclick="() => ConfirmDelete(topic)" @onclick:stopPropagation="true" aria-label="Confirm delete">
-                                    <Icon Glyph="Icons.Check" Size="16" />
+                            @* Opened in the row rather than over it: the list scrolls, and a menu over
+                               its last rows would be cut off. Cancel takes the place of the button just
+                               pressed, so pressing twice changes nothing. *@
+                            @if (_actionsTopicId == topic.TopicId)
+                            {
+                                <div class="topic-actions" @onclick:stopPropagation="true">
+                                    @if (topic.ArchivedByHand)
+                                    {
+                                        <button class="topic-action-btn" @onclick="() => Archive(topic, false)"
+                                                aria-label="Move back to conversations" title="Move back to conversations">
+                                            <Icon Glyph="Icons.Unarchive" Size="16" />
+                                        </button>
+                                    }
+                                    else if (!_showingArchived || !string.IsNullOrWhiteSpace(_search))
+                                    {
+                                        <button class="topic-action-btn" @onclick="() => Archive(topic, true)"
+                                                aria-label="Archive conversation" title="Archive conversation">
+                                            <Icon Glyph="Icons.Archive" Size="16" />
+                                        </button>
+                                    }
+                                    <button class="topic-action-btn confirm-delete-btn" @onclick="() => Delete(topic)"
+                                            aria-label="Delete conversation" title="Delete conversation">
+                                        <Icon Glyph="Icons.Trash" Size="16" />
+                                    </button>
+                                    <button class="topic-action-btn" @onclick="CloseActions" aria-label="Cancel" title="Cancel">
+                                        <Icon Glyph="Icons.Close" Size="16" />
+                                    </button>
+                                </div>
+                            }
+                            else
+                            {
+                                <button class="topic-actions-btn" @onclick="() => OpenActions(topic.TopicId)" @onclick:stopPropagation="true"
+                                        aria-label="Archive or delete conversation" title="Archive or delete">
+                                    <Icon Glyph="Icons.Close" Size="14" />
                                 </button>
-                                <button class="cancel-delete-btn" @onclick="CancelDelete" @onclick:stopPropagation="true" aria-label="Cancel delete">
-                                    <Icon Glyph="Icons.Close" Size="16" />
-                                </button>
-                            </div>
-                        }
-                        else if (topic.MayRenameOrDelete(_signedInUserId))
-                        {
-                            <button class="delete-btn" @onclick="() => ShowDeleteConfirm(topic.TopicId)" @onclick:stopPropagation="true" aria-label="Delete conversation">
-                                <Icon Glyph="Icons.Close" Size="14" />
-                            </button>
+                            }
                         }
                     </div>
                 }
@@ -159,7 +181,7 @@
     private TopicFilter _filter = TopicFilter.Everyone;
     private IReadOnlyList<HouseholdMemberName> _people = [];
 
-    private string? _deleteConfirmTopicId;
+    private string? _actionsTopicId;
     private bool _showingArchived;
     private string _search = "";
     private string? _emptyLabel;
@@ -271,12 +293,19 @@
         _search = e.Value?.ToString() ?? "";
         Dispatcher.Dispatch(new SearchTopics(_search));
     }
-    private void ShowDeleteConfirm(string topicId) => _deleteConfirmTopicId = topicId;
-    private void CancelDelete() => _deleteConfirmTopicId = null;
 
-    private void ConfirmDelete(StoredTopic topic)
+    private void OpenActions(string topicId) => _actionsTopicId = topicId;
+    private void CloseActions() => _actionsTopicId = null;
+
+    private void Archive(StoredTopic topic, bool archived)
     {
-        _deleteConfirmTopicId = null;
+        CloseActions();
+        Dispatcher.Dispatch(new ArchiveTopic(topic.TopicId, archived));
+    }
+
+    private void Delete(StoredTopic topic)
+    {
+        CloseActions();
         Dispatcher.Dispatch(new RemoveTopic(topic.TopicId, topic.AgentId, topic.ChatId, topic.ThreadId));
     }
 

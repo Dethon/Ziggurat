@@ -18,8 +18,8 @@ public sealed record TopicsState
     public StoredTopic? SelectedTopic { get; init; }
     public IReadOnlyList<AgentCatalogEntry> Agents { get; init; } = [];
     public string? SelectedAgentId { get; init; }
-    // Which range of the index the list is being read from. Not a property of any topic — see
-    // ADR 0024 and `Archived` in CONTEXT.md.
+    // Which list is being read, the ordinary one or the archive. Where a topic is archived by its age
+    // only the server knows — see ADR 0024 and `Archived` in CONTEXT.md.
     public bool ShowingArchived { get; init; }
 
     // What the list is currently a search for, or empty for the ordinary list. Held here rather
@@ -41,6 +41,34 @@ public sealed record TopicsState
     // it made — so a row the filter leaves out never sits in the list or counts on its badge. Until the
     // person is known, the server's own answer is the only rule.
     public bool Lists(StoredTopic topic) => Viewer is null || Viewer.Lists(topic.ToMetadata(), Filter);
+
+    // A topic this page knows: its row, or the open one, whose row may be in another list than the one
+    // being read — archived, filtered out, or left behind by a search. An open conversation is worked in
+    // whichever list is beside it, so whatever acts on a topic by its id asks here and never Topics.
+    public StoredTopic? Find(string? topicId) =>
+        Topics.FirstOrDefault(t => t.TopicId == topicId)
+        ?? (SelectedTopic?.TopicId == topicId ? SelectedTopic : null);
+
+    private bool IsSearch => !string.IsNullOrWhiteSpace(SearchQuery);
+
+    // Whether the list being read cannot hold this topic, whatever a page asked for earlier says: the
+    // person's filter leaves it out, or somebody archived it out of the ordinary list.
+    public bool Excludes(StoredTopic topic) =>
+        !Lists(topic) || topic.ArchivedByHand && !ShowingArchived && !IsSearch;
+
+    // Whether news of a topic has a row in the list being read. A search is of every list, but its rows
+    // are what it found, so news only changes one it holds. The archive takes a topic archived by hand;
+    // one it was listed for its age stays until it is written to or, if a hand archived it, taken back.
+    public bool Shows(StoredTopic topic)
+    {
+        var held = Topics.FirstOrDefault(t => t.TopicId == topic.TopicId);
+        return !Excludes(topic) && (IsSearch, ShowingArchived) switch
+        {
+            (true, _) => held is not null,
+            (_, true) => topic.ArchivedByHand || held is { ArchivedByHand: false } && held.LastWriteAt == topic.LastWriteAt,
+            _ => true
+        };
+    }
 
     // The agent this page was on when the household removed it, named until the person picks another
     // or opens a conversation: its conversations went with it, and what they write now goes elsewhere.

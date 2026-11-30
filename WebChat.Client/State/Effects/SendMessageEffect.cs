@@ -181,7 +181,8 @@ public sealed class SendMessageEffect : IDisposable
         }
         else
         {
-            topic = state.Topics.First(t => t.TopicId == action.TopicId);
+            topic = state.Find(action.TopicId)
+                    ?? throw new InvalidOperationException($"No topic {action.TopicId} to send in.");
             RenameFromOpeningText(topic, action.Message, attached);
 
             if (_sessionService.CurrentTopic?.TopicId != topic.TopicId)
@@ -253,7 +254,7 @@ public sealed class SendMessageEffect : IDisposable
     // The message is shown already: nothing is drawn for it, and the reply streams in under it.
     private async Task HandleSendRerunAsync(SendRerun action)
     {
-        if (_topicsStore.State.Topics.FirstOrDefault(t => t.TopicId == action.TopicId) is not { } topic)
+        if (_topicsStore.State.Find(action.TopicId) is not { } topic)
         {
             return;
         }
@@ -271,7 +272,7 @@ public sealed class SendMessageEffect : IDisposable
     // Continue's ask is hidden, so nothing is drawn for it: the reply streams on under the one it carries on.
     private async Task HandleContinueAsync(string topicId)
     {
-        if (_topicsStore.State.Topics.FirstOrDefault(t => t.TopicId == topicId) is not { } topic)
+        if (_topicsStore.State.Find(topicId) is not { } topic)
         {
             return;
         }

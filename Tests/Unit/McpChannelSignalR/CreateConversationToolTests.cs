@@ -207,6 +207,24 @@ public class CreateConversationToolTests
             It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    // A schedule's or a download's turn in a topic somebody archived brings it back as a person's does.
+    [Fact]
+    public async Task McpRun_ATurnInATopicArchivedByHand_BringsItBackBeforeItsStreamIsTold()
+    {
+        await ShowAsync("11:22", "a plate of paella");
+        _topics.Archive();
+        _hubSender.Invocations.Clear();
+
+        await ShowAsync("11:22", "about 300 g");
+
+        _topics.Saved.ShouldHaveSingleItem().ArchivedByHand.ShouldBeFalse();
+        _hubSender.Invocations
+            .Where(i => (string)i.Arguments[0] == "space:home:default:user:fran")
+            .Select(i => i.Arguments[1])
+            .Where(method => method is "OnTopicChanged" or "OnStreamStarted")
+            .ShouldBe(["OnTopicChanged", "OnStreamStarted"]);
+    }
+
     // A restart forgets the sessions and keeps the topics. The topic already holds the conversation,
     // so nothing is minted twice: the turn is delivered by persistence, as any turn with no live
     // session is (ADR 0035).
@@ -300,7 +318,7 @@ public class CreateConversationToolTests
             initialPrompt: prompt, address: null, existingConversationId: conversationId,
             principal: new Principal("sugary", "fran", new Account("home", "fran")));
 
-    // The two calls the factory makes of the thread store, kept in memory.
+    // What the factory and a turn's start ask of the thread store, kept in memory.
     private sealed class TopicTable
     {
         private readonly List<TopicMetadata> _saved = [];
@@ -315,8 +333,17 @@ public class CreateConversationToolTests
                     It.IsAny<string>(), It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((string agentId, long chatId, long threadId, CancellationToken _) =>
                     _saved.FirstOrDefault(t => t.AgentId == agentId && t.ChatId == chatId && t.ThreadId == threadId));
+            store.Setup(s => s.SetTopicArchivedAsync(
+                    "home", It.IsAny<string>(), It.IsAny<long>(), It.IsAny<string>(), It.IsAny<bool>()))
+                .ReturnsAsync((string _, string _, long _, string topicId, bool archived) =>
+                {
+                    var at = _saved.FindIndex(t => t.TopicId == topicId);
+                    return _saved[at] = _saved[at] with { ArchivedByHand = archived };
+                });
             Store = store.Object;
         }
+
+        public void Archive() => _saved[0] = _saved[0] with { ArchivedByHand = true };
 
         public IThreadStateStore Store { get; }
 

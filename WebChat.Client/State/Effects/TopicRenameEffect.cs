@@ -32,7 +32,7 @@ public sealed class TopicRenameEffect : IDisposable
 
     public async Task HandleRenameTopicAsync(string topicId, string name)
     {
-        var topic = _topicsStore.State.Topics.FirstOrDefault(t => t.TopicId == topicId);
+        var topic = _topicsStore.State.Find(topicId);
         var trimmed = name.Trim();
 
         // A cleared field is someone about to retype, not a request for a nameless conversation.

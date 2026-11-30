@@ -29,8 +29,8 @@ public sealed record TopicViewer(string UserId, string TenantId, bool SeesAll = 
     public bool MayContinue(TopicMetadata topic) =>
         Owns(topic) || Sees(topic) && (topic.OwnerId is null || topic.Shared);
 
-    // What a topic is called and whether it exists are its owner's, shared or not: a member continuing
-    // it works in it and does not decide it away. A topic nobody owns has nobody to defer to, so
+    // What a topic is called, whether it is archived (for everyone who lists it) and whether it exists
+    // are its owner's, shared or not: a member continuing it works in it and does not decide it away. A topic nobody owns has nobody to defer to, so
     // whoever sees it may, as everyone could before topics had owners.
     public bool MayRenameOrDelete(TopicMetadata topic) =>
         topic.OwnerId is null ? Sees(topic) : Owns(topic);

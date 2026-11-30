@@ -117,7 +117,7 @@
     private void UpdateDisabledState()
     {
         _readOnlyNote = ChatInputLogic.ReadOnlyNote(
-            TopicsStore.State.Topics.FirstOrDefault(t => t.TopicId == _topicId), UserIdentityStore.State.SignedIn?.UserId);
+            TopicsStore.State.Find(_topicId), UserIdentityStore.State.SignedIn?.UserId);
         _disabled = string.IsNullOrEmpty(_selectedAgentId) || !_isConnected || _readOnlyNote is not null;
     }
 

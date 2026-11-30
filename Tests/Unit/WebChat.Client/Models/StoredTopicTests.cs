@@ -1,3 +1,4 @@
+using Domain.DTOs.WebChat;
 using Shouldly;
 using WebChat.Client.Models;
 
@@ -76,5 +77,16 @@ public class StoredTopicTests
     {
         var id = global::Domain.Conversations.ConversationIdGenerator.CreateFor(topicId);
         return new StoredTopic { TopicId = topicId, ChatId = id.ChatId, ThreadId = id.ThreadId, OwnerId = "me" };
+    }
+
+    // A rename or a share rebuilds the row from these, and one that dropped the mark would put an
+    // archived topic back in the list.
+    [Fact]
+    public void ToMetadata_KeepsThatTheTopicWasArchivedByHand()
+    {
+        var archived = new TopicMetadata(
+            "t1", 1, 2, "agent", "Topic", DateTimeOffset.UnixEpoch, null, ArchivedByHand: true);
+
+        StoredTopic.FromMetadata(archived).ToMetadata().ArchivedByHand.ShouldBeTrue();
     }
 }

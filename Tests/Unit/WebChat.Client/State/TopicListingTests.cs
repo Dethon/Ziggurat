@@ -62,5 +62,100 @@ public sealed class TopicListingTests : IDisposable
         _topicsStore.State.Topics.Select(t => t.TopicId).ShouldBe(["frans"]);
     }
 
+    private static readonly DateTime _written = new(2026, 8, 1, 9, 0, 0, DateTimeKind.Utc);
+
+    private static StoredTopic Olgas(string id = "olgas", bool archivedByHand = false, DateTime? writtenAt = null)
+    {
+        var topic = Topic(id, "olga");
+        topic.ArchivedByHand = archivedByHand;
+        topic.LastMessageAt = writtenAt ?? _written;
+        return topic;
+    }
+
+    [Fact]
+    public void ATopicArchivedByHand_LeavesTheOrdinaryList_AndAnOpenOneStaysOpen()
+    {
+        _dispatcher.Dispatch(new TopicsLoaded([Olgas()]));
+        _dispatcher.Dispatch(new SelectTopic("olgas"));
+
+        _dispatcher.Dispatch(new UpdateTopic(Olgas(archivedByHand: true)));
+
+        _topicsStore.State.Topics.ShouldBeEmpty();
+        _topicsStore.State.SelectedTopicId.ShouldBe("olgas");
+        _topicsStore.State.Find("olgas").ShouldNotBeNull().ArchivedByHand.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void ATopicBroughtBack_ReturnsToTheOrdinaryList()
+    {
+        _dispatcher.Dispatch(new UpdateTopic(Olgas()));
+
+        _topicsStore.State.Topics.Select(t => t.TopicId).ShouldBe(["olgas"]);
+    }
+
+    [Fact]
+    public void TheArchive_TakesATopicArchivedMeanwhile_AndLetsOneTakenBackGo()
+    {
+        _dispatcher.Dispatch(new ShowArchivedTopics(true));
+        _dispatcher.Dispatch(new TopicsLoaded([]));
+
+        _dispatcher.Dispatch(new UpdateTopic(Olgas(archivedByHand: true)));
+        _topicsStore.State.Topics.Select(t => t.TopicId).ShouldBe(["olgas"]);
+
+        _dispatcher.Dispatch(new UpdateTopic(Olgas()));
+        _topicsStore.State.Topics.ShouldBeEmpty();
+    }
+
+    // Only the server knows the horizon, so a row it listed as archived by its age stays through a rename
+    // or a read and goes once it is written to; news of any other current topic is no row of the archive.
+    [Fact]
+    public void TheArchive_KeepsATopicArchivedByItsAge_UntilItIsWrittenTo()
+    {
+        _dispatcher.Dispatch(new ShowArchivedTopics(true));
+        _dispatcher.Dispatch(new TopicsLoaded([Olgas("aged")]));
+
+        var renamed = Olgas("aged");
+        renamed.Name = "renamed";
+        _dispatcher.Dispatch(new UpdateTopic(renamed));
+        _dispatcher.Dispatch(new UpdateTopic(Olgas("current")));
+        _topicsStore.State.Topics.Select(t => t.Name).ShouldBe(["renamed"]);
+
+        _dispatcher.Dispatch(new UpdateTopic(Olgas("aged", writtenAt: _written.AddDays(90))));
+        _topicsStore.State.Topics.ShouldBeEmpty();
+    }
+
+    // A search is of both lists, and its rows are what it found: news changes one and adds none.
+    [Fact]
+    public void ASearch_KeepsATopicArchivedMeanwhile_AndTakesNoOther()
+    {
+        _dispatcher.Dispatch(new SearchTopics("plum"));
+        _dispatcher.Dispatch(new TopicsLoaded([Olgas()]));
+
+        _dispatcher.Dispatch(new UpdateTopic(Olgas(archivedByHand: true)));
+        _dispatcher.Dispatch(new UpdateTopic(Olgas("unfound")));
+
+        var row = _topicsStore.State.Topics.ShouldHaveSingleItem();
+        (row.TopicId, row.ArchivedByHand).ShouldBe(("olgas", true));
+    }
+
+    // What the header shows and a send is made from, whichever list is beside the conversation.
+    [Fact]
+    public void TheOpenTopic_IsFoundWithoutARow_AsItWasLastTold()
+    {
+        _dispatcher.Dispatch(new TopicsLoaded([Olgas()]));
+        _dispatcher.Dispatch(new SelectTopic("olgas"));
+        _dispatcher.Dispatch(new ShowArchivedTopics(true));
+        _dispatcher.Dispatch(new TopicsLoaded([]));
+
+        var renamed = Olgas();
+        renamed.Name = "renamed";
+        _dispatcher.Dispatch(new UpdateTopic(renamed));
+
+        _topicsStore.State.Topics.ShouldBeEmpty();
+        _topicsStore.State.Find("olgas").ShouldNotBeNull().Name.ShouldBe("renamed");
+        _topicsStore.State.Find("another").ShouldBeNull();
+        _topicsStore.State.Find(null).ShouldBeNull();
+    }
+
     public void Dispose() => _topicsStore.Dispose();
 }

@@ -50,7 +50,7 @@ public sealed class TopicSelectionEffect : IDisposable
 
     public async Task HandleSelectTopicAsync(string topicId)
     {
-        var topic = _topicsStore.State.Topics.FirstOrDefault(t => t.TopicId == topicId);
+        var topic = _topicsStore.State.Find(topicId);
         if (topic is null)
         {
             return;

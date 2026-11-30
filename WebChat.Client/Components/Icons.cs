@@ -24,6 +24,12 @@ public static class Icons
         + "3 6.5V19c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V6.5c0-.48-.17-.93-.46-1.27ZM12 17.5 6.5 12H10v-2h4v2h3.5ZM5.12 "
         + "5l.81-1h12l.94 1Z");
 
+    // Archive's box with its arrow turned up, so the two read as one pair.
+    public static readonly IconGlyph Unarchive = Filled(
+        "M20.54 5.23 19.15 3.55C18.88 3.21 18.47 3 18 3H6c-.47 0-.88.21-1.15.55L3.46 5.23C3.17 5.57 3 6.02 "
+        + "3 6.5V19c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V6.5c0-.48-.17-.93-.46-1.27ZM12 9.5 17.5 15H14v2h-4v-2H6.5ZM5.12 "
+        + "5l.81-1h12l.94 1Z");
+
     public static readonly IconGlyph Trash = Filled(
         "M7 21q-.825 0-1.412-.587Q5 19.825 5 19V6H4V4h5V3h6v1h5v2h-1v13q0 .825-.587 1.413Q17.825 21 17 "
         + "21Zm10-15H7v13h10ZM9 17h2V8H9Zm4 0h2V8h-2ZM7 6v13Z");

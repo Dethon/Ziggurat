@@ -13,6 +13,7 @@ namespace Infrastructure.StateManagers;
 
 // A topic is its household's, and every key that holds one says whose: the record
 // `topic@{tenantId}:{agentId}:{chatId}:{topicId}`, the space's ordering `topics@{tenantId}:{agentId}:{slug}`
+// (and, of those archived by hand, `topics-archived@{tenantId}:{agentId}:{slug}`)
 // and the search document (TopicSearchDocuments). A page, a search and a read by id all name the
 // household, so the store can never answer one household with another's topic. The '@' keeps the shape
 // apart from the one before households (`topic:{agentId}:...`, `topics:{agentId}:{slug}`), so the
@@ -249,6 +250,7 @@ public sealed class RedisThreadStateStore(
         local topic = cjson.decode(json)
         topic['LastMessageAt'] = ARGV[1]
         topic['LastWriteAt'] = ARGV[1]
+        topic['ArchivedByHand'] = false
         if ARGV[2] ~= '' then topic['LastMessageSnippet'] = ARGV[2] end
         topic['MessageCount'] = (topic['MessageCount'] or 0) + tonumber(ARGV[3])
         {{KeepWideIds}}
@@ -308,6 +310,38 @@ public sealed class RedisThreadStateStore(
         topic['ReadBy'][ARGV[1]] = topic['MessageCount'] or 0
         {{KeepWideIds}}
         redis.call('SET', KEYS[1], updated, 'KEEPTTL')
+        """;
+
+    // Archived by hand, or no longer. KEEPTTL, as it is not a write to the conversation: what is
+    // archived is purged when it would have been.
+    private static readonly string _archiveScript =
+        $$"""
+        local json = redis.call('GET', KEYS[1])
+        if not json then return nil end
+        local topic = cjson.decode(json)
+        topic['ArchivedByHand'] = ARGV[1] == '1'
+        {{KeepWideIds}}
+        redis.call('SET', KEYS[1], updated, 'KEEPTTL')
+        return updated
+        """;
+
+    // The topic put in the one of its two orderings that its record, as it stands, says. Read again
+    // here rather than taken from the caller: a reply's stamp and an archiving may cross between their
+    // records and their orderings, and whichever places last then places what the record ended as, so
+    // a topic is never in an ordering its record denies. A caller with no write to place by gives no
+    // score, and the topic keeps the one it has.
+    private const string PlaceScript =
+        """
+        local json = redis.call('GET', KEYS[1])
+        if not json then return end
+        local into, out = KEYS[2], KEYS[3]
+        if cjson.decode(json)['ArchivedByHand'] then into, out = out, into end
+        local score = ARGV[2]
+        if score == '' then
+            score = redis.call('ZSCORE', into, ARGV[1]) or redis.call('ZSCORE', out, ARGV[1])
+        end
+        redis.call('ZREM', out, ARGV[1])
+        if score then redis.call('ZADD', into, score, ARGV[1]) end
         """;
 
     // Every retention decision reads this one value, so it is stamped wherever a topic's history
@@ -382,6 +416,21 @@ public sealed class RedisThreadStateStore(
         await _db.ScriptEvaluateAsync(_markReadScript, [TopicKey(tenantId, agentId, chatId, topicId)], [userId]);
     }
 
+    public async Task<TopicMetadata?> SetTopicArchivedAsync(
+        string tenantId, string agentId, long chatId, string topicId, bool archived)
+    {
+        var result = await _db.ScriptEvaluateAsync(
+            _archiveScript, [TopicKey(tenantId, agentId, chatId, topicId)], [archived ? "1" : "0"]);
+        if (result.IsNull)
+        {
+            return null;
+        }
+
+        var topic = JsonSerializer.Deserialize<TopicMetadata>(result.ToString())!;
+        await PlaceAsync(topic, RedisValue.EmptyString);
+        return topic;
+    }
+
     // The last thing said that had anything to say, as text — a reply's markdown read, not shown
     // raw in the list. A message carrying only files leaves the previous preview standing rather
     // than blanking the row.
@@ -406,26 +455,49 @@ public sealed class RedisThreadStateStore(
         IReadOnlyList<string> slugs = [spaceSlug, .. alsoSpaces ?? []];
         await Task.WhenAll(slugs.Select(slug => TrimPurgedAsync(viewer.TenantId, agentId, slug)));
 
+        var ranges = slugs.SelectMany(slug => Ranges(viewer.TenantId, agentId, slug, archived)).ToList();
         return await FillPageAsync(
             viewer, filter, cursor, pageSize,
-            from => ReadIndexRangesAsync(viewer.TenantId, agentId, slugs, from, pageSize, archived),
+            from => ReadIndexRangesAsync(ranges, from, pageSize),
             member => ReadIndexedTopicAsync(viewer.TenantId, agentId, member.Element.ToString()),
             Cursor);
     }
 
-    // Several spaces' orderings read as one: each read from the same cursor, then merged in the
-    // order a single sorted set answers — score descending, ties by member descending — so the
-    // cursor of the merged run is a cursor of every one of them. A topic is indexed under one space
-    // alone, so no member is read twice.
-    private async Task<IReadOnlyList<SortedSetEntry>> ReadIndexRangesAsync(
-        string household, string agentId, IReadOnlyList<string> slugs, string? cursor, int take, bool archived)
+    // A stretch of one ordering, by score: from From, up to but not including Until.
+    private readonly record struct IndexRange(string Key, double From, double Until);
+
+    // Which stretches a list of a space's topics is. Archived is a position in its ordering, below the
+    // cutoff, and beside it the whole ordering of those archived by hand. The cutoff is subtracted from
+    // the current time here, so changing the horizon takes effect on the next read with no migration
+    // and no backfill, and the two lists partition a space's topics exactly.
+    private IEnumerable<IndexRange> Ranges(string household, string agentId, string spaceSlug, bool archived)
     {
-        if (slugs.Count == 1)
+        var index = IndexKey(household, agentId, spaceSlug);
+        return archived
+            ?
+            [
+                new IndexRange(index, double.NegativeInfinity, ArchiveCutoff()),
+                new IndexRange(
+                    ArchivedByHandKey(household, agentId, spaceSlug), double.NegativeInfinity, double.PositiveInfinity)
+            ]
+            : [new IndexRange(index, ArchiveCutoff(), double.PositiveInfinity)];
+    }
+
+    private long ArchiveCutoff() => (time.GetUtcNow() - retention.ArchiveHorizon).ToUnixTimeMilliseconds();
+
+    // Several stretches read as one: each read from the same cursor, then merged in the order a single
+    // sorted set answers — score descending, ties by member descending — so the cursor of the merged
+    // run is a cursor of every one of them. A topic is in one ordering of one space alone, so no
+    // member is read twice.
+    private async Task<IReadOnlyList<SortedSetEntry>> ReadIndexRangesAsync(
+        IReadOnlyList<IndexRange> ranges, string? cursor, int take)
+    {
+        if (ranges.Count == 1)
         {
-            return await ReadIndexRangeAsync(household, agentId, slugs[0], cursor, take, archived);
+            return await ReadIndexRangeAsync(ranges[0], cursor, take);
         }
 
-        var runs = await Task.WhenAll(slugs.Select(slug => ReadIndexRangeAsync(household, agentId, slug, cursor, take, archived)));
+        var runs = await Task.WhenAll(ranges.Select(range => ReadIndexRangeAsync(range, cursor, take)));
         return
         [
             .. runs.SelectMany(run => run)
@@ -441,7 +513,7 @@ public sealed class RedisThreadStateStore(
     // know exists, is one fewer row and not the end of the range, and counting rows would stop the
     // list short of everything below it. The cursor is the entry the page filled on, so the next
     // page starts right below the last row shown and passes over nothing twice.
-    private static async Task<TopicPage> FillPageAsync<TEntry>(
+    private async Task<TopicPage> FillPageAsync<TEntry>(
         TopicViewer viewer,
         TopicFilter? filter,
         string? cursor,
@@ -460,7 +532,7 @@ public sealed class RedisThreadStateStore(
             {
                 if (topic is not null && viewer.Lists(topic, filter))
                 {
-                    shown.Add(topic.ReadFor(viewer.UserId));
+                    shown.Add(ArchivedAsItStands(topic).ReadFor(viewer.UserId));
                 }
 
                 if (shown.Count == pageSize)
@@ -487,6 +559,11 @@ public sealed class RedisThreadStateStore(
         return new TopicPage(shown, null);
     }
 
+    // Past the cutoff its age keeps it archived, whatever was done by hand, so the row says nothing of
+    // the hand: a way back offered there would bring nothing back.
+    private TopicMetadata ArchivedAsItStands(TopicMetadata topic) =>
+        topic.ArchivedByHand && LastWriteScore(topic) < ArchiveCutoff() ? topic with { ArchivedByHand = false } : topic;
+
     // Score plus member, because the score alone cannot say where inside a run of tied scores a
     // page ended: two topics written the same millisecond share one, and an exclusive stop on it
     // would lose whichever tied row the page break split off.
@@ -497,32 +574,26 @@ public sealed class RedisThreadStateStore(
     // order the structure already holds and nothing sorts in memory. Paging is keyset paging over
     // that same order: the cursor is the last row's score and member, and the next page starts
     // right below that row.
-    //
-    // Archived is a position in this range and never a field on a topic. The cutoff is subtracted
-    // from the current time here, so changing the horizon takes effect on the next read with no
-    // migration and no backfill, and the two ranges partition the index exactly.
-    private async Task<IReadOnlyList<SortedSetEntry>> ReadIndexRangeAsync(
-        string household, string agentId, string spaceSlug, string? cursor, int take, bool archived)
+    private async Task<IReadOnlyList<SortedSetEntry>> ReadIndexRangeAsync(IndexRange range, string? cursor, int take)
     {
-        var cutoff = (time.GetUtcNow() - retention.ArchiveHorizon).ToUnixTimeMilliseconds();
-        var key = IndexKey(household, agentId, spaceSlug);
+        // A cursor can stand above this stretch: it is the merged list's, and the row it names may be
+        // one archived by hand yesterday. Such a one has cut nothing off here, and the stretch is read
+        // from its own top, which belongs to the other list and so is left out.
         var from = ParseCursor(cursor);
+        var within = from is { } at && at.Score < range.Until ? at.Score : (double?)null;
 
         // The cursor's own score is read again inclusively — it may still hold tied rows the page
         // break split off — and what the previous page already showed is dropped by member. The
         // over-fetch covers exactly the tied members that may be dropped.
-        var served = from is null
-            ? 0L
-            : await _db.SortedSetLengthAsync(key, from.Value.Score, from.Value.Score);
+        var served = within is { } score
+            ? await _db.SortedSetLengthAsync(range.Key, score, score)
+            : 0L;
 
         var entries = await _db.SortedSetRangeByScoreWithScoresAsync(
-            key,
-            start: archived ? double.NegativeInfinity : cutoff,
-            stop: from?.Score ?? (archived ? cutoff : double.PositiveInfinity),
-
-            // The archived range's own top is the cutoff, which belongs to the ordinary list, so
-            // its stop is exclusive when no cursor supplied it.
-            exclude: archived && from is null ? Exclude.Stop : Exclude.None,
+            range.Key,
+            start: range.From,
+            stop: within ?? range.Until,
+            exclude: within is null ? Exclude.Stop : Exclude.None,
             order: Order.Descending,
             skip: 0,
             take: take + served);
@@ -584,15 +655,30 @@ public sealed class RedisThreadStateStore(
     // sit below the archive horizon where nothing reads, so nothing would ever notice them. The
     // score is last write, which makes everything below the purge cutoff expired by definition:
     // one range removal, no scan, and no job to run it.
-    private Task TrimPurgedAsync(string household, string agentId, string spaceSlug) =>
-        _db.SortedSetRemoveRangeByScoreAsync(
-            IndexKey(household, agentId, spaceSlug),
-            double.NegativeInfinity,
-            (time.GetUtcNow() - retention.PurgeHorizon).ToUnixTimeMilliseconds());
+    private Task TrimPurgedAsync(string household, string agentId, string spaceSlug)
+    {
+        var purged = (time.GetUtcNow() - retention.PurgeHorizon).ToUnixTimeMilliseconds();
+        return Task.WhenAll(
+            _db.SortedSetRemoveRangeByScoreAsync(
+                IndexKey(household, agentId, spaceSlug), double.NegativeInfinity, purged),
+            _db.SortedSetRemoveRangeByScoreAsync(
+                ArchivedByHandKey(household, agentId, spaceSlug), double.NegativeInfinity, purged));
+    }
 
-    private Task IndexAsync(TopicMetadata topic) =>
-        _db.SortedSetAddAsync(
-            IndexKey(HouseholdOf(topic), topic.AgentId, topic.SpaceSlug), IndexMember(topic), LastWriteScore(topic));
+    private Task IndexAsync(TopicMetadata topic) => PlaceAsync(topic, LastWriteScore(topic));
+
+    private Task PlaceAsync(TopicMetadata topic, RedisValue score)
+    {
+        var household = HouseholdOf(topic);
+        return _db.ScriptEvaluateAsync(
+            PlaceScript,
+            [
+                TopicKey(household, topic.AgentId, topic.ChatId, topic.TopicId),
+                IndexKey(household, topic.AgentId, topic.SpaceSlug),
+                ArchivedByHandKey(household, topic.AgentId, topic.SpaceSlug)
+            ],
+            [IndexMember(topic), score]);
+    }
 
     public async Task DeleteTopicAsync(string tenantId, string agentId, long chatId, string topicId)
     {
@@ -609,6 +695,7 @@ public sealed class RedisThreadStateStore(
             }
 
             await _db.SortedSetRemoveAsync(IndexKey(tenantId, agentId, topic.SpaceSlug), IndexMember(topic));
+            await _db.SortedSetRemoveAsync(ArchivedByHandKey(tenantId, agentId, topic.SpaceSlug), IndexMember(topic));
             await _searchDocuments.DeleteAsync(topic);
         }
     }
@@ -628,14 +715,19 @@ public sealed class RedisThreadStateStore(
     // has: the hub asks once as a connection joins its default space, not per page.
     public async Task<IReadOnlyList<string>> SpacesHoldingTopicsAsync(string tenantId)
     {
-        var prefix = $"topics@{tenantId}:";
+        // Both of a space's orderings: one whose every topic was archived by hand holds them all the same.
+        string[] prefixes = [$"topics@{tenantId}:", $"topics-archived@{tenantId}:"];
         var slugs = new HashSet<string>(StringComparer.Ordinal);
         foreach (var endpoint in redis.GetEndPoints())
         {
-            await foreach (var key in redis.GetServer(endpoint).KeysAsync(_db.Database, pattern: $"{prefix}*", pageSize: 1000))
+            await foreach (var key in redis.GetServer(endpoint).KeysAsync(_db.Database, pattern: $"topics*@{tenantId}:*", pageSize: 1000))
             {
+                // The pattern's '*' could run past another household's name; the prefixes cannot.
                 var name = key.ToString();
-                slugs.Add(name[(name.LastIndexOf(':') + 1)..]);
+                if (prefixes.Any(prefix => name.StartsWith(prefix, StringComparison.Ordinal)))
+                {
+                    slugs.Add(name[(name.LastIndexOf(':') + 1)..]);
+                }
             }
         }
 
@@ -880,6 +972,15 @@ public sealed class RedisThreadStateStore(
     public static string IndexKey(string household, string agentId, string spaceSlug)
     {
         return $"topics@{household}:{agentId}:{spaceSlug}";
+    }
+
+    // Beside the space's ordering and scored the same: the topics archived by hand. Each topic is in one
+    // of the two. Not a score moved below the cutoff, which a rename would put back, the purge trim take
+    // early and a changed horizon undo; nor a mark read past in the one ordering, where a page of the
+    // archive would cost every recent topic of the space.
+    public static string ArchivedByHandKey(string household, string agentId, string spaceSlug)
+    {
+        return $"topics-archived@{household}:{agentId}:{spaceSlug}";
     }
 
     public static string SearchDocumentKey(string household, string agentId, long chatId, string topicId) =>

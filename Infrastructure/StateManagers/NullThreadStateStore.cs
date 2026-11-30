@@ -39,6 +39,9 @@ public sealed class NullThreadStateStore : IThreadStateStore
 
     public Task DeleteTopicAsync(string tenantId, string agentId, long chatId, string topicId) => Task.CompletedTask;
 
+    public Task<TopicMetadata?> SetTopicArchivedAsync(
+        string tenantId, string agentId, long chatId, string topicId, bool archived) => Task.FromResult<TopicMetadata?>(null);
+
     public Task MarkTopicReadAsync(string tenantId, string agentId, long chatId, string topicId, string userId) => Task.CompletedTask;
 
     public Task<TopicPage> GetTopicPageAsync(

@@ -11,8 +11,9 @@
 // (RETENTION__PAGESIZE, and so on).
 {
   "retention": {
-    // Six months. Past this a topic stops appearing in the ordinary list. It is not deleted and
-    // nothing is written on it — archived is where it sits in the index. See ADR 0024.
+    // Past this a topic stops appearing in the ordinary list. It is not deleted and nothing is
+    // written on it — archived by its age is where it sits in the index. A person can archive one
+    // sooner, which this has no part in. See ADR 0024.
     "archiveHorizon": "60.00:00:00",
 
     // Twelve months. Past this a topic ceases to exist, taking its history, what it is searched by

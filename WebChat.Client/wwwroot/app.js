@@ -887,6 +887,9 @@ window.getBoundingClientRect = function (element) {
         const target = e.target.closest?.('[data-tooltip]');
         if (!target) return;
 
+        // A control's icon is entered after the control itself: one tooltip waits, or the first would
+        // show after the pointer had left.
+        clearTimeout(timeout);
         const x = e.clientX, y = e.clientY;
         timeout = setTimeout(() => {
             const tip = tooltip();

@@ -377,6 +377,65 @@ public sealed class TopicPagingEffectTests : IDisposable
         _topicsStore.State.Topics.ShouldBeEmpty();
     }
 
+    // Archiving is as invisible to a page already on its way as a delete is, whichever way it was asked.
+    [Theory]
+    [InlineData("refresh")]
+    [InlineData("first")]
+    [InlineData("next")]
+    public async Task APageInFlightWhenATopicIsArchived_DoesNotBringItsRowBack(string asked)
+    {
+        SeedTopics(4);
+        _dispatcher.Dispatch(new SelectAgent("agent-1"));
+        await LoadFirstPageAsync();
+        var archived = asked == "next" ? 1 : 3;
+        _topicService.PageGate = new TaskCompletionSource();
+        var inFlight = asked switch
+        {
+            "refresh" => _effect.RefreshTopAsync(),
+            "first" => _effect.LoadFirstPageAsync(),
+            _ => _effect.LoadNextPageAsync()
+        };
+
+        _dispatcher.Dispatch(new UpdateTopic(SeededTopic(archived, archivedByHand: true)));
+        _topicService.PageGate.SetResult();
+        await inFlight;
+
+        _topicsStore.State.Topics.ShouldNotBeEmpty();
+        _topicsStore.State.Topics.ShouldNotContain(t => t.TopicId == $"topic-{archived}");
+    }
+
+    // A page asked since is the server's own word: one brought back by a reply has its row again.
+    [Fact]
+    public async Task APageAskedAfterATopicWasArchived_ListsItAgainOnceItIsBack()
+    {
+        SeedTopics(2);
+        _dispatcher.Dispatch(new SelectAgent("agent-1"));
+        await LoadFirstPageAsync();
+        _dispatcher.Dispatch(new UpdateTopic(SeededTopic(1, archivedByHand: true)));
+        _topicsStore.State.Topics.Select(t => t.TopicId).ShouldBe(["topic-0"]);
+
+        await _effect.RefreshTopAsync();
+
+        _topicsStore.State.Topics.Select(t => t.TopicId).ShouldBe(["topic-1", "topic-0"]);
+    }
+
+    // News a search has no row for says nothing about what the search is about to find.
+    [Fact]
+    public async Task ASearchInFlightWhenATopicIsToldOf_StillFindsIt()
+    {
+        SeedTopics(1);
+        _dispatcher.Dispatch(new SelectAgent("agent-1"));
+        _dispatcher.Dispatch(new SearchTopics("Topic"));
+        _topicService.PageGate = new TaskCompletionSource();
+        var inFlight = _effect.LoadFirstPageAsync();
+
+        _dispatcher.Dispatch(new UpdateTopic(SeededTopic(0)));
+        _topicService.PageGate.SetResult();
+        await inFlight;
+
+        _topicsStore.State.Topics.Select(t => t.TopicId).ShouldBe(["topic-0"]);
+    }
+
     // The same delete-blind answer on the scroll path: the page below the cursor was read
     // before the delete and must land without the deleted row, not be dropped whole.
     [Fact]
@@ -417,13 +476,19 @@ public sealed class TopicPagingEffectTests : IDisposable
 
     private void SeedTopics(int count)
     {
-        var start = new DateTimeOffset(2026, 8, 1, 9, 0, 0, TimeSpan.Zero);
         foreach (var i in Enumerable.Range(0, count))
         {
-            _topicService.SeedTopic(new global::Domain.DTOs.WebChat.TopicMetadata(
-                $"topic-{i}", 100 + i, 0, "agent-1", $"Topic {i}", start, start.AddMinutes(i)));
+            _topicService.SeedTopic(Seeded(i));
         }
     }
+
+    private static readonly DateTimeOffset _start = new(2026, 8, 1, 9, 0, 0, TimeSpan.Zero);
+
+    private static global::Domain.DTOs.WebChat.TopicMetadata Seeded(int i) =>
+        new($"topic-{i}", 100 + i, 0, "agent-1", $"Topic {i}", _start, _start.AddMinutes(i));
+
+    private static global::WebChat.Client.Models.StoredTopic SeededTopic(int i, bool archivedByHand = false) =>
+        global::WebChat.Client.Models.StoredTopic.FromMetadata(Seeded(i) with { ArchivedByHand = archivedByHand });
 
     private async Task LoadFirstPageAsync()
     {

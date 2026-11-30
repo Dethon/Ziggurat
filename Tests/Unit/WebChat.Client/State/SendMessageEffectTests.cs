@@ -103,6 +103,24 @@ public sealed class SendMessageEffectTests : IDisposable
         await asked.Task.WaitAsync(TimeSpan.FromSeconds(5));
     }
 
+    // An open conversation whose row left the list — archived, filtered out, or another list is shown —
+    // is still the one on screen. The send threw for want of the row and told the person they were offline.
+    [Fact]
+    public async Task SendMessage_InAnOpenTopicWithNoRow_IsSent()
+    {
+        var topic = new StoredTopic { TopicId = "topic-1", AgentId = "agent-1", ChatId = 1, ThreadId = 1, Name = "Test" };
+        _dispatcher.Dispatch(new TopicsLoaded([topic]));
+        _dispatcher.Dispatch(new SelectTopic("topic-1"));
+        _dispatcher.Dispatch(new TopicsLoaded([]));
+        _mockSessionService.Setup(s => s.CurrentTopic).Returns(topic);
+
+        _dispatcher.Dispatch(new SendMessage("topic-1", "one more thing"));
+
+        await TestChat.Eventually(() =>
+            _messagesStore.State.MessagesByTopic.GetValueOrDefault("topic-1", []).Any(m => m.Content == "one more thing"));
+        _toastStore.State.Toasts.ShouldBeEmpty();
+    }
+
     // A Continue that failed is retried as Continue: sending the question again would answer it twice.
     [Fact]
     public void RetryLastMessage_AfterAFailedContinue_ContinuesAgain()

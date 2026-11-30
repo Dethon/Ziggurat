@@ -178,16 +178,19 @@ _Avoid_: mirror, review topic, shadow conversation
 
 **Topic index**:
 The ordered record of a space's topics, most recently written first. It decides what the
-list shows, where a page ends and which topics are archived, and it is the only way the
+list shows, where a page ends and which topics are archived (those archived by hand are
+kept in an ordering of their own beside it), and it is the only way the
 list is ever read — a topic missing from it does not exist to anyone looking.
 _Avoid_: topic list, recency index, sorted set
 
 **Archived**:
-Where a topic sits in the index rather than something it has been told. A topic is
-archived once its last write is old enough, so nothing marks it and nothing unmarks it:
-writing to it makes it current again in the same act. It stays whole and readable, and
-being archived costs the ordinary list nothing.
-_Avoid_: archive flag, hidden, soft delete, inactive
+Out of the ordinary list, whole and readable. A topic is archived once its last write is
+old enough, which is where it sits in the index and nothing it has been told, or sooner
+because somebody **archived it by hand**, which is. Either way writing to it makes it
+current again in the same act; one archived by hand can also be moved back, until its age
+would archive it anyway. It is archived for everyone who lists it, moves neither its last
+write nor its purge, and costs the ordinary list nothing.
+_Avoid_: hidden, soft delete, inactive
 
 **Purge**:
 A topic ceasing to exist because nothing wrote to it for long enough. It is never a

@@ -83,6 +83,7 @@ _ = app.Services.GetRequiredService<AttachmentEffect>();
 _ = app.Services.GetRequiredService<DictationEffect>();
 _ = app.Services.GetRequiredService<TopicRenameEffect>();
 _ = app.Services.GetRequiredService<TopicShareEffect>();
+_ = app.Services.GetRequiredService<TopicArchiveEffect>();
 _ = app.Services.GetRequiredService<HouseholdSettingsEffect>();
 _ = app.Services.GetRequiredService<HouseholdKeysEffect>();
 _ = app.Services.GetRequiredService<OnboardingEffect>();

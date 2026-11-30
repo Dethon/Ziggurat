@@ -56,6 +56,9 @@ public record RenameTopic(string TopicId, string Name) : IAction;
 // The command: share a topic with the household, or stop. The row says so once the server took it.
 public record ShareTopic(string TopicId, bool Shared) : IAction;
 
+// The command: archive a topic before its age would, or take it back. The row moves on the hub's news.
+public record ArchiveTopic(string TopicId, bool Archived) : IAction;
+
 // The command: ask for a delete. The row itself only leaves on TopicRemoved, once the
 // server confirmed — so a delete that could not be made never touches the sidebar.
 public record RemoveTopic(string TopicId, string? AgentId = null, long? ChatId = null, long? ThreadId = null) : IAction;
@@ -132,8 +135,7 @@ public sealed class TopicsStore : IDisposable
             RemovedAgentName = a.TopicId is null ? state.RemovedAgentName : null,
             SelectedTopic = a.TopicId is null
                 ? null
-                : state.Topics.FirstOrDefault(t => t.TopicId == a.TopicId)
-                    ?? (state.SelectedTopic?.TopicId == a.TopicId ? state.SelectedTopic : null)
+                : state.Find(a.TopicId)
         },
 
         // The rows held belong to the range that was being read, so switching range starts the
@@ -170,15 +172,9 @@ public sealed class TopicsStore : IDisposable
         // A row's mark that its name is still the file's is the client's alone, so news of the topic
         // under the same name keeps it: the hub telling every page a topic was read replaced the row
         // and left a conversation started by a file named after the file for good.
-        // A row the filter no longer lists is let go, and nothing else: the person still sees the
-        // topic, so one open on screen stays open.
-        UpdateTopic a => state with
-        {
-            Paging = state.Lists(a.Topic)
-                ? state.Paging.Upsert(KeepingNameFromFile(state, a.Topic))
-                : state.Paging.Remove(a.Topic.TopicId),
-            Error = null
-        },
+        // A row the list no longer shows is let go, and nothing else: the person still sees the
+        // topic, so one open on screen stays open, as it was last told.
+        UpdateTopic a => Updated(state, KeepingNameFromFile(state, a.Topic)),
 
         SignedIn a => state with { Viewer = a.Person.Viewer },
 
@@ -242,10 +238,25 @@ public sealed class TopicsStore : IDisposable
         _ => state
     };
 
+    private static TopicsState Updated(TopicsState state, StoredTopic topic)
+    {
+        var paging = state.Shows(topic) ? state.Paging.Upsert(topic) : state.Paging.Remove(topic.TopicId);
+        return state with
+        {
+            Paging = paging,
+
+            // The row's copy where there is one: the fresher of the two, which news need not be.
+            SelectedTopic = state.SelectedTopicId == topic.TopicId
+                ? paging.Topics.FirstOrDefault(t => t.TopicId == topic.TopicId) ?? topic
+                : state.SelectedTopic,
+            Error = null
+        };
+    }
+
     private static StoredTopic KeepingNameFromFile(TopicsState state, StoredTopic topic)
     {
         if (topic.NameFromFile
-            || state.Topics.FirstOrDefault(t => t.TopicId == topic.TopicId) is not { NameFromFile: true } held
+            || state.Find(topic.TopicId) is not { NameFromFile: true } held
             || held.Name != topic.Name)
         {
             return topic;

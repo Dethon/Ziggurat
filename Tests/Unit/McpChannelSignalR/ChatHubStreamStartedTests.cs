@@ -62,10 +62,10 @@ public class ChatHubStreamStartedTests
         _sessionService.StartSession(TopicId, "jonas", ChatId, ThreadId, "default", "Chat");
     }
 
-    private void GivenTheTopic(string owner, bool shared) =>
+    private void GivenTheTopic(string owner, bool shared, bool archivedByHand = false) =>
         _store.Setup(s => s.GetTopicByChatIdAndThreadIdAsync("jonas", ChatId, ThreadId))
             .ReturnsAsync(new TopicMetadata(TopicId, ChatId, ThreadId, "jonas", "Chat", DateTimeOffset.UtcNow, null,
-                OwnerId: owner, TenantId: "home", Shared: shared));
+                OwnerId: owner, TenantId: "home", Shared: shared, ArchivedByHand: archivedByHand));
 
     private async Task SendAsync()
     {
@@ -102,6 +102,27 @@ public class ChatHubStreamStartedTests
             It.IsAny<CancellationToken>()), Times.Once);
         _sender.Verify(s => s.SendToGroupAsync(
             "space:home:default", It.IsAny<string>(), It.IsAny<object>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    // The agent's write takes it out of the archive only as the turn ends, and a page with no row for a
+    // topic cannot follow its stream: whoever's list it left is told it is back first.
+    [Fact]
+    public async Task APersonsMessageInATopicArchivedByHand_BringsItBackBeforeItsStreamIsTold()
+    {
+        GivenTheTopic(owner: "marta", shared: true, archivedByHand: true);
+        _store.Setup(s => s.SetTopicArchivedAsync("home", "jonas", ChatId, TopicId, false))
+            .ReturnsAsync(new TopicMetadata(TopicId, ChatId, ThreadId, "jonas", "Chat", DateTimeOffset.UtcNow, null,
+                OwnerId: "marta", TenantId: "home", Shared: true));
+        var told = new List<string>();
+        _sender.Setup(s => s.SendToGroupAsync(
+                "space:home:default", It.IsAny<string>(), It.IsAny<object>(), It.IsAny<CancellationToken>()))
+            .Callback((string _, string method, object news, CancellationToken _) =>
+                told.Add(news is TopicChangedNotification { Topic.ArchivedByHand: false } ? "back" : method))
+            .Returns(Task.CompletedTask);
+
+        await SendAsync();
+
+        told.Where(news => news is "back" or "OnStreamStarted").ShouldBe(["back", "OnStreamStarted"]);
     }
 
     // What the other browsers draw the message as: the name the person sent it under, beside the

@@ -13,9 +13,9 @@ public record RetentionSettings
     // policy, and one container can still be overridden for a test run.
     public const string FileName = "retention.json";
 
-    // Six months. Past this a topic stops appearing in the ordinary list; it is not deleted and
-    // nothing is written on it, because archived is where it sits in the index and never a
-    // state it carries. See ADR 0024.
+    // Six months unless the policy file says otherwise. Past this a topic stops appearing in the
+    // ordinary list; it is not deleted and nothing is written on it, because archived by its age is
+    // where it sits in the index and never a state it carries. See ADR 0024.
     public TimeSpan ArchiveHorizon { get; init; } = TimeSpan.FromDays(182);
 
     // Twelve months. Past this a topic ceases to exist, taking its history, what it is searched
