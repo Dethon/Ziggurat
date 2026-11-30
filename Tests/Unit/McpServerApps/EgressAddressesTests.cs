@@ -1,5 +1,5 @@
 using System.Net;
-using McpServerApps.Checks;
+using McpServerApps.Egress;
 using Shouldly;
 
 namespace Tests.Unit.McpServerApps;

@@ -5,6 +5,7 @@ using Infrastructure.Utils;
 using Mcp.Hosting;
 using McpServerApps.Asks;
 using McpServerApps.Checks;
+using McpServerApps.Egress;
 using McpServerApps.Serving;
 using McpServerApps.Settings;
 using McpServerApps.Store;
@@ -37,6 +38,9 @@ public static class ConfigModule
             .AddSingleton<AskCaps>()
             .AddSingleton<AskCounts>()
             .AddSingleton<AgentAsks>()
+            // The one way this server reaches an address an app chose.
+            .AddSingleton<IEgressNetwork, SystemEgressNetwork>()
+            .AddSingleton<PublicDialler>()
             // A check runs the preview in a browser of its own, as the person whose turn asked.
             .AddSingleton<AppChecks>()
             .AddSingleton(sp => new AppsFileSystem(
@@ -54,9 +58,7 @@ public static class ConfigModule
         // has no other): the public internet alone.
         if (settings.Checks.Browser.Proxy.Length > 0)
         {
-            services
-                .AddSingleton<IEgressNetwork, SystemEgressNetwork>()
-                .AddHostedService<CheckEgress>();
+            services.AddHostedService<CheckEgress>();
         }
 
         // Where every way a person's sessions end is announced, which ends their app sessions at once, and

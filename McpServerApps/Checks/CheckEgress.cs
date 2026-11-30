@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using McpServerApps.Egress;
 using McpServerApps.Settings;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -12,7 +13,7 @@ namespace McpServerApps.Checks;
 // through this proxy (CheckBrowser: `--proxy-server`, loopback included). A page's code chooses where its
 // requests go, and the check's route judges only a request's first address, so an origin the app may reach
 // can redirect the browser on: this judges every address the browser dials, after resolving it, and
-// reaches the public internet alone (EgressAddresses), never the LAN, the Docker host or the deployment's
+// reaches the public internet alone (PublicDialler), never the LAN, the Docker host or the deployment's
 // own network, whose services this server sits beside.
 //
 // - **CONNECT alone**: everything a check page reaches through it is https (the CDNs, an app's `connect`
@@ -24,12 +25,11 @@ namespace McpServerApps.Checks;
 //   browser server (Checks:Browser:Endpoint's host), so no other container on the deployment's network
 //   gets a way out through it; on loopback when the browser is launched here.
 // - No HTTP pipeline: a raw listener of its own, outside the MCP secret's gate and the pages listener.
-public sealed class CheckEgress(AppsSettings settings, IEgressNetwork network, ILogger<CheckEgress> logger) : BackgroundService
+public sealed class CheckEgress(AppsSettings settings, PublicDialler dialler, ILogger<CheckEgress> logger) : BackgroundService
 {
     private const int MaxHeadBytes = 8 * 1024;
     private const int MaxConnections = 256;
     private static readonly TimeSpan _headDeadline = TimeSpan.FromSeconds(10);
-    private static readonly TimeSpan _dialDeadline = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan _bindRetry = TimeSpan.FromSeconds(2);
 
     private readonly SemaphoreSlim _connections = new(MaxConnections, MaxConnections);
@@ -146,33 +146,22 @@ public sealed class CheckEgress(AppsSettings settings, IEgressNetwork network, I
             return;
         }
 
-        IReadOnlyList<IPAddress> addresses;
-        using (var resolving = CancellationTokenSource.CreateLinkedTokenSource(stopping))
+        var dialled = await dialler.DialAsync(host, port, stopping);
+        if (dialled is not Dialled.Reached { Stream: var upstream })
         {
-            resolving.CancelAfter(_dialDeadline);
-            try
+            var (status, reason, why) = dialled switch
             {
-                addresses = IPAddress.TryParse(host, out var literal) ? [literal] : await network.ResolveAsync(host, resolving.Token);
-            }
-            catch (Exception ex) when (ex is SocketException or OperationCanceledException && !stopping.IsCancellationRequested)
+                Dialled.NotPublic => (403, "Forbidden", $"{host} is no public address: a check reaches the public internet alone."),
+                Dialled.Unresolved => (502, "Bad Gateway", $"{host} does not resolve."),
+                _ => (502, "Bad Gateway", $"{host}:{port} did not answer.")
+            };
+            if (dialled is Dialled.NotPublic { Addresses: var addresses })
             {
-                await AnswerAsync(browser, 502, "Bad Gateway", $"{host} does not resolve.");
-                return;
+                logger.LogInformation("Refused the check browser {Host}:{Port}: it resolves to {Addresses}, not all public",
+                    host, port, string.Join(", ", addresses));
             }
-        }
 
-        // Every address the name answers with is judged, so one public answer cannot carry a private one.
-        if (addresses.Count == 0 || addresses.Any(a => !EgressAddresses.IsPublic(a)))
-        {
-            logger.LogInformation("Refused the check browser {Host}:{Port}: it resolves to {Addresses}, not all public",
-                host, port, string.Join(", ", addresses));
-            await AnswerAsync(browser, 403, "Forbidden", $"{host} is no public address: a check reaches the public internet alone.");
-            return;
-        }
-
-        if (await DialAsync(addresses, port, stopping) is not { } upstream)
-        {
-            await AnswerAsync(browser, 502, "Bad Gateway", $"{host}:{port} did not answer.");
+            await AnswerAsync(browser, status, reason, why);
             return;
         }
 
@@ -190,26 +179,6 @@ public sealed class CheckEgress(AppsSettings settings, IEgressNetwork network, I
                 PipeAsync(upstream, browser, closing.Token));
             await closing.CancelAsync();
         }
-    }
-
-    // Each judged address in turn, never the name: what was judged is what is dialled.
-    private async Task<Stream?> DialAsync(IReadOnlyList<IPAddress> addresses, int port, CancellationToken stopping)
-    {
-        foreach (var address in addresses)
-        {
-            using var dialling = CancellationTokenSource.CreateLinkedTokenSource(stopping);
-            dialling.CancelAfter(_dialDeadline);
-            try
-            {
-                return await network.DialAsync(new IPEndPoint(address, port), dialling.Token);
-            }
-            catch (Exception ex) when (ex is SocketException or OperationCanceledException && !stopping.IsCancellationRequested)
-            {
-                logger.LogDebug(ex, "The check browser's egress could not reach {Address}:{Port}", address, port);
-            }
-        }
-
-        return null;
     }
 
     private static async Task PipeAsync(Stream from, Stream to, CancellationToken ct)
@@ -286,35 +255,5 @@ public sealed class CheckEgress(AppsSettings settings, IEgressNetwork network, I
     {
         _connections.Dispose();
         base.Dispose();
-    }
-}
-
-// The network the egress resolves and dials on: the machine's own in the deployment, one a test arranges in
-// the egress's own tests. The judgment of an address (EgressAddresses) sits above it and never changes.
-public interface IEgressNetwork
-{
-    Task<IReadOnlyList<IPAddress>> ResolveAsync(string host, CancellationToken ct);
-
-    Task<Stream> DialAsync(IPEndPoint endpoint, CancellationToken ct);
-}
-
-public sealed class SystemEgressNetwork : IEgressNetwork
-{
-    public async Task<IReadOnlyList<IPAddress>> ResolveAsync(string host, CancellationToken ct) =>
-        await Dns.GetHostAddressesAsync(host, ct);
-
-    public async Task<Stream> DialAsync(IPEndPoint endpoint, CancellationToken ct)
-    {
-        var socket = new Socket(endpoint.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
-        try
-        {
-            await socket.ConnectAsync(endpoint, ct);
-            return new NetworkStream(socket, ownsSocket: true);
-        }
-        catch
-        {
-            socket.Dispose();
-            throw;
-        }
     }
 }

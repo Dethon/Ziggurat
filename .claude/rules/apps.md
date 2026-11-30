@@ -429,10 +429,14 @@ library is `AppOriginFiles.Library`, whose refusal is `apps.ReadError` carrying 
   alone, **`internal: true`** — no route to the LAN, the host or the internet, nothing shared with Redis,
   the agent or accounts. Its seccomp profile is Docker's default plus namespace `clone`/`unshare` and
   `chroot`; a host refusing a user namespace is fixed on the host, never with `--no-sandbox`.
-- **The egress proxy is the browser's one way out** (`CheckEgress`): **CONNECT only**, the target resolved
-  **once** and refused unless **every** address is public (`EgressAddresses.IsPublic`, default deny), then
-  **dialled at a judged address, never the name again** (no DNS rebinding); a redirect's hop is a new
-  CONNECT. A raw listener (`Listeners.Egress`) outside the MCP gate and the pages listener, bound on
+- **This server reaches an address an app chose through `PublicDialler` alone** (`McpServerApps/Egress`): the
+  host resolved **once** and refused unless **every** address is public (`EgressAddresses.IsPublic`, default
+  deny), then **dialled at a judged address, never the name again** (no DNS rebinding). An HTTP client for such
+  an address is built on its `CreateHandler` (no proxy, redirects, cookies or trace header, TLS held to the
+  name; never asked for HTTP/3, which skips the callback); a refused address is the `NotPublicAddressException`
+  inside its `HttpRequestException`. Tests replace the network below it (`IEgressNetwork`, `ArrangedNetwork`).
+- **The egress proxy is the browser's one way out** (`CheckEgress`): **CONNECT only**, dialled by `PublicDialler`;
+  a redirect's hop is a new CONNECT. A raw listener (`Listeners.Egress`) outside the MCP gate and the pages listener, bound on
   `mcp-apps`'s address facing the browser server, so no other container gets out through it. The bypass list
   sends app origins direct and loopback through the proxy (the later rule wins, so a `.localhost` apps
   domain still goes direct).

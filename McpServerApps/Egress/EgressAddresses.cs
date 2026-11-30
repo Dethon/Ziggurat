@@ -1,9 +1,9 @@
 using System.Net;
 using System.Net.Sockets;
 
-namespace McpServerApps.Checks;
+namespace McpServerApps.Egress;
 
-// Where the check browser's egress may dial: global unicast on the public internet, nothing else. Default
+// Where this server dials for an app (PublicDialler): global unicast on the public internet, nothing else. Default
 // deny: an address is refused unless it is in the global unicast space and in none of the ranges carved out
 // of it for private networks, the Docker host's bridges, loopback, link-local, CGNAT, benchmarking,
 // documentation, multicast or the future; an IPv4 address written as IPv6 (mapped, NAT64, 6to4) is judged as
