@@ -28,6 +28,7 @@ using ModelContextProtocol.Server;
 using StackExchange.Redis;
 using Tests.Integration.Fixtures;
 using Tests.Integration.McpServers;
+using Tests.Unit;
 
 namespace Tests.Integration.Tunnels;
 
@@ -93,7 +94,10 @@ internal sealed class RelayHost : IAsyncDisposable
         Func<HttpContext, Task>? audio = null,
         TunnelSettings? tunnel = null,
         // What the relay's tunnels wait by.
-        TimeProvider? clock = null)
+        TimeProvider? clock = null,
+        // Stands between the relay and the accounts service's verdict: handed the asking, it says what
+        // the relay is answered, and when.
+        Func<Func<Task<HttpResponseMessage>>, Task<HttpResponseMessage>>? verdict = null)
     {
         // Picked ahead rather than bound on port 0: the shared Lemonade's stand-in is this host itself,
         // named in the back-call settings before it listens.
@@ -103,7 +107,8 @@ internal sealed class RelayHost : IAsyncDisposable
         var builder = WebApplication.CreateBuilder();
         if (logs is not null)
         {
-            builder.Logging.AddProvider(logs);
+            // Every level, whatever the host is set to: which to keep is the provider's to say.
+            builder.Logging.AddProvider(logs).AddFilter<CapturingLoggerProvider>(null, LogLevel.Trace);
         }
 
         builder.WebHost.UseKestrel(options => options.Listen(on ?? IPAddress.Loopback, listening, listen =>
@@ -135,6 +140,12 @@ internal sealed class RelayHost : IAsyncDisposable
                 new AccountsClientConfig { BaseUrl = accounts.Address.ToString() },
                 agentCredential,
                 new BackCallSettings { LemonadeUrl = $"http://127.0.0.1:{listening}" });
+        if (verdict is not null)
+        {
+            builder.Services.AddHttpClient(TunnelCredentialClient.ClientName)
+                .AddHttpMessageHandler(() => new Verdicts(verdict));
+        }
+
         var app = builder.Build();
         app.UseWebSockets();
         app.MapTunnel();
@@ -159,6 +170,13 @@ internal sealed class RelayHost : IAsyncDisposable
         });
         await app.StartAsync();
         return new RelayHost(app, listening, bridge, reached, certificate is not null);
+    }
+
+    private sealed class Verdicts(Func<Func<Task<HttpResponseMessage>>, Task<HttpResponseMessage>> verdict)
+        : DelegatingHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
+            verdict(() => base.SendAsync(request, ct));
     }
 
     // A restart must come back on the same port, so this stop keeps the number out of the pool for
@@ -210,9 +228,17 @@ internal sealed class TunnelledServer : IAsyncDisposable
         IReadOnlyDictionary<string, int>? elsewhere = null,
         Func<TunnelSettings, TunnelSettings>? tunnel = null,
         // What its tunnel's waits are told by.
-        TimeProvider? clock = null)
+        TimeProvider? clock = null,
+        // Where its logs go besides the console.
+        ILoggerProvider? logs = null)
     {
         var builder = WebApplication.CreateBuilder();
+        if (logs is not null)
+        {
+            // Every level, whatever the host is set to: which to keep is the provider's to say.
+            builder.Logging.AddProvider(logs).AddFilter<CapturingLoggerProvider>(null, LogLevel.Trace);
+        }
+
         if (clock is not null)
         {
             builder.Services.AddKeyedSingleton(TunnelClient.ClockKey, clock);

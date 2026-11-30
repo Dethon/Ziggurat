@@ -18,6 +18,8 @@ using Shouldly;
 using Tests.Integration.Fixtures;
 using Tests.Unit;
 
+using static Tests.Integration.Tunnels.TunnelFrames;
+
 namespace Tests.Integration.Tunnels;
 
 // What a tunnel says to a peer that is not this code: one from before protocol 2, whose tunnel must be
@@ -28,12 +30,6 @@ public class TunnelWireTests(RedisFixture redis) : IClassFixture<RedisFixture>, 
     private const string AgentCredential = "agent-credential";
     private const string ServerName = "vault";
     private const string EchoTag = "echo";
-    private const byte Open = 1;
-    private const byte Data = 2;
-    private const byte Close = 3;
-    private const byte Reset = 4;
-    private const byte Ack = 5;
-    private const byte Credit = 6;
 
     private static readonly TimeSpan _promptly = TimeSpan.FromSeconds(15);
 
@@ -67,7 +63,7 @@ public class TunnelWireTests(RedisFixture redis) : IClassFixture<RedisFixture>, 
     [Fact]
     public async Task ARelay_SpeaksToAnOlderServerAsItAlwaysDid()
     {
-        await using var server = await Peer.DialAsync(_relay, _credential, offers: null);
+        await using var server = await TunnelPeer.DialAsync(_relay, _credential, ServerName, offers: null);
         (await server.ControlAsync()).ShouldNotBeNull().AsObject()
             .Select(p => p.Key).ShouldBe(["type", "tenantId", "serverName", "audience", "keys"]);
         await Eventually.Until(() => _relay.Registry.Find(_household, ServerName) is not null, "the tunnel opens");
@@ -89,7 +85,7 @@ public class TunnelWireTests(RedisFixture redis) : IClassFixture<RedisFixture>, 
     public async Task AServer_SpeaksToAnOlderRelayAsItAlwaysDid()
     {
         await using var echo = new EchoListener();
-        await using var hub = await Hub.StartAsync(showsAcks: true);
+        await using var hub = await TunnelHub.StartAsync(showsAcks: true);
         await using var server = await StartAsync(hub, echo);
         await using var relay = await hub.AcceptAsync();
         relay.Offered.ShouldBe("2");
@@ -340,13 +336,13 @@ public class TunnelWireTests(RedisFixture redis) : IClassFixture<RedisFixture>, 
                 await handled.Task;
             });
         var (first, firstPeer) = await SocketsAsync();
-        var running = mux.RunAsync(new TunnelSocket(first), CancellationToken.None);
-        await using var server = new Peer(firstPeer);
+        var running = mux.RunAsync(new TunnelSocket(first), null, CancellationToken.None);
+        await using var server = new TunnelPeer(firstPeer);
         await server.SendAsync("""{"type":"keys","keys":"{}"}""");
         await handling.Task.WaitAsync(_promptly);
 
         var (second, secondPeer) = await SocketsAsync();
-        await using var back = new Peer(secondPeer);
+        await using var back = new TunnelPeer(secondPeer);
         var resuming = mux.ResumeAsync(new TunnelSocket(second), received: 0, attempt: 1, answers: true, CancellationToken.None);
         await Eventually.Settle();
         resuming.IsCompleted.ShouldBeFalse("the message is still being handled");
@@ -365,12 +361,12 @@ public class TunnelWireTests(RedisFixture redis) : IClassFixture<RedisFixture>, 
         await using var mux = new TunnelMux(
             TunnelEnd.Relay, new ResumeGrant("an id", TimeSpan.FromMinutes(1)), (_, _) => Task.CompletedTask, clock: clock);
         var (first, firstPeer) = await SocketsAsync();
-        var running = mux.RunAsync(new TunnelSocket(first), CancellationToken.None);
+        var running = mux.RunAsync(new TunnelSocket(first), null, CancellationToken.None);
         firstPeer.Abort();
         await running.WaitAsync(_promptly);
         mux.IsPaused.ShouldBeTrue();
         var (second, secondPeer) = await SocketsAsync();
-        await using var back = new Peer(secondPeer);
+        await using var back = new TunnelPeer(secondPeer);
         (await mux.ResumeAsync(new TunnelSocket(second), received: 0, attempt: 1, answers: true, CancellationToken.None))
             .ShouldBeOfType<Resumption.CarriedOn>();
 
@@ -389,7 +385,7 @@ public class TunnelWireTests(RedisFixture redis) : IClassFixture<RedisFixture>, 
     public async Task AServerGivenANewTunnelInstead_EndsEveryStreamOfTheOldOne()
     {
         await using var echo = new EchoListener();
-        await using var hub = await Hub.StartAsync();
+        await using var hub = await TunnelHub.StartAsync();
         await using var server = await StartAsync(hub, echo);
         var first = await hub.AcceptAsync();
         await first.SendAsync(Admitted(resume: new string('a', 64)));
@@ -471,7 +467,7 @@ public class TunnelWireTests(RedisFixture redis) : IClassFixture<RedisFixture>, 
         await using var first = await OpenedAsync(relay);
         var tunnel = relay.Registry.Find(_household, ServerName)!;
 
-        await using var asking = await Peer.DialAsync(relay, _credential, offers: "2", resumes: true);
+        await using var asking = await TunnelPeer.DialAsync(relay, _credential, ServerName, offers: "2", resumes: true);
         if (says is null)
         {
             await clock.AdvancePastAsync(TimeSpan.FromSeconds(10));
@@ -512,7 +508,7 @@ public class TunnelWireTests(RedisFixture redis) : IClassFixture<RedisFixture>, 
     public async Task AServerWhoseConnectionIsClosedWithNoReasonOfOurs_CarriesItsTunnelOn()
     {
         await using var echo = new EchoListener();
-        await using var hub = await Hub.StartAsync();
+        await using var hub = await TunnelHub.StartAsync();
         await using var server = await StartAsync(hub, echo);
         await using var first = await hub.AcceptAsync();
         await first.SendAsync(Admitted(resume: new string('a', 64)));
@@ -589,10 +585,10 @@ public class TunnelWireTests(RedisFixture redis) : IClassFixture<RedisFixture>, 
             tunnel: tunnel, clock: clock);
 
     // A server on protocol 2 that the test plays.
-    private async Task<Peer> OpenedAsync(RelayHost? on = null)
+    private async Task<TunnelPeer> OpenedAsync(RelayHost? on = null)
     {
         var relay = on ?? _relay;
-        var server = await Peer.DialAsync(relay, _credential, offers: "2");
+        var server = await TunnelPeer.DialAsync(relay, _credential, ServerName, offers: "2");
         var resume = (await server.ControlAsync()).ShouldNotBeNull()["resume"].ShouldNotBeNull();
         server.Id = resume["id"]!.GetValue<string>();
         server.Id.Length.ShouldBe(64, "256 bits");
@@ -602,9 +598,9 @@ public class TunnelWireTests(RedisFixture redis) : IClassFixture<RedisFixture>, 
     }
 
     // The same server on another connection, asking to carry its tunnel on.
-    private async Task<Peer> ResumedAsync(string id, long received, long attempt)
+    private async Task<TunnelPeer> ResumedAsync(string id, long received, long attempt)
     {
-        var server = await Peer.DialAsync(_relay, _credential, offers: "2", resumes: true);
+        var server = await TunnelPeer.DialAsync(_relay, _credential, ServerName, offers: "2", resumes: true);
         await server.SendAsync(new JsonObject
         {
             ["type"] = "resume", ["id"] = id, ["received"] = received, ["attempt"] = attempt
@@ -620,7 +616,7 @@ public class TunnelWireTests(RedisFixture redis) : IClassFixture<RedisFixture>, 
     }
 
     // Far more than any window, read as it comes.
-    private static async Task ReadMuchAsync(Peer peer, TunnelStream stream, uint id)
+    private static async Task ReadMuchAsync(TunnelPeer peer, TunnelStream stream, uint id)
     {
         var chunk = new byte[32 * 1024];
         var buffer = new byte[chunk.Length];
@@ -647,7 +643,7 @@ public class TunnelWireTests(RedisFixture redis) : IClassFixture<RedisFixture>, 
         return admitted.ToJsonString();
     }
 
-    private static Task<TunnelledServer> StartAsync(Hub hub, EchoListener echo) =>
+    private static Task<TunnelledServer> StartAsync(TunnelHub hub, EchoListener echo) =>
         TunnelledServer.StartAsync(
             hub.Address, "a credential", ServerName,
             elsewhere: new Dictionary<string, int> { [EchoTag] = echo.Port });
@@ -658,210 +654,5 @@ public class TunnelWireTests(RedisFixture redis) : IClassFixture<RedisFixture>, 
             x.Frame == y.Frame && x.Id == y.Id && x.Payload.SequenceEqual(y.Payload);
 
         public int GetHashCode((byte Frame, uint Id, byte[] Payload) frame) => HashCode.Combine(frame.Frame, frame.Id);
-    }
-
-    // One end of a tunnel as bytes. What arrives is read all the time, so an ack is noted and passed
-    // over, and a close is answered, whatever the test is waiting for.
-    private sealed class Peer : IAsyncDisposable
-    {
-        private readonly WebSocket _socket;
-        private readonly bool _showsAcks;
-        private readonly SemaphoreSlim _sending = new(1, 1);
-        private readonly TaskCompletionSource? _done;
-        private readonly Channel<(WebSocketMessageType Type, byte[] Bytes)> _arrived =
-            Channel.CreateUnbounded<(WebSocketMessageType, byte[])>();
-        private readonly Task _reading;
-        private long _acknowledged;
-
-        public Peer(
-            WebSocket socket, string? offered = null, string? resumes = null, TaskCompletionSource? done = null,
-            bool showsAcks = false)
-        {
-            _socket = socket;
-            _showsAcks = showsAcks;
-            Offered = offered;
-            Resumes = resumes;
-            _done = done;
-            _reading = ReadAsync();
-        }
-
-        public string? Offered { get; }
-
-        public string? Resumes { get; }
-
-        // What its tunnel is carried on by.
-        public string Id { get; set; } = "";
-
-        public bool HasEnded => _reading.IsCompleted;
-
-        public long Acknowledged => Interlocked.Read(ref _acknowledged);
-
-        public static async Task<Peer> DialAsync(
-            RelayHost relay, string credential, string? offers, bool resumes = false)
-        {
-            var socket = new ClientWebSocket();
-            socket.Options.SetRequestHeader("Authorization", SharedSecret.Header(credential));
-            socket.Options.SetRequestHeader(TunnelProtocol.ServerHeader, ServerName);
-            if (offers is not null)
-            {
-                socket.Options.SetRequestHeader(TunnelProtocol.ProtocolHeader, offers);
-            }
-
-            if (resumes)
-            {
-                socket.Options.SetRequestHeader(TunnelProtocol.ResumeHeader, "1");
-            }
-
-            await socket.ConnectAsync(new Uri(relay.Hub), CancellationToken.None);
-            return new Peer(socket);
-        }
-
-        public Task SendAsync(string control) => SendAsync(WebSocketMessageType.Text, Encoding.UTF8.GetBytes(control));
-
-        public async Task CloseAsync(WebSocketCloseStatus status, string description)
-        {
-            await _socket.CloseOutputAsync(status, description, CancellationToken.None);
-            await _reading.WaitAsync(_promptly);
-        }
-
-        public async Task SendAsync(byte frame, uint id, byte[] payload)
-        {
-            var message = new byte[5 + payload.Length];
-            message[0] = frame;
-            BinaryPrimitives.WriteUInt32BigEndian(message.AsSpan(1), id);
-            payload.CopyTo(message, 5);
-            await SendAsync(WebSocketMessageType.Binary, message);
-        }
-
-        private async Task SendAsync(WebSocketMessageType type, byte[] message)
-        {
-            await _sending.WaitAsync();
-            try
-            {
-                await _socket.SendAsync(message, type, true, CancellationToken.None);
-            }
-            catch (Exception ex) when (TunnelSocket.IsGone(ex))
-            {
-                // Closed on what was sent before this, which is what the test asks about.
-            }
-            finally
-            {
-                _sending.Release();
-            }
-        }
-
-        public async Task<JsonNode?> ControlAsync()
-        {
-            var (type, bytes) = await _arrived.Reader.ReadAsync().AsTask().WaitAsync(_promptly);
-            type.ShouldBe(WebSocketMessageType.Text);
-            return JsonNode.Parse(bytes);
-        }
-
-        public async Task<(byte Frame, uint Id, byte[] Payload)> FrameAsync()
-        {
-            var (type, bytes) = await _arrived.Reader.ReadAsync().AsTask().WaitAsync(_promptly);
-            type.ShouldBe(WebSocketMessageType.Binary);
-            return (bytes[0], BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(1)), bytes[5..]);
-        }
-
-        public async Task<string?> ClosedAsync()
-        {
-            await _reading.WaitAsync(_promptly);
-            return _socket.CloseStatusDescription;
-        }
-
-        private async Task ReadAsync()
-        {
-            var buffer = new byte[64 * 1024];
-            try
-            {
-                while (true)
-                {
-                    using var message = new MemoryStream();
-                    WebSocketReceiveResult result;
-                    do
-                    {
-                        result = await _socket.ReceiveAsync(buffer, CancellationToken.None);
-                        message.Write(buffer, 0, result.Count);
-                    }
-                    while (!result.EndOfMessage);
-
-                    if (result.MessageType == WebSocketMessageType.Close)
-                    {
-                        if (_socket.State is WebSocketState.CloseReceived)
-                        {
-                            await _socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "", CancellationToken.None);
-                        }
-
-                        return;
-                    }
-
-                    var bytes = message.ToArray();
-                    if (result.MessageType == WebSocketMessageType.Binary && bytes[0] == Ack && !_showsAcks)
-                    {
-                        Interlocked.Exchange(ref _acknowledged, BinaryPrimitives.ReadInt64BigEndian(bytes.AsSpan(5)));
-                        continue;
-                    }
-
-                    _arrived.Writer.TryWrite((result.MessageType, bytes));
-                }
-            }
-            catch (Exception ex) when (TunnelSocket.IsGone(ex))
-            {
-            }
-        }
-
-        public async ValueTask DisposeAsync()
-        {
-            _socket.Abort();
-            await _reading;
-            _socket.Dispose();
-            _done?.TrySetResult();
-        }
-    }
-
-    // A hub that is only a WebSocket endpoint: what a server connects to, and the test answers.
-    private sealed class Hub : IAsyncDisposable
-    {
-        private readonly Channel<Peer> _peers = Channel.CreateUnbounded<Peer>();
-        private WebApplication _app = null!;
-        private int _port;
-
-        public string Address => $"ws://localhost:{_port}{TunnelProtocol.Path}";
-
-        // `showsAcks` for a test that must see there are none, where they are otherwise passed over.
-        public static async Task<Hub> StartAsync(bool showsAcks = false)
-        {
-            var hub = new Hub();
-            (hub._port, hub._app) = await TestPort.StartWebAsync(port =>
-            {
-                var builder = WebApplication.CreateBuilder();
-                builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, port));
-                var app = builder.Build();
-                app.UseWebSockets();
-                app.Map(TunnelProtocol.Path, async (HttpContext http) =>
-                {
-                    var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                    hub._peers.Writer.TryWrite(new Peer(
-                        await http.WebSockets.AcceptWebSocketAsync(),
-                        http.Request.Headers[TunnelProtocol.ProtocolHeader].ToString(),
-                        http.Request.Headers[TunnelProtocol.ResumeHeader].ToString(),
-                        done,
-                        showsAcks));
-                    await done.Task.WaitAsync(http.RequestAborted).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-                });
-                return app;
-            });
-            return hub;
-        }
-
-        public Task<Peer> AcceptAsync() => _peers.Reader.ReadAsync().AsTask().WaitAsync(_promptly);
-
-        public async ValueTask DisposeAsync()
-        {
-            await _app.StopAsync();
-            await _app.DisposeAsync();
-            TestPort.Release(_port);
-        }
     }
 }

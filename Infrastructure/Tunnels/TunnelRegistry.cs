@@ -1,6 +1,9 @@
+using System.Net.WebSockets;
 using System.Runtime.CompilerServices;
 using System.Threading.Channels;
 using Domain.DTOs.Tunnel;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Infrastructure.Tunnels;
 
@@ -21,9 +24,11 @@ public sealed record TunnelClosed(OpenTunnel Tunnel, string Reason) : TunnelChan
 // A server opening a tunnel while one of its is still registered replaces it: the old one is closed
 // as Replaced and leaves first, so a watcher always sees the old generation go before the new one
 // arrives. A reconnecting server whose dead socket had not timed out yet is the ordinary case.
-public sealed class TunnelRegistry
+public sealed class TunnelRegistry(ILogger<TunnelRegistry>? logger = null)
 {
+    private readonly ILogger _logger = logger ?? NullLogger<TunnelRegistry>.Instance;
     private readonly Lock _lock = new();
+    private readonly List<Admission> _admissions = [];
     private readonly Dictionary<(string TenantId, string ServerName), OpenTunnel> _open = [];
     private readonly List<Channel<TunnelChange>> _watchers = [];
     private long _generation;
@@ -111,15 +116,113 @@ public sealed class TunnelRegistry
         }
     }
 
+    // Begun before the accounts service is asked about a server's credential, and ended once its tunnel
+    // is registered or carried on, or is not going to be.
+    //
+    // A revocation or a suspension is announced once, to close what is open then. A server whose
+    // credential was answered for just before has nothing open yet, so what is announced while it is
+    // being admitted is kept for it, and is asked in the same step that registers its tunnel: every
+    // announcement finds either the tunnel or its admission.
+    internal Admission BeginAdmission()
+    {
+        var admission = new Admission(this);
+        lock (_lock)
+        {
+            _admissions.Add(admission);
+        }
+
+        return admission;
+    }
+
+    // Whether anything has been announced that a server being admitted now has still to be asked about.
+    internal bool AnAdmissionHasEnded
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _admissions.Any(a => a.Heard.Count > 0);
+            }
+        }
+    }
+
+    internal sealed class Admission(TunnelRegistry registry) : IDisposable
+    {
+        internal List<(TunnelCredentialRefusal Why, Func<TunnelCredentialVerified, bool> Ended)> Heard { get; } = [];
+
+        // Why this credential may open nothing after all, or null while it may.
+        internal TunnelCredentialRefusal? Refuses(TunnelCredentialVerified credential)
+        {
+            lock (registry._lock)
+            {
+                return Heard.Where(h => h.Ended(credential)).Select(h => (TunnelCredentialRefusal?)h.Why).FirstOrDefault();
+            }
+        }
+
+        public void Dispose()
+        {
+            lock (registry._lock)
+            {
+                registry._admissions.Remove(this);
+            }
+        }
+    }
+
+    internal Task RevokedAsync(string credentialId) =>
+        EndAsync(
+            TunnelCredentialRefusal.Revoked, t => t.CredentialId == credentialId, c => c.CredentialId == credentialId);
+
+    internal Task SuspendedAsync(string tenantId) =>
+        EndAsync(TunnelCredentialRefusal.Suspended, t => t.TenantId == tenantId, c => c.TenantId == tenantId);
+
+    // The accounts service has just refused this very credential, which may be the first the relay hears
+    // of it. Only what it opened itself is closed: whoever else is refused says nothing about a tunnel,
+    // and a credential that is another server's is as good as it was.
+    internal Task RefusedAsync(string presented, TunnelCredentialRefusal why) =>
+        why is TunnelCredentialRefusal.AnotherServer
+            ? Task.CompletedTask
+            : EndAsync(why, t => t.WasOpenedWith(presented), _ => false);
+
+    // Taken out of the registry first, so nothing reaches the server through it while its close is on
+    // the way, whether or not it has a connection to send one on.
+    private async Task EndAsync(
+        TunnelCredentialRefusal why, Func<OpenTunnel, bool> which, Func<TunnelCredentialVerified, bool> admitting)
+    {
+        List<OpenTunnel> ended;
+        lock (_lock)
+        {
+            _admissions.ForEach(a => a.Heard.Add((why, admitting)));
+            ended = [.. _open.Values.Where(which)];
+            ended.ForEach(t => Remove(t, why.ToString()));
+        }
+
+        await Task.WhenAll(ended.Select(tunnel =>
+        {
+            _logger.LogWarning(
+                "Closing the tunnel of {ServerName} for household {TenantId}: its credential is {Reason}",
+                tunnel.ServerName, tunnel.TenantId, why);
+            return tunnel.CloseAsync(WebSocketCloseStatus.PolicyViolation, why.ToString());
+        }));
+    }
+
     internal long NextGeneration() => Interlocked.Increment(ref _generation);
 
-    // The tunnel this one replaces, if a tunnel of the same server was still registered.
-    internal OpenTunnel? Add(OpenTunnel tunnel)
+    // Registers a tunnel, and says which it replaces, if a tunnel of the same server was still
+    // registered. Or, where its credential has ended since its admission began, says why and does not.
+    internal TunnelCredentialRefusal? Add(
+        OpenTunnel tunnel, TunnelCredentialVerified credential, Admission admission, out OpenTunnel? replaced)
     {
         lock (_lock)
         {
+            replaced = null;
+            if (admission.Refuses(credential) is { } why)
+            {
+                return why;
+            }
+
+            _admissions.Remove(admission);
             var key = (tunnel.TenantId, tunnel.ServerName);
-            var replaced = _open.GetValueOrDefault(key);
+            replaced = _open.GetValueOrDefault(key);
             if (replaced is not null)
             {
                 Publish(new TunnelClosed(replaced, TunnelProtocol.Replaced));
@@ -127,7 +230,7 @@ public sealed class TunnelRegistry
 
             _open[key] = tunnel;
             Publish(new TunnelOpened(tunnel));
-            return replaced;
+            return null;
         }
     }
 
@@ -152,14 +255,6 @@ public sealed class TunnelRegistry
         lock (_lock)
         {
             return _open.Values.FirstOrDefault(t => t.IsCarriedOnBy(id));
-        }
-    }
-
-    internal IReadOnlyList<OpenTunnel> OpenedWith(string credentialId)
-    {
-        lock (_lock)
-        {
-            return [.. _open.Values.Where(t => t.CredentialId == credentialId)];
         }
     }
 

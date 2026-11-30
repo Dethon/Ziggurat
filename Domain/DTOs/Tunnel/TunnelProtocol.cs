@@ -103,14 +103,17 @@ public sealed record ResumeGrant(string Id, TimeSpan Wait);
 
 // The server's first word on a connection that carries a dropped tunnel on: which one, how many of the
 // relay's messages it has had, and which of its attempts this is, so one that was slow to arrive never
-// takes the tunnel back from a later one.
+// takes the tunnel back from a later one. All of it has to be said: a count left out is not none.
 [PublicAPI]
-public sealed record TunnelResume(string Id, long Received, long Attempt) : TunnelControl;
+public sealed record TunnelResume(
+    [property: JsonRequired] string Id,
+    [property: JsonRequired] long Received,
+    [property: JsonRequired] long Attempt) : TunnelControl;
 
 // The relay's first word when it carries the tunnel on: how many of the server's messages it has had. A
 // relay that cannot answers with TunnelAdmitted instead, which opens a new one on the same connection.
 [PublicAPI]
-public sealed record TunnelResumed(long Received) : TunnelControl;
+public sealed record TunnelResumed([property: JsonRequired] long Received) : TunnelControl;
 
 // The agent's published keys again, after a rotation or a retirement, before any call signed with a
 // key the server has not been handed.

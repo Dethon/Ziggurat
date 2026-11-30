@@ -343,7 +343,7 @@ internal sealed class TunnelClient(
         // Back-calls go out only once the relay has said who this tunnel is for, and go on going out,
         // to wait, while it is paused.
         link.Admitted(mux);
-        await UntilItEndsAsync(mux, mux.RunAsync(socket, CancellationToken.None), ct);
+        await UntilItEndsAsync(mux, mux.RunAsync(socket, null, CancellationToken.None), ct);
         return true;
     }
 

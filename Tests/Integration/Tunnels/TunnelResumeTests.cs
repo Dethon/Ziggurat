@@ -61,7 +61,7 @@ public class TunnelResumeTests(RedisFixture redis) : IClassFixture<RedisFixture>
         await using var relay = await StartRelayAsync();
         await using var link = new CuttableLink(relay.Port);
         await using var server = await StartServerAsync(link);
-        var opening = await OpenedAsync(relay);
+        var opening = await OpenedAsync(relay, server);
         await using var agent = await DialAsync(relay);
         var call = Guid.NewGuid().ToString("N");
         var answer = CallAsync(agent, "held", call);
@@ -103,7 +103,7 @@ public class TunnelResumeTests(RedisFixture redis) : IClassFixture<RedisFixture>
         await using var relay = await StartRelayAsync(clock: clock);
         await using var link = new CuttableLink(relay.Port);
         await using var server = await StartServerAsync(link);
-        var opening = await OpenedAsync(relay);
+        var opening = await OpenedAsync(relay, server);
         await using var agent = await DialAsync(relay);
         var call = Guid.NewGuid().ToString("N");
         var answer = CallAsync(agent, "held", call);
@@ -132,7 +132,7 @@ public class TunnelResumeTests(RedisFixture redis) : IClassFixture<RedisFixture>
         await using var relay = await StartRelayAsync();
         await using var link = new CuttableLink(relay.Port);
         await using var server = await StartServerAsync(link, clock);
-        var opening = await OpenedAsync(relay);
+        var opening = await OpenedAsync(relay, server);
         await using var agent = await DialAsync(relay);
         var call = Guid.NewGuid().ToString("N");
         var answer = CallAsync(agent, "held", call);
@@ -165,7 +165,7 @@ public class TunnelResumeTests(RedisFixture redis) : IClassFixture<RedisFixture>
         await using var relay = await StartRelayAsync();
         await using var link = new CuttableLink(relay.Port);
         await using var server = await StartServerAsync(link);
-        var opening = await OpenedAsync(relay);
+        var opening = await OpenedAsync(relay, server);
         await using var agent = await DialAsync(relay);
         using var watching = new CancellationTokenSource();
         var closed = ClosedAsync(relay.Registry, watching.Token);
@@ -191,7 +191,7 @@ public class TunnelResumeTests(RedisFixture redis) : IClassFixture<RedisFixture>
         await using var relay = await StartRelayAsync();
         await using var link = new CuttableLink(relay.Port);
         await using var server = await TunnelledServer.StartAsync(link.Hub, _credential, ServerName);
-        await OpenedAsync(relay);
+        await OpenedAsync(relay, server);
         await using var agent = await DialAsync(relay);
         var call = Guid.NewGuid().ToString("N");
         _ = CallAsync(agent, "held", call);
@@ -245,7 +245,7 @@ public class TunnelResumeTests(RedisFixture redis) : IClassFixture<RedisFixture>
                 ReconnectAtMost = TimeSpan.FromMinutes(5),
                 ResumeRetryAtMost = TimeSpan.FromSeconds(3)
             });
-        var opening = await OpenedAsync(relay);
+        var opening = await OpenedAsync(relay, server);
 
         link.Down = true;
         link.Cut();
@@ -272,7 +272,7 @@ public class TunnelResumeTests(RedisFixture redis) : IClassFixture<RedisFixture>
         await using var relay = await StartRelayAsync();
         await using var link = new CuttableLink(relay.Port);
         await using var server = await StartServerAsync(link);
-        var opening = await OpenedAsync(relay);
+        var opening = await OpenedAsync(relay, server);
         await using var agent = await DialAsync(relay);
         (await CallAsync(agent, "who", null)).ShouldContain("account");
         var before = _keys.CurrentKeyId;
@@ -302,7 +302,7 @@ public class TunnelResumeTests(RedisFixture redis) : IClassFixture<RedisFixture>
         await using var relay = await StartRelayAsync(clock: clock);
         await using var link = new CuttableLink(relay.Port);
         await using var server = await StartServerAsync(link, elsewhere: new Dictionary<string, int> { ["echo"] = echo.Port });
-        var opening = await OpenedAsync(relay);
+        var opening = await OpenedAsync(relay, server);
 
         for (var i = 0; i < 25; i++)
         {
@@ -317,7 +317,7 @@ public class TunnelResumeTests(RedisFixture redis) : IClassFixture<RedisFixture>
         await Eventually.Until(() => !opening.IsPaused && opening.OpenStreams == 0, "every stream is let go");
         clock.IsLive(_wait).ShouldBeFalse("no pause is still being timed");
         relay.Registry.Open.ShouldBe([opening]);
-        echo.Open.ShouldBe(0);
+        await Eventually.Until(() => echo.Open == 0, "every stream ends at the server too");
 
         await opening.CloseAsync(System.Net.WebSockets.WebSocketCloseStatus.PolicyViolation, TunnelProtocol.Revoked);
         await Eventually.Until(() => !relay.Registry.Open.Contains(opening), "the tunnel is let go");
@@ -347,9 +347,13 @@ public class TunnelResumeTests(RedisFixture redis) : IClassFixture<RedisFixture>
                 KeepAliveTimeout = TimeSpan.FromMilliseconds(700)
             });
 
-    private async Task<OpenTunnel> OpenedAsync(RelayHost relay)
+    // Open at both ends. The relay registers a tunnel as it admits its server, and a connection that is
+    // cut before the server has read that leaves it nothing to carry the tunnel on by: it opens a new
+    // one, and has handled nothing of the one that was cut.
+    private async Task<OpenTunnel> OpenedAsync(RelayHost relay, TunnelledServer server)
     {
-        await Eventually.Until(() => relay.Registry.Find(_household, ServerName) is not null, "the tunnel opens");
+        await Eventually.Until(
+            () => relay.Registry.Find(_household, ServerName) is not null && server.IsAdmitted, "the tunnel opens");
         return relay.Registry.Find(_household, ServerName)!;
     }
 

@@ -50,7 +50,9 @@ over one WebSocket, and nothing more** (it knows nothing of MCP, pages or upgrad
   (`X-Ziggurat-Tunnel-Protocol`), and a relay that takes protocol 2 says so by putting `resume` in
   `TunnelAdmitted`, which is left out otherwise. With an older peer, or an end held to `Protocol: 1`
   (`TunnelSettings`, the way to turn protocol 2 off), everything after the offer is what it always was.
-  `admitted` is read and written on the `TunnelSocket` itself, before there is a mux.
+  The server reads `admitted` on the `TunnelSocket` itself, before it has a mux. The relay's mux sends it
+  ahead of anything queued. **A connection that drops before the server has read it cannot be carried on**:
+  the server has no resume id and has handled nothing, and the tunnel it opens replaces that one.
 - **Protocol 2: each stream has a window** (`TunnelStream.Window`, 2 MiB each way), and reading credits
   the other end (`Credit`), so a stream nobody reads holds up only itself. **The reader never waits** —
   for a stream's reader, another stream or a send: what it has to say is posted to the one writer
@@ -99,7 +101,13 @@ and calls**, so nothing inside sees more than a wait, and no call is ever made t
   whatever request carried it; at the server, `TunnelClient` holds its `Opening`.
 - **While it is paused the server tries from `ReconnectAfter` up to `ResumeRetryAtMost`** (5 s), each
   attempt given 15 s from dialling to the relay's answer, since a dial on a network that has gone can
-  take minutes to fail. After that, the ordinary backoff.
+  take minutes to fail. After that, the ordinary backoff. `Unverified` is no ending: the tunnel waits and
+  the server goes on trying.
+- **A paused tunnel is over in one step** (`TunnelMux.OverNow`): between saying that it is ending and its
+  being over, it could be carried on.
+- **The resume id is a secret** (256 random bits, in both processes' memory alone): never a header, URL,
+  log at any level, metric or error. A resume must say all of its fields (`JsonRequired`); one that does
+  not read is closed `NotResumed`, with no tunnel touched.
 - **The relay pings a protocol 2 tunnel by `ResumableKeepAlive` + `ResumableKeepAliveTimeout`** (10 s +
   10 s), known from the offer before it accepts the socket; the server, and any protocol 1 tunnel, keep
   `KeepAlive` + `KeepAliveTimeout` (20 s + 20 s). `TunnelPolicyFileTests` holds how these fit the wait and the
@@ -129,10 +137,24 @@ which the proxy logs. The relay (`TunnelRelay`):
 - **Admitted**: sent `TunnelAdmitted(TenantId, ServerName, Audience, Keys)` — household and name from
   the **verified credential**, never the claim; audience `ServerAddress.Tunnelled(household, name).Name`.
 
-How a tunnel ends (the close description the server reads): a refusal's reason; `Replaced` (a newer
+**Whatever ends a credential while its server is being admitted is heard.** A revocation or suspension is
+announced once, to close what is open then, and a server whose credential was verified just before has
+nothing open yet. So each connection begins a `TunnelRegistry.BeginAdmission` **before** accounts is asked,
+every announcement is kept for the admissions under way, and `Add` asks the admission in the step that
+registers the tunnel (`TunnelResumeTrustTests`). A server carrying a tunnel on may take 10 s to say which,
+so this matters most there: its tunnel has been closed by then, and nothing opens in its place. **A
+tunnel is registered before its server is sent `admitted`** (the mux's first message): a server whose
+connection drops straight after may ask for it at once, and one registered late would replace whatever
+it was given instead. **A
+credential refused as `Revoked`, `Suspended` or `Unknown` also closes the tunnels that very credential
+opened** (`RefusedAsync`, fixed time), paused or not: an announcement may never have arrived.
+`AnotherServer` closes nothing.
+
+How a tunnel ends (the close description, which is the reason `TunnelProtocol.Ends` knows): a refusal's reason; `Replaced` (a newer
 opening of the same server); `Revoked` and `Suspended` (`TunnelRevocationListener` on
 `accounts:tunnel-credentials:revoked` and `accounts:households:suspended` — a suspension closes every
-tunnel of the household, outposts included — the tunnel removed from the registry before its close is sent; a suspended household's servers return by themselves once resumed);
+tunnel of the household, outposts included, paused ones at once — the tunnel removed from the registry
+before its close is sent; a suspended household's servers return by themselves once resumed);
 `Restarting` (agent stopping, closed `EndpointUnavailable` so shutdown is not held open; a paused tunnel
 closes at once). The server's one reason is `Stopping`, sent as its host **begins** to stop
 (`ApplicationStopping`) and given 2 s: its listeners stop before its hosted services and wait for running

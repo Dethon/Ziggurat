@@ -77,6 +77,7 @@ internal sealed class TunnelledAgent : IAsyncDisposable
             {
                 var connection = new McpChannelConnection(
                     endpoint.ChannelId, endpoint.AttachOnly, healthCheckInterval: TimeSpan.FromMilliseconds(200),
+            healthCheckTimeout: TimeSpan.FromSeconds(30),
                     callTokens: McpTestSecret.CallTokens)
                 {
                     HostsReviewCopies = endpoint.HostsReviewCopies,

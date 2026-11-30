@@ -78,10 +78,13 @@ internal sealed class CuttableLink : IAsyncDisposable
 
     private async Task PassAsync(TcpClient server)
     {
+        // Asked before it is counted: a test that waits for the count may put the link back up at once,
+        // and this connection is one that was made while it was down.
+        var down = Down;
         Interlocked.Increment(ref _made);
         using var hub = new TcpClient();
         using var connection = new Connection(server, hub);
-        if (Down)
+        if (down)
         {
             connection.Reset();
             return;

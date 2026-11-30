@@ -61,19 +61,22 @@ public sealed class TunnelRelay(
         });
 
         var socket = new TunnelSocket(webSocket);
+
+        // Before the accounts service is asked: whatever ends this credential from here on is heard.
+        using var admission = registry.BeginAdmission();
         switch (await VerifyAsync(presented, claimed, ct))
         {
             case TunnelVerdict.Opens { Credential: var credential }:
                 var resumes = resumable && context.Request.Headers[TunnelProtocol.ResumeHeader] == "1";
-                if (!resumes || !await ResumeAsync(socket, credential, ct))
+                if (!resumes || !await ResumeAsync(socket, credential, admission, ct))
                 {
-                    await OpenAsync(socket, credential, presented, resumable, ct);
+                    await OpenAsync(socket, credential, presented, resumable, admission, ct);
                 }
 
                 break;
             case TunnelVerdict.Refused { Reason: var reason, TenantId: var household }:
-                Report(claimed, reason, household);
-                await socket.RefuseAsync(WebSocketCloseStatus.PolicyViolation, reason.ToString());
+                await registry.RefusedAsync(presented, reason);
+                await RefuseAsync(socket, claimed, reason, household);
                 break;
             default:
                 await socket.RefuseAsync(WebSocketCloseStatus.InternalServerError, TunnelProtocol.Unverified);
@@ -92,7 +95,12 @@ public sealed class TunnelRelay(
     //
     // The credential is verified already, as every open's is: what the server says next is believed no
     // further than finding the opening, which has to be one that very credential was admitted on.
-    private async Task<bool> ResumeAsync(TunnelSocket socket, TunnelCredentialVerified credential, CancellationToken ct)
+    //
+    // That it was verified is only true of the moment it was asked, and the server has taken its time
+    // since. A tunnel whose credential ended meanwhile has been closed and is not carried on, and what
+    // the socket would open in its place is asked again as it is registered (OpenAsync).
+    private async Task<bool> ResumeAsync(
+        TunnelSocket socket, TunnelCredentialVerified credential, TunnelRegistry.Admission admission, CancellationToken ct)
     {
         if (await AskedAsync(socket, ct) is not { } asked)
         {
@@ -108,6 +116,8 @@ public sealed class TunnelRelay(
         switch (await tunnel.ResumeAsync(socket, asked, ct))
         {
             case Resumption.CarriedOn carriedOn:
+                // It was registered throughout, so whatever is announced finds it there.
+                admission.Dispose();
                 logger.LogInformation(
                     "The tunnel of {ServerName} for household {TenantId} was carried on after {Paused} (generation {Generation}): "
                     + "{Sent} messages sent again",
@@ -131,7 +141,7 @@ public sealed class TunnelRelay(
         using var either = CancellationTokenSource.CreateLinkedTokenSource(ct, asking.Token);
         try
         {
-            return (await socket.ReceiveAsync(either.Token))?.Control() as TunnelResume;
+            return (await socket.ReceiveAsync(either.Token))?.Control() is TunnelResume { Id: not null } asked ? asked : null;
         }
         catch (Exception ex) when (TunnelSocket.IsGone(ex))
         {
@@ -141,8 +151,15 @@ public sealed class TunnelRelay(
 
     // Opens a new tunnel on this socket and carries it until the socket ends. The tunnel itself is not
     // this connection's: one that can be carried on outlives it, and is let go when it closes.
+    //
+    // It is registered before the server is told that it is admitted. A connection that drops as soon
+    // as the server has been told leaves it asking for a tunnel that has to be there by then: one
+    // registered late would take the place of whatever it was given instead. And a credential that
+    // ended while it was being admitted, which is asked in the same step, is refused before the server
+    // is told anything.
     private async Task OpenAsync(
-        TunnelSocket socket, TunnelCredentialVerified credential, string presented, bool resumable, CancellationToken ct)
+        TunnelSocket socket, TunnelCredentialVerified credential, string presented, bool resumable,
+        TunnelRegistry.Admission admission, CancellationToken ct)
     {
         var resume = resumable
             ? new ResumeGrant(Convert.ToHexString(RandomNumberGenerator.GetBytes(32)), settings.ResumeWait)
@@ -160,18 +177,17 @@ public sealed class TunnelRelay(
         var tunnel = new OpenTunnel(
             credential, presented, registry.NextGeneration(), clock.GetUtcNow(), mux, keys, resume);
         Volatile.Write(ref admitted, tunnel);
-        try
-        {
-            await socket.SendAsync(tunnel.Admitted, ct);
-        }
-        catch (Exception ex) when (TunnelSocket.IsGone(ex))
+
+        // Read before anything can be queued ahead of it, so a key rotated since is sent after it.
+        var admits = tunnel.Admitted;
+        if (registry.Add(tunnel, credential, admission, out var replaced) is { } ended)
         {
             await tunnel.DisposeAsync();
+            await RefuseAsync(socket, credential.ServerName, ended, credential.TenantId);
             return;
         }
 
-        var running = mux.RunAsync(socket, ct);
-        var replaced = registry.Add(tunnel);
+        var running = mux.RunAsync(socket, admits, ct);
         logger.LogInformation(
             "The tunnel of {ServerName} for household {TenantId} opened (generation {Generation})",
             tunnel.ServerName, tunnel.TenantId, tunnel.Generation);
@@ -220,6 +236,13 @@ public sealed class TunnelRelay(
             + "its calls wait up to {Wait} for it to be carried on",
             tunnel.ServerName, tunnel.TenantId, tunnel.Generation, settings.ResumeWait);
         return true;
+    }
+
+    private async Task RefuseAsync(
+        TunnelSocket socket, string claimed, TunnelCredentialRefusal reason, string? household)
+    {
+        Report(claimed, reason, household);
+        await socket.RefuseAsync(WebSocketCloseStatus.PolicyViolation, reason.ToString());
     }
 
     // Null when the accounts service could not say: not the credential's fault, so the server is

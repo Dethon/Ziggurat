@@ -90,6 +90,9 @@ public sealed class TunnelMux : IAsyncDisposable
     private bool _over;
     private string? _reason;
 
+    // An end that has said it is over is never carried on, though its socket may still be closing. One
+    // with no socket is over in the same step (OverNow): between the two it could still be carried on.
+
     private sealed class Pause(long since)
     {
         public long Since => since;
@@ -159,7 +162,8 @@ public sealed class TunnelMux : IAsyncDisposable
 
     // Carries the tunnel over its first socket until that socket ends. Returns normally however it
     // does: a dropped connection is the ordinary end of one. The tunnel is then paused, or has closed.
-    public Task RunAsync(TunnelSocket socket, CancellationToken ct)
+    // The relay admits the server with `first`, ahead of anything already queued for it.
+    public Task RunAsync(TunnelSocket socket, TunnelControl? first, CancellationToken ct)
     {
         lock (_gate)
         {
@@ -172,7 +176,7 @@ public sealed class TunnelMux : IAsyncDisposable
             _socket = socket;
         }
 
-        return _running = CarryAsync(socket, null, ct);
+        return _running = CarryAsync(socket, first, ct);
     }
 
     // Carries a tunnel on over another socket, for an end that has had `received` of this end's
@@ -209,7 +213,7 @@ public sealed class TunnelMux : IAsyncDisposable
             int sent;
             lock (_gate)
             {
-                if (_over || _pause is not { } pause || _carrier.StartAgainAfter(received) is not { } left)
+                if (_ending || _pause is not { } pause || _carrier.StartAgainAfter(received) is not { } left)
                 {
                     return new Resumption.Impossible();
                 }
@@ -293,18 +297,24 @@ public sealed class TunnelMux : IAsyncDisposable
     public async Task CloseAsync(WebSocketCloseStatus status, string reason)
     {
         TunnelSocket? socket;
+        var over = false;
         lock (_gate)
         {
-            _ending = true;
             _reason ??= reason;
+            _ending = true;
             socket = _socket;
+            if (socket is null)
+            {
+                over = OverNow();
+            }
         }
 
-        if (socket is null)
+        if (over)
         {
             Shut();
         }
-        else
+
+        if (socket is not null)
         {
             await socket.CloseAsync(status, reason);
         }
@@ -312,13 +322,18 @@ public sealed class TunnelMux : IAsyncDisposable
 
     public ValueTask DisposeAsync()
     {
+        bool over;
         lock (_gate)
         {
-            _ending = true;
             _socket?.Abort();
+            over = OverNow();
         }
 
-        Shut();
+        if (over)
+        {
+            Shut();
+        }
+
         return ValueTask.CompletedTask;
     }
 
@@ -545,8 +560,8 @@ public sealed class TunnelMux : IAsyncDisposable
                 return;
             }
 
-            _ending = true;
             _reason ??= socket.Reason;
+            OverNow();
         }
 
         Shut();
@@ -563,26 +578,31 @@ public sealed class TunnelMux : IAsyncDisposable
                 return;
             }
 
-            _ending = true;
+            OverNow();
         }
 
         Shut();
     }
 
-    private void Shut()
+    // Under the gate: nothing carries it on from here. False when it already was, and whoever made it
+    // so is the one to shut it.
+    private bool OverNow()
     {
-        lock (_gate)
+        if (_over)
         {
-            if (_over)
-            {
-                return;
-            }
-
-            _over = true;
-            _pause?.Timer?.Dispose();
-            _pause = null;
+            return false;
         }
 
+        _ending = true;
+        _over = true;
+        _pause?.Timer?.Dispose();
+        _pause = null;
+        return true;
+    }
+
+    // Once, by whoever made it over, and outside the gate: what waits on the tunnel's close runs here.
+    private void Shut()
+    {
         _closed.Cancel();
         _carrier.End();
         foreach (var id in _streams.Keys)

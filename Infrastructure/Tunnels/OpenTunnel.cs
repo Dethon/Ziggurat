@@ -155,8 +155,14 @@ public sealed class OpenTunnel : IAsyncDisposable
         credential.CredentialId == CredentialId && credential.TenantId == TenantId
         && credential.ServerName == ServerName && credential.Home == Home;
 
+    // Whether this is the credential it was opened with. Compared in fixed time.
+    internal bool WasOpenedWith(string presented) =>
+        CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(presented), Encoding.UTF8.GetBytes(Presented));
+
     internal Task<Resumption> ResumeAsync(TunnelSocket socket, TunnelResume asked, CancellationToken ct) =>
-        _mux.ResumeAsync(socket, asked.Received, asked.Attempt, answers: true, ct);
+        IsOpen
+            ? _mux.ResumeAsync(socket, asked.Received, asked.Attempt, answers: true, ct)
+            : Task.FromResult<Resumption>(new Resumption.Impossible());
 
     internal Task<TunnelStream> OpenStreamAsync(string tag, CancellationToken ct) =>
         IsOpen
