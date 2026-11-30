@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using Domain.Apps;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
@@ -11,6 +12,7 @@ using McpServerSugary.Store;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Shouldly;
+using Tests.E2E.Fixtures;
 using Tests.Integration.Fixtures;
 
 namespace Tests.Integration.AppsRunner;
@@ -243,6 +245,29 @@ public class AppsBackgroundTests(AppsRunnerContainer container) : AppsBackground
         await PassAsync(Interval);
 
         Told().Single().Body.Split(',').ShouldBe(ScriptLibrary.Members, ignoreOrder: true);
+    }
+
+    // The example the agent is taught, as it is written there: quiet on its first look and with no change,
+    // and telling a change once.
+    [Fact]
+    public async Task TheSkillsExample_RunsAsItIsWritten()
+    {
+        var skill = await File.ReadAllTextAsync(Path.Combine(TestHelpers.FindSolutionRoot(), "Domain", "Prompts", "Skills", "apps.md"));
+        var section = skill[skill.IndexOf("### Working while closed", StringComparison.Ordinal)..];
+        var example = Regex.Match(section, @"```js\n(?<script>.*?)```", RegexOptions.Singleline).Groups["script"].Value;
+        example.ShouldContain("apps.state.set");
+        await using var server = await RunningAsync(example);
+        var host = Share(server);
+        await TurnOnAsync(server, host, server.SessionFor(AppsServer.Her, host), "her-phone");
+
+        await PassAsync(Interval * 2);
+        Push.Sent.ShouldBeEmpty();
+        await SaveMealAsync(AppsServer.Her, "one more");
+        await PassAsync(Interval * 2);
+
+        Runner.Runs.ShouldBe(4);
+        Push.Sent.ShouldHaveSingleItem().Payload["title"]!.GetValue<string>().ShouldBe("Meals logged: 2");
+        File.Exists(server.Store.ErrorsFile((await server.Store.ListAsync(AppsServer.Her.TenantId, CancellationToken.None)).Single())).ShouldBeFalse();
     }
 
     // The bridge is the runner's connection and its few calls: no write is among them whatever the manifest

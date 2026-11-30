@@ -1,7 +1,9 @@
 ---
 name: apps
-description: Built apps under `/apps` — a page or home-screen app showing the household's data ("an app with my glucose today and what I ate"): making one, changing, checking, publishing, rolling back, renaming or deleting it, or finding why it broke. The app.json manifest, the client library, static and npm builds, pinned CDN code, ./check, ./publish, ./history, ./rollback and the errors file.
-description-budget: 110
+description: Built apps under `/apps` — a page or home-screen app showing the household's data ("an app with my glucose today and what I ate"), or telling whoever uses it when something changes ("an app that notifies us when this page changes"): making one, changing, checking, publishing, rolling back, renaming or deleting it, or finding why it broke. Not a request to be told or reminded that asks for no app. The app.json manifest, client library, background script, builds, ./check, ./publish, ./rollback and the errors file.
+# 130 since an app can tell whoever uses it: without it a request for one that notifies loads nothing, and without
+# its last words one to be told, with no app in it, loads this beside its own skill (measured 130 on 2026-11-30).
+description-budget: 130
 # Everything an app takes, from the manifest to its errors, paid once by a conversation that builds
 # one: the apps server serves no prompt section, so nothing about building an app is standing. 1650 since
 # the page's policy loads only the pinned packages (a bundled build is the way) and a member's errors arrive
@@ -50,7 +52,9 @@ description-budget: 110
 # agent reads its absence as a script that works (measured 4,369 on 2026-11-30).
 # 4510 since a check runs the script twice: what the two runs show, what makes it exit 1, and that their asks are
 # real, or an agent publishes one that tells at every run, or checks away the app's day (measured 4,509 on 2026-11-30).
-body-budget: 4510
+# 4640 since it says how to choose what a script reads and compares, and its interval, or an agent compares a whole
+# page and tells at every run (measured 4,633 on 2026-11-30).
+body-budget: 4640
 served-by: mcp-apps
 claims:
 # The trigger claim: a request of this kind loads the skill. No scenario cites it yet: the eval stack
@@ -142,7 +146,9 @@ A refusal throws `apps.NotificationError`, with an AskError's `errorCode`, `mess
 
 ### Working while closed
 
-A published app can watch something and notify while nobody has it open: `"background": {"script": "background.js", "everyMinutes": 15}` in app.json, `script` a `.js` file by its path from the repository root (100 KB at most), `everyMinutes` a whole number, 5 to 1440. The served commit's script runs at that interval **as each person who turned the app's notifications on**, and for nobody else; so the page needs the button that turns them on, and an alert can be one interval late (what cannot wait is a watch).
+A published app can watch something and notify while nobody has it open: `"background": {"script": "background.js", "everyMinutes": 15}` in app.json, `script` a `.js` file by its path from the repository root (100 KB at most), `everyMinutes` a whole number, 5 to 1440. The served commit's script runs at that interval **as each person who turned the app's notifications on**, and for nobody else; so the page needs the button that turns them on.
+
+Choose what it reads by where the value is: a mount in `reads` (a home sensor's `state.json` under `/ha`, through `apps.blob`; a log through `apps.query`), or a public page or feed in `connect`. Compare the one value that matters, never a whole page or a time that always differs, and leave a margin where a reading wavers. Take the longest interval that still helps, since an alert comes up to one interval late, and later when others' scripts are waiting; what cannot wait is a watch.
 
 A script is one file run as the body of an async function (top-level `await` works): no `import`, no npm, no page, DOM or storage, and no network of its own. It has the global `apps` with the page's reads (`read`, `glob`, `info`, `search`, `query`, `blob`; one answer 4 MB at most), `apps.notify` and their errors. It changes nothing: no writes, whatever `writes` says. It has 30 seconds and 200 calls, and runs one at a time with everyone else's, so read little and end; `await` every call (one unfinished when the script ends is dropped; one takes at most 1 MB as JSON, so images of about 700 KB in all), and a timer or worker left running is stopped as too long. A run that fails is in the app's errors, and tried again at its next time.
 
@@ -155,7 +161,7 @@ It remembers one JSON value per person (64 KB at most), theirs alone, kept only 
 ```js
 const { rows } = await apps.query('/sugary', 'select count(*) from meals');
 const now = Number(rows[0][0]), before = await apps.state.get();
-if (before !== null && now > before) await apps.notify({ title: `${now - before} more meals` });
+if (before !== null && now > before) await apps.notify({ title: `Meals logged: ${now}`, tag: 'meals' });
 await apps.state.set(now);
 ```
 
@@ -186,7 +192,7 @@ A check's writes are judged and answered as real (a missing action exits 127) bu
 
 Exit 1: an assertion failed or the check did not finish; past the household's limit it waits. Run it bare: piped, the sandbox's timeout applies.
 
-A check's asks are real and counted, answering within the check's 5 minutes; their file writes and bare action runs (`./<name> <words>`) are mocked, and any other command is refused. Each viewport reloads the page, so an ask on load runs once per viewport and may outlast settling: test asks from an assertion that awaits them, with one `--viewport`.
+A check's asks are real and counted, answering within the check's 5 minutes; its page's file writes in them and bare action runs (`./<name> <words>`) are mocked, and any other command is refused (its background script's are refused, as when it runs). Each viewport reloads the page, so an ask on load runs once per viewport and may outlast settling: test asks from an assertion that awaits them, with one `--viewport`.
 
 ### Publishing and after
 

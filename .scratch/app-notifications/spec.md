@@ -133,7 +133,7 @@ reports what it would have sent.
   `apps.notify({ title, body, path, tag })`. Refusals are thrown with the tools' envelope and reported as
   other failed calls are, never with a notification's text.
 - A script has the global `apps` with the page's reads, `apps.notify`, `apps.fetch(url)`, `apps.state.get()`,
-  `apps.state.set(value)` and `apps.ask`. It has no write calls and no `notifications` member.
+  `apps.state.set(value)`, `apps.ask` and the errors they throw. It has no write calls and no `notifications` member.
 - `path` is an absolute path on the app's own origin and never another origin. Title, body, tag and path are
   bounded so that the encrypted message fits well within the push sender's single 4 KB record.
 - The generated worker shows the notification with the app's icon. A tap focuses an open window and moves it
@@ -293,8 +293,8 @@ reports what it would have sent.
 - The apps server gets the deployment's existing push keys, as WebChat and Sugary have them. Without them,
   status answers unavailable, nobody is asked for permission and no script runs on the timer. The runner's
   address is a compose entry. Without it, page notifications still work and scripts do not run.
-- The apps skill teaches all of this. It has 1 token left of its 3,120, so its budget is raised to what is
-  measured, with the reason beside it as before. No ADR is written unless the user asks for one.
+- The apps skill teaches all of this. Its budgets were raised to what was measured as each ticket added to it, with the
+  reasons beside them. No ADR is written unless the user asks for one.
 - The glossary gains **Background script** and **Apps runner**. Its "Built app" entry still says that an app
   changes nothing, which app writes made untrue, so that is corrected too.
 - The apps rules gain the contracts above, above all that a script is never a file, what a run acts on, and
@@ -372,8 +372,8 @@ the error reduction keep their existing unit tests and gain cases.
 
 ## Further Notes
 
-- **`ready-for-agent` means fully specified, not approved to build.** The user has not given a go-ahead. They
-  set aside the question asking for one, to clarify something they have not yet named.
+- **The user started the build on 2026-11-30**, with `/implement app-notifications`. Nothing is deployed without their
+  approval, and 15 is theirs.
 - **The user decided**: the person using the app is the one notified; the viewer's browser permission is the
   only consent; each app decides its own triggers, through a background script; and the test seams. They
   doubted that a browser was needed, and it is not.
@@ -384,10 +384,17 @@ the error reduction keep their existing unit tests and gain cases.
   again and kept it (2026-11-30). Turning on an app's notifications also allows the scripts it publishes later,
   with no new approval by the viewer or an owner, as new page code needs none. They stay within the approved
   reach.
-- **Nothing is implemented.** The work is 15 tickets, approved by the user as listed (2026-11-30). Each says what
-  blocks it. The skill tests fail on a library export, manifest field or errors kind that the skill does not
-  teach, so each ticket teaches the names it adds, and the last agent ticket makes that teaching whole. Only the
-  memory gate stops work for a decision, and only the tickets that need the runner.
+- **Tickets 01 to 13 are built (2026-11-30)**, on the branch `app-notifications`. Each ticket's Comments say what
+  was built, measured and found. What changed from this spec on the way:
+  - **The next run is worked out, not stored** (06), so no run time is kept or deleted.
+  - **`FileSystemOperation.Changes` is the one list of what changes anything** (10). A server's own `fs_*` tools, which
+    an agent without the file tools is offered, are refused too. This spec had not seen that way in.
+  - **A page and a script never continue each other's conversations** (10). This was not in the spec or the ticket. A
+    script may ask about a page it fetched, and a page's turn may write.
+  - **A script's images are about 700 KB in all** (10), not a page's four of 5 MB, so that one call fits the runner's line.
+  - **XML is fetched** as well as text and JSON, so a script can read a feed (09).
+  - **How a run ended must be one of the launcher's own words** (11), and **a stack is cut before it is read**.
+  - **A check's two runs hold one turn with the runner** (13).
 - Prototype figures (2026-11-30, this machine, a container with no network or capabilities and a read-only
   filesystem): an empty script took 10 to 16 ms from start to exit over 6 runs, and a near-empty one used
   28 MB of memory. The Deno image is 161 MB, against 1.44 GB for the checks' browser. These were
