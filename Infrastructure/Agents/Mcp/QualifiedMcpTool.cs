@@ -38,10 +38,15 @@ internal sealed class QualifiedMcpTool(
     // signing transport delegates it.
     private readonly StartsLaterTurns? _laterTurns = innerTool.Name == WebLoginTool.Name ? StartsLaterTurns.Always : null;
 
+    // A server's own fs_* tool, which an agent without the file tools is offered: it reaches the mount with
+    // neither those nor the mount proxy between.
+    private readonly ChangesFiles? _changes = FileSystemOperations.Changes(innerTool.Name) ? ChangesFiles.Declared : null;
+
     public override object? GetService(Type serviceType, object? serviceKey = null) =>
         serviceKey is not null ? base.GetService(serviceType, serviceKey)
         : serviceType == typeof(FootprintDeclaration) ? _footprint
         : serviceType == typeof(StartsLaterTurns) ? _laterTurns
+        : serviceType == typeof(ChangesFiles) ? _changes
         : base.GetService(serviceType, serviceKey);
 
     public QualifiedMcpTool WithProgress(IProgress<ProgressNotificationValue> progress)

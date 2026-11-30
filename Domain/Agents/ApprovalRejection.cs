@@ -18,6 +18,12 @@ public static class ApprovalRejection
         $"{UnaskablePrefix}{toolName} needs a person's approval, which an app's request cannot ask for, "
         + "so it was not run. Carry on without it: answer with what you have, or say it could not be done.";
 
+    // A background script's ask changes nothing: no approval would have let the call run, so it is told that
+    // rather than that it could not ask for one.
+    public static string UnchangingResultFor(string toolName) =>
+        $"{UnaskablePrefix}{toolName} could change something, and an app's background request may write no file and run no "
+        + "action or command, so it was not run. Carry on without it: answer with what you have, or say it could not be done.";
+
     public static string? ToolOf(string? result) =>
         result is not null && result.StartsWith(Prefix, StringComparison.Ordinal) && result.EndsWith(Suffix, StringComparison.Ordinal)
             ? result[Prefix.Length..^Suffix.Length]

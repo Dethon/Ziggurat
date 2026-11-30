@@ -31,6 +31,10 @@ namespace Domain.DTOs.Channel;
 // later turn acts on, which an app turn's call may not (DelegatedWrites.MayBeLeftBy), and a watch it
 // writes naming no delivery names none, so its fire goes where the delivery default says (AnswersAt).
 // Optional and false when missing, so a sender from before it reads as a turn.
+//
+// ChangesNothing says the turn may write no file and run no action or command: a background script's
+// ask (AppTurn.Background), which nobody is there for. The approval client refuses its calls by it, and
+// behind that the mount proxy refuses whatever reaches a mount. Optional and false when missing.
 [PublicAPI]
 public record ConversationContext(
     string AgentId,
@@ -42,7 +46,9 @@ public record ConversationContext(
     Principal? Principal = null,
     IdentityClaims? Identity = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    bool OutsideATurn = false)
+    bool OutsideATurn = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    bool ChangesNothing = false)
 {
     // What a call outside a turn names as its conversation: a server scoping state by conversation
     // keeps such a call's apart from every turn's. Never what says the call is outside one.

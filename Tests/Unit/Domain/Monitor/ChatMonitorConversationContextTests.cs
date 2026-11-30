@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Domain.Contracts;
 using Domain.DTOs.Channel;
 using Domain.Extensions;
@@ -67,6 +68,24 @@ public class ChatMonitorConversationContextTests
         DeliveryTargetResolver.BuildConversationContext(message, []).ConfigPatchModel.ShouldBe("lemonade/qwen3");
         DeliveryTargetResolver.BuildConversationContext(MonitorTestMocks.CreateChannelMessage(), [])
             .ConfigPatchModel.ShouldBeNull();
+    }
+
+    // A background script's ask changes nothing, and says so to whoever acts on its calls; every other turn,
+    // a page's ask among them, does not, and then says nothing of it on the wire.
+    [Fact]
+    public void BuildConversationContext_SaysABackgroundAskChangesNothing_AndOfNoOtherTurn()
+    {
+        var ask = MonitorTestMocks.CreateChannelMessage() with { AppTurn = new AppTurn { AppId = "app", Instructions = "Answer." } };
+
+        var background = DeliveryTargetResolver.BuildConversationContext(
+            ask with { AppTurn = ask.AppTurn with { Background = true } }, []);
+        background.ChangesNothing.ShouldBeTrue();
+        JsonSerializer.Deserialize<ConversationContext>(JsonSerializer.Serialize(background)).ShouldNotBeNull().ChangesNothing.ShouldBeTrue();
+
+        DeliveryTargetResolver.BuildConversationContext(ask, []).ChangesNothing.ShouldBeFalse();
+        var ordinary = DeliveryTargetResolver.BuildConversationContext(MonitorTestMocks.CreateChannelMessage(), []);
+        ordinary.ChangesNothing.ShouldBeFalse();
+        JsonSerializer.Serialize(ordinary).ShouldNotContain("ChangesNothing", Case.Insensitive);
     }
 
     [Fact]

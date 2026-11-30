@@ -14,4 +14,9 @@ public record AppTurn
     public required string Instructions { get; init; }
 
     public IReadOnlyList<string> Servers { get; init; } = [];
+
+    // Asked by the app's background script, with nobody there: the turn changes nothing
+    // (ConversationContext.ChangesNothing). Part of the app turn, so believed only where that is. False when
+    // missing, so a sender from before it asks as a page does.
+    public bool Background { get; init; }
 }

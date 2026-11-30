@@ -65,6 +65,10 @@ public sealed class AppTurnAgentTests(RedisFixture redis) : IClassFixture<RedisF
     private readonly KitCalls _kitCalls = new();
     private RunningServer _kit = null!;
 
+    // Another server of the household's own, only where a case starts it.
+    private readonly EveryOperationMount.Calls _shelfCalls = new();
+    private RunningServer? _shelf;
+
     private readonly List<MetricEvent> _published = [];
     private readonly MemoryExtractionQueue _extractions = new();
     private readonly Mock<IEmbeddingService> _embeddings = new();
@@ -104,6 +108,7 @@ public sealed class AppTurnAgentTests(RedisFixture redis) : IClassFixture<RedisF
 
     public async Task DisposeAsync()
     {
+        await (_shelf?.DisposeAsync() ?? ValueTask.CompletedTask);
         await _kit.DisposeAsync();
         await _server.DisposeAsync();
         await _model.DisposeAsync();
@@ -507,6 +512,148 @@ public sealed class AppTurnAgentTests(RedisFixture redis) : IClassFixture<RedisF
         _kitCalls.Callers.ShouldBe([_viewer.UserId]);
         DelegatedWrites.MayBeLeftBy(_kitCalls.Conversations.Single()).ShouldBeFalse("an ask's call read as one that may leave a later turn");
         AnswerOf(apps, "ask-a").ShouldBe(Answered);
+    }
+
+    // Nobody is there for a background script's ask, so it changes nothing: every file tool that writes, and
+    // exec as a whole, is refused as the tool's result whatever the whitelist says, a sandbox's shell among
+    // the app's servers. What reads runs, and so does another server's own tool that never asks; and the ask
+    // goes on to its answer. Nothing that changes anything ever reaches the mount.
+    [Fact]
+    public async Task ABackgroundAsk_ChangesNothing_ReadsAndCallsOtherTools_AndAnswers()
+    {
+        await StartShelfAsync();
+        _model.Script(
+            FakeOpenRouter.CallingToolsNamed([.. _changes, ("file_read", """{"filePath":"/shelf/a"}"""), ("whoami", "{}")]),
+            _ => FakeOpenRouter.Saying(Answered));
+        var (apps, chat) = await RunAsync(Shelved(), Background("Tidy the shelf"));
+
+        _shelfCalls.Reached.ShouldContain("fs_read");
+        _shelfCalls.Reached.Intersect(_changing).ShouldBeEmpty();
+        _kitCalls.Ran.ShouldBe(["whoami"]);
+        _kitCalls.Callers.ShouldBe([_viewer.UserId]);
+        var outputs = _model.Requests.Last().ToolOutputs;
+        outputs.Take(_changes.Length).ShouldBe(
+            _changes.Select(change => ApprovalRejection.UnchangingResultFor($"domain__filesystem__{change.Tool}")));
+        outputs[_changes.Length].ShouldContain("what it says");
+        AnswerOf(apps, "ask-background").ShouldBe(Answered);
+        apps.AskedApprovals.ShouldBeEmpty();
+        chat.AskedApprovals.ShouldBeEmpty();
+    }
+
+    // The same calls in a page's ask reach the mount, each one, so each refusal above is one that could have
+    // been missing.
+    [Fact]
+    public async Task AnOrdinaryAsk_StillChangesThings()
+    {
+        await StartShelfAsync();
+        _model.Script(FakeOpenRouter.CallingToolsNamed(_changes), _ => FakeOpenRouter.Saying(Answered));
+        var (apps, _) = await RunAsync(Shelved(), Ask("Tidy the shelf", [KitName, EveryOperationMount.Name], "ask-a"));
+
+        _shelfCalls.Reached.Intersect(_changing).ShouldBe(_changing.Except(["fs_blob_write"]), ignoreOrder: true);
+        AnswerOf(apps, "ask-a").ShouldBe(Answered);
+    }
+
+    // An agent with no file tools is offered its servers' own, which go round them and their mounts: refused
+    // just the same. A page's ask shows that each would have run.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AnAgentWithoutTheFileTools_IsRefusedItsServersOwnFileTools_InABackgroundAskAlone(bool background)
+    {
+        await StartShelfAsync();
+        (string Tool, string Arguments)[] raw =
+        [
+            ("fs_create", """{"path":"a","content":"x","overwrite":true,"createDirectories":true}"""),
+            ("fs_edit", """{"path":"a","edits":[{"oldString":"a","newString":"b","replaceAll":false}]}"""),
+            ("fs_move", """{"sourcePath":"a","destinationPath":"b"}"""),
+            ("fs_copy", """{"sourcePath":"a","destinationPath":"b","overwrite":true,"createDirectories":true}"""),
+            ("fs_delete", """{"path":"a"}"""),
+            ("fs_exec", """{"path":"","command":"rm -rf ."}"""),
+            ("fs_blob_write", """{"path":"a","contentBase64":"YQ==","offset":0,"overwrite":true,"createDirectories":true}""")
+        ];
+        _model.Script(
+            FakeOpenRouter.CallingToolsNamed([.. raw, ("fs_read", """{"path":"a"}""")]), _ => FakeOpenRouter.Saying(Answered));
+        // The shelf alone: the kit has some tools of the same names, and a call is by its name.
+        var jonas = Shelved() with
+        {
+            McpServerEndpoints = [EveryOperationMount.Name],
+            EnabledFeatures = [],
+            WhitelistPatterns = ["mcp__*"]
+        };
+        var (apps, _) = await RunAsync(jonas,
+            background ? Background("Tidy the shelf") : Ask("Tidy the shelf", [KitName, EveryOperationMount.Name], "ask-background"));
+
+        _shelfCalls.Reached.ShouldContain("fs_read");
+        _shelfCalls.Reached.Intersect(_changing).ShouldBe(background ? [] : _changing, ignoreOrder: true);
+        AnswerOf(apps, "ask-background").ShouldBe(Answered);
+    }
+
+    // The mark is part of the app turn, so it is believed where that is and nowhere else: on any other
+    // channel it is dropped with it, and the person's own turn writes.
+    [Fact]
+    public async Task TheBackgroundMark_OnAnotherChannel_IsDroppedWithItsAppTurn()
+    {
+        await StartShelfAsync();
+        _model.Script(FakeOpenRouter.CallingToolsNamed(_changes), _ => FakeOpenRouter.Saying(Answered));
+        await RunAsync(Shelved(), Chat() with { AppTurn = Background("Tidy").AppTurn });
+
+        _shelfCalls.Reached.ShouldContain("fs_create");
+        _shelfCalls.Reached.ShouldContain("fs_exec");
+    }
+
+    // A check of the script asks as one of its runs does: refused, where a check's page ask is mocked.
+    [Fact]
+    public async Task AChecksBackgroundAsk_IsRefusedAsARunsIs_NotMocked()
+    {
+        await StartShelfAsync();
+        _model.Script(FakeOpenRouter.CallingToolsNamed(_changes), _ => FakeOpenRouter.Saying(Answered));
+        var ask = Background("Tidy the shelf") with { Assertion = null, CheckCallToken = TestCheckCalls.Of(_viewer) };
+        var (apps, _) = await RunAsync(Shelved(), ask);
+
+        _shelfCalls.Reached.Intersect(_changing).ShouldBeEmpty();
+        _model.Requests.Last().ToolOutputs.ShouldBe(
+            _changes.Select(change => ApprovalRejection.UnchangingResultFor($"domain__filesystem__{change.Tool}")));
+        MockedWritesOf(apps, "ask-background").ShouldBeEmpty();
+    }
+
+    // Refused in every round, it ends on its third as any ask does that keeps calling what it may not.
+    [Fact]
+    public async Task ABackgroundAsk_ThatKeepsTrying_EndsOnItsThirdRound()
+    {
+        await StartShelfAsync();
+        _model.Script([.. Enumerable.Repeat(FakeOpenRouter.CallingToolsNamed(_changes[0]), 5)]);
+        await RunAsync(Shelved(), Background("Tidy the shelf"));
+
+        _model.Requests.Count(r => r.Path.Contains("responses", StringComparison.Ordinal)).ShouldBe(3);
+        _shelfCalls.Reached.Intersect(_changing).ShouldBeEmpty();
+    }
+
+    private static readonly (string Tool, string Arguments)[] _changes =
+    [
+        (VfsTextCreateTool.Name, """{"filePath":"/shelf/a","content":"x","overwrite":true}"""),
+        (VfsTextEditTool.Name, """{"filePath":"/shelf/a","edits":[{"oldString":"a","newString":"b"}]}"""),
+        (VfsMoveTool.Name, """{"sourcePath":"/shelf/a","destinationPath":"/shelf/b"}"""),
+        (VfsCopyTool.Name, """{"sourcePath":"/shelf/a","destinationPath":"/shelf/b"}"""),
+        (VfsRemoveTool.Name, """{"path":"/shelf/a"}"""),
+        (VfsExecTool.Name, """{"path":"/shelf","command":"rm -rf ."}""")
+    ];
+
+    // What changes anything, as the wire names it: written out, so the code's own list is held to it.
+    private static readonly string[] _changing =
+        ["fs_create", "fs_edit", "fs_move", "fs_copy", "fs_delete", "fs_exec", "fs_blob_write"];
+
+    private async Task StartShelfAsync() => _shelf = await EveryOperationMount.StartAsync(_shelfCalls);
+
+    private AgentDefinition Shelved() => Jonas() with
+    {
+        McpServerEndpoints = [KitName, EveryOperationMount.Name],
+        WhitelistPatterns = ["domain__filesystem*", "mcp__*__whoami"]
+    };
+
+    private static ChannelMessage Background(string text)
+    {
+        var ask = Ask(text, [KitName, EveryOperationMount.Name], "ask-background");
+        return ask with { AppTurn = ask.AppTurn! with { Background = true } };
     }
 
     // A check presses every button its page has, and a button may ask the agent to act: so a check's ask makes
@@ -932,7 +1079,8 @@ public sealed class AppTurnAgentTests(RedisFixture redis) : IClassFixture<RedisF
         chat.Complete();
 
         var households = new AgentHouseholds();
-        households.Add(Household, [jonas], _features, ownServers: ["vault", KitName]);
+        households.Add(Household, [jonas], _features,
+            ownServers: ["vault", KitName, .. _shelf is null ? Array.Empty<string>() : [EveryOperationMount.Name]]);
         var definitions = new AgentDefinitionProvider(
             new HouseholdAgentSource(households, new SharedServers { Sugary = _server.Endpoint }), new CustomAgentRegistry());
 
@@ -978,7 +1126,9 @@ public sealed class AppTurnAgentTests(RedisFixture redis) : IClassFixture<RedisF
             .AddSingleton<IAttachmentSource>(new ChannelAttachmentSource(channels))
             .AddSingleton(history)
             .AddSingleton(Mock.Of<IHouseholdKeyReports>())
-            .AddSingleton<IOwnServers>(new InProcessOwnServers(new Dictionary<string, string> { [KitName] = _kit.Endpoint }))
+            .AddSingleton<IOwnServers>(new InProcessOwnServers(_shelf is null
+                ? new Dictionary<string, string> { [KitName] = _kit.Endpoint }
+                : new Dictionary<string, string> { [KitName] = _kit.Endpoint, [EveryOperationMount.Name] = _shelf.Endpoint }))
             .AddSingleton(McpTestSecret.Credentials)
             .AddSingleton(McpTestSecret.CallTokens)
             // The real screen over the judge, which never answers here: a command headed for a person's own

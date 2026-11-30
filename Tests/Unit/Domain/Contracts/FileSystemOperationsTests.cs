@@ -22,6 +22,16 @@ public class FileSystemOperationsTests
             FileSystemOperations.All.Where(o => o.Capability is not null).Select(o => o.Capability!));
     }
 
+    // Written out here, so an operation added to the list is judged by whoever adds it: what a turn that
+    // changes nothing is refused.
+    [Fact]
+    public void WhatChangesAnything_IsEveryWriteAndExec_AndNoRead()
+    {
+        FileSystemOperations.All.Where(o => o.Changes).Select(o => o.ToolName).ShouldBe(
+            ["fs_create", "fs_edit", "fs_move", "fs_copy", "fs_delete", "fs_exec", "fs_blob_write"], ignoreOrder: true);
+        FileSystemOperations.All.ShouldAllBe(o => FileSystemOperations.Changes(o.ToolName) == o.Changes);
+    }
+
     // The registrar wires each operation to a tool signature separately, because the signatures
     // differ; this is what stops that second table drifting from the one list.
     [Fact]
