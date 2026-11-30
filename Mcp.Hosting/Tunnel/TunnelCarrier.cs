@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Net.WebSockets;
+using Domain.DTOs.Tunnel;
 
 namespace Mcp.Hosting.Tunnel;
 
@@ -105,6 +106,44 @@ internal sealed class TunnelCarrier(bool counted, Action violated)
         }
     }
 
+    // How many of the other end's messages have been handled. Only worth asking once the reader has
+    // stopped: one handled after it was asked would be sent again and handled twice.
+    public long HandledSoFar
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _received;
+            }
+        }
+    }
+
+    // Starts again, for a new socket, from the first message the other end has not had: how many there
+    // are to send again or for the first time, or null when that many is not something it can have had.
+    // What this end has had goes with its own answer, so no ack of it is still owed.
+    public int? StartAgainAfter(long arrived)
+    {
+        int left;
+        lock (_gate)
+        {
+            if (_ended || arrived < _gone || arrived > _given)
+            {
+                return null;
+            }
+
+            LetGo(arrived);
+            _next = _held.First;
+            _given = _gone;
+            _queued = _size;
+            _unacknowledgedBytes = 0;
+            left = _held.Count;
+        }
+
+        _room.Fire();
+        return left;
+    }
+
     // Somebody waiting for room may no longer want it.
     public void Reconsider() => _room.Fire();
 
@@ -177,10 +216,16 @@ internal sealed class TunnelCarrier(bool counted, Action violated)
         return true;
     }
 
-    // Writes to this socket until it goes away or the token is cancelled. The reader never waits for
-    // it: what the reader has to say it posts here.
-    public async Task WriteAsync(TunnelSocket socket, CancellationToken ct)
+    // Writes to this socket, after the one message that goes ahead of everything it carries, until it
+    // goes away or the token is cancelled. The reader never waits for it: what the reader has to say it
+    // posts here.
+    public async Task WriteAsync(TunnelSocket socket, TunnelControl? first, CancellationToken ct)
     {
+        if (first is not null)
+        {
+            await socket.SendAsync(first, ct);
+        }
+
         while (true)
         {
             ct.ThrowIfCancellationRequested();

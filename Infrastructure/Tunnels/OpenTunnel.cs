@@ -1,5 +1,7 @@
 using System.Collections.Concurrent;
 using System.Net.WebSockets;
+using System.Security.Cryptography;
+using System.Text;
 using Domain.DTOs.Tunnel;
 using Domain.Security;
 using Domain.Security.Signing;
@@ -94,7 +96,18 @@ public sealed class OpenTunnel : IAsyncDisposable
 
     public HttpClient Client { get; }
 
+    // Until it closes, paused or not.
     public bool IsOpen => !_closing.IsCancellationRequested && !_mux.IsClosed;
+
+    // Whether its connection has dropped and it may still be carried on.
+    public bool IsPaused => IsOpen && _mux.IsPaused;
+
+    // Completes once it has closed, and why it did, where an end said.
+    internal Task Completion => _mux.Completion;
+
+    internal string? Reason => _mux.Reason;
+
+    internal int OpenStreams => _mux.OpenStreams;
 
     // The home household's server of that name: what a request naming no household is for
     // (TunnelRegistry.FindHome), and what a channel endpoint named by server name follows.
@@ -130,6 +143,20 @@ public sealed class OpenTunnel : IAsyncDisposable
                 ActivityHeadersPropagator = null
             }, presents: t == TunnelProtocol.McpTag),
             disposeHandler: true));
+
+    // Whether this id is the one this opening is carried on by. Compared in fixed time, as every secret is.
+    internal bool IsCarriedOnBy(string id) =>
+        _resume is { } resume
+        && CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(id), Encoding.UTF8.GetBytes(resume.Id));
+
+    // Whether a credential verified now is still the one this opening was admitted on: the household,
+    // the server and whether it is the home are what it stays for as long as it is open.
+    internal bool WasAdmittedOn(TunnelCredentialVerified credential) =>
+        credential.CredentialId == CredentialId && credential.TenantId == TenantId
+        && credential.ServerName == ServerName && credential.Home == Home;
+
+    internal Task<Resumption> ResumeAsync(TunnelSocket socket, TunnelResume asked, CancellationToken ct) =>
+        _mux.ResumeAsync(socket, asked.Received, asked.Attempt, answers: true, ct);
 
     internal Task<TunnelStream> OpenStreamAsync(string tag, CancellationToken ct) =>
         IsOpen

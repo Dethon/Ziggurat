@@ -22,6 +22,10 @@ public static class TunnelProtocol
     // server from before it sends none, and either way the tunnel is protocol 1's.
     public const string ProtocolHeader = "X-Ziggurat-Tunnel-Protocol";
 
+    // "1" on an upgrade that carries a dropped tunnel on: the server's first message is then a
+    // TunnelResume. What it says is never a header, which a proxy may write to a log.
+    public const string ResumeHeader = "X-Ziggurat-Tunnel-Resume";
+
     // What the first tunnels spoke: frames as they come, and nothing kept once it is sent.
     public const int Plain = 1;
 
@@ -46,11 +50,26 @@ public static class TunnelProtocol
     public const string Unverified = "Unverified";
     public const string Replaced = "Replaced";
     public const string Restarting = "Restarting";
+
+    // The server's own, as its host stops.
+    public const string Stopping = "Stopping";
     public const string Revoked = nameof(TunnelCredentialRefusal.Revoked);
     public const string Suspended = nameof(TunnelCredentialRefusal.Suspended);
 
     // What either end says of the other when it does something the protocol never does.
     public const string Violated = "ProtocolViolation";
+
+    // A resume that was no resume, or that a later one had overtaken. Neither says anything about the
+    // tunnel it was for.
+    public const string NotResumed = "NotResumed";
+
+    // Whether a tunnel whose connection was closed for this reason is over. Only what an end says on
+    // purpose ends one: anything else, a clean close with no reason or one this end does not know
+    // included, is a connection that dropped. Never the close's status, which a proxy on the way may
+    // send of its own accord.
+    public static bool Ends(string? reason) =>
+        reason is Replaced or Restarting or Stopping or Revoked or Suspended or Violated
+            or nameof(TunnelCredentialRefusal.Unknown) or nameof(TunnelCredentialRefusal.AnotherServer);
 
     public static JsonSerializerOptions SerializerOptions { get; } = new(JsonSerializerDefaults.Web);
 }
@@ -59,6 +78,8 @@ public static class TunnelProtocol
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "type")]
 [JsonDerivedType(typeof(TunnelAdmitted), "admitted")]
 [JsonDerivedType(typeof(TunnelKeys), "keys")]
+[JsonDerivedType(typeof(TunnelResume), "resume")]
+[JsonDerivedType(typeof(TunnelResumed), "resumed")]
 public abstract record TunnelControl;
 
 // The relay's answer to a credential it verified: the household and the server the tunnel is for,
@@ -79,6 +100,17 @@ public sealed record TunnelAdmitted(
 // both ends hold in memory alone, and how long each end waits for it once it notices the drop.
 [PublicAPI]
 public sealed record ResumeGrant(string Id, TimeSpan Wait);
+
+// The server's first word on a connection that carries a dropped tunnel on: which one, how many of the
+// relay's messages it has had, and which of its attempts this is, so one that was slow to arrive never
+// takes the tunnel back from a later one.
+[PublicAPI]
+public sealed record TunnelResume(string Id, long Received, long Attempt) : TunnelControl;
+
+// The relay's first word when it carries the tunnel on: how many of the server's messages it has had. A
+// relay that cannot answers with TunnelAdmitted instead, which opens a new one on the same connection.
+[PublicAPI]
+public sealed record TunnelResumed(long Received) : TunnelControl;
 
 // The agent's published keys again, after a rotation or a retirement, before any call signed with a
 // key the server has not been handed.

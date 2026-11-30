@@ -15,7 +15,22 @@ public enum TunnelEnd
     Server
 }
 
-// One tunnel's WebSocket carrying numbered streams of bytes in both directions, and nothing more.
+// What became of carrying a tunnel on over another socket.
+public abstract record Resumption
+{
+    // It goes on: how long it was paused, how many messages had to be sent again or for the first time,
+    // and the run over the new socket, which completes when that socket ends.
+    public sealed record CarriedOn(TimeSpan Paused, int Sent, Task Running) : Resumption;
+
+    // A later attempt has it. This one's socket is of no use, and the tunnel is as it was.
+    public sealed record Overtaken : Resumption;
+
+    // It closed, or the other end says it has had something it cannot have.
+    public sealed record Impossible : Resumption;
+}
+
+// One tunnel carrying numbered streams of bytes in both directions, and nothing more: over one
+// WebSocket, or, where it can be carried on, over one after another.
 // Either end opens a stream with a tag saying what it is for; what travels inside is whatever the
 // two ends put there (HTTP/1.1 for every stream today), so nothing here knows about MCP, pages or
 // WebSocket upgrades — and nothing about them needs to change to travel through it.
@@ -36,6 +51,11 @@ public enum TunnelEnd
 // credits the other end is waiting on, and two such ends wait for each other for good. On protocol 1 a
 // stream nobody reads does stop the reader, as it always did.
 //
+// A protocol 2 tunnel outlives its socket. One that drops leaves it **paused**: every stream stays as it
+// is and what is written waits. Another socket carries it on, each end sending what the other says it
+// has not had, so a stream sees only a wait. It closes when an end says so, or when nobody carried it on
+// in time. A protocol 1 tunnel closes with its socket.
+//
 // A close from either end ends the stream in both directions: an HTTP/1.1 exchange never half-closes
 // and neither does a WebSocket upgraded inside one. A reset ends it with a reason, which the other
 // end's next read throws.
@@ -51,20 +71,47 @@ public sealed class TunnelMux : IAsyncDisposable
     private readonly CancellationTokenSource _closed = new();
     private readonly uint _parity;
     private readonly bool _resumable;
-    private TunnelSocket? _socket;
+    private readonly TimeSpan _wait;
+    private readonly TimeProvider _clock;
+    private readonly TaskCompletionSource _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private uint _lastOpened;
 
-    // `protocol` is what both ends agreed on (TunnelProtocol). `accept` is handed every stream the other
-    // end opens, with its tag, and owns it from then on; without one, every such stream is reset.
+    // One attempt to carry it on at a time, each once the socket before it has ended.
+    private readonly SemaphoreSlim _resuming = new(1, 1);
+    private long _attempt;
+    private Task _running = Task.CompletedTask;
+
+    // What the tunnel is at, all of it under the gate: its socket while it is connected; the pause it
+    // is in, which is whatever the timer that ends it was made for; and whether an end has said it is over.
+    private readonly Lock _gate = new();
+    private TunnelSocket? _socket;
+    private Pause? _pause;
+    private bool _ending;
+    private bool _over;
+    private string? _reason;
+
+    private sealed class Pause(long since)
+    {
+        public long Since => since;
+
+        public ITimer? Timer { get; set; }
+    }
+
+    // `resume` is how the two ends agreed to carry it on, or null for a protocol 1 tunnel. `accept` is
+    // handed every stream the other end opens, with its tag, and owns it from then on; without one,
+    // every such stream is reset. `clock` times the wait.
     public TunnelMux(
         TunnelEnd end,
-        int protocol,
+        ResumeGrant? resume,
         Func<TunnelControl, CancellationToken, Task> control,
-        Func<TunnelStream, string, Task>? accept = null)
+        Func<TunnelStream, string, Task>? accept = null,
+        TimeProvider? clock = null)
     {
         _control = control;
         _accept = accept;
-        _resumable = protocol >= TunnelProtocol.Resumable;
+        _resumable = resume is not null;
+        _wait = resume?.Wait ?? TimeSpan.Zero;
+        _clock = clock ?? TimeProvider.System;
         _carrier = new TunnelCarrier(_resumable, Violated);
         _parity = end == TunnelEnd.Relay ? 1u : 0u;
         _lastOpened = _parity == 1 ? uint.MaxValue : 0u;
@@ -72,16 +119,121 @@ public sealed class TunnelMux : IAsyncDisposable
 
     public bool IsClosed => _closed.IsCancellationRequested;
 
-    // Cancelled when the tunnel closes, for whatever reason.
+    // Cancelled when the tunnel closes, for whatever reason. A pause is not one.
     public CancellationToken Closed => _closed.Token;
 
-    // Carries the tunnel over this socket until the socket closes or fails, then resets every stream
-    // still open. Returns normally either way: a dropped tunnel is the ordinary end of one.
-    public async Task RunAsync(TunnelSocket socket, CancellationToken ct)
+    // Completes once it has closed and every stream has been ended.
+    public Task Completion => _completion.Task;
+
+    // Why it closed, as the end that said so put it. Null while it has not, and for one that only
+    // dropped and was never carried on.
+    public string? Reason
     {
-        Volatile.Write(ref _socket, socket);
+        get
+        {
+            lock (_gate)
+            {
+                return _reason;
+            }
+        }
+    }
+
+    // Whether its connection has dropped and it may still be carried on.
+    public bool IsPaused
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _pause is not null;
+            }
+        }
+    }
+
+    // How many of the other end's messages have been handled: what a resume says this end has had.
+    // Only meaningful while the tunnel is paused, when nothing more can be.
+    public long Received => _carrier.HandledSoFar;
+
+    // How many streams are open. A tunnel that let one go for good no longer counts it.
+    public int OpenStreams => _streams.Count;
+
+    // Carries the tunnel over its first socket until that socket ends. Returns normally however it
+    // does: a dropped connection is the ordinary end of one. The tunnel is then paused, or has closed.
+    public Task RunAsync(TunnelSocket socket, CancellationToken ct)
+    {
+        lock (_gate)
+        {
+            if (_over)
+            {
+                socket.Abort();
+                return Task.CompletedTask;
+            }
+
+            _socket = socket;
+        }
+
+        return _running = CarryAsync(socket, null, ct);
+    }
+
+    // Carries a tunnel on over another socket, for an end that has had `received` of this end's
+    // messages. The relay says what it has had itself, ahead of everything else (`answers`); the server
+    // already did when it asked. `attempt` is the server's count of its tries.
+    //
+    // Whatever socket it still has is dropped, and its reader has stopped before anything is counted:
+    // the relay may not know that its socket is dead, and a message handled after the count was taken
+    // would be sent again and handled twice.
+    public async Task<Resumption> ResumeAsync(
+        TunnelSocket socket, long received, long attempt, bool answers, CancellationToken ct)
+    {
+        if (!_resumable)
+        {
+            return new Resumption.Impossible();
+        }
+
+        await _resuming.WaitAsync(ct);
+        try
+        {
+            if (attempt <= _attempt)
+            {
+                return new Resumption.Overtaken();
+            }
+
+            _attempt = attempt;
+            lock (_gate)
+            {
+                _socket?.Abort();
+            }
+
+            await _running;
+            TimeSpan paused;
+            int sent;
+            lock (_gate)
+            {
+                if (_over || _pause is not { } pause || _carrier.StartAgainAfter(received) is not { } left)
+                {
+                    return new Resumption.Impossible();
+                }
+
+                sent = left;
+                paused = _clock.GetElapsedTime(pause.Since);
+                pause.Timer?.Dispose();
+                _pause = null;
+                _socket = socket;
+            }
+
+            _running = CarryAsync(socket, answers ? new TunnelResumed(_carrier.HandledSoFar) : null, ct);
+            return new Resumption.CarriedOn(paused, sent, _running);
+        }
+        finally
+        {
+            _resuming.Release();
+        }
+    }
+
+    private async Task CarryAsync(TunnelSocket socket, TunnelControl? first, CancellationToken ct)
+    {
         using var ending = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        var writing = WriteAsync(socket, ending.Token);
+        var writing = WriteAsync(socket, first, ending.Token);
         try
         {
             while (await socket.ReceiveAsync(ct) is { } message)
@@ -95,8 +247,11 @@ public sealed class TunnelMux : IAsyncDisposable
         finally
         {
             await ending.CancelAsync();
+            // Never left writing for a reader that is gone: a send the other end does not take may
+            // never end, and what comes next waits for this.
+            socket.Abort();
             await writing;
-            Shut();
+            Ended(socket);
         }
     }
 
@@ -132,13 +287,37 @@ public sealed class TunnelMux : IAsyncDisposable
             WebSocketMessageType.Text,
             JsonSerializer.SerializeToUtf8Bytes(control, TunnelProtocol.SerializerOptions)));
 
-    // Says why and lets the other end close its side; the reader then ends.
-    public Task CloseAsync(WebSocketCloseStatus status, string reason) =>
-        Volatile.Read(ref _socket) is { } socket ? socket.CloseAsync(status, reason) : Task.CompletedTask;
+    // Says the tunnel is over, and why, and lets the other end close its side; it closes once that has
+    // been answered, or at once when there is no connection to say it on. Nothing carries it on from
+    // here, whatever the other end is doing.
+    public async Task CloseAsync(WebSocketCloseStatus status, string reason)
+    {
+        TunnelSocket? socket;
+        lock (_gate)
+        {
+            _ending = true;
+            _reason ??= reason;
+            socket = _socket;
+        }
+
+        if (socket is null)
+        {
+            Shut();
+        }
+        else
+        {
+            await socket.CloseAsync(status, reason);
+        }
+    }
 
     public ValueTask DisposeAsync()
     {
-        Volatile.Read(ref _socket)?.Abort();
+        lock (_gate)
+        {
+            _ending = true;
+            _socket?.Abort();
+        }
+
         Shut();
         return ValueTask.CompletedTask;
     }
@@ -219,11 +398,11 @@ public sealed class TunnelMux : IAsyncDisposable
 
     // A socket that can no longer be written to is one to stop reading too, unless this end is the one
     // closing it: then the reader is what is left, for the other end's answer.
-    private async Task WriteAsync(TunnelSocket socket, CancellationToken ct)
+    private async Task WriteAsync(TunnelSocket socket, TunnelControl? first, CancellationToken ct)
     {
         try
         {
-            await _carrier.WriteAsync(socket, ct);
+            await _carrier.WriteAsync(socket, first, ct);
         }
         catch (Exception ex) when (TunnelSocket.IsGone(ex))
         {
@@ -346,11 +525,62 @@ public sealed class TunnelMux : IAsyncDisposable
     // The other end did something the protocol never does, so nothing it says can be relied on.
     private void Violated() => _ = CloseAsync(WebSocketCloseStatus.ProtocolError, TunnelProtocol.Violated);
 
+    // Its socket is gone, and its reader and writer with it: the tunnel is over if an end said so, and
+    // waits to be carried on if it can be.
+    private void Ended(TunnelSocket socket)
+    {
+        lock (_gate)
+        {
+            _socket = null;
+            if (_over)
+            {
+                return;
+            }
+
+            if (_resumable && !_ending && !TunnelProtocol.Ends(socket.Reason))
+            {
+                var pause = new Pause(_clock.GetTimestamp());
+                _pause = pause;
+                pause.Timer = _clock.CreateTimer(_ => Expired(pause), null, _wait, Timeout.InfiniteTimeSpan);
+                return;
+            }
+
+            _ending = true;
+            _reason ??= socket.Reason;
+        }
+
+        Shut();
+    }
+
+    // Nobody carried it on in time. A timer may fire just as somebody does, and then it is no longer
+    // the pause it was made for.
+    private void Expired(Pause pause)
+    {
+        lock (_gate)
+        {
+            if (!ReferenceEquals(_pause, pause))
+            {
+                return;
+            }
+
+            _ending = true;
+        }
+
+        Shut();
+    }
+
     private void Shut()
     {
-        if (_closed.IsCancellationRequested)
+        lock (_gate)
         {
-            return;
+            if (_over)
+            {
+                return;
+            }
+
+            _over = true;
+            _pause?.Timer?.Dispose();
+            _pause = null;
         }
 
         _closed.Cancel();
@@ -362,6 +592,8 @@ public sealed class TunnelMux : IAsyncDisposable
                 stream.EndedByPeer("the tunnel closed");
             }
         }
+
+        _completion.TrySetResult();
     }
 
     internal enum Frame : byte

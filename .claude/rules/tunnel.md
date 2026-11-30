@@ -60,15 +60,50 @@ over one WebSocket, and nothing more** (it knows nothing of MCP, pages or upgrad
   `admitted`; an ack is a running total and is not counted. `Open` and `Data` wait while 4 MiB is kept, or
   while more than a little is queued for the socket (so a short call is never behind megabytes of a file);
   closes, resets, credits and keys never wait, and past 8 MiB the tunnel closes. Nothing kept is merged,
-  replaced or dropped. Every message also costs a fixed overhead, so tiny ones are bounded too.
+  replaced or dropped: one not yet acknowledged may already have arrived. Every message also costs a
+  fixed overhead, so tiny ones are bounded too.
 - A peer that does what the protocol never does (past a window, a credit or ack that cannot be) has its
   tunnel closed `ProtocolViolation`; a credit for a stream that has just ended is ordinary.
 - **Protocol 1**: what arrives waits until it is read, up to 64 frames per stream, then the reader stops
   for the whole tunnel. Nothing is kept once it is written.
 
-Tested at the round trip (`TunnelRelayTests`; streams beside each other, `TunnelFlowTests`), never frame by
-frame, except what an end says to a peer that is not this code: an older one, or one that breaks the
-protocol (`TunnelWireTests`).
+Tested at the round trip (`TunnelRelayTests`; streams beside each other, `TunnelFlowTests`; drops,
+`TunnelResumeTests` over a `CuttableLink`; everything at once under random cuts, `TunnelRandomCutsTests`,
+`TUNNEL_SEEDS=1-100` for more), never frame by frame, except what an end says to a peer that is not this
+code: an older one, one that breaks the protocol, or one that resumes as only a test can
+(`TunnelWireTests`). **A change to the mux, carrier or stream is run over many seeds, with the cores busy too.**
+
+## A tunnel outlives its connection
+
+A protocol 2 tunnel whose connection drops is **paused**: each end keeps its streams and what it sent, and
+waits `ResumeWait` (60 s, the relay's, told to the server in `TunnelAdmitted.Resume`) **from when it
+notices**. The server connects again and the tunnel goes on: **the same `OpenTunnel`, generation, streams
+and calls**, so nothing inside sees more than a wait, and no call is ever made twice.
+
+- **Carrying it on.** The server connects with its credential as always and `X-Ziggurat-Tunnel-Resume: 1`,
+  and its first message is `resume(id, received, attempt)` — **never headers**, which a proxy may log. The
+  relay verifies the credential as on every open, only then waits for that message (10 s), and finds the
+  opening by its id (fixed time), which must be one that very credential was admitted on
+  (`OpenTunnel.WasAdmittedOn`). It answers `resumed(received)`, and each end sends what the other has not
+  had. None to carry on, or a count that cannot be: the same connection is admitted as a **new** opening,
+  and the server ends every stream of the old one before it reads anything (`TunnelClient.CarryAsync`).
+- **The old connection's reader has stopped before anything is counted** (`TunnelMux.ResumeAsync`): the
+  relay may not know its connection is dead, and a message handled after the count was taken would be
+  sent again and handled twice. A connection's writer is ended with its reader for the same reason.
+- **Only a count the other end gives lets go of anything**, so a resume whose answer was lost is asked
+  again. An attempt that a later one overtook is closed `NotResumed` and changes nothing.
+- **Only a reason an end gives on purpose closes a tunnel** (`TunnelProtocol.Ends`), never a close's
+  status: a proxy may send a clean close with the status `Restarting` uses. Anything else pauses it. An end
+  that closes one itself (`TunnelMux.CloseAsync`) is never carried on, and a paused one closes at once.
+- **A tunnel is not its connection's.** In the relay, `KeepAsync` holds each `OpenTunnel` until it closes,
+  whatever request carried it; at the server, `TunnelClient` holds its `Opening`.
+- **While it is paused the server tries from `ReconnectAfter` up to `ResumeRetryAtMost`** (5 s), each
+  attempt given 15 s from dialling to the relay's answer, since a dial on a network that has gone can
+  take minutes to fail. After that, the ordinary backoff.
+- **The relay pings a protocol 2 tunnel by `ResumableKeepAlive` + `ResumableKeepAliveTimeout`** (10 s +
+  10 s), known from the offer before it accepts the socket; the server, and any protocol 1 tunnel, keep
+  `KeepAlive` + `KeepAliveTimeout` (20 s + 20 s). `TunnelPolicyFileTests` holds how these fit the wait and the
+  sandbox daemon's own 120 s.
 
 ### A stream is a TCP connection to one of the server's own listeners
 
@@ -98,7 +133,12 @@ How a tunnel ends (the close description the server reads): a refusal's reason; 
 opening of the same server); `Revoked` and `Suspended` (`TunnelRevocationListener` on
 `accounts:tunnel-credentials:revoked` and `accounts:households:suspended` — a suspension closes every
 tunnel of the household, outposts included — the tunnel removed from the registry before its close is sent; a suspended household's servers return by themselves once resumed);
-`Restarting` (agent stopping, closed `EndpointUnavailable` so shutdown is not held open). Refusals, `Replaced`, `Revoked` and `Suspended`
+`Restarting` (agent stopping, closed `EndpointUnavailable` so shutdown is not held open; a paused tunnel
+closes at once). The server's one reason is `Stopping`, sent as its host **begins** to stop
+(`ApplicationStopping`) and given 2 s: its listeners stop before its hosted services and wait for running
+calls, which only the tunnel's end ends. Its streams are never ended ahead of that, or a call would fail
+as a broken connection instead of a server gone offline. A server that crashed says nothing, so its calls
+wait out the pause unless it comes back, which replaces its tunnel at once. Refusals, `Replaced`, `Revoked` and `Suspended`
 all close with `PolicyViolation` (`TunnelRelay`, `TunnelRevocationListener`), which `TunnelClient` reads as
 "wait the longest"; `Unverified` and `Restarting` do not, so those servers come back on the ordinary backoff.
 
@@ -108,8 +148,8 @@ all close with `PolicyViolation` (`TunnelRelay`, `TunnelRevocationListener`), wh
 `MCP__TUNNEL__HUB`, `MCP__TUNNEL__CREDENTIAL`, `MCP__TUNNEL__SERVERNAME` is tunnelled, otherwise dialled.
 **No server writes tunnel code.** Tunnelled, the host:
 
-- runs `TunnelClient`, reopening with backoff (`ReconnectAfter` doubling to `ReconnectAtMost`, reset
-  once admitted); a `PolicyViolation` close waits the most, so two servers claiming one name do not flap.
+- runs `TunnelClient`, carrying a dropped tunnel on where it can and otherwise reopening with backoff
+  (`ReconnectAfter` doubling to `ReconnectAtMost`, reset once admitted); a `PolicyViolation` close waits the most, so two servers claiming one name do not flap.
 - gates `/mcp` behind **the tunnel credential** instead of `Mcp:SharedSecret`, which the relay presents
   on every forwarded request (`RelayHandler`), so **no deployment holds a household server's secret** —
   the deployment's compose and `.env` gain nothing; the kit's `.env` holds one credential per server.
@@ -124,15 +164,16 @@ all close with `PolicyViolation` (`TunnelRelay`, `TunnelRevocationListener`), wh
 trusted by themselves; a name mismatch or no certificate is refused either way. Tested in
 `TunnelRelayTests` and on the smoke stack.
 
-The four timings (`KeepAlive`, `KeepAliveTimeout`, reconnect) are one shared policy file,
-`Domain/tunnel.json` (`mcp.tunnel`), read by `BindSettings` and the agent's `GetSettings` before the
+The timings (pings, reconnecting, the wait to be carried on) are one shared policy file,
+`Domain/tunnel.json` (`mcp.tunnel`), whose values are also the type's, for an outpost installed without
+it, read by `BindSettings` and the agent's `GetSettings` before the
 environment (`TunnelPolicyFileTests`).
 
 ## Keys
 
 The relay sends the agent's published keys in `TunnelAdmitted`, then **before any exchange it
 forwards, whenever `SigningKeyStore.PublishedKeys` differs from what it last sent** (`RelayHandler` →
-`OpenTunnel.SendKeysIfChangedAsync`) — per exchange, not per pooled connection — so the server holds
+`OpenTunnel.SendKeysIfChanged`) — per exchange, not per pooled connection — so the server holds
 them before reading the call; retirement goes the same way. No public route serves the agent's keys
 to a household.
 
@@ -153,8 +194,10 @@ is one connection generation (ADR 0012): `Generation` process-wide and increasin
   `Find` first and drops a stale pool (`CurrentTunnelStreams`), so a revoked tunnel still carrying bytes
   is never ridden and another household's same-named server never is; none open fails `"<name> is
   offline: its tunnel is not open"`. Tested in `TunnelStreamsTests`.
-- A server that reconnects **replaces** its old tunnel (closed `Replaced`). Nothing carries over between
-  generations.
+- A server that opens a new tunnel **replaces** its old one (closed `Replaced`), paused or not. Nothing
+  carries over between generations. One that carries its tunnel on has the same generation, and
+  `WatchAsync` says nothing of the pause. ADR 0012 holds as written: its reason for a generation is that a
+  reconnect can reach another process, and the resume id is in both processes' memory alone.
 
 ## Back-calls
 

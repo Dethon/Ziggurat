@@ -450,7 +450,7 @@ public class TunnelRelayTests(RedisFixture redis) : IClassFixture<RedisFixture>,
 
         exit.ShouldBe(0, output.ToString());
         output.ToString().ShouldContain($"vault  connected since {opened:u}");
-        output.ToString().ShouldContain("tools: fs_exec, fs_info, wait, who");
+        output.ToString().ShouldContain("tools: fs_exec, fs_info, held, wait, who");
         output.ToString().ShouldNotContain("library");
     }
 

@@ -42,7 +42,7 @@ public sealed class TunnelSocket(WebSocket socket)
 
     private readonly SemaphoreSlim _sending = new(1, 1);
     private readonly ArrayBufferWriter<byte> _buffer = new(64 * 1024);
-    private int _closing;
+    private string? _closing;
 
     // What a socket that went away throws, whichever way it went.
     public static bool IsGone(Exception ex) =>
@@ -56,7 +56,14 @@ public sealed class TunnelSocket(WebSocket socket)
     public string? CloseStatusDescription => socket.CloseStatusDescription;
 
     // Once this end has begun to close it nothing more is sent, and what is left is the answer.
-    public bool IsClosing => Volatile.Read(ref _closing) != 0;
+    public bool IsClosing => Volatile.Read(ref _closing) is not null;
+
+    // Why it was closed, as whichever end did it said: this end, unless all it did was answer. Null for
+    // one that only went away.
+    public string? Reason =>
+        Volatile.Read(ref _closing) is { Length: > 0 } ours ? ours
+        : CloseStatusDescription is { Length: > 0 } theirs ? theirs
+        : null;
 
     public Task SendAsync(TunnelControl control, CancellationToken ct) =>
         SendAsync(
@@ -110,7 +117,7 @@ public sealed class TunnelSocket(WebSocket socket)
     // socket that is already gone has nobody left to tell, and one that never answers is dropped.
     public async Task CloseAsync(WebSocketCloseStatus status, string reason)
     {
-        if (Interlocked.Exchange(ref _closing, 1) != 0)
+        if (Interlocked.CompareExchange(ref _closing, reason, null) is not null)
         {
             return;
         }

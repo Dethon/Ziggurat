@@ -91,7 +91,9 @@ internal sealed class RelayHost : IAsyncDisposable
         ILoggerProvider? logs = null,
         // What the shared Lemonade's stand-in does with a request instead of answering it at once.
         Func<HttpContext, Task>? audio = null,
-        TunnelSettings? tunnel = null)
+        TunnelSettings? tunnel = null,
+        // What the relay's tunnels wait by.
+        TimeProvider? clock = null)
     {
         // Picked ahead rather than bound on port 0: the shared Lemonade's stand-in is this host itself,
         // named in the back-call settings before it listens.
@@ -115,6 +117,11 @@ internal sealed class RelayHost : IAsyncDisposable
                 });
             }
         }));
+        if (clock is not null)
+        {
+            builder.Services.AddKeyedSingleton(TunnelRelay.ClockKey, clock);
+        }
+
         builder.Services
             .AddSingleton(keys)
             .AddSingleton(metrics)
@@ -148,7 +155,7 @@ internal sealed class RelayHost : IAsyncDisposable
                 await audio(http);
             }
 
-            return Results.Text("spoken");
+            return http.Response.HasStarted ? Results.Empty : Results.Text("spoken");
         });
         await app.StartAsync();
         return new RelayHost(app, listening, bridge, reached, certificate is not null);
@@ -201,9 +208,16 @@ internal sealed class TunnelledServer : IAsyncDisposable
         IReadOnlyDictionary<string, int>? listeners = null, Action<WebApplication>? routes = null,
         // Listeners the relay reaches under their tags that are not this host's: a socket of the test's.
         IReadOnlyDictionary<string, int>? elsewhere = null,
-        Func<TunnelSettings, TunnelSettings>? tunnel = null)
+        Func<TunnelSettings, TunnelSettings>? tunnel = null,
+        // What its tunnel's waits are told by.
+        TimeProvider? clock = null)
     {
         var builder = WebApplication.CreateBuilder();
+        if (clock is not null)
+        {
+            builder.Services.AddKeyedSingleton(TunnelClient.ClockKey, clock);
+        }
+
         builder.WebHost.UseKestrel(options =>
         {
             options.Listen(IPAddress.Loopback, 0);
@@ -228,7 +242,8 @@ internal sealed class TunnelledServer : IAsyncDisposable
                 })
             }))
             .WithTools<CallTokenGateTests.WhoTools>()
-            .WithTools<WaitTools>();
+            .WithTools<WaitTools>()
+            .WithTools<HeldTools>();
         if (delegations is not null)
         {
             builder.Services.AddSingleton(delegations);
@@ -304,6 +319,43 @@ internal sealed class TunnelledServer : IAsyncDisposable
             return call;
         }
     }
+}
+
+// A call that runs until the test lets it finish, and is counted each time it is run: what shows that a
+// call went on through a drop, rather than being made again.
+[McpServerToolType]
+internal sealed class HeldTools
+{
+    private static readonly ConcurrentDictionary<string, int> _runs = new();
+    private static readonly ConcurrentDictionary<string, bool> _cancelled = new();
+    private static readonly ConcurrentDictionary<string, TaskCompletionSource> _released = new();
+
+    public static int Runs(string call) => _runs.GetValueOrDefault(call);
+
+    public static bool WasCancelled(string call) => _cancelled.ContainsKey(call);
+
+    public static void Release(string call) => Released(call).TrySetResult();
+
+    [McpServerTool(Name = "held")]
+    [Description("Runs until it is let finish.")]
+    public static async Task<string> Held(string call, CancellationToken ct)
+    {
+        _runs.AddOrUpdate(call, 1, (_, runs) => runs + 1);
+        try
+        {
+            await Released(call).Task.WaitAsync(ct);
+        }
+        catch (OperationCanceledException)
+        {
+            _cancelled[call] = true;
+            throw;
+        }
+
+        return $"finished {call}";
+    }
+
+    private static TaskCompletionSource Released(string call) =>
+        _released.GetOrAdd(call, _ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
 }
 
 // A channel server built on the hosting library and told only a hub, a credential and its name, as a
@@ -408,6 +460,10 @@ internal sealed class EchoListener : IAsyncDisposable
     private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
     private readonly CancellationTokenSource _stopping = new();
     private readonly Task _accepting;
+    private int _open;
+
+    // How many connections it has open.
+    public int Open => Volatile.Read(ref _open);
 
     public EchoListener()
     {
@@ -433,6 +489,7 @@ internal sealed class EchoListener : IAsyncDisposable
 
     private async Task EchoAsync(TcpClient connection)
     {
+        Interlocked.Increment(ref _open);
         using (connection)
         {
             try
@@ -443,6 +500,8 @@ internal sealed class EchoListener : IAsyncDisposable
             {
             }
         }
+
+        Interlocked.Decrement(ref _open);
     }
 
     public async ValueTask DisposeAsync()

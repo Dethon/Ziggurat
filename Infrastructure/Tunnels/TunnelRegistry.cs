@@ -146,6 +146,15 @@ public sealed class TunnelRegistry
         }
     }
 
+    // The opening this id carries on, paused or not: the relay may not have noticed that it dropped.
+    internal OpenTunnel? CarriedOnBy(string id)
+    {
+        lock (_lock)
+        {
+            return _open.Values.FirstOrDefault(t => t.IsCarriedOnBy(id));
+        }
+    }
+
     internal IReadOnlyList<OpenTunnel> OpenedWith(string credentialId)
     {
         lock (_lock)

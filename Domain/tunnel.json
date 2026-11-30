@@ -20,7 +20,16 @@
 
       // A dropped tunnel keeps its calls for this long, from when each end notices the drop, and goes
       // on with them if the server is back by then. The relay tells the server its own.
-      "resumeWait": "00:01:00"
+      "resumeWait": "00:01:00",
+
+      // While it waits, the server tries again after reconnectAfter, doubling up to this.
+      "resumeRetryAtMost": "00:00:05",
+
+      // The relay's own pings on a tunnel that can be carried on, instead of the two above, which the
+      // server keeps to: the relay has to notice a silent drop before a channel's health check (30 s)
+      // takes it for a server that is down.
+      "resumableKeepAlive": "00:00:10",
+      "resumableKeepAliveTimeout": "00:00:10"
     }
   }
 }
