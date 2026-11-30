@@ -120,13 +120,13 @@ internal static class McpFileSystemDiscovery
             return
             [
                 .. mounts.EnumerateArray().Select((mount, at) =>
-                    new Description($"{FileSystemServerResource.Extension} of {client.ServerInfo.Name}, mount {at}", mount.GetRawText()))
+                    new Description($"{FileSystemServerResource.Extension} of {client.ServerInfo?.Name}, mount {at}", mount.GetRawText()))
             ];
         }
 
         logger.LogWarning(
             "{Server} declares {Extension} with no list of mounts, so its filesystem resources are read instead",
-            client.ServerInfo.Name, FileSystemServerResource.Extension);
+            client.ServerInfo?.Name, FileSystemServerResource.Extension);
         return null;
     }
 
