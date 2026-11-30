@@ -36,7 +36,7 @@ public class StoredTopic
     public bool Shared { get; set; }
     public string? OwnerName { get; set; }
 
-    // The hub's rule for renaming or deleting (TopicViewer.MayRenameOrDelete), for a row this viewer
+    // The hub's rule for renaming, archiving or deleting (TopicViewer.MayRenameOrDelete), for a row this viewer
     // already sees: the owner's alone, and anyone's who sees a topic nobody owns. A control drawn
     // where the hub refuses would do nothing at all.
     public bool MayRenameOrDelete(string? viewerId) => OwnerId is null || OwnerId == viewerId;
@@ -56,6 +56,10 @@ public class StoredTopic
         MayContinue(viewerId)
         && !Mirrored
         && ConversationIdGenerator.CreateFor(TopicId) == new ConversationIdentity(ChatId, ThreadId);
+
+    // Somebody archived it and nothing has been written to it since (TopicMetadata.ArchivedByHand): it
+    // can be taken back. One archived by its age alone comes back only by being written to.
+    public bool ArchivedByHand { get; set; }
 
     // True while the name is the stand-in a conversation started by a file was given: the file's
     // own name, because at that moment nothing had been typed. The first message with text takes
@@ -87,7 +91,8 @@ public class StoredTopic
             TenantId = metadata.TenantId,
             Shared = metadata.Shared,
             OwnerName = metadata.OwnerName,
-            Mirrored = metadata.Mirrored
+            Mirrored = metadata.Mirrored,
+            ArchivedByHand = metadata.ArchivedByHand
         };
     }
 
@@ -109,6 +114,7 @@ public class StoredTopic
             TenantId,
             Shared,
             OwnerName,
-            Mirrored: Mirrored);
+            Mirrored: Mirrored,
+            ArchivedByHand: ArchivedByHand);
     }
 }

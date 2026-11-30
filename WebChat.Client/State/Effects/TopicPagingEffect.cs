@@ -30,12 +30,14 @@ public sealed class TopicPagingEffect : IDisposable
 
     // A delete is not a range change, so the range stamp cannot see it: a page read before the
     // delete committed and landing after would resurrect the row the server has already
-    // confirmed gone. Each removal is numbered so a landing page can drop exactly the rows
-    // deleted since it was asked for — a later answer that still carries the topic is the
-    // server's own word that it exists.
+    // confirmed gone. So would one read before the topic was archived out of the list. Each
+    // removal is numbered so a landing page can drop exactly the rows gone since it was asked
+    // for — a later answer that still carries the topic is the server's own word that it
+    // belongs there.
     private long _removals;
     private readonly Dictionary<string, long> _removedAt = [];
     private readonly IDisposable _removedRegistration;
+    private readonly IDisposable _updatedRegistration;
 
     public TopicPagingEffect(
         Dispatcher dispatcher,
@@ -73,6 +75,13 @@ public sealed class TopicPagingEffect : IDisposable
             _ => RefreshTopAsync().LogFaults(_logger, nameof(RefreshTopicList)));
         _removedRegistration = dispatcher.RegisterHandler<TopicRemoved>(
             action => _removedAt[action.TopicId] = ++_removals);
+        _updatedRegistration = dispatcher.RegisterHandler<UpdateTopic>(action =>
+        {
+            if (_topicsStore.State.Excludes(action.Topic))
+            {
+                _removedAt[action.Topic.TopicId] = ++_removals;
+            }
+        });
     }
 
     // New activity, merged in rather than replacing the list. Only the ordinary list is refreshed
@@ -204,6 +213,7 @@ public sealed class TopicPagingEffect : IDisposable
         _searchRegistration.Dispose();
         _refreshRegistration.Dispose();
         _removedRegistration.Dispose();
+        _updatedRegistration.Dispose();
         _searchDebounce?.Dispose();
     }
 }

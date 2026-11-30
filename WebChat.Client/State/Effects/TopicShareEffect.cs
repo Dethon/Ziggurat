@@ -33,7 +33,7 @@ public sealed class TopicShareEffect : IDisposable
 
     public async Task HandleShareTopicAsync(string topicId, bool shared)
     {
-        var topic = _topicsStore.State.Topics.FirstOrDefault(t => t.TopicId == topicId);
+        var topic = _topicsStore.State.Find(topicId);
         if (topic is null || topic.Shared == shared)
         {
             return;

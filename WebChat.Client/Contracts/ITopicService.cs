@@ -19,6 +19,9 @@ public interface ITopicService
     // The owner's alone to ask: the server refuses anyone else, whatever the client shows.
     Task<HubResult<Nothing>> SetTopicSharedAsync(string agentId, long chatId, string topicId, bool shared);
 
+    // For whoever may delete the topic: archived, it leaves everyone's ordinary list.
+    Task<HubResult<Nothing>> SetTopicArchivedAsync(string agentId, long chatId, string topicId, bool archived);
+
     // Searching is a hub call, so it matches conversations that were never loaded and spans the
     // archive as well as the ordinary list.
     Task<HubResult<TopicPage>> SearchTopicsAsync(

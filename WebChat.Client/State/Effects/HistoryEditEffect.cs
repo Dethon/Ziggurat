@@ -110,7 +110,7 @@ public sealed class HistoryEditEffect : IDisposable
     // The fork is opened at once; forked from a person's message, its words wait in the composer.
     public async Task HandleForkAsync(string topicId, string entryId)
     {
-        if (_topicsStore.State.Topics.FirstOrDefault(t => t.TopicId == topicId) is not { } topic)
+        if (_topicsStore.State.Find(topicId) is not { } topic)
         {
             return;
         }
@@ -167,7 +167,7 @@ public sealed class HistoryEditEffect : IDisposable
     private async Task<bool> RewriteAsync(
         string topicId, Func<Models.StoredTopic, string?, Task<HubResult<Nothing>>> rewrite)
     {
-        if (_topicsStore.State.Topics.FirstOrDefault(t => t.TopicId == topicId) is not { } topic)
+        if (_topicsStore.State.Find(topicId) is not { } topic)
         {
             return false;
         }
@@ -211,7 +211,7 @@ public sealed class HistoryEditEffect : IDisposable
 
     private async Task ReloadAsync(string topicId)
     {
-        if (_topicsStore.State.Topics.FirstOrDefault(t => t.TopicId == topicId) is not { } topic)
+        if (_topicsStore.State.Find(topicId) is not { } topic)
         {
             return;
         }

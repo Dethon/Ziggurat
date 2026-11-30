@@ -7,7 +7,7 @@
 @inject IDispatcher Dispatcher
 @inject IJSRuntime Js
 
-@if (Selected is { } topic)
+@if (_selected is { } topic)
 {
     <div class="header-conversation">
         @if (_editingTopicId == topic.TopicId)
@@ -50,7 +50,7 @@
 }
 
 @code {
-    private IReadOnlyList<StoredTopic> _topics = [];
+    private StoredTopic? _selected;
     private string? _selectedTopicId;
     private IReadOnlySet<string> _streamingTopics = new HashSet<string>();
     private string? _signedInUserId;
@@ -64,7 +64,7 @@
 
     protected override void OnInitialized()
     {
-        Subscribe(TopicsStore.StateObservable, s => s.Topics, t => _topics = t);
+        Subscribe(TopicsStore.StateObservable, s => s.Find(s.SelectedTopicId), t => _selected = t);
         Subscribe(TopicsStore.StateObservable, s => s.SelectedTopicId, id => _selectedTopicId = id);
         Subscribe(StreamingStore.StateObservable, s => s.StreamingTopics, ids => _streamingTopics = ids);
         Subscribe(UserIdentityStore.StateObservable, s => s.SignedIn?.UserId, id => _signedInUserId = id);
@@ -87,7 +87,6 @@
         catch (JSException) { /* the field is still usable unfocused */ }
     }
 
-    private StoredTopic? Selected => _topics.FirstOrDefault(t => t.TopicId == _selectedTopicId);
     private bool SelectedIsStreaming => _selectedTopicId is not null && _streamingTopics.Contains(_selectedTopicId);
 
     private static string FormatTime(DateTime utc) => utc.ToLocalTime().ToString("MMM d, h:mm tt");

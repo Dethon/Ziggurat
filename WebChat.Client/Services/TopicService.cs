@@ -23,6 +23,9 @@ public sealed class TopicService(IChatLiveConnection liveConnection) : ITopicSer
     public Task<HubResult<Nothing>> SetTopicSharedAsync(string agentId, long chatId, string topicId, bool shared) =>
         liveConnection.InvokeAsync("SetTopicShared", agentId, chatId, topicId, shared);
 
+    public Task<HubResult<Nothing>> SetTopicArchivedAsync(string agentId, long chatId, string topicId, bool archived) =>
+        liveConnection.InvokeAsync("SetTopicArchived", agentId, chatId, topicId, archived);
+
     public Task<HubResult<TopicPage>> SearchTopicsAsync(
         string agentId,
         string query,

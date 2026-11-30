@@ -47,7 +47,7 @@
 
         // The open topic, for who started it
         Subscribe(TopicsStore.StateObservable,
-            state => state.Topics.FirstOrDefault(t => t.TopicId == state.SelectedTopicId),
+            state => state.Find(state.SelectedTopicId),
             topic => _topic = topic);
 
         // Subscribe to selected agent

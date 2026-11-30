@@ -78,9 +78,7 @@ public sealed class ReconnectionEffect : IDisposable
             // open topic is not on. The row is preferred for freshness, but the session restart
             // belongs to the selection: the model held since it was picked still carries the
             // agent, chat and thread it needs.
-            var selectedTopic = currentState.Topics
-                .FirstOrDefault(t => t.TopicId == currentState.SelectedTopicId)
-                ?? currentState.SelectedTopic;
+            var selectedTopic = currentState.Find(currentState.SelectedTopicId);
 
             if (selectedTopic is not null)
             {

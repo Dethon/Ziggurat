@@ -341,6 +341,28 @@ public sealed class FakeTopicService(CallRecorder? recorder = null) : ITopicServ
         return Task.FromResult(HubResult<Nothing>.Answered(default));
     }
 
+    private readonly List<(string AgentId, long ChatId, string TopicId, bool Archived)> _archivedChanges = [];
+
+    public IReadOnlyList<(string AgentId, long ChatId, string TopicId, bool Archived)> ArchivedChanges => _archivedChanges;
+
+    public Exception? ThrowOnSetArchived { get; set; }
+
+    public Task<HubResult<Nothing>> SetTopicArchivedAsync(string agentId, long chatId, string topicId, bool archived)
+    {
+        if (ThrowOnSetArchived is not null)
+        {
+            return Task.FromException<HubResult<Nothing>>(ThrowOnSetArchived);
+        }
+
+        if (NotLive)
+        {
+            return Task.FromResult(HubResult<Nothing>.NotLive);
+        }
+
+        _archivedChanges.Add((agentId, chatId, topicId, archived));
+        return Task.FromResult(HubResult<Nothing>.Answered(default));
+    }
+
     public Task<HubResult<Nothing>> SaveTopicAsync(TopicMetadata topic, bool isNew = false)
     {
         recorder?.Record($"save:{topic.TopicId}");
