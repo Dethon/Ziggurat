@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "./api";
 import { timeline } from "./log";
-import { barWidth, entriesIn, marksOf, placeLabels, pointed, runBoxes, sessionSpan, timeTicks, type Box } from "./overlay";
+import { markAmount } from "./components/LoggedMarks";
+import { translator } from "./i18n";
+import { barWidth, entriesIn, marksOf, placeLabels, pointed, reaches, runBoxes, sessionSpan, timeTicks, type Box } from "./overlay";
 import type { Dose, Exercise, Meal } from "./types";
 
 const HOUR = 3_600_000;
@@ -75,6 +77,34 @@ describe("what the curve's period holds", () => {
   it("keeps a session that was going as it began, and leaves out one over by then", () => {
     const entries = timeline([], [], [walk("across", -1, 1), walk("over", -3, -2), walk("later", 25, null)]);
     expect(ids(entriesIn(entries, from, to))).toEqual(["across"]);
+  });
+});
+
+// A log read for a shorter period would show the days before it with nothing logged in them.
+describe("whether a log is enough for a curve", () => {
+  it("is so when it begins with the curve, asked a moment apart, or before it", () => {
+    expect(reaches(at(0), at(0))).toBe(true);
+    expect(reaches(new Date(from + 500).toISOString(), at(0))).toBe(true);
+    expect(reaches(at(-72), at(0))).toBe(true);
+  });
+
+  it("is not when it begins after the curve does", () => {
+    expect(reaches(at(0), at(-12))).toBe(false);
+    expect(reaches(at(0), at(-6 * 24))).toBe(false);
+  });
+});
+
+describe("how much of it there was", () => {
+  const amount = (entry: ReturnType<typeof timeline>[number]) => markAmount(entry, to, translator("en"), "en");
+  const of = (session: Exercise) => amount(timeline([], [], [session])[0]);
+
+  it("is how long a session took, or has taken so far", () => {
+    expect(of(walk("done", 1, 2))).toBe("1\u00a0h");
+    expect(of(walk("running", 23, null))).toBe("1\u00a0h");
+  });
+
+  it("is no made-up length for one she forgot to stop", () => {
+    expect(of(walk("forgotten", 2, null))).toBe("Over 12 hours");
   });
 });
 

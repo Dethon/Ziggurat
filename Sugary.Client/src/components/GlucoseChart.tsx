@@ -12,7 +12,7 @@ import { LoggedLabels, LoggedMarks, markAmount, MarkKey, markKind, type MarkKind
 // Drawn by hand, as every picture in the app is: one line, her target band behind it, the band's edges
 // and the ends of the time named. A touch or a pointer along it reads the nearest point. Drawn for a
 // phone's card, and drawn wider rather than larger on a desktop's (chartBox). Given what she logged in
-// its period (`logged`), it draws that behind the curve (LoggedMarks), which keeps its own scale and
+// its period (`withLog`), it draws that behind the curve (LoggedMarks), which keeps its own scale and
 // height: the lanes are added around it.
 const DRAWN = { width: 320, height: 180 };
 const WIDE_TALLEST = 2.2;
@@ -24,6 +24,7 @@ const NO_LANES = { top: 0, bottom: 0 };
 const REACH = 12;
 // Past this the readout, with all it may say, fits one line.
 const ONE_LINE = 430;
+const LOGGED_KINDS = ["carbs", "rapid", "basal", "exercise"] as const;
 // A day's name centred this near the chart's end would be cut off.
 const TICK_EDGE = 14;
 
@@ -32,14 +33,17 @@ export function GlucoseChart({
   unit,
   targetLow,
   targetHigh,
-  logged = null,
+  withLog,
+  logged,
   label,
 }: {
   curve: GlucoseCurve;
   unit: GlucoseUnit;
   targetLow: number;
   targetHigh: number;
-  logged?: readonly Entry[] | null;
+  // Drawn with the room for what she logged, and with it once it is read.
+  withLog: boolean;
+  logged: readonly Entry[] | null;
   label: string;
 }) {
   const { t, language } = useSettings();
@@ -47,7 +51,7 @@ export function GlucoseChart({
   const card = useRef<HTMLDivElement>(null);
   // A wide window gives the curve the room the glucose screen has under it, so its swings read.
   const box = chartBox(useWidth(card), DRAWN, useWide() ? WIDE_TALLEST : undefined);
-  const lanes = logged ? LANES : NO_LANES;
+  const lanes = withLog ? LANES : NO_LANES;
   const { width } = box;
   const height = box.height + lanes.top + lanes.bottom;
   const plotWidth = width - PLOT.left - PLOT.right;
@@ -67,7 +71,7 @@ export function GlucoseChart({
   // A wide chart names more of its times, about as far apart as a phone's three. Over what she logged
   // they are whole hours or midnights, each with a line up the chart, to place it in her day.
   const parts = width > 480 ? 6 : 4;
-  const ticks = logged
+  const ticks = withLog
     ? timeTicks(from, to, parts + 1)
     : Array.from({ length: parts - 1 }, (_, part) => from + ((to - from) * (part + 1)) / parts);
   const marks = useMemo(() => logged && marksOf(logged, { from, to, width: plotWidth }), [logged, from, to, plotWidth]);
@@ -92,21 +96,14 @@ export function GlucoseChart({
   const beside = logged && hovered ? pointed(logged, hovered.at, (REACH / plotWidth) * (to - from), to) : [];
   return (
     <div ref={card} className="glucose-chart">
-      {marks && (
+      {withLog && (
         <Key
-          kinds={[
-            "glucose",
-            "range",
-            ...(marks.carbs.length > 0 ? (["carbs"] as const) : []),
-            ...(marks.rapid.length > 0 ? (["rapid"] as const) : []),
-            ...(marks.basal.length > 0 ? (["basal"] as const) : []),
-            ...(marks.exercise.length > 0 ? (["exercise"] as const) : []),
-          ]}
+          kinds={["glucose", "range", ...LOGGED_KINDS.filter((kind) => marks === null || marks[kind].length > 0)]}
           range={{ low: formatGlucose(targetLow, unit, language), high: formatGlucose(targetHigh, unit, language) }}
         />
       )}
       <p
-        className={`glucose-readout${logged ? " glucose-readout-logged" : ""}${width > ONE_LINE ? " glucose-readout-wide" : ""}`}
+        className={`glucose-readout${withLog ? " glucose-readout-logged" : ""}${width > ONE_LINE ? " glucose-readout-wide" : ""}`}
         aria-hidden="true"
       >
         {shown && (
@@ -115,7 +112,7 @@ export function GlucoseChart({
             {days <= 2 ? formatTime(shown.at, language) : `${formatShortDay(shown.at, language)} ${formatTime(shown.at, language)}`}
           </span>
         )}
-        {logged && !shown && t("curvePointHint")}
+        {withLog && !shown && t("curvePointHint")}
         {beside.map((entry) => (
           <span key={entry.id} className="glucose-readout-mark">
             <MarkKey kind={markKind(entry)} />
@@ -139,11 +136,10 @@ export function GlucoseChart({
             width={plotWidth}
             height={y(targetLow) - y(targetHigh)}
           />
+          {withLog &&
+            ticks.map((at) => <line key={at} className="glucose-chart-time" x1={x(at)} x2={x(at)} y1={0} y2={plotHeight} />)}
           {marks && (
             <>
-              {ticks.map((at) => (
-                <line key={at} className="glucose-chart-time" x1={x(at)} x2={x(at)} y1={0} y2={plotHeight} />
-              ))}
               {marks.basal.length > 0 && (
                 <>
                   <line className="glucose-chart-axis" x1={0} x2={plotWidth} y1={plot.basalLane} y2={plot.basalLane} />

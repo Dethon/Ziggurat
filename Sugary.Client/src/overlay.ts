@@ -36,6 +36,14 @@ export function sessionSpan(session: Exercise, now: number): Window {
 const spanOf = (entry: Entry, now: number): Window =>
   entry.type === "exercise" ? sessionSpan(entry.session, now) : { from: entry.at, to: entry.at };
 
+// The curve and the log are asked for the same period a moment apart.
+const ASKED_APART = 60_000;
+
+// Whether a log read since `logFrom` says everything a curve starting at `curveFrom` shows. One read for
+// a shorter period would show the days before it with nothing logged in them.
+export const reaches = (logFrom: string, curveFrom: string) =>
+  Date.parse(logFrom) <= Date.parse(curveFrom) + ASKED_APART;
+
 // What was logged in a period; a session counts from any part of it.
 export function entriesIn(entries: readonly Entry[], from: number, to: number): Entry[] {
   return entries.filter((entry) => {

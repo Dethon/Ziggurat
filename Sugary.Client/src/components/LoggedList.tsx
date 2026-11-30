@@ -11,13 +11,11 @@ import { OutcomeBadge } from "./OutcomeBadge";
 
 // Everything she logged in the curve's period, newest first: every amount the chart draws, said in
 // words, and what was eaten. Folded on every visit, and only read: what she logged is changed in the
-// Log. `entries` is null while there is no log of this period to show.
+// Log. `entries` is null while there is no log of this period to show; the card stays, so one she
+// opened stays open as she changes the period.
 export function LoggedList({ entries, now, unreadable }: { entries: readonly Entry[] | null; now: number; unreadable: boolean }) {
   const { t } = useSettings();
   const count = (type: Entry["type"]) => entries?.filter((entry) => entry.type === type).length ?? 0;
-  if (entries === null && !unreadable) {
-    return null;
-  }
   return (
     <Fold
       id="glucose-log"
@@ -30,10 +28,12 @@ export function LoggedList({ entries, now, unreadable }: { entries: readonly Ent
           : undefined
       }
       lede={
-        unreadable && (
+        unreadable ? (
           <span className="logged-unreadable" role="status">
             <Icon name="alert" size={16} /> {t("curveLogUnreadable")}
           </span>
+        ) : (
+          entries === null && <span className="fold-gist">{t("curveLogReading")}</span>
         )
       }
     >

@@ -43,7 +43,7 @@ import { errorMessage } from "../errors";
 import { formatDayTime, formatShortDay, formatTime, locale } from "../format";
 import type { Language } from "../i18n";
 import { timeline, type Entry } from "../log";
-import { entriesIn, LONGEST_DRAWN } from "../overlay";
+import { entriesIn, LONGEST_DRAWN, reaches } from "../overlay";
 import { overRecord, useShown } from "../stale";
 import { useSettings } from "../settings";
 import { useToast } from "../toast";
@@ -131,18 +131,18 @@ export function GlucoseScreen({ readOnly = false }: { readOnly?: boolean }) {
     };
   }, [newest, period]);
 
-  // The curve's own period of it, and only once it reaches back that far: a log read for a shorter
-  // period would show days with nothing logged in them.
+  // The curve's own period of it, and only once it reaches back that far.
   const logged = useMemo(
     () =>
-      curve && log && Date.parse(log.from) <= Date.parse(curve.from) + WINDOW_SLACK
+      curve && log && reaches(log.from, curve.from)
         ? entriesIn(log.entries, Date.parse(curve.from), Date.parse(curve.to))
         : null,
     [curve, log],
   );
 
   const tooLong = period > LONGEST_DRAWN;
-  const drawn = shows === "log" && !tooLong ? logged : null;
+  // With its lanes while its log is still being read, so the chart never jumps; without, once it could not.
+  const withLog = shows === "log" && !tooLong && (logged !== null || !logUnreadable);
   const now = state?.now;
   return (
     <div className="screen">
@@ -199,8 +199,9 @@ export function GlucoseScreen({ readOnly = false }: { readOnly?: boolean }) {
                       unit={now.unit}
                       targetLow={now.targetLow}
                       targetHigh={now.targetHigh}
-                      logged={drawn}
-                      label={t(drawn ? "curveSpokenLogged" : "curveSpoken", {
+                      withLog={withLog}
+                      logged={withLog ? logged : null}
+                      label={t(withLog && logged ? "curveSpokenLogged" : "curveSpoken", {
                         period: periodLabel(period, t),
                         low: formatGlucose(now.targetLow, now.unit, language),
                         high: formatGlucose(now.targetHigh, now.unit, language),
@@ -226,9 +227,6 @@ export function GlucoseScreen({ readOnly = false }: { readOnly?: boolean }) {
     </div>
   );
 }
-
-// The curve and the log ask for the same period a moment apart.
-const WINDOW_SLACK = 60_000;
 
 // Everything she logged since `from`, and any session still going then: they are asked for by when
 // they started.
