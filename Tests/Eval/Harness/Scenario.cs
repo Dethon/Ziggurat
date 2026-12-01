@@ -101,6 +101,11 @@ public sealed record Scenario
     // glucose depend on, and what a scenario about somebody else's log must not get by default.
     public IReadOnlyList<SugaryPerson> SugaryPeople { get; init; } = [];
 
+    // The household has built apps on, and its agent the apps server, whose mount and skill the turn then
+    // has: a scenario that builds one. Null, as everywhere else, offers neither, so what every other
+    // scenario measured is what it still measures.
+    public AppWatch? BuildsApp { get; init; }
+
     // The household's satellites, where the stack's two rooms are not the house the scenario is about.
     public IReadOnlyList<SatelliteDescriptor>? Satellites { get; init; }
 
@@ -317,6 +322,24 @@ public sealed record CallPermission(string Tool, string Path = "*", string Comma
         new(EvalTools.Search, path),
         new(EvalTools.Query, path)
     ];
+}
+
+// What the app a turn built is held to once the turn is over: its own background script is run as the timer
+// runs it, for a person who turned its notifications on, once with the entity at each of these readings in
+// turn, and `BuiltAppState.Told` is how many notifications each of those runs sent (`0,1,0`).
+public sealed record AppWatch(string EntityId, IReadOnlyList<string> Readings);
+
+// The keys a built app is found under in the state after the turn.
+public static class BuiltAppState
+{
+    // How many apps are published.
+    public const string Published = "built-apps#published";
+
+    public const string Told = "built-apps#told";
+
+    // Whether what its page loads turns its notifications on, and leads to WebChat's where those are off: `yes` or `no`.
+    public const string TurnsOn = "built-apps#turns-on";
+    public const string LeadsToWebChat = "built-apps#leads-to-webchat";
 }
 
 public sealed record OrderingConstraint(string Before, string After);

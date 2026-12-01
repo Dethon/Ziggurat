@@ -125,6 +125,12 @@ public sealed class EvalStack : IAsyncDisposable
     // Sugary's server, by the compose host name the sugary agent dials.
     public const string Sugary = "mcp-sugary";
 
+    // The apps server, by the compose host name a household's agent dials it at.
+    public const string AppsHost = "mcp-apps";
+
+    // Built apps, when the scenario builds one: their server, its runner, and the published app itself.
+    public EvalApps? Apps { get; private set; }
+
     // Where Sugary's database and uploads rest for this run, deleted with the stack.
     private string? _sugaryPath;
 
@@ -166,6 +172,10 @@ public sealed class EvalStack : IAsyncDisposable
         stack.Attachments = new EvalAttachments(scenario.Turn);
 
         var shipped = ShippedSettings(redisConnectionString);
+        if (scenario.BuildsApp is not null)
+        {
+            shipped = WithApps(shipped, scenario.AgentId);
+        }
 
         // Every mount the agent dials, on every scenario, because what the timer contract
         // discriminates is *which* of them a request belongs in. A stack that hosted only the mount
@@ -210,10 +220,36 @@ public sealed class EvalStack : IAsyncDisposable
             hosted[Sugary] = await stack.StartSugaryAsync(scenario);
         }
 
+        if (dialled.Contains(AppsHost))
+        {
+            stack.Apps = await EvalApps.StartAsync();
+            hosted[AppsHost] = stack.Apps.Server.Endpoint;
+        }
+
         stack.BuildAgentServices(shipped, recording, scenario, hosted);
+        await (stack.Apps?.AnswerReadsAsync(stack._agentServices!) ?? Task.CompletedTask);
 
         return stack;
     }
+
+    // An agent of a household that has built apps on, whose owner named the apps server in its definition.
+    public static TestAgentSettings WithApps(TestAgentSettings settings, string agentId) =>
+        settings with
+        {
+            Agents =
+            [
+                .. settings.Agents.Select(a => a.Id == agentId
+                    ? a with
+                    {
+                        McpServerEndpoints =
+                        [
+                            .. a.McpServerEndpoints,
+                            settings.SharedServers.Apps ?? throw new InvalidOperationException("the settings name no apps server")
+                        ]
+                    }
+                    : a)
+            ]
+        };
 
     // The compose hosts a run of this agent can reach: its own servers, and its workers' when it
     // has any. By host name, the way Rewrite matches an endpoint to the server standing in for it.
@@ -576,6 +612,13 @@ public sealed class EvalStack : IAsyncDisposable
         // The scenario's instant, so the prompt's "today is" is the day the turn is stamped with.
         services.Replace(ServiceDescriptor.Singleton<TimeProvider>(new PinnedClock(Clock)));
 
+        // Who an app's reads are for, vouched for by the suite's accounts service, since there is none here to ask.
+        if (Apps is not null)
+        {
+            services.AddSingleton(TestAssertions.Verifier());
+            services.AddSingleton<IAccountStanding>(new EveryoneStands());
+        }
+
         // The memory feature, the way the deployment enables it: both shipped assistants list
         // `memory` among their features, so an eval without it would run a prompt one section
         // short. What is replaced is the store's backend and the embedding server — the tool, its
@@ -645,15 +688,27 @@ public sealed class EvalStack : IAsyncDisposable
                 Scheduling = Rehosted(shipped.SharedServers.Scheduling, hosted),
                 Timers = Rehosted(shipped.SharedServers.Timers, hosted),
                 Sugary = Rehosted(shipped.SharedServers.Sugary, hosted),
-                Idealista = Rehosted(shipped.SharedServers.Idealista, hosted)
+                Idealista = Rehosted(shipped.SharedServers.Idealista, hosted),
+                Apps = Rehosted(shipped.SharedServers.Apps, hosted)
             }
         };
 
     private static string? Rehosted(string? endpoint, IReadOnlyDictionary<string, string> hosted) =>
         endpoint is null ? null : Rewrite([endpoint], hosted).FirstOrDefault();
 
+    private sealed class EveryoneStands : IAccountStanding
+    {
+        public Task<AccountStanding> StandingAsync(Account account, CancellationToken ct) =>
+            Task.FromResult(AccountStanding.Active);
+    }
+
     public async ValueTask DisposeAsync()
     {
+        if (Apps is not null)
+        {
+            await Apps.DisposeAsync();
+        }
+
         await Task.WhenAll(_servers.Select(async server =>
         {
             await server.StopAsync();

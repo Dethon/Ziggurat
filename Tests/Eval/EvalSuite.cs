@@ -30,6 +30,7 @@ public static class EvalSuite
         .. MusicScenarios.All,
         .. WebScenarios.All,
         .. SugaryScenarios.All,
+        .. AppScenarios.All,
         .. ResearchScenarios.All
     ];
 
@@ -135,6 +136,15 @@ public static class EvalSuite
             if (observed.Count > 0)
             {
                 observations[index] = observed;
+            }
+
+            // An app it built is kept beside all that led to it, green or not: it is what the run was for,
+            // and it is gone with the stack.
+            if (scenario.BuildsApp is not null)
+            {
+                BuiltAppLog.Write(FailureDump.DefaultDirectory, new FailedRun(
+                    scenario, recording, EvalRun.Decorated(scenario), null, observed,
+                    ScenarioChecks.KindOf(scenario, recording, observed)));
             }
 
             // Marked whether or not the run passed, and before the spend is read: the graders

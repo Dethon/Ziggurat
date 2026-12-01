@@ -90,6 +90,7 @@ public sealed class FakeHomeAssistant : HttpMessageHandler
     public static readonly string KitchenSpeakerDirectory = Directory(KitchenSpeakerEntityId, "Altavoz Cocina");
     public static readonly string VacuumDirectory = Directory(VacuumEntityId, "Aspiradora");
     public static readonly string WashingMachineDirectory = Directory(WashingMachineEntityId, "Lavadora");
+    public static readonly string SalonTemperatureDirectory = Directory(SalonTemperatureEntityId, "Temperatura Salón");
     public static readonly string TvRemoteDirectory = Directory(TvRemoteEntityId, "TV Salón");
 
     // The living-room TV's remote, either view.
@@ -224,6 +225,15 @@ public sealed class FakeHomeAssistant : HttpMessageHandler
             {
                 return [.. _calls];
             }
+        }
+    }
+
+    // An entity reads something else now, as it does when nobody asked for it: a room that warmed up.
+    public void Read(string entityId, string state)
+    {
+        lock (_gate)
+        {
+            _entities[entityId] = _entities[entityId] with { State = state };
         }
     }
 

@@ -61,8 +61,7 @@ description-budget: 130
 body-budget: 4640
 served-by: mcp-apps
 claims:
-# The trigger claim: a request of this kind loads the skill. No scenario cites it yet: the eval stack
-# does not host the apps server (ClaimExemptions).
+# The trigger claim: a request of this kind loads the skill (AppScenarios).
 - apps.loads-for-an-app-request: A request to build, change, check, publish, roll back, rename, delete or debug a built app loads the apps skill before /apps is touched.
 ---
 

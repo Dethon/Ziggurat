@@ -89,6 +89,9 @@ public sealed class Recording : IToolInvocationObserver, IMetricsPublisher
     public IReadOnlyDictionary<string, string> FilesBefore { get; set; } =
         new Dictionary<string, string>();
 
+    // Every file of the apps the turn built, by the path it has under /apps: gone with the stack otherwise.
+    public IReadOnlyDictionary<string, string> BuiltFiles { get; set; } = new Dictionary<string, string>();
+
     public IReadOnlyDictionary<string, string> FilesAfter { get; set; } =
         new Dictionary<string, string>();
 
