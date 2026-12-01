@@ -642,8 +642,9 @@ each failure those answer is a few in a thousand, which the suite's rounds will 
   process has ended: no other script to read under `/proc`, or for the kernel to end in the greedy one's place.
 - **Memory is bounded by the container** (`mem_limit`, no swap): the heap limit covers neither typed arrays nor
   WASM memory. Four things together make that safe, and none is enough alone:
-  - the launcher **keeps Deno's own files in memory** before it takes a script, and takes none if it cannot
-    (`keepInMemory`; `DenosOwnFiles_AreAllKeptInMemory`). The container's limit counts them (96 of its 352 MB) and
+  - the launcher **keeps Deno's own files in memory** before it listens, and **again before each script**; what it cannot
+    keep starts nothing (`keepInMemory`; `WhatWasTakenOutOfMemory_IsBackBeforeAScriptRuns`). The kernel may take a
+    file's pages out of a locked mapping, and then `VmLck` is as it was: only what is there (`Rss` of what is locked) says so. The container's limit counts them (96 of its 352 MB) and
     `memlock` allows them. Where it was the first to read them, as the deployed one is, a script out of memory was
     never ended: the kernel dropped some of Deno each time, and it was read off the disk again without end, which
     stalled the whole machine. No test can be that first reader: the thousands of rounds are (ticket 01 of

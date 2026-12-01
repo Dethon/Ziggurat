@@ -69,33 +69,47 @@ const ERROR_KEPT = 4096;
 
 const encoder = new TextEncoder();
 
-// Deno's own files, kept in memory from before the first script (compose's `memlock` allows them, and its
-// memory limit counts them). Where this container was the first to read them, as the deployed one is, they
-// are its to take back, and **a script out of memory was never ended**: the kernel always had some of Deno
-// to drop, whatever needed it next read it off the disk again, this process included, and everything
-// on the machine waited for that disk. Kept, there is nothing to drop. What cannot be kept starts nothing.
-// No permission of this is a script's: each process is started with none (DENO).
+// Deno's own files, kept in memory (compose's `memlock` allows them, and its memory limit counts them). Where
+// this container was the first to read them, as the deployed one is, they are its to take back, and **a
+// script out of memory was never ended**: the kernel always had some of Deno to drop, whatever needed it
+// next read it off the disk again, this process included, and everything on the machine waited for that
+// disk. Kept, there is nothing to drop. What cannot be kept starts nothing. No permission of this is a
+// script's: each process is started with none (DENO).
+//
+// **They are kept again before each script**, since a lock does not hold a file's pages in memory for good: the
+// kernel may take them out of a locked mapping, and then they are dropped like any others until something
+// asks for them. The deployed one had lost a quarter of Deno's a minute after it started. Locking what is
+// locked brings back what is missing, and costs next to nothing where nothing is.
 const GLIBC = "/usr/local/lib/glibc";
 const SEEK_END = 2;
 const PROT_READ = 1;
 const MAP_SHARED = 1;
 
-function keepInMemory(files) {
-  const { symbols: libc } = Deno.dlopen(`${GLIBC}/libc.so.6`, {
-    open: { parameters: ["buffer", "i32"], result: "i32" },
-    lseek: { parameters: ["i32", "i64", "i32"], result: "i64" },
-    mmap: { parameters: ["pointer", "usize", "i32", "i32", "i32", "i64"], result: "pointer" },
-    mlock: { parameters: ["pointer", "usize"], result: "i32" },
-    close: { parameters: ["i32"], result: "i32" },
-  });
-  for (const file of files) {
-    const opened = libc.open(encoder.encode(`${file}\0`), 0);
-    const size = libc.lseek(opened, 0n, SEEK_END);
-    // Nothing here unmaps it: it is kept for as long as this process is. A mapping that failed cannot be locked.
-    if (size <= 0n || libc.mlock(libc.mmap(null, size, PROT_READ, MAP_SHARED, opened, 0n), size) !== 0) {
+const { symbols: libc } = Deno.dlopen(`${GLIBC}/libc.so.6`, {
+  open: { parameters: ["buffer", "i32"], result: "i32" },
+  lseek: { parameters: ["i32", "i64", "i32"], result: "i64" },
+  mmap: { parameters: ["pointer", "usize", "i32", "i32", "i32", "i64"], result: "pointer" },
+  mlock: { parameters: ["pointer", "usize"], result: "i32" },
+  close: { parameters: ["i32"], result: "i32" },
+});
+
+// Mapped once, for as long as this process is. One that could not be opened or mapped cannot be locked either.
+const kept = [
+  "/bin/deno",
+  ...[...Deno.readDirSync(GLIBC)].filter((entry) => entry.isFile).map((entry) => `${GLIBC}/${entry.name}`),
+].map((file) => {
+  const opened = libc.open(encoder.encode(`${file}\0`), 0);
+  const size = libc.lseek(opened, 0n, SEEK_END);
+  const at = libc.mmap(null, size, PROT_READ, MAP_SHARED, opened, 0n);
+  libc.close(opened);
+  return { file, at, size };
+});
+
+function keepInMemory() {
+  for (const { file, at, size } of kept) {
+    if (size <= 0n || libc.mlock(at, size) !== 0) {
       throw new Error(`${file} could not be kept in memory`);
     }
-    libc.close(opened);
   }
 }
 
@@ -211,6 +225,12 @@ async function tryStart(within) {
 }
 
 async function start() {
+  try {
+    keepInMemory();
+  } catch (error) {
+    console.error(error.message);
+    return null;
+  }
   const until = performance.now() + START_WITHIN;
   for (let left = START_WITHIN; left > 0; left = until - performance.now()) {
     const started = await tryStart(left);
@@ -310,10 +330,7 @@ async function take(socket, message) {
   }
 }
 
-keepInMemory([
-  "/bin/deno",
-  ...[...Deno.readDirSync(GLIBC)].filter((entry) => entry.isFile).map((entry) => `${GLIBC}/${entry.name}`),
-]);
+keepInMemory();
 
 Deno.serve({ hostname: "0.0.0.0", port: PORT }, (request) => {
   if (request.headers.get("upgrade") !== "websocket") {

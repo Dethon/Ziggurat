@@ -139,6 +139,56 @@ public class AppsRunnerMemoryTests(AppsRunnerContainer runner, ITestOutputHelper
         kept.ShouldBeLessThanOrEqualTo(DeploymentFiles.Compose().Service("apps-runner").LockedMemoryLimit);
     }
 
+    // Locked is not there for good: the kernel may take locked pages of a file out of a mapping, as it split
+    // what it cached them in, say. The deployment's launcher had lost a quarter of Deno's a minute after
+    // it started, with all of it still locked. So they are kept again before each script.
+    [Fact]
+    public async Task WhatWasTakenOutOfMemory_IsBackBeforeAScriptRuns()
+    {
+        using var files = HostMountDirectory.Claim("apps-runner-files");
+        await File.WriteAllTextAsync(Path.Combine(files.Path, "taken.mjs"), TakenOnceKept);
+        var taken = new AppsRunnerContainer { Files = files.Path, StartedFrom = "taken.mjs" };
+        try
+        {
+            await taken.InitializeAsync();
+            var (kept, all) = await taken.KeptInMemoryAsync();
+            kept.ShouldBeLessThan(all / 2, "they were taken");
+
+            var (end, run) = await ScriptRun.ToItsEndAsync(taken.Address, Ordinary);
+
+            end["outcome"]!.GetValue<string>().ShouldBe("done");
+            run.Logs.ShouldBe([$"sum {20 * 1024 * 1024 * 3 + 4}"]);
+            (await taken.KeptInMemoryAsync()).Kept.ShouldBeGreaterThanOrEqualTo(all);
+        }
+        finally
+        {
+            await taken.DisposeAsync();
+        }
+    }
+
+    // The launcher, but for what happens once each file is first kept: its pages are taken out of the mapping,
+    // which stays locked (MADV_DONTNEED_LOCKED).
+    private const string TakenOnceKept =
+        """
+        const open = Deno.dlopen;
+        Deno.dlopen = (path, symbols) => {
+          const libc = open(path, symbols).symbols;
+          const { madvise } = open(path, { madvise: { parameters: ["pointer", "usize", "i32"], result: "i32" } }).symbols;
+          const taken = new Set();
+          const given = Object.fromEntries(Object.keys(symbols).map((name) => [name, libc[name]]));
+          given.mlock = (at, size) => {
+            const kept = libc.mlock(at, size);
+            if (!taken.has(at)) {
+              taken.add(at);
+              if (madvise(at, size, 24) !== 0) throw new Error("nothing was taken");
+            }
+            return kept;
+          };
+          return { symbols: given };
+        };
+        await import("/runner/launcher.mjs");
+        """;
+
     // One that may not keep them takes no script.
     [Fact]
     public async Task ARunnerThatCannotKeepThem_DoesNotStart()

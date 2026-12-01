@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Docker.DotNet.Models;
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Configurations;
@@ -42,8 +43,12 @@ public sealed class AppsRunnerContainer : IAsyncLifetime
 
     private IContainer? _container;
 
-    // A host directory mounted at /files, for the one test that fills the container's file cache.
+    // A host directory mounted at /files, for a test that fills the container's file cache, or that starts the
+    // launcher from a module of its own there.
     public string? Files { get; init; }
+
+    // A module under /files started in the launcher's place, with all the launcher is given.
+    public string? StartedFrom { get; init; }
 
     public Uri Address => new($"ws://{Container.Hostname}:{Container.GetMappedPublicPort(Port)}/");
 
@@ -55,7 +60,8 @@ public sealed class AppsRunnerContainer : IAsyncLifetime
         await CheckoutImages.EnsureAsync(TestHelpers.FindSolutionRoot(), E2EImages.AppsRunner, building.Token);
         var shipped = DeploymentFiles.Compose().Service("apps-runner");
         var builder = TestContainers.Container(E2EImages.AppsRunner.ImageName, "apps-runner");
-        _container = (Files is null ? builder : builder.WithBindMount(Files, FilesMount, AccessMode.ReadWrite))
+        builder = Files is null ? builder : builder.WithBindMount(Files, FilesMount, AccessMode.ReadWrite);
+        _container = (StartedFrom is null ? builder : builder.WithEntrypoint([.. Launched().SkipLast(1), $"{FilesMount}/{StartedFrom}"]))
             .WithPortBinding(Port, true)
             .WithCreateParameterModifier(create =>
             {
@@ -102,11 +108,24 @@ public sealed class AppsRunnerContainer : IAsyncLifetime
         return found.Stdout.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Length - 1;
     }
 
-    // How much of itself the launcher keeps in memory for good, in bytes, and how much Deno's own files come to.
+    // How the image starts its launcher, the module last.
+    private static IReadOnlyList<string> Launched()
+    {
+        var dockerfile = File.ReadAllText(Path.Combine(TestHelpers.FindSolutionRoot(), E2EImages.AppsRunner.Dockerfile));
+        return [.. Regex.Matches(dockerfile[dockerfile.IndexOf("ENTRYPOINT", StringComparison.Ordinal)..], "\"([^\"]+)\"")
+            .Select(word => word.Groups[1].Value)];
+    }
+
+    // How much of what the launcher locked is there, in bytes, and how much Deno's own files come to. What it
+    // locked (VmLck) is the same whether or not it is there.
     public async Task<(long Kept, long Files)> KeptInMemoryAsync()
     {
         var said = await Container.ExecAsync(
-            ["sh", "-c", "grep VmLck /proc/$(pidof deno)/status | tr -dc 0-9; echo; cat /bin/deno /usr/local/lib/glibc/* | wc -c"]);
+        [
+            "sh", "-c",
+            "awk '/^Rss:/{there=$2} /^VmFlags:/{if ($0 ~ / lo( |$)/) kept+=there} END{print kept+0}' /proc/$(pidof deno)/smaps; "
+            + "cat /bin/deno /usr/local/lib/glibc/* | wc -c"
+        ]);
         said.ExitCode.ShouldBe(0, said.Stderr);
         var lines = said.Stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries);
         return (long.Parse(lines[0]) * 1024, long.Parse(lines[1]));
