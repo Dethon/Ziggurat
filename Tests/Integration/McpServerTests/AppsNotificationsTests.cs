@@ -559,6 +559,30 @@ public class AppsNotificationsTests : AppsNotificationsDriver
         server.StoredDirectories(AppsServer.Her).ShouldBeEmpty();
     }
 
+    // A page is told once every device has answered or had its time, and what the others came to is still said.
+    [Fact]
+    public async Task ADeviceThatHangs_HoldsAPagesNotificationForItsTimeAlone()
+    {
+        var clock = new ArmedClock();
+        var (server, id) = await PublishedAsync(
+            services: s => s.Replace(ServiceDescriptor.Singleton<TimeProvider>(clock)));
+        await using var _ = server;
+        var host = server.Published("freezer", id);
+        var hers = server.SessionFor(AppsServer.Her, host);
+        await TurnOnAsync(server, host, hers, "her-phone");
+        await TurnOnAsync(server, host, hers, "her-laptop");
+        Push.Hanging.Add(Endpoint("her-laptop"));
+
+        var telling = server.NotifyAsync(host, AppNotifications.Operations.Notify, new JsonObject { ["title"] = "Warm" }, hers);
+        await Eventually.Until(() => Push.Held == 1, "the hanging push");
+        var limit = server.Settings.Notifications.PushTimeout;
+        await clock.AdvancePastLiveAsync(limit, limit - TimeSpan.FromSeconds(1));
+        telling.IsCompleted.ShouldBeFalse();
+        clock.Advance(TimeSpan.FromSeconds(1));
+
+        (await (await telling).Content.ReadAsStringAsync()).ShouldContain("\"devices\":1");
+    }
+
     // A push that fails names its endpoint, and the service's words may be anything: none of it, nor the
     // notification's, reaches a log or the app's errors, whatever level is kept.
     [Fact]

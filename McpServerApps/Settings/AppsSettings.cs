@@ -172,9 +172,9 @@ public record AppNotificationSettings
     // `rate_limited` and judged no further.
     public int PerSessionPerMinute { get; init; } = 10;
 
-    // How long one device's push service may take. Well under Background:CallTimeout, so one that hangs costs
-    // a script neither the time it needs to keep that it told somebody nor the answer that it did.
-    public TimeSpan PushTimeout { get; init; } = TimeSpan.FromSeconds(2);
+    // How long each device's push service may take for what a page tells: a script has less
+    // (Background:PushTimeout).
+    public TimeSpan PushTimeout { get; init; } = TimeSpan.FromSeconds(15);
 
     // One person from one app in any 24 hours, from its page and whatever else of it notifies: 429
     // `quota_exceeded` past it, whatever they turn off and on and whatever restarts. One for each run a day
@@ -203,6 +203,10 @@ public record AppBackgroundSettings
     // refused `timeout`. Well under Deadline, so that where what it asked has stopped answering the script is
     // told in time to handle it; a run that lost time to one is not slowed for it (BackgroundPoller).
     public TimeSpan CallTimeout { get; init; } = TimeSpan.FromSeconds(3);
+
+    // How long each device's push service may take for what a script tells. Well under CallTimeout, so one that
+    // hangs costs it neither the answer that another took it nor the time to keep that it did.
+    public TimeSpan PushTimeout { get; init; } = TimeSpan.FromSeconds(2);
 
     // How many redirects one fetch follows, and how large its text may be, decoded.
     public int MaxRedirects { get; init; } = 5;

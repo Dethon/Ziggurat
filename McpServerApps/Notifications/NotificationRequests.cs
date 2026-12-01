@@ -162,7 +162,7 @@ public sealed class NotificationRequests(
             return Malformed(string.Join(" ", problems));
         }
 
-        return await notifier.SendAsync(app, session.Person, notification, ct) switch
+        return await notifier.SendAsync(app, session.Person, notification, settings.Notifications.PushTimeout, ct) switch
         {
             NotificationOutcome.Told { Devices: var told } => Ok(new JsonObject { ["devices"] = told }),
             NotificationOutcome.Capped { Limit: var limit, FreesAt: var freesAt } =>

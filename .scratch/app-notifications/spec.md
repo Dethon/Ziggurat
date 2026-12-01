@@ -252,8 +252,9 @@ reports what it would have sent.
 - A failed run keeps the state as it was and waits for its next tick. State is saved only when a run ends
   normally, so a killed script leaves no half-made comparison.
 - A notification counts toward its limit once the server accepts it. If no device took it, the script's call
-  fails, so the script can leave its state unchanged and try again at its next run. **Each device's push has 2 seconds, and
-  if any took it, the script is always told so**. Otherwise one slow device would lose the
+  fails, so the script can leave its state unchanged and try again at its next run. **Each device's push has 2 seconds from a script (15 from a page), and
+  if any took it, the script is always told so**. A push service that takes one and answers later than that looks as if
+  it took none, so a person with no other device would be told again at each run while that lasts, up to the daily limit. Otherwise one slow device would lose the
   script's state and repeat the notification at every run (found by ticket 17's review).
 - The agent's viewer registry is let go after 2 idle minutes, so runs at least 5 minutes apart rebuild it each
   time. The timer's ticket measures that cost, and the 5-minute minimum is raised if it is too high.

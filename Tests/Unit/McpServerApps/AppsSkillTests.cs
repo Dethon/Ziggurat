@@ -411,6 +411,7 @@ public class AppsSkillTests
         section.ShouldContain($"{AppBackground.MinMinutes} to {AppBackground.MaxMinutes}");
         limits.Deadline.ShouldBe(TimeSpan.FromSeconds(5));
         limits.CallTimeout.ShouldBe(TimeSpan.FromSeconds(3));
+        limits.PushTimeout.ShouldBeLessThan(limits.CallTimeout);
         section.ShouldContain($"**It has {limits.Deadline.TotalSeconds:0} seconds, waits included**");
         section.ShouldContain($"no answer in {limits.CallTimeout.TotalSeconds:0} seconds is refused `{ToolError.Codes.Timeout}`");
         section.ShouldContain($"runs out of its {limits.Deadline.TotalSeconds:0} seconds");

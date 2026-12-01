@@ -379,14 +379,14 @@ public class AppsBackgroundTests(AppsRunnerContainer container) : AppsBackground
             await apps.state.set(devices);
             """,
             theCallsOwnLimitIsFirst
-                ? s => s with { Notifications = s.Notifications with { PushTimeout = TimeSpan.FromHours(1) } }
+                ? s => s with { Background = s.Background with { PushTimeout = TimeSpan.FromHours(1) } }
                 : null);
         var host = Share(server);
         var hers = server.SessionFor(AppsServer.Her, host);
         await TurnOnAsync(server, host, hers, "her-phone");
         await TurnOnAsync(server, host, hers, "her-laptop");
         Push.Hanging.Add(Endpoint("her-laptop"));
-        var limit = theCallsOwnLimitIsFirst ? server.Settings.Background.CallTimeout : server.Settings.Notifications.PushTimeout;
+        var limit = theCallsOwnLimitIsFirst ? server.Settings.Background.CallTimeout : server.Settings.Background.PushTimeout;
 
         var passing = PassAsync(Interval);
         await Eventually.Until(() => Push.Held == 1, "the hanging push");

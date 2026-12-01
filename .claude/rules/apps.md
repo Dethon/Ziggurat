@@ -322,8 +322,9 @@ Spec `.scratch/app-notifications/spec.md`; wire `Domain/Apps/AppNotifications`; 
   `<app>/notified`, apart from the choices so turning them off and on lifts nothing). Counted once there is
   somebody to tell, so a refused one costs nothing and one no push service took still counts. `RollingDay` is
   the day asks and notifications both count in.
-- **Once any push has begun, what they came to is always said** (`AppNotifier`): each device's has `PushTimeout`, well
-  under a script's `CallTimeout`, and one out of it, or cut off with the call, was not taken. A script not
+- **Once any push has begun, what they came to is always said** (`AppNotifier`): each device's has a time of its own
+  (`Notifications:PushTimeout` for a page; `Background:PushTimeout`, well under `CallTimeout`, for a script), and one out of it, or cut off with
+  the call, counts as not taken, though a push service may have taken it and answered late. A script not
   told that it had told somebody keeps no state, and would tell them the same at every run.
 - **A push endpoint is still somebody's word**, posted to WebChat's hub: the apps server dials it through
   `PublicDialler` alone.

@@ -22,8 +22,8 @@ namespace McpServerApps.Notifications;
 // accepted costs nothing, and what every push service then refuses still counts.
 //
 // **Once any push has begun, what they came to is always said**, whoever stopped waiting meanwhile: a script that
-// was not told it had notified would do so again at each run. Each has its own time (PushTimeout), and one out of
-// it, or cut off, was not taken.
+// was not told it had notified would do so again at each run. Each has its own time, and one out of it, or cut
+// off, was not taken, as far as anybody here knows: a push service that took it and answered late has told them.
 //
 // Nothing of a notification, nor a device's endpoint, goes into a log: an exception's words may hold either.
 public sealed class AppNotifier(
@@ -33,7 +33,7 @@ public sealed class AppNotifier(
     public bool Available => settings.WebPush.IsConfigured && devices.Available;
 
     public async Task<NotificationOutcome> SendAsync(
-        BuiltApp app, Account person, AppNotification notification, CancellationToken ct)
+        BuiltApp app, Account person, AppNotification notification, TimeSpan eachPush, CancellationToken ct)
     {
         if (push is null || !await choices.IsOnAsync(app, person, ct))
         {
@@ -84,7 +84,7 @@ public sealed class AppNotifier(
         var opening = judged.Select(j => j.Standing).OfType<AppStanding.Stands>().First().Opening;
         var payload = notification.Pushed(
             app.Id, opening.Served.Manifest.Name, BuiltAppId.Link(opening.App.Slug, app.Id, settings.AppsDomain));
-        var pushed = await Task.WhenAll(telling.Select(async device => (Device: device, Came: await PushAsync(app, device, payload, ct))));
+        var pushed = await Task.WhenAll(telling.Select(async device => (Device: device, Came: await PushAsync(app, device, payload, eachPush, ct))));
         var gone = pushed.Where(p => p.Came == Pushed.Gone).Select(p => p.Device).ToList();
         await devices.ForgetAsync(person, gone, CancellationToken.None);
         return pushed.Count(p => p.Came == Pushed.Taken) switch
@@ -101,9 +101,10 @@ public sealed class AppNotifier(
         Failed
     }
 
-    private async Task<Pushed> PushAsync(BuiltApp app, WebChatDevice device, string payload, CancellationToken ct)
+    private async Task<Pushed> PushAsync(
+        BuiltApp app, WebChatDevice device, string payload, TimeSpan eachPush, CancellationToken ct)
     {
-        using var limit = new CancellationTokenSource(settings.Notifications.PushTimeout, clock);
+        using var limit = new CancellationTokenSource(eachPush, clock);
         using var pushing = CancellationTokenSource.CreateLinkedTokenSource(ct, limit.Token);
         try
         {

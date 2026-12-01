@@ -100,7 +100,7 @@ public sealed class BackgroundRuns(
     }
 
     private async Task<ScriptAnswer> NotifyAsync(BuiltApp app, Account person, AppNotification notification, CancellationToken ct) =>
-        await notifier.SendAsync(app, person, notification, ct) switch
+        await notifier.SendAsync(app, person, notification, settings.Background.PushTimeout, ct) switch
         {
             NotificationOutcome.Told { Devices: var told } => new ScriptAnswer.Value(new JsonObject { ["devices"] = told }),
             NotificationOutcome.Capped { Limit: var limit, FreesAt: var freesAt } =>
