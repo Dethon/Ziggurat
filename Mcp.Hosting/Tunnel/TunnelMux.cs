@@ -64,6 +64,11 @@ public sealed class TunnelMux : IAsyncDisposable
     private const int HeaderLength = 5;
     private const int MaxDataPayload = 32 * 1024;
 
+    // How much of an open's tag is read. The other end writes it, up to the largest message there is, and
+    // refusing one quotes it in a log, on the errors feed and in the reset. Every tag anything takes is
+    // shorter, so one that is cut is still none of them.
+    private const int MaxTag = 64;
+
     private readonly Func<TunnelControl, CancellationToken, Task> _control;
     private readonly Func<TunnelStream, string, Task>? _accept;
     private readonly TunnelCarrier _carrier;
@@ -564,7 +569,7 @@ public sealed class TunnelMux : IAsyncDisposable
         switch (frame)
         {
             case Frame.Open:
-                Accept(id, Encoding.UTF8.GetString(payload.Span));
+                Accept(id, Encoding.UTF8.GetString(payload.Span[..Math.Min(payload.Length, MaxTag)]));
                 break;
             // Copied: the socket reads every message into one buffer it reuses.
             case Frame.Data when _streams.TryGetValue(id, out var stream):

@@ -802,16 +802,28 @@ public class TunnelWireTests(RedisFixture redis) : IClassFixture<RedisFixture>, 
     [Fact]
     public async Task APeerThatAcknowledgesNothing_IsKeptOnlySoMuchFor()
     {
-        await using var server = await OpenedAsync();
-
         // Each is refused with a reset, which never waits. Read, so nothing but the missing acks is wrong.
-        var refused = new string('x', 2000);
-        for (var i = 0; i < 6000 && !server.HasEnded; i++)
+        // The mux alone, not a relay: its gateway would log and report every one of the thousands.
+        var reason = new string('x', 2000);
+        await using var mux = new TunnelMux(
+            TunnelEnd.Relay, new ResumeGrant("an id", TimeSpan.FromMinutes(1)), (_, _) => Task.CompletedTask,
+            (stream, _) =>
+            {
+                stream.Reset(reason);
+                return Task.CompletedTask;
+            });
+        var (relay, peer) = await SocketsAsync();
+        var running = mux.RunAsync(new TunnelSocket(relay), null, CancellationToken.None);
+        await using var server = new TunnelPeer(peer);
+        var opened = 0;
+        for (; opened < 6000 && !server.HasEnded; opened++)
         {
-            await server.SendAsync(Open, (uint)(2 * i + 2), Encoding.UTF8.GetBytes(refused));
+            await server.SendAsync(Open, (uint)(2 * opened + 2), "refused"u8.ToArray());
         }
 
         (await server.ClosedAsync()).ShouldBe(TunnelProtocol.Violated);
+        await running.WaitAsync(_promptly);
+        opened.ShouldBeGreaterThan(4000, "8 MiB of resets is kept before it is too much");
     }
 
     // A protocol 1 tunnel's reader is stopped by a full stream, and answers no ping until it is read.
