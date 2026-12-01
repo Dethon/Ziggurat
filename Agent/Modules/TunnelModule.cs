@@ -41,7 +41,7 @@ public static class TunnelModule
                     sp.GetRequiredService<SigningKeyStore>(),
                     tunnel,
                     sp.GetRequiredService<IMetricsPublisher>(),
-                    TimeProvider.System,
+                    sp.GetKeyedService<TimeProvider>(TunnelRelay.ClockKey) ?? TimeProvider.System,
                     sp.GetRequiredService<ILogger<TunnelRelay>>(),
                     sp.GetService<IHostApplicationLifetime>(),
                     sp.GetRequiredService<BackCallGateway>()))

@@ -38,7 +38,7 @@ public class HouseholdServersAdminTests(RedisFixture redis) : IClassFixture<Redi
         listed.Name.ShouldBe("vault");
         listed.IsOutpost.ShouldBeFalse();
         listed.ConnectedSince.ShouldBe(stack.Relay.Registry.Find(casa, "vault")!.OpenedAt);
-        listed.Tools.ShouldBe(["wait", "who"]);
+        listed.Tools.ShouldBe(["fs_exec", "fs_info", "held", "wait", "who"]);
         listed.Credentials.ShouldBe([new AdminServerCredential(minted.CredentialId, stack.Accounts.Clock.GetUtcNow(), InUse: true)]);
         (await (await admin.GetAsync(AdminProtocol.Servers)).Content.ReadAsStringAsync()).ShouldNotContain(minted.Credential);
         var change = (await ChangesAsync(admin)).ShouldHaveSingleItem();

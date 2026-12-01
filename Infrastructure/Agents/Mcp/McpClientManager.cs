@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Domain.Contracts;
 using Domain.Prompts;
 using Domain.Security;
@@ -13,9 +14,12 @@ namespace Infrastructure.Agents.Mcp;
 
 internal sealed class McpClientManager : IAsyncDisposable
 {
-    // A dial that produced a client: the server it reached, and what says that server went offline
-    // (McpServerEndpoint.Offline).
-    private sealed record Dialled(McpClient Client, ServerAddress Server, CancellationToken Offline, Func<bool>? Reconnected);
+    // One server as a build reached it, with the words it serves.
+    private sealed record Reached(DialledServer Server, PromptSection[] Prompts, PromptSkill[] Skills);
+
+    // A server on a tunnel that a build could not reach. Whether its tunnel had dropped or closed, so
+    // that it was never there to be reached, or it was there and did not answer.
+    internal sealed record LeftOutServer(ServerAddress Server, bool Dropped);
 
     // A tool server is dialled on the way into a session, so a server that is down is paid for by
     // the turn waiting behind it. The SDK's default is a minute; the retry below cannot shorten
@@ -25,17 +29,16 @@ internal sealed class McpClientManager : IAsyncDisposable
     // connection's own dial.
     private static readonly TimeSpan _initializationTimeout = TimeSpan.FromSeconds(10);
 
-    public IReadOnlyList<McpClient> Clients { get; }
+    // The servers whose dial produced a client, in the order their endpoints were given. An outpost
+    // whose dial was dropped is named absent by these, never by its mount name, which a configured
+    // mount can coincidentally hold — the server its tunnel was admitted as is the one thing that is
+    // the machine's own.
+    public IReadOnlyList<DialledServer> DialledServers { get; }
 
-    // The clients whose endpoint is a machine's (an outpost's tunnel). Discovery reads this: what such
-    // a server says about itself is its own word, and which endpoints are machines is the agent's own
-    // knowledge.
-    public IReadOnlySet<McpClient> DynamicClients { get; }
+    // The servers on tunnels that this build went without.
+    public IReadOnlyList<LeftOutServer> LeftOut { get; }
 
-    // The servers whose dial produced a client. An outpost whose dial was dropped is named absent by
-    // these, never by its mount name, which a configured mount can coincidentally hold — the server
-    // its tunnel was admitted as is the one thing that is the machine's own.
-    public IReadOnlyList<ServerAddress> DialledServers { get; }
+    public IReadOnlyList<McpClient> Clients => [.. DialledServers.Select(s => s.Client)];
 
     public IReadOnlyList<AITool> Tools { get; }
     public IReadOnlyList<PromptSection> Prompts { get; }
@@ -47,16 +50,14 @@ internal sealed class McpClientManager : IAsyncDisposable
     private bool _isDisposed;
 
     private McpClientManager(
-        IReadOnlyList<McpClient> clients,
-        IReadOnlySet<McpClient> dynamicClients,
-        IReadOnlyList<ServerAddress> dialledServers,
+        IReadOnlyList<DialledServer> dialledServers,
+        IReadOnlyList<LeftOutServer> leftOut,
         IReadOnlyList<AITool> tools,
         IReadOnlyList<PromptSection> prompts,
         IReadOnlyList<PromptSkill> skills)
     {
-        Clients = clients;
-        DynamicClients = dynamicClients;
         DialledServers = dialledServers;
+        LeftOut = leftOut;
         Tools = tools;
         Prompts = prompts;
         Skills = skills;
@@ -72,27 +73,121 @@ internal sealed class McpClientManager : IAsyncDisposable
         ILogger? logger = null,
         IReadImageStore? readImageStore = null,
         CallTokens? callTokens = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        // False for a build that mounts nothing, which then asks nobody what they serve.
+        bool mounts = true)
     {
-        var clientsWithEndpoints = await CreateClientsWithRetry(
-            name, description, endpoints, handlers, callTokens, logger, ct);
-        var toolsTask = LoadTools(clientsWithEndpoints, readImageStore, ct);
-        var promptsTask = LoadPrompts(clientsWithEndpoints, userId, promptCache, ct);
-        var skillsTask = LoadSkills(clientsWithEndpoints, promptCache, logger, ct);
-        await Task.WhenAll(toolsTask, promptsTask, skillsTask);
-        var clients = clientsWithEndpoints.Select(c => c.Client).ToArray();
-        var dialled = clientsWithEndpoints.Select(c => c.Server).ToArray();
-        var dynamicServers = endpoints
-            .Where(e => e.Origin is McpEndpointOrigin.Dynamic)
-            .Select(e => e.Server)
-            .OfType<ServerAddress>()
-            .ToHashSet();
-        var dynamicClients = clientsWithEndpoints
-            .Where(c => dynamicServers.Contains(c.Server))
-            .Select(c => c.Client)
-            .ToHashSet();
+        var leftOut = new ConcurrentBag<LeftOutServer>();
+        var asked = await Task.WhenAll(endpoints.Select(endpoint =>
+            ReachAsync(name, description, endpoint, handlers, promptCache, callTokens, mounts, leftOut, logger, ct)));
+
+        // In the order their endpoints were given, whichever answered first.
+        var reached = asked.OfType<Reached>().ToList();
+        List<DialledServer> servers = [.. reached.Select(r => r.Server)];
+        PromptSection[] prompts =
+        [
+            PromptManifest.Bind(PromptManifest.UserContext, UserContextPrompt.Build(userId)),
+            .. reached.SelectMany(r => r.Prompts).Where(p => !string.IsNullOrWhiteSpace(p.Text))
+        ];
         return new McpClientManager(
-            clients, dynamicClients, dialled, await toolsTask, await promptsTask, await skillsTask);
+            servers, [.. leftOut], Qualified(servers, readImageStore), prompts, [.. reached.SelectMany(r => r.Skills)]);
+    }
+
+    // Everything a build asks of one server, from its dial to the last of what it serves. Null for a
+    // server the build goes without.
+    //
+    // A server on a tunnel that drops or closes anywhere in this is left out whole: half of one would be
+    // tools with no mounts, or a mount whose tool is missing. It is given up as soon as its tunnel is
+    // known to have dropped, since a person is waiting on the build and nobody knows when, or whether,
+    // the server will be back. One that fails while its connection is there is no such thing, and what
+    // happens then is its origin's to say (DialAsync).
+    private static async Task<Reached?> ReachAsync(
+        string name,
+        string description,
+        McpServerEndpoint endpoint,
+        McpClientHandlers handlers,
+        McpPromptCache? promptCache,
+        CallTokens? callTokens,
+        bool mounts,
+        ConcurrentBag<LeftOutServer> leftOut,
+        ILogger? logger,
+        CancellationToken ct)
+    {
+        using var asking = CancellationTokenSource.CreateLinkedTokenSource(ct, endpoint.Offline);
+        var dropped = endpoint.Opening?.DroppedAsync(asking.Token) ?? Task.Delay(Timeout.Infinite, asking.Token);
+        McpClient? client = null;
+
+        // Asked of the tunnel, not of `asking`, which is cancelled a moment after it went.
+        bool went() => endpoint.Through is not null && !ct.IsCancellationRequested
+                       && (dropped.IsCompleted || endpoint.Offline.IsCancellationRequested
+                           || endpoint.Opening is { IsConnected: false });
+
+        try
+        {
+            var reaching = ReachAllAsync();
+            if (await Task.WhenAny(reaching, dropped) != reaching)
+            {
+                await asking.CancelAsync();
+            }
+
+            var reached = await reaching;
+            if (reached is null)
+            {
+                leftOut.Add(new LeftOutServer(ServerOf(endpoint), Dropped: false));
+            }
+
+            return reached;
+        }
+        catch (Exception ex) when (went())
+        {
+            logger?.LogWarning(ex,
+                "The connection to {Endpoint} went while its session was being built, so its tools are absent this turn",
+                endpoint.Address);
+            leftOut.Add(new LeftOutServer(ServerOf(endpoint), Dropped: true));
+            if (client is not null)
+            {
+                await client.DisposeAsync();
+            }
+
+            return null;
+        }
+        finally
+        {
+            // Also what ends the wait for a drop that never came.
+            await asking.CancelAsync();
+        }
+
+        async Task<Reached?> ReachAllAsync()
+        {
+            client = await DialAsync(name, description, endpoint, handlers, callTokens, logger, asking.Token, ct);
+            if (client is null)
+            {
+                return null;
+            }
+
+            var server = ServerOf(endpoint);
+            var tools = client.ListToolsAsync(cancellationToken: asking.Token).AsTask();
+            var prompts = LoadPrompts(client, server, promptCache, asking.Token);
+            var skills = LoadSkills(client, server, promptCache, logger, asking.Token);
+            var served = mounts
+                ? McpFileSystemDiscovery.DescribeAsync(client, logger, asking.Token)
+                : Task.FromResult<IReadOnlyList<MountDescription>>([]);
+            await Task.WhenAll(tools, prompts, skills, served);
+
+            // What each of these makes of a failure is its own: a skill or a mount that could not be
+            // read is only left out. Where the tunnel went under them, that is the server.
+            if (went())
+            {
+                throw new IOException("the connection went before everything was answered");
+            }
+
+            return new Reached(
+                new DialledServer(
+                    client, server, [.. await tools], await served,
+                    endpoint.Origin is McpEndpointOrigin.Dynamic, ServerLink.To(endpoint)),
+                await prompts,
+                await skills);
+        }
     }
 
     public async ValueTask DisposeAsync()
@@ -103,9 +198,9 @@ internal sealed class McpClientManager : IAsyncDisposable
         }
 
         _isDisposed = true;
-        foreach (var client in Clients)
+        foreach (var server in DialledServers)
         {
-            await client.DisposeAsync();
+            await server.Client.DisposeAsync();
         }
     }
 
@@ -117,86 +212,61 @@ internal sealed class McpClientManager : IAsyncDisposable
     // different meanings of "not reachable", and the reasoning is recorded in
     // docs/adr/0027-static-endpoints-fail-dynamic-ones-are-dropped.md. A household server on its
     // tunnel is the one exception, recorded in .claude/rules/own-servers.md: it is left out when its tunnel
-    // is gone, because a machine at home being off is not the deployment being broken.
+    // has dropped or closed (ReachAsync), because a machine at home being off is not the deployment being
+    // broken. Failing any other way, it is a configured endpoint that will not answer.
     //
     // A dynamic endpoint is dialled once rather than retried because the retry sleeps two, four and
     // eight seconds before giving up, and a laptop with its lid shut would charge that to every
     // session build, on the path a person is waiting on.
     //
-    // The surviving clients keep the order they were given, which is what lets the caller put
-    // configured endpoints first and have their mounts claim their names before any outpost does.
-    private static async Task<Dialled[]> CreateClientsWithRetry(
+    // `asking` ends with the server's tunnel as well as with the build, whose own token is `ct`.
+    private static async Task<McpClient?> DialAsync(
         string name,
         string description,
-        IReadOnlyList<McpServerEndpoint> endpoints,
+        McpServerEndpoint endpoint,
         McpClientHandlers handlers,
         CallTokens? callTokens,
         ILogger? logger,
+        CancellationToken asking,
         CancellationToken ct)
     {
         var retryPolicy = Policy
             .Handle<HttpRequestException>()
             .WaitAndRetryAsync(3, attempt => TimeSpan.FromSeconds(Math.Pow(2, attempt)));
 
-        var clients = await Task.WhenAll(endpoints.Select(async endpoint =>
+        Task<McpClient> dial() => McpClient.CreateAsync(
+            TransportFor(endpoint, callTokens),
+            new McpClientOptions
+            {
+                ClientInfo = new Implementation { Name = name, Description = description, Version = "1.0.0" },
+                Handlers = handlers,
+                InitializationTimeout = _initializationTimeout
+            },
+            cancellationToken: asking);
+
+        if (endpoint.Origin is McpEndpointOrigin.Configured)
         {
-            Task<McpClient> dial() => McpClient.CreateAsync(
-                TransportFor(endpoint, callTokens),
-                new McpClientOptions
-                {
-                    ClientInfo = new Implementation { Name = name, Description = description, Version = "1.0.0" },
-                    Handlers = handlers,
-                    InitializationTimeout = _initializationTimeout
-                },
-                cancellationToken: ct);
+            // A household server's tunnel is dialled once: an opening that failed its handshake with its
+            // connection there will not answer a moment later, and one whose connection is not there is
+            // not waited for.
+            return endpoint.Through is not null ? await dial() : await retryPolicy.ExecuteAsync(dial);
+        }
 
-            Dialled dialled(McpClient client) => new(client, ServerOf(endpoint), endpoint.Offline, endpoint.Reconnected);
-
-            // A household server's tunnel is dialled once: an opening that failed its handshake is a
-            // generation that is going, and waiting out the retry would not bring it back. Gone by the
-            // time it answered, it is left out like a server found offline; failing any other way, it
-            // is still a configured endpoint that will not answer.
-            if (endpoint.Through is not null)
-            {
-                try
-                {
-                    return dialled(await dial());
-                }
-                catch (Exception ex) when (endpoint.Offline.IsCancellationRequested && !ct.IsCancellationRequested)
-                {
-                    logger?.LogWarning(ex,
-                        "The household server {Endpoint} went offline while its session was being built, so its "
-                        + "tools are absent this turn", endpoint.Address);
-                    return null;
-                }
-            }
-
-            if (endpoint.Origin is McpEndpointOrigin.Configured)
-            {
-                return dialled(await retryPolicy.ExecuteAsync(dial));
-            }
-
-            try
-            {
-                return dialled(await dial());
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                // The address is what names the machine: the server its tunnel was admitted as,
-                // and the only thing here that identifies which one went away.
-                logger?.LogWarning(ex,
-                    "The outpost at {Endpoint} could not be dialled, so its mount is absent for this "
-                    + "session; the next session build asks for the household's outposts again",
-                    endpoint.Address);
-                return null;
-            }
-        }));
-
-        return [.. clients.OfType<Dialled>()];
+        try
+        {
+            return await dial();
+        }
+        catch (Exception ex) when (!asking.IsCancellationRequested && !ct.IsCancellationRequested
+                                   && endpoint.Opening is null or { IsConnected: true })
+        {
+            // The address is what names the machine: the server its tunnel was admitted as,
+            // and the only thing here that identifies which one went away.
+            logger?.LogWarning(ex,
+                "The outpost at {Endpoint} could not be dialled, so its mount is absent for this "
+                + "session; the next session build asks for the household's outposts again",
+                endpoint.Address);
+            return null;
+        }
     }
 
     // Every server the agent dials is handed its call token on every tool call, outposts included,
@@ -213,23 +283,13 @@ internal sealed class McpClientManager : IAsyncDisposable
     internal static IClientTransport Signed(IClientTransport transport, ServerAddress server, CallTokens? callTokens) =>
         callTokens is null ? transport : new SigningClientTransport(transport, callTokens, TokenAudiences.CallTo(server));
 
-    private static async Task<AITool[]> LoadTools(
-        IEnumerable<Dialled> clients,
-        IReadImageStore? readImageStore,
-        CancellationToken ct)
-    {
-        var tasks = clients.Select(async c =>
-        {
-            var tools = await c.Client.ListToolsAsync(cancellationToken: ct);
-            return tools.Select(t => new QualifiedMcpTool(c.Server.Qualifier, t, readImageStore, c.Offline, c.Reconnected));
-        });
-
-        var results = await Task.WhenAll(tasks);
-        return results
-            .SelectMany(t => t)
+    private static AITool[] Qualified(IEnumerable<DialledServer> servers, IReadImageStore? readImageStore) =>
+    [
+        .. servers
+            .SelectMany(s => s.Tools.Select(t =>
+                new QualifiedMcpTool(s.Server.Qualifier, t, readImageStore, s.Link)))
             .Select(t => t.WithProgress(new Progress<ProgressNotificationValue>()))
-            .ToArray<AITool>();
-    }
+    ];
 
     // A household's server reached through its tunnel is sent over the tunnel's own client, which
     // presents the tunnel's credential; everything else is dialled at its URL.
@@ -262,42 +322,20 @@ internal sealed class McpClientManager : IAsyncDisposable
             ? $"The household server '{endpoint.Address}' was never resolved to its tunnel"
             : $"The MCP endpoint '{endpoint.Address}' is not an absolute URL");
 
-    private static async Task<PromptSection[]> LoadPrompts(
-        IEnumerable<Dialled> clients,
-        string userId,
-        McpPromptCache? promptCache,
-        CancellationToken ct)
-    {
-        var userContext = PromptManifest.Bind(PromptManifest.UserContext, UserContextPrompt.Build(userId));
-        var perClient = await Task.WhenAll(clients
-            .Where(c => c.Client.ServerCapabilities.Prompts is not null)
-            .Select(c => promptCache is null
-                ? FetchPromptsAsync(c.Client, ct)
-                : promptCache.GetOrFetchAsync(c.Server.CacheKey, ctk => FetchPromptsAsync(c.Client, ctk), ct)));
-
-        return perClient
-            .SelectMany(p => p)
-            .Where(r => !string.IsNullOrWhiteSpace(r.Text))
-            .Prepend(userContext)
-            .ToArray();
-    }
+    private static Task<PromptSection[]> LoadPrompts(
+        McpClient client, ServerAddress server, McpPromptCache? promptCache, CancellationToken ct) =>
+        client.ServerCapabilities.Prompts is null ? Task.FromResult<PromptSection[]>([])
+        : promptCache is null ? FetchPromptsAsync(client, ct)
+        : promptCache.GetOrFetchAsync(server.CacheKey, ctk => FetchPromptsAsync(client, ctk), ct);
 
     // Every server that publishes resources may publish a skills index; one that does not ships no
     // skills. Outposts come through here like any other server, and bind under the undeclared
-    // budgets like their prompts do. In dial order, so the advertisement is byte-stable across
-    // sessions of one deployment.
-    private static async Task<PromptSkill[]> LoadSkills(
-        IEnumerable<Dialled> clients,
-        McpPromptCache? promptCache,
-        ILogger? logger,
-        CancellationToken ct)
-    {
-        var perClient = await Task.WhenAll(clients
-            .Where(c => c.Client.ServerCapabilities.Resources is not null)
-            .Select(c => ReadSkillsAsync(c.Client, c.Server, promptCache, logger, ct)));
-
-        return [.. perClient.SelectMany(s => s)];
-    }
+    // budgets like their prompts do.
+    private static Task<PromptSkill[]> LoadSkills(
+        McpClient client, ServerAddress server, McpPromptCache? promptCache, ILogger? logger, CancellationToken ct) =>
+        client.ServerCapabilities.Resources is null
+            ? Task.FromResult<PromptSkill[]>([])
+            : ReadSkillsAsync(client, server, promptCache, logger, ct);
 
     // The swallow sits here rather than in the reader: a server whose skills could not be read
     // ships none this session and the session still builds, but the failure reaches the cache

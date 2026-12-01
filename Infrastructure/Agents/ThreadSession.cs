@@ -124,7 +124,7 @@ internal sealed class ThreadSessionBuilder(
         // hydration through the bridge without knowing either exists.
         var clientManager = await McpClientManager.CreateAsync(
             name, userId, description, endpoints, new McpClientHandlers(), promptCache, dialLogger,
-            readImages?.Store, callTokens, ct);
+            readImages?.Store, callTokens, ct, mounts: !noTools);
 
         // Dialled for its prompts alone: the servers still say how this agent works, but nothing
         // they offer to call or to load reaches it, and no mount is made that no tool could read.
@@ -140,8 +140,7 @@ internal sealed class ThreadSessionBuilder(
         var fsLogger = loggerFactory?.CreateLogger(typeof(McpFileSystemDiscovery).FullName!)
             ?? Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance;
         var fsRegistry = new VirtualFileSystemRegistry();
-        var shadowed = await McpFileSystemDiscovery.DiscoverAndMountAsync(
-            clientManager.Clients, clientManager.DynamicClients, fsRegistry, fsLogger, ct, localZone);
+        var shadowed = McpFileSystemDiscovery.Mount(clientManager.DialledServers, fsRegistry, fsLogger, localZone);
 
         if (fsRegistry.GetMounts().Count > 0)
         {

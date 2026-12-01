@@ -236,7 +236,7 @@ public class TunnelRelayTests(RedisFixture redis) : IClassFixture<RedisFixture>,
     public async Task ACallMadeAfterItsTunnelClosed_SaysItWasNotSent()
     {
         var credential = await _accounts.MintTunnelCredentialAsync(_household, "vault");
-        var server = await TunnelledServer.StartAsync(_relay.Hub, credential.Credential, "vault");
+        await using var server = await TunnelledServer.StartAsync(_relay.Hub, credential.Credential, "vault");
         await using var agent = await DialAsync(_relay, "vault");
         var who = agent.Tools.OfType<AIFunction>().Single(t => t.Name == "mcp__vault__who");
 
@@ -257,7 +257,7 @@ public class TunnelRelayTests(RedisFixture redis) : IClassFixture<RedisFixture>,
     public async Task AMountsCallAfterItsTunnelClosed_IsTheServerAway_NotAnUnsupportedOperation()
     {
         var credential = await _accounts.MintTunnelCredentialAsync(_household, "vault");
-        var server = await TunnelledServer.StartAsync(_relay.Hub, credential.Credential, "vault");
+        await using var server = await TunnelledServer.StartAsync(_relay.Hub, credential.Credential, "vault");
         await using var agent = await DialAsync(_relay, "vault");
         var backend = new McpFileSystemBackend(agent.Clients.Single(), "vault", advertisedOperations: null);
 
@@ -267,6 +267,83 @@ public class TunnelRelayTests(RedisFixture redis) : IClassFixture<RedisFixture>,
         var error = (await backend.InfoAsync("/notes.md", CancellationToken.None))
             .ShouldBeOfType<FsResult<FsInfoResult>.Err>().Error;
         error.ErrorCode.ShouldBe(ToolError.Codes.TransientDependency, error.Message);
+    }
+
+    // A mount's call that was already running when its tunnel closed may have done what it was asked:
+    // told that it was not done, a model may run a command twice. What can change something says to look
+    // first; a read is only worth asking for again.
+    [Theory]
+    [InlineData("fs_exec", true)]
+    [InlineData("fs_info", false)]
+    public async Task AMountsCallInFlightWhenItsTunnelCloses_SaysItsOutcomeIsUnknown(string operation, bool changes)
+    {
+        var credential = await _accounts.MintTunnelCredentialAsync(_household, "vault");
+        await using var server = await TunnelledServer.StartAsync(_relay.Hub, credential.Credential, "vault");
+        await using var agent = await DialAsync(_relay, "vault");
+        var backend = MountOf(agent);
+        var call = Guid.NewGuid().ToString("N");
+
+        var answer = CallAsync(backend, operation, call, CancellationToken.None);
+        await Eventually.Until(() => TunnelledServer.WaitTools.IsWaiting(call), "the call reaches the server");
+        await _relay.Registry.Find(_household, "vault")!.CloseAsync(
+            System.Net.WebSockets.WebSocketCloseStatus.EndpointUnavailable, "gone");
+
+        var error = (await answer.WaitAsync(TimeSpan.FromSeconds(10))).ShouldNotBeNull();
+        error.ErrorCode.ShouldBe(ToolError.Codes.TransientDependency);
+        error.Message.ShouldContain("unknown");
+        error.Message.ShouldNotContain("not done");
+        error.Hint.ShouldNotBeNull().ShouldContain("You cannot retry it yourself");
+        error.Hint.Contains("check what it did").ShouldBe(changes);
+    }
+
+    // The mount says what the model's own tool does: nothing was sent, and whether the server is back.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AMountsCallMadeAfterItsTunnelClosed_SaysItWasNotSent(bool returns)
+    {
+        var credential = await _accounts.MintTunnelCredentialAsync(_household, "vault");
+        await using var server = await TunnelledServer.StartAsync(_relay.Hub, credential.Credential, "vault");
+        await using var agent = await DialAsync(_relay, "vault");
+        var first = _relay.Registry.Find(_household, "vault")!;
+        var call = Guid.NewGuid().ToString("N");
+
+        if (returns)
+        {
+            await first.CloseAsync(System.Net.WebSockets.WebSocketCloseStatus.EndpointUnavailable, "gone");
+            await Eventually.Until(
+                () => _relay.Registry.Find(_household, "vault") is { } again && again.Generation > first.Generation,
+                "the server opens its tunnel again");
+        }
+        else
+        {
+            await server.DisposeAsync();
+            await Eventually.Until(() => _relay.Registry.Find(_household, "vault") is null, "the tunnel closes");
+        }
+
+        var error = (await CallAsync(MountOf(agent), "fs_exec", call, CancellationToken.None)).ShouldNotBeNull();
+
+        error.Message.ShouldContain("not sent");
+        error.Message.ShouldNotContain("unknown");
+        error.Message.Contains("reconnected").ShouldBe(returns);
+        TunnelledServer.WaitTools.IsWaiting(call).ShouldBeFalse();
+    }
+
+    // A person's stop is a stop, never an answer about the server.
+    [Fact]
+    public async Task AMountsCallItsTurnCancels_EndsAsCancelled()
+    {
+        var credential = await _accounts.MintTunnelCredentialAsync(_household, "vault");
+        await using var server = await TunnelledServer.StartAsync(_relay.Hub, credential.Credential, "vault");
+        await using var agent = await DialAsync(_relay, "vault");
+        var call = Guid.NewGuid().ToString("N");
+        using var turn = new CancellationTokenSource();
+
+        var answer = CallAsync(MountOf(agent), "fs_exec", call, turn.Token);
+        await Eventually.Until(() => TunnelledServer.WaitTools.IsWaiting(call), "the call reaches the server");
+        await turn.CancelAsync();
+
+        await Should.ThrowAsync<OperationCanceledException>(answer.WaitAsync(TimeSpan.FromSeconds(10)));
     }
 
     // The server's tunnel drops between two turns and the server opens a new one: the second turn is
@@ -373,7 +450,7 @@ public class TunnelRelayTests(RedisFixture redis) : IClassFixture<RedisFixture>,
 
         exit.ShouldBe(0, output.ToString());
         output.ToString().ShouldContain($"vault  connected since {opened:u}");
-        output.ToString().ShouldContain("tools: wait, who");
+        output.ToString().ShouldContain("tools: fs_exec, fs_info, held, wait, who");
         output.ToString().ShouldNotContain("library");
     }
 
@@ -597,6 +674,20 @@ public class TunnelRelayTests(RedisFixture redis) : IClassFixture<RedisFixture>,
         await McpClientManager.CreateAsync(
             "jonas", "fran", "test", [await ConnectedAsync(relay, serverName)], new McpClientHandlers(),
             callTokens: tokens ?? new CallTokens(_keys, TimeProvider.System));
+
+    // The server's mount as discovery makes it: over the server as it was dialled.
+    private static McpFileSystemBackend MountOf(McpClientManager agent)
+    {
+        var server = agent.DialledServers.Single();
+        return new McpFileSystemBackend(server.Client, "vault", advertisedOperations: null, link: server.Link);
+    }
+
+    // A call of the mount's that the test server holds open, naming itself by `call`.
+    private static async Task<ToolErrorResult?> CallAsync(
+        McpFileSystemBackend mount, string operation, string call, CancellationToken ct) =>
+        operation == "fs_exec"
+            ? (await mount.ExecAsync(call, "true", null, ct) as FsResult<FsExecResult>.Err)?.Error
+            : (await mount.InfoAsync(call, ct) as FsResult<FsInfoResult>.Err)?.Error;
 
     // A turn of Fran's, as her conversation group verified it: the agent signs the call for her.
     private async Task<JsonObject> WhoAsync(McpClientManager agent)

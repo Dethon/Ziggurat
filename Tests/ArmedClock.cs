@@ -93,6 +93,9 @@ public sealed class ArmedClock(DateTimeOffset start) : FakeTimeProvider(start)
         }
     }
 
+    // Whether a wait of that length is outstanding now: what shows that one ended was let go.
+    public bool IsLive(TimeSpan due) => Live(due);
+
     private bool Live(TimeSpan due)
     {
         lock (_gate)

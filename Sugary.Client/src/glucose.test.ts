@@ -35,7 +35,7 @@ const es = translator("es");
 // Kept on the device: a reload and closing the app both keep the period and the switch.
 describe("how she left the curve", () => {
   const KEY = "sugary.glucose.look";
-  const opening = { period: 1, view: DEFAULT_VIEW };
+  const opening = { period: 1, view: DEFAULT_VIEW, shows: "glucose" };
 
   function storage(seed?: string) {
     const kept = new Map<string, string>(seed === undefined ? [] : [[KEY, seed]]);
@@ -49,11 +49,11 @@ describe("how she left the curve", () => {
 
   it("comes back after a reload or the app being closed", () => {
     storage();
-    rememberLook({ period: 7, view: "raw" });
-    expect(rememberedLook()).toEqual({ period: 7, view: "raw" });
+    rememberLook({ period: 7, view: "raw", shows: "log" });
+    expect(rememberedLook()).toEqual({ period: 7, view: "raw", shows: "log" });
   });
 
-  it("is twenty-four hours, smoothed, when nothing was kept", () => {
+  it("is twenty-four hours, smoothed, the glucose alone, when nothing was kept", () => {
     storage();
     expect(rememberedLook()).toEqual(opening);
   });
@@ -61,9 +61,11 @@ describe("how she left the curve", () => {
   // Either would be refused by the server, leaving the page in an error on every load.
   it("keeps only what is still offered, each on its own", () => {
     storage(JSON.stringify({ period: 30, view: "raw" }));
-    expect(rememberedLook()).toEqual({ period: 1, view: "raw" });
-    storage(JSON.stringify({ period: 14, view: "wobbly" }));
-    expect(rememberedLook()).toEqual({ period: 14, view: DEFAULT_VIEW });
+    expect(rememberedLook()).toEqual({ period: 1, view: "raw", shows: "glucose" });
+    storage(JSON.stringify({ period: 14, view: "wobbly", shows: "log" }));
+    expect(rememberedLook()).toEqual({ period: 14, view: DEFAULT_VIEW, shows: "log" });
+    storage(JSON.stringify({ period: 14, view: "raw", shows: "everything" }));
+    expect(rememberedLook()).toEqual({ period: 14, view: "raw", shows: "glucose" });
   });
 
   it("opens as usual on something unreadable", () => {
@@ -78,7 +80,7 @@ describe("how she left the curve", () => {
       throw new Error("refused");
     };
     vi.stubGlobal("localStorage", { getItem: refused, setItem: refused });
-    expect(() => rememberLook({ period: 7, view: "raw" })).not.toThrow();
+    expect(() => rememberLook({ period: 7, view: "raw", shows: "log" })).not.toThrow();
     expect(rememberedLook()).toEqual(opening);
   });
 });

@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Net.WebSockets;
-using System.Text.Json;
+using System.Security.Cryptography;
+using System.Text;
 using Domain.DTOs.Tunnel;
 using Domain.Security;
 using Domain.Security.Signing;
@@ -18,11 +19,12 @@ namespace Infrastructure.Tunnels;
 // this tunnel to the server's /mcp listener — nothing it sends goes onto the network. Each request
 // presents the tunnel's credential to the server's /mcp gate, which asks for exactly that, and is
 // preceded by the agent's keys whenever they have changed since the server was last handed them.
-public sealed class OpenTunnel : IAsyncDisposable
+public sealed class OpenTunnel : ITunnelOpening, IAsyncDisposable
 {
     private readonly TunnelMux _mux;
     private readonly SigningKeyStore _keys;
-    private readonly SemaphoreSlim _sendingKeys = new(1, 1);
+    private readonly ResumeGrant? _resume;
+    private readonly Lock _sendingKeys = new();
     private readonly SocketsHttpHandler _connections;
     private readonly CancellationTokenSource _closing = new();
     private readonly CancellationTokenSource _closed;
@@ -35,7 +37,8 @@ public sealed class OpenTunnel : IAsyncDisposable
         long generation,
         DateTimeOffset openedAt,
         TunnelMux mux,
-        SigningKeyStore keys)
+        SigningKeyStore keys,
+        ResumeGrant? resume)
     {
         TenantId = credential.TenantId;
         ServerName = credential.ServerName;
@@ -47,6 +50,7 @@ public sealed class OpenTunnel : IAsyncDisposable
         Presented = presented;
         _mux = mux;
         _keys = keys;
+        _resume = resume;
         _closed = CancellationTokenSource.CreateLinkedTokenSource(_closing.Token, mux.Closed);
         Closed = _closed.Token;
         _sentKeys = keys.PublishedKeys.ToJson();
@@ -75,11 +79,11 @@ public sealed class OpenTunnel : IAsyncDisposable
 
     // What the agent dials this opening at, bound to it: its tools are this generation's (ADR 0012),
     // and a call made after it closed fails as the server going offline.
-    public McpServerEndpoint Endpoint => McpServerEndpoint.Relayed(Address, Client, Generation, Closed);
+    public McpServerEndpoint Endpoint => McpServerEndpoint.Relayed(Address, Client, Generation, Closed, this);
 
     // The same, for a machine: dynamic, so a tunnel that closes between a session's compose and its
     // dial costs that session the mount and nothing else (ADR 0027).
-    public McpServerEndpoint OutpostEndpoint => McpServerEndpoint.RelayedOutpost(Address, Client, Generation, Closed);
+    public McpServerEndpoint OutpostEndpoint => McpServerEndpoint.RelayedOutpost(Address, Client, Generation, Closed, this);
 
     // What the agent's call tokens for this server are signed for, its tools qualified with and its
     // prompts cached under.
@@ -92,7 +96,31 @@ public sealed class OpenTunnel : IAsyncDisposable
 
     public HttpClient Client { get; }
 
+    // Until it closes, paused or not: what is already going through it goes on, and waits while it is
+    // paused. Whoever would start something asks IsConnected.
     public bool IsOpen => !_closing.IsCancellationRequested && !_mux.IsClosed;
+
+    // Whether its connection has dropped and it may still be carried on.
+    public bool IsPaused => IsOpen && _mux.IsPaused;
+
+    public bool IsConnected => IsOpen && _mux.IsConnected;
+
+    public long Resumes => _mux.Resumes;
+
+    public Task<bool> ConnectedAsync(CancellationToken ct) => _mux.ConnectedAsync(ct);
+
+    public Task DroppedAsync(CancellationToken ct) => _mux.DroppedAsync(ct);
+
+    // Completes once it has closed, and why it did, where an end said.
+    internal Task Completion => _mux.Completion;
+
+    internal string? Reason => _mux.Reason;
+
+    internal int OpenStreams => _mux.OpenStreams;
+
+    internal int Outstanding => _mux.Outstanding;
+
+    internal long Held => _mux.Held;
 
     // The home household's server of that name: what a request naming no household is for
     // (TunnelRegistry.FindHome), and what a channel endpoint named by server name follows.
@@ -106,8 +134,9 @@ public sealed class OpenTunnel : IAsyncDisposable
     // tunnel is open and never written anywhere.
     internal string Presented { get; }
 
-    // What the server is told on open: who it is, the name its tokens are signed for, and the keys.
-    internal TunnelAdmitted Admitted => new(TenantId, ServerName, Address.Name, _sentKeys);
+    // What the server is told on open: who it is, the name its tokens are signed for, the keys and, on
+    // protocol 2, what it needs to carry the tunnel on.
+    internal TunnelAdmitted Admitted => new(TenantId, ServerName, Address.Name, _sentKeys, _resume);
 
     // What TunnelForwarder sends an exchange arriving at the agent through, to the listener this tag
     // names: the mcp listener's presents the credential as Client does, any other presents nothing.
@@ -128,17 +157,35 @@ public sealed class OpenTunnel : IAsyncDisposable
             }, presents: t == TunnelProtocol.McpTag),
             disposeHandler: true));
 
+    // Whether this id is the one this opening is carried on by. Compared in fixed time, as every secret is.
+    internal bool IsCarriedOnBy(string id) =>
+        _resume is { } resume
+        && CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(id), Encoding.UTF8.GetBytes(resume.Id));
+
+    // Whether a credential verified now is still the one this opening was admitted on: the household,
+    // the server and whether it is the home are what it stays for as long as it is open.
+    internal bool WasAdmittedOn(TunnelCredentialVerified credential) =>
+        credential.CredentialId == CredentialId && credential.TenantId == TenantId
+        && credential.ServerName == ServerName && credential.Home == Home;
+
+    // Whether this is the credential it was opened with. Compared in fixed time.
+    internal bool WasOpenedWith(string presented) =>
+        CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(presented), Encoding.UTF8.GetBytes(Presented));
+
+    internal Task<Resumption> ResumeAsync(TunnelSocket socket, TunnelResume asked, CancellationToken ct) =>
+        IsOpen
+            ? _mux.ResumeAsync(socket, asked.Received, asked.Attempt, answers: true, ct)
+            : Task.FromResult<Resumption>(new Resumption.Impossible());
+
     internal Task<TunnelStream> OpenStreamAsync(string tag, CancellationToken ct) =>
         IsOpen
             ? _mux.OpenAsync(tag, ct)
             : throw new IOException($"the tunnel of {ServerName} closed");
 
-    internal Task SendAsync(TunnelControl control, CancellationToken ct) =>
-        _mux.SendControlAsync(JsonSerializer.Serialize(control, TunnelProtocol.SerializerOptions), ct);
-
     // Read off the store on every exchange: it notices a rotation when its file changes, and a key the
-    // store now signs with must reach the server before the call it signed.
-    internal async Task SendKeysIfChangedAsync(CancellationToken ct)
+    // store now signs with must reach the server before the call it signed. It is queued ahead of that
+    // call, so there is nothing to wait for.
+    internal void SendKeysIfChanged()
     {
         var published = _keys.PublishedKeys.ToJson();
         if (published == Volatile.Read(ref _sentKeys))
@@ -146,18 +193,13 @@ public sealed class OpenTunnel : IAsyncDisposable
             return;
         }
 
-        await _sendingKeys.WaitAsync(ct);
-        try
+        lock (_sendingKeys)
         {
             if (published != _sentKeys)
             {
-                await SendAsync(new TunnelKeys(published), ct);
+                _mux.SendControl(new TunnelKeys(published));
                 Volatile.Write(ref _sentKeys, published);
             }
-        }
-        finally
-        {
-            _sendingKeys.Release();
         }
     }
 
@@ -166,7 +208,7 @@ public sealed class OpenTunnel : IAsyncDisposable
         if (!_closing.IsCancellationRequested)
         {
             await _closing.CancelAsync();
-            await _mux.CloseAsync(status, reason, CancellationToken.None);
+            await _mux.CloseAsync(status, reason);
         }
     }
 

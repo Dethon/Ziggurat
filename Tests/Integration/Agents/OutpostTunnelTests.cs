@@ -262,7 +262,8 @@ public class OutpostTunnelTests(RedisFixture redis, McpVaultServerFixture vault)
             composed.Endpoints, "outpost-tunnel-test", "fran", "the agent under test", [],
             new HashSet<string> { "text_read", "exec" }, null, CancellationToken.None,
             callTokens: new CallTokens(_keys, TimeProvider.System));
-        OutpostEndpoints.DeclareUnreachable(session.FileSystemRegistry, composed.Outposts, session.ClientManager.DialledServers);
+        OutpostEndpoints.DeclareUnreachable(
+            session.FileSystemRegistry, composed.Outposts, [.. session.ClientManager.DialledServers.Select(s => s.Server)]);
         return session;
     }
 

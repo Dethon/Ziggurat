@@ -164,6 +164,11 @@ public class VfsExecTool(
         try
         {
             var exec = await backend.ExecAsync(cwd, command, timeoutSeconds, new VfsBridgeGrant(call.Token, call.ServedNames), ct);
+            // The daemon waits for what it asked for, unless it could not say that its command was killed:
+            // then it is gone at once (`vfs-daemon`), and what was already being made is waited for
+            // here. Revoked first, so nothing else begins meanwhile.
+            vfs.Revoke(call.Token);
+            await call.SettledAsync(ct);
             var record = vfs.Complete(call.Token);
             return exec.Map(e => e with
             {

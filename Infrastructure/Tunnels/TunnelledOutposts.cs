@@ -28,7 +28,7 @@ public sealed class TunnelledOutposts(
             :
             [
                 .. registry.Open
-                    .Where(tunnel => tunnel.TenantId == tenantId && tunnel.IsOpen)
+                    .Where(tunnel => tunnel.TenantId == tenantId && tunnel.IsConnected)
                     .Select(tunnel => (Tunnel: tunnel, Name: OutpostServerName.NameOf(tunnel.ServerName)))
                     .Where(outpost => outpost.Name is not null)
                     .OrderBy(outpost => outpost.Name, StringComparer.Ordinal)

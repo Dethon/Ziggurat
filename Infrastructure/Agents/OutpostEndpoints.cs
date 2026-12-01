@@ -14,6 +14,16 @@ internal sealed record ComposedEndpoints(
     // that opened, closed or reopened since makes a session built from the other a stale one.
     public bool ReachesTheSameMachinesAs(ComposedEndpoints other) => ServerState.Same(Machines, other.Machines);
 
+    // As though these machines had not been there.
+    public ComposedEndpoints Without(IReadOnlySet<ServerAddress> servers)
+    {
+        bool gone(McpServerEndpoint endpoint) =>
+            endpoint.Through is not null && endpoint.Server is { } server && servers.Contains(server);
+
+        return new ComposedEndpoints(
+            [.. Endpoints.Where(e => !gone(e))], [.. Outposts.Where(o => !gone(o.Endpoint))]);
+    }
+
     private IReadOnlyList<ServerState> Machines =>
         [.. Outposts.Select(o => new ServerState(o.Name, Online: true, o.Endpoint.Generation))];
 }

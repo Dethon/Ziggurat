@@ -1,7 +1,8 @@
 //! The daemon's life, driven by the unit over its stdin and stdout, one line each way:
 //! the unit writes the configuration, the daemon mounts, gives up root and answers
 //! `{"served": [...]}` with the names at the root; `revoke`, ahead of a kill, is answered `revoked`
-//! once the bridge has been told; then `exit` commits what the command still holds and answers
+//! once the bridge has been told, and where it could not be told the daemon exits at once, answering
+//! nothing, which hangs up on every request it has out; otherwise `exit` commits what the command still holds and answers
 //! `done`. The unit unmounts: the daemon gave up the right to. A unit that dies closes stdin, which
 //! is an `exit`.
 
@@ -94,9 +95,15 @@ pub fn run() -> io::Result<()> {
     for line in lines {
         match line?.trim() {
             "exit" => break,
+            "revoke" if vfs.revoke() => say("revoked")?,
+            // Gone, rather than only silent, so that every request it has out is hung up on: on a
+            // tunnel that is down one can wait for a minute to be delivered, and would then be
+            // applied. It also answers the command's own calls, which cannot be killed while they
+            // wait for an answer. The unit takes it as a daemon that said nothing, and the mount
+            // answers nothing from here. What the agent was already doing, it finishes and lists.
             "revoke" => {
-                vfs.revoke();
-                say("revoked")?;
+                eprintln!("vfs-daemon: the bridge was not told that the command is killed, so nothing more is asked of it");
+                std::process::exit(1);
             }
             _ => {}
         }

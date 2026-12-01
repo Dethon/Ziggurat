@@ -42,6 +42,13 @@ The suite runs at full width. Wait for the thing, never for a while: `Eventually
 - **A `PeriodicTimer` is not armed per tick**, so `WaitForLiveAsync` cannot tell a loop waiting for
   its next tick from one still working: drive the clock an interval at a time until the effect appears.
 - **A TTL is asked for, not inferred.** Read the TTL off the key rather than racing a short expiry.
+- **A fast health check is given time to answer.** A connection's probe is bounded by the interval it runs
+  at, so one ticking every 200 ms in a test reads a late answer as a dead link, and the reconnect loses
+  what the old client held, a reply included. Pass `healthCheckTimeout` beside every short
+  `healthCheckInterval`.
+- **A tunnelled server is ready once it says so too.** The relay registers a tunnel before its server has
+  read that it is admitted, and a connection cut in between cannot be carried on: wait for
+  `TunnelledServer.IsAdmitted` as well as for the registry.
 - **A burst is not the same claim as a race.** Interleave concurrent operations on the suite's shared
   multiplexer in batches, never hundreds at once.
 - **An observation beats a margin.** Where nothing on the wire marks a phase's end, expose the state

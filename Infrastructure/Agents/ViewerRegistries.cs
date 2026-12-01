@@ -51,8 +51,7 @@ public sealed class ViewerRegistries(
             ownServers,
             outposts: null,
             usesOutposts: false);
-        var reached = await reach.ResolveAsync(ct);
-        var session = await SessionReach.BuildAsync(reached, new SessionShape(
+        var (session, reached) = await SessionReach.BuildAsync(await reach.ResolveAsync(ct), new SessionShape(
             $"{definition.Name}-read",
             account.UserId,
             definition.Description ?? "",
@@ -142,7 +141,7 @@ public sealed class ViewerRegistry : IAsyncDisposable
     // online, went offline or reconnected — a turn's start's). Both are lookups, never a dial.
     public async Task<bool> IsStaleAsync(CancellationToken ct) =>
         (await _household(ct)).AsBuilt(Caller.AgentId) != _builtFrom
-        || !(await _reach.ResolveAsync(ct)).ReachesTheSameAs(_reached);
+        || !_reached.ReachesTheSameAs(await _reach.ResolveAsync(ct));
 
     public ValueTask DisposeAsync() => _session.DisposeAsync();
 

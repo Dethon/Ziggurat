@@ -25,7 +25,7 @@ const READY_WITHIN: Duration = Duration::from_secs(20);
 /// margin past it.
 const REVOKED_WITHIN: Duration = Duration::from_secs(15);
 
-// The unit must still be waiting when the daemon gives up on the bridge and seals itself: a wait
+// The unit must still be waiting when the daemon gives up on the bridge and exits: a wait
 // that ended first would kill a daemon still inside the one request it is allowed.
 const _: () = assert!(crate::vfs::http::REVOKE_WITHIN.as_secs() < REVOKED_WITHIN.as_secs());
 
@@ -95,10 +95,10 @@ impl Served {
     }
 
     /// Before a kill, never after: killing closes the command's files and the kernel's releases
-    /// would commit before a later revocation landed. Waits for the daemon to say it is revoked —
-    /// told to the bridge, or sealed where the bridge could not be told. A daemon that says nothing
-    /// in time is killed first: with it gone the mount answers nothing, so nothing the command's
-    /// death flushes can reach the agent.
+    /// would commit before a later revocation landed. Waits for the daemon to say that the bridge was
+    /// told. A daemon that could not tell it exits instead, which ends this wait, and one that says
+    /// nothing in time is killed: either way it is gone before the command is, the mount answers
+    /// nothing, and nothing the command's death flushes can reach the agent.
     pub fn revoke(&mut self) {
         let _ = writeln!(self.stdin, "revoke");
         let _ = self.stdin.flush();

@@ -1,3 +1,4 @@
+import type { IconName } from "./components/Icon";
 import { covers, localDay } from "./cycle";
 import { plain } from "./foods";
 import { fromLogged, toMealItem } from "./carbs";
@@ -9,6 +10,8 @@ const HOUR = 3_600_000;
 export const OUTCOME_AFTER_HOURS = 2;
 // How long after a meal its outcome is still asked for at the top of the log.
 export const PENDING_HOURS = 48;
+
+export const OUTCOME_ICON: Record<Outcome, IconName> = { low: "arrowDown", inRange: "checkCircle", high: "arrowUp", unknown: "minus" };
 
 // Where a meal's outcome stands: noted, asked for now, too soon to ask, or never noted.
 export type OutcomeState = "noted" | "waiting" | "early" | "unnoted";

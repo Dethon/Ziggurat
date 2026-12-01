@@ -1,4 +1,5 @@
 using Domain.DTOs.Tunnel;
+using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
@@ -20,8 +21,14 @@ public static class TunnelHostExtensions
         // What AddMcpHost adds for a server given a tunnel: the client that keeps it open, the
         // trust its call-token gate checks against, and the ports its back-calls go out from. Registered as a plain IHostedService so a second
         // host in one process (a test's) is not deduplicated away by implementation type.
+        //
+        // What comes over a tunnel may stop partway for as long as the tunnel is paused. Left to itself
+        // Kestrel ends a request that brings nothing for five seconds, so it is told not to, here and
+        // once, for every listener the server has. A stalled request still ends with its tunnel or with
+        // its caller, each of which ends its stream.
         internal IServiceCollection AddTunnel(TunnelSettings tunnel) =>
             services
+                .Configure<KestrelServerOptions>(options => options.Limits.MinRequestBodyDataRate = null)
                 .AddSingleton<TunnelTrust>()
                 .AddSingleton<TunnelLink>()
                 .AddSingleton(new RelayCredential(tunnel.Credential))

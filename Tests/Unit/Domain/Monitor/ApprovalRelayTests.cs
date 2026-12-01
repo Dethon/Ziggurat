@@ -48,6 +48,27 @@ public class ApprovalRelayTests
         await Eventually.Until(() => voice.CalledOff, "the voice prompt to stop asking");
     }
 
+    // The channel that asked is a household's own, and its tunnel is paused: it answers nothing, and it
+    // cannot be told until it is back. The turn has its answer, and the other channels are told, at once.
+    [Fact]
+    public async Task AnAnswerElsewhere_ReachesTheTurnAtOnce_ThoughTheAnchorIsPaused()
+    {
+        var back = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var voice = new ApprovalChannel("voice") { Settling = back.Task };
+        var telegram = new ApprovalChannel("telegram");
+        var webchat = new ApprovalChannel("signalr");
+        var asking = Relay(voice, telegram, webchat)
+            .RequestApprovalAsync(Ask(PersonsTurn("voice", _fran)), CancellationToken.None);
+
+        telegram.Answer(ToolApprovalResult.Approved);
+
+        (await asking.WaitAsync(TimeSpan.FromSeconds(5))).ShouldBe(ToolApprovalResult.Approved);
+        await Eventually.Until(() => webchat.Settled.Count == 1, "the others are told");
+        voice.Settled.ShouldBeEmpty();
+        back.SetResult();
+        await Eventually.Until(() => voice.Settled.Count == 1, "and the anchor once it is back");
+    }
+
     [Fact]
     public async Task TheOffers_NameTheAskerAndTheQuestion_AndTheAnchorIsAskedIt()
     {
@@ -382,14 +403,16 @@ internal sealed class ApprovalChannel(string channelId) : IChannelConnection
     private static async Task<ToolApprovalResult?> NotOfferedAsync() => null;
 #pragma warning restore CS1998
 
-    public Task SettleApprovalAsync(string approvalId, ToolApprovalResult result, CancellationToken ct)
+    // Until when telling it waits, as a channel whose tunnel is paused does.
+    public Task Settling { get; init; } = Task.CompletedTask;
+
+    public async Task SettleApprovalAsync(string approvalId, ToolApprovalResult result, CancellationToken ct)
     {
+        await Settling;
         lock (_gate)
         {
             _settled.Add((approvalId, result));
         }
-
-        return Task.CompletedTask;
     }
 
     public Task NotifyAutoApprovedAsync(

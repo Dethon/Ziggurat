@@ -63,6 +63,9 @@ public sealed class BackCallGateway(
         var options = new KestrelServerOptions { ApplicationServices = services, AddServerHeader = false };
         // The targets bound their own bodies (the bridge its file ceiling); this only passes them on.
         options.Limits.MaxRequestBodySize = null;
+        // Every request here crosses a tunnel, and stops partway for as long as it is paused
+        // (TunnelHostExtensions.AddTunnel).
+        options.Limits.MinRequestBodyDataRate = null;
         options.Listen(new BackCallEndPoint(), listen => listen.Protocols = HttpProtocols.Http1);
         _server = new KestrelServer(Options.Create(options), _transport, loggers);
         await _server.StartAsync(new Application(HandleAsync), cancellationToken);

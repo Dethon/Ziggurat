@@ -36,10 +36,15 @@ public sealed class McpChannelConnection(
     // How long one health probe may take before the link counts as down: the interval it runs at
     // unless said otherwise. A test ticking every few milliseconds to see a change sooner gives the
     // probe longer, or a busy machine answering one late reads as a dead link and reconnects.
-    TimeSpan? healthCheckTimeout = null)
+    TimeSpan? healthCheckTimeout = null,
+    // How long a reply still on its way has to be answered once a check has failed. The connection's own
+    // HealthCheckInterval unless a test says otherwise.
+    TimeSpan? replyWithin = null)
     : IChannelConnection, IAlertChannel, IMcpChannelConnection, IAsyncDisposable
 {
-    private static readonly TimeSpan _defaultHealthCheckInterval = TimeSpan.FromSeconds(30);
+    // Longer than the relay takes to notice a silent drop, so a check that the drop failed is known to
+    // have been failed by it (TunnelPolicyFileTests).
+    public static readonly TimeSpan HealthCheckInterval = TimeSpan.FromSeconds(30);
 
     // A retry that has backed off this far is waiting on something that will not be fixed by
     // waiting longer, and the next attempt should not be minutes away.
@@ -83,6 +88,26 @@ public sealed class McpChannelConnection(
     private readonly Channel<ChannelMessage> _messageChannel = Channel.CreateUnbounded<ChannelMessage>();
     private readonly Channel<AlertSignal> _alertChannel = Channel.CreateUnbounded<AlertSignal>();
     private McpClient? _client;
+
+    // What replies go through: the client, and while it connects again after a failed check the one that
+    // the check was made on. A check that fails says only that it was not answered in time, and a server
+    // that was busy still takes what the conversation says meanwhile.
+    private Replies? _replies;
+
+    // Every client given up after a failed check that still has a reply on its way, and what ends the
+    // wait for them all at once, with the run.
+    private Task _lettingGo = Task.CompletedTask;
+    private CancellationTokenSource _ending = new();
+
+    // The tunnel it goes through, for a household's own server: set with the client, and the same for as
+    // long as the run lasts.
+    private ITunnelOpening? _opening;
+
+    // The client for whatever starts something, which a paused tunnel has none for: nobody knows whether
+    // its server will be back, and whoever is asking has other channels to ask. What continues
+    // something (a reply, an approval, a settling, the poll) goes to the client itself, and waits.
+    private McpClient? Startable => _opening is null or { IsConnected: true } ? _client : null;
+
     // What the far end offers, for this connection generation and no other. Every server in this
     // repo registers its tools before its transport starts, so the answer cannot change while one
     // connection is up; a reconnect may be talking to a different process, so it starts over.
@@ -124,7 +149,9 @@ public sealed class McpChannelConnection(
 
     public bool ShowsToolCalls { get; init; }
 
-    public bool IsConnected => _client is not null;
+    public bool IsConnected => Startable is not null;
+
+    public IChannelLink? Link => _replies is null ? null : _opening;
 
     public IAsyncEnumerable<ChannelMessage> Messages => _messageChannel.Reader.ReadAllAsync();
 
@@ -143,7 +170,7 @@ public sealed class McpChannelConnection(
     public async Task RunAsync(
         McpServerEndpoint endpoint, Func<IReadOnlyList<AgentCatalogEntry>> catalog, CancellationToken ct)
     {
-        var interval = healthCheckInterval ?? _defaultHealthCheckInterval;
+        var interval = healthCheckInterval ?? HealthCheckInterval;
         try
         {
             await WithRetryAsync(endpoint, reconnect: false, ct);
@@ -212,6 +239,12 @@ public sealed class McpChannelConnection(
             attempt++;
             try
             {
+                // A dial has nothing to say to a server that cannot hear it.
+                if (endpoint.Opening is { } opening)
+                {
+                    await opening.ConnectedAsync(ct);
+                }
+
                 logger?.LogInformation(
                     "{Verb} channel {ChannelId} to {Endpoint} (attempt {Attempt})",
                     verb, ChannelId, endpoint.Address, attempt);
@@ -306,7 +339,11 @@ public sealed class McpChannelConnection(
             },
             cancellationToken: ct);
 
+        var former = _replies;
+        _opening = endpoint.Opening;
+        _replies = new Replies(client);
         _client = client;
+        former?.Replaced();
         _pumpCts = new CancellationTokenSource();
         // The pump runs against the client of its own generation, handed to it rather than read
         // back off the field: a reconnect nulls the field, and this loop must not see that.
@@ -552,7 +589,26 @@ public sealed class McpChannelConnection(
 
     public async Task<ReplyReceipt> SendReplyAsync(SendReplyParams reply, CancellationToken ct)
     {
-        var client = RequireClient();
+        var replies = BeginReply();
+        try
+        {
+            return await SendReplyAsync(replies.Client, reply, ct);
+        }
+        catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
+        {
+            // Its client was let go of under it. Nobody stopped the turn, which is what a cancellation
+            // says to whoever sent it, and it is not sent again, since it may have arrived.
+            throw new IOException(
+                $"The connection to {ChannelId} was given up while a reply was on its way, so whether it arrived is unknown", ex);
+        }
+        finally
+        {
+            replies.End();
+        }
+    }
+
+    private static async Task<ReplyReceipt> SendReplyAsync(McpClient client, SendReplyParams reply, CancellationToken ct)
+    {
         // send_reply fires once per streamed content chunk (hundreds per response). Building
         // the args dictionary directly avoids ChannelProtocol.ToArguments's reflection
         // SerializeToDocument + per-property Clone on the hot path; the wire JSON is
@@ -603,9 +659,9 @@ public sealed class McpChannelConnection(
     // (a dual-role server, voice), a refusal of the call. None of them is the person saying no.
     public async Task<ToolApprovalResult?> OfferApprovalAsync(ApprovalAsk ask, CancellationToken ct)
     {
-        var client = _client;
+        var client = Startable;
         if (client is null || ask.Asker is not { } asker
-            || !await OffersToolAsync(client, ChannelProtocol.OfferApprovalTool, ct))
+            || !await StartAsync(client, ChannelProtocol.OfferApprovalTool, ct))
         {
             return null;
         }
@@ -647,8 +703,8 @@ public sealed class McpChannelConnection(
     // it is for is named in the offer, as an approval's asker is.
     public async Task<bool> OfferAlertAsync(ChannelAlertNotification alert, CancellationToken ct)
     {
-        var client = _client;
-        if (client is null || !await OffersToolAsync(client, ChannelProtocol.OfferAlertTool, ct))
+        var client = Startable;
+        if (client is null || !await StartAsync(client, ChannelProtocol.OfferAlertTool, ct))
         {
             return false;
         }
@@ -819,7 +875,7 @@ public sealed class McpChannelConnection(
         bool group,
         CancellationToken ct)
     {
-        var client = _client;
+        var client = Startable;
         if (client is null)
         {
             return null;
@@ -827,12 +883,14 @@ public sealed class McpChannelConnection(
 
         try
         {
-            if (!await OffersToolAsync(client, ChannelProtocol.CreateConversationTool, ct))
+            if (!await StartAsync(client, ChannelProtocol.CreateConversationTool, ct))
             {
                 return null;
             }
 
-            var result = await client.CallToolAsync(
+            // The other targets of the fan-out wait for this one's answer, so it is given up as soon as
+            // its tunnel is known to have dropped, and what of it had not arrived is withdrawn.
+            var result = await UnlessDroppedAsync(starting => client.CallToolAsync(
                 ChannelProtocol.CreateConversationTool,
                 new Dictionary<string, object?>
                 {
@@ -847,7 +905,7 @@ public sealed class McpChannelConnection(
                         : JsonSerializer.SerializeToElement(principal, ChannelProtocol.SerializerOptions),
                     ["group"] = group
                 },
-                cancellationToken: ct);
+                cancellationToken: starting).AsTask(), ct);
 
             // A rejected create (e.g. unknown voice satellite) comes back as IsError with the
             // error text as content; treat it as "no conversation" rather than a conversation id.
@@ -869,8 +927,9 @@ public sealed class McpChannelConnection(
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
             // A reconnect disposes the client under a create still in flight, which cancels the
-            // transport's own token — not the caller's. That is "not connected", and not connected
-            // returns null here (ADR 0011); an abort the caller asked for still propagates.
+            // transport's own token — not the caller's — and a tunnel that drops under it ends it. That
+            // is "not connected", and not connected returns null here (ADR 0011); an abort the caller
+            // asked for still propagates.
             return null;
         }
     }
@@ -912,11 +971,7 @@ public sealed class McpChannelConnection(
     {
         await StopPumpAsync();
         _messageChannel.Writer.TryComplete();
-        var client = _client;
-        if (client is not null)
-        {
-            await client.DisposeAsync();
-        }
+        await DisconnectAsync();
     }
 
     public async Task<bool> IsHealthyAsync(CancellationToken ct)
@@ -925,6 +980,20 @@ public sealed class McpChannelConnection(
         if (client is null)
         {
             return false;
+        }
+
+        // A check that its tunnel dropped under says nothing of the server: it decides nothing, whether
+        // or not the tunnel has been carried on since, and is made again once it has. Asked the other
+        // way round, one carried on in between would be missed.
+        var opening = _opening;
+        long carriedOn = 0;
+        if (opening is not null)
+        {
+            carriedOn = opening.Resumes;
+            if (!await opening.ConnectedAsync(ct))
+            {
+                return false;
+            }
         }
 
         try
@@ -937,7 +1006,7 @@ public sealed class McpChannelConnection(
             // timeout (an approval waits on a person), so one that took the probe and never answered
             // would otherwise hold the run for good. Not answered by the next tick is not healthy.
             using var probe = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            probe.CancelAfter(healthCheckTimeout ?? healthCheckInterval ?? _defaultHealthCheckInterval);
+            probe.CancelAfter(healthCheckTimeout ?? healthCheckInterval ?? HealthCheckInterval);
             var tools = await client.ListToolsAsync(cancellationToken: probe.Token);
             if (ReferenceEquals(_client, client))
             {
@@ -955,6 +1024,10 @@ public sealed class McpChannelConnection(
             // the caller never asked for, is what "not connected" means (ADR 0011).
             throw;
         }
+        catch when (opening is not null && (!opening.IsConnected || opening.Resumes != carriedOn))
+        {
+            return await IsHealthyAsync(ct);
+        }
         catch
         {
             return false;
@@ -964,19 +1037,81 @@ public sealed class McpChannelConnection(
     public Task ReconnectAsync(string endpoint, CancellationToken ct) =>
         ReconnectAsync(McpServerEndpoint.Configured(endpoint, mcpSecret), ct);
 
+    // Not connected until it is again (ADR 0011), but for replies (_replies).
     public async Task ReconnectAsync(McpServerEndpoint endpoint, CancellationToken ct)
     {
-        await DisconnectAsync();
+        await StopPumpAsync();
+        if (_client is not null && _replies is { } former)
+        {
+            _client = null;
+            _lettingGo = Task.WhenAll(_lettingGo, LetGoAsync(former, _opening, _ending.Token));
+        }
+
         await ConnectAsync(endpoint, ct);
+    }
+
+    // Once another client has taken its place and it has no reply on its way, or else in so long: whoever
+    // waits on a reply to a server that has really gone holds up every other channel of it. What else it
+    // held, an approval or an offer, ends with it. Time that the tunnel is paused for is none of it: a
+    // reply waits out a pause.
+    private async Task LetGoAsync(Replies former, ITunnelOpening? opening, CancellationToken ending)
+    {
+        var within = replyWithin ?? HealthCheckInterval;
+        try
+        {
+            while (true)
+            {
+                var carriedOn = opening?.Resumes;
+                if (opening is not null && !await opening.ConnectedAsync(ending))
+                {
+                    break;
+                }
+
+                try
+                {
+                    await former.Done.WaitAsync(within, ending);
+                    break;
+                }
+                catch (TimeoutException) when (opening is not null && (!opening.IsConnected || opening.Resumes != carriedOn))
+                {
+                }
+            }
+        }
+        catch (Exception ex) when (ex is TimeoutException or OperationCanceledException)
+        {
+        }
+
+        Interlocked.CompareExchange(ref _replies, null, former);
+        await CloseAsync(former);
+    }
+
+    private async Task CloseAsync(Replies replies)
+    {
+        replies.Close();
+        try
+        {
+            await replies.Client.DisposeAsync();
+        }
+        catch (Exception ex)
+        {
+            // Nothing is left for it to say, and a run that ends never faults for it.
+            logger?.LogDebug(ex, "Letting go of a connection to channel {ChannelId} failed", ChannelId);
+        }
     }
 
     private async Task DisconnectAsync()
     {
         await StopPumpAsync();
-        if (_client is { } client)
+        var current = _client is null ? null : _replies;
+        _client = null;
+        _replies = null;
+        await _ending.CancelAsync();
+        await _lettingGo;
+        _ending.Dispose();
+        _ending = new CancellationTokenSource();
+        if (current is not null)
         {
-            _client = null;
-            await client.DisposeAsync();
+            await CloseAsync(current);
         }
     }
 
@@ -1002,11 +1137,136 @@ public sealed class McpChannelConnection(
         return tools.Names.Contains(toolName);
     }
 
+    // Whether the far end offers what would start something, and is still there to ask.
+    private async Task<bool> StartAsync(McpClient client, string toolName, CancellationToken ct)
+    {
+        try
+        {
+            return await UnlessDroppedAsync(asking => OffersToolAsync(client, toolName, asking), ct);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return false;
+        }
+    }
+
+    // Given up once the tunnel is known to have dropped: cancelled, though its caller's token is not.
+    private async Task<T> UnlessDroppedAsync<T>(Func<CancellationToken, Task<T>> start, CancellationToken ct)
+    {
+        if (_opening is not { } opening)
+        {
+            return await start(ct);
+        }
+
+        using var starting = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        try
+        {
+            var started = start(starting.Token);
+            if (await Task.WhenAny(started, opening.DroppedAsync(starting.Token)) != started)
+            {
+                await starting.CancelAsync();
+            }
+
+            return await started;
+        }
+        finally
+        {
+            // Also what ends the wait for a drop that never came.
+            await starting.CancelAsync();
+        }
+    }
+
     private sealed record ToolSet(McpClient Owner, IReadOnlySet<string> Names);
 
     // The client every operation works against, read once. Re-reading the field after a guard —
     // or behind a null-forgiving operator — races ReconnectAsync nulling it and turns the five
     // documented not-connected behaviours (ADR 0011) into a NullReferenceException.
-    private McpClient RequireClient() =>
-        _client ?? throw new InvalidOperationException("Not connected. Call ConnectAsync first.");
+    private McpClient RequireClient() => _client ?? throw NotConnected();
+
+    private static InvalidOperationException NotConnected() => new("Not connected. Call ConnectAsync first.");
+
+    // Counted before it is sent, so its client is not let go of under it. Where that client was just let
+    // go of, another has taken its place, or there is none.
+    private Replies BeginReply()
+    {
+        while (_replies is { } replies)
+        {
+            if (replies.TryBegin())
+            {
+                return replies;
+            }
+
+            if (ReferenceEquals(_replies, replies))
+            {
+                break;
+            }
+        }
+
+        throw NotConnected();
+    }
+
+    // A client, and the replies on their way through it.
+    private sealed class Replies(McpClient client)
+    {
+        private readonly Lock _gate = new();
+        private readonly TaskCompletionSource _done = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _sending;
+        private bool _replaced;
+        private bool _closed;
+
+        public McpClient Client => client;
+
+        // Completes once another client has taken its place and it has none on their way. No other begins
+        // from then on, which is one step with that.
+        public Task Done => _done.Task;
+
+        public bool TryBegin()
+        {
+            lock (_gate)
+            {
+                if (_closed)
+                {
+                    return false;
+                }
+
+                _sending++;
+                return true;
+            }
+        }
+
+        public void End()
+        {
+            lock (_gate)
+            {
+                _sending--;
+                CloseOnceDone();
+            }
+        }
+
+        public void Replaced()
+        {
+            lock (_gate)
+            {
+                _replaced = true;
+                CloseOnceDone();
+            }
+        }
+
+        public void Close()
+        {
+            lock (_gate)
+            {
+                _closed = true;
+            }
+        }
+
+        private void CloseOnceDone()
+        {
+            if (_replaced && _sending == 0)
+            {
+                _closed = true;
+                _done.TrySetResult();
+            }
+        }
+    }
 }
