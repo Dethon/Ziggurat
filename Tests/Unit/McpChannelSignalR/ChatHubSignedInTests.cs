@@ -513,6 +513,8 @@ public sealed class ChatHubSignedInTests : IAsyncLifetime
             await connection.DisposeAsync();
         }
 
+        // Stopped first: it ends its side of every connection while there are still services to do it with.
+        await _app.StopAsync();
         await _app.DisposeAsync();
         _streamService.Dispose();
         if (Directory.Exists(_root))

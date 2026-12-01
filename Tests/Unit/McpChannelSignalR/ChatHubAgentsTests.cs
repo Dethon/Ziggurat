@@ -75,6 +75,8 @@ public sealed class ChatHubAgentsTests : IAsyncLifetime
 
         foreach (var app in _apps)
         {
+            // Stopped first: it ends its side of every connection while there are still services to do it with.
+            await app.StopAsync();
             await app.DisposeAsync();
         }
 

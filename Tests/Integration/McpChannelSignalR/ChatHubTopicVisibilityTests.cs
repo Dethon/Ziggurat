@@ -119,6 +119,8 @@ public sealed class ChatHubTopicVisibilityTests(TopicSearchFixture redis)
             await connection.DisposeAsync();
         }
 
+        // Stopped first: it ends its side of every connection while there are still services to do it with.
+        await _app.StopAsync();
         await _app.DisposeAsync();
         _streams.Dispose();
         if (Directory.Exists(_root))
