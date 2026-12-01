@@ -1,5 +1,6 @@
 using Domain.Contracts;
 using Domain.Judgments;
+using Infrastructure.Clients.Browser;
 using Shouldly;
 using Tests.Integration.Fixtures;
 
@@ -15,9 +16,11 @@ public class UnansweredBrowseTests(IsolatedSessionBrowserFixture fixture)
     {
         Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
 
+        await using var browser = new PlaywrightWebBrowser(
+            wsEndpoint: fixture.WsEndpoint, navigationDeadline: TimeSpan.FromSeconds(5));
         var silent = $"https://silent-{Guid.NewGuid():N}.test";
         var over = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        await fixture.Browser.RouteOnContextAsync($"{silent}/**", async route =>
+        await browser.RouteOnContextAsync($"{silent}/**", async route =>
         {
             await over.Task;
             await route.AbortAsync();
@@ -26,7 +29,7 @@ public class UnansweredBrowseTests(IsolatedSessionBrowserFixture fixture)
         var sessionId = $"test-{Guid.NewGuid():N}";
         try
         {
-            var result = await fixture.Browser.NavigateAsync(
+            var result = await browser.NavigateAsync(
                     new BrowseRequest(sessionId, $"{silent}/search") { Caller = JudgmentCaller.None })
                 .WaitAsync(TimeSpan.FromMinutes(1));
 
@@ -36,7 +39,7 @@ public class UnansweredBrowseTests(IsolatedSessionBrowserFixture fixture)
         finally
         {
             over.SetResult();
-            await fixture.Browser.CloseSessionAsync(sessionId);
+            await browser.CloseSessionAsync(sessionId);
         }
     }
 }
