@@ -86,11 +86,14 @@ public class AppsSkillTests
     private static IEnumerable<string> MembersIn(string text) =>
         Regex.Matches(text, @"(?<![/\w])apps\.([A-Za-z]+)").Select(m => m.Groups[1].Value).Distinct();
 
+    private static string[] LibraryExports() =>
+        Regex.Match(AppOriginFiles.Module, @"export const \{ ([^}]*) \} = apps;").Groups[1].Value
+            .Split(',', StringSplitOptions.TrimEntries);
+
     [Fact]
     public void EveryLibraryMemberItCalls_IsExportedByTheLibrary_AndEveryExportIsTaught()
     {
-        var exports = Regex.Match(AppOriginFiles.Module, @"export const \{ ([^}]*) \} = apps;").Groups[1].Value
-            .Split(',', StringSplitOptions.TrimEntries);
+        var exports = LibraryExports();
 
         exports.ShouldNotBeEmpty();
         MembersIn(_body.Replace(_background, "")).ShouldBe(exports.Append(AppChecks.WritesMember), ignoreOrder: true);
@@ -428,6 +431,32 @@ public class AppsSkillTests
         section.ShouldContain($"`{AppChecks.ReportFile}`'s `{JsonNamingPolicy.CamelCase.ConvertName(nameof(CheckReport.Background))}`");
         MembersIn(section).Except(ScriptLibrary.Members).ShouldBeEmpty();
         ScriptLibrary.Members.Where(member => !Regex.IsMatch(_body, $@"\b{member}\b")).ShouldBeEmpty();
+    }
+
+    // What the viewer picks in the page reaches the script only in a file the page writes and the script reads: the
+    // page's library has no state, and the example's file is one the pattern it shows covers, in a mount it reads and
+    // of a kind the vault takes.
+    [Fact]
+    public void WhatTheViewerPicks_IsTaughtToReachTheScriptInAFile_SinceAPageHasNoState()
+    {
+        var paragraph = Paragraph("What the viewer picks");
+
+        LibraryExports().ShouldNotContain("state");
+        ScriptLibrary.Members.ShouldContain("state");
+        _background.ShouldContain(paragraph);
+        paragraph.ShouldContain("a page has no `apps.state`");
+        paragraph.ShouldContain($"`{ToolError.Codes.NotFound}`");
+
+        var shown = Regex.Match(paragraph, "`(?<json>\"reads\": [^`]+)`").Groups["json"].Value.Replace("<slug>", "glucose");
+        var manifest = AppManifest.Parse($$"""{"name":"A","accentColor":"#abc","description":"B",{{shown}}}""")
+            .ShouldBeOfType<AppManifestParse.Valid>().Manifest;
+        var file = manifest.Writes.ShouldHaveSingleItem();
+        manifest.Reads.ShouldContain(mount => file.StartsWith(mount + "/", StringComparison.Ordinal));
+        file.ShouldStartWith("/vault/");
+        using var vault = JsonDocument.Parse(
+            File.ReadAllText(Path.Combine(TestHelpers.FindSolutionRoot(), "McpServerVault", "appsettings.json")));
+        vault.RootElement.GetProperty("AllowedExtensions").EnumerateArray().Select(e => e.GetString())
+            .ShouldContain(Path.GetExtension(file));
     }
 
     // Every word a person's notifications can be in is taught, and every member, bound and field of one.

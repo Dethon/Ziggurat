@@ -62,7 +62,10 @@ description-budget: 130
 # the one run that had something to tell and in no check (measured 4,667 on 2026-12-01).
 # 4690 since a steady sensor looks old: a model took one for dead and told nobody of a room that had stayed hot
 # for minutes (measured 4,690 on 2026-12-01).
-body-budget: 4690
+# 4840 since what the viewer picks in the page reaches the script in a file: a model building an app whose viewer
+# sets the level could not tell whether a page has `apps.state`, and built one that notifies nobody itself
+# (measured 4,835 on 2026-12-01).
+body-budget: 4840
 served-by: mcp-apps
 claims:
 # The trigger claim: a request of this kind loads the skill (AppScenarios).
@@ -171,6 +174,8 @@ const now = Number(rows[0][0]), before = await apps.state.get();
 if (before !== null && now > before) await apps.notify({ title: `Meals logged: ${now}`, tag: 'meals' });
 await apps.state.set(now);
 ```
+
+What the viewer picks in the page (a level, hours) reaches the script only in a file: a page has no `apps.state`, and a script sees nothing a browser keeps. Have the page `create` it with `overwrite` and the script read it with `apps.blob`, in a mount that keeps files, such as the vault: `"reads": ["/vault"], "writes": ["/vault/apps/<slug>.json"]`. It is one for everyone who uses the app, never one each: say so in the page. Until it is written (`not_found`) use defaults; a check writes none. Keep what was picked in the state too; a run that finds it changed is a first look.
 
 `./check` runs the tree's script twice beside the page, published or not: first from empty state, then from what that run saved, so one that tells on its first look, or again with no change, shows. What tells may run in neither: have an assertion `enable` and send the same `apps.notify`, which is judged as a real one. Both act as you read here, notify nobody and keep nothing; a run that fails, runs out of its 5 seconds or cannot be run makes it exit 1, a refused call the script handles does not. It says how long each took: from 4 seconds it warns, so make that script faster, and one out of time names the calls it was waiting on. Its summary has each run's ending, error, refused calls and mocked notifications; `report.json`'s `background` adds the console.
 

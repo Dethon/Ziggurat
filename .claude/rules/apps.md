@@ -393,7 +393,10 @@ need the keys and WebChat's store (`AppNotifier.Available`, on Redis).
   back, nor anything else that lets a model's reply decide what is told. A page keeps `apps.ask`, and its code
   can't be held to that, so the skill teaches it.
 - **What a script remembers** (`apps.state`, `BackgroundStates`, `<app>/state`) is one JSON value for each person
-  and app (`Background:MaxStateBytes`), shown to nobody, the author included. **It is kept only when the run ends
+  and app (`Background:MaxStateBytes`), shown to nobody, the author included. **It is the script's alone**: a page has
+  no `apps.state`, so what a viewer picks there reaches the script only in a file the page writes and the script reads,
+  one for everyone who uses the app, as the skill teaches; nothing keeps such a setting for each person.
+  **It is kept only when the run ends
   `done`**; until then what was set is that run's own (`RunState`). **The choice's end takes
   it, and losing every device does not**: every change of choices passes `NotificationChoices.ChangeAsync`, which
   forgets whoever it drops before and after it writes, and ends what a run under way holds, so that run brings nothing back, on again

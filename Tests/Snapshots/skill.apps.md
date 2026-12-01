@@ -1,4 +1,4 @@
-# apps — description 130 / 130 tokens, body 4689 / 4690 tokens, served by mcp-apps
+# apps — description 130 / 130 tokens, body 4835 / 4840 tokens, served by mcp-apps
 
 ================================================================================================
 
@@ -109,6 +109,8 @@ const now = Number(rows[0][0]), before = await apps.state.get();
 if (before !== null && now > before) await apps.notify({ title: `Meals logged: ${now}`, tag: 'meals' });
 await apps.state.set(now);
 ```
+
+What the viewer picks in the page (a level, hours) reaches the script only in a file: a page has no `apps.state`, and a script sees nothing a browser keeps. Have the page `create` it with `overwrite` and the script read it with `apps.blob`, in a mount that keeps files, such as the vault: `"reads": ["/vault"], "writes": ["/vault/apps/<slug>.json"]`. It is one for everyone who uses the app, never one each: say so in the page. Until it is written (`not_found`) use defaults; a check writes none. Keep what was picked in the state too; a run that finds it changed is a first look.
 
 `./check` runs the tree's script twice beside the page, published or not: first from empty state, then from what that run saved, so one that tells on its first look, or again with no change, shows. What tells may run in neither: have an assertion `enable` and send the same `apps.notify`, which is judged as a real one. Both act as you read here, notify nobody and keep nothing; a run that fails, runs out of its 5 seconds or cannot be run makes it exit 1, a refused call the script handles does not. It says how long each took: from 4 seconds it warns, so make that script faster, and one out of time names the calls it was waiting on. Its summary has each run's ending, error, refused calls and mocked notifications; `report.json`'s `background` adds the console.
 
