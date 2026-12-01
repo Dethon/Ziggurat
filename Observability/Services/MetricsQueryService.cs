@@ -572,6 +572,66 @@ public sealed class MetricsQueryService(IConnectionMultiplexer redis, TimeProvid
                 });
     }
 
+    public async Task<Dictionary<string, decimal>> GetBackgroundRunsGroupedAsync(
+        BackgroundRunDimension dimension,
+        BackgroundRunMetric metric,
+        MetricDateRange range,
+        Aggregation aggregation = Aggregation.Avg,
+        string? household = null)
+    {
+        var events = await GetEventsAsync<BackgroundRunEvent>(MetricKeys.BackgroundRuns, range, household);
+
+        return events
+            .GroupBy(e => dimension switch
+            {
+                BackgroundRunDimension.App => e.App,
+                BackgroundRunDimension.Outcome => e.Outcome,
+                BackgroundRunDimension.Household => MetricKeys.ScopeOf(e.TenantId),
+                _ => throw new ArgumentOutOfRangeException(nameof(dimension))
+            })
+            .ToDictionary(
+                g => g.Key,
+                g => metric switch
+                {
+                    BackgroundRunMetric.Count => (decimal)g.Count(),
+                    BackgroundRunMetric.RunTimeMs => AggregateLatency(g.Select(e => (decimal)e.DurationMs), aggregation),
+                    BackgroundRunMetric.DelayMs => AggregateLatency(g.Select(e => (decimal)e.DelayMs), aggregation),
+                    BackgroundRunMetric.RunnerTimeMs => g.Sum(e => (decimal)e.DurationMs),
+                    BackgroundRunMetric.OutOfTime => g.Count(e => e.Outcome == BackgroundRunOutcomes.Deadline),
+                    _ => throw new ArgumentOutOfRangeException(nameof(metric))
+                });
+    }
+
+    public async Task<BackgroundRunsSummary> GetBackgroundRunsSummaryAsync(MetricDateRange range, string? household = null)
+    {
+        var events = await GetEventsAsync<BackgroundRunEvent>(MetricKeys.BackgroundRuns, range, household);
+
+        return new BackgroundRunsSummary(
+            events.Count,
+            events.Count(e => e.Outcome == BackgroundRunOutcomes.Deadline),
+            events.Sum(e => e.DurationMs),
+            events.Select(e => e.DelayMs).DefaultIfEmpty().Max());
+    }
+
+    // How long runs take and how late they begin, over time: a delay that grows is a runner that is not
+    // keeping up. No run in a bucket is no point, as in a latency trend: a zero would be a run on time.
+    public async Task<IReadOnlyList<LatencyTrendSeries>> GetBackgroundRunsTrendAsync(
+        MetricDateRange range, Aggregation aggregation = Aggregation.Avg, string? household = null)
+    {
+        var events = await GetEventsAsync<BackgroundRunEvent>(MetricKeys.BackgroundRuns, range, household);
+        var hourly = Hourly(range);
+        LatencyTrendSeries series(string name, Func<BackgroundRunEvent, long> of) => new(
+            name,
+            [
+                .. events
+                    .GroupBy(e => BucketTimestamp(e.Timestamp, hourly))
+                    .OrderBy(bucket => bucket.Key)
+                    .Select(bucket => new LatencyTrendPoint(bucket.Key, AggregateLatency(bucket.Select(e => (decimal)of(e)), aggregation)))
+            ]);
+
+        return events.Count == 0 ? [] : [series("Run time", e => e.DurationMs), series("Delay", e => e.DelayMs)];
+    }
+
     // One series per outcome, a count per bucket: the miss rate over time, and beside it the share
     // each path closed. Filtered to one kind when the page asks for it.
     public async Task<IReadOnlyList<LatencyTrendSeries>> GetModalDismissalTrendAsync(

@@ -3,6 +3,7 @@ using Dashboard.Client.Contracts;
 using Dashboard.Client.Effects;
 using Dashboard.Client.Metrics;
 using Dashboard.Client.Services;
+using Dashboard.Client.State.Background;
 using Dashboard.Client.State.Connection;
 using Dashboard.Client.State.Errors;
 using Dashboard.Client.State.Health;
@@ -38,6 +39,7 @@ builder.Services.AddSingleton<LatencyStore>();
 builder.Services.AddSingleton<VoiceStore>();
 builder.Services.AddSingleton<SkillsStore>();
 builder.Services.AddSingleton<WebStore>();
+builder.Services.AddSingleton<BackgroundStore>();
 builder.Services.AddSingleton<HouseholdsStore>();
 
 builder.Services.AddScoped<HouseholdFilter>();

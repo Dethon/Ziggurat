@@ -28,8 +28,9 @@ public record AppsSettings : IMcpHostSettings
     public string PublicBaseUrl { get; init; } = "";
 
     // The deployment's Redis (REDISCONNECTIONSTRING), where the accounts service says a person's
-    // sessions ended (SessionsEnded), which ends their app sessions at once. Empty hears nothing: an app
-    // session then stops only when its assertion comes due for renewal.
+    // sessions ended (SessionsEnded), which ends their app sessions at once, and where WebChat keeps the
+    // devices an app's notifications go to. Empty hears nothing (an app session then stops only when its
+    // assertion comes due for renewal), and no app has notifications or a background run on the timer.
     public string RedisConnectionString { get; init; } = "";
 
     // Where the agent answers a built app's reads (AppCalls.AgentPath), on the deployment's network
@@ -49,6 +50,16 @@ public record AppsSettings : IMcpHostSettings
     public AppListeners Listeners { get; init; } = new();
 
     public AppAskSettings Asks { get; init; } = new();
+
+    // The deployment's VAPID keys (WEBPUSH__*), shared with WebChat and Sugary: an app's notifications are
+    // pushed with them, to WebChat's own subscriptions. Without them no app has notifications.
+    public WebPushConfig WebPush { get; init; } = new();
+
+    public AppNotificationSettings Notifications { get; init; } = new();
+
+    public AppBackgroundSettings Background { get; init; } = new();
+
+    public AppViewerSettingsLimits ViewerSettings { get; init; } = new();
 
     // The deployment's retention policy, read from Domain's retention.json like every host's: an ask's images
     // wait in the upload store as long as an attachment is kept anywhere (ADR-0020).
@@ -153,6 +164,76 @@ public record AppWriteSettings
     // `rate_limited` and forwarded nowhere. A check's session counts each viewport's apart, so a check
     // shows an app that writes too often at whatever size, and the same page the same at every size.
     public int PerSessionPerMinute { get; init; } = 30;
+}
+
+// How much a built app may notify the person using it. A tap in the app is the only consent, and its code
+// can stand in for one, so this is what stands between a broken app and somebody's lock screen.
+public record AppNotificationSettings
+{
+    // One broken loop is one session: past this many in its minute a page's notification is answered 429
+    // `rate_limited` and judged no further.
+    public int PerSessionPerMinute { get; init; } = 10;
+
+    // How long each device's push service may take for what a page tells: a script has less
+    // (Background:PushTimeout).
+    public TimeSpan PushTimeout { get; init; } = TimeSpan.FromSeconds(15);
+
+    // One person from one app in any 24 hours, from its page and whatever else of it notifies: 429
+    // `quota_exceeded` past it, whatever they turn off and on and whatever restarts. One for each run a day
+    // at the shortest interval (AppBackground.MinMinutes), and a few of its page's.
+    public int PerViewerPerDay { get; init; } = 300;
+}
+
+// How much a built app may keep of what each person picks in it (POST /_settings/set).
+public record AppViewerSettingsLimits
+{
+    // For one person, in bytes of its JSON.
+    public int MaxBytes { get; init; } = 16 * 1024;
+
+    // One broken loop is one session: past this many saves in its minute one is answered 429 `rate_limited`.
+    public int PerSessionPerMinute { get; init; } = 30;
+}
+
+// How a built app's background script (its manifest's `background`) is run while the app is closed: in the
+// apps runner, one script at a time.
+public record AppBackgroundSettings
+{
+    // Where the apps runner's launcher listens (BACKGROUND__RUNNER), on the network the two share alone.
+    // Empty runs no script: an app's page still notifies.
+    public string Runner { get; init; } = "";
+
+    // How often due runs are looked for; the least an app's own interval may be is AppBackground.MinMinutes.
+    public TimeSpan Poll { get; init; } = TimeSpan.FromSeconds(15);
+
+    // How long a script may run once it has started. The runner stops one at 30 seconds whatever is said
+    // here: while one runs no other does.
+    public TimeSpan Deadline { get; init; } = TimeSpan.FromSeconds(5);
+
+    public int MaxScriptBytes { get; init; } = 100_000;
+
+    // How long any one call may take, a fetch's redirects and all of its answer among it, before the script is
+    // refused `timeout`. Well under Deadline, so that where what it asked has stopped answering the script is
+    // told in time to handle it; a run that lost time to one is not slowed for it (BackgroundPoller).
+    public TimeSpan CallTimeout { get; init; } = TimeSpan.FromSeconds(3);
+
+    // How long each device's push service may take for what a script tells. Well under CallTimeout, so one that
+    // hangs costs it neither the answer that another took it nor the time to keep that it did.
+    public TimeSpan PushTimeout { get; init; } = TimeSpan.FromSeconds(2);
+
+    // How many redirects one fetch follows, and how large its text may be, decoded.
+    public int MaxRedirects { get; init; } = 5;
+
+    public int MaxFetchBytes { get; init; } = 1024 * 1024;
+
+    // How many calls one run may make; past it each is refused.
+    public int MaxCalls { get; init; } = 200;
+
+    // The most a script may remember for one person, in bytes of its JSON.
+    public int MaxStateBytes { get; init; } = 64 * 1024;
+
+    // The most one read may be answered with, in bytes as the agent answers it (a blob's before it is sent as
+    // base64, a third longer): more is refused, so a script asks for less rather than running out of room.
+    public int MaxAnswerBytes { get; init; } = 4 * 1024 * 1024;
 }
 
 // How far a check (`./check`, Checks/AppChecks) may go. A check past a limit waits for a slot within its

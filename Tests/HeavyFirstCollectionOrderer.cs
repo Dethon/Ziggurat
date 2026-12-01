@@ -31,12 +31,19 @@ public class HeavyFirstCollectionOrderer : ITestCollectionOrderer
         // The sandbox image's fifty-two cases behind one container: unnamed, it was offered its thread
         // anywhere from 5 s to 65 s in, and the late runs ended on it.
         "SandboxE2E",
+        // The apps runner's four lanes (AppsRunnerLanes), each a chain over a container of its own, since a
+        // runner takes one script at a time: its memory gate, the deadlines it waits out, a Chromium a check.
+        "AppsRunner",
         // The sandbox image again, a container per case, one of which waits out a command's own timeout.
         "SandboxOverTunnelE2ETests",
         // Longer chains before shorter ones: there are more of these than threads, and a chain of
         // half a minute offered its thread late is what the run then ends on (EvalWebTests started
         // at 54 s behind the short classes then listed above it and finished at 100).
         "EvalWebTests",
+        // A whole eval stack a case, its sandbox and an apps runner among it, and a check's Chromium.
+        "EvalAppsTests",
+        // A dozen small image builds in one class.
+        "Images.CheckoutImagesTests",
         "SugaryClip",
         "DashboardE2E",
         "DashboardAdminE2E",
@@ -49,6 +56,8 @@ public class HeavyFirstCollectionOrderer : ITestCollectionOrderer
         "AppChecksTests",
         // A Chromium per case, ten of them: about ten seconds alone, more under the full run.
         "AppsServingInABrowserTests",
+        // An apps server a case, a Chromium in some: each class ten seconds or more under the full run.
+        "AppsNotifications",
         // Home Assistant cold-starts on a freshly seeded /config and does not serve its API until
         // the integration loader has run — seconds on an idle machine, but it was being offered a
         // thread behind every unit test and then racing a three-minute readiness cap against a

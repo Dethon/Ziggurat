@@ -201,6 +201,7 @@ public class PlaywrightWebBrowser(
             }
             else
             {
+                await PageReads.EnsureAnsweringAsync(page);
                 throw;
             }
         }
@@ -213,6 +214,7 @@ public class PlaywrightWebBrowser(
             }
             else
             {
+                await PageReads.EnsureAnsweringAsync(page);
                 throw;
             }
         }
@@ -988,6 +990,14 @@ public class PlaywrightWebBrowser(
     {
         await EnsureInitializedAsync();
         await (await ContextForAsync(person)).RouteAsync(url, handler);
+    }
+
+    // Run in each page of the context as it is made, ahead of its own scripts and of the browser's word that
+    // it committed, so a test can make one hang before that.
+    internal async Task AddInitScriptOnContextAsync(string script)
+    {
+        await EnsureInitializedAsync();
+        await (await ContextForAsync(null)).AddInitScriptAsync(script);
     }
 
     // The arranging half of the escape hatch: lets a test answer a fake CDN address from inside

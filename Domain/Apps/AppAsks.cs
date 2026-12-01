@@ -14,7 +14,7 @@ namespace Domain.Apps;
 // agent as a turn on the apps channel and waiting for the whole reply.
 //
 // Asked with an AppAskRequest; answered 200 with an AppAskAnswer, or the tools' envelope: what the agent
-// refused or failed, and a reply to a schema that is no JSON (InvalidReply), is a 422 (as a read's refusal
+// refused or failed, and a reply to a schema that cannot be read (InvalidReply), is a 422 (as a read's refusal
 // is), a conversation that cannot be continued a 410 (ConversationExpired), an app past its daily cap a 429
 // (Capped), nobody answering a 503, the wait running out a 504.
 public static class AppAsks
@@ -168,13 +168,19 @@ public static class AppAsks
         $"The assistant did not answer within {waited.TotalSeconds:0} seconds, so its turn was stopped.",
         "Ask again, or ask for less at once.");
 
+    // An answer is sent inside another object or two, and one is 64 deep at most.
+    private static readonly JsonDocumentOptions _replies = new() { MaxDepth = 60 };
+
     // What an ask with a schema is answered with: its reply's JSON, whole. Nothing checks it against the
     // schema (the provider was held to it, ADR 0044); prose around it, or a fence, is not what was asked for.
+    // Nor is JSON that could not be sent on: nested too deep to go inside an answer, or with half of a
+    // character (a string cut through an emoji), which reads and cannot be written.
     public static AppAskReplyRead ReadReply(string reply)
     {
         try
         {
-            using var document = JsonDocument.Parse(reply);
+            using var document = JsonDocument.Parse(reply, _replies);
+            JsonSerializer.SerializeToUtf8Bytes(document.RootElement);
             return new AppAskReplyRead.Parsed(document.RootElement.Clone());
         }
         catch (JsonException ex)
@@ -183,7 +189,7 @@ public static class AppAsks
         }
     }
 
-    // A reply to a schema that is no JSON. Its words are what the model wrote for this viewer, so they are
+    // A reply to a schema that is no JSON, or none that could be sent on. Its words are what the model wrote for this viewer, so they are
     // handed only where the author alone asks (the preview); elsewhere the page learns only that it failed.
     public static JsonObject InvalidReply(string? reply)
     {

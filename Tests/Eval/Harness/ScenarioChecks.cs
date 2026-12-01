@@ -20,6 +20,7 @@ public static class ScenarioChecks
         .. MissingRequired(scenario, recording),
         .. Unnecessary(scenario, recording),
         .. OutOfOrder(scenario, recording),
+        .. LoadedLate(scenario, recording),
         .. TimedOut(recording),
         .. OverCeiling(scenario, recording),
         .. Answered(scenario, recording),
@@ -394,6 +395,26 @@ public static class ScenarioChecks
                 _ => null
             };
         }).OfType<string>();
+
+    // A load that never came is MissingRequired's to say.
+    private static IEnumerable<string> LoadedLate(Scenario scenario, Recording recording)
+    {
+        var loaded = scenario.Required
+            .Where(expectation => expectation.Tool == EvalTools.LoadSkill)
+            .Select(expectation => Match(expectation, recording))
+            .FirstOrDefault();
+        if (scenario.LoadsBeforeTouching is not { } mount || loaded is null)
+        {
+            return [];
+        }
+
+        var touches = new Regex($"(^|[^\\w/.~-]){Regex.Escape(mount)}(/|\\b)");
+        return recording.Calls
+            .Where(call => call.Sequence < loaded.Sequence
+                           && (touches.IsMatch(Path(call)) || touches.IsMatch(Command(call))))
+            .Take(1)
+            .Select(call => $"{mount} was touched before the skill was loaded: {call.ToolName} {call.Arguments}");
+    }
 
     private static IEnumerable<ToolInvocation> Matches(
         Scenario scenario, string label, Recording recording) =>

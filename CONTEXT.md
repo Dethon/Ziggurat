@@ -695,12 +695,13 @@ _Avoid_: agent catalog (for a household's), registered catalogue (for a househol
 
 **Built app**:
 A small web app an agent built for a person, kept by the apps server with its history and served on
-an origin of its own, reading the household as whoever is viewing it and changing nothing.
+an origin of its own. It reads the household, and changes what it was granted to, as whoever is
+viewing it.
 _Avoid_: app (alone: that is an app behind the proxy, such as WebChat or Sugary), site, widget, mini-app
 
 **App manifest**:
-A built app's `app.json`: its name and colour, the directory it serves, the mount points it reads and
-the outside origins it fetches. Writing one is how a built app is created.
+A built app's `app.json`: its name and colour, the directory it serves, what it reads, writes, asks with
+and fetches, and its background script. Writing one is how a built app is created.
 _Avoid_: config, package.json, web manifest (the apps server makes that one from it)
 
 **Preview**:
@@ -713,6 +714,17 @@ One run of a built app's preview in the apps server's own browser, as the person
 it, reported back into the app as screenshots, what the page logged and refused, and its own
 assertions.
 _Avoid_: test run, smoke test, lint
+
+**Background script**:
+What a built app does while it is closed: one file of its served commit, run on an interval as each
+person who turned that app's notifications on. It reads as that person, remembers one value for them, and tells
+them what its own code decides to, never a model's reply. It changes nothing.
+_Avoid_: worker (the app's service worker is another thing), cron job, schedule, watch
+
+**Apps runner**:
+Where a built app's background script runs: a container of its own holding nothing, which runs one
+script at a time with no permissions and makes none of the calls it asks for itself.
+_Avoid_: sandbox (the household's, where the model's commands run), worker, executor
 
 **App space**:
 A household space whose page is a built app an owner shared, found by every member in the space

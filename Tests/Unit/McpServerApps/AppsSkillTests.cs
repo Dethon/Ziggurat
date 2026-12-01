@@ -9,6 +9,7 @@ using Domain.Prompts;
 using Domain.Tools;
 using Domain.Tools.FileSystem;
 using Domain.Tools.FileSystem.Bridge;
+using McpServerApps.Background;
 using McpServerApps.Checks;
 using McpServerApps.Publishing;
 using McpServerApps.Serving;
@@ -68,9 +69,9 @@ public class AppsSkillTests
 
     // The flags an action takes, as the mount describes its exec.
     [Fact]
-    public void EveryFlagItPasses_IsOneTheMountsActionsTake()
+    public async Task EveryFlagItPasses_IsOneTheMountsActionsTake()
     {
-        using var provider = ConfiguredServer();
+        await using var provider = ConfiguredServer();
         var exec = provider.GetRequiredService<AppsFileSystem>().DescribeExec;
 
         Regex.Matches(_body, @"--[a-z]+").Select(m => m.Value).Distinct()
@@ -78,15 +79,24 @@ public class AppsSkillTests
             .ShouldBeEmpty();
     }
 
+    // What a background script is taught, whose `apps` is its own (ScriptLibrary) and not the page's.
+    private static readonly string _background =
+        Regex.Match(_body, @"### Working while closed\n(?<body>.*?)\n### ", RegexOptions.Singleline).Groups["body"].Value;
+
+    private static IEnumerable<string> MembersIn(string text) =>
+        Regex.Matches(text, @"(?<![/\w])apps\.([A-Za-z]+)").Select(m => m.Groups[1].Value).Distinct();
+
+    private static string[] LibraryExports() =>
+        Regex.Match(AppOriginFiles.Module, @"export const \{ ([^}]*) \} = apps;").Groups[1].Value
+            .Split(',', StringSplitOptions.TrimEntries);
+
     [Fact]
     public void EveryLibraryMemberItCalls_IsExportedByTheLibrary_AndEveryExportIsTaught()
     {
-        var exports = Regex.Match(AppOriginFiles.Module, @"export const \{ ([^}]*) \} = apps;").Groups[1].Value
-            .Split(',', StringSplitOptions.TrimEntries);
-        var named = Regex.Matches(_body, @"(?<![/\w])apps\.([A-Za-z]+)").Select(m => m.Groups[1].Value).Distinct();
+        var exports = LibraryExports();
 
         exports.ShouldNotBeEmpty();
-        named.ShouldBe(exports.Append(AppChecks.WritesMember), ignoreOrder: true);
+        MembersIn(_body.Replace(_background, "")).ShouldBe(exports.Append(AppChecks.WritesMember), ignoreOrder: true);
     }
 
     // `apps.writes` is no member of the library: a check's assertion is handed it (AppChecks.WritesMember), and it is
@@ -213,6 +223,7 @@ public class AppsSkillTests
     {
         var path = $"/apps/<slug>/{AppsFileSystem.ErrorsOutput}";
         var words = JsonNames(typeof(AppErrorEntry))
+            .Concat(JsonNames(typeof(AppErrorBackground)))
             .Concat(AppErrors.Kinds.All)
             .Append(AppErrorEntry.Published)
             .Append(AppErrorEntry.Preview)
@@ -387,6 +398,87 @@ public class AppsSkillTests
         _appActionsSource.ShouldContain("$\"refused write: {");
         _appActionsSource.ShouldContain("$\"mocked write: {");
         _body.ShouldNotContain(AppAsks.MockedWritesField);
+    }
+
+    // A background script is taught by the manifest's own fields and bounds, its limits the shipped ones, and
+    // every member it is said to have is one it is given.
+    [Fact]
+    public void ABackgroundScript_IsTaughtByItsFieldsBoundsAndMembers()
+    {
+        var section = _background;
+        var limits = ShippedSettings().Background;
+
+        var example = Regex.Match(section, "`\"background\": (?<json>\\{[^`]*\\})`").Groups["json"].Value;
+        AppManifest.Parse($$"""{"name":"A","accentColor":"#abc","description":"B","background":{{example}}}""")
+            .ShouldBeOfType<AppManifestParse.Valid>().Manifest.Background.ShouldNotBeNull();
+        section.ShouldContain($"{AppBackground.MinMinutes} to {AppBackground.MaxMinutes}");
+        limits.Deadline.ShouldBe(TimeSpan.FromSeconds(5));
+        limits.CallTimeout.ShouldBe(TimeSpan.FromSeconds(3));
+        limits.PushTimeout.ShouldBeLessThan(limits.CallTimeout);
+        section.ShouldContain($"**It has {limits.Deadline.TotalSeconds:0} seconds, waits included**");
+        section.ShouldContain($"no answer in {limits.CallTimeout.TotalSeconds:0} seconds is refused `{ToolError.Codes.Timeout}`");
+        section.ShouldContain($"runs out of its {limits.Deadline.TotalSeconds:0} seconds");
+        var close = Enumerable.Range(0, (int)limits.Deadline.TotalSeconds + 1).First(s => CheckScriptRun.IsClose(TimeSpan.FromSeconds(s), limits.Deadline));
+        section.ShouldContain($"from {close} seconds it warns");
+        section.ShouldContain($"{limits.MaxScriptBytes / 1000} KB");
+        section.ShouldContain($"{limits.MaxStateBytes / 1024} KB");
+        section.ShouldContain($"{limits.MaxCalls} calls");
+        section.ShouldContain($"at most {ScriptLibrary.MaxArguments / 1_000_000} MB as JSON");
+        section.ShouldContain("**Code decides when to notify, never an assistant's reply**");
+        ScriptLibrary.Members.ShouldNotContain("ask");
+        section.ShouldContain($"{limits.MaxFetchBytes / 1024 / 1024} MB at most, through {limits.MaxRedirects} redirects");
+        section.ShouldContain($"{limits.MaxAnswerBytes / 1024 / 1024} MB");
+        section.ShouldContain($"`{AppChecks.ReportFile}`'s `{JsonNamingPolicy.CamelCase.ConvertName(nameof(CheckReport.Background))}`");
+        MembersIn(section).Except(ScriptLibrary.Members).ShouldBeEmpty();
+        ScriptLibrary.Members.Where(member => !Regex.IsMatch(_body, $@"\b{member}\b")).ShouldBeEmpty();
+    }
+
+    // What a viewer picks is taught by both libraries' own members, the shipped limits, the file a check starts
+    // with and the error a refusal is. A script is only ever taught to read it, as that is all it can do.
+    [Fact]
+    public void AViewersSettings_AreTaughtByTheLibrariesMembers_AndTheShippedLimits()
+    {
+        var section = Section("Each viewer's settings");
+        var limits = ShippedSettings().ViewerSettings;
+
+        LibraryExports().ShouldContain("settings");
+        LibraryExports().ShouldNotContain("state");
+        ScriptLibrary.Members.ShouldContain("settings");
+        AppViewerSettings.Operations.All.ShouldAllBe(operation => section.Contains($"apps.settings.{operation}("));
+        section.ShouldContain($"{limits.MaxBytes / 1024} KB");
+        section.ShouldContain($"`{ToolError.Codes.RateLimited}` past {limits.PerSessionPerMinute} saves a minute");
+        section.ShouldContain("`apps.CallError`");
+        section.ShouldContain($"`{AppActions.SettingsFile}`");
+
+        _background.ShouldContain("apps.settings.get()");
+        _background.ShouldNotContain("apps.settings.set");
+        ScriptLibrary.Text.ShouldNotContain("settings.set");
+        _body.ShouldNotContain("/vault/apps/");
+    }
+
+    // Every word a person's notifications can be in is taught, and every member, bound and field of one.
+    [Fact]
+    public void Notifications_AreTaughtByTheLibrarysWords_AndTheWiresBounds()
+    {
+        var section = Regex.Match(_body, @"### Notifying the viewer\n(?<body>.*?)\n### ", RegexOptions.Singleline).Groups["body"].Value;
+
+        section.ShouldNotBeEmpty();
+        AppNotifications.Statuses.All.ShouldAllBe(word => section.Contains($"`{word}`"));
+        section.ShouldContain($"\"{AppNotification.Label} · <its name>\"");
+        section.ShouldContain("`apps.notifications.webChat`");
+        AppOriginFiles.Module.ShouldContain($"webChat: '{AppNotifications.WebChatPath}'");
+        section.ShouldContain("`apps.notifications.status()`");
+        section.ShouldContain("`apps.notifications.enable()`");
+        section.ShouldContain("`apps.notifications.disable()`");
+        section.ShouldContain("`apps.notify({title, body, path, tag})`");
+        section.ShouldContain($"{AppNotification.MaxTitle} characters");
+        section.ShouldContain($"`body` {AppNotification.MaxBody}");
+        section.ShouldContain("a tap");
+        var limits = ShippedSettings().Notifications;
+        section.ShouldContain($"{limits.PerSessionPerMinute} a minute");
+        section.ShouldContain($"{limits.PerViewerPerDay} a day");
+        section.ShouldContain($"`envelope.{AppNotifications.FreesAtField}`");
+        Regex.Matches(section, "`([a-z]+_[a-z]+)`").Select(m => m.Groups[1].Value).ShouldAllBe(code => ToolError.IsKnown(code));
     }
 
     // What an AskError carries is what its class sets, and the envelope's own fields are the wire's.

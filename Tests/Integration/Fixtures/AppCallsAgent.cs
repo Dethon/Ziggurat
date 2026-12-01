@@ -59,7 +59,8 @@ public sealed class AppCallsAgent : IAsyncDisposable
         AgentHouseholds households,
         SharedServers? shared = null,
         IReadOnlyDictionary<string, string>? online = null,
-        long maxFileBytes = 64 * 1024 * 1024)
+        long maxFileBytes = 64 * 1024 * 1024,
+        TimeProvider? clock = null)
     {
         shared = (shared ?? new SharedServers()) with { Apps = AppsServer };
         var definitions = new AgentDefinitionProvider(new HouseholdAgentSource(households, shared), new CustomAgentRegistry());
@@ -68,7 +69,7 @@ public sealed class AppCallsAgent : IAsyncDisposable
             var builder = WebApplication.CreateBuilder();
             builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, port));
             builder.Services
-                .AddSingleton(TestAssertions.Verifier())
+                .AddSingleton(TestAssertions.Verifier(clock))
                 .AddSingleton(TestCheckCalls.Verifier())
                 .AddSingleton(McpTestSecret.Credentials)
                 .AddSingleton(shared)
@@ -464,6 +465,9 @@ public sealed class AgentHouseholds : IHouseholdConfiguration
         throw new NotSupportedException();
 
     public Task<AppAsksSection> AppAsksAsync(string householdId, HouseholdProof proof, CancellationToken ct) =>
+        throw new NotSupportedException();
+
+    public Task<AppsFeature> AppsFeatureAsync(string householdId, HouseholdProof proof, CancellationToken ct) =>
         throw new NotSupportedException();
 
     public Task<IReadOnlyList<HouseholdTelegramBot>> TelegramBotsAsync(CancellationToken ct) =>

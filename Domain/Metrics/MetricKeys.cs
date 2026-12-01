@@ -34,6 +34,7 @@ public static partial class MetricKeys
     public const string ExecScreen = "execscreen";
     public const string Voice = "voice";
     public const string Lemonade = "lemonade";
+    public const string BackgroundRuns = "background";
 
     // The recent-errors list from before households, which held everyone's.
     public const string LegacyRecentErrors = "metrics:errors:recent";

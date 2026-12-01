@@ -655,19 +655,15 @@ internal sealed partial class WebChatStack
     {
         var solutionRoot = TestHelpers.FindSolutionRoot();
 
-        // Every leaf image is FROM base-sdk:latest, so this must complete first.
-        await TestHelpers.EnsureBaseSdkImageAsync(solutionRoot, ct);
-
-        // Leaf images are mutually independent; EnsureImageAsync serialises per-tag
-        // internally, so distinct tags building at once is safe.
+        // Distinct images build side by side, once the base they share is there.
         await Task.WhenAll(
-            TestHelpers.EnsureImageAsync(solutionRoot, E2EImages.McpVault, ct),
-            TestHelpers.EnsureImageAsync(solutionRoot, E2EImages.ChannelSignalR, ct),
-            TestHelpers.EnsureImageAsync(solutionRoot, E2EImages.Agent, ct),
-            TestHelpers.EnsureImageAsync(solutionRoot, E2EImages.WebUi, ct),
-            TestHelpers.EnsureImageAsync(solutionRoot, E2EImages.McpSugary, ct),
-            TestHelpers.EnsureImageAsync(solutionRoot, E2EImages.McpApps, ct),
-            TestHelpers.EnsureImageAsync(solutionRoot, E2EImages.Accounts, ct));
+            CheckoutImages.EnsureAsync(solutionRoot, E2EImages.McpVault, ct),
+            CheckoutImages.EnsureAsync(solutionRoot, E2EImages.ChannelSignalR, ct),
+            CheckoutImages.EnsureAsync(solutionRoot, E2EImages.Agent, ct),
+            CheckoutImages.EnsureAsync(solutionRoot, E2EImages.WebUi, ct),
+            CheckoutImages.EnsureAsync(solutionRoot, E2EImages.McpSugary, ct),
+            CheckoutImages.EnsureAsync(solutionRoot, E2EImages.McpApps, ct),
+            CheckoutImages.EnsureAsync(solutionRoot, E2EImages.Accounts, ct));
     }
 
     private static async Task<WebChatStack> StartAsync(CancellationToken ct)

@@ -359,8 +359,9 @@ services:
       # against these keys.
       PUBLICBASEURL: https://assistants.herfluffness.com
       ACCOUNTS__JWKSURL: http://accounts:8080/accounts/internal/jwks
-      # Where the accounts service announces that a person's sessions ended, which ends their app sessions, and
-      # the metrics feed a broken app's errors reach the operator on.
+      # Where the accounts service announces that a person's sessions ended, which ends their app sessions;
+      # where WebChat keeps the devices an app's notifications go to; and the metrics feed a broken app's
+      # errors reach the operator on.
       REDISCONNECTIONSTRING: redis:6379,password=${REDIS_PASSWORD}
       # Where a built app's reads go: the agent's internal route, which believes MCP__SHAREDSECRET above,
       # the credential the agent holds for this server (MCP__SECRETS__mcp-apps there). No dependency: the
@@ -372,9 +373,20 @@ services:
       CHECKS__BROWSER__ENDPOINT: ws://apps-browser:10080/
       CHECKS__BROWSER__PAGES: mcp-apps:8081
       CHECKS__BROWSER__PROXY: mcp-apps:8082
+      # Where an app's background script runs (apps-runner below), dialled on the network the two share alone:
+      # one connection a run, carrying the script and what its calls are answered with, and nothing that
+      # opens anything. Without it no script runs.
+      BACKGROUND__RUNNER: ws://apps-runner:8080/
+      # The keys a built app's notifications are pushed with, WebChat's and Sugary's own, to the devices
+      # WebChat keeps in Redis above; without either no app has notifications. A push service's address is
+      # somebody's word, so it is dialled only if public.
+      WEBPUSH__SUBJECT: ${WEBPUSH__SUBJECT}
+      WEBPUSH__PUBLICKEY: ${WEBPUSH__PUBLICKEY}
+      WEBPUSH__PRIVATEKEY: ${WEBPUSH__PRIVATEKEY}
     networks:
       - jackbot
       - apps-browser
+      - apps-runner
     depends_on:
       mcp-apps-volume:
         condition: service_completed_successfully
@@ -383,6 +395,8 @@ services:
       redis:
         condition: service_healthy
       apps-browser:
+        condition: service_started
+      apps-runner:
         condition: service_started
 
   # The browser a built app's check runs in (McpServerApps/Checks, DockerCompose/apps-browser): a
@@ -418,6 +432,46 @@ services:
       - seccomp=${REPOSITORY_PATH}/DockerCompose/seccomp/ziggurat-apps-browser.json
     networks:
       - apps-browser
+
+  # Where a built app's background script runs (DockerCompose/apps-runner): one Deno process a run, with no
+  # permissions, spoken to over its standard input and output. It holds nothing, as apps-browser holds
+  # nothing, and writes nothing: no secret, setting, volume, port, capability or scratch space. mcp-apps
+  # alone shares its network, which has no way out, and makes every call a script asks for.
+  #
+  # One script runs at a time. Deno's heap limit (64 MB) covers neither typed arrays nor WASM memory, so the
+  # memory limit below is what bounds a script: at it the kernel ends the script and leaves the launcher,
+  # which takes the next. The launcher is exempt (`oom_score_adj`, inherited by each script's process, which
+  # raises its own before it runs anything): merely less likely, it was ended too. With four scripts at once
+  # another was now and then ended in the greedy one's place. No swap, so a script cannot spread into the host's. The process limit counts threads, and is
+  # high enough that memory always runs out first (AppsRunnerMemoryTests).
+  #
+  # The limit is 256 MB for what runs and 96 for Deno's own files, which the launcher keeps in memory, as much
+  # as `memlock` lets it: otherwise a script out of memory is never ended, and the disk is read without end
+  # instead (launcher.mjs, keepInMemory). Without that much it does not start.
+  apps-runner:
+    image: apps-runner:latest
+    logging:
+      options:
+        max-size: "5m"
+        max-file: "3"
+    container_name: apps-runner
+    build:
+      context: ./apps-runner
+    restart: unless-stopped
+    init: true
+    read_only: true
+    mem_limit: 352m
+    memswap_limit: 352m
+    ulimits:
+      memlock: 134217728
+    oom_score_adj: -1000
+    pids_limit: 4096
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - apps-runner
 
   lemonade:
     image: lemonade:latest
@@ -820,6 +874,10 @@ networks:
   # mcp-apps and the browser its checks run in, and nothing else of the deployment's. Internal: no
   # route out of the host, so the browser's only egress is mcp-apps's proxy.
   apps-browser:
+    internal: true
+  # mcp-apps and the runner its background scripts run in, and nothing else of the deployment's, the checks'
+  # browser included. Internal: no route out of the host, and a script has no network permission anyway.
+  apps-runner:
     internal: true
 
 volumes:

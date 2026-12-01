@@ -61,9 +61,13 @@ public sealed record AppManifest
     // are (IsWritePattern); what a write may do at a path it covers is the building agent's to say.
     public IReadOnlyList<string> Writes { get; init; } = [];
 
+    // What runs of the app while it is closed, for each person who turned its notifications on; none, nothing.
+    public AppBackground? Background { get; init; }
+
     // Every field app.json takes; any other is refused.
     public static readonly IReadOnlyList<string> Fields =
-        ["name", "shortName", "accentColor", "description", "root", "reads", "connect", "icon", "instructions", "asks", "model", "writes"];
+        ["name", "shortName", "accentColor", "description", "root", "reads", "connect", "icon", "instructions", "asks", "model", "writes",
+            AppBackground.Field];
 
     public static AppManifestParse Parse(string json)
     {
@@ -102,6 +106,7 @@ public sealed record AppManifest
             var asks = Texts(root, "asks", problems);
             var model = Text(root, "model", problems);
             var writes = Texts(root, "writes", problems);
+            var background = AppBackground.Parse(root, problems);
 
             if (string.IsNullOrWhiteSpace(name) || name.Length > NameLength)
             {
@@ -179,7 +184,8 @@ public sealed record AppManifest
                     Instructions = instructions,
                     Asks = asks,
                     Model = model,
-                    Writes = writes
+                    Writes = writes,
+                    Background = background
                 });
         }
     }
@@ -235,8 +241,11 @@ public sealed record AppManifest
             && path.TrimEnd('/').Split('/').All(segment =>
                 segment.Length > 0 && segment is not ("." or ".." or "node_modules" or ".git")));
 
-    private static bool IsInstructionsPath(string path) =>
-        path.EndsWith(".md", StringComparison.Ordinal) && !path.StartsWith('/') && !path.Contains('\\')
+    private static bool IsInstructionsPath(string path) => IsRepositoryFile(path, ".md");
+
+    // A file of the repository by its path from its root, of that kind.
+    internal static bool IsRepositoryFile(string path, string extension) =>
+        path.EndsWith(extension, StringComparison.Ordinal) && !path.StartsWith('/') && !path.Contains('\\')
         && path.Split('/').All(segment =>
             segment.Length > 0 && !segment.Any(char.IsControl) && segment is not ("." or ".." or "node_modules" or ".git"));
 

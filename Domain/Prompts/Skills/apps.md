@@ -1,7 +1,9 @@
 ---
 name: apps
-description: Built apps under `/apps` — a page or home-screen app showing the household's data ("an app with my glucose today and what I ate"): making one, changing, checking, publishing, rolling back, renaming or deleting it, or finding why it broke. The app.json manifest, the client library, static and npm builds, pinned CDN code, ./check, ./publish, ./history, ./rollback and the errors file.
-description-budget: 110
+description: Built apps under `/apps` — a page or home-screen app showing the household's data ("an app with my glucose today and what I ate"), or telling whoever uses it when something changes ("an app that notifies us when this page changes"): making one, changing, checking, publishing, rolling back, renaming or deleting it, or finding why it broke. Not a request to be told or reminded that asks for no app. The app.json manifest, client library, background script, builds, ./check, ./publish, ./rollback and the errors file.
+# 130 since an app can tell whoever uses it: without it a request for one that notifies loads nothing, and without
+# its last words one to be told, with no app in it, loads this beside its own skill (measured 130 on 2026-11-30).
+description-budget: 130
 # Everything an app takes, from the manifest to its errors, paid once by a conversation that builds
 # one: the apps server serves no prompt section, so nothing about building an app is standing. 1650 since
 # the page's policy loads only the pinned packages (a bundled build is the way) and a member's errors arrive
@@ -30,11 +32,44 @@ description-budget: 110
 # Held at 3120 since smoke pass 23: that a check's writes leave the household unchanged (a build fought it over six
 # checks) and that a page's schedule or watch answers in a new chat (two told the person it came back here), paid
 # for by the errors paragraph's wording and its repeated fix-check-publish line (measured 3,119 on 2026-11-29).
-body-budget: 3120
+# 3400 since an app notifies whoever is using it: the calls, each word they answer, that only a tap turns them
+# on, where WebChat's come in, and its bounds, each of which an agent would otherwise learn from a button that
+# did nothing on somebody's phone (measured 3,394 on 2026-11-30).
+# 3470 since notifying is bounded and may be refused for now: without the limits an agent would design an app
+# that spends somebody's day in its first minutes (measured 3,468 on 2026-11-30).
+# 3540 since a check mocks notifications: what its page is answered and what the report and an assertion show of
+# them, which an agent would otherwise read as notifications that never came (measured 3,535 on 2026-11-30).
+# 3830 since an app works while it is closed: its background script's fields and bounds, whom it runs as, and that
+# it is one file with no imports, page, network or writes, each of which an agent would otherwise write one around
+# and learn of from a notification that never came (measured 3,829 on 2026-11-30).
+# 4020 since a script remembers: without state, its first look and telling before remembering, an agent writes one
+# that notifies at every run, or never again after a push that failed (measured 4,013 with a run's call limit, on 2026-11-30).
+# 4170 since a script fetches public pages: that no page's JavaScript runs and no login is sent, what it answers and
+# its bounds, without which an agent reads an empty shell as a page with no news (measured 4,170 on 2026-11-30).
+# 4320 since a script asked the assistant, which it no longer can (2026-12-01): what takes its place is that code
+# decides when to notify, or an agent lets a model's reply decide.
+# 4370 since a script's failed run is in the errors: how it ended and that each failure is there once a day, or an
+# agent reads its absence as a script that works (measured 4,369 on 2026-11-30).
+# 4510 since a check runs the script twice: what the two runs show and what makes it exit 1, or an agent publishes
+# one that tells at every run (measured 4,509 on 2026-11-30, when their asks were taught too).
+# 4640 since it says how to choose what a script reads and compares, and its interval, or an agent compares a whole
+# page and tells at every run (measured 4,633 on 2026-11-30, and
+# 4,639 on 2026-12-01, once its notifications went through WebChat and a call left unanswered failed the run).
+# Held at 4640 since a run has 5 seconds: what the limit counts, each call's own, how to stay under both, that a
+# check times each run, and that one that keeps running out of time is slowed, or an agent publishes a script that is
+# ended at every run. The asks' text paid for it (measured 4,635 on 2026-12-01).
+# 4670 since a check may never reach what tells: a model published an app whose notify was refused, which threw at
+# the one run that had something to tell and in no check (measured 4,667 on 2026-12-01).
+# 4690 since a steady sensor looks old: a model took one for dead and told nobody of a room that had stayed hot
+# for minutes (measured 4,690 on 2026-12-01).
+# 4980 since each viewer has settings of their own, which the page saves and the script reads: a model building an
+# app whose viewer sets the level could not tell how the script would learn it, and built one that notifies nobody
+# itself. With the file a check starts from, or every check of a script that waits for them stops there
+# (measured 4,976 on 2026-12-01).
+body-budget: 4980
 served-by: mcp-apps
 claims:
-# The trigger claim: a request of this kind loads the skill. No scenario cites it yet: the eval stack
-# does not host the apps server (ClaimExemptions).
+# The trigger claim: a request of this kind loads the skill (AppScenarios).
 - apps.loads-for-an-app-request: A request to build, change, check, publish, roll back, rename, delete or debug a built app loads the apps skill before /apps is touched.
 ---
 
@@ -110,6 +145,50 @@ Each ask is a turn of the agent that built the app, for the viewer, paid from th
 
 A refused ask throws `apps.AskError`, carrying `errorCode`, `message`, `retryable`, `hint`, `reply` and `envelope` (the whole answer). Show it in the page as a sentence; ask again only if `retryable` (`transient_dependency`, `timeout`), once or on the person's tap, never in a loop: a sent ask counts even when it fails. `invalid_argument`: a malformed ask, or a schema the model's provider refused (fix it: the preview's `failure` says why); `permission_denied`: no instructions, or refused for this viewer or app; `invalid_reply`: the reply was no JSON; `conversation_expired`: ask afresh without it; `quota_exceeded`: the household's limit on this app (200 a day unless an owner sets another), free again at `envelope.freesAt`; `authentication`: reload to sign in.
 
+### Each viewer's settings
+
+What each person sets for themselves, kept for them on all their devices and shown to nobody else, you included; never a shared file or browser storage:
+
+- `apps.settings.get()` → the JSON value they saved, null until then.
+- `apps.settings.set(value)` replaces it whole (16 KB at most; null forgets it): save on a tap, what they changed laid over a fresh `get` (another device may have saved). It needs no `writes`.
+
+A refusal throws `apps.CallError`, with `errorCode`, `message`, `retryable` and `hint`; `rate_limited` past 30 saves a minute. Turning notifications off keeps them; the preview has its own. A check saves nothing: each viewport, and both runs of your script, start from `checks/settings.json` (the value itself) if the app has it, else null.
+
+### Notifying the viewer
+
+A published app notifies **whoever is using it**, never anybody else, once they turn it on, on every device where they have WebChat's notifications, shown there as "App · <its name>". Not on the preview; a check mocks it.
+
+- `apps.notifications.status()` → `on`, `off`, `unavailable` or `webchat`: WebChat's are on nowhere, so nothing arrives; link to `apps.notifications.webChat`, which opens it and turns them on.
+- `apps.notifications.enable()` and `apps.notifications.disable()` answer likewise; at `webchat`, `enable` turned nothing on. A tap is their only consent, also to your script running as them: call `enable` only from a button, never on load; word it by `status()`.
+- `apps.notify({title, body, path, tag})` → `{devices}`, how many were told: `title` at most 80 characters, `body` 240, `path` where in the app a tap leads, and a later one with the same `tag` replaces it.
+
+A refusal throws `apps.NotificationError`, with an AskError's `errorCode`, `message`, `retryable` and `hint`: `not_found` is off or no device, so show `status()`; `transient_dependency` is nobody to be told just now. An app may tell one person 300 a day (`quota_exceeded`, free at `envelope.freesAt`), its page 10 a minute (`rate_limited`): notify of what they asked for, never in a loop. Turning them off or losing the app ends them; signing out, only there.
+
+### Working while closed
+
+A published app can watch something and notify while nobody has it open: `"background": {"script": "background.js", "everyMinutes": 15}` in app.json, `script` a `.js` file by its path from the repository root (100 KB at most), `everyMinutes` a whole number, 5 to 1440. The served commit's script runs at that interval **as each person who turned the app's notifications on**, and for nobody else; so the page needs that button.
+
+Choose what it reads by where the value is: a mount in `reads` (a home sensor's `state.json` under `/ha`, through `apps.blob`; a log through `apps.query`), or a public page or feed in `connect`. Compare the one value that matters, never a whole page or a time that always differs, and leave a margin where a reading wavers. A home sensor's `last_updated` moves only when it changes, so an old one may be steady. Take the longest interval that still helps, since an alert comes up to one interval late, and later when others' scripts are waiting; what cannot wait is a watch.
+
+A script is one file run as the body of an async function (top-level `await` works): no `import`, no npm, no page, DOM or storage, and no network of its own. It has the global `apps` with the page's reads (`read`, `glob`, `info`, `search`, `query`, `blob`; one answer 4 MB at most), `apps.notify` and their errors. It changes nothing: no writes, whatever `writes` says. **It has 5 seconds, waits included**, and 200 calls, and runs one at a time with everyone else's. A call with no answer in 3 seconds is refused `timeout`, so handle it. Read little and already filtered, make independent calls together (`Promise.all`); `await` every call (ending with one unanswered fails the run; one takes at most 1 MB as JSON), and a timer or worker left running is stopped as too long. A run that fails is in the app's errors, and tried again at its next time; one that keeps running out of time runs ever less often, down to once a day, until it ends as it should or you publish a change.
+
+`await apps.fetch(url)` reads a public page or JSON from an origin in `connect` (a shared app's approved ones), even one no page may read across origins, and answers `{status, contentType, text, url}`, `url` being where it ended. It is a plain GET over https of that one address, with no login, cookie or header; no page's JavaScript runs, so look for the site's own JSON or feed where its text comes from scripts. Text, JSON and XML alone, 1 MB at most, through 5 redirects at most, each to an origin in `connect` too; never a private address. Refused as `apps.CallError`; a 404 is an answer, so check `status`.
+
+**Code decides when to notify, never an assistant's reply**: a script cannot ask the assistant, and a page notifies of what its code found, not of an answer. If what the person wants needs judgement, find a rule it can compare: a value crossed, an item added.
+
+It remembers one JSON value per person (64 KB at most), theirs alone, kept only when the run ends without an error and forgotten once its notifications end for them: `await apps.state.get()` (null at first) and `await apps.state.set(value)`, refused as `apps.CallError`. Compare with it, so it tells a change and not every look; stay quiet on the first look; and `set` after `notify`, which fails when no device took it, so that the next run tries again:
+
+```js
+const { rows } = await apps.query('/sugary', 'select count(*) from meals');
+const now = Number(rows[0][0]), before = await apps.state.get();
+if (before !== null && now > before) await apps.notify({ title: `Meals logged: ${now}`, tag: 'meals' });
+await apps.state.set(now);
+```
+
+What the viewer picks (a level, hours) is `await apps.settings.get()`, as their page saved it: each run's person has their own. Until they save some it is null, so go by the defaults the page shows. Keep what you read in the state too; a run that finds it changed is a first look.
+
+`./check` runs the tree's script twice beside the page, published or not: first from empty state, then from what that run saved, so one that tells on its first look, or again with no change, shows. What tells may run in neither, whatever the settings: have an assertion `enable` and send the same `apps.notify`, which is judged as a real one. Both act as you read here, notify nobody and keep nothing; a run that fails, runs out of its 5 seconds or cannot be run makes it exit 1, a refused call the script handles does not. It says how long each took: from 4 seconds it warns, so make that script faster, and one out of time names the calls it was waiting on. Its summary has each run's ending, error, refused calls and mocked notifications; `report.json`'s `background` adds the console.
+
 ### An npm build (a household with a sandbox)
 
 Keep the project in the sandbox home (`~/apps/<slug>`) and install and build there: `node_modules` is refused under `/apps`. Copy the source and the build in by name, replacing the last copy, whose old bundles would publish too (`rm -rf /apps/<slug>/src /apps/<slug>/dist && cp -r package.json package-lock.json src dist /apps/<slug>/`), read `vfsChanges`, and set `"root": "dist"`. Publishing commits everything written, whatever a `.gitignore` says. Without a sandbox, write static files.
@@ -119,7 +198,7 @@ Keep the project in the sandbox home (`~/apps/<slug>`) and install and build the
 `domain__filesystem__exec` `./check` in `/apps/<slug>` (`--viewport 390x844`, up to four; `--path /route`; `--only <file>.js`, repeatable, to run some of `checks/`) opens the preview, the working tree, in a browser as the person whose turn this is. Its output lists what went wrong; `/apps/<slug>/.checks/latest/` holds the rest:
 
 - `<W>x<H>.png` with `domain__filesystem__file_read`: what the page looks like, `<W>x<H>-after.png` where the assertions left it; `icon-512.png`, `icon-64.png` the installed icon.
-- `report.json`, per viewport: `console`, `failedRequests`, `policyViolations` (a fetch to an origin missing from connect shows here), `refusedReads` (reads refused this person, which the page shows as sentences), `failedAsks` (asks refused or failed), `writes`, `askWrites`, `accessibility` (the page's text and structure) and `assertions`.
+- `report.json`, per viewport: `console`, `failedRequests`, `policyViolations` (a fetch to an origin missing from connect shows here), `refusedReads` (reads refused this person, which the page shows as sentences), `failedAsks` (asks refused or failed), `writes`, `askWrites`, `notifications`, `accessibility` (the page's text and structure) and `assertions`.
 - A write's entry: `operation`, `path` (a move's source), `destination`, a run's `args` and `exitCode`, then `mocked` or a refusal's `errorCode` and `message`; the output prints a `mocked write:` or `refused write:` line each. An ask's in `askWrites`: `status`, `text` and its `writes`.
 - A failed ask's entry: `status`, `text`, `errorCode`, `message`, `hint`, and on the preview `reply` (a reply that was no JSON) or `failure` (the assistant's own words, such as a provider refusing the schema or model).
 
@@ -131,11 +210,11 @@ if (meals.length === 0) throw new Error('no meals listed');
 return `${meals.length} meals`;
 ```
 
-A check's writes are judged and answered as real (a missing action exits 127) but made nowhere, `mocked: true`, so later reads and writes see the household unchanged (no file it created): an assertion's `await apps.writes()` is this viewport's `{ writes, askWrites }` so far.
+A check's writes are judged and answered as real (a missing action exits 127) but made nowhere, `mocked: true`, so later reads and writes see the household unchanged (no file it created): an assertion's `await apps.writes()` is this viewport's `{ writes, askWrites, notifications }` so far. Its notifications reach nobody: each viewport starts with them off, `enable` turns them on, and each `notifications` entry is an `operation` (`enable`, `disable`, `notify`), a notify's fields, then `mocked` or an `errorCode`.
 
 Exit 1: an assertion failed or the check did not finish; past the household's limit it waits. Run it bare: piped, the sandbox's timeout applies.
 
-A check's asks are real and counted, answering within the check's 5 minutes; their file writes and bare action runs (`./<name> <words>`) are mocked, and any other command is refused. Each viewport reloads the page, so an ask on load runs once per viewport and may outlast settling: test asks from an assertion that awaits them, with one `--viewport`.
+A check's asks are real and counted, answering within the check's 5 minutes; its page's file writes in them and bare action runs (`./<name> <words>`) are mocked, and any other command is refused. Each viewport reloads the page, so an ask on load runs once per viewport and may outlast settling: test asks from an assertion that awaits them, with one `--viewport`.
 
 ### Publishing and after
 
@@ -147,4 +226,4 @@ A check's asks are real and counted, answering within the check's 5 minutes; the
 
 ### When it breaks
 
-`/apps/<slug>/errors`, once a page has reported one, holds what viewers' browsers met (the library reports uncaught errors, unhandled rejections and failed reads, writes and asks itself; one the app swallows never arrives), newest first, a JSON object a line: `time`, `kind` (`error`, `rejection`, `read`, `write`, `ask`), `message`, `stack`, `route`, `read` (a failed read's path and envelope), `write` (its paths and envelope, never what it wrote), `ask` (a failed ask's code, message and hint, never what was asked), `viewer` and `origin` (`published` or `preview`). Another member's entry is `reduced` to `name` (the error type), `frames` (places in the app's files), a read's or write's mounts and code, and an ask's code: ask them, or check.
+`/apps/<slug>/errors`, once a page has reported one, holds what viewers' browsers met (the library reports uncaught errors, unhandled rejections and failed reads, writes, asks, notifications and settings itself; one the app swallows never arrives), newest first, a JSON object a line: `time`, `kind` (`error`, `rejection`, `read`, `write`, `ask`, `notify`, `settings`, and `background`: the script's run failed, its `background` saying how it `ended` and of which `commit`, once a day for each way, commit and person; a syntax error has no line), `message`, `stack`, `route`, `read` (a failed read's path and envelope), `write` (its paths and envelope, never what it wrote), `ask`, `notify` and `settings` (a failed one's code, message and hint, never what was asked, said or picked), `viewer` and `origin` (`published` or `preview`). Another member's entry is `reduced` to `name` (the error type), `frames` (places in the app's files), a read's or write's mounts and code, and an ask's, notification's or settings' code: ask them, or check.

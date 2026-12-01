@@ -29,6 +29,18 @@ public class TimerScenarioTests(EvalScorecard scorecard) : IClassFixture<EvalSco
 
 [Trait("Category", "Eval")]
 [Trait("Tier", "Full")]
+public class AppScenarioTests(EvalScorecard scorecard) : IClassFixture<EvalScorecard>
+{
+    public static TheoryData<string> Scenarios => EvalSuite.Named(AppScenarios.All);
+
+    [SkippableTheory]
+    [MemberData(nameof(Scenarios))]
+    public Task AScenario_AtItsDeclaredThreshold_Holds(string name) =>
+        EvalSuite.AssertAsync(name, EvalTier.Full, scenario => scenario.Policy, scorecard);
+}
+
+[Trait("Category", "Eval")]
+[Trait("Tier", "Full")]
 public class ShellScenarioTests(EvalScorecard scorecard) : IClassFixture<EvalScorecard>
 {
     public static TheoryData<string> Scenarios => EvalSuite.Named(ShellScenarios.All, 0, of: 2);

@@ -106,6 +106,14 @@ public static class EvalRun
         recording.Elapsed = clock.Elapsed;
         recording.AttachmentsServed = stack.Attachments.Served;
         recording.StateAfter = await stack.SnapshotAsync();
+        // After the home was read: what the app is held to is done to it.
+        if (stack.Apps is { } apps && scenario.BuildsApp is { } watch)
+        {
+            var (built, files) = await apps.HoldAsync(watch, stack.Home);
+            recording.StateAfter = new Dictionary<string, string>([.. recording.StateAfter, .. built]);
+            recording.BuiltFiles = files;
+        }
+
         recording.FilesAfter = EvalVault.Read(stack.VaultPath);
         recording.Delegations = scenario.Workers == WorkerMode.Real
             ? Delegation.Heard(recording.Calls)

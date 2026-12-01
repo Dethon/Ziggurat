@@ -95,5 +95,14 @@ public sealed class MetricsApiService(HttpClient http, HouseholdFilter? househol
         Get<List<LatencyTrendSeries>>(
             $"api/metrics/modals/trend?days={days}" + (kind is null ? "" : $"&kind={Uri.EscapeDataString(kind)}"));
 
+    public Task<List<BackgroundRunEvent>?> GetBackgroundRunsAsync(int days) =>
+        Get<List<BackgroundRunEvent>>($"api/metrics/background?days={days}");
+
+    public Task<BackgroundRunsSummary?> GetBackgroundRunsSummaryAsync(int days) =>
+        Get<BackgroundRunsSummary>($"api/metrics/background/summary?days={days}");
+
+    public Task<List<LatencyTrendSeries>?> GetBackgroundRunsTrendAsync(int days, Aggregation aggregation) =>
+        Get<List<LatencyTrendSeries>>($"api/metrics/background/trend?days={days}&agg={aggregation}");
+
     private Task<T?> Get<T>(string path) => http.GetFromJsonAsync<T>(_households.On(path));
 }

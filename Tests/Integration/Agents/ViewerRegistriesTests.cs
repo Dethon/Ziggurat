@@ -314,6 +314,9 @@ public sealed class ViewerRegistriesTests
         public Task<AppAsksSection> AppAsksAsync(string householdId, HouseholdProof proof, CancellationToken ct) =>
             throw new NotSupportedException();
 
+        public Task<AppsFeature> AppsFeatureAsync(string householdId, HouseholdProof proof, CancellationToken ct) =>
+            throw new NotSupportedException();
+
         public Task<IReadOnlyList<HouseholdTelegramBot>> TelegramBotsAsync(CancellationToken ct) =>
             throw new NotSupportedException();
 

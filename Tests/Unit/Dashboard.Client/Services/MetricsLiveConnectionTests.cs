@@ -1,6 +1,7 @@
 using Dashboard.Client.Effects;
 using Dashboard.Client.Metrics;
 using Dashboard.Client.Services;
+using Dashboard.Client.State.Background;
 using Dashboard.Client.State.Connection;
 using Dashboard.Client.State.Errors;
 using Dashboard.Client.State.Health;
@@ -49,7 +50,7 @@ public sealed class MetricsLiveConnectionTests : IAsyncDisposable
         var api = new MetricsApiService(http);
         _families = new MetricFamilyTable(
             api, _tokensStore, _toolsStore, _errorsStore, _schedulesStore,
-            _memoryStore, _latencyStore, _voiceStore, new SkillsStore(), new WebStore());
+            _memoryStore, _latencyStore, _voiceStore, new SkillsStore(), new WebStore(), new BackgroundStore());
         var binder = new MetricsHubBinder(_families, _metricsStore, _healthStore, NullLogger<MetricsHubBinder>.Instance);
         var overview = new OverviewFigures(api, _metricsStore, _healthStore);
         _dataLoad = new DataLoadEffect(_families, overview, binder);

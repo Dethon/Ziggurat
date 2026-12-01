@@ -1,14 +1,21 @@
+using Domain.Contracts;
 using Domain.Prompts;
 using Infrastructure.Clients.Accounts;
+using Infrastructure.Clients.Push;
 using Infrastructure.Metrics;
+using Infrastructure.StateManagers;
 using Infrastructure.Utils;
 using Mcp.Hosting;
 using McpServerApps.Asks;
+using McpServerApps.Background;
 using McpServerApps.Checks;
+using McpServerApps.Egress;
+using McpServerApps.Notifications;
 using McpServerApps.Serving;
 using McpServerApps.Settings;
 using McpServerApps.Store;
 using McpServerApps.Vfs;
+using McpServerApps.ViewerSettings;
 using Microsoft.Extensions.DependencyInjection;
 using StackExchange.Redis;
 
@@ -23,6 +30,19 @@ public static class ConfigModule
             .AddSingleton(sp => new BuiltAppStore(settings, sp.GetRequiredService<TimeProvider>()))
             .AddSingleton<AppSessions>()
             .AddSingleton<AppViewers>()
+            .AddSingleton<SessionRenewals>()
+            // Who turned an app's notifications on, and telling them where WebChat's reach them.
+            .AddSingleton<AppStandings>()
+            .AddSingleton<BackgroundStates>()
+            .AddSingleton<NotificationChoices>()
+            .AddSingleton<WebChatDevices>()
+            .AddSingleton<NotificationCounts>()
+            .AddSingleton<AppNotifier>()
+            .AddSingleton<NotificationRequests>()
+            // What each viewer picks in an app.
+            .AddSingleton<ViewerSettingsStore>()
+            .AddSingleton<AccessEndings>()
+            .AddSingleton<ViewerSettingsRequests>()
             // What an app's pages report went wrong, kept per app beside its repository.
             .AddSingleton<AppErrorLog>()
             .AddSingleton<AppErrorReports>()
@@ -37,10 +57,21 @@ public static class ConfigModule
             .AddSingleton<AskCaps>()
             .AddSingleton<AskCounts>()
             .AddSingleton<AgentAsks>()
+            // The one way this server reaches an address an app chose.
+            .AddSingleton<IEgressNetwork, SystemEgressNetwork>()
+            .AddSingleton<PublicDialler>()
+            // A background script's runs, the timer's (below) and a check's.
+            .AddSingleton<RunnerTurns>()
+            .AddSingleton<ScriptRunner>()
+            .AddSingleton<BackgroundCalls>()
+            .AddSingleton<BackgroundChecks>()
+            .AddSingleton(sp => new ScriptFetches(
+                ScriptFetches.HandlerOn(sp.GetRequiredService<PublicDialler>()), settings))
             // A check runs the preview in a browser of its own, as the person whose turn asked.
             .AddSingleton<AppChecks>()
             .AddSingleton(sp => new AppsFileSystem(
-                sp.GetRequiredService<BuiltAppStore>(), sp.GetRequiredService<AppChecks>(), settings.AppsDomain))
+                sp.GetRequiredService<BuiltAppStore>(), sp.GetRequiredService<AppChecks>(), settings.AppsDomain,
+                settings.Background.MaxScriptBytes))
             // The calling household's agent names, asked with this server's own credential on the
             // call's token: only the household's own agents build apps. A save is heard on Redis when
             // the server has it; without, a renamed or added agent reaches it when its kept answer runs out.
@@ -50,17 +81,38 @@ public static class ConfigModule
             .AddAccountResolver(settings.Accounts, settings.Mcp.SharedSecret)
             .AddAssertionVerifier(settings.Accounts.JwksUrl, settings.Mcp.TokenVerification);
 
+        // A push service's address is whatever somebody signed in to WebChat said it was, so it is dialled as
+        // any address somebody chose. It answers nothing anybody reads.
+        if (settings.WebPush.IsConfigured)
+        {
+            services.AddSingleton<IPushMessageSender>(sp => new ModernWebPushSender(
+                new HttpClient(sp.GetRequiredService<PublicDialler>().CreateHandler())
+                {
+                    // AppNotifier's is each push's.
+                    Timeout = Timeout.InfiniteTimeSpan, MaxResponseContentBufferSize = 64 * 1024
+                },
+                settings.WebPush.PublicKey!, settings.WebPush.PrivateKey!, settings.WebPush.Subject!));
+        }
+
+        // On the timer a background script tells somebody something, so it needs both somewhere to run and keys
+        // to tell them with. Without either none runs, and what a page sends needs the keys alone.
+        if (settings.Background.Runner.Length > 0 && settings.WebPush.IsConfigured)
+        {
+            services
+                .AddSingleton<BackgroundErrors>()
+                .AddSingleton<BackgroundRuns>()
+                .AddHostedService<BackgroundPoller>();
+        }
+
         // The check browser's one way out, where it has a proxy to go through (in the deployment its network
         // has no other): the public internet alone.
         if (settings.Checks.Browser.Proxy.Length > 0)
         {
-            services
-                .AddSingleton<IEgressNetwork, SystemEgressNetwork>()
-                .AddHostedService<CheckEgress>();
+            services.AddHostedService<CheckEgress>();
         }
 
-        // Where every way a person's sessions end is announced, which ends their app sessions at once, and
-        // the deployment's metrics feed, where a broken app is a household error the operator sees (and a
+        // Where every way a person's sessions end is announced, which ends their app sessions at once, the
+        // store WebChat's devices are in, without which no app has notifications, and the deployment's metrics feed, where a broken app is a household error the operator sees (and a
         // failed tool call too, by the shared filter). Connected when first asked, so a host run or a test
         // without Redis connects to nothing and publishes nothing.
         if (settings.RedisConnectionString.Length > 0)
@@ -68,6 +120,8 @@ public static class ConfigModule
             services
                 .AddSingleton<IConnectionMultiplexer>(_ => ConnectionMultiplexer.Connect(settings.RedisConnectionString))
                 .AddHostedService<EndedAppSessionsListener>()
+                // WebChat's devices, where an app's notifications go as its own do.
+                .AddSingleton<IPushSubscriptionStore, RedisPushSubscriptionStore>()
                 .AddMetricsPublishing(AppErrorReports.ServiceName);
         }
 

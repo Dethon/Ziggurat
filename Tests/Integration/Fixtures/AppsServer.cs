@@ -46,13 +46,16 @@ public sealed class AppsServer : IAsyncDisposable
     private readonly HttpClient _browser = new(new SocketsHttpHandler { UseCookies = false, AllowAutoRedirect = false });
     private readonly List<McpChannelConnection> _agents = [];
 
-    private AppsServer(WebApplication app, McpClient client, AppsSettings settings, StandInSpaces spaces, StandInAppAsks appAsks)
+    private AppsServer(
+        WebApplication app, McpClient client, AppsSettings settings, StandInSpaces spaces, StandInAppAsks appAsks,
+        StandInAppsFeature feature)
     {
         _app = app;
         _client = client;
         Settings = settings;
         Spaces = spaces;
         AskCaps = appAsks;
+        Feature = feature;
     }
 
     // The households' spaces as the accounts service's spaces view would answer them: which apps each
@@ -62,6 +65,10 @@ public sealed class AppsServer : IAsyncDisposable
     // The households' daily caps on their apps' asks as the accounts service's app asks view would answer
     // them: none set until a test sets them, or makes them unreadable.
     public StandInAppAsks AskCaps { get; }
+
+    // Whether the households' apps feature is on as the accounts service's view would answer it: on until a
+    // test says otherwise, or makes it unreadable.
+    public StandInAppsFeature Feature { get; }
 
     public AppsSettings Settings { get; }
 
@@ -97,6 +104,7 @@ public sealed class AppsServer : IAsyncDisposable
         var directory = Path.Combine(Path.GetTempPath(), "apps-tests", Guid.NewGuid().ToString("N"));
         var spaces = new StandInSpaces();
         var appAsks = new StandInAppAsks();
+        var feature = new StandInAppsFeature();
         Directory.CreateDirectory(directory);
         AppsSettings? settings = null;
         // Both listeners are taken together, and a bind lost to either is retried on two fresh ports.
@@ -137,7 +145,8 @@ public sealed class AppsServer : IAsyncDisposable
             });
             builder.Services.ConfigureApps(settings);
             builder.Services.Replace(ServiceDescriptor.Singleton<IHouseholdConfiguration>(
-                new EveryHouseholdIn(TimeZoneInfo.Utc, HouseholdAgents, spaces: spaces.Read, appAsks: appAsks.Read)));
+                new EveryHouseholdIn(TimeZoneInfo.Utc, HouseholdAgents, spaces: spaces.Read, appAsks: appAsks.Read,
+                    appsFeature: feature.Read)));
             // The accounts service's test key, which a test's own accounts service signs with too.
             builder.Services.Replace(ServiceDescriptor.Singleton(sp => TestAssertions.Verifier(sp.GetRequiredService<TimeProvider>())));
             services?.Invoke(builder.Services);
@@ -147,7 +156,7 @@ public sealed class AppsServer : IAsyncDisposable
         }, next);
 
         var client = await McpClient.CreateAsync(McpTestSecret.Transport($"http://localhost:{settings!.Listeners.Mcp}/mcp"));
-        return new AppsServer(app, client, settings, spaces, appAsks);
+        return new AppsServer(app, client, settings, spaces, appAsks, feature);
     }
 
     // The id a created app's note names, and the label its published origin and preview answer to.
@@ -226,6 +235,33 @@ public sealed class AppsServer : IAsyncDisposable
         request.Headers.Add("X-Forwarded-Proto", "https");
         request.Headers.Add("Origin", origin ?? $"https://{host}");
         request.Headers.UserAgent.ParseAdd(userAgent);
+        if (session is not null)
+        {
+            request.Headers.Add("Cookie", $"{AppSessions.CookieName}={session}");
+        }
+
+        var response = await _browser.SendAsync(request);
+        await response.Content.LoadIntoBufferAsync();
+        return response;
+    }
+
+    // A built app's page turning its viewer's notifications on or off, or sending them one, through the client
+    // library: a POST to the origin's /_notifications/<operation>. origin: another page's, as a sibling
+    // app's would send it.
+    public Task<HttpResponseMessage> NotifyAsync(
+        string host, string operation, JsonObject body, string? session, string? origin = null) =>
+        PostAsync(host, $"{AppNotifications.OriginPath}/{operation}", body.ToJsonString(), session, origin);
+
+    public async Task<HttpResponseMessage> PostAsync(
+        string host, string path, string body, string? session, string? origin = null)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, PagesAddress + path)
+        {
+            Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json")
+        };
+        request.Headers.Host = host;
+        request.Headers.Add("X-Forwarded-Proto", "https");
+        request.Headers.Add("Origin", origin ?? $"https://{host}");
         if (session is not null)
         {
             request.Headers.Add("Cookie", $"{AppSessions.CookieName}={session}");
@@ -338,9 +374,9 @@ public sealed class AppsServer : IAsyncDisposable
 
     // An app session for this person on that origin, as the app sign-in would open one, its assertion
     // fresh.
-    public string SessionFor(Account person, string host) =>
-        Sessions.Open(person, "accounts-session-1", AppOrigin.Parse(host, Settings.AppsDomain)!,
-            TestAssertions.Of(person, AppChannels.Apps, now: Clock.GetUtcNow(), sessionId: "accounts-session-1"),
+    public string SessionFor(Account person, string host, string accountsSession = "accounts-session-1") =>
+        Sessions.Open(person, accountsSession, AppOrigin.Parse(host, Settings.AppsDomain)!,
+            TestAssertions.Of(person, AppChannels.Apps, now: Clock.GetUtcNow(), sessionId: accountsSession),
             Clock.GetUtcNow().AddHours(1));
 
     // A check's session for this person on that origin, as `./check` opens one, on its call token, reading the
@@ -395,6 +431,22 @@ public sealed class AppsServer : IAsyncDisposable
     {
         var read = await CallAsync("fs_read", new Dictionary<string, object?> { ["path"] = path }, TurnOf(person));
         return read["content"]?.GetValue<string>() ?? throw new InvalidOperationException(read.ToJsonString());
+    }
+
+    // A file of the mount whole, as a copy streams it: the byte read, a chunk at a time, unnumbered.
+    public async Task<string> ReadWholeAsync(Account person, string path)
+    {
+        var bytes = new List<byte>();
+        while (true)
+        {
+            var chunk = await CallAsync("fs_blob_read",
+                new Dictionary<string, object?> { ["path"] = path, ["offset"] = bytes.Count, ["length"] = 256 * 1024 }, TurnOf(person));
+            bytes.AddRange(Convert.FromBase64String(chunk["contentBase64"]!.GetValue<string>()));
+            if (chunk["eof"]!.GetValue<bool>())
+            {
+                return System.Text.Encoding.UTF8.GetString([.. bytes]);
+            }
+        }
     }
 
     // An app as the agent creates one: its manifest, then nothing else.
@@ -464,6 +516,24 @@ public sealed class StandInSpaces
         : Refuses ? throw new HouseholdConfigRefusedException(new HouseholdConfigRefused(HouseholdConfigRefusal.Unproven, "a stand-in refusal"))
         : TimesOut ? throw new TaskCanceledException("the accounts service took too long", new TimeoutException())
         : _saved.GetValueOrDefault(householdId) ?? new SpacesSection();
+}
+
+// Whether every household's apps feature is on; Down, Refuses and TimesOut as StandInSpaces' are.
+public sealed class StandInAppsFeature
+{
+    public volatile bool On = true;
+
+    public volatile bool Down;
+
+    public volatile bool Refuses;
+
+    public volatile bool TimesOut;
+
+    public AppsFeature Read(string householdId) =>
+        Down ? throw new HttpRequestException("the accounts service is down")
+        : Refuses ? throw new HouseholdConfigRefusedException(new HouseholdConfigRefused(HouseholdConfigRefusal.Unproven, "a stand-in refusal"))
+        : TimesOut ? throw new TaskCanceledException("the accounts service took too long", new TimeoutException())
+        : new AppsFeature(On);
 }
 
 // Each household's app asks section, none set until a test sets one; Down makes every read fail as an

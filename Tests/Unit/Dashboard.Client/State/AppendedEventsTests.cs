@@ -1,4 +1,5 @@
 using Dashboard.Client.State;
+using Dashboard.Client.State.Background;
 using Dashboard.Client.State.Errors;
 using Dashboard.Client.State.Latency;
 using Dashboard.Client.State.Memory;
@@ -26,6 +27,7 @@ public sealed class AppendedEventsTests : IDisposable
     private readonly LatencyStore _latency = new();
     private readonly VoiceStore _voice = new();
     private readonly WebStore _web = new();
+    private readonly BackgroundStore _background = new();
 
     public void Dispose()
     {
@@ -37,13 +39,14 @@ public sealed class AppendedEventsTests : IDisposable
         _latency.Dispose();
         _voice.Dispose();
         _web.Dispose();
+        _background.Dispose();
     }
 
     public static TheoryData<string> Lists =>
     [
         "tokens", "tools", "errors", "schedules",
         "memory.recall", "memory.extraction", "memory.dreaming", "memory.judgments",
-        "latency", "voice", "web",
+        "latency", "voice", "web", "background",
     ];
 
     private sealed record EventList(Action<int> Load, Action Append, Func<int> Count);
@@ -94,6 +97,10 @@ public sealed class AppendedEventsTests : IDisposable
             count => _web.SetEvents([.. Enumerable.Range(0, count).Select(_ => Modal())]),
             () => _web.AppendEvent(Modal()),
             () => _web.State.Events.Count),
+        "background" => new EventList(
+            count => _background.SetEvents([.. Enumerable.Range(0, count).Select(_ => Run())]),
+            () => _background.AppendEvent(Run()),
+            () => _background.State.Events.Count),
         _ => throw new ArgumentOutOfRangeException(nameof(name)),
     };
 
@@ -166,6 +173,9 @@ public sealed class AppendedEventsTests : IDisposable
     private static LatencyEvent Latency() => new() { Stage = LatencyStage.LlmTotal, DurationMs = 1 };
 
     private static VoiceEvent Voice() => new() { Metric = VoiceMetric.UtteranceTranscribed };
+
+    private static BackgroundRunEvent Run() =>
+        new() { App = "watch-a1", Outcome = BackgroundRunOutcomes.Done, DurationMs = 1, DelayMs = 1 };
 
     private static ModalDismissalEvent Modal() => new() { Kind = ModalKinds.Cookie, Outcome = ModalDismissalOutcomes.LeftStanding };
 }

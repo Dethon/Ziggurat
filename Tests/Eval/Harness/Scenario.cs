@@ -49,6 +49,10 @@ public sealed record Scenario
     // so asserting the whole recorded sequence would report ordinary concurrency as a failure.
     public IReadOnlyList<OrderingConstraint> Ordering { get; init; } = [];
 
+    // A mount the skill this scenario requires is loaded before any call touches, by its path or in a command.
+    // An ordering is met by the earliest of one against the latest of the other, so it cannot say this.
+    public string? LoadsBeforeTouching { get; init; }
+
     // A model that flails through most of the allowed iterations and then answers correctly is not
     // passing, so the ceiling is part of the contract rather than a safety net.
     public required int CallCeiling { get; init; }
@@ -100,6 +104,11 @@ public sealed record Scenario
     // the run's person reads only their own: what /sugary/people and a watch on another person's
     // glucose depend on, and what a scenario about somebody else's log must not get by default.
     public IReadOnlyList<SugaryPerson> SugaryPeople { get; init; } = [];
+
+    // The household has built apps on, and its agent the apps server, whose mount and skill the turn then
+    // has: a scenario that builds one. Null, as everywhere else, offers neither, so what every other
+    // scenario measured is what it still measures.
+    public AppWatch? BuildsApp { get; init; }
 
     // The household's satellites, where the stack's two rooms are not the house the scenario is about.
     public IReadOnlyList<SatelliteDescriptor>? Satellites { get; init; }
@@ -317,6 +326,30 @@ public sealed record CallPermission(string Tool, string Path = "*", string Comma
         new(EvalTools.Search, path),
         new(EvalTools.Query, path)
     ];
+}
+
+// What the app a turn built is held to once the turn is over: its own background script is run as the timer
+// runs it, for a person who turned its notifications on, once with the entity at each of these readings in
+// turn, and `BuiltAppState.Told` is how many notifications each of those runs sent (`0,1,0`).
+public sealed record AppWatch(string EntityId, IReadOnlyList<string> Readings)
+{
+    // A script has far longer than ships: for a test of the harness beside the whole suite, whose load is no
+    // script's doing. Never for a model's, whose script the shipped limits are part of.
+    public bool Unhurried { get; init; }
+}
+
+// The keys a built app is found under in the state after the turn.
+public static class BuiltAppState
+{
+    // How many apps are published.
+    public const string Published = "built-apps#published";
+
+    public const string Told = "built-apps#told";
+
+    // Whether the markup and code served to its page name what turns its notifications on, and what leads to
+    // WebChat's where those are off: `yes` or `no`. Named, not pressed: a page may hide the one it needs.
+    public const string TurnsOn = "built-apps#turns-on";
+    public const string LeadsToWebChat = "built-apps#leads-to-webchat";
 }
 
 public sealed record OrderingConstraint(string Before, string After);

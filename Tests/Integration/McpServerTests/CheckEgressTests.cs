@@ -1,8 +1,8 @@
-using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using McpServerApps.Checks;
+using McpServerApps.Egress;
 using McpServerApps.Settings;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
@@ -30,7 +30,7 @@ public sealed class CheckEgressTests : IAsyncLifetime
         {
             var port = TestPort.GetAvailable();
             var settings = new AppsSettings { AppsDomain = "apps.test", Listeners = new AppListeners { Egress = port } };
-            _egress = new CheckEgress(settings, _network, NullLogger<CheckEgress>.Instance);
+            _egress = new CheckEgress(settings, new PublicDialler(_network), NullLogger<CheckEgress>.Instance);
             await _egress.StartAsync(CancellationToken.None);
             try
             {
@@ -61,7 +61,7 @@ public sealed class CheckEgressTests : IAsyncLifetime
         using var holder = new TcpListener(IPAddress.Any, taken);
         holder.Start();
         var settings = new AppsSettings { AppsDomain = "apps.test", Listeners = new AppListeners { Egress = taken } };
-        using var egress = new CheckEgress(settings, _network, NullLogger<CheckEgress>.Instance);
+        using var egress = new CheckEgress(settings, new PublicDialler(_network), NullLogger<CheckEgress>.Instance);
 
         await egress.StartAsync(CancellationToken.None);
 
@@ -165,61 +165,5 @@ public sealed class CheckEgressTests : IAsyncLifetime
         }
 
         return head.ToString();
-    }
-
-    // Names answer what the test says, in order (the last answer repeats); every dial is recorded and reaches
-    // a local echo.
-    private sealed class ArrangedNetwork : IEgressNetwork, IAsyncDisposable
-    {
-        private readonly ConcurrentDictionary<string, ConcurrentQueue<IPAddress[]>> _answers = new();
-        private readonly ConcurrentDictionary<string, int> _asked = new();
-        private readonly ConcurrentQueue<IPEndPoint> _dialled = new();
-        private readonly TcpListener _echo = new(IPAddress.Loopback, 0);
-        private readonly CancellationTokenSource _stop = new();
-
-        public ArrangedNetwork()
-        {
-            _echo.Start();
-            _ = Task.Run(async () =>
-            {
-                while (!_stop.IsCancellationRequested)
-                {
-                    var client = await _echo.AcceptTcpClientAsync(_stop.Token);
-                    _ = client.GetStream().CopyToAsync(client.GetStream(), _stop.Token).ContinueWith(_ => client.Dispose(), TaskScheduler.Default);
-                }
-            });
-        }
-
-        public IReadOnlyList<IPEndPoint> Dialled => [.. _dialled];
-
-        public int Asked(string host) => _asked.GetValueOrDefault(host);
-
-        public void Answer(string host, params IPAddress[] addresses) =>
-            _answers.GetOrAdd(host, _ => new ConcurrentQueue<IPAddress[]>()).Enqueue(addresses);
-
-        public Task<IReadOnlyList<IPAddress>> ResolveAsync(string host, CancellationToken ct)
-        {
-            _asked.AddOrUpdate(host, 1, (_, n) => n + 1);
-            var queue = _answers.GetValueOrDefault(host);
-            IReadOnlyList<IPAddress> answer = queue is null ? []
-                : queue.Count > 1 && queue.TryDequeue(out var next) ? next
-                : queue.TryPeek(out var last) ? last : [];
-            return Task.FromResult(answer);
-        }
-
-        public async Task<Stream> DialAsync(IPEndPoint endpoint, CancellationToken ct)
-        {
-            _dialled.Enqueue(endpoint);
-            var client = new TcpClient();
-            await client.ConnectAsync((IPEndPoint)_echo.LocalEndpoint, ct);
-            return client.GetStream();
-        }
-
-        public async ValueTask DisposeAsync()
-        {
-            await _stop.CancelAsync();
-            _echo.Stop();
-            _stop.Dispose();
-        }
     }
 }

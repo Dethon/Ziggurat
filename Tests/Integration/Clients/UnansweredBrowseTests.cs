@@ -1,0 +1,42 @@
+using Domain.Contracts;
+using Domain.Judgments;
+using Shouldly;
+using Tests.Integration.Fixtures;
+
+namespace Tests.Integration.Clients;
+
+// A site that never answers leaves its tab at about:blank too, and that tab is alive: the browse timed out,
+// and no page stopped responding (HungBeforeCommitBrowseTests).
+[Collection(PlaywrightCollections.IsolatedSessionsB)]
+public class UnansweredBrowseTests(IsolatedSessionBrowserFixture fixture)
+{
+    [SkippableFact]
+    public async Task ASiteThatNeverAnswers_TimesOut_AndIsNotCalledUnresponsive()
+    {
+        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
+
+        var silent = $"https://silent-{Guid.NewGuid():N}.test";
+        var over = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await fixture.Browser.RouteOnContextAsync($"{silent}/**", async route =>
+        {
+            await over.Task;
+            await route.AbortAsync();
+        });
+
+        var sessionId = $"test-{Guid.NewGuid():N}";
+        try
+        {
+            var result = await fixture.Browser.NavigateAsync(
+                    new BrowseRequest(sessionId, $"{silent}/search") { Caller = JudgmentCaller.None })
+                .WaitAsync(TimeSpan.FromMinutes(1));
+
+            result.Status.ShouldBe(BrowseStatus.Error, result.ErrorMessage);
+            result.ErrorMessage.ShouldBe("Request timed out");
+        }
+        finally
+        {
+            over.SetResult();
+            await fixture.Browser.CloseSessionAsync(sessionId);
+        }
+    }
+}

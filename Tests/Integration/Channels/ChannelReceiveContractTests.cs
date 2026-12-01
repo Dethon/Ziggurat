@@ -125,13 +125,13 @@ public class ChannelReceiveContractTests
 
     [Theory]
     [MemberData(nameof(ServerPolicies))]
-    public void ChannelServerRegistration_DeclaresItsDeliveryPolicy(
+    public async Task ChannelServerRegistration_DeclaresItsDeliveryPolicy(
         string channelId, Action<IServiceCollection> configureChannel, DeliveryPolicy expected)
     {
         var services = new ServiceCollection();
         configureChannel(services);
 
-        using var provider = services.BuildServiceProvider();
+        await using var provider = services.BuildServiceProvider();
 
         provider.GetRequiredService<ChannelNotificationEmitter>().Policy
             .ShouldBe(expected, $"{channelId} must register with the {expected} delivery policy");

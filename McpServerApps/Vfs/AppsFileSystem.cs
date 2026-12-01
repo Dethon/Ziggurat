@@ -20,7 +20,8 @@ namespace McpServerApps.Vfs;
 // removing the directory deletes it. Each call acts for the person its verified token names, in that
 // person's household: another member's apps are neither listed nor reachable, and a call naming
 // nobody is refused rather than shown an empty list.
-public sealed class AppsFileSystem(BuiltAppStore store, AppChecks checks, string appsDomain) : FileSystemBackendBase
+public sealed class AppsFileSystem(BuiltAppStore store, AppChecks checks, string appsDomain, int maxScriptBytes)
+    : FileSystemBackendBase
 {
     public const string Name = "apps";
 
@@ -46,7 +47,7 @@ public sealed class AppsFileSystem(BuiltAppStore store, AppChecks checks, string
     private ICallHousehold? _household;
     private string? _callToken;
 
-    private readonly AppActions _actions = new(store, checks, appsDomain);
+    private readonly AppActions _actions = new(store, checks, appsDomain, maxScriptBytes);
 
     public override FileSystemBackendBase For(FileSystemCaller caller)
     {

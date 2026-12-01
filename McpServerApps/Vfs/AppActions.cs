@@ -3,6 +3,7 @@ using Domain.Contracts;
 using Domain.DTOs.FileSystem;
 using Domain.Tools;
 using Domain.Tools.FileSystem;
+using McpServerApps.Background;
 using McpServerApps.Checks;
 using McpServerApps.Publishing;
 using McpServerApps.Store;
@@ -12,7 +13,7 @@ namespace McpServerApps.Vfs;
 // An app's action files, the closed catalog the apps mount runs in an app's directory (as /timers' and
 // /schedules' are): ./publish, ./history, ./rollback and ./check, each answered as a command's exit and
 // output, never a shell. The mount resolves the app and the action; what each does is here.
-public sealed class AppActions(BuiltAppStore store, AppChecks checks, string appsDomain)
+public sealed class AppActions(BuiltAppStore store, AppChecks checks, string appsDomain, int maxScriptBytes)
 {
     public const string Publish = "publish";
     public const string History = "history";
@@ -23,6 +24,9 @@ public sealed class AppActions(BuiltAppStore store, AppChecks checks, string app
 
     // The app's own assertions (`checks/*.js` in its working tree), each run inside the page.
     public const string AssertionsDirectory = "checks";
+
+    // What a check's page and script start with of a viewer's settings, where the app says.
+    public const string SettingsFile = AssertionsDirectory + "/settings.json";
 
     // Viewports a check may ask for, and how large: a screenshot is one image the model is shown.
     private const int MaxViewports = 4;
@@ -90,6 +94,11 @@ public sealed class AppActions(BuiltAppStore store, AppChecks checks, string app
                 return (Exec(cwd, "", $"nothing published: {icon}", 1), null);
             }
 
+            if (await BackgroundProblemAsync(repository, manifest, ct) is { } background)
+            {
+                return (Exec(cwd, "", $"nothing published: {background}", 1), null);
+            }
+
             if (await InstructionsProblemAsync(repository, manifest, ct) is { } instructions)
             {
                 return (Exec(cwd, "", $"nothing published: {instructions}", 1), null);
@@ -141,6 +150,14 @@ public sealed class AppActions(BuiltAppStore store, AppChecks checks, string app
             ? null
             : $"the icon {icon} is not an SVG drawing: a whole <svg> document of the SVG namespace, at most {AppIcon.MaxBytes / 1024} KiB.";
     }
+
+    // The background script the manifest names is read from the commit at each run, as it is here.
+    private async Task<string?> BackgroundProblemAsync(AppRepository repository, AppManifest manifest, CancellationToken ct) =>
+        manifest.Background is { Script: var path }
+        && AppBackground.ReadScript(path, await repository.TreeFileAsync(path, maxScriptBytes + 1, ct), maxScriptBytes)
+            is AppScriptRead.Refused { Problem: var problem }
+            ? problem
+            : null;
 
     // The instructions the manifest names are what its asks are answered with: a file the commit will hold
     // (never a link, which commits as one and reads as its target's name), read as an ask would read it.
@@ -224,13 +241,24 @@ public sealed class AppActions(BuiltAppStore store, AppChecks checks, string app
 
             assertions = [.. assertions.Where(a => only.Contains(a.File[(AssertionsDirectory.Length + 1)..]))];
         }
-        var outcome = await checks.RunAsync(app, new CheckRequest(viewports, route, manifest, assertions, callToken, household), ct);
+
+        var (settings, problem) = await checks.SettingsAsync(app, SettingsFile, ct);
+        if (problem is not null)
+        {
+            return Exec(cwd, "", $"nothing checked: {SettingsFile} is nothing a page could have saved. {problem.Message}", 1);
+        }
+
+        var outcome = await checks.RunAsync(
+            app, new CheckRequest(viewports, route, manifest, assertions, callToken, household, settings), ct);
         return outcome switch
         {
             CheckOutcome.Refused { Limit: var limit, Value: var value } => AppsFileSystem.Quota<FsExecResult>(limit, value,
                 "Other checks ran for the whole of this one's deadline, waiting for a slot; check again once they have finished."),
             CheckOutcome.Ran { Report: var report } => Exec(cwd, CheckSummary(app, report, assertions.Length),
-                report.Error ?? "", report.DeadlineHit || report.Error is not null || report.Viewports.Any(v => v.Assertions.Any(a => !a.Passed)) ? 1 : 0),
+                report.Error ?? "", report.DeadlineHit || report.Error is not null || report.Viewports.Any(v => v.Assertions.Any(a => !a.Passed))
+                || report.Background is { Passed: false }
+                    ? 1
+                    : 0),
             _ => throw new InvalidOperationException("A check runs or is refused.")
         };
     }
@@ -294,7 +322,9 @@ public sealed class AppActions(BuiltAppStore store, AppChecks checks, string app
                          + $"{v.PolicyViolations.Count} policy violations, {v.RefusedReads.Count} refused reads, "
                          + $"{v.FailedAsks.Count} failed asks, {v.Writes.Count(w => w.ErrorCode is null)} mocked and "
                          + $"{v.Writes.Count(w => w.ErrorCode is not null)} refused writes, "
-                         + $"{v.AskWrites.Sum(a => a.Writes.Count)} mocked by asks, assertions "
+                         + $"{v.AskWrites.Sum(a => a.Writes.Count)} mocked by asks, "
+                         + $"{v.Notifications.Count(n => n.ErrorCode is null)} mocked and "
+                         + $"{v.Notifications.Count(n => n.ErrorCode is not null)} refused notifications, assertions "
                          + $"{v.Assertions.Count(a => a.Passed)} passed and {v.Assertions.Count(a => !a.Passed)} failed"
                          + (v.Settled ? "" : " (the page never went quiet)")
                          + (v.Finished || !report.DeadlineHit ? "" : $" (cut short at the deadline: {Unrun(v, assertions)})");
@@ -306,11 +336,56 @@ public sealed class AppActions(BuiltAppStore store, AppChecks checks, string app
         var waited = report.StartedAt - report.AskedAt;
         var waitedFor = waited >= TimeSpan.FromSeconds(1) ? $"waited {waited.TotalSeconds:0} s for another check to finish; " : "";
         var stopped = report.DeadlineHit ? $"stopped at its deadline of {Spoken(report.Deadline)}; " : "";
+        lines.AddRange(report.Background is { } script ? ScriptSummary(script) : []);
         var cut = report.DeadlineHit ? lines.Concat(Cut(report)).ToList() : lines;
         return $"checked the preview of {app.Slug} at {report.Path}: {waitedFor}{stopped}\n{string.Join("\n", cut)}\n"
                + $"screenshots (each viewport's -after.png once its assertions ran), the home-screen icon as it installs ({string.Join(", ", AppChecks.IconSizes.Select(AppChecks.IconFile))}) and "
                + $"{AppChecks.ReportFile} are in /{app.Slug}/{AppsFileSystem.ChecksOutput}/{AppChecks.LatestDirectory}/ (file_read shows a picture)\n";
     }
+
+    // Each of the background script's runs as a viewport is: how it went, then what went wrong.
+    private static IEnumerable<string> ScriptSummary(CheckScript script)
+    {
+        if (script.Error is { } why)
+        {
+            yield return $"- {script.Script} was not run: {why}";
+        }
+
+        if (script.Waited is { } waited && waited >= TimeSpan.FromSeconds(1))
+        {
+            yield return $"- {script.Script} waited {waited.TotalSeconds:0} s for the apps runner, which runs one script at a time";
+        }
+
+        foreach (var line in script.Runs.SelectMany((run, i) => Summarised(script, run, i + 1)))
+        {
+            yield return line;
+        }
+    }
+
+    private static IEnumerable<string> Summarised(CheckScript script, CheckScriptRun run, int number)
+    {
+        var afresh = number > 1 && run.From == CheckScriptRun.Empty ? ", since run 1 did not end as it should" : "";
+        IEnumerable<string> threw = run.Error is { } error
+            ? [$"threw: {error.Name}: {error.Message.Split('\n')[0]}{(error.At is { } at ? $" ({at})" : "")}"]
+            : [];
+        IEnumerable<string> outOfTime = run.WaitingOn is { } waitingOn
+            ? [$"failed: it ran out of the {CheckScriptRun.Seconds(script.Limit!.Value)} a run has, waiting on {(waitingOn.Count == 0 ? "no call" : string.Join(", ", waitingOn))}"]
+            : [];
+        IEnumerable<string> close = run.Warning is { } warning ? [$"warning: {warning}"] : [];
+        var took = run.Took is { } time ? $" in {CheckScriptRun.Seconds(time)} of its {CheckScriptRun.Seconds(script.Limit!.Value)}" : "";
+        return Detailed(outOfTime.Concat(close).Concat(threw)
+                .Concat(run.RefusedCalls.Select(call => $"refused call: {call.Call}: {call.ErrorCode}: {call.Message}"))
+                .Concat(run.Notifications.Select(Told)))
+            .Prepend($"- {script.Script}, run {number} (from {run.From}{afresh}): {run.Ended}{took}, {Count(run.Console.Count, "console line")}, "
+                     + $"{Count(run.RefusedCalls.Count, "refused call")}, {Count(run.Notifications.Count, "mocked notification")}");
+    }
+
+    private static string Count(int count, string what) => $"{count} {what}{(count == 1 ? "" : "s")}";
+
+    private static string Told(AppNotificationEntry notification) => "mocked notification: "
+        + (notification.Title is not { } title ? notification.Operation
+            : notification.Body is { Length: > 0 } body ? $"{title}: {body}"
+            : title);
 
     // What the deadline left undone, and how to fit a check inside it.
     private static IEnumerable<string> Cut(CheckReport report)
@@ -350,14 +425,20 @@ public sealed class AppActions(BuiltAppStore store, AppChecks checks, string app
                                              + (a.Failure is { } said ? $" (the agent said: {said})" : "")
                                              + (a.Reply is { } reply ? $" (its reply: {reply})" : "")))
             .Concat(v.Writes.Where(w => w.ErrorCode is not null).Select(w => $"refused write: {w.ErrorCode}: {w.Message}"))
+            .Concat(v.Notifications.Where(n => n.ErrorCode is not null).Select(n => $"refused notification: {n.ErrorCode}: {n.Message}"))
             // Last, so the cap cuts what a press would have written before anything that went wrong.
             .Concat(v.Writes.Where(w => w.ErrorCode is null).Select(w => $"{(w.Mocked == true ? "mocked write" : "write")}: "
                                                                           + string.Join(' ', Written(w))))
             // An ask's in the same shape, saying which ask made it.
             .Concat(v.AskWrites.SelectMany(a => a.Writes.Select(w => $"mocked write: {string.Join(' ', Written(w))}"
                                                                       + (a.Text is { } asked ? $" (by the ask: {asked})" : " (by an ask)"))))
-            .Select(line => $"  {Clip(line)}")
-            .ToList();
+            .Concat(v.Notifications.Where(n => n.ErrorCode is null).Select(Told));
+        return Detailed(all);
+    }
+
+    private static IReadOnlyList<string> Detailed(IEnumerable<string> details)
+    {
+        var all = details.Select(line => $"  {Clip(line)}").ToList();
         return all.Count <= MaxDetailLines
             ? all
             : [.. all.Take(MaxDetailLines), $"  and {all.Count - MaxDetailLines} more in {AppChecks.ReportFile}"];

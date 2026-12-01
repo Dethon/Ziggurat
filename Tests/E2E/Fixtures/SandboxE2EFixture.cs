@@ -61,9 +61,7 @@ public sealed class SandboxE2EFixture : IAsyncLifetime
         var solutionRoot = TestHelpers.FindSolutionRoot();
         await E2EPhase.RunAsync(name, "image build", _imageBuildTimeout, async ct =>
         {
-            // The leaf image is FROM base-sdk:latest, so this must complete first.
-            await TestHelpers.EnsureBaseSdkImageAsync(solutionRoot, ct);
-            await TestHelpers.EnsureImageAsync(solutionRoot, E2EImages.McpSandbox, ct);
+            await CheckoutImages.EnsureAsync(solutionRoot, E2EImages.McpSandbox, ct);
         });
 
         _mount = HostMountDirectory.Claim("mcp-sandbox-home");

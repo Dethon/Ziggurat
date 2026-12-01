@@ -2,6 +2,7 @@ using System.Reactive.Linq;
 using Dashboard.Client.Effects;
 using Dashboard.Client.Metrics;
 using Dashboard.Client.Services;
+using Dashboard.Client.State.Background;
 using Dashboard.Client.State.Errors;
 using Dashboard.Client.State.Health;
 using Dashboard.Client.State.Latency;
@@ -44,7 +45,7 @@ public class MetricsHubBinderTests : IAsyncDisposable
         _api = new MetricsApiService(http);
         _families = new MetricFamilyTable(
             _api, _tokensStore, _toolsStore, _errorsStore, _schedulesStore,
-            _memoryStore, _latencyStore, _voiceStore, new SkillsStore(), new WebStore());
+            _memoryStore, _latencyStore, _voiceStore, new SkillsStore(), new WebStore(), new BackgroundStore());
         _binder = new MetricsHubBinder(_families, _metricsStore, _healthStore, NullLogger<MetricsHubBinder>.Instance);
     }
 
@@ -458,6 +459,44 @@ public class MetricsHubBinderTests : IAsyncDisposable
         await _hub.RaiseAsync("OnLatency", new LatencyEvent { Stage = LatencyStage.LlmTotal, DurationMs = 5 });
 
         _latencyStore.State.Events.ShouldContain(e => e.Stage == LatencyStage.LlmTotal);
+    }
+
+    // What was read for one choice is shown as that choice's until the next has been: dividing a day's time by
+    // another window, or naming apps as households, would say what nobody measured.
+    [Fact]
+    public async Task Background_KeepsWhatEachFigureWasReadBy_AsAnotherIsPicked()
+    {
+        _handler.AnswerFor("background/by/", new Dictionary<string, decimal> { ["watch-a1"] = 120 });
+        _handler.AnswerFor("background/trend", new List<LatencyTrendSeries>());
+        _handler.AnswerFor("background/summary", new BackgroundRunsSummary(1, 0, 120, 0));
+        var background = _families.Background.Store;
+        background.SetDays(7);
+        background.SetGroupBy(BackgroundRunDimension.Outcome);
+        await _families.Background.RefreshAsync();
+
+        background.SetDays(30);
+        background.SetGroupBy(BackgroundRunDimension.Household);
+
+        (background.State.SummaryDays, background.State.BreakdownBy).ShouldBe((7, BackgroundRunDimension.Outcome));
+    }
+
+    // The page's charts move as its rows do.
+    [Fact]
+    public async Task OnBackgroundRun_AppendsTheRun_AndReadsTheChartsAgain()
+    {
+        _handler.AnswerFor("background/by/", new Dictionary<string, decimal> { ["watch-a1"] = 120 });
+        _handler.AnswerFor("background/trend", new List<LatencyTrendSeries> { new("Delay", []) });
+        _handler.AnswerFor("background/summary", new BackgroundRunsSummary(1, 0, 120, 0));
+        _binder.Bind(_hub);
+
+        await _hub.RaiseAsync("OnBackgroundRun",
+            new BackgroundRunEvent { App = "watch-a1", Outcome = BackgroundRunOutcomes.Done, DurationMs = 120, DelayMs = 0 });
+
+        var state = _families.Background.Store.State;
+        state.Events.ShouldHaveSingleItem().App.ShouldBe("watch-a1");
+        state.Breakdown.ShouldContainKey("watch-a1");
+        state.Trend.ShouldHaveSingleItem().Stage.ShouldBe("Delay");
+        state.Summary.ShouldBe(new BackgroundRunsSummary(1, 0, 120, 0));
     }
 
     [Fact]

@@ -7,32 +7,53 @@ using Domain.Tools.FileSystem;
 
 namespace McpServerApps.Checks;
 
+// What a check's page did that outlasts it: what it did about notifications, as this server mocked or refused it
+// (NotificationRequests), in the same record on the same terms as what it wrote.
+//
 // What a check's page wrote, as this server forwarded it and answered it (AppPages.CallAsync), and what each of its
 // asks' turns wrote nowhere (AgentAsks) — never what the page was answered or says it holds: a write made around the
 // library, or by a worker no page event sees, is here; one an app's own service worker made up, never forwarded, is
 // not. Kept per viewport (Begin), each under the viewport it arrived in, in the order answered, and before it is
 // answered, so a write the page has its answer to is here; held by the check's app session alone, which no page can
 // open or name. It is the one record: the report and an assertion's `apps.writes()` both read Listed.
-public sealed class CheckWrites
+//
+// The settings its page reads and saves are each viewport's own too, from what the app says a check starts with
+// (AppActions.SettingsFile), and are listed nowhere: what a page saved, it reads back.
+public sealed class CheckWrites(string? settings = null)
 {
     private readonly Lock _gate = new();
-    private ViewportWrites _current = new(0);
+    private ViewportWrites _current = new(0, settings);
     private int _viewports;
     private int _arriving;
     private TaskCompletionSource? _settled;
 
     // The writes of one viewport, and the writes still being answered there.
-    public sealed class ViewportWrites(int ordinal)
+    public sealed class ViewportWrites(int ordinal, string? settings)
     {
         // Which of the check's viewports, in the order opened: what its writes a minute are counted under.
         public int Ordinal { get; } = ordinal;
 
         private readonly ConcurrentQueue<AppWriteEntry> _writes = new();
         private readonly ConcurrentQueue<CheckAskWrites> _askWrites = new();
+        private readonly ConcurrentQueue<AppNotificationEntry> _notifications = new();
         private readonly ConcurrentDictionary<Arrival, Task> _answering = new();
 
-        // What the viewport wrote so far, as a check lists it: the report's `writes` and `askWrites`.
-        public ListedWrites Listed(int max) => new([.. _writes.Take(max)], [.. _askWrites.Take(max)]);
+        // Whether the page has its mocked notifications on: each viewport starts with them off.
+        public volatile bool NotificationsOn;
+
+        // What its page has of its viewer's settings now, as JSON.
+        private volatile string? _settings = settings;
+
+        public string? Settings
+        {
+            get => _settings;
+            set => _settings = value;
+        }
+
+        // What the viewport wrote so far, as a check lists it: the report's `writes`, `askWrites` and
+        // `notifications`.
+        public ListedWrites Listed(int max) =>
+            new([.. _writes.Take(max)], [.. _askWrites.Take(max)], [.. _notifications.Take(max)]);
 
         // The writes this viewport is answering now (never its asks, which may take a turn's length), once each is kept
         // or given up on; one arriving after it is asked is not waited for.
@@ -41,6 +62,8 @@ public sealed class CheckWrites
         internal void Wrote(AppWriteEntry write) => _writes.Enqueue(write);
 
         internal void AskWrote(CheckAskWrites asked) => _askWrites.Enqueue(asked);
+
+        internal void Notified(AppNotificationEntry notification) => _notifications.Enqueue(notification);
 
         internal void Answering(Arrival write, Task answered) => _answering[write] = answered;
 
@@ -52,13 +75,37 @@ public sealed class CheckWrites
     {
         lock (_gate)
         {
-            return _current = new ViewportWrites(++_viewports);
+            return _current = new ViewportWrites(++_viewports, settings);
         }
     }
 
-    // A write arriving: what it is answered is kept under the viewport it arrived in, and the viewport waits on it
-    // until it is answered.
-    public Arrival ArriveWrite() => Arrive(write: true);
+    // Whether the viewport open now has its mocked notifications on.
+    public bool NotificationsOn
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _current.NotificationsOn;
+            }
+        }
+    }
+
+    // What the viewport open now has of its viewer's settings.
+    public string? Settings
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _current.Settings;
+            }
+        }
+    }
+
+    // A change arriving (a write, a word about notifications, settings saved): what it comes to is kept under the
+    // viewport it arrived in, and the viewport waits on it until it is answered.
+    public Arrival ArriveChange() => Arrive(write: true);
 
     // An ask arriving: what its turn wrote is kept under the viewport it arrived in, once answered.
     public Arrival ArriveAsk() => Arrive(write: false);
@@ -123,6 +170,26 @@ public sealed class CheckWrites
                 _into.Wrote(write);
             }
 
+            Recorded();
+        }
+
+        // Whether the viewport it arrived in has its mocked notifications on.
+        public bool NotificationsOn
+        {
+            get => _into.NotificationsOn;
+            set => _into.NotificationsOn = value;
+        }
+
+        // What the viewport it arrived in has of its viewer's settings.
+        public string? Settings
+        {
+            set => _into.Settings = value;
+        }
+
+        // Kept before the page is answered, as a write is.
+        public void Notified(AppNotificationEntry notification)
+        {
+            _into.Notified(notification);
             Recorded();
         }
 
@@ -210,6 +277,8 @@ public sealed class CheckWrites
     }
 }
 
-// What one viewport wrote, as the report lists it under `writes` and `askWrites` and an assertion's `apps.writes()`
-// answers it.
-public sealed record ListedWrites(IReadOnlyList<AppWriteEntry> Writes, IReadOnlyList<CheckAskWrites> AskWrites);
+// What one viewport wrote and did about notifications, as the report lists it under `writes`, `askWrites` and
+// `notifications` and an assertion's `apps.writes()` answers it.
+public sealed record ListedWrites(
+    IReadOnlyList<AppWriteEntry> Writes, IReadOnlyList<CheckAskWrites> AskWrites,
+    IReadOnlyList<AppNotificationEntry> Notifications);

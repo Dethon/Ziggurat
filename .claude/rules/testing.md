@@ -75,6 +75,11 @@ The suite runs at full width. Wait for the thing, never for a while: `Eventually
 - A container's bind mount comes from `HostMountDirectory.Claim(name)`, never a fresh temp directory.
   A container that writes its mount as root is emptied through the same image once stopped
   (`TryEmptyAsRootAsync`), as the Home Assistant fixtures do
+- An image built from this repository is an `E2EImages` spec, ensured by `CheckoutImages` and started as the
+  spec's `ImageName`, never as `<name>:latest`, which every checkout and the machine's own stacks share
+  (`NoTest_StartsAnImageOfOursByTheNameEveryCheckoutShares`). Each checkout has its own, on its own
+  base, known by a label of what its source says (read before its base is built) and never by file times; one that is
+  gone from this machine loses its images at the next build. `camoufox`, `lemonade` and `tse-extractor` alone reuse compose's image as it is
 - What a test writes outside the repository it removes, or keeps in one fixed place and reuses;
   output that comes out the same every run is made once and named by its recipe (`ClipCache`)
 

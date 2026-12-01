@@ -28,8 +28,6 @@ namespace Tests.Integration.McpServerTests;
 // HTTP answer the page reads.
 public sealed class AppsAsksTests : IAsyncLifetime
 {
-    private static readonly TimeSpan _wait = TimeSpan.FromSeconds(20);
-
     private const string Published = "Answer in one word, as the published app asks.";
     private const string Tree = "Answer in two words, as the app being edited asks.";
 
@@ -284,18 +282,20 @@ public sealed class AppsAsksTests : IAsyncLifetime
         body.ContainsKey("text").ShouldBeFalse();
     }
 
-    // A reply that is no JSON is no answer to a schema. What the model wrote instead reaches the author on
+    // A reply that is no JSON, or none that could be sent on, is no answer to a schema. What the model wrote instead reaches the author on
     // the preview, where nobody else asks; on the published origin it reaches no viewer, the author included.
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task AReplyToASchemaThatIsNoJson_IsAnInvalidReply_ItsWordsOnThePreviewAlone(bool preview)
+    [InlineData(true, "About twelve grams.")]
+    [InlineData(false, "About twelve grams.")]
+    [InlineData(true, """{"grams":"twelve \ud83d"}""")]
+    [InlineData(false, """{"grams":"twelve \ud83d"}""")]
+    public async Task AReplyToASchemaThatCannotBeRead_IsAnInvalidReply_ItsWordsOnThePreviewAlone(bool preview, string reply)
     {
         var host = preview ? _apps.Preview("glucose", _id) : _apps.Published("glucose", _id);
 
         var answer = _apps.AskAsync(host, AskForCarbs,
             _apps.SessionFor(AppsServer.Her, host));
-        await ReplyAsync(await NextTurnAsync(_agent), "About twelve grams.");
+        await ReplyAsync(await NextTurnAsync(_agent), reply);
 
         using var response = await answer;
         response.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
@@ -305,7 +305,7 @@ public sealed class AppsAsksTests : IAsyncLifetime
         envelope["retryable"]!.GetValue<bool>().ShouldBeFalse();
         if (preview)
         {
-            envelope[AppAsks.ReplyField]!.GetValue<string>().ShouldBe("About twelve grams.");
+            envelope[AppAsks.ReplyField]!.GetValue<string>().ShouldBe(reply);
         }
         else
         {
@@ -1033,14 +1033,8 @@ public sealed class AppsAsksTests : IAsyncLifetime
     private Task<byte[]?> FetchAsync(AttachmentReference image, ChannelMessage turn, Account person) =>
         FetchAsync(_agent, image, turn, person);
 
-    // An image fetched as the agent fetches it for a turn of this person's: its context in the call's _meta,
-    // signed by the agent's call tokens for the identity the turn was admitted as.
     private static Task<byte[]?> FetchAsync(McpChannelConnection agent, AttachmentReference image, ChannelMessage turn, Account person) =>
-        agent.FetchAttachmentAsync(image.Id, new ConversationContext(
-            turn.AgentId!, turn.ConversationId, person.UserId, new ReplyTarget(AppChannels.Apps, turn.ConversationId))
-        {
-            Identity = IdentityClaims.Person(person.UserId, person.TenantId, AppChannels.Apps, [])
-        }, CancellationToken.None);
+        AskTurns.FetchAsync(agent, image, turn, person);
 
     // A server whose asks are capped at so many a day, counted on the clock given (the counts' alone: the
     // server's own stays real, so an agent polling in real time never looks gone), over a copy of a volume.
@@ -1180,35 +1174,14 @@ public sealed class AppsAsksTests : IAsyncLifetime
         await Should.ThrowAsync<OperationCanceledException>(async () => await agent.Messages.FirstAsync(settled.Token));
     }
 
-    private static async Task<ChannelMessage> NextTurnAsync(McpChannelConnection agent)
-    {
-        using var cts = new CancellationTokenSource(_wait);
-        return await agent.Messages.FirstAsync(cts.Token);
-    }
+    private static Task<ChannelMessage> NextTurnAsync(McpChannelConnection agent) => AskTurns.NextTurnAsync(agent);
 
     private Task ReplyAsync(ChannelMessage turn, string text) => ReplyAsync(_agent, turn, text);
 
-    private static async Task ReplyAsync(McpChannelConnection agent, ChannelMessage turn, string text)
-    {
-        await SendAsync(agent, turn, ReplyContentType.Text, text);
-        await SendAsync(agent, turn, ReplyContentType.StreamComplete, "", isComplete: true);
-    }
+    private static Task ReplyAsync(McpChannelConnection agent, ChannelMessage turn, string text) =>
+        AskTurns.ReplyAsync(agent, turn, text);
 
     private Task SendAsync(
         ChannelMessage turn, ReplyContentType type, string content, string messageId = "resp_2", bool isComplete = false) =>
-        SendAsync(_agent, turn, type, content, messageId, isComplete);
-
-    private static Task SendAsync(
-        McpChannelConnection agent, ChannelMessage turn, ReplyContentType type, string content, string messageId = "resp_2",
-        bool isComplete = false) =>
-        agent.SendReplyAsync(new SendReplyParams
-        {
-            ConversationId = turn.ConversationId,
-            Content = content,
-            ContentType = type,
-            IsComplete = isComplete,
-            MessageId = messageId,
-            TurnKey = turn.TurnKey,
-            AgentInitiated = false
-        }, CancellationToken.None);
+        AskTurns.SendAsync(_agent, turn, type, content, messageId, isComplete);
 }

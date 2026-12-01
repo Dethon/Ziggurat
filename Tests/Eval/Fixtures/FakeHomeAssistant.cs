@@ -90,6 +90,7 @@ public sealed class FakeHomeAssistant : HttpMessageHandler
     public static readonly string KitchenSpeakerDirectory = Directory(KitchenSpeakerEntityId, "Altavoz Cocina");
     public static readonly string VacuumDirectory = Directory(VacuumEntityId, "Aspiradora");
     public static readonly string WashingMachineDirectory = Directory(WashingMachineEntityId, "Lavadora");
+    public static readonly string SalonTemperatureDirectory = Directory(SalonTemperatureEntityId, "Temperatura Salón");
     public static readonly string TvRemoteDirectory = Directory(TvRemoteEntityId, "TV Salón");
 
     // The living-room TV's remote, either view.
@@ -224,6 +225,16 @@ public sealed class FakeHomeAssistant : HttpMessageHandler
             {
                 return [.. _calls];
             }
+        }
+    }
+
+    // An entity reads something else, as it does when nobody asked for it: a room that warmed up, at `since`
+    // and the same ever after, so nothing has updated it.
+    public void Read(string entityId, string state, DateTimeOffset since)
+    {
+        lock (_gate)
+        {
+            _entities[entityId] = _entities[entityId] with { State = state, Since = since };
         }
     }
 
@@ -741,6 +752,9 @@ public sealed record FakeAutomation(string Id, JsonObject Config, bool IsOn = tr
 internal sealed record HaEntity(
     string EntityId, string State, string FriendlyName, JsonObject? Attributes = null)
 {
+    // When it last changed, and so when it was last updated: a state reported again as it was updates nothing.
+    public DateTimeOffset Since { get; init; } = new(2026, 8, 17, 18, 0, 0, TimeSpan.Zero);
+
     public HaEntity WithAttribute(string name, JsonNode value)
     {
         var attributes = Attributes?.DeepClone().AsObject() ?? [];
@@ -766,8 +780,8 @@ internal sealed record HaEntity(
             ["entity_id"] = EntityId,
             ["state"] = State,
             ["attributes"] = attributes,
-            ["last_changed"] = "2026-08-17T18:00:00+00:00",
-            ["last_updated"] = "2026-08-17T18:00:00+00:00"
+            ["last_changed"] = Since.ToString("yyyy-MM-ddTHH:mm:sszzz", System.Globalization.CultureInfo.InvariantCulture),
+            ["last_updated"] = Since.ToString("yyyy-MM-ddTHH:mm:sszzz", System.Globalization.CultureInfo.InvariantCulture)
         };
     }
 }

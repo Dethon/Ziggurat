@@ -27,6 +27,7 @@ namespace McpServerApps.Serving;
 //   nothing, since an outage is no revocation.
 public sealed class AppViewers(
     AppSessions sessions,
+    SessionRenewals renewals,
     IAppSignIns accounts,
     AssertionVerifier verifier,
     AppsSettings settings,
@@ -51,41 +52,19 @@ public sealed class AppViewers(
             return new AppViewer.Person(session);
         }
 
-        ResolvedAccount? renewed;
-        try
+        switch (await renewals.RenewAsync(session.Person, sessionId, ct))
         {
-            renewed = await accounts.RenewAsync(session.Person.UserId, sessionId, ct);
+            case SessionRenewal.Live { Assertion: var assertion }:
+                sessions.Renewed(token, assertion);
+                return new AppViewer.Person(session with { Proof = new ViewerProof.Assertion(assertion, sessionId) });
+            case SessionRenewal.Unchecked:
+                return AppViewer.Unchecked;
+            default:
+                // Ended, or naming somebody else. A suspended household's person opens nothing either, as the
+                // session check lets them in nowhere.
+                sessions.End(token);
+                return AppViewer.Nobody;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
-        {
-            logger.LogWarning(ex, "Could not renew an app session of account {UserId}; nothing is served on it until it can be",
-                session.Person.UserId);
-            return AppViewer.Unchecked;
-        }
-
-        // A suspended household's person opens nothing, as the session check lets them in nowhere.
-        if (renewed is null || renewed.HouseholdSuspended)
-        {
-            sessions.End(token);
-            return AppViewer.Nobody;
-        }
-
-        // Refused here is a forgery, a clock or keys that cannot be fetched: nothing to end the session over.
-        if (await verifier.VerifyAsync(renewed.Assertion, AppChannels.Apps, ct) is not { } person)
-        {
-            return AppViewer.Unchecked;
-        }
-
-        if (new Account(person.TenantId, person.UserId) != session.Person || person.SessionId != sessionId)
-        {
-            logger.LogWarning("A renewal of an app session of account {UserId} named somebody else; the session is ended",
-                session.Person.UserId);
-            sessions.End(token);
-            return AppViewer.Nobody;
-        }
-
-        sessions.Renewed(token, renewed.Assertion);
-        return new AppViewer.Person(session with { Proof = new ViewerProof.Assertion(renewed.Assertion, sessionId) });
     }
 
     // A page opened with no app session, sent to sign in: only with a main host to send it to and only

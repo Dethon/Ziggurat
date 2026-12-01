@@ -383,6 +383,30 @@ public class HouseholdConfigurationTests(RedisFixture redis) : IClassFixture<Red
         theHubs.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
     }
 
+    // A built app notifies nobody while its household's apps feature is off, with no agent asked: the apps
+    // server reads that one switch on the `apps` assertion of the person it is about to tell, and nothing
+    // else of the features; off for a household that saved none. No other server reads it.
+    [Fact]
+    public async Task TheAppsServer_ReadsWhetherTheAppsFeatureIsOn_AndNothingElseOfTheFeatures()
+    {
+        await using var server = await StartAsync();
+        var household = await server.SeedHouseholdAsync("Casa");
+        var assertions = server.Service<Assertions>();
+        var onTheApp = new HouseholdConfigQuery(Assertion: assertions.OfGuest(household, AppChannels.Apps));
+
+        var before = await AskAsync<HouseholdConfigAnswer<AppsFeature>>(server, Apps, HouseholdConfigProtocol.AppsFeatureView, onTheApp);
+        await SetAsync(server, household, HouseholdSections.Features, """{ "apps": true, "sugary": false }""");
+        var after = await RawAsync(server, Apps, HouseholdConfigProtocol.AppsFeatureView, onTheApp);
+        var onTheHub = await PostAsync(server, Apps, HouseholdConfigProtocol.AppsFeatureView,
+            new HouseholdConfigQuery(Assertion: assertions.OfGuest(household, "signalr")));
+
+        before.Section.On.ShouldBeFalse();
+        var section = JsonNode.Parse(after)!["section"]!.AsObject();
+        section.Select(field => field.Key).ShouldBe(["on"]);
+        section["on"]!.GetValue<bool>().ShouldBeTrue();
+        (await RefusalAsync(onTheHub, HttpStatusCode.NotFound)).Reason.ShouldBe(HouseholdConfigRefusal.Unproven);
+    }
+
     // Sugary opens another person's log to a reader an owner granted it, so on the agent's call token it
     // reads the household's people — each one's id, name, whether they read everyone's log and whether
     // Sugary is on for them, nobody disabled — and decides itself. The same for everybody in the household, since the reader keeps it
@@ -584,6 +608,10 @@ public class HouseholdConfigurationTests(RedisFixture redis) : IClassFixture<Red
         { Scheduling, HouseholdConfigProtocol.SugaryOffView },
         { Telegram, HouseholdConfigProtocol.SugaryOffView },
         { Agent, HouseholdConfigProtocol.SugaryOffView },
+        { SignalR, HouseholdConfigProtocol.AppsFeatureView },
+        { Agent, HouseholdConfigProtocol.AppsFeatureView },
+        { Sugary, HouseholdConfigProtocol.AppsFeatureView },
+        { Scheduling, HouseholdConfigProtocol.AppsFeatureView },
         { Apps, HouseholdConfigProtocol.SettingsView },
         { Apps, HouseholdConfigProtocol.IdealistaView }
     };

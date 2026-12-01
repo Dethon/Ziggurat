@@ -263,6 +263,14 @@ public sealed class MetricsHubBinder(
                 await RefreshAsync(families.Web);
             })));
 
+        _subscriptions.Add(hub.On("OnBackgroundRun", OnPush<BackgroundRunEvent>(
+            evt => Holds(families.Background.Store.State.Events, evt),
+            async evt =>
+            {
+                families.Background.Store.AppendEvent(evt);
+                await RefreshAsync(families.Background);
+            })));
+
         // Health is an upsert, so there is no copy of it in the roster catch-up reloads to
         // reconcile against: nothing is ever skipped, and holding is what puts the push after the
         // roster rather than under it. A service that came back while the roster was being read

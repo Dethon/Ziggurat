@@ -18,6 +18,9 @@ public sealed class HouseholdConfigFromAccounts(HouseholdConfigurationClient acc
     public Task<AppAsksSection> AppAsksAsync(string householdId, HouseholdProof proof, CancellationToken ct) =>
         accounts.AppAsksAsync(householdId, proof, ct);
 
+    public Task<AppsFeature> AppsFeatureAsync(string householdId, HouseholdProof proof, CancellationToken ct) =>
+        accounts.AppsFeatureAsync(householdId, proof, ct);
+
     public Task<AgentHouseholdConfig> ForAgentAsync(string householdId, CancellationToken ct) => _standIn.ForAgentAsync(householdId, ct);
 
     public Task<HouseholdSettings> SettingsAsync(string householdId, HouseholdProof proof, CancellationToken ct) =>

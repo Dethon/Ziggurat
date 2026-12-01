@@ -30,17 +30,17 @@ public class CallToolErrorFilterTests
     private const string Household = "a11ce0000000000000000000000000a1";
 
     [Fact]
-    public void AskingForTheFilterTwice_InstallsItOnce() =>
-        CallToolFilterCount(builder => builder
+    public async Task AskingForTheFilterTwice_InstallsItOnce() =>
+        (await CallToolFilterCountAsync(builder => builder
             .AddCallToolErrorFilter(null)
-            .AddCallToolErrorFilter(null))
+            .AddCallToolErrorFilter(null)))
             .ShouldBe(1);
 
     [Fact]
-    public void AChannelServerThatAlsoAsksForTheFilter_GetsOne() =>
-        CallToolFilterCount(builder => builder
+    public async Task AChannelServerThatAlsoAsksForTheFilter_GetsOne() =>
+        (await CallToolFilterCountAsync(builder => builder
             .AddCallToolErrorFilter(Marked)
-            .AddChannelServer(DeliveryPolicy.Broadcast))
+            .AddChannelServer(DeliveryPolicy.Broadcast)))
             .ShouldBe(1);
 
     [Fact]
@@ -105,8 +105,8 @@ public class CallToolErrorFilterTests
         Content = [new TextContentBlock { Text = ex.Message }]
     };
 
-    private static int CallToolFilterCount(Action<IMcpServerBuilder> configure) =>
-        McpServerProbe.CallToolFilterCount(services => configure(services.AddMcpServer()));
+    private static Task<int> CallToolFilterCountAsync(Action<IMcpServerBuilder> configure) =>
+        McpServerProbe.CallToolFilterCountAsync(services => configure(services.AddMcpServer()));
 
     [McpServerToolType]
     public sealed class FailingTools

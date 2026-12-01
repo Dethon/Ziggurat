@@ -92,6 +92,7 @@ to its callers (`InternalCallers`' view table); anyone else is 403 before a row 
 | `agent-names` (`HouseholdAgents.Names`, never custom instructions) | `mcp-scheduling`, `mcp-apps` | call token | none |
 | `spaces` (which apps are app spaces, `.claude/rules/apps.md`) | `mcp-apps` | call token (a delete) / the viewer's `apps` assertion (an app origin) | none |
 | `app-asks` (the daily caps an app's asks meet) | `mcp-apps` | the viewer's `apps` assertion (an ask) / call token (a check's ask) | none |
+| `apps-feature` (`AppsFeature`: whether the `apps` feature is on, nothing else of the section; a built app's notifications ask no agent) | `mcp-apps` | the viewer's `apps` assertion / call token | none |
 | `agent-names` | `mcp-channel-telegram`, `mcp-channel-signalr`, `mcp-sugary` | the person's assertion on the asker's channel | none |
 | `sugary-people` (no disabled member; each one's grant and whether Sugary is on for them; one answer for the whole household: readers keep it per household) | `mcp-sugary` | call token (the mount) / assertion (the app) | none |
 | `telegram-bots` (every household's) | `mcp-channel-telegram` | none (exception 2) | the bots' tokens |

@@ -6,7 +6,8 @@ namespace Domain.Apps;
 
 // A built app's runtime errors, spelled once for the client library that reports them and the apps
 // server that keeps them: an uncaught error, an unhandled rejection, a read the household refused or
-// never answered, a write it refused or never answered, or an ask that failed, POSTed to OriginPath on the app's own origin.
+// never answered, a write it refused or never answered, an ask that failed, a notification it refused or settings it refused, POSTed to OriginPath
+// on the app's own origin.
 public static class AppErrors
 {
     public const string OriginPath = "/_errors";
@@ -29,7 +30,21 @@ public static class AppErrors
         // An ask that failed: it carries the envelope it was answered with, never what it asked or got back.
         public const string Ask = "ask";
 
-        public static readonly IReadOnlyList<string> All = [Error, Rejection, Read, Write, Ask];
+        // A notification, or turning them on or off, that was refused: it carries the envelope, never what
+        // it would have said.
+        public const string Notify = "notify";
+
+        // The viewer's settings, refused as they were read or saved: it carries the envelope, never what
+        // they picked.
+        public const string Settings = "settings";
+
+        // A background script's run that failed: this server's alone to say, so no page may (Reported).
+        public const string Background = "background";
+
+        // What a page may report.
+        public static readonly IReadOnlyList<string> Reported = [Error, Rejection, Read, Write, Ask, Notify, Settings];
+
+        public static readonly IReadOnlyList<string> All = [.. Reported, Background];
     }
 }
 
@@ -49,6 +64,10 @@ public sealed record AppErrorReport
     public AppErrorWrite? Write { get; init; }
 
     public AppErrorAsk? Ask { get; init; }
+
+    public AppErrorNotify? Notify { get; init; }
+
+    public AppErrorPicked? Settings { get; init; }
 
     public const int MaxMessage = 1000;
     public const int MaxStack = 8000;
@@ -83,6 +102,8 @@ public sealed record AppErrorReport
             .Concat(report.Read?.Problems() ?? [])
             .Concat(report.Write?.Problems() ?? [])
             .Concat(report.Ask?.Envelope.Problems("ask.envelope") ?? [])
+            .Concat(report.Notify?.Envelope.Problems("notify.envelope") ?? [])
+            .Concat(report.Settings?.Envelope.Problems("settings.envelope") ?? [])
             .ToList();
         return problems.Count == 0
             ? new AppErrorReportParse.Valid(report)
@@ -92,9 +113,9 @@ public sealed record AppErrorReport
     // What is wrong with the report itself; a read's or an ask's own are theirs.
     private IEnumerable<string> OwnProblems()
     {
-        if (!AppErrors.Kinds.All.Contains(Kind))
+        if (!AppErrors.Kinds.Reported.Contains(Kind))
         {
-            yield return $"kind is one of {string.Join(", ", AppErrors.Kinds.All)}.";
+            yield return $"kind is one of {string.Join(", ", AppErrors.Kinds.Reported)}.";
         }
 
         if (Message.Length is 0 or > MaxMessage)
@@ -127,6 +148,16 @@ public sealed record AppErrorReport
         {
             yield return "ask is given for an ask's error and for no other.";
         }
+
+        if ((Kind == AppErrors.Kinds.Notify) != (Notify is not null))
+        {
+            yield return "notify is given for a notification's error and for no other.";
+        }
+
+        if ((Kind == AppErrors.Kinds.Settings) != (Settings is not null))
+        {
+            yield return "settings is given for the settings' error and for no other.";
+        }
     }
 }
 
@@ -135,6 +166,30 @@ public sealed record AppErrorReport
 public sealed record AppErrorAsk
 {
     public required AppErrorEnvelope Envelope { get; init; }
+}
+
+// A refused notification: the tools' envelope it was answered with, and nothing else of it. Its words are
+// what the app would have told one person, and stay in the page.
+public sealed record AppErrorNotify
+{
+    public required AppErrorEnvelope Envelope { get; init; }
+}
+
+// Settings refused as they were read or saved: the tools' envelope, and nothing of what the viewer picked,
+// which stays in the page.
+public sealed record AppErrorPicked
+{
+    public required AppErrorEnvelope Envelope { get; init; }
+}
+
+// A failed run of the app's background script: how it ended (a script that threw, or what stopped it), and
+// the published commit it was of.
+public sealed record AppErrorBackground
+{
+    public required string Ended { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Commit { get; init; }
 }
 
 // A failed or refused read: which operation, on what virtual path, and the tools' envelope it was
@@ -259,7 +314,8 @@ public sealed record AppErrorEntry
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Stack { get; init; }
 
-    // A reduced report's stack: each place in the app's own files, `/path:line:column`, innermost first.
+    // A reduced report's stack: each place in the app's own files, `/path:line:column` as its origin serves
+    // it (a background script's by its path in the repository), innermost first.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<string>? Frames { get; init; }
 
@@ -286,6 +342,16 @@ public sealed record AppErrorEntry
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public AppErrorAsk? Ask { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public AppErrorNotify? Notify { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public AppErrorPicked? Settings { get; init; }
+
+    // A background script's run, which has no route nor user agent.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public AppErrorBackground? Background { get; init; }
 
     // Set on another member's report, saying what of it was kept and what to do instead.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

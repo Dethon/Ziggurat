@@ -111,16 +111,16 @@ public sealed class FailingTools
 // hosting calls and every real server are asked, so it is written once.
 public static class McpServerProbe
 {
-    public static int CallToolFilterCount(Action<IServiceCollection> configure)
+    public static Task<int> CallToolFilterCountAsync(Action<IServiceCollection> configure)
     {
         var services = new ServiceCollection();
         configure(services);
-        return CallToolFilterCount(services);
+        return CallToolFilterCountAsync(services);
     }
 
-    public static int CallToolFilterCount(IServiceCollection services)
+    public static async Task<int> CallToolFilterCountAsync(IServiceCollection services)
     {
-        using var provider = services.BuildServiceProvider();
+        await using var provider = services.BuildServiceProvider();
         return provider.GetRequiredService<IOptions<McpServerOptions>>()
             .Value.Filters.Request.CallToolFilters.Count;
     }

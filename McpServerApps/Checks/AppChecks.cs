@@ -7,6 +7,7 @@ using Domain.Apps;
 using Domain.Contracts;
 using Domain.Tools;
 using Domain.Tools.FileSystem;
+using McpServerApps.Background;
 using McpServerApps.Serving;
 using McpServerApps.Settings;
 using McpServerApps.Store;
@@ -34,9 +35,12 @@ namespace McpServerApps.Checks;
 //   in the page, where the app's own code runs; the page reaches only its origin, the CDNs and its
 //   manifest's `connect` origins — anything else, a navigation onto the deployment's network included, is
 //   aborted and reported.
+// - **Its background script runs twice beside it** (BackgroundChecks), once a check and not once a viewport.
 // - **A check past a limit waits for a slot**, inside its own deadline, which runs from when it was
 //   asked; one past its deadline is stopped and says so.
-public sealed class AppChecks(AppsSettings settings, AppSessions sessions, BuiltAppStore store, TimeProvider clock, ILogger<AppChecks> logger)
+public sealed class AppChecks(
+    AppsSettings settings, AppSessions sessions, BuiltAppStore store, BackgroundChecks background, TimeProvider clock,
+    ILogger<AppChecks> logger)
 {
     public const string LatestDirectory = "latest";
     public const string ReportFile = "report.json";
@@ -88,6 +92,16 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
                 return _waiting.Count;
             }
         }
+    }
+
+    // What the app says a check's page and script start with of a viewer's settings (null where it says nothing),
+    // held to what a real page could have saved.
+    public async Task<(string? Json, ToolErrorResult? Problem)> SettingsAsync(BuiltApp app, string path, CancellationToken ct)
+    {
+        var limit = settings.ViewerSettings.MaxBytes;
+        return await store.Repository(app).TreeFileAsync(path, limit + 1, ct) is not { } file ? (null, null)
+            : KeptJson.Of(file, limit) is { } json ? (json, null)
+            : (null, AppViewerSettings.Takes(limit));
     }
 
     // The deadline runs from the ask, a wait for a slot included: the page reads on the call's token,
@@ -205,12 +219,14 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
         Sweep(checks);
         var run = Path.Combine(checks, $"run-{Guid.NewGuid():N}");
         Directory.CreateDirectory(run);
-        var writes = new CheckWrites();
+        var writes = new CheckWrites(request.Settings);
         var session = sessions.OpenCheck(
             app.Author, new AppOrigin(app.Id, Preview: true), request.CallToken, request.Household, deadlineAt, writes);
         var reachable = new HashSet<string>([address, .. settings.Cdns, .. request.Manifest.Connect], StringComparer.OrdinalIgnoreCase);
         using var deadline = new CancellationTokenSource(Remaining(asked), clock);
         using var stopped = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
+        // Beside the viewports, since each may take most of the check; it ends with the check.
+        var script = background.RunAsync(app, request, stopped.Token);
         var viewports = new List<ViewportRun>();
         var iconShown = false;
         string? failure = null;
@@ -242,6 +258,7 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
         finally
         {
             sessions.End(session);
+            await script;
             if (ct.IsCancellationRequested)
             {
                 Directory.Delete(run, recursive: true);
@@ -271,7 +288,8 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
             Unopened = [.. request.Viewports.Skip(viewports.Count).Select(v => v.Name)],
             IconShown = iconShown,
             Error = failure,
-            Viewports = [.. viewports.Select(v => v.Report())]
+            Viewports = [.. viewports.Select(v => v.Report())],
+            Background = await script
         };
         await File.WriteAllTextAsync(Path.Combine(run, ReportFile), JsonSerializer.Serialize(report, _json), CancellationToken.None);
         Publish(checks, run);
@@ -327,8 +345,7 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
         page.Response += (_, response) =>
         {
             // A POST alone: a navigation there is answered with the app's own index, which is no write.
-            if (response.Request.Method == HttpMethods.Post && IsOn(response.Url, preview, $"{AppCalls.OriginPath}/")
-                && WriteOperation(response.Url) is not null)
+            if (response.Request.Method == HttpMethods.Post && IsRecorded(response.Url, preview))
             {
                 seen.Answers.Enqueue(WrittenAsync(response, seen));
             }
@@ -354,7 +371,7 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
         cdp.Event("Network.requestWillBeSent").OnEvent += (_, sent) =>
         {
             if (sent?.GetProperty("request") is { } request && request.GetProperty("method").GetString() == HttpMethods.Post
-                && request.GetProperty("url").GetString() is { } at && IsOn(at, preview, $"{AppCalls.OriginPath}/") && WriteOperation(at) is not null)
+                && request.GetProperty("url").GetString() is { } at && IsRecorded(at, preview))
             {
                 seen.Sent(sent.Value.GetProperty("requestId").GetString()!);
             }
@@ -499,6 +516,12 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
     private static bool IsOn(string url, string preview, string path) =>
         string.Equals(OriginOf(url), preview, StringComparison.OrdinalIgnoreCase)
         && new Uri(url).AbsolutePath.StartsWith(path, StringComparison.Ordinal);
+
+    // What this server keeps on the check's own record as it answers it (CheckWrites): a write, or a word about
+    // notifications.
+    private static bool IsRecorded(string url, string preview) =>
+        IsOn(url, preview, $"{AppNotifications.OriginPath}/")
+        || (IsOn(url, preview, $"{AppCalls.OriginPath}/") && WriteOperation(url) is not null);
 
     // The write a /_vfs/<operation> on the preview is, or null for a read.
     private static string? WriteOperation(string url) =>
@@ -865,6 +888,7 @@ public sealed class AppChecks(AppsSettings settings, AppSessions sessions, Built
                 ],
                 Writes = listed.Writes,
                 AskWrites = listed.AskWrites,
+                Notifications = listed.Notifications,
                 Accessibility = Accessibility,
                 Assertions = [.. Assertions]
             };
@@ -887,7 +911,7 @@ public sealed record CheckAssertion(string File, string Source);
 // call proved, which its asks' cap is read on.
 public sealed record CheckRequest(
     IReadOnlyList<CheckViewport> Viewports, string Path, AppManifest Manifest, IReadOnlyList<CheckAssertion> Assertions,
-    string CallToken, ICallHousehold Household);
+    string CallToken, ICallHousehold Household, string? Settings = null);
 
 public abstract record CheckOutcome
 {
@@ -918,6 +942,9 @@ public sealed record CheckReport
     public bool IconShown { get; init; }
     public string? Error { get; init; }
     public required IReadOnlyList<ViewportReport> Viewports { get; init; }
+
+    // Its background script's two runs; none where it has no script.
+    public CheckScript? Background { get; init; }
 }
 
 public sealed record ViewportReport
@@ -953,6 +980,10 @@ public sealed record ViewportReport
     // The asks whose turns wrote, each with the writes its turn made nowhere (a check's ask is mocked too), in
     // the order answered; an ask that wrote nothing is not here.
     public required IReadOnlyList<CheckAskWrites> AskWrites { get; init; }
+
+    // What the page did about notifications, in the order answered: turned on or off and sent nowhere, or
+    // refused with the tools' envelope, the page's to handle, so none is a failure.
+    public required IReadOnlyList<AppNotificationEntry> Notifications { get; init; }
     public string? Accessibility { get; init; }
     public required IReadOnlyList<AssertionOutcome> Assertions { get; init; }
 }

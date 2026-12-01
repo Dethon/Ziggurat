@@ -120,7 +120,7 @@ public class MetricDateRangeTests
         var endpoints = ((IEndpointRouteBuilder)app).DataSources
             .SelectMany(source => source.Endpoints)
             .ToList();
-        endpoints.Count.ShouldBe(33);
+        endpoints.Count.ShouldBe(37);
         endpoints.ShouldAllBe(e => e is RouteEndpoint);
     }
 }

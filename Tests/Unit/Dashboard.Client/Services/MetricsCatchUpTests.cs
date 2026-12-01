@@ -1,5 +1,6 @@
 using Dashboard.Client.Metrics;
 using Dashboard.Client.Services;
+using Dashboard.Client.State.Background;
 using Dashboard.Client.State.Errors;
 using Dashboard.Client.State.Health;
 using Dashboard.Client.State.Latency;
@@ -40,7 +41,7 @@ public sealed class MetricsCatchUpTests : IDisposable
         var api = new MetricsApiService(http);
         _families = new MetricFamilyTable(
             api, _tokensStore, _toolsStore, _errorsStore, _schedulesStore,
-            _memoryStore, _latencyStore, _voiceStore, new SkillsStore(), new WebStore());
+            _memoryStore, _latencyStore, _voiceStore, new SkillsStore(), new WebStore(), new BackgroundStore());
         var overview = new OverviewFigures(api, _metricsStore, _healthStore);
         overview.SetDays(Days);
         _catchUp = new MetricsCatchUp(_families, overview);

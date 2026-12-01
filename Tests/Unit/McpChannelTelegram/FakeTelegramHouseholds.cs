@@ -55,6 +55,9 @@ internal sealed class FakeTelegramHouseholds : IHouseholdConfiguration
     public Task<AppAsksSection> AppAsksAsync(string householdId, HouseholdProof proof, CancellationToken ct) =>
         throw new NotSupportedException("the Telegram server reads its bots and agent names alone");
 
+    public Task<AppsFeature> AppsFeatureAsync(string householdId, HouseholdProof proof, CancellationToken ct) =>
+        throw new NotSupportedException("the Telegram server reads its bots and agent names alone");
+
     public Task<IReadOnlyList<HouseholdMembers>> PeopleAsync(CancellationToken ct) =>
         throw new NotSupportedException("the Telegram server reads its bots and agent names alone");
 

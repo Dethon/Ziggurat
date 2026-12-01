@@ -28,6 +28,9 @@ public sealed class HouseholdSpacesAccounts : IHouseholdConfiguration
     public Task<AppAsksSection> AppAsksAsync(string householdId, HouseholdProof proof, CancellationToken ct) =>
         throw new NotSupportedException();
 
+    public Task<AppsFeature> AppsFeatureAsync(string householdId, HouseholdProof proof, CancellationToken ct) =>
+        throw new NotSupportedException();
+
     public async Task<HouseholdAgentNames> AgentNamesAsync(string householdId, HouseholdProof proof, CancellationToken ct)
     {
         await RequireProvenAsync(householdId, proof, ct);
