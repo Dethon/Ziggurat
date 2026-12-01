@@ -56,8 +56,7 @@ public class HouseholdAppsE2ETests(WebChatE2EFixture fixture)
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
 
         var (_, session) = await fixture.PersonElsewhereAsync($"Owner {Guid.NewGuid().ToString("N")[..6]}", "owner");
-        // No service worker: a request it makes for the page is one page.RouteAsync never sees.
-        var page = await fixture.CreatePageSignedInAsync(session, withoutServiceWorker: true);
+        var page = await fixture.CreatePageSignedInAsync(session);
         var loaded = new AppAsksSection { DailyCap = 50, Apps = new Dictionary<string, int> { ["d4e5f6"] = 5, ["g7h8i9"] = 2 } };
         var answer = new AdminAppAsks(loaded,
         [

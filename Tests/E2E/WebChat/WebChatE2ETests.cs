@@ -337,7 +337,7 @@ public class WebChatE2ETests(WebChatE2EFixture fixture)
         const string accentApplied =
             "color => getComputedStyle(document.documentElement).getPropertyValue('--space-accent').trim() === color";
 
-        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
+        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex(), withServiceWorker: true);
         await GotoWebChatAsync(page, fixture.DefaultSpaceUrl + kitchen.Slug);
         await page.WaitForFunctionAsync(accentApplied, kitchen.AccentColor);
 

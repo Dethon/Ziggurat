@@ -36,7 +36,7 @@ public class DashboardKpiE2ETests(DashboardE2EFixture fixture)
     [Fact]
     public async Task EveryFigure_IsShownWholeAtEveryWidth()
     {
-        var page = await fixture.CreatePageAsync(withoutServiceWorker: true);
+        var page = await fixture.CreatePageAsync();
         var tokens = Enumerable.Range(0, 60)
             .Select(_ => new TokenUsageEvent
             {

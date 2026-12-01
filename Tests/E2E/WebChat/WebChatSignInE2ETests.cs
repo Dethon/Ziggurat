@@ -83,7 +83,7 @@ public class WebChatSignInE2ETests(WebChatE2EFixture fixture)
         var (_, minted) = await fixture.AccountsAsync("mint-link", "--user", userId);
         var link = minted.Split('\n').Select(l => l.Trim()).Single(l => l.StartsWith("http", StringComparison.Ordinal));
 
-        var page = await fixture.CreatePageAsync();
+        var page = await fixture.CreatePageAsync(withServiceWorker: true);
         await AddVirtualAuthenticatorAsync(page);
 
         // Enrolling lands the browser on the deployment's front page, signed in.
@@ -116,7 +116,7 @@ public class WebChatSignInE2ETests(WebChatE2EFixture fixture)
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
 
-        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
+        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex(), withServiceWorker: true);
         await GotoWebChatAsync(page, fixture.WebChatUrl);
         var chat = page.Url;
         var avatar = page.Locator("button.signed-in-person");
@@ -143,7 +143,7 @@ public class WebChatSignInE2ETests(WebChatE2EFixture fixture)
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
 
-        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
+        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex(), withServiceWorker: true);
         await GotoWebChatAsync(page, fixture.WebChatUrl);
         await Assertions.Expect(page.Locator("textarea.chat-input"))
             .ToBeEnabledAsync(new LocatorAssertionsToBeEnabledOptions { Timeout = 60_000 });
@@ -180,7 +180,7 @@ public class WebChatSignInE2ETests(WebChatE2EFixture fixture)
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
 
         var tag = Guid.NewGuid().ToString("N")[..4];
-        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
+        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex(), withServiceWorker: true);
         await GotoWebChatAsync(page, fixture.WebChatUrl);
         await SelectAgentAsync(page);
         await page.Locator("textarea.chat-input").FillAsync($"Errand {tag}: answer only OK.");

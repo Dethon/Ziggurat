@@ -22,9 +22,8 @@ public partial class HouseholdUsageE2ETests(WebChatE2EFixture fixture)
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
 
-        // No service worker: a request it makes for the page is one page.RouteAsync never sees.
         var page = await fixture.CreatePageSignedInAsync(
-            await OwnerSessionAsync($"Owner {Guid.NewGuid().ToString("N")[..4]}"), withoutServiceWorker: true);
+            await OwnerSessionAsync($"Owner {Guid.NewGuid().ToString("N")[..4]}"));
         var asked = new List<string?>();
         await page.RouteAsync(url => new Uri(url).AbsolutePath == AdminProtocol.Usage, async route =>
         {

@@ -18,7 +18,7 @@ public partial class SignedOutElsewhereE2ETests(WebChatE2EFixture fixture)
 
         var tag = Guid.NewGuid().ToString("N")[..4];
         var (user, phoneSession) = await fixture.PersonAsync($"Person {tag}", "member");
-        var phone = await fixture.CreatePageSignedInAsync(phoneSession);
+        var phone = await fixture.CreatePageSignedInAsync(phoneSession, withServiceWorker: true);
         // The fixture keeps one page of its own at a time, and this test needs two devices at once:
         // the laptop is a context of the test's own on the same browser.
         await using var laptopContext = await phone.Context.Browser!.NewContextAsync(new BrowserNewContextOptions { IgnoreHTTPSErrors = true });

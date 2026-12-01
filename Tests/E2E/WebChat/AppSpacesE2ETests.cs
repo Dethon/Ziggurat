@@ -55,7 +55,7 @@ public class AppSpacesE2ETests(AppSpacesE2EFixture fixture)
         await PublishedAppAsync(member, $"diary-{tag}", $"Diary {tag}", tag);
         try
         {
-            var page = await fixture.CreatePageSignedInAsync(memberSession);
+            var page = await fixture.CreatePageSignedInAsync(memberSession, withServiceWorker: true);
             await WebChatE2ETests.GotoWebChatAsync(page, fixture.DefaultSpaceUrl);
             await WebChatE2ETests.SelectAgentAsync(page);
 

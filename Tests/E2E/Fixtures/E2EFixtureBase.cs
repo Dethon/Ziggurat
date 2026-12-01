@@ -110,12 +110,15 @@ public abstract class E2EFixtureBase : IAsyncLifetime
     // meta-viewport, and with it the tap heuristics that decide whether a touch becomes a click.
     // A gesture test that only sets hasTouch is still being judged by desktop rules, which is
     // how a tap bug can reproduce on a phone and pass here.
-    // withoutServiceWorker: for a test that answers the page's own requests (page.RouteAsync), which
-    // a service worker would answer first, out of the route's sight.
-    public Task<IPage> CreatePageAsync(bool hasTouch = false, bool isMobile = false, bool withoutServiceWorker = false) =>
-        E2ETrace.TimeAsync("page:create", () => CreatePageCoreAsync(hasTouch, isMobile, withoutServiceWorker));
+    // withServiceWorker: for a test of what an installed app's worker does, or of leaving the app and
+    // coming back, where it answers the navigation. Every page here is a browser's first, and a
+    // published worker's install fetches the whole app again past the cache and checks every file's
+    // hash, a tenth of what the E2E tests cost; it also answers a page's requests out of
+    // page.RouteAsync's sight.
+    public Task<IPage> CreatePageAsync(bool hasTouch = false, bool isMobile = false, bool withServiceWorker = false) =>
+        E2ETrace.TimeAsync("page:create", () => CreatePageCoreAsync(hasTouch, isMobile, withServiceWorker));
 
-    private async Task<IPage> CreatePageCoreAsync(bool hasTouch, bool isMobile, bool withoutServiceWorker)
+    private async Task<IPage> CreatePageCoreAsync(bool hasTouch, bool isMobile, bool withServiceWorker)
     {
         if (_browser is null)
         {
@@ -139,7 +142,7 @@ public abstract class E2EFixtureBase : IAsyncLifetime
             DeviceScaleFactor = isMobile ? 3 : null,
             ViewportSize = isMobile ? new ViewportSize { Width = 390, Height = 844 } : null,
             ExtraHTTPHeaders = PageHeaders,
-            ServiceWorkers = withoutServiceWorker ? ServiceWorkerPolicy.Block : ServiceWorkerPolicy.Allow
+            ServiceWorkers = withServiceWorker ? ServiceWorkerPolicy.Allow : ServiceWorkerPolicy.Block
         });
         _mine.Add(context);
 

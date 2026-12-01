@@ -77,15 +77,16 @@ public class WebChatE2EFixture : E2EFixtureBase
     // Every page of the chat client is behind the session check, so a test's page carries its
     // user's session before it opens anything: the account for that index, made on first asking,
     // signed in by a minted session rather than a passkey ceremony.
-    public async Task<IPage> CreateSignedInPageAsync(int userIndex, bool hasTouch = false, bool isMobile = false) =>
-        await CreatePageSignedInAsync(await Stack.SessionForAsync(userIndex), hasTouch, isMobile);
+    public async Task<IPage> CreateSignedInPageAsync(
+        int userIndex, bool hasTouch = false, bool isMobile = false, bool withServiceWorker = false) =>
+        await CreatePageSignedInAsync(await Stack.SessionForAsync(userIndex), hasTouch, isMobile, withServiceWorker);
 
     // A page signed in by a session the test minted itself, for a person the stack's users are not —
     // an owner, say, since every one of them is a member.
     public async Task<IPage> CreatePageSignedInAsync(
-        string session, bool hasTouch = false, bool isMobile = false, bool withoutServiceWorker = false)
+        string session, bool hasTouch = false, bool isMobile = false, bool withServiceWorker = false)
     {
-        var page = await CreatePageAsync(hasTouch, isMobile, withoutServiceWorker);
+        var page = await CreatePageAsync(hasTouch, isMobile, withServiceWorker);
         await page.Context.AddCookiesAsync(
         [
             new Cookie

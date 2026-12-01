@@ -70,7 +70,7 @@ public partial class HouseholdKeysE2ETests(WebChatE2EFixture fixture)
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
 
         var owner = $"Owner {Guid.NewGuid().ToString("N")[..4]}";
-        var page = await fixture.CreatePageSignedInAsync(await OwnerSessionAsync(owner), withoutServiceWorker: true);
+        var page = await fixture.CreatePageSignedInAsync(await OwnerSessionAsync(owner));
         await page.RouteAsync($"**{AdminProtocol.Keys}", async route =>
         {
             var answered = await route.FetchAsync();
@@ -99,7 +99,7 @@ public partial class HouseholdKeysE2ETests(WebChatE2EFixture fixture)
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
 
         var owner = $"Owner {Guid.NewGuid().ToString("N")[..4]}";
-        var page = await fixture.CreatePageSignedInAsync(await OwnerSessionAsync(owner), withoutServiceWorker: true);
+        var page = await fixture.CreatePageSignedInAsync(await OwnerSessionAsync(owner));
         string? sent = null;
         await page.RouteAsync($"**{AdminProtocol.Keys}", async route =>
         {
