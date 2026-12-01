@@ -577,6 +577,7 @@ public class AppsNotificationsTests : AppsNotificationsDriver
         await Eventually.Until(() => Push.Held == 1, "the hanging push");
         var limit = server.Settings.Notifications.PushTimeout;
         await clock.AdvancePastLiveAsync(limit, limit - TimeSpan.FromSeconds(1));
+        await Eventually.Settle();
         telling.IsCompleted.ShouldBeFalse();
         clock.Advance(TimeSpan.FromSeconds(1));
 

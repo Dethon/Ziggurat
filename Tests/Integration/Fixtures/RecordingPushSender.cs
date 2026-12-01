@@ -18,6 +18,9 @@ public sealed class RecordingPushSender : IPushMessageSender
 
     public int Held => Volatile.Read(ref _held);
 
+    // As each is held, its time already running.
+    public Action? WhenHeld { get; set; }
+
     private int _held;
 
     // What sending to an endpoint throws, when a test says it fails.
@@ -49,6 +52,7 @@ public sealed class RecordingPushSender : IPushMessageSender
         if (Hanging.Contains(endpoint))
         {
             Interlocked.Increment(ref _held);
+            WhenHeld?.Invoke();
             await Task.Delay(Timeout.Infinite, ct);
         }
 

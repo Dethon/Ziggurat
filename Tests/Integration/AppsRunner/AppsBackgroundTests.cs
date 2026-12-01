@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Net;
+using System.Net.Sockets;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Domain.Apps;
@@ -229,8 +230,8 @@ public class AppsBackgroundTests(AppsRunnerContainer container) : AppsBackground
         var running = runner.RunAsync(
             "const code = await call('slow', {}).then(() => 'answered', (error) => error.errorCode);\nawait call(`then ${code}`, {});",
             answering, CancellationToken.None);
-        var limit = server.Settings.Background.CallTimeout;
-        await Clock.AdvancePastLiveAsync(limit, limit);
+        await Eventually.Until(() => asked.Contains("slow"), "the slow call to be asked");
+        Clock.Advance(server.Settings.Background.CallTimeout);
         var end = await running;
         var prompt = await runner.RunAsync("await call('quick', {});", answering, CancellationToken.None);
 
@@ -302,7 +303,9 @@ public class AppsBackgroundTests(AppsRunnerContainer container) : AppsBackground
         await Clock.WaitUntilArmedAsync(limit, previously: 4);
         Clock.Advance(limit * 0.9);
         slowly.SetResult();
-        await Eventually.Until(() => said.Contains("behind"), "the last call's turn");
+        await Eventually.Until(
+            () => said.Contains("behind") && Runner.SentToRunner.Count(sent => sent.Contains("\"answer\"")) == 4,
+            "the slow ones' answers and the last call's turn");
         Clock.Advance(limit * 0.1);
         var end = await running;
 
@@ -364,6 +367,26 @@ public class AppsBackgroundTests(AppsRunnerContainer container) : AppsBackground
         end.Waiting.ShouldBe(["dead"]);
     }
 
+    // What was asked for a run that is over ends as it will, and the run ended as it did.
+    [Fact]
+    public async Task ACallThatFailsAsItsRunEnds_ChangesNothingOfHowItEnded()
+    {
+        await using var server = await RunningAsync(script: null);
+        var runner = server.Services.GetRequiredService<ScriptRunner>();
+
+        var end = await runner.RunAsync(
+            "call('cut off', {});",
+            async (_, _, ct) =>
+            {
+                await Task.Delay(Timeout.Infinite, ct).ContinueWith(_ => { }, TaskScheduler.Default);
+                throw new SocketException();
+            },
+            CancellationToken.None);
+
+        end.Outcome.ShouldBe("threw");
+        end.Waiting.ShouldBe(["cut off"]);
+    }
+
     // One device whose push service hangs costs the script neither its time nor the answer that another was
     // told, whichever limit it meets: without that answer its state is not kept, and it would tell them the
     // same at each run until their day is spent.
@@ -395,7 +418,7 @@ public class AppsBackgroundTests(AppsRunnerContainer container) : AppsBackground
         await PassAsync(Interval);
 
         Told().ShouldBe([("her-phone", "once")]);
-        Runner.Runs.ShouldBe(2);
+        Runner.Runs.ShouldBeGreaterThan(1, "a later run found its state");
         Phones.Of(AppsServer.Her).Count.ShouldBe(2, "a device that hangs is still hers");
     }
 

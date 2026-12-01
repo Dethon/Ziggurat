@@ -114,14 +114,14 @@
 
     // Of the whole window, however much of it there were runs in, and of the picked household's runs alone.
     private static string RunnersShare(BackgroundState state) =>
-        $"{100 * state.Summary.RunnerTimeMs / TimeSpan.FromDays(state.Days).TotalMilliseconds:F1}%";
+        $"{100 * state.Summary.RunnerTimeMs / TimeSpan.FromDays(state.SummaryDays).TotalMilliseconds:F1}%";
 
     private static string OutOfTime(BackgroundRunsSummary summary) =>
         summary.OutOfTime == 0 ? "0" : $"{summary.OutOfTime:N0} ({100.0 * summary.OutOfTime / summary.Runs:F0}%)";
 
     // By name, where two households may have the same and are then told apart by their ids.
     private Dictionary<string, decimal> Named(BackgroundState state) =>
-        state.GroupBy != BackgroundRunDimension.Household
+        state.BreakdownBy != BackgroundRunDimension.Household
             ? state.Breakdown
             : state.Breakdown
                 .GroupBy(entry => _names.Of(entry.Key))

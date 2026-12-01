@@ -408,7 +408,7 @@ need the keys and WebChat's store (`AppNotifier.Available`, on Redis).
   wait for one of the `CallsAtOnce` included, so however many it makes together, each is refused in time. `ScriptEnd` says how long the script ran (the
   launcher's `ms`, so a slow start is not its own), what it was `Waiting` on, and whether it `Stalled`: a call that was
   asked (never one still waiting behind the script's own) went unanswered for half of `CallTimeout` or more, until
-  its own time or the run's ended. Calls merely slow to answer are the script's to pay for. A call that fails here, or whose answer cannot be sent,
+  its own time or the run's ended, or a device's push took all of its time (`ScriptAnswer.Stalled`). Calls merely slow to answer are the script's to pay for. A call that fails here, or whose answer cannot be sent,
   is refused `internal_error`, never left unanswered; one still going as the script ends is cancelled. **JSON may
   spell half of a character** (a string cut through an emoji), which reading as text throws, so it is found in the
   raw message first (`HalfCharacters`): a call with one is refused `invalid_argument`, and so is what `state.set`

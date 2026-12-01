@@ -87,17 +87,19 @@ public sealed class AppNotifier(
         var pushed = await Task.WhenAll(telling.Select(async device => (Device: device, Came: await PushAsync(app, device, payload, eachPush, ct))));
         var gone = pushed.Where(p => p.Came == Pushed.Gone).Select(p => p.Device).ToList();
         await devices.ForgetAsync(person, gone, CancellationToken.None);
-        return pushed.Count(p => p.Came == Pushed.Taken) switch
+        NotificationOutcome came = pushed.Count(p => p.Came == Pushed.Taken) switch
         {
             > 0 and var told => new NotificationOutcome.Told(told),
             _ => gone.Count == now.Count ? new NotificationOutcome.NoDevice() : new NotificationOutcome.NotNow()
         };
+        return came with { Stalled = pushed.Any(p => p.Came == Pushed.OutOfTime) };
     }
 
     private enum Pushed
     {
         Taken,
         Gone,
+        OutOfTime,
         Failed
     }
 
@@ -119,7 +121,7 @@ public sealed class AppNotifier(
         {
             logger.LogWarning("A push for app {App} was not taken: {Failure}", app.Id,
                 ex is WebPushSendException { StatusCode: var status } ? $"answered {(int)status}" : ex.GetType().Name);
-            return Pushed.Failed;
+            return ex is OperationCanceledException && limit.IsCancellationRequested ? Pushed.OutOfTime : Pushed.Failed;
         }
     }
 }
@@ -127,6 +129,9 @@ public sealed class AppNotifier(
 // What sending a notification came to.
 public abstract record NotificationOutcome
 {
+    // A device's push service did not answer in the time it had.
+    public bool Stalled { get; init; }
+
     // How many devices took it.
     public sealed record Told(int Devices) : NotificationOutcome;
 

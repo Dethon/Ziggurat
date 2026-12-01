@@ -461,6 +461,25 @@ public class MetricsHubBinderTests : IAsyncDisposable
         _latencyStore.State.Events.ShouldContain(e => e.Stage == LatencyStage.LlmTotal);
     }
 
+    // What was read for one choice is shown as that choice's until the next has been: dividing a day's time by
+    // another window, or naming apps as households, would say what nobody measured.
+    [Fact]
+    public async Task Background_KeepsWhatEachFigureWasReadBy_AsAnotherIsPicked()
+    {
+        _handler.AnswerFor("background/by/", new Dictionary<string, decimal> { ["watch-a1"] = 120 });
+        _handler.AnswerFor("background/trend", new List<LatencyTrendSeries>());
+        _handler.AnswerFor("background/summary", new BackgroundRunsSummary(1, 0, 120, 0));
+        var background = _families.Background.Store;
+        background.SetDays(7);
+        background.SetGroupBy(BackgroundRunDimension.Outcome);
+        await _families.Background.RefreshAsync();
+
+        background.SetDays(30);
+        background.SetGroupBy(BackgroundRunDimension.Household);
+
+        (background.State.SummaryDays, background.State.BreakdownBy).ShouldBe((7, BackgroundRunDimension.Outcome));
+    }
+
     // The page's charts move as its rows do.
     [Fact]
     public async Task OnBackgroundRun_AppendsTheRun_AndReadsTheChartsAgain()

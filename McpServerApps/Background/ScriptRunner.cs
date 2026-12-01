@@ -131,7 +131,7 @@ public sealed class ScriptRunner(AppsSettings settings, TimeProvider clock, ILog
                     unanswered[call.Id] = (call.Name, asked);
                     var answer = await AnswerOrRefuseAsync(call, limit.Token, calling.Token);
                     // However it was then answered: what gave up on it may have made its own answer of that.
-                    if (limit.IsCancellationRequested && Lost(asked))
+                    if (answer.Answer.Stalled || (limit.IsCancellationRequested && Lost(asked)))
                     {
                         Volatile.Write(ref stalled, true);
                     }
@@ -143,9 +143,11 @@ public sealed class ScriptRunner(AppsSettings settings, TimeProvider clock, ILog
                     answering.Release();
                 }
             }
-            catch (Exception ex) when (ex is OperationCanceledException or WebSocketException or ObjectDisposedException)
+            catch (Exception ex) when (running.IsCancellationRequested
+                                       || ex is OperationCanceledException or WebSocketException or ObjectDisposedException)
             {
-                // The run is over: there is nobody to answer.
+                // The run is over: there is nobody to answer, and however what was asked for it then ended says
+                // nothing of how the run did.
             }
         }
 
@@ -270,6 +272,9 @@ public delegate Task<ScriptAnswer> ScriptCalls(string name, JsonNode? args, Canc
 
 public abstract record ScriptAnswer
 {
+    // Made without something that did not answer in the time it had, less than the call's own.
+    public bool Stalled { get; init; }
+
     public sealed record Value(JsonNode? Json) : ScriptAnswer;
 
     // Thrown to the script with the envelope's fields.
@@ -296,7 +301,8 @@ public sealed record ScriptEnd(string Outcome, ScriptError? Error)
     public IReadOnlyList<string> Waiting { get; init; } = [];
 
     // A call that was asked had no answer for at least half the time one has (Background:CallTimeout), when that
-    // or the run's own time ran out: what it asked was not answering, and the time it lost there is not its own.
+    // or the run's own time ran out, or was answered without something that did not answer in time
+    // (ScriptAnswer.Stalled): what it asked was not answering, and the time it lost there is not its own.
     public bool Stalled { get; init; }
 
     public const string Done = BackgroundRunOutcomes.Done;

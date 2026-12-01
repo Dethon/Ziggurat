@@ -5,6 +5,7 @@ using System.Text;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Net.Http.Headers;
 using Tests.Integration.Fixtures;
 
 namespace Tests.Integration.AppsRunner;
@@ -77,7 +78,8 @@ public sealed class RecordingRunner : IAsyncDisposable
         await (Dialled?.Invoke().WaitAsync(context.RequestAborted) ?? Task.CompletedTask);
         Interlocked.Increment(ref _runs);
         _toRunner.Enqueue($"{context.Request.Path}{context.Request.QueryString}");
-        foreach (var header in context.Request.Headers)
+        // But the handshake's key: random, and the socket's own to make, so it can spell anything looked for here.
+        foreach (var header in context.Request.Headers.Where(header => header.Key != HeaderNames.SecWebSocketKey))
         {
             _toRunner.Enqueue($"{header.Key}: {header.Value}");
         }

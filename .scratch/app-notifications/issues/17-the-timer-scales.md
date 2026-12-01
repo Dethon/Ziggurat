@@ -50,7 +50,8 @@ script is slowed, what ends that and that an outage does not count towards it, a
   - **One that lost half a call's time or more to one call with no answer (1.5 of its 3 s) does not count**, whether the call's time or the
     run's ended it: what it asked was not answering, and an outage
     must not leave its alerts slowed when it is over. A run whose calls were all answered in time, however slowly,
-    counts. So does one whose call only waited behind others of its own. A dead site can therefore go on costing its app's runs, which sharing time keeps mostly to its household.
+    counts. So does one whose call only waited behind others of its own.
+    A device whose push took all of its 2 s is a service that did not answer, so that run doesn't count either. A dead site can therefore go on costing its app's runs, which sharing time keeps mostly to its household.
   - A run that ends as `done`, or another served commit, puts it back. Any other end changes nothing.
   - It is kept in memory, as its times are, so a restart puts it back too.
 - **Sharing time**: the next run is from the household that has used the least of the runner's time, longest waiting

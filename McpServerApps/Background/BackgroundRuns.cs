@@ -99,8 +99,10 @@ public sealed class BackgroundRuns(
         return null;
     }
 
-    private async Task<ScriptAnswer> NotifyAsync(BuiltApp app, Account person, AppNotification notification, CancellationToken ct) =>
-        await notifier.SendAsync(app, person, notification, settings.Background.PushTimeout, ct) switch
+    private async Task<ScriptAnswer> NotifyAsync(BuiltApp app, Account person, AppNotification notification, CancellationToken ct)
+    {
+        var came = await notifier.SendAsync(app, person, notification, settings.Background.PushTimeout, ct);
+        ScriptAnswer answer = came switch
         {
             NotificationOutcome.Told { Devices: var told } => new ScriptAnswer.Value(new JsonObject { ["devices"] = told }),
             NotificationOutcome.Capped { Limit: var limit, FreesAt: var freesAt } =>
@@ -109,6 +111,8 @@ public sealed class BackgroundRuns(
             NotificationOutcome.NoDevice => new ScriptAnswer.Refused(AppNotifications.NoDevice),
             _ => new ScriptAnswer.Refused(AppNotifications.NotNow)
         };
+        return answer with { Stalled = came.Stalled };
+    }
 }
 
 // What making one run came to.

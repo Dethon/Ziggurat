@@ -312,9 +312,9 @@ public sealed class MetricFamilyTable
                 var trend = api.GetBackgroundRunsTrendAsync(state.Days, state.Agg);
                 var summary = api.GetBackgroundRunsSummaryAsync(state.Days);
                 await Task.WhenAll(breakdown, trend, summary);
-                background.SetBreakdown(await breakdown ?? []);
+                background.SetBreakdown(await breakdown ?? [], state.GroupBy);
                 background.SetTrend(await trend ?? []);
-                background.SetSummary(await summary ?? new BackgroundRunsSummary(0, 0, 0, 0));
+                background.SetSummary(await summary ?? new BackgroundRunsSummary(0, 0, 0, 0), state.Days);
             });
 
         All = [Tokens, Tools, Errors, Schedules, Memory, Latency, Voice, Skills, Web, Background];

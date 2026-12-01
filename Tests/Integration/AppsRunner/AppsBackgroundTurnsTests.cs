@@ -168,6 +168,21 @@ public class AppsBackgroundTurnsTests(AppsRunnerContainer container) : AppsBackg
         (await SlowRunsMinutesAsync(2 * EveryMinutes)).Count.ShouldBe(2);
     }
 
+    // Each push is given up on before its call's own time is out, so no one call is seen to stall, and a few
+    // of them are all of a run's time: an outage all the same.
+    [Fact]
+    public async Task ADeviceThatHangs_SlowsNoScript()
+    {
+        await using var server = await RunningAsync(script: null);
+        await OnAsync(server, AppsServer.Her, "slow",
+            script: "console.log('slow run'); await apps.notify({ title: 'Told', body: 'told' }).catch(() => {});");
+        Phones.Of(AppsServer.Her).ToList().ForEach(device => Push.Hanging.Add(device));
+        Push.WhenHeld = () => Clock.Advance(server.Settings.Background.PushTimeout);
+
+        (await SlowRunsMinutesAsync(40)).Count.ShouldBeGreaterThanOrEqualTo(40 / EveryMinutes);
+        Push.Held.ShouldBeGreaterThan(0);
+    }
+
     // Nothing is kept of somebody who turned them off, so on again they start as anybody does.
     [Fact]
     public async Task TurnedOffAndOnAgain_ASlowedScriptIsNotSlowedStill()
@@ -516,7 +531,7 @@ public class AppsBackgroundTurnsTests(AppsRunnerContainer container) : AppsBackg
         {
             StoragePath = storage,
             AgentUrl = Agent.Address,
-            Background = s.Background with { Runner = Runner.Address, Poll = Poll }
+            Background = s.Background with { Runner = Runner.Address, Poll = Poll, Deadline = TimeSpan.FromSeconds(30) }
         },
         services: services => services.Replace(ServiceDescriptor.Singleton<TimeProvider>(Clock)));
 }
