@@ -162,6 +162,9 @@ public static class MetricsApiEndpoints
             MetricDateRange range) =>
             await query.GetBackgroundRunsGroupedAsync(dimension, metric, range, agg ?? Aggregation.Avg, household));
 
+        api.MapGet("/background/summary", async (MetricsQueryService query, string? household, MetricDateRange range) =>
+            await query.GetBackgroundRunsSummaryAsync(range, household));
+
         api.MapGet("/background/trend", async (
             MetricsQueryService query, string? household, MetricDateRange range, Aggregation? agg) =>
             await query.GetBackgroundRunsTrendAsync(range, agg ?? Aggregation.Avg, household));

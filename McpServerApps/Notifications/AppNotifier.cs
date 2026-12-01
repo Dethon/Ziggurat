@@ -21,10 +21,14 @@ namespace McpServerApps.Notifications;
 // It counts toward the person's day with the app once it is to be sent to somebody, so what is not
 // accepted costs nothing, and what every push service then refuses still counts.
 //
+// **Once any push has begun, what they came to is always said**, whoever stopped waiting meanwhile: a script that
+// was not told it had notified would do so again at each run. Each has its own time (PushTimeout), and one out of
+// it, or cut off, was not taken.
+//
 // Nothing of a notification, nor a device's endpoint, goes into a log: an exception's words may hold either.
 public sealed class AppNotifier(
     NotificationChoices choices, WebChatDevices devices, NotificationCounts counts, AppStandings standings,
-    AppsSettings settings, ILogger<AppNotifier> logger, IPushMessageSender? push = null)
+    AppsSettings settings, TimeProvider clock, ILogger<AppNotifier> logger, IPushMessageSender? push = null)
 {
     public bool Available => settings.WebPush.IsConfigured && devices.Available;
 
@@ -82,7 +86,7 @@ public sealed class AppNotifier(
             app.Id, opening.Served.Manifest.Name, BuiltAppId.Link(opening.App.Slug, app.Id, settings.AppsDomain));
         var pushed = await Task.WhenAll(telling.Select(async device => (Device: device, Came: await PushAsync(app, device, payload, ct))));
         var gone = pushed.Where(p => p.Came == Pushed.Gone).Select(p => p.Device).ToList();
-        await devices.ForgetAsync(person, gone, ct);
+        await devices.ForgetAsync(person, gone, CancellationToken.None);
         return pushed.Count(p => p.Came == Pushed.Taken) switch
         {
             > 0 and var told => new NotificationOutcome.Told(told),
@@ -99,16 +103,18 @@ public sealed class AppNotifier(
 
     private async Task<Pushed> PushAsync(BuiltApp app, WebChatDevice device, string payload, CancellationToken ct)
     {
+        using var limit = new CancellationTokenSource(settings.Notifications.PushTimeout, clock);
+        using var pushing = CancellationTokenSource.CreateLinkedTokenSource(ct, limit.Token);
         try
         {
-            await push!.SendAsync(device.Kept.Endpoint, device.Kept.P256dh, device.Kept.Auth, payload, ct);
+            await push!.SendAsync(device.Kept.Endpoint, device.Kept.P256dh, device.Kept.Auth, payload, pushing.Token);
             return Pushed.Taken;
         }
         catch (WebPushSendException ex) when (ex.StatusCode is HttpStatusCode.Gone)
         {
             return Pushed.Gone;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        catch (Exception ex)
         {
             logger.LogWarning("A push for app {App} was not taken: {Failure}", app.Id,
                 ex is WebPushSendException { StatusCode: var status } ? $"answered {(int)status}" : ex.GetType().Name);

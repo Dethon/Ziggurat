@@ -87,8 +87,8 @@ public class AppsRunnerEndingTests(AppsRunnerContainer runner)
     [InlineData("for (;;) {}", "deadline", 1000)]
     public async Task AnEnd_SaysHowLongTheScriptRan(string script, string outcome, int atLeastMs)
     {
-        await using var run = await ScriptRun.StartAsync(runner.Address, script, _deadline);
         var clock = Stopwatch.StartNew();
+        await using var run = await ScriptRun.StartAsync(runner.Address, script, _deadline);
         JsonObject? end = null;
         while (end is null && await run.NextAsync() is { } message)
         {

@@ -5,5 +5,6 @@ namespace Domain.DTOs.Metrics.Enums;
 public enum BackgroundRunDimension
 {
     App = 0,
-    Outcome = 1
+    Outcome = 1,
+    Household = 2
 }

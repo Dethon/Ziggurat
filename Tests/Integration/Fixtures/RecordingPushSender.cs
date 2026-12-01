@@ -13,6 +13,13 @@ public sealed class RecordingPushSender : IPushMessageSender
 
     public HashSet<string> Gone { get; } = [];
 
+    // The endpoints whose push service takes the connection and never answers, and how many sends are at one.
+    public HashSet<string> Hanging { get; } = [];
+
+    public int Held => Volatile.Read(ref _held);
+
+    private int _held;
+
     // What sending to an endpoint throws, when a test says it fails.
     public Func<string, Exception?>? Fails { get; set; }
 
@@ -27,7 +34,7 @@ public sealed class RecordingPushSender : IPushMessageSender
         }
     }
 
-    public Task SendAsync(string endpoint, string p256dh, string auth, string payload, CancellationToken ct = default)
+    public async Task SendAsync(string endpoint, string p256dh, string auth, string payload, CancellationToken ct = default)
     {
         if (Gone.Contains(endpoint))
         {
@@ -39,11 +46,15 @@ public sealed class RecordingPushSender : IPushMessageSender
             throw failure;
         }
 
+        if (Hanging.Contains(endpoint))
+        {
+            Interlocked.Increment(ref _held);
+            await Task.Delay(Timeout.Infinite, ct);
+        }
+
         lock (_lock)
         {
             _sent.Add((endpoint, JsonNode.Parse(payload)!));
         }
-
-        return Task.CompletedTask;
     }
 }

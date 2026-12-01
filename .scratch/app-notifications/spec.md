@@ -24,8 +24,8 @@ What is worth a notification differs from app to app (a Home Assistant sensor, a
 decides. Its open page can notify at once. Its **background script**, shipped in its repository, can notify
 while the app is closed. The apps server runs the script on a timer, as each viewer who turned
 notifications on. The script reads what the app may read, fetches the origins the app was granted,
-compares them with what it saved last time, and notifies when that is worth doing. A run uses no model
-unless the script asks the assistant.
+compares them with what it saved last time, and notifies when that is worth doing. **What it tells is always
+decided by its code and never by a model**: a script cannot ask the assistant (the user's decision, 2026-12-01, ticket 17).
 
 Scripts need no browser. Each run is a process with no permissions in a container of its own, the
 **apps runner**, which holds no secret, session or household data at rest. The apps server makes every
@@ -73,8 +73,8 @@ reports what it would have sent.
 30. As the building agent, I want the script to have the page's read calls with the same arguments and results, so that I learn one library.
 31. As the building agent, I want to fetch a granted public origin without CORS, so that an ordinary page can be followed.
 32. As the building agent, I want small JSON state for each viewer, so that a script can tell a change from a first look.
-33. As the building agent, I want to ask the assistant about what changed, so that judging it costs a turn only then.
-34. As the building agent, I want to learn that each ask counts toward the app's daily cap, so that I do not spend it on every run.
+33. As a household member, I want what notifies me to be decided by code and never by a model's reply, so that the same change always tells me the same thing.
+34. As the building agent, I want to learn that code decides when to notify, on a page too, so that I never let a model's reply decide it.
 35. As the building agent, I want a refused call to answer the tools' envelope, so that the script can handle it as the page does.
 36. As the building agent, I want to learn that a background script changes nothing, so that I do not build an app around a write.
 37. As the building agent, I want to learn that a tap is the only consent, so that I never turn notifications on as the page loads.
@@ -91,7 +91,7 @@ reports what it would have sent.
 45. As the building agent, I want each run's console, error and would-be notifications reported, so that I can fix it without waiting for a timer.
 46. As the building agent, I want the page's switch and notifications mocked and listed, so that I can assert on them.
 47. As an author, I want a check to turn nothing on and send nothing, so that checking notifies nobody.
-48. As the building agent, I want to learn that a check's asks are real and may be made by both runs, so that I know what they cost.
+48. As the building agent, I want each run's time beside its limit, with a warning near it and a failure past it, so that a slow script is found before it is published.
 
 ### Security and the deployment
 
@@ -106,6 +106,9 @@ reports what it would have sent.
 57. As the operator, I want a suspended household, or one with the `apps` feature off, to run and send nothing, so that its standing holds here too.
 58. As the operator, I want the deployment's existing push keys used, so that there is no new secret to manage.
 59. As the operator, I want deleting an app to delete who turned its notifications on and what its script saved, so that nothing outlives it.
+60. As a household member, I want another household's slow scripts to delay mine as little as possible, so that my alerts stay on time.
+61. As the operator, I want a script that keeps running out of time to run less often, so that a stuck one does not use up the runner.
+62. As the operator, I want to see on the dashboard how long runs take and how late they start, so that I know when one runner is no longer enough.
 
 ## Implementation Decisions
 
@@ -137,7 +140,7 @@ reports what it would have sent.
   `apps.notify({ title, body, path, tag })`. Refusals are thrown with the tools' envelope and reported as
   other failed calls are, never with a notification's text.
 - A script has the global `apps` with the page's reads, `apps.notify`, `apps.fetch(url)`, `apps.state.get()`,
-  `apps.state.set(value)`, `apps.ask` and the errors they throw. It has no write calls and no `notifications` member.
+  `apps.state.set(value)` and the errors they throw. It has no `apps.ask`, no write calls and no `notifications` member.
 - `path` is an absolute path on the app's own origin and never another origin. Title, body, tag and path are
   bounded so that the encrypted message fits well within the push sender's single 4 KB record.
 - `enable`, `disable` and `status` take nothing, and answer `on`, `off`, `unavailable` or `webchat`. `webchat` means
@@ -200,9 +203,12 @@ reports what it would have sent.
 - Whatever comes from the runner is untrusted. Messages are strict and bounded, only known operations are
   accepted, and calls, output and console lines are counted and capped. The script shares its process with the
   bootstrap, so no check in the bootstrap counts as security.
-- A run has a wall-clock deadline of 30 seconds, ending in a kill. A worker left open keeps the process alive,
+- A run has a wall-clock deadline of **5 seconds** (the user's decision, 2026-12-01; first 30), its waits included, ending in a
+  kill. The launcher's own 30 seconds stays as a backstop. A worker left open keeps the process alive,
   so a script finishing its work does not prove the process ended. The server's disconnection kills it too.
-- An ask made inside a run counts against that deadline and is cancelled at its end.
+- **Each call has 3 seconds** from when the script makes it, then the script is refused `timeout`. Four are answered at once. A read may otherwise wait 30, and a script
+  could never catch one. So when a service stops answering, the script gets an error it can handle.
+- The launcher says how long a script ran, from when it was sent to a ready process, so a slow start is not the script's.
 - **Memory:** the JavaScript heap has a 64 MB limit, which does not cover typed arrays or WASM memory. Both
   passed 384 MB in the prototype, where it stopped. The container's memory limit is therefore the bound. A
   script's process is made likelier than the launcher to be chosen when memory runs out.
@@ -226,15 +232,29 @@ reports what it would have sent.
   spread out. **It is worked out, never stored**: each has a place of its own in the interval, always the same, so
   runs stay spread after a restart. Runs of one viewer and app never overlap. Ticks missed while the server was down or busy are not
   made up.
-- **A poller works through the due runs one at a time**, taking households in turn, so one household's due runs
-  never all go ahead of another's. A check's runs go ahead of the timer's, since somebody is waiting, but stop no
-  run already under way. At the 30-second deadline, 10 runs fit in 5 minutes at worst. A due run waits its
-  turn, and a viewer and app have at most one waiting. How late runs start is measured. If it ever matters,
-  more runner containers can be added, each running one script. Time comes from the server's injected clock.
+- **A poller works through the due runs one at a time, and households share the runner's time** (the user's decision,
+  2026-12-01; first they took turns, whatever each turn cost). The next run is from the household that has used the
+  least, so a slow script mostly delays its own. Where two have used the same, they take turns. A run costs what it held the runner for. A household that
+  had nothing waiting has saved nothing up, so it can't take over. It owes at most what its own last run took,
+  and one not seen before waits for no more than one run of another's. Once nothing is waiting, what came due meanwhile included, all
+  are level again, so nobody owes time that nobody was waiting for.
+- A check's runs go ahead of the timer's, since somebody is waiting, but stop no run already under way, and are
+  charged to nobody. A due run waits its turn, and a viewer and app have at most one waiting. At the
+  5-second deadline, about 60 runs fit in 5 minutes at worst, less what starting each one takes. Time comes from the server's injected clock.
+- **A script that keeps running out of time runs less often** (the user's decision, 2026-12-01), for that app and
+  viewer alone. From its second time-out in a row, its wait doubles, up to a day. A run that ends normally
+  or another served commit puts it back, as does a restart, since it is kept in memory. Any other end changes nothing. **A time-out that lost half a call's time or more
+  (1.5 of its 3 seconds) to one call with no answer does not count**: an outage must not leave alerts slow once it is over.
+  A dead site can therefore go on costing its app's runs, which mostly delays its own household.
+- **How the timer keeps up is on the dashboard**, on a Background page. Each run that ran publishes its app, how it ended, how long
+  it held the runner and how late it started, for its household. It never says whose run it was or what it read.
+  **Several runners at once wait until that page shows the need** (the user's decision). Each would still run one script at a time.
 - A failed run keeps the state as it was and waits for its next tick. State is saved only when a run ends
   normally, so a killed script leaves no half-made comparison.
 - A notification counts toward its limit once the server accepts it. If no device took it, the script's call
-  fails, so the script can leave its state unchanged and try again at its next run.
+  fails, so the script can leave its state unchanged and try again at its next run. **Each device's push has 2 seconds, and
+  if any took it, the script is always told so**. Otherwise one slow device would lose the
+  script's state and repeat the notification at every run (found by ticket 17's review).
 - The agent's viewer registry is let go after 2 idle minutes, so runs at least 5 minutes apart rebuild it each
   time. The timer's ticket measures that cost, and the 5-minute minimum is raised if it is too high.
 
@@ -251,25 +271,20 @@ reports what it would have sent.
 - **A push endpoint is still a string somebody signed in posted**, to WebChat, so the apps server dials it the
   same way: public, no redirects.
 
-### Asks and writes
+### Writes and the assistant
 
 - **A background script writes nothing.** The bridge has no write operation, whatever `writes` the manifest has.
-- A background ask is an ordinary app ask: the app's instructions, approved servers, model and daily cap, with
-  no chat and no memory. Its turn is marked as a background one. The agent believes the mark as it believes the
-  rest of an app turn, and a background turn's **file writes and action runs are refused**, so an ask is not a
-  way around the rule above. An ordinary ask may also run sandbox commands, which could write through the
-  bridge, so a background turn's `exec` is refused whole. A refusal at the mount proxy stands behind this.
-- Other MCP tools among the app's approved `asks` still run when they need no approval, because nothing says
-  which of them write. This is the known gap in "writes nothing", and the skill says so.
-- The default cap is 200 asks a day for the whole app, while one viewer's script asking every 5 minutes would
-  make 288. The skill says to ask only after a change. The cap itself does not change.
+- **A script cannot ask the assistant** (the user's decision, 2026-12-01, ticket 17: "a notification must always be
+  triggered by something deterministic, not an ai turn"). It has no `apps.ask`, and that call is refused like any
+  unknown one. It was built first (10), with the agent refusing changes in such a turn, and all of that has been removed.
+- A page keeps `apps.ask`. Its code can't be stopped from notifying on a reply, so the skill says that code decides when to notify.
 
 ### Limits
 
 - Page notifications are limited for each app session a minute. Page and background notifications together
   are limited to 300 for each app and viewer a day (the user's decision, 2026-11-30: one for each run at the shortest
   interval, and a few more). That count is stored, so a restart does not reset it.
-- The size of a script, its 64 KB state, calls, fetched bytes, output,
+- The size of a script, its 64 KB state, its calls and the time each may take, fetched bytes, output and
   deadline are bounded too. All are tunables in the apps server's own settings, not compose.
 - A refusal names its limit. The skill's numbers are held to the shipped settings, as its others are.
 
@@ -282,7 +297,8 @@ reports what it would have sent.
 - Turning an app's notifications off, or losing the app, deletes that viewer's state and their next run. Losing
   every device deletes neither, and nothing runs until there is a device again. The daily count stays until it
   expires, so turning notifications off and on does not reset it.
-- Notification text, state, fetched content and endpoints never reach logs, metrics or the errors file.
+- Notification text, state, fetched content and endpoints never reach logs, metrics or the errors file. A run's
+  metric names the app and its household, never the person.
 - A failed run is an errors entry of a new kind, `background`. The author's own keeps its message and stack.
   Another member's is reduced to what a member's page error already shows, with no console output or text.
   Repeats of one failure are limited, so a short interval does not push other entries out.
@@ -297,8 +313,9 @@ reports what it would have sent.
 - The report gains the page's mocked notifications and, for each run, how it ended, its console, its error and
   its mocked notifications. The summary lists failures and mocked notifications. A script that fails or is
   stopped makes the check exit 1, as a failed assertion does. A refused call that it handles does not.
-- A check's background asks are real, count toward the cap, and have their file writes and action runs refused
-  as on the timer. They are not mocked, so the check shows what a real run would get.
+- **Each run's time is shown beside the limit** (the user's decision, 2026-12-01). From four fifths of it there is a warning, and the check
+  still passes. A run that reaches it is stopped and fails the check, which names the limit and the calls it was still waiting
+  on, so a script that was not the slow part is not "fixed".
 
 ### Deployment, teaching and vocabulary
 
@@ -352,16 +369,16 @@ roughly 90 seconds is measured.
 
    Each test asserts why a process ended and that the misuse really happened, so neither a script that failed
    to start nor a watcher that measured nothing can pass.
-3. **The agent's app turn.** A background ask's file writes and action runs are refused and change nothing.
-   An ordinary ask still writes as before. The mark is believed only where an app turn is. Prior art: the app
-   turn and approval client tests.
-4. **Real Chromium.** An app's page asks the browser for nothing, names nothing, and its link leads to WebChat. On
+3. **Real Chromium.** An app's page asks the browser for nothing, names nothing, and its link leads to WebChat. On
    WebChat's page, its own worker is given an app's push through DevTools, and shows it under the app's name
    beside a conversation's. Full Chromium is needed because the headless shell denies notifications. Prior art:
    the apps serving browser tests and the WebChat push test. A browser test cannot tap a notification, so the
    tap is tested through the worker's handler and by hand on a phone.
-5. **The deployment conformance tests** hold the runner's hardening, limits, pin and network, the push keys
+4. **The deployment conformance tests** hold the runner's hardening, limits, pin and network, the push keys
    given to the apps server, and that nothing else joins the runner's network.
+
+There was a fifth, the agent's app turn, which went with the script's `apps.ask` (ticket 17). How a slowed script's wait grows and how
+time is shared also have unit tests of their own, and the dashboard's page follows its other pages' tests.
 
 The skill tests hold every new name, code and number to the code. The public-address rule, the manifest and
 the error reduction keep their existing unit tests and gain cases.
@@ -370,7 +387,11 @@ the error reduction keep their existing unit tests and gain cases.
 
 - Notifying anyone but the viewer, including the app's author or everyone in an app space.
 - An owner's approval or switch for notifications, or a list of who has them on.
-- Background writes, and telling which other MCP tools write.
+- Background writes, and asking the assistant from a script.
+- Several runners at once.
+- One run for a whole app, shared by everybody who turned it on (the user's decision, 2026-12-01: each run stays one person's).
+  What a run reads is that person's, so one run would send what it read as one of them to the rest. An app
+  stays in one household, so it would also save little.
 - Instant events. A sensor alert can be up to one interval late, and watches and schedules do not deliver to
   an app. A page can still create either, and it answers in a chat as today.
 - Notifications the page sets for a later time.
@@ -391,6 +412,9 @@ the error reduction keep their existing unit tests and gain cases.
   browser's permission and since ticket 16 a button in the app; WebChat's own notifications carry an app's,
   and a tap leads into it; 300 a day from an app to a person; each app decides its own triggers, through a background script; and the test seams. They
   doubted that a browser was needed, and it is not.
+- **On 2026-12-01 the user also decided** what ticket 17 builds: "a notification must always be triggered by something deterministic, not an ai
+  turn"; 5 seconds for a run; a check that warns close to that and fails past it; slowing a script that keeps timing out;
+  sharing time; and the dashboard's figures.
 - **Not confirmed one by one by the user**, who approved the tickets built on them: Deno and a new container; the 5-minute minimum; no background writes; no
   notifications on the preview; every limit but the one on notifications a day; and the new view of the
   `apps` feature. Nor, since ticket 16 and the second review:
@@ -398,18 +422,21 @@ the error reduction keep their existing unit tests and gain cases.
   - a run that ends before its calls are answered failing, in `./check` too;
   - who turned an app on, and what its script saved for them, being kept when their last device goes;
   - a push service's 404 no longer removing a device (only its 410 does, as in WebChat).
+
+  Nor, since ticket 17:
+  - "close to the limit" meaning from 4 of its 5 seconds, and 3 seconds for each call, and 2 for each device's push;
+  - how a slow script is slowed, what puts it back (a restart does too), an outage not counting, and half a call's time being what tells one;
+  - a household that comes back owing at most its last run's time, so its next run may wait for several of another's quick ones;
+  - pages keeping `apps.ask`. A page's code can't be made to decide without it, so the skill teaches that.
 - **Consent covers later scripts too.** It was first decided before background scripts were, so the user was asked
   again and kept it (2026-11-30). Turning on an app's notifications also allows the scripts it publishes later,
   with no new approval by the viewer or an owner, as new page code needs none. They stay within the approved
   reach.
-- **Tickets 01 to 14 and 16 are built (2026-11-30)**, on the branch `app-notifications`. 15 is the user's phone pass. Each ticket's Comments say what
+- **Tickets 01 to 14 and 16 are built (2026-11-30), and 17 (2026-12-01)**, on the branch `app-notifications`. 15 is the user's phone pass. Each ticket's Comments say what
   was built, measured and found. What changed from this spec on the way:
   - **The next run is worked out, not stored** (06), so no run time is kept or deleted.
-  - **`FileSystemOperation.Changes` is the one list of what changes anything** (10). A server's own `fs_*` tools, which
-    an agent without the file tools is offered, are refused too. This spec had not seen that way in.
-  - **A page and a script never continue each other's conversations** (10). This was not in the spec or the ticket. A
-    script may ask about a page it fetched, and a page's turn may write.
-  - **A script's images are about 700 KB in all** (10), not a page's four of 5 MB, so that one call fits the runner's line.
+  - **A script's `apps.ask` was built (10) and then removed** (17), with all that only served it, including the agent's
+    refusal of changes. The agent's files are as they were before this branch.
   - **XML is fetched** as well as text and JSON, so a script can read a feed (09).
   - **How a run ended must be one of the launcher's own words** (11), and **a stack is cut before it is read**.
   - **A check's two runs hold one turn with the runner** (13).

@@ -9,5 +9,8 @@ public enum BackgroundRunMetric
     DelayMs = 2,
 
     // All of the runner's time its runs had: a sum, whatever aggregate the others are read by.
-    RunnerTimeMs = 3
+    RunnerTimeMs = 3,
+
+    // How many ran out of the time they had.
+    OutOfTime = 4
 }

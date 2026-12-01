@@ -83,7 +83,8 @@ public static class ConfigModule
             services.AddSingleton<IPushMessageSender>(sp => new ModernWebPushSender(
                 new HttpClient(sp.GetRequiredService<PublicDialler>().CreateHandler())
                 {
-                    Timeout = TimeSpan.FromSeconds(15), MaxResponseContentBufferSize = 64 * 1024
+                    // AppNotifier's is each push's.
+                    Timeout = Timeout.InfiniteTimeSpan, MaxResponseContentBufferSize = 64 * 1024
                 },
                 settings.WebPush.PublicKey!, settings.WebPush.PrivateKey!, settings.WebPush.Subject!));
         }

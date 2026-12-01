@@ -18,6 +18,10 @@ public record BackgroundRunEvent : MetricEvent
     public required long DelayMs { get; init; }
 }
 
+// What a window's runs come to, worked out by the server on every read: an open page's events go on past the
+// window they were loaded for, and are bounded.
+public record BackgroundRunsSummary(int Runs, int OutOfTime, long RunnerTimeMs, long LongestDelayMs);
+
 // Those of the apps runner's words that are read for what they mean.
 public static class BackgroundRunOutcomes
 {

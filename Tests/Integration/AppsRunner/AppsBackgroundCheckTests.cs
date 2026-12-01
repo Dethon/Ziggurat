@@ -159,10 +159,13 @@ public class AppsBackgroundCheckTests(AppsRunnerContainer container) : AppsBackg
     // One that runs out of time fails the check, which names the limit and what it was waiting on, or that it
     // was waiting on nothing: so it is its own code, and not somebody else's, that is looked at.
     [Theory]
-    [InlineData("for (;;) {}", "failed: it ran out of the 1 s a run has, waiting on no call")]
-    [InlineData("await apps.query('/sugary', 'select 1');", "failed: it ran out of the 1 s a run has, waiting on query")]
-    public async Task ARunOutOfTime_FailsTheCheck_NamingTheLimitAndWhatItWaitedOn(string script, string said)
+    [InlineData("for (;;) {}", 1, "failed: it ran out of the 1 s a run has, waiting on no call")]
+    [InlineData("apps.query('/sugary', 'select 1');", 30, "failed: it ran out of the 30 s a run has, waiting on query")]
+    public async Task ARunOutOfTime_FailsTheCheck_NamingTheLimitAndWhatItWaitedOn(string script, int seconds, string said)
     {
+        // A loop is out of its time whatever the machine's speed. A call may not be made by then, so that one
+        // is said to be once it has been.
+        Runner.Rewriting = script.StartsWith("for", StringComparison.Ordinal) ? null : RecordingRunner.OutOfTime;
         var (silent, answersNothing) = await TestPort.StartWebAsync(port =>
         {
             var builder = WebApplication.CreateBuilder();
@@ -175,7 +178,7 @@ public class AppsBackgroundCheckTests(AppsRunnerContainer container) : AppsBackg
         await using var server = await RunningAsync(script: null, configure: s => s with
         {
             AgentUrl = $"http://127.0.0.1:{silent}",
-            Background = s.Background with { Deadline = TimeSpan.FromSeconds(1) }
+            Background = s.Background with { Deadline = TimeSpan.FromSeconds(seconds) }
         });
         await CreateAsync(server, script);
 

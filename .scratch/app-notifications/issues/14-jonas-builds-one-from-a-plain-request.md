@@ -6,7 +6,7 @@
 
 **Status:** done
 
-- [x] Read from start to finish, the skill covers choosing a source, what to compare, the interval, a quiet first look, when an ask is worth it, the limits, checking and how to read a failure. Its example script runs unchanged in the real runner, held by a test.
+- [x] Read from start to finish, the skill covers choosing a source, what to compare, the interval, a quiet first look, when an ask is worth it (17 took asks away from scripts), the limits, checking and how to read a failure. Its example script runs unchanged in the real runner, held by a test.
 - [x] The skill's description covers being told or notified by an app, without taking plain watch, schedule or reminder requests from their own skills. Both budgets are set to what is measured, with the reasons beside them.
 - [x] Every name, code and number the skill teaches is held to the code or the shipped settings.
 - [x] The glossary's **Built app** no longer says that one changes nothing, and **Background script** and **Apps runner** match what was built. The rules describe the shipped behaviour with no interim wording, the spec records what changed on the way, and no ADR is written.
@@ -22,11 +22,14 @@
 
 ### The skill
 
+- **These figures are from before ticket 17**, which has its own.
 - It goes from choosing a source to reading a failure, and its example runs as it is written in the real runner
   (`TheSkillsExample_RunsAsItIsWritten`). The body is 4,640 tokens of its 4,640, and the description 130 of 130.
 - The skill tests hold the names, codes and numbers it teaches to the code and the shipped settings.
 
 ### The stack passes
+
+**Both came before ticket 17, so the 5-second limit, slowing, sharing time and the Background page were not seen on the stack.**
 
 Both ran on 2026-11-30 and into the next day, on the smoke stack (127.0.0.1) with its data kept, as the user chose. The
 agent had no real key. A scripted stand-in model made its tool calls, so **the pass made no paid model call, and it does
@@ -89,8 +92,8 @@ only the push service behind the browser was stood in for.
   the images an E2E run uses first, base image first, when more than one checkout is in use.
 - **WebChat's own removal of a device goes by its address alone**, as it did before this branch, so a device can be
   lost if its person signs in again just as its old session is judged. `RemoveUnchangedAsync` would close that too.
-- **`resumable-tunnel` also adds a `Changes` flag** for the operations that change something. Whoever merges second
-  combines the two, keeping this one's `required`.
+- **`resumable-tunnel` adds a flag for the operations that change something.** This branch had one too, until
+  ticket 17 removed it, so there is nothing to combine.
 
 - **A second review, of everything after the first** (`b489d53a2` to `924ac84b8`), found nothing that reaches another
   person's device or an address outside the app's own. It did find that an app's name could pass for WebChat's, and
@@ -99,6 +102,8 @@ only the push service behind the browser was stood in for.
   **Both stack passes came before those fixes**, so what is shown now starts with "App · ", and that was not seen there.
 
 ### The suite's time
+
+Before ticket 17, which has its own figure:
 
 **12,834 passed, 0 failed, 225 skipped, in 2:35** on `5a53d417f`, the final code (2:33 for 12,814 tests before the second
 review's fixes; 2:38 for 12,777 on `b489d53a2`), against the roughly 90 seconds before. All were on a machine with no
@@ -117,7 +122,7 @@ app's "App · " title was among those that ran, in real Chromium.
 ### The eval scenario, offered and not run
 
 "Make me an app that tells whoever uses it when the bedroom is too warm." The agent should load the skill, read the
-sensor rather than ask the assistant, stay quiet on the first look, compare with what it saved, offer a button, act on
+sensor, stay quiet on the first look, compare with what it saved, offer a button, act on
 `webchat`, run `./check` and read both runs, then publish. It is paid, so it waits for the user.
 
 ### Deploying it, in order
@@ -128,14 +133,15 @@ settings don't change, but **its web search server has the browsing fix** (`170b
 1. Back up the volumes and tag the running images, as for any deploy.
 2. Check that the deployment has its push keys (`WEBPUSH__*`), which WebChat uses already, and that the host can hold
    a container to 256 MB with no swap.
-3. Build **`base-sdk` first**, then `accounts`, `agent`, `webui`, `apps-runner` and `mcp-apps`. In each kit, build **its `base-sdk` first**,
-   then `mcp-websearch`, the one server that browses. Nothing else's behaviour changed; building
+3. Build **`base-sdk` first**, then `observability`, `accounts`, `webui`, `apps-runner` and `mcp-apps`. In each kit, build **its `base-sdk` first**,
+   then `mcp-websearch`, the one server that browses. Nothing else's behaviour changed, the agent's included (ticket 17); building
    everything, as `update.sh` does for both the deployment and the home's kit, is fine. Other households' kits are their
    own to update, and until then their browses still call a page that hangs this way a timeout.
-4. Bring them up. This makes the new `apps-runner` container and its internal network. Where each is started by hand: `accounts`
-   (an older one refuses the new view, so nothing is sent or run, and nothing is turned off), `agent` (**before
-   `mcp-apps`**, see below), `webui` (its new worker), `apps-runner`, then `mcp-apps`. Each kit's `mcp-websearch` can be brought
-   up at any time. Compose starts `mcp-apps` before `agent`. On the first deploy that is safe, as no published app has a script yet.
+4. Bring them up. This makes the new `apps-runner` container and its internal network. Where each is started by hand: `observability`
+   (an older one logs an error for each run it is told of), `accounts` (an older one refuses the new view, so nothing is
+   sent or run, and nothing is turned off), `webui` (its new worker), `apps-runner`, then `mcp-apps`. Each kit's
+   `mcp-websearch` can be brought up at any time. The order is not a must: no published app has a script yet.
+   A dashboard already installed or open may keep its older client, without the Background page, until it is reloaded.
 5. Check the runner's limits with `docker inspect` (memory and swap 256 MB, `oom_score_adj` -1000, 4,096 pids, a
    read-only filesystem, no capabilities), and that only it and `mcp-apps` are on its network. Compare the proxy's
    running configuration with the file.
@@ -146,9 +152,10 @@ until the worker is replaced.
 
 ### What a rollback does
 
-- **Never put back an older `agent` alone while `mcp-apps` is new.** It does not know that a background script's
-  ask must change nothing, so it would run one as an ordinary ask, whose file writes and actions are not
-  refused. Put `mcp-apps` back first, or stop `apps-runner`, without which no script runs.
+- **The agent can be put back at any time**: this branch changes nothing in it. (An earlier version warned against that,
+  because of a script's asks. Ticket 17 removed them.)
+- **An older `observability`** logs an error for each run while `mcp-apps` is new, and has no Background page. Other
+  figures go on as before.
 - **An older `mcp-apps` refuses a manifest that names `background`**, so an app published with one does not open until the
   server moves forward again. Other apps open. No script runs and no app notifies. Any other app's page that calls
   `apps.notifications` finds no such thing in the older library, so it needs a version without it.

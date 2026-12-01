@@ -239,16 +239,87 @@ public class AppsBackgroundTests(AppsRunnerContainer container) : AppsBackground
         asked.ShouldBe(["slow", "then timeout", "quick"]);
     }
 
+    // However many it makes at once, each is refused in its time: one still waiting for its turn too.
+    [Fact]
+    public async Task CallsMadeTogether_AreEachRefusedInTheirTime_HoweverManyThereAre()
+    {
+        await using var server = await RunningAsync(script: null);
+        var runner = server.Services.GetRequiredService<ScriptRunner>();
+        var said = new ConcurrentQueue<string>();
+
+        var running = runner.RunAsync(
+            """
+            const refused = (error) => error.errorCode;
+            const codes = await Promise.all(Array.from({ length: 6 }, () => call('dead', {}).catch(refused)));
+            await call(codes.join(' '), {});
+            """,
+            async (name, _, ct) =>
+            {
+                said.Enqueue(name);
+                await (name == "dead" ? Task.Delay(Timeout.Infinite, ct) : Task.CompletedTask);
+                return new ScriptAnswer.Value(null);
+            },
+            CancellationToken.None);
+        var limit = server.Settings.Background.CallTimeout;
+        await Clock.WaitUntilArmedAsync(limit, previously: 5);
+        Clock.Advance(limit);
+        var end = await running;
+
+        (end.Outcome, end.Stalled).ShouldBe((ScriptEnd.Done, true));
+        said.ShouldContain("timeout timeout timeout timeout timeout timeout");
+    }
+
+    // What made it late is the calls the script made beside it, each answered in its time, so this is no sign
+    // that anything was not answering.
+    [Fact]
+    public async Task ACallRefusedForItsWaitBehindItsOwnScripts_IsNoStall()
+    {
+        await using var server = await RunningAsync(script: null);
+        var runner = server.Services.GetRequiredService<ScriptRunner>();
+        var slowly = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var said = new ConcurrentQueue<string>();
+
+        var running = runner.RunAsync(
+            """
+            const slow = Array.from({ length: 4 }, () => call('slow', {}));
+            const code = await call('behind', {}).catch((error) => error.errorCode);
+            await Promise.all(slow);
+            await call(`then ${code}`, {});
+            """,
+            async (name, _, ct) =>
+            {
+                said.Enqueue(name);
+                await (name switch
+                {
+                    "slow" => slowly.Task,
+                    "behind" => Task.Delay(Timeout.Infinite, ct),
+                    _ => Task.CompletedTask
+                });
+                return new ScriptAnswer.Value(null);
+            },
+            CancellationToken.None);
+        var limit = server.Settings.Background.CallTimeout;
+        await Clock.WaitUntilArmedAsync(limit, previously: 4);
+        Clock.Advance(limit * 0.9);
+        slowly.SetResult();
+        await Eventually.Until(() => said.Contains("behind"), "the last call's turn");
+        Clock.Advance(limit * 0.1);
+        var end = await running;
+
+        (end.Outcome, end.Stalled).ShouldBe((ScriptEnd.Done, false));
+        said.ShouldContain("then timeout");
+    }
+
     // So that whoever reads of one that ran out of time looks at what it waited on, not only at its code.
     [Fact]
     public async Task ARunOutOfTime_SaysWhatItWasWaitingOn_AndHowLongItRan()
     {
-        await using var server = await RunningAsync(
-            script: null, configure: s => s with { Background = s.Background with { Deadline = TimeSpan.FromSeconds(1) } });
+        await using var server = await RunningAsync(script: null);
+        Runner.Rewriting = RecordingRunner.OutOfTime;
         var runner = server.Services.GetRequiredService<ScriptRunner>();
 
         var end = await runner.RunAsync(
-            "await call('answered', {});\nawait Promise.all([call('query', {}), call('query', {}), call('read', {})]);",
+            "await call('answered', {});\ncall('query', {}); call('query', {}); call('read', {});",
             async (name, _, ct) =>
             {
                 await (name == "answered" ? Task.CompletedTask : Task.Delay(Timeout.Infinite, ct));
@@ -258,7 +329,74 @@ public class AppsBackgroundTests(AppsRunnerContainer container) : AppsBackground
 
         (end.Outcome, end.Stalled).ShouldBe((ScriptEnd.Deadline, false));
         end.Waiting.ShouldBe(["query", "read"], ignoreOrder: true);
-        end.Took.ShouldNotBeNull().ShouldBeGreaterThan(TimeSpan.FromSeconds(0.9));
+        end.Took.ShouldBe(TimeSpan.FromSeconds(5));
+    }
+
+    // The run's time may end while a call of it is still within its own, after other work: that is an outage
+    // as much as one that had the whole of its time, once it has gone on for half of it.
+    [Theory]
+    [InlineData(0.49, false)]
+    [InlineData(0.5, true)]
+    public async Task ARunOutOfTimeOnACallNotAnswered_LostItsTimeToThat_FromHalfOfWhatACallHas(double ofItsTime, bool stalled)
+    {
+        await using var server = await RunningAsync(script: null);
+        Runner.Rewriting = RecordingRunner.OutOfTime;
+        var runner = server.Services.GetRequiredService<ScriptRunner>();
+        var asked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var end = await runner.RunAsync(
+            "call('dead', {});\nawait call('meanwhile', {});",
+            async (name, _, ct) =>
+            {
+                if (name == "dead")
+                {
+                    asked.SetResult();
+                    await Task.Delay(Timeout.Infinite, ct);
+                }
+
+                await asked.Task;
+                Clock.Advance(server.Settings.Background.CallTimeout * ofItsTime);
+                return new ScriptAnswer.Value(null);
+            },
+            CancellationToken.None);
+
+        (end.Outcome, end.Stalled).ShouldBe((ScriptEnd.Deadline, stalled));
+        end.Waiting.ShouldBe(["dead"]);
+    }
+
+    // One device whose push service hangs costs the script neither its time nor the answer that another was
+    // told, whichever limit it meets: without that answer its state is not kept, and it would tell them the
+    // same at each run until their day is spent.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ADeviceThatHangs_KeepsNothingFromTheOthers_AndTheyAreToldOnce(bool theCallsOwnLimitIsFirst)
+    {
+        await using var server = await RunningAsync(
+            """
+            if (await apps.state.get() !== null) return;
+            const { devices } = await apps.notify({ title: 'Once', body: 'once' });
+            await apps.state.set(devices);
+            """,
+            theCallsOwnLimitIsFirst
+                ? s => s with { Notifications = s.Notifications with { PushTimeout = TimeSpan.FromHours(1) } }
+                : null);
+        var host = Share(server);
+        var hers = server.SessionFor(AppsServer.Her, host);
+        await TurnOnAsync(server, host, hers, "her-phone");
+        await TurnOnAsync(server, host, hers, "her-laptop");
+        Push.Hanging.Add(Endpoint("her-laptop"));
+        var limit = theCallsOwnLimitIsFirst ? server.Settings.Background.CallTimeout : server.Settings.Notifications.PushTimeout;
+
+        var passing = PassAsync(Interval);
+        await Eventually.Until(() => Push.Held == 1, "the hanging push");
+        await Clock.AdvancePastLiveAsync(limit, limit);
+        await passing;
+        await PassAsync(Interval);
+
+        Told().ShouldBe([("her-phone", "once")]);
+        Runner.Runs.ShouldBe(2);
+        Phones.Of(AppsServer.Her).Count.ShouldBe(2, "a device that hangs is still hers");
     }
 
     // A run already picked may wait for the runner, behind a check: turned off meanwhile, it is not made, and
@@ -530,7 +668,7 @@ public class AppsBackgroundTests(AppsRunnerContainer container) : AppsBackground
             let code = 'none';
             try { await apps.notify({ title: 'x' }); } catch (error) { code = error.errorCode; }
             await call(`after-${code}`, {});
-            """, configure: s => s with { Background = s.Background with { Deadline = TimeSpan.FromSeconds(5) } });
+            """);
         var host = Share(server);
         await TurnOnAsync(server, host, server.SessionFor(AppsServer.Her, host), "her-phone");
         var app = (await server.Store.ListAsync(AppsServer.Her.TenantId, CancellationToken.None)).Single();

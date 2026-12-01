@@ -34,6 +34,11 @@ public sealed class RecordingRunner : IAsyncDisposable
     // What the runner said, as it is passed on: a run's time, say, as a test needs it.
     public Func<string, string>? Rewriting { get; set; }
 
+    // How the runner would end a run out of its time, in place of how it did end: for a test of what follows
+    // from that, which a real limit, short enough to wait out, would leave to the machine's speed.
+    public static string OutOfTime(string said) =>
+        said.Contains("\"type\":\"end\"") ? "{\"type\":\"end\",\"outcome\":\"deadline\",\"ms\":5000}" : said;
+
     // Held at the door for as long as this takes, as a runner that takes a connection and never answers does.
     public Func<Task>? Dialled { get; set; }
 

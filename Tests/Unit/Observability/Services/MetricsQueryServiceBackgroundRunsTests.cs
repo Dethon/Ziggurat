@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Domain.DTOs.Metrics;
 using Domain.DTOs.Metrics.Enums;
+using Domain.Metrics;
 using Moq;
 using Observability;
 using Observability.Services;
@@ -31,6 +32,7 @@ public class MetricsQueryServiceBackgroundRunsTests
     {
         var redis = new Mock<IConnectionMultiplexer>();
         redis.Setup(r => r.GetDatabase(It.IsAny<int>(), It.IsAny<object>())).Returns(_db.Object);
+        _db.Setup(d => d.SetMembersAsync(MetricKeys.Scopes, It.IsAny<CommandFlags>())).ReturnsAsync(["t-1", "t-2"]);
         _sut = new MetricsQueryService(redis.Object);
 
         Holds("t-1",
@@ -45,6 +47,7 @@ public class MetricsQueryServiceBackgroundRunsTests
     [InlineData(BackgroundRunMetric.RunTimeMs, 200, 5000)]
     [InlineData(BackgroundRunMetric.DelayMs, 2000, 60_000)]
     [InlineData(BackgroundRunMetric.RunnerTimeMs, 400, 5000)]
+    [InlineData(BackgroundRunMetric.OutOfTime, 0, 1)]
     public async Task Grouped_ByApp(BackgroundRunMetric metric, int watch, int slow) =>
         (await _sut.GetBackgroundRunsGroupedAsync(BackgroundRunDimension.App, metric, _range, household: "t-1"))
             .ShouldBe(new Dictionary<string, decimal> { [Watch] = watch, [Slow] = slow }, ignoreOrder: true);
@@ -57,6 +60,19 @@ public class MetricsQueryServiceBackgroundRunsTests
                 [BackgroundRunOutcomes.Done] = 2,
                 [BackgroundRunOutcomes.Deadline] = 1
             }, ignoreOrder: true);
+
+    // Whose runs have the runner's time, with everybody's read.
+    [Fact]
+    public async Task Grouped_ByHousehold() =>
+        (await _sut.GetBackgroundRunsGroupedAsync(BackgroundRunDimension.Household, BackgroundRunMetric.RunnerTimeMs, _range))
+            .ShouldBe(new Dictionary<string, decimal> { ["t-1"] = 5400, ["t-2"] = 700 }, ignoreOrder: true);
+
+    [Fact]
+    public async Task Summary_IsWhatTheWindowsRunsComeTo_ForTheHouseholdAsked()
+    {
+        (await _sut.GetBackgroundRunsSummaryAsync(_range, "t-1")).ShouldBe(new BackgroundRunsSummary(3, 1, 5400, 60_000));
+        (await _sut.GetBackgroundRunsSummaryAsync(_range, "t-3")).ShouldBe(new BackgroundRunsSummary(0, 0, 0, 0));
+    }
 
     // All the time an app's runs had is a sum, so the aggregate picked for the others leaves it alone.
     [Fact]

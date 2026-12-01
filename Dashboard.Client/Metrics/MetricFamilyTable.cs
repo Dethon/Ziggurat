@@ -9,6 +9,7 @@ using Dashboard.Client.State.Tokens;
 using Dashboard.Client.State.Tools;
 using Dashboard.Client.State.Voice;
 using Dashboard.Client.State.Web;
+using Domain.DTOs.Metrics;
 using Domain.DTOs.Metrics.Enums;
 
 namespace Dashboard.Client.Metrics;
@@ -300,7 +301,8 @@ public sealed class MetricFamilyTable
                 var loaded = await api.GetBackgroundRunsAsync(state.Days) ?? [];
                 return () => background.SetEvents(loaded);
             },
-            // The trend is drawn by the aggregate the page chose, so it rides the breakdown refresh, as Web's does.
+            // The trend is drawn by the aggregate the page chose, so it rides the breakdown refresh, as Web's does;
+            // and the summary with it, so that a push moves the window's figures too.
             refreshBreakdown: async () =>
             {
                 var state = background.State;
@@ -308,9 +310,11 @@ public sealed class MetricFamilyTable
                     $"background/by/{state.GroupBy}", state.Days,
                     [("metric", state.Metric.ToString()), ("agg", state.Agg.ToString())]);
                 var trend = api.GetBackgroundRunsTrendAsync(state.Days, state.Agg);
-                await Task.WhenAll(breakdown, trend);
+                var summary = api.GetBackgroundRunsSummaryAsync(state.Days);
+                await Task.WhenAll(breakdown, trend, summary);
                 background.SetBreakdown(await breakdown ?? []);
                 background.SetTrend(await trend ?? []);
+                background.SetSummary(await summary ?? new BackgroundRunsSummary(0, 0, 0, 0));
             });
 
         All = [Tokens, Tools, Errors, Schedules, Memory, Latency, Voice, Skills, Web, Background];

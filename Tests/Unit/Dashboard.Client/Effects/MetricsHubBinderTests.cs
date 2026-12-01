@@ -467,6 +467,7 @@ public class MetricsHubBinderTests : IAsyncDisposable
     {
         _handler.AnswerFor("background/by/", new Dictionary<string, decimal> { ["watch-a1"] = 120 });
         _handler.AnswerFor("background/trend", new List<LatencyTrendSeries> { new("Delay", []) });
+        _handler.AnswerFor("background/summary", new BackgroundRunsSummary(1, 0, 120, 0));
         _binder.Bind(_hub);
 
         await _hub.RaiseAsync("OnBackgroundRun",
@@ -476,6 +477,7 @@ public class MetricsHubBinderTests : IAsyncDisposable
         state.Events.ShouldHaveSingleItem().App.ShouldBe("watch-a1");
         state.Breakdown.ShouldContainKey("watch-a1");
         state.Trend.ShouldHaveSingleItem().Stage.ShouldBe("Delay");
+        state.Summary.ShouldBe(new BackgroundRunsSummary(1, 0, 120, 0));
     }
 
     [Fact]

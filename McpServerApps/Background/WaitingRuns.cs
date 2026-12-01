@@ -14,10 +14,11 @@ internal sealed record WaitingRun(RunSubject Subject, BuiltApp App, DateTimeOffs
 // where they have used the same, and within one the run waiting longest goes first. Each subject waits once,
 // however many of its times go by.
 //
-// - **Nobody saves time up, nor owes more than a run's**: one that had nothing waiting starts level with those
-//   that have, so it neither holds the runner until it has caught up, nor waits for more than one run of
-//   another's.
-// - What is used while nobody waits costs nobody anything, so once nothing is waiting all are level again.
+// - **Nobody saves time up, nor owes more than their own last run's**: one that had nothing waiting starts level
+//   with those that have, so it cannot hold the runner until it has caught up, or after them by what is left of
+//   what its last run took more. One not seen before goes after at most one more run of another's.
+// - What is used while nobody waits costs nobody anything, so once nothing is waiting all are level again. **That
+//   is known only once what came due during the last run has been looked for** (Looked).
 internal sealed class WaitingRuns
 {
     private readonly List<WaitingRun> _waiting = [];
@@ -51,6 +52,11 @@ internal sealed class WaitingRuns
         _lastRan[household] = ++_ran;
         _level = UsedBy(household);
         _used[household] = _level + held;
+    }
+
+    // All that is due by now has been added.
+    public void Looked()
+    {
         if (_waiting.Count == 0)
         {
             _used.Clear();

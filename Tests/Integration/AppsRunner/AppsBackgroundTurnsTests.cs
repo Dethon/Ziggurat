@@ -154,9 +154,8 @@ public class AppsBackgroundTurnsTests(AppsRunnerContainer container) : AppsBackg
     [Fact]
     public async Task AScriptThatKeepsRunningOutOfTime_RunsLessAndLessOften_UntilAnotherIsPublished()
     {
-        await using var server = await RunningAsync(script: null,
-            configure: s => s with { Background = s.Background with { Deadline = TimeSpan.FromSeconds(0.3) } });
-        await OnAsync(server, AppsServer.Her, "slow", script: "console.log('slow run'); for (;;) {}");
+        await using var server = await RunningAsync(script: null);
+        await OnAsync(server, AppsServer.Her, "slow", script: "console.log('slow run');");
         await OnAsync(server, AppsServer.Neighbour, "quick");
 
         var minutes = await SlowRunsMinutesAsync(80);
@@ -164,7 +163,7 @@ public class AppsBackgroundTurnsTests(AppsRunnerContainer container) : AppsBackg
         minutes.Zip(minutes.Skip(1)).Select(pair => pair.Second - pair.First).ShouldBe([5, 10, 20, 40]);
         Told().Count.ShouldBe(80 / EveryMinutes);
 
-        await server.CreateAsync(AppsServer.Her, "/slow/background.js", "console.log('slow run');", overwrite: true);
+        await server.CreateAsync(AppsServer.Her, "/slow/background.js", "console.log('slow run'); // another", overwrite: true);
         (await server.ExecAsync(AppsServer.Her, "/slow", "./publish"))["exitCode"]!.GetValue<int>().ShouldBe(0);
         (await SlowRunsMinutesAsync(2 * EveryMinutes)).Count.ShouldBe(2);
     }
@@ -336,6 +335,24 @@ public class AppsBackgroundTurnsTests(AppsRunnerContainer container) : AppsBackg
         runs().Count.ShouldBe(1, "a run judged to be none is none");
     }
 
+    // What a run came to, its state or its failure, may not be kept, as with the disk full. It ran all the same.
+    [Theory]
+    [InlineData("await apps.state.set(1);", "done")]
+    [InlineData("throw new Error('broken');", "threw")]
+    public async Task ARunThatCouldNotBeKept_IsOneAllTheSame(string script, string outcome)
+    {
+        var metrics = new RecordingMetricsPublisher();
+        await using var server = await RunningAsync(script: null,
+            services: services => services.AddSingleton<IMetricsPublisher>(metrics));
+        await OnAsync(server, AppsServer.Her, "watch", script: script);
+        var app = (await server.Store.ListAsync(AppsServer.Her.TenantId, CancellationToken.None)).Single(kept => kept.Slug == "watch");
+        Directory.CreateDirectory(outcome == "done" ? server.Store.StateFile(app) : server.Store.ErrorsFile(app));
+
+        await PassAsync(Interval);
+
+        metrics.Published.OfType<BackgroundRunEvent>().ShouldHaveSingleItem().Outcome.ShouldBe(outcome);
+    }
+
     // A run makes so many calls and no more, each one past them refused with the limit's name.
     [Fact]
     public async Task ARunsCalls_AreBounded()
@@ -385,18 +402,26 @@ public class AppsBackgroundTurnsTests(AppsRunnerContainer container) : AppsBackg
         return told;
     }
 
-    // The minute, of so many passed one at a time, of each run that says it is the slow one's.
+    // The minute, of so many passed one at a time, of each run that says it is the slow one's, each of which is
+    // then ended as one out of its time.
     private async Task<List<int>> SlowRunsMinutesAsync(int minutes)
     {
-        var runs = 0;
+        var (runs, slow) = (0, false);
         Runner.FromRunner = said =>
         {
             if (said.Contains("slow run"))
             {
                 Interlocked.Increment(ref runs);
+                Volatile.Write(ref slow, true);
             }
 
             return Task.CompletedTask;
+        };
+        Runner.Rewriting = said =>
+        {
+            var ended = Volatile.Read(ref slow) ? RecordingRunner.OutOfTime(said) : said;
+            Volatile.Write(ref slow, Volatile.Read(ref slow) && ended == said);
+            return ended;
         };
         var ran = new List<int>();
         for (var minute = 0; minute < minutes; minute++)

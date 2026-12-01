@@ -159,6 +159,8 @@ public sealed class BackgroundPoller(
                 }
             }
         }
+
+        _waiting.Looked();
     }
 
     private sealed record DueFor(TimeSpan Every, IReadOnlyList<Account> People);

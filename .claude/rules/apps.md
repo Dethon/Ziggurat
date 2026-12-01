@@ -322,6 +322,9 @@ Spec `.scratch/app-notifications/spec.md`; wire `Domain/Apps/AppNotifications`; 
   `<app>/notified`, apart from the choices so turning them off and on lifts nothing). Counted once there is
   somebody to tell, so a refused one costs nothing and one no push service took still counts. `RollingDay` is
   the day asks and notifications both count in.
+- **Once any push has begun, what they came to is always said** (`AppNotifier`): each device's has `PushTimeout`, well
+  under a script's `CallTimeout`, and one out of it, or cut off with the call, was not taken. A script not
+  told that it had told somebody keeps no state, and would tell them the same at every run.
 - **A push endpoint is still somebody's word**, posted to WebChat's hub: the apps server dials it through
   `PublicDialler` alone.
 - **What is shown is the server's to say** (`AppNotification.Pushed`): the title starts with `AppNotification.Label` and
@@ -348,15 +351,14 @@ need the keys and WebChat's store (`AppNotifier.Available`, on Redis).
 - **`BackgroundPoller` works through due runs one at a time, and households share the runner's time, not its turns**
   (`WaitingRuns`; user's decision, 2026-12-01): the next run is the household's that has used the least of it, by
   turns where they have used the same, and its longest waiting. So a slow script mostly delays its own. One
-  with nothing waiting starts level with those that have (no time is saved up), and all are level once nothing
-  waits, so what nobody waited for is owed to nobody. It costs what the poller held the runner for, judging included; a
+  with nothing waiting saves nothing up and owes at most what its last run took, and all are level once a look
+  (`LookAsync`, then `Looked`) finds nothing waiting: never sooner, since what came due during the last run waited for it. It costs what the poller held the runner for, judging included; a
   check's runs go first and cost nobody. There is one run for each app and person with its notifications on
-  (`NotificationChoices.PeopleAsync`). It looks for what has come due again before each run, so another
-  household's goes after at most one more. Each waits once, and is judged when it starts.
+  (`NotificationChoices.PeopleAsync`). It looks for what has come due again before each run, so a
+  household not seen before goes after at most one more of another's. Each waits once, and is judged when it starts.
 - **A script that keeps running out of time is run less often** (`RunPaces`; user's decision, 2026-12-01), for that app
-  and person alone: from the second `deadline` in a row the wait doubles, to a day (or its own interval, if longer),
-  at times of its own still. **One that `Stalled` counts for nothing**: an outage delays runs, and must not leave alerts slow once it is
-  over. `done` clears it and another served commit starts afresh; any other end changes nothing. In memory,
+  and person alone: from the second `deadline` in a row the wait doubles, to a day (the longest interval there is),
+  at times of its own still. **One that `Stalled` counts for nothing**: an outage must not leave alerts slow once it is over. `done` clears it and another served commit starts afresh; any other end changes nothing. In memory,
   as the times are. **A run none of which ran
   (`ScriptEnd.NeverRan`: the runner busy, away or unable to start it) stays waiting**, tried again at the next poll;
   one that starts later than its whole interval is logged with the app's id alone. **When one is due is worked out, never kept**: each app and person has a
@@ -366,7 +368,8 @@ need the keys and WebChat's store (`AppNotifier.Available`, on Redis).
   nobody else's runs and forget none of its own times.
 - **Each timer run that ran publishes one `BackgroundRunEvent`** under the app's household (the dashboard's Background
   page): its app, how it ended, how long it held the runner and how late it began. **Never whose run it was, nor
-  anything it read, said or told.** One judged to be none, one none of which ran, and a check's publish none.
+  anything it read, said or told.** One judged to be none, one none of which ran, and a check's publish none. A run
+  whose state or failure could not be kept was one all the same: it paces its script and is published.
 - **`BackgroundRuns` judges a run as it starts, on nothing kept** (`AppStandings`, on whichever session of
   the person's WebChat devices stands, so with no device there is no run; what has ended goes as for a send, and
   anything else is skipped, the author's included), then runs
@@ -400,9 +403,11 @@ need the keys and WebChat's store (`AppNotifier.Available`, on Redis).
   calls past `Background:MaxCalls`, and holds the time itself too (dialling 10 s; a run `Deadline` and 15 s more),
   so a runner that stops answering costs its own run alone. **A run has `Background:Deadline`, 5 s (user's decision, 2026-12-01), its waits included, and each call
   `Background:CallTimeout`, 3 s**, then `timeout`: kept well under the run's, so that where what it asked has stopped
-  answering (a read alone may wait 30 s) the script can handle it. `ScriptEnd` says how long the script ran (the
-  launcher's `ms`, so a slow start is not its own), what it was `Waiting` on, and whether it `Stalled` (a call
-  had no answer in its time). A call that fails here, or whose answer cannot be sent,
+  answering (a read alone may wait 30 s) the script can handle it. **A call's time is from when the script made it**, its
+  wait for one of the `CallsAtOnce` included, so however many it makes together, each is refused in time. `ScriptEnd` says how long the script ran (the
+  launcher's `ms`, so a slow start is not its own), what it was `Waiting` on, and whether it `Stalled`: a call that was
+  asked (never one still waiting behind the script's own) went unanswered for half of `CallTimeout` or more, until
+  its own time or the run's ended. Calls merely slow to answer are the script's to pay for. A call that fails here, or whose answer cannot be sent,
   is refused `internal_error`, never left unanswered; one still going as the script ends is cancelled. **JSON may
   spell half of a character** (a string cut through an emoji), which reading as text throws, so it is found in the
   raw message first (`HalfCharacters`): a call with one is refused `invalid_argument`, and so is what `state.set`

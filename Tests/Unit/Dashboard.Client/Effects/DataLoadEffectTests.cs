@@ -13,6 +13,7 @@ using Dashboard.Client.State.Tokens;
 using Dashboard.Client.State.Tools;
 using Dashboard.Client.State.Voice;
 using Dashboard.Client.State.Web;
+using Domain.DTOs.Metrics;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using Tests.Unit.Dashboard.Client.Fixtures;
@@ -156,6 +157,7 @@ public sealed class DataLoadEffectTests : IDisposable
             "api/metrics/voice?", "api/metrics/skills?", "api/metrics/skills/trend?",
             "api/metrics/modals?", "api/metrics/modals/trend?", "api/metrics/background?", "api/metrics/background/trend?",
         }.ToList().ForEach(fragment => _handler.AnswerFor(fragment, Array.Empty<object>()));
+        _handler.AnswerFor("api/metrics/background/summary?", new BackgroundRunsSummary(0, 0, 0, 0));
 
         new[]
         {

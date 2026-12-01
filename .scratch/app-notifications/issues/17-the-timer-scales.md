@@ -15,6 +15,8 @@ own run, households took turns whatever each turn cost, and a delay was only log
 - `./check` holds each run to that limit: a warning close to it, a failure past it.
 - A script that keeps running out of time runs less often. Run times and delays go on the dashboard.
 - Households share the runner's time rather than turns.
+- Each run stays one person's, not one for a whole app. One run would send what it read as one person to the
+  rest, and would save little, since an app stays in one household.
 - Running several scripts at once, in several runners, waits until the dashboard shows the need.
 
 **My choices, not confirmed one by one:** what counts as close (4 of the 5 seconds), 3 seconds for each call, how a slow
@@ -43,17 +45,18 @@ script is slowed, what ends that and that an outage does not count towards it, a
   passes. A run that reaches the limit is ended and fails the check, and the summary says by what limit, and names the calls
   it was still waiting on, so a script that was not the slow part is not "fixed".
 - **Slowing a script that keeps running out of time**, for each app and person:
-  - From the second run in a row that ends as `deadline`, the wait doubles each time, up to a day (or its own interval,
-    if longer).
-  - **One in which a call had no answer within its 3 s does not count**: what it asked was not answering, and an outage
+  - From the second run in a row that ends as `deadline`, the wait doubles each time, up to a day, the longest interval
+    an app may ask for.
+  - **One that lost half a call's time or more to one call with no answer (1.5 of its 3 s) does not count**, whether the call's time or the
+    run's ended it: what it asked was not answering, and an outage
     must not leave its alerts slowed when it is over. A run whose calls were all answered in time, however slowly,
-    counts. A dead site can therefore go on costing its app's runs, which sharing time keeps mostly to its household.
+    counts. So does one whose call only waited behind others of its own. A dead site can therefore go on costing its app's runs, which sharing time keeps mostly to its household.
   - A run that ends as `done`, or another served commit, puts it back. Any other end changes nothing.
   - It is kept in memory, as its times are, so a restart puts it back too.
 - **Sharing time**: the next run is from the household that has used the least of the runner's time, longest waiting
-  first within it. A run costs what it held the runner for. A household that was idle starts level with those
-  waiting, never with time saved up, so it can neither block the rest nor be blocked by them. A newcomer still goes after at most one
-  more run. A check's runs still go first and are charged to nobody.
+  first within it. A run costs what it held the runner for. A household that was idle has saved nothing up, so it
+  can't block the rest, and owes at most what its own last run took. One not seen before goes after at most one
+  more run. All are level again once nothing is waiting, what came due meanwhile included. A check's runs still go first and are charged to nobody.
 - **Metrics**: each timer run that ran publishes a `BackgroundRunEvent`: the app (slug and id), the time it held the
   runner, how late it started, and how it ended. It never says whose run it was or what was read. A **Background** page shows
   the runs, the share of the runner's time used, run time, delay and time-outs, by app, household or ending.
@@ -67,10 +70,10 @@ script is slowed, what ends that and that an outage does not count towards it, a
 - [ ] `./check` and its report give each run's time and the limit. A run from 4/5 of the limit is warned about and
       passes, and one that reaches it fails with the limit and the calls it was waiting on named. A slow start counts for neither
 - [ ] From the second time-out in a row, the wait doubles up to a day. `done`, a new commit or a restart puts it
-      back, and no other end does. A time-out with a call unanswered for its 3 s counts for nothing. One person's slow
+      back, and no other end does. A time-out that lost half a call's time or more to one unanswered call counts for nothing. One person's slow
       runs slow nobody else's
-- [ ] With one household's runs slow and another's quick, each household with runs waiting gets an equal share of time. A household that was idle neither
-      takes over nor waits for more than one run
+- [ ] With one household's runs slow and another's quick, each household with runs waiting gets an equal share of time. A household that was idle doesn't
+      take over and owes at most its own last run's time, and one not seen before waits for no more than one run
 - [ ] Each run that ran publishes one event for its household, with nothing about the person or what it read. A run that
       never ran or was judged to be none publishes nothing
 - [ ] The Background page shows runs, time used, run time, delay and time-outs, grouped and live, for the household picked, like the other pages

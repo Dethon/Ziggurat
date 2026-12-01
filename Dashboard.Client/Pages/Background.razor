@@ -1,15 +1,17 @@
 @page "/background"
+@using Dashboard.Client.Metrics
 @using Dashboard.Client.State.Background
 @using Domain.DTOs.Metrics
 @using Domain.DTOs.Metrics.Enums
 @using static Dashboard.Client.Components.PillSelector
 @inject BackgroundStore Store
 @inject MetricFamilyTable Families
+@inject HouseholdDirectory Directory
 
 <div class="background-page">
     <MetricControls TStore="BackgroundStore" TState="BackgroundState"
                     Title="Background"
-                    Description="Built apps' background scripts on their timer, run one at a time: how long each holds the runner, and how late it starts."
+                    Description="Built apps' background scripts on their timer, run one at a time: how long each holds the runner, and how late it starts. Checks use the runner too and are not counted."
                     Family="Families.Background"
                     DimensionOptions="DimensionOptions"
                     MetricOptions="MetricOptions"
@@ -20,10 +22,10 @@
         </ExtraControls>
         <ChildContent Context="state">
             <section class="kpi-row">
-                <KpiCard Label="Runs" Value="@state.Events.Count.ToString("N0")" Color="var(--accent-blue)" />
+                <KpiCard Label="Runs" Value="@state.Summary.Runs.ToString("N0")" Color="var(--accent-blue)" />
                 <KpiCard Label="Runner's time used" Value="@RunnersShare(state)" Color="var(--accent-blue)" />
-                <KpiCard Label="Ran out of time" Value="@OutOfTime(state)" Color="var(--accent-red)" />
-                <KpiCard Label="Longest delay" Value="@LongestDelay(state)" Color="var(--accent-yellow)" />
+                <KpiCard Label="Ran out of time" Value="@OutOfTime(state.Summary)" Color="var(--accent-red)" />
+                <KpiCard Label="Longest delay" Value="@($"{state.Summary.LongestDelayMs / 1000.0:N0} s")" Color="var(--accent-yellow)" />
             </section>
 
             @* A chart each: a run takes seconds and a delay may be minutes, which on one axis would hide the first. *@
@@ -37,7 +39,7 @@
 
             <section class="section">
                 <h3>Breakdown</h3>
-                <DynamicChart Data="state.Breakdown" ChartType="DynamicChart.ChartMode.HorizontalBar"
+                <DynamicChart Data="Named(state)" ChartType="DynamicChart.ChartMode.HorizontalBar"
                               MetricLabel="@(MetricOptions.FirstOrDefault(o => o.Value == state.Metric.ToString())?.Label ?? "")"
                               Unit="@GetMetricUnit(state)" UseFullLabels="true" />
             </section>
@@ -76,15 +78,20 @@
     private MetricChoice _aggregation = default!;
     private IReadOnlyList<MetricChoice> _extraChoices = [];
 
+    private HouseholdNames _names = new([], Answered: false);
+
     protected override void OnInitialized()
     {
         _aggregation = MetricChoice.For("agg", () => Store.State.Agg, Store.SetAgg);
         _extraChoices = [_aggregation];
     }
 
+    protected override async Task OnInitializedAsync() => _names = await Directory.NamesAsync();
+
     private static readonly IReadOnlyList<PillOption> DimensionOptions =
     [
         new("App", nameof(BackgroundRunDimension.App)),
+        new("Household", nameof(BackgroundRunDimension.Household)),
         new("How it ended", nameof(BackgroundRunDimension.Outcome)),
     ];
 
@@ -94,6 +101,7 @@
         new("Runs", nameof(BackgroundRunMetric.Count)),
         new("Run time (ms)", nameof(BackgroundRunMetric.RunTimeMs)),
         new("Delay (ms)", nameof(BackgroundRunMetric.DelayMs)),
+        new("Ran out of time", nameof(BackgroundRunMetric.OutOfTime)),
     ];
 
     private static readonly IReadOnlyList<PillOption> AggOptions =
@@ -104,18 +112,22 @@
         new("Max", nameof(Aggregation.Max)),
     ];
 
-    // Of the whole window, however much of it there were runs in. One runner: 100% is no time left.
+    // Of the whole window, however much of it there were runs in, and of the picked household's runs alone.
     private static string RunnersShare(BackgroundState state) =>
-        $"{100 * state.Events.Sum(e => e.DurationMs) / TimeSpan.FromDays(state.Days).TotalMilliseconds:F1}%";
+        $"{100 * state.Summary.RunnerTimeMs / TimeSpan.FromDays(state.Days).TotalMilliseconds:F1}%";
 
-    private static string OutOfTime(BackgroundState state)
-    {
-        var count = state.Events.Count(e => e.Outcome == BackgroundRunOutcomes.Deadline);
-        return count == 0 ? "0" : $"{count:N0} ({100.0 * count / state.Events.Count:F0}%)";
-    }
+    private static string OutOfTime(BackgroundRunsSummary summary) =>
+        summary.OutOfTime == 0 ? "0" : $"{summary.OutOfTime:N0} ({100.0 * summary.OutOfTime / summary.Runs:F0}%)";
 
-    private static string LongestDelay(BackgroundState state) =>
-        $"{state.Events.Select(e => e.DelayMs).DefaultIfEmpty().Max() / 1000.0:N0} s";
+    // By name, where two households may have the same and are then told apart by their ids.
+    private Dictionary<string, decimal> Named(BackgroundState state) =>
+        state.GroupBy != BackgroundRunDimension.Household
+            ? state.Breakdown
+            : state.Breakdown
+                .GroupBy(entry => _names.Of(entry.Key))
+                .SelectMany(named => named.Select(entry =>
+                    KeyValuePair.Create(named.Count() == 1 ? named.Key : $"{named.Key} ({entry.Key})", entry.Value)))
+                .ToDictionary();
 
     // Mirrors the query service: a metric whose name ends in Ms is a duration.
     private static string GetMetricUnit(BackgroundState state) =>

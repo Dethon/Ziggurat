@@ -7,6 +7,7 @@ public record BackgroundState
 {
     public IReadOnlyList<BackgroundRunEvent> Events { get; init; } = [];
     public IReadOnlyList<LatencyTrendSeries> Trend { get; init; } = [];
+    public BackgroundRunsSummary Summary { get; init; } = new(0, 0, 0, 0);
     public BackgroundRunDimension GroupBy { get; init; } = BackgroundRunDimension.App;
     public BackgroundRunMetric Metric { get; init; } = BackgroundRunMetric.RunnerTimeMs;
     public Dictionary<string, decimal> Breakdown { get; init; } = [];

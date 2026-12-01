@@ -172,6 +172,10 @@ public record AppNotificationSettings
     // `rate_limited` and judged no further.
     public int PerSessionPerMinute { get; init; } = 10;
 
+    // How long one device's push service may take. Well under Background:CallTimeout, so one that hangs costs
+    // a script neither the time it needs to keep that it told somebody nor the answer that it did.
+    public TimeSpan PushTimeout { get; init; } = TimeSpan.FromSeconds(2);
+
     // One person from one app in any 24 hours, from its page and whatever else of it notifies: 429
     // `quota_exceeded` past it, whatever they turn off and on and whatever restarts. One for each run a day
     // at the shortest interval (AppBackground.MinMinutes), and a few of its page's.

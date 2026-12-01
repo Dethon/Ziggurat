@@ -46,21 +46,28 @@ public sealed class BackgroundRuns(
         };
         var end = await runner.RunAsync(
             ScriptLibrary.With(script), (name, args, running) => calls.AnswerAsync(caller, name, args, running), ct);
-        if (end.Outcome == ScriptEnd.Done)
-        {
-            await state.KeepAsync(ct);
-        }
-        else
+        if (end.Outcome != ScriptEnd.Done)
         {
             // How, never what: the script's error and console hold what it read.
             logger.LogInformation("A background run of app {App} ended as {Outcome}", now.Id, end.Outcome);
-            if (!end.NeverRan)
-            {
-                await errors.RecordAsync(now, person, path, script, end, ct);
-            }
         }
 
-        return end.NeverRan ? new BackgroundRun.StillToMake() : new BackgroundRun.Made(end, now.PublishedCommit);
+        if (end.NeverRan)
+        {
+            return new BackgroundRun.StillToMake();
+        }
+
+        try
+        {
+            await (end.Outcome == ScriptEnd.Done ? state.KeepAsync(ct) : errors.RecordAsync(now, person, path, script, end, ct));
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            // It ran all the same. Its type alone: what could not be kept may hold what the run read.
+            logger.LogError("What a background run of app {App} came to could not be kept: {Failure}", now.Id, ex.GetType().Name);
+        }
+
+        return new BackgroundRun.Made(end, now.PublishedCommit);
     }
 
     // The first of their sessions that stands. One that is over is passed over and its devices removed; one

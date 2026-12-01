@@ -2,7 +2,7 @@ namespace McpServerApps.Background;
 
 // How long each person's run of each app waits for its next: the app's own interval, until its script keeps
 // running out of time. Each is the whole limit of the one runner there is, so from the second in a row the
-// wait doubles, to a day at most (or its own interval, where that is longer).
+// wait doubles, to a day at most, which is the longest interval an app may ask for.
 //
 // - **One that lost time to a call with no answer counts for nothing** (ScriptEnd.Stalled): what it asked was
 //   not answering, and an outage must not leave its alerts slow once it is over.
@@ -36,8 +36,7 @@ internal sealed class RunPaces
     {
         var doublings = Math.Clamp(InARow(subject, commit) - 1, 0, MostDoublings);
         var wait = every * Math.Pow(2, doublings);
-        var most = every > _most ? every : _most;
-        return wait < most ? wait : most;
+        return wait < _most ? wait : _most;
     }
 
     public void Forget(Func<RunSubject, bool> gone) => _outOfTime.Keys.Where(gone).ToList().ForEach(subject => _outOfTime.Remove(subject));

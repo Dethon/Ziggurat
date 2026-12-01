@@ -586,6 +586,7 @@ public sealed class MetricsQueryService(IConnectionMultiplexer redis, TimeProvid
             {
                 BackgroundRunDimension.App => e.App,
                 BackgroundRunDimension.Outcome => e.Outcome,
+                BackgroundRunDimension.Household => MetricKeys.ScopeOf(e.TenantId),
                 _ => throw new ArgumentOutOfRangeException(nameof(dimension))
             })
             .ToDictionary(
@@ -596,8 +597,20 @@ public sealed class MetricsQueryService(IConnectionMultiplexer redis, TimeProvid
                     BackgroundRunMetric.RunTimeMs => AggregateLatency(g.Select(e => (decimal)e.DurationMs), aggregation),
                     BackgroundRunMetric.DelayMs => AggregateLatency(g.Select(e => (decimal)e.DelayMs), aggregation),
                     BackgroundRunMetric.RunnerTimeMs => g.Sum(e => (decimal)e.DurationMs),
+                    BackgroundRunMetric.OutOfTime => g.Count(e => e.Outcome == BackgroundRunOutcomes.Deadline),
                     _ => throw new ArgumentOutOfRangeException(nameof(metric))
                 });
+    }
+
+    public async Task<BackgroundRunsSummary> GetBackgroundRunsSummaryAsync(MetricDateRange range, string? household = null)
+    {
+        var events = await GetEventsAsync<BackgroundRunEvent>(MetricKeys.BackgroundRuns, range, household);
+
+        return new BackgroundRunsSummary(
+            events.Count,
+            events.Count(e => e.Outcome == BackgroundRunOutcomes.Deadline),
+            events.Sum(e => e.DurationMs),
+            events.Select(e => e.DelayMs).DefaultIfEmpty().Max());
     }
 
     // How long runs take and how late they begin, over time: a delay that grows is a runner that is not

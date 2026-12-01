@@ -56,7 +56,8 @@ public sealed class ScriptRunner(AppsSettings settings, TimeProvider clock, ILog
         using var sending = new SemaphoreSlim(1, 1);
         using var answering = new SemaphoreSlim(CallsAtOnce, CallsAtOnce);
         var answers = new List<Task>();
-        var unanswered = new ConcurrentDictionary<long, string>();
+        // Since when what it asked for has been asked: null while it waits for its turn.
+        var unanswered = new ConcurrentDictionary<long, (string Name, long? Asked)>();
         var stalled = false;
         try
         {
@@ -69,7 +70,7 @@ public sealed class ScriptRunner(AppsSettings settings, TimeProvider clock, ILog
                 switch (message)
                 {
                     case ScriptMessage.Call call when answers.Count < settings.Background.MaxCalls:
-                        unanswered[call.Id] = call.Name;
+                        unanswered[call.Id] = (call.Name, null);
                         answers.Add(AnswerAsync(call));
                         break;
                     // Answered before the next message is read, so however many there are, one waits at a time.
@@ -84,9 +85,12 @@ public sealed class ScriptRunner(AppsSettings settings, TimeProvider clock, ILog
                         record?.Said(entry);
                         break;
                     case ScriptMessage.End { Outcome: var outcome, Error: var error, Took: var took }:
+                        var waiting = unanswered.Values.ToList();
                         return new ScriptEnd(outcome, error)
                         {
-                            Took = took, Waiting = [.. unanswered.Values.Distinct()], Stalled = Volatile.Read(ref stalled)
+                            Took = took,
+                            Waiting = [.. waiting.Select(call => call.Name).Distinct()],
+                            Stalled = Volatile.Read(ref stalled) || waiting.Any(call => call.Asked is { } asked && Lost(asked))
                         };
                 }
             }
@@ -101,23 +105,38 @@ public sealed class ScriptRunner(AppsSettings settings, TimeProvider clock, ILog
         }
         finally
         {
-            // What a run is still waiting for ends with it (an ask's turn among them), before it is over here.
+            // What a run is still waiting for ends with it, before it is over here.
             await running.CancelAsync();
             await Task.WhenAll(answers);
             socket.Abort();
         }
 
+        // Its time is from when the script made it, the wait for its turn included, so that it is refused in
+        // time however many the script makes at once.
         async Task AnswerAsync(ScriptMessage.Call call)
         {
+            using var limit = new CancellationTokenSource(settings.Background.CallTimeout, clock);
+            using var calling = CancellationTokenSource.CreateLinkedTokenSource(running.Token, limit.Token);
             try
             {
-                await answering.WaitAsync(running.Token);
+                if (!await IsItsTurnAsync(calling.Token))
+                {
+                    await SayAsync(call, Say(call, OutOfTime()));
+                    return;
+                }
+
                 try
                 {
-                    var (answer, message) = await AnswerOrRefuseAsync(call);
-                    record?.Answered(call.Name, answer);
-                    await SendAsync(socket, sending, message, running.Token);
-                    unanswered.TryRemove(call.Id, out _);
+                    var asked = clock.GetTimestamp();
+                    unanswered[call.Id] = (call.Name, asked);
+                    var answer = await AnswerOrRefuseAsync(call, limit.Token, calling.Token);
+                    // However it was then answered: what gave up on it may have made its own answer of that.
+                    if (limit.IsCancellationRequested && Lost(asked))
+                    {
+                        Volatile.Write(ref stalled, true);
+                    }
+
+                    await SayAsync(call, answer);
                 }
                 finally
                 {
@@ -130,43 +149,62 @@ public sealed class ScriptRunner(AppsSettings settings, TimeProvider clock, ILog
             }
         }
 
-        // However a call fails here, the script is answered, with what can be sent: unanswered, it would wait
-        // out its time.
-        async Task<(ScriptAnswer Answer, byte[] Message)> AnswerOrRefuseAsync(ScriptMessage.Call call)
+        // False where its time ran out first. Nothing was asked for it: what took it was the script's other calls.
+        async Task<bool> IsItsTurnAsync(CancellationToken calling)
         {
-            (ScriptAnswer, byte[]) with(ScriptAnswer answer) => (answer, Bytes(AnswerTo(call.Id, answer)));
-            using var limit = new CancellationTokenSource(settings.Background.CallTimeout, clock);
-            using var calling = CancellationTokenSource.CreateLinkedTokenSource(running.Token, limit.Token);
             try
             {
-                return with(call.Cut
+                await answering.WaitAsync(calling);
+                return true;
+            }
+            catch (OperationCanceledException) when (!running.IsCancellationRequested)
+            {
+                return false;
+            }
+        }
+
+        async Task SayAsync(ScriptMessage.Call call, (ScriptAnswer Answer, byte[] Message) said)
+        {
+            record?.Answered(call.Name, said.Answer);
+            await SendAsync(socket, sending, said.Message, running.Token);
+            unanswered.TryRemove(call.Id, out _);
+        }
+
+        // However a call fails here, the script is answered, with what can be sent: unanswered, it would wait
+        // out its time.
+        async Task<(ScriptAnswer Answer, byte[] Message)> AnswerOrRefuseAsync(
+            ScriptMessage.Call call, CancellationToken limit, CancellationToken calling)
+        {
+            try
+            {
+                return Say(call, call.Cut
                     ? new ScriptAnswer.Refused(ToolError.Result(ToolError.Codes.InvalidArgument,
                         "What was sent has half of a character, as a string cut through an emoji does.",
                         "Cut text by its characters ([...text].slice), or mend it (text.toWellFormed())."))
-                    : await calls(call.Name, call.Args, calling.Token));
+                    : await calls(call.Name, call.Args, calling));
             }
             catch (OperationCanceledException) when (limit.IsCancellationRequested && !running.IsCancellationRequested)
             {
-                return with(new ScriptAnswer.Refused(ToolError.Result(ToolError.Codes.Timeout,
-                    $"It had no answer within the {settings.Background.CallTimeout.TotalSeconds:0.#} seconds a call has, so it was given up.",
-                    "Ask for less at once, or go on without it; what was asked may not be answering now.")));
+                return Say(call, OutOfTime());
             }
             catch (Exception ex) when (!running.IsCancellationRequested)
             {
                 // Its type alone: what failed may hold what the run read.
                 logger.LogError("A background script's call failed here: {Failure}", ex.GetType().Name);
-                return with(new ScriptAnswer.Refused(
+                return Say(call, new ScriptAnswer.Refused(
                     ToolError.Result(ToolError.Codes.InternalError, "The call failed on the server.", "Try it again at the next run.")));
             }
-            finally
-            {
-                // However it was then answered: what gave up on it may have made its own answer of that.
-                if (limit.IsCancellationRequested)
-                {
-                    Volatile.Write(ref stalled, true);
-                }
-            }
         }
+
+        // Half of what a call has, gone on one that was asked and not answered, is what it asked not answering,
+        // whether the call's time or the run's ended it.
+        bool Lost(long asked) => clock.GetElapsedTime(asked) >= settings.Background.CallTimeout / 2;
+
+        ScriptAnswer OutOfTime() => new ScriptAnswer.Refused(ToolError.Result(ToolError.Codes.Timeout,
+            $"It had no answer within the {settings.Background.CallTimeout.TotalSeconds:0.#} seconds a call has, so it was given up.",
+            "Ask for less at once, or go on without it; what was asked may not be answering now."));
+
+        static (ScriptAnswer, byte[]) Say(ScriptMessage.Call call, ScriptAnswer answer) => (answer, Bytes(AnswerTo(call.Id, answer)));
     }
 
     private static JsonObject AnswerTo(long id, ScriptAnswer answer)
@@ -257,8 +295,8 @@ public sealed record ScriptEnd(string Outcome, ScriptError? Error)
     // The calls it was still waiting on as it ended.
     public IReadOnlyList<string> Waiting { get; init; } = [];
 
-    // A call of its had no answer in the time one has (Background:CallTimeout): what it asked was not
-    // answering, and whatever time it lost there is not its own.
+    // A call that was asked had no answer for at least half the time one has (Background:CallTimeout), when that
+    // or the run's own time ran out: what it asked was not answering, and the time it lost there is not its own.
     public bool Stalled { get; init; }
 
     public const string Done = BackgroundRunOutcomes.Done;

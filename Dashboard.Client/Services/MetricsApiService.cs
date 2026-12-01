@@ -98,6 +98,9 @@ public sealed class MetricsApiService(HttpClient http, HouseholdFilter? househol
     public Task<List<BackgroundRunEvent>?> GetBackgroundRunsAsync(int days) =>
         Get<List<BackgroundRunEvent>>($"api/metrics/background?days={days}");
 
+    public Task<BackgroundRunsSummary?> GetBackgroundRunsSummaryAsync(int days) =>
+        Get<BackgroundRunsSummary>($"api/metrics/background/summary?days={days}");
+
     public Task<List<LatencyTrendSeries>?> GetBackgroundRunsTrendAsync(int days, Aggregation aggregation) =>
         Get<List<LatencyTrendSeries>>($"api/metrics/background/trend?days={days}&agg={aggregation}");
 

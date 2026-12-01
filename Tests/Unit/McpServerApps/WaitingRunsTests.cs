@@ -62,12 +62,42 @@ public class WaitingRunsTests
         Take(_ => _slow).ShouldBe("newcomer");
     }
 
+    // What it used while others waited stays against it, so being idle for a moment is no way round its share;
+    // but it is no more than its last run took.
+    [Fact]
+    public void AHouseholdThatComesBack_OwesAtMostWhatItsLastRunTook()
+    {
+        Add("home", 1);
+        Add("busy", 200);
+        Take(_ => _slow).ShouldBe("home");
+        Repeat(30, () => Take(_ => _quick)).ShouldAllBe(household => household == "busy");
+
+        Add("home", 1);
+
+        // Five seconds, of which those thirty have had three.
+        Repeat(40, () => Take(_ => _quick)).IndexOf("home").ShouldBe(20);
+    }
+
+    // What came due while a run was under way waited for it, though nothing else did when it began.
+    [Fact]
+    public void WhatCameDueDuringARun_WaitedForIt()
+    {
+        Add("slow", 1);
+        Take(_ => _slow);
+        Add("slow", 1);
+        Add("quick", 20);
+        _waiting.Looked();
+
+        Repeat(20, () => Take(_ => _quick)).ShouldAllBe(household => household == "quick");
+    }
+
     // With nobody waiting a run costs nobody anything, so it is not held against its household once somebody is.
     [Fact]
     public void WhatWasUsedWithNobodyWaiting_IsNotHeldAgainstItsHousehold()
     {
         Add("slow", 1);
         Take(_ => TimeSpan.FromMinutes(1));
+        _waiting.Looked();
         Add("slow", 1);
         Add("quick", 20);
 

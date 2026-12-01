@@ -196,7 +196,7 @@ public sealed class ScriptFetches(HttpMessageHandler handler, AppsSettings setti
 
     private static HttpClient ClientOn(HttpMessageHandler handler)
     {
-        // No timeout of its own: GetAsync's covers the redirects and the whole answer.
+        // No timeout of its own: the call's covers the redirects and the whole answer.
         var client = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
         client.DefaultRequestHeaders.Accept.ParseAdd("text/*, application/json, application/xml;q=0.9");
         client.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (compatible)");
