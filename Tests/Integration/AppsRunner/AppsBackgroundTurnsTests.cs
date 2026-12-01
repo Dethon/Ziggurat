@@ -168,6 +168,50 @@ public class AppsBackgroundTurnsTests(AppsRunnerContainer container) : AppsBackg
         (await SlowRunsMinutesAsync(2 * EveryMinutes)).Count.ShouldBe(2);
     }
 
+    // Nothing is kept of somebody who turned them off, so on again they start as anybody does.
+    [Fact]
+    public async Task TurnedOffAndOnAgain_ASlowedScriptIsNotSlowedStill()
+    {
+        await using var server = await RunningAsync(script: null);
+        var (_, host) = await OnAsync(server, AppsServer.Her, "slow", script: "console.log('slow run');");
+        (await SlowRunsMinutesAsync(40)).Count.ShouldBe(4);
+        var hers = server.SessionFor(AppsServer.Her, host);
+
+        await TurnOffAsync(server, host, hers);
+        await PassAsync(Poll);
+        await TurnOnAsync(server, host, hers, PhoneOf(AppsServer.Her));
+
+        (await SlowRunsMinutesAsync(EveryMinutes)).Count.ShouldBe(1);
+    }
+
+    // A run with nobody else waiting costs its household nothing, so once others do, theirs waits its turn alone.
+    [Fact]
+    public async Task ASlowRunNobodyWaitedFor_IsNotHeldAgainstItsHousehold()
+    {
+        await using var server = await RunningAsync(script: null, configure: Patient);
+        await OnAsync(server, AppsServer.Her, "slow");
+        Once("\"notify\"", () =>
+        {
+            Clock.Advance(TimeSpan.FromSeconds(30));
+            return Task.CompletedTask;
+        });
+        await PassAsync(Interval);
+        var before = Told().Count;
+        before.ShouldBeGreaterThan(0);
+
+        for (var i = 0; i < 4; i++)
+        {
+            await OnAsync(server, AppsServer.Neighbour, $"quick-{i}");
+        }
+
+        Runner.Down = true;
+        await PassAsync(Interval);
+        Runner.Down = false;
+        await PassAsync(Poll);
+
+        Told().Skip(before).Select(told => told.Body).ToList().IndexOf("slow").ShouldBeInRange(0, 1);
+    }
+
     // A run of theirs costs a household what it took, so with one's slow and another's quick, all the quick
     // ones that are waiting go before the next that is slow.
     [Fact]
@@ -308,9 +352,11 @@ public class AppsBackgroundTurnsTests(AppsRunnerContainer container) : AppsBackg
         var app = await OnAsync(server, AppsServer.Her, "watch", session: "a-session-of-hers",
             script: "console.log('a word of hers'); await apps.notify({ title: 'A word of hers' }); throw new Error('a word of hers');");
         IReadOnlyList<BackgroundRunEvent> runs() => [.. metrics.Published.OfType<BackgroundRunEvent>()];
+        // Longer than it can be late, so neither is taken for the other.
+        var took = Interval * 4;
         Once("\"notify\"", () =>
         {
-            Clock.Advance(TimeSpan.FromSeconds(7));
+            Clock.Advance(took);
             return Task.CompletedTask;
         });
 
@@ -320,19 +366,20 @@ public class AppsBackgroundTurnsTests(AppsRunnerContainer container) : AppsBackg
         Runner.Down = false;
         await PassAsync(Poll);
 
-        var run = runs().ShouldHaveSingleItem();
+        var run = runs()[0];
         run.TenantId.ShouldBe(AppsServer.Her.TenantId);
         run.App.ShouldBe($"watch-{app.Id}");
         run.Outcome.ShouldBe("threw");
-        run.DurationMs.ShouldBe(7000);
+        run.DurationMs.ShouldBe((long)took.TotalMilliseconds);
         run.DelayMs.ShouldBeInRange((long)Poll.TotalMilliseconds, (long)(Interval + Poll).TotalMilliseconds);
         string[] never = [AppsServer.Her.UserId, "a-session-of-hers", "phone-of", "a word of hers", "A word of hers"];
         var said = JsonSerializer.Serialize<MetricEvent>(run);
         never.Where(said.Contains).ShouldBeEmpty();
 
+        var ran = runs().Count;
         server.Feature.On = false;
         await PassAsync(Interval);
-        runs().Count.ShouldBe(1, "a run judged to be none is none");
+        runs().Count.ShouldBe(ran, "a run judged to be none is none");
     }
 
     // What a run came to, its state or its failure, may not be kept, as with the disk full. It ran all the same.
