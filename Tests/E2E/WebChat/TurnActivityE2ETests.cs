@@ -165,6 +165,62 @@ public class TurnActivityE2ETests(WebChatE2EFixture fixture)
         }
     }
 
+    // A group is as wide as the screen says, never as its words: what it previews changes with every
+    // chunk, and the group neither follows it nor jumps when the reply ends or the group is opened.
+    [SkippableFact]
+    public async Task AGroup_KeepsItsWidth_WhateverItSays_AndTakesItFromTheScreen()
+    {
+        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
+        var tag = Guid.NewGuid().ToString("N")[..4];
+        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
+        await page.SetViewportSizeAsync(1280, 900);
+        await GotoWebChatAsync(page, fixture.WebChatUrl);
+        await SelectAgentAsync(page);
+
+        try
+        {
+            await HoldOnAnApprovalAsync(page, $"Width {tag}: {ToolDemand}");
+            await Assertions.Expect(page.Locator(".turn-activity.live .activity-title"))
+                .ToContainTextAsync("Running", new LocatorAssertionsToContainTextOptions { Timeout = 30_000 });
+            var live = await ShareOfColumnAsync(page);
+
+            await page.Locator(".btn-approve").ClickAsync();
+            await IdleAsync(page);
+            var group = page.Locator(".turn-activity").Last;
+            await Assertions.Expect(group.Locator(".activity-title")).ToHaveTextAsync("Used 1 tool");
+            var done = await ShareOfColumnAsync(page);
+
+            await group.Locator(".activity-header").ClickAsync();
+            await Assertions.Expect(group).ToHaveClassAsync(new Regex(@"\bopen\b"));
+            var opened = await ShareOfColumnAsync(page);
+            await group.Locator(".activity-header").ClickAsync();
+            await Assertions.Expect(group).Not.ToHaveClassAsync(new Regex(@"\bopen\b"));
+
+            await page.SetViewportSizeAsync(800, 900);
+            var tablet = await ShareOfColumnAsync(page);
+            await page.SetViewportSizeAsync(390, 844);
+            var phone = await ShareOfColumnAsync(page);
+
+            new[] { live, done, opened, tablet, phone }.ShouldBe([0.75, 0.75, 0.75, 0.85, 1.0], 0.005);
+        }
+        finally
+        {
+            await DrainPendingApprovalsAsync(page);
+        }
+    }
+
+    // How much of the messages' column the last group takes. Layout widths, which no entrance animation moves.
+    private static Task<double> ShareOfColumnAsync(IPage page) =>
+        page.Locator(".turn-activity").Last.EvaluateAsync<double>(
+            """
+            group => {
+                const column = group.parentElement;
+                const style = getComputedStyle(column);
+                return group.offsetWidth
+                    / (column.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight));
+            }
+            """);
+
     // The last group opened, and its call opened: the call's name, arguments and answer as drawn.
     private static async Task<string> OpenedGroupAsync(IPage page)
     {

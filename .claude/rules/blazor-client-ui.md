@@ -62,6 +62,12 @@ Two glyphs swapped by a ternary is how the collapsible toggles were written, and
 CSS class that rotates it animates for free and halves the markup. `.toggle-icon` /
 `.toggle-icon.open` is the pattern.
 
+## Progress moves under reduced motion
+
+WebChat stills every animation under `prefers-reduced-motion` except the signs that something is under
+way: a stopped spinner reads as a hang. A new one is named in that rule's exemptions in `app.css`
+(`ReducedMotionE2ETests`).
+
 ## One arrow, not seven
 
 `Dashboard.Client/Components/SortArrow.razor` draws the sortable-column arrow for every page. Seven

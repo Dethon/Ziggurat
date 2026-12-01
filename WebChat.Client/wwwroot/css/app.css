@@ -175,14 +175,30 @@
     box-sizing: border-box;
 }
 
+/* Reduced motion stills every slide, pop-in and transition. What says that something is under way
+   keeps moving, small and in place, since a stopped spinner reads as a hang: a new sign of progress
+   is named here (ReducedMotionE2ETests). */
 @media (prefers-reduced-motion: reduce) {
     *,
     *::before,
     *::after {
-        animation-duration: 0.01ms !important;
-        animation-iteration-count: 1 !important;
         transition-duration: 0.01ms !important;
         scroll-behavior: auto !important;
+    }
+
+    *:not(
+        .spinner,
+        .activity-spinner,
+        .turn-activity.live .activity-title,
+        .topic-streaming-indicator span,
+        .connection-status.reconnecting .status-icon,
+        .agent-activity-dot,
+        .dictation-pulse
+    ),
+    *::before,
+    *:not(.streaming-cursor .message-content, .streaming-cursor .message-content > *)::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
     }
 }
 
@@ -2707,7 +2723,8 @@ h1, h2, h3 {
 
 /* ===================================
    A reply's activity: everything it did before its answer (TurnActivity, ToolCallView) — one
-   quiet, foldable group above the answer, never bubbles of its own
+   quiet, foldable group above the answer, never bubbles of its own. The screen decides its width,
+   never its words: what it previews changes with every chunk.
    =================================== */
 
 .turn-activity {
@@ -2718,7 +2735,7 @@ h1, h2, h3 {
     --terminal-muted: #a8977d;
     --terminal-err: #f3a48d;
     align-self: flex-start;
-    max-width: 75%;
+    width: 75%;
     min-width: 0;
     border: 1px solid var(--border-color);
     border-radius: 14px;
@@ -2729,7 +2746,6 @@ h1, h2, h3 {
 }
 
 .turn-activity.open {
-    width: 75%;
     background: var(--assistant-bg);
     border-color: var(--assistant-border);
     box-shadow: var(--shadow-sm);
@@ -3498,21 +3514,12 @@ h1, h2, h3 {
 
 @media (max-width: 900px) {
     .turn-activity {
-        max-width: 85%;
-    }
-
-    .turn-activity.open {
         width: 85%;
     }
 }
 
 @media (max-width: 480px) {
-    .turn-activity,
-    .turn-activity.open {
-        max-width: 100%;
-    }
-
-    .turn-activity.open {
+    .turn-activity {
         width: 100%;
     }
 
