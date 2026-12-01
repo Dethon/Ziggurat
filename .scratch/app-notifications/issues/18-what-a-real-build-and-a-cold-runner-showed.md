@@ -39,9 +39,10 @@ reads that file, so the runner would.
 launcher also needs `--allow-ffi` for one library and `--allow-read` for that library's directory. Scripts still get no
 permissions, and the filesystem is still read-only. One that cannot lock the files does not start, so no script runs.
 
-**6,060 rounds on the final launcher, Deno and the limits, starting each kind on a Deno nothing had read** (11:38:30 to 12:25:19): no
-failure, no restart, and almost no waiting for the disk. All three files match the commit. Deno's 96 MB was out of the cache
-before each of the five kinds; libc's 1 MB was in it before one.
+**6,060 rounds, starting each kind on a Deno nothing had read, run twice:** on the launcher of `2cb14b4b2` (11:38:30 to 12:25:19), and
+on the final one, which locks its files again before each script (`ac58ec739`, below; 13:37:34 to 14:20:30). Both gave the same results:
+no failure, no restart, and almost no waiting for the disk. Each time, all three files matched the commit, and Deno's 96 MB was out of the cache
+before each of the five kinds. In the first set, libc's 1 MB was in it before one kind.
 
 | What the script used up | Rounds | Ended for memory | Next script failed | Container restarts |
 |---|---|---|---|---|
@@ -108,4 +109,42 @@ The run before it, on the merge before `master`'s last test fix, took 4:27 becau
 **Across both, all 123 other image tags and all 37 containers stayed the same**, so tests no longer move the images a running stack uses.
 Only the scenario's list of allowed calls and docs have changed since.
 
-None of this has run on the smoke stack or the deployment.
+### What the deployment showed (2026-12-01)
+
+Deployed at the user's word from `701c40435`, then the runner alone from `ac58ec739`.
+
+**A lock alone did not keep Deno in memory** (`ac58ec739`). Before going live, a copy of the runner on that host passed 180
+rounds, and a script out of memory was ended in 0.12 to 0.39 s. A minute after the live one started, 25 of the 94 MB of Deno it had locked were not
+there, with all of it still locked (`VmLck` unchanged) and nothing having run. The amount missing did not change over three more minutes. A
+new container of the same image had all of it.
+
+- **What took those pages out is not known.** Linux may unmap a file's locked pages when it splits a large block it cached them in. A test of
+  that on this machine did not reproduce it, and may have split the wrong copy of the file.
+- **What it costs, with reads capped at 8 MB/s:** with 40 MB of Deno left unlocked, a script out of memory was ended in about 3.3 s. With
+  every locked page taken out (`MADV_DONTNEED_LOCKED`), it had not ended after 12 s.
+- **Now the launcher locks the files again before each script**, which brings back what is missing. With every page taken out first, the
+  script was ended in 0.15 s. Locking what is already there takes about 2.5 ms. Pages that go during a run are not brought back until the next one.
+- All 6,060 rounds passed again with the new launcher, on another machine (above). On the host, 51 more rounds on a copy passed. The live one then had all 98,416 kB it locked, both
+  after a script sent over `mcp-apps`' network and 20 seconds later. No published app had a background script.
+
+- After a later deploy, 176 kB of Deno's 93.8 MB were missing about a minute after the runner started (98,240 of 98,416 kB were there, with `VmLck` unchanged). No
+  script had been sent by hand, so nothing had yet been seen to bring them back.
+
+**So look at what is there, never at `VmLck`:** add up `Rss` for the launcher's mappings marked `lo` in `/proc/<pid>/smaps`.
+
+The full suite then had one failure in its first run and none in its second (**13,225 passed, 0 failed, 226 skipped, in 2:30**, on `ac58ec739`). The failure was
+`StopReturnsQueueE2ETests`: the stopped message was never kept, and the store held its topic with no messages. That is rare and older than this
+branch (`8d4cc00b1` added what it prints), which changes nothing in the agent, the hub or how turns run. The test then passed 6 times out of 6 on its
+own. **Its cause is still open.**
+
+### What a page's settings need (`933304ad9`)
+
+The first app built on the deployment after this shipped lets its viewer set their own levels. **It notifies nobody itself: it writes watches.** The model had planned
+a background script, but could not tell whether a page has `apps.state`. It does not, and the skill only described it for scripts. It then
+judged a watch the better fit, so this was only part of why.
+
+The skill now says that what the viewer picks reaches the script in a file the page writes and the script reads, one for everyone who uses the app, and that
+a run which finds it changed is a first look. A test holds that to the page's library, the manifest and the file types the vault takes. The body
+is 4,835 of 4,840 tokens. **No model has built an app with it yet**, and the file route was checked by reading the code, not by running it.
+
+**Not built:** a setting kept for each person, which the page and the script could both use. The skill still sends what cannot wait to a watch.
