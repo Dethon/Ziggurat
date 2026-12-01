@@ -645,7 +645,9 @@ each failure those answer is a few in a thousand, which the suite's rounds will 
   - the launcher is **exempt** (`oom_score_adj: -1000`) and a script's process raises its own score before it
     becomes Deno: with a score that was only lower, the kernel ended the launcher too;
   - a process **waits for the memory the last one left** before it becomes Deno, since an ended process is gone
-    before its memory is;
+    before its memory is. **Cached files are not counted** (`AContainerFullOfCachedFiles_StartsAScriptAtOnce`):
+    the kernel gives them back, and the container holds Deno's own 96 MB where it was the first to read it, as
+    the deployed one is. A probe of the launcher on an image other containers have read holds none of it;
   - a script is **sent only to a process that has said it is ready**, and one that fails before that has run
     none of it and is started again (`START_WITHIN`, then `unstarted`): with the container still full, even the
     shell could not start.

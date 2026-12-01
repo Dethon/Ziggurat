@@ -1,5 +1,6 @@
 using System.Globalization;
 using Shouldly;
+using Tests.Integration.Fixtures;
 using Xunit.Abstractions;
 
 namespace Tests.Integration.AppsRunner;
@@ -118,6 +119,41 @@ public class AppsRunnerMemoryTests(AppsRunnerContainer runner, ITestOutputHelper
         }
 
         (await runner.LauncherAsync()).ShouldBe(launcher, "the same launcher ran every script");
+    }
+
+    // The file cache is the container's too, Deno's own 96 MB first of all where no other container had read it,
+    // and is given back as it is needed: counted, what was left for a script was a few answers nobody read away
+    // from starting none at all. Its own container, since the deployed one can write nothing to cache.
+    [Fact]
+    public async Task AContainerFullOfCachedFiles_StartsAScriptAtOnce()
+    {
+        using var files = HostMountDirectory.Claim("apps-runner-files");
+        MakeWritableByAnyone(files.Path);
+        var cached = new AppsRunnerContainer { Files = files.Path };
+        try
+        {
+            await cached.InitializeAsync();
+            (await cached.CacheFilesAsync(200)).ShouldBeGreaterThan(
+                128 * 1024 * 1024, "more than may be in use as a script starts");
+
+            var (end, run) = await ScriptRun.ToItsEndAsync(cached.Address, Ordinary);
+
+            end["outcome"]!.GetValue<string>().ShouldBe("done");
+            run.Logs.ShouldBe([$"sum {20 * 1024 * 1024 * 3 + 4}"]);
+        }
+        finally
+        {
+            await cached.DisposeAsync();
+        }
+    }
+
+    // The container's user is the image's, and nobody here.
+    private static void MakeWritableByAnyone(string directory)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(directory, (UnixFileMode)0b111_111_111);
+        }
     }
 
     private static int Held(ScriptRun run) => run.Logs

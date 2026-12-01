@@ -24,20 +24,30 @@ const START_AGAIN_AFTER = 20;
 
 // What a script's process does before it becomes Deno. Any of it failing is a start that failed.
 //
-// - **It waits for that memory**, so a script has its whole room from its first line.
+// - **It waits for that memory**, so a script has its whole room from its first line. Cached files are not
+//   counted: the kernel gives them back as they are needed, and Deno's own 96 MB is among them wherever this
+//   container was the first to read it. Counted, they left so little that this process's own memory, after
+//   a few answers nobody read, kept any script from starting. Only the shell's own words here: it may be
+//   unable to start anything else.
 // - **It makes itself the one the kernel ends.** The container's processes start exempt (compose's
 //   `oom_score_adj: -1000`), this one among them, since a score only makes the launcher less likely: while
 //   the script it had ended was still going, the kernel looked again and ended the launcher. Raising its
 //   own score needs no privilege. One whose score could not be raised starts nothing.
 const FREE_BELOW = 128 * 1024 * 1024;
 const SCRIPT = `
+  look() {
+    read -r used < /sys/fs/cgroup/memory.current || return 1
+    while read -r name bytes; do
+      case "$name" in active_file|inactive_file) used=$((used - bytes)) ;; esac
+    done < /sys/fs/cgroup/memory.stat
+  }
   tries=0
-  read -r used < /sys/fs/cgroup/memory.current || exit 1
+  look || exit 1
   while [ "$used" -gt ${FREE_BELOW} ]; do
     [ "$tries" -lt 200 ] || exit 1
     tries=$((tries + 1))
     sleep 0.01
-    read -r used < /sys/fs/cgroup/memory.current || exit 1
+    look || exit 1
   done
   echo 500 > /proc/self/oom_score_adj && exec "$@"`;
 

@@ -1,4 +1,5 @@
 using DotNet.Testcontainers.Builders;
+using DotNet.Testcontainers.Configurations;
 using DotNet.Testcontainers.Containers;
 using Shouldly;
 using Tests.E2E.Fixtures;
@@ -36,8 +37,12 @@ public class AppsRunnerChecksLane : ICollectionFixture<AppsRunnerContainer>;
 public sealed class AppsRunnerContainer : IAsyncLifetime
 {
     private const int Port = 8080;
+    private const string FilesMount = "/files";
 
     private IContainer? _container;
+
+    // A host directory mounted at /files, for the one test that fills the container's file cache.
+    public string? Files { get; init; }
 
     public Uri Address => new($"ws://{Container.Hostname}:{Container.GetMappedPublicPort(Port)}/");
 
@@ -48,7 +53,8 @@ public sealed class AppsRunnerContainer : IAsyncLifetime
         using var building = new CancellationTokenSource(TimeSpan.FromMinutes(5));
         await CheckoutImages.EnsureAsync(TestHelpers.FindSolutionRoot(), E2EImages.AppsRunner, building.Token);
         var shipped = DeploymentFiles.Compose().Service("apps-runner");
-        _container = TestContainers.Container(E2EImages.AppsRunner.ImageName, "apps-runner")
+        var builder = TestContainers.Container(E2EImages.AppsRunner.ImageName, "apps-runner");
+        _container = (Files is null ? builder : builder.WithBindMount(Files, FilesMount, AccessMode.ReadWrite))
             .WithPortBinding(Port, true)
             .WithCreateParameterModifier(create =>
             {
@@ -74,6 +80,16 @@ public sealed class AppsRunnerContainer : IAsyncLifetime
     {
         var events = await Container.ExecAsync(["cat", "/sys/fs/cgroup/memory.events"]);
         return int.Parse(events.Stdout.Split('\n').Single(line => line.StartsWith("oom_kill ", StringComparison.Ordinal))["oom_kill ".Length..]);
+    }
+
+    // Fills the container's file cache with this much, written there and synced, so that all of it can be given
+    // back. Answers what the container then holds in all, in bytes.
+    public async Task<long> CacheFilesAsync(int megabytes)
+    {
+        var filled = await Container.ExecAsync(
+            ["sh", "-c", $"dd if=/dev/zero of={FilesMount}/cached bs=1M count={megabytes} conv=fsync && cat /sys/fs/cgroup/memory.current"]);
+        filled.ExitCode.ShouldBe(0, filled.Stderr);
+        return long.Parse(filled.Stdout.Trim());
     }
 
     // How many scripts' processes there are, whatever the launcher says of them.
