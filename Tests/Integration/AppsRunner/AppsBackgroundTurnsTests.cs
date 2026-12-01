@@ -146,6 +146,60 @@ public class AppsBackgroundTurnsTests(AppsRunnerContainer container) : AppsBackg
         (await StatusAsync(server, ended.Host, server.SessionFor(AppsServer.Neighbour, ended.Host))).ShouldBe("webchat");
     }
 
+    // Each run is the runner's whole limit, so one that keeps running out of time runs less and less often, at
+    // times of its own all the same, until another version is published. Somebody else's app is not slowed.
+    [Fact]
+    public async Task AScriptThatKeepsRunningOutOfTime_RunsLessAndLessOften_UntilAnotherIsPublished()
+    {
+        await using var server = await RunningAsync(script: null,
+            configure: s => s with { Background = s.Background with { Deadline = TimeSpan.FromSeconds(0.3) } });
+        await OnAsync(server, AppsServer.Her, "slow", script: "console.log('slow run'); for (;;) {}");
+        await OnAsync(server, AppsServer.Neighbour, "quick");
+
+        var minutes = await SlowRunsMinutesAsync(80);
+
+        minutes.Zip(minutes.Skip(1)).Select(pair => pair.Second - pair.First).ShouldBe([5, 10, 20, 40]);
+        Told().Count.ShouldBe(80 / EveryMinutes);
+
+        await server.CreateAsync(AppsServer.Her, "/slow/background.js", "console.log('slow run');", overwrite: true);
+        (await server.ExecAsync(AppsServer.Her, "/slow", "./publish"))["exitCode"]!.GetValue<int>().ShouldBe(0);
+        (await SlowRunsMinutesAsync(2 * EveryMinutes)).Count.ShouldBe(2);
+    }
+
+    // A run of theirs costs a household what it took, so with one's slow and another's quick, all the quick
+    // ones that are waiting go before the next that is slow.
+    [Fact]
+    public async Task HouseholdsShareTheRunnersTime_SoTheQuickOnesGoBeforeTheNextSlowOne()
+    {
+        await using var server = await RunningAsync(script: null, configure: Patient);
+        for (var i = 0; i < 3; i++)
+        {
+            await OnAsync(server, AppsServer.Her, $"slow-{i}");
+            await OnAsync(server, AppsServer.Neighbour, $"quick-{i}");
+        }
+
+        Runner.Down = true;
+        await PassAsync(Interval);
+        Runner.Down = false;
+        // Each of the slow ones takes ten seconds, as the server's clock has it.
+        Runner.FromRunner = said =>
+        {
+            if (said.Contains("\"notify\"") && said.Contains("slow-"))
+            {
+                Clock.Advance(TimeSpan.FromSeconds(10));
+            }
+
+            return Task.CompletedTask;
+        };
+        await PassAsync(Poll);
+
+        // Those that were waiting, once each: the time that passed may have reached another of some app's times.
+        var order = Told().Select(told => told.Body).Distinct().Select(app => app.Split('-')[0]).ToList();
+        order.Count(app => app == "slow").ShouldBe(3);
+        order.Count.ShouldBe(6);
+        order.Skip(order.IndexOf("slow") + 1).Take(order[0] == "slow" ? 3 : 2).ShouldAllBe(app => app == "quick");
+    }
+
     // The runner already running something has run none of this one, which stays waiting rather than failing
     // until its next time, here most of an hour away.
     [Fact]
@@ -290,17 +344,41 @@ public class AppsBackgroundTurnsTests(AppsRunnerContainer container) : AppsBackg
         return told;
     }
 
-    // An app of its own whose script tells its slug, its author having its notifications on.
-    private async Task<(string Id, string Host)> OnAsync(
-        AppsServer server, Account author, string slug, int everyMinutes = EveryMinutes, string session = "accounts-session-1")
+    // The minute, of so many passed one at a time, of each run that says it is the slow one's.
+    private async Task<List<int>> SlowRunsMinutesAsync(int minutes)
     {
-        var app = await PublishAsync(server, author, slug, everyMinutes);
+        var runs = 0;
+        Runner.FromRunner = said =>
+        {
+            if (said.Contains("slow run"))
+            {
+                Interlocked.Increment(ref runs);
+            }
+
+            return Task.CompletedTask;
+        };
+        var ran = new List<int>();
+        for (var minute = 0; minute < minutes; minute++)
+        {
+            await PassAsync(Poll);
+            ran.AddRange(Enumerable.Repeat(minute, Interlocked.Exchange(ref runs, 0)));
+        }
+
+        return ran;
+    }
+
+    // An app of its own whose script tells its slug, or does what is said, its author having its notifications on.
+    private async Task<(string Id, string Host)> OnAsync(
+        AppsServer server, Account author, string slug, int everyMinutes = EveryMinutes, string session = "accounts-session-1",
+        string? script = null)
+    {
+        var app = await PublishAsync(server, author, slug, everyMinutes, script);
         (await TurnOnAsync(server, app.Host, server.SessionFor(author, app.Host, session), PhoneOf(author))).StatusCode.ShouldBe(HttpStatusCode.OK);
         return app;
     }
 
     private static async Task<(string Id, string Host)> PublishAsync(
-        AppsServer server, Account author, string slug, int everyMinutes = EveryMinutes)
+        AppsServer server, Account author, string slug, int everyMinutes = EveryMinutes, string? script = null)
     {
         await server.CreateAsync(author, $"/{slug}/app.json",
             new JsonObject
@@ -309,7 +387,7 @@ public class AppsBackgroundTurnsTests(AppsRunnerContainer container) : AppsBackg
                 ["background"] = new JsonObject { ["script"] = "background.js", ["everyMinutes"] = everyMinutes }
             }.ToJsonString());
         await server.CreateAsync(author, $"/{slug}/index.html", $"<p>{slug}</p>");
-        await server.CreateAsync(author, $"/{slug}/background.js", $"await apps.notify({{ title: 'Told', body: '{slug}' }});");
+        await server.CreateAsync(author, $"/{slug}/background.js", script ?? $"await apps.notify({{ title: 'Told', body: '{slug}' }});");
         (await server.ExecAsync(author, $"/{slug}", "./publish"))["exitCode"]!.GetValue<int>().ShouldBe(0);
         var id = (await server.Store.ListAsync(author.TenantId, CancellationToken.None)).Single(app => app.Slug == slug).Id;
         return (id, server.Published(slug, id));

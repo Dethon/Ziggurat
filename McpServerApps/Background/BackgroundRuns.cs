@@ -22,15 +22,13 @@ public sealed class BackgroundRuns(
     NotificationChoices choices, WebChatDevices devices, BackgroundStates states, AppStandings standings, ScriptRunner runner,
     BackgroundCalls calls, AppNotifier notifier, BackgroundErrors errors, AppsSettings settings, ILogger<BackgroundRuns> logger)
 {
-    // False when none of the script could be run, so its run is still to be made: not when there is none to
-    // make, nor however one ended.
-    public async Task<bool> RunAsync(BuiltApp app, Account person, CancellationToken ct)
+    public async Task<BackgroundRun> RunAsync(BuiltApp app, Account person, CancellationToken ct)
     {
         using var state = states.Open(app, person);
         if (await StandingAsync(app, person, ct) is not { Opening: { App: var now, Served: var served }, Proof: var proof }
             || served.Manifest.Background is not { Script: var path })
         {
-            return true;
+            return new BackgroundRun.None();
         }
 
         var limit = settings.Background.MaxScriptBytes;
@@ -38,7 +36,7 @@ public sealed class BackgroundRuns(
             is not AppScriptRead.Read { Text: var script })
         {
             logger.LogWarning("App {App} serves no background script that can be run", now.Id);
-            return true;
+            return new BackgroundRun.None();
         }
 
         var caller = new ScriptCaller(now, person, served, proof)
@@ -62,7 +60,7 @@ public sealed class BackgroundRuns(
             }
         }
 
-        return !end.NeverRan;
+        return end.NeverRan ? new BackgroundRun.StillToMake() : new BackgroundRun.Made(end, now.PublishedCommit);
     }
 
     // The first of their sessions that stands. One that is over is passed over and its devices removed; one
@@ -104,4 +102,17 @@ public sealed class BackgroundRuns(
             NotificationOutcome.NoDevice => new ScriptAnswer.Refused(AppNotifications.NoDevice),
             _ => new ScriptAnswer.Refused(AppNotifications.NotNow)
         };
+}
+
+// What making one run came to.
+public abstract record BackgroundRun
+{
+    // The commit's script was run, however it ended.
+    public sealed record Made(ScriptEnd End, string? Commit) : BackgroundRun;
+
+    // There was none to make: nobody to run it for now, or nothing to run.
+    public sealed record None : BackgroundRun;
+
+    // None of the script could be run.
+    public sealed record StillToMake : BackgroundRun;
 }

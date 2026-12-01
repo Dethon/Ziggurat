@@ -345,10 +345,19 @@ need the keys and WebChat's store (`AppNotifier.Available`, on Redis).
 
 - **Whoever runs a script holds a turn with the runner** (`RunnerTurns`): a check's go ahead of the timer's that
   are waiting, and a held turn is never taken. The poller picks its next run once it has one.
-- **`BackgroundPoller` works through due runs one at a time and households in turn** (`WaitingRuns`: the household
-  whose last run was longest ago, then its longest waiting), one for each app and person with its notifications on
+- **`BackgroundPoller` works through due runs one at a time, and households share the runner's time, not its turns**
+  (`WaitingRuns`; user's decision, 2026-12-01): the next run is the household's that has used the least of it, by
+  turns where they have used the same, and its longest waiting. So a slow script mostly delays its own. One
+  with nothing waiting starts level with those that have (no time is saved up), and all are level once nothing
+  waits, so what nobody waited for is owed to nobody. It costs what the poller held the runner for, judging included; a
+  check's runs go first and cost nobody. There is one run for each app and person with its notifications on
   (`NotificationChoices.PeopleAsync`). It looks for what has come due again before each run, so another
-  household's goes after at most one more. Each waits once, and is judged when it starts. **A run none of which ran
+  household's goes after at most one more. Each waits once, and is judged when it starts.
+- **A script that keeps running out of time is run less often** (`RunPaces`; user's decision, 2026-12-01), for that app
+  and person alone: from the second `deadline` in a row the wait doubles, to a day (or its own interval, if longer),
+  at times of its own still. **One that `Stalled` counts for nothing**: an outage delays runs, and must not leave alerts slow once it is
+  over. `done` clears it and another served commit starts afresh; any other end changes nothing. In memory,
+  as the times are. **A run none of which ran
   (`ScriptEnd.NeverRan`: the runner busy, away or unable to start it) stays waiting**, tried again at the next poll;
   one that starts later than its whole interval is logged with the app's id alone. **When one is due is worked out, never kept**: each app and person has a
   fixed place in the interval (`NextAfter`), so runs are spread, still are after a restart, and missed times are

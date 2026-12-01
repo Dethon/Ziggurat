@@ -11,7 +11,7 @@ using Microsoft.Extensions.Logging;
 namespace McpServerApps.Background;
 
 // Works through the background runs that are due, one at a time (the apps runner takes one, and refuses
-// another) and households in turn (WaitingRuns): each app's script, for each person who turned its
+// another) and households sharing its time (WaitingRuns): each app's script, for each person who turned its
 // notifications on. What has come due is looked for again before each, so nobody waits out a backlog that
 // was there first. A run none of which could be run (a runner that is busy or away) stays where it was, and
 // is tried again at the next poll.
@@ -19,13 +19,16 @@ namespace McpServerApps.Background;
 // When a run is due is worked out, not kept: every app and person has a place of their own in the
 // interval (NextAfter), so runs are spread over it, still are after a restart, and none bunch up when the
 // server was down or a run was long. A due run is one, however many of its times went by while it waited
-// or was under way, and its next is the first time still to come.
+// or was under way, and its next is the first time still to come. One whose script keeps running out of time
+// waits for longer (RunPaces).
 public sealed class BackgroundPoller(
     BuiltAppStore store, NotificationChoices choices, BackgroundRuns runs, RunnerTurns turns, AppsSettings settings, TimeProvider clock,
     ILogger<BackgroundPoller> logger) : BackgroundService
 {
-    private readonly Dictionary<RunSubject, (int EveryMinutes, DateTimeOffset Next)> _next = [];
+    // With the wait each was planned by: another, and it is planned again.
+    private readonly Dictionary<RunSubject, (TimeSpan Wait, TimeSpan Every, DateTimeOffset Next)> _next = [];
     private readonly WaitingRuns _waiting = new();
+    private readonly RunPaces _paces = new();
 
     // When due runs were last looked for, or looking began. Whoever is first seen now came since then, so
     // theirs are planned from there: from now, a time of theirs just gone by would cost a whole interval.
@@ -62,12 +65,18 @@ public sealed class BackgroundPoller(
     private async Task<bool> RunNextAsync(CancellationToken ct)
     {
         using var turn = await turns.ForTheTimerAsync(ct);
-        if (_waiting.Next is not { } run || !await RunAsync(run, ct))
+        if (_waiting.Next is not { } run)
         {
             return false;
         }
 
-        _waiting.Ran(run);
+        var began = clock.GetTimestamp();
+        if (!await RunAsync(run, ct))
+        {
+            return false;
+        }
+
+        _waiting.Ran(run, clock.GetElapsedTime(began));
         return true;
     }
 
@@ -77,9 +86,13 @@ public sealed class BackgroundPoller(
         var late = clock.GetUtcNow() - run.Due;
         try
         {
-            if (!await runs.RunAsync(run.App, run.Subject.Person, ct))
+            switch (await runs.RunAsync(run.App, run.Subject.Person, ct))
             {
-                return false;
+                case BackgroundRun.StillToMake:
+                    return false;
+                case BackgroundRun.Made { End: var end, Commit: var commit }:
+                    _paces.Ended(run.Subject, commit, end);
+                    break;
             }
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
@@ -88,7 +101,7 @@ public sealed class BackgroundPoller(
             logger.LogError("A background run of app {App} failed here: {Failure}", run.App.Id, ex.GetType().Name);
         }
 
-        if (late > run.Every)
+        if (late > run.Wait)
         {
             // The app alone, never whose run it was.
             logger.LogWarning("A background run of app {App} started later than its whole interval", run.App.Id);
@@ -120,27 +133,28 @@ public sealed class BackgroundPoller(
                 foreach (var person in due.People)
                 {
                     var subject = new RunSubject(household, app.Id, person);
-                    var next = _next.TryGetValue(subject, out var planned) && planned.EveryMinutes == due.EveryMinutes
+                    var wait = _paces.WaitOf(subject, app.PublishedCommit, due.Every);
+                    var next = _next.TryGetValue(subject, out var planned) && planned.Wait == wait && planned.Every == due.Every
                         ? planned.Next
-                        : NextAfter(since, due.EveryMinutes, subject);
+                        : NextAfter(since, wait, due.Every, subject);
                     if (next <= now)
                     {
-                        _waiting.Add(new WaitingRun(subject, app, next, TimeSpan.FromMinutes(due.EveryMinutes)));
-                        next = NextAfter(now, due.EveryMinutes, subject);
+                        _waiting.Add(new WaitingRun(subject, app, next, wait));
+                        next = NextAfter(now, wait, due.Every, subject);
                     }
 
-                    _next[subject] = (due.EveryMinutes, next);
+                    _next[subject] = (wait, due.Every, next);
                 }
             }
         }
     }
 
-    private sealed record DueFor(int EveryMinutes, IReadOnlyList<Account> People);
+    private sealed record DueFor(TimeSpan Every, IReadOnlyList<Account> People);
 
     private async Task<DueFor> DueForAsync(BuiltApp app, CancellationToken ct) =>
         File.Exists(store.ChoicesFile(app)) && await ServedAsync(app, ct) is { EveryMinutes: var every }
-            ? new DueFor(every, await choices.PeopleAsync(app, ct))
-            : new DueFor(0, []);
+            ? new DueFor(TimeSpan.FromMinutes(every), await choices.PeopleAsync(app, ct))
+            : new DueFor(TimeSpan.Zero, []);
 
     // One household's or app's unreadable files stop nobody else's runs, and lose nothing planned of its own:
     // null, and its times stay as they were.
@@ -160,6 +174,7 @@ public sealed class BackgroundPoller(
     private void Forget(Func<RunSubject, bool> gone)
     {
         _waiting.Forget(gone);
+        _paces.Forget(gone);
         foreach (var subject in _next.Keys.Where(gone).ToList())
         {
             _next.Remove(subject);
@@ -182,10 +197,12 @@ public sealed class BackgroundPoller(
     }
 
     // The first of this subject's own times after now: the interval's, moved by a place in it that is
-    // always the same for this app and person.
-    private static DateTimeOffset NextAfter(DateTimeOffset now, int everyMinutes, RunSubject subject)
+    // always the same for this app and person; and where it waits longer than its interval, the first once
+    // the rest of that has gone by, so those slowed stay spread too.
+    private static DateTimeOffset NextAfter(DateTimeOffset from, TimeSpan wait, TimeSpan every, RunSubject subject)
     {
-        var interval = everyMinutes * 60L;
+        var now = from + (wait - every);
+        var interval = (long)every.TotalSeconds;
         var hash = SHA256.HashData(Encoding.UTF8.GetBytes($"{subject.App}\n{subject.Person.TenantId}\n{subject.Person.UserId}"));
         var place = (long)(BitConverter.ToUInt64(hash) % (ulong)interval);
         var seconds = now.ToUnixTimeSeconds();
