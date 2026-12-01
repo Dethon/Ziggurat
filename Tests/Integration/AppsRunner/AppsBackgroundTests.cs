@@ -210,6 +210,57 @@ public class AppsBackgroundTests(AppsRunnerContainer container) : AppsBackground
         asked.ShouldBe(["deep", "internal_error"]);
     }
 
+    // What is asked may have stopped answering, and a read there may take far longer than a script has: the
+    // call is given up in time for the script to handle it, and the run says that one was. One answered in
+    // its time, however long the run, says nothing of the kind.
+    [Fact]
+    public async Task ACallWithNoAnswerInItsTime_IsRefused_InTimeForTheScriptToHandleIt()
+    {
+        await using var server = await RunningAsync(script: null);
+        var runner = server.Services.GetRequiredService<ScriptRunner>();
+        var asked = new ConcurrentQueue<string>();
+        async Task<ScriptAnswer> answering(string name, JsonNode? _, CancellationToken ct)
+        {
+            asked.Enqueue(name);
+            await (name == "slow" ? Task.Delay(Timeout.Infinite, ct) : Task.CompletedTask);
+            return new ScriptAnswer.Value(null);
+        }
+
+        var running = runner.RunAsync(
+            "const code = await call('slow', {}).then(() => 'answered', (error) => error.errorCode);\nawait call(`then ${code}`, {});",
+            answering, CancellationToken.None);
+        var limit = server.Settings.Background.CallTimeout;
+        await Clock.AdvancePastLiveAsync(limit, limit);
+        var end = await running;
+        var prompt = await runner.RunAsync("await call('quick', {});", answering, CancellationToken.None);
+
+        (end.Outcome, end.Stalled).ShouldBe((ScriptEnd.Done, true));
+        (prompt.Outcome, prompt.Stalled).ShouldBe((ScriptEnd.Done, false));
+        asked.ShouldBe(["slow", "then timeout", "quick"]);
+    }
+
+    // So that whoever reads of one that ran out of time looks at what it waited on, not only at its code.
+    [Fact]
+    public async Task ARunOutOfTime_SaysWhatItWasWaitingOn_AndHowLongItRan()
+    {
+        await using var server = await RunningAsync(
+            script: null, configure: s => s with { Background = s.Background with { Deadline = TimeSpan.FromSeconds(1) } });
+        var runner = server.Services.GetRequiredService<ScriptRunner>();
+
+        var end = await runner.RunAsync(
+            "await call('answered', {});\nawait Promise.all([call('query', {}), call('query', {}), call('read', {})]);",
+            async (name, _, ct) =>
+            {
+                await (name == "answered" ? Task.CompletedTask : Task.Delay(Timeout.Infinite, ct));
+                return new ScriptAnswer.Value(null);
+            },
+            CancellationToken.None);
+
+        (end.Outcome, end.Stalled).ShouldBe((ScriptEnd.Deadline, false));
+        end.Waiting.ShouldBe(["query", "read"], ignoreOrder: true);
+        end.Took.ShouldNotBeNull().ShouldBeGreaterThan(TimeSpan.FromSeconds(0.9));
+    }
+
     // A run already picked may wait for the runner, behind a check: turned off meanwhile, it is not made, and
     // nothing of theirs is asked about for it.
     [Fact]

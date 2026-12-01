@@ -260,9 +260,11 @@ public class AppsBackgroundTurnsTests(AppsRunnerContainer container) : AppsBackg
         answers[^1]["error"]!["message"]!.GetValue<string>().ShouldContain("4 calls");
     }
 
-    // The server's own hold on a run's time outlasts what a test advances by while one is under way.
-    private static AppsSettings Patient(AppsSettings settings) =>
-        settings with { Background = settings.Background with { Deadline = TimeSpan.FromHours(1) } };
+    // The server's own holds on a run's time and each call's outlast what a test advances by while one is under way.
+    private static AppsSettings Patient(AppsSettings settings) => settings with
+    {
+        Background = settings.Background with { Deadline = TimeSpan.FromHours(1), CallTimeout = TimeSpan.FromHours(1) }
+    };
 
     // Once, as the runner says something holding this, before it is passed on.
     private void Once(string holding, Func<Task> act)

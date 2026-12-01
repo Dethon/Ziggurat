@@ -191,14 +191,16 @@ public record AppBackgroundSettings
 
     // How long a script may run once it has started. The runner stops one at 30 seconds whatever is said
     // here: while one runs no other does.
-    public TimeSpan Deadline { get; init; } = TimeSpan.FromSeconds(30);
+    public TimeSpan Deadline { get; init; } = TimeSpan.FromSeconds(5);
 
     public int MaxScriptBytes { get; init; } = 100_000;
 
-    // How long one fetch may take, its redirects and all of its answer among it, how many redirects it
-    // follows, and how large its text may be, decoded.
-    public TimeSpan FetchTimeout { get; init; } = TimeSpan.FromSeconds(10);
+    // How long any one call may take, a fetch's redirects and all of its answer among it, before the script is
+    // refused `timeout`. Well under Deadline, so that where what it asked has stopped answering the script is
+    // told in time to handle it; a run that lost time to one is not slowed for it (BackgroundPoller).
+    public TimeSpan CallTimeout { get; init; } = TimeSpan.FromSeconds(3);
 
+    // How many redirects one fetch follows, and how large its text may be, decoded.
     public int MaxRedirects { get; init; } = 5;
 
     public int MaxFetchBytes { get; init; } = 1024 * 1024;

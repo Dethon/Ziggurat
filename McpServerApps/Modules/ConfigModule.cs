@@ -61,7 +61,7 @@ public static class ConfigModule
             .AddSingleton<BackgroundCalls>()
             .AddSingleton<BackgroundChecks>()
             .AddSingleton(sp => new ScriptFetches(
-                ScriptFetches.HandlerOn(sp.GetRequiredService<PublicDialler>()), settings, sp.GetRequiredService<TimeProvider>()))
+                ScriptFetches.HandlerOn(sp.GetRequiredService<PublicDialler>()), settings))
             // A check runs the preview in a browser of its own, as the person whose turn asked.
             .AddSingleton<AppChecks>()
             .AddSingleton(sp => new AppsFileSystem(

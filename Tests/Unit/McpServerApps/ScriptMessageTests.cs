@@ -46,6 +46,19 @@ public class ScriptMessageTests
     public void TheSameKeyTwice_IsNoJson() =>
         Should.Throw<JsonException>(() => ScriptMessage.Read("""{"type":"call","id":1,"name":"read","args":{"a":1,"a":2}}"""));
 
+    // A time that is none is no reason to lose the end it came with.
+    [Theory]
+    [InlineData("""{"type":"end","outcome":"done","ms":1234}""", 1234)]
+    [InlineData("""{"type":"end","outcome":"done","ms":0}""", 0)]
+    [InlineData("""{"type":"end","outcome":"busy"}""", null)]
+    [InlineData("""{"type":"end","outcome":"done","ms":-1}""", null)]
+    [InlineData("""{"type":"end","outcome":"done","ms":"1234"}""", null)]
+    [InlineData("""{"type":"end","outcome":"done","ms":1.5}""", null)]
+    [InlineData("""{"type":"end","outcome":"done","ms":9223372036854775807}""", null)]
+    public void HowLongAScriptRan_IsAWholeNumberOfMilliseconds(string said, int? ms) =>
+        ScriptMessage.Read(said).ShouldBeOfType<ScriptMessage.End>().Took
+            .ShouldBe(ms is { } known ? TimeSpan.FromMilliseconds(known) : null);
+
     // Half of a character is replaced where a message is only kept, and marks a call, whose arguments are then
     // not what the script sent. A whole pair, and a backslash before what only looks like one, are neither.
     [Theory]

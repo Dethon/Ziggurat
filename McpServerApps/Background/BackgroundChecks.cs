@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Domain.Apps;
@@ -94,7 +95,10 @@ public sealed class BackgroundChecks(
             var first = await RunAsync(null, CheckScriptRun.Empty, caller, path, script, stopped);
             var (state, from) = first.Run.Passed ? (first.Saved, CheckScriptRun.Saved) : (null, CheckScriptRun.Empty);
             var second = await RunAsync(state, from, caller, path, script, stopped);
-            return new CheckScript { Script = path, Waited = waited, Runs = [first.Run, second.Run] };
+            return new CheckScript
+            {
+                Script = path, Waited = waited, Limit = settings.Background.Deadline, Runs = [first.Run, second.Run]
+            };
         }
     }
 
@@ -132,6 +136,11 @@ public sealed class BackgroundChecks(
             {
                 From = from,
                 Ended = ended,
+                Took = end?.Took,
+                WaitingOn = ended == ScriptEnd.Deadline ? end!.Waiting : null,
+                Warning = ended == ScriptEnd.Done && end!.Took is { } took && CheckScriptRun.IsClose(took, settings.Background.Deadline)
+                    ? $"it took {CheckScriptRun.Seconds(took)}, close to the {CheckScriptRun.Seconds(settings.Background.Deadline)} a run has, and is ended past that"
+                    : null,
                 Error = end?.Error is { } error
                     ? new CheckScriptError(error.Name, Clip(error.Message, AppErrorReport.MaxMessage)!,
                         ScriptStack.Places(error.Stack, path, script).FirstOrDefault()?.ToString(),
@@ -183,6 +192,9 @@ public sealed record CheckScript
     // How long they waited for the runner, which may have been running somebody else's.
     public TimeSpan? Waited { get; init; }
 
+    // How long a run may take.
+    public TimeSpan? Limit { get; init; }
+
     public IReadOnlyList<CheckScriptRun> Runs { get; init; } = [];
 
     [JsonIgnore]
@@ -203,6 +215,17 @@ public sealed record CheckScriptRun
 
     public required string Ended { get; init; }
 
+    // How long the script ran, its waits included and its process's start not. None where none of it ran.
+    public TimeSpan? Took { get; init; }
+
+    // A run that ended well, and close to its limit: it passes here, and may not where what it asks is slower.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Warning { get; init; }
+
+    // The calls a run out of time was waiting on, so what is slow is looked for where it is.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? WaitingOn { get; init; }
+
     public CheckScriptError? Error { get; init; }
 
     public required IReadOnlyList<ConsoleEntry> Console { get; init; }
@@ -214,6 +237,11 @@ public sealed record CheckScriptRun
 
     [JsonIgnore]
     public bool Passed => Ended == ScriptEnd.Done;
+
+    // From four fifths of its limit.
+    internal static bool IsClose(TimeSpan took, TimeSpan limit) => took >= limit * 0.8;
+
+    internal static string Seconds(TimeSpan time) => string.Create(CultureInfo.InvariantCulture, $"{time.TotalSeconds:0.##} s");
 }
 
 // What a run threw, where in the script, and its stack in the script's own lines.

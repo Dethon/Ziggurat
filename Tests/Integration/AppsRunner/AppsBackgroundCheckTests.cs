@@ -1,9 +1,14 @@
 using System.Collections.Concurrent;
+using System.Net;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using Domain.DTOs;
 using McpServerApps.Background;
 using McpServerApps.Settings;
 using McpServerApps.Store;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 using Tests.Integration.Fixtures;
@@ -57,8 +62,11 @@ public class AppsBackgroundCheckTests(AppsRunnerContainer container) : AppsBackg
             stdout.ShouldContain($"mocked notification: Look {i + 1}: her lentils");
         }
 
-        stdout.ShouldContain($"- background.js, run 1 (from {FirstOf}): done, 1 console line, 2 refused calls, 1 mocked notification");
-        stdout.ShouldContain($"- background.js, run 2 (from {SecondOf}): done");
+        stdout.ShouldContain($"- background.js, run 1 (from {FirstOf}): done in ");
+        stdout.ShouldContain(" s of its 30 s, 1 console line, 2 refused calls, 1 mocked notification");
+        stdout.ShouldContain($"- background.js, run 2 (from {SecondOf}): done in ");
+        background["limit"]!.GetValue<string>().ShouldBe("00:00:30");
+        runs.ShouldAllBe(run => TimeSpan.Parse(run!["took"]!.GetValue<string>()) > TimeSpan.Zero && run["warning"] == null);
         stdout.ShouldContain("refused call: fetch: permission_denied: ");
 
         Push.Sent.ShouldBeEmpty();
@@ -125,6 +133,60 @@ public class AppsBackgroundCheckTests(AppsRunnerContainer container) : AppsBackg
         File.Exists(server.Store.ErrorsFile(app)).ShouldBeFalse();
     }
 
+    // From four fifths of the limit a run is warned of, and the check passes all the same: a run at that
+    // speed may well be over it somewhere else.
+    [Theory]
+    [InlineData(3999, false)]
+    [InlineData(4000, true)]
+    [InlineData(4999, true)]
+    public async Task ARunCloseToItsLimit_IsWarnedOf_AndPasses(int ms, bool warned)
+    {
+        Runner.Rewriting = said => Regex.Replace(said, "\"ms\":\\d+", $"\"ms\":{ms}");
+        await using var server = await RunningAsync(script: null,
+            configure: s => s with { Background = s.Background with { Deadline = TimeSpan.FromSeconds(5) } });
+        await CreateAsync(server, "console.log('quick');");
+
+        var (exit, stdout, report) = await CheckAsync(server);
+
+        exit.ShouldBe(0, stdout);
+        var runs = report["background"]!["runs"]!.AsArray();
+        runs.Select(run => TimeSpan.Parse(run!["took"]!.GetValue<string>())).ShouldAllBe(took => took == TimeSpan.FromMilliseconds(ms));
+        runs.ShouldAllBe(run => (run!["warning"] != null) == warned);
+        stdout.Contains("warning: it took ").ShouldBe(warned, stdout);
+        stdout.Contains("close to the 5 s a run has").ShouldBe(warned, stdout);
+    }
+
+    // One that runs out of time fails the check, which names the limit and what it was waiting on, or that it
+    // was waiting on nothing: so it is its own code, and not somebody else's, that is looked at.
+    [Theory]
+    [InlineData("for (;;) {}", "failed: it ran out of the 1 s a run has, waiting on no call")]
+    [InlineData("await apps.query('/sugary', 'select 1');", "failed: it ran out of the 1 s a run has, waiting on query")]
+    public async Task ARunOutOfTime_FailsTheCheck_NamingTheLimitAndWhatItWaitedOn(string script, string said)
+    {
+        var (silent, answersNothing) = await TestPort.StartWebAsync(port =>
+        {
+            var builder = WebApplication.CreateBuilder();
+            builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, port));
+            var app = builder.Build();
+            app.Run(context => Task.Delay(Timeout.Infinite, context.RequestAborted).ContinueWith(_ => { }));
+            return app;
+        });
+        await using var _ = answersNothing;
+        await using var server = await RunningAsync(script: null, configure: s => s with
+        {
+            AgentUrl = $"http://127.0.0.1:{silent}",
+            Background = s.Background with { Deadline = TimeSpan.FromSeconds(1) }
+        });
+        await CreateAsync(server, script);
+
+        var (exit, stdout, report) = await CheckAsync(server);
+
+        exit.ShouldBe(1, stdout);
+        report["background"]!["runs"]!.AsArray().ShouldAllBe(run => run!["ended"]!.GetValue<string>() == "deadline");
+        stdout.ShouldContain(said);
+        stdout.ShouldNotContain("warning: it took ");
+    }
+
     // Judged as on the timer, its own count standing for the day's, and nobody's real one touched.
     [Fact]
     public async Task ACheckedScriptsNotifications_AreJudged_AndLimited()
@@ -170,7 +232,7 @@ public class AppsBackgroundCheckTests(AppsRunnerContainer container) : AppsBackg
             }
         };
         await using var server = await RunningAsync(script: null,
-            configure: s => s with { Background = s.Background with { Deadline = TimeSpan.FromHours(1) } });
+            configure: s => s with { Background = s.Background with { Deadline = TimeSpan.FromHours(1), CallTimeout = TimeSpan.FromHours(1) } });
         foreach (var slug in new[] { "timer-1", "timer-2" })
         {
             var timed = await CreateAsync(server, $"await call('at {slug}', {{}}).catch(() => {{}});\nawait apps.notify({{ title: 'x', body: '{slug}' }});", slug: slug);
@@ -255,7 +317,7 @@ public class AppsBackgroundCheckTests(AppsRunnerContainer container) : AppsBackg
             return Task.Delay(Timeout.Infinite);
         };
         await using var server = await RunningAsync(script: null,
-            configure: s => s with { Background = s.Background with { Deadline = TimeSpan.FromHours(1) } });
+            configure: s => s with { Background = s.Background with { Deadline = TimeSpan.FromHours(1), CallTimeout = TimeSpan.FromHours(1) } });
         await CreateAsync(server, "console.log('got this far');\nawait apps.read('/nowhere/x').catch(() => {});\nawait call('hold', {});");
         var turns = server.Services.GetRequiredService<RunnerTurns>();
         var held = underWay ? null : await turns.ForTheTimerAsync(CancellationToken.None);

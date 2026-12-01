@@ -216,6 +216,8 @@ async function run(socket, { script, deadlineMs }) {
     stop("lost");
   }
 
+  // From when it is sent: how long its process took to start is not the script's.
+  const sent = performance.now();
   const late = setTimeout(
     () => stop("deadline"),
     Number.isSafeInteger(deadlineMs) && deadlineMs > 0 ? Math.min(deadlineMs, LONGEST) : LONGEST,
@@ -242,16 +244,17 @@ async function run(socket, { script, deadlineMs }) {
     stop(error instanceof TooMuch ? "output" : "protocol");
   }
   const status = await child.status;
+  const ms = Math.round(performance.now() - sent);
   clearTimeout(late);
   socket.onclose = null;
 
   if (ended !== null) {
-    return { type: "end", outcome: ended };
+    return { type: "end", outcome: ended, ms };
   }
   // A process that failed did not end well, whatever was said in it.
   return result === null || (result.type === "done" && !status.success)
-    ? { type: "end", outcome: diedOf(status, await errors) }
-    : { type: "end", outcome: result.type, error: result.error };
+    ? { type: "end", outcome: diedOf(status, await errors), ms }
+    : { type: "end", outcome: result.type, error: result.error, ms };
 }
 
 let running = false;

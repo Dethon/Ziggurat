@@ -80,6 +80,26 @@ public class AppsRunnerEndingTests(AppsRunnerContainer runner)
         end["outcome"]!.GetValue<string>().ShouldBe(outcome, end.ToJsonString());
     }
 
+    // How long the script itself ran, its waits with it, however it ended.
+    [Theory]
+    [InlineData("await new Promise((done) => setTimeout(done, 300));", "done", 300)]
+    [InlineData("await new Promise((done) => setTimeout(done, 300)); throw new Error('late');", "threw", 300)]
+    [InlineData("for (;;) {}", "deadline", 1000)]
+    public async Task AnEnd_SaysHowLongTheScriptRan(string script, string outcome, int atLeastMs)
+    {
+        await using var run = await ScriptRun.StartAsync(runner.Address, script, _deadline);
+        var clock = Stopwatch.StartNew();
+        JsonObject? end = null;
+        while (end is null && await run.NextAsync() is { } message)
+        {
+            end = message["type"]!.GetValue<string>() == "end" ? message : null;
+        }
+
+        end.ShouldNotBeNull()["outcome"]!.GetValue<string>().ShouldBe(outcome);
+        // A timer may fire a moment early, and a run is never longer than what it was watched for.
+        end["ms"]!.GetValue<long>().ShouldBeInRange(atLeastMs - 20, (long)clock.Elapsed.TotalMilliseconds + 1);
+    }
+
     // Whoever asked for the run is gone, so nobody will answer it: a server that stopped, or gave up.
     [Fact]
     public async Task ALostConnection_EndsItsScript_AndFreesTheRunner()

@@ -269,10 +269,9 @@ public class AppsBackgroundFetchTests(AppsRunnerContainer container) : AppsBackg
             asked.TrySetResult();
             await Task.Delay(Timeout.Infinite, context.RequestAborted).ContinueWith(_ => { });
         });
-        var patience = TimeSpan.FromSeconds(7);
         await using var server = await FetchingAsync(
-            $"const code = await apps.fetch('{Shop}/').catch((error) => `${{error.name}} ${{error.errorCode}}`);\nawait apps.notify({{ title: 'Given up', body: code }});",
-            configure: s => s with { Background = s.Background with { FetchTimeout = patience } });
+            $"const code = await apps.fetch('{Shop}/').catch((error) => `${{error.name}} ${{error.errorCode}}`);\nawait apps.notify({{ title: 'Given up', body: code }});");
+        var patience = server.Settings.Background.CallTimeout;
         await OnAsync(server);
 
         var passing = PassAsync(Interval);
@@ -280,7 +279,7 @@ public class AppsBackgroundFetchTests(AppsRunnerContainer container) : AppsBackg
         await Clock.AdvancePastLiveAsync(patience, patience);
         await passing;
 
-        Told().Select(told => told.Body).ShouldBe(["CallError transient_dependency"]);
+        Told().Select(told => told.Body).ShouldBe(["CallError timeout"]);
     }
 
     // Shared, only the origins an owner approved are fetched, the author's run too, and once approved they are.
@@ -354,7 +353,7 @@ public class AppsBackgroundFetchTests(AppsRunnerContainer container) : AppsBackg
                 {
                     registered.Replace(ServiceDescriptor.Singleton(sp => new ScriptFetches(
                         _site.Trust(ScriptFetches.HandlerOn(sp.GetRequiredService<PublicDialler>())),
-                        sp.GetRequiredService<AppsSettings>(), sp.GetRequiredService<TimeProvider>())));
+                        sp.GetRequiredService<AppsSettings>())));
                 }
 
                 services?.Invoke(registered);

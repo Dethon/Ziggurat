@@ -369,7 +369,7 @@ need the keys and WebChat's store (`AppNotifier.Available`, on Redis).
   in the manifest's `connect` as narrowed to the approval, compared as origins (scheme, host, port). **Every hop is
   judged before it is asked for**, the address given and each redirect (`MaxRedirects`) alike: https, no
   credentials, granted; then `PublicDialler` judges what it resolves to. Text, JSON and XML alone, at most
-  `MaxFetchBytes` **as decoded**, the redirects and the whole answer within `FetchTimeout`. Its client is its own,
+  `MaxFetchBytes` **as decoded**, the redirects and the whole answer within the call's own time. Its client is its own,
   never an `IHttpClientFactory`'s, whose logs name each address: **nothing fetched, nor any address, is logged**.
   Tests replace the handler only to trust their own authority, so `AsShipped_…` holds the real registration.
 - **A script has no assistant** (user's decision, 2026-12-01: "a notification must always be triggered by something
@@ -386,7 +386,11 @@ need the keys and WebChat's store (`AppNotifier.Available`, on Redis).
   assertion, session, endpoint, address, or id of the person, household or app
   (`NothingThatOpensAnything_OrSaysWhoseRunItIs_ReachesTheRunner`). It reads messages strictly, refuses
   calls past `Background:MaxCalls`, and holds the time itself too (dialling 10 s; a run `Deadline` and 15 s more),
-  so a runner that stops answering costs its own run alone. A call that fails here, or whose answer cannot be sent,
+  so a runner that stops answering costs its own run alone. **A run has `Background:Deadline`, 5 s (user's decision, 2026-12-01), its waits included, and each call
+  `Background:CallTimeout`, 3 s**, then `timeout`: kept well under the run's, so that where what it asked has stopped
+  answering (a read alone may wait 30 s) the script can handle it. `ScriptEnd` says how long the script ran (the
+  launcher's `ms`, so a slow start is not its own), what it was `Waiting` on, and whether it `Stalled` (a call
+  had no answer in its time). A call that fails here, or whose answer cannot be sent,
   is refused `internal_error`, never left unanswered; one still going as the script ends is cancelled. **JSON may
   spell half of a character** (a string cut through an emoji), which reading as text throws, so it is found in the
   raw message first (`HalfCharacters`): a call with one is refused `invalid_argument`, and so is what `state.set`
@@ -553,7 +557,9 @@ library is `AppOriginFiles.Library`, whose refusal is `apps.ReadError` carrying 
   the first saved (empty again, and said so, where that did not end `done`). Both hold **one** turn, whose wait and
   runs end with the check (`cut short`, `never started`). Reads and fetches are real; notifications are judged,
   against the check's own count, and told to nobody. No real state is read or kept, and nothing goes to the app's errors.
-  Any run that is not `done`, and a script that could not be run, makes the check exit 1. What a run said and was
+  Any run that is not `done`, and a script that could not be run, makes the check exit 1. Each run's `took` is shown
+  beside the `limit`: from four fifths of it (`CheckScriptRun.IsClose`) a run that is `done` has a `warning`, and the
+  check passes; one out of time fails naming the calls it was `waitingOn`, so a slow service isn't "fixed" in the script. What a run said and was
   refused is kept as it goes (`ScriptRecord`, a check's alone), so one cut short still has it.
 - **It reads and asks as the call's own token** (`FileSystemCaller.CallToken`; `CallHouseholdConformanceTests` keeps
   every other reader out), on an app session of its own (`AppSessions.OpenCheck`, with the call's
@@ -636,7 +642,7 @@ each failure those answer is a few in a thousand, which the suite's rounds will 
   the script's own listener prevents still counts, since the bootstrap hears it first. The launcher takes no
   `done` from a process that then failed (`died` or `memory`).
 - **Its outcomes** (`end.outcome`): `done`, `threw` (its `error`), `deadline` (30 s at most from when it is
-  ready; a worker or timer left going is still running), `memory`, `output`, `protocol`, `died`, and with none
+  ready, a backstop over the server's 5; a worker or timer left going is still running), `memory`, `output`, `protocol`, `died`, and with none
   of the script run, `busy` and `unstarted`. A lost connection ends its script.
 
 ## Runtime errors

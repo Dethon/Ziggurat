@@ -19,7 +19,7 @@ namespace McpServerApps.Background;
 //
 // Nothing here logs, and its client is its own rather than a factory's, which would log each address: one
 // may say what its person is interested in, as may what comes back.
-public sealed class ScriptFetches(HttpMessageHandler handler, AppsSettings settings, TimeProvider clock) : IDisposable
+public sealed class ScriptFetches(HttpMessageHandler handler, AppsSettings settings) : IDisposable
 {
     private const int MaxAddress = 2048;
 
@@ -46,8 +46,6 @@ public sealed class ScriptFetches(HttpMessageHandler handler, AppsSettings setti
             return Invalid($"A fetch takes one whole https address, of at most {MaxAddress} characters, and nothing else: it is always a GET.");
         }
 
-        using var time = new CancellationTokenSource(settings.Background.FetchTimeout, clock);
-        using var fetching = CancellationTokenSource.CreateLinkedTokenSource(ct, time.Token);
         try
         {
             for (var redirects = 0; ; redirects++)
@@ -57,10 +55,10 @@ public sealed class ScriptFetches(HttpMessageHandler handler, AppsSettings setti
                     return refused;
                 }
 
-                using var response = await _client.GetAsync(at, HttpCompletionOption.ResponseHeadersRead, fetching.Token);
+                using var response = await _client.GetAsync(at, HttpCompletionOption.ResponseHeadersRead, ct);
                 if (!_redirects.Contains(response.StatusCode) || response.Headers.Location is not { } location)
                 {
-                    return await AnswerAsync(response, at, fetching.Token);
+                    return await AnswerAsync(response, at, ct);
                 }
 
                 if (redirects == settings.Background.MaxRedirects)

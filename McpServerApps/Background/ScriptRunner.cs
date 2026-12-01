@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net.Sockets;
 using System.Net.WebSockets;
 using System.Text;
@@ -54,6 +55,8 @@ public sealed class ScriptRunner(AppsSettings settings, TimeProvider clock, ILog
         using var sending = new SemaphoreSlim(1, 1);
         using var answering = new SemaphoreSlim(CallsAtOnce, CallsAtOnce);
         var answers = new List<Task>();
+        var unanswered = new ConcurrentDictionary<long, string>();
+        var stalled = false;
         try
         {
             await SendAsync(socket, sending, Bytes(new JsonObject
@@ -65,6 +68,7 @@ public sealed class ScriptRunner(AppsSettings settings, TimeProvider clock, ILog
                 switch (message)
                 {
                     case ScriptMessage.Call call when answers.Count < settings.Background.MaxCalls:
+                        unanswered[call.Id] = call.Name;
                         answers.Add(AnswerAsync(call));
                         break;
                     // Answered before the next message is read, so however many there are, one waits at a time.
@@ -78,8 +82,11 @@ public sealed class ScriptRunner(AppsSettings settings, TimeProvider clock, ILog
                     case ScriptMessage.Log { Entry: var entry }:
                         record?.Said(entry);
                         break;
-                    case ScriptMessage.End { Outcome: var outcome, Error: var error }:
-                        return new ScriptEnd(outcome, error);
+                    case ScriptMessage.End { Outcome: var outcome, Error: var error, Took: var took }:
+                        return new ScriptEnd(outcome, error)
+                        {
+                            Took = took, Waiting = [.. unanswered.Values.Distinct()], Stalled = Volatile.Read(ref stalled)
+                        };
                 }
             }
 
@@ -109,6 +116,7 @@ public sealed class ScriptRunner(AppsSettings settings, TimeProvider clock, ILog
                     var (answer, message) = await AnswerOrRefuseAsync(call);
                     record?.Answered(call.Name, answer);
                     await SendAsync(socket, sending, message, running.Token);
+                    unanswered.TryRemove(call.Id, out _);
                 }
                 finally
                 {
@@ -126,13 +134,21 @@ public sealed class ScriptRunner(AppsSettings settings, TimeProvider clock, ILog
         async Task<(ScriptAnswer Answer, byte[] Message)> AnswerOrRefuseAsync(ScriptMessage.Call call)
         {
             (ScriptAnswer, byte[]) with(ScriptAnswer answer) => (answer, Bytes(AnswerTo(call.Id, answer)));
+            using var limit = new CancellationTokenSource(settings.Background.CallTimeout, clock);
+            using var calling = CancellationTokenSource.CreateLinkedTokenSource(running.Token, limit.Token);
             try
             {
                 return with(call.Cut
                     ? new ScriptAnswer.Refused(ToolError.Result(ToolError.Codes.InvalidArgument,
                         "What was sent has half of a character, as a string cut through an emoji does.",
                         "Cut text by its characters ([...text].slice), or mend it (text.toWellFormed())."))
-                    : await calls(call.Name, call.Args, running.Token));
+                    : await calls(call.Name, call.Args, calling.Token));
+            }
+            catch (OperationCanceledException) when (limit.IsCancellationRequested && !running.IsCancellationRequested)
+            {
+                return with(new ScriptAnswer.Refused(ToolError.Result(ToolError.Codes.Timeout,
+                    $"It had no answer within the {settings.Background.CallTimeout.TotalSeconds:0.#} seconds a call has, so it was given up.",
+                    "Ask for less at once, or go on without it; what was asked may not be answering now.")));
             }
             catch (Exception ex) when (!running.IsCancellationRequested)
             {
@@ -140,6 +156,14 @@ public sealed class ScriptRunner(AppsSettings settings, TimeProvider clock, ILog
                 logger.LogError("A background script's call failed here: {Failure}", ex.GetType().Name);
                 return with(new ScriptAnswer.Refused(
                     ToolError.Result(ToolError.Codes.InternalError, "The call failed on the server.", "Try it again at the next run.")));
+            }
+            finally
+            {
+                // However it was then answered: what gave up on it may have made its own answer of that.
+                if (limit.IsCancellationRequested)
+                {
+                    Volatile.Write(ref stalled, true);
+                }
             }
         }
     }
@@ -225,7 +249,21 @@ public sealed record ScriptError(string Name, string Message, string? Stack);
 // How a run ended: the launcher's word (launcher.mjs), or this server's where the launcher had none.
 public sealed record ScriptEnd(string Outcome, ScriptError? Error)
 {
+    // How long the script ran, its waits included, from when it was sent to its process: the launcher's word,
+    // null where it had none.
+    public TimeSpan? Took { get; init; }
+
+    // The calls it was still waiting on as it ended.
+    public IReadOnlyList<string> Waiting { get; init; } = [];
+
+    // A call of its had no answer in the time one has (Background:CallTimeout): what it asked was not
+    // answering, and whatever time it lost there is not its own.
+    public bool Stalled { get; init; }
+
     public const string Done = "done";
+
+    // It ran out of time (Background:Deadline).
+    public const string Deadline = "deadline";
 
     // None of the script ran: another was running, or no process could be started for it.
     public const string Busy = "busy";
@@ -240,7 +278,7 @@ public sealed record ScriptEnd(string Outcome, ScriptError? Error)
     // The launcher's words for it (launcher.mjs). Kept where an app's author reads them, so nothing else it
     // might say is one.
     internal static readonly IReadOnlyList<string> Said =
-        [Done, "threw", "deadline", "memory", "output", "protocol", "died", Busy, Unstarted];
+        [Done, "threw", Deadline, "memory", "output", "protocol", "died", Busy, Unstarted];
 }
 
 // A message of the launcher's, read by its exact shape, or null.
@@ -251,7 +289,7 @@ internal abstract record ScriptMessage
 
     public sealed record Log(ScriptLog Entry) : ScriptMessage;
 
-    public sealed record End(string Outcome, ScriptError? Error) : ScriptMessage;
+    public sealed record End(string Outcome, ScriptError? Error, TimeSpan? Took = null) : ScriptMessage;
 
     private static readonly JsonDocumentOptions _strict = new() { AllowDuplicateProperties = false };
 
@@ -275,10 +313,15 @@ internal abstract record ScriptMessage
                 new Call(number, name, cut || !message.TryGetProperty("args", out var args) ? null : JsonNode.Parse(args.GetRawText()), cut),
             "log" when Text(message, "level") is { } level && Text(message, "text") is { } text => new Log(new ScriptLog(level, text)),
             "end" when Text(message, "outcome") is { } outcome && ScriptEnd.Said.Contains(outcome) =>
-                new End(outcome, message.TryGetProperty("error", out var error) ? ErrorOf(error) : null),
+                new End(outcome, message.TryGetProperty("error", out var error) ? ErrorOf(error) : null, TookOf(message)),
             _ => null
         };
     }
+
+    private static TimeSpan? TookOf(JsonElement end) =>
+        end.TryGetProperty("ms", out var ms) && ms.ValueKind == JsonValueKind.Number && ms.TryGetInt32(out var whole) && whole >= 0
+            ? TimeSpan.FromMilliseconds(whole)
+            : null;
 
     private static ScriptError? ErrorOf(JsonElement error) =>
         error.ValueKind == JsonValueKind.Object && Text(error, "name") is { } name && Text(error, "message") is { } message

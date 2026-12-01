@@ -409,14 +409,20 @@ public class AppsSkillTests
         AppManifest.Parse($$"""{"name":"A","accentColor":"#abc","description":"B","background":{{example}}}""")
             .ShouldBeOfType<AppManifestParse.Valid>().Manifest.Background.ShouldNotBeNull();
         section.ShouldContain($"{AppBackground.MinMinutes} to {AppBackground.MaxMinutes}");
-        section.ShouldContain($"{limits.Deadline.TotalSeconds:0} seconds");
+        limits.Deadline.ShouldBe(TimeSpan.FromSeconds(5));
+        limits.CallTimeout.ShouldBe(TimeSpan.FromSeconds(3));
+        section.ShouldContain($"**It has {limits.Deadline.TotalSeconds:0} seconds, waits included**");
+        section.ShouldContain($"no answer in {limits.CallTimeout.TotalSeconds:0} seconds is refused `{ToolError.Codes.Timeout}`");
+        section.ShouldContain($"runs out of its {limits.Deadline.TotalSeconds:0} seconds");
+        var close = Enumerable.Range(0, (int)limits.Deadline.TotalSeconds + 1).First(s => CheckScriptRun.IsClose(TimeSpan.FromSeconds(s), limits.Deadline));
+        section.ShouldContain($"from {close} seconds it warns");
         section.ShouldContain($"{limits.MaxScriptBytes / 1000} KB");
         section.ShouldContain($"{limits.MaxStateBytes / 1024} KB");
         section.ShouldContain($"{limits.MaxCalls} calls");
         section.ShouldContain($"at most {ScriptLibrary.MaxArguments / 1_000_000} MB as JSON");
         section.ShouldContain("**Code decides when to notify, never an assistant's reply**");
         ScriptLibrary.Members.ShouldNotContain("ask");
-        section.ShouldContain($"{limits.MaxFetchBytes / 1024 / 1024} MB at most, in {limits.FetchTimeout.TotalSeconds:0} seconds, through {limits.MaxRedirects} redirects");
+        section.ShouldContain($"{limits.MaxFetchBytes / 1024 / 1024} MB at most, through {limits.MaxRedirects} redirects");
         section.ShouldContain($"{limits.MaxAnswerBytes / 1024 / 1024} MB");
         section.ShouldContain($"`{AppChecks.ReportFile}`'s `{JsonNamingPolicy.CamelCase.ConvertName(nameof(CheckReport.Background))}`");
         MembersIn(section).Except(ScriptLibrary.Members).ShouldBeEmpty();

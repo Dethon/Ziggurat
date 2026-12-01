@@ -31,6 +31,9 @@ public sealed class RecordingRunner : IAsyncDisposable
     // an IOException from it ends the connection there.
     public Func<string, Task>? FromRunner { get; set; }
 
+    // What the runner said, as it is passed on: a run's time, say, as a test needs it.
+    public Func<string, string>? Rewriting { get; set; }
+
     // Held at the door for as long as this takes, as a runner that takes a connection and never answers does.
     public Func<Task>? Dialled { get; set; }
 
@@ -85,7 +88,8 @@ public sealed class RecordingRunner : IAsyncDisposable
         }
 
         var ended = await Task.WhenAny(
-            PumpAsync(asked, real, Keep, ct), PumpAsync(real, asked, said => FromRunner?.Invoke(said) ?? Task.CompletedTask, ct));
+            PumpAsync(asked, real, Keep, said => said, ct),
+            PumpAsync(real, asked, said => FromRunner?.Invoke(said) ?? Task.CompletedTask, said => Rewriting?.Invoke(said) ?? said, ct));
         Interlocked.Decrement(ref _now);
         real.Abort();
         // Only where it was cut: after a close that was passed on, an abort can take what was sent before it,
@@ -103,7 +107,7 @@ public sealed class RecordingRunner : IAsyncDisposable
     }
 
     // Whether it ended with a close, passed on.
-    private static async Task<bool> PumpAsync(WebSocket from, WebSocket to, Func<string, Task> passing, CancellationToken ct)
+    private static async Task<bool> PumpAsync(WebSocket from, WebSocket to, Func<string, Task> passing, Func<string, string> rewriting, CancellationToken ct)
     {
         var buffer = new byte[64 * 1024];
         using var message = new MemoryStream();
@@ -121,8 +125,9 @@ public sealed class RecordingRunner : IAsyncDisposable
                 message.Write(buffer, 0, read.Count);
                 if (read.EndOfMessage)
                 {
-                    await passing(Encoding.UTF8.GetString(message.ToArray()));
-                    await to.SendAsync(message.ToArray().AsMemory(), read.MessageType, true, ct);
+                    var said = Encoding.UTF8.GetString(message.ToArray());
+                    await passing(said);
+                    await to.SendAsync(Encoding.UTF8.GetBytes(rewriting(said)).AsMemory(), read.MessageType, true, ct);
                     message.SetLength(0);
                 }
             }

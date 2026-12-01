@@ -46,15 +46,18 @@ description-budget: 130
 # that notifies at every run, or never again after a push that failed (measured 4,013 with a run's call limit, on 2026-11-30).
 # 4170 since a script fetches public pages: that no page's JavaScript runs and no login is sent, what it answers and
 # its bounds, without which an agent reads an empty shell as a page with no news (measured 4,170 on 2026-11-30).
-# 4320 since a script asks: that its turn changes nothing, its conversations are its own, and it asks only after a
-# change, with the sum that says why, or one person's script spends the whole app's day (measured 4,319 on 2026-11-30).
+# 4320 since a script asked the assistant, which it no longer can (2026-12-01): what takes its place is that code
+# decides when to notify, or an agent lets a model's reply decide.
 # 4370 since a script's failed run is in the errors: how it ended and that each failure is there once a day, or an
 # agent reads its absence as a script that works (measured 4,369 on 2026-11-30).
-# 4510 since a check runs the script twice: what the two runs show, what makes it exit 1, and that their asks are
-# real, or an agent publishes one that tells at every run, or checks away the app's day (measured 4,509 on 2026-11-30).
+# 4510 since a check runs the script twice: what the two runs show and what makes it exit 1, or an agent publishes
+# one that tells at every run (measured 4,509 on 2026-11-30, when their asks were taught too).
 # 4640 since it says how to choose what a script reads and compares, and its interval, or an agent compares a whole
 # page and tells at every run (measured 4,633 on 2026-11-30, and
 # 4,639 on 2026-12-01, once its notifications went through WebChat and a call left unanswered failed the run).
+# Held at 4640 since a run has 5 seconds: what the limit counts, each call's own, how to stay under both, that a
+# check times each run, and that one that keeps running out of time is slowed, or an agent publishes a script that is
+# ended at every run. The asks' text paid for it (measured 4,635 on 2026-12-01).
 body-budget: 4640
 served-by: mcp-apps
 claims:
@@ -151,11 +154,11 @@ A published app can watch something and notify while nobody has it open: `"backg
 
 Choose what it reads by where the value is: a mount in `reads` (a home sensor's `state.json` under `/ha`, through `apps.blob`; a log through `apps.query`), or a public page or feed in `connect`. Compare the one value that matters, never a whole page or a time that always differs, and leave a margin where a reading wavers. Take the longest interval that still helps, since an alert comes up to one interval late, and later when others' scripts are waiting; what cannot wait is a watch.
 
-A script is one file run as the body of an async function (top-level `await` works): no `import`, no npm, no page, DOM or storage, and no network of its own. It has the global `apps` with the page's reads (`read`, `glob`, `info`, `search`, `query`, `blob`; one answer 4 MB at most), `apps.notify` and their errors. It changes nothing: no writes, whatever `writes` says. It has 30 seconds and 200 calls, and runs one at a time with everyone else's, so read little and end; `await` every call (ending with one unanswered fails the run; one takes at most 1 MB as JSON), and a timer or worker left running is stopped as too long. A run that fails is in the app's errors, and tried again at its next time.
+A script is one file run as the body of an async function (top-level `await` works): no `import`, no npm, no page, DOM or storage, and no network of its own. It has the global `apps` with the page's reads (`read`, `glob`, `info`, `search`, `query`, `blob`; one answer 4 MB at most), `apps.notify` and their errors. It changes nothing: no writes, whatever `writes` says. **It has 5 seconds, waits included**, and 200 calls, and runs one at a time with everyone else's. A call with no answer in 3 seconds is refused `timeout`, so handle it. Read little and already filtered, make independent calls together (`Promise.all`); `await` every call (ending with one unanswered fails the run; one takes at most 1 MB as JSON), and a timer or worker left running is stopped as too long. A run that fails is in the app's errors, and tried again at its next time; one that keeps running out of time runs ever less often, down to once a day, until it ends as it should or you publish.
 
-`await apps.fetch(url)` reads a public page or JSON from an origin in `connect` (a shared app's approved ones), even one no page may read across origins, and answers `{status, contentType, text, url}`, `url` being where it ended. It is a plain GET over https of that one address, with no login, cookie or header; no page's JavaScript runs, so look for the site's own JSON or feed where its text comes from scripts. Text, JSON and XML alone, 1 MB at most, in 10 seconds, through 5 redirects at most, each to an origin in `connect` too; never a private address. Refused as `apps.CallError`; a 404 is an answer, so check `status`.
+`await apps.fetch(url)` reads a public page or JSON from an origin in `connect` (a shared app's approved ones), even one no page may read across origins, and answers `{status, contentType, text, url}`, `url` being where it ended. It is a plain GET over https of that one address, with no login, cookie or header; no page's JavaScript runs, so look for the site's own JSON or feed where its text comes from scripts. Text, JSON and XML alone, 1 MB at most, through 5 redirects at most, each to an origin in `connect` too; never a private address. Refused as `apps.CallError`; a 404 is an answer, so check `status`.
 
-**Code decides when to notify, never an assistant's reply**: a script cannot ask the assistant, and a page notifies of what its code found, not of an answer. If what the person wants needs judgement, find a rule it can compare: a value crossed, an item added, words present.
+**Code decides when to notify, never an assistant's reply**: a script cannot ask the assistant, and a page notifies of what its code found, not of an answer. If what the person wants needs judgement, find a rule it can compare: a value crossed, an item added.
 
 It remembers one JSON value per person (64 KB at most), theirs alone, kept only when the run ends without an error and forgotten once its notifications end for them: `await apps.state.get()` (null at first) and `await apps.state.set(value)`, refused as `apps.CallError`. Compare with it, so it tells a change and not every look; stay quiet on the first look; and `set` after `notify`, which fails when no device took it, so that the next run tries again:
 
@@ -166,7 +169,7 @@ if (before !== null && now > before) await apps.notify({ title: `Meals logged: $
 await apps.state.set(now);
 ```
 
-`./check` runs the tree's script twice beside the page, published or not: first from empty state, then from what that run saved, so one that tells on its first look, or again with no change, shows. Both act as you read here, notify nobody and keep nothing; a run that fails or cannot be run makes it exit 1, a refused call the script handles does not. Its summary has each run's ending, error, refused calls and mocked notifications; `report.json`'s `background` adds the console.
+`./check` runs the tree's script twice beside the page, published or not: first from empty state, then from what that run saved, so one that tells on its first look, or again with no change, shows. Both act as you read here, notify nobody and keep nothing; a run that fails, runs out of its 5 seconds or cannot be run makes it exit 1, a refused call the script handles does not. It says how long each took: from 4 seconds it warns, so make that script faster, and one out of time names the calls it was waiting on. Its summary has each run's ending, error, refused calls and mocked notifications; `report.json`'s `background` adds the console.
 
 ### An npm build (a household with a sandbox)
 

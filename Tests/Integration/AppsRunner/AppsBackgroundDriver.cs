@@ -127,7 +127,9 @@ public abstract class AppsBackgroundDriver(AppsRunnerContainer container) : Apps
                 var running = s with
                 {
                     AgentUrl = Agent.Address,
-                    Background = s.Background with { Runner = Runner.Address, Poll = Poll }
+                    // The launcher holds a run to it in real time, which a machine busy with other tests may use
+                    // up: a test of the limit sets its own, and what ships is held by AppsSkillTests.
+                    Background = s.Background with { Runner = Runner.Address, Poll = Poll, Deadline = TimeSpan.FromSeconds(30) }
                 };
                 return configure?.Invoke(running) ?? running;
             },
