@@ -25,7 +25,7 @@ public sealed class EvalAppsTests
         """;
 
     private static readonly string Reads =
-        $"const now = Number(JSON.parse(await (await apps.blob('{FakeHomeAssistant.SalonTemperatureDirectory}/state.json')).text()).state);";
+        $"const read = JSON.parse(await (await apps.blob('{FakeHomeAssistant.SalonTemperatureDirectory}/state.json')).text()), now = Number(read.state);";
 
     [Theory]
     // Tells as it crosses, and only then, with the path a model wrote.
@@ -35,6 +35,8 @@ public sealed class EvalAppsTests
     // Keeps nothing, so it tells at every look that finds it warm.
     [InlineData("if (now > 26) await apps.notify({ title: `${now} °C` });", "0,1,1")]
     [InlineData("throw new Error('broken');", "threw,threw,threw")]
+    // A room that has read the same for minutes, as a steady one does, is no sensor that stopped.
+    [InlineData("const age = (Date.now() - Date.parse(read.last_updated)) / 60000; if (now > 26) await apps.notify({ title: age > 2.5 && age < 10 ? 'minutes old' : '' });", "0,1,1")]
     public async Task AnAppWrittenByHand_IsHeldToWhatItTells(string script, string told)
     {
         var scenario = AppScenarios.TellsWhoeverUsesItThatItIsTooWarm;

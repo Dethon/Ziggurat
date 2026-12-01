@@ -27,6 +27,8 @@ namespace Tests.Eval.Fixtures;
 public sealed class EvalApps : IAsyncDisposable
 {
     private const string Session = "eval-session";
+    private static readonly TimeSpan _sinceItChanged = TimeSpan.FromMinutes(5);
+
     private const string Phone = "https://push.example.org/eval-phone";
 
     private readonly AppsRunnerContainer _runner = new();
@@ -104,7 +106,8 @@ public sealed class EvalApps : IAsyncDisposable
         var told = new List<string>();
         foreach (var reading in watch.Readings)
         {
-            home.Read(watch.EntityId, reading);
+            // Changed since the run before, on the clock a script has, and steady by the time this one looks.
+            home.Read(watch.EntityId, reading, DateTimeOffset.UtcNow - _sinceItChanged);
             var before = _push.Sent.Count;
             var run = await runs.RunAsync(app, EvalRun.Account, CancellationToken.None);
             told.Add(run is BackgroundRun.Made { End.Outcome: ScriptEnd.Done }
