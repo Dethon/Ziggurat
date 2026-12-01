@@ -307,7 +307,7 @@ public class TunnelResumeTrustTests(RedisFixture redis) : IClassFixture<RedisFix
 
         await using var second = await hub.AcceptAsync();
         second.Resumes.ShouldBe("", "there is nothing to carry on");
-        echo.Open.ShouldBe(0);
+        await Eventually.Until(() => echo.Open == 0, "its streams end at the server");
     }
 
     // Said to a server that asks to carry its tunnel on, it ends the one it was asking for.
@@ -331,7 +331,7 @@ public class TunnelResumeTrustTests(RedisFixture redis) : IClassFixture<RedisFix
 
         await using var next = await hub.AcceptAsync();
         next.Resumes.ShouldBe("");
-        echo.Open.ShouldBe(0);
+        await Eventually.Until(() => echo.Open == 0, "its streams end at the server");
     }
 
     // A server that was killed and started again never had the id: it opens a new tunnel, which replaces
@@ -444,7 +444,7 @@ public class TunnelResumeTrustTests(RedisFixture redis) : IClassFixture<RedisFix
 
             await using var next = await hub.AcceptAsync();
             next.Resumes.ShouldBe("");
-            echo.Open.ShouldBe(0);
+            await Eventually.Until(() => echo.Open == 0, "its streams end at the server");
         }
     }
 

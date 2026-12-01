@@ -584,8 +584,10 @@ internal sealed class LocalAuthority : IDisposable
         using var intermediateKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         var request = AuthorityRequest("CN=Ziggurat Test Local Authority Intermediate", intermediateKey, pathLength: 0);
         request.CertificateExtensions.Add(X509AuthorityKeyIdentifierExtension.CreateFromCertificate(root, true, false));
+        // From when its issuer is valid, never from the time now: one that began sooner is refused, and the
+        // machine's clock may have been set back a second or two since the issuer was made.
         using var signed = request.Create(
-            root, DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(29), RandomNumberGenerator.GetBytes(16));
+            root, root.NotBefore, DateTimeOffset.UtcNow.AddDays(29), RandomNumberGenerator.GetBytes(16));
         var intermediate = signed.CopyWithPrivateKey(intermediateKey);
         var file = Path.Combine(Path.GetTempPath(), $"local-authority-{Guid.NewGuid():N}.crt");
         File.WriteAllText(file, root.ExportCertificatePem());
@@ -621,7 +623,7 @@ internal sealed class LocalAuthority : IDisposable
         request.CertificateExtensions.Add(
             X509AuthorityKeyIdentifierExtension.CreateFromCertificate(_intermediate, true, false));
         using var issued = request.Create(
-            _intermediate, DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(28),
+            _intermediate, _intermediate.NotBefore, DateTimeOffset.UtcNow.AddDays(28),
             RandomNumberGenerator.GetBytes(16));
         using var withKey = issued.CopyWithPrivateKey(key);
         // Through PKCS#12, so the key is one Kestrel's TLS can use on every platform.

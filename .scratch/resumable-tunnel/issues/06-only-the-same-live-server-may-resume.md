@@ -67,3 +67,12 @@ A home household cannot be suspended, so these tests use another household.
 **For whoever merges second:** `app-notifications` (local commit bdace1e68) also adds `FileSystemOperation.Changes`.
 Its session says that both mark the same seven operations, but the code was not compared. Keep its `required`
 property, and one of its `Changes(toolName)` and this branch's `CanChange(toolName)`.
+
+**Two more failures of the tests' own, in 12 runs of all the tunnel tests with every core busy on the final code:**
+
+- **A count read too soon** (`TunnelResumeTrustTests`). The echo listener counts a connection as closed only when it
+  notices, and three tests asked at once. With that count alone delayed by 400 ms, all 12 of their cases failed, and
+  waiting for it passed, so the streams do end. The three rules that they hold, broken on purpose, are still caught.
+- **A certificate that began before its issuer** (`LocalAuthority`, from before this work). Each took the time now, and
+  the machine's clock had gone back about 2 s in between. Each now begins when its issuer does.
+
