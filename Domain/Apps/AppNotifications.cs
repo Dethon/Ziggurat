@@ -138,7 +138,7 @@ public sealed record AppNotification(string Title, string? Body = null, string? 
         app = appId,
         title = Visible(appName) is { Length: > 0 } name ? $"{Label} · {name}: {Title}" : $"{Label}: {Title}",
         body = Body ?? "",
-        url = appLink.TrimEnd('/') + (Path ?? "/"),
+        url = appLink.TrimEnd('/') + (OwnPath(Path ?? "/") ?? "/"),
         tag = Tag is null ? null : $"app:{appId}:{Tag}"
     }, _payload);
 
@@ -159,9 +159,9 @@ public sealed record AppNotification(string Title, string? Body = null, string? 
             yield return $"body is at most {MaxBody} characters.";
         }
 
-        if (Path is not null && !IsOwnPath(Path))
+        if (Path is not null && OwnPath(Path) is null)
         {
-            yield return $"path is a path of this app, '/' and at most {MaxPath} characters, such as /today: never another address.";
+            yield return $"path is a path of this app, at most {MaxPath} characters, such as /today: never another address.";
         }
 
         if (Tag is not null && (Tag.Length is 0 or > MaxTag || Tag.Any(char.IsControl)))
@@ -175,8 +175,17 @@ public sealed record AppNotification(string Title, string? Body = null, string? 
         }
     }
 
+    // A path of the app's own from its root, or null for anything else. One written as a page writes a link
+    // (`./`, `today`) is from the root too: what notifies may be a script, which is nowhere. **It is rooted
+    // before it is judged**, and what is sent is what was judged, since it goes straight after the app's host.
     // A browser reads `//host` and `/\host` as another origin, and drops tabs and line breaks before it does.
-    public static bool IsOwnPath(string path) =>
-        path.Length <= MaxPath && path.StartsWith('/') && !path.StartsWith("//", StringComparison.Ordinal)
-        && !path.Contains('\\') && !path.Any(char.IsControl);
+    private static string? OwnPath(string path)
+    {
+        var rooted = path.StartsWith('/') ? path : $"/{(path.StartsWith("./", StringComparison.Ordinal) ? path[2..] : path)}";
+        var isAnAddress = path.IndexOfAny([':', '/', '?', '#']) is var first and >= 0 && path[first] == ':';
+        return !isAnAddress && rooted.Length <= MaxPath && !rooted.StartsWith("//", StringComparison.Ordinal)
+               && !rooted.Contains('\\') && !rooted.Any(char.IsControl)
+            ? rooted
+            : null;
+    }
 }

@@ -376,7 +376,9 @@ public class AppsNotificationsTests : AppsNotificationsDriver
     [InlineData("""{"title":"a","path":"//evil.example/"}""")]
     [InlineData("""{"title":"a","path":"/\\evil.example/"}""")]
     [InlineData("""{"title":"a","path":"/\t/evil.example/"}""")]
-    [InlineData("""{"title":"a","path":"today"}""")]
+    [InlineData("""{"title":"a","path":".//evil.example/"}""")]
+    [InlineData("""{"title":"a","path":".\\evil.example/"}""")]
+    [InlineData("""{"title":"a","path":"javascript:alert(1)"}""")]
     [InlineData("""{"title":"a","tag":""}""")]
     [InlineData("""[]""")]
     [InlineData("""not json""")]
@@ -392,6 +394,36 @@ public class AppsNotificationsTests : AppsNotificationsDriver
 
         await ShouldBeAsync(refused, HttpStatusCode.BadRequest, "invalid_argument");
         Push.Sent.ShouldBeEmpty();
+    }
+
+    // Written as a page writes a link, it is still a path of this app. A script has no page, so each is from
+    // the app's root: refused, it threw at the one run that had something to tell, which no check reaches.
+    [Theory]
+    [InlineData(null, "/")]
+    [InlineData("", "/")]
+    [InlineData("./", "/")]
+    [InlineData("./today?room=salon#now", "/today?room=salon#now")]
+    [InlineData("today", "/today")]
+    [InlineData("?room=salon", "/?room=salon")]
+    [InlineData("#now", "/#now")]
+    [InlineData("/today:8", "/today:8")]
+    [InlineData("@evil.example/", "/@evil.example/")]
+    [InlineData(".evil.example/", "/.evil.example/")]
+    public async Task APath_IsFromTheAppsRoot_HoweverItIsWritten(string? path, string opens)
+    {
+        var (server, id) = await PublishedAsync();
+        await using var _ = server;
+        var host = server.Published("freezer", id);
+        var hers = server.SessionFor(AppsServer.Her, host);
+        await TurnOnAsync(server, host, hers, "her-phone");
+
+        var sent = await server.NotifyAsync(
+            host, AppNotifications.Operations.Notify, new JsonObject { ["title"] = Title, ["path"] = path }, hers);
+
+        sent.StatusCode.ShouldBe(HttpStatusCode.OK, await sent.Content.ReadAsStringAsync());
+        Push.Sent.ShouldHaveSingleItem().Payload["url"]!.GetValue<string>().ShouldBe($"https://{host}{opens}");
+        // As a browser reads it: the app's own origin, whatever the path says.
+        new Uri(Push.Sent.Single().Payload["url"]!.GetValue<string>()).Host.ShouldBe(host);
     }
 
     // The longest of everything, in letters of three and four bytes and ones JSON writes as two or six, with

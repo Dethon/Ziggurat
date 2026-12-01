@@ -331,8 +331,8 @@ Spec `.scratch/app-notifications/spec.md`; wire `Domain/Apps/AppNotifications`; 
 - **What is shown is the server's to say** (`AppNotification.Pushed`): the title starts with `AppNotification.Label` and
   then the app's name with nothing hidden in it, so **no app passes for WebChat whatever it is called**: a name is its
   author's word, neither unique nor approved, so it never comes first and never proves which app it is; the tag is `app:<id>:<tag>`, so it replaces
-  nothing of WebChat's or another app's; `url` is this app's address and its `path`, judged
-  (`AppNotification.IsOwnPath`). WebChat's worker (`push-handler.js`) shows one with `app`, with WebChat's icon,
+  nothing of WebChat's or another app's; `url` is this app's address and its `path`, **from the
+  app's root however it was written** (`./`, `today`), judged once rooted and sent as it was judged (`AppNotification.OwnPath`). WebChat's worker (`push-handler.js`) shows one with `app`, with WebChat's icon,
   whatever is on screen, and a tap opens a window rather than moving WebChat's. **An older worker reads only
   `title`, `body` and `url`, so keep them**. The bounds keep it within a push's one 4,096-byte record.
 - **Nothing of a notification or an endpoint is logged**, so a push failure's exception, whose words hold both,

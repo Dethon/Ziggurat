@@ -58,7 +58,9 @@ description-budget: 130
 # Held at 4640 since a run has 5 seconds: what the limit counts, each call's own, how to stay under both, that a
 # check times each run, and that one that keeps running out of time is slowed, or an agent publishes a script that is
 # ended at every run. The asks' text paid for it (measured 4,635 on 2026-12-01).
-body-budget: 4640
+# 4670 since a check may never reach what tells: a model published an app whose notify was refused, which threw at
+# the one run that had something to tell and in no check (measured 4,667 on 2026-12-01).
+body-budget: 4670
 served-by: mcp-apps
 claims:
 # The trigger claim: a request of this kind loads the skill (AppScenarios).
@@ -168,7 +170,7 @@ if (before !== null && now > before) await apps.notify({ title: `Meals logged: $
 await apps.state.set(now);
 ```
 
-`./check` runs the tree's script twice beside the page, published or not: first from empty state, then from what that run saved, so one that tells on its first look, or again with no change, shows. Both act as you read here, notify nobody and keep nothing; a run that fails, runs out of its 5 seconds or cannot be run makes it exit 1, a refused call the script handles does not. It says how long each took: from 4 seconds it warns, so make that script faster, and one out of time names the calls it was waiting on. Its summary has each run's ending, error, refused calls and mocked notifications; `report.json`'s `background` adds the console.
+`./check` runs the tree's script twice beside the page, published or not: first from empty state, then from what that run saved, so one that tells on its first look, or again with no change, shows. What tells may run in neither: have an assertion `enable` and send the same `apps.notify`, which is judged as a real one. Both act as you read here, notify nobody and keep nothing; a run that fails, runs out of its 5 seconds or cannot be run makes it exit 1, a refused call the script handles does not. It says how long each took: from 4 seconds it warns, so make that script faster, and one out of time names the calls it was waiting on. Its summary has each run's ending, error, refused calls and mocked notifications; `report.json`'s `background` adds the console.
 
 ### An npm build (a household with a sandbox)
 
