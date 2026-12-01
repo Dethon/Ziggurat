@@ -123,7 +123,7 @@ by the apps server (`McpServerApps`, container `mcp-apps`); its **app manifest**
   `ApprovalReading` says when an author was let in on an approval not read): the published origin to its author and, while an app space, every member of its
   household; the preview to its author alone. **The viewer is settled before the app is looked up**, so a
   sessionless page goes to sign in whether or not the app exists. Anyone who may not open it, an unknown
-  label, a non-GET (but the `/_vfs/*`, `/_ask`, `/_notifications/*` and `/_errors` POSTs), an unpublished app: **one 404, byte for byte**,
+  label, a non-GET (but the `/_vfs/*`, `/_ask`, `/_notifications/*`, `/_settings/*` and `/_errors` POSTs), an unpublished app: **one 404, byte for byte**,
   under `AppContentPolicy.Closed`.
 - **App sessions** (`AppSessions`): a host-only `__Host-app-session` cookie opens one `AppOrigin` (never
   published and preview both) until `Sessions:Lifetime`, keeping the accounts `sid` and the latest `apps`
@@ -160,7 +160,7 @@ by the apps server (`McpServerApps`, container `mcp-apps`); its **app manifest**
   publish, a narrowed approval or a new build is new worker bytes, and the new worker drops every other
   `app-files-*` cache. **A navigation reaches the server first**; the kept page answers only when the
   network fails; a page served at another version loads from the network until the new worker takes over.
-  The preview is network first. `/_vfs/`, `/_ask`, `/_notifications/`, `/_errors`, `/_app/sign-in` and `/_app/sw.js` are never cached.
+  The preview is network first. `/_vfs/`, `/_ask`, `/_notifications/`, `/_settings/`, `/_errors`, `/_app/sign-in` and `/_app/sw.js` are never cached.
   Residual: a shell opened offline after a narrowing runs the old policy until it is back online.
 - **A deleted app's origin**: navigations a 410, `/_app/sw.js` a worker that clears, unregisters and
   reloads. Its id stays taken (`BuiltAppStore.IdTaken`), so no later app inherits its storage.
@@ -302,7 +302,7 @@ Spec `.scratch/app-notifications/spec.md`; wire `Domain/Apps/AppNotifications`; 
   opens. They are the published origin's alone: on the preview `status` answers `unavailable` and the rest
   `unsupported_operation`, before anything is judged or kept (the link to WebChat works there too). A check's page is answered as a published one's, mocked ("Checks").
 - **The choice and the devices are two things.** `NotificationChoices` (`<app>/choices`) keeps who turned an app's
-  on. It ends only by turning it off, losing the app (`AccessOver`) or the app's deletion. `WebChatDevices` reads where they are told
+  on. It ends only by turning it off, losing the app (`AccessOver`, `AccessEndings`) or the app's deletion. `WebChatDevices` reads where they are told
   from WebChat's store (`IPushSubscriptionStore.GetByPersonAsync`), whatever space each was added from; one with
   no session recorded is not told. No devices, or a store that cannot be read, ends no choice, and unreadable is
   not none. **The store is WebChat's**: the apps server adds nothing, and removes a device only by WebChat's
@@ -338,6 +338,27 @@ Spec `.scratch/app-notifications/spec.md`; wire `Domain/Apps/AppNotifications`; 
 - **Nothing of a notification or an endpoint is logged**, so a push failure's exception, whose words hold both,
   never is. A refused one is an errors entry of kind `notify` (`AppErrorNotify`: the envelope alone; a member's,
   its code).
+
+## A viewer's settings
+
+What each person picks in an app, for them alone (user's decision, 2026-12-01): `apps.settings.get` and `set` in its page,
+`get` alone in its background script. Wire `Domain/Apps/AppViewerSettings`.
+
+- **`POST /_settings/get`** takes `{}` and **`/_settings/set`** the JSON value alone (`null` forgets it), settled exactly as
+  a read (`AppPages.ViewersOwnAsync`, which notifications share) and answered here (`ViewerSettingsRequests`), never by the
+  agent. No operation names whose, and nothing of them is logged. They are no write of the household, so they need no
+  `writes` and no approval: they reach nobody but the viewer, and a change that lets anybody else read them ends that.
+- **`ViewerSettingsStore`** (`<app>/settings`) keeps one JSON value for each person and app, with one more for the author's
+  **preview**, so a draft never changes what the published app and its script go by. Nobody else is shown one, the author
+  included. `KeptJson` is the one judgment of what may be kept, a script's state included. Limits:
+  `ViewerSettings:MaxBytes` and `:PerSessionPerMinute` (saves alone, judged before the body is read). The last save wins.
+- **They are no part of the app's notifications, so turning those off keeps them**; never forget them in
+  `NotificationChoices`. They go with the app, by a `null`, and when the person is **found** to have lost it
+  (`AccessEndings`, which every `AccessOver` goes through, and which ends their choice last). Only somebody with
+  notifications on is looked for, so anybody else's stay, read by nobody, until the app goes or is theirs again.
+- **A check keeps nothing**: its page's are its viewport's own (`CheckWrites`), judged as real ones and listed nowhere (a
+  refused save is a failed request in its report). Each viewport and both script runs start from the tree's
+  `checks/settings.json` (`AppActions.SettingsFile`), else null; one no page could have saved stops the check.
 
 ## Background scripts
 
@@ -379,7 +400,7 @@ need the keys and WebChat's store (`AppNotifier.Available`, on Redis).
 - **A run's calls are answered in one place, `BackgroundCalls`, the timer's and a check's alike**, for the run's
   person whatever the script says (`ScriptCaller` is all that differs: proof, files, state, whom it tells): the page's reads
   (`AgentCalls`, `Writes` always empty), `notify` to that same person (`AppNotifier`, which judges again and
-  counts their day), `fetch` and its state. Any other name is `permission_denied`: **a background script changes nothing**. A read's
+  counts their day), `fetch`, its state and its person's settings, only read. Any other name is `permission_denied`: **a background script changes nothing**. A read's
   answer is at most `Background:MaxAnswerBytes` (a blob's before its base64); the others have bounds of their own.
 - **`apps.fetch` (`ScriptFetches`)** is a GET of one https address and nothing else the script chose, of an origin
   in the manifest's `connect` as narrowed to the approval, compared as origins (scheme, host, port). **Every hop is
@@ -394,8 +415,7 @@ need the keys and WebChat's store (`AppNotifier.Available`, on Redis).
   can't be held to that, so the skill teaches it.
 - **What a script remembers** (`apps.state`, `BackgroundStates`, `<app>/state`) is one JSON value for each person
   and app (`Background:MaxStateBytes`), shown to nobody, the author included. **It is the script's alone**: a page has
-  no `apps.state`, so what a viewer picks there reaches the script only in a file the page writes and the script reads,
-  one for everyone who uses the app, as the skill teaches; nothing keeps such a setting for each person.
+  no `apps.state`, and what its viewer picks reaches the script as `apps.settings` ("A viewer's settings").
   **It is kept only when the run ends
   `done`**; until then what was set is that run's own (`RunState`). **The choice's end takes
   it, and losing every device does not**: every change of choices passes `NotificationChoices.ChangeAsync`, which
@@ -682,7 +702,7 @@ What a page met in somebody's browser (wire in `Domain/Apps/AppErrors`), for the
   `POST /_errors`; a thrown value that is no Error is named by its type alone, so what the app held never
   leaves the page. A failed ask (kind `ask`, `AppErrorAsk`) carries its envelope's code, message and hint
   alone — **never the ask's text, schema, images or a `reply`/`failure` riding on the envelope** (the strict
-  shape refuses them); a refused notification (kind `notify`) likewise. A failed write (kind `write`, `AppErrorWrite`, a 429
+  shape refuses them); a refused notification (kind `notify`) and refused settings (kind `settings`, `AppErrorPicked`) likewise. A failed write (kind `write`, `AppErrorWrite`, a 429
   included) carries its operation, path, the other end where `AppCalls.WriteTargets` names one, and the
   envelope — **never its content, edits or words**.
 - **`POST /_errors`** (`AppErrorReports`): from a page of that origin alone, settled as a read (the one

@@ -433,30 +433,27 @@ public class AppsSkillTests
         ScriptLibrary.Members.Where(member => !Regex.IsMatch(_body, $@"\b{member}\b")).ShouldBeEmpty();
     }
 
-    // What the viewer picks in the page reaches the script only in a file the page writes and the script reads: the
-    // page's library has no state, and the example's file is one the pattern it shows covers, in a mount it reads and
-    // of a kind the vault takes.
+    // What a viewer picks is taught by both libraries' own members, the shipped limits, the file a check starts
+    // with and the error a refusal is. A script is only ever taught to read it, as that is all it can do.
     [Fact]
-    public void WhatTheViewerPicks_IsTaughtToReachTheScriptInAFile_SinceAPageHasNoState()
+    public void AViewersSettings_AreTaughtByTheLibrariesMembers_AndTheShippedLimits()
     {
-        var paragraph = Paragraph("What the viewer picks");
+        var section = Section("Each viewer's settings");
+        var limits = ShippedSettings().ViewerSettings;
 
+        LibraryExports().ShouldContain("settings");
         LibraryExports().ShouldNotContain("state");
-        ScriptLibrary.Members.ShouldContain("state");
-        _background.ShouldContain(paragraph);
-        paragraph.ShouldContain("a page has no `apps.state`");
-        paragraph.ShouldContain($"`{ToolError.Codes.NotFound}`");
+        ScriptLibrary.Members.ShouldContain("settings");
+        AppViewerSettings.Operations.All.ShouldAllBe(operation => section.Contains($"apps.settings.{operation}("));
+        section.ShouldContain($"{limits.MaxBytes / 1024} KB");
+        section.ShouldContain($"`{ToolError.Codes.RateLimited}` past {limits.PerSessionPerMinute} saves a minute");
+        section.ShouldContain("`apps.CallError`");
+        section.ShouldContain($"`{AppActions.SettingsFile}`");
 
-        var shown = Regex.Match(paragraph, "`(?<json>\"reads\": [^`]+)`").Groups["json"].Value.Replace("<slug>", "glucose");
-        var manifest = AppManifest.Parse($$"""{"name":"A","accentColor":"#abc","description":"B",{{shown}}}""")
-            .ShouldBeOfType<AppManifestParse.Valid>().Manifest;
-        var file = manifest.Writes.ShouldHaveSingleItem();
-        manifest.Reads.ShouldContain(mount => file.StartsWith(mount + "/", StringComparison.Ordinal));
-        file.ShouldStartWith("/vault/");
-        using var vault = JsonDocument.Parse(
-            File.ReadAllText(Path.Combine(TestHelpers.FindSolutionRoot(), "McpServerVault", "appsettings.json")));
-        vault.RootElement.GetProperty("AllowedExtensions").EnumerateArray().Select(e => e.GetString())
-            .ShouldContain(Path.GetExtension(file));
+        _background.ShouldContain("apps.settings.get()");
+        _background.ShouldNotContain("apps.settings.set");
+        ScriptLibrary.Text.ShouldNotContain("settings.set");
+        _body.ShouldNotContain("/vault/apps/");
     }
 
     // Every word a person's notifications can be in is taught, and every member, bound and field of one.

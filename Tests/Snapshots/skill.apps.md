@@ -1,4 +1,4 @@
-# apps — description 130 / 130 tokens, body 4835 / 4840 tokens, served by mcp-apps
+# apps — description 130 / 130 tokens, body 4976 / 4980 tokens, served by mcp-apps
 
 ================================================================================================
 
@@ -79,6 +79,15 @@ Each ask is a turn of the agent that built the app, for the viewer, paid from th
 
 A refused ask throws `apps.AskError`, carrying `errorCode`, `message`, `retryable`, `hint`, `reply` and `envelope` (the whole answer). Show it in the page as a sentence; ask again only if `retryable` (`transient_dependency`, `timeout`), once or on the person's tap, never in a loop: a sent ask counts even when it fails. `invalid_argument`: a malformed ask, or a schema the model's provider refused (fix it: the preview's `failure` says why); `permission_denied`: no instructions, or refused for this viewer or app; `invalid_reply`: the reply was no JSON; `conversation_expired`: ask afresh without it; `quota_exceeded`: the household's limit on this app (200 a day unless an owner sets another), free again at `envelope.freesAt`; `authentication`: reload to sign in.
 
+### Each viewer's settings
+
+What each person sets for themselves, kept for them on all their devices and shown to nobody else, you included; never a shared file or browser storage:
+
+- `apps.settings.get()` → the JSON value they saved, null until then.
+- `apps.settings.set(value)` replaces it whole (16 KB at most; null forgets it): save on a tap, what they changed laid over a fresh `get` (another device may have saved). It needs no `writes`.
+
+A refusal throws `apps.CallError`, with `errorCode`, `message`, `retryable` and `hint`; `rate_limited` past 30 saves a minute. Turning notifications off keeps them; the preview has its own. A check saves nothing: each viewport, and both runs of your script, start from `checks/settings.json` (the value itself) if the app has it, else null.
+
 ### Notifying the viewer
 
 A published app notifies **whoever is using it**, never anybody else, once they turn it on, on every device where they have WebChat's notifications, shown there as "App · <its name>". Not on the preview; a check mocks it.
@@ -110,9 +119,9 @@ if (before !== null && now > before) await apps.notify({ title: `Meals logged: $
 await apps.state.set(now);
 ```
 
-What the viewer picks in the page (a level, hours) reaches the script only in a file: a page has no `apps.state`, and a script sees nothing a browser keeps. Have the page `create` it with `overwrite` and the script read it with `apps.blob`, in a mount that keeps files, such as the vault: `"reads": ["/vault"], "writes": ["/vault/apps/<slug>.json"]`. It is one for everyone who uses the app, never one each: say so in the page. Until it is written (`not_found`) use defaults; a check writes none. Keep what was picked in the state too; a run that finds it changed is a first look.
+What the viewer picks (a level, hours) is `await apps.settings.get()`, as their page saved it: each run's person has their own. Until they save some it is null, so go by the defaults the page shows. Keep what you read in the state too; a run that finds it changed is a first look.
 
-`./check` runs the tree's script twice beside the page, published or not: first from empty state, then from what that run saved, so one that tells on its first look, or again with no change, shows. What tells may run in neither: have an assertion `enable` and send the same `apps.notify`, which is judged as a real one. Both act as you read here, notify nobody and keep nothing; a run that fails, runs out of its 5 seconds or cannot be run makes it exit 1, a refused call the script handles does not. It says how long each took: from 4 seconds it warns, so make that script faster, and one out of time names the calls it was waiting on. Its summary has each run's ending, error, refused calls and mocked notifications; `report.json`'s `background` adds the console.
+`./check` runs the tree's script twice beside the page, published or not: first from empty state, then from what that run saved, so one that tells on its first look, or again with no change, shows. What tells may run in neither, whatever the settings: have an assertion `enable` and send the same `apps.notify`, which is judged as a real one. Both act as you read here, notify nobody and keep nothing; a run that fails, runs out of its 5 seconds or cannot be run makes it exit 1, a refused call the script handles does not. It says how long each took: from 4 seconds it warns, so make that script faster, and one out of time names the calls it was waiting on. Its summary has each run's ending, error, refused calls and mocked notifications; `report.json`'s `background` adds the console.
 
 ### An npm build (a household with a sandbox)
 
@@ -151,4 +160,4 @@ A check's asks are real and counted, answering within the check's 5 minutes; its
 
 ### When it breaks
 
-`/apps/<slug>/errors`, once a page has reported one, holds what viewers' browsers met (the library reports uncaught errors, unhandled rejections and failed reads, writes, asks and notifications itself; one the app swallows never arrives), newest first, a JSON object a line: `time`, `kind` (`error`, `rejection`, `read`, `write`, `ask`, `notify`, and `background`: the script's run failed, its `background` saying how it `ended` and of which `commit`, once a day for each way, commit and person; a syntax error has no line), `message`, `stack`, `route`, `read` (a failed read's path and envelope), `write` (its paths and envelope, never what it wrote), `ask` and `notify` (a failed one's code, message and hint, never what was asked or said), `viewer` and `origin` (`published` or `preview`). Another member's entry is `reduced` to `name` (the error type), `frames` (places in the app's files), a read's or write's mounts and code, and an ask's or notification's code: ask them, or check.
+`/apps/<slug>/errors`, once a page has reported one, holds what viewers' browsers met (the library reports uncaught errors, unhandled rejections and failed reads, writes, asks, notifications and settings itself; one the app swallows never arrives), newest first, a JSON object a line: `time`, `kind` (`error`, `rejection`, `read`, `write`, `ask`, `notify`, `settings`, and `background`: the script's run failed, its `background` saying how it `ended` and of which `commit`, once a day for each way, commit and person; a syntax error has no line), `message`, `stack`, `route`, `read` (a failed read's path and envelope), `write` (its paths and envelope, never what it wrote), `ask`, `notify` and `settings` (a failed one's code, message and hint, never what was asked, said or picked), `viewer` and `origin` (`published` or `preview`). Another member's entry is `reduced` to `name` (the error type), `frames` (places in the app's files), a read's or write's mounts and code, and an ask's, notification's or settings' code: ask them, or check.
