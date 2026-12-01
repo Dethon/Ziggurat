@@ -24,8 +24,7 @@ public class WebChatPushE2ETests(WebChatE2EFixture fixture)
         await app.DeliverAsync("Two flats fit", "/elsewhere");
         await app.DeliverAsync("Three flats fit your budget", "/elsewhere");
 
-        var only = (await app.ShownOnceAsync(shown => shown.All(n => n.GetProperty("body").GetString() != "Two flats fit")))
-            .ShouldHaveSingleItem();
+        var only = (await app.ShownAsync()).ShouldHaveSingleItem();
         only.GetProperty("title").GetString().ShouldBe("Apartment search");
         only.GetProperty("body").GetString().ShouldBe("Three flats fit your budget");
         only.GetProperty("tag").GetString().ShouldBe("topic:topic 7");
@@ -43,8 +42,7 @@ public class WebChatPushE2ETests(WebChatE2EFixture fixture)
         await app.DeliverAsync("Quiet here", new Uri(app.Page.Url).AbsolutePath + "/");
         await app.DeliverAsync("Shown elsewhere", "/elsewhere");
 
-        (await app.ShownOnceAsync(shown => shown.Count > 0))
-            .ShouldHaveSingleItem().GetProperty("body").GetString().ShouldBe("Shown elsewhere");
+        (await app.ShownAsync()).ShouldHaveSingleItem().GetProperty("body").GetString().ShouldBe("Shown elsewhere");
     }
 
     // A built app's notification (the apps server's AppNotification.Pushed), on WebChat's own page: shown all
@@ -62,14 +60,11 @@ public class WebChatPushE2ETests(WebChatE2EFixture fixture)
         await app.DeliverAsync(pushed("It is at -8 °C"));
         await app.DeliverAsync(pushed("It is at -4 °C"));
 
-        // Both: a conversation's is shown only once the worker has asked which pages are open, so an app's
-        // pushed after it may be shown before it.
-        var shown = await app.ShownOnceAsync(all => all.Any(n => n.GetProperty("body").GetString() == "It is at -4 °C")
-                                                    && all.All(n => n.GetProperty("body").GetString() != "It is at -8 °C")
-                                                    && all.Any(n => n.GetProperty("tag").GetString() == "topic:topic 7"));
+        var shown = await app.ShownAsync();
         shown.Count.ShouldBe(2);
         var apps = shown.Single(n => n.GetProperty("tag").GetString() == "app:abc123:topic:topic 7");
         apps.GetProperty("title").GetString().ShouldBe("App · Freezer: Cold again");
+        apps.GetProperty("body").GetString().ShouldBe("It is at -4 °C");
         apps.GetProperty("url").GetString().ShouldBe("https://freezer-abc123.apps.example/today");
         shown.ShouldContain(n => n.GetProperty("tag").GetString() == "topic:topic 7");
     }
@@ -117,10 +112,19 @@ public class WebChatPushE2ETests(WebChatE2EFixture fixture)
         private readonly ICDPSession _cdp;
         private readonly string _origin;
         private readonly string _registrationId;
+        private int _delivered;
+        private int _handled;
 
         private PushedApp(IPlaywright playwright, IBrowser browser, IPage page, ICDPSession cdp,
             string origin, string registrationId)
         {
+            cdp.Event("BackgroundService.backgroundServiceEventReceived").OnEvent += (_, heard) =>
+            {
+                if (heard?.GetProperty("backgroundServiceEvent").GetProperty("eventName").GetString() == "Push event completed")
+                {
+                    Interlocked.Increment(ref _handled);
+                }
+            };
             _playwright = playwright;
             _browser = browser;
             Page = page;
@@ -176,7 +180,12 @@ public class WebChatPushE2ETests(WebChatE2EFixture fixture)
             await cdp.SendAsync("ServiceWorker.enable");
             var registrationId = await registration.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
-            return new PushedApp(playwright, browser, page, cdp, origin, registrationId);
+            var app = new PushedApp(playwright, browser, page, cdp, origin, registrationId);
+            await cdp.SendAsync("BackgroundService.setRecording",
+                new Dictionary<string, object> { ["shouldRecord"] = true, ["service"] = "pushMessaging" });
+            await cdp.SendAsync("BackgroundService.startObserving",
+                new Dictionary<string, object> { ["service"] = "pushMessaging" });
+            return app;
         }
 
         public Task DeliverAsync(string body, string url) =>
@@ -190,42 +199,32 @@ public class WebChatPushE2ETests(WebChatE2EFixture fixture)
                 topicId = "topic 7"
             }));
 
-        public Task DeliverAsync(string payload) =>
-            _cdp.SendAsync("ServiceWorker.deliverPushMessage", new Dictionary<string, object>
+        public async Task DeliverAsync(string payload)
+        {
+            await _cdp.SendAsync("ServiceWorker.deliverPushMessage", new Dictionary<string, object>
             {
                 ["origin"] = _origin,
                 ["registrationId"] = _registrationId,
                 ["data"] = payload
             });
+            _delivered++;
+        }
 
-        // Asked until the notifications shown satisfy the test. Those of one kind are shown in the order
-        // they were delivered, and a conversation's and an app's in either.
-        public async Task<IReadOnlyList<JsonElement>> ShownOnceAsync(Func<IReadOnlyList<JsonElement>, bool> settled)
+        // Asked once, and only after the worker has handled every push: asked sooner and again, Chromium
+        // now and then forgot one it had just shown (its own log had it displayed, and 3 of 80 rounds
+        // beside busy cores never listed it).
+        public async Task<IReadOnlyList<JsonElement>> ShownAsync()
         {
-            var deadline = DateTime.UtcNow.AddSeconds(30);
-            while (true)
-            {
-                var json = await Page.EvaluateAsync<string>(
-                    """
-                    async () => {
-                        const registration = await navigator.serviceWorker.ready;
-                        const shown = await registration.getNotifications();
-                        return JSON.stringify(shown.map(n => ({ title: n.title, body: n.body, tag: n.tag, url: n.data?.url })));
-                    }
-                    """);
-                var shown = JsonDocument.Parse(json).RootElement.EnumerateArray().ToList();
-                if (shown.Count > 0 && settled(shown))
-                {
-                    return shown;
+            await Eventually.Until(() => Volatile.Read(ref _handled) == _delivered, "the worker to handle every push");
+            var json = await Page.EvaluateAsync<string>(
+                """
+                async () => {
+                    const registration = await navigator.serviceWorker.ready;
+                    const shown = await registration.getNotifications();
+                    return JSON.stringify(shown.map(n => ({ title: n.title, body: n.body, tag: n.tag, url: n.data?.url })));
                 }
-
-                if (DateTime.UtcNow > deadline)
-                {
-                    throw new TimeoutException($"the worker's notifications never settled: {json}");
-                }
-
-                await Page.WaitForTimeoutAsync(200);
-            }
+                """);
+            return [.. JsonDocument.Parse(json).RootElement.EnumerateArray()];
         }
 
         public async ValueTask DisposeAsync()
