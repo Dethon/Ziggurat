@@ -2,19 +2,20 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { api } from "../api";
 import { formatGrams, fromLogged, isRange, shownTotal, toMealItem } from "../carbs";
 import { useConfirm } from "../components/Confirm";
-import { Icon, type IconName } from "../components/Icon";
+import { Icon } from "../components/Icon";
 import { CakeStand } from "../components/Illustrations";
 import { ItemRow } from "../components/ItemRow";
 import { MealThumb } from "../components/MealThumb";
+import { OutcomeBadge } from "../components/OutcomeBadge";
 import { PortionSheet } from "../components/PortionSheet";
 import { Sheet } from "../components/Sheet";
 import { DOSE_ICON, restored } from "../dose";
-import { canStopNow, duration, elapsedMinutes, EXERCISE_ICON, restored as restoredSession, running, sessionMinutes, startNow } from "../exercise";
+import { canStopNow, duration, elapsedMinutes, EXERCISE_ICON, restored as restoredSession, running, sessionMinutes, sessionName, startNow } from "../exercise";
 import { errorMessage } from "../errors";
 import { openedExercise } from "../stale";
 import { formatDay, formatTime, formatUnits, rationCount, rationText, toLocalInput } from "../format";
 import { localDay } from "../cycle";
-import { attachedDoses, byDay, dayKey, dayUnits, insulinBelow, matches, mealEdited, onPeriod, outcomeState, pendingOutcomes, rapidUnits, timeline, withDose, withoutDose } from "../log";
+import { attachedDoses, byDay, dayKey, dayUnits, insulinBelow, matches, mealEdited, onPeriod, OUTCOME_ICON, pendingOutcomes, rapidUnits, timeline, withDose, withoutDose } from "../log";
 import { mealNames, sentence } from "../meal";
 import { useMinute } from "../clock";
 import { useSettings } from "../settings";
@@ -30,7 +31,6 @@ import type { Revision } from "../revise";
 
 const PAGE = 50;
 const RECORDED: Exclude<Outcome, "unknown">[] = ["low", "inRange", "high"];
-const OUTCOME_ICON: Record<Outcome, IconName> = { low: "arrowDown", inRange: "checkCircle", high: "arrowUp", unknown: "minus" };
 
 // The two she does most, a tap each.
 const SHORTCUTS = ["walk", "gym"] as const;
@@ -49,25 +49,6 @@ const asSaved = (meal: Meal, outcome: Outcome) => ({
   firstEstimate: meal.firstEstimate,
   items: meal.items,
 });
-
-export function OutcomeBadge({ meal }: { meal: Meal }) {
-  const { t } = useSettings();
-  const { outcome } = meal;
-  const state = outcomeState(meal);
-  if (state === "early") {
-    return null;
-  }
-  if (state === "waiting") {
-    // Asked for in its card at the top; here it only says so.
-    return <span className="outcome outcome-unknown">{t("outcomeWaiting")}</span>;
-  }
-  return (
-    <span className={`outcome outcome-${outcome}`}>
-      {outcome !== "unknown" && <Icon name={OUTCOME_ICON[outcome]} size={16} />}
-      {t(`outcome_${outcome}`)}
-    </span>
-  );
-}
 
 // `estimates` and `labels` say whether the server estimates a meal and reads a label yet, as on the
 // meal screen. `readOnly` is somebody else's log: read, with nothing to record, change or open to change.
@@ -200,7 +181,7 @@ export function LogScreen({
       const started = await api.createExercise(startNow(kind));
       setSessions((current) => [started, ...current]);
       toast({
-        text: t("exerciseStarted", { kind: exerciseName(started) }),
+        text: t("exerciseStarted", { kind: sessionName(started, t) }),
         action: {
           label: t("undo"),
           run: () =>
@@ -231,7 +212,7 @@ export function LogScreen({
       setSessions((current) => current.map((s) => (s.id === stopped.id ? stopped : s)));
       toast({
         text: t("exerciseStopped", {
-          kind: exerciseName(stopped),
+          kind: sessionName(stopped, t),
           duration: duration(sessionMinutes(stopped) ?? 0, t),
         }),
       });
@@ -262,7 +243,6 @@ export function LogScreen({
     }
   }
 
-  const exerciseName = (session: Exercise) => session.name ?? t(`exercise_${session.kind}`);
   const current = running(sessions);
 
   function dayLabel(date: Date): string {
@@ -512,7 +492,7 @@ export function LogScreen({
           onSaved={(session, how) => {
             setExerciseSheet(null);
             putSession(session);
-            toast({ text: how === "started" ? t("exerciseStarted", { kind: exerciseName(session) }) : t("exerciseSaved") });
+            toast({ text: how === "started" ? t("exerciseStarted", { kind: sessionName(session, t) }) : t("exerciseSaved") });
           }}
           onDelete={(session) => void removeExercise(session)}
         />
@@ -595,7 +575,7 @@ function DoseRow({ dose, onOpen }: { dose: Dose; onOpen?: () => void }) {
 // Stop. Past the longest a session can be, it says so instead of offering to stop it now.
 function RunningCard({ session, now, onStop, onOpen }: { session: Exercise; now: Date; onStop: () => void; onOpen: () => void }) {
   const { t, language } = useSettings();
-  const name = session.name ?? t(`exercise_${session.kind}`);
+  const name = sessionName(session, t);
   return (
     <section className="card exercise-running" aria-label={`${name} · ${t("exerciseRunning")}`}>
       <div className="exercise-running-row">
@@ -639,7 +619,7 @@ function ExerciseRow({ session, now, onOpen }: { session: Exercise; now: Date; o
         <Icon name={EXERCISE_ICON[session.kind]} />
       </span>
       <span className="item-text">
-        <span className="item-name">{session.name ?? t(`exercise_${session.kind}`)}</span>
+        <span className="item-name">{sessionName(session, t)}</span>
         <span className="item-meta">
           {session.endedAt === null
             ? formatTime(session.startedAt, language)

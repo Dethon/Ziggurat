@@ -63,6 +63,28 @@ public class SugaryMealApiTests
         (await client.GetFromJsonAsync<JsonNode>("/api/meals"))!.AsArray().ShouldBeEmpty();
     }
 
+    // The Glucose tab asks for the meals of its period; from is inclusive and to is not, as a dose's are.
+    [Fact]
+    public async Task Meals_CanBeListedForAPeriod()
+    {
+        await using var server = await SugaryServer.StartAsync();
+        var client = await server.SignedInAsync();
+        await client.PostAsJsonAsync("/api/meals", Meal("2026-10-10T09:00:00Z", carbs: 11));
+        await client.PostAsJsonAsync("/api/meals", Meal("2026-10-11T09:00:00Z", carbs: 12));
+        await client.PostAsJsonAsync("/api/meals", Meal("2026-10-12T09:00:00Z", carbs: 13));
+
+        var from = Uri.EscapeDataString("2026-10-11T09:00:00Z");
+        var to = Uri.EscapeDataString("2026-10-12T09:00:00Z");
+
+        (await CarbsAsync($"?from={from}&to={to}")).ShouldBe([12]);
+        (await CarbsAsync($"?from={from}")).ShouldBe([13, 12]);
+        (await CarbsAsync($"?from={from}&skip=1&take=1")).ShouldBe([12]);
+
+        async Task<IEnumerable<double>> CarbsAsync(string query) =>
+            (await client.GetFromJsonAsync<JsonNode>($"/api/meals{query}"))!.AsArray()
+                .Select(meal => meal!["items"]![0]!["carbs"]!.GetValue<double>());
+    }
+
     [Fact]
     public async Task TheFirstEstimate_IsLoggedOnceAndSurvivesEdits()
     {

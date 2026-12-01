@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { api } from "../api";
 import { useConfirm } from "../components/Confirm";
 import { Fold } from "../components/Fold";
 import { GlucoseChart } from "../components/GlucoseChart";
 import { Icon } from "../components/Icon";
+import { LoggedList } from "../components/LoggedList";
 import { useMinute } from "../clock";
+import { MAX_HOURS } from "../exercise";
 import {
   ageMinutes,
   ageText,
@@ -27,6 +29,7 @@ import {
   rememberLook,
   retypeRange,
   shownRange,
+  SHOWS,
   switchRangeUnit,
   trendOf,
   UNIT_LABEL,
@@ -34,10 +37,13 @@ import {
   VERY_LOW,
   windowOf,
   type GlucoseLook,
+  type Shows,
 } from "../glucose";
 import { errorMessage } from "../errors";
 import { formatDayTime, formatShortDay, formatTime, locale } from "../format";
 import type { Language } from "../i18n";
+import { timeline, type Entry } from "../log";
+import { entriesIn, LONGEST_DRAWN, reaches } from "../overlay";
 import { overRecord, useShown } from "../stale";
 import { useSettings } from "../settings";
 import { useToast } from "../toast";
@@ -54,9 +60,12 @@ export function GlucoseScreen({ readOnly = false }: { readOnly?: boolean }) {
   const [state, setState] = useState<{ now: GlucoseNow; fetchedAt: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [look, setLook] = useState(rememberedLook);
-  const { period, view } = look;
+  const { period, view, shows } = look;
   const [curve, setCurve] = useState<GlucoseCurve | null>(null);
   const [statistics, setStatistics] = useState<GlucoseStatistics | null>(null);
+  // What she logged since `from`, and whether the last reading of it failed.
+  const [log, setLog] = useState<{ from: string; entries: Entry[] } | null>(null);
+  const [logUnreadable, setLogUnreadable] = useState(false);
 
   function changeLook(change: Partial<GlucoseLook>) {
     const next = { ...look, ...change };
@@ -101,6 +110,39 @@ export function GlucoseScreen({ readOnly = false }: { readOnly?: boolean }) {
     };
   }, [newest, period, view, t]);
 
+  // Read apart from the curve, which never waits on it nor fails with it.
+  useEffect(() => {
+    if (newest === null) {
+      return;
+    }
+    const { from } = windowOf(period, Date.now());
+    let current = true;
+    readLog(from).then(
+      (entries) => {
+        if (current) {
+          setLog({ from, entries });
+          setLogUnreadable(false);
+        }
+      },
+      () => current && setLogUnreadable(true),
+    );
+    return () => {
+      current = false;
+    };
+  }, [newest, period]);
+
+  // The curve's own period of it, and only once it reaches back that far.
+  const logged = useMemo(
+    () =>
+      curve && log && reaches(log.from, curve.from)
+        ? entriesIn(log.entries, Date.parse(curve.from), Date.parse(curve.to))
+        : null,
+    [curve, log],
+  );
+
+  const tooLong = period > LONGEST_DRAWN;
+  // With its lanes while its log is still being read, so the chart never jumps; without, once it could not.
+  const withLog = shows === "log" && !tooLong && (logged !== null || !logUnreadable);
   const now = state?.now;
   return (
     <div className="screen">
@@ -141,30 +183,38 @@ export function GlucoseScreen({ readOnly = false }: { readOnly?: boolean }) {
                   ))}
                 </div>
               </div>
-              <section className="card" aria-labelledby="curve-title">
-                <div className="glucose-curve-head">
-                  <h2 id="curve-title" className="section-title">
-                    {t("curveTitle")}
-                  </h2>
-                  <ViewSwitch view={view} onView={(next) => changeLook({ view: next })} />
-                </div>
-                {curve && curve.points.length > 0 ? (
-                  <GlucoseChart
-                    curve={curve}
-                    unit={now.unit}
-                    targetLow={now.targetLow}
-                    targetHigh={now.targetHigh}
-                    label={t("curveSpoken", {
-                      period: periodLabel(period, t),
-                      low: formatGlucose(now.targetLow, now.unit, language),
-                      high: formatGlucose(now.targetHigh, now.unit, language),
-                      unit: UNIT_LABEL[now.unit],
-                    })}
-                  />
-                ) : (
-                  curve && <p className="muted small">{t("curveEmpty")}</p>
-                )}
-              </section>
+              {/* Her curve, and under it what she logged while it was drawn. */}
+              <div className="glucose-curve">
+                <section className="card" aria-labelledby="curve-title">
+                  <div className="glucose-curve-head">
+                    <h2 id="curve-title" className="section-title">
+                      {t("curveTitle")}
+                    </h2>
+                    <ShowsChoice shows={shows} onShows={(next) => changeLook({ shows: next })} />
+                    <ViewSwitch view={view} onView={(next) => changeLook({ view: next })} />
+                  </div>
+                  {curve && curve.points.length > 0 ? (
+                    <GlucoseChart
+                      curve={curve}
+                      unit={now.unit}
+                      targetLow={now.targetLow}
+                      targetHigh={now.targetHigh}
+                      withLog={withLog}
+                      logged={withLog ? logged : null}
+                      label={t(withLog && logged ? "curveSpokenLogged" : "curveSpoken", {
+                        period: periodLabel(period, t),
+                        low: formatGlucose(now.targetLow, now.unit, language),
+                        high: formatGlucose(now.targetHigh, now.unit, language),
+                        unit: UNIT_LABEL[now.unit],
+                      })}
+                    />
+                  ) : (
+                    curve && <p className="muted small">{t("curveEmpty")}</p>
+                  )}
+                  {shows === "log" && tooLong && <p className="muted small">{t("curveLogTooLong", { n: LONGEST_DRAWN })}</p>}
+                </section>
+                {curve && <LoggedList entries={logged} now={Date.parse(curve.to)} unreadable={logUnreadable} />}
+              </div>
               {statistics && <Statistics figures={statistics} unit={now.unit} />}
             </div>
           )}
@@ -174,6 +224,38 @@ export function GlucoseScreen({ readOnly = false }: { readOnly?: boolean }) {
           {now && !readOnly && <LinkCard now={now} onChanged={() => void load()} />}
         </div>
       </div>
+    </div>
+  );
+}
+
+// Everything she logged since `from`, and any session still going then: they are asked for by when
+// they started.
+async function readLog(from: string): Promise<Entry[]> {
+  const sessionsFrom = new Date(Date.parse(from) - MAX_HOURS * 3_600_000).toISOString();
+  const [meals, doses, sessions] = await Promise.all([
+    api.allMeals(from),
+    api.allDoses(from),
+    api.allExercise(sessionsFrom),
+  ]);
+  return timeline(meals, doses, sessions);
+}
+
+// Her glucose alone, or with what she logged drawn over it.
+function ShowsChoice({ shows, onShows }: { shows: Shows; onShows: (shows: Shows) => void }) {
+  const { t } = useSettings();
+  return (
+    <div className="segmented glucose-shows" role="group" aria-label={t("curveShows")}>
+      {SHOWS.map((option) => (
+        <button
+          key={option}
+          type="button"
+          className={shows === option ? "segment segment-on" : "segment"}
+          aria-pressed={shows === option}
+          onClick={() => onShows(option)}
+        >
+          {t(`curveShows_${option}`)}
+        </button>
+      ))}
     </div>
   );
 }

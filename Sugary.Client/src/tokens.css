@@ -42,6 +42,10 @@
   /* Her glucose: the target band is tinted pistachio behind the curve, which is drawn in ink. */
   --color-glucose-band: #e3efe6;
   --color-glucose-band-edge: #9cc4a6;
+  /* What she logged, drawn behind her curve: carbs in caramel, rapid insulin in the raspberry the Log
+     marks it with; told apart by eye, and by every kind of colour blindness, on either card. */
+  --color-logged-carbs: #c9770a;
+  --color-logged-rapid: #b0234f;
   --color-caution: #7f5200;
   --color-caution-soft: #f7e7cc;
   --color-danger: #b3261e;
@@ -152,6 +156,8 @@
   --color-fertile-soft: #1f3326;
   --color-glucose-band: #1f2e24;
   --color-glucose-band-edge: #3f6b4b;
+  --color-logged-carbs: #d98a1f;
+  --color-logged-rapid: #e0507e;
   --color-caution: #edc074;
   --color-caution-soft: #3b2b14;
   --color-danger: #ff8a80;
