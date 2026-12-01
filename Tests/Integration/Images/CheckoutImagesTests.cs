@@ -58,6 +58,26 @@ public sealed class CheckoutImagesTests : IAsyncLifetime
         (await FilesAsync(mine)).Keys.ShouldNotContain($"held/{gone}");
     }
 
+    // Its base is built and it waits its turn, as beside another checkout's build: what is edited then is not in
+    // the base it is built on.
+    [Fact]
+    public async Task AnEditToTheBaseBeforeTheImageIsBuilt_IsInItNextTime()
+    {
+        var mine = Checkout(lib: "my lib", app: "my app");
+        Task<bool> first;
+        await using (new FileStream(CheckoutImages.LockPath(_leaf.Name), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
+        {
+            first = Ensure(mine);
+            await Eventually.Until(async () => await ExistsAsync(_base.ImageNameIn(mine)), "its base to be built");
+            Write(mine, "lib/code.txt", "my newer lib");
+        }
+
+        await first;
+        await Ensure(mine);
+
+        (await HeldAsync(mine)).ShouldBe("my newer lib, my app");
+    }
+
     [Fact]
     public async Task TheSameCode_IsNotBuiltAgain()
     {

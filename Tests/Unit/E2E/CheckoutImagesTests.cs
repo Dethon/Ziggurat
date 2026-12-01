@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Shouldly;
 using Tests.E2E.Fixtures;
 
@@ -50,6 +51,25 @@ public sealed class CheckoutImagesTests : IDisposable
             && image.ImageNameIn(_checkout) != image.ImageNameIn(elsewhere));
         E2EImages.Agent.ImageNameIn(_checkout + Path.DirectorySeparatorChar).ShouldBe(E2EImages.Agent.ImageNameIn(_checkout));
     }
+
+    // One Docker may serve several machines, and what is not here may be another's: what this one built says so.
+    [Fact]
+    public void OnlyThisMachinesImages_OfACheckoutThatIsGone_AreLeftOver()
+    {
+        var mine = Labels(CheckoutImages.CreateBuildCommand(Path.Combine(_checkout, "gone"), E2EImages.Agent, "source"));
+
+        CheckoutImages.IsOfACheckoutGone(mine).ShouldBeTrue();
+        CheckoutImages.IsOfACheckoutGone(Labels(CheckoutImages.CreateBuildCommand(_checkout, E2EImages.Agent, "source")))
+            .ShouldBeFalse("it is here");
+        CheckoutImages.IsOfACheckoutGone(new Dictionary<string, string>(mine) { [CheckoutImages.MachineLabel] = "another" })
+            .ShouldBeFalse("another machine's");
+        mine.Remove(CheckoutImages.MachineLabel);
+        CheckoutImages.IsOfACheckoutGone(mine).ShouldBeFalse("nobody's");
+    }
+
+    private static Dictionary<string, string> Labels(DockerBuildCommand command) =>
+        Regex.Matches(command.Arguments, "--label \"([^=]+)=([^\"]*)\"")
+            .ToDictionary(label => label.Groups[1].Value, label => label.Groups[2].Value);
 
     // global.json pins the SDK band for every image built from base-sdk, so an edit to it must
     // force a rebuild the same way an edit to Domain/ does, of what is built on it too.

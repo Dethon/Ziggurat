@@ -22,7 +22,14 @@ internal sealed record DockerBuildCommand(
 internal static class CheckoutImages
 {
     private const string SourceLabel = "ziggurat.tests.source";
-    private const string CheckoutLabel = "ziggurat.tests.checkout";
+    internal const string CheckoutLabel = "ziggurat.tests.checkout";
+    internal const string MachineLabel = "ziggurat.tests.machine";
+
+    // Each WSL distribution has one of its own, though they share a host name.
+    private static readonly string _machine =
+        File.Exists("/etc/machine-id") && File.ReadAllText("/etc/machine-id").Trim() is { Length: > 0 } id
+            ? id
+            : Environment.MachineName;
 
     // target is cargo's: the sandbox image builds sandbox-runtime/ itself and never copies it.
     // node_modules is npm's: the Sugary image runs its own `npm ci`, and .dockerignore keeps the
@@ -38,6 +45,10 @@ internal static class CheckoutImages
     // Whether it had to be built. Its base is seen to first, whoever else asks for it.
     internal static async Task<bool> EnsureAsync(string checkout, E2EImageSpec spec, CancellationToken ct)
     {
+        // Read before anything of it is built, its base included: whatever is edited from here on, the image
+        // says it is of what was there before, and is built again. Read after the base, an image on an
+        // old base said it was of the new one, for good.
+        var source = SourceOf(checkout, spec);
         if (spec.Base is not null)
         {
             await EnsureAsync(checkout, spec.Base, ct);
@@ -52,8 +63,6 @@ internal static class CheckoutImages
             // benchmark as distinct `dotnet test` jobs) would otherwise duplicate the same build.
             await using var fileLock = await AcquireImageFileLockAsync(spec.Name, ct);
 
-            // Read before the build, so a file edited while it runs still reads as another source.
-            var source = SourceOf(checkout, spec);
             using var docker = new DockerClientBuilder().Build();
             if (await BuiltFromAsync(docker, imageName, ct) == source)
             {
@@ -88,6 +97,7 @@ internal static class CheckoutImages
             $"build --file \"{Path.Combine(checkout, spec.Dockerfile)}\" --tag \"{spec.ImageNameIn(checkout)}\" "
             + (spec.Base is { } on ? $"--build-context \"{on.Name}:latest=docker-image://{on.ImageNameIn(checkout)}\" " : "")
             + $"--label \"{SourceLabel}={source}\" --label \"{CheckoutLabel}={Root(checkout)}\" "
+            + $"--label \"{MachineLabel}={_machine}\" "
             + $"--progress plain \"{Path.Combine(checkout, spec.Context)}\"",
             new Dictionary<string, string> { ["DOCKER_BUILDKIT"] = "1" });
 
@@ -158,13 +168,12 @@ internal static class CheckoutImages
     // (the fixture timeout). One per image whichever checkout's it is, so a checkout leaves none behind.
     private static async Task<FileStream> AcquireImageFileLockAsync(string name, CancellationToken ct)
     {
-        var lockPath = Path.Combine(Path.GetTempPath(), $"ziggurat-tests-image-{name}.lock");
         while (true)
         {
             ct.ThrowIfCancellationRequested();
             try
             {
-                return new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+                return new FileStream(LockPath(name), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
             }
             catch (IOException)
             {
@@ -173,9 +182,28 @@ internal static class CheckoutImages
         }
     }
 
+    internal static string LockPath(string name) =>
+        Path.Combine(Path.GetTempPath(), $"ziggurat-tests-image-{name}.lock");
+
     // Everything the image is built from, as it is now: the files it copies in, its Dockerfile, what keeps
     // files out of the context, and its base's.
     internal static string SourceOf(string checkout, E2EImageSpec spec)
+    {
+        // A file may go between being listed and being read (an editor's, or a branch switched to): what there
+        // is now is listed again, never passed over.
+        for (var attempts = 3; ; attempts--)
+        {
+            try
+            {
+                return HashOf(checkout, spec);
+            }
+            catch (IOException ex) when (ex is FileNotFoundException or DirectoryNotFoundException && attempts > 1)
+            {
+            }
+        }
+    }
+
+    private static string HashOf(string checkout, E2EImageSpec spec)
     {
         using var source = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         foreach (var file in FilesOf(checkout, spec))
@@ -221,34 +249,45 @@ internal static class CheckoutImages
         }
     }
 
-    // A checkout's images outlive it, gigabytes each, and only its own runs ever use them. One whose parent
-    // is not here either may be another system's on the same Docker, and is left alone.
+    // A checkout's images outlive it, gigabytes each, and only its own runs ever use them. Nothing a run needs
+    // rests on this, so what fails is left for the next build.
     private static async Task RemoveThoseOfCheckoutsGoneAsync(IDockerClient docker, CancellationToken ct)
     {
-        var built = await docker.Images.ListImagesAsync(new ImagesListParameters
+        try
         {
-            Filters = new Dictionary<string, IDictionary<string, bool>>
+            var built = await docker.Images.ListImagesAsync(new ImagesListParameters
             {
-                ["label"] = new Dictionary<string, bool> { [CheckoutLabel] = true }
-            }
-        }, ct);
-        await Task.WhenAll(built
-            .Where(image => image.Labels.TryGetValue(CheckoutLabel, out var checkout)
-                            && !Directory.Exists(checkout)
-                            && Directory.Exists(Path.GetDirectoryName(checkout)))
-            .SelectMany(image => (image.RepoTags ?? [])
-                .Where(tag => tag.StartsWith(RepositoryOf(image.Labels[CheckoutLabel]), StringComparison.Ordinal)))
-            .Select(async name =>
-            {
-                try
+                Filters = new Dictionary<string, IDictionary<string, bool>>
                 {
-                    await docker.Images.DeleteImageAsync(name, new ImageDeleteParameters(), ct);
+                    ["label"] = new Dictionary<string, bool> { [CheckoutLabel] = true }
                 }
-                catch (DockerApiException)
-                {
-                    // Another build is removing it too, or a container still runs it: the next one sees to it.
-                }
-            }));
+            }, ct);
+            await Task.WhenAll(built
+                .Where(image => IsOfACheckoutGone(image.Labels))
+                .SelectMany(image => (image.RepoTags ?? [])
+                    .Where(tag => tag.StartsWith(RepositoryOf(image.Labels[CheckoutLabel]), StringComparison.Ordinal)))
+                .Select(name => RemoveAsync(docker, name, ct)));
+        }
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+        }
+    }
+
+    // This machine's alone: one Docker may serve several, and a path that is not here may be another's.
+    internal static bool IsOfACheckoutGone(IDictionary<string, string> labels) =>
+        labels.TryGetValue(MachineLabel, out var machine) && machine == _machine
+        && labels.TryGetValue(CheckoutLabel, out var checkout) && !Directory.Exists(checkout);
+
+    private static async Task RemoveAsync(IDockerClient docker, string name, CancellationToken ct)
+    {
+        try
+        {
+            await docker.Images.DeleteImageAsync(name, new ImageDeleteParameters(), ct);
+        }
+        catch (DockerApiException)
+        {
+            // Another build is removing it too, or a container still runs it.
+        }
     }
 
     private static string Root(string checkout) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(checkout));
