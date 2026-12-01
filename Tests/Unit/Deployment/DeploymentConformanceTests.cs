@@ -996,7 +996,9 @@ public class DeploymentConformanceTests
         compose.Services.Values.Where(s => s.Networks.Contains("apps-runner")).Select(s => s.Name)
             .ShouldBe(["mcp-apps", "apps-runner"], ignoreOrder: true);
 
-        runner.MemoryLimit.ShouldBe(256L << 20);
+        // A script's 256 MB, and Deno's own 96 that the launcher keeps in memory.
+        runner.MemoryLimit.ShouldBe((256L + 96) << 20);
+        runner.LockedMemoryLimit.ShouldBe(128L << 20);
         runner.MemoryAndSwapLimit.ShouldBe(runner.MemoryLimit, "no swap");
         runner.PidsLimit.ShouldBe(4096);
         runner.OomScoreAdjustment.ShouldBe(-1000);
@@ -1039,7 +1041,11 @@ public class DeploymentConformanceTests
         dockerfile.ShouldMatch(@"(?m)^FROM denoland/deno:alpine-\d+\.\d+\.\d+@sha256:[0-9a-f]{64}$");
         dockerfile.ShouldContain("USER deno");
         Regex.Matches(dockerfile, "--allow-[a-z]+[^\"]*").Select(m => m.Value)
-            .ShouldBe(["--allow-net=0.0.0.0:8080", "--allow-run=/bin/sh"]);
+            .ShouldBe(
+            [
+                "--allow-net=0.0.0.0:8080", "--allow-run=/bin/sh",
+                "--allow-ffi=/usr/local/lib/glibc/libc.so.6", "--allow-read=/usr/local/lib/glibc"
+            ]);
         fetchNothing.ShouldAllBe(flag => dockerfile.Contains($"\"{flag}\""));
         var script = Regex.Match(launcher, @"const DENO = \[(?<args>.*?)\];", RegexOptions.Singleline).Groups["args"].Value;
         script.ShouldNotBeEmpty();

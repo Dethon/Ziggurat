@@ -1,6 +1,9 @@
 using System.Globalization;
+using Docker.DotNet.Models;
 using Shouldly;
+using Tests.E2E.Fixtures;
 using Tests.Integration.Fixtures;
+using Tests.Unit.Deployment;
 using Xunit.Abstractions;
 
 namespace Tests.Integration.AppsRunner;
@@ -121,9 +124,40 @@ public class AppsRunnerMemoryTests(AppsRunnerContainer runner, ITestOutputHelper
         (await runner.LauncherAsync()).ShouldBe(launcher, "the same launcher ran every script");
     }
 
-    // The file cache is the container's too, Deno's own 96 MB first of all where no other container had read it,
-    // and is given back as it is needed: counted, what was left for a script was a few answers nobody read away
-    // from starting none at all. Its own container, since the deployed one can write nothing to cache.
+    // Where this container was the first to read Deno, as the deployed one is, the kernel could always take some
+    // of it back. A script out of memory was then never ended: what it needed next was read off the disk again,
+    // at whatever the disk could give, and everything on the machine waited for it. Kept in memory, none can be
+    // taken. **No test here can be that first reader**, so the rounds of ticket 01 are, and this holds what they
+    // rest on.
+    [Fact]
+    public async Task DenosOwnFiles_AreAllKeptInMemory()
+    {
+        var (kept, files) = await runner.KeptInMemoryAsync();
+
+        files.ShouldBeGreaterThan(90L << 20);
+        kept.ShouldBeGreaterThanOrEqualTo(files);
+        kept.ShouldBeLessThanOrEqualTo(DeploymentFiles.Compose().Service("apps-runner").LockedMemoryLimit);
+    }
+
+    // One that may not keep them takes no script.
+    [Fact]
+    public async Task ARunnerThatCannotKeepThem_DoesNotStart()
+    {
+        await using var container = TestContainers.Container(E2EImages.AppsRunner.ImageName, "apps-runner-unkept")
+            .WithCreateParameterModifier(create =>
+                create.HostConfig!.Ulimits = [new Ulimit { Name = "memlock", Soft = 1 << 20, Hard = 1 << 20 }])
+            .WithWaitStrategy(TestContainers.OneShot())
+            .Build();
+
+        await container.StartAsync();
+
+        (await container.GetExitCodeAsync()).ShouldNotBe(0);
+        (await container.GetLogsAsync()).Stderr.ShouldContain("could not be kept in memory");
+    }
+
+    // The file cache is the container's too, and is given back as it is needed: counted, what was left for a
+    // script was a few answers nobody read away from starting none at all. Its own container, since the
+    // deployed one can write nothing to cache.
     [Fact]
     public async Task AContainerFullOfCachedFiles_StartsAScriptAtOnce()
     {

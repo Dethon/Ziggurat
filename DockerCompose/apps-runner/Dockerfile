@@ -15,6 +15,9 @@ COPY launcher.mjs bootstrap.mjs ./
 USER deno
 EXPOSE 8080
 
-# The launcher listens, and starts scripts through sh; it reads, writes and dials nothing.
+# The launcher listens, starts scripts through sh, and keeps Deno's own files in memory, which is all it calls
+# libc and lists a directory for; it writes and dials nothing.
 ENTRYPOINT ["/bin/deno", "run", "--no-prompt", "--no-remote", "--no-npm", "--no-config", "--no-lock", "--no-code-cache", \
-            "--allow-net=0.0.0.0:8080", "--allow-run=/bin/sh", "/runner/launcher.mjs"]
+            "--allow-net=0.0.0.0:8080", "--allow-run=/bin/sh", \
+            "--allow-ffi=/usr/local/lib/glibc/libc.so.6", "--allow-read=/usr/local/lib/glibc", \
+            "/runner/launcher.mjs"]

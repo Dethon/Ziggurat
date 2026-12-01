@@ -303,6 +303,9 @@ public sealed record ComposeService(
 
     public long PidsLimit { get; init; }
 
+    // How much it may keep in memory for good (`ulimits.memlock`), in bytes; 0 is Docker's own default.
+    public long LockedMemoryLimit { get; init; }
+
     // How willing the kernel is to end its processes when memory runs out: -1000 is never, 0 the default.
     public long OomScoreAdjustment { get; init; }
 
@@ -345,6 +348,9 @@ public sealed record ComposeService(
         MemoryLimit = BytesOf(Value(node, "mem_limit")),
         MemoryAndSwapLimit = BytesOf(Value(node, "memswap_limit")),
         PidsLimit = Value(node, "pids_limit") is { Length: > 0 } pids ? long.Parse(pids) : 0,
+        LockedMemoryLimit = Child(node, "ulimits") is YamlMappingNode ulimits && Value(ulimits, "memlock") is { Length: > 0 } locked
+            ? long.Parse(locked)
+            : 0,
         OomScoreAdjustment = Value(node, "oom_score_adj") is { Length: > 0 } score ? long.Parse(score) : 0
     };
 

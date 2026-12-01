@@ -444,6 +444,10 @@ services:
   # raises its own before it runs anything): merely less likely, it was ended too. With four scripts at once
   # another was now and then ended in the greedy one's place. No swap, so a script cannot spread into the host's. The process limit counts threads, and is
   # high enough that memory always runs out first (AppsRunnerMemoryTests).
+  #
+  # The limit is 256 MB for what runs and 96 for Deno's own files, which the launcher keeps in memory, as much
+  # as `memlock` lets it: otherwise a script out of memory is never ended, and the disk is read without end
+  # instead (launcher.mjs, keepInMemory). Without that much it does not start.
   apps-runner:
     image: apps-runner:latest
     logging:
@@ -456,8 +460,10 @@ services:
     restart: unless-stopped
     init: true
     read_only: true
-    mem_limit: 256m
-    memswap_limit: 256m
+    mem_limit: 352m
+    memswap_limit: 352m
+    ulimits:
+      memlock: 134217728
     oom_score_adj: -1000
     pids_limit: 4096
     cap_drop:

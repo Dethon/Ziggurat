@@ -1,3 +1,4 @@
+using Docker.DotNet.Models;
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Configurations;
 using DotNet.Testcontainers.Containers;
@@ -63,6 +64,8 @@ public sealed class AppsRunnerContainer : IAsyncLifetime
                 create.HostConfig.MemorySwap = shipped.MemoryAndSwapLimit;
                 create.HostConfig.OomScoreAdj = shipped.OomScoreAdjustment;
                 create.HostConfig.PidsLimit = shipped.PidsLimit;
+                create.HostConfig.Ulimits =
+                    [new Ulimit { Name = "memlock", Soft = shipped.LockedMemoryLimit, Hard = shipped.LockedMemoryLimit }];
                 create.HostConfig.ReadonlyRootfs = shipped.ReadOnly;
                 create.HostConfig.Init = shipped.Init;
                 create.HostConfig.CapDrop = [.. shipped.CapDrop];
@@ -97,6 +100,16 @@ public sealed class AppsRunnerContainer : IAsyncLifetime
     {
         var found = await Container.ExecAsync(["pidof", "deno"]);
         return found.Stdout.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Length - 1;
+    }
+
+    // How much of itself the launcher keeps in memory for good, in bytes, and how much Deno's own files come to.
+    public async Task<(long Kept, long Files)> KeptInMemoryAsync()
+    {
+        var said = await Container.ExecAsync(
+            ["sh", "-c", "grep VmLck /proc/$(pidof deno)/status | tr -dc 0-9; echo; cat /bin/deno /usr/local/lib/glibc/* | wc -c"]);
+        said.ExitCode.ShouldBe(0, said.Stderr);
+        var lines = said.Stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        return (long.Parse(lines[0]) * 1024, long.Parse(lines[1]));
     }
 
     // Whether the launcher's own user can read a file here, as a script's process could but for its permissions.

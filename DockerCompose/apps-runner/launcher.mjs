@@ -24,11 +24,10 @@ const START_AGAIN_AFTER = 20;
 
 // What a script's process does before it becomes Deno. Any of it failing is a start that failed.
 //
-// - **It waits for that memory**, so a script has its whole room from its first line. Cached files are not
-//   counted: the kernel gives them back as they are needed, and Deno's own 96 MB is among them wherever this
-//   container was the first to read it. Counted, they left so little that this process's own memory, after
-//   a few answers nobody read, kept any script from starting. Only the shell's own words here: it may be
-//   unable to start anything else.
+// - **It waits for that memory**, so a script has its whole room from its first line. Files are not counted:
+//   Deno's own (below) are no script's to give back, and the kernel gives the rest back as they are needed.
+//   Counted, they left so little that this process's own memory, after a few answers nobody read, kept
+//   any script from starting. Only the shell's own words here: it may be unable to start anything else.
 // - **It makes itself the one the kernel ends.** The container's processes start exempt (compose's
 //   `oom_score_adj: -1000`), this one among them, since a score only makes the launcher less likely: while
 //   the script it had ended was still going, the kernel looked again and ended the launcher. Raising its
@@ -38,7 +37,7 @@ const SCRIPT = `
   look() {
     read -r used < /sys/fs/cgroup/memory.current || return 1
     while read -r name bytes; do
-      case "$name" in active_file|inactive_file) used=$((used - bytes)) ;; esac
+      [ "$name" != file ] || used=$((used - bytes))
     done < /sys/fs/cgroup/memory.stat
   }
   tries=0
@@ -69,6 +68,36 @@ const LEVELS = ["debug", "log", "info", "warn", "error"];
 const ERROR_KEPT = 4096;
 
 const encoder = new TextEncoder();
+
+// Deno's own files, kept in memory from before the first script (compose's `memlock` allows them, and its
+// memory limit counts them). Where this container was the first to read them, as the deployed one is, they
+// are its to take back, and **a script out of memory was never ended**: the kernel always had some of Deno
+// to drop, whatever needed it next read it off the disk again, this process included, and everything
+// on the machine waited for that disk. Kept, there is nothing to drop. What cannot be kept starts nothing.
+// No permission of this is a script's: each process is started with none (DENO).
+const GLIBC = "/usr/local/lib/glibc";
+const SEEK_END = 2;
+const PROT_READ = 1;
+const MAP_SHARED = 1;
+
+function keepInMemory(files) {
+  const { symbols: libc } = Deno.dlopen(`${GLIBC}/libc.so.6`, {
+    open: { parameters: ["buffer", "i32"], result: "i32" },
+    lseek: { parameters: ["i32", "i64", "i32"], result: "i64" },
+    mmap: { parameters: ["pointer", "usize", "i32", "i32", "i32", "i64"], result: "pointer" },
+    mlock: { parameters: ["pointer", "usize"], result: "i32" },
+    close: { parameters: ["i32"], result: "i32" },
+  });
+  for (const file of files) {
+    const opened = libc.open(encoder.encode(`${file}\0`), 0);
+    const size = libc.lseek(opened, 0n, SEEK_END);
+    // Nothing here unmaps it: it is kept for as long as this process is. A mapping that failed cannot be locked.
+    if (size <= 0n || libc.mlock(libc.mmap(null, size, PROT_READ, MAP_SHARED, opened, 0n), size) !== 0) {
+      throw new Error(`${file} could not be kept in memory`);
+    }
+    libc.close(opened);
+  }
+}
 
 class TooMuch extends Error {}
 
@@ -280,6 +309,11 @@ async function take(socket, message) {
     running = false;
   }
 }
+
+keepInMemory([
+  "/bin/deno",
+  ...[...Deno.readDirSync(GLIBC)].filter((entry) => entry.isFile).map((entry) => `${GLIBC}/${entry.name}`),
+]);
 
 Deno.serve({ hostname: "0.0.0.0", port: PORT }, (request) => {
   if (request.headers.get("upgrade") !== "websocket") {
