@@ -206,13 +206,16 @@ public sealed class BuiltAppStore(AppsSettings settings, TimeProvider clock)
     // (Background/BackgroundStates). Shown nowhere, its author included: it holds what a script read as them.
     public string StateFile(BuiltApp app) => Path.Combine(AppDirectory(app), "state");
 
+    // What each person picked in it (ViewerSettings/ViewerSettingsStore). Shown to them alone.
+    public string ViewerSettingsFile(BuiltApp app) => Path.Combine(AppDirectory(app), "settings");
+
     // The repository as a whole: its working tree and its history. A check's output, the reported errors, the
-    // ask counts, who turned notifications on, the notifications sent and what its script remembers are the server's, bounded by the
-    // server, and spend nothing of the app's.
+    // ask counts, who turned notifications on, the notifications sent, what its script remembers and what people
+    // picked are the server's, bounded by the server, and spend nothing of the app's.
     public long SizeOf(BuiltApp app)
     {
         var checks = ChecksDirectory(app) + Path.DirectorySeparatorChar;
-        string[] servers = [ErrorsFile(app), AskCountsFile(app), ChoicesFile(app), NotifiedFile(app), StateFile(app)];
+        string[] servers = [ErrorsFile(app), AskCountsFile(app), ChoicesFile(app), NotifiedFile(app), StateFile(app), ViewerSettingsFile(app)];
         return new DirectoryInfo(AppDirectory(app)).EnumerateFiles("*", SearchOption.AllDirectories)
             .Where(file => !file.FullName.StartsWith(checks, StringComparison.Ordinal)
                            && !servers.Any(kept => file.FullName.StartsWith(kept, StringComparison.Ordinal)))

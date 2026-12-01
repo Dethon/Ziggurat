@@ -15,6 +15,7 @@ using McpServerApps.Serving;
 using McpServerApps.Settings;
 using McpServerApps.Store;
 using McpServerApps.Vfs;
+using McpServerApps.ViewerSettings;
 using Microsoft.Extensions.DependencyInjection;
 using StackExchange.Redis;
 
@@ -38,6 +39,9 @@ public static class ConfigModule
             .AddSingleton<NotificationCounts>()
             .AddSingleton<AppNotifier>()
             .AddSingleton<NotificationRequests>()
+            // What each viewer picks in an app.
+            .AddSingleton<ViewerSettingsStore>()
+            .AddSingleton<ViewerSettingsRequests>()
             // What an app's pages report went wrong, kept per app beside its repository.
             .AddSingleton<AppErrorLog>()
             .AddSingleton<AppErrorReports>()

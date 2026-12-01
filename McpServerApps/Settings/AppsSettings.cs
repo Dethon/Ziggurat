@@ -59,6 +59,8 @@ public record AppsSettings : IMcpHostSettings
 
     public AppBackgroundSettings Background { get; init; } = new();
 
+    public AppViewerSettingsLimits ViewerSettings { get; init; } = new();
+
     // The deployment's retention policy, read from Domain's retention.json like every host's: an ask's images
     // wait in the upload store as long as an attachment is kept anywhere (ADR-0020).
     public RetentionSettings Retention { get; init; } = new();
@@ -180,6 +182,16 @@ public record AppNotificationSettings
     // `quota_exceeded` past it, whatever they turn off and on and whatever restarts. One for each run a day
     // at the shortest interval (AppBackground.MinMinutes), and a few of its page's.
     public int PerViewerPerDay { get; init; } = 300;
+}
+
+// How much a built app may keep of what each person picks in it (POST /_settings/set).
+public record AppViewerSettingsLimits
+{
+    // For one person, in bytes of its JSON.
+    public int MaxBytes { get; init; } = 16 * 1024;
+
+    // One broken loop is one session: past this many saves in its minute one is answered 429 `rate_limited`.
+    public int PerSessionPerMinute { get; init; } = 30;
 }
 
 // How a built app's background script (its manifest's `background`) is run while the app is closed: in the
