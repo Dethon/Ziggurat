@@ -169,7 +169,7 @@ public sealed class CheckoutImagesTests : IAsyncLifetime
         {
             var archive = await docker.Containers.GetArchiveFromContainerAsync(
                 container.ID, new ContainerPathStatParameters { Path = "/held" }, false);
-            await using var entries = new TarReader(archive.Stream);
+            await using var entries = new TarReader(archive.Stream.ShouldNotBeNull());
             var files = new Dictionary<string, string>();
             while (await entries.GetNextEntryAsync(copyData: true) is { } entry)
             {

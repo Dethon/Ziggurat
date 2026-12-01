@@ -182,7 +182,7 @@ public class AppsViewerSettingsTests : AppsNotificationsDriver
         (await server.GlobAsync(AppsServer.Her, "**", "/freezer")).ShouldBe(listed);
         Directory.EnumerateFiles(server.Store.Repository(app).WorkTree, "*", SearchOption.AllDirectories)
             .Where(file => File.ReadAllText(file).Contains("secret level")).ShouldBeEmpty();
-        (await server.GetAsync(host, "/_app/sw.js", his)).Content.ReadAsStringAsync().Result.ShouldContain("'/_settings/'");
+        (await (await server.GetAsync(host, "/_app/sw.js", his)).Content.ReadAsStringAsync()).ShouldContain("'/_settings/'");
     }
 
     // A refused save's report has room for its envelope and nothing of what was picked; another member's keeps
