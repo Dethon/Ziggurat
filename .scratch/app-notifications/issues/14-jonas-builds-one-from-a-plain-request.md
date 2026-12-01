@@ -86,12 +86,20 @@ only the push service behind the browser was stood in for.
 - **`resumable-tunnel` also adds a `Changes` flag** for the operations that change something. Whoever merges second
   combines the two, keeping this one's `required`.
 
+- **A second review, of everything after the first** (`b489d53a2` to `924ac84b8`), found nothing that reaches another
+  person's device or an address outside the app's own. It did find that an app's name could pass for WebChat's, and
+  that a run was done though a call it had not waited for was never answered. It also found two smaller faults, and that
+  these steps had left out the kit. Fixed in `0fb48f91e` (16 has the details), each with a failing test first.
+  **Both stack passes came before those fixes**, so what is shown now starts with "App · ", and that was not seen there.
+
 ### The suite's time
 
-**12,814 passed, 0 failed, 225 skipped, in 2:33** (on a quiet machine, on `170b79834` with one test stand-in's warning fixed;
-2:38 for 12,777 tests on `b489d53a2`), against the roughly 90 seconds before.
+**12,834 passed, 0 failed, 225 skipped, in 2:35** on `5a53d417f`, the final code (2:33 for 12,814 tests before the second
+review's fixes; 2:38 for 12,777 on `b489d53a2`), against the roughly 90 seconds before. All were on a machine with no
+other work. The skipped ones include the smoke tests and the evals, which run only when asked. WebChat's worker showing an
+app's "App · " title was among those that ran, in real Chromium.
 
-- **What sets it is two Camoufox browser chains**, which end at 147 s and 142 s. Each holds a test of a hung page that
+- **What sets it is two Camoufox browser chains**, which ended at 147 s and 142 s in the 2:33 run, as do the times below. Each holds a test of a hung page that
   waits out two real limits, 30 s for the load and 60 s for the page to answer. `HungPageBrowseTests`, in the
   longer chain, was there before this branch. The other, `HungBeforeCommitBrowseTests`, is new here, and was put in
   the chain where it does not make the run longer.
@@ -108,17 +116,20 @@ sensor rather than ask the assistant, stay quiet on the first look, compare with
 
 ### Deploying it, in order
 
-Needs the user's word first. There is no migration, no new secret, and no change to the proxy or the tenant kit.
+Needs the user's word first. There is no migration, no new secret, and no change to the proxy. The tenant kit's
+settings don't change, but **its web search server has the browsing fix** (`170b79834`), so each kit is rebuilt too.
 
 1. Back up the volumes and tag the running images, as for any deploy.
 2. Check that the deployment has its push keys (`WEBPUSH__*`), which WebChat uses already, and that the host can hold
    a container to 256 MB with no swap.
-3. Build **`base-sdk` first**, then `accounts`, `agent`, `webui`, `apps-runner` and `mcp-apps`. Nothing else's
-   behaviour changed; building everything, as `update.sh` does, is fine.
+3. Build **`base-sdk` first**, then `accounts`, `agent`, `webui`, `apps-runner` and `mcp-apps`. In each kit, build **its `base-sdk` first**,
+   then `mcp-websearch`, the one server that browses. Nothing else's behaviour changed; building
+   everything, as `update.sh` does for both the deployment and the home's kit, is fine. Other households' kits are their
+   own to update, and until then their browses still call a page that hangs this way a timeout.
 4. Bring them up. This makes the new `apps-runner` container and its internal network. Where each is started by hand: `accounts`
    (an older one refuses the new view, so nothing is sent or run, and nothing is turned off), `agent` (**before
-   `mcp-apps`**, see below), `webui` (its new worker), `apps-runner`, then `mcp-apps`. Compose starts `mcp-apps` before
-   `agent`. On the first deploy that is safe, as no published app has a script yet.
+   `mcp-apps`**, see below), `webui` (its new worker), `apps-runner`, then `mcp-apps`. Each kit's `mcp-websearch` can be brought
+   up at any time. Compose starts `mcp-apps` before `agent`. On the first deploy that is safe, as no published app has a script yet.
 5. Check the runner's limits with `docker inspect` (memory and swap 256 MB, `oom_score_adj` -1000, 4,096 pids, a
    read-only filesystem, no capabilities), and that only it and `mcp-apps` are on its network. Compare the proxy's
    running configuration with the file.

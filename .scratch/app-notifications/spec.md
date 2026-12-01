@@ -52,7 +52,7 @@ reports what it would have sent.
 12. As a household member, I want an app's notifications to stay turned on when my last device goes, and to continue on my next one, so that a new phone is no work.
 13. As a household member, I want the app to say whether notifications are on, off or unavailable, or that WebChat's are on nowhere, so that I know why none arrives.
 14. As a household member with WebChat's notifications on nowhere, I want the app to link to WebChat, so that its button does not just fail.
-15. As a household member, I want a notification to start with the app's name, so that I know which app sent it and none can pass for WebChat.
+15. As a household member, I want a notification to start by saying that it is an app's, then with the app's name, so that none can pass for WebChat.
 16. As a household member, I want a tap to open the app at the place the notification is about, so that I land on what changed.
 17. As a household member, I want a tap to leave WebChat's window where it is, so that opening an app loses me no chat.
 18. As a household member, I want a newer notification on the same subject to replace the older, so that a moving value does not fill my screen.
@@ -145,7 +145,7 @@ reports what it would have sent.
   `apps.notifications.webChat` is a path on the app's origin that redirects to WebChat.
 - WebChat's worker shows the notification, whatever WebChat has on screen, and a tap opens the app in a window
   of its own. The app's worker handles no push and its page makes no subscription. The server writes everything
-  shown: the app's name starts the title, the tag is the app's own, and the address is the app's with the `path`
+  shown: its own label and then the app's name start the title (a name is its author's word, so it is never first), the tag is the app's own, and the address is the app's with the `path`
   it judged. A worker from before still shows the title and body.
 - The new endpoints are POSTs from the origin's own pages only, settled exactly as a read: the viewer before
   the app, then the one 404. They are never cached, by the worker or anything else.
@@ -418,6 +418,7 @@ the error reduction keep their existing unit tests and gain cases.
     session cookie (`SameSite=Lax`, another site), and was refused. WebChat's own page was let in. The hub
     checks no `Origin`, so this rests on the cookie and on the apps domain being another site.
   - **A run that failed after its script returned was counted as done.** How its process ended now decides.
+  - **So is a run that ended before its calls were answered**, found by a second review.
   - **Half of a character** (a string cut through an emoji) broke a run. It is refused in a call and replaced
     in a log or an error.
 - Prototype figures (2026-11-30, this machine, a container with no network or capabilities and a read-only
