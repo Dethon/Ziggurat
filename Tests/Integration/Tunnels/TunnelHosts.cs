@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Net;
+using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using Agent.App;
@@ -27,6 +28,7 @@ using ModelContextProtocol.Server;
 using StackExchange.Redis;
 using Tests.Integration.Fixtures;
 using Tests.Integration.McpServers;
+using Tests.Unit;
 
 namespace Tests.Integration.Tunnels;
 
@@ -87,7 +89,15 @@ internal sealed class RelayHost : IAsyncDisposable
         // a hub the servers reach at wss://.
         HubCertificate? certificate = null,
         // Where the relay's logs go besides the console, for a test reading what an operator would see.
-        ILoggerProvider? logs = null)
+        ILoggerProvider? logs = null,
+        // What the shared Lemonade's stand-in does with a request instead of answering it at once.
+        Func<HttpContext, Task>? audio = null,
+        TunnelSettings? tunnel = null,
+        // What the relay's tunnels wait by.
+        TimeProvider? clock = null,
+        // Stands between the relay and the accounts service's verdict: handed the asking, it says what
+        // the relay is answered, and when.
+        Func<Func<Task<HttpResponseMessage>>, Task<HttpResponseMessage>>? verdict = null)
     {
         // Picked ahead rather than bound on port 0: the shared Lemonade's stand-in is this host itself,
         // named in the back-call settings before it listens.
@@ -97,7 +107,8 @@ internal sealed class RelayHost : IAsyncDisposable
         var builder = WebApplication.CreateBuilder();
         if (logs is not null)
         {
-            builder.Logging.AddProvider(logs);
+            // Every level, whatever the host is set to: which to keep is the provider's to say.
+            builder.Logging.AddProvider(logs).AddFilter<CapturingLoggerProvider>(null, LogLevel.Trace);
         }
 
         builder.WebHost.UseKestrel(options => options.Listen(on ?? IPAddress.Loopback, listening, listen =>
@@ -111,6 +122,11 @@ internal sealed class RelayHost : IAsyncDisposable
                 });
             }
         }));
+        if (clock is not null)
+        {
+            builder.Services.AddKeyedSingleton(TunnelRelay.ClockKey, clock);
+        }
+
         builder.Services
             .AddSingleton(keys)
             .AddSingleton(metrics)
@@ -120,10 +136,16 @@ internal sealed class RelayHost : IAsyncDisposable
             .AddSingleton(new McpCredentials(sharedServers ?? new Dictionary<string, string>()))
             .AddSingleton<IConnectionMultiplexer>(_ => ConnectionMultiplexer.Connect(redis))
             .AddTunnelRelay(
-                new TunnelSettings(),
+                tunnel ?? new TunnelSettings(),
                 new AccountsClientConfig { BaseUrl = accounts.Address.ToString() },
                 agentCredential,
                 new BackCallSettings { LemonadeUrl = $"http://127.0.0.1:{listening}" });
+        if (verdict is not null)
+        {
+            builder.Services.AddHttpClient(TunnelCredentialClient.ClientName)
+                .AddHttpMessageHandler(() => new Verdicts(verdict));
+        }
+
         var app = builder.Build();
         app.UseWebSockets();
         app.MapTunnel();
@@ -136,13 +158,25 @@ internal sealed class RelayHost : IAsyncDisposable
             reached.Enqueue(ReachedTarget.Of(http));
             return Results.Json(new TopicMinted("topic-1", "conversation-1"));
         });
-        app.MapPost("/v1/audio/{verb}", (HttpContext http) =>
+        app.MapPost("/v1/audio/{verb}", async (HttpContext http) =>
         {
             reached.Enqueue(ReachedTarget.Of(http));
-            return Results.Text("spoken");
+            if (audio is not null)
+            {
+                await audio(http);
+            }
+
+            return http.Response.HasStarted ? Results.Empty : Results.Text("spoken");
         });
         await app.StartAsync();
         return new RelayHost(app, listening, bridge, reached, certificate is not null);
+    }
+
+    private sealed class Verdicts(Func<Func<Task<HttpResponseMessage>>, Task<HttpResponseMessage>> verdict)
+        : DelegatingHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
+            verdict(() => base.SendAsync(request, ct));
     }
 
     // A restart must come back on the same port, so this stop keeps the number out of the pool for
@@ -172,6 +206,7 @@ internal sealed class RelayHost : IAsyncDisposable
 internal sealed class TunnelledServer : IAsyncDisposable
 {
     private readonly WebApplication _app;
+    private int _disposed;
 
     private TunnelledServer(WebApplication app) => _app = app;
 
@@ -188,9 +223,29 @@ internal sealed class TunnelledServer : IAsyncDisposable
         string hubAuthority = "", IDelegationStore? delegations = null,
         // Listeners beside /mcp's, each a loopback port the relay reaches under its tag, answering the
         // routes `routes` maps.
-        IReadOnlyDictionary<string, int>? listeners = null, Action<WebApplication>? routes = null)
+        IReadOnlyDictionary<string, int>? listeners = null, Action<WebApplication>? routes = null,
+        // Listeners the relay reaches under their tags that are not this host's: a socket of the test's.
+        IReadOnlyDictionary<string, int>? elsewhere = null,
+        Func<TunnelSettings, TunnelSettings>? tunnel = null,
+        // What its tunnel's waits are told by.
+        TimeProvider? clock = null,
+        // Where its logs go besides the console.
+        ILoggerProvider? logs = null,
+        // What else it serves.
+        Action<IMcpServerBuilder>? mcp = null)
     {
         var builder = WebApplication.CreateBuilder();
+        if (logs is not null)
+        {
+            // Every level, whatever the host is set to: which to keep is the provider's to say.
+            builder.Logging.AddProvider(logs).AddFilter<CapturingLoggerProvider>(null, LogLevel.Trace);
+        }
+
+        if (clock is not null)
+        {
+            builder.Services.AddKeyedSingleton(TunnelClient.ClockKey, clock);
+        }
+
         builder.WebHost.UseKestrel(options =>
         {
             options.Listen(IPAddress.Loopback, 0);
@@ -199,7 +254,8 @@ internal sealed class TunnelledServer : IAsyncDisposable
                 options.Listen(IPAddress.Loopback, port);
             }
         });
-        foreach (var (tag, port) in listeners ?? new Dictionary<string, int>())
+        foreach (var (tag, port) in (listeners ?? new Dictionary<string, int>())
+                 .Concat(elsewhere ?? new Dictionary<string, int>()))
         {
             builder.Services.AddTunnelListener(tag, port);
         }
@@ -207,14 +263,16 @@ internal sealed class TunnelledServer : IAsyncDisposable
         var server = builder.Services
             .AddToolServer(new Settings(new McpGateSettings
             {
-                Tunnel = Quick(hub, credential, serverName) with
+                Tunnel = (tunnel ?? (settings => settings))(Quick(hub, credential, serverName) with
                 {
                     BackCalls = backCalls ?? [],
                     HubCertificateAuthority = hubAuthority
-                }
+                })
             }))
             .WithTools<CallTokenGateTests.WhoTools>()
-            .WithTools<WaitTools>();
+            .WithTools<WaitTools>()
+            .WithTools<HeldTools>();
+        mcp?.Invoke(server);
         if (delegations is not null)
         {
             builder.Services.AddSingleton(delegations);
@@ -238,10 +296,16 @@ internal sealed class TunnelledServer : IAsyncDisposable
         ReconnectAtMost = TimeSpan.FromMilliseconds(200)
     };
 
+    // Once, however often asked: a test stops its server partway through, and `await using` stops it
+    // when the test fails before that. One left running redials its relay's port, which the next
+    // test's relay may have been given, and is the first thing that relay refuses.
     public async ValueTask DisposeAsync()
     {
-        await _app.StopAsync();
-        await _app.DisposeAsync();
+        if (Interlocked.Exchange(ref _disposed, 1) == 0)
+        {
+            await _app.StopAsync();
+            await _app.DisposeAsync();
+        }
     }
 
     // A call that stays in flight until its caller gives up, so a test can drop the tunnel under it.
@@ -256,6 +320,15 @@ internal sealed class TunnelledServer : IAsyncDisposable
 
         // The server's own token for the call fired: the caller's cancel reached the tool.
         public static bool WasCancelled(string call) => _cancelled.ContainsKey(call);
+
+        // A mount's operations, held open the same way, the path naming the call.
+        [McpServerTool(Name = "fs_exec")]
+        [Description("Waits until the call is cancelled.")]
+        public static Task<string> Exec(string path, CancellationToken ct) => Wait(path, ct);
+
+        [McpServerTool(Name = "fs_info")]
+        [Description("Waits until the call is cancelled.")]
+        public static Task<string> Info(string path, CancellationToken ct) => Wait(path, ct);
 
         [McpServerTool(Name = "wait")]
         [Description("Waits until the call is cancelled.")]
@@ -275,6 +348,43 @@ internal sealed class TunnelledServer : IAsyncDisposable
             return call;
         }
     }
+}
+
+// A call that runs until the test lets it finish, and is counted each time it is run: what shows that a
+// call went on through a drop, rather than being made again.
+[McpServerToolType]
+internal sealed class HeldTools
+{
+    private static readonly ConcurrentDictionary<string, int> _runs = new();
+    private static readonly ConcurrentDictionary<string, bool> _cancelled = new();
+    private static readonly ConcurrentDictionary<string, TaskCompletionSource> _released = new();
+
+    public static int Runs(string call) => _runs.GetValueOrDefault(call);
+
+    public static bool WasCancelled(string call) => _cancelled.ContainsKey(call);
+
+    public static void Release(string call) => Released(call).TrySetResult();
+
+    [McpServerTool(Name = "held")]
+    [Description("Runs until it is let finish.")]
+    public static async Task<string> Held(string call, CancellationToken ct)
+    {
+        _runs.AddOrUpdate(call, 1, (_, runs) => runs + 1);
+        try
+        {
+            await Released(call).Task.WaitAsync(ct);
+        }
+        catch (OperationCanceledException)
+        {
+            _cancelled[call] = true;
+            throw;
+        }
+
+        return $"finished {call}";
+    }
+
+    private static TaskCompletionSource Released(string call) =>
+        _released.GetOrAdd(call, _ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
 }
 
 // A channel server built on the hosting library and told only a hub, a credential and its name, as a
@@ -298,15 +408,21 @@ internal sealed class TunnelledChannelServer : IAsyncDisposable
     // The conversations the agent asked this server to create or attach to, by the id it handed.
     public IReadOnlyCollection<string?> Created => _app.Services.GetRequiredService<ReceivedReplies>().CreatedConversations;
 
-    public static async Task<TunnelledChannelServer> StartAsync(string hub, string credential, string serverName)
+    // Whether the relay has admitted its tunnel as far as the server knows.
+    public bool IsAdmitted => _app.Services.GetRequiredService<Mcp.Hosting.Tunnel.TunnelLink>().IsAdmitted;
+
+    // `mcp` is what else it serves.
+    public static async Task<TunnelledChannelServer> StartAsync(
+        string hub, string credential, string serverName, Action<IMcpServerBuilder>? mcp = null)
     {
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, 0));
         builder.Services.AddSingleton<ReceivedReplies>();
-        builder.Services
+        var server = builder.Services
             .AddToolServer(new Settings(new McpGateSettings { Tunnel = TunnelledServer.Quick(hub, credential, serverName) }))
             .AddChannelServer(DeliveryPolicy.Broadcast)
             .WithTools<ReplyTools>();
+        mcp?.Invoke(server);
         var app = builder.Build();
         app.MapMcp("/mcp");
         await app.StartAsync();
@@ -372,6 +488,66 @@ internal sealed class TunnelledChannelServer : IAsyncDisposable
     }
 }
 
+// A listener of a tunnelled server's that is no HTTP: whatever a connection sends comes straight back,
+// for as long as it is open.
+internal sealed class EchoListener : IAsyncDisposable
+{
+    private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
+    private readonly CancellationTokenSource _stopping = new();
+    private readonly Task _accepting;
+    private int _open;
+
+    // How many connections it has open.
+    public int Open => Volatile.Read(ref _open);
+
+    public EchoListener()
+    {
+        _listener.Start();
+        _accepting = AcceptAsync();
+    }
+
+    public int Port => ((IPEndPoint)_listener.LocalEndpoint).Port;
+
+    private async Task AcceptAsync()
+    {
+        try
+        {
+            while (true)
+            {
+                _ = EchoAsync(await _listener.AcceptTcpClientAsync(_stopping.Token));
+            }
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or SocketException or ObjectDisposedException)
+        {
+        }
+    }
+
+    private async Task EchoAsync(TcpClient connection)
+    {
+        Interlocked.Increment(ref _open);
+        using (connection)
+        {
+            try
+            {
+                await connection.GetStream().CopyToAsync(connection.GetStream(), _stopping.Token);
+            }
+            catch (Exception ex) when (ex is IOException or OperationCanceledException or SocketException)
+            {
+            }
+        }
+
+        Interlocked.Decrement(ref _open);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await _stopping.CancelAsync();
+        _listener.Stop();
+        await _accepting;
+        _stopping.Dispose();
+    }
+}
+
 // A request one of the relay host's stand-in targets answered: where it went and who it said asked.
 internal sealed record ReachedTarget(string Path, string? Household, string? Server, string? Authorization)
 {
@@ -408,8 +584,10 @@ internal sealed class LocalAuthority : IDisposable
         using var intermediateKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         var request = AuthorityRequest("CN=Ziggurat Test Local Authority Intermediate", intermediateKey, pathLength: 0);
         request.CertificateExtensions.Add(X509AuthorityKeyIdentifierExtension.CreateFromCertificate(root, true, false));
+        // From when its issuer is valid, never from the time now: one that began sooner is refused, and the
+        // machine's clock may have been set back a second or two since the issuer was made.
         using var signed = request.Create(
-            root, DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(29), RandomNumberGenerator.GetBytes(16));
+            root, root.NotBefore, DateTimeOffset.UtcNow.AddDays(29), RandomNumberGenerator.GetBytes(16));
         var intermediate = signed.CopyWithPrivateKey(intermediateKey);
         var file = Path.Combine(Path.GetTempPath(), $"local-authority-{Guid.NewGuid():N}.crt");
         File.WriteAllText(file, root.ExportCertificatePem());
@@ -445,7 +623,7 @@ internal sealed class LocalAuthority : IDisposable
         request.CertificateExtensions.Add(
             X509AuthorityKeyIdentifierExtension.CreateFromCertificate(_intermediate, true, false));
         using var issued = request.Create(
-            _intermediate, DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(28),
+            _intermediate, _intermediate.NotBefore, DateTimeOffset.UtcNow.AddDays(28),
             RandomNumberGenerator.GetBytes(16));
         using var withKey = issued.CopyWithPrivateKey(key);
         // Through PKCS#12, so the key is one Kestrel's TLS can use on every platform.

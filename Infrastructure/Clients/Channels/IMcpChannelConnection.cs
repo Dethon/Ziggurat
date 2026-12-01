@@ -12,7 +12,10 @@ namespace Infrastructure.Clients.Channels;
 // (docs/adr/0011-not-connected-is-five-behaviours-and-stays-that-way.md):
 //
 // - SendReplyAsync, AskApprovalAsync and NotifyAutoApprovedAsync throw. They are called by an
-//   agent mid-turn, which has somewhere to report a failure.
+//   agent mid-turn, which has somewhere to report a failure. A reply is the one thing that a
+//   reconnect does not make not connected at once: until it has connected again, or has taken too
+//   long to, replies go through the client the failed check was made on, and one on its way there
+//   is let finish.
 // - OfferApprovalAsync returns null and SettleApprovalAsync returns silently. An offer is the
 //   question put beside the one the turn asked, so a channel that is down has merely not been
 //   answered on; telling a channel it was answered elsewhere runs off the turn and can only log.

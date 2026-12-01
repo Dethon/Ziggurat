@@ -62,7 +62,8 @@ public sealed class HomeWatchServer : IAsyncDisposable
     public async Task<ChannelMessageNotification> FireAsync(object callback, CancellationToken ct)
     {
         await using var connection = new McpChannelConnection(
-            "homeassistant", healthCheckInterval: TimeSpan.FromMilliseconds(200), mcpSecret: McpTestSecret.Value,
+            "homeassistant", healthCheckInterval: TimeSpan.FromMilliseconds(200),
+            healthCheckTimeout: TimeSpan.FromSeconds(30), mcpSecret: McpTestSecret.Value,
             callTokens: McpTestSecret.CallTokens);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var run = connection.RunAsync(Endpoint, () => [new AgentCatalogEntry("jonas", "Jonas", "the assistant")], stop.Token);

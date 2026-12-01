@@ -71,6 +71,7 @@ reference itself and says why (Telegram, for transcription); `Mcp.Hosting` never
   (`.claude/rules/tunnel-forwarding.md`, "Browse pages"); no route names the server
   (`DeploymentConformanceTests`). `WebIdentityServerHarness` opens both listeners. The apps server's
   app origins are the second instance (`AppPagesListener`, `.claude/rules/apps.md`).
+- **A server on a tunnel takes a request however slowly it comes** (`MinRequestBodyDataRate` off on every listener, set once by `AddTunnel` through `KestrelServerOptions`, so whatever a server sets for itself still applies); a dialled one keeps Kestrel's limit. Why: `.claude/rules/tunnel.md`, "A tunnel outlives its connection".
 - **`AddToolServer(settings, errorResult?)`** is the host plus the call-tool error filter, for servers
   that offer the agent things to call. Tool server and channel server are independent: a dual-role
   server calls `AddToolServer` then `AddChannelServer`.

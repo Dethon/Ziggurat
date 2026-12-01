@@ -109,7 +109,7 @@ public class SandboxLandingE2ETests(SandboxE2EFixture fixture)
         McpClient client, CancellationToken ct)
     {
         var registry = new VirtualFileSystemRegistry();
-        await McpFileSystemDiscovery.DiscoverAndMountAsync([client], new HashSet<McpClient>(), registry, NullLogger.Instance, ct);
+        await Discovery.MountAsync(registry, client);
         return registry;
     }
 }

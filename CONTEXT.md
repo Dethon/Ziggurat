@@ -646,6 +646,12 @@ to it, every notification from it, every page it serves and every back-call it m
 deployment never dials a household's address.
 _Avoid_: reverse proxy, VPN, outpost connection, link
 
+**Paused** (of a tunnel):
+A tunnel whose connection has dropped and that its server may still carry on over another. It is the
+same tunnel throughout: its calls wait, and it closes only if nobody carries it on in time or one end
+says that it is over.
+_Avoid_: offline, disconnected, reconnecting (an own server that is offline has no tunnel)
+
 **Relay**:
 The end of every tunnel inside the deployment: it admits a tunnel by its credential, routes the
 agent's calls and a person's pages into it, and lets through only the back-calls on its allowlist.

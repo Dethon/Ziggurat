@@ -16,7 +16,21 @@
       // A dropped or failed tunnel is retried after the first, doubling up to the most; a refused one
       // waits the most.
       "reconnectAfter": "00:00:01",
-      "reconnectAtMost": "00:01:00"
+      "reconnectAtMost": "00:01:00",
+
+      // A dropped tunnel keeps its calls for this long, from when each end notices the drop, and goes
+      // on with them if the server is back by then. The relay tells the server its own.
+      "resumeWait": "00:01:00",
+
+      // While it waits, the server tries again after reconnectAfter, doubling up to this. Once the wait
+      // is over it goes on doubling from there, up to reconnectAtMost.
+      "resumeRetryAtMost": "00:00:05",
+
+      // The relay's own pings on a tunnel that can be carried on, instead of the two above, which the
+      // server keeps to: the relay has to notice a silent drop before a channel's health check (30 s)
+      // takes it for a server that is down.
+      "resumableKeepAlive": "00:00:10",
+      "resumableKeepAliveTimeout": "00:00:10"
     }
   }
 }

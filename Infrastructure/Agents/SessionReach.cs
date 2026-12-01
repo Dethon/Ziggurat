@@ -12,17 +12,44 @@ namespace Infrastructure.Agents;
 // are the same name the same servers on the same openings of their tunnels, so a session built over
 // the first serves the second.
 //
+// A session's own reach is what it was built over less what it could not reach (BuildAsync). A server
+// whose tunnel had dropped counts as offline: a tunnel that is carried on keeps its generation, so
+// counted as there it would look unchanged on the next turn, and the conversation would go without it
+// for good. One that was there and did not answer is still counted as there, and not tried again in the
+// session (ADR 0027), unless its tunnel has been carried on since. The relay takes a while to notice a
+// silent drop, and until then that is what a dropped tunnel looks like.
+//
 // A reach narrowed to a built app's ask names the servers it was narrowed to: a shared server's address has
 // no state to compare, so two asks of one conversation declaring different servers would otherwise reach
 // "the same" and the second be offered the first's tools.
 internal sealed record ServerReach(
     OwnServerResolution OwnServers, ComposedEndpoints Composed, IReadOnlyList<string>? NarrowedTo = null)
 {
-    public bool ReachesTheSameAs(ServerReach other) =>
-        OwnServers.ReachesTheSameServersAs(other.OwnServers) && Composed.ReachesTheSameMachinesAs(other.Composed)
+    // The endpoints of servers that were there and did not answer, as they were looked up.
+    private IReadOnlyList<McpServerEndpoint> Unanswering { get; init; } = [];
+
+    // What a session was built to reach, less what its build went without.
+    public ServerReach Less(IReadOnlyList<McpClientManager.LeftOutServer> leftOut)
+    {
+        var dropped = leftOut.Where(l => l.Dropped).Select(l => l.Server).ToHashSet();
+        var unanswering = leftOut.Where(l => !l.Dropped).Select(l => l.Server).ToHashSet();
+        return this with
+        {
+            OwnServers = OwnServers.Without(dropped),
+            Composed = Composed.Without(dropped),
+            Unanswering = [.. Composed.Endpoints.Where(e => e.Server is { } server && unanswering.Contains(server))]
+        };
+    }
+
+    // Asked of a session's reach with what is found now: whether it still serves.
+    public bool ReachesTheSameAs(ServerReach now) =>
+        OwnServers.ReachesTheSameServersAs(now.OwnServers) && Composed.ReachesTheSameMachinesAs(now.Composed)
+        && Unanswering.All(then =>
+            now.Composed.Endpoints.FirstOrDefault(e => e.Server == then.Server) is not { } found
+            || found.Resumes == then.Resumes)
         && (NarrowedTo is null
-            ? other.NarrowedTo is null
-            : other.NarrowedTo is not null && NarrowedTo.SequenceEqual(other.NarrowedTo, StringComparer.Ordinal));
+            ? now.NarrowedTo is null
+            : now.NarrowedTo is not null && NarrowedTo.SequenceEqual(now.NarrowedTo, StringComparer.Ordinal));
 }
 
 // Everything a session is built with besides the servers it reaches: the agent's name and what it
@@ -83,7 +110,9 @@ internal sealed class SessionReach(
                 [.. declared.Select(e => e.ConfiguredName!)]);
     }
 
-    public static async Task<ThreadSession> BuildAsync(ServerReach reach, SessionShape shape, CancellationToken ct)
+    // The session, and what it really reaches: what its user keeps, to compare the next turn's with.
+    public static async Task<(ThreadSession Session, ServerReach Reach)> BuildAsync(
+        ServerReach reach, SessionShape shape, CancellationToken ct)
     {
         var session = await ThreadSession.CreateAsync(
             reach.Composed.Endpoints, shape.Name, shape.UserId, shape.Description,
@@ -93,8 +122,9 @@ internal sealed class SessionReach(
 
         // Asked about by name later, when the model tries a path on a machine that is not here.
         OutpostEndpoints.DeclareUnreachable(
-            session.FileSystemRegistry, reach.Composed.Outposts, session.ClientManager.DialledServers);
-        return session;
+            session.FileSystemRegistry, reach.Composed.Outposts,
+            [.. session.ClientManager.DialledServers.Select(s => s.Server)]);
+        return (session, reach.Less(session.ClientManager.LeftOut));
     }
 
     // What the household keeps from this session: what it kept when the agent was built, and the own

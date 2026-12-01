@@ -289,7 +289,7 @@ public sealed class ViewerRegistriesTests
     }
 
     // A household's configuration as the accounts service would answer the agent.
-    private sealed class FakeHouseholds : IHouseholdConfiguration
+    internal sealed class FakeHouseholds : IHouseholdConfiguration
     {
         private readonly Dictionary<string, AgentHouseholdConfig> _households = [];
 

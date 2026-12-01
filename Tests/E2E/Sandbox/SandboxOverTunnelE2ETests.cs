@@ -1,13 +1,17 @@
 using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Domain.DTOs;
 using Domain.DTOs.FileSystem;
 using Domain.DTOs.Tunnel;
 using Domain.Security;
 using Domain.Security.Signing;
+using Domain.Tools.FileSystem;
 using DotNet.Testcontainers.Configurations;
 using DotNet.Testcontainers.Containers;
+using Infrastructure.Agents;
 using Infrastructure.Agents.Mcp;
+using Microsoft.Extensions.Logging.Abstractions;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using Shouldly;
@@ -36,6 +40,7 @@ public class SandboxOverTunnelE2ETests(RedisFixture redis) : IClassFixture<Redis
     private readonly HostMountDirectory _mount = HostMountDirectory.Claim("mcp-sandbox-home");
     private AccountsServer? _accounts;
     private RelayHost? _relay;
+    private CuttableLink? _link;
     private SigningKeyStore _keys = null!;
     private IContainer? _sandbox;
     private string _household = "";
@@ -61,13 +66,17 @@ public class SandboxOverTunnelE2ETests(RedisFixture redis) : IClassFixture<Redis
         var credential = await _accounts.MintTunnelCredentialAsync(_household, HouseholdServerNames.Sandbox);
         _keys = SigningKeyStore.Open(new SigningKeySettings { KeyDirectory = _keyDirectory });
         _relay = await RelayHost.StartAsync(
-            _accounts, AgentCredential, redis.ConnectionString, _keys, new RecordingMetricsPublisher(), on: IPAddress.Any);
+            _accounts, AgentCredential, redis.ConnectionString, _keys, new RecordingMetricsPublisher(), on: IPAddress.Any,
+            // Longer than a killed command takes to be gone, which its own timeout and its daemon's wait for
+            // the bridge both add to: the tunnel is down for all of it.
+            tunnel: new TunnelSettings { ResumeWait = TimeSpan.FromMinutes(3) });
+        _link = new CuttableLink(_relay.Port, IPAddress.Any);
 
         _sandbox = TestContainers.Container(E2EImages.McpSandbox.ImageName, "mcp-sandbox-tunnelled")
             .WithBindMount(_mount.Path, SandboxE2EFixture.ContainerWorkspace, AccessMode.ReadWrite)
             .AsCompose()
             .WithExtraHost("host.docker.internal", "host-gateway")
-            .WithEnvironment("MCP__TUNNEL__HUB", _relay.HubFromContainers)
+            .WithEnvironment("MCP__TUNNEL__HUB", _link.HubFromContainers)
             .WithEnvironment("MCP__TUNNEL__CREDENTIAL", credential.Credential)
             .WithEnvironment("MCP__TUNNEL__SERVERNAME", HouseholdServerNames.Sandbox)
             .WithEnvironment("MCP__TUNNEL__BACKCALLS__vfs-bridge", BridgeBackCall.ToString())
@@ -82,6 +91,11 @@ public class SandboxOverTunnelE2ETests(RedisFixture redis) : IClassFixture<Redis
         if (_sandbox is not null)
         {
             await _sandbox.DisposeAsync();
+        }
+
+        if (_link is not null)
+        {
+            await _link.DisposeAsync();
         }
 
         if (_relay is not null)
@@ -138,6 +152,130 @@ public class SandboxOverTunnelE2ETests(RedisFixture redis) : IClassFixture<Redis
         JsonDocument.Parse(answer).RootElement.GetProperty("stdout").GetString().ShouldBe("milk\n", answer);
         notes.Files["done.md"].ShouldBe("eggs\n", answer);
     }
+
+    public enum Ending
+    {
+        Finished,
+        TimedOut,
+        Stopped
+    }
+
+    // A command killed while its tunnel is down commits nothing, then or later, by whichever change it
+    // was making: what it asked of the bridge had not gone out when its daemon went. One left alone makes
+    // each once. A whole command at a time, through the launcher, its FUSE daemon and the back-call's port.
+    [SkippableTheory]
+    [InlineData(Ending.Finished)]
+    [InlineData(Ending.TimedOut)]
+    [InlineData(Ending.Stopped)]
+    public async Task ACommandsChangesWhileItsTunnelIsDown_AreMadeUnlessItIsKilled(Ending ending)
+    {
+        Skip.If(_relay is null, "Docker is not available");
+        await Eventually.Until(() => _relay.Registry.Find(_household, HouseholdServerNames.Sandbox) is not null, "the sandbox's tunnel opens");
+        var opening = _relay.Registry.Find(_household, HouseholdServerNames.Sandbox)!;
+        await using var agent = await McpClientManager.CreateAsync(
+            "jonas", "fran", "test", [opening.Endpoint], new McpClientHandlers(),
+            callTokens: new CallTokens(_keys, TimeProvider.System));
+
+        using var stop = new CancellationTokenSource();
+
+        // All at once, each a command of its own with its own daemon, so one pause is enough for them all.
+        var commands = new[]
+            {
+                (Name: "write", Change: "echo late > /notes/late.md"),
+                (Name: "rename", Change: "mv /notes/todo.md /notes/done.md"),
+                (Name: "delete", Change: "rm /notes/todo.md"),
+                (Name: "action", Change: "/notes/act")
+            }
+            .Select(command =>
+            {
+                var disk = new ActingDisk();
+                var registry = new VirtualFileSystemRegistry();
+                McpFileSystemDiscovery.Mount(agent.DialledServers, registry, NullLogger.Instance);
+                registry.Mount(new FileSystemMount("notes", "/notes", "The notes."), disk);
+                var running = new VfsExecTool(registry, _relay.Bridge).RunAsync(
+                    "/sandbox",
+                    $"cd ~ && touch {command.Name}-ready && until [ -e {command.Name}-go ]; do sleep 0.1; done; "
+                    + $"touch {command.Name}-asking; {command.Change}",
+                    ending == Ending.TimedOut ? 10 : 120, BridgeFixtures.Whitelisted, stop.Token);
+                return (command.Name, Disk: disk, Running: running);
+            })
+            .ToList();
+        foreach (var (name, _, running) in commands)
+        {
+            await WrittenAsync($"{name}-ready", running);
+        }
+
+        _link!.Down = true;
+        _link.Cut();
+        await Eventually.Until(() => opening.IsPaused, "the relay notices");
+        foreach (var (name, _, running) in commands)
+        {
+            await File.WriteAllTextAsync(Path.Combine(_mount.Path, $"{name}-go"), "");
+            await WrittenAsync($"{name}-asking", running);
+        }
+
+        await Eventually.Settle();
+        if (ending == Ending.TimedOut)
+        {
+            await GoneAsync();
+            opening.IsPaused.ShouldBeTrue();
+        }
+        else if (ending == Ending.Stopped)
+        {
+            await stop.CancelAsync();
+        }
+
+        foreach (var (_, _, running) in commands)
+        {
+            if (ending == Ending.Stopped)
+            {
+                await Should.ThrowAsync<OperationCanceledException>(running.WaitAsync(TimeSpan.FromSeconds(15)));
+            }
+
+            running.IsCompleted.ShouldBe(ending == Ending.Stopped);
+        }
+
+        var before = opening.Resumes;
+        _link.Down = false;
+        await Eventually.Until(() => opening.Resumes > before, "the tunnel is carried on");
+
+        // Finished or timed out, each is answered; stopped, its daemon goes once its server hears of it.
+        if (ending != Ending.Stopped)
+        {
+            await Task.WhenAll(commands.Select(c => c.Running)).WaitAsync(TimeSpan.FromMinutes(1));
+        }
+
+        await GoneAsync();
+        await Eventually.Until(() => opening.Outstanding == 0, "nothing is left to arrive");
+        await Eventually.Settle();
+        foreach (var (name, disk, running) in commands)
+        {
+            var answer = ending == Ending.Stopped ? "" : (await running).ToJsonString();
+            disk.Changes.Count.ShouldBe(ending == Ending.Finished ? 1 : 0, $"{name}: {string.Join(", ", disk.Changes)} {answer}");
+            if (ending == Ending.TimedOut)
+            {
+                answer.ShouldContain("\"timedOut\":true");
+                answer.ShouldNotContain("applied");
+            }
+        }
+    }
+
+    // The command says where it has got to in the home it shares with this test.
+    private async Task WrittenAsync(string file, Task<JsonNode> running)
+    {
+        await Eventually.Until(
+            () => running.IsCompleted || File.Exists(Path.Combine(_mount.Path, file)), $"the command writes {file}");
+        running.IsCompleted.ShouldBeFalse(running.IsCompletedSuccessfully ? running.Result.ToJsonString() : running.Exception?.Message);
+    }
+
+    // No command's daemon is left. Its unit waits for it, after the command's own end.
+    private Task GoneAsync() => Eventually.Until(
+        async () =>
+        {
+            var daemons = await _sandbox!.ExecAsync(["sh", "-c", "cat /proc/[0-9]*/comm 2>/dev/null | grep -cx vfs-daemon"]);
+            return daemons.Stdout.Trim() == "0";
+        },
+        "the command and its daemon are gone", TimeSpan.FromMinutes(1), TimeSpan.FromMilliseconds(500));
 
     private const string BackCallTargetsRoute = Infrastructure.Tunnels.BackCallTargets.BridgeRoute;
 

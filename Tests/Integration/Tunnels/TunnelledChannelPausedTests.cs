@@ -1,0 +1,447 @@
+using System.Collections.Concurrent;
+using System.Net.WebSockets;
+using System.Text.Json;
+using Agent.App;
+using Agent.Settings;
+using Domain.Contracts;
+using Domain.DTOs;
+using Domain.DTOs.Channel;
+using Domain.DTOs.Tunnel;
+using Infrastructure.Clients.Channels;
+using Infrastructure.Tunnels;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using ModelContextProtocol.Protocol;
+using ModelContextProtocol.Server;
+using Shouldly;
+using Tests.Integration.Fixtures;
+using Tests.Unit;
+
+namespace Tests.Integration.Tunnels;
+
+// A household's channel whose tunnel is paused: its connection is the same one afterwards, with whatever
+// was going over it. What would continue something waits. What would start something is answered at
+// once, as by a channel that is not connected (ADR 0011).
+public class TunnelledChannelPausedTests(RedisFixture redis) : IClassFixture<RedisFixture>, IAsyncLifetime
+{
+    private const string AgentCredential = "agent-credential";
+    private const string ServerName = "websearch";
+
+    // How long a health check is given, and well short of it.
+    private static readonly TimeSpan _checkWithin = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan _replyWithin = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan _atOnce = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan _promptly = TimeSpan.FromSeconds(15);
+
+    private static readonly IReadOnlyList<AgentCatalogEntry> _catalog = [new AgentCatalogEntry("jonas", "Jonas", "the assistant")];
+    private static readonly Account _fran = new("home", "fran");
+
+    private readonly Asked _asked = new();
+    private AccountsServer _accounts = null!;
+    private RelayHost _relay = null!;
+    private CuttableLink _link = null!;
+    private TunnelledChannelServer _server = null!;
+    private McpChannelConnection _connection = null!;
+    private ChannelConnectionHost _host = null!;
+    private string _household = null!;
+
+    public async Task InitializeAsync()
+    {
+        _accounts = await AccountsServer.StartAsync(s => s with
+        {
+            Callers = new Dictionary<string, string> { ["agent"] = AgentCredential },
+            Redis = new() { ConnectionString = redis.ConnectionString }
+        });
+        _household = (await _accounts.MintOperatorAsync("Fran")).TenantId;
+    }
+
+    public async Task DisposeAsync()
+    {
+        _asked.Release();
+        await _host.StopAsync(CancellationToken.None);
+        _host.Dispose();
+        await _connection.DisposeAsync();
+        await _server.DisposeAsync();
+        await _link.DisposeAsync();
+        await _relay.DisposeAsync();
+        await _accounts.DisposeAsync();
+    }
+
+    // For longer than a check is given, so one made against it would have failed. Silent, neither end is
+    // told of the drop, and the relay finds out by its pings alone.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnApprovalHeldThroughAPause_IsAskedOnce_AndAnsweredOnTheSameConnection(bool silent)
+    {
+        // As long after the drop as protocol 2's pings take, against a check's bound, in a deployment.
+        var opening = await StartAsync(noticedWithin: _checkWithin * (20.0 / 30));
+        _asked.Hold(ChannelProtocol.RequestApprovalTool);
+        var asking = _connection.AskApprovalAsync(Ask(), CancellationToken.None);
+        await Eventually.Until(() => _asked.Reached, "the channel is asked");
+
+        await DropAsync(opening, silent);
+        await Task.Delay(_checkWithin * 2);
+        opening.IsPaused.ShouldBeTrue();
+        asking.IsCompleted.ShouldBeFalse();
+        await CarryOnAsync(opening);
+        _asked.Release();
+
+        (await asking.WaitAsync(_promptly)).ShouldBe(ToolApprovalResult.Approved);
+        _asked.Count(ChannelProtocol.RequestApprovalTool).ShouldBe(1);
+        _asked.Count(RequestMethods.ServerDiscover).ShouldBe(1, "it never connected again");
+    }
+
+    // Why the relay pings a tunnel that can be carried on as often as it does: noticed only after the
+    // check has given up, a silent drop is taken for a server that has gone.
+    [Fact]
+    public async Task ADropNoticedOnlyAfterACheckGaveUp_EndsTheApproval()
+    {
+        var opening = await StartAsync(noticedWithin: _checkWithin * 5);
+        _asked.Hold(ChannelProtocol.RequestApprovalTool);
+        var asking = _connection.AskApprovalAsync(Ask(), CancellationToken.None);
+        await Eventually.Until(() => _asked.Reached, "the channel is asked");
+
+        _link.Down = true;
+        _link.Silence();
+
+        // Ended by the check, well before the relay would have noticed, and not by a wait here running out.
+        await Task.WhenAny(asking).WaitAsync(_checkWithin * 3);
+        opening.IsPaused.ShouldBeFalse();
+        asking.IsCompletedSuccessfully.ShouldBeFalse();
+        _asked.Release();
+        await CarryOnAsync(opening);
+        await Eventually.Until(() => _asked.Count(RequestMethods.ServerDiscover) > 1, "it connects again");
+    }
+
+    // It failed because the tunnel dropped under it, so it says nothing of the server, though by the time
+    // it fails the tunnel is long back.
+    [Fact]
+    public async Task ACheckTheTunnelDroppedDuring_DecidesNothing_AndIsMadeAgain()
+    {
+        var opening = await StartAsync();
+        _asked.Hold(RequestMethods.ToolsList);
+        await Eventually.Until(() => _asked.Reached, "a check is made");
+        var checks = _asked.Count(RequestMethods.ToolsList);
+
+        await DropAsync(opening);
+        await CarryOnAsync(opening);
+        await Eventually.Until(() => _asked.Count(RequestMethods.ToolsList) > checks, "it is made again");
+        _asked.Release();
+
+        await Task.Delay(_checkWithin);
+        _asked.Count(RequestMethods.ServerDiscover).ShouldBe(1, "it never connected again");
+        _connection.IsConnected.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task ACheckThatFailsOnATunnelThatStayedConnected_StillReconnects()
+    {
+        await StartAsync();
+        _asked.Hold(RequestMethods.ToolsList);
+
+        await Eventually.Until(() => _asked.Count(RequestMethods.ServerDiscover) > 1, "it connects again");
+    }
+
+    // A reply on its way when a check fails has so long to be answered, and a pause is none of it.
+    [Fact]
+    public async Task APauseAfterAFailedCheck_IsNoPartOfHowLongAReplyHas()
+    {
+        var opening = await StartAsync();
+        _asked.Hold(ChannelProtocol.SendReplyTool);
+        var reply = _connection.SendReplyAsync(new SendReplyParams
+        {
+            ConversationId = "conv-1", Content = "a reply", ContentType = ReplyContentType.Text, IsComplete = true
+        }, CancellationToken.None);
+        await Eventually.Until(() => _asked.Reached, "it reaches the channel");
+        _asked.Hold(RequestMethods.ToolsList);
+        await Eventually.Until(() => _asked.Count(RequestMethods.ServerDiscover) > 1, "a check fails, and it connects again");
+
+        await DropAsync(opening);
+        await Task.Delay(_replyWithin * 2);
+        reply.IsCompleted.ShouldBeFalse();
+        await CarryOnAsync(opening);
+        _asked.Release();
+
+        await reply.WaitAsync(_promptly);
+        _server.Replies.ShouldBe(["a reply"]);
+    }
+
+    [Fact]
+    public async Task WhatTheServerQueuesDuringAPause_ArrivesOnceAndInOrder()
+    {
+        var opening = await StartAsync();
+        var messages = new ConcurrentQueue<string>();
+        var alerts = new ConcurrentQueue<string>();
+        using var stopping = new CancellationTokenSource();
+        var reading = Task.WhenAll(
+            ReadAsync(_connection.Messages, m => messages.Enqueue(m.Content), stopping.Token),
+            ReadAsync(_connection.Alerts, a => alerts.Enqueue(((AlertSignal.Ring)a).Alert.Text), stopping.Token));
+        await Eventually.Until(() => _asked.Count(ChannelProtocol.ReceiveTool) > 0, "it polls");
+        await DropAsync(opening);
+
+        (await _server.Emitter.EmitAsync(Message("one"))).ShouldBeTrue();
+        (await _server.Emitter.EmitAsync(Message("two"))).ShouldBeTrue();
+        (await _server.Emitter.EmitCancelAsync(new ChannelCancelNotification { ConversationId = "conv-1" })).ShouldBeTrue();
+        (await _server.Emitter.EmitAlertAsync(Alert("pasta"))).ShouldBeTrue();
+        (await _server.Emitter.EmitAsync(Message("three"))).ShouldBeTrue();
+        (await _server.Emitter.EmitAlertAsync(Alert("rice"))).ShouldBeTrue();
+        await Eventually.Settle();
+        messages.ShouldBeEmpty();
+        await CarryOnAsync(opening);
+
+        await Eventually.Until(() => messages.Count >= 4 && alerts.Count >= 2, "they arrive");
+        await Eventually.Settle();
+        messages.ShouldBe(["one", "two", "/cancel", "three"]);
+        alerts.ShouldBe(["pasta", "rice"]);
+        await stopping.CancelAsync();
+        await Should.ThrowAsync<OperationCanceledException>(reading);
+    }
+
+    [Fact]
+    public async Task WhatWouldStartSomething_IsAnsweredAtOnceAsByAChannelNotConnected()
+    {
+        var opening = await StartAsync();
+        (await CreateAsync()).ShouldNotBeNull();
+        _connection.IsConnected.ShouldBeTrue();
+        ((IChannelConnection)_connection).Link.ShouldNotBeNull().IsConnected.ShouldBeTrue();
+        await DropAsync(opening);
+
+        _connection.IsConnected.ShouldBeFalse();
+        ((IChannelConnection)_connection).Link.ShouldNotBeNull().IsConnected.ShouldBeFalse();
+        (await CreateAsync().WaitAsync(_atOnce)).ShouldBeNull();
+        (await _connection.OfferApprovalAsync(Ask(), CancellationToken.None).WaitAsync(_atOnce)).ShouldBeNull();
+        (await _connection.OfferAlertAsync(Alert("pasta"), CancellationToken.None).WaitAsync(_atOnce)).ShouldBeFalse();
+        await CarryOnAsync(opening);
+
+        _asked.Count(ChannelProtocol.CreateConversationTool).ShouldBe(1, "nothing of it arrives later");
+        _asked.Count(ChannelProtocol.OfferApprovalTool).ShouldBe(0);
+        _asked.Count(ChannelProtocol.OfferAlertTool).ShouldBe(0);
+        (await CreateAsync().WaitAsync(_promptly)).ShouldNotBeNull();
+        (await _connection.OfferApprovalAsync(Ask(), CancellationToken.None).WaitAsync(_promptly)).ShouldBe(ToolApprovalResult.Approved);
+        (await _connection.OfferAlertAsync(Alert("pasta"), CancellationToken.None).WaitAsync(_promptly)).ShouldBeTrue();
+    }
+
+    // Others of the same fan-out wait for a conversation being made here, whenever its tunnel drops.
+    [Theory]
+    [InlineData(ChannelProtocol.CreateConversationTool)]
+    [InlineData(RequestMethods.ToolsList)]
+    public async Task AConversationBeingStartedAsTheTunnelDrops_IsGivenUpAtOnce(string during)
+    {
+        var opening = await StartAsync();
+
+        // Connected by hand, with nothing running it: a run registers its agents as it starts, and checks
+        // the channel after, and either asks what is offered, which is then kept.
+        await _host.StopAsync(CancellationToken.None);
+        await _connection.ConnectAsync(opening.Endpoint, CancellationToken.None);
+        _asked.Hold(during);
+        var creating = CreateAsync();
+        await Eventually.Until(() => _asked.Reached, $"it asks for {during}");
+
+        await DropAsync(opening);
+
+        (await creating.WaitAsync(_atOnce)).ShouldBeNull();
+        _asked.Release();
+        await CarryOnAsync(opening);
+        (await CreateAsync().WaitAsync(_promptly)).ShouldNotBeNull();
+    }
+
+    [Fact]
+    public async Task WhatContinuesSomething_WaitsAndIsDoneOnce()
+    {
+        var opening = await StartAsync();
+        (await _connection.OfferApprovalAsync(Ask(), CancellationToken.None)).ShouldNotBeNull();
+        await DropAsync(opening);
+
+        var waiting = new List<Task>
+        {
+            _connection.AskApprovalAsync(Ask(), CancellationToken.None),
+            _connection.SettleApprovalAsync("approval-1", ToolApprovalResult.Approved, CancellationToken.None),
+            _connection.SettleAlertAsync("alert-1", dismissed: true, CancellationToken.None),
+            _connection.SendReplyAsync(new SendReplyParams
+            {
+                ConversationId = "conv-1", Content = "a reply", ContentType = ReplyContentType.Text, IsComplete = true
+            }, CancellationToken.None)
+        };
+        await Eventually.Settle();
+        waiting.ShouldAllBe(w => !w.IsCompleted);
+        await CarryOnAsync(opening);
+
+        await Task.WhenAll(waiting).WaitAsync(_promptly);
+        _asked.Count(ChannelProtocol.RequestApprovalTool).ShouldBe(1);
+        _asked.Count(ChannelProtocol.SettleApprovalTool).ShouldBe(1);
+        _asked.Count(ChannelProtocol.SettleAlertTool).ShouldBe(1);
+        _server.Replies.ShouldBe(["a reply"]);
+    }
+
+    // As it always did, and the server's next opening is a connection of its own.
+    [Fact]
+    public async Task AnApprovalWhoseTunnelClosesDuringItsPause_Fails_AndTheNextOpeningIsANewConnection()
+    {
+        var opening = await StartAsync();
+        _asked.Hold(ChannelProtocol.RequestApprovalTool);
+        var asking = _connection.AskApprovalAsync(Ask(), CancellationToken.None);
+        await Eventually.Until(() => _asked.Reached, "the channel is asked");
+        await DropAsync(opening);
+
+        await opening.CloseAsync(WebSocketCloseStatus.PolicyViolation, TunnelProtocol.Replaced);
+
+        await Task.WhenAny(asking).WaitAsync(_promptly);
+        asking.IsCompletedSuccessfully.ShouldBeFalse();
+        _asked.Release();
+        _link.Down = false;
+        await Eventually.Until(
+            () => _relay.Registry.Find(_household, ServerName) is { } now && now != opening && _connection.IsConnected,
+            "the channel is connected again");
+        _asked.Count(RequestMethods.ServerDiscover).ShouldBe(2);
+    }
+
+    // ---- what the tests share
+
+    // The relay notices a silent drop within this long.
+    private async Task<OpenTunnel> StartAsync(TimeSpan? noticedWithin = null)
+    {
+        var pings = (noticedWithin ?? _checkWithin) / 2;
+        _relay = await RelayHost.StartAsync(
+            _accounts, AgentCredential, redis.ConnectionString, TestSigningKeys.Store(TestSigningKeys.Agent),
+            new RecordingMetricsPublisher(),
+            tunnel: new TunnelSettings { ResumableKeepAlive = pings, ResumableKeepAliveTimeout = pings });
+        _link = new CuttableLink(_relay.Port);
+        _connection = new McpChannelConnection(
+            ServerName, healthCheckInterval: TimeSpan.FromMilliseconds(200),
+            healthCheckTimeout: _checkWithin, callTokens: McpTestSecret.CallTokens, replyWithin: _replyWithin);
+        _host = new ChannelConnectionHost(
+            [new ChannelEndpoint { ChannelId = ServerName, Endpoint = ServerName }],
+            [], () => _catalog, NullLogger<ChannelConnectionHost>.Instance,
+            ownServers: _relay.ChannelServers, householdConnection: (_, _) => _connection);
+        await _host.StartAsync(CancellationToken.None);
+
+        var credential = (await _accounts.MintTunnelCredentialAsync(_household, ServerName)).Credential;
+        _server = await TunnelledChannelServer.StartAsync(_link.Hub, credential, ServerName, mcp => mcp
+            .WithTools<PersonTools>()
+            .WithMessageFilters(filters => filters.AddIncomingFilter(next => async (context, ct) =>
+            {
+                if (context.JsonRpcMessage is JsonRpcRequest request)
+                {
+                    await _asked.OnAsync(request, ct);
+                }
+
+                await next(context, ct);
+            })));
+        await Eventually.Until(() => _server.IsAdmitted && _connection.IsConnected, "the channel is connected");
+        await Eventually.Until(() => _server.Agents.Count > 0, "its agents are registered");
+        return _relay.Registry.Find(_household, ServerName)!;
+    }
+
+    private async Task DropAsync(OpenTunnel opening, bool silent = false)
+    {
+        _link.Down = true;
+        if (silent)
+        {
+            _link.Silence();
+        }
+        else
+        {
+            _link.Cut();
+        }
+
+        await Eventually.Until(() => opening.IsPaused, "the relay notices");
+    }
+
+    private async Task CarryOnAsync(OpenTunnel opening)
+    {
+        _link.Down = false;
+        _link.Cut();
+        await Eventually.Until(() => opening.IsConnected, "the tunnel is carried on");
+    }
+
+    private static async Task ReadAsync<T>(IAsyncEnumerable<T> from, Action<T> read, CancellationToken ct)
+    {
+        await foreach (var item in from.WithCancellation(ct))
+        {
+            read(item);
+        }
+    }
+
+    private Task<string?> CreateAsync() => _connection.CreateConversationAsync(
+        "jonas", "A topic", "fran", "hello", address: null, existingConversationId: null, principal: null, group: false,
+        CancellationToken.None);
+
+    private static ApprovalAsk Ask() => ApprovalAsk.For(
+        "conv-1", [new ToolApprovalRequest(null, "some_tool", new Dictionary<string, object?>())],
+        new ConversationContext("jonas", "conv-1", "fran", new ReplyTarget(ServerName, "conv-1"),
+            Principal: new Principal(ServerName, "fran", _fran)));
+
+    private static ChannelMessageNotification Message(string content) => new()
+    {
+        ConversationId = "conv-1", Sender = "fran", Content = content, AgentId = "jonas"
+    };
+
+    private static ChannelAlertNotification Alert(string text) => new()
+    {
+        AlertId = Guid.NewGuid().ToString("N"), Owner = _fran, Text = text, AgentId = "jonas"
+    };
+
+    // What the server was asked, a tool by its name, and the one thing it does not answer until it is let.
+    private sealed class Asked
+    {
+        private readonly ConcurrentQueue<string> _all = new();
+        private readonly ConcurrentDictionary<string, TaskCompletionSource> _held = new();
+
+        public bool Reached { get; private set; }
+
+        public int Count(string what) => _all.Count(asked => asked == what);
+
+        public void Hold(string what)
+        {
+            Reached = false;
+            _held[what] = Create();
+        }
+
+        public void Release()
+        {
+            foreach (var what in _held.Keys)
+            {
+                if (_held.TryRemove(what, out var held))
+                {
+                    held.TrySetResult();
+                }
+            }
+        }
+
+        public async Task OnAsync(JsonRpcRequest request, CancellationToken ct)
+        {
+            var what = request.Method == RequestMethods.ToolsCall
+                ? request.Params!["name"]!.GetValue<string>()
+                : request.Method;
+            _all.Enqueue(what);
+            if (_held.TryGetValue(what, out var held))
+            {
+                Reached = true;
+                await held.Task.WaitAsync(ct);
+            }
+        }
+
+        private static TaskCompletionSource Create() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+
+    // A channel with a person at it who says yes to everything.
+    [McpServerToolType]
+    private sealed class PersonTools
+    {
+        [McpServerTool(Name = ChannelProtocol.RequestApprovalTool)]
+        public static string Request(string conversationId, JsonElement requests) => "approved";
+
+        [McpServerTool(Name = ChannelProtocol.OfferApprovalTool)]
+        public static string Offer(string approvalId) => "approved";
+
+        [McpServerTool(Name = ChannelProtocol.SettleApprovalTool)]
+        public static string Settle(string approvalId) => "ok";
+
+        [McpServerTool(Name = ChannelProtocol.OfferAlertTool)]
+        public static string OfferAlert(string alertId) => ChannelProtocol.AlertDismissed;
+
+        [McpServerTool(Name = ChannelProtocol.SettleAlertTool)]
+        public static string SettleAlert(string alertId) => "ok";
+    }
+}

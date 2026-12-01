@@ -56,6 +56,32 @@ public class AlertRelayTests
         await running;
     }
 
+    // One of the channels is a household's own, and its tunnel is paused: it cannot be told until it is
+    // back. Every other one is told at once, and the next alert rings meanwhile.
+    [Fact]
+    public async Task AChannelThatCannotBeToldYet_HoldsUpNoOtherAndNoOtherAlert()
+    {
+        var back = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var timers = new AlertChannel("timers");
+        var voice = new AlertChannel("voice") { Settling = back.Task };
+        var telegram = new AlertChannel("telegram");
+        var webchat = new AlertChannel("signalr");
+        var (running, stop) = Run(timers, voice, telegram, webchat);
+
+        timers.Raise(new AlertSignal.Ring(Pasta()));
+        await Eventually.Until(() => telegram.Offered.Count == 1 && webchat.Offered.Count == 1, "the offers to go out");
+        telegram.Dismiss();
+        await Eventually.Until(() => webchat.Settled.Count == 1 && timers.Settled.Count == 1, "every other channel is told");
+        voice.Settled.ShouldBeEmpty();
+        timers.Raise(new AlertSignal.Ring(Pasta()));
+        await Eventually.Until(() => webchat.Offered.Count == 2, "the next alert rings");
+
+        back.SetResult();
+        await Eventually.Until(() => voice.Settled.Count >= 1, "and it is told once it is back");
+        await stop.CancelAsync();
+        await running;
+    }
+
     [Fact]
     public async Task ARaisedAlert_IsOfferedOnEveryOtherChannel_AndTheFirstDismissalSettlesTheRest()
     {
@@ -207,6 +233,9 @@ internal sealed class AlertChannel(string channelId) : IAlertChannel
     // Answers as McpChannelConnection does with no client: false, before anything is awaited.
     public bool NotConnected { get; init; }
 
+    // Until when telling it waits, as a channel whose tunnel is paused does.
+    public Task Settling { get; init; } = Task.CompletedTask;
+
     public string ChannelId => channelId;
 
     public IAsyncEnumerable<AlertSignal> Alerts => _raised.Reader.ReadAllAsync();
@@ -251,14 +280,13 @@ internal sealed class AlertChannel(string channelId) : IAlertChannel
         }
     }
 
-    public Task SettleAlertAsync(string alertId, bool dismissed, CancellationToken ct)
+    public async Task SettleAlertAsync(string alertId, bool dismissed, CancellationToken ct)
     {
+        await Settling;
         lock (_gate)
         {
             _settled.Add((alertId, dismissed));
         }
-
-        return Task.CompletedTask;
     }
 
     private IReadOnlyList<T> Snapshot<T>(List<T> list)

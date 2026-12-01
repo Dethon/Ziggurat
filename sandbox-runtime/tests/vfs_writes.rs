@@ -270,7 +270,7 @@ fn after_a_revocation_every_commit_still_reaches_the_bridge_to_be_dropped() {
     let (_, held) = vfs.create(notes, "new.md").unwrap();
     vfs.release(held);
 
-    vfs.revoke();
+    assert!(vfs.revoke());
     vfs.release(opened.fh);
     vfs.finish();
 
@@ -319,7 +319,7 @@ fn a_revocation_the_bridge_never_heard_still_commits_nothing() {
     vfs.release(held);
     *vfs.bridge().revocation_fails.lock().unwrap() = true;
 
-    vfs.revoke();
+    assert!(!vfs.revoke(), "what is already out is the daemon's to hang up on");
     vfs.release(opened.fh);
     assert_eq!(vfs.rename(notes, "todo.md", notes, "moved.md"), Err(libc::EACCES));
     assert_eq!(vfs.action("/vault/notes/run", &[]).unwrap_err(), libc::EACCES);

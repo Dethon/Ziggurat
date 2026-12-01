@@ -21,6 +21,9 @@ public sealed class VfsCall
     private readonly ConversationContext? _caller;
     private readonly IReadOnlyDictionary<string, FileSystemMount> _served;
     private readonly ConcurrentQueue<VfsChange> _changes = new();
+    private readonly Lock _settling = new();
+    private int _making;
+    private TaskCompletionSource? _settled;
     private readonly ConcurrentDictionary<string, byte> _truncated = new(StringComparer.Ordinal);
 
     // Each mount as this call's conversation sees it, made once. Whether two paths sit on one mount
@@ -78,7 +81,51 @@ public sealed class VfsCall
 
     public void Revoke() => Interlocked.Exchange(ref _revoked, 1);
 
+    // Completes once no change is being made. Only worth waiting for once the call is revoked, when no
+    // other can begin: each counts itself before it asks whether the call is. An action is not waited
+    // for, since it may run for half an hour and a killed command's is nobody's any more.
+    public Task SettledAsync(CancellationToken ct)
+    {
+        lock (_settling)
+        {
+            if (_making == 0)
+            {
+                return Task.CompletedTask;
+            }
+
+            _settled ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            return _settled.Task.WaitAsync(ct);
+        }
+    }
+
     internal void Record(VfsChange change) => _changes.Enqueue(change);
+
+    // One change, from before its gate until it is logged.
+    private readonly struct Making : IDisposable
+    {
+        private readonly VfsCall _call;
+
+        public Making(VfsCall call)
+        {
+            _call = call;
+            lock (call._settling)
+            {
+                call._making++;
+            }
+        }
+
+        public void Dispose()
+        {
+            lock (_call._settling)
+            {
+                if (--_call._making == 0)
+                {
+                    _call._settled?.TrySetResult();
+                    _call._settled = null;
+                }
+            }
+        }
+    }
 
     public async Task<BridgeAnswer<BridgeAttr>> AttrAsync(string path, CancellationToken ct)
     {
@@ -252,6 +299,7 @@ public sealed class VfsCall
     // `isNew` is the daemon's knowledge that nothing was at the path, which only names the change.
     public async Task<BridgeAnswer<bool>> WriteAsync(string path, byte[] content, bool isNew, CancellationToken ct)
     {
+        using var making = new Making(this);
         if (content.Length > MaxFileBytes)
         {
             return WriteTooLarge(path, isNew);
@@ -273,10 +321,13 @@ public sealed class VfsCall
 
     // The remove tool's call. A directory goes whole: `rm -r` reaches here as the directory's one
     // delete, which on a timer is its cancel.
-    public async Task<BridgeAnswer<bool>> DeleteAsync(string path, CancellationToken ct) =>
-        Revoked
+    public async Task<BridgeAnswer<bool>> DeleteAsync(string path, CancellationToken ct)
+    {
+        using var making = new Making(this);
+        return Revoked
             ? Dropped<bool>(path, VfsChange.Operations.Delete)
             : Logged(await DeleteCoreAsync(path, ct), path, VfsChange.Operations.Delete);
+    }
 
     // One rename from the kernel, within a mount or across two (both sit in one FUSE filesystem
     // behind links, so `mv` between mounts arrives here whole). Onto something already there it is
@@ -286,6 +337,7 @@ public sealed class VfsCall
     // before anything is copied.
     public async Task<BridgeAnswer<bool>> RenameAsync(string from, string to, bool overwrite, CancellationToken ct)
     {
+        using var making = new Making(this);
         if (Revoked)
         {
             return Dropped<bool>(from, VfsChange.Operations.Move, to);

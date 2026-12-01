@@ -611,11 +611,16 @@ impl<B: Bridge> Vfs<B> {
     /// Ahead of the kill. The daemon keeps sending what the kill flushes — the kernel's releases of
     /// the dead command's files, and everything held — so the bridge can record each as dropped.
     /// Unless the bridge never heard the revocation: then it would apply them, so the daemon seals
-    /// itself and sends nothing more.
-    pub fn revoke(&self) {
-        if self.bridge.revoke().is_err() {
+    /// itself and sends nothing more. False then, because sealing holds back only what has not been
+    /// asked for yet: a request already out may still be on its way, and only the end of the daemon
+    /// hangs up on it.
+    #[must_use]
+    pub fn revoke(&self) -> bool {
+        let heard = self.bridge.revoke().is_ok();
+        if !heard {
             self.sealed.store(true, Ordering::SeqCst);
         }
+        heard
     }
 
     /// The one check every change passes on its way to the bridge.

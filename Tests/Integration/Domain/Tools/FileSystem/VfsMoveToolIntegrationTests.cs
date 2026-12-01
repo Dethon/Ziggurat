@@ -49,8 +49,7 @@ public class VfsMoveToolIntegrationTests(MultiFileSystemFixture fx)
         await using var mediaClient = await Connect(fx.MediaEndpoint);
         await using var notesClient = await Connect(fx.NotesEndpoint);
         var registry = new VirtualFileSystemRegistry();
-        await McpFileSystemDiscovery.DiscoverAndMountAsync(
-            [mediaClient, notesClient], new HashSet<McpClient>(), registry, NullLogger.Instance, CancellationToken.None);
+        await Discovery.MountAsync(registry, mediaClient, notesClient);
 
         var result = await new VfsMoveTool(registry).RunAsync("/media/downloads/7", "/notes/7");
 
@@ -77,8 +76,7 @@ public class VfsMoveToolIntegrationTests(MultiFileSystemFixture fx)
         await using var mediaClient = await Connect(fx.MediaEndpoint);
         await using var notesClient = await Connect(fx.NotesEndpoint);
         var registry = new VirtualFileSystemRegistry();
-        await McpFileSystemDiscovery.DiscoverAndMountAsync(
-            [mediaClient, notesClient], new HashSet<McpClient>(), registry, NullLogger.Instance, CancellationToken.None);
+        await Discovery.MountAsync(registry, mediaClient, notesClient);
 
         var result = await new VfsMoveTool(registry).RunAsync("/media/Movies/film.mkv", "/notes/film.mkv");
 
@@ -101,8 +99,7 @@ public class VfsMoveToolIntegrationTests(MultiFileSystemFixture fx)
         fx.CreateMediaFile("downloads/9/payload.mkv", "a whole movie");
         await using var mediaClient = await Connect(fx.MediaEndpoint);
         var registry = new VirtualFileSystemRegistry();
-        await McpFileSystemDiscovery.DiscoverAndMountAsync(
-            [mediaClient], new HashSet<McpClient>(), registry, NullLogger.Instance, CancellationToken.None);
+        await Discovery.MountAsync(registry, mediaClient);
 
         var result = await new VfsMoveTool(registry)
             .RunAsync("/media/downloads/9/payload.mkv", "/media/Movies/payload.mkv");
@@ -123,8 +120,7 @@ public class VfsMoveToolIntegrationTests(MultiFileSystemFixture fx)
         await using var mediaClient = await Connect(fx.MediaEndpoint);
         await using var notesClient = await Connect(fx.NotesEndpoint);
         var registry = new VirtualFileSystemRegistry();
-        await McpFileSystemDiscovery.DiscoverAndMountAsync(
-            [mediaClient, notesClient], new HashSet<McpClient>(), registry, NullLogger.Instance, CancellationToken.None);
+        await Discovery.MountAsync(registry, mediaClient, notesClient);
 
         var result = await new VfsMoveTool(registry).RunAsync("/media/downloads/8", "/notes/8");
 

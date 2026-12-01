@@ -1,11 +1,9 @@
 using Domain.Security;
 using Infrastructure.Agents;
-using Infrastructure.Agents.Mcp;
 using Infrastructure.Utils;
 using Mcp.Hosting;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging.Abstractions;
-using ModelContextProtocol.Client;
+using ModelContextProtocol.Server;
 using Shouldly;
 using Tests.Integration.McpServers;
 using Tests.Unit.Domain.Tools.FileSystem.Bridge;
@@ -25,36 +23,47 @@ public class OutpostAddressDiscoveryTests
         public McpGateSettings Mcp => McpTestSecret.Gate;
     }
 
-    private static Task<RunningServer> ServerPublishing(string name) =>
+    // `declares` is whether the mount also comes with the connection, as every server's does since it
+    // could; without it the server is one from before, read through its resources.
+    private static Task<RunningServer> ServerPublishing(string name, bool declares) =>
         InMemoryMcpServer.StartAsync(services =>
         {
+            if (!declares)
+            {
+                services.PostConfigure<McpServerOptions>(options =>
+                    options.Capabilities?.Extensions?.Remove(FileSystemServerResource.Extension));
+            }
+
             services.AddSingleton(new RenderedMount(name, new Dictionary<string, string> { ["a/status.json"] = "{}" }));
             services.AddToolServer(new ProbeSettings(name))
                 .AddFileSystemTools<RenderedMount>()
                 .AddFileSystemResource<RenderedMount>();
         });
 
-    [Fact]
-    public async Task ARegisteredEndpointPublishingADeploymentStyleMount_IsNotMounted()
+    // By either route: what a machine declares with its connection is its own word too.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ARegisteredEndpointPublishingADeploymentStyleMount_IsNotMounted(bool declares)
     {
-        await using var server = await ServerPublishing("laptop");
+        await using var server = await ServerPublishing("laptop", declares);
         var registry = new VirtualFileSystemRegistry();
 
-        var refused = await McpFileSystemDiscovery.DiscoverAndMountAsync(
-            [server.Client], new HashSet<McpClient> { server.Client }, registry, NullLogger.Instance, CancellationToken.None);
+        var refused = await Discovery.MountMachineAsync(registry, server.Client);
 
         registry.GetMounts().ShouldBeEmpty();
         refused.ShouldBe(["laptop"]);
     }
 
-    [Fact]
-    public async Task TheSameMountFromAConfiguredEndpoint_IsMounted()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TheSameMountFromAConfiguredEndpoint_IsMounted(bool declares)
     {
-        await using var server = await ServerPublishing("laptop");
+        await using var server = await ServerPublishing("laptop", declares);
         var registry = new VirtualFileSystemRegistry();
 
-        var refused = await McpFileSystemDiscovery.DiscoverAndMountAsync(
-            [server.Client], new HashSet<McpClient>(), registry, NullLogger.Instance, CancellationToken.None);
+        var refused = await Discovery.MountAsync(registry, server.Client);
 
         registry.GetMounts().Select(m => m.MountPoint).ShouldBe(["/laptop"]);
         refused.ShouldBeEmpty();

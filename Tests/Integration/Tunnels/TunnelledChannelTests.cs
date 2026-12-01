@@ -143,7 +143,8 @@ public class TunnelledChannelTests(RedisFixture redis) : IClassFixture<RedisFixt
     }
 
     private static McpChannelConnection Connection(string channelId) =>
-        new(channelId, healthCheckInterval: TimeSpan.FromMilliseconds(200), callTokens: McpTestSecret.CallTokens);
+        new(channelId, healthCheckInterval: TimeSpan.FromMilliseconds(200),
+            healthCheckTimeout: TimeSpan.FromSeconds(30), callTokens: McpTestSecret.CallTokens);
 
     private async Task<Running> RunAsync(McpChannelConnection connection, string serverName)
     {
@@ -159,7 +160,9 @@ public class TunnelledChannelTests(RedisFixture redis) : IClassFixture<RedisFixt
     // tunnel has registered it is a notification taken.
     private async Task<ChannelMessage> DeliveredAsync(TunnelledChannelServer server, McpChannelConnection connection, string content)
     {
-        var reading = connection.Messages.FirstAsync(_cts.Token).AsTask();
+        // This one, whatever came before it: emitted until somebody is polling, an earlier one may have
+        // been kept for the poll that came, and arrive as well as the one that was then emitted again.
+        var reading = connection.Messages.FirstAsync(m => m.Content == content, _cts.Token).AsTask();
         await Eventually.Until(
             async () => await server.Emitter.EmitAsync(
                 new ChannelMessageNotification { ConversationId = "conv-1", Sender = "websearch", Content = content, AgentId = "jonas" },

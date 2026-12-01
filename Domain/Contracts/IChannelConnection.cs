@@ -32,6 +32,10 @@ public interface IChannelConnection : IHouseholdChannel
     // somebody's sidebar.
     bool IsConnected { get; }
 
+    // What the channel's calls go over, where it can drop and come back. None for a channel dialled at
+    // a URL, or not connected.
+    IChannelLink? Link => null;
+
     IAsyncEnumerable<ChannelMessage> Messages { get; }
 
     // The record rather than its fields spread out: it is already the wire shape every channel
