@@ -69,4 +69,8 @@ test reproduced. An action is not waited for: it may run for half an hour.
 - **Comments** in `daemon.rs` and `served.rs` still said that the daemon only seals itself.
 - **Checks.** All 10 rules of the new version broken on purpose are caught. 60 random-cut seeds passed with every core
   busy, on the code before this fix.
+- **One more of the tests' own, 1 run in 10 with every core busy** (`WhatItsOpenerGaveUp_MakesRoom`). Withdrawing makes
+  room, which can wake another stream before the first one's close is queued. Nothing says which of two streams goes
+  first. Holding the close back 100 ms made the old test fail 2 times in 2, and the new one passes. The new one takes
+  either order, and checks which stream each message is for.
 

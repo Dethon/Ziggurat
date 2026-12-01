@@ -363,8 +363,8 @@ public class TunnelWireTests(RedisFixture redis) : IClassFixture<RedisFixture>, 
         var tunnel = _relay.Registry.Find(_household, ServerName)!;
         var given = await tunnel.OpenStreamAsync("mcp", CancellationToken.None);
         await using var other = await tunnel.OpenStreamAsync("mcp", CancellationToken.None);
-        await first.FrameAsync();
-        await first.FrameAsync();
+        var (_, givenId, _) = await first.FrameAsync();
+        var (_, otherId, _) = await first.FrameAsync();
         await PausedAsync(first, tunnel);
         await other.WriteAsync("before"u8.ToArray());
         var writing = given.WriteAsync(new byte[1024 * 1024]).AsTask();
@@ -385,8 +385,13 @@ public class TunnelWireTests(RedisFixture redis) : IClassFixture<RedisFixture>, 
         {
         }
 
-        frame.Frame.ShouldBe(Close);
-        Encoding.UTF8.GetString((await second.FrameAsync()).Payload).ShouldBe("after");
+        // The room wakes the other stream before this one's close is queued, or after. Which of two streams
+        // goes first is nobody's business, only that each has what is its own, in order.
+        var rest = new[] { frame, await second.FrameAsync() };
+        rest.Single(f => f.Frame == Close).Id.ShouldBe(givenId);
+        var (_, id, payload) = rest.Single(f => f.Frame == Data);
+        id.ShouldBe(otherId);
+        Encoding.UTF8.GetString(payload).ShouldBe("after");
     }
 
     // Nor does what had been written and not acknowledged. It is let go of as the little it has become, so
