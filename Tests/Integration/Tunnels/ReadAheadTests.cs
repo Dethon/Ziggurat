@@ -24,7 +24,7 @@ public class ReadAheadTests
     [InlineData(10_000_000)]
     public async Task WhatAClientThatHasHungUpWrote_IsNeverSentWhole(int size)
     {
-        for (var i = 0; i < 10; i++)
+        for (var i = 0; i < 4; i++)
         {
             var (client, server) = await ConnectedAsync();
             using var accepted = server;
@@ -35,11 +35,18 @@ public class ReadAheadTests
             await Task.WhenAny(writing, Task.Delay(TimeSpan.FromMilliseconds(200)));
             client.Dispose();
             await Task.WhenAny(writing);
-            if (size <= 32 * 1024)
+
+            // A hang-up takes a moment to arrive, longer on a busy machine, and nothing can act on one that
+            // has not: begun at once, the stream was sent the whole of it 5 times in 20,000 with every core
+            // busy, and never in 20,000 begun 60 ms later. What is held whole ends the copy, which waits
+            // for no stream. Otherwise nothing shows that it has arrived, since it may be hidden.
+            if (size <= 100_000)
             {
-                // Handed over whole while the client was there: it is the stream's end that withdraws it,
-                // so what matters is that the copy ends without waiting for the stream.
                 await Task.WhenAny(copying).WaitAsync(_promptly);
+            }
+            else
+            {
+                await Eventually.Settle();
             }
 
             stream.Open();

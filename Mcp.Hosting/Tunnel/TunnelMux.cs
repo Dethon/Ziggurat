@@ -454,7 +454,7 @@ public sealed class TunnelMux : IAsyncDisposable
     {
         if (_streams.TryRemove(id, out _))
         {
-            Withdraw(id);
+            WithdrawEnded();
             _carrier.Post(FrameOf(Frame.Close, id, []));
         }
 
@@ -464,29 +464,38 @@ public sealed class TunnelMux : IAsyncDisposable
     internal void SendReset(uint id, string reason)
     {
         _streams.TryRemove(id, out _);
-        Withdraw(id);
+        WithdrawEnded();
         _carrier.Post(FrameOf(Frame.Reset, id, Encoding.UTF8.GetBytes(reason)));
         _carrier.Reconsider();
     }
 
-    // Nothing more of what this end wrote on a stream it opened may arrive. Whoever opened one is the
-    // client of what it carries, and a client that hangs up no longer wants what it asked for: carried on
-    // a minute later, it would still be done. Nothing is added to it meanwhile, since the stream has
-    // ended (SendDataAsync). What was written on a stream the other end opened is the answer to that
+    // After a pause, nothing more may arrive of what this end wrote on a stream that it opened and has
+    // ended. Whoever opened one is the client of what it carries, and a client that hangs up no longer
+    // wants what it asked for: carried on a minute later, it would still be done. Nothing is added to it
+    // meanwhile (SendDataAsync). What was written on a stream the other end opened is the answer to that
     // end's own request, and may be all written just before the close, so it always arrives.
-    private void Withdraw(uint id)
+    //
+    // Only a pause gives anything up, as it starts for a stream that had ended and as it ends for one
+    // that ends during it. A stream is forgotten before it asks whether there is a pause, and a pause is
+    // there before it asks which streams are, so one of the two always sees the other. Over a tunnel
+    // that stays connected, what was written arrives, however soon its stream was ended.
+    private void WithdrawEnded()
     {
-        if (_resumable && id % 2 == _parity)
+        if (IsPaused)
         {
-            _carrier.Replace(message => IsDataOf(id, message) ? FrameOf(Frame.Data, id, []) : null);
+            _carrier.Replace(message => DataOf(message) is { } id && id % 2 == _parity && !_streams.ContainsKey(id)
+                ? FrameOf(Frame.Data, id, [])
+                : null);
         }
     }
 
-    private static bool IsDataOf(uint id, TunnelCarrier.Message message) =>
+    // The stream that it is data of, where there is any.
+    private static uint? DataOf(TunnelCarrier.Message message) =>
         message.Type == WebSocketMessageType.Binary
         && message.Bytes.Length > HeaderLength
         && (Frame)message.Bytes.Span[0] is Frame.Data
-        && BinaryPrimitives.ReadUInt32BigEndian(message.Bytes.Span[1..]) == id;
+            ? BinaryPrimitives.ReadUInt32BigEndian(message.Bytes.Span[1..])
+            : null;
 
     private static TunnelCarrier.Message FrameOf(Frame frame, uint id, ReadOnlySpan<byte> payload)
     {
@@ -630,6 +639,7 @@ public sealed class TunnelMux : IAsyncDisposable
     // waits to be carried on if it can be.
     private void Ended(TunnelSocket socket)
     {
+        var over = false;
         lock (_gate)
         {
             _socket = null;
@@ -644,14 +654,23 @@ public sealed class TunnelMux : IAsyncDisposable
                 _pause = pause;
                 pause.Timer = _clock.CreateTimer(_ => Expired(pause), null, _wait, Timeout.InfiniteTimeSpan);
                 _changed.Fire();
-                return;
             }
-
-            _reason ??= socket.Reason;
-            OverNow();
+            else
+            {
+                _reason ??= socket.Reason;
+                over = OverNow();
+            }
         }
 
-        Shut();
+        if (over)
+        {
+            Shut();
+        }
+        else
+        {
+            // Before anything can carry the tunnel on, which waits for this (ResumeAsync).
+            WithdrawEnded();
+        }
     }
 
     // Nobody carried it on in time. A timer may fire just as somebody does, and then it is no longer

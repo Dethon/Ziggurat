@@ -120,7 +120,12 @@ public class TunnelTransferTests(RedisFixture redis) : IClassFixture<RedisFixtur
         var rest = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var small = body[..4096];
         (string What, byte[] Body, int Arrives)[] requests =
-            [("large", body, Size / 2), ("small", small, 100), ("small with only its head", small, 0)];
+            [
+                ("large", body, Size / 2), ("small", small, 100), ("small with only its head", small, 0),
+                // More than the gateway's client gathers before it sends any of it on, and less than a minute's
+                // worth: of these, the one that the agent's own route has begun to read.
+                ("half gathered", body[..12_000], 8_000)
+            ];
         var uploading = requests
             .Select(r => (r.What, r.Body, Response: toServer.PostAsync("/upload", new CutContent(r.Body, r.Arrives, rest.Task))))
             .ToList();

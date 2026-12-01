@@ -3,8 +3,8 @@ using System.Net.Sockets;
 
 namespace Mcp.Hosting.Tunnel;
 
-// Copies what a client on this machine writes to a stream, and never sends the last of it once the client
-// has hung up.
+// Copies what a client on this machine writes to a stream, and never sends the last of it once the client's
+// hang-up has reached this end.
 //
 // Read only as fast as it can be sent, a client's bytes wait in the connection's own buffers while the
 // tunnel takes no more, megabytes of them, and the connection's end waits behind them, where nothing can

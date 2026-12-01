@@ -1,7 +1,8 @@
 //! The daemon's life, driven by the unit over its stdin and stdout, one line each way:
 //! the unit writes the configuration, the daemon mounts, gives up root and answers
 //! `{"served": [...]}` with the names at the root; `revoke`, ahead of a kill, is answered `revoked`
-//! once the bridge has been told; then `exit` commits what the command still holds and answers
+//! once the bridge has been told, and where it could not be told the daemon exits at once, answering
+//! nothing, which hangs up on every request it has out; otherwise `exit` commits what the command still holds and answers
 //! `done`. The unit unmounts: the daemon gave up the right to. A unit that dies closes stdin, which
 //! is an `exit`.
 

@@ -297,6 +297,64 @@ public class TunnelWireTests(RedisFixture redis) : IClassFixture<RedisFixture>, 
         (await second.ClosedAsync()).ShouldBe(TunnelProtocol.Violated);
     }
 
+    // Whichever came first. Ended while the tunnel seemed connected, it may never have reached the other
+    // end: the connection can have been dead all along.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AStreamItsOpenerEndedBeforeTheDrop_SendsNothingMoreOfWhatItWrote(bool reset)
+    {
+        await using var first = await OpenedAsync();
+        var tunnel = _relay.Registry.Find(_household, ServerName)!;
+        var stream = await tunnel.OpenStreamAsync("mcp", CancellationToken.None);
+        await using var kept = await tunnel.OpenStreamAsync("mcp", CancellationToken.None);
+        await stream.WriteAsync("given up"u8.ToArray());
+        await kept.WriteAsync("kept"u8.ToArray());
+        if (reset)
+        {
+            stream.Reset("enough");
+        }
+
+        await stream.DisposeAsync();
+        await SettledAsync(tunnel);
+        await PausedAsync(first, tunnel);
+
+        // Both opens had arrived, and nothing after them.
+        await using var second = await ResumedAsync(first.Id, received: 2, attempt: 1);
+        (await second.ControlAsync()).ShouldNotBeNull()["type"]!.GetValue<string>().ShouldBe("resumed");
+        (await second.FrameAsync()).Payload.ShouldBeEmpty();
+        Encoding.UTF8.GetString((await second.FrameAsync()).Payload).ShouldBe("kept");
+        (await second.FrameAsync()).Frame.ShouldBe(reset ? Reset : Close);
+    }
+
+    // With no drop nothing is given up: what an opener wrote arrives whole, though it ends its stream
+    // straight after, as it always did. A browser's last message before its page closes is one.
+    [Fact]
+    public async Task WhatAnOpenerWroteJustBeforeItEndedItsStream_ArrivesOverATunnelThatStayedConnected()
+    {
+        await using var server = await OpenedAsync();
+        var tunnel = _relay.Registry.Find(_household, ServerName)!;
+        for (var i = 0; i < 100; i++)
+        {
+            // Enough frames that the last are still queued as the stream ends.
+            var stream = await tunnel.OpenStreamAsync("mcp", CancellationToken.None);
+            await stream.WriteAsync(new byte[100 * 1024]);
+            await stream.DisposeAsync();
+
+            (await server.FrameAsync()).Frame.ShouldBe(Open);
+            var arrived = 0;
+            var frame = await server.FrameAsync();
+            for (; frame.Frame == Data; frame = await server.FrameAsync())
+            {
+                arrived += frame.Payload.Length;
+            }
+
+            frame.Frame.ShouldBe(Close);
+            arrived.ShouldBe(100 * 1024);
+            await server.SendAsync(Ack, 0, Count((i + 1) * 6));
+        }
+    }
+
     // What a stream's opener gave up no longer takes up room that others are waiting for.
     [Fact]
     public async Task WhatItsOpenerGaveUp_MakesRoom()
@@ -347,6 +405,7 @@ public class TunnelWireTests(RedisFixture redis) : IClassFixture<RedisFixture>, 
         // As much as may be kept, which is two windows: all of it written, and none of it acknowledged.
         var filling = streams.Take(2).Select(s => s.WriteAsync(new byte[4 * 1024 * 1024]).AsTask()).ToList();
         await SettledAsync(tunnel);
+        await PausedAsync(server, tunnel);
         var waiting = streams[2].WriteAsync("after"u8.ToArray()).AsTask();
         await Eventually.Settle();
         waiting.IsCompleted.ShouldBeFalse();
@@ -368,8 +427,8 @@ public class TunnelWireTests(RedisFixture redis) : IClassFixture<RedisFixture>, 
         var other = await tunnel.OpenStreamAsync("mcp", CancellationToken.None);
         await given.WriteAsync(new byte[1024 * 1024]);
         await SettledAsync(tunnel);
-        await given.DisposeAsync();
         await PausedAsync(server, tunnel);
+        await given.DisposeAsync();
 
         var writing = other.WriteAsync(new byte[512 * 1024]).AsTask();
         await Eventually.Settle();

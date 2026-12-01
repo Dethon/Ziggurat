@@ -6,7 +6,8 @@
 
 **Status:** done
 
-- [x] A test cuts a tool call's request body in the middle, pauses for longer than Kestrel's grace and resumes. It fails first with Kestrel's "data arriving too slowly", then passes with one run and the same bytes.
+- [x] **Met differently:** the bodies are plain uploads to a listener of the server's, not tool calls, and the failures before the change were a dropped connection and a `502`, not Kestrel's message. See Comments.
+      As written: a test cuts a tool call's request body in the middle, pauses for longer than Kestrel's grace and resumes. It fails first with Kestrel's "data arriving too slowly", then passes with one run and the same bytes.
 - [x] The same is tested for a sandbox command's write to a mount, with a body cut in the middle. Its route has three Kestrels: the server's back-call port is a plain TCP pipe, then the gateway's and the agent's bridge route each read the body. The bridge route turns the limit off **for its own requests only**, and only after its call token is accepted.
 - [x] `MinRequestBodyDataRate` is off on tunnelled servers' listeners (extra listeners included) and on the gateway's. A server that is dialled, and the agent's other routes, keep it. The host sets it once, so no server sets its own, and a server's own Kestrel settings still apply.
 - [x] Large answers cut in the middle arrive whole after a full 60 s pause, both as one large write and as many small ones. If Kestrel's response limit ends one, that limit is turned off in the same places, and the spec's table gains the measurement.
@@ -43,3 +44,9 @@ time, so it does not reach the 4 MiB limit. `TunnelWireTests` covers the limit i
 **Checks.** All seven rules broken on purpose are caught. One was first caught only because the broken code crashed,
 so it was broken again properly. The two memory limits are caught by `TunnelWireTests`, not by the copy. The wider
 tests passed: 2,330, with 11 skipped and E2E left out.
+
+**After a review:** the 60 s test still passed with the bridge route's limit put back, and only a unit test noticed.
+The likely reason, which I did not check, is that the gateway's client gathers a few KB before it sends any on, so the
+agent's route had no body to wait for. A 12 KB body with 8 KB sent reaches it, and **the 60 s test alone now catches
+that rule**.
+

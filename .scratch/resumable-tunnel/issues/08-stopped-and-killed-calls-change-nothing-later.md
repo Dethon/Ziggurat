@@ -51,3 +51,22 @@ test reproduced. An action is not waited for: it may run for half an hour.
   skip a build that is needed after another checkout has built the same tag. Not changed here.
 - 60 new random-cut seeds passed with no added load. **Not yet run with every core busy.** Another session was measuring
   on the same machine.
+
+**After a review, and the first runs with every core busy:**
+
+- **A bug that this ticket added, now fixed.** Withdrawing also ran over a tunnel that had not dropped, so an opener
+  that wrote and ended its stream at once lost whatever was still queued. With no drop at all, **0 of 102,400 bytes
+  arrived**. Every test of it here paused the tunnel first. Now only a pause withdraws anything: as it starts, for a
+  stream that had already ended, and at once for one that ends during it (`TunnelMux.WithdrawEnded`). Nothing is lost
+  over a tunnel that stays connected, and what was given up just before a drop is still never delivered after it.
+- **One `ReadAheadTests` case failed, 1 run in 4 with every core busy.** The test let the stream move as soon as the
+  client had closed, and the close may not have arrived. Measured side by side under load, 20,000 tries each: sent
+  whole 5 times when the stream moved at once, and never when it moved 60 ms later (under 1% by chance). An earlier
+  probe with the same wait found none in 5,665. In 4 of the 5 the hang-up had not arrived when the last chunk was sent.
+  In the fifth it had by the time it was looked at, just after the code's own check, so it probably arrived in
+  between, but that is not shown. **The code was not changed**, beyond saying that it goes by a hang-up that has
+  reached it. The test now waits first.
+- **Comments** in `daemon.rs` and `served.rs` still said that the daemon only seals itself.
+- **Checks.** All 10 rules of the new version broken on purpose are caught. 60 random-cut seeds passed with every core
+  busy, on the code before this fix.
+

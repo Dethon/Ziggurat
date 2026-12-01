@@ -105,7 +105,7 @@ internal sealed class BackCallForwarders(TunnelSettings settings, TunnelLink lin
             }
 
             // A client that hangs up no longer wants what it asked for, and the stream's end withdraws what
-            // of it had not arrived (TunnelMux.Withdraw): a killed command's request must not be completed
+            // of it had not arrived (TunnelMux.WithdrawEnded): a killed command's request must not be completed
             // by what it left behind.
             using var ending = CancellationTokenSource.CreateLinkedTokenSource(ct);
             await using var network = connection.GetStream();

@@ -46,3 +46,8 @@ running the channel, and the class then passed 6 times in 6.
 
 **Checks.** All 18 rules broken on purpose are caught. The wider channel, monitor and tunnel tests passed, 2,858 of
 them with 11 skipped and E2E left out.
+
+**After a review:** two tests could not fail, because their own wait running out counted as the error that they
+expected. One was the only evidence that a drop noticed too late loses the approval. Both now look at the approval
+itself, and the first at the reconnect too. They pass, so the claim holds.
+

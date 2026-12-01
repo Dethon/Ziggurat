@@ -96,7 +96,7 @@ public class TunnelledChannelPausedTests(RedisFixture redis) : IClassFixture<Red
     [Fact]
     public async Task ADropNoticedOnlyAfterACheckGaveUp_EndsTheApproval()
     {
-        await StartAsync(noticedWithin: _checkWithin * 5);
+        var opening = await StartAsync(noticedWithin: _checkWithin * 5);
         _asked.Hold(ChannelProtocol.RequestApprovalTool);
         var asking = _connection.AskApprovalAsync(Ask(), CancellationToken.None);
         await Eventually.Until(() => _asked.Reached, "the channel is asked");
@@ -104,7 +104,13 @@ public class TunnelledChannelPausedTests(RedisFixture redis) : IClassFixture<Red
         _link.Down = true;
         _link.Silence();
 
-        await Should.ThrowAsync<Exception>(asking.WaitAsync(_checkWithin * 3));
+        // Ended by the check, well before the relay would have noticed, and not by a wait here running out.
+        await Task.WhenAny(asking).WaitAsync(_checkWithin * 3);
+        opening.IsPaused.ShouldBeFalse();
+        asking.IsCompletedSuccessfully.ShouldBeFalse();
+        _asked.Release();
+        await CarryOnAsync(opening);
+        await Eventually.Until(() => _asked.Count(RequestMethods.ServerDiscover) > 1, "it connects again");
     }
 
     // It failed because the tunnel dropped under it, so it says nothing of the server, though by the time
@@ -255,7 +261,8 @@ public class TunnelledChannelPausedTests(RedisFixture redis) : IClassFixture<Red
 
         await opening.CloseAsync(WebSocketCloseStatus.PolicyViolation, TunnelProtocol.Replaced);
 
-        await Should.ThrowAsync<Exception>(asking.WaitAsync(_promptly));
+        await Task.WhenAny(asking).WaitAsync(_promptly);
+        asking.IsCompletedSuccessfully.ShouldBeFalse();
         _asked.Release();
         _link.Down = false;
         await Eventually.Until(

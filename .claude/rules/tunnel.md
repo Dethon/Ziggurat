@@ -64,10 +64,12 @@ over one WebSocket, and nothing more** (it knows nothing of MCP, pages or upgrad
   closes, resets, credits and keys never wait, and past 8 MiB the tunnel closes. Nothing kept is merged,
   replaced or dropped: one not yet acknowledged may already have arrived. Every message also costs a
   fixed overhead, so tiny ones are bounded too.
-- **Whoever opened a stream withdraws what it wrote on it when it closes or resets it** (`TunnelMux.Withdraw`,
-  protocol 2): its kept `Data` is emptied, never removed, so the counts agree. The opener is the client of
-  what the stream carries, and a client that hung up must not have its request done a minute later. **The
-  other end's `Data` is never withdrawn**: it may close right after its whole answer.
+- **A pause withdraws what an opener wrote on a stream that it has ended**, before the drop or during it
+  (`TunnelMux.WithdrawEnded`, protocol 2): its kept `Data` is emptied, never removed, so the counts agree. The
+  opener is the client of what the stream carries, and a client that hung up must not have its request
+  done a minute later. **The other end's `Data` is never withdrawn**: it may close right after its whole
+  answer. **Over a tunnel that stays connected nothing is withdrawn**: what was written arrives, however
+  soon its stream was ended (a page's last WebSocket message).
 - **A client on the server's machine is known to have hung up before the last of what it wrote is sent**
   (`ReadAhead`, every back-call). Its bytes otherwise wait in its connection's own buffers (megabytes), with
   its end hidden behind them, and what it left would complete its request after a pause. The last chunk
