@@ -119,11 +119,12 @@ app's "App · " title was among those that ran, in real Chromium.
 - A first run took 3:35. It rebuilt the end-to-end images, which had been built by hand, since that leaves the stamp
   the tests go by as it was. Those tests started at 148 s instead of 9 s.
 
-### The eval scenario, offered and not run
+### The eval scenario (written and run in 18)
 
 "Make me an app that tells whoever uses it when the bedroom is too warm." The agent should load the skill, read the
 sensor, stay quiet on the first look, compare with what it saved, offer a button, act on
-`webchat`, run `./check` and read both runs, then publish. It is paid, so it waits for the user.
+`webchat`, run `./check` and read both runs, then publish. It was only described here: an eval stack had no built
+apps. 18 gave it them, with a living room in place of the bedroom, and ran it when the user asked.
 
 ### Deploying it, in order
 
@@ -132,17 +133,19 @@ settings don't change, but **its web search server has the browsing fix** (`170b
 
 1. Back up the volumes and tag the running images, as for any deploy.
 2. Check that the deployment has its push keys (`WEBPUSH__*`), which WebChat uses already, and that the host can hold
-   a container to 256 MB with no swap.
-3. Build **`base-sdk` first**, then `observability`, `accounts`, `webui`, `apps-runner` and `mcp-apps`. In each kit, build **its `base-sdk` first**,
+   a container to 352 MB with no swap and lock 128 MB of it in memory (compose's `memlock`).
+3. Build **`base-sdk` first**, then `observability`, `accounts`, `webui`, `mcp-channel-signalr` (18's fix to dropping a
+   phone), `apps-runner` and `mcp-apps`. In each kit, build **its `base-sdk` first**,
    then `mcp-websearch`, the one server that browses. Nothing else's behaviour changed, the agent's included (ticket 17); building
    everything, as `update.sh` does for both the deployment and the home's kit, is fine. Other households' kits are their
    own to update, and until then their browses still call a page that hangs this way a timeout.
 4. Bring them up. This makes the new `apps-runner` container and its internal network. Where each is started by hand: `observability`
    (an older one logs an error for each run it is told of), `accounts` (an older one refuses the new view, so nothing is
-   sent or run, and nothing is turned off), `webui` (its new worker), `apps-runner`, then `mcp-apps`. Each kit's
+   sent or run, and nothing is turned off), `webui` (its new worker), `apps-runner`, then `mcp-apps`. `mcp-channel-signalr`
+   can be brought up at any time. Each kit's
    `mcp-websearch` can be brought up at any time. The order is not a must: no published app has a script yet.
    A dashboard already installed or open may keep its older client, without the Background page, until it is reloaded.
-5. Check the runner's limits with `docker inspect` (memory and swap 256 MB, `oom_score_adj` -1000, 4,096 pids, a
+5. Check the runner's limits with `docker inspect` (memory and swap 352 MB, `memlock` 128 MiB, `oom_score_adj` -1000, 4,096 pids, a
    read-only filesystem, no capabilities), and that only it and `mcp-apps` are on its network. Compare the proxy's
    running configuration with the file.
 6. Run the gate on a copy of the runner, away from the live one, then the phone pass (15).

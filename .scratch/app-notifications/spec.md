@@ -460,6 +460,8 @@ the error reduction keep their existing unit tests and gain cases.
 - **The gate passed on 2026-11-30**, in 6,060 rounds with one script at a time. It took more than a container
   limit: an exempt launcher, a wait for the last script's memory, and a script sent only to a process that is ready.
   Ticket 01 has the results. Through the bootstrap, an empty script takes about 19 ms and a near-empty one 35 MB.
+  **It was not the deployment's case**, where the runner is the first to read Deno. There a script out of memory was never
+  ended, so the launcher now also keeps Deno's own files in memory, which the container's limit counts (ticket 18).
 - **What the prototype did not prove.** In both runs of a fast typed-array hog in a 512 MB container, the
   kernel killed the hog, and the ordinary script and the launcher survived. Two runs of one kind of hog are
   not enough. A watcher in the launcher, reading each process's memory, was **not** tested: its reads failed

@@ -68,13 +68,19 @@ and that the same launcher process ran every script. **Those few rounds will mis
 thousands again after a change to the launcher, the bootstrap, Deno or the container's limits. They were run again for
 the launcher of 16 and of 17, with no failures.
 
+**None of those rounds was the deployment's case, and 18 found what they missed.** Another container had always read
+Deno first, and held its 96 MB of cached file. Where the runner reads it first, it holds them, and two things went wrong:
+a script out of memory was never ended, and some runs never started. **So the rounds are now run on a Deno
+nothing has read** (a copy of the file in a new image layer, with its cached pages dropped before each kind), with the
+container's disk reads capped and a watchdog on the machine's disk: without the fix they read it at 157 MB/s. 18 has the results.
+
 **It failed twice on the way, after the move to one script at a time.** Each part of the fix was needed:
 
 1. **The kernel ended the launcher** right after the script. The kernel's log showed both in the same second. A lower
    score than the script's did not prevent it, so the launcher is now exempt. Without the exemption, 300 typed-array
    rounds restarted the container 4 times, with or without the wait below.
 2. **The next script found the container still full.** The ended process was gone before its memory was. A script now
-   starts only once usage is under 128 MB. Without that wait, 2 of 300 rounds failed, both with about 255 MB in use.
+   starts only once usage is under 128 MB (since 18, cached files aside). Without that wait, 2 of 300 rounds failed, both with about 255 MB in use.
    With it, a probe had none in 300, but the real launcher still failed.
 3. **Even the shell that waits could not always start** (`can't fork: Out of memory`), in 9 of 1,200 rounds. A script
    is now sent only to a process that has said it is ready. One that fails before that has run none of the script
