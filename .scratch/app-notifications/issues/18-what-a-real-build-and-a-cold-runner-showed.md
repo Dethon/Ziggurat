@@ -147,4 +147,5 @@ The skill now says that what the viewer picks reaches the script in a file the p
 a run which finds it changed is a first look. A test holds that to the page's library, the manifest and the file types the vault takes. The body
 is 4,835 of 4,840 tokens. **No model has built an app with it yet**, and the file route was checked by reading the code, not by running it.
 
-**Not built:** a setting kept for each person, which the page and the script could both use. The skill still sends what cannot wait to a watch.
+**Replaced by 19**, the same day: each person now has settings of their own, which the page and the script both use, and the skill no longer
+teaches the shared file. It still sends what cannot wait to a watch.
