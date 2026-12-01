@@ -952,8 +952,7 @@ internal sealed partial class WebChatStack
             // Wait until Kestrel + hosted services (ChatMonitoring) are running. The agent
             // container has no published host port, so an HTTP probe isn't possible; the
             // log line is the cheapest reliable signal.
-            .WithWaitStrategy(Wait.ForUnixContainer()
-                .UntilMessageIsLogged("Application started"))
+            .WithWaitStrategy(TestContainers.Logged("Application started"))
             .Build();
 
         await Task.WhenAll(redisStarted, accountsStarted, signalRStarted);

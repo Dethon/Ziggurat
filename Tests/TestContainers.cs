@@ -81,6 +81,20 @@ internal static class TestContainers
         Wait.ForUnixContainer().AddCustomWaitStrategy(new UntilExited(),
             strategy => strategy.WithMode(WaitStrategyMode.OneShot).WithTimeout(ContainerReadiness.Budget));
 
+    // A container that is ready once it has said so, looked for in the whole of its log, however the clock
+    // steps as it starts. For one started once: a container started again still holds what it said before.
+    public static IWaitForContainerOS Logged(string line) =>
+        Wait.ForUnixContainer().AddCustomWaitStrategy(new UntilLogged(line));
+
+    internal sealed class UntilLogged(string line) : IWaitUntil
+    {
+        public async Task<bool> UntilAsync(IContainer container)
+        {
+            var (stdout, stderr) = await container.GetLogsAsync(timestampsEnabled: false);
+            return stdout.Contains(line, StringComparison.Ordinal) || stderr.Contains(line, StringComparison.Ordinal);
+        }
+    }
+
     private sealed class UntilExited : IWaitUntil
     {
         public Task<bool> UntilAsync(IContainer container) =>
