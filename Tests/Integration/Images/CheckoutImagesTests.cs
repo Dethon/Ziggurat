@@ -65,7 +65,9 @@ public sealed class CheckoutImagesTests : IAsyncLifetime
     {
         var mine = Checkout(lib: "my lib", app: "my app");
         Task<bool> first;
-        await using (new FileStream(CheckoutImages.LockPath(_leaf.Name), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
+        // Waited for, as a build waits: another checkout's run, or this one's own, may be building it.
+        using var promptly = new CancellationTokenSource(TimeSpan.FromMinutes(1));
+        await using (await CheckoutImages.AcquireImageFileLockAsync(_leaf.Name, promptly.Token))
         {
             first = Ensure(mine);
             await Eventually.Until(async () => await ExistsAsync(_base.ImageNameIn(mine)), "its base to be built");
