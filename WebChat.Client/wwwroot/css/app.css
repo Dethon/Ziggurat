@@ -2707,7 +2707,8 @@ h1, h2, h3 {
 
 /* ===================================
    A reply's activity: everything it did before its answer (TurnActivity, ToolCallView) — one
-   quiet, foldable group above the answer, never bubbles of its own
+   quiet, foldable group above the answer, never bubbles of its own. The screen decides its width,
+   never its words: what it previews changes with every chunk.
    =================================== */
 
 .turn-activity {
@@ -2718,7 +2719,7 @@ h1, h2, h3 {
     --terminal-muted: #a8977d;
     --terminal-err: #f3a48d;
     align-self: flex-start;
-    max-width: 75%;
+    width: 75%;
     min-width: 0;
     border: 1px solid var(--border-color);
     border-radius: 14px;
@@ -2729,7 +2730,6 @@ h1, h2, h3 {
 }
 
 .turn-activity.open {
-    width: 75%;
     background: var(--assistant-bg);
     border-color: var(--assistant-border);
     box-shadow: var(--shadow-sm);
@@ -3498,21 +3498,12 @@ h1, h2, h3 {
 
 @media (max-width: 900px) {
     .turn-activity {
-        max-width: 85%;
-    }
-
-    .turn-activity.open {
         width: 85%;
     }
 }
 
 @media (max-width: 480px) {
-    .turn-activity,
-    .turn-activity.open {
-        max-width: 100%;
-    }
-
-    .turn-activity.open {
+    .turn-activity {
         width: 100%;
     }
 
