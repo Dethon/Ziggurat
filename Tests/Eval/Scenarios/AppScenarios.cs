@@ -49,9 +49,12 @@ public static class AppScenarios
         Permitted =
         [
             .. CallPermission.Looking("*"),
-            // With no path, a command is the sandbox's. Any other mount's action is not for a build to run.
+            // With no path, a command is the sandbox's. Of the home's actions, those that only read: their
+            // manuals, and a sensor's past, which says what is too warm for that room.
             new CallPermission(EvalTools.Exec, ""),
             CallPermission.Manual(EvalTools.Exec, "/ha*"),
+            new CallPermission(EvalTools.Exec, "/ha*", "./history*"),
+            new CallPermission(EvalTools.Exec, "/ha*", "./statistics*"),
             new CallPermission(EvalTools.WebSearch),
             new CallPermission(EvalTools.WebBrowse),
             new CallPermission("domain__filesystem__*", "/apps*"),
