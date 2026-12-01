@@ -21,58 +21,68 @@ public sealed class RedisPushSubscriptionStore(IConnectionMultiplexer redis) : I
     public async Task SaveAsync(Account person, PushSubscriptionDto subscription, string spaceSlug = "default",
         string? replacingEndpoint = null, CancellationToken ct = default)
     {
+        // Tried again on whatever somebody changed meanwhile.
+        while (!await TrySaveAsync(person, subscription, spaceSlug, replacingEndpoint, ct))
+        {
+            ct.ThrowIfCancellationRequested();
+        }
+    }
+
+    // In one step, and only if whose each endpoint is has not changed since it was read. Whoever reads a
+    // space, or removes a phone, finds all of it or none: half of it looked like a stale entry, and was
+    // cleaned up as one.
+    private async Task<bool> TrySaveAsync(
+        Account person, PushSubscriptionDto subscription, string spaceSlug, string? replacingEndpoint, CancellationToken ct)
+    {
         var userId = person.UserId;
         var db = redis.GetDatabase();
-        var endpointIndexKey = $"{EndpointPrefix}{subscription.Endpoint}";
+        var endpoint = subscription.Endpoint;
+        var ownerKey = $"{EndpointPrefix}{endpoint}";
+        var previousOwner = await db.StringGetAsync(ownerKey);
+        var spaces = await SpaceKeysAsync().ToListAsync(ct);
 
         // Only the caller's own old phone is moved: another person's endpoint named here would carry
         // this phone into their spaces, another household's included.
-        if (replacingEndpoint is not null && replacingEndpoint != subscription.Endpoint
-            && await IsOwnedByAsync(db, replacingEndpoint, userId))
+        var replaced = replacingEndpoint is not null && replacingEndpoint != endpoint
+                       && await IsOwnedByAsync(db, replacingEndpoint, userId)
+            ? replacingEndpoint
+            : null;
+        var replacedSpaces = replaced is null
+            ? []
+            : await spaces.ToAsyncEnumerable()
+                .Where(async (space, _) => await db.SetContainsAsync(space, replaced))
+                .ToListAsync(ct);
+
+        var save = db.CreateTransaction();
+        save.AddCondition(previousOwner.HasValue
+            ? Condition.StringEqual(ownerKey, previousOwner)
+            : Condition.KeyNotExists(ownerKey));
+        if (previousOwner.HasValue && previousOwner != userId)
         {
-            await TransferSpaceMembershipsAsync(db, replacingEndpoint, subscription.Endpoint);
-            await db.HashDeleteAsync($"{KeyPrefix}{userId}", replacingEndpoint);
-            await db.KeyDeleteAsync($"{EndpointPrefix}{replacingEndpoint}");
+            _ = save.HashDeleteAsync($"{KeyPrefix}{previousOwner}", endpoint);
+
+            // The spaces it was in were its last owner's household's, which may not be this one's:
+            // left there, a push to that household's space would reach this person's phone.
+            spaces.ForEach(space => _ = save.SetRemoveAsync(space, endpoint));
         }
 
-        var previousOwner = await db.StringGetAsync(endpointIndexKey);
-        if (previousOwner.HasValue)
+        if (replaced is not null)
         {
-            if (previousOwner.ToString() != userId)
+            save.AddCondition(Condition.StringEqual($"{EndpointPrefix}{replaced}", userId));
+            replacedSpaces.ForEach(space =>
             {
-                await db.HashDeleteAsync($"{KeyPrefix}{previousOwner}", subscription.Endpoint);
-
-                // The spaces it was in were its last owner's household's, which may not be this one's:
-                // left there, a push to that household's space would reach this person's phone.
-                await RemoveFromAllSpaceSetsAsync(db, subscription.Endpoint);
-            }
+                _ = save.SetAddAsync(space, endpoint);
+                _ = save.SetRemoveAsync(space, replaced);
+            });
+            _ = save.HashDeleteAsync($"{KeyPrefix}{userId}", replaced);
+            _ = save.KeyDeleteAsync($"{EndpointPrefix}{replaced}");
         }
 
-        var value = JsonSerializer.Serialize(new { subscription.P256dh, subscription.Auth, SpaceSlug = spaceSlug, subscription.SessionId });
-
-        await db.HashSetAsync($"{KeyPrefix}{userId}", subscription.Endpoint, value);
-        await db.StringSetAsync(endpointIndexKey, userId);
-        await db.SetAddAsync(SpaceKey(person.TenantId, spaceSlug), subscription.Endpoint);
-    }
-
-    private async Task TransferSpaceMembershipsAsync(IDatabase db, string oldEndpoint, string newEndpoint)
-    {
-        await foreach (var space in SpaceKeysAsync())
-        {
-            if (await db.SetContainsAsync(space, oldEndpoint))
-            {
-                await db.SetAddAsync(space, newEndpoint);
-                await db.SetRemoveAsync(space, oldEndpoint);
-            }
-        }
-    }
-
-    private async Task RemoveFromAllSpaceSetsAsync(IDatabase db, string endpoint)
-    {
-        await foreach (var space in SpaceKeysAsync())
-        {
-            await db.SetRemoveAsync(space, endpoint);
-        }
+        _ = save.HashSetAsync($"{KeyPrefix}{userId}", endpoint, JsonSerializer.Serialize(
+            new { subscription.P256dh, subscription.Auth, SpaceSlug = spaceSlug, subscription.SessionId }));
+        _ = save.StringSetAsync(ownerKey, userId);
+        _ = save.SetAddAsync(SpaceKey(person.TenantId, spaceSlug), endpoint);
+        return await save.ExecuteAsync();
     }
 
     private static async Task<bool> IsOwnedByAsync(IDatabase db, string endpoint, string userId) =>

@@ -246,6 +246,83 @@ public sealed class RedisPushSubscriptionStoreTests(RedisFixture fixture)
         (await db.SetMembersAsync(RedisPushSubscriptionStore.SpaceKey(_home, "default"))).ShouldBeEmpty();
     }
 
+    // WebChat replaces its phone's address each time it opens. Whoever reads a space it is moving in meanwhile
+    // cleans up what is stale there, and never the phone on its way.
+    [Fact]
+    public async Task SaveAsync_ASpaceReadAsItsPhoneIsReplaced_KeepsThePhoneInEverySpace()
+    {
+        var mine = $"test-user-{Guid.NewGuid():N}";
+        _createdUserIds.Add(mine);
+        var old = CreateSubscription($"https://push.example/{mine}-old");
+        var now = CreateSubscription($"https://push.example/{mine}-now");
+        await _store.SaveAsync(As(mine), old, "kitchen");
+        await _store.SaveAsync(As(mine), old);
+        var saving = new RedisPushSubscriptionStore(
+            BeforeItWrites.On(fixture.Connection, () => Task.WhenAll(
+                _store.GetBySpaceAsync(_home, "kitchen"), _store.GetBySpaceAsync(_home, "default"))));
+
+        // In a space of its own: one it saves into is joined last, whatever was lost of it on the way.
+        await saving.SaveAsync(As(mine), now, "hall", replacingEndpoint: old.Endpoint);
+
+        (await _store.GetBySpaceAsync(_home, "hall")).ShouldBe([(mine, now)]);
+        (await _store.GetBySpaceAsync(_home, "kitchen")).ShouldBe([(mine, now)]);
+        (await _store.GetBySpaceAsync(_home, "default")).ShouldBe([(mine, now)]);
+    }
+
+    // Nor is an address taken from somebody who signed in on it as it was to be replaced.
+    [Fact]
+    public async Task SaveAsync_TheReplacedIsSomebodyElsesAsItIsSaved_LeavesTheirs()
+    {
+        var mine = $"test-user-{Guid.NewGuid():N}";
+        var hers = $"test-user-{Guid.NewGuid():N}";
+        _createdUserIds.AddRange([mine, hers]);
+        var old = CreateSubscription($"https://push.example/{mine}-old");
+        var now = CreateSubscription($"https://push.example/{mine}-now");
+        await _store.SaveAsync(As(mine), old);
+        var saving = new RedisPushSubscriptionStore(
+            BeforeItWrites.On(fixture.Connection, () => _store.SaveAsync(As(hers), old, "kitchen")));
+
+        await saving.SaveAsync(As(mine), now, "hall", replacingEndpoint: old.Endpoint);
+
+        (await _store.GetBySpaceAsync(_home, "kitchen")).ShouldBe([(hers, old)]);
+        (await _store.GetByPersonAsync(hers)).ShouldBe([old]);
+        (await _store.GetBySpaceAsync(_home, "hall")).ShouldBe([(mine, now)]);
+    }
+
+    // Two people sign in on one browser at once: it is the last one's whole, and nothing of it the other's.
+    [Fact]
+    public async Task SaveAsync_SomebodyElsesAsItIsSaved_IsTheLastOnesAlone()
+    {
+        var mine = $"test-user-{Guid.NewGuid():N}";
+        var hers = $"test-user-{Guid.NewGuid():N}";
+        _createdUserIds.AddRange([mine, hers]);
+        var tablet = CreateSubscription($"https://push.example/{mine}-tablet");
+        var saving = new RedisPushSubscriptionStore(BeforeItWrites.On(
+            fixture.Connection, () => _store.SaveAsync(As(hers), tablet, "kitchen"), nameof(IDatabase.HashSetAsync)));
+
+        await saving.SaveAsync(As(mine), tablet);
+
+        (await _store.GetBySpaceAsync(_home, "default")).ShouldBe([(mine, tablet)]);
+        (await fixture.Connection.GetDatabase().SetMembersAsync(RedisPushSubscriptionStore.SpaceKey(_home, "kitchen"))).ShouldBeEmpty();
+        (await fixture.Connection.GetDatabase().HashExistsAsync($"push:subs:{hers}", tablet.Endpoint)).ShouldBeFalse();
+    }
+
+    // Turned off as it is first turned on: all of it is there, or none of it.
+    [Fact]
+    public async Task SaveAsync_TurnedOffAsItIsSaved_IsWhole()
+    {
+        var mine = $"test-user-{Guid.NewGuid():N}";
+        _createdUserIds.Add(mine);
+        var phone = CreateSubscription($"https://push.example/{mine}");
+        var saving = new RedisPushSubscriptionStore(BeforeItWrites.On(
+            fixture.Connection, () => _store.RemoveAsync(mine, phone.Endpoint), nameof(IDatabase.StringSetAsync)));
+
+        await saving.SaveAsync(As(mine), phone);
+
+        (await _store.GetBySpaceAsync(_home, "default")).ShouldBe([(mine, phone)]);
+        (await _store.GetByPersonAsync(mine)).ShouldBe([phone]);
+    }
+
     // A phone is its owner's to unsubscribe: somebody naming another person's endpoint — a page of
     // theirs that once had it, a shared tablet — takes nothing of theirs away.
     [Fact]
@@ -523,7 +600,8 @@ public sealed class RedisPushSubscriptionStoreTests(RedisFixture fixture)
         userSubs[0].Subscription.Auth.ShouldBe("a1");
     }
 
-    // The real connection, but for something that happens once, just before it first changes anything.
+    // The real connection, but for something that happens once, just before it first changes anything, or
+    // before its transaction or the one write named, whichever comes first.
     private class BeforeItWrites : DispatchProxy
     {
         private static readonly string[] _writes =
@@ -534,30 +612,34 @@ public sealed class RedisPushSubscriptionStoreTests(RedisFixture fixture)
 
         private object _real = null!;
         private Func<Task> _happens = null!;
+        private IReadOnlyList<string> _before = null!;
 
-        public static IConnectionMultiplexer On(IConnectionMultiplexer redis, Func<Task> happens)
+        public static IConnectionMultiplexer On(IConnectionMultiplexer redis, Func<Task> happens, string? write = null)
         {
-            var once = happens;
-            return Over(redis, () => Interlocked.Exchange(ref once, null)?.Invoke() ?? Task.CompletedTask);
+            Func<Task>? once = happens;
+            return Over(
+                redis, () => Interlocked.Exchange(ref once, null)?.Invoke() ?? Task.CompletedTask,
+                write is null ? _writes : [write, nameof(IDatabase.CreateTransaction)]);
         }
 
-        private static T Over<T>(T real, Func<Task> happens) where T : class
+        private static T Over<T>(T real, Func<Task> happens, IReadOnlyList<string> before) where T : class
         {
             var over = Create<T, BeforeItWrites>();
             ((BeforeItWrites)(object)over)._real = real;
             ((BeforeItWrites)(object)over)._happens = happens;
+            ((BeforeItWrites)(object)over)._before = before;
             return over;
         }
 
         protected override object? Invoke(MethodInfo? method, object?[]? args)
         {
-            if (_writes.Contains(method!.Name))
+            if (_before.Contains(method!.Name))
             {
                 _happens().GetAwaiter().GetResult();
             }
 
             var answer = method.Invoke(_real, args);
-            return method.ReturnType == typeof(IDatabase) ? Over((IDatabase)answer!, _happens) : answer;
+            return method.ReturnType == typeof(IDatabase) ? Over((IDatabase)answer!, _happens, _before) : answer;
         }
     }
 }
