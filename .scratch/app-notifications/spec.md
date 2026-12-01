@@ -398,7 +398,7 @@ the error reduction keep their existing unit tests and gain cases.
   again and kept it (2026-11-30). Turning on an app's notifications also allows the scripts it publishes later,
   with no new approval by the viewer or an owner, as new page code needs none. They stay within the approved
   reach.
-- **Tickets 01 to 13 are built (2026-11-30)**, on the branch `app-notifications`. Each ticket's Comments say what
+- **Tickets 01 to 14 and 16 are built (2026-11-30)**, on the branch `app-notifications`. 15 is the user's phone pass. Each ticket's Comments say what
   was built, measured and found. What changed from this spec on the way:
   - **The next run is worked out, not stored** (06), so no run time is kept or deleted.
   - **`FileSystemOperation.Changes` is the one list of what changes anything** (10). A server's own `fs_*` tools, which

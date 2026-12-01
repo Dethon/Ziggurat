@@ -86,7 +86,8 @@ public sealed class StandInWebChatDevices : IPushSubscriptionStore
     {
         if (Down)
         {
-            throw new RedisConnectionException(ConnectionFailureType.UnableToConnect, "WebChat's store is down");
+            throw new RedisConnectionException(
+                ConnectionFailureType.UnableToConnect, CommandFlags.None, "WebChat's store is down");
         }
     }
 }
