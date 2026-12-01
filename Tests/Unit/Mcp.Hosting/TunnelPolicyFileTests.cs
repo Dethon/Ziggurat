@@ -3,6 +3,7 @@ using System.Text.RegularExpressions;
 using Agent.Modules;
 using Domain.DTOs.Tunnel;
 using Domain.Security;
+using Infrastructure.Clients.Channels;
 using Mcp.Hosting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Configuration.EnvironmentVariables;
@@ -70,6 +71,16 @@ public class TunnelPolicyFileTests
         var tunnel = new TunnelSettings();
 
         (tunnel.KeepAlive + tunnel.KeepAliveTimeout + tunnel.ResumeWait).ShouldBeLessThan(within);
+    }
+
+    // A channel's health check that fails says its server has gone, unless its tunnel is known to have
+    // dropped. So a silent drop is noticed before a check it began under can give up.
+    [Fact]
+    public void TheRelayNoticesASilentDrop_BeforeAChannelsHealthCheckGivesUp()
+    {
+        var tunnel = new TunnelSettings();
+
+        (tunnel.ResumableKeepAlive + tunnel.ResumableKeepAliveTimeout).ShouldBeLessThan(McpChannelConnection.HealthCheckInterval);
     }
 
     // The relay pings a tunnel that can be carried on more often than a server does, so it starts

@@ -408,15 +408,21 @@ internal sealed class TunnelledChannelServer : IAsyncDisposable
     // The conversations the agent asked this server to create or attach to, by the id it handed.
     public IReadOnlyCollection<string?> Created => _app.Services.GetRequiredService<ReceivedReplies>().CreatedConversations;
 
-    public static async Task<TunnelledChannelServer> StartAsync(string hub, string credential, string serverName)
+    // Whether the relay has admitted its tunnel as far as the server knows.
+    public bool IsAdmitted => _app.Services.GetRequiredService<Mcp.Hosting.Tunnel.TunnelLink>().IsAdmitted;
+
+    // `mcp` is what else it serves.
+    public static async Task<TunnelledChannelServer> StartAsync(
+        string hub, string credential, string serverName, Action<IMcpServerBuilder>? mcp = null)
     {
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, 0));
         builder.Services.AddSingleton<ReceivedReplies>();
-        builder.Services
+        var server = builder.Services
             .AddToolServer(new Settings(new McpGateSettings { Tunnel = TunnelledServer.Quick(hub, credential, serverName) }))
             .AddChannelServer(DeliveryPolicy.Broadcast)
             .WithTools<ReplyTools>();
+        mcp?.Invoke(server);
         var app = builder.Build();
         app.MapMcp("/mcp");
         await app.StartAsync();

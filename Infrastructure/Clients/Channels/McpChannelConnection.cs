@@ -39,7 +39,9 @@ public sealed class McpChannelConnection(
     TimeSpan? healthCheckTimeout = null)
     : IChannelConnection, IAlertChannel, IMcpChannelConnection, IAsyncDisposable
 {
-    private static readonly TimeSpan _defaultHealthCheckInterval = TimeSpan.FromSeconds(30);
+    // Longer than the relay takes to notice a silent drop, so a check that the drop failed is known to
+    // have been failed by it (TunnelPolicyFileTests).
+    public static readonly TimeSpan HealthCheckInterval = TimeSpan.FromSeconds(30);
 
     // A retry that has backed off this far is waiting on something that will not be fixed by
     // waiting longer, and the next attempt should not be minutes away.
@@ -83,6 +85,16 @@ public sealed class McpChannelConnection(
     private readonly Channel<ChannelMessage> _messageChannel = Channel.CreateUnbounded<ChannelMessage>();
     private readonly Channel<AlertSignal> _alertChannel = Channel.CreateUnbounded<AlertSignal>();
     private McpClient? _client;
+
+    // The tunnel it goes through, for a household's own server: set with the client, and the same for as
+    // long as the run lasts.
+    private ITunnelOpening? _opening;
+
+    // The client for whatever starts something, which a paused tunnel has none for: nobody knows whether
+    // its server will be back, and whoever is asking has other channels to ask. What continues
+    // something (a reply, an approval, a settling, the poll) goes to the client itself, and waits.
+    private McpClient? Startable => _opening is null or { IsConnected: true } ? _client : null;
+
     // What the far end offers, for this connection generation and no other. Every server in this
     // repo registers its tools before its transport starts, so the answer cannot change while one
     // connection is up; a reconnect may be talking to a different process, so it starts over.
@@ -124,7 +136,9 @@ public sealed class McpChannelConnection(
 
     public bool ShowsToolCalls { get; init; }
 
-    public bool IsConnected => _client is not null;
+    public bool IsConnected => Startable is not null;
+
+    public IChannelLink? Link => _client is null ? null : _opening;
 
     public IAsyncEnumerable<ChannelMessage> Messages => _messageChannel.Reader.ReadAllAsync();
 
@@ -143,7 +157,7 @@ public sealed class McpChannelConnection(
     public async Task RunAsync(
         McpServerEndpoint endpoint, Func<IReadOnlyList<AgentCatalogEntry>> catalog, CancellationToken ct)
     {
-        var interval = healthCheckInterval ?? _defaultHealthCheckInterval;
+        var interval = healthCheckInterval ?? HealthCheckInterval;
         try
         {
             await WithRetryAsync(endpoint, reconnect: false, ct);
@@ -212,6 +226,12 @@ public sealed class McpChannelConnection(
             attempt++;
             try
             {
+                // A dial has nothing to say to a server that cannot hear it.
+                if (endpoint.Opening is { } opening)
+                {
+                    await opening.ConnectedAsync(ct);
+                }
+
                 logger?.LogInformation(
                     "{Verb} channel {ChannelId} to {Endpoint} (attempt {Attempt})",
                     verb, ChannelId, endpoint.Address, attempt);
@@ -306,6 +326,7 @@ public sealed class McpChannelConnection(
             },
             cancellationToken: ct);
 
+        _opening = endpoint.Opening;
         _client = client;
         _pumpCts = new CancellationTokenSource();
         // The pump runs against the client of its own generation, handed to it rather than read
@@ -603,9 +624,9 @@ public sealed class McpChannelConnection(
     // (a dual-role server, voice), a refusal of the call. None of them is the person saying no.
     public async Task<ToolApprovalResult?> OfferApprovalAsync(ApprovalAsk ask, CancellationToken ct)
     {
-        var client = _client;
+        var client = Startable;
         if (client is null || ask.Asker is not { } asker
-            || !await OffersToolAsync(client, ChannelProtocol.OfferApprovalTool, ct))
+            || !await StartAsync(client, ChannelProtocol.OfferApprovalTool, ct))
         {
             return null;
         }
@@ -647,8 +668,8 @@ public sealed class McpChannelConnection(
     // it is for is named in the offer, as an approval's asker is.
     public async Task<bool> OfferAlertAsync(ChannelAlertNotification alert, CancellationToken ct)
     {
-        var client = _client;
-        if (client is null || !await OffersToolAsync(client, ChannelProtocol.OfferAlertTool, ct))
+        var client = Startable;
+        if (client is null || !await StartAsync(client, ChannelProtocol.OfferAlertTool, ct))
         {
             return false;
         }
@@ -819,7 +840,7 @@ public sealed class McpChannelConnection(
         bool group,
         CancellationToken ct)
     {
-        var client = _client;
+        var client = Startable;
         if (client is null)
         {
             return null;
@@ -827,12 +848,14 @@ public sealed class McpChannelConnection(
 
         try
         {
-            if (!await OffersToolAsync(client, ChannelProtocol.CreateConversationTool, ct))
+            if (!await StartAsync(client, ChannelProtocol.CreateConversationTool, ct))
             {
                 return null;
             }
 
-            var result = await client.CallToolAsync(
+            // The other targets of the fan-out wait for this one's answer, so it is given up as soon as
+            // its tunnel is known to have dropped, and what of it had not arrived is withdrawn.
+            var result = await UnlessDroppedAsync(starting => client.CallToolAsync(
                 ChannelProtocol.CreateConversationTool,
                 new Dictionary<string, object?>
                 {
@@ -847,7 +870,7 @@ public sealed class McpChannelConnection(
                         : JsonSerializer.SerializeToElement(principal, ChannelProtocol.SerializerOptions),
                     ["group"] = group
                 },
-                cancellationToken: ct);
+                cancellationToken: starting).AsTask(), ct);
 
             // A rejected create (e.g. unknown voice satellite) comes back as IsError with the
             // error text as content; treat it as "no conversation" rather than a conversation id.
@@ -869,8 +892,9 @@ public sealed class McpChannelConnection(
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
             // A reconnect disposes the client under a create still in flight, which cancels the
-            // transport's own token — not the caller's. That is "not connected", and not connected
-            // returns null here (ADR 0011); an abort the caller asked for still propagates.
+            // transport's own token — not the caller's — and a tunnel that drops under it ends it. That
+            // is "not connected", and not connected returns null here (ADR 0011); an abort the caller
+            // asked for still propagates.
             return null;
         }
     }
@@ -927,6 +951,20 @@ public sealed class McpChannelConnection(
             return false;
         }
 
+        // A check that its tunnel dropped under says nothing of the server: it decides nothing, whether
+        // or not the tunnel has been carried on since, and is made again once it has. Asked the other
+        // way round, one carried on in between would be missed.
+        var opening = _opening;
+        long carriedOn = 0;
+        if (opening is not null)
+        {
+            carriedOn = opening.Resumes;
+            if (!await opening.ConnectedAsync(ct))
+            {
+                return false;
+            }
+        }
+
         try
         {
             // The listing is the probe's answer too: the server behind this client can be replaced
@@ -937,7 +975,7 @@ public sealed class McpChannelConnection(
             // timeout (an approval waits on a person), so one that took the probe and never answered
             // would otherwise hold the run for good. Not answered by the next tick is not healthy.
             using var probe = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            probe.CancelAfter(healthCheckTimeout ?? healthCheckInterval ?? _defaultHealthCheckInterval);
+            probe.CancelAfter(healthCheckTimeout ?? healthCheckInterval ?? HealthCheckInterval);
             var tools = await client.ListToolsAsync(cancellationToken: probe.Token);
             if (ReferenceEquals(_client, client))
             {
@@ -954,6 +992,10 @@ public sealed class McpChannelConnection(
             // client believing the link is up. Everything else, including a transport cancellation
             // the caller never asked for, is what "not connected" means (ADR 0011).
             throw;
+        }
+        catch when (opening is not null && (!opening.IsConnected || opening.Resumes != carriedOn))
+        {
+            return await IsHealthyAsync(ct);
         }
         catch
         {
@@ -1000,6 +1042,45 @@ public sealed class McpChannelConnection(
         }
 
         return tools.Names.Contains(toolName);
+    }
+
+    // Whether the far end offers what would start something, and is still there to ask.
+    private async Task<bool> StartAsync(McpClient client, string toolName, CancellationToken ct)
+    {
+        try
+        {
+            return await UnlessDroppedAsync(asking => OffersToolAsync(client, toolName, asking), ct);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return false;
+        }
+    }
+
+    // Given up once the tunnel is known to have dropped: cancelled, though its caller's token is not.
+    private async Task<T> UnlessDroppedAsync<T>(Func<CancellationToken, Task<T>> start, CancellationToken ct)
+    {
+        if (_opening is not { } opening)
+        {
+            return await start(ct);
+        }
+
+        using var starting = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        try
+        {
+            var started = start(starting.Token);
+            if (await Task.WhenAny(started, opening.DroppedAsync(starting.Token)) != started)
+            {
+                await starting.CancelAsync();
+            }
+
+            return await started;
+        }
+        finally
+        {
+            // Also what ends the wait for a drop that never came.
+            await starting.CancelAsync();
+        }
     }
 
     private sealed record ToolSet(McpClient Owner, IReadOnlySet<string> Names);

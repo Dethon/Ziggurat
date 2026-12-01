@@ -249,6 +249,8 @@ internal sealed class FakeChannelConnection : IChannelConnection
 
     public bool IsConnected { get; init; } = true;
 
+    public IChannelLink? Link { get; init; }
+
     public string? ConversationIdToReturn { get; init; }
 
     public Func<Task>? ReplyGate { get; init; }

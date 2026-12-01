@@ -17,6 +17,8 @@ namespace Domain.Monitor;
 // tool calls; none on a host keeping no read images, whose calls then name no pictures.
 internal class ReplyDispatcher(ILogger logger, IReadImageStore? readImages = null)
 {
+    public const string PausedErrorType = "ChannelPaused";
+
     // What delivering one update came to: whether any of its content reached a target, the turn keys a
     // channel answered were handed back by a stop (ReplyReceipt), which the conversation must not run, and
     // the steers it drew together at a turn's end, which the conversation runs as one turn.
@@ -67,41 +69,114 @@ internal class ReplyDispatcher(ILogger logger, IReadImageStore? readImages = nul
     // conversation is the one part that belongs to the target rather than to the chunk, and the
     // turn key is what lets the far end tell this turn's answer from a previous one's.
     // Null when the target could not be delivered to.
+    //
+    // Every target is waited for before the next update, so one whose channel is paused would hold the
+    // reply up everywhere. A turn's only target is waited for: there is nobody else. With several, the
+    // turn leaves a paused one behind for good, even partway through a send: what came later would
+    // follow a gap. Only the end of its stream still follows, off the turn, so nothing there stays open.
     private async Task<ReplyReceipt?> DeliverToTargetAsync(
         DeliveryTarget target, MappedChunk mapped, string? messageId, Turn turn, CancellationToken ct)
     {
+        var link = turn.Targets.Count > 1 ? target.Channel.Link : null;
+        if (link is { IsConnected: false })
+        {
+            LeaveBehind(target, Task.CompletedTask, turn);
+        }
+
+        if (turn.LeftBehind.TryGetValue(target, out var last))
+        {
+            if (mapped.ContentType is ReplyContentType.StreamComplete)
+            {
+                _ = CompleteAsync(target, mapped, messageId, turn, last);
+            }
+
+            return null;
+        }
+
         try
         {
-            var content = mapped.Answer is { } answer ? await ToolResultForAsync(answer, target, turn, ct) : mapped.Content;
-            return await target.Channel.SendReplyAsync(
-                new SendReplyParams
-                {
-                    ConversationId = target.ConversationId,
-                    Content = content,
-                    ContentType = mapped.ContentType,
-                    IsComplete = mapped.IsComplete,
-                    MessageId = messageId,
-                    TurnKey = turn.TurnKey,
-                    AgentInitiated = turn.AgentInitiated
-                },
-                ct);
+            var sending = SendAsync(target, mapped, messageId, turn, ct);
+            if (link is null || await IsAnsweredAsync(sending, link, ct))
+            {
+                return await sending;
+            }
 
+            LeaveBehind(target, sending, turn);
+            return null;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             // Isolate per-target delivery failures: one channel being down must not
             // abort delivery to the other targets or tear down the agent run (which
             // would also suppress its schedule-execution metric).
-            logger.LogWarning(ex, "Failed to deliver reply to {ChannelId}; skipping target",
-                target.Channel.ChannelId);
-            turn.Metrics.Publish(new ErrorEvent
-            {
-                Service = "agent",
-                ErrorType = ex.GetType().Name,
-                Message = ex.Message
-            });
+            Failed(target, turn, ex.GetType().Name, ex.Message, ex);
             return null;
         }
+    }
+
+    private async Task<ReplyReceipt> SendAsync(
+        DeliveryTarget target, MappedChunk mapped, string? messageId, Turn turn, CancellationToken ct)
+    {
+        var content = mapped.Answer is { } answer ? await ToolResultForAsync(answer, target, turn, ct) : mapped.Content;
+        return await target.Channel.SendReplyAsync(
+            new SendReplyParams
+            {
+                ConversationId = target.ConversationId,
+                Content = content,
+                ContentType = mapped.ContentType,
+                IsComplete = mapped.IsComplete,
+                MessageId = messageId,
+                TurnKey = turn.TurnKey,
+                AgentInitiated = turn.AgentInitiated
+            },
+            ct);
+    }
+
+    // False when its channel paused first. What is being sent is not called off: it may have arrived.
+    private static async Task<bool> IsAnsweredAsync(Task sending, IChannelLink link, CancellationToken ct)
+    {
+        using var answered = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var first = await Task.WhenAny(sending, link.DroppedAsync(answered.Token));
+        await answered.CancelAsync();
+        ct.ThrowIfCancellationRequested();
+        return first == sending || sending.IsCompleted;
+    }
+
+    // Said once, as a target that could not be delivered to: the turn goes on without it.
+    private void LeaveBehind(DeliveryTarget target, Task last, Turn turn)
+    {
+        if (turn.LeftBehind.TryAdd(target, last))
+        {
+            Failed(target, turn, PausedErrorType, $"{target.Channel.ChannelId} paused while a reply was being sent to it");
+        }
+    }
+
+    // Off the turn, and after what was being sent when it was left behind. It waits for the channel as
+    // anything sent to it does, until it is back or its tunnel has closed.
+    private async Task CompleteAsync(
+        DeliveryTarget target, MappedChunk complete, string? messageId, Turn turn, Task last)
+    {
+        await last.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        try
+        {
+            await SendAsync(target, complete, messageId, turn, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Could not end the reply that {ChannelId} was left behind in", target.Channel.ChannelId);
+        }
+    }
+
+    private void Failed(DeliveryTarget target, Turn turn, string errorType, string message, Exception? ex = null)
+    {
+        logger.LogWarning(ex, "Failed to deliver reply to {ChannelId}; skipping target: {Reason}",
+            target.Channel.ChannelId, message);
+        turn.Metrics.Publish(new ErrorEvent
+        {
+            Service = "agent",
+            ErrorType = errorType,
+            Message = message
+        });
     }
 
     private static string Wire(ToolCallStep step) => JsonSerializer.Serialize(step, ChannelProtocol.SerializerOptions);

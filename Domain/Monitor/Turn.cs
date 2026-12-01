@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Domain.Contracts;
 using Domain.DTOs;
 using Domain.Metrics;
@@ -26,6 +27,10 @@ internal sealed record Turn(
     // The same fact the group already tests when it announces a turn start, read here so a reply
     // and the announce cannot disagree about what started this turn.
     public bool AgentInitiated => Message.Origin is not null;
+
+    // The targets this turn no longer waits for, since their channels paused while others were being
+    // sent the same reply, each with the last thing being sent to it (ReplyDispatcher).
+    public ConcurrentDictionary<DeliveryTarget, Task> LeftBehind { get; } = new();
 }
 
 internal sealed record TurnUpdate(AgentResponseUpdate Update, Turn Turn);
