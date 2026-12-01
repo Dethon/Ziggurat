@@ -89,6 +89,7 @@ public sealed class BackgroundChecks(
                 new(app, app.Author, tree, new ViewerProof.CheckCall(request.CallToken, request.Household))
                 {
                     State = state,
+                    Settings = _ => Task.FromResult<string?>(null),
                     Notify = (notification, _) => Task.FromResult(Mocked(notification, notifications, ref told))
                 };
 

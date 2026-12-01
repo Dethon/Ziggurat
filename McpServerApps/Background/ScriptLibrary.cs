@@ -5,8 +5,8 @@ using McpServerApps.Serving;
 namespace McpServerApps.Background;
 
 // What a background script is given before it runs: the global `apps`, with the page's reads, by its own
-// text (AppLibrary), its notifications, what it fetches and what it
-// remembers. Every member is a call this server answers (BackgroundCalls);
+// text (AppLibrary), its notifications, what it fetches, what it
+// remembers and what its person picked. Every member is a call this server answers (BackgroundCalls);
 // nothing here decides anything, since the script shares its process. It has no writes, nothing that turns
 // notifications on or off, and no assistant: what a script tells is its own code's decision.
 public static class ScriptLibrary
@@ -16,6 +16,9 @@ public static class ScriptLibrary
     public const string GetState = "state.get";
     public const string SetState = "state.set";
 
+    // What its person picked in the app's page, which a script only reads.
+    public const string GetSettings = "settings.get";
+
     // The most one call's arguments may be, as JSON: the launcher ends a run whose line is longer
     // (MAX_LINE), so a call that would be is refused before it is made. A convenience alone: a script that
     // goes round it is ended as it would have been.
@@ -23,7 +26,7 @@ public static class ScriptLibrary
 
     // All that `apps` has in a script, as a test reads it back from the real runner.
     public static readonly IReadOnlyList<string> Members =
-        ["read", "glob", "info", "search", "query", "blob", "notify", "fetch", "state", "CallError", "ReadError", "NotificationError"];
+        ["read", "glob", "info", "search", "query", "blob", "notify", "fetch", "state", "settings", "CallError", "ReadError", "NotificationError"];
 
     // On one line, so the script's first line follows it. A comment in it would swallow the rest.
     public static readonly string Text = string.Join(' ',
@@ -31,17 +34,7 @@ public static class ScriptLibrary
           globalThis.apps = (() => {
           {{AppLibrary.ReadError}}
           {{AppLibrary.NotificationError}}
-            class CallError extends Error {
-              constructor(operation, envelope) {
-                super(envelope.message);
-                this.name = 'CallError';
-                this.operation = operation;
-                this.errorCode = envelope.errorCode;
-                this.retryable = envelope.retryable === true;
-                this.hint = envelope.hint;
-                this.envelope = envelope;
-              }
-            }
+          {{AppLibrary.CallError}}
             const jsonOf = value => {
               try {
                 return JSON.stringify(value);
@@ -74,6 +67,7 @@ public static class ScriptLibrary
                 get: () => its('{{GetState}}', {}),
                 set: value => its('{{SetState}}', { json: jsonOf(value) })
               }),
+              settings: Object.freeze({ get: () => its('{{GetSettings}}', {}) }),
               CallError,
               ReadError,
               NotificationError

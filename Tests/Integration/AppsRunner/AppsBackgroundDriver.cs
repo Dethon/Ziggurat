@@ -7,6 +7,7 @@ using Domain.DTOs.Channel;
 using Domain.DTOs.Household;
 using Domain.DTOs.Sugary;
 using McpServerApps.Settings;
+using McpServerApps.Store;
 using McpServerSugary.Store;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -91,6 +92,9 @@ public abstract class AppsBackgroundDriver(AppsRunnerContainer container) : Apps
         server.Spaces.Share(AppsServer.Her.TenantId, app.Id, approved: approved ?? new AppReach { Reads = ["/sugary"] });
         return server.Published("freezer", app.Id);
     }
+
+    protected static async Task<BuiltApp> AppAsync(AppsServer server) =>
+        (await server.Store.ListAsync(AppsServer.Her.TenantId, CancellationToken.None)).Single();
 
     protected static async Task ShouldRunAsync(AppsServer server, string action) =>
         (await server.ExecAsync(AppsServer.Her, "/freezer", action))["exitCode"]!.GetValue<int>().ShouldBe(0);

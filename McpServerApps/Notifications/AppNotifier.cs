@@ -5,6 +5,7 @@ using Infrastructure.Clients.Push;
 using McpServerApps.Serving;
 using McpServerApps.Settings;
 using McpServerApps.Store;
+using McpServerApps.ViewerSettings;
 using Microsoft.Extensions.Logging;
 
 namespace McpServerApps.Notifications;
@@ -13,7 +14,7 @@ namespace McpServerApps.Notifications;
 // nobody else: whoever asks names the person they already act for, never a recipient or a device.
 //
 // Every send is judged afresh, on nothing kept (AppStandings), each device on its own session, after it is
-// asked for and before anything leaves. Losing the app turns its notifications off for them, and a session
+// asked for and before anything leaves. Losing the app ends what it keeps of them (AccessEndings), and a session
 // that is over takes its devices out of WebChat's store, as WebChat itself would. What cannot be said now is
 // sent nothing and left as it was. Judging takes its time, so both are then read again: what was turned
 // off, removed or taken over meanwhile is not told.
@@ -27,7 +28,7 @@ namespace McpServerApps.Notifications;
 //
 // Nothing of a notification, nor a device's endpoint, goes into a log: an exception's words may hold either.
 public sealed class AppNotifier(
-    NotificationChoices choices, WebChatDevices devices, NotificationCounts counts, AppStandings standings,
+    NotificationChoices choices, AccessEndings endings, WebChatDevices devices, NotificationCounts counts, AppStandings standings,
     AppsSettings settings, TimeProvider clock, ILogger<AppNotifier> logger, IPushMessageSender? push = null)
 {
     public bool Available => settings.WebPush.IsConfigured && devices.Available;
@@ -49,7 +50,7 @@ public sealed class AppNotifier(
             (Devices: onSession.ToList(), Standing: await standings.OfAsync(app, person, onSession.Key, ct))));
         if (judged.Any(j => j.Standing is AppStanding.AccessOver))
         {
-            await choices.TurnOffAsync(app, person, ct);
+            await endings.EndAsync(app, person, ct);
             return new NotificationOutcome.Off();
         }
 

@@ -16,7 +16,8 @@ namespace McpServerApps.Background;
 //
 // - The page's reads, forwarded as a page's are, with no writes at all.
 // - The public pages its app was granted (ScriptFetches).
-// - Notifications and what it remembers, each the run's own to carry out.
+// - Notifications, what it remembers and what its person picked, each the run's own to carry out. What they
+//   picked is only read.
 //
 // Any other call is refused.
 public sealed class BackgroundCalls(ScriptFetches fetches, AgentCalls agent, AppsSettings settings)
@@ -29,6 +30,7 @@ public sealed class BackgroundCalls(ScriptFetches fetches, AgentCalls agent, App
             ScriptLibrary.Fetch => FetchAsync(run, args, ct),
             ScriptLibrary.GetState => RememberedAsync(run, ct),
             ScriptLibrary.SetState => Task.FromResult(Remember(run, args)),
+            ScriptLibrary.GetSettings => PickedAsync(run, ct),
             _ => Task.FromResult<ScriptAnswer>(new ScriptAnswer.Refused(ToolError.PermissionDenied(
                 "A background script reads, fetches, remembers and notifies, and makes no other call: it changes nothing.",
                 "Do it from the app's page, when the person taps.")))
@@ -40,7 +42,11 @@ public sealed class BackgroundCalls(ScriptFetches fetches, AgentCalls agent, App
             run.Granted.Connect, ct);
 
     private static async Task<ScriptAnswer> RememberedAsync(ScriptCaller run, CancellationToken ct) =>
-        new ScriptAnswer.Value(await run.State.GetAsync(ct) is { } json ? JsonNode.Parse(json) : null);
+        Kept(await run.State.GetAsync(ct));
+
+    private static async Task<ScriptAnswer> PickedAsync(ScriptCaller run, CancellationToken ct) => Kept(await run.Settings(ct));
+
+    private static ScriptAnswer.Value Kept(string? json) => new(json is null ? null : JsonNode.Parse(json));
 
     // Its JSON as text, so what no JSON can say is refused here like anything else.
     private ScriptAnswer Remember(ScriptCaller run, JsonNode? args) =>
@@ -129,6 +135,9 @@ internal sealed record ScriptCaller(BuiltApp App, Account Person, ServedFiles Se
     public AppManifest Granted => Served.Manifest;
 
     public required ScriptState State { get; init; }
+
+    // What its person picked, as JSON, or null before any were saved.
+    public required Func<CancellationToken, Task<string?>> Settings { get; init; }
 
     // A notification already judged to be one (AppNotification.Problems).
     public required Func<AppNotification, CancellationToken, Task<ScriptAnswer>> Notify { get; init; }

@@ -5,6 +5,7 @@ using McpServerApps.Notifications;
 using McpServerApps.Serving;
 using McpServerApps.Settings;
 using McpServerApps.Store;
+using McpServerApps.ViewerSettings;
 using Microsoft.Extensions.Logging;
 
 namespace McpServerApps.Background;
@@ -20,7 +21,8 @@ namespace McpServerApps.Background;
 // it should.
 public sealed class BackgroundRuns(
     NotificationChoices choices, WebChatDevices devices, BackgroundStates states, AppStandings standings, ScriptRunner runner,
-    BackgroundCalls calls, AppNotifier notifier, BackgroundErrors errors, AppsSettings settings, ILogger<BackgroundRuns> logger)
+    BackgroundCalls calls, AppNotifier notifier, ViewerSettingsStore picked, AccessEndings endings,
+    BackgroundErrors errors, AppsSettings settings, ILogger<BackgroundRuns> logger)
 {
     public async Task<BackgroundRun> RunAsync(BuiltApp app, Account person, CancellationToken ct)
     {
@@ -42,6 +44,7 @@ public sealed class BackgroundRuns(
         var caller = new ScriptCaller(now, person, served, proof)
         {
             State = state.Value,
+            Settings = running => picked.ReadAsync(now, person, preview: false, running),
             Notify = (notification, running) => NotifyAsync(now, person, notification, running)
         };
         var end = await runner.RunAsync(
@@ -89,7 +92,7 @@ public sealed class BackgroundRuns(
                     await devices.ForgetAsync(person, [.. onSession], ct);
                     break;
                 case AppStanding.AccessOver:
-                    await choices.TurnOffAsync(app, person, ct);
+                    await endings.EndAsync(app, person, ct);
                     return null;
                 default:
                     return null;

@@ -41,6 +41,7 @@ public static class ConfigModule
             .AddSingleton<NotificationRequests>()
             // What each viewer picks in an app.
             .AddSingleton<ViewerSettingsStore>()
+            .AddSingleton<AccessEndings>()
             .AddSingleton<ViewerSettingsRequests>()
             // What an app's pages report went wrong, kept per app beside its repository.
             .AddSingleton<AppErrorLog>()

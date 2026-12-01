@@ -415,7 +415,4 @@ public class AppsBackgroundStateTests(AppsRunnerContainer container) : AppsBackg
         Told().ShouldBeEmpty();
         Runner.Runs.ShouldBe(what == Meanwhile.OffAndOnAgain ? 2 : 1);
     }
-
-    private static async Task<BuiltApp> AppAsync(AppsServer server) =>
-        (await server.Store.ListAsync(AppsServer.Her.TenantId, CancellationToken.None)).Single();
 }

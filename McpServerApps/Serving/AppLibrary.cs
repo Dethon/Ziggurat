@@ -35,6 +35,22 @@ internal static class AppLibrary
           }
         """;
 
+    // Any other call that is refused: what a script fetches and remembers, and its viewer's settings.
+    public const string CallError =
+        """
+          class CallError extends Error {
+            constructor(operation, envelope) {
+              super(envelope.message);
+              this.name = 'CallError';
+              this.operation = operation;
+              this.errorCode = envelope.errorCode;
+              this.retryable = envelope.retryable === true;
+              this.hint = envelope.hint;
+              this.envelope = envelope;
+            }
+          }
+        """;
+
     public const string NotificationError =
         """
           class NotificationError extends Error {
