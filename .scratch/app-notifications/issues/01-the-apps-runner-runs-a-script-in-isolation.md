@@ -65,7 +65,8 @@ exhausts memory, then an ordinary one straight after it, on the same container. 
 The committed launcher, bootstrap and Dockerfile are exactly the ones tested (by hash). The suite repeats 10 rounds
 a kind (3 for the heap). There it also checks how much each script held, the kernel's own count of what it ended,
 and that the same launcher process ran every script. **Those few rounds will miss failures this rare**, so run
-thousands again after a change to the launcher, the bootstrap, Deno or the container's limits.
+thousands again after a change to the launcher, the bootstrap, Deno or the container's limits. They were run again for
+the launcher of 16 and of 17, with no failures.
 
 **It failed twice on the way, after the move to one script at a time.** Each part of the fix was needed:
 

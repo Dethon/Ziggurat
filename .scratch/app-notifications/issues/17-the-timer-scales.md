@@ -19,14 +19,16 @@ own run, households took turns whatever each turn cost, and a delay was only log
   rest, and would save little, since an app stays in one household.
 - Running several scripts at once, in several runners, waits until the dashboard shows the need.
 
-**My choices, not confirmed one by one:** what counts as close (4 of the 5 seconds), 3 seconds for each call, how a slow
-script is slowed, what ends that and that an outage does not count towards it, and that pages keep `apps.ask`.
+**My choices, not confirmed one by one:** what counts as close (4 of the 5 seconds); 3 seconds for each call and 2 for
+each device's push from a script; how a slow script is slowed and what ends that; that an outage does not count, and what
+counts as one (1.5 seconds lost to one call with no answer, or a push that took all its time); that a household owes at most
+what its own last run took when it comes back; and that pages keep `apps.ask`.
 
 **Blocked by:** 16: An app's notifications go through WebChat
 
 **Blocks:** 15
 
-**Status:** ready-for-agent
+**Status:** done
 
 ## The design
 
@@ -64,22 +66,89 @@ script is slowed, what ends that and that an outage does not count towards it, a
 
 ## Acceptance criteria
 
-- [ ] A script has no `apps.ask`, and a call by that name is refused. Nothing that only served background asks
+- [x] A script has no `apps.ask`, and a call by that name is refused. Nothing that only served background asks
       remains, and the agent's files are as they were before this branch
-- [ ] A run is ended at 5 seconds, its waits included, and each call is refused after 3, in time for the script to handle it.
+- [x] A run is ended at 5 seconds, its waits included, and each call is refused after 3, in time for the script to handle it.
       Both are the shipped settings, and the skill's numbers are held to them
-- [ ] `./check` and its report give each run's time and the limit. A run from 4/5 of the limit is warned about and
+- [x] `./check` and its report give each run's time and the limit. A run from 4/5 of the limit is warned about and
       passes, and one that reaches it fails with the limit and the calls it was waiting on named. A slow start counts for neither
-- [ ] From the second time-out in a row, the wait doubles up to a day. `done`, a new commit or a restart puts it
+- [x] From the second time-out in a row, the wait doubles up to a day. `done`, a new commit or a restart puts it
       back, and no other end does. A time-out that lost half a call's time or more to one unanswered call counts for nothing. One person's slow
       runs slow nobody else's
-- [ ] With one household's runs slow and another's quick, each household with runs waiting gets an equal share of time. A household that was idle doesn't
+- [x] With one household's runs slow and another's quick, each household with runs waiting gets an equal share of time. A household that was idle doesn't
       take over and owes at most its own last run's time, and one not seen before waits for no more than one run
-- [ ] Each run that ran publishes one event for its household, with nothing about the person or what it read. A run that
+- [x] Each run that ran publishes one event for its household, with nothing about the person or what it read. A run that
       never ran or was judged to be none publishes nothing
-- [ ] The Background page shows runs, time used, run time, delay and time-outs, grouped and live, for the household picked, like the other pages
-- [ ] The skill says that code decides when to notify, what the limit counts, how to stay under it and what happens to a script that
+- [x] The Background page shows runs, time used, run time, delay and time-outs, grouped and live, for the household picked, like the other pages
+- [x] The skill says that code decides when to notify, what the limit counts, how to stay under it and what happens to a script that
       keeps running out of time. Its example takes a small part of the limit
-- [ ] Ticket 01's thousands of rounds are run again, since the launcher changes, and the full suite passes
-- [ ] The spec, rules, deploy and rollback steps and PR say the same. The warning about rolling back the agent alone goes
+- [x] Ticket 01's thousands of rounds are run again, since the launcher changes, and the full suite passes
+- [x] The spec, rules, deploy and rollback steps and PR say the same. The warning about rolling back the agent alone goes
       with what it was about
+
+## Comments
+
+**Built on 2026-12-01**: no assistant in a script (`08c340867`), the limits and the check's timing (`27b5e0357`), slowing and
+sharing time (`a28971f8d`), the Background page (`44260c29b`), and the reviews' fixes (`76bd549fc`, `b886012af`,
+`b55a25794`, `6698dbdb5`).
+
+### What the reviews found
+
+Two reviews read the code, the second after the first one's fixes. Between them they found 20 things. All are fixed but
+one, where the design stayed and what was written about it was corrected:
+
+- **A device whose push service hung made a script tell the others again at every run.** A push could take 15 s and the
+  whole `notify` call had 3, so the script never learned that another device had been told, and its state was
+  lost. A script's push now has 2 s, a page's still has 15, and **what any device's push came to is always said**.
+- **A call's 3 s began when its turn came, not when it was made.** A script making more than four at once could
+  run out of time before the last was refused.
+- **An outage could still slow a script**: when the run's time ended before a call's did, or when pushes used it up.
+- **Households were level again too soon**, before what had come due during the last run was looked for.
+- **A run could go missing** from the pacing and the dashboard: one whose state or failure could not be kept, or that had a call
+  fail as it ended.
+- **The dashboard's figures** came from the page's own events, which outlive their window, and could briefly be shown for a window or
+  grouping they were not read by. They now come from the server. Household grouping and a count of time-outs were missing.
+- **Tests that depended on chance or the machine's speed**, and one that checked too early, are fixed.
+- **Kept, with the claim corrected:** a household that comes back can owe what its own last run took. Its next run may then
+  wait for several of another's quick ones. It was written as "no more than one run", which holds only for a
+  household not seen before. That changed the criterion above, **so it is the user's to confirm**.
+
+### Evidence
+
+- **49 deliberate breaks of the new rules, each caught by a test.** Three got past the tests at first, and each led to a
+  better test. A fourth changed nothing, since no app can ask for an interval longer than a day, so that code was removed.
+- **6,060 isolation rounds on the final launcher, with no failure and no restart** (06:16 to 07:06). The image was built
+  without a cache, and both runner files in it match the commit. For 20 of those minutes, 32 busy processes ran beside them.
+
+  | What the script used up | Rounds | Ended for memory | Next script failed | Container restarts |
+  |---|---|---|---|---|
+  | Memory in workers | 1,000 | 1,000 | 0 | 0 |
+  | Workers started without end | 1,000 | 1,000 | 0 | 0 |
+  | WASM memory | 1,000 | 1,000 | 0 | 0 |
+  | The JavaScript heap | 60 | 60 | 0 | 0 |
+  | Typed arrays | 3,000 | 3,000 | 0 | 0 |
+
+- **The skill's example ran for 387, 36, 50 and 27 ms** over four runs in the real runner, out of its 5 seconds.
+- **The new tests, 10 rounds beside 32 busy cores: 424 passed in each.** Before that, 2 of 10 rounds failed. One was a race
+  the second review had found. The other took the random key in a WebSocket's handshake for part of a token.
+- **The full suite: 12,880 passed, 0 failed, 225 skipped, in 2:38** on `9151ff70d`, with nothing else running. All ten
+  images were built by hand first and checked for this branch's code, and none was rebuilt. Only tests changed after they were built.
+- **The Background page was opened with sample data** at 1280 and 390 pixels wide: no page errors and no sideways scrolling.
+  Its place among the pages that must fit a phone is in the suite. **It has not been seen with real runs**, nor has any of this ticket on the smoke stack,
+  which was not updated.
+
+### Found by the full runs
+
+Three runs before that one each had one failure. Neither cause was in this ticket's code:
+
+- **A login's page load waited out its 30 seconds** (`RememberedLoginsBrowserTests`), in a run that was also building images. It had
+  failed that way once on 2026-11-03. Firefox keeps its profile on the container's disk and waits for it to be written. Over 10 rounds beside image
+  builds, the same test took up to 18 s with the profile on disk and up to 4 s in memory, where the test browser now keeps it
+  (`caac6dda6`). With busy cores alone it took at most 5 s. The full 30-second wait never happened again, so this is the likely cause, not a
+  proven one. The deployment's browser still keeps its profile on disk.
+- **A notification that was shown was not listed** (`WebChatPushE2ETests`, in two runs). My first explanation, that the two kinds may be
+  shown in either order, was true but not the cause. The tests asked `getNotifications()` again and again, from before the pushes
+  had been handled. In 3 of 80 rounds beside busy cores one was never listed. The round whose log recorded it had Chromium saying it was displayed,
+  and every push handled. It is now asked once, after every push is handled (`9151ff70d`), and 183 rounds of 183 passed;
+  at the old rate that is about a 0.1% chance. Why Chromium forgot it was not proven. No code of WebChat's calls
+  `getNotifications()` or closes one that has not been tapped.
