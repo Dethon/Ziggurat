@@ -211,6 +211,10 @@ internal sealed class CamoufoxBackend
                 // nothing restarts this one.
                 .WithCreateParameterModifier(p =>
                     (p.HostConfig ??= new()).ShmSize = 1024L * 1024 * 1024)
+                // Firefox keeps its profile there and waits for it to be written: while images were
+                // being built, logins that take three seconds took up to eighteen, and one waited
+                // out a navigation's thirty.
+                .WithTmpfsMount("/tmp")
                 .WithWaitStrategy(Wait.ForUnixContainer()
                     .UntilHttpRequestIsSucceeded(r => r.ForPort(9377).ForPath("/json")))
                 .Build();

@@ -62,8 +62,11 @@ public class WebChatPushE2ETests(WebChatE2EFixture fixture)
         await app.DeliverAsync(pushed("It is at -8 °C"));
         await app.DeliverAsync(pushed("It is at -4 °C"));
 
+        // Both: a conversation's is shown only once the worker has asked which pages are open, so an app's
+        // pushed after it may be shown before it.
         var shown = await app.ShownOnceAsync(all => all.Any(n => n.GetProperty("body").GetString() == "It is at -4 °C")
-                                                    && all.All(n => n.GetProperty("body").GetString() != "It is at -8 °C"));
+                                                    && all.All(n => n.GetProperty("body").GetString() != "It is at -8 °C")
+                                                    && all.Any(n => n.GetProperty("tag").GetString() == "topic:topic 7"));
         shown.Count.ShouldBe(2);
         var apps = shown.Single(n => n.GetProperty("tag").GetString() == "app:abc123:topic:topic 7");
         apps.GetProperty("title").GetString().ShouldBe("App · Freezer: Cold again");
@@ -195,8 +198,8 @@ public class WebChatPushE2ETests(WebChatE2EFixture fixture)
                 ["data"] = payload
             });
 
-        // Asked until the notifications shown satisfy the test: the worker shows them as each push
-        // arrives, in the order they were delivered.
+        // Asked until the notifications shown satisfy the test. Those of one kind are shown in the order
+        // they were delivered, and a conversation's and an app's in either.
         public async Task<IReadOnlyList<JsonElement>> ShownOnceAsync(Func<IReadOnlyList<JsonElement>, bool> settled)
         {
             var deadline = DateTime.UtcNow.AddSeconds(30);
