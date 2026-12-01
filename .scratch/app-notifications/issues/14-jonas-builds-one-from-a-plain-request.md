@@ -66,12 +66,13 @@ only the push service behind the browser was stood in for.
 - **Not driven here**: a fetch redirected to a private address (in tests only), a real push service and a real tap (15).
 - **How the stack was left.** Settings were put back and compared. The six earlier apps were the same as in the backup,
   errors and check output aside; the kitchen watch, schedule and vault files were still there; and the sensor was at 19.2. Added and
-  left: the app `p24-watch` and the people P24 Author and P24 Viewer. **Its deployment runs `b240118ba`, without the second
-  review's fixes** (no "App · ", and the older `bootstrap.mjs`), and its kit has no browsing fix. The `:latest` tags
-  are shared by every checkout, so any later `up` recreates it on whatever was built last: build the images first, base
-  image first. The two test people's WebChat devices, which named the stand-in push service, were removed. The agent still has no
-  real key and is on the stand-in model (`fake-model-p24`); how to undo that is in `stack-now/override.yml` in the backup folder
-  (`~/.cache/ziggurat-manual-driver/p24-backup-20261130-2136`), beside both passes' logs.
+  left: the app `p24-watch` and the people P24 Author and P24 Viewer. The two test people's
+  WebChat devices, which named the stand-in push service, were removed. **At the user's choice, its deployment was
+  then rebuilt at `cf4c82d4c` (2026-12-01), with its own keys back and the stand-in model removed**, so its chats cost
+  money again; no chat was started. The running code has the label and the last fixes, the runner's files and limits
+  are the expected ones, and its kit reconnected. The kit was not rebuilt, so it has no browsing fix. The `:latest`
+  tags are shared by every checkout, so any later `up` recreates it on whatever was built last: build the images first,
+  base image first. Both passes' logs are in `~/.cache/ziggurat-manual-driver/p24-backup-20261130-2136`.
 
 ### Found on the way
 
