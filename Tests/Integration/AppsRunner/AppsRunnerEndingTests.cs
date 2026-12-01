@@ -168,7 +168,8 @@ public class AppsRunnerEndingTests(AppsRunnerContainer runner)
 
         end["outcome"]!.GetValue<string>().ShouldBe("output", $"{run.Unanswered} unanswered");
         (await runner.LauncherAsync()).ShouldBe(launcher, "what it would not keep did not end the launcher either");
-        (await ScriptRun.ToItsEndAsync(runner.Address, "console.log('next');")).Run.Logs.ShouldBe(["next"]);
+        var (nextEnd, next) = await ScriptRun.ToItsEndAsync(runner.Address, "console.log('next');");
+        next.Logs.ShouldBe(["next"], nextEnd.ToJsonString());
     }
 
     [Fact]
