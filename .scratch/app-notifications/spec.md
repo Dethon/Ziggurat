@@ -393,7 +393,11 @@ the error reduction keep their existing unit tests and gain cases.
   doubted that a browser was needed, and it is not.
 - **Not confirmed one by one by the user**, who approved the tickets built on them: Deno and a new container; the 5-minute minimum; no background writes; no
   notifications on the preview; every limit but the one on notifications a day; and the new view of the
-  `apps` feature.
+  `apps` feature. Nor, since ticket 16 and the second review:
+  - every app's notification starting with "App · ", and showing WebChat's icon;
+  - a run that ends before its calls are answered failing, in `./check` too;
+  - who turned an app on, and what its script saved for them, being kept when their last device goes;
+  - a push service's 404 no longer removing a device (only its 410 does, as in WebChat).
 - **Consent covers later scripts too.** It was first decided before background scripts were, so the user was asked
   again and kept it (2026-11-30). Turning on an app's notifications also allows the scripts it publishes later,
   with no new approval by the viewer or an owner, as new page code needs none. They stay within the approved

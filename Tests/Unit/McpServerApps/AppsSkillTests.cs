@@ -431,6 +431,7 @@ public class AppsSkillTests
 
         section.ShouldNotBeEmpty();
         AppNotifications.Statuses.All.ShouldAllBe(word => section.Contains($"`{word}`"));
+        section.ShouldContain($"\"{AppNotification.Label} · <its name>\"");
         section.ShouldContain("`apps.notifications.webChat`");
         AppOriginFiles.Module.ShouldContain($"webChat: '{AppNotifications.WebChatPath}'");
         section.ShouldContain("`apps.notifications.status()`");

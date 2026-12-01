@@ -66,8 +66,11 @@ only the push service behind the browser was stood in for.
 - **Not driven here**: a fetch redirected to a private address (in tests only), a real push service and a real tap (15).
 - **How the stack was left.** Settings were put back and compared. The six earlier apps were the same as in the backup,
   errors and check output aside; the kitchen watch, schedule and vault files were still there; and the sensor was at 19.2. Added and
-  left: the app `p24-watch` and the people P24 Author and P24 Viewer. The agent still has no real key and is on
-  the stand-in model (`fake-model-p24`); how to undo that is in `stack-now/override.yml` in the backup folder
+  left: the app `p24-watch` and the people P24 Author and P24 Viewer. **Its deployment runs `b240118ba`, without the second
+  review's fixes** (no "App · ", and the older `bootstrap.mjs`), and its kit has no browsing fix. The `:latest` tags
+  are shared by every checkout, so any later `up` recreates it on whatever was built last: build the images first, base
+  image first. The two test people's WebChat devices, which named the stand-in push service, were removed. The agent still has no
+  real key and is on the stand-in model (`fake-model-p24`); how to undo that is in `stack-now/override.yml` in the backup folder
   (`~/.cache/ziggurat-manual-driver/p24-backup-20261130-2136`), beside both passes' logs.
 
 ### Found on the way
@@ -83,6 +86,8 @@ only the push service behind the browser was stood in for.
 - **An E2E image can be another checkout's.** `TestHelpers.EnsureImageAsync` compares source times with a stamp that
   every checkout shares, never what is in the image (found by the session on `resumable-tunnel`). Not changed here. Build
   the images an E2E run uses first, base image first, when more than one checkout is in use.
+- **WebChat's own removal of a device goes by its address alone**, as it did before this branch, so a device can be
+  lost if its person signs in again just as its old session is judged. `RemoveUnchangedAsync` would close that too.
 - **`resumable-tunnel` also adds a `Changes` flag** for the operations that change something. Whoever merges second
   combines the two, keeping this one's `required`.
 
