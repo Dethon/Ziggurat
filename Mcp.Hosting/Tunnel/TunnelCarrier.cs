@@ -119,6 +119,18 @@ internal sealed class TunnelCarrier(bool counted, Action violated)
         }
     }
 
+    // How much is held, written or not.
+    public long Held
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _size;
+            }
+        }
+    }
+
     // How many messages the other end may not have had: sent and not acknowledged, or not yet sent.
     public int Outstanding
     {

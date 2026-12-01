@@ -123,6 +123,15 @@ and calls**, so nothing inside sees more than a wait, and no call is ever made t
   ends it then, with its whole process tree. Otherwise it ends when the server's own wait does: on an
   outpost up to about 40 s to notice a silent drop, plus the 60 s. A command's own timeout goes on running
   throughout, and its answer arrives once the tunnel is carried on.
+- **A request may stall for as long as its tunnel is paused.** Kestrel ends one that averages under 240 bytes
+  a second after its first five seconds, so after a pause it is the **small** request it ends, one whose head
+  had arrived and whose body had hardly begun (under about 14 KB for a minute), never the large one. That
+  limit (`MinRequestBodyDataRate`) is off wherever a request crosses a tunnel: on every listener of a
+  tunnelled server (`AddTunnel`, once, so no server sets it), on the gateway, and on the agent's bridge
+  route for a request whose call token is good, before any of its body is read. A dialled server and the
+  agent's other routes keep it. A stalled request ends with its tunnel or its caller. **The limit on
+  responses is left alone**: a full minute's pause ends none, in one write or in many small ones
+  (`TunnelTransferTests`).
 - **The resume id is a secret** (256 random bits, in both processes' memory alone): never a header, URL,
   log at any level, metric or error. A resume must say all of its fields (`JsonRequired`); one that does
   not read is closed `NotResumed`, with no tunnel touched.

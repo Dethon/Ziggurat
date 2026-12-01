@@ -64,6 +64,8 @@ public class HeavyFirstCollectionOrderer : ITestCollectionOrderer
         "TunnelPausedTests",
         // Calls given up while a tunnel is down, each with a server, a machine or a sandbox's port of its own.
         "TunnelWithdrawnTests",
+        // One case pauses for a real minute, since Kestrel times a stalled request by its own clock.
+        "TunnelTransferTests",
         // Pauses longer than a channel's health check is given.
         "TunnelledChannelPausedTests",
         // Eighty-one hub cases, a quarter-second settle in most: twelve seconds in one class, and late

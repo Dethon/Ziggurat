@@ -120,6 +120,8 @@ public sealed class OpenTunnel : ITunnelOpening, IAsyncDisposable
 
     internal int Outstanding => _mux.Outstanding;
 
+    internal long Held => _mux.Held;
+
     // The home household's server of that name: what a request naming no household is for
     // (TunnelRegistry.FindHome), and what a channel endpoint named by server name follows.
     public bool IsHome(string serverName) => Home && ServerName == serverName;

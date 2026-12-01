@@ -15,6 +15,9 @@ internal sealed class TunnelLink
 
     public bool IsAdmitted => Volatile.Read(ref _admitted) is { IsClosed: false };
 
+    // How much this end holds of what it has sent or is to send.
+    public long Held => Volatile.Read(ref _admitted)?.Held ?? 0;
+
     public void Admitted(TunnelMux mux) => Volatile.Write(ref _admitted, mux);
 
     public void Ended(TunnelMux mux) => Interlocked.CompareExchange(ref _admitted, null, mux);

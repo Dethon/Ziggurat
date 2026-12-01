@@ -24,6 +24,9 @@ internal sealed class OutpostMachine : IAsyncDisposable
 
     public string WorkingDirectory { get; }
 
+    // How much its end of the tunnel holds of what it has sent or is to send.
+    public long Held => _app.Services.GetRequiredService<Mcp.Hosting.Tunnel.TunnelLink>().Held;
+
     // Whether the relay has admitted its tunnel as far as the machine knows.
     public bool IsAdmitted => _app.Services.GetRequiredService<Mcp.Hosting.Tunnel.TunnelLink>().IsAdmitted;
 

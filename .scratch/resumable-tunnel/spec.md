@@ -242,6 +242,17 @@ Measured on Kestrel (.NET 11) with a throwaway probe:
 | 64 MiB response nobody reads | still waiting at 28 s | still waiting at 28 s |
 | Running call, no bytes either way | still running at 25 s | still running at 25 s |
 
+**Corrected by ticket 10.** The limit is on the *average*, 240 bytes a second after a 5 s grace. The probe's body had
+sent very little. Measured over a full 60 s pause, at the server and through the gateway and the bridge route:
+
+| Stalled exchange, 60 s | Default limits | Request limit off |
+|---|---|---|
+| Upload with 16 MB of its body sent | finishes | finishes |
+| Upload with 100 bytes, or none, of its body sent | **ended** | finishes |
+| 32 MB response, one write or 1 KB writes (the 1 KB writes also through the gateway) | finishes | finishes |
+
+So what a pause endangers is the small request, with less than about 14 KB of its body sent.
+
 - **`MinRequestBodyDataRate` is turned off for requests that cross a tunnel**: on the listeners of tunnelled
   servers, on `BackCallGateway`'s Kestrel, and per request on the agent's own bridge route, which receives
   what the gateway streams. A dialled server's listener and the agent's other routes keep the limit.

@@ -213,6 +213,9 @@ public sealed class TunnelMux : IAsyncDisposable
     // Only meaningful while the tunnel is paused, when nothing more can be.
     public long Received => _carrier.HandledSoFar;
 
+    // How much this end holds of what it has sent or is to send.
+    public long Held => _carrier.Held;
+
     // How many messages the other end may not have had.
     public int Outstanding => _carrier.Outstanding;
 

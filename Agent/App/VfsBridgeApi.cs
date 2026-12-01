@@ -1,7 +1,9 @@
+using System.Text.Json;
 using Domain.Contracts;
 using Domain.Security;
 using Domain.Tools.FileSystem.Bridge;
 using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.Server.Kestrel.Core.Features;
 
 namespace Agent.App;
 
@@ -73,13 +75,26 @@ public static class VfsBridgeApi
             }));
 
         // An action file run from a script; the body carries the script's arguments.
-        bridge.MapPost("/action", (HttpContext http, IVfsBridge vfs, string path, ActionRequest request, CancellationToken ct) =>
-            WithCall(http, vfs, async call => Json(await call.ActionAsync(path, request.Argv ?? [], ct), a => new
+        bridge.MapPost("/action", (HttpContext http, IVfsBridge vfs, string path, CancellationToken ct) =>
+            WithCall(http, vfs, async call =>
             {
-                stdout = a.Stdout,
-                stderr = a.Stderr,
-                exitCode = a.ExitCode
-            })));
+                ActionRequest? request;
+                try
+                {
+                    request = await http.Request.ReadFromJsonAsync<ActionRequest>(ct);
+                }
+                catch (JsonException)
+                {
+                    return Results.BadRequest();
+                }
+
+                return Json(await call.ActionAsync(path, request?.Argv ?? [], ct), a => new
+                {
+                    stdout = a.Stdout,
+                    stderr = a.Stderr,
+                    exitCode = a.ExitCode
+                });
+            }));
 
         bridge.MapPost("/read", (HttpContext http, IVfsBridge vfs, string path, CancellationToken ct) =>
             WithCall(http, vfs, async call => await call.ReadAsync(path, ct) switch
@@ -133,10 +148,23 @@ public static class VfsBridgeApi
         return await change(within.Token);
     }
 
-    private static async Task<IResult> WithCall(HttpContext http, IVfsBridge vfs, Func<VfsCall, Task<IResult>> answer) =>
-        SharedSecret.Bearer(http.Request.Headers.Authorization.ToString()) is { } token && vfs.Find(token) is { } call
-            ? await answer(call)
-            : Results.Unauthorized();
+    // Nothing of a body is read before its call token is known to be good. Only then may it come however
+    // slowly: it is the gateway's, streamed on as it crosses the sandbox's tunnel, and stops partway for
+    // as long as that is paused. Every other request to the agent keeps Kestrel's limit.
+    private static async Task<IResult> WithCall(HttpContext http, IVfsBridge vfs, Func<VfsCall, Task<IResult>> answer)
+    {
+        if (SharedSecret.Bearer(http.Request.Headers.Authorization.ToString()) is not { } token || vfs.Find(token) is not { } call)
+        {
+            return Results.Unauthorized();
+        }
+
+        if (http.Features.Get<IHttpMinRequestBodyDataRateFeature>() is { } rate)
+        {
+            rate.MinDataRate = null;
+        }
+
+        return await answer(call);
+    }
 
     private static IResult Json<T>(BridgeAnswer<T> answer, Func<T, object> shape) => answer switch
     {

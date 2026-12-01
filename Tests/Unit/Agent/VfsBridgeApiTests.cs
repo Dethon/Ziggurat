@@ -9,6 +9,9 @@ using Domain.Tools.FileSystem.Bridge;
 using global::Agent.App;
 using Infrastructure.Agents;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Server.Kestrel.Core;
+using Microsoft.AspNetCore.Server.Kestrel.Core.Features;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
@@ -54,6 +57,62 @@ public class VfsBridgeApiTests
 
         none.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
         unknown.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+    }
+
+    // What comes over a tunnel may stop partway for as long as the tunnel is paused, and is taken however
+    // slowly it comes. That is only for a request whose call token is good: anyone else's is held to the
+    // server's own pace, and so is every other route.
+    [Theory]
+    [InlineData("write?path=/vault/a.md&new=true", true, true)]
+    [InlineData("action?path=/vault/a.md", true, true)]
+    [InlineData("write?path=/vault/a.md&new=true", false, false)]
+    [InlineData("action?path=/vault/a.md", false, false)]
+    [InlineData(null, true, false)]
+    public async Task OnlyABridgeRequestWithALiveToken_MayComeHoweverSlowly(string? operation, bool live, bool slowly)
+    {
+        var rate = new BodyDataRate();
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseTestServer();
+        builder.Services.AddSingleton<IVfsBridge>(_bridge);
+        await using var app = builder.Build();
+        app.Use((http, next) =>
+        {
+            http.Features.Set<IHttpMinRequestBodyDataRateFeature>(rate);
+            return next();
+        });
+        app.MapVfsBridge();
+        app.MapPost("/elsewhere", () => "ok");
+        await app.StartAsync();
+        using var client = app.GetTestClient();
+        using var request = new HttpRequestMessage(HttpMethod.Post, operation is null ? "/elsewhere" : $"/api/vfs-bridge/{operation}")
+        {
+            Content = new StringContent("{}", Encoding.UTF8, "application/json")
+        };
+        request.Headers.Authorization = new("Bearer", live ? Mint().Token : "not-a-token");
+
+        using var response = await client.SendAsync(request);
+
+        (rate.MinDataRate is null).ShouldBe(slowly);
+        response.StatusCode.ShouldNotBe(HttpStatusCode.InternalServerError);
+    }
+
+    // Held to nothing until the token is known to be good, so its body is not read before that.
+    [Fact]
+    public async Task AnActionThatIsNotOne_IsABadRequest()
+    {
+        await using var app = await StartAsync();
+        using var client = app.GetTestClient();
+        using var request = Request("action", "/vault/notes/a.md", Mint().Token);
+        request.Content = new StringContent("{ not json", Encoding.UTF8, "application/json");
+
+        using var response = await client.SendAsync(request);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+    }
+
+    private sealed class BodyDataRate : IHttpMinRequestBodyDataRateFeature
+    {
+        public MinDataRate? MinDataRate { get; set; } = new(240, TimeSpan.FromSeconds(5));
     }
 
     [Fact]
