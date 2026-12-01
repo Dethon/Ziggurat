@@ -22,7 +22,7 @@
 
 - **Not part of notifications.** A script's state is forgotten when its person turns notifications off. Settings are not: somebody picks a level once, often before they turn anything on.
 - **Losing the app has a step of its own** (`AccessEndings`). It shared one with turning notifications off, which would have forgotten settings too.
-- **Only people with notifications on are checked for having lost an app.** Anybody else's settings stay, read by nobody, until the app is deleted or they can open it again.
+- **Only people with notifications on are checked for having lost an app.** Anybody else's settings stay, read by nobody, until the app is deleted or they can open it again. So after an app is unshared and shared again, some people can find their settings gone and others still have theirs.
 - **No approval.** Settings change nothing in the household and reach nobody but the viewer, so they need no `writes`.
 - **The last save wins.** The skill has a page lay what changed over a fresh `get`, so two open devices rarely undo each other's changes. Nothing enforces that.
 - **Limits:** 16 KB for each person and app, and 30 saves a minute for each session.
@@ -30,6 +30,8 @@
 **A check still can't make every script tell.** `checks/settings.json` gets a script past waiting for a choice. One that is quiet on its first look and without a change still tells in neither run. The skill says so, and to send the same notification from an assertion.
 
 **Rolling back `mcp-apps`:** a page or script that uses `apps.settings` fails on the older server until it goes forward again. Saved settings stay on disk, but count toward the app's 50 MB there.
+
+**A refused save in a check** counts as a failed request and as the console error Chromium logs for it, as any other failed request does. Neither fails the check.
 
 **Not done:** no model has built an app with this text.
 

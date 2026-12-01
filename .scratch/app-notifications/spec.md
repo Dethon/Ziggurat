@@ -140,7 +140,8 @@ reports what it would have sent.
   `apps.notify({ title, body, path, tag })`. Refusals are thrown with the tools' envelope and reported as
   other failed calls are, never with a notification's text.
 - A script has the global `apps` with the page's reads, `apps.notify`, `apps.fetch(url)`, `apps.state.get()`,
-  `apps.state.set(value)` and the errors they throw. It has no `apps.ask`, no write calls and no `notifications` member.
+  `apps.state.set(value)`, `apps.settings.get()` (what its person picked in the app's page, which alone saves it: ticket 19) and
+  the errors they throw. It has no `apps.ask`, no write calls and no `notifications` member.
 - `path` is an absolute path on the app's own origin and never another origin. Title, body, tag and path are
   bounded so that the encrypted message fits well within the push sender's single 4 KB record.
 - `enable`, `disable` and `status` take nothing, and answer `on`, `off`, `unavailable` or `webchat`. `webchat` means
