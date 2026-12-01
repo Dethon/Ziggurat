@@ -53,7 +53,7 @@ beside it.** `cargo test` passes. The 12 busy-machine runs on 32 cores and 60 ra
   It is the nearest thing here to changing networks, and it is not that.
 - **How Caddy closes a tunnel.** A reload that applies its config (`--force` here) ends the tunnels' connections at
   once, and each was carried on after 1.0 to 1.2 s. **`caddy reload` with nothing changed does not touch them.**
-- **A silent drop stalls a call for 41 to 45 s in all.** The relay noticed after 19 to 25 s, **not 20 at most** as the
+- **A silent drop stalls a call for 41 to 47 s in all.** The relay noticed after 19 to 25 s, **not 20 at most** as the
   rules said (`channels.md` is corrected). The cause was not looked into. A channel's check gives up after 30 s, so
   the margin is about 5 s and not 10; no check gave up first. The server pings less often, so it notices later, and
   only then is the tunnel carried on.
@@ -106,8 +106,19 @@ tunnel is paused, a server retries every 5 s at most, but its ordinary backoff g
 "then today's backoff applies" as the spec puts it. On the retry schedule alone, with attempts that fail at once, master
 would next have tried about 63 s after the drop and this branch tries at about 120 s; after that they come out about
 the same. **Suggested:** hold the backoff at 5 s while paused, so that it grows 5, 10, 20 and so on once the wait has
-run out. It was not changed, since the ticket sends retry numbers to the user first. Nothing here showed that the 60 s
-wait or the 5 s retry is wrong, but this was not a real network.
+run out. It was not changed, since the ticket sends retry numbers to the user first. Nothing here showed that the 5 s
+retry itself is wrong, but this was not a real network. What was seen of the 60 s wait is next.
+
+### For the user: the server takes longer than 40 s to notice, too
+
+After a silent drop the tunnel was carried on 41 to 47 s after the cut (the 47 s was in a first run of two rows, both
+run again under the stricter rule). That includes the server's first retry, 1 s after it notices, so it noticed up to
+about 46 s after the cut. `tunnel.md` says about 40 s. `TunnelPolicyFileTests` takes 20 s + 20 s + three 5 s retries,
+55 s, as fitting the 60 s wait. With 46 s that sum is 61 s. **In practice it still fits**: the first retries come 1, 2
+and 4 s apart, so about three of them do. **The tightest case was not run**: the relay knows of the drop at once and the
+server hears nothing. The silent cuts here silenced both ends, so the relay's wait started about 20 s late too, which
+left plenty of room. Both ends overshoot by up to 5 or 6 s. That may be the tick of .NET's WebSocket keep-alive timer,
+but that is a guess. Nothing was changed: the 60 s and the ping times are the user's.
 
 ### Not checked
 
@@ -115,5 +126,8 @@ wait or the 5 s retry is wrong, but this was not a real network.
   deployment's own host, and nothing this could check needed it.
 - A new address for the sandbox, the copy or voice. A real satellite, microphone, speech model or chat model.
 - Whether 60 s and 5 s suit real networks.
+- **A Caddy restart.** Only reloads were run, on stock Caddy rather than the deployment's own build. A deploy may
+  restart it.
+- A spoken answer given during a pause longer than about 41 s. It also has to fit voice's own speech timeout.
 - **Suggested before anything leaves the deployment's machine:** an outpost on a real laptop, through a change from
   Wi-Fi to a hotspot, and one sleep longer than a minute.
