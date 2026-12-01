@@ -84,7 +84,7 @@ public sealed class NotificationRequests(
                 : Mocked(AppNotifications.StatusField, !notifier.Available ? AppNotifications.Statuses.Unavailable : OnOrOff(record.NotificationsOn));
         }
 
-        using var arrival = record.ArriveWriteOrNotification();
+        using var arrival = record.ArriveChange();
         var (answer, said) = await MockAsync(operation, request, arrival, ct);
         var refused = answer.Status >= 400 ? ToolErrorResult.FromEnvelope(JsonNode.Parse(answer.Body)) : null;
         arrival.Notified(new AppNotificationEntry

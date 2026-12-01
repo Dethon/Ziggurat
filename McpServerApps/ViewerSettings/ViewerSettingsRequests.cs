@@ -3,6 +3,8 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Domain.Apps;
 using Domain.Tools;
+using Domain.Tools.FileSystem;
+using McpServerApps.Checks;
 using McpServerApps.Serving;
 using McpServerApps.Settings;
 using McpServerApps.Store;
@@ -12,6 +14,9 @@ namespace McpServerApps.ViewerSettings;
 
 // A page reading and saving its viewer's own settings, once AppPages has settled who they are and that they
 // may open the app. Nothing a page sends says whose they are, and nothing of them is logged.
+//
+// A check's page (its session's own proof says so, and nothing it sends) is answered as a real one would be,
+// from its viewport's own (CheckWrites): nobody's are read or changed.
 public sealed class ViewerSettingsRequests(ViewerSettingsStore store, AppsSettings settings, TimeProvider clock)
 {
     private const string Nothing = "{}";
@@ -22,6 +27,11 @@ public sealed class ViewerSettingsRequests(ViewerSettingsStore store, AppsSettin
     internal async Task<OriginAnswer> AnswerAsync(
         string operation, HttpRequest request, BuiltApp app, AppSession session, CancellationToken ct)
     {
+        if (session is { Proof: ViewerProof.CheckCall, Writes: { } record })
+        {
+            return await MockedAsync(operation, request, record, ct);
+        }
+
         if (session.Proof is not ViewerProof.Assertion)
         {
             return OriginAnswer.Envelope(StatusCodes.Status422UnprocessableEntity, ToolError.PermissionDenied(
@@ -31,47 +41,53 @@ public sealed class ViewerSettingsRequests(ViewerSettingsStore store, AppsSettin
         if (operation == AppViewerSettings.Operations.Get)
         {
             return await IsNothingAsync(request, ct)
-                ? Value(await store.ReadAsync(app, session.Person, session.Origin.Preview, ct))
-                : Malformed(ToolError.Result(ToolError.Codes.InvalidArgument, $"{operation} takes {Nothing}: no person."));
+                ? Ok(Value(await store.ReadAsync(app, session.Person, session.Origin.Preview, ct)))
+                : TakesNothing(operation);
         }
 
-        if (!_saved.Admitted(request.Cookies[AppSessions.CookieName] ?? ""))
+        var (json, refused) = await ToSaveAsync(request, request.Cookies[AppSessions.CookieName] ?? "", ct);
+        return refused
+               ?? (await store.SaveAsync(app, session.Person, session.Origin.Preview, json, ct)
+                   ? Ok([])
+                   : OriginAnswer.Envelope(StatusCodes.Status422UnprocessableEntity,
+                       ToolError.Result(ToolError.Codes.NotFound, "This app was removed.")));
+    }
+
+    private async Task<OriginAnswer> MockedAsync(string operation, HttpRequest request, CheckWrites record, CancellationToken ct)
+    {
+        if (operation == AppViewerSettings.Operations.Get)
         {
-            return OriginAnswer.Envelope(StatusCodes.Status429TooManyRequests, AppViewerSettings.TooOften(_saved.Limit));
+            return await IsNothingAsync(request, ct) ? Ok(Mocked(Value(record.Settings))) : TakesNothing(operation);
         }
 
-        if (await ValueOfAsync(request, ct) is not { } json)
+        // Counted under its viewport, so a page behaves as it would at any one size.
+        using var arrival = record.ArriveChange();
+        var (json, refused) = await ToSaveAsync(
+            request, $"{request.Cookies[AppSessions.CookieName]} viewport {arrival.Viewport}", ct);
+        if (refused is null)
         {
-            return Malformed(AppViewerSettings.Takes(settings.ViewerSettings.MaxBytes));
+            arrival.Settings = json;
         }
 
-        return await store.SaveAsync(app, session.Person, session.Origin.Preview, Kept(json), ct)
-            ? OriginAnswer.Json(StatusCodes.Status200OK, new JsonObject())
-            : OriginAnswer.Envelope(StatusCodes.Status422UnprocessableEntity,
-                ToolError.Result(ToolError.Codes.NotFound, "This app was removed."));
+        return refused ?? Ok(Mocked([]));
+    }
+
+    // What to keep (null forgets them), or why nothing is. A save past the rate is judged no further.
+    private async Task<(string? Json, OriginAnswer? Refused)> ToSaveAsync(HttpRequest request, string session, CancellationToken ct)
+    {
+        if (!_saved.Admitted(session))
+        {
+            return (null, OriginAnswer.Envelope(StatusCodes.Status429TooManyRequests, AppViewerSettings.TooOften(_saved.Limit)));
+        }
+
+        var limit = settings.ViewerSettings.MaxBytes;
+        return await AppPages.BodyAsync(request, limit, ct) is { } body && KeptJson.Of(body, limit) is { } json
+            ? (Kept(json), null)
+            : (null, Malformed(AppViewerSettings.Takes(limit)));
     }
 
     private static async Task<bool> IsNothingAsync(HttpRequest request, CancellationToken ct) =>
         await AppPages.BodyAsync(request, Nothing.Length, ct) is { } body && Encoding.UTF8.GetString(body) == Nothing;
-
-    private async Task<string?> ValueOfAsync(HttpRequest request, CancellationToken ct)
-    {
-        var limit = settings.ViewerSettings.MaxBytes;
-        if (await AppPages.BodyAsync(request, limit, ct) is not { } body)
-        {
-            return null;
-        }
-
-        try
-        {
-            var json = new UTF8Encoding(false, throwOnInvalidBytes: true).GetString(body);
-            return KeptJson.IsOne(json, limit) ? json : null;
-        }
-        catch (DecoderFallbackException)
-        {
-            return null;
-        }
-    }
 
     private static string? Kept(string json)
     {
@@ -79,8 +95,19 @@ public sealed class ViewerSettingsRequests(ViewerSettingsStore store, AppsSettin
         return value.RootElement.ValueKind == JsonValueKind.Null ? null : json;
     }
 
-    private static OriginAnswer Value(string? json) => OriginAnswer.Json(StatusCodes.Status200OK,
-        new JsonObject { [AppViewerSettings.ValueField] = json is null ? null : JsonNode.Parse(json) });
+    private static JsonObject Value(string? json) =>
+        new() { [AppViewerSettings.ValueField] = json is null ? null : JsonNode.Parse(json) };
+
+    private static JsonObject Mocked(JsonObject answer)
+    {
+        answer[WriteMock.MockedField] = true;
+        return answer;
+    }
+
+    private static OriginAnswer Ok(JsonObject answer) => OriginAnswer.Json(StatusCodes.Status200OK, answer);
+
+    private static OriginAnswer TakesNothing(string operation) =>
+        Malformed(ToolError.Result(ToolError.Codes.InvalidArgument, $"{operation} takes {Nothing}: no person."));
 
     private static OriginAnswer Malformed(ToolErrorResult error) =>
         OriginAnswer.Envelope(StatusCodes.Status400BadRequest, error);

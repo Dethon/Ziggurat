@@ -16,7 +16,8 @@ namespace McpServerApps.Background;
 // A check's two runs of an app's background script: the working tree's, under the tree's manifest, in the
 // runner that will run it, so it is shown before it is published or anybody has its notifications on. The
 // first run starts from empty state and the second from what the first saved, so a script that tells on its
-// first look, or again with no change, shows here.
+// first look, or again with no change, shows here. Both read the settings the check starts with
+// (AppActions.SettingsFile), so one that waits for its viewer to pick something can be seen past that.
 //
 // - **As the check's person, on its call token**, never an assertion: the agent believes it for a check.
 // - Every call is answered as a real run's is (BackgroundCalls). Reads and fetches are real. What it would
@@ -89,7 +90,7 @@ public sealed class BackgroundChecks(
                 new(app, app.Author, tree, new ViewerProof.CheckCall(request.CallToken, request.Household))
                 {
                     State = state,
-                    Settings = _ => Task.FromResult<string?>(null),
+                    Settings = _ => Task.FromResult(request.Settings),
                     Notify = (notification, _) => Task.FromResult(Mocked(notification, notifications, ref told))
                 };
 

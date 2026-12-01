@@ -16,16 +16,19 @@ namespace McpServerApps.Checks;
 // not. Kept per viewport (Begin), each under the viewport it arrived in, in the order answered, and before it is
 // answered, so a write the page has its answer to is here; held by the check's app session alone, which no page can
 // open or name. It is the one record: the report and an assertion's `apps.writes()` both read Listed.
-public sealed class CheckWrites
+//
+// The settings its page reads and saves are each viewport's own too, from what the app says a check starts with
+// (AppActions.SettingsFile), and are listed nowhere: what a page saved, it reads back.
+public sealed class CheckWrites(string? settings = null)
 {
     private readonly Lock _gate = new();
-    private ViewportWrites _current = new(0);
+    private ViewportWrites _current = new(0, settings);
     private int _viewports;
     private int _arriving;
     private TaskCompletionSource? _settled;
 
     // The writes of one viewport, and the writes still being answered there.
-    public sealed class ViewportWrites(int ordinal)
+    public sealed class ViewportWrites(int ordinal, string? settings)
     {
         // Which of the check's viewports, in the order opened: what its writes a minute are counted under.
         public int Ordinal { get; } = ordinal;
@@ -37,6 +40,15 @@ public sealed class CheckWrites
 
         // Whether the page has its mocked notifications on: each viewport starts with them off.
         public volatile bool NotificationsOn;
+
+        // What its page has of its viewer's settings now, as JSON.
+        private volatile string? _settings = settings;
+
+        public string? Settings
+        {
+            get => _settings;
+            set => _settings = value;
+        }
 
         // What the viewport wrote so far, as a check lists it: the report's `writes`, `askWrites` and
         // `notifications`.
@@ -63,7 +75,7 @@ public sealed class CheckWrites
     {
         lock (_gate)
         {
-            return _current = new ViewportWrites(++_viewports);
+            return _current = new ViewportWrites(++_viewports, settings);
         }
     }
 
@@ -79,9 +91,21 @@ public sealed class CheckWrites
         }
     }
 
-    // A write, or a word about notifications, arriving: what it is answered is kept under the viewport it arrived in, and the viewport waits on it
-    // until it is answered.
-    public Arrival ArriveWriteOrNotification() => Arrive(write: true);
+    // What the viewport open now has of its viewer's settings.
+    public string? Settings
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _current.Settings;
+            }
+        }
+    }
+
+    // A change arriving (a write, a word about notifications, settings saved): what it comes to is kept under the
+    // viewport it arrived in, and the viewport waits on it until it is answered.
+    public Arrival ArriveChange() => Arrive(write: true);
 
     // An ask arriving: what its turn wrote is kept under the viewport it arrived in, once answered.
     public Arrival ArriveAsk() => Arrive(write: false);
@@ -154,6 +178,12 @@ public sealed class CheckWrites
         {
             get => _into.NotificationsOn;
             set => _into.NotificationsOn = value;
+        }
+
+        // What the viewport it arrived in has of its viewer's settings.
+        public string? Settings
+        {
+            set => _into.Settings = value;
         }
 
         // Kept before the page is answered, as a write is.

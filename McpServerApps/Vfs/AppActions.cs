@@ -25,6 +25,9 @@ public sealed class AppActions(BuiltAppStore store, AppChecks checks, string app
     // The app's own assertions (`checks/*.js` in its working tree), each run inside the page.
     public const string AssertionsDirectory = "checks";
 
+    // What a check's page and script start with of a viewer's settings, where the app says.
+    public const string SettingsFile = AssertionsDirectory + "/settings.json";
+
     // Viewports a check may ask for, and how large: a screenshot is one image the model is shown.
     private const int MaxViewports = 4;
     private const int MinViewportSide = 240;
@@ -238,7 +241,15 @@ public sealed class AppActions(BuiltAppStore store, AppChecks checks, string app
 
             assertions = [.. assertions.Where(a => only.Contains(a.File[(AssertionsDirectory.Length + 1)..]))];
         }
-        var outcome = await checks.RunAsync(app, new CheckRequest(viewports, route, manifest, assertions, callToken, household), ct);
+
+        var (settings, problem) = await checks.SettingsAsync(app, SettingsFile, ct);
+        if (problem is not null)
+        {
+            return Exec(cwd, "", $"nothing checked: {SettingsFile} is nothing a page could have saved. {problem.Message}", 1);
+        }
+
+        var outcome = await checks.RunAsync(
+            app, new CheckRequest(viewports, route, manifest, assertions, callToken, household, settings), ct);
         return outcome switch
         {
             CheckOutcome.Refused { Limit: var limit, Value: var value } => AppsFileSystem.Quota<FsExecResult>(limit, value,

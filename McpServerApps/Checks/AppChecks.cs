@@ -94,6 +94,16 @@ public sealed class AppChecks(
         }
     }
 
+    // What the app says a check's page and script start with of a viewer's settings (null where it says nothing),
+    // held to what a real page could have saved.
+    public async Task<(string? Json, ToolErrorResult? Problem)> SettingsAsync(BuiltApp app, string path, CancellationToken ct)
+    {
+        var limit = settings.ViewerSettings.MaxBytes;
+        return await store.Repository(app).TreeFileAsync(path, limit + 1, ct) is not { } file ? (null, null)
+            : KeptJson.Of(file, limit) is { } json ? (json, null)
+            : (null, AppViewerSettings.Takes(limit));
+    }
+
     // The deadline runs from the ask, a wait for a slot included: the page reads on the call's token,
     // which has the deadline's length left when it arrives and no more.
     public async Task<CheckOutcome> RunAsync(BuiltApp app, CheckRequest request, CancellationToken ct)
@@ -209,7 +219,7 @@ public sealed class AppChecks(
         Sweep(checks);
         var run = Path.Combine(checks, $"run-{Guid.NewGuid():N}");
         Directory.CreateDirectory(run);
-        var writes = new CheckWrites();
+        var writes = new CheckWrites(request.Settings);
         var session = sessions.OpenCheck(
             app.Author, new AppOrigin(app.Id, Preview: true), request.CallToken, request.Household, deadlineAt, writes);
         var reachable = new HashSet<string>([address, .. settings.Cdns, .. request.Manifest.Connect], StringComparer.OrdinalIgnoreCase);
@@ -901,7 +911,7 @@ public sealed record CheckAssertion(string File, string Source);
 // call proved, which its asks' cap is read on.
 public sealed record CheckRequest(
     IReadOnlyList<CheckViewport> Viewports, string Path, AppManifest Manifest, IReadOnlyList<CheckAssertion> Assertions,
-    string CallToken, ICallHousehold Household);
+    string CallToken, ICallHousehold Household, string? Settings = null);
 
 public abstract record CheckOutcome
 {

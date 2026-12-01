@@ -100,6 +100,36 @@ public class AppsBackgroundCheckTests(AppsRunnerContainer container) : AppsBackg
         Told().ShouldBe([("her-phone", "real")]);
     }
 
+    // What tells only once somebody has picked a level can be reached: both runs read what the app says a
+    // check starts with, and never what she really picked.
+    [Theory]
+    [InlineData(null, "null", 0)]
+    [InlineData("""{"low":90}""", """{"low":90}""", 1)]
+    public async Task BothRuns_ReadWhatTheAppSaysACheckStartsWith_AndNeverHerOwn(string? file, string read, int told)
+    {
+        await using var server = await RunningAsync(
+            """
+            const picked = await apps.settings.get();
+            console.log(JSON.stringify(picked));
+            if (picked && 85 < picked.low) await apps.notify({ title: 'Low' });
+            """);
+        var host = Share(server);
+        (await server.PostAsync(host, "/_settings/set", "{\"low\":100}", server.SessionFor(AppsServer.Her, host)))
+            .StatusCode.ShouldBe(HttpStatusCode.OK);
+        if (file is not null)
+        {
+            await server.CreateAsync(AppsServer.Her, "/freezer/checks/settings.json", file);
+        }
+
+        var (exit, stdout, report) = await CheckAsync(server, app: "freezer");
+
+        exit.ShouldBe(0, stdout);
+        var runs = report["background"]!["runs"]!.AsArray();
+        runs.Select(run => run!["console"]![0]!["text"]!.GetValue<string>()).ShouldBe([read, read]);
+        runs.ShouldAllBe(run => run!["notifications"]!.AsArray().Count == told);
+        Push.Sent.ShouldBeEmpty();
+    }
+
     [Theory]
     [InlineData("console.log('first');\nthrow new TypeError('broken');", "threw", "threw", FirstOf)]
     [InlineData("if (await apps.state.get()) Deno.exit(0);\nawait apps.state.set(1);", "done", "died", SecondOf)]
