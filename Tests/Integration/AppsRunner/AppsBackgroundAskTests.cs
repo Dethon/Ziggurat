@@ -255,6 +255,24 @@ public class AppsBackgroundAskTests(AppsRunnerContainer container) : AppsBackgro
         Told().ShouldHaveSingleItem().Body.ShouldBe("AskError invalid_reply");
     }
 
+    // What it set is not kept, so whatever the call was to do is tried again at the next run; and its author is
+    // told which call it was.
+    [Fact]
+    public async Task AScriptThatEndsBeforeItsAskIsAnswered_Failed_AndKeepsNothing()
+    {
+        await using var server = await AskingAsync("apps.ask('Worth telling?');\nawait apps.state.set('kept too soon');");
+        var host = Share(server);
+        var app = (await server.Store.ListAsync(AppsServer.Her.TenantId, CancellationToken.None)).Single();
+        _ = await server.AgentAsync();
+        await TurnOnAsync(server, host, server.SessionFor(AppsServer.Her, host), "her-phone");
+
+        await PassAsync(Interval);
+
+        Runner.Runs.ShouldBe(1);
+        File.Exists(server.Store.StateFile(app)).ShouldBeFalse();
+        (await File.ReadAllTextAsync(server.Store.ErrorsFile(app))).ShouldContain("answered: ask. ");
+    }
+
     [Fact]
     public async Task WithNobodyListening_OrNoInstructions_AnAskIsRefused_AndTheRunGoesOn()
     {

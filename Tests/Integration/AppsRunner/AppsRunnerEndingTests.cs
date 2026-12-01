@@ -53,6 +53,20 @@ public class AppsRunnerEndingTests(AppsRunnerContainer runner)
         end["error"]!["message"]!.GetValue<string>().ShouldBe("late");
     }
 
+    // Once its body has returned no call is answered any more, so one still waiting never will be, nor whatever
+    // was to follow it: the script did not do what it set out to, and says what it did not wait for.
+    [Theory]
+    [InlineData("async function main() { await call('state.get', {}); throw new Error('never reached'); } main();", "state.get")]
+    [InlineData("call('notify', {}); call('notify', {}); call('read', {}).catch(() => {});", "notify, read")]
+    [InlineData("setTimeout(() => call('fetch', {}), 20);", "fetch")]
+    public async Task AScriptThatEndsBeforeACallIsAnswered_Threw_AndNamesIt(string script, string calls)
+    {
+        var (end, _) = await ScriptRun.ToItsEndAsync(runner.Address, script);
+
+        end["outcome"]!.GetValue<string>().ShouldBe("threw", end.ToJsonString());
+        end["error"]!["message"]!.GetValue<string>().ShouldContain($"answered: {calls}. ");
+    }
+
     // Nor is a word of its own the end of it: a process that then failed did not end as it should. What it
     // left running and what ends well is still done.
     [Theory]

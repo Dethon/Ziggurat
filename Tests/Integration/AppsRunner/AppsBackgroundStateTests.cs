@@ -1,5 +1,3 @@
-using System.Net;
-using Domain.Apps;
 using Domain.DTOs.Channel;
 using McpServerApps.Background;
 using McpServerApps.Store;
@@ -12,7 +10,7 @@ using Tests.Integration.Fixtures;
 namespace Tests.Integration.AppsRunner;
 
 // What a background script remembers between runs: one value for each person and app, kept only when a run
-// ends normally, and gone with that person's last device whatever took it.
+// ends normally, and gone once the app's notifications end for that person, whatever becomes of their devices.
 [Collection(AppsRunnerLanes.Checks)]
 public class AppsBackgroundStateTests(AppsRunnerContainer container) : AppsBackgroundDriver(container)
 {

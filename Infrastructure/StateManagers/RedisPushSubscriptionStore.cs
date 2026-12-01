@@ -101,6 +101,40 @@ public sealed class RedisPushSubscriptionStore(IConnectionMultiplexer redis) : I
         await RemoveFromAllSpaceSetsAsync(db, endpoint);
     }
 
+    // In one step, and only if the phone is still theirs and as it was read: subscribed again since, on a newer
+    // session or by somebody else, it is another and left whole. Its spaces are found before and leave with
+    // it, since one it joins in between changes what is kept of it.
+    public async Task RemoveUnchangedAsync(string userId, PushSubscriptionDto read, CancellationToken ct = default)
+    {
+        var db = redis.GetDatabase();
+        var (phones, owner) = ($"{KeyPrefix}{userId}", $"{EndpointPrefix}{read.Endpoint}");
+        var kept = await db.HashGetAsync(phones, read.Endpoint);
+        if (!kept.HasValue || Kept(read.Endpoint, kept) != read)
+        {
+            return;
+        }
+
+        var spaces = await SpaceKeysAsync().ToListAsync(ct);
+        var removal = db.CreateTransaction();
+        removal.AddCondition(Condition.HashEqual(phones, read.Endpoint, kept));
+        removal.AddCondition(Condition.StringEqual(owner, userId));
+        _ = removal.HashDeleteAsync(phones, read.Endpoint);
+        _ = removal.KeyDeleteAsync(owner);
+        spaces.ForEach(space => _ = removal.SetRemoveAsync(space, read.Endpoint));
+        await removal.ExecuteAsync();
+    }
+
+    private async IAsyncEnumerable<RedisKey> SpaceKeysAsync()
+    {
+        foreach (var endpoint in redis.GetEndPoints())
+        {
+            await foreach (var key in redis.GetServer(endpoint).KeysAsync(pattern: $"{SpacePrefix}*"))
+            {
+                yield return key;
+            }
+        }
+    }
+
     public async Task RemoveByEndpointAsync(string endpoint, CancellationToken ct = default)
     {
         var db = redis.GetDatabase();
@@ -133,11 +167,7 @@ public sealed class RedisPushSubscriptionStore(IConnectionMultiplexer redis) : I
 
             results.AddRange(entries.Select(entry =>
             {
-                var data = JsonSerializer.Deserialize<JsonElement>(entry.Value.ToString());
-                return (userId, new PushSubscriptionDto(
-                    entry.Name!,
-                    data.GetProperty("P256dh").GetString()!,
-                    data.GetProperty("Auth").GetString()!));
+                return (userId, Kept(entry.Name!, entry.Value));
             }));
         }
 

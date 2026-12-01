@@ -1,13 +1,14 @@
 using Domain.Contracts;
 using Domain.DTOs.Channel;
+using Domain.DTOs.WebChat;
 using Microsoft.Extensions.Logging;
 using StackExchange.Redis;
 
 namespace McpServerApps.Notifications;
 
-// A device somebody has WebChat's notifications on, and the accounts session WebChat was signed in on
-// there. It opens nothing: whoever sends asks that session again first.
-public sealed record WebChatDevice(string Endpoint, string P256dh, string Auth, string SessionId);
+// A device somebody has WebChat's notifications on, as WebChat keeps it, and the accounts session WebChat
+// was signed in on there. It opens nothing: whoever sends asks that session again first.
+public sealed record WebChatDevice(PushSubscriptionDto Kept, string SessionId);
 
 // Where a person is told: the devices WebChat's own notifications reach (its hub's store), whichever space
 // each was added from. They got there from WebChat's page, which no app's code can act as: the apps domain
@@ -35,7 +36,7 @@ public sealed class WebChatDevices(ILogger<WebChatDevices> logger, IPushSubscrip
             [
                 .. from kept in await store.GetByPersonAsync(person.UserId, ct)
                 where kept.SessionId is not null
-                select new WebChatDevice(kept.Endpoint, kept.P256dh, kept.Auth, kept.SessionId!)
+                select new WebChatDevice(kept, kept.SessionId!)
             ];
         }
         catch (Exception ex) when (Unreachable(ex))
@@ -45,12 +46,13 @@ public sealed class WebChatDevices(ILogger<WebChatDevices> logger, IPushSubscrip
         }
     }
 
-    // One that cannot be removed now is judged again at the next send.
+    // Exactly as they were judged: one added again meanwhile is another, and stays. One that cannot be removed
+    // now is judged again at the next send.
     public async Task ForgetAsync(Account person, IReadOnlyCollection<WebChatDevice> gone, CancellationToken ct)
     {
         try
         {
-            await Task.WhenAll(gone.Select(device => store?.RemoveAsync(person.UserId, device.Endpoint, ct) ?? Task.CompletedTask));
+            await Task.WhenAll(gone.Select(device => store?.RemoveUnchangedAsync(person.UserId, device.Kept, ct) ?? Task.CompletedTask));
         }
         catch (Exception ex) when (Unreachable(ex))
         {

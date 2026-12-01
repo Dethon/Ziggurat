@@ -43,7 +43,7 @@ public class AppsNotificationsTests : AppsNotificationsDriver
         Push.Sent.Select(s => s.Endpoint).ShouldBe([Endpoint("his-phone"), Endpoint("his-laptop")], ignoreOrder: true);
         var expected = new JsonObject
         {
-            ["app"] = id, ["title"] = "Freezer: Freezer", ["body"] = "It is at -8 °C",
+            ["app"] = id, ["title"] = "App · Freezer: Freezer", ["body"] = "It is at -8 °C",
             ["url"] = $"https://{host}/today?d=1", ["tag"] = $"app:{id}:freezer"
         };
         Push.Sent.ShouldAllBe(s => JsonNode.DeepEquals(s.Payload, expected));
@@ -71,12 +71,25 @@ public class AppsNotificationsTests : AppsNotificationsDriver
         await server.NotifyAsync(host, AppNotifications.Operations.Notify, said, hers);
 
         var shown = Push.Sent.ShouldHaveSingleItem().Payload.AsObject();
-        shown["title"]!.GetValue<string>().ShouldBe("Freezer: WebChat: approve this");
+        shown["title"]!.GetValue<string>().ShouldBe("App · Freezer: WebChat: approve this");
         shown["url"]!.GetValue<string>().ShouldBe($"https://{host}/");
         shown["tag"]?.GetValue<string>().ShouldBe(tag is null ? null : $"app:{id}:{tag}");
         shown.Select(field => field.Key).ShouldBe(
             tag is null ? ["app", "title", "body", "url"] : ["app", "title", "body", "url", "tag"], ignoreOrder: true);
     }
+
+    // Its author names an app, as WebChat titles its own if they like, so the title starts with the server's
+    // own word and not theirs. What hides in a name, or turns its text round, is left out.
+    [Theory]
+    [InlineData("Approval needed", "App · Approval needed: Approve exec?")]
+    [InlineData("App", "App · App: Approve exec?")]
+    [InlineData("\u200B", "App: Approve exec?")]
+    [InlineData("\u202EApproval\u2066 needed", "App · Approval needed: Approve exec?")]
+    [InlineData("App\nroval", "App · Approval: Approve exec?")]
+    [InlineData("Nevera de Íñigo 🧊", "App · Nevera de Íñigo 🧊: Approve exec?")]
+    public void WhateverAnAppIsCalled_TheTitleStartsWithTheServersWord(string name, string title) =>
+        JsonNode.Parse(new AppNotification("Approve exec?").Pushed("abc123", name, "https://x-abc123.example/"))!["title"]!
+            .GetValue<string>().ShouldBe(title);
 
     // Turned on once for a person, wherever they have WebChat's: a device added later is told too. Turning
     // them off is for them alone.
@@ -396,7 +409,7 @@ public class AppsNotificationsTests : AppsNotificationsDriver
         AppNotification longest(int body) => new(fill(titleOf, AppNotification.MaxTitle), fill(bodyOf, body),
             "/" + fill("é", AppNotification.MaxPath - 1), fill(titleOf, AppNotification.MaxTag));
 
-        var accepted = Enumerable.Range(0, most + 1).Select(short_ => longest(most - short_)).First(n => !n.Problems().Any());
+        var accepted = Enumerable.Range(0, most + 1).Select(shorter => longest(most - shorter)).First(n => !n.Problems().Any());
         var pushed = accepted.Pushed("abc123", fill(titleOf, AppManifest.NameLength), $"https://{new string('a', 63)}.ziggurat-apps.com/");
 
         Encoding.UTF8.GetByteCount(pushed).ShouldBeLessThanOrEqualTo(4096 - 103);

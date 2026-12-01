@@ -30,11 +30,11 @@ internal static class PageReads
     // For a navigation that never committed: the page may have held its thread before the browser could
     // say it had, on a tab still at about:blank. A tab only waiting for its site answers at once, if
     // sometimes only to refuse, and one that does not is hung, and throws as any read of it would.
-    public static async Task EnsureAnsweringAsync(IPage page, TimeProvider? time = null)
+    public static async Task EnsureAnsweringAsync(IPage page)
     {
         try
         {
-            await ContentAsync(page, time);
+            await ContentAsync(page);
         }
         catch (PlaywrightException)
         {

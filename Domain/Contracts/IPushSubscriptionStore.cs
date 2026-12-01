@@ -10,6 +10,10 @@ public interface IPushSubscriptionStore
 {
     Task SaveAsync(Account person, PushSubscriptionDto subscription, string spaceSlug = "default", string? replacingEndpoint = null, CancellationToken ct = default);
     Task RemoveAsync(string userId, string endpoint, CancellationToken ct = default);
+
+    // Only as it was read: one subscribed again since, by them or by anybody else, is another.
+    Task RemoveUnchangedAsync(string userId, PushSubscriptionDto read, CancellationToken ct = default);
+
     Task RemoveByEndpointAsync(string endpoint, CancellationToken ct = default);
     Task<IReadOnlyList<(string UserId, PushSubscriptionDto Subscription)>> GetAllAsync(CancellationToken ct = default);
 

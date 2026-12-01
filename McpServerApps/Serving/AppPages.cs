@@ -227,7 +227,7 @@ public sealed class AppPages(
 
         // A check's write is kept as this server answers it, before the page sees the answer: what the check reports
         // is what was forwarded and answered here, never what the page says or was answered.
-        using var arrival = record.ArriveKept();
+        using var arrival = record.ArriveWriteOrNotification();
         var (answer, arguments) = await ForwardedAsync(context, operation, open, arrival);
         arrival.Wrote(CheckWrites.Read(operation, answer.Status, arguments, Encoding.UTF8.GetString(answer.Body)));
         await CallAnswerAsync(context, policy, answer);

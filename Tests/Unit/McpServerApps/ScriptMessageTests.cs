@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using McpServerApps.Background;
 using Shouldly;
@@ -32,6 +33,19 @@ public class ScriptMessageTests
     private static string? EndOf(string outcome) =>
         (ScriptMessage.Read(new JsonObject { ["type"] = "end", ["outcome"] = outcome }.ToJsonString()) as ScriptMessage.End)?.Outcome;
 
+    // Replaced, two keys may be one, which is no reason to end the run rather than refuse the call.
+    [Theory]
+    [InlineData("""{"\ud83c":1,"\ud83d":2}""")]
+    [InlineData("""{"\ud83c":1,"\ufffd":2}""")]
+    [InlineData("""{"deep":[{"\ud83c":1,"\ud83d":2}]}""")]
+    public void HalvesOfCharactersAsKeys_CutTheCallAlone(string args) =>
+        ScriptMessage.Read($$"""{"type":"call","id":1,"name":"read","args":{{args}}}""")
+            .ShouldBe(new ScriptMessage.Call(1, "read", Args: null, Cut: true));
+
+    [Fact]
+    public void TheSameKeyTwice_IsNoJson() =>
+        Should.Throw<JsonException>(() => ScriptMessage.Read("""{"type":"call","id":1,"name":"read","args":{"a":1,"a":2}}"""));
+
     // Half of a character is replaced where a message is only kept, and marks a call, whose arguments are then
     // not what the script sent. A whole pair, and a backslash before what only looks like one, are neither.
     [Theory]
@@ -51,8 +65,10 @@ public class ScriptMessageTests
 
         var call = ScriptMessage.Read($$$"""{"type":"call","id":1,"name":"read","args":{"a":"{{{json}}}"}}""").ShouldBeOfType<ScriptMessage.Call>();
         call.Cut.ShouldBe(replaced is not null);
-        call.Args!["a"]!.GetValue<string>().ShouldBe(JsonNode.Parse($"\"{replaced ?? json}\"")!.GetValue<string>());
+        var text = JsonNode.Parse($"\"{replaced ?? json}\"")!.GetValue<string>();
+        call.Args?["a"]!.GetValue<string>().ShouldBe(text);
+        (call.Args is null).ShouldBe(call.Cut, "what a cut call sent is not what it has now");
         ScriptMessage.Read($$"""{"type":"log","level":"log","text":"{{json}}"}""").ShouldBeOfType<ScriptMessage.Log>()
-            .Entry.Text.ShouldBe(call.Args!["a"]!.GetValue<string>());
+            .Entry.Text.ShouldBe(text);
     }
 }

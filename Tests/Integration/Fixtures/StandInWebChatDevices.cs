@@ -55,6 +55,20 @@ public sealed class StandInWebChatDevices : IPushSubscriptionStore
         return Task.CompletedTask;
     }
 
+    public Task RemoveUnchangedAsync(string userId, PushSubscriptionDto read, CancellationToken ct = default)
+    {
+        Reach();
+        lock (_gate)
+        {
+            if (_kept.TryGetValue(read.Endpoint, out var kept) && kept == (userId, read))
+            {
+                _kept.Remove(read.Endpoint);
+            }
+        }
+
+        return Task.CompletedTask;
+    }
+
     public Task RemoveByEndpointAsync(string endpoint, CancellationToken ct = default) =>
         throw new NotSupportedException("a device is removed only as its person's");
 

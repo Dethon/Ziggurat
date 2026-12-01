@@ -2,6 +2,7 @@
 paths:
   - "McpServerApps/**"
   - "Domain/Apps/**"
+  - "WebChat.Client/wwwroot/push-handler.js"
   - "Tests/Integration/Fixtures/AppsServer.cs"
   - "Tests/Integration/McpServerTests/*Apps*"
   - "Tests/Unit/Domain/Apps/**"
@@ -298,14 +299,14 @@ Spec `.scratch/app-notifications/spec.md`; wire `Domain/Apps/AppNotifications`; 
   bodies, all but `notify`'s `{}`, settled exactly as a read. The first three answer one of
   `AppNotifications.Statuses`; `webchat` is WebChat's on on none of their devices, where `enable` keeps nothing.
   `GET /_app/webchat` (`apps.notifications.webChat`) redirects a viewer to WebChat, which asks the browser as it
-  opens. The published origin's alone: on the preview `unsupported_operation`, before anything is judged or
-  kept. A check's page is answered as a published one's, mocked ("Checks").
+  opens. They are the published origin's alone: on the preview `status` answers `unavailable` and the rest
+  `unsupported_operation`, before anything is judged or kept (the link to WebChat works there too). A check's page is answered as a published one's, mocked ("Checks").
 - **The choice and the devices are two things.** `NotificationChoices` (`<app>/choices`) keeps who turned an app's
   on. It ends only by turning it off, losing the app (`AccessOver`) or the app's deletion. `WebChatDevices` reads where they are told
   from WebChat's store (`IPushSubscriptionStore.GetByPersonAsync`), whatever space each was added from; one with
   no session recorded is not told. No devices, or a store that cannot be read, ends no choice, and unreadable is
   not none. **The store is WebChat's**: the apps server adds nothing, and removes a device only by WebChat's
-  rules (its session is over, or its push service says 410), only as its person's, never for an app's reasons.
+  rules (its session is over, or its push service says 410), only as its person's and as it was judged (`RemoveUnchangedAsync`), never for an app's reasons.
 - **`AppStandings` is the one judgment of whether anything may be done now for a person with no page open**
   (each send, per device's session, after it is asked for): `SessionRenewals`, then `AppAccess` on that assertion
   with its approval `Settled` (an unread one is not now, the author's included), then the household's `apps`
@@ -323,8 +324,9 @@ Spec `.scratch/app-notifications/spec.md`; wire `Domain/Apps/AppNotifications`; 
   the day asks and notifications both count in.
 - **A push endpoint is still somebody's word**, posted to WebChat's hub: the apps server dials it through
   `PublicDialler` alone.
-- **What is shown is the server's to say** (`AppNotification.Pushed`): the title starts with the app's name, so it
-  is there however much is cut short and no app passes for WebChat; the tag is `app:<id>:<tag>`, so it replaces
+- **What is shown is the server's to say** (`AppNotification.Pushed`): the title starts with `AppNotification.Label` and
+  then the app's name with nothing hidden in it, so **no app passes for WebChat whatever it is called**: a name is its
+  author's word, neither unique nor approved, so it never comes first and never proves which app it is; the tag is `app:<id>:<tag>`, so it replaces
   nothing of WebChat's or another app's; `url` is this app's address and its `path`, judged
   (`AppNotification.IsOwnPath`). WebChat's worker (`push-handler.js`) shows one with `app`, with WebChat's icon,
   whatever is on screen, and a tap opens a window rather than moving WebChat's. **An older worker reads only
@@ -630,7 +632,10 @@ each failure those answer is a few in a thousand, which the suite's rounds will 
   shares the script's process, so nothing in it is security. A run is its connection's: nothing in a message
   says whose it is, and nothing that opens anything is ever sent here.
 - **How a run ended is how its process did**: the bootstrap says `done` only as the process runs out of things to
-  do, and what fails before then, once the script's body has returned too, as `threw`. The launcher takes no
+  do, and what fails before then, once the script's body has returned too, as `threw`. **So is ending before
+  a call was answered** (`AScriptThatEndsBeforeACallIsAnswered_Threw_AndNamesIt`): none is answered once the body
+  has returned, so what was to follow is lost, and its state would be kept for something never done. A rejection or error
+  the script's own listener prevents still counts, since the bootstrap hears it first. The launcher takes no
   `done` from a process that then failed (`died` or `memory`).
 - **Its outcomes** (`end.outcome`): `done`, `threw` (its `error`), `deadline` (30 s at most from when it is
   ready; a worker or timer left going is still running), `memory`, `output`, `protocol`, `died`, and with none

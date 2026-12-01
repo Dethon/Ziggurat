@@ -283,14 +283,14 @@ public sealed class AppsAsksTests : IAsyncLifetime
         body.ContainsKey("text").ShouldBeFalse();
     }
 
-    // A reply that is no JSON is no answer to a schema. What the model wrote instead reaches the author on
+    // A reply that is no JSON, or none that could be sent on, is no answer to a schema. What the model wrote instead reaches the author on
     // the preview, where nobody else asks; on the published origin it reaches no viewer, the author included.
     [Theory]
     [InlineData(true, "About twelve grams.")]
     [InlineData(false, "About twelve grams.")]
     [InlineData(true, """{"grams":"twelve \ud83d"}""")]
     [InlineData(false, """{"grams":"twelve \ud83d"}""")]
-    public async Task AReplyToASchemaThatIsNoJson_IsAnInvalidReply_ItsWordsOnThePreviewAlone(bool preview, string reply)
+    public async Task AReplyToASchemaThatCannotBeRead_IsAnInvalidReply_ItsWordsOnThePreviewAlone(bool preview, string reply)
     {
         var host = preview ? _apps.Preview("glucose", _id) : _apps.Published("glucose", _id);
 

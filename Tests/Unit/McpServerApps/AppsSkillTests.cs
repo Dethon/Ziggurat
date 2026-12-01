@@ -423,7 +423,7 @@ public class AppsSkillTests
         ScriptLibrary.Members.Where(member => !Regex.IsMatch(_body, $@"\b{member}\b")).ShouldBeEmpty();
     }
 
-    // Every word a device's notifications can be in is taught, and every member, bound and field of one.
+    // Every word a person's notifications can be in is taught, and every member, bound and field of one.
     [Fact]
     public void Notifications_AreTaughtByTheLibrarysWords_AndTheWiresBounds()
     {

@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -122,18 +124,28 @@ public sealed record AppNotification(string Title, string? Body = null, string? 
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
     };
 
-    // What WebChat's worker is sent (push-handler.js), with what is the server's to say. The app's name comes
-    // first, so it is there however much is cut short and no app passes for WebChat or another; where it
-    // leads is the app's own address; its tag is the app's own, so it replaces nothing else's. `app` is how
-    // the worker knows it is an app's, and one from before shows the title and body all the same.
+    // What an app's notification starts with. Its name is its author's word, and could be a title of WebChat's
+    // own ("Approval needed"): this is what nothing an author writes can take away or stand in for.
+    public const string Label = "App";
+
+    // What WebChat's worker is sent (push-handler.js), with what is the server's to say. The label and then
+    // the app's name come first, so they are there however much is cut short; names may be shared, so one
+    // does not prove which app it is, only that it is one. Where it leads is the app's own address; its tag
+    // is the app's own, so it replaces nothing else's. `app` is how the worker knows it is an app's, and one
+    // from before shows the title and body all the same.
     public string Pushed(string appId, string appName, string appLink) => JsonSerializer.Serialize(new
     {
         app = appId,
-        title = $"{appName}: {Title}",
+        title = Visible(appName) is { Length: > 0 } name ? $"{Label} · {name}: {Title}" : $"{Label}: {Title}",
         body = Body ?? "",
         url = appLink.TrimEnd('/') + (Path ?? "/"),
         tag = Tag is null ? null : $"app:{appId}:{Tag}"
     }, _payload);
+
+    // Without what is not seen or turns the text about it round: controls, zero-width and direction marks.
+    private static string Visible(string name) => string.Concat(name.EnumerateRunes()
+        .Where(rune => Rune.GetUnicodeCategory(rune) is not (UnicodeCategory.Control or UnicodeCategory.Format
+            or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator))).Trim();
 
     public IEnumerable<string> Problems()
     {
@@ -157,7 +169,7 @@ public sealed record AppNotification(string Title, string? Body = null, string? 
             yield return $"tag is 1 to {MaxTag} characters on one line.";
         }
 
-        if (System.Text.Encoding.UTF8.GetByteCount(JsonSerializer.Serialize(this, _payload)) > MaxBytes)
+        if (Encoding.UTF8.GetByteCount(JsonSerializer.Serialize(this, _payload)) > MaxBytes)
         {
             yield return $"the whole notification is at most {MaxBytes} bytes.";
         }

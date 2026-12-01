@@ -246,8 +246,7 @@ public sealed record ScriptEnd(string Outcome, ScriptError? Error)
 // A message of the launcher's, read by its exact shape, or null.
 internal abstract record ScriptMessage
 {
-    // Cut: what it said had half of a character (HalfCharacters), and Args, with it replaced, are not what the
-    // script sent.
+    // Cut: what it said had half of a character (HalfCharacters). What it sent cannot be had, so Args is null.
     public sealed record Call(long Id, string Name, JsonNode? Args, bool Cut) : ScriptMessage;
 
     public sealed record Log(ScriptLog Entry) : ScriptMessage;
@@ -256,30 +255,36 @@ internal abstract record ScriptMessage
 
     private static readonly JsonDocumentOptions _strict = new() { AllowDuplicateProperties = false };
 
-    // Throws a JsonException for what is no JSON.
+    // Throws a JsonException for what is no JSON, the same key twice included, unless it is cut: replaced, two
+    // keys may be one.
     public static ScriptMessage? Read(string said)
     {
         var whole = HalfCharacters.Replaced(said);
-        if (JsonNode.Parse(whole, documentOptions: _strict) is not JsonObject message)
+        var cut = whole != said;
+        using var document = JsonDocument.Parse(whole, cut ? default : _strict);
+        var message = document.RootElement;
+        if (message.ValueKind != JsonValueKind.Object)
         {
             return null;
         }
 
         return Text(message, "type") switch
         {
-            "call" when message["id"] is JsonValue id && id.TryGetValue<long>(out var number) && Text(message, "name") is { } name =>
-                new Call(number, name, message["args"]?.DeepClone(), Cut: whole != said),
+            "call" when message.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.Number
+                                                                && id.TryGetInt64(out var number) && Text(message, "name") is { } name =>
+                new Call(number, name, cut || !message.TryGetProperty("args", out var args) ? null : JsonNode.Parse(args.GetRawText()), cut),
             "log" when Text(message, "level") is { } level && Text(message, "text") is { } text => new Log(new ScriptLog(level, text)),
-            "end" when Text(message, "outcome") is { } outcome && ScriptEnd.Said.Contains(outcome) => new End(outcome, ErrorOf(message["error"])),
+            "end" when Text(message, "outcome") is { } outcome && ScriptEnd.Said.Contains(outcome) =>
+                new End(outcome, message.TryGetProperty("error", out var error) ? ErrorOf(error) : null),
             _ => null
         };
     }
 
-    private static ScriptError? ErrorOf(JsonNode? json) =>
-        json is JsonObject error && Text(error, "name") is { } name && Text(error, "message") is { } message
+    private static ScriptError? ErrorOf(JsonElement error) =>
+        error.ValueKind == JsonValueKind.Object && Text(error, "name") is { } name && Text(error, "message") is { } message
             ? new ScriptError(name, message, Text(error, "stack"))
             : null;
 
-    private static string? Text(JsonObject json, string field) =>
-        json[field] is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
+    private static string? Text(JsonElement json, string field) =>
+        json.TryGetProperty(field, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
 }

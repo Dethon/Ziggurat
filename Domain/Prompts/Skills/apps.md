@@ -53,7 +53,8 @@ description-budget: 130
 # 4510 since a check runs the script twice: what the two runs show, what makes it exit 1, and that their asks are
 # real, or an agent publishes one that tells at every run, or checks away the app's day (measured 4,509 on 2026-11-30).
 # 4640 since it says how to choose what a script reads and compares, and its interval, or an agent compares a whole
-# page and tells at every run (measured 4,633 on 2026-11-30).
+# page and tells at every run (measured 4,633 on 2026-11-30, and
+# 4,639 on 2026-12-01, once its notifications went through WebChat and a call left unanswered failed the run).
 body-budget: 4640
 served-by: mcp-apps
 claims:
@@ -136,7 +137,7 @@ A refused ask throws `apps.AskError`, carrying `errorCode`, `message`, `retryabl
 
 ### Notifying the viewer
 
-A published app notifies **whoever is using it**, never anybody else, once they turn it on, on every device where they have WebChat's notifications, shown there under the app's name. Not on the preview; a check mocks it.
+A published app notifies **whoever is using it**, never anybody else, once they turn it on, on every device where they have WebChat's notifications, shown there as "App · <its name>". Not on the preview; a check mocks it.
 
 - `apps.notifications.status()` → `on`, `off`, `unavailable` or `webchat`: WebChat's are on nowhere, so nothing arrives; link to `apps.notifications.webChat`, which opens it and turns them on.
 - `apps.notifications.enable()` and `apps.notifications.disable()` answer likewise; at `webchat`, `enable` turned nothing on. A tap is their only consent, also to your script running as them: call `enable` only from a button, never on load; word it by `status()`.
@@ -150,7 +151,7 @@ A published app can watch something and notify while nobody has it open: `"backg
 
 Choose what it reads by where the value is: a mount in `reads` (a home sensor's `state.json` under `/ha`, through `apps.blob`; a log through `apps.query`), or a public page or feed in `connect`. Compare the one value that matters, never a whole page or a time that always differs, and leave a margin where a reading wavers. Take the longest interval that still helps, since an alert comes up to one interval late, and later when others' scripts are waiting; what cannot wait is a watch.
 
-A script is one file run as the body of an async function (top-level `await` works): no `import`, no npm, no page, DOM or storage, and no network of its own. It has the global `apps` with the page's reads (`read`, `glob`, `info`, `search`, `query`, `blob`; one answer 4 MB at most), `apps.notify` and their errors. It changes nothing: no writes, whatever `writes` says. It has 30 seconds and 200 calls, and runs one at a time with everyone else's, so read little and end; `await` every call (one unfinished when the script ends is dropped; one takes at most 1 MB as JSON, so images of about 700 KB in all), and a timer or worker left running is stopped as too long. A run that fails is in the app's errors, and tried again at its next time.
+A script is one file run as the body of an async function (top-level `await` works): no `import`, no npm, no page, DOM or storage, and no network of its own. It has the global `apps` with the page's reads (`read`, `glob`, `info`, `search`, `query`, `blob`; one answer 4 MB at most), `apps.notify` and their errors. It changes nothing: no writes, whatever `writes` says. It has 30 seconds and 200 calls, and runs one at a time with everyone else's, so read little and end; `await` every call (ending with one unanswered fails the run; one takes at most 1 MB as JSON, so images of about 700 KB in all), and a timer or worker left running is stopped as too long. A run that fails is in the app's errors, and tried again at its next time.
 
 `await apps.fetch(url)` reads a public page or JSON from an origin in `connect` (a shared app's approved ones), even one no page may read across origins, and answers `{status, contentType, text, url}`, `url` being where it ended. It is a plain GET over https of that one address, with no login, cookie or header; no page's JavaScript runs, so look for the site's own JSON or feed where its text comes from scripts. Text, JSON and XML alone, 1 MB at most, in 10 seconds, through 5 redirects at most, each to an origin in `connect` too; never a private address. Refused as `apps.CallError`; a 404 is an answer, so check `status`.
 

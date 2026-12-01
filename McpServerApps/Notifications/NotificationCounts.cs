@@ -6,7 +6,7 @@ namespace McpServerApps.Notifications;
 
 // How many notifications each person had from each app over the last 24 hours (RollingDay), from its page
 // and whatever else of it notifies. Kept beside the repository (BuiltAppStore.NotifiedFile), apart from
-// their devices: a restart, or turning notifications off and on, lifts no limit. Each app's file is read
+// who turned them on: a restart, or turning notifications off and on, lifts no limit. Each app's file is read
 // and rewritten one at a time, so two together never both take the last one.
 public sealed class NotificationCounts(BuiltAppStore store, TimeProvider clock)
 {

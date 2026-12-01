@@ -42,7 +42,7 @@ let last = 0;
 const call = (name, args) =>
   new Promise((resolve, reject) => {
     const id = ++last;
-    waiting.set(id, { resolve, reject });
+    waiting.set(id, { name, resolve, reject });
     say({ type: "call", id, name, args });
   });
 
@@ -83,7 +83,19 @@ const threw = (error) =>
   });
 globalThis.addEventListener("error", (event) => threw(event.error));
 globalThis.addEventListener("unhandledrejection", (event) => threw(event.reason));
-globalThis.addEventListener("unload", () => returned && tellOnce({ type: "done" }));
+
+// Once its body has returned, no call is answered any more: one still waiting never will be, nor whatever was
+// to follow it, so a script that ends with one did not do what it set out to.
+globalThis.addEventListener("unload", () => {
+  if (!returned) {
+    return;
+  }
+  const unanswered = [...new Set([...waiting.values()].map(({ name }) => String(name).slice(0, 60)))].slice(0, 5);
+  tellOnce(unanswered.length === 0 ? { type: "done" } : {
+    type: "threw",
+    error: { name: "Error", message: `The script ended before these calls were answered: ${unanswered.join(", ")}. Await every call.` },
+  });
+});
 
 try {
   const AsyncFunction = (async () => {}).constructor;

@@ -77,7 +77,7 @@ public sealed class AppNotifier(
                 return new NotificationOutcome.Off();
         }
 
-        var opening = ((AppStanding.Stands)standing[0].Standing).Opening;
+        var opening = judged.Select(j => j.Standing).OfType<AppStanding.Stands>().First().Opening;
         var payload = notification.Pushed(
             app.Id, opening.Served.Manifest.Name, BuiltAppId.Link(opening.App.Slug, app.Id, settings.AppsDomain));
         var pushed = await Task.WhenAll(telling.Select(async device => (Device: device, Came: await PushAsync(app, device, payload, ct))));
@@ -101,7 +101,7 @@ public sealed class AppNotifier(
     {
         try
         {
-            await push!.SendAsync(device.Endpoint, device.P256dh, device.Auth, payload, ct);
+            await push!.SendAsync(device.Kept.Endpoint, device.Kept.P256dh, device.Kept.Auth, payload, ct);
             return Pushed.Taken;
         }
         catch (WebPushSendException ex) when (ex.StatusCode is HttpStatusCode.Gone)

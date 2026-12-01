@@ -323,7 +323,7 @@ public class AppsBackgroundTests(AppsRunnerContainer container) : AppsBackground
         await PassAsync(Interval * 2);
 
         Runner.Runs.ShouldBe(4);
-        Push.Sent.ShouldHaveSingleItem().Payload["title"]!.GetValue<string>().ShouldBe("Freezer: Meals logged: 2");
+        Push.Sent.ShouldHaveSingleItem().Payload["title"]!.GetValue<string>().ShouldBe("App · Freezer: Meals logged: 2");
         File.Exists(server.Store.ErrorsFile((await server.Store.ListAsync(AppsServer.Her.TenantId, CancellationToken.None)).Single())).ShouldBeFalse();
     }
 
@@ -359,7 +359,7 @@ public class AppsBackgroundTests(AppsRunnerContainer container) : AppsBackground
 
         await PassAsync(Interval);
 
-        var hers = Push.Sent.OrderBy(sent => int.TryParse(sent.Payload["title"]!.GetValue<string>()["Freezer: ".Length..], out var n) ? n : 99)
+        var hers = Push.Sent.OrderBy(sent => int.TryParse(sent.Payload["title"]!.GetValue<string>()["App · Freezer: ".Length..], out var n) ? n : 99)
             .Select(sent => sent.Payload["body"]!.GetValue<string>()).ToList();
         hers.Take(6).ShouldBe([
             "create:permission_denied", "remove:permission_denied", "run:permission_denied", "enable:permission_denied",
@@ -514,7 +514,7 @@ public class AppsBackgroundTests(AppsRunnerContainer container) : AppsBackground
 
         await PassAsync(Interval);
 
-        Push.Sent.Select(sent => sent.Payload["title"]!.GetValue<string>()).ShouldBe(["Freezer: n0", "Freezer: n1"]);
+        Push.Sent.Select(sent => sent.Payload["title"]!.GetValue<string>()).ShouldBe(["App · Freezer: n0", "App · Freezer: n1"]);
         await ShouldBeAsync(await SendAsync(server, host, hers), HttpStatusCode.TooManyRequests, "quota_exceeded");
     }
 

@@ -66,7 +66,7 @@ public class WebChatPushE2ETests(WebChatE2EFixture fixture)
                                                     && all.All(n => n.GetProperty("body").GetString() != "It is at -8 °C"));
         shown.Count.ShouldBe(2);
         var apps = shown.Single(n => n.GetProperty("tag").GetString() == "app:abc123:topic:topic 7");
-        apps.GetProperty("title").GetString().ShouldBe("Freezer: Cold again");
+        apps.GetProperty("title").GetString().ShouldBe("App · Freezer: Cold again");
         apps.GetProperty("url").GetString().ShouldBe("https://freezer-abc123.apps.example/today");
         shown.ShouldContain(n => n.GetProperty("tag").GetString() == "topic:topic 7");
     }
@@ -76,7 +76,7 @@ public class WebChatPushE2ETests(WebChatE2EFixture fixture)
     [SkippableTheory]
     [InlineData(true, "open https://freezer-abc123.apps.example/today")]
     [InlineData(false, "navigate /elsewhere")]
-    public async Task ATap_OnAnApps_OpensTheApp_AndMovesNoWebChatWindow(bool apps, string expected)
+    public async Task ATap_OpensAnAppInAWindowOfItsOwn_AndMovesWebChatsOnlyForItsOwn(bool apps, string expected)
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
         var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());

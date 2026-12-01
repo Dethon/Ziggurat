@@ -209,6 +209,29 @@ public class AppsNotificationsStopTests : AppsNotificationsDriver
         (await StatusAsync(server, host, hers)).ShouldBe(what == Taken.TurnedOff ? "off" : "on");
     }
 
+    // Its session was over when it was judged, and WebChat was signed in to there again before all the others
+    // were: it is another device now, and the one judged is gone.
+    [Fact]
+    public async Task ADeviceAddedAgainWhileASendIsJudged_IsNotRemovedForItsOldSession()
+    {
+        await using var server = await ClockedAsync();
+        var host = await PublishAsync(server);
+        var hers = server.SessionFor(AppsServer.Her, host);
+        await TurnOnAsync(server, host, hers, "her-laptop");
+        Phones.Add(AppsServer.Her, Endpoint("her-phone"), "an-ended-session");
+        SignIns.End("an-ended-session");
+        SignIns.Renewing = () =>
+        {
+            Phones.Add(AppsServer.Her, Endpoint("her-phone"), "a-newer-session");
+            return Task.CompletedTask;
+        };
+
+        (await SendAsync(server, host, hers)).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        Phones.Of(AppsServer.Her).ShouldBe([Endpoint("her-laptop"), Endpoint("her-phone")], ignoreOrder: true);
+        Push.Sent.ShouldHaveSingleItem().Endpoint.ShouldBe(Endpoint("her-laptop"));
+    }
+
     public enum Meanwhile
     {
         Unshared,
@@ -254,7 +277,7 @@ public class AppsNotificationsStopTests : AppsNotificationsDriver
             await SetAsync(server, app, what, true);
         };
 
-        // What has ended leaves no device to tell; anything else is for now, and never an answer of no shape.
+        // What has ended leaves nobody to tell, or nowhere; anything else is for now, and never an answer of no shape.
         await ShouldBeAsync(await SendAsync(server, host, his),
             stillOn ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.UnprocessableEntity,
             stillOn ? "transient_dependency" : "not_found");

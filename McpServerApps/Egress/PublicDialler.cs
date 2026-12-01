@@ -15,9 +15,7 @@ public sealed class PublicDialler(IEgressNetwork network)
 {
     private static readonly TimeSpan _deadline = TimeSpan.FromSeconds(10);
 
-    // What dialling the host would be judged now, nothing dialled: for refusing an address as it is given.
-    // Dialling judges it again.
-    public async Task<Judged> JudgeAsync(string host, CancellationToken ct)
+    private async Task<Judged> JudgeAsync(string host, CancellationToken ct)
     {
         using var resolving = CancellationTokenSource.CreateLinkedTokenSource(ct);
         resolving.CancelAfter(_deadline);

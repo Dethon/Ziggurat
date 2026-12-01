@@ -85,6 +85,45 @@ public sealed class RedisPushSubscriptionStoreTests(RedisFixture fixture)
         (await _store.GetByPersonAsync(hers)).ShouldHaveSingleItem().ShouldBe(tablet);
     }
 
+    // Removed as it was read, with its place in every space.
+    [Fact]
+    public async Task RemoveUnchangedAsync_AsItWasRead_RemovesItFromEverySpace()
+    {
+        var mine = $"test-user-{Guid.NewGuid():N}";
+        _createdUserIds.Add(mine);
+        var phone = CreateSubscription($"https://push.example/{mine}") with { SessionId = "session" };
+        await _store.SaveAsync(As(mine), phone);
+        await _store.SaveAsync(As(mine), phone, "kitchen");
+
+        await _store.RemoveUnchangedAsync(mine, (await _store.GetByPersonAsync(mine)).Single());
+
+        (await _store.GetByPersonAsync(mine)).ShouldBeEmpty();
+        (await fixture.Connection.GetDatabase().KeyExistsAsync($"push:ep:{phone.Endpoint}")).ShouldBeFalse();
+        (await _store.GetBySpaceAsync(_home, "default")).ShouldBeEmpty();
+        (await fixture.Connection.GetDatabase().SetMembersAsync(RedisPushSubscriptionStore.SpaceKey(_home, "kitchen"))).ShouldBeEmpty();
+    }
+
+    // Subscribed again since it was read, on a newer session, or by somebody else: another phone, and left whole.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RemoveUnchangedAsync_SubscribedAgainSince_LeavesItWhole(bool bySomebodyElse)
+    {
+        var mine = $"test-user-{Guid.NewGuid():N}";
+        var now = bySomebodyElse ? $"test-user-{Guid.NewGuid():N}" : mine;
+        _createdUserIds.AddRange([mine, now]);
+        var phone = CreateSubscription($"https://push.example/{mine}") with { SessionId = "session" };
+        await _store.SaveAsync(As(mine), phone);
+        var read = (await _store.GetByPersonAsync(mine)).Single();
+
+        var again = phone with { SessionId = bySomebodyElse ? "session" : "a-newer-session" };
+        await _store.SaveAsync(As(now), again, "kitchen");
+        await _store.RemoveUnchangedAsync(mine, read);
+
+        (await _store.GetByPersonAsync(now)).ShouldBe([again]);
+        (await _store.GetBySpaceAsync(_home, "kitchen")).ShouldHaveSingleItem().ShouldBe((now, again));
+    }
+
     // A phone is its owner's to unsubscribe: somebody naming another person's endpoint — a page of
     // theirs that once had it, a shared tablet — takes nothing of theirs away.
     [Fact]

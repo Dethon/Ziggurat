@@ -14,7 +14,7 @@ namespace Domain.Apps;
 // agent as a turn on the apps channel and waiting for the whole reply.
 //
 // Asked with an AppAskRequest; answered 200 with an AppAskAnswer, or the tools' envelope: what the agent
-// refused or failed, and a reply to a schema that is no JSON (InvalidReply), is a 422 (as a read's refusal
+// refused or failed, and a reply to a schema that cannot be read (InvalidReply), is a 422 (as a read's refusal
 // is), a conversation that cannot be continued a 410 (ConversationExpired), an app past its daily cap a 429
 // (Capped), nobody answering a 503, the wait running out a 504.
 public static class AppAsks
@@ -189,7 +189,7 @@ public static class AppAsks
         }
     }
 
-    // A reply to a schema that is no JSON. Its words are what the model wrote for this viewer, so they are
+    // A reply to a schema that is no JSON, or none that could be sent on. Its words are what the model wrote for this viewer, so they are
     // handed only where the author alone asks (the preview); elsewhere the page learns only that it failed.
     public static JsonObject InvalidReply(string? reply)
     {

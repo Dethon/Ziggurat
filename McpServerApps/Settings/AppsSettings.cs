@@ -28,8 +28,9 @@ public record AppsSettings : IMcpHostSettings
     public string PublicBaseUrl { get; init; } = "";
 
     // The deployment's Redis (REDISCONNECTIONSTRING), where the accounts service says a person's
-    // sessions ended (SessionsEnded), which ends their app sessions at once. Empty hears nothing: an app
-    // session then stops only when its assertion comes due for renewal.
+    // sessions ended (SessionsEnded), which ends their app sessions at once, and where WebChat keeps the
+    // devices an app's notifications go to. Empty hears nothing (an app session then stops only when its
+    // assertion comes due for renewal), and no app has notifications or a background run on the timer.
     public string RedisConnectionString { get; init; } = "";
 
     // Where the agent answers a built app's reads (AppCalls.AgentPath), on the deployment's network
