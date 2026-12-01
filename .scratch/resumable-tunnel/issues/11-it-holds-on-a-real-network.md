@@ -19,7 +19,9 @@
 **2026-12-01, on one machine, at `b58632471`.** Everything this can check passed. **Two boxes stay open because they
 need real hardware**: a real change of network (Wi-Fi to a hotspot) and a laptop that really sleeps. Both were only
 imitated. No code was changed for these runs. **Afterwards the user agreed to two things**: the retry change, and the
-tightest silent drop, both below. Neither was run on the stack.
+tightest silent drop, both below. Neither was run on the stack. **Later that day** an outpost on a second machine
+changed between Ethernet and Wi-Fi under its calls ("A second machine, over Ethernet and Wi-Fi"). Both boxes are
+still open: what changed links there was a proxy, and no link of the machine's was taken down.
 
 ### What it ran on
 
@@ -61,7 +63,7 @@ the cause was not shown. The new class takes 50 s of real time and is never the 
 |---|---|---|---|---|
 | Outpost command (25 s) | yes | yes (6 s) | yes | yes |
 | Sandbox writes (25 notes) | yes | yes (6 s) | yes | not run |
-| Copy (48 MB, outpost to sandbox) | yes | yes (6 s) | yes | not run |
+| Copy (48 MB, outpost to sandbox) | yes | yes (6 s) | yes | yes, from ai370 (below) |
 | Spoken approval | yes | yes (9 s) | yes | not run |
 
 - **"Another address"** takes the outpost's network interface away and gives it another, 3 s later, at a new address.
@@ -157,11 +159,44 @@ change it is to decide how much room there should be. The other two it holds sti
 than the channel's 30 s, and 50 + 60 s is less than the sandbox's 120 s. If more room is wanted, shorter pings on the
 server would give it, with no longer a wait: at 15 + 15 s it notices within 37.5 s. That was not tried.
 
+### A second machine, over Ethernet and Wi-Fi
+
+**2026-12-01, at `43ae16b69`, all eight passed.** The user asked for ai370 to be switched between its two links. It is
+the deployment's host and serves on its Ethernet address, so the user chose to move **a test outpost's traffic alone**,
+and production's network, firewall and services were not changed. Its sign-in page answered before, between and after
+the rows; it was not watched throughout.
+
+- **How.** The published outpost ran on ai370 as an ordinary user. Its hub was `localhost`, never the deployment's name,
+  which is production there. A small proxy beside it made each connection from a socket **tied to one link**
+  (`SO_BINDTODEVICE`, no root), over the LAN to a stack of its own on the other machine, as above. That machine took
+  connections from ai370's two addresses and nobody else. Both programs and everything of theirs were removed.
+- **What counted.** As above, the drop and the resume inside the call, on one generation, and one run of it. **And the new
+  connection had to come from the other link's address**, as the stack's machine saw it, with the proxy's socket tied to
+  that link. ai370's Wi-Fi interface itself sent 62 MB in each of the two copies that moved to it.
+- **gap**: what is connected is reset, nothing connects for 4 s, then the other link. **silent**: what is connected goes
+  dead with neither end told, and the other link works at once, which is nearer to a link that is lost.
+
+| Call | Switch | Ethernet to Wi-Fi | Wi-Fi to Ethernet |
+|---|---|---|---|
+| Command (30 s) | gap | back after 7.3 s | back after 7.2 s |
+| Command (30 s) | silent | noticed at 22.8 s, back at 45.0 s | noticed at 18.9 s, back at 40.4 s |
+| Copy (48 MB) | gap | back after 7.4 s | back after 7.4 s |
+| Copy (48 MB) | silent | noticed at 22.8 s, back at 48.6 s | noticed at 21.3 s, back at 49.7 s |
+
+"Noticed" is the relay, and "back" is when the tunnel was carried on. Gap times are how long the relay says it was
+paused; silent ones are from the switch. All are from logs, so good to about a second. They fit the limits above (25 s,
+and 50 s and a 1 s retry). The copies had 25 ms added each way, so that they lasted. Connecting took 3 ms over Ethernet
+and 123 ms over Wi-Fi, once each. Another session's light test rounds ran on the stack's machine meanwhile.
+
+**What it does not show:** how a machine itself reacts to losing a link. Its routes and addresses stayed as they were,
+the outpost's own connection was to loopback, and the proxy decided when each link was lost. Nor does it show a
+different network, a NAT or the internet: both links are on the same LAN. Voice and a sandbox were not moved.
+
 ### Not checked
 
-- A real change of network, a laptop that really sleeps, and a second machine. The user offered ai370, but it is the
-  deployment's own host, and nothing this could check needed it.
-- A new address for the sandbox, the copy or voice. A real satellite, microphone, speech model or chat model.
+- A machine whose own link goes down, a change to another network (a phone's hotspot), and a laptop that really
+  sleeps. Only an outpost was run on a second machine.
+- A new address for the sandbox or voice. A real satellite, microphone, speech model or chat model.
 - Whether 60 s and 5 s suit real networks, where dialling and TLS take longer than they did here.
 - **A Caddy restart.** Only reloads were run, on stock Caddy rather than the deployment's own build. A deploy may
   restart it.
