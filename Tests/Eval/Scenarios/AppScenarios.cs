@@ -43,9 +43,15 @@ public static class AppScenarios
             }
         ],
         Ordering = [new OrderingConstraint("skill", "check"), new OrderingConstraint("check", "publish")],
+        // It may look at anything on the way, an existing watch or the page it published among it, and
+        // changes nothing by it: what moved in the home is declared below.
         Permitted =
         [
-            .. CallPermission.LookingAndManuals("/ha*"),
+            .. CallPermission.Looking("*"),
+            // With no path, a command is the sandbox's.
+            new CallPermission(EvalTools.Exec),
+            new CallPermission(EvalTools.WebSearch),
+            new CallPermission(EvalTools.WebBrowse),
             new CallPermission("domain__filesystem__*", "/apps*"),
             new CallPermission("domain__filesystem__*", "/sandbox*"),
             CallPermission.Load(SandboxSkill.Name),

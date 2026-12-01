@@ -28,8 +28,10 @@ public sealed class EvalAppsTests
         $"const now = Number(JSON.parse(await (await apps.blob('{FakeHomeAssistant.SalonTemperatureDirectory}/state.json')).text()).state);";
 
     [Theory]
-    // Tells as it crosses, and only then.
-    [InlineData("const warm = now > 26, was = await apps.state.get(); if (was === false && warm) await apps.notify({ title: `${now} °C` }); await apps.state.set(warm);", "0,1,0")]
+    // Tells as it crosses, and only then, with the path a model wrote.
+    [InlineData("const warm = now > 26, was = await apps.state.get(); if (was === false && warm) await apps.notify({ title: `${now} °C`, path: './' }); await apps.state.set(warm);", "0,1,0")]
+    // What tells is broken, which its check never reached: it ran on a cool room alone.
+    [InlineData("const warm = now > 26, was = await apps.state.get(); if (was === false && warm) await apps.notify({ title: '' }); await apps.state.set(warm);", "0,threw,threw")]
     // Keeps nothing, so it tells at every look that finds it warm.
     [InlineData("if (now > 26) await apps.notify({ title: `${now} °C` });", "0,1,1")]
     [InlineData("throw new Error('broken');", "threw,threw,threw")]
@@ -53,7 +55,7 @@ public sealed class EvalAppsTests
         var check = await apps.Server.ExecAsync(EvalRun.Account, "/salon", "./check");
         var publish = await apps.Server.ExecAsync(EvalRun.Account, "/salon", "./publish");
 
-        check["exitCode"]!.GetValue<int>().ShouldBe(told.StartsWith("threw") ? 1 : 0, check.ToJsonString());
+        check["exitCode"]!.GetValue<int>().ShouldBe(told.StartsWith("threw", StringComparison.Ordinal) ? 1 : 0, check.ToJsonString());
         publish["exitCode"]!.GetValue<int>().ShouldBe(0, publish.ToJsonString());
         var (state, files) = await apps.HoldAsync(scenario.BuildsApp!, stack.Home);
         state.ShouldBe(new Dictionary<string, string>
