@@ -641,13 +641,18 @@ each failure those answer is a few in a thousand, which the suite's rounds will 
 - **One script at a time**, held by the launcher (`busy` otherwise), the next taken only once the last one's
   process has ended: no other script to read under `/proc`, or for the kernel to end in the greedy one's place.
 - **Memory is bounded by the container** (`mem_limit`, no swap): the heap limit covers neither typed arrays nor
-  WASM memory. Three things together make that safe, and none is enough alone:
+  WASM memory. Four things together make that safe, and none is enough alone:
+  - the launcher **keeps Deno's own files in memory** before it takes a script, and takes none if it cannot
+    (`keepInMemory`; `DenosOwnFiles_AreAllKeptInMemory`). The container's limit counts them (96 of its 352 MB) and
+    `memlock` allows them. Where it was the first to read them, as the deployed one is, a script out of memory was
+    never ended: the kernel dropped some of Deno each time, and it was read off the disk again without end, which
+    stalled the whole machine. No test can be that first reader: the thousands of rounds are (ticket 01 of
+    `.scratch/app-notifications`), **with the container's disk reads capped**;
   - the launcher is **exempt** (`oom_score_adj: -1000`) and a script's process raises its own score before it
     becomes Deno: with a score that was only lower, the kernel ended the launcher too;
   - a process **waits for the memory the last one left** before it becomes Deno, since an ended process is gone
     before its memory is. **Cached files are not counted** (`AContainerFullOfCachedFiles_StartsAScriptAtOnce`):
-    the kernel gives them back, and the container holds Deno's own 96 MB where it was the first to read it, as
-    the deployed one is. A probe of the launcher on an image other containers have read holds none of it;
+    Deno's own stay, and the kernel gives the rest back as they are needed;
   - a script is **sent only to a process that has said it is ready**, and one that fails before that has run
     none of it and is started again (`START_WITHIN`, then `unstarted`): with the container still full, even the
     shell could not start.
