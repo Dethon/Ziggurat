@@ -171,6 +171,21 @@ public sealed class EvalStack : IAsyncDisposable
         stack.VoiceHub.Ringing = scenario.Turn.Ringing;
         stack.Attachments = new EvalAttachments(scenario.Turn);
 
+        try
+        {
+            await stack.HostAsync(scenario, redisConnectionString, recording);
+            return stack;
+        }
+        catch
+        {
+            // Nobody is handed one that did not start, so nobody else disposes what of it had.
+            await stack.DisposeAsync();
+            throw;
+        }
+    }
+
+    private async Task HostAsync(Scenario scenario, string redisConnectionString, Recording recording)
+    {
         var shipped = ShippedSettings(redisConnectionString);
         if (scenario.BuildsApp is not null)
         {
@@ -186,50 +201,48 @@ public sealed class EvalStack : IAsyncDisposable
         var hosted = new Dictionary<string, string>();
         if (dialled.Contains("mcp-sandbox"))
         {
-            stack.Sandbox = await EvalSandbox.StartAsync(await stack.StartBridgeAsync());
-            hosted["mcp-sandbox"] = stack.Sandbox.Endpoint;
+            Sandbox = await EvalSandbox.StartAsync(await StartBridgeAsync());
+            hosted["mcp-sandbox"] = Sandbox.Endpoint;
         }
 
         if (dialled.Contains("mcp-timers"))
         {
-            hosted["mcp-timers"] = await stack.StartTimersAsync(scenario);
+            hosted["mcp-timers"] = await StartTimersAsync(scenario);
         }
 
         if (dialled.Contains("mcp-scheduling"))
         {
-            hosted["mcp-scheduling"] = await stack.StartSchedulingAsync(shipped, redisConnectionString);
+            hosted["mcp-scheduling"] = await StartSchedulingAsync(shipped, redisConnectionString);
         }
 
         if (dialled.Contains("mcp-homeassistant"))
         {
-            hosted["mcp-homeassistant"] = await stack.StartHomeAssistantAsync();
+            hosted["mcp-homeassistant"] = await StartHomeAssistantAsync();
         }
 
         if (dialled.Contains("mcp-vault"))
         {
-            hosted["mcp-vault"] = await stack.StartVaultAsync();
+            hosted["mcp-vault"] = await StartVaultAsync();
         }
 
         if (dialled.Contains("mcp-websearch"))
         {
-            hosted["mcp-websearch"] = await stack.StartWebSearchAsync(redisConnectionString);
+            hosted["mcp-websearch"] = await StartWebSearchAsync(redisConnectionString);
         }
 
         if (dialled.Contains(Sugary))
         {
-            hosted[Sugary] = await stack.StartSugaryAsync(scenario);
+            hosted[Sugary] = await StartSugaryAsync(scenario);
         }
 
         if (dialled.Contains(AppsHost))
         {
-            stack.Apps = await EvalApps.StartAsync();
-            hosted[AppsHost] = stack.Apps.Server.Endpoint;
+            Apps = await EvalApps.StartAsync(scenario.BuildsApp?.Unhurried == true);
+            hosted[AppsHost] = Apps.Server.Endpoint;
         }
 
-        stack.BuildAgentServices(shipped, recording, scenario, hosted);
-        await (stack.Apps?.AnswerReadsAsync(stack._agentServices!) ?? Task.CompletedTask);
-
-        return stack;
+        BuildAgentServices(shipped, recording, scenario, hosted);
+        Apps?.AnswerReadsFrom(_agentServices!);
     }
 
     // An agent of a household that has built apps on, whose owner named the apps server in its definition.

@@ -201,4 +201,25 @@ public class ScenarioChecksPreloadTests
         recording.Calls.ShouldBeEmpty();
         recording.PreloadModel.ShouldBeNull();
     }
+
+    // Before anything of the mount is touched, by a path or in a command, whoever loaded it. An ordering alone
+    // would hold a load that came between two checks of a finished app.
+    [Theory]
+    [InlineData(true, "domain__filesystem__text_create", """{"filePath":"/apps/salon/app.json"}""", false)]
+    [InlineData(false, "domain__filesystem__text_create", """{"filePath":"/apps/salon/app.json"}""", true)]
+    [InlineData(false, "domain__filesystem__glob", """{"basePath":"/apps"}""", true)]
+    [InlineData(false, "domain__filesystem__exec", """{"command":"cp -r x '/apps/salon'"}""", true)]
+    [InlineData(false, "domain__filesystem__exec", """{"command":"cd ~/apps/salon && ls /sandbox/apps/x"}""", false)]
+    [InlineData(false, "domain__filesystem__file_read", """{"filePath":"/ha/setup.md"}""", false)]
+    [InlineData(false, "domain__filesystem__file_read", """{"filePath":"/appstore/x"}""", false)]
+    public void TheSkillIsLoaded_BeforeItsMountIsTouched(bool preloaded, string tool, string arguments, bool late)
+    {
+        var scenario = RequiringTheLoad() with { LoadsBeforeTouching = "/apps" };
+        var load = (LoadSkill, $$"""{"skillName":"{{Timers}}"}""");
+
+        var failures = ScenarioChecks.Failures(
+            scenario, preloaded ? Recorded([Timers], (tool, arguments)) : Recorded([], (tool, arguments), load));
+
+        failures.Any(f => f.Contains("was touched before the skill was loaded", StringComparison.Ordinal)).ShouldBe(late);
+    }
 }

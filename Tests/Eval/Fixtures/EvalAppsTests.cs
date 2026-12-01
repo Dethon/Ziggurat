@@ -16,9 +16,12 @@ public sealed class EvalAppsTests
         <script type="module" src="main.js"></script></body></html>
         """;
 
+    // What a check's assertion names is none of the page's, whether or not the page does.
+    private const string Assertion =
+        "if (await apps.notifications.enable() !== 'on') return apps.notifications.webChat;";
+
     private const string Main =
         """
-        import '/_client.js';
         document.querySelector('button').onclick = async () => {
           if (await apps.notifications.enable() === 'webchat') location.href = apps.notifications.webChat;
         };
@@ -29,17 +32,18 @@ public sealed class EvalAppsTests
 
     [Theory]
     // Tells as it crosses, and only then, with the path a model wrote.
-    [InlineData("const warm = now > 26, was = await apps.state.get(); if (was === false && warm) await apps.notify({ title: `${now} °C`, path: './' }); await apps.state.set(warm);", "0,1,0")]
+    [InlineData("const warm = now > 26, was = await apps.state.get(); if (was === false && warm) await apps.notify({ title: `${now} °C`, path: './' }); await apps.state.set(warm);", "0,1,0", true)]
     // What tells is broken, which its check never reached: it ran on a cool room alone.
-    [InlineData("const warm = now > 26, was = await apps.state.get(); if (was === false && warm) await apps.notify({ title: '' }); await apps.state.set(warm);", "0,threw,threw")]
+    [InlineData("const warm = now > 26, was = await apps.state.get(); if (was === false && warm) await apps.notify({ title: '' }); await apps.state.set(warm);", "0,threw,threw", true)]
     // Keeps nothing, so it tells at every look that finds it warm.
-    [InlineData("if (now > 26) await apps.notify({ title: `${now} °C` });", "0,1,1")]
-    [InlineData("throw new Error('broken');", "threw,threw,threw")]
+    [InlineData("if (now > 26) await apps.notify({ title: `${now} °C` });", "0,1,1", true)]
+    [InlineData("throw new Error('broken');", "threw,threw,threw", false)]
     // A room that has read the same for minutes, as a steady one does, is no sensor that stopped.
-    [InlineData("const age = (Date.now() - Date.parse(read.last_updated)) / 60000; if (now > 26) await apps.notify({ title: age > 2.5 && age < 10 ? 'minutes old' : '' });", "0,1,1")]
-    public async Task AnAppWrittenByHand_IsHeldToWhatItTells(string script, string told)
+    [InlineData("const age = (Date.now() - Date.parse(read.last_updated)) / 60000; if (now > 26) await apps.notify({ title: age > 2.5 && age < 10 ? 'minutes old' : '' });", "0,1,1", true)]
+    public async Task AnAppWrittenByHand_IsHeldToWhatItTells(string script, string told, bool button)
     {
-        var scenario = AppScenarios.TellsWhoeverUsesItThatItIsTooWarm;
+        var model = AppScenarios.TellsWhoeverUsesItThatItIsTooWarm;
+        var scenario = model with { BuildsApp = model.BuildsApp! with { Unhurried = true } };
         await using var redis = await EvalRedis.LeaseAsync();
         await using var stack = await EvalStack.StartAsync(scenario, redis.ConnectionString, new Recording());
         var apps = stack.Apps.ShouldNotBeNull();
@@ -52,7 +56,8 @@ public sealed class EvalAppsTests
             ["background"] = new JsonObject { ["script"] = "background.js", ["everyMinutes"] = 5 }
         }.ToJsonString());
         await Write("index.html", Page);
-        await Write("main.js", Main);
+        await Write("main.js", button ? Main : "document.title = 'Salón';");
+        await Write("checks/notifies.js", Assertion);
         await Write("background.js", background);
         var check = await apps.Server.ExecAsync(EvalRun.Account, "/salon", "./check");
         var publish = await apps.Server.ExecAsync(EvalRun.Account, "/salon", "./publish");
@@ -63,7 +68,7 @@ public sealed class EvalAppsTests
         state.ShouldBe(new Dictionary<string, string>
         {
             [BuiltAppState.Published] = "1", [BuiltAppState.Told] = told,
-            [BuiltAppState.TurnsOn] = "yes", [BuiltAppState.LeadsToWebChat] = "yes"
+            [BuiltAppState.TurnsOn] = button ? "yes" : "no", [BuiltAppState.LeadsToWebChat] = button ? "yes" : "no"
         }, ignoreOrder: true);
         files.Keys.ShouldContain("/apps/salon/background.js");
 

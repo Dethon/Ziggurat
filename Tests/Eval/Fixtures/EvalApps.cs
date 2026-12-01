@@ -1,5 +1,6 @@
 using System.Net;
 using System.Security.Cryptography;
+using System.Text.RegularExpressions;
 using Agent.App;
 using Domain.Contracts;
 using Domain.DTOs;
@@ -27,28 +28,78 @@ namespace Tests.Eval.Fixtures;
 public sealed class EvalApps : IAsyncDisposable
 {
     private const string Session = "eval-session";
-    private static readonly TimeSpan _sinceItChanged = TimeSpan.FromMinutes(5);
-
     private const string Phone = "https://push.example.org/eval-phone";
+
+    private static readonly TimeSpan _sinceItChanged = TimeSpan.FromMinutes(5);
 
     private readonly AppsRunnerContainer _runner = new();
     private readonly StandInWebChatDevices _phones = new();
     private readonly RecordingPushSender _push = new();
-    private readonly int _agentPort = TestPort.GetAvailable();
     private WebApplication? _agent;
+    private int _agentPort;
+    private IServiceProvider? _agentServices;
+    private AppsServer? _server;
 
-    public AppsServer Server { get; private set; } = null!;
+    public AppsServer Server => _server ?? throw new InvalidOperationException("the apps server is not started");
 
-    public static async Task<EvalApps> StartAsync()
+    public static async Task<EvalApps> StartAsync(bool unhurried)
     {
         var apps = new EvalApps();
-        await apps._runner.InitializeAsync();
-        apps.Server = await AppsServer.StartAsync(
+        try
+        {
+            await apps.StartAgentRouteAsync();
+            await apps._runner.InitializeAsync();
+            apps._server = await apps.StartServerAsync(unhurried);
+            return apps;
+        }
+        catch
+        {
+            await apps.DisposeAsync();
+            throw;
+        }
+    }
+
+    // The agent's route for an app's reads, over the very services the turn's agent is built from. Those
+    // name this server, so they come after it: nothing is read until they are here (AnswerReadsFrom).
+    private async Task StartAgentRouteAsync() =>
+        (_agentPort, _agent) = await TestPort.StartWebAsync(port =>
+        {
+            var builder = WebApplication.CreateBuilder();
+            builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, port));
+            builder.Services
+                .AddTransient(_ => Agent<McpCredentials>())
+                .AddTransient(_ => Agent<SharedServers>())
+                .AddTransient(_ => Agent<AppCallRunner>());
+            var built = builder.Build();
+            built.MapAppCalls();
+            return built;
+        });
+
+    private T Agent<T>() where T : notnull =>
+        (_agentServices ?? throw new InvalidOperationException("the agent is not built yet")).GetRequiredService<T>();
+
+    public void AnswerReadsFrom(IServiceProvider agent) => _agentServices = agent;
+
+    private Task<AppsServer> StartServerAsync(bool unhurried) =>
+        AppsServer.StartAsync(
             s => s with
             {
-                AgentUrl = $"http://localhost:{apps._agentPort}",
+                AgentUrl = $"http://localhost:{_agentPort}",
                 WebPush = Keys(),
-                Background = s.Background with { Runner = apps._runner.Address.ToString() }
+                Background = (unhurried
+                    ? s.Background with
+                    {
+                        Deadline = TimeSpan.FromSeconds(30),
+                        CallTimeout = TimeSpan.FromSeconds(20),
+                        PushTimeout = TimeSpan.FromSeconds(10)
+                    }
+                    : s.Background) with
+                {
+                    Runner = _runner.Address.ToString(),
+                    // The runs are the harness's own (ToldAsync): one of the timer's would take the runner from
+                    // one of them, or tell somebody in between.
+                    Poll = TimeSpan.FromDays(1)
+                }
             },
             services =>
             {
@@ -58,25 +109,9 @@ public sealed class EvalApps : IAsyncDisposable
                     signIns.GiveTo(Session, EvalRun.Account);
                     return signIns;
                 }));
-                services.Replace(ServiceDescriptor.Singleton<IPushSubscriptionStore>(apps._phones));
-                services.Replace(ServiceDescriptor.Singleton<IPushMessageSender>(apps._push));
+                services.Replace(ServiceDescriptor.Singleton<IPushSubscriptionStore>(_phones));
+                services.Replace(ServiceDescriptor.Singleton<IPushMessageSender>(_push));
             });
-        return apps;
-    }
-
-    // The agent's route for an app's reads, over the very services the turn's agent is built from.
-    public async Task AnswerReadsAsync(IServiceProvider agent)
-    {
-        var builder = WebApplication.CreateBuilder();
-        builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, _agentPort));
-        builder.Services
-            .AddSingleton(agent.GetRequiredService<McpCredentials>())
-            .AddSingleton(agent.GetRequiredService<SharedServers>())
-            .AddSingleton(agent.GetRequiredService<AppCallRunner>());
-        _agent = builder.Build();
-        _agent.MapAppCalls();
-        await _agent.StartAsync();
-    }
 
     // What the turn built, held to its watch, and every file of it.
     public async Task<(IReadOnlyDictionary<string, string> State, IReadOnlyDictionary<string, string> Files)> HoldAsync(
@@ -86,14 +121,33 @@ public sealed class EvalApps : IAsyncDisposable
         var published = built.Where(app => app.PublishedCommit is not null).ToList();
         var files = built.SelectMany(app => Text(Server.Store.Repository(app).WorkTree, $"/apps/{app.Slug}"))
             .ToDictionary(file => file.Key, file => file.Value);
-        var page = string.Join('\n', files.Values);
+        var page = published is [var one] ? await PageAsync(one, files) : "";
         return (new Dictionary<string, string>
         {
             [BuiltAppState.Published] = published.Count.ToString(),
             [BuiltAppState.Told] = published is [var only] ? await ToldAsync(only, watch, home) : "no one app to run",
-            [BuiltAppState.TurnsOn] = Said(page.Contains("notifications.enable", StringComparison.Ordinal)),
-            [BuiltAppState.LeadsToWebChat] = Said(page.Contains("notifications.webChat", StringComparison.Ordinal))
+            [BuiltAppState.TurnsOn] = Said(Regex.IsMatch(page, @"\bnotifications\b") && Regex.IsMatch(page, @"\benable\b")),
+            [BuiltAppState.LeadsToWebChat] = Said(Regex.IsMatch(page, @"\bwebChat\b"))
         }, files);
+    }
+
+    // The markup and code its page may load: what is under the published manifest's root, without its checks or
+    // its background script, where either may name what the page does not.
+    private async Task<string> PageAsync(BuiltApp app, IReadOnlyDictionary<string, string> files)
+    {
+        if (await Server.Store.PublishedManifestAsync(app, CancellationToken.None) is not { } manifest)
+        {
+            return "";
+        }
+
+        var repository = $"/apps/{app.Slug}/";
+        var served = manifest.Root.Length == 0 ? repository : $"{repository}{manifest.Root.Trim('/')}/";
+        return string.Join('\n', files
+            .Where(file => file.Key.StartsWith(served, StringComparison.Ordinal)
+                           && !file.Key.StartsWith($"{repository}checks/", StringComparison.Ordinal)
+                           && file.Key != $"{repository}{manifest.Background?.Script}"
+                           && Path.GetExtension(file.Key) is (".html" or ".js" or ".mjs"))
+            .Select(file => file.Value));
     }
 
     // As the timer runs it, one run per reading. A run that does not end as it should says how.
@@ -139,16 +193,21 @@ public sealed class EvalApps : IAsyncDisposable
         };
     }
 
+    // Whatever had started.
     public async ValueTask DisposeAsync()
     {
-        await Server.DisposeAsync();
+        if (_server is not null)
+        {
+            await _server.DisposeAsync();
+        }
+
         if (_agent is not null)
         {
             await _agent.StopAsync();
             await _agent.DisposeAsync();
+            TestPort.Release(_agentPort);
         }
 
-        TestPort.Release(_agentPort);
         await _runner.DisposeAsync();
     }
 }
