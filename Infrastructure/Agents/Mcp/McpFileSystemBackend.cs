@@ -388,15 +388,6 @@ internal class McpFileSystemBackend(
     private async Task<JsonNode> CallToolWithMetaAsync(
         string toolName, Dictionary<string, object?> args, JsonObject? extraMeta, CancellationToken ct)
     {
-        // Every call to the server passes here, so whatever its route (a sandbox command's write through the
-        // bridge is asked about by no approval), nothing that changes anything leaves for a turn that may not.
-        if (_caller?.ChangesNothing == true && FileSystemOperations.Changes(toolName))
-        {
-            return ToolError.PermissionDenied(
-                "An app's background request may write no file and run no action or command, so this was not done.",
-                "Carry on without it: answer with what you have, or say it could not be done.").ToNode();
-        }
-
         var meta = ConversationContextMeta.Build(_caller);
         if (extraMeta is not null)
         {

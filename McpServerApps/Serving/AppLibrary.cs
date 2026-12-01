@@ -35,21 +35,6 @@ internal static class AppLibrary
           }
         """;
 
-    public const string AskError =
-        $$"""
-            class AskError extends Error {
-              constructor(envelope) {
-                super(envelope.message);
-                this.name = 'AskError';
-                this.errorCode = envelope.errorCode;
-                this.reply = envelope.{{AppAsks.ReplyField}};
-                this.retryable = envelope.retryable === true;
-                this.hint = envelope.hint;
-                this.envelope = envelope;
-              }
-            }
-          """;
-
     public const string NotificationError =
         """
           class NotificationError extends Error {

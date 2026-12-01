@@ -54,3 +54,9 @@
 **Rules broken on purpose: all 13 of the agent's and all 9 of the server's were caught.** One of the server's, an ask that
 outlives its run, first made the tests hang rather than fail, because the server could not stop. An ask made to
 outlive its run by 25 seconds instead was caught properly.
+
+## Superseded by 17 (2026-12-01)
+
+The user decided that "a notification must always be triggered by something deterministic, not an ai turn". Scripts no
+longer have `apps.ask`, and what only served a background ask was removed (ticket 17): the marked turn, the agent's
+refusal of its changes, and the conversations kept apart. The Comments above say what was built and tested before that.

@@ -82,11 +82,6 @@ public abstract class AppsBackgroundDriver(AppsRunnerContainer container) : Apps
         await Clock.WaitForLiveAsync(Poll);
     }
 
-    // Whether the agent is listening is told by when it last polled, in real time as it does: on the test's
-    // clock it would look gone at the first interval.
-    protected static void RealInbox(IServiceCollection services) =>
-        services.Replace(ServiceDescriptor.Singleton(sp => ActivatorUtilities.CreateInstance<ChannelInbox>(sp, TimeProvider.System)));
-
     protected IReadOnlyList<(string Device, string Body)> Told() =>
         [.. Push.Sent.Select(sent => (sent.Endpoint[(sent.Endpoint.LastIndexOf('/') + 1)..], sent.Payload["body"]!.GetValue<string>()))];
 

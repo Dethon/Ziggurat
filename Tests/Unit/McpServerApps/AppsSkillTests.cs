@@ -414,8 +414,8 @@ public class AppsSkillTests
         section.ShouldContain($"{limits.MaxStateBytes / 1024} KB");
         section.ShouldContain($"{limits.MaxCalls} calls");
         section.ShouldContain($"at most {ScriptLibrary.MaxArguments / 1_000_000} MB as JSON");
-        section.ShouldContain($"every {AppBackground.MinMinutes} minutes is {24 * 60 / AppBackground.MinMinutes} asks a day for one person, "
-                              + $"against a cap of {ShippedSettings().Asks.DailyCap} for the whole app");
+        section.ShouldContain("**Code decides when to notify, never an assistant's reply**");
+        ScriptLibrary.Members.ShouldNotContain("ask");
         section.ShouldContain($"{limits.MaxFetchBytes / 1024 / 1024} MB at most, in {limits.FetchTimeout.TotalSeconds:0} seconds, through {limits.MaxRedirects} redirects");
         section.ShouldContain($"{limits.MaxAnswerBytes / 1024 / 1024} MB");
         section.ShouldContain($"`{AppChecks.ReportFile}`'s `{JsonNamingPolicy.CamelCase.ConvertName(nameof(CheckReport.Background))}`");

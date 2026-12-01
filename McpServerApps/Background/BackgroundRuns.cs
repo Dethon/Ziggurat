@@ -44,8 +44,7 @@ public sealed class BackgroundRuns(
         var caller = new ScriptCaller(now, person, served, proof)
         {
             State = state.Value,
-            Notify = (notification, running) => NotifyAsync(now, person, notification, running),
-            AskWait = () => settings.Asks.Timeout
+            Notify = (notification, running) => NotifyAsync(now, person, notification, running)
         };
         var end = await runner.RunAsync(
             ScriptLibrary.With(script), (name, args, running) => calls.AnswerAsync(caller, name, args, running), ct);

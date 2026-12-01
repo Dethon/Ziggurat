@@ -62,7 +62,6 @@ public sealed class AppsAsksTests : IAsyncLifetime
         turn.AppTurn.AppId.ShouldBe(_id);
         turn.AppTurn.Instructions.ShouldBe(Published);
         turn.AppTurn.Servers.ShouldBeEmpty();
-        turn.AppTurn.Background.ShouldBeFalse();
         turn.TurnKey.ShouldNotBeNullOrWhiteSpace();
         ConversationIdentity.Parse(turn.ConversationId).ShouldNotBeNull();
         // No topic is asked for: an app's asks stay out of WebChat.

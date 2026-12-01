@@ -74,12 +74,6 @@ public class FileSystemToolFeature(
         .Where(o => o.ToolKey is not null && o.Capability is not null)
         .ToDictionary(o => o.Capability!, o => o.ToolKey!, StringComparer.Ordinal);
 
-    private static readonly IReadOnlySet<string> _changingKeys = FileSystemOperations.All
-        .Where(o => o.Changes)
-        .Select(o => o.ToolKey)
-        .OfType<string>()
-        .ToHashSet(StringComparer.Ordinal);
-
     // Whether a session whose filesystem feature enables these tool keys offers a tool, by its name: what
     // the exec bridge and a built app's reads ask before an operation stands in for the tool. Null
     // enables every tool.
@@ -185,14 +179,8 @@ public class FileSystemToolFeature(
         // knows whether its call is mocked and none can be offered unmocked to such a turn.
         return tools
             .Where(t => config.EnabledTools is null || config.EnabledTools.Contains(t.Key))
-            .Select(t => FootprintDeclaration.Declared(
-                Declared(t.Key, MockedWrites.Carried(t.Factory(), registry)), t.Footprint));
+            .Select(t => FootprintDeclaration.Declared(MockedWrites.Carried(t.Factory(), registry), t.Footprint));
     }
-
-    // Each tool that may change something says so, by the operation it stands for, for a turn that changes
-    // nothing (ChangesFiles).
-    private static AIFunction Declared(string key, AIFunction tool) =>
-        _changingKeys.Contains(key) ? ChangesFiles.Carried(tool) : tool;
 
     // Whether this session's sandbox commands see its other mounts: a sandbox, and a bridge to serve
     // them through.

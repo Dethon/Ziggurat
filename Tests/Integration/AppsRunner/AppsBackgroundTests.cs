@@ -343,12 +343,13 @@ public class AppsBackgroundTests(AppsRunnerContainer container) : AppsBackground
             await attempt('remove', { path: '/sugary/README.md' });
             await attempt('run', { path: '/sugary/x', args: [] });
             await attempt('enable', { endpoint: 'https://push.example.org/his-phone', p256dh: 'x', auth: 'y' });
+            await attempt('ask', { text: 'Worth telling?' });
             await attempt('nothing', {});
             await attempt('query', 'not an object');
             await attempt('query', { path: '/sugary', sql: 'select notes from meals', person: 'user-him', viewer: 'user-him' });
             await attempt('notify', { title: 'x', userId: 'user-him' });
             await attempt('notify', { title: 'x', path: '//evil.example/' });
-            const shown = [typeof apps.create, typeof apps.run, typeof apps.notifications].join(' ');
+            const shown = [typeof apps.create, typeof apps.run, typeof apps.ask, typeof apps.notifications].join(' ');
             for (const [i, line] of tried.entries()) await apps.notify({ title: `${i}`, body: line });
             await apps.notify({ title: 'members', body: shown });
             """, writes: ["/sugary"]);
@@ -361,13 +362,13 @@ public class AppsBackgroundTests(AppsRunnerContainer container) : AppsBackground
 
         var hers = Push.Sent.OrderBy(sent => int.TryParse(sent.Payload["title"]!.GetValue<string>()["App · Freezer: ".Length..], out var n) ? n : 99)
             .Select(sent => sent.Payload["body"]!.GetValue<string>()).ToList();
-        hers.Take(6).ShouldBe([
+        hers.Take(7).ShouldBe([
             "create:permission_denied", "remove:permission_denied", "run:permission_denied", "enable:permission_denied",
-            "nothing:permission_denied", "query:invalid_argument"
+            "ask:permission_denied", "nothing:permission_denied", "query:invalid_argument"
         ]);
-        hers[6].ShouldNotContain("paella");
-        hers.Skip(7).Take(2).ShouldBe(["notify:invalid_argument", "notify:invalid_argument"]);
-        hers[^1].ShouldBe("undefined undefined undefined");
+        hers[7].ShouldNotContain("paella");
+        hers.Skip(8).Take(2).ShouldBe(["notify:invalid_argument", "notify:invalid_argument"]);
+        hers[^1].ShouldBe("undefined undefined undefined undefined");
         Push.Sent.ShouldAllBe(sent => sent.Endpoint == Endpoint("her-phone"));
         (await server.ReadAsync(host, AppCalls.Operations.Info, new JsonObject { ["path"] = "/sugary/README.md" },
             server.SessionFor(AppsServer.Her, host))).StatusCode.ShouldBe(HttpStatusCode.OK);

@@ -216,7 +216,7 @@ public sealed class AppChecks(
         using var deadline = new CancellationTokenSource(Remaining(asked), clock);
         using var stopped = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
         // Beside the viewports, since each may take most of the check; it ends with the check.
-        var script = background.RunAsync(app, request, () => Remaining(asked), stopped.Token);
+        var script = background.RunAsync(app, request, stopped.Token);
         var viewports = new List<ViewportRun>();
         var iconShown = false;
         string? failure = null;

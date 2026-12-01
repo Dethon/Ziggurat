@@ -20,13 +20,11 @@ public sealed class AskConversationsTests
     public void TheAppAndViewerThatOpenedIt_ContinueIt_OnTheSameAgent()
     {
         var conversations = new AskConversations(_clock, _settings);
-        var conversation = conversations.Open("app-1", _her, "jonas", background: false);
+        var conversation = conversations.Open("app-1", _her, "jonas");
 
-        conversations.TryContinue("app-1", _her, "jonas", background: false, conversation).ShouldBeTrue();
-        conversations.TryContinue("app-2", _her, "jonas", background: false, conversation).ShouldBeFalse();
-        conversations.TryContinue("app-1", _him, "jonas", background: false, conversation).ShouldBeFalse();
-        // Nor by the same person's background script, with the same app.
-        conversations.TryContinue("app-1", _her, "jonas", background: true, conversation).ShouldBeFalse();
+        conversations.TryContinue("app-1", _her, "jonas", conversation).ShouldBeTrue();
+        conversations.TryContinue("app-2", _her, "jonas", conversation).ShouldBeFalse();
+        conversations.TryContinue("app-1", _him, "jonas", conversation).ShouldBeFalse();
     }
 
     // The agent groups an app's messages by conversation and agent, so another agent holds none of the
@@ -35,21 +33,21 @@ public sealed class AskConversationsTests
     public void AnAppWhoseBuildingAgentChanged_StartsAfresh()
     {
         var conversations = new AskConversations(_clock, _settings);
-        var conversation = conversations.Open("app-1", _her, "jonas", background: false);
+        var conversation = conversations.Open("app-1", _her, "jonas");
 
-        conversations.TryContinue("app-1", _her, "nabu", background: false, conversation).ShouldBeFalse();
+        conversations.TryContinue("app-1", _her, "nabu", conversation).ShouldBeFalse();
     }
 
     [Fact]
     public void TheWindow_IsTheServersSetting()
     {
         var conversations = new AskConversations(_clock, _settings);
-        var conversation = conversations.Open("app-1", _her, "jonas", background: false);
+        var conversation = conversations.Open("app-1", _her, "jonas");
 
         _clock.Advance(_settings.Asks.FollowUpWindow - TimeSpan.FromMinutes(1));
-        conversations.TryContinue("app-1", _her, "jonas", background: false, conversation).ShouldBeTrue();
+        conversations.TryContinue("app-1", _her, "jonas", conversation).ShouldBeTrue();
         _clock.Advance(_settings.Asks.FollowUpWindow);
 
-        conversations.TryContinue("app-1", _her, "jonas", background: false, conversation).ShouldBeFalse();
+        conversations.TryContinue("app-1", _her, "jonas", conversation).ShouldBeFalse();
     }
 }

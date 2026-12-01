@@ -155,14 +155,6 @@ public sealed class ToolApprovalChatClient : FunctionInvokingChatClient
             toolName,
             ToReadOnlyDictionary(context.CallContent.Arguments));
 
-        // First, since no approval lets it run: a turn that changes nothing writes no file and runs no action
-        // or command, whatever the whitelist says or was remembered. Read off the context the mount proxy reads
-        // it off behind this. Refused as a call that would be asked is, so the bound counts it.
-        if (ConversationContextMeta.TryRead(context.Options)?.ChangesNothing == true && ChangesFiles.Of(context.Function))
-        {
-            return Rejected(context, toolName, ApprovalRejection.UnchangingResultFor);
-        }
-
         // A turn that asks nobody leaves nothing a later turn acts on, whatever the whitelist says: what it
         // wrote would run later as a full turn of the person, outside every bound this one has. Refused as a
         // call that would be asked is, so the model is told the same and the bound counts it.
@@ -317,8 +309,7 @@ public sealed class ToolApprovalChatClient : FunctionInvokingChatClient
     // A person who said no ends the turn on it. A turn that asks nobody goes on, the refusal its tool's
     // result: nobody turned it down, and the app waits on an answer the model can still write — until the
     // rounds with a refusal reach the bound, which ends it as a person's no would.
-    private object? Rejected(
-        FunctionInvocationContext context, string toolName, Func<string, string>? unaskable = null)
+    private object? Rejected(FunctionInvocationContext context, string toolName)
     {
         if (!AsksNobody(context.Options))
         {
@@ -329,7 +320,7 @@ public sealed class ToolApprovalChatClient : FunctionInvokingChatClient
         var rounds = _refusingRounds.GetValue(context.Messages, _ => new ConcurrentDictionary<int, byte>());
         rounds.TryAdd(context.Iteration, 0);
         context.Terminate = rounds.Count >= RefusingRoundsPerUnaskedTurn;
-        return (unaskable ?? ApprovalRejection.UnaskableResultFor)(toolName);
+        return ApprovalRejection.UnaskableResultFor(toolName);
     }
 
     // The one question every unasked path answers: always approved, whitelisted, or remembered for

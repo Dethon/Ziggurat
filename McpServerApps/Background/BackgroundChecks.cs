@@ -17,11 +17,10 @@ namespace McpServerApps.Background;
 // first run starts from empty state and the second from what the first saved, so a script that tells on its
 // first look, or again with no change, shows here.
 //
-// - **As the check's person, on its call token**, never an assertion: the agent believes it for a check, and
-//   a background ask made on it is refused what it would change as any is, never mocked (AppTurn.Background).
-// - Every call is answered as a real run's is (BackgroundCalls). Reads, fetches and asks are real. What it
-//   would tell is judged and goes nowhere, and what it remembers is this check's alone, so nothing real is
-//   read, kept, counted or told, but for its asks.
+// - **As the check's person, on its call token**, never an assertion: the agent believes it for a check.
+// - Every call is answered as a real run's is (BackgroundCalls). Reads and fetches are real. What it would
+//   tell is judged and goes nowhere, and what it remembers is this check's alone, so nothing real is kept,
+//   counted or told.
 // - **Both hold one turn with the runner**, ahead of the timer's waiting, and wait for the run under way. The
 //   wait and the runs end with the check.
 //
@@ -32,8 +31,8 @@ public sealed class BackgroundChecks(
 {
     private static readonly TimeSpan _busy = TimeSpan.FromSeconds(1);
 
-    // Null where the app has no script. `stopped` is the check's end, `remaining` how long it has till then.
-    public async Task<CheckScript?> RunAsync(BuiltApp app, CheckRequest request, Func<TimeSpan> remaining, CancellationToken stopped)
+    // Null where the app has no script. `stopped` is the check's end.
+    public async Task<CheckScript?> RunAsync(BuiltApp app, CheckRequest request, CancellationToken stopped)
     {
         if (request.Manifest.Background is not { Script: var path })
         {
@@ -51,7 +50,7 @@ public sealed class BackgroundChecks(
             var limit = settings.Background.MaxScriptBytes;
             return AppBackground.ReadScript(path, await tree.RepositoryFileAsync(path, limit + 1, stopped), limit) switch
             {
-                AppScriptRead.Read { Text: var script } => await RunTwiceAsync(app, request, tree, path, script, remaining, stopped),
+                AppScriptRead.Read { Text: var script } => await RunTwiceAsync(app, request, tree, path, script, stopped),
                 AppScriptRead.Refused { Problem: var problem } => new CheckScript { Script = path, Error = problem },
                 var other => throw new InvalidOperationException($"A script is read or refused: {other}.")
             };
@@ -68,7 +67,7 @@ public sealed class BackgroundChecks(
     }
 
     private async Task<CheckScript> RunTwiceAsync(
-        BuiltApp app, CheckRequest request, ServedFiles tree, string path, string script, Func<TimeSpan> remaining, CancellationToken stopped)
+        BuiltApp app, CheckRequest request, ServedFiles tree, string path, string script, CancellationToken stopped)
     {
         var asked = clock.GetTimestamp();
         IDisposable? turn = null;
@@ -89,7 +88,6 @@ public sealed class BackgroundChecks(
                 new(app, app.Author, tree, new ViewerProof.CheckCall(request.CallToken, request.Household))
                 {
                     State = state,
-                    AskWait = () => remaining() is var left && left < settings.Asks.Timeout ? left : settings.Asks.Timeout,
                     Notify = (notification, _) => Task.FromResult(Mocked(notification, notifications, ref told))
                 };
 

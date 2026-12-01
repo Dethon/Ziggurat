@@ -3,7 +3,6 @@ using System.Text.Json.Nodes;
 using Domain.Apps;
 using Domain.DTOs.Channel;
 using Domain.Tools;
-using McpServerApps.Asks;
 using McpServerApps.Serving;
 using McpServerApps.Settings;
 using McpServerApps.Store;
@@ -17,11 +16,10 @@ namespace McpServerApps.Background;
 //
 // - The page's reads, forwarded as a page's are, with no writes at all.
 // - The public pages its app was granted (ScriptFetches).
-// - The app's own asks, marked as background ones so the agent changes nothing for them (AgentAsks).
 // - Notifications and what it remembers, each the run's own to carry out.
 //
 // Any other call is refused.
-public sealed class BackgroundCalls(ScriptFetches fetches, AgentAsks asks, AgentCalls agent, AppsSettings settings)
+public sealed class BackgroundCalls(ScriptFetches fetches, AgentCalls agent, AppsSettings settings)
 {
     internal Task<ScriptAnswer> AnswerAsync(ScriptCaller run, string name, JsonNode? args, CancellationToken ct) =>
         name switch
@@ -29,11 +27,10 @@ public sealed class BackgroundCalls(ScriptFetches fetches, AgentAsks asks, Agent
             _ when AppCalls.Operations.IsRead(name) => ReadAsync(run, name, args, ct),
             AppNotifications.Operations.Notify => NotifyAsync(run, args, ct),
             ScriptLibrary.Fetch => FetchAsync(run, args, ct),
-            ScriptLibrary.Ask => AskAsync(run, args, ct),
             ScriptLibrary.GetState => RememberedAsync(run, ct),
             ScriptLibrary.SetState => Task.FromResult(Remember(run, args)),
             _ => Task.FromResult<ScriptAnswer>(new ScriptAnswer.Refused(ToolError.PermissionDenied(
-                "A background script reads, fetches, asks, remembers and notifies, and makes no other call: it changes nothing.",
+                "A background script reads, fetches, remembers and notifies, and makes no other call: it changes nothing.",
                 "Do it from the app's page, when the person taps.")))
         };
 
@@ -41,53 +38,6 @@ public sealed class BackgroundCalls(ScriptFetches fetches, AgentAsks asks, Agent
         fetches.GetAsync(
             args is JsonObject { Count: 1 } asked && asked["url"] is JsonValue text && text.TryGetValue<string>(out var url) ? url : null,
             run.Granted.Connect, ct);
-
-    // The page's ask, its images inside its one object: `files`, each a name and its bytes in base64, and
-    // what is left the page's own JSON, judged as that is. It ends with the run: `ct` is the run's.
-    private async Task<ScriptAnswer> AskAsync(ScriptCaller run, JsonNode? args, CancellationToken ct)
-    {
-        if (args is not JsonObject asked || ImagesOf(asked) is not { } images)
-        {
-            return new ScriptAnswer.Refused(ToolError.Result(ToolError.Codes.InvalidArgument,
-                "An ask is one object, the images in its files each a name and its bytes in base64."));
-        }
-
-        var json = new JsonObject(asked.Where(field => field.Key != AppAsks.FilesField)
-            .Select(field => KeyValuePair.Create(field.Key, field.Value?.DeepClone())));
-        var asker = new AppAsker(run.Person, run.Proof) { Wait = run.AskWait(), Background = true };
-        var answer = await asks.AskAsync(
-            run.App, run.Served, asker, JsonSerializer.SerializeToUtf8Bytes(json), images, arrival: null, ct);
-        return answer.Status == StatusCodes.Status200OK
-            ? new ScriptAnswer.Value(JsonNode.Parse(answer.Body))
-            : new ScriptAnswer.Refused(EnvelopeOf(answer));
-    }
-
-    // Null where they are not what they should be.
-    private static IReadOnlyList<AppAskUpload>? ImagesOf(JsonObject asked)
-    {
-        if (!asked.TryGetPropertyValue(AppAsks.FilesField, out var files))
-        {
-            return [];
-        }
-
-        try
-        {
-            return files.Deserialize<List<AskImage>>(AppNotifications.Json) is { } sent && sent.All(image => image is not null)
-                ? [.. sent.Select(image => new AppAskUpload(image.Name, image.Base64))]
-                : null;
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
-    }
-
-    private sealed record AskImage
-    {
-        public required string Name { get; init; }
-
-        public required byte[] Base64 { get; init; }
-    }
 
     private static async Task<ScriptAnswer> RememberedAsync(ScriptCaller run, CancellationToken ct) =>
         new ScriptAnswer.Value(await run.State.GetAsync(ct) is { } json ? JsonNode.Parse(json) : null);
@@ -182,7 +132,4 @@ internal sealed record ScriptCaller(BuiltApp App, Account Person, ServedFiles Se
 
     // A notification already judged to be one (AppNotification.Problems).
     public required Func<AppNotification, CancellationToken, Task<ScriptAnswer>> Notify { get; init; }
-
-    // The longest an ask may wait, as it is asked; its run's end is sooner.
-    public required Func<TimeSpan> AskWait { get; init; }
 }

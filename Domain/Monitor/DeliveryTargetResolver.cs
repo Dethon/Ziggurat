@@ -237,9 +237,6 @@ public class DeliveryTargetResolver(
             new ReplyTarget(channelId, conversationId, address),
             message.ConfigPatch?.Model,
             message.Origin?.Kind,
-            principalOf(message),
-            // Off the message as the agent believes it: an app turn that is not believed is gone by now
-            // (AppTurns), and its mark with it.
-            ChangesNothing: message.AppTurn?.Background == true);
+            principalOf(message));
     }
 }

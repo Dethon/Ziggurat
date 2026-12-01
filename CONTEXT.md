@@ -711,8 +711,8 @@ _Avoid_: test run, smoke test, lint
 
 **Background script**:
 What a built app does while it is closed: one file of its served commit, run on an interval as each
-person who turned that app's notifications on. It reads as that person, remembers one value for them, tells
-them, and changes nothing.
+person who turned that app's notifications on. It reads as that person, remembers one value for them, and tells
+them what its own code decides to, never a model's reply. It changes nothing.
 _Avoid_: worker (the app's service worker is another thing), cron job, schedule, watch
 
 **Apps runner**:

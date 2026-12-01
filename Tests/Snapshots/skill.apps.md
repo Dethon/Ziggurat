@@ -1,4 +1,4 @@
-# apps — description 130 / 130 tokens, body 4639 / 4640 tokens, served by mcp-apps
+# apps — description 130 / 130 tokens, body 4534 / 4640 tokens, served by mcp-apps
 
 ================================================================================================
 
@@ -95,11 +95,11 @@ A published app can watch something and notify while nobody has it open: `"backg
 
 Choose what it reads by where the value is: a mount in `reads` (a home sensor's `state.json` under `/ha`, through `apps.blob`; a log through `apps.query`), or a public page or feed in `connect`. Compare the one value that matters, never a whole page or a time that always differs, and leave a margin where a reading wavers. Take the longest interval that still helps, since an alert comes up to one interval late, and later when others' scripts are waiting; what cannot wait is a watch.
 
-A script is one file run as the body of an async function (top-level `await` works): no `import`, no npm, no page, DOM or storage, and no network of its own. It has the global `apps` with the page's reads (`read`, `glob`, `info`, `search`, `query`, `blob`; one answer 4 MB at most), `apps.notify` and their errors. It changes nothing: no writes, whatever `writes` says. It has 30 seconds and 200 calls, and runs one at a time with everyone else's, so read little and end; `await` every call (ending with one unanswered fails the run; one takes at most 1 MB as JSON, so images of about 700 KB in all), and a timer or worker left running is stopped as too long. A run that fails is in the app's errors, and tried again at its next time.
+A script is one file run as the body of an async function (top-level `await` works): no `import`, no npm, no page, DOM or storage, and no network of its own. It has the global `apps` with the page's reads (`read`, `glob`, `info`, `search`, `query`, `blob`; one answer 4 MB at most), `apps.notify` and their errors. It changes nothing: no writes, whatever `writes` says. It has 30 seconds and 200 calls, and runs one at a time with everyone else's, so read little and end; `await` every call (ending with one unanswered fails the run; one takes at most 1 MB as JSON), and a timer or worker left running is stopped as too long. A run that fails is in the app's errors, and tried again at its next time.
 
 `await apps.fetch(url)` reads a public page or JSON from an origin in `connect` (a shared app's approved ones), even one no page may read across origins, and answers `{status, contentType, text, url}`, `url` being where it ended. It is a plain GET over https of that one address, with no login, cookie or header; no page's JavaScript runs, so look for the site's own JSON or feed where its text comes from scripts. Text, JSON and XML alone, 1 MB at most, in 10 seconds, through 5 redirects at most, each to an origin in `connect` too; never a private address. Refused as `apps.CallError`; a 404 is an answer, so check `status`.
 
-`await apps.ask(text, {schema, files, conversation})` asks as the page does, with the same answers and `apps.AskError`, inside the run's 30 seconds. Nobody is there, so the answer comes from what may be read: in that turn no file is written and no action or command runs (another server's own tools that need no approval still do). Its conversations and the page's are never each other's. **Ask only after a change, never at every run**: every 5 minutes is 288 asks a day for one person, against a cap of 200 for the whole app.
+**Code decides when to notify, never an assistant's reply**: a script cannot ask the assistant, and a page notifies of what its code found, not of an answer. If what the person wants needs judgement, find a rule it can compare: a value crossed, an item added, words present.
 
 It remembers one JSON value per person (64 KB at most), theirs alone, kept only when the run ends without an error and forgotten once its notifications end for them: `await apps.state.get()` (null at first) and `await apps.state.set(value)`, refused as `apps.CallError`. Compare with it, so it tells a change and not every look; stay quiet on the first look; and `set` after `notify`, which fails when no device took it, so that the next run tries again:
 
@@ -110,7 +110,7 @@ if (before !== null && now > before) await apps.notify({ title: `Meals logged: $
 await apps.state.set(now);
 ```
 
-`./check` runs the tree's script twice beside the page, published or not: first from empty state, then from what that run saved, so one that tells on its first look, or again with no change, shows. Both act as you read here, notify nobody and keep nothing; a run that fails or cannot be run makes it exit 1, a refused call the script handles does not. **Their asks are real and counted**, so a check may make the same one twice. Its summary has each run's ending, error, refused calls and mocked notifications; `report.json`'s `background` adds the console.
+`./check` runs the tree's script twice beside the page, published or not: first from empty state, then from what that run saved, so one that tells on its first look, or again with no change, shows. Both act as you read here, notify nobody and keep nothing; a run that fails or cannot be run makes it exit 1, a refused call the script handles does not. Its summary has each run's ending, error, refused calls and mocked notifications; `report.json`'s `background` adds the console.
 
 ### An npm build (a household with a sandbox)
 
@@ -137,7 +137,7 @@ A check's writes are judged and answered as real (a missing action exits 127) bu
 
 Exit 1: an assertion failed or the check did not finish; past the household's limit it waits. Run it bare: piped, the sandbox's timeout applies.
 
-A check's asks are real and counted, answering within the check's 5 minutes; its page's file writes in them and bare action runs (`./<name> <words>`) are mocked, and any other command is refused (its background script's are refused, as when it runs). Each viewport reloads the page, so an ask on load runs once per viewport and may outlast settling: test asks from an assertion that awaits them, with one `--viewport`.
+A check's asks are real and counted, answering within the check's 5 minutes; its page's file writes in them and bare action runs (`./<name> <words>`) are mocked, and any other command is refused. Each viewport reloads the page, so an ask on load runs once per viewport and may outlast settling: test asks from an assertion that awaits them, with one `--viewport`.
 
 ### Publishing and after
 

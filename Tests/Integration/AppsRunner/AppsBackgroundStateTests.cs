@@ -244,6 +244,38 @@ public class AppsBackgroundStateTests(AppsRunnerContainer container) : AppsBackg
         File.Exists(server.Store.ErrorsFile(await AppAsync(server))).ShouldBeFalse();
     }
 
+    // A run that ended before a call of its own was answered did not do what it set out to, so what it set is
+    // not kept, and the next run tries again; its author is told which call it was.
+    [Fact]
+    public async Task EndingBeforeItsNotificationIsAnswered_Fails_AndKeepsNothing()
+    {
+        await using var server = await RunningAsync(
+            "apps.notify({ title: 'Not waited for', body: 'x' });\nawait apps.state.set('kept too soon');");
+        var host = Share(server);
+        var app = await AppAsync(server);
+        await TurnOnAsync(server, host, server.SessionFor(AppsServer.Her, host), "her-phone");
+        // The run is judged first, and then the notification, which is held until the script has ended.
+        var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var judged = 0;
+        SignIns.Renewing = () => Interlocked.Increment(ref judged) == 1 ? Task.CompletedTask : ended.Task;
+        Runner.FromRunner = said =>
+        {
+            if (said.Contains("\"type\":\"end\""))
+            {
+                ended.TrySetResult();
+            }
+
+            return Task.CompletedTask;
+        };
+
+        await PassAsync(Interval);
+
+        Runner.Runs.ShouldBe(1);
+        judged.ShouldBeGreaterThan(1, "the notification was being judged");
+        File.Exists(server.Store.StateFile(app)).ShouldBeFalse();
+        (await File.ReadAllTextAsync(server.Store.ErrorsFile(app))).ShouldContain("answered: notify. ");
+    }
+
     // Once they are off for somebody, what was remembered of them goes, and turning them on again starts anew.
     [Theory]
     [InlineData(true)]

@@ -7,7 +7,6 @@ using McpServerApps.Store;
 using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 using Tests.Integration.Fixtures;
-using static Tests.Integration.Fixtures.AskTurns;
 
 namespace Tests.Integration.AppsRunner;
 
@@ -91,36 +90,6 @@ public class AppsBackgroundCheckTests(AppsRunnerContainer container) : AppsBackg
         report["background"]!["runs"]!.AsArray().Select(run => run!["console"]![0]!["text"]!.GetValue<string>()).ShouldBe(["null", "the check's"]);
         kept().ShouldBe(before);
         Told().ShouldBe([("her-phone", "real")]);
-    }
-
-    // Its asks are real and counted, one a run, each on the check's own call token and marked a background
-    // one, which the agent refuses to change anything for; its page's are neither.
-    [Fact]
-    public async Task ACheckedScriptsAsks_AreReal_Counted_AndMarked_OnTheChecksCallToken()
-    {
-        await using var server = await RunningAsync(script: null, services: RealInbox);
-        var app = await CreateAsync(server, "console.log((await apps.ask('Worth it?')).text);",
-            manifest => manifest["instructions"] = "instructions.md");
-        await server.CreateAsync(AppsServer.Her, "/porch/instructions.md", "Say whether it is.");
-        server.AskCaps.Set(AppsServer.Her.TenantId, new() { Apps = new Dictionary<string, int> { [app.Id] = 1 } });
-        var agent = await server.AgentAsync();
-
-        var checking = CheckAsync(server);
-        var turn = await NextTurnAsync(agent);
-        turn.AppTurn.ShouldNotBeNull().Background.ShouldBeTrue();
-        turn.CheckCallToken.ShouldNotBeNullOrEmpty();
-        turn.Assertion.ShouldBeNull();
-        turn.AppTurn.Instructions.ShouldBe("Say whether it is.");
-        await ReplyAsync(agent, turn, "It is.");
-        var (exit, stdout, report) = await checking;
-
-        // The second run's is past the app's cap: refused, and not caught, so that run failed.
-        exit.ShouldBe(1);
-        var runs = report["background"]!["runs"]!.AsArray();
-        runs[0]!["console"]![0]!["text"]!.GetValue<string>().ShouldBe("It is.");
-        runs[1]!["refusedCalls"]![0]!["errorCode"]!.GetValue<string>().ShouldBe("quota_exceeded");
-        stdout.ShouldContain("refused call: ask: quota_exceeded: ");
-        File.Exists(server.Store.AskCountsFile(app)).ShouldBeTrue();
     }
 
     [Theory]

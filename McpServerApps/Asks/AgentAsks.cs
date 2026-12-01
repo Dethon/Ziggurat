@@ -24,9 +24,6 @@ namespace McpServerApps.Asks;
 // the app's daily cap (AskCounts, AskCaps), and one past it is refused before anything is sent. The page
 // waits on the whole reply; its giving up, or the wait running out, cancels the turn.
 //
-// A background script asks the same way (AskAsync over an AppAsker), marked as one, so the agent changes
-// nothing for it (AppTurn.Background).
-//
 // The clock is the wait's alone: the inbox decides whether the agent is listening on the server's own, and
 // a test moving this one must not make an agent polling in real time look gone.
 public sealed class AgentAsks(
@@ -48,43 +45,30 @@ public sealed class AgentAsks(
     internal async Task<OriginAnswer> AskAsync(
         HttpRequest request, BuiltApp app, AppSession session, ServedFiles served, CancellationToken ct)
     {
-        // A check's ask never waits past the check's end, when its call token is good no longer.
-        var asker = new AppAsker(session.Person, session.Proof)
+        // Who the agent is to believe it is for, and the household its cap is read on: the viewer's own `apps`
+        // assertion; or a check's call token, never both, and its wait never past the check's end, when the
+        // token is good no longer.
+        var (assertion, checkCall, household, wait) = session.Proof switch
         {
-            Wait = session.Proof is ViewerProof.CheckCall
-                ? Min(settings.Asks.Timeout, session.ExpiresAt - clock.GetUtcNow())
-                : settings.Asks.Timeout,
-            Preview = session.Origin.Preview
+            ViewerProof.Assertion { Token: var token } =>
+                (token, null, CallHousehold.OfPerson(app.HouseholdId, token, households), settings.Asks.Timeout),
+            ViewerProof.CheckCall { Token: var token, Household: var proved } =>
+                ((string?)null, token, (ICallHousehold)proved, Min(settings.Asks.Timeout, session.ExpiresAt - clock.GetUtcNow())),
+            _ => throw new InvalidOperationException("A session is proved by an assertion or a check's call token.")
         };
 
         // A check's ask is kept on its record as this server answers it: what its turn wrote nowhere, as the agent said it.
         using var arrival = session.Writes?.ArriveAsk();
-        return await ReadAsync(request, ct) switch
-        {
-            AskBody.Read { Json: var json, Uploads: var uploaded } => await AskAsync(app, served, asker, json, uploaded, arrival, ct),
-            AskBody.Refused { Problem: var unread } => InvalidAsk(unread),
-            var other => throw new InvalidOperationException($"An ask's body is read or refused: {other}.")
-        };
-    }
 
-    // The ask itself, whoever made it: a page (above), or a background script for its run's person, whose
-    // deadline and end are `ct`. `body` is the ask's JSON, `served` what answers it, its manifest already
-    // narrowed to what the app may reach.
-    internal async Task<OriginAnswer> AskAsync(
-        BuiltApp app, ServedFiles served, AppAsker asker, byte[] body, IReadOnlyList<AppAskUpload> sent,
-        CheckWrites.Arrival? arrival, CancellationToken ct)
-    {
-        // Who the agent is to believe it is for, and the household its cap is read on: the viewer's own `apps`
-        // assertion, or a check's call token, never both.
-        var (assertion, checkCall, household) = asker.Proof switch
-        {
-            ViewerProof.Assertion { Token: var token } => (token, null, CallHousehold.OfPerson(app.HouseholdId, token, households)),
-            ViewerProof.CheckCall { Token: var token, Household: var proved } => ((string?)null, token, (ICallHousehold)proved),
-            _ => throw new InvalidOperationException("A viewer is proved by an assertion or a check's call token.")
-        };
-
-        // Each step below is its value or a refusal the asker is told; the cast after each is that step's only
+        // Each step below is its value or a refusal the page is told; the cast after each is that step's only
         // other outcome.
+        var read = await ReadAsync(request, ct);
+        if (read is AskBody.Refused { Problem: var unread })
+        {
+            return InvalidAsk(unread);
+        }
+
+        var (body, sent) = (AskBody.Read)read;
         var parsed = AppAskRequest.Parse(body, settings.Asks.MaxTextLength, settings.Asks.MaxSchemaBytes);
         if (parsed is AppAskRequestParse.Refused { Problem: var invalid })
         {
@@ -141,14 +125,14 @@ public sealed class AgentAsks(
         }
 
         var counted = (AskCount.Counted)counting;
-        var viewer = asker.Viewer;
+        var viewer = session.Person;
         // Last before the turn, since continuing a conversation starts its window again.
         string conversation;
         if (ask.Conversation is not { } named)
         {
-            conversation = conversations.Open(app.Id, viewer, app.BuildingAgent, asker.Background);
+            conversation = conversations.Open(app.Id, viewer, app.BuildingAgent);
         }
-        else if (conversations.TryContinue(app.Id, viewer, app.BuildingAgent, asker.Background, named))
+        else if (conversations.TryContinue(app.Id, viewer, app.BuildingAgent, named))
         {
             conversation = named;
         }
@@ -173,14 +157,11 @@ public sealed class AgentAsks(
             CheckCallToken = checkCall,
             Content = ask.Text,
             Attachments = attachments.Count > 0 ? attachments : null,
-            AppTurn = new AppTurn
-            {
-                AppId = app.Id, Instructions = instructions, Servers = served.Manifest.Asks, Background = asker.Background
-            },
+            AppTurn = new AppTurn { AppId = app.Id, Instructions = instructions, Servers = served.Manifest.Asks },
             ResponseFormat = ask.Schema is { } schema ? new ResponseFormat { Name = schema.Name, Schema = schema.Schema } : null,
             ConfigPatch = served.Manifest.Model is { } model ? new AgentConfigPatch { Model = model } : null,
             Timestamp = clock.GetUtcNow()
-        }, asker.Wait, clock, ct);
+        }, wait, clock, ct);
 
         // Never delivered: neither the count, a conversation opened for it nor its images are kept, so a page
         // retrying while nobody listens spends nothing and fills no table or volume.
@@ -196,7 +177,7 @@ public sealed class AgentAsks(
 
         // What a check's ask wrote nowhere rides the preview's answer alone, as `reply` and `failure` do: only a
         // check mocks, and a published viewer may be anyone of the household.
-        var preview = asker.Preview;
+        var preview = session.Origin.Preview;
         var askWrites = AppAsks.MockedWritesIn(reply.Data);
         var mocked = preview && askWrites.Count > 0 ? askWrites : null;
         var answered = reply switch
@@ -220,7 +201,7 @@ public sealed class AgentAsks(
             TurnReply.Unanswered => OriginAnswer.Json(StatusCodes.Status422UnprocessableEntity,
                 AppAsks.WithMockedWrites(AppAsks.Unanswered.ToNode(), askWrites, preview)),
             TurnReply.NotListening => OriginAnswer.Envelope(StatusCodes.Status503ServiceUnavailable, AppAsks.NotListening),
-            TurnReply.TimedOut => OriginAnswer.Envelope(StatusCodes.Status504GatewayTimeout, AppAsks.TimedOut(asker.Wait)),
+            TurnReply.TimedOut => OriginAnswer.Envelope(StatusCodes.Status504GatewayTimeout, AppAsks.TimedOut(wait)),
             _ => throw new InvalidOperationException($"A turn's reply is answered, failed, unanswered, unheard or timed out: {reply}.")
         };
         arrival?.AskWrote(askWrites.Count > 0 ? new CheckAskWrites(answered.Status, AppChecks.ClippedAsk(ask.Text), askWrites) : null);
@@ -307,15 +288,4 @@ public sealed class AgentAsks(
 
     private static OriginAnswer InvalidAsk(string problem) =>
         OriginAnswer.Envelope(StatusCodes.Status400BadRequest, ToolError.Result(ToolError.Codes.InvalidArgument, problem));
-}
-
-// Who makes an ask, and how it is made for them. Preview: whether its answer may say what only the app's
-// author may be told. Background: a script's, with nobody there.
-internal sealed record AppAsker(Account Viewer, ViewerProof Proof)
-{
-    public required TimeSpan Wait { get; init; }
-
-    public bool Preview { get; init; }
-
-    public bool Background { get; init; }
 }

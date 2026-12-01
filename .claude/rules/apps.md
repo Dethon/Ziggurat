@@ -245,8 +245,8 @@ Spec `.scratch/app-asks/spec.md`; wire `Domain/Apps/AppAsks`; the library's `app
   a `ReplyContentType.Data` chunk (`AppAsks.MockedWritesData`, read back by `AppAsks.MockedWritesIn`;
   `mcp-hosting.md`), so a turn that then fails has said them. `MockedWritesTests` fails on an offered file tool
   with no case, or one that mocked a write with no reading.
-- **Conversations** (`AskConversations` over `OpenConversations`, keyed by app id, viewer `Account` and whether a
-  background script asked, carrying the building agent): none named opens one; a named one continues only if this app and viewer
+- **Conversations** (`AskConversations` over `OpenConversations`, keyed by app id and viewer `Account`,
+  carrying the building agent): none named opens one; a named one continues only if this app and viewer
   opened it, within `Asks:FollowUpWindow` of its last turn, on the same building agent (the agent's history
   is per conversation and agent). Anything else — unknown, another app's or viewer's (published and preview
   are one app), expired, lost to a restart (**in memory by design**) or to the deployment-wide ceiling
@@ -363,7 +363,7 @@ need the keys and WebChat's store (`AppNotifier.Available`, on Redis).
 - **A run's calls are answered in one place, `BackgroundCalls`, the timer's and a check's alike**, for the run's
   person whatever the script says (`ScriptCaller` is all that differs: proof, files, state, whom it tells): the page's reads
   (`AgentCalls`, `Writes` always empty), `notify` to that same person (`AppNotifier`, which judges again and
-  counts their day), `fetch`, `ask` and its state. Any other name is `permission_denied`: **a background script changes nothing**. A read's
+  counts their day), `fetch` and its state. Any other name is `permission_denied`: **a background script changes nothing**. A read's
   answer is at most `Background:MaxAnswerBytes` (a blob's before its base64); the others have bounds of their own.
 - **`apps.fetch` (`ScriptFetches`)** is a GET of one https address and nothing else the script chose, of an origin
   in the manifest's `connect` as narrowed to the approval, compared as origins (scheme, host, port). **Every hop is
@@ -372,11 +372,10 @@ need the keys and WebChat's store (`AppNotifier.Available`, on Redis).
   `MaxFetchBytes` **as decoded**, the redirects and the whole answer within `FetchTimeout`. Its client is its own,
   never an `IHttpClientFactory`'s, whose logs name each address: **nothing fetched, nor any address, is logged**.
   Tests replace the handler only to trust their own authority, so `AsShipped_…` holds the real registration.
-- **`apps.ask` in a script is the page's ask** (`AgentAsks.AskAsync` over an `AppAsker`: same parse, images, cap,
-  count and envelopes, never the preview's words), on the run's fresh assertion, **marked `AppTurn.Background`, so
-  the agent changes nothing for it** (`channels.md`). Its images are base64 in its one object. The run's end, however
-  it comes, cancels the turn. **Its conversations are never a page's, nor a page's its** (`AskConversations`): what a
-  script asked about may hold a fetched page's words, and would be the history of a page's ask, which may write.
+- **A script has no assistant** (user's decision, 2026-12-01: "a notification must always be triggered by something
+  deterministic, not an ai turn"): no `apps.ask`, and the call is refused as any unknown one is. Never give it one
+  back, nor anything else that lets a model's reply decide what is told. A page keeps `apps.ask`, and its code
+  can't be held to that, so the skill teaches it.
 - **What a script remembers** (`apps.state`, `BackgroundStates`, `<app>/state`) is one JSON value for each person
   and app (`Background:MaxStateBytes`), shown to nobody, the author included. **It is kept only when the run ends
   `done`**; until then what was set is that run's own (`RunState`). **The choice's end takes
@@ -552,8 +551,7 @@ library is `AppOriginFiles.Library`, whose refusal is `apps.ReadError` carrying 
 - **A check runs the background script twice** (`BackgroundChecks`), once a check beside the viewports: the tree's
   script under the tree's manifest, on the call's own token (never an assertion), from empty state and then from what
   the first saved (empty again, and said so, where that did not end `done`). Both hold **one** turn, whose wait and
-  runs end with the check (`cut short`, `never started`). Reads, fetches and asks are real, and **asks are counted
-  and marked background, so the agent refuses their changes rather than mocking them**; notifications are judged,
+  runs end with the check (`cut short`, `never started`). Reads and fetches are real; notifications are judged,
   against the check's own count, and told to nobody. No real state is read or kept, and nothing goes to the app's errors.
   Any run that is not `done`, and a script that could not be run, makes the check exit 1. What a run said and was
   refused is kept as it goes (`ScriptRecord`, a check's alone), so one cut short still has it.
