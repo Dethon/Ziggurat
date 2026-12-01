@@ -11,8 +11,6 @@ namespace Tests.Integration.Fixtures;
 // mcp-homeassistant is backed by a real Home Assistant container (see HomeAssistantSeed) on the
 // same network, so the home_assistant_guide prompt's live catalog fetch exercises the real path
 // instead of a stub — the benchmark measures genuine session-build overhead.
-// Images are rebuilt only when source under the watched directories has changed
-// (see TestHelpers.EnsureImageAsync).
 public class JonasMcpStackFixture : IAsyncLifetime
 {
     private static readonly TimeSpan _startupTimeout = TimeSpan.FromMinutes(15);
@@ -43,35 +41,13 @@ public class JonasMcpStackFixture : IAsyncLifetime
 
         var solutionRoot = TestHelpers.FindSolutionRoot();
 
-        // Build (or reuse) each image. EnsureImageAsync skips the rebuild when source under
-        // the watched dirs hasn't changed since the existing image was created.
-        // base-sdk must come first: every leaf Dockerfile does FROM base-sdk:latest and
-        // publishes with BuildProjectReferences=false, so Domain/Infrastructure code is
-        // frozen into base-sdk. Without this, leaf images silently carry stale Domain/
-        // Infrastructure whenever those change.
-        await TestHelpers.EnsureBaseSdkImageAsync(solutionRoot, ct);
-
-        // Leaf images are mutually independent (each is FROM base-sdk:latest with
-        // BuildProjectReferences=false), so build them concurrently once base-sdk exists.
-        // EnsureImageAsync already serialises per-tag via its own semaphore + file lock,
-        // so distinct tags building in parallel is safe by construction.
-        await Task.WhenAll(
-            TestHelpers.EnsureImageAsync(
-                solutionRoot, "McpServerVault/Dockerfile", "mcp-vault:latest",
-                ["Domain", "Infrastructure", "McpServerVault"], ct),
-            TestHelpers.EnsureImageAsync(solutionRoot, E2EImages.McpSandbox, ct),
-            TestHelpers.EnsureImageAsync(
-                solutionRoot, "McpServerWebSearch/Dockerfile", "mcp-websearch:latest",
-                ["Domain", "Infrastructure", "McpServerWebSearch"], ct),
-            TestHelpers.EnsureImageAsync(
-                solutionRoot, "McpServerIdealista/Dockerfile", "mcp-idealista:latest",
-                ["Domain", "Infrastructure", "McpServerIdealista"], ct),
-            TestHelpers.EnsureImageAsync(
-                solutionRoot, "McpServerHomeAssistant/Dockerfile", "mcp-homeassistant:latest",
-                ["Domain", "Infrastructure", "McpServerHomeAssistant"], ct),
-            TestHelpers.EnsureImageAsync(
-                solutionRoot, "McpChannelSignalR/Dockerfile", "mcp-channel-signalr:latest",
-                ["Domain", "Infrastructure", "McpChannelSignalR"], ct));
+        // Each built only when its source, or its base's, is not what it was last built from (CheckoutImages).
+        // Distinct images build side by side.
+        await Task.WhenAll(new[]
+        {
+            E2EImages.McpVault, E2EImages.McpSandbox, E2EImages.McpWebSearch, E2EImages.McpIdealista,
+            E2EImages.McpHomeAssistant, E2EImages.ChannelSignalR
+        }.Select(image => CheckoutImages.EnsureAsync(solutionRoot, image, ct)));
 
         _network = TestContainers.Network()
             .WithName($"benchmark-{Guid.NewGuid():N}")
@@ -105,17 +81,17 @@ public class JonasMcpStackFixture : IAsyncLifetime
             .Build();
         await _homeAssistant.StartAsync(ct);
 
-        _mcpVault = await StartContainer("mcp-vault:latest", "mcp-vault", ct);
-        _mcpSandbox = await StartContainer("mcp-sandbox:latest", "mcp-sandbox", ct, compose: b => b.AsCompose());
-        _mcpWebsearch = await StartContainer("mcp-websearch:latest", "mcp-websearch", ct);
-        _mcpIdealista = await StartContainer("mcp-idealista:latest", "mcp-idealista", ct);
+        _mcpVault = await StartContainer(E2EImages.McpVault.ImageName, "mcp-vault", ct);
+        _mcpSandbox = await StartContainer(E2EImages.McpSandbox.ImageName, "mcp-sandbox", ct, compose: b => b.AsCompose());
+        _mcpWebsearch = await StartContainer(E2EImages.McpWebSearch.ImageName, "mcp-websearch", ct);
+        _mcpIdealista = await StartContainer(E2EImages.McpIdealista.ImageName, "mcp-idealista", ct);
         // mcp-homeassistant reaches the real HA above via the default BaseUrl (network alias
         // `homeassistant`); it only needs the matching long-lived token.
         _mcpHomeassistant = await StartContainer(
-            "mcp-homeassistant:latest", "mcp-homeassistant", ct,
+            E2EImages.McpHomeAssistant.ImageName, "mcp-homeassistant", ct,
             new Dictionary<string, string> { ["HOMEASSISTANT__TOKEN"] = haToken });
 
-        _mcpChannelSignalR = TestContainers.Container("mcp-channel-signalr:latest")
+        _mcpChannelSignalR = TestContainers.Container(E2EImages.ChannelSignalR.ImageName)
             .WithName($"mcp-channel-signalr-bench-{Guid.NewGuid():N}")
             .WithNetwork(_network)
             .WithNetworkAliases("mcp-channel-signalr")

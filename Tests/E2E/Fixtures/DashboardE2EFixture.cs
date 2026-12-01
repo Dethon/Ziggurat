@@ -34,10 +34,7 @@ public class DashboardE2EFixture : E2EFixtureBase
     protected override async Task BuildImagesAsync(CancellationToken ct)
     {
         var solutionRoot = TestHelpers.FindSolutionRoot();
-
-        // observability:latest is FROM base-sdk:latest, so the base has to land first.
-        await TestHelpers.EnsureBaseSdkImageAsync(solutionRoot, ct);
-        await TestHelpers.EnsureImageAsync(solutionRoot, E2EImages.Observability, ct);
+        await CheckoutImages.EnsureAsync(solutionRoot, E2EImages.Observability, ct);
     }
 
     protected override async Task StartContainersAsync(CancellationToken ct)

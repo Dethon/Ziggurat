@@ -49,8 +49,7 @@ public class SandboxOverTunnelE2ETests(RedisFixture redis) : IClassFixture<Redis
 
         var root = TestHelpers.FindSolutionRoot();
         using var building = new CancellationTokenSource(TimeSpan.FromMinutes(20));
-        await TestHelpers.EnsureBaseSdkImageAsync(root, building.Token);
-        await TestHelpers.EnsureImageAsync(root, E2EImages.McpSandbox, building.Token);
+        await CheckoutImages.EnsureAsync(root, E2EImages.McpSandbox, building.Token);
 
         _accounts = await AccountsServer.StartAsync(s => s with
         {

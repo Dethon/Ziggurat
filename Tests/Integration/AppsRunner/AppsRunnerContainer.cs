@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Containers;
 using Shouldly;
@@ -36,11 +35,7 @@ public class AppsRunnerChecksLane : ICollectionFixture<AppsRunnerContainer>;
 // prove nothing about the deployed one. One container for every test of a lane.
 public sealed class AppsRunnerContainer : IAsyncLifetime
 {
-    private const string Image = "apps-runner-tests:latest";
     private const int Port = 8080;
-
-    // Once, whichever lane is first.
-    private static readonly Lazy<Task> _built = new(BuildAsync);
 
     private IContainer? _container;
 
@@ -50,9 +45,10 @@ public sealed class AppsRunnerContainer : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
-        await _built.Value;
+        using var building = new CancellationTokenSource(TimeSpan.FromMinutes(5));
+        await CheckoutImages.EnsureAsync(TestHelpers.FindSolutionRoot(), E2EImages.AppsRunner, building.Token);
         var shipped = DeploymentFiles.Compose().Service("apps-runner");
-        _container = TestContainers.Container(Image, "apps-runner")
+        _container = TestContainers.Container(E2EImages.AppsRunner.ImageName, "apps-runner")
             .WithPortBinding(Port, true)
             .WithCreateParameterModifier(create =>
             {
@@ -100,23 +96,4 @@ public sealed class AppsRunnerContainer : IAsyncLifetime
     }
 
     public Task DisposeAsync() => _container?.DisposeAsync().AsTask() ?? Task.CompletedTask;
-
-    // The context is the runner's own directory, as compose builds it. A build with nothing to do is a
-    // second, so it is asked every run rather than guessed at from file times.
-    private static async Task BuildAsync()
-    {
-        var context = Path.Combine(TestHelpers.FindSolutionRoot(), "DockerCompose", "apps-runner");
-        using var build = Process.Start(new ProcessStartInfo("docker", ["build", "--quiet", "--tag", Image, context])
-        {
-            RedirectStandardOutput = true, RedirectStandardError = true, Environment = { ["DOCKER_BUILDKIT"] = "1" }
-        }) ?? throw new InvalidOperationException("docker did not start");
-        var output = build.StandardOutput.ReadToEndAsync();
-        var error = build.StandardError.ReadToEndAsync();
-        await build.WaitForExitAsync();
-        await output;
-        if (build.ExitCode != 0)
-        {
-            throw new InvalidOperationException($"the apps runner's image did not build: {await error}");
-        }
-    }
 }

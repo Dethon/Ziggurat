@@ -14,8 +14,7 @@ namespace Tests.Eval.Fixtures;
 // and cached; the per-run cost is a container start.
 public sealed class EvalSandbox : IAsyncDisposable
 {
-    // Built once per test process, however many runs start a sandbox: the staleness check inside
-    // EnsureImageAsync is cheap, but two runs racing the first build would both pay it.
+    // Asked once per test process, however many runs start a sandbox.
     private static readonly SemaphoreSlim _imageGate = new(1, 1);
     private static bool _imageEnsured;
 
@@ -88,9 +87,7 @@ public sealed class EvalSandbox : IAsyncDisposable
 
             using var build = new CancellationTokenSource(_imageBuildTimeout);
             var solutionRoot = Harness.RepositoryRoot.Path;
-            // The leaf image is FROM base-sdk:latest, so that one must exist first.
-            await TestHelpers.EnsureBaseSdkImageAsync(solutionRoot, build.Token);
-            await TestHelpers.EnsureImageAsync(solutionRoot, E2EImages.McpSandbox, build.Token);
+            await CheckoutImages.EnsureAsync(solutionRoot, E2EImages.McpSandbox, build.Token);
             _imageEnsured = true;
         }
         finally

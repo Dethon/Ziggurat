@@ -38,6 +38,8 @@ public class HeavyFirstCollectionOrderer : ITestCollectionOrderer
         // half a minute offered its thread late is what the run then ends on (EvalWebTests started
         // at 54 s behind the short classes then listed above it and finished at 100).
         "EvalWebTests",
+        // A dozen small image builds in one class.
+        "Images.CheckoutImagesTests",
         "SugaryClip",
         "DashboardE2E",
         "DashboardAdminE2E",

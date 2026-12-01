@@ -50,10 +50,9 @@ public partial class DashboardAdminE2EFixture : E2EFixtureBase
     protected override async Task BuildImagesAsync(CancellationToken ct)
     {
         var solutionRoot = TestHelpers.FindSolutionRoot();
-        await TestHelpers.EnsureBaseSdkImageAsync(solutionRoot, ct);
         await Task.WhenAll(
-            TestHelpers.EnsureImageAsync(solutionRoot, E2EImages.Observability, ct),
-            TestHelpers.EnsureImageAsync(solutionRoot, E2EImages.Accounts, ct));
+            CheckoutImages.EnsureAsync(solutionRoot, E2EImages.Observability, ct),
+            CheckoutImages.EnsureAsync(solutionRoot, E2EImages.Accounts, ct));
     }
 
     protected override async Task StartContainersAsync(CancellationToken ct)
