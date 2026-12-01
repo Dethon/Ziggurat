@@ -35,13 +35,7 @@ public static class ScriptLibrary
           {{AppLibrary.ReadError}}
           {{AppLibrary.NotificationError}}
           {{AppLibrary.CallError}}
-            const jsonOf = value => {
-              try {
-                return JSON.stringify(value);
-              } catch {
-                return undefined;
-              }
-            };
+          {{AppLibrary.JsonOf}}
             const envelopeOf = error => ({ ...error, message: error.message });
             const asked = async (name, args, failure) => {
               if ((jsonOf(args)?.length ?? 0) > {{MaxArguments}}) {

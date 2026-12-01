@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using Domain.Contracts;
 using Domain.DTOs;
@@ -159,7 +158,7 @@ public class AppsNotificationsInABrowserTests
         await Assertions.Expect(page.Locator("#said")).ToHaveTextAsync($"{button}: {answer}");
     }
 
-    private async Task<OpenApp> OpenAsync(string script, bool preview = false, bool keys = true)
+    private async Task<AppInABrowser> OpenAsync(string script, bool preview = false, bool keys = true)
     {
         using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         var made = key.ExportParameters(true);
@@ -190,64 +189,6 @@ public class AppsNotificationsInABrowserTests
         await server.CreateAsync(AppsServer.Her, "/freezer/main.js", script);
         await server.ExecAsync(AppsServer.Her, "/freezer", "./publish");
         var host = preview ? server.Preview("freezer", id) : server.Published("freezer", id);
-        return await OpenApp.AtAsync(server, host, Browser);
-    }
-
-    private sealed class OpenApp : IAsyncDisposable
-    {
-        private readonly ConcurrentQueue<string> _violations = new();
-        private IPlaywright _playwright = null!;
-        private IBrowser _browser = null!;
-
-        public required AppsServer Server { get; init; }
-        public required string Origin { get; init; }
-        public IPage Page { get; private set; } = null!;
-        public IReadOnlyList<string> Violations => [.. _violations];
-
-        public static async Task<OpenApp> AtAsync(AppsServer server, string host, string browser)
-        {
-            var app = new OpenApp { Server = server, Origin = $"http://{host}:{server.Settings.Listeners.Pages}" };
-            app._playwright = await Playwright.CreateAsync();
-            app._browser = await app._playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions
-            {
-                Headless = Environment.GetEnvironmentVariable("PLAYWRIGHT_HEADLESS") != "false"
-            });
-            var context = await app._browser.NewContextAsync();
-            app.Page = await context.NewPageAsync();
-            app.Page.Console += (_, message) =>
-            {
-                if (message.Text.Contains("Content Security Policy", StringComparison.Ordinal))
-                {
-                    app._violations.Enqueue(message.Text);
-                }
-            };
-            await app.Page.AddInitScriptAsync(browser);
-            var cdp = await context.NewCDPSessionAsync(app.Page);
-            var set = await cdp.SendAsync("Network.setCookie", new Dictionary<string, object>
-            {
-                ["name"] = AppSessions.CookieName, ["value"] = server.SessionFor(AppsServer.Her, host), ["url"] = app.Origin + "/",
-                ["path"] = "/", ["secure"] = true, ["httpOnly"] = true, ["sameSite"] = "Lax"
-            });
-            set!.Value.GetProperty("success").GetBoolean().ShouldBeTrue();
-            await app.Page.GotoAsync(app.Origin + "/");
-            await app.Page.EvaluateAsync("async () => { await navigator.serviceWorker.ready; }");
-            return app;
-        }
-
-        public Task<string[]> StepsAsync() => Page.EvaluateAsync<string[]>("steps");
-
-        public async Task<string> ErrorsAsync()
-        {
-            var read = await Server.CallAsync("fs_read", new Dictionary<string, object?> { ["path"] = "/freezer/errors" },
-                AppsServer.TurnOf(AppsServer.Her));
-            return read["content"]?.GetValue<string>() ?? "";
-        }
-
-        public async ValueTask DisposeAsync()
-        {
-            await _browser.DisposeAsync();
-            _playwright.Dispose();
-            await Server.DisposeAsync();
-        }
+        return await AppInABrowser.AtAsync(server, host, Browser);
     }
 }

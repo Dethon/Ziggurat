@@ -17,7 +17,7 @@ namespace McpServerApps.Serving;
 //   that member into any word of the report and the author reads this file.
 // - A person's report is also a household error the operator sees (an ErrorEvent under the app's own
 //   household, on the deployment's metrics feed): its app's label and kind, and the author's own message
-//   or a member's error type (an ask's, a write's or a notification's code), never a stack nor a member's text.
+//   or a member's error type (an ask's, a write's, a notification's or the settings' code), never a stack nor a member's text.
 // - A check's page reports too, and is answered as kept, but nothing is: its report.json already shows the
 //   agent those page errors, every viewport of every check is a new page whose reports would push people's
 //   out of the newest Errors:Kept, and no person met them.
@@ -72,7 +72,8 @@ public sealed class AppErrorReports(AppErrorLog log, AppsSettings settings, Time
             Read = report.Read,
             Write = report.Write,
             Ask = report.Ask,
-            Notify = report.Notify
+            Notify = report.Notify,
+            Settings = report.Settings
         };
         if (session.Person != app.Author)
         {
@@ -84,7 +85,7 @@ public sealed class AppErrorReports(AppErrorLog log, AppsSettings settings, Time
         {
             Service = ServiceName,
             ErrorType = AppErrors.ErrorType,
-            Message = $"{label}: {report.Kind}: {entry.Message ?? entry.Name ?? entry.Ask?.Envelope.ErrorCode ?? entry.Write?.Envelope.ErrorCode ?? entry.Notify?.Envelope.ErrorCode}"
+            Message = $"{label}: {report.Kind}: {entry.Message ?? entry.Name ?? entry.Ask?.Envelope.ErrorCode ?? entry.Write?.Envelope.ErrorCode ?? entry.Notify?.Envelope.ErrorCode ?? entry.Settings?.Envelope.ErrorCode}"
         });
 
         context.Response.StatusCode = StatusCodes.Status204NoContent;
@@ -105,7 +106,7 @@ public sealed class AppErrorReports(AppErrorLog log, AppsSettings settings, Time
 
         return entry with
         {
-            Name = report.Ask is null && report.Write is null && report.Notify is null ? AppErrorReduction.NameOf(report.Message) : null,
+            Name = report is { Ask: null, Write: null, Notify: null, Settings: null } ? AppErrorReduction.NameOf(report.Message) : null,
             Message = null,
             Stack = null,
             Frames = frames,
@@ -123,6 +124,9 @@ public sealed class AppErrorReports(AppErrorLog log, AppsSettings settings, Time
             Ask = report.Ask is { } ask ? new AppErrorAsk { Envelope = new AppErrorEnvelope { ErrorCode = ask.Envelope.ErrorCode } } : null,
             Notify = report.Notify is { } notify
                 ? new AppErrorNotify { Envelope = new AppErrorEnvelope { ErrorCode = notify.Envelope.ErrorCode } }
+                : null,
+            Settings = report.Settings is { } picked
+                ? new AppErrorPicked { Envelope = new AppErrorEnvelope { ErrorCode = picked.Envelope.ErrorCode } }
                 : null,
             Reduced = AppErrorReduction.Note
         };

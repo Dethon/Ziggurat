@@ -19,6 +19,18 @@ internal static class AppLibrary
                     query: (path, sql, options = {}) => json('query', path, { ...options, path, sql }),
         """;
 
+    // A value's JSON, or undefined for what no JSON can say, which the server then refuses.
+    public const string JsonOf =
+        """
+          const jsonOf = value => {
+            try {
+              return JSON.stringify(value);
+            } catch {
+              return undefined;
+            }
+          };
+        """;
+
     public const string ReadError =
         """
           class ReadError extends Error {

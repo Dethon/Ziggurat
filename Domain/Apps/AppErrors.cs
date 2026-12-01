@@ -6,7 +6,8 @@ namespace Domain.Apps;
 
 // A built app's runtime errors, spelled once for the client library that reports them and the apps
 // server that keeps them: an uncaught error, an unhandled rejection, a read the household refused or
-// never answered, a write it refused or never answered, an ask that failed, or a notification it refused, POSTed to OriginPath on the app's own origin.
+// never answered, a write it refused or never answered, an ask that failed, a notification it refused or settings it refused, POSTed to OriginPath
+// on the app's own origin.
 public static class AppErrors
 {
     public const string OriginPath = "/_errors";
@@ -33,11 +34,15 @@ public static class AppErrors
         // it would have said.
         public const string Notify = "notify";
 
+        // The viewer's settings, refused as they were read or saved: it carries the envelope, never what
+        // they picked.
+        public const string Settings = "settings";
+
         // A background script's run that failed: this server's alone to say, so no page may (Reported).
         public const string Background = "background";
 
         // What a page may report.
-        public static readonly IReadOnlyList<string> Reported = [Error, Rejection, Read, Write, Ask, Notify];
+        public static readonly IReadOnlyList<string> Reported = [Error, Rejection, Read, Write, Ask, Notify, Settings];
 
         public static readonly IReadOnlyList<string> All = [.. Reported, Background];
     }
@@ -61,6 +66,8 @@ public sealed record AppErrorReport
     public AppErrorAsk? Ask { get; init; }
 
     public AppErrorNotify? Notify { get; init; }
+
+    public AppErrorPicked? Settings { get; init; }
 
     public const int MaxMessage = 1000;
     public const int MaxStack = 8000;
@@ -96,6 +103,7 @@ public sealed record AppErrorReport
             .Concat(report.Write?.Problems() ?? [])
             .Concat(report.Ask?.Envelope.Problems("ask.envelope") ?? [])
             .Concat(report.Notify?.Envelope.Problems("notify.envelope") ?? [])
+            .Concat(report.Settings?.Envelope.Problems("settings.envelope") ?? [])
             .ToList();
         return problems.Count == 0
             ? new AppErrorReportParse.Valid(report)
@@ -145,6 +153,11 @@ public sealed record AppErrorReport
         {
             yield return "notify is given for a notification's error and for no other.";
         }
+
+        if ((Kind == AppErrors.Kinds.Settings) != (Settings is not null))
+        {
+            yield return "settings is given for the settings' error and for no other.";
+        }
     }
 }
 
@@ -158,6 +171,13 @@ public sealed record AppErrorAsk
 // A refused notification: the tools' envelope it was answered with, and nothing else of it. Its words are
 // what the app would have told one person, and stay in the page.
 public sealed record AppErrorNotify
+{
+    public required AppErrorEnvelope Envelope { get; init; }
+}
+
+// Settings refused as they were read or saved: the tools' envelope, and nothing of what the viewer picked,
+// which stays in the page.
+public sealed record AppErrorPicked
 {
     public required AppErrorEnvelope Envelope { get; init; }
 }
@@ -325,6 +345,9 @@ public sealed record AppErrorEntry
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public AppErrorNotify? Notify { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public AppErrorPicked? Settings { get; init; }
 
     // A background script's run, which has no route nor user agent.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

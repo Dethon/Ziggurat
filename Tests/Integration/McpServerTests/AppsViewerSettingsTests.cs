@@ -185,6 +185,42 @@ public class AppsViewerSettingsTests : AppsNotificationsDriver
         (await server.GetAsync(host, "/_app/sw.js", his)).Content.ReadAsStringAsync().Result.ShouldContain("'/_settings/'");
     }
 
+    // A refused save's report has room for its envelope and nothing of what was picked; another member's keeps
+    // the code alone.
+    [Fact]
+    public async Task ARefusedSavesReport_HoldsOnlyItsEnvelope_AndAnotherMembersOnlyItsCode()
+    {
+        var (server, id) = await PublishedAsync();
+        await using var _ = server;
+        var host = server.Published("freezer", id);
+        server.Spaces.Share(AppsServer.Her.TenantId, id);
+        var his = server.SessionFor(AppsServer.Him, host);
+        static string report(string kind, bool withValue = false)
+        {
+            var settings = new JsonObject
+            {
+                ["envelope"] = new JsonObject { ["errorCode"] = "rate_limited", ["message"] = "his-words", ["hint"] = "his-hint" }
+            };
+            if (withValue)
+            {
+                settings["value"] = "secret";
+            }
+
+            return new JsonObject { ["kind"] = kind, ["message"] = "his-words", ["route"] = "/", ["settings"] = settings }.ToJsonString();
+        }
+
+        (await server.ReportAsync(host, report("settings", withValue: true), his)).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await server.ReportAsync(host, report("error"), his)).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await server.ReportAsync(host, report("settings"), his)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+
+        var errors = await server.ReadAsync(AppsServer.Her, "/freezer/errors");
+        errors.ShouldContain("\"settings\"");
+        errors.ShouldContain("rate_limited");
+        errors.ShouldNotContain("his-");
+        errors.ShouldNotContain("secret");
+        errors.ShouldNotContain("\"name\"");
+    }
+
     private static Task<HttpResponseMessage> GetAsync(AppsServer server, string host, string? session) =>
         server.PostAsync(host, "/_settings/get", "{}", session);
 
