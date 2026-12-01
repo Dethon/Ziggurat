@@ -155,6 +155,32 @@ public class ReplyDispatcherPauseTests
         Failures().ShouldHaveSingleItem("it was said when it was left behind");
     }
 
+    // A connection that is replaced cancels what it was sending, which nobody asked for. It is that
+    // channel's failure, and the reply goes on everywhere else: only the turn's own token is a stop.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ASendItsOwnChannelCancelled_IsThatChannelsFailureAlone(bool overALink)
+    {
+        var voice = new FakeChannelConnection
+        {
+            ChannelId = "voice",
+            Link = overALink ? new Link() : null,
+            HoldReply = reply => reply.Content == "two" ? Task.FromCanceled(new CancellationToken(true)) : Task.CompletedTask
+        };
+        var webchat = new FakeChannelConnection { ChannelId = "signalr" };
+        var turn = TurnOf(voice, webchat);
+
+        await DeliverAsync(turn, "one");
+        await DeliverAsync(turn, "two");
+        await DeliverAsync(turn, "three");
+        await CompleteAsync(turn);
+
+        Sent(webchat).ShouldBe(["one", "two", "three", "<end>"]);
+        Sent(voice).ShouldBe(["one", "three", "<end>"]);
+        Failures().ShouldHaveSingleItem();
+    }
+
     // Stopping is not a pause: it ends the send, and says so.
     [Fact]
     public async Task AStopDuringASend_IsTheStopItIs()

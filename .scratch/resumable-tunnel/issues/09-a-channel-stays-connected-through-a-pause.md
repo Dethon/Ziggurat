@@ -51,3 +51,26 @@ them with 11 skipped and E2E left out.
 expected. One was the only evidence that a drop noticed too late loses the approval. Both now look at the approval
 itself, and the first at the reconnect too. They pass, so the claim holds.
 
+**Fixed afterwards, at the user's request (2026-12-01): a health check that failed on a connected tunnel, or on a
+channel dialled at a URL, could still lose a reply.** This was so before this work. It happened in three ways, each
+reproduced:
+
+1. The reconnect let go of the old client at once, which cancelled a reply on its way.
+2. There was no client while it connected again, so each part of a reply sent meanwhile was refused.
+3. **That cancellation passed for a stop.** `ReplyDispatcher` passed it on, so one channel's failed check ended the
+   reply on every channel. A real reconnect does end the reply as `Canceled`.
+
+Replies now go through the old client until another has taken its place. The old one is let go of once it has no
+reply on its way, or after 30 s, and a pause is none of that time. A reply that is cut off fails as an `IOException`
+and is not sent again, since it may have arrived. Only the turn's own token is a stop.
+
+- **Checked:** with every health check made to fail, so that the connection is made again every few milliseconds, the
+  voice reply was lost 0 times in 14 with the fix, and 10 in 14 with the old reconnect put back.
+- **Still lost:** a reply that the server does not answer within the 30 s.
+- **Later than before:** what waits on a server that has really gone, a reply or an approval, can take up to 30 s more
+  to fail.
+- **ADR 0011** says that a reply throws for the whole of a reconnect. That part is out of date. Everything else is as it
+  says. The ADR is not edited; `IMcpChannelConnection` and `channels.md` say what holds.
+- All 11 rules broken on purpose are caught. One got through at first, because the tests took a cancellation as well
+  as a failure. The wider tests passed: 3,013, with 36 skipped and E2E left out.
+

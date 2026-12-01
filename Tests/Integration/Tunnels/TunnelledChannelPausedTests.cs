@@ -29,6 +29,7 @@ public class TunnelledChannelPausedTests(RedisFixture redis) : IClassFixture<Red
 
     // How long a health check is given, and well short of it.
     private static readonly TimeSpan _checkWithin = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan _replyWithin = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan _atOnce = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan _promptly = TimeSpan.FromSeconds(15);
 
@@ -140,6 +141,30 @@ public class TunnelledChannelPausedTests(RedisFixture redis) : IClassFixture<Red
         _asked.Hold(RequestMethods.ToolsList);
 
         await Eventually.Until(() => _asked.Count(RequestMethods.ServerDiscover) > 1, "it connects again");
+    }
+
+    // A reply on its way when a check fails has so long to be answered, and a pause is none of it.
+    [Fact]
+    public async Task APauseAfterAFailedCheck_IsNoPartOfHowLongAReplyHas()
+    {
+        var opening = await StartAsync();
+        _asked.Hold(ChannelProtocol.SendReplyTool);
+        var reply = _connection.SendReplyAsync(new SendReplyParams
+        {
+            ConversationId = "conv-1", Content = "a reply", ContentType = ReplyContentType.Text, IsComplete = true
+        }, CancellationToken.None);
+        await Eventually.Until(() => _asked.Reached, "it reaches the channel");
+        _asked.Hold(RequestMethods.ToolsList);
+        await Eventually.Until(() => _asked.Count(RequestMethods.ServerDiscover) > 1, "a check fails, and it connects again");
+
+        await DropAsync(opening);
+        await Task.Delay(_replyWithin * 2);
+        reply.IsCompleted.ShouldBeFalse();
+        await CarryOnAsync(opening);
+        _asked.Release();
+
+        await reply.WaitAsync(_promptly);
+        _server.Replies.ShouldBe(["a reply"]);
     }
 
     [Fact]
@@ -284,7 +309,7 @@ public class TunnelledChannelPausedTests(RedisFixture redis) : IClassFixture<Red
         _link = new CuttableLink(_relay.Port);
         _connection = new McpChannelConnection(
             ServerName, healthCheckInterval: TimeSpan.FromMilliseconds(200),
-            healthCheckTimeout: _checkWithin, callTokens: McpTestSecret.CallTokens);
+            healthCheckTimeout: _checkWithin, callTokens: McpTestSecret.CallTokens, replyWithin: _replyWithin);
         _host = new ChannelConnectionHost(
             [new ChannelEndpoint { ChannelId = ServerName, Endpoint = ServerName }],
             [], () => _catalog, NullLogger<ChannelConnectionHost>.Instance,
@@ -361,8 +386,7 @@ public class TunnelledChannelPausedTests(RedisFixture redis) : IClassFixture<Red
     private sealed class Asked
     {
         private readonly ConcurrentQueue<string> _all = new();
-        private TaskCompletionSource _released = Create();
-        private volatile string? _held;
+        private readonly ConcurrentDictionary<string, TaskCompletionSource> _held = new();
 
         public bool Reached { get; private set; }
 
@@ -370,14 +394,19 @@ public class TunnelledChannelPausedTests(RedisFixture redis) : IClassFixture<Red
 
         public void Hold(string what)
         {
-            (Reached, _released) = (false, Create());
-            _held = what;
+            Reached = false;
+            _held[what] = Create();
         }
 
         public void Release()
         {
-            _held = null;
-            _released.TrySetResult();
+            foreach (var what in _held.Keys)
+            {
+                if (_held.TryRemove(what, out var held))
+                {
+                    held.TrySetResult();
+                }
+            }
         }
 
         public async Task OnAsync(JsonRpcRequest request, CancellationToken ct)
@@ -386,10 +415,10 @@ public class TunnelledChannelPausedTests(RedisFixture redis) : IClassFixture<Red
                 ? request.Params!["name"]!.GetValue<string>()
                 : request.Method;
             _all.Enqueue(what);
-            if (what == _held)
+            if (_held.TryGetValue(what, out var held))
             {
                 Reached = true;
-                await _released.Task.WaitAsync(ct);
+                await held.Task.WaitAsync(ct);
             }
         }
 

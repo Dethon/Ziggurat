@@ -104,11 +104,12 @@ internal class ReplyDispatcher(ILogger logger, IReadImageStore? readImages = nul
             LeaveBehind(target, sending, turn);
             return null;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             // Isolate per-target delivery failures: one channel being down must not
             // abort delivery to the other targets or tear down the agent run (which
-            // would also suppress its schedule-execution metric).
+            // would also suppress its schedule-execution metric). A cancellation that
+            // is not the turn's own is one of them, and no stop.
             Failed(target, turn, ex.GetType().Name, ex.Message, ex);
             return null;
         }
@@ -208,7 +209,7 @@ internal class ReplyDispatcher(ILogger logger, IReadImageStore? readImages = nul
                     kept.Add(image.Reference);
                 }
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {
                 logger.LogWarning(ex, "Could not copy the picture {Key} to {ChannelId}", image.StoreKey, target.Channel.ChannelId);
             }
