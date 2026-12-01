@@ -1,6 +1,7 @@
 using Dashboard.Client.Effects;
 using Dashboard.Client.Metrics;
 using Dashboard.Client.Services;
+using Dashboard.Client.State.Background;
 using Dashboard.Client.State.Errors;
 using Dashboard.Client.State.Health;
 using Dashboard.Client.State.Latency;
@@ -44,7 +45,7 @@ public sealed class DataLoadEffectTests : IDisposable
         var api = new MetricsApiService(http);
         _families = new MetricFamilyTable(
             api, _tokensStore, _toolsStore, _errorsStore, _schedulesStore,
-            _memoryStore, _latencyStore, _voiceStore, new SkillsStore(), new WebStore());
+            _memoryStore, _latencyStore, _voiceStore, new SkillsStore(), new WebStore(), new BackgroundStore());
         var binder = new MetricsHubBinder(_families, _metricsStore, _healthStore, NullLogger<MetricsHubBinder>.Instance);
         _dataLoad = new DataLoadEffect(
             _families, new OverviewFigures(api, _metricsStore, _healthStore), binder);
@@ -153,13 +154,13 @@ public sealed class DataLoadEffectTests : IDisposable
             "api/metrics/schedules?", "api/metrics/memory/recall?", "api/metrics/memory/extraction?",
             "api/metrics/memory/dreaming?", "api/metrics/memory/judgments?", "api/metrics/latency?", "api/metrics/latency/trend?",
             "api/metrics/voice?", "api/metrics/skills?", "api/metrics/skills/trend?",
-            "api/metrics/modals?", "api/metrics/modals/trend?",
+            "api/metrics/modals?", "api/metrics/modals/trend?", "api/metrics/background?", "api/metrics/background/trend?",
         }.ToList().ForEach(fragment => _handler.AnswerFor(fragment, Array.Empty<object>()));
 
         new[]
         {
             "tokens/by/", "tools/by/", "errors/by/", "schedules/by/",
-            "memory/by/", "latency/by/", "voice/by/", "skills/by/", "modals/by/",
+            "memory/by/", "latency/by/", "voice/by/", "skills/by/", "modals/by/", "background/by/",
         }.ToList().ForEach(fragment => _handler.AnswerFor(fragment, new Dictionary<string, decimal>()));
     }
 }

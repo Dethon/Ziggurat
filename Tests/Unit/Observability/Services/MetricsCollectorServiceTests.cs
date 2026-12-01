@@ -188,6 +188,20 @@ public class MetricsCollectorServiceTests
                 ("skills:latency:totalMs", 380)
             ]),
         new HashIncrementCase(
+            "BackgroundRun",
+            new BackgroundRunEvent
+            {
+                App = "watch-a1",
+                Outcome = BackgroundRunOutcomes.Deadline,
+                DurationMs = 5100,
+                DelayMs = 2000,
+                Timestamp = _fixedTimestamp
+            },
+            [
+                ("background:deadline:count", 1),
+                ("background:runtime:totalMs", 5100)
+            ]),
+        new HashIncrementCase(
             "ModalDismissal",
             new ModalDismissalEvent
             {
@@ -345,6 +359,19 @@ public class MetricsCollectorServiceTests
             $"metrics:skills:deployment:{FixedDate}",
             "\"outcome\":\"deadline\""),
         new SortedSetCase(
+            "BackgroundRun",
+            new BackgroundRunEvent
+            {
+                App = "watch-a1",
+                Outcome = BackgroundRunOutcomes.Done,
+                DurationMs = 120,
+                DelayMs = 2000,
+                Timestamp = _fixedTimestamp,
+                TenantId = "t-1"
+            },
+            $"metrics:background:t-1:{FixedDate}",
+            "\"app\":\"watch-a1\""),
+        new SortedSetCase(
             "ModalDismissal",
             new ModalDismissalEvent
             {
@@ -444,7 +471,11 @@ public class MetricsCollectorServiceTests
         new SignalRForwardCase(
             "ModalDismissal",
             new ModalDismissalEvent { Kind = ModalKinds.Cookie, Outcome = ModalDismissalOutcomes.Selector },
-            "OnModalDismissal")
+            "OnModalDismissal"),
+        new SignalRForwardCase(
+            "BackgroundRun",
+            new BackgroundRunEvent { App = "watch-a1", Outcome = BackgroundRunOutcomes.Done, DurationMs = 120, DelayMs = 0 },
+            "OnBackgroundRun")
     };
 
     [Theory]

@@ -1,4 +1,5 @@
 using Dashboard.Client.Services;
+using Dashboard.Client.State.Background;
 using Dashboard.Client.State.Errors;
 using Dashboard.Client.State.Latency;
 using Dashboard.Client.State.Memory;
@@ -34,7 +35,8 @@ public sealed class MetricFamilyTable
         LatencyStore latency,
         VoiceStore voice,
         SkillsStore skills,
-        WebStore web)
+        WebStore web,
+        BackgroundStore background)
     {
         Tokens = new MetricFamily<TokensStore>(
             tokens,
@@ -286,7 +288,32 @@ public sealed class MetricFamilyTable
                 web.SetTrend(await trend ?? []);
             });
 
-        All = [Tokens, Tools, Errors, Schedules, Memory, Latency, Voice, Skills, Web];
+        Background = new MetricFamily<BackgroundStore>(
+            background,
+            "background",
+            dimension: MetricChoice.For("groupBy", () => background.State.GroupBy, background.SetGroupBy),
+            metric: MetricChoice.For("metric", () => background.State.Metric, background.SetMetric),
+            setDays: background.SetDays,
+            loadEvents: async () =>
+            {
+                var state = background.State;
+                var loaded = await api.GetBackgroundRunsAsync(state.Days) ?? [];
+                return () => background.SetEvents(loaded);
+            },
+            // The trend is drawn by the aggregate the page chose, so it rides the breakdown refresh, as Web's does.
+            refreshBreakdown: async () =>
+            {
+                var state = background.State;
+                var breakdown = api.GetGroupedAsync<decimal>(
+                    $"background/by/{state.GroupBy}", state.Days,
+                    [("metric", state.Metric.ToString()), ("agg", state.Agg.ToString())]);
+                var trend = api.GetBackgroundRunsTrendAsync(state.Days, state.Agg);
+                await Task.WhenAll(breakdown, trend);
+                background.SetBreakdown(await breakdown ?? []);
+                background.SetTrend(await trend ?? []);
+            });
+
+        All = [Tokens, Tools, Errors, Schedules, Memory, Latency, Voice, Skills, Web, Background];
         OverviewFamilies = [Tokens, Tools, Errors, Schedules, Voice];
     }
 
@@ -296,6 +323,7 @@ public sealed class MetricFamilyTable
     public MetricFamily<SchedulesStore> Schedules { get; }
     public MetricFamily<SkillsStore> Skills { get; }
     public MetricFamily<WebStore> Web { get; }
+    public MetricFamily<BackgroundStore> Background { get; }
     public MetricFamily<MemoryStore> Memory { get; }
     public MetricFamily<LatencyStore> Latency { get; }
     public MetricFamily<VoiceStore> Voice { get; }

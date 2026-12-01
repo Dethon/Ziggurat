@@ -364,6 +364,9 @@ need the keys and WebChat's store (`AppNotifier.Available`, on Redis).
   not made up. Someone first seen is planned from the last poll (`_looked`), or a time of theirs just gone by would
   cost them an interval. A run that fails changes no time, and one household's or app's unreadable files stop
   nobody else's runs and forget none of its own times.
+- **Each timer run that ran publishes one `BackgroundRunEvent`** under the app's household (the dashboard's Background
+  page): its app, how it ended, how long it held the runner and how late it began. **Never whose run it was, nor
+  anything it read, said or told.** One judged to be none, one none of which ran, and a check's publish none.
 - **`BackgroundRuns` judges a run as it starts, on nothing kept** (`AppStandings`, on whichever session of
   the person's WebChat devices stands, so with no device there is no run; what has ended goes as for a send, and
   anything else is skipped, the author's included), then runs

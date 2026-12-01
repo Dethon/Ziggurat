@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Domain.DTOs.Metrics;
 using Domain.Tools;
 using McpServerApps.Settings;
 using Microsoft.Extensions.Logging;
@@ -260,10 +261,10 @@ public sealed record ScriptEnd(string Outcome, ScriptError? Error)
     // answering, and whatever time it lost there is not its own.
     public bool Stalled { get; init; }
 
-    public const string Done = "done";
+    public const string Done = BackgroundRunOutcomes.Done;
 
     // It ran out of time (Background:Deadline).
-    public const string Deadline = "deadline";
+    public const string Deadline = BackgroundRunOutcomes.Deadline;
 
     // None of the script ran: another was running, or no process could be started for it.
     public const string Busy = "busy";

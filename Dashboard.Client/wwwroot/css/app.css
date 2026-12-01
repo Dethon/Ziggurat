@@ -702,6 +702,7 @@ button { cursor: pointer; }
 .tbl-voice { --cols: var(--time-col) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 0.9fr) minmax(0, 1.5fr) 80px 90px 60px; --table-min: 860px; }
 .tbl-skills { --cols: var(--time-col) minmax(0, 0.9fr) minmax(0, 0.8fr) 110px minmax(0, 1.3fr) minmax(0, 1.3fr) 80px 70px; --table-min: 860px; }
 .tbl-web { --cols: var(--time-col) 110px 120px minmax(0, 1.6fr) minmax(0, 1.2fr) 90px 80px; --table-min: 800px; }
+.tbl-background { --cols: var(--time-col) minmax(0, 1fr) 120px 110px 110px; --table-min: 640px; }
 .tbl-recall { --cols: var(--time-col) minmax(0, 1fr) 80px 80px; }
 .tbl-extraction { --cols: var(--time-col) minmax(0, 1fr) 90px 100px 80px 70px 100px; --table-min: 720px; }
 .tbl-dreaming { --cols: var(--time-col) minmax(0, 1fr) 80px 80px 80px 110px minmax(120px, 1fr); --table-min: 780px; }

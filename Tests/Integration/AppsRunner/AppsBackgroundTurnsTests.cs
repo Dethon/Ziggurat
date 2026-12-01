@@ -1,6 +1,9 @@
 using System.Net;
+using System.Text.Json;
 using System.Text.Json.Nodes;
+using Domain.Contracts;
 using Domain.DTOs.Channel;
+using Domain.DTOs.Metrics;
 using McpServerApps.Settings;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -293,6 +296,44 @@ public class AppsBackgroundTurnsTests(AppsRunnerContainer container) : AppsBackg
         string[] never = [AppsServer.Her.UserId, AppsServer.Her.TenantId, "phone-of", "a-session-of-hers", "push.example.org"];
         never.Where(said => logs.Messages.Any(message =>
             message.Contains("later than its whole interval") && message.Contains(said))).ShouldBeEmpty();
+    }
+
+    // What the dashboard shows of the timer: each run that ran, under its household, with nothing of whose it
+    // was, what it read or what it told.
+    [Fact]
+    public async Task EachRunThatRan_IsOneEventOfItsHousehold_WithNothingOfThePersonOrWhatItDid()
+    {
+        var metrics = new RecordingMetricsPublisher();
+        await using var server = await RunningAsync(script: null, configure: Patient,
+            services: services => services.AddSingleton<IMetricsPublisher>(metrics));
+        var app = await OnAsync(server, AppsServer.Her, "watch", session: "a-session-of-hers",
+            script: "console.log('a word of hers'); await apps.notify({ title: 'A word of hers' }); throw new Error('a word of hers');");
+        IReadOnlyList<BackgroundRunEvent> runs() => [.. metrics.Published.OfType<BackgroundRunEvent>()];
+        Once("\"notify\"", () =>
+        {
+            Clock.Advance(TimeSpan.FromSeconds(7));
+            return Task.CompletedTask;
+        });
+
+        Runner.Down = true;
+        await PassAsync(Interval);
+        runs().ShouldBeEmpty("none of it has run");
+        Runner.Down = false;
+        await PassAsync(Poll);
+
+        var run = runs().ShouldHaveSingleItem();
+        run.TenantId.ShouldBe(AppsServer.Her.TenantId);
+        run.App.ShouldBe($"watch-{app.Id}");
+        run.Outcome.ShouldBe("threw");
+        run.DurationMs.ShouldBe(7000);
+        run.DelayMs.ShouldBeInRange((long)Poll.TotalMilliseconds, (long)(Interval + Poll).TotalMilliseconds);
+        string[] never = [AppsServer.Her.UserId, "a-session-of-hers", "phone-of", "a word of hers", "A word of hers"];
+        var said = JsonSerializer.Serialize<MetricEvent>(run);
+        never.Where(said.Contains).ShouldBeEmpty();
+
+        server.Feature.On = false;
+        await PassAsync(Interval);
+        runs().Count.ShouldBe(1, "a run judged to be none is none");
     }
 
     // A run makes so many calls and no more, each one past them refused with the limit's name.

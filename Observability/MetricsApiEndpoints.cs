@@ -150,6 +150,22 @@ public static class MetricsApiEndpoints
         api.MapGet("/modals/trend", async (MetricsQueryService query, string? household, MetricDateRange range, string? kind) =>
             await query.GetModalDismissalTrendAsync(range, kind, household));
 
+        api.MapGet("/background", async (MetricsQueryService query, string? household, MetricDateRange range) =>
+            await query.GetEventsAsync<BackgroundRunEvent>(MetricKeys.BackgroundRuns, range, household));
+
+        api.MapGet("/background/by/{dimension}", async (
+            MetricsQueryService query,
+            string? household,
+            BackgroundRunDimension dimension,
+            BackgroundRunMetric metric,
+            Aggregation? agg,
+            MetricDateRange range) =>
+            await query.GetBackgroundRunsGroupedAsync(dimension, metric, range, agg ?? Aggregation.Avg, household));
+
+        api.MapGet("/background/trend", async (
+            MetricsQueryService query, string? household, MetricDateRange range, Aggregation? agg) =>
+            await query.GetBackgroundRunsTrendAsync(range, agg ?? Aggregation.Avg, household));
+
         api.MapGet("/households", async (MetricsQueryService query) =>
             await query.GetHouseholdsAsync());
 

@@ -20,6 +20,7 @@ namespace Domain.DTOs.Metrics;
 [JsonDerivedType(typeof(ModalDismissalEvent), "modal_dismissal")]
 [JsonDerivedType(typeof(ExecScreenEvent), "exec_screen")]
 [JsonDerivedType(typeof(LemonadeUsageEvent), "lemonade_usage")]
+[JsonDerivedType(typeof(BackgroundRunEvent), "background_run")]
 public abstract record MetricEvent
 {
     public DateTimeOffset Timestamp { get; init; } = DateTimeOffset.UtcNow;

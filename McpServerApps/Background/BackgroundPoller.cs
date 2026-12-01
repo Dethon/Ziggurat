@@ -1,7 +1,11 @@
 using System.Security.Cryptography;
 using System.Text;
 using Domain.Apps;
+using Domain.Contracts;
 using Domain.DTOs.Channel;
+using Domain.DTOs.Metrics;
+using Domain.Metrics;
+using Infrastructure.Metrics;
 using McpServerApps.Notifications;
 using McpServerApps.Settings;
 using McpServerApps.Store;
@@ -23,12 +27,13 @@ namespace McpServerApps.Background;
 // waits for longer (RunPaces).
 public sealed class BackgroundPoller(
     BuiltAppStore store, NotificationChoices choices, BackgroundRuns runs, RunnerTurns turns, AppsSettings settings, TimeProvider clock,
-    ILogger<BackgroundPoller> logger) : BackgroundService
+    ILogger<BackgroundPoller> logger, IMetricsPublisher? metrics = null) : BackgroundService
 {
     // With the wait each was planned by: another, and it is planned again.
     private readonly Dictionary<RunSubject, (TimeSpan Wait, TimeSpan Every, DateTimeOffset Next)> _next = [];
     private readonly WaitingRuns _waiting = new();
     private readonly RunPaces _paces = new();
+    private readonly IMetricsPublisher _metrics = metrics ?? NoOpMetricsPublisher.Instance;
 
     // When due runs were last looked for, or looking began. Whoever is first seen now came since then, so
     // theirs are planned from there: from now, a time of theirs just gone by would cost a whole interval.
@@ -71,7 +76,7 @@ public sealed class BackgroundPoller(
         }
 
         var began = clock.GetTimestamp();
-        if (!await RunAsync(run, ct))
+        if (!await RunAsync(run, began, ct))
         {
             return false;
         }
@@ -81,7 +86,7 @@ public sealed class BackgroundPoller(
     }
 
     // False while none of it could be run. A run judged to be no run is over, and so is one that failed.
-    private async Task<bool> RunAsync(WaitingRun run, CancellationToken ct)
+    private async Task<bool> RunAsync(WaitingRun run, long began, CancellationToken ct)
     {
         var late = clock.GetUtcNow() - run.Due;
         try
@@ -92,6 +97,13 @@ public sealed class BackgroundPoller(
                     return false;
                 case BackgroundRun.Made { End: var end, Commit: var commit }:
                     _paces.Ended(run.Subject, commit, end);
+                    _metrics.ForHousehold(run.Subject.Household).Publish(new BackgroundRunEvent
+                    {
+                        App = $"{run.App.Slug}-{run.App.Id}",
+                        Outcome = end.Outcome,
+                        DurationMs = (long)clock.GetElapsedTime(began).TotalMilliseconds,
+                        DelayMs = (long)late.TotalMilliseconds
+                    });
                     break;
             }
         }

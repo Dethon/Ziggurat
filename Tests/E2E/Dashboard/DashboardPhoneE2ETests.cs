@@ -31,7 +31,8 @@ public class DashboardPhoneE2ETests(DashboardE2EFixture fixture)
         ("/tokens", "Token Usage"),
         ("/memory", "Memory"),
         ("/voice", "Voice"),
-        ("/web", "Web")
+        ("/web", "Web"),
+        ("/background", "Background")
     ];
 
     // The overview opened at its address, then each other page reached inside the same app: a phone

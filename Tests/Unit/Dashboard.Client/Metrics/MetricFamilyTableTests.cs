@@ -1,6 +1,7 @@
 using System.Reflection;
 using Dashboard.Client.Metrics;
 using Dashboard.Client.Services;
+using Dashboard.Client.State.Background;
 using Dashboard.Client.State.Errors;
 using Dashboard.Client.State.Latency;
 using Dashboard.Client.State.Memory;
@@ -32,7 +33,7 @@ public sealed class MetricFamilyTableTests : IDisposable
         var http = new HttpClient(_handler) { BaseAddress = new Uri("http://localhost") };
         _families = new MetricFamilyTable(
             new MetricsApiService(http), _tokensStore, _toolsStore, _errorsStore,
-            _schedulesStore, _memoryStore, _latencyStore, _voiceStore, new SkillsStore(), new WebStore());
+            _schedulesStore, _memoryStore, _latencyStore, _voiceStore, new SkillsStore(), new WebStore(), new BackgroundStore());
     }
 
     public void Dispose()
@@ -61,7 +62,7 @@ public sealed class MetricFamilyTableTests : IDisposable
             .Select(property => (MetricFamily)property.GetValue(_families)!)
             .ToList();
 
-        declared.Count.ShouldBe(9);
+        declared.Count.ShouldBe(10);
         _families.All.ShouldBe(declared, ignoreOrder: true);
     }
 }

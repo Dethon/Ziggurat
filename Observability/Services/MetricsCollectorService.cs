@@ -159,6 +159,9 @@ public sealed class MetricsCollectorService(
             case MemoryJudgmentEvent judgment:
                 await ProcessMemoryJudgmentAsync(judgment, db);
                 break;
+            case BackgroundRunEvent run:
+                await ProcessBackgroundRunAsync(run, db);
+                break;
             case ModalDismissalEvent modal:
                 await ProcessModalDismissalAsync(modal, db);
                 break;
@@ -443,6 +446,25 @@ public sealed class MetricsCollectorService(
             db.KeyExpireAsync(sortedSetKey, _dailyKeyTtl, ExpireWhen.HasNoExpiry));
 
         await hubContext.Clients.All.SendAsync("OnContextTruncation", evt);
+    }
+
+    // Counted per outcome, with the runner's time beside them, so the totals hash answers "how many ran out of
+    // time today" and "how much of the day did the runner work".
+    private async Task ProcessBackgroundRunAsync(BackgroundRunEvent evt, IDatabase db)
+    {
+        var scope = MetricKeys.ScopeOf(evt.TenantId);
+        var sortedSetKey = MetricKeys.Daily(MetricKeys.BackgroundRuns, scope, evt.Timestamp);
+        var totalsKey = MetricKeys.Daily(MetricKeys.Totals, scope, evt.Timestamp);
+        var json = JsonSerializer.Serialize<MetricEvent>(evt, _jsonOptions);
+
+        await Task.WhenAll(
+            db.SortedSetAddAsync(sortedSetKey, json, evt.Timestamp.ToUnixTimeMilliseconds()),
+            db.HashIncrementAsync(totalsKey, $"background:{evt.Outcome}:count"),
+            db.HashIncrementAsync(totalsKey, "background:runtime:totalMs", evt.DurationMs),
+            db.KeyExpireAsync(sortedSetKey, _dailyKeyTtl, ExpireWhen.HasNoExpiry),
+            db.KeyExpireAsync(totalsKey, _dailyKeyTtl, ExpireWhen.HasNoExpiry));
+
+        await hubContext.Clients.All.SendAsync("OnBackgroundRun", evt);
     }
 
     // Counted per outcome, so the totals hash answers "how many walls were left standing today"
