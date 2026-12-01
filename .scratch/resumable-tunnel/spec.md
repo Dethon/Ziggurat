@@ -150,7 +150,7 @@ uses it in place of a raw `WebSocket`, and streams do not know that it exists.
 - Each end starts its own 60 s wait when it notices the drop, on the injected `TimeProvider`. The relay sends
   the length in `Resume.Wait`, so the ends agree on the length even though they start at different times.
 - **While paused, the server retries after 1 s, backing off to 5 s at most**, until its wait ends. Then
-  today's backoff applies. Both values are in `Domain/tunnel.json`.
+  today's backoff applies, **from the 5 s it had reached** (decided on 2026-12-01, ticket 11). Both values are in `Domain/tunnel.json`.
 - **Revocation and suspension find paused openings.** They stay in the registry, and the listener closes them
   at once, even during a resume. A disconnected server cannot be told, so a command it is running may last
   until its own wait ends.

@@ -87,15 +87,19 @@ internal sealed class TunnelClient(
             {
                 var outcome = await OpenAsync(listeners, stopping);
                 // One that dropped starts again from the first wait, however long the last one was, and
-                // is tried often for as long as it may be carried on.
-                var atMost = _opening is { Mux.IsPaused: true } ? settings.ResumeRetryAtMost : settings.ReconnectAtMost;
+                // is tried often for as long as it may be carried on. The backoff is held there too, and
+                // grows from there once that is over: left to grow unseen, it would go from every few
+                // seconds to its longest at once, just when the network may be back.
+                var atMost = _opening is { Mux.IsPaused: true }
+                    ? Shorter(settings.ResumeRetryAtMost, settings.ReconnectAtMost)
+                    : settings.ReconnectAtMost;
                 var wait = outcome switch
                 {
                     Outcome.Admitted => settings.ReconnectAfter,
                     Outcome.Refused => settings.ReconnectAtMost,
-                    _ => next < atMost ? next : atMost
+                    _ => Shorter(next, atMost)
                 };
-                next = Doubled(outcome == Outcome.Admitted ? settings.ReconnectAfter : next);
+                next = Shorter((outcome == Outcome.Admitted ? settings.ReconnectAfter : next) * 2, atMost);
 
                 await Task.Delay(wait, _clock, stopping);
             }
@@ -136,8 +140,7 @@ internal sealed class TunnelClient(
         return chain.Build(certificate);
     }
 
-    private TimeSpan Doubled(TimeSpan wait) =>
-        wait * 2 > settings.ReconnectAtMost ? settings.ReconnectAtMost : wait * 2;
+    private static TimeSpan Shorter(TimeSpan one, TimeSpan other) => one < other ? one : other;
 
     // One connection to the hub, from dialling it until it ends: it carries on the tunnel that dropped,
     // where there is one the relay can, and opens a new one otherwise.

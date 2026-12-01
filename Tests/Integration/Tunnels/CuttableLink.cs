@@ -7,8 +7,8 @@ namespace Tests.Integration.Tunnels;
 
 // The network between a household's server and the hub, as one a test can cut: every connection the
 // server makes goes through here as bytes. It is cut the ways a network is — reset at both ends, gone
-// silent with neither end told, or reset after some number of bytes, which is most often partway
-// through a message — and while it is down a new connection is refused.
+// silent with neither end told, reset at the hub alone, or reset after some number of bytes, which is
+// most often partway through a message — and while it is down a new connection is refused.
 internal sealed class CuttableLink : IAsyncDisposable
 {
     private readonly TcpListener _listener;
@@ -57,6 +57,16 @@ internal sealed class CuttableLink : IAsyncDisposable
         }
     }
 
+    // The hub's end of every connection there is now is reset, and the server's is left open and silent:
+    // the hub knows at once, and the server has only its own pings to find out by.
+    public void CutAtTheHub()
+    {
+        foreach (var connection in _open.Keys)
+        {
+            connection.ResetAtTheHub();
+        }
+    }
+
     // Every connection there is now is reset once this many more bytes have passed on it, in either
     // direction.
     public void CutAfter(long bytes)
@@ -102,6 +112,11 @@ internal sealed class CuttableLink : IAsyncDisposable
             _open[connection] = true;
             await Task.WhenAny(
                 connection.PassAsync(server, hub, _stopping.Token), connection.PassAsync(hub, server, _stopping.Token));
+            if (connection.HubIsGone)
+            {
+                // Disposed of with the hub's, the server's end would be closed, and the server told.
+                await Task.Delay(Timeout.Infinite, _stopping.Token);
+            }
         }
         catch (Exception ex) when (ex is SocketException or OperationCanceledException)
         {
@@ -127,6 +142,15 @@ internal sealed class CuttableLink : IAsyncDisposable
         private int _reset;
 
         public bool Silent { get; set; }
+
+        public bool HubIsGone { get; private set; }
+
+        public void ResetAtTheHub()
+        {
+            Silent = HubIsGone = true;
+            hub.Client.LingerState = new LingerOption(true, 0);
+            hub.Client.Dispose();
+        }
 
         public void ResetAfter(long bytes) => Interlocked.Exchange(ref _left, bytes);
 

@@ -22,7 +22,8 @@
       // on with them if the server is back by then. The relay tells the server its own.
       "resumeWait": "00:01:00",
 
-      // While it waits, the server tries again after reconnectAfter, doubling up to this.
+      // While it waits, the server tries again after reconnectAfter, doubling up to this. Once the wait
+      // is over it goes on doubling from there, up to reconnectAtMost.
       "resumeRetryAtMost": "00:00:05",
 
       // The relay's own pings on a tunnel that can be carried on, instead of the two above, which the

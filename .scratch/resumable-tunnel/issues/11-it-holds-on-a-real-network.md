@@ -18,7 +18,8 @@
 
 **2026-12-01, on one machine, at `b58632471`.** Everything this can check passed. **Two boxes stay open because they
 need real hardware**: a real change of network (Wi-Fi to a hotspot) and a laptop that really sleeps. Both were only
-imitated. One thing about retries is for the user to decide (below). Nothing in the code was changed.
+imitated. No code was changed for these runs. **Afterwards the user agreed to two things**: the retry change, and the
+tightest silent drop, both below. Neither was run on the stack.
 
 ### What it ran on
 
@@ -54,7 +55,7 @@ beside it.** `cargo test` passes. The 12 busy-machine runs on 32 cores and 60 ra
 - **How Caddy closes a tunnel.** A reload that applies its config (`--force` here) ends the tunnels' connections at
   once, and each was carried on after 1.0 to 1.2 s. **`caddy reload` with nothing changed does not touch them.**
 - **A silent drop stalls a call for 41 to 47 s in all.** The relay noticed after 19 to 25 s, **not 20 at most** as the
-  rules said (`channels.md` is corrected). The cause was not looked into. A channel's check gives up after 30 s, so
+  rules said (`channels.md` is corrected; the cause is below). A channel's check gives up after 30 s, so
   the margin is about 5 s and not 10; no check gave up first. The server pings less often, so it notices later, and
   only then is the tunnel carried on.
 - **Pauses** lasted 1 s (reload), 7 s (6 s cut), 12 s (9 and 10 s cuts) and 19 to 24 s (silent drop or a new address,
@@ -98,34 +99,56 @@ every byte held for the delay **each way**. Both ends were master's, or both thi
 Each server is usually sent **2 requests a session, not 5**. Now and then vault and sandbox are sent 7, not 10, and the
 outpost 3, not 6; a session at 40 and at 80 ms had those counts in the middle of its run. Why was not looked into.
 
-### For the user: the first retry after a wait runs out
+### Decided: the retries after a wait runs out
 
 In the long outage the network came back 0.8 s after a retry, but the outpost was offline for **58 s** more. While its
-tunnel is paused, a server retries every 5 s at most, but its ordinary backoff goes on doubling unseen
-(`TunnelClient.ExecuteAsync`). By the end of the wait it is 60 s, so its tries go from every 5 s to one a minute. This is
-"then today's backoff applies" as the spec puts it. On the retry schedule alone, with attempts that fail at once, master
-would next have tried about 63 s after the drop and this branch tries at about 120 s; after that they come out about
-the same. **Suggested:** hold the backoff at 5 s while paused, so that it grows 5, 10, 20 and so on once the wait has
-run out. It was not changed, since the ticket sends retry numbers to the user first. Nothing here showed that the 5 s
-retry itself is wrong, but this was not a real network. What was seen of the 60 s wait is next.
+tunnel was paused, a server retried every 5 s at most, but its ordinary backoff went on doubling unseen
+(`TunnelClient.ExecuteAsync`). By the end of the wait it was 60 s, so its tries went from every 5 s to one a minute. On
+the retry schedule alone, with attempts that fail at once, master would next have tried about 63 s after the drop and
+this branch tried at about 120 s; after that they came out about the same.
 
-### For the user: the server takes longer than 40 s to notice, too
+**Changed, as the user decided on 2026-12-01**: the backoff is held at 5 s while the tunnel is paused, and then goes on
+from there (5, 10, 20, 40 and 60 s). A tunnel that cannot be carried on is backed off from as before, and a refusal
+still waits the most. `AServerWhoseWaitRanOut_IsTriedLessOften_FromHowOftenItWas` failed first, waiting for a retry
+after 3 s that never came. It also catches a backoff that never grows again.
+`ATunnelThatCannotBeCarriedOn_IsBackedOffFromAtOnce` holds protocol 1's schedule. It takes effect on servers and
+outposts with the new code. **It was tested with a fake clock, not on the stack.**
 
-After a silent drop the tunnel was carried on 41 to 47 s after the cut (the 47 s was in a first run of two rows, both
-run again under the stricter rule). That includes the server's first retry, 1 s after it notices, so it noticed up to
-about 46 s after the cut. `tunnel.md` says about 40 s. `TunnelPolicyFileTests` takes 20 s + 20 s + three 5 s retries,
-55 s, as fitting the 60 s wait. With 46 s that sum is 61 s. **In practice it still fits**: the first retries come 1, 2
-and 4 s apart, so about three of them do. **The tightest case was not run**: the relay knows of the drop at once and the
-server hears nothing. The silent cuts here silenced both ends, so the relay's wait started about 20 s late too, which
-left plenty of room. Both ends overshoot by up to 5 or 6 s. That may be the tick of .NET's WebSocket keep-alive timer,
-but that is a guess. Nothing was changed: the 60 s and the ping times are the user's.
+### Decided: the tightest silent drop fits
+
+**Why noticing takes longer than 20 s and 40 s.** .NET 11.0.0, which is what the images run, looks at a WebSocket's pings
+only every quarter of the shorter of its two settings (`ManagedWebSocket.KeepAlive.cs`, read at `v11.0.0`). When to ping
+and whether the answer is late are each looked at that way, so each can be one look late: **up to 25 s** for the
+relay (10 + 10 + 2 x 2.5) and **up to 50 s** for a server (20 + 20 + 2 x 5). What was measured above fits that.
+
+**The case with the least room is when the relay knows at once and the server is told nothing.** The relay's 60 s starts
+at the cut, and the server still needs up to 50 s. `TunnelOneSidedDropTests` runs it in real time with the deployment's
+own settings: five servers at once, each having last heard from the relay a second later between two looks than the one
+before. Each has a call in flight, whose answer it writes to the dead connection.
+
+| | Carried on after the cut |
+|---|---|
+| Quiet machine, 1 run | 41.5 to 45.5 s |
+| Every core busy, 6 runs | 41.0 to **51.0 s** |
+
+All 35 were carried on as the same opening, and each call ran once and was answered. **At worst 9 s of the 60 is left.**
+51 s is the most it should take (50 s, and the first retry 1 s later). If that retry fails at once, the next are at 53
+and 57 s, so there are three tries. On a slow network an attempt can be given 15 s, so **one that hangs could use up what is left**.
+Told of the drop, or given a 40 s wait, the test fails.
+
+**The user was not asked to change the 60 s or the pings, and neither was changed.** `TunnelPolicyFileTests` still counts
+20 + 20 s and three retries of 5 s, 55 s. With the two late looks, that sum is **65 s, more than the wait**. Only its
+retries make the difference: the first three come 1, 2 and 4 s apart, 57 s in all. The test was left alone, since to
+change it is to decide how much room there should be. The other two it holds still hold with late looks: 25 s is less
+than the channel's 30 s, and 50 + 60 s is less than the sandbox's 120 s. If more room is wanted, shorter pings on the
+server would give it, with no longer a wait: at 15 + 15 s it notices within 37.5 s. That was not tried.
 
 ### Not checked
 
 - A real change of network, a laptop that really sleeps, and a second machine. The user offered ai370, but it is the
   deployment's own host, and nothing this could check needed it.
 - A new address for the sandbox, the copy or voice. A real satellite, microphone, speech model or chat model.
-- Whether 60 s and 5 s suit real networks.
+- Whether 60 s and 5 s suit real networks, where dialling and TLS take longer than they did here.
 - **A Caddy restart.** Only reloads were run, on stock Caddy rather than the deployment's own build. A deploy may
   restart it.
 - A spoken answer given during a pause longer than about 41 s. It also has to fit voice's own speech timeout.

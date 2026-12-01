@@ -111,7 +111,8 @@ and calls**, so nothing inside sees more than a wait, and no call is ever made t
   whatever request carried it; at the server, `TunnelClient` holds its `Opening`.
 - **While it is paused the server tries from `ReconnectAfter` up to `ResumeRetryAtMost`** (5 s), each
   attempt given 15 s from dialling to the relay's answer, since a dial on a network that has gone can
-  take minutes to fail. After that, the ordinary backoff. `Unverified` is no ending: the tunnel waits and
+  take minutes to fail. The backoff is held there too, and once the wait is over it goes on doubling from
+  there up to `ReconnectAtMost`, so a network back just after the wait is found in seconds. `Unverified` is no ending: the tunnel waits and
   the server goes on trying.
 - **A paused tunnel is over in one step** (`TunnelMux.OverNow`): between saying that it is ending and its
   being over, it could be carried on.
@@ -123,7 +124,7 @@ and calls**, so nothing inside sees more than a wait, and no call is ever made t
   `OpenTunnel` is (`own-servers.md`, "A paused server"; `TunnelPausedTests`).
 - **What a stopped call leaves running.** Its server hears of the stop once the tunnel is carried on, and
   ends it then, with its whole process tree. Otherwise it ends when the server's own wait does: on an
-  outpost up to about 40 s to notice a silent drop, plus the 60 s. A command's own timeout goes on running
+  outpost up to 50 s to notice a silent drop, plus the 60 s. A command's own timeout goes on running
   throughout, and its answer arrives once the tunnel is carried on.
 - **A request may stall for as long as its tunnel is paused.** Kestrel ends one that averages under 240 bytes
   a second after its first five seconds, so after a pause it is the **small** request it ends, one whose head
@@ -139,7 +140,12 @@ and calls**, so nothing inside sees more than a wait, and no call is ever made t
   not read is closed `NotResumed`, with no tunnel touched.
 - **The relay pings a protocol 2 tunnel by `ResumableKeepAlive` + `ResumableKeepAliveTimeout`** (10 s +
   10 s), known from the offer before it accepts the socket; the server, and any protocol 1 tunnel, keep
-  `KeepAlive` + `KeepAliveTimeout` (20 s + 20 s). `TunnelPolicyFileTests` holds how these fit the wait and the
+  `KeepAlive` + `KeepAliveTimeout` (20 s + 20 s). **Noticing takes longer than the sum**: .NET looks at a
+  WebSocket's pings only every quarter of the shorter setting, and each of the two can be one look late, so a
+  silent drop takes the relay up to 25 s and the server up to 50 s. The least time a server is left is when the
+  relay knows at once: its first try comes at 51 s at worst, 9 s before the relay's wait is over
+  (`TunnelOneSidedDropTests`, real time). Changing either pair or the wait is checked there.
+  `TunnelPolicyFileTests` holds how these fit the wait and the
   sandbox daemon's own 120 s.
 
 ### A stream is a TCP connection to one of the server's own listeners

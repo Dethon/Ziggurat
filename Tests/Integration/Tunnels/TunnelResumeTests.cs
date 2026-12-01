@@ -238,30 +238,86 @@ public class TunnelResumeTests(RedisFixture redis) : IClassFixture<RedisFixture>
         await using var relay = await StartRelayAsync();
         await using var link = new CuttableLink(relay.Port);
         await using var server = await TunnelledServer.StartAsync(
-            link.Hub, _credential, ServerName, clock: clock,
-            tunnel: settings => settings with
-            {
-                ReconnectAfter = TimeSpan.FromSeconds(1),
-                ReconnectAtMost = TimeSpan.FromMinutes(5),
-                ResumeRetryAtMost = TimeSpan.FromSeconds(3)
-            });
+            link.Hub, _credential, ServerName, clock: clock, tunnel: Backoff);
         var opening = await OpenedAsync(relay, server);
 
         link.Down = true;
         link.Cut();
-        foreach (var seconds in new[] { 1, 2, 3, 3, 3 })
-        {
-            await clock.WaitForLiveAsync(TimeSpan.FromSeconds(seconds));
-            var made = link.Made;
-            clock.Advance(TimeSpan.FromSeconds(seconds));
-            await Eventually.Until(() => link.Made > made, $"it tries again after {seconds} s");
-        }
+        await TriedAfterAsync(link, clock, 1, 2, 3, 3, 3);
 
         link.Down = false;
         await clock.WaitForLiveAsync(TimeSpan.FromSeconds(3));
         clock.Advance(TimeSpan.FromSeconds(3));
         await Eventually.Until(() => !opening.IsPaused, "the tunnel is carried on");
         relay.Registry.Find(_household, ServerName).ShouldBeSameAs(opening);
+    }
+
+    // Once its wait has run out a server is tried less and less often, starting from how often it was
+    // tried while it waited. A backoff that grew unseen meanwhile left a server whose network was back a
+    // second after its wait offline for another minute.
+    [Fact]
+    public async Task AServerWhoseWaitRanOut_IsTriedLessOften_FromHowOftenItWas()
+    {
+        var wait = TimeSpan.FromSeconds(10);
+        var clock = new ArmedClock();
+        await using var relay = await StartRelayAsync(wait: wait);
+        await using var link = new CuttableLink(relay.Port);
+        await using var server = await TunnelledServer.StartAsync(
+            link.Hub, _credential, ServerName, clock: clock, tunnel: Backoff);
+        var opening = await OpenedAsync(relay, server);
+
+        link.Down = true;
+        link.Cut();
+        await TriedAfterAsync(link, clock, 1, 2, 3, 3);
+
+        // Nine seconds in. The wait ends between two attempts, and the next one is made knowing it.
+        await clock.WaitForLiveAsync(TimeSpan.FromSeconds(3));
+        clock.Advance(TimeSpan.FromSeconds(1));
+        await Eventually.Until(() => !clock.IsLive(wait), "the server's wait runs out");
+        var made = link.Made;
+        clock.Advance(TimeSpan.FromSeconds(2));
+        await Eventually.Until(() => link.Made > made, "it tries once more when it was going to");
+
+        await TriedAfterAsync(link, clock, 3, 6, 12);
+        link.Down = false;
+        await TriedAfterAsync(link, clock, 24);
+        await Eventually.Until(
+            () => relay.Registry.Find(_household, ServerName) is { } now && now != opening, "it opens a new tunnel");
+    }
+
+    // One that is never carried on has no such wait, and is backed off from as it always was.
+    [Fact]
+    public async Task ATunnelThatCannotBeCarriedOn_IsBackedOffFromAtOnce()
+    {
+        var clock = new ArmedClock();
+        await using var relay = await StartRelayAsync();
+        await using var link = new CuttableLink(relay.Port);
+        await using var server = await TunnelledServer.StartAsync(
+            link.Hub, _credential, ServerName, clock: clock, tunnel: settings => Backoff(settings) with { Protocol = 1 });
+        await OpenedAsync(relay, server);
+
+        link.Down = true;
+        link.Cut();
+        await TriedAfterAsync(link, clock, 1, 2, 4, 8, 16);
+    }
+
+    // No two of its waits are as long as anything else the server times by its clock.
+    private static TunnelSettings Backoff(TunnelSettings settings) => settings with
+    {
+        ReconnectAfter = TimeSpan.FromSeconds(1),
+        ReconnectAtMost = TimeSpan.FromMinutes(5),
+        ResumeRetryAtMost = TimeSpan.FromSeconds(3)
+    };
+
+    private static async Task TriedAfterAsync(CuttableLink link, ArmedClock clock, params int[] waits)
+    {
+        foreach (var seconds in waits)
+        {
+            await clock.WaitForLiveAsync(TimeSpan.FromSeconds(seconds));
+            var made = link.Made;
+            clock.Advance(TimeSpan.FromSeconds(seconds));
+            await Eventually.Until(() => link.Made > made, $"it tries again after {seconds} s");
+        }
     }
 
     // A key that had not arrived when the connection dropped still arrives before the call signed with
@@ -326,13 +382,14 @@ public class TunnelResumeTests(RedisFixture redis) : IClassFixture<RedisFixture>
 
     private static readonly TimeSpan _wait = TimeSpan.FromMinutes(1);
 
-    private Task<RelayHost> StartRelayAsync(TimeProvider? clock = null) =>
+    private Task<RelayHost> StartRelayAsync(TimeProvider? clock = null, TimeSpan? wait = null) =>
         RelayHost.StartAsync(
             _accounts, AgentCredential, redis.ConnectionString, _keys, new RecordingMetricsPublisher(),
             clock: clock,
             // Quick to notice a silent drop, as the server is.
             tunnel: new TunnelSettings
             {
+                ResumeWait = wait ?? _wait,
                 ResumableKeepAlive = TimeSpan.FromMilliseconds(300),
                 ResumableKeepAliveTimeout = TimeSpan.FromMilliseconds(700)
             });
