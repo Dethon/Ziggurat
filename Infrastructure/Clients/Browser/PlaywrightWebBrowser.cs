@@ -1480,13 +1480,13 @@ public class PlaywrightWebBrowser(
         }
         catch (TimeoutException) when (!step.IsCompleted)
         {
-            _ = CloseLateAsync();
+            _ = closeLateAsync();
             _ = abandon?.Invoke();
             throw new InvalidOperationException(
                 $"Could not connect to Camoufox: no answer within {_connectDeadline.TotalSeconds:0.##} s.");
         }
 
-        async Task CloseLateAsync()
+        async Task closeLateAsync()
         {
             try
             {
