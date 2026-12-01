@@ -84,7 +84,10 @@ public sealed class WebPushNotificationServiceTests
         await sut.SendToSpaceAsync("home", "default", _notice);
 
         _reached.ShouldBe(["https://push.example/fran-laptop"]);
-        _store.Verify(s => s.RemoveByEndpointAsync("https://push.example/fran-phone", It.IsAny<CancellationToken>()), Times.Once);
-        _store.Verify(s => s.RemoveByEndpointAsync("https://push.example/laura-phone", It.IsAny<CancellationToken>()), Times.Never);
+        _store.Verify(s => s.RemoveUnchangedAsync(
+            "fran", new PushSubscriptionDto("https://push.example/fran-phone", "k", "a") { SessionId = "lost" },
+            It.IsAny<CancellationToken>()), Times.Once);
+        _store.Verify(s => s.RemoveUnchangedAsync(
+            "laura", It.IsAny<PushSubscriptionDto>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 }

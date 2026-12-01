@@ -53,7 +53,7 @@ public sealed class WebPushNotificationService(
             }
             catch (WebPushSendException ex) when (ex.StatusCode == HttpStatusCode.Gone)
             {
-                await store.RemoveByEndpointAsync(subscription.Endpoint, ct);
+                await store.RemoveUnchangedAsync(userId, subscription, ct);
             }
             catch (Exception ex)
             {
@@ -63,8 +63,8 @@ public sealed class WebPushNotificationService(
     }
 
     // A phone hears only while the session that subscribed it lives: one signed out from the account
-    // page, or whose person was disabled, is dropped; one that could not be asked about just now is
-    // told nothing this time and kept.
+    // page, or whose person was disabled, is dropped, unless it was signed in on again meanwhile; one
+    // that could not be asked about just now is told nothing this time and kept.
     private async Task<bool> SessionLivesAsync(string userId, PushSubscriptionDto subscription, CancellationToken ct)
     {
         if (sessions is null || subscription.SessionId is not { } session)
@@ -79,7 +79,7 @@ public sealed class WebPushNotificationService(
                 return true;
             }
 
-            await store.RemoveByEndpointAsync(subscription.Endpoint, ct);
+            await store.RemoveUnchangedAsync(userId, subscription, ct);
             return false;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

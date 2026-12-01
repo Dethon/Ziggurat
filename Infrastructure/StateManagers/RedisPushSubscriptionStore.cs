@@ -57,70 +57,71 @@ public sealed class RedisPushSubscriptionStore(IConnectionMultiplexer redis) : I
 
     private async Task TransferSpaceMembershipsAsync(IDatabase db, string oldEndpoint, string newEndpoint)
     {
-        foreach (var endpoint in redis.GetEndPoints())
+        await foreach (var space in SpaceKeysAsync())
         {
-            var server = redis.GetServer(endpoint);
-            await foreach (var key in server.KeysAsync(pattern: $"{SpacePrefix}*"))
+            if (await db.SetContainsAsync(space, oldEndpoint))
             {
-                if (await db.SetContainsAsync(key, oldEndpoint))
-                {
-                    await db.SetAddAsync(key, newEndpoint);
-                    await db.SetRemoveAsync(key, oldEndpoint);
-                }
+                await db.SetAddAsync(space, newEndpoint);
+                await db.SetRemoveAsync(space, oldEndpoint);
             }
         }
     }
 
     private async Task RemoveFromAllSpaceSetsAsync(IDatabase db, string endpoint)
     {
-        foreach (var redisEndpoint in redis.GetEndPoints())
+        await foreach (var space in SpaceKeysAsync())
         {
-            var server = redis.GetServer(redisEndpoint);
-            await foreach (var key in server.KeysAsync(pattern: $"{SpacePrefix}*"))
-            {
-                await db.SetRemoveAsync(key, endpoint);
-            }
+            await db.SetRemoveAsync(space, endpoint);
         }
     }
 
     private static async Task<bool> IsOwnedByAsync(IDatabase db, string endpoint, string userId) =>
         await db.StringGetAsync($"{EndpointPrefix}{endpoint}") is { HasValue: true } owner && owner.ToString() == userId;
 
-    // A person unsubscribes their own phone alone: another's endpoint named here is left as it is.
+    // A person unsubscribes their own phone alone: another's endpoint named here is left as it is, and only a
+    // copy that outlived their having it goes. Each is settled as it is removed: a phone somebody signs in on
+    // meanwhile is theirs, and left whole.
     public async Task RemoveAsync(string userId, string endpoint, CancellationToken ct = default)
     {
         var db = redis.GetDatabase();
-        if (!await IsOwnedByAsync(db, endpoint, userId))
+        if (await IsOwnedByAsync(db, endpoint, userId))
         {
-            await db.HashDeleteAsync($"{KeyPrefix}{userId}", endpoint);
+            await RemoveWholeAsync(db, userId, endpoint, [], ct);
             return;
         }
 
-        await db.HashDeleteAsync($"{KeyPrefix}{userId}", endpoint);
-        await db.KeyDeleteAsync($"{EndpointPrefix}{endpoint}");
-        await RemoveFromAllSpaceSetsAsync(db, endpoint);
+        var removal = db.CreateTransaction();
+        removal.AddCondition(Condition.StringNotEqual($"{EndpointPrefix}{endpoint}", userId));
+        _ = removal.HashDeleteAsync($"{KeyPrefix}{userId}", endpoint);
+        await removal.ExecuteAsync();
     }
 
-    // In one step, and only if the phone is still theirs and as it was read: subscribed again since, on a newer
-    // session or by somebody else, it is another and left whole. Its spaces are found before and leave with
-    // it, since one it joins in between changes what is kept of it.
+    // Only if the phone is still theirs and as it was read: subscribed again since, on a newer session or by
+    // somebody else, it is another and left whole.
     public async Task RemoveUnchangedAsync(string userId, PushSubscriptionDto read, CancellationToken ct = default)
     {
         var db = redis.GetDatabase();
-        var (phones, owner) = ($"{KeyPrefix}{userId}", $"{EndpointPrefix}{read.Endpoint}");
-        var kept = await db.HashGetAsync(phones, read.Endpoint);
-        if (!kept.HasValue || Kept(read.Endpoint, kept) != read)
+        var kept = await db.HashGetAsync($"{KeyPrefix}{userId}", read.Endpoint);
+        if (kept.HasValue && Kept(read.Endpoint, kept) == read)
         {
-            return;
+            await RemoveWholeAsync(
+                db, userId, read.Endpoint, [Condition.HashEqual($"{KeyPrefix}{userId}", read.Endpoint, kept)], ct);
         }
+    }
 
+    // In one step, and only if it is still theirs. Its spaces are found before and leave with it. One it joins
+    // in between, where that changed nothing the conditions ask of it, forgets it when it is next read.
+    private async Task RemoveWholeAsync(
+        IDatabase db, string userId, string endpoint, IReadOnlyList<Condition> conditions, CancellationToken ct)
+    {
+        var owner = $"{EndpointPrefix}{endpoint}";
         var spaces = await SpaceKeysAsync().ToListAsync(ct);
         var removal = db.CreateTransaction();
-        removal.AddCondition(Condition.HashEqual(phones, read.Endpoint, kept));
-        removal.AddCondition(Condition.StringEqual(owner, userId));
-        _ = removal.HashDeleteAsync(phones, read.Endpoint);
+        conditions.Append(Condition.StringEqual(owner, userId)).ToList()
+            .ForEach(condition => removal.AddCondition(condition));
+        _ = removal.HashDeleteAsync($"{KeyPrefix}{userId}", endpoint);
         _ = removal.KeyDeleteAsync(owner);
-        spaces.ForEach(space => _ = removal.SetRemoveAsync(space, read.Endpoint));
+        spaces.ForEach(space => _ = removal.SetRemoveAsync(space, endpoint));
         await removal.ExecuteAsync();
     }
 
@@ -133,22 +134,6 @@ public sealed class RedisPushSubscriptionStore(IConnectionMultiplexer redis) : I
                 yield return key;
             }
         }
-    }
-
-    public async Task RemoveByEndpointAsync(string endpoint, CancellationToken ct = default)
-    {
-        var db = redis.GetDatabase();
-        var endpointIndexKey = $"{EndpointPrefix}{endpoint}";
-
-        var userId = await db.StringGetAsync(endpointIndexKey);
-        if (!userId.HasValue)
-        {
-            return;
-        }
-
-        await db.HashDeleteAsync($"{KeyPrefix}{userId}", endpoint);
-        await db.KeyDeleteAsync(endpointIndexKey);
-        await RemoveFromAllSpaceSetsAsync(db, endpoint);
     }
 
     public async Task<IReadOnlyList<(string UserId, PushSubscriptionDto Subscription)>> GetAllAsync(
@@ -211,17 +196,14 @@ public sealed class RedisPushSubscriptionStore(IConnectionMultiplexer redis) : I
             var userId = await db.StringGetAsync($"{EndpointPrefix}{endpoint}");
             if (!userId.HasValue)
             {
-                // Self-healing: stale index entry — remove from space set
-                await db.SetRemoveAsync(space, endpoint);
+                await ForgetStaleAsync(db, space, endpoint, null);
                 continue;
             }
 
             var hashValue = await db.HashGetAsync($"{KeyPrefix}{userId}", endpoint);
             if (!hashValue.HasValue)
             {
-                // Self-healing: stale index entries — clean up both
-                await db.SetRemoveAsync(space, endpoint);
-                await db.KeyDeleteAsync($"{EndpointPrefix}{endpoint}");
+                await ForgetStaleAsync(db, space, endpoint, userId);
                 continue;
             }
 
@@ -229,6 +211,27 @@ public sealed class RedisPushSubscriptionStore(IConnectionMultiplexer redis) : I
         }
 
         return results;
+    }
+
+    // An endpoint a space lists that nobody has, or whose owner kept nothing of it, and only while that is so:
+    // one subscribed since it was read is somebody's.
+    private static async Task ForgetStaleAsync(IDatabase db, RedisKey space, string endpoint, RedisValue? owner)
+    {
+        var ownerKey = $"{EndpointPrefix}{endpoint}";
+        var removal = db.CreateTransaction();
+        if (owner is { } named)
+        {
+            removal.AddCondition(Condition.StringEqual(ownerKey, named));
+            removal.AddCondition(Condition.HashNotExists($"{KeyPrefix}{named}", endpoint));
+            _ = removal.KeyDeleteAsync(ownerKey);
+        }
+        else
+        {
+            removal.AddCondition(Condition.KeyNotExists(ownerKey));
+        }
+
+        _ = removal.SetRemoveAsync(space, endpoint);
+        await removal.ExecuteAsync();
     }
 
     private async IAsyncEnumerable<RedisKey> ScanKeysAsync()

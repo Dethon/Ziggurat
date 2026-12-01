@@ -9,12 +9,14 @@ namespace Domain.Contracts;
 public interface IPushSubscriptionStore
 {
     Task SaveAsync(Account person, PushSubscriptionDto subscription, string spaceSlug = "default", string? replacingEndpoint = null, CancellationToken ct = default);
+
+    // Whatever it is by now, if it is still theirs: what its person asked for.
     Task RemoveAsync(string userId, string endpoint, CancellationToken ct = default);
 
-    // Only as it was read: one subscribed again since, by them or by anybody else, is another.
+    // Only as it was read: one subscribed again since, by them or by anybody else, is another. What anything
+    // but its person found out about it, which took its time.
     Task RemoveUnchangedAsync(string userId, PushSubscriptionDto read, CancellationToken ct = default);
 
-    Task RemoveByEndpointAsync(string endpoint, CancellationToken ct = default);
     Task<IReadOnlyList<(string UserId, PushSubscriptionDto Subscription)>> GetAllAsync(CancellationToken ct = default);
 
     // This person's phones, whichever space each was subscribed in, and nobody else's.

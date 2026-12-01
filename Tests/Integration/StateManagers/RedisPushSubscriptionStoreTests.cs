@@ -136,7 +136,7 @@ public sealed class RedisPushSubscriptionStoreTests(RedisFixture fixture)
         var again = phone with { SessionId = "a-newer-session" };
         await _store.SaveAsync(As(mine), phone);
         var removing = new RedisPushSubscriptionStore(
-            BeforeATransaction.On(fixture.Connection, () => _store.SaveAsync(As(mine), again, "kitchen")));
+            BeforeItWrites.On(fixture.Connection, () => _store.SaveAsync(As(mine), again, "kitchen")));
 
         await removing.RemoveUnchangedAsync(mine, phone);
 
@@ -162,6 +162,88 @@ public sealed class RedisPushSubscriptionStoreTests(RedisFixture fixture)
 
         (await _store.GetByPersonAsync(hers)).ShouldBe([tablet]);
         (await _store.GetBySpaceAsync(_home, "default")).ShouldHaveSingleItem().ShouldBe((hers, tablet));
+    }
+
+    // Turned off as somebody else signs in on that browser: theirs now, and whole.
+    [Fact]
+    public async Task RemoveAsync_SomebodyElsesAsItIsRemoved_LeavesTheirs()
+    {
+        var mine = $"test-user-{Guid.NewGuid():N}";
+        var hers = $"test-user-{Guid.NewGuid():N}";
+        _createdUserIds.AddRange([mine, hers]);
+        var tablet = CreateSubscription($"https://push.example/{mine}-tablet");
+        await _store.SaveAsync(As(mine), tablet);
+        var removing = new RedisPushSubscriptionStore(
+            BeforeItWrites.On(fixture.Connection, () => _store.SaveAsync(As(hers), tablet, "kitchen")));
+
+        await removing.RemoveAsync(mine, tablet.Endpoint);
+
+        (await _store.GetByPersonAsync(mine)).ShouldBeEmpty();
+        (await _store.GetByPersonAsync(hers)).ShouldBe([tablet]);
+        (await _store.GetBySpaceAsync(_home, "kitchen")).ShouldHaveSingleItem().ShouldBe((hers, tablet));
+    }
+
+    // Nor does one who no longer has it take away their own, where it is theirs again as their old copy goes.
+    [Fact]
+    public async Task RemoveAsync_TheirsAgainAsTheirOldCopyGoes_LeavesItWhole()
+    {
+        var mine = $"test-user-{Guid.NewGuid():N}";
+        _createdUserIds.Add(mine);
+        var phone = CreateSubscription($"https://push.example/{mine}");
+        var removing = new RedisPushSubscriptionStore(
+            BeforeItWrites.On(fixture.Connection, () => _store.SaveAsync(As(mine), phone)));
+
+        await removing.RemoveAsync(mine, phone.Endpoint);
+
+        (await _store.GetByPersonAsync(mine)).ShouldBe([phone]);
+    }
+
+    // A space lists an endpoint nobody has, or whose owner kept nothing of it, until it is read and cleaned
+    // up. Subscribed as it is, it is somebody's, and stays.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GetBySpaceAsync_AStaleEntrySubscribedAgainAsItIsCleanedUp_LeavesItWhole(bool ownerKept)
+    {
+        var mine = $"test-user-{Guid.NewGuid():N}";
+        _createdUserIds.Add(mine);
+        var phone = CreateSubscription($"https://push.example/{mine}");
+        await _store.SaveAsync(As(mine), phone);
+        var db = fixture.Connection.GetDatabase();
+        await db.HashDeleteAsync($"push:subs:{mine}", phone.Endpoint);
+        if (!ownerKept)
+        {
+            await db.KeyDeleteAsync($"push:ep:{phone.Endpoint}");
+        }
+
+        var reading = new RedisPushSubscriptionStore(
+            BeforeItWrites.On(fixture.Connection, () => _store.SaveAsync(As(mine), phone)));
+        await reading.GetBySpaceAsync(_home, "default");
+
+        (await _store.GetByPersonAsync(mine)).ShouldBe([phone]);
+        (await _store.GetBySpaceAsync(_home, "default")).ShouldHaveSingleItem().ShouldBe((mine, phone));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GetBySpaceAsync_AStaleEntry_IsCleanedUp(bool ownerKept)
+    {
+        var mine = $"test-user-{Guid.NewGuid():N}";
+        _createdUserIds.Add(mine);
+        var phone = CreateSubscription($"https://push.example/{mine}");
+        await _store.SaveAsync(As(mine), phone);
+        var db = fixture.Connection.GetDatabase();
+        await db.HashDeleteAsync($"push:subs:{mine}", phone.Endpoint);
+        if (!ownerKept)
+        {
+            await db.KeyDeleteAsync($"push:ep:{phone.Endpoint}");
+        }
+
+        (await _store.GetBySpaceAsync(_home, "default")).ShouldBeEmpty();
+
+        (await db.KeyExistsAsync($"push:ep:{phone.Endpoint}")).ShouldBeFalse();
+        (await db.SetMembersAsync(RedisPushSubscriptionStore.SpaceKey(_home, "default"))).ShouldBeEmpty();
     }
 
     // A phone is its owner's to unsubscribe: somebody naming another person's endpoint — a page of
@@ -246,25 +328,6 @@ public sealed class RedisPushSubscriptionStoreTests(RedisFixture fixture)
     }
 
     [Fact]
-    public async Task RemoveByEndpointAsync_RemovesFromCorrectUser()
-    {
-        var userId1 = $"test-user-{Guid.NewGuid():N}";
-        var userId2 = $"test-user-{Guid.NewGuid():N}";
-        _createdUserIds.Add(userId1);
-        _createdUserIds.Add(userId2);
-        var sharedEndpoint = "https://fcm.googleapis.com/fcm/send/shared";
-
-        await _store.SaveAsync(As(userId1), CreateSubscription(sharedEndpoint));
-        await _store.SaveAsync(As(userId2), CreateSubscription("https://fcm.googleapis.com/fcm/send/other"));
-
-        await _store.RemoveByEndpointAsync(sharedEndpoint);
-
-        var all = await _store.GetAllAsync();
-        all.ShouldNotContain(x => x.Subscription.Endpoint == sharedEndpoint);
-        all.ShouldContain(x => x.UserId == userId2);
-    }
-
-    [Fact]
     public async Task GetAllAsync_MultipleUsers_ReturnsAll()
     {
         var userId1 = $"test-user-{Guid.NewGuid():N}";
@@ -307,58 +370,6 @@ public sealed class RedisPushSubscriptionStoreTests(RedisFixture fixture)
 
         var defaultSubs = await _store.GetBySpaceAsync(_home, "default");
         defaultSubs.ShouldContain(x => x.Subscription.Endpoint == sub.Endpoint);
-    }
-
-    [Fact]
-    public async Task RemoveByEndpointAsync_EndpointDoesNotExist_DoesNotThrow()
-    {
-        await Should.NotThrowAsync(
-            () => _store.RemoveByEndpointAsync("https://nonexistent.example.com/totally-missing"));
-    }
-
-    [Fact]
-    public async Task RemoveByEndpointAsync_SharedEndpointAcrossMultipleUsers_RemovesFromAll()
-    {
-        var userId1 = $"test-user-{Guid.NewGuid():N}";
-        var userId2 = $"test-user-{Guid.NewGuid():N}";
-        var userId3 = $"test-user-{Guid.NewGuid():N}";
-        _createdUserIds.Add(userId1);
-        _createdUserIds.Add(userId2);
-        _createdUserIds.Add(userId3);
-        var sharedEndpoint = "https://fcm.googleapis.com/fcm/send/shared-across-all";
-
-        await _store.SaveAsync(As(userId1), CreateSubscription(sharedEndpoint));
-        await _store.SaveAsync(As(userId2), CreateSubscription(sharedEndpoint));
-        await _store.SaveAsync(As(userId3), CreateSubscription(sharedEndpoint));
-
-        await _store.RemoveByEndpointAsync(sharedEndpoint);
-
-        var all = await _store.GetAllAsync();
-        all.ShouldNotContain(x => x.Subscription.Endpoint == sharedEndpoint);
-    }
-
-    [Fact]
-    public async Task RemoveByEndpointAsync_UsesIndexForDirectLookup()
-    {
-        var userId = $"test-user-{Guid.NewGuid():N}";
-        _createdUserIds.Add(userId);
-        var endpoint = "https://fcm.googleapis.com/fcm/send/indexed";
-        var sub = CreateSubscription(endpoint);
-
-        await _store.SaveAsync(As(userId), sub);
-
-        var db = fixture.Connection.GetDatabase();
-        var indexValue = await db.StringGetAsync($"push:ep:{endpoint}");
-        indexValue.HasValue.ShouldBeTrue();
-        indexValue.ToString().ShouldBe(userId);
-
-        await _store.RemoveByEndpointAsync(endpoint);
-
-        var indexAfter = await db.StringGetAsync($"push:ep:{endpoint}");
-        indexAfter.HasValue.ShouldBeFalse();
-
-        var all = await _store.GetAllAsync();
-        all.ShouldNotContain(x => x.Subscription.Endpoint == endpoint);
     }
 
     [Fact]
@@ -493,27 +504,6 @@ public sealed class RedisPushSubscriptionStoreTests(RedisFixture fixture)
     }
 
     [Fact]
-    public async Task RemoveByEndpointAsync_CleansUpSpaceSets()
-    {
-        var userId = $"test-user-{Guid.NewGuid():N}";
-        _createdUserIds.Add(userId);
-        var endpoint = "https://fcm.googleapis.com/fcm/send/remove-ep-space-cleanup";
-        var sub = new PushSubscriptionDto(endpoint, "k1", "a1");
-
-        await _store.SaveAsync(As(userId), sub, "space-x");
-        await _store.SaveAsync(As(userId), sub, "space-y");
-
-        await _store.RemoveByEndpointAsync(endpoint);
-
-        // Verify at Redis level — space sets must not contain the endpoint
-        var db = fixture.Connection.GetDatabase();
-        (await db.SetContainsAsync($"push:space@{_home}:space-x", endpoint)).ShouldBeFalse(
-            "Endpoint should be removed from space-x set after RemoveByEndpointAsync");
-        (await db.SetContainsAsync($"push:space@{_home}:space-y", endpoint)).ShouldBeFalse(
-            "Endpoint should be removed from space-y set after RemoveByEndpointAsync");
-    }
-
-    [Fact]
     public async Task RemoveAsync_OnlyRemovesTargetEndpoint_LeavesOthersIntact()
     {
         var userId = $"test-user-{Guid.NewGuid():N}";
@@ -533,31 +523,41 @@ public sealed class RedisPushSubscriptionStoreTests(RedisFixture fixture)
         userSubs[0].Subscription.Auth.ShouldBe("a1");
     }
 
-    // The real connection, but for something that happens just before its next transaction is made.
-    private class BeforeATransaction : DispatchProxy
+    // The real connection, but for something that happens once, just before it first changes anything.
+    private class BeforeItWrites : DispatchProxy
     {
-        private object _real = null!;
-        private Func<Task>? _happens;
+        private static readonly string[] _writes =
+        [
+            nameof(IDatabase.CreateTransaction), nameof(IDatabase.SetRemoveAsync), nameof(IDatabase.KeyDeleteAsync),
+            nameof(IDatabase.HashDeleteAsync)
+        ];
 
-        public static IConnectionMultiplexer On(IConnectionMultiplexer redis, Func<Task> happens) => Over(redis, happens);
+        private object _real = null!;
+        private Func<Task> _happens = null!;
+
+        public static IConnectionMultiplexer On(IConnectionMultiplexer redis, Func<Task> happens)
+        {
+            var once = happens;
+            return Over(redis, () => Interlocked.Exchange(ref once, null)?.Invoke() ?? Task.CompletedTask);
+        }
 
         private static T Over<T>(T real, Func<Task> happens) where T : class
         {
-            var over = Create<T, BeforeATransaction>();
-            ((BeforeATransaction)(object)over)._real = real;
-            ((BeforeATransaction)(object)over)._happens = happens;
+            var over = Create<T, BeforeItWrites>();
+            ((BeforeItWrites)(object)over)._real = real;
+            ((BeforeItWrites)(object)over)._happens = happens;
             return over;
         }
 
         protected override object? Invoke(MethodInfo? method, object?[]? args)
         {
-            if (method!.Name == nameof(IDatabase.CreateTransaction))
+            if (_writes.Contains(method!.Name))
             {
-                Interlocked.Exchange(ref _happens, null)?.Invoke().GetAwaiter().GetResult();
+                _happens().GetAwaiter().GetResult();
             }
 
             var answer = method.Invoke(_real, args);
-            return answer is IDatabase database && _happens is { } happens ? Over(database, happens) : answer;
+            return method.ReturnType == typeof(IDatabase) ? Over((IDatabase)answer!, _happens) : answer;
         }
     }
 }
