@@ -41,6 +41,20 @@ a second: this VM's clock steps back about half a second every 30 s.
 3:05 when the run rebuilt one. Before the last fix, with 8 fewer tests, it took 2:39. **Master's suite was not timed
 beside it.** `cargo test` passes. The 12 busy-machine runs on 32 cores and 60 random-cut seeds passed before this.
 
+**After the retry change and the one-sided drop's test** (3 tests more), on images built from that code:
+
+| Run | Result | Time |
+|---|---|---|
+| Most images rebuilt by the run | 12,695 passed, 0 failed, 242 skipped | 3:15 |
+| Nothing rebuilt, **the disk overloaded by something else** | 12,693 passed, **2 failed**, 242 skipped | 7:06 |
+| Nothing rebuilt, that stopped | 12,695 passed, 0 failed, 242 skipped | 2:27 |
+
+The two that failed (`SameOriginSvgFetchTests.ASameOriginSvg_...` and
+`PasswordValueMaskingTests.APasswordThePagesOwnScriptFilled_...`) each gave up opening a page after 30 s. This branch
+changes no browser code, and another session's probe was reading the disk without pause for that whole run. That it was
+the cause was not shown. The new class takes 50 s of real time and is never the last to finish. 40 more random-cut seeds
+(800 to 839) passed with every core busy.
+
 ### Each survives, and runs once
 
 | | Caddy reload | Cut for a few seconds | Silent drop | Another address |
