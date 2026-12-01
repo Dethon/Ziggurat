@@ -1,7 +1,9 @@
+using System.Reflection;
 using Domain.DTOs.Channel;
 using Domain.DTOs.WebChat;
 using Infrastructure.StateManagers;
 using Shouldly;
+using StackExchange.Redis;
 using Tests.Integration.Fixtures;
 
 namespace Tests.Integration.StateManagers;
@@ -122,6 +124,44 @@ public sealed class RedisPushSubscriptionStoreTests(RedisFixture fixture)
 
         (await _store.GetByPersonAsync(now)).ShouldBe([again]);
         (await _store.GetBySpaceAsync(_home, "kitchen")).ShouldHaveSingleItem().ShouldBe((now, again));
+    }
+
+    // Nor is it removed where it changed once it had been looked at: it is looked at again as it is removed.
+    [Fact]
+    public async Task RemoveUnchangedAsync_SubscribedAgainAsItIsRemoved_LeavesItWhole()
+    {
+        var mine = $"test-user-{Guid.NewGuid():N}";
+        _createdUserIds.Add(mine);
+        var phone = CreateSubscription($"https://push.example/{mine}") with { SessionId = "session" };
+        var again = phone with { SessionId = "a-newer-session" };
+        await _store.SaveAsync(As(mine), phone);
+        var removing = new RedisPushSubscriptionStore(
+            BeforeATransaction.On(fixture.Connection, () => _store.SaveAsync(As(mine), again, "kitchen")));
+
+        await removing.RemoveUnchangedAsync(mine, phone);
+
+        (await _store.GetByPersonAsync(mine)).ShouldBe([again]);
+        (await _store.GetBySpaceAsync(_home, "kitchen")).ShouldHaveSingleItem().ShouldBe((mine, again));
+    }
+
+    // A last owner's copy that outlived a save cut short is as it was read, and the phone is not theirs.
+    [Fact]
+    public async Task RemoveUnchangedAsync_ACopyOfAPhoneSomebodyElseHasNow_LeavesTheirs()
+    {
+        var mine = $"test-user-{Guid.NewGuid():N}";
+        var hers = $"test-user-{Guid.NewGuid():N}";
+        _createdUserIds.AddRange([mine, hers]);
+        var tablet = CreateSubscription($"https://push.example/{mine}-tablet") with { SessionId = "session" };
+        await _store.SaveAsync(As(mine), tablet);
+        var db = fixture.Connection.GetDatabase();
+        var left = await db.HashGetAsync($"push:subs:{mine}", tablet.Endpoint);
+        await _store.SaveAsync(As(hers), tablet);
+        await db.HashSetAsync($"push:subs:{mine}", tablet.Endpoint, left);
+
+        await _store.RemoveUnchangedAsync(mine, tablet);
+
+        (await _store.GetByPersonAsync(hers)).ShouldBe([tablet]);
+        (await _store.GetBySpaceAsync(_home, "default")).ShouldHaveSingleItem().ShouldBe((hers, tablet));
     }
 
     // A phone is its owner's to unsubscribe: somebody naming another person's endpoint — a page of
@@ -491,5 +531,33 @@ public sealed class RedisPushSubscriptionStoreTests(RedisFixture fixture)
         userSubs[0].Subscription.Endpoint.ShouldBe(sub1.Endpoint);
         userSubs[0].Subscription.P256dh.ShouldBe("k1");
         userSubs[0].Subscription.Auth.ShouldBe("a1");
+    }
+
+    // The real connection, but for something that happens just before its next transaction is made.
+    private class BeforeATransaction : DispatchProxy
+    {
+        private object _real = null!;
+        private Func<Task>? _happens;
+
+        public static IConnectionMultiplexer On(IConnectionMultiplexer redis, Func<Task> happens) => Over(redis, happens);
+
+        private static T Over<T>(T real, Func<Task> happens) where T : class
+        {
+            var over = Create<T, BeforeATransaction>();
+            ((BeforeATransaction)(object)over)._real = real;
+            ((BeforeATransaction)(object)over)._happens = happens;
+            return over;
+        }
+
+        protected override object? Invoke(MethodInfo? method, object?[]? args)
+        {
+            if (method!.Name == nameof(IDatabase.CreateTransaction))
+            {
+                Interlocked.Exchange(ref _happens, null)?.Invoke().GetAwaiter().GetResult();
+            }
+
+            var answer = method.Invoke(_real, args);
+            return answer is IDatabase database && _happens is { } happens ? Over(database, happens) : answer;
+        }
     }
 }
