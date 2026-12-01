@@ -64,11 +64,17 @@ internal static class McpTestSecret
 
     // The credential alone, for a test that presents a token of its own making, or none.
     public static HttpClientTransport UnsignedTransport(string endpoint, string secret = Value) =>
-        new(new HttpClientTransportOptions
-        {
-            Endpoint = new Uri(endpoint),
-            AdditionalHeaders = new Dictionary<string, string> { ["Authorization"] = SharedSecret.Header(secret) }
-        });
+        new(Unsigned(endpoint, secret));
+
+    // The same, over a client of the test's own, for one that decides what its connections reach.
+    public static HttpClientTransport UnsignedTransport(string endpoint, HttpClient http) =>
+        new(Unsigned(endpoint, Value), http);
+
+    private static HttpClientTransportOptions Unsigned(string endpoint, string secret) => new()
+    {
+        Endpoint = new Uri(endpoint),
+        AdditionalHeaders = new Dictionary<string, string> { ["Authorization"] = SharedSecret.Header(secret) }
+    };
 
     // The agent's conversation group, as far as a test's call needs one: a context naming a person's
     // account with no verified identity is given that person's, as the group would have given it on
