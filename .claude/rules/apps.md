@@ -32,7 +32,7 @@ paths:
   - "Tests/Integration/Agents/AppWritesLaterTurnsTests.cs"
   - "Tests/Integration/Agents/ViewerRegistryCacheTests.cs"
   - "Domain/Security/CheckCallVerifier.cs"
-  - "Tests/Integration/McpServerTests/AppChecksTests.cs"
+  - "Tests/Integration/McpServerTests/AppChecks*.cs"
   - "Tests/Integration/Fixtures/PlaywrightBrowserServer.cs"
   - "DockerCompose/apps-browser/**"
   - "DockerCompose/apps-runner/**"

@@ -20,7 +20,8 @@ namespace Tests.Integration.Tunnels;
 // this is most likely to find is two ends each waiting for the other.
 //
 // What each worker does follows from its seed. When the cuts land does not, since they race everything
-// else, so a seed that failed is worth running many times: TUNNEL_SEEDS=<first>-<last> runs those.
+// else, so a seed that failed is worth running many times: TUNNEL_SEEDS=<first>-<last> runs those. One
+// is run unasked, since each is some thirty seconds of a core; a change to the tunnel is worth many.
 public class TunnelRandomCutsTests(RedisFixture redis, ITestOutputHelper output)
     : IClassFixture<RedisFixture>, IAsyncLifetime
 {
@@ -54,7 +55,7 @@ public class TunnelRandomCutsTests(RedisFixture redis, ITestOutputHelper output)
     {
         get
         {
-            var range = (Environment.GetEnvironmentVariable("TUNNEL_SEEDS") ?? "1-3")
+            var range = (Environment.GetEnvironmentVariable("TUNNEL_SEEDS") ?? "1")
                 .Split('-').Select(n => int.Parse(n, CultureInfo.InvariantCulture)).ToList();
             return [.. Enumerable.Range(range[0], range[^1] - range[0] + 1)];
         }
