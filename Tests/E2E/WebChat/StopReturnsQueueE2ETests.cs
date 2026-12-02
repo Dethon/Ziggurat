@@ -139,7 +139,13 @@ public class StopReturnsQueueE2ETests(WebChatE2EFixture fixture)
                         dump.AppendLine($"KEY {k} ({type}) TTL {(await fixture.RedisAsync("PTTL", k)).Trim()}\n{(v.Length > 3000 ? v[..3000] : v)}");
                     }
                 }
-                var log = new[] { dump.ToString() };
+                // And what the agent said of it: every warning or failure, and whatever names the conversation.
+                var threadId = System.Text.RegularExpressions.Regex.Match(dump.ToString(), "\"ThreadId\":(\\d+)").Groups[1].Value;
+                var said = (await fixture.AgentLogAsync())
+                    .Where(entry => entry.StartsWith("warn", StringComparison.Ordinal) || entry.StartsWith("fail", StringComparison.Ordinal)
+                                    || (threadId.Length > 0 && entry.Contains(threadId, StringComparison.Ordinal)))
+                    .TakeLast(40);
+                var log = new[] { dump.ToString(), "AGENT:", string.Join("\n", said) };
                 throw new TimeoutException(
                     $"The stopped turn was never kept ({words}). The store holds:\n{string.Join('\n', log)}", e);
             }

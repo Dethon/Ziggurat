@@ -465,6 +465,31 @@ internal sealed partial class WebChatStack
 
     // What the stack's Redis holds, read inside its container: the stack keeps its Redis to itself, and
     // a failure whose cause is the store's state says so through this.
+    // The agent's log, whole entries (a multi-line entry is one), for a failure that is the agent's to explain.
+    public async Task<IReadOnlyList<string>> AgentLogAsync()
+    {
+        if (_agent is null)
+        {
+            return [];
+        }
+
+        var (stdout, stderr) = await _agent.GetLogsAsync(timestampsEnabled: false);
+        var entries = new List<string>();
+        foreach (var line in (stdout + stderr).Split('\n'))
+        {
+            if (entries.Count > 0 && (line.StartsWith(' ') || line.StartsWith('\t')))
+            {
+                entries[^1] += "\n" + line;
+            }
+            else if (line.Length > 0)
+            {
+                entries.Add(line);
+            }
+        }
+
+        return entries;
+    }
+
     public async Task<string> RedisAsync(params string[] command)
     {
         if (_redis is null)
