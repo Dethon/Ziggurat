@@ -2833,6 +2833,15 @@ h1.marked .icon {
   touch-action: pan-y;
 }
 
+/* A phone's curve runs through its card's padding: to the card's edge on the right, and on the left
+   to half of it, which keeps the axis words clear of the edge. GlucoseChart measures the svg. */
+@media (max-width: 63.99rem) {
+  .glucose-chart > svg {
+    width: calc(100% + var(--space-2) + var(--space-4));
+    margin-inline: calc(-1 * var(--space-2)) calc(-1 * var(--space-4));
+  }
+}
+
 .glucose-curve-head {
   display: flex;
   flex-wrap: wrap;

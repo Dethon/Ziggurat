@@ -53,9 +53,10 @@ export function GlucoseChart({
 }) {
   const { t, language } = useSettings();
   const [hovered, setHovered] = useState<{ index: number; at: number } | null>(null);
-  const card = useRef<HTMLDivElement>(null);
+  // The svg, not its card: on a phone it runs through the card's padding (styles.css).
+  const drawing = useRef<SVGSVGElement>(null);
   // A wide window gives the curve the room the glucose screen has under it, so its swings read.
-  const box = chartBox(useWidth(card), DRAWN, useWide() ? WIDE_TALLEST : undefined);
+  const box = chartBox(useWidth(drawing), DRAWN, useWide() ? WIDE_TALLEST : undefined);
   const lanes = withLog ? LANES : NO_LANES;
   const { width } = box;
   const height = box.height + lanes.top + lanes.bottom;
@@ -114,7 +115,7 @@ export function GlucoseChart({
   const shown = hovered === null ? null : (curve.points[hovered.index] ?? null);
   const beside = hovered ? pointed(pointable, hovered.at, (REACH / plotWidth) * (to - from), to) : [];
   return (
-    <div ref={card} className="glucose-chart">
+    <div className="glucose-chart">
       {readsMarks && (
         <Key
           kinds={[
@@ -144,6 +145,7 @@ export function GlucoseChart({
         ))}
       </p>
       <svg
+        ref={drawing}
         viewBox={`0 0 ${width} ${height}`}
         role="img"
         aria-label={label}
