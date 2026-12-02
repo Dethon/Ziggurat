@@ -84,8 +84,10 @@ public class HeavyFirstCollectionOrderer : ITestCollectionOrderer
         "HouseholdChannelServersTests",
         // A file copied each way while its connection keeps dropping.
         "TunnelCopyTests",
-        // A drop at each step of a session build, for each kind of server: some twenty seconds together.
+        // A drop at each step of a session build, for each kind of server, and the rest of a pause: two halves
+        // of some forty seconds under the full run.
         "TunnelPausedTests",
+        "TunnelPausedStepsTests",
         // Calls given up while a tunnel is down, each with a server, a machine or a sandbox's port of its own.
         "TunnelWithdrawnTests",
         // Pauses longer than a channel's health check is given.
