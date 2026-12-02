@@ -179,6 +179,15 @@ public class HaActionResolverTargetFilterTests
         HaActionResolver.ServicesFor(Features("climate.off_only", 128), services).ShouldBeEmpty();
     }
 
+    // An empty list names no feature to require, so it narrows nothing.
+    [Fact]
+    public void ServicesFor_AnEmptyFeatureList_DoesNotNarrow()
+    {
+        List<HaServiceDefinition> services = [Service("climate", "toggle", Target("""{"domain":["climate"],"supported_features":[]}"""))];
+
+        HaActionResolver.ServicesFor(Features("climate.any", 0), services).ShouldHaveSingleItem();
+    }
+
     // An entity whose state carries no supported_features supports none.
     [Fact]
     public void ServicesFor_NoSupportedFeatures_AdmitsOnlyUnfilteredActions()

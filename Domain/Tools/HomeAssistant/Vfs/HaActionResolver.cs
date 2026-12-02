@@ -74,7 +74,7 @@ public static class HaActionResolver
             JsonArray array => array.ToList(),
             _ => [required]
         };
-        if (values is null)
+        if (values is null or [])
         {
             return true;
         }
