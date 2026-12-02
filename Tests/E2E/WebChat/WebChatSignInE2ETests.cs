@@ -140,9 +140,10 @@ public class WebChatSignInE2ETests(WebChatE2EFixture fixture)
         await ClickThroughApprovalsAsync(page, page.Locator("#message-link"));
 
         // The page itself was loaded: the app's own window, routing the path as one of its own, would
-        // still carry what was set on it.
-        await page.WaitForURLAsync(url => url.Contains("/browse/", StringComparison.Ordinal));
-        await page.WaitForLoadStateAsync(LoadState.DOMContentLoaded);
+        // still carry what was set on it. Asked of the window at the address, not after its load event,
+        // which a loaded run once left unseen past its timeout, as it did the app space's (AppSpacesE2ETests).
+        await Assertions.Expect(page).ToHaveURLAsync(new Regex("/browse/"),
+            new PageAssertionsToHaveURLOptions { Timeout = 60_000 });
         (await page.EvaluateAsync<bool>("() => window.beforeTheLink === true")).ShouldBeFalse();
     }
 
