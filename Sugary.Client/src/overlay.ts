@@ -213,7 +213,7 @@ const overlap = (a: Box, b: Box) => a.left < b.right && b.left < a.right && a.to
 
 // About how wide a letter of the chart's words is, in its own units.
 export const LETTER = 6.2;
-// Where a word inside the plot is anchored, in from its end; how far its figures rise over its baseline
+// Where a word inside the plot starts, in from its left edge; how far its figures rise over its baseline
 // and drop under it; how far its tag reaches past them; and how clear of a line or another tag it stays.
 export const WORD_X = 4;
 const WORD_RISE = 8;
@@ -225,13 +225,12 @@ const WORD_CLEAR = 2;
 export const baselineOver = (line: number) => line - WORD_CLEAR - TAG_PAD.y - WORD_FOOT;
 export const baselineOn = (line: number) => line + (WORD_RISE - WORD_FOOT) / 2;
 
-// The tag behind a word set inside the plot, for letters `wide` across anchored at `x` by their start, or
-// by their end (`end`), with their baseline at `y`.
-export function tagBox({ x, y, end }: { x: number; y: number; end: boolean }, wide: number): Box {
-  const start = end ? x - wide : x;
+// The tag behind a word set inside the plot at its left edge, for letters `wide` across with their
+// baseline at `y`.
+export function tagBox(y: number, wide: number): Box {
   return {
-    left: start - TAG_PAD.x,
-    right: start + wide + TAG_PAD.x,
+    left: WORD_X - TAG_PAD.x,
+    right: WORD_X + wide + TAG_PAD.x,
     top: y - WORD_RISE - TAG_PAD.y,
     bottom: y + WORD_FOOT + TAG_PAD.y,
   };
@@ -244,54 +243,43 @@ export interface ScaleWord {
 }
 
 export interface PlacedWord extends ScaleWord {
-  // Where it is anchored: its start at the plot's left end, or its end (`end`) at its right end.
-  x: number;
-  end: boolean;
   // No place for it was clear of the curve, so its tag is drawn over it: the scale must still be read.
   overCurve: boolean;
   box: Box;
 }
 
-// A phone's chart has no gutter for its scale, so its words are set inside the plot on tags (`box`, what
-// is kept clear), under the line: the top's under the top, the high edge's over its line and the low
-// edge's under its, outside her band, all at the left. An edge's goes to the other side of its line where
-// the curve runs through the first, then to the right end, outside her band first; where the curve runs
-// through every place, it is drawn over the curve at the left, on the side of its line inside her band.
-// The high edge's goes under its line when the top leaves no room over it, the low edge's over its line
-// when the floor leaves none under it. The top's goes to the right end when it would touch an edge's at
-// the left, and is left out when at both.
+// A phone's chart has no gutter for its scale, so its words are set inside the plot at its left edge, on
+// tags (`box`, what is kept clear), under the line: the top's under the top, the high edge's over its line
+// and the low edge's under its, outside her band. An edge's goes to the other side of its line where the
+// curve runs through the first, and where it runs through both it is drawn over the curve on the side
+// inside her band, so its tag covers no low and no high. The high edge's goes under its line when the top
+// leaves no room over it, the low edge's over its line when the floor leaves none under it. The top's is
+// left out when it would touch the high edge's.
 export function scaleWords(
   top: string,
   high: ScaleWord,
   low: ScaleWord,
-  plot: { width: number; floor: number },
+  floor: number,
   curve: readonly Box[],
 ): PlacedWord[] {
-  const at = (text: string, y: number, end: boolean): PlacedWord => {
-    const x = end ? plot.width - WORD_X : WORD_X;
-    return { text, x, y, end, overCurve: false, box: tagBox({ x, y, end }, text.length * LETTER) };
-  };
-  const over = ({ text, y }: ScaleWord, end: boolean) => at(text, baselineOver(y), end);
-  const under = ({ text, y }: ScaleWord, end: boolean) => at(text, y + WORD_CLEAR + TAG_PAD.y + WORD_RISE, end);
-  const inPlot = (word: PlacedWord) => word.box.top >= 0 && word.box.bottom + WORD_CLEAR <= plot.floor;
+  const at = (text: string, y: number): PlacedWord => ({
+    text,
+    y,
+    overCurve: false,
+    box: tagBox(y, text.length * LETTER),
+  });
+  const over = ({ text, y }: ScaleWord) => at(text, baselineOver(y));
+  const under = ({ text, y }: ScaleWord) => at(text, y + WORD_CLEAR + TAG_PAD.y + WORD_RISE);
+  const inPlot = (word: PlacedWord) => word.box.top >= 0 && word.box.bottom + WORD_CLEAR <= floor;
   const clear = (word: PlacedWord, of: readonly Box[]) => !of.some((other) => overlap(word.box, other));
   const near = (words: readonly PlacedWord[]) => words.map(({ box }) => grown(box, WORD_CLEAR));
-  // The first place clear of the curve and of the words already set; else, over the curve, the place
-  // `crossing` names (the side of its line inside her band, so its tag covers no low and no high) or the
-  // first clear of the words.
-  const pick = (spots: readonly PlacedWord[], set: readonly PlacedWord[], crossing?: PlacedWord) => {
-    const clearOfCurve = spots.find((word) => clear(word, curve) && clear(word, near(set)));
-    const crossed = [crossing, ...spots].find((word) => word && clear(word, near(set)));
-    return clearOfCurve ?? (crossed && { ...crossed, overCurve: true });
-  };
-  const highSpots = [false, true].flatMap((end) => [over(high, end), under(high, end)].filter(inPlot));
-  // Nothing is set before it, so a place is always found.
-  const highWord = pick(highSpots, [], under(high, false))!;
-  const lowSpots = [false, true].flatMap((end) => [under(low, end), over(low, end)].filter(inPlot));
-  const lowWord = pick(lowSpots, [highWord], over(low, false)) ?? { ...over(low, false), overCurve: true };
-  const topY = 1 + TAG_PAD.y + WORD_RISE;
-  const topWord = pick([at(top, topY, false), at(top, topY, true)], [highWord, lowWord]);
-  return [...(topWord ? [topWord] : []), highWord, lowWord];
+  // Its first place clear of the curve, else the one inside her band, drawn over the curve.
+  const place = (outside: PlacedWord, inside: PlacedWord) =>
+    [outside, inside].filter(inPlot).find((word) => clear(word, curve)) ?? { ...inside, overCurve: true };
+  const highWord = place(over(high), under(high));
+  const lowWord = place(under(low), over(low));
+  const topWord = at(top, 1 + TAG_PAD.y + WORD_RISE);
+  return [...(clear(topWord, near([highWord])) ? [topWord] : []), highWord, lowWord];
 }
 
 const grown = (box: Box, by: number): Box => ({

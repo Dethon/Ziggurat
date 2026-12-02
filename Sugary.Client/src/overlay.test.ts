@@ -290,68 +290,54 @@ describe("the pearls", () => {
 
 describe("a phone's words for the curve's scale, inside its plot", () => {
   const floor = 150;
-  const width = 300;
   const top = "13.9";
   const high = { text: "10.0", y: 40 };
   const low = { text: "3.9", y: 100 };
-  const set = (curve: readonly Box[] = [], edges = { high, low }) =>
-    scaleWords(top, edges.high, edges.low, { width, floor }, curve).map(({ text, y, end }) => ({ text, y, end }));
-  // The curve, a box a step, where it crosses the chart's left end, or the whole of it.
-  const curveAt = (top: number, bottom: number, right = 40): Box[] => [{ left: 0, right, top, bottom }];
+  const words = (curve: readonly Box[] = [], edges = { high, low }) => scaleWords(top, edges.high, edges.low, floor, curve);
+  const set = (curve: readonly Box[] = [], edges = { high, low }) => words(curve, edges).map(({ text, y }) => ({ text, y }));
+  // The curve, a box a step, where it crosses the chart's left end.
+  const curveAt = (top: number, bottom: number): Box[] => [{ left: 0, right: 40, top, bottom }];
 
   it("sets them at the left: the top's under the top, the high edge's over its line, the low edge's under its", () => {
     expect(set()).toEqual([
-      { text: "13.9", y: 11, end: false },
-      { text: "10.0", y: 35, end: false },
-      { text: "3.9", y: 112, end: false },
+      { text: "13.9", y: 11 },
+      { text: "10.0", y: 35 },
+      { text: "3.9", y: 112 },
     ]);
   });
 
   it("sets an edge's on the other side of its line where the curve runs through the first", () => {
-    expect(set(curveAt(28, 36))).toContainEqual({ text: "10.0", y: 52, end: false });
-    expect(set(curveAt(104, 110))).toContainEqual({ text: "3.9", y: 95, end: false });
+    expect(set(curveAt(28, 36))).toContainEqual({ text: "10.0", y: 52 });
+    expect(set(curveAt(104, 110))).toContainEqual({ text: "3.9", y: 95 });
   });
 
-  it("sets an edge's at the right end, outside her band, where the curve runs through both sides at the left", () => {
-    expect(set(curveAt(20, 60))).toContainEqual({ text: "10.0", y: 35, end: true });
-  });
-
-  it("sets an edge's at the left inside her band, over the curve, where the curve runs through every place for it", () => {
-    const words = scaleWords(top, high, low, { width, floor }, curveAt(20, 120, width));
-    expect(words.find(({ text }) => text === "10.0")).toMatchObject({ y: 52, end: false, overCurve: true });
-    expect(words.find(({ text }) => text === "3.9")).toMatchObject({ y: 95, end: false, overCurve: true });
+  it("sets an edge's inside her band, over the curve, where the curve runs through both sides of its line", () => {
+    expect(words(curveAt(20, 120)).find(({ text }) => text === "10.0")).toMatchObject({ y: 52, overCurve: true });
+    expect(words(curveAt(20, 120)).find(({ text }) => text === "3.9")).toMatchObject({ y: 95, overCurve: true });
   });
 
   it("draws only a word with no place clear of the curve over it", () => {
-    const words = scaleWords(top, high, low, { width, floor }, curveAt(20, 60, width));
-    expect(words.find(({ text }) => text === "3.9")).toMatchObject({ overCurve: false });
+    expect(words(curveAt(20, 60)).find(({ text }) => text === "10.0")).toMatchObject({ overCurve: true });
+    expect(words(curveAt(20, 60)).find(({ text }) => text === "3.9")).toMatchObject({ overCurve: false });
   });
 
   it("sets the high edge's under its line when the top leaves no room over it", () => {
-    expect(set([], { high: { text: "10.0", y: 8 }, low })).toContainEqual({ text: "10.0", y: 20, end: false });
+    expect(set([], { high: { text: "10.0", y: 8 }, low })).toContainEqual({ text: "10.0", y: 20 });
   });
 
   it("sets the low edge's over its line when the floor leaves no room under it", () => {
-    expect(set([], { high, low: { text: "3.0", y: 140 } })).toContainEqual({ text: "3.0", y: 135, end: false });
+    expect(set([], { high, low: { text: "3.0", y: 140 } })).toContainEqual({ text: "3.0", y: 135 });
   });
 
-  it("sets the top's at the right end when it would touch the high edge's at the left", () => {
-    expect(set([], { high: { text: "13.0", y: 20 }, low })).toEqual([
-      { text: "13.9", y: 11, end: true },
-      { text: "13.0", y: 15, end: false },
-      { text: "3.9", y: 112, end: false },
-    ]);
+  it("leaves the top's out when it would touch the high edge's", () => {
+    expect(set([], { high: { text: "13.0", y: 20 }, low }).map(({ text }) => text)).toEqual(["13.0", "3.9"]);
   });
 
   it("boxes each word's tag where it is set, for the curve and the amounts to keep clear of", () => {
-    const [, left] = scaleWords(top, high, low, { width, floor }, []);
-    expect(left).toMatchObject({ x: 4, box: { left: 1, right: 4 + 4 * 6.2 + 3, top: 25, bottom: 38 } });
-    const [, right] = scaleWords(top, high, low, { width, floor }, curveAt(20, 60));
-    expect(right).toMatchObject({ x: 296, box: { left: 296 - 4 * 6.2 - 3, right: 299, top: 25, bottom: 38 } });
+    expect(words()[1]).toMatchObject({ box: { left: 1, right: 4 + 4 * 6.2 + 3, top: 25, bottom: 38 } });
   });
 
   it("is a tag a little wider than its letters, from just over their tops to just under their feet", () => {
-    expect(tagBox({ x: 4, y: 35, end: false }, 20)).toEqual({ left: 1, right: 27, top: 25, bottom: 38 });
-    expect(tagBox({ x: 296, y: 35, end: true }, 20)).toEqual({ left: 273, right: 299, top: 25, bottom: 38 });
+    expect(tagBox(35, 20)).toEqual({ left: 1, right: 27, top: 25, bottom: 38 });
   });
 });

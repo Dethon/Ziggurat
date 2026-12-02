@@ -132,8 +132,8 @@ export function GlucoseChart({
     const at = (mgPerDl: number) => ((frame.high - mgPerDl) / (frame.high - frame.low)) * plotHeight;
     const named = (mgPerDl: number) => ({ text: formatGlucose(mgPerDl, unit, language), y: at(mgPerDl) });
     const top = formatGlucose(frame.high, unit, language);
-    return scaleWords(top, named(targetHigh), named(targetLow), { width: plotWidth, floor: plotHeight }, runBoxes(runs));
-  }, [inside, frame, plotWidth, plotHeight, targetHigh, targetLow, unit, language, runs]);
+    return scaleWords(top, named(targetHigh), named(targetLow), plotHeight, runBoxes(runs));
+  }, [inside, frame, plotHeight, targetHigh, targetLow, unit, language, runs]);
   const wordBoxes = useMemo(() => words.map(({ box }) => box), [words]);
 
   function point(event: PointerEvent<SVGSVGElement>) {
@@ -204,7 +204,7 @@ export function GlucoseChart({
                 <>
                   <line className="glucose-chart-axis" x1={0} x2={plotWidth} y1={plot.basalLane} y2={plot.basalLane} />
                   {inside ? (
-                    <WordTag text={t("curveLaneBasal")} x={WORD_X} y={baselineOver(plot.basalLane - DIAMOND)} end={false} />
+                    <WordTag text={t("curveLaneBasal")} y={baselineOver(plot.basalLane - DIAMOND)} />
                   ) : (
                     <text className="glucose-chart-label" x={-6} y={plot.basalLane} dy="0.35em" textAnchor="end">
                       {t("curveLaneBasal")}
@@ -214,7 +214,7 @@ export function GlucoseChart({
               )}
               {marks.exercise.length > 0 &&
                 (inside ? (
-                  <WordTag text={t("curveLaneExercise")} x={WORD_X} y={baselineOn(plot.exerciseLane)} end={false} />
+                  <WordTag text={t("curveLaneExercise")} y={baselineOn(plot.exerciseLane)} />
                 ) : (
                   <text className="glucose-chart-label" x={-6} y={plot.exerciseLane} dy="0.35em" textAnchor="end">
                     {t("curveLaneExercise")}
@@ -286,12 +286,12 @@ export function GlucoseChart({
 
 // The scale's words set inside the plot (scaleWords), each on its tag.
 function ScaleWords({ words }: { words: readonly PlacedWord[] }) {
-  return words.map(({ text, x, y, end }) => <WordTag key={`${text} ${y}`} text={text} x={x} y={y} end={end} />);
+  return words.map(({ text, y }) => <WordTag key={`${text} ${y}`} text={text} y={y} />);
 }
 
 // A word inside the plot on its tag, sized to its letters as drawn once they are; placing it counted on
 // a letter's usual width (LETTER), which the tag never outgrows by much.
-function WordTag({ text, x, y, end }: { text: string; x: number; y: number; end: boolean }) {
+function WordTag({ text, y }: { text: string; y: number }) {
   const letters = useRef<SVGTextElement>(null);
   const [wide, setWide] = useState(text.length * LETTER);
   useLayoutEffect(() => {
@@ -300,11 +300,11 @@ function WordTag({ text, x, y, end }: { text: string; x: number; y: number; end:
       setWide(drawn);
     }
   }, [text]);
-  const tag = tagBox({ x, y, end }, wide);
+  const tag = tagBox(y, wide);
   return (
     <g className="glucose-chart-tag">
       <rect x={tag.left} y={tag.top} width={tag.right - tag.left} height={tag.bottom - tag.top} rx={3} />
-      <text ref={letters} x={x} y={y} textAnchor={end ? "end" : "start"}>
+      <text ref={letters} x={WORD_X} y={y}>
         {text}
       </text>
     </g>
