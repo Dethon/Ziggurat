@@ -140,13 +140,7 @@ public sealed class InitializationEffect : IDisposable
         // Validate and join space (must happen before push subscribe so space context is set). The
         // household's spaces are the hub's to say; a slug that is none of them opens the household's
         // first space instead.
-        var spaces = await _topicService.GetSpacesAsync();
-        if (spaces is { IsLive: true, Value: { } household }
-            && (household.FirstOrDefault(s => s.Slug == _spaceStore.State.CurrentSlug) ?? household.FirstOrDefault()) is { } space)
-        {
-            await _topicService.JoinSpaceAsync(space.Slug);
-            _dispatcher.Dispatch(new SpaceValidated(space.Slug, space.Name, space.AccentColor, space.DefaultAgent));
-        }
+        await PageSpace.JoinAsync(_topicService, _spaceStore.State, _dispatcher);
 
         // Best-effort, network/browser-dependent — must not gate the rest of init
         // (agent list, topics). Push subscription still runs after space join so the
