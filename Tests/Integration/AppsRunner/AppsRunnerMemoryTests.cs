@@ -217,8 +217,15 @@ public class AppsRunnerMemoryTests(AppsRunnerContainer runner, ITestOutputHelper
         try
         {
             await cached.InitializeAsync();
-            (await cached.CacheFilesAsync(200)).ShouldBeGreaterThan(
-                128 * 1024 * 1024, "more than may be in use as a script starts");
+            // Filled again until it holds that much: a machine short of memory (building images, say) takes
+            // cache back from every container, this one's before it was counted.
+            long held = 0;
+            for (var fill = 0; fill < 3 && held <= 128 * 1024 * 1024; fill++)
+            {
+                held = await cached.CacheFilesAsync(200);
+            }
+
+            held.ShouldBeGreaterThan(128 * 1024 * 1024, "more than may be in use as a script starts");
 
             var (end, run) = await ScriptRun.ToItsEndAsync(cached.Address, Ordinary);
 
