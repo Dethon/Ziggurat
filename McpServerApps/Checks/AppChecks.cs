@@ -202,23 +202,10 @@ public sealed class AppChecks(
     // had not, and stopped one that waited across a step forward the moment it started.
     private readonly record struct Asked(DateTimeOffset At, long Timestamp);
 
-    // Through the one driver every check shares. A browser that could not be had may be the driver's doing (its
-    // process ended, its connection closed), so it is started again and asked once more; what fails then is the
-    // browser's, and the check says so.
-    private async Task<IBrowser> OpenBrowserAsync(CheckBrowserSettings browser, BrowserTypeLaunchOptions options, CancellationToken ct)
-    {
-        var playwright = await driver.GetAsync(ct);
-        try
-        {
-            return await CheckBrowser.OpenAsync(playwright, browser, options);
-        }
-        catch (Exception ex) when (ex is PlaywrightException or ObjectDisposedException && !ct.IsCancellationRequested)
-        {
-            logger.LogInformation(ex, "A check's browser could not be had through its driver; the driver is started again");
-            await driver.LostAsync(playwright);
-            return await CheckBrowser.OpenAsync(await driver.GetAsync(ct), browser, options);
-        }
-    }
+    // Through the one driver every check shares (CheckDriver.OpenAsync); what fails is the browser's, and the
+    // check says so.
+    private Task<IBrowser> OpenBrowserAsync(CheckBrowserSettings browser, BrowserTypeLaunchOptions options, CancellationToken ct) =>
+        driver.OpenAsync(playwright => CheckBrowser.OpenAsync(playwright, browser, options), ct);
 
     private TimeSpan Remaining(Asked asked) =>
         settings.Checks.Deadline - clock.GetElapsedTime(asked.Timestamp) is var left && left > TimeSpan.Zero ? left : TimeSpan.Zero;

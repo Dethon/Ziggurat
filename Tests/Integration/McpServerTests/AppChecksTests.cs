@@ -13,6 +13,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Time.Testing;
 using Microsoft.Playwright;
 using Shouldly;
@@ -66,10 +67,11 @@ public sealed class AppChecksTests : AppChecksBase
     [Fact]
     public async Task Checks_ShareOneDriver_AndOneThatWentIsReplaced()
     {
-        await using var server = await StartAsync();
+        // Its own, since the servers of the run share one.
+        await using var driver = new CheckDriver();
+        await using var server = await StartAsync(services: s => s.Replace(ServiceDescriptor.Singleton(driver)));
         await server.AppAsync(AppsServer.Her, "glucose");
         await server.CreateAsync(AppsServer.Her, "/glucose/index.html", "<!doctype html><title>Glucose</title><h1>Glucose</h1>");
-        var driver = server.Services.GetRequiredService<CheckDriver>();
 
         (await server.ExecAsync(AppsServer.Her, "/glucose", "./check --viewport 800x600"))["exitCode"]!.GetValue<int>().ShouldBe(0);
         (await server.ExecAsync(AppsServer.Her, "/glucose", "./check --viewport 800x600"))["exitCode"]!.GetValue<int>().ShouldBe(0);
@@ -80,6 +82,23 @@ public sealed class AppChecksTests : AppChecksBase
 
         ran["exitCode"]!.GetValue<int>().ShouldBe(0, ran.ToJsonString());
         driver.Started.ShouldBe(2);
+    }
+
+    // A browser one check could not have is that check's: the driver still answers, and closing it would end the
+    // browser of every other check running through it.
+    [Fact]
+    public async Task ABrowserOneCheckCouldNotHave_LeavesTheDriverToTheOthers()
+    {
+        await using var driver = new CheckDriver();
+        var shared = await driver.GetAsync(CancellationToken.None);
+        await using var others = await shared.Chromium.LaunchAsync();
+
+        await Should.ThrowAsync<PlaywrightException>(() =>
+            driver.OpenAsync(_ => throw new PlaywrightException("this check's browser server did not answer"), CancellationToken.None));
+
+        others.IsConnected.ShouldBeTrue();
+        (await driver.GetAsync(CancellationToken.None)).ShouldBeSameAs(shared);
+        driver.Started.ShouldBe(1);
     }
 
     // A check of one assertion file runs that file alone, so the agent never moves the others out of

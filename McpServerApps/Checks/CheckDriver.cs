@@ -33,9 +33,45 @@ public sealed class CheckDriver : IAsyncDisposable
         }
     }
 
-    // A check whose browser could not be had says which driver it asked: that one may have gone (its
-    // process ended, its connection closed), so the next check starts another. One already replaced is left be.
-    public async Task LostAsync(IPlaywright driver)
+    // A check's browser, through the driver. One that could not be had is the driver's failing only when the
+    // driver no longer answers (its process ended, its connection closed): that one is started again and asked
+    // once more. A driver that still answers carries every other check's browser, so a launch or a browser
+    // server that failed this check alone is this check's, and the driver is kept.
+    public async Task<IBrowser> OpenAsync(Func<IPlaywright, Task<IBrowser>> open, CancellationToken ct)
+    {
+        var playwright = await GetAsync(ct);
+        try
+        {
+            return await open(playwright);
+        }
+        catch (Exception ex) when (ex is PlaywrightException or ObjectDisposedException && !ct.IsCancellationRequested)
+        {
+            if (await AnswersAsync(playwright))
+            {
+                throw;
+            }
+
+            await LostAsync(playwright);
+            return await open(await GetAsync(ct));
+        }
+    }
+
+    // A round trip to the driver that starts no browser.
+    private static async Task<bool> AnswersAsync(IPlaywright playwright)
+    {
+        try
+        {
+            await (await playwright.APIRequest.NewContextAsync()).DisposeAsync();
+            return true;
+        }
+        catch (Exception ex) when (ex is PlaywrightException or ObjectDisposedException or InvalidOperationException)
+        {
+            return false;
+        }
+    }
+
+    // One already replaced is left be.
+    private async Task LostAsync(IPlaywright driver)
     {
         await _gate.WaitAsync();
         try

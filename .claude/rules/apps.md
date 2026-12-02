@@ -616,7 +616,8 @@ library is `AppOriginFiles.Library`, whose refusal is `apps.ReadError` carrying 
   fails the check — with app origins mapped to the pages listener by a host-resolver rule, never DNS. An
   empty `Checks:Browser:Endpoint` launches it here; set, it connects to the Playwright server. Every check
   reaches its browser through **one Playwright driver** (`CheckDriver`, a Node process of half a second and
-  more), started again when a browser could not be had through it.
+  more), started again only when it no longer answers: a browser one check could not have, through a driver
+  that still answers, is that check's failure, since closing the driver ends every other check's browser.
 - **`apps-browser`** (`DeploymentConformanceTests` pins it): `run-server --unsafe` (without it the server
   drops `args` and `chromiumSandbox`) on **port 10080, a Chromium-restricted port**, so no page can dial the
   launcher; **no secret, setting, volume, port or capability**, read-only; on a network with `mcp-apps`
