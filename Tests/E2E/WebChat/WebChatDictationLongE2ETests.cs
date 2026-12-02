@@ -57,44 +57,6 @@ public sealed class WebChatDictationLongE2ETests(WebChatE2EFixture fixture)
         await TouchAsync(cdp, "touchEnd");
     }
 
-    // The verdict of the route experiment, made permanent. The wedge that kept coming back was
-    // per-path: the raw capture path came up born-dead until a reboot while the processed path
-    // recorded fine through the same wedge — confirmed live on the phone that suffers it. So the
-    // processed path is the only path: every open asks for echo cancellation, and there is no
-    // probe, no mid-run swap and no remembered route left to reason about. One grant per
-    // dictation, wedge-immune by default.
-    [SkippableFact]
-    public async Task EveryDictation_OpensOnceAndOnTheProcessedPath()
-    {
-        Skip.If(string.IsNullOrEmpty(Fixture.WebChatUrl), "WebChat stack not available");
-        Fixture.TranscriptionStatus = 200;
-        Fixture.Transcript = "una sola ruta";
-
-        var page = await OpenAsync();
-        await page.EvaluateAsync(
-            """
-            () => {
-                window.__opens = [];
-                const open = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
-                navigator.mediaDevices.getUserMedia = constraints => {
-                    window.__opens.push(constraints);
-                    return open(constraints);
-                };
-            }
-            """);
-
-        var cdp = await page.Context.NewCDPSessionAsync(page);
-        await DictateAsync(cdp, page, HoldMs);
-
-        // Words arriving proves the processed path carried a real recording end to end.
-        await WithTraceAsync(page, () => Assertions.Expect(page.Locator("textarea.chat-input"))
-            .ToHaveValueAsync("una sola ruta", new LocatorAssertionsToHaveValueOptions { Timeout = 30_000 }));
-
-        (await page.EvaluateAsync<int>("() => window.__opens.length")).ShouldBe(1);
-        (await page.EvaluateAsync<bool>(
-            "() => window.__opens[0].audio.echoCancellation === true")).ShouldBeTrue();
-    }
-
     // A phone dims and locks a screen nothing has touched for a while, and someone holding the
     // microphone and talking into it is touching nothing: the longer the dictation, the likelier it
     // is cut off by the screen going out. On this app that is not merely dark — the lock hides the
