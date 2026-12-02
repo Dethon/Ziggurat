@@ -27,16 +27,19 @@ public partial class SeesAllWithdrawnE2ETests(WebChatE2EFixture fixture)
         await using var readerContext = await ContextOfAsync(owner, (await PersonAsync(reader, "member")).Session);
 
         var writer = await writerContext.NewPageAsync();
+        var writerHeard = await HeardOnAsync(writer);
         await WebChatE2ETests.GotoWebChatAsync(writer, fixture.WebChatUrl);
         await WebChatE2ETests.SelectAgentAsync(writer);
         var words = $"Private {tag}: answer in one short sentence.";
         await SendAsync(writer, words);
-        await writer.Locator(".topic-item", new PageLocatorOptions { HasText = $"Private {tag}" })
-            .WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
+        await ExpectOrDescribeAsync(writer, writerHeard, () =>
+            writer.Locator(".topic-item", new PageLocatorOptions { HasText = $"Private {tag}" })
+                .WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 }));
 
         await SetSeesAllAsync(owner, reader, true);
 
         var page = await readerContext.NewPageAsync();
+        var heard = await HeardOnAsync(page);
         await WebChatE2ETests.GotoWebChatAsync(page, fixture.WebChatUrl);
         await WebChatE2ETests.SelectAgentAsync(page);
 
@@ -49,7 +52,7 @@ public partial class SeesAllWithdrawnE2ETests(WebChatE2EFixture fixture)
             .ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = 30_000 });
         await whose.SelectOptionAsync(new SelectOptionValue { Label = $"Writer {tag}'s" });
 
-        await row.ClickAsync(new LocatorClickOptions { Timeout = 60_000 });
+        await ExpectOrDescribeAsync(page, heard, () => row.ClickAsync(new LocatorClickOptions { Timeout = 60_000 }));
         var shown = page.Locator(".chat-message", new PageLocatorOptions { HasText = words });
         await Assertions.Expect(shown).ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = 30_000 });
 
@@ -153,7 +156,7 @@ public partial class SeesAllWithdrawnE2ETests(WebChatE2EFixture fixture)
         {
             await expectation();
         }
-        catch (PlaywrightException failure)
+        catch (Exception failure) when (failure is PlaywrightException or TimeoutException)
         {
             throw new PlaywrightException($"{failure.Message}\n--- what the page held ---\n{await DescribeAsync(page, heard)}", failure);
         }
