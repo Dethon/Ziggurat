@@ -10,7 +10,7 @@ using static Tests.E2E.WebChat.WebChatE2ETests;
 namespace Tests.E2E.WebChat;
 
 // The chat page itself, signed in: the welcome at rest, the composer's controls and spacing, a page that
-// is its account, and a slug that is no space. None reads the household's name
+// is its account, opened at a slug that is no space. None reads the household's name
 // or agents, so they run apart from the Chat collection, which keeps the cases that do beside the
 // settings page that changes them.
 [Collection(WebChatE2ECollections.Page)]
@@ -18,18 +18,21 @@ namespace Tests.E2E.WebChat;
 public class WebChatPageE2ETests(WebChatE2EFixture fixture)
 {
     // One signed-in page asked everything it is at rest, since each page boots the whole app: its welcome,
-    // its account, and its composer empty and then with something to send.
+    // its account, and its composer empty and then with something to send. Opened at a slug that is none
+    // of the household's spaces, which is nobody's space to show: the page opens the household's first
+    // space instead, under the deployment's own name.
     [SkippableFact]
-    public async Task APageAtRest_IsStill_IsItsAccount_AndDrawsItsComposersControlsEvenlyAsIcons()
+    public async Task APageAtRest_OnASlugThatIsNoSpace_IsTheFirstSpace_IsStill_IsItsAccount_AndDrawsItsComposersControlsEvenlyAsIcons()
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
 
         var user = fixture.NextUserIndex();
         var page = await fixture.CreateSignedInPageAsync(user);
-        await GotoWebChatAsync(page, fixture.WebChatUrl);
+        await GotoWebChatAsync(page, fixture.DefaultSpaceUrl + "nowhere");
 
         await AssertTheWelcomeIsStillAsync(page);
         await SelectAgentAsync(page);
+        await Assertions.Expect(page).ToHaveTitleAsync("Herfluffness' Assistants");
         await AssertItIsItsAccountAsync(page, user);
 
         var field = page.Locator("textarea.chat-input");
@@ -45,20 +48,6 @@ public class WebChatPageE2ETests(WebChatE2EFixture fixture)
         await AssertComposerGapsMatchAsync(attach, field, send);
         await AssertDrawnAsAnIconAsync(send);
         (await send.GetAttributeAsync("aria-label")).ShouldNotBeNullOrEmpty();
-    }
-
-    // A slug that is none of the household's spaces is nobody's space to show: the page opens the
-    // household's first space instead, under the deployment's own name.
-    [SkippableFact]
-    public async Task ASlugThatIsNoSpaceOfTheHousehold_OpensItsFirstSpace()
-    {
-        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
-
-        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
-        await GotoWebChatAsync(page, fixture.DefaultSpaceUrl + "nowhere");
-        await SelectAgentAsync(page);
-
-        await Assertions.Expect(page).ToHaveTitleAsync("Herfluffness' Assistants");
     }
 
     private static async Task AssertTheWelcomeIsStillAsync(IPage page)
