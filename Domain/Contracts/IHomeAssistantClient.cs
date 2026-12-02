@@ -63,6 +63,13 @@ public interface IHomeAssistantClient
     Task<IReadOnlyDictionary<string, HaRegistryEntry>> ListRegistryEntriesAsync(
         IReadOnlyList<string> entityIds, CancellationToken ct = default);
 
+    // Home Assistant's own words for the services of these domains, keyed `domain.service`: what a
+    // service does and what each of its fields means. Since 2025 `/api/services` carries almost none
+    // of them — they are translations, served by the WebSocket command `frontend/get_translations`
+    // (category `services`, English). A service with no text is absent; no domains asks nothing.
+    Task<IReadOnlyDictionary<string, HaServiceText>> ListServiceTextsAsync(
+        IReadOnlyList<string> domains, CancellationToken ct = default);
+
     // The apps an Android TV Remote entry is configured with, by the names its options give them —
     // the remote's `activity_list`, which `remote.turn_on --activity` takes. The states endpoint
     // drops that list the moment the set is off, and no API serves an entry's options, so they are
@@ -94,6 +101,14 @@ public record HaRegistryEntry
     public string? Platform { get; init; }
     public string? ConfigEntryId { get; init; }
     public JsonObject? Capabilities { get; init; }
+}
+
+// What Home Assistant says about one service: its description and each field's, by field name.
+[PublicAPI]
+public record HaServiceText
+{
+    public string? Description { get; init; }
+    public IReadOnlyDictionary<string, string> Fields { get; init; } = new Dictionary<string, string>();
 }
 
 // One automation as its entity state describes it. `ConfigId` is the `id` attribute the config API

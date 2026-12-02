@@ -80,12 +80,19 @@ public sealed class HaCatalogProvider(
             var areas = LoadAreasAsync(client, ct);
             var zone = LoadZoneAsync(client, _logger, ct);
             await Task.WhenAll(states, services, areas, zone);
-            var allServices = extraServices is null or []
-                ? services.Result
-                : [.. services.Result.Where(s => !extraServices.Any(e => SameAction(e, s))), .. extraServices];
             var hidden = areas.Result.Hidden;
             var visible = states.Result.Where(e => !hidden.Contains(e.EntityId)).ToList();
-            await WithPersistedChoicesAsync(client, visible, _logger, ct);
+            var registry = LoadRegistryAsync(client, visible, _logger, ct);
+            var described = WithTextsAsync(client, services.Result, _logger, ct);
+            await Task.WhenAll(registry, described);
+            if (registry.Result is { } entries)
+            {
+                visible = visible.Select(e => e with { Platform = entries.GetValueOrDefault(e.EntityId)?.Platform }).ToList();
+                await WithPersistedChoicesAsync(client, visible, entries, _logger, ct);
+            }
+            var allServices = extraServices is null or []
+                ? described.Result
+                : [.. described.Result.Where(s => !extraServices.Any(e => SameAction(e, s))), .. extraServices];
             return (new HaCatalog(visible, allServices, areas.Result.Areas) { HomeZone = zone.Result }, true);
         }
         // Let cancellation propagate without writing the cache — otherwise a cancelled request would
@@ -97,6 +104,59 @@ public sealed class HaCatalogProvider(
         }
     }
 
+    // One registry read for every entity: its platform decides which actions Home Assistant
+    // carries out on it (HaActionResolver), and its capabilities hold the choice lists an
+    // unavailable entity is served without. A read that fails leaves every entity as served — no
+    // platform, no lists put back — and the catalog whole, said once in the log.
+    private static async Task<IReadOnlyDictionary<string, HaRegistryEntry>?> LoadRegistryAsync(
+        IHomeAssistantClient client, IReadOnlyList<HaEntityState> entities, ILogger logger, CancellationToken ct)
+    {
+        try
+        {
+            return await client.ListRegistryEntriesAsync([.. entities.Select(e => e.EntityId)], ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex,
+                "Could not read the entity registry for {Count} entities; actions are not narrowed by integration and unavailable entities list no choices",
+                entities.Count);
+            return null;
+        }
+    }
+
+    // Home Assistant's words for what a service and its fields do are translations since 2025, not
+    // part of `/api/services`; `--help` is where the model reads them. They fill only what the
+    // published catalog left blank. A read that fails leaves the catalog as published, said once.
+    private static async Task<IReadOnlyList<HaServiceDefinition>> WithTextsAsync(
+        IHomeAssistantClient client, IReadOnlyList<HaServiceDefinition> services, ILogger logger, CancellationToken ct)
+    {
+        IReadOnlyDictionary<string, HaServiceText> texts;
+        try
+        {
+            texts = await client.ListServiceTextsAsync(
+                [.. services.Select(s => s.Domain).Distinct(StringComparer.Ordinal)], ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "Could not read Home Assistant's service descriptions; --help lists fields without them");
+            return services;
+        }
+        return services
+            .Select(svc => texts.TryGetValue($"{svc.Domain}.{svc.Service}", out var text) ? Described(svc, text) : svc)
+            .ToList();
+    }
+
+    private static HaServiceDefinition Described(HaServiceDefinition svc, HaServiceText text) => svc with
+    {
+        Description = string.IsNullOrWhiteSpace(svc.Description) ? text.Description : svc.Description,
+        Fields = svc.Fields.ToDictionary(
+            f => f.Key,
+            f => string.IsNullOrWhiteSpace(f.Value.Description) && text.Fields.TryGetValue(f.Key, out var description)
+                ? f.Value with { Description = description }
+                : f.Value,
+            StringComparer.Ordinal)
+    };
+
     // An entity that goes unavailable is served with a name and its features and none of the
     // lists its index line is made of — at the one moment "put it on Bluetooth" needs them. What
     // the states endpoint left blank is put back from where Home Assistant persists it, so nothing
@@ -104,38 +164,22 @@ public sealed class HaCatalogProvider(
     //
     //   - the entity registry keeps `source_list` and `options` as an entity's capabilities,
     //     current from its last state write, so every unavailable entity serving no choice list
-    //     is looked up there in one command and gets exactly the choice lists the registry holds;
+    //     gets exactly the choice lists the registry holds for it;
     //   - a `remote`'s `activity_list` is no capability, so an Android TV Remote's apps are read
     //     from its config entry's options instead (WithConfiguredAppsAsync) — the entry named by
     //     the same registry entry, never by the integration's live entities: a set that is off
     //     when the home starts leaves its integration unloaded until it is next seen (its setup
     //     raises ConfigEntryNotReady), and a template's `integration_entities` then lists nothing.
     //
-    // An available entity is taken at its word, so a home with everything on reads neither; a read
-    // that fails leaves the entities as served and the catalog whole, said once in the log.
+    // An available entity is taken at its word.
     private static async Task WithPersistedChoicesAsync(
-        IHomeAssistantClient client, List<HaEntityState> entities, ILogger logger, CancellationToken ct)
+        IHomeAssistantClient client, List<HaEntityState> entities,
+        IReadOnlyDictionary<string, HaRegistryEntry> registry, ILogger logger, CancellationToken ct)
     {
         var blank = entities
             .Select((entity, index) => (entity, index))
             .Where(e => e.entity.State == "unavailable" && !ServesAnyChoiceList(e.entity))
             .ToList();
-        if (blank.Count == 0)
-        {
-            return;
-        }
-        IReadOnlyDictionary<string, HaRegistryEntry> registry;
-        try
-        {
-            registry = await client.ListRegistryEntriesAsync([.. blank.Select(e => e.entity.EntityId)], ct);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            logger.LogWarning(ex,
-                "Could not read the entity registry for {Count} unavailable entities; their index lines list no choices",
-                blank.Count);
-            return;
-        }
         foreach (var (entity, index) in blank)
         {
             if (!registry.TryGetValue(entity.EntityId, out var entry))

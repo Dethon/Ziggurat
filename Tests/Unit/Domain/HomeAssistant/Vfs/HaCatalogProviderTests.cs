@@ -84,10 +84,10 @@ public class HaCatalogProviderTests
         client.RegistryReads.ShouldHaveSingleItem().ShouldBe(["media_player.receiver", "select.mop_mode"], ignoreOrder: true);
     }
 
-    // The registry is asked only for what the states endpoint left blank: an available entity is
-    // taken at its word (a list it serves, or none), and a home with everything on asks nothing.
+    // An available entity is taken at its word: a list it serves is never widened from the
+    // registry, which is read once for every entity whatever their state (for their platforms).
     [Fact]
-    public async Task GetAsync_AnAvailableEntity_IsNotLookedUpInTheRegistry()
+    public async Task GetAsync_AnAvailableEntity_KeepsTheListItServes()
     {
         var client = new FakeHaClient
         {
@@ -104,7 +104,33 @@ public class HaCatalogProviderTests
         var catalog = await provider.GetAsync(CancellationToken.None);
 
         catalog.EntityById("media_player.receiver")!.Attributes["source_list"]!.AsArray().Count.ShouldBe(1);
-        client.RegistryReads.ShouldBeEmpty();
+        client.RegistryReads.ShouldHaveSingleItem()
+            .ShouldBe(["media_player.receiver", "light.kitchen", "select.mop_mode"], ignoreOrder: true);
+    }
+
+    // Which integration provides an entity decides which of its actions Home Assistant carries out
+    // (HaActionResolver), and only the registry says it: one read for every entity in the catalog
+    // stamps each with its platform. An entity the registry does not know keeps none.
+    [Fact]
+    public async Task GetAsync_StampsEveryEntityWithItsPlatform_FromOneRegistryRead()
+    {
+        var client = new FakeHaClient
+        {
+            States = { Entity("climate.hab_fran", "heat"), Entity("climate.fran_s_office", "off"), Entity("sun.sun", "above_horizon") },
+            Registry =
+            {
+                ["climate.hab_fran"] = new HaRegistryEntry { EntityId = "climate.hab_fran", Platform = "evohome" },
+                ["climate.fran_s_office"] = new HaRegistryEntry { EntityId = "climate.fran_s_office", Platform = "melcloud" }
+            }
+        };
+        var provider = new HaCatalogProvider(() => client, new FakeTimeProvider());
+
+        var catalog = await provider.GetAsync(CancellationToken.None);
+
+        catalog.EntityById("climate.hab_fran")!.Platform.ShouldBe("evohome");
+        catalog.EntityById("climate.fran_s_office")!.Platform.ShouldBe("melcloud");
+        catalog.EntityById("sun.sun")!.Platform.ShouldBeNull();
+        client.RegistryReads.ShouldHaveSingleItem().Count.ShouldBe(3);
     }
 
     [Fact]
@@ -124,6 +150,7 @@ public class HaCatalogProviderTests
 
         catalog.Entities.Count.ShouldBe(2);
         catalog.EntityById("media_player.receiver")!.Attributes.ShouldNotContainKey("source_list");
+        catalog.Entities.ShouldAllBe(e => e.Platform == null);
         log.Messages.ShouldHaveSingleItem().ShouldContain("registry");
     }
 
@@ -372,5 +399,69 @@ public class HaCatalogProviderTests
             _cancel = false;
             throw new OperationCanceledException();
         }
+    }
+
+    // Since Home Assistant 2025 `/api/services` says almost nothing about a service (9 of 275 on
+    // the live home carried a description): its words are translations, served over the WebSocket.
+    // `--help` is where the model reads what an argument means — the radiator's `--duration` was a
+    // bare TEXT, and "0 = until the next scheduled setpoint" would have spared it an hour computed
+    // by hand. They fill only what the catalog left blank, and never a served action's own.
+    [Fact]
+    public async Task GetAsync_FillsServiceAndFieldDescriptions_FromHomeAssistantsTranslations()
+    {
+        var client = new FakeHaClient
+        {
+            States = { Entity("climate.hab_fran", "heat") },
+            Services =
+            {
+                Service("evohome", "set_zone_override", AnyEntityTarget(),
+                    ("duration", new HaServiceField()), ("setpoint", new HaServiceField { Description = "Published." })),
+                Service("climate", "turn_off", AnyEntityTarget())
+            },
+            ServiceTexts =
+            {
+                ["evohome.set_zone_override"] = new HaServiceText
+                {
+                    Description = "Overrides a zone's setpoint.",
+                    Fields = new Dictionary<string, string>
+                    {
+                        ["duration"] = "If 0 the change is until the next scheduled setpoint.",
+                        ["setpoint"] = "Translated."
+                    }
+                }
+            }
+        };
+        var served = new HaServiceDefinition { Domain = "climate", Service = "turn_on", Description = "Our own." };
+        var provider = new HaCatalogProvider(() => client, new FakeTimeProvider(), [served]);
+
+        var catalog = await provider.GetAsync(CancellationToken.None);
+
+        var overrideAction = catalog.Services.Single(s => s.Service == "set_zone_override");
+        overrideAction.Description.ShouldBe("Overrides a zone's setpoint.");
+        overrideAction.Fields["duration"].Description.ShouldBe("If 0 the change is until the next scheduled setpoint.");
+        overrideAction.Fields["setpoint"].Description.ShouldBe("Published.");
+        catalog.Services.Single(s => s.Service == "turn_off").Description.ShouldBeNull();
+        catalog.Services.Single(s => s.Service == "turn_on").Description.ShouldBe("Our own.");
+        client.ServiceTextReads.ShouldHaveSingleItem().ShouldBe(["climate", "evohome"], ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task GetAsync_ATranslationReadThatFails_KeepsTheCatalog_AndWarns()
+    {
+        var client = new FakeHaClient
+        {
+            States = { Entity("climate.hab_fran", "heat") },
+            Services = { Service("climate", "turn_off", AnyEntityTarget()) },
+            ServiceTextsFailure = new HttpRequestException("websocket unreachable"),
+            TimeZone = "Europe/Madrid"
+        };
+        var log = new CapturingLoggerProvider(LogLevel.Warning);
+        var provider = new HaCatalogProvider(
+            () => client, new FakeTimeProvider(), logger: new Logger<HaCatalogProvider>(new LoggerFactory([log])));
+
+        var catalog = await provider.GetAsync(CancellationToken.None);
+
+        catalog.Services.ShouldHaveSingleItem().Description.ShouldBeNull();
+        log.Messages.ShouldHaveSingleItem().ShouldContain("descriptions");
     }
 }
