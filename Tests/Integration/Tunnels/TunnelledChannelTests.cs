@@ -111,7 +111,7 @@ public class TunnelledChannelTests(RedisFixture redis) : IClassFixture<RedisFixt
     {
         var fran = new Account(_household, FranId);
         var credential = await _accounts.MintTunnelCredentialAsync(_household, "homeassistant");
-        var port = TestPort.GetAvailable();
+        using var port = TestPort.Lease();
         await using var home = await TunnelledHomeAssistant.StartAsync(port, _relay.Hub, credential.Credential);
         await using var connection = Connection("homeassistant");
         await using var running = await RunAsync(connection, "homeassistant");
@@ -139,7 +139,6 @@ public class TunnelledChannelTests(RedisFixture redis) : IClassFixture<RedisFixt
         fire.ChannelId.ShouldBe("homeassistant");
         (await TestDelegations.Verifier().VerifyFireAsync(fire, _cts.Token)).ShouldBeOfType<FireAdmission.Delegated>()
             .Identity.Account.ShouldBe(fran);
-        TestPort.Release(port);
     }
 
     private static McpChannelConnection Connection(string channelId) =>

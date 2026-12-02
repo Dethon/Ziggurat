@@ -48,9 +48,9 @@ public class TunnelTransferTests(RedisFixture redis) : TunnelTransferBase(redis)
     [Fact]
     public async Task WhatWasCutPartway_FinishesWholeAndOnce_AfterAFullMinutesPause()
     {
-        var pages = TestPort.GetAvailable();
-        var bridge = TestPort.GetAvailable();
-        var lemonade = TestPort.GetAvailable();
+        using var pages = TestPort.Lease();
+        using var bridge = TestPort.Lease();
+        using var lemonade = TestPort.Lease();
         var uploads = 0;
         await using var sandbox = await StartAsync(
             HouseholdServerNames.Sandbox,
@@ -161,10 +161,6 @@ public class TunnelTransferTests(RedisFixture redis) : TunnelTransferBase(redis)
         }
 
         problems.ShouldBeEmpty();
-        foreach (var port in new[] { pages, bridge, lemonade })
-        {
-            TestPort.Release(port);
-        }
     }
 
     // With no limit on how slowly it comes, what ends a request that stalls is its tunnel, or its caller.
@@ -173,7 +169,7 @@ public class TunnelTransferTests(RedisFixture redis) : TunnelTransferBase(redis)
     [InlineData(true)]
     public async Task ARequestThatStalls_EndsWithItsTunnelOrItsCaller(bool byCaller)
     {
-        var pages = TestPort.GetAvailable();
+        using var pages = TestPort.Lease();
         var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var begun = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         await using var server = await StartAsync(
@@ -213,7 +209,6 @@ public class TunnelTransferTests(RedisFixture redis) : TunnelTransferBase(redis)
         await ended.Task.WaitAsync(_promptly);
         await caller.CancelAsync();
         await Should.ThrowAsync<Exception>(upload);
-        TestPort.Release(pages);
     }
 
     // Said once by the host, for every listener of a server on a tunnel, and for none of one that is

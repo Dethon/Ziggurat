@@ -156,7 +156,7 @@ public class TunnelPausedTests(RedisFixture redis) : IClassFixture<RedisFixture>
     [Fact]
     public async Task AStreamedAnswer_GoesOn_AndTheNextRequestIsOnTheSameConnections()
     {
-        var port = TestPort.GetAvailable();
+        using var port = TestPort.Lease();
         var rest = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         await using var server = await StartAsync(
             Kind.Household,
@@ -191,7 +191,6 @@ public class TunnelPausedTests(RedisFixture redis) : IClassFixture<RedisFixture>
 
         (await reader.ReadToEndAsync().WaitAsync(_promptly)).ShouldBe("last");
         (await client.GetStringAsync("/connection")).ShouldBe(connection);
-        TestPort.Release(port);
     }
 
     public enum Caller

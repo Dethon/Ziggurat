@@ -69,6 +69,9 @@ The suite runs at full width. Wait for the thing, never for a while: `Eventually
   run it alone and time its steps
 - An in-process server starts through `TestPort.StartWebAsync`, never `GetAvailable` and a bind of its
   own
+- A port a test binds for its body is a `TestPort.Lease()` declared before what binds it, never a
+  `Release` at the body's end: that ran before the test's `await using` server stopped, and the port was
+  issued to another test while still bound
 
 ## Containers
 
