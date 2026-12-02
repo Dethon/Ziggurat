@@ -167,18 +167,20 @@ public sealed class SendMessageEffect : IDisposable
                 return;
             }
 
-            _dispatcher.Dispatch(new AddTopic(topic));
-            _dispatcher.Dispatch(new SelectTopic(topic.TopicId));
-            _dispatcher.Dispatch(new MessagesLoaded(topic.TopicId, []));
-
-            // No early return, unlike the other user actions: the conversation is already on
-            // screen, so the send still runs and its own failure toast dedupes into this one.
+            // Saved before it is shown: no other call makes a new topic the hub's, so one shown over
+            // a save a renewal cut off was a row no list would hold again, its turn's words lost
+            // with it once the page reloaded.
             var saved = await _topicService.SaveTopicAsync(topic.ToMetadata(), isNew: true);
             if (!saved.IsLive)
             {
                 _dispatcher.Dispatch(new ShowError(NotLiveToast.Message));
+                GiveBack(action);
+                return;
             }
 
+            _dispatcher.Dispatch(new AddTopic(topic));
+            _dispatcher.Dispatch(new SelectTopic(topic.TopicId));
+            _dispatcher.Dispatch(new MessagesLoaded(topic.TopicId, []));
             TopicListMoves.ToTheStartersOwn(topic, _topicsStore.State, _dispatcher);
         }
         else

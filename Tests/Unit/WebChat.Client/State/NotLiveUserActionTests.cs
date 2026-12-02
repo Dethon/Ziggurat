@@ -66,6 +66,49 @@ public sealed class NotLiveUserActionTests
         await TestChat.Eventually(() => client.Composer.State.Handed?.Text == "hello");
     }
 
+    // A new topic is the hub's only once SaveTopic reaches it: no other call saves one. A save a renewal
+    // cut off left the row on screen over a conversation no list would ever hold again, so the topic
+    // is shown only once it is saved, and a send that could not save it gives its words back.
+    [Fact]
+    public async Task ANewConversation_WhoseSaveIsCutOff_ShowsNoTopicAndGivesItsWordsBack()
+    {
+        await using var client = new ScriptedChatClient();
+        await client.ConnectAsync();
+        client.Dispatcher.Dispatch(new SetAgents([new AgentCatalogEntry("agent-1", "Agent One", null)]));
+        client.Dispatcher.Dispatch(new SelectAgent("agent-1"));
+        CutOffTheSave(client);
+
+        client.Dispatcher.Dispatch(new SendMessage(null, "hello"));
+
+        await TestChat.Eventually(() => client.Composer.State.Handed?.Text == "hello");
+        client.Topics.State.Topics.ShouldBeEmpty();
+        client.Transport.Calls.ShouldNotContain(c => c.MethodName == "SendMessage");
+    }
+
+    [Fact]
+    public async Task AFilePickedIntoNoConversation_WhoseSaveIsCutOff_StartsNoTopic()
+    {
+        await using var client = new ScriptedChatClient();
+        await client.ConnectAsync();
+        client.Dispatcher.Dispatch(new SetAgents([new AgentCatalogEntry("agent-1", "Agent One", null)]));
+        client.Dispatcher.Dispatch(new SelectAgent("agent-1"));
+        CutOffTheSave(client);
+
+        var started = await client.Service<global::WebChat.Client.State.Composer.ComposerTopic>()
+            .EnsureAsync(null, [new PickedFile("notes.txt", "text/plain", 5, _ => Task.FromResult<Stream>(new MemoryStream()))]);
+
+        started.ShouldBeNull();
+        client.Topics.State.Topics.ShouldBeEmpty();
+    }
+
+    // The renewal starts as the save goes out: the connection stops being live and the call fails on the wire.
+    private static void CutOffTheSave(ScriptedChatClient client) =>
+        client.Transport.Answer("SaveTopic", _ =>
+        {
+            client.GoNotLive();
+            throw new IOException("the connection was renewed");
+        });
+
     [Fact]
     public async Task AMessageToAConversationWhoseSessionCouldNotStart_GoesBackToTheComposer()
     {

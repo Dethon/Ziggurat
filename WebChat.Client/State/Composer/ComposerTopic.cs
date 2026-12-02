@@ -58,10 +58,15 @@ public sealed class ComposerTopic(
             return null;
         }
 
+        // Saved before it is shown, as the send path does (SendMessageEffect).
+        if (!(await topicService.SaveTopicAsync(topic.ToMetadata(), isNew: true)).IsLive)
+        {
+            return null;
+        }
+
         dispatcher.Dispatch(new AddTopic(topic));
         dispatcher.Dispatch(new SelectTopic(topic.TopicId));
         dispatcher.Dispatch(new MessagesLoaded(topic.TopicId, []));
-        await topicService.SaveTopicAsync(topic.ToMetadata(), isNew: true);
         TopicListMoves.ToTheStartersOwn(topic, topicsStore.State, dispatcher);
         return topic.TopicId;
     }

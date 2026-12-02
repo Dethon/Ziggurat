@@ -100,6 +100,8 @@ loop ends on the channel completing, not on an `IsComplete`).
 - **A send whose session could not be started goes back too**: the composer gave its words up as it
   sent, so `SendMessageEffect` hands them back with the not-live toast (a renewal of the connection, which
   any access change in the household starts, lost a first message this way).
+- **A new topic is shown only once `SaveTopic` answered**: no other call makes it the hub's, so a save a
+  renewal cut off gives the words back too, and a file picked into no conversation starts none.
 - `ReturnToComposer` is the one merge for anything given back (`ComposerState.Handed`). The config patch
   a message was queued with is not kept: words go out on whatever the picker shows, never on a model
   held out of sight (the user's call).
