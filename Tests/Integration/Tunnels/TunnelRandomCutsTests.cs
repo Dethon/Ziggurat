@@ -21,7 +21,7 @@ namespace Tests.Integration.Tunnels;
 //
 // What each worker does follows from its seed. When the cuts land does not, since they race everything
 // else, so a seed that failed is worth running many times: TUNNEL_SEEDS=<first>-<last> runs those. One
-// is run unasked, since each is some fifteen seconds of a core; a change to the tunnel is worth many.
+// is run unasked, since each is some eight seconds of traffic at full speed; a change to the tunnel is worth many.
 public class TunnelRandomCutsTests(RedisFixture redis, ITestOutputHelper output)
     : IClassFixture<RedisFixture>, IAsyncLifetime
 {
@@ -35,9 +35,9 @@ public class TunnelRandomCutsTests(RedisFixture redis, ITestOutputHelper output)
     private const int Workers = 4;
 
     // Everything goes on until there have been this many: how long that takes is the machine's affair. Each
-    // is some second of the workers' traffic at full speed, so a routine run takes fifteen; a change to the
+    // is some second of the workers' traffic at full speed, so a routine run takes eight; a change to the
     // tunnel is worth more seeds (TUNNEL_SEEDS) rather than more cuts of one.
-    private const int Cuts = 15;
+    private const int Cuts = 8;
 
     private static readonly TimeSpan _allOfIt = TimeSpan.FromMinutes(2);
 

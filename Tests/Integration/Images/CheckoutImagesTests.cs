@@ -21,9 +21,8 @@ public sealed class CheckoutImagesTests : IAsyncLifetime
 
     // One scenario, since every build is seconds of a core. Both checkouts start building with the leaf held, as
     // beside another checkout's build: what mine edits once its base is built is not in that base, and is in the
-    // next. Then whichever was built last, and whoever puts another image under this checkout's name: what is
-    // there says what it was built from. A checkout that is gone by then leaves no images once the next build
-    // is done.
+    // next, whoever has put another image under this checkout's name meanwhile, since what is there says what it
+    // was built from. A checkout that is gone by then leaves no images once that build is done.
     [Fact]
     public async Task TwoCheckouts_EachRunTheirOwn_BuiltOnceFromWhatTheirSourceSays_EvenUnderTheOthersName_AndOneGoneLeavesNone()
     {
@@ -43,9 +42,7 @@ public sealed class CheckoutImagesTests : IAsyncLifetime
 
         await first;
         (await HeldAsync(theirs)).ShouldBe("their lib, their app");
-        (await Ensure(mine)).ShouldBeTrue("an edit to the base is built next time");
-        (await HeldAsync(mine)).ShouldBe("my newer lib, my app");
-        (await Ensure(mine)).ShouldBeFalse("the same code is not built again");
+        (await HeldAsync(mine)).ShouldBe("my lib, my app");
 
         using var docker = new DockerClientBuilder().Build();
         var name = _leaf.ImageNameIn(mine).Split(':');
@@ -54,9 +51,9 @@ public sealed class CheckoutImagesTests : IAsyncLifetime
         (await HeldAsync(mine)).ShouldBe("their lib, their app");
         Directory.Delete(theirs, recursive: true);
 
-        await Ensure(mine);
-
+        (await Ensure(mine)).ShouldBeTrue("an edit to the base is built next time");
         (await HeldAsync(mine)).ShouldBe("my newer lib, my app");
+        (await Ensure(mine)).ShouldBeFalse("the same code is not built again");
         // Another test's build may be the one removing them.
         await Eventually.Until(
             async () => !await ExistsAsync(_leaf.ImageNameIn(theirs)) && !await ExistsAsync(_base.ImageNameIn(theirs)),
