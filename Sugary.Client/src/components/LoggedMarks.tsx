@@ -5,7 +5,7 @@ import { formatUnits } from "../format";
 import { formatGlucose, UNIT_LABEL, type XY } from "../glucose";
 import type { Language, Translate } from "../i18n";
 import type { Entry } from "../log";
-import { placeLabels, runBoxes, type Bar, type Box, type Marks } from "../overlay";
+import { LETTER, placeLabels, runBoxes, type Bar, type Box, type Marks } from "../overlay";
 import type { GlucoseUnit } from "../types";
 
 // What the curve's key, its readout and the list under it name by one drawing each.
@@ -87,7 +87,6 @@ const SHORTEST = 4;
 // band a pixel across would read as a line.
 const NARROWEST_BAND = 4;
 const NARROWEST_SESSION = 5;
-const LETTER = 6.2;
 const LABEL_EDGE = 8;
 
 const barHeight = (bar: Bar, share: number, plotHeight: number) => Math.max(SHORTEST, bar.size * share * plotHeight);
@@ -188,6 +187,7 @@ export const LoggedLabels = memo(function LoggedLabels({
   plot,
   runs,
   pearls,
+  words,
   t,
   language,
 }: {
@@ -196,6 +196,8 @@ export const LoggedLabels = memo(function LoggedLabels({
   plot: Plot;
   runs: readonly (readonly XY[])[];
   pearls: readonly XY[];
+  // The chart's own words inside the plot, kept clear as the bars are.
+  words: readonly Box[];
   t: Translate;
   language: Language;
 }) {
@@ -231,6 +233,7 @@ export const LoggedLabels = memo(function LoggedLabels({
     ...pearls.map(({ x, y }) => ({ left: x - PEARL_R, right: x + PEARL_R, top: y - PEARL_R, bottom: y + PEARL_R })),
     ...carbs.map(({ meal, top }) => barBox(meal, bar, top, plot.height)),
     ...rapid.map(({ dose, bottom }) => barBox(dose, rapidBar, 0, bottom)),
+    ...words,
   ];
   return (
     <g className="logged-labels">

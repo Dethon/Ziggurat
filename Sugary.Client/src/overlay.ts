@@ -211,6 +211,75 @@ export function placeLabels(labels: readonly Label[], taken: readonly Box[], cha
 
 const overlap = (a: Box, b: Box) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
 
+// About how wide a letter of the chart's words is, in its own units.
+export const LETTER = 6.2;
+// Where a word inside the plot starts, from its left edge; how far its figures rise over its baseline;
+// and how clear of a line or another word it stays.
+export const WORD_X = 2;
+const WORD_RISE = 9;
+const WORD_CLEAR = 3;
+
+export interface ScaleWord {
+  text: string;
+  // Its baseline, in the plot's units from its top.
+  y: number;
+}
+
+export interface PlacedWord extends ScaleWord {
+  // Where it is anchored: its start at the plot's left end, or its end (`end`) at its right end.
+  x: number;
+  end: boolean;
+  // No place for it was clear of the curve, so it is drawn over it: the scale must still be read.
+  overCurve: boolean;
+  box: Box;
+}
+
+// A phone's chart has no gutter for its scale, so its words are set inside the plot, under the line: the
+// top's under the top, the high edge's over its line and the low edge's under its, outside her band, all
+// at the left. An edge's goes to the other side of its line where the curve runs through the first, then
+// to the right end, outside her band first, and stays at the left, outside it and drawn over the curve,
+// where the curve runs through every place; the low edge's goes over its line too when the floor leaves no room under it. The
+// top's goes to the right end when it would touch an edge's at the left, and is left out when at both.
+export function scaleWords(
+  top: string,
+  high: ScaleWord,
+  low: ScaleWord,
+  plot: { width: number; floor: number },
+  curve: readonly Box[],
+): PlacedWord[] {
+  const at = (text: string, y: number, end: boolean): PlacedWord => {
+    const x = end ? plot.width - WORD_X : WORD_X;
+    const wide = text.length * LETTER;
+    const box = { left: end ? x - wide : x, right: end ? x : x + wide, top: y - WORD_RISE, bottom: y + 2 };
+    return { text, x, y, end, overCurve: false, box };
+  };
+  const over = ({ text, y }: ScaleWord, end: boolean) => at(text, y - WORD_CLEAR, end);
+  const under = ({ text, y }: ScaleWord, end: boolean) => at(text, y + WORD_CLEAR + WORD_RISE, end);
+  const roomUnder = (word: PlacedWord) => word.box.bottom + WORD_CLEAR <= plot.floor;
+  const clear = (word: PlacedWord, of: readonly Box[]) => !of.some((other) => overlap(word.box, other));
+  const near = (words: readonly PlacedWord[]) => words.map(({ box }) => grown(box, WORD_CLEAR));
+  // The first place clear of the curve and of the words already set, else the first clear of the words.
+  const pick = (spots: readonly PlacedWord[], set: readonly PlacedWord[]): PlacedWord | undefined => {
+    const clearOfCurve = spots.find((word) => clear(word, curve) && clear(word, near(set)));
+    const crossing = spots.find((word) => clear(word, near(set)));
+    return clearOfCurve ?? (crossing && { ...crossing, overCurve: true });
+  };
+  const highSpots = [false, true].flatMap((end) => [over(high, end), under(high, end)]);
+  // Nothing is set before it, so a place is always found.
+  const highWord = pick(highSpots, [])!;
+  const lowSpots = [false, true].flatMap((end) => [under(low, end), over(low, end)].filter((word) => roomUnder(word)));
+  const lowWord = pick(lowSpots, [highWord]) ?? { ...lowSpots[0], overCurve: true };
+  const topWord = pick([at(top, 1 + WORD_RISE, false), at(top, 1 + WORD_RISE, true)], [highWord, lowWord]);
+  return [...(topWord ? [topWord] : []), highWord, lowWord];
+}
+
+const grown = (box: Box, by: number): Box => ({
+  left: box.left - by,
+  right: box.right + by,
+  top: box.top - by,
+  bottom: box.bottom + by,
+});
+
 // In hours: whole parts of a day, then whole days and weeks.
 const STEPS = [1, 2, 3, 4, 6, 12, 24, 48, 3 * 24, 7 * 24, 14 * 24, 28 * 24];
 

@@ -2833,12 +2833,12 @@ h1.marked .icon {
   touch-action: pan-y;
 }
 
-/* A phone's curve runs through its card's padding: to the card's edge on the right, and on the left
-   to half of it, which keeps the axis words clear of the edge. GlucoseChart measures the svg. */
+/* A phone's curve runs through its card's padding to its edges, with its scale's words inside the plot
+   (GlucoseChart's `inside`, below wide.ts's DESKTOP). GlucoseChart measures the svg. */
 @media (max-width: 63.99rem) {
   .glucose-chart > svg {
-    width: calc(100% + var(--space-2) + var(--space-4));
-    margin-inline: calc(-1 * var(--space-2)) calc(-1 * var(--space-4));
+    width: calc(100% + 2 * var(--space-4));
+    margin-inline: calc(-1 * var(--space-4));
   }
 }
 
@@ -2948,6 +2948,18 @@ h1.marked .icon {
   fill: var(--color-muted);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
+}
+
+/* A word inside the plot keeps the card behind its letters, over a bar or a lane's line. */
+.glucose-chart-word {
+  paint-order: stroke;
+  stroke: var(--color-surface);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+}
+
+.glucose-chart-plate {
+  fill: var(--color-surface);
 }
 
 .glucose-chart-line {

@@ -3,7 +3,7 @@ import { api } from "./api";
 import { timeline } from "./log";
 import { markAmount } from "./components/LoggedMarks";
 import { translator } from "./i18n";
-import { barWidth, entriesIn, marksOf, pearlsOf, placeLabels, pointed, reaches, runBoxes, sessionSpan, timeTicks, type Box } from "./overlay";
+import { barWidth, entriesIn, marksOf, pearlsOf, placeLabels, pointed, reaches, runBoxes, scaleWords, sessionSpan, timeTicks, type Box } from "./overlay";
 import type { BloodReading, Dose, Exercise, Meal } from "./types";
 
 const HOUR = 3_600_000;
@@ -285,5 +285,59 @@ describe("the pearls", () => {
   it("hold a reading beyond the chart at its edge, and leave out one outside the period", () => {
     const entries = timeline([], [], [], [prick("lo", 1, 25), prick("before", -1, 60), prick("after", 25, 60)]);
     expect(pearlsOf(entries, frame)).toEqual([{ id: "lo", x: 10, y: 100 }]);
+  });
+});
+
+describe("a phone's words for the curve's scale, inside its plot", () => {
+  const floor = 150;
+  const width = 300;
+  const top = "13.9";
+  const high = { text: "10.0", y: 40 };
+  const low = { text: "3.9", y: 100 };
+  const set = (curve: readonly Box[] = [], edges = { high, low }) =>
+    scaleWords(top, edges.high, edges.low, { width, floor }, curve).map(({ text, y, end }) => ({ text, y, end }));
+  // The curve, a box a step, where it crosses the chart's left end, or the whole of it.
+  const curveAt = (top: number, bottom: number, right = 40): Box[] => [{ left: 0, right, top, bottom }];
+
+  it("sets them at the left: the top's under the top, the high edge's over its line, the low edge's under its", () => {
+    expect(set()).toEqual([
+      { text: "13.9", y: 10, end: false },
+      { text: "10.0", y: 37, end: false },
+      { text: "3.9", y: 112, end: false },
+    ]);
+  });
+
+  it("sets an edge's on the other side of its line where the curve runs through the first", () => {
+    expect(set(curveAt(28, 36))).toContainEqual({ text: "10.0", y: 52, end: false });
+    expect(set(curveAt(104, 110))).toContainEqual({ text: "3.9", y: 97, end: false });
+  });
+
+  it("sets an edge's at the right end, outside her band, where the curve runs through both sides at the left", () => {
+    expect(set(curveAt(20, 60))).toContainEqual({ text: "10.0", y: 37, end: true });
+  });
+
+  it("keeps an edge's at the left, outside her band and over the curve, where the curve runs through every place for it", () => {
+    const words = scaleWords(top, high, low, { width, floor }, curveAt(20, 60, width));
+    expect(words.find(({ text }) => text === "10.0")).toMatchObject({ y: 37, end: false, overCurve: true });
+    expect(words.find(({ text }) => text === "3.9")).toMatchObject({ overCurve: false });
+  });
+
+  it("sets the low edge's over its line when the floor leaves no room under it", () => {
+    expect(set([], { high, low: { text: "3.0", y: 140 } })).toContainEqual({ text: "3.0", y: 137, end: false });
+  });
+
+  it("sets the top's at the right end when it would touch the high edge's at the left", () => {
+    expect(set([], { high: { text: "13.0", y: 20 }, low })).toEqual([
+      { text: "13.9", y: 10, end: true },
+      { text: "13.0", y: 17, end: false },
+      { text: "3.9", y: 112, end: false },
+    ]);
+  });
+
+  it("boxes each word where it is set, for the amounts to keep clear of", () => {
+    const [, left] = scaleWords(top, high, low, { width, floor }, []);
+    expect(left.box).toEqual({ left: 2, right: 2 + 4 * 6.2, top: 28, bottom: 39 });
+    const [, right] = scaleWords(top, high, low, { width, floor }, curveAt(20, 60));
+    expect(right).toMatchObject({ x: 298, box: { left: 298 - 4 * 6.2, right: 298, top: 28, bottom: 39 } });
   });
 });
