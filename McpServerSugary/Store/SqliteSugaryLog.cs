@@ -89,6 +89,13 @@ public sealed class SqliteSugaryLog(SugaryStore store) : ISugaryLog
         return [.. notes.Select(n => new LoggedDayNote(n.Day, n.Text, n.Flow, DayEntries.Split(n.Symptoms)))];
     }
 
+    public async Task<IReadOnlyList<LoggedBloodReading>> BloodReadingsAsync(Account owner, CancellationToken ct)
+    {
+        await using var db = store.For(owner);
+        var readings = await db.BloodReadings.AsNoTracking().OrderBy(r => r.MeasuredAt).ToListAsync(ct);
+        return [.. readings.Select(r => new LoggedBloodReading(r.Id, r.MeasuredAt, r.MgPerDl, r.Note))];
+    }
+
     public async Task<LoggedProfile> ProfileAsync(Account owner, CancellationToken ct)
     {
         await using var db = store.For(owner);

@@ -61,6 +61,7 @@ public class SugaryAppAccessTests
         { "GET", "/api/export/doses.csv" },
         { "GET", "/api/export/dose-meals.csv" },
         { "GET", "/api/export/exercise.csv" },
+        { "GET", "/api/export/blood-readings.csv" },
         { "GET", "/api/export/periods.csv" },
         { "GET", "/api/export/day-notes.csv" },
         { "POST", "/api/estimates" },

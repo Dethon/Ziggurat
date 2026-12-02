@@ -276,7 +276,7 @@ export const api = {
 
   // Each time carries its offset in the phone's own zone, so the file reads like the clock on the wall.
   exportUrl: (
-    table: "meals" | "items" | "doses" | "exercise" | "periods" | "day-notes" | "foods" | "profile" | "heights" | "weights" | "pens",
+    table: "meals" | "items" | "doses" | "exercise" | "blood-readings" | "periods" | "day-notes" | "foods" | "profile" | "heights" | "weights" | "pens",
   ) =>
     withPerson(`/api/export/${table}.csv?tz=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}`),
 };

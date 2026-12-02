@@ -36,6 +36,9 @@ public interface ISugaryLog
 
     Task<IReadOnlyList<LoggedDayNote>> DayNotesAsync(Account owner, CancellationToken ct);
 
+    // The person's blood readings, whole and oldest first: a few a week at most.
+    Task<IReadOnlyList<LoggedBloodReading>> BloodReadingsAsync(Account owner, CancellationToken ct);
+
     // The months on this clock holding at least one of the person's glucose readings, "yyyy-MM", oldest
     // first. A reading a minute is half a million a year, too many to load for a listing of a few
     // dozen months, so the store finds each month's first reading instead.

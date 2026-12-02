@@ -165,10 +165,11 @@ public class McpSugaryServerTests
         await using var server = await SugaryServer.StartAsync();
 
         (await server.GlobAsync("**")).ShouldBe([
-            "/README.md", "/day-notes.parquet", "/dose-meals.parquet", "/doses/", "/exercise/", "/foods.parquet",
-            "/glucose/", "/heights.parquet", "/items/", "/meals/", "/pens.parquet", "/periods.parquet", "/profile.parquet",
-            "/sensors.parquet", "/weights.parquet"
+            "/README.md", "/blood-readings.parquet", "/day-notes.parquet", "/dose-meals.parquet", "/doses/", "/exercise/",
+            "/foods.parquet", "/glucose/", "/heights.parquet", "/items/", "/meals/", "/pens.parquet", "/periods.parquet",
+            "/profile.parquet", "/sensors.parquet", "/weights.parquet"
         ]);
+        (await server.TableRowsAsync("/blood-readings.parquet")).ShouldBeEmpty();
         (await server.TableRowsAsync("/heights.parquet")).ShouldBeEmpty();
         (await server.TableRowsAsync("/weights.parquet")).ShouldBeEmpty();
         (await server.TableRowsAsync("/pens.parquet")).ShouldBeEmpty();
@@ -195,7 +196,7 @@ public class McpSugaryServerTests
             "portion", "amount", "carbs_per_100", "source", "confidence", "edited", "food_id", "unit",
             "portion_amount", "portion_carbs_g", "barcode", "dose_id", "taken_at", "kind", "units", "period_id",
             "start_date", "end_date", "days", "cycle_days", "date", "note", "exercise_id", "started_at",
-            "ended_at", "minutes"
+            "ended_at", "minutes", "reading_id", "read_at", "mg_dl", "mmol_l"
         ];
         columns.Where(column => !readme.Contains($"`{column}`")).ShouldBeEmpty();
         readme.ShouldContain("fibre excluded");
@@ -463,7 +464,7 @@ public class McpSugaryServerTests
             Meal("2026-05-10T12:00:00Z", null, Item("toast", 30)));
 
         (await server.GlobAsync("**/*.parquet")).ShouldBe([
-            "/day-notes.parquet", "/dose-meals.parquet", "/foods.parquet", "/heights.parquet", "/items/2026-03.parquet",
+            "/blood-readings.parquet", "/day-notes.parquet", "/dose-meals.parquet", "/foods.parquet", "/heights.parquet", "/items/2026-03.parquet",
             "/items/2026-05.parquet", "/meals/2026-03.parquet", "/meals/2026-05.parquet", "/pens.parquet", "/periods.parquet",
             "/profile.parquet", "/sensors.parquet", "/weights.parquet"
         ]);
@@ -686,6 +687,61 @@ public class McpSugaryServerTests
                 (gym.Id.ToString(), null, "gym", null, null)
             ]);
     }
+
+    // Her finger-pricks, one file, oldest first, mmol/L worked out beside the mg/dL she recorded.
+    [Fact]
+    public async Task BloodReadings_AreOneRowEach_WithBothUnits()
+    {
+        await using var server = await SugaryServer.StartAsync("Europe/Madrid");
+        var low = Prick("2026-10-11T08:00:00Z", 50.4, "sensor said 71");
+        var later = Prick("2026-10-11T09:00:00Z", 98);
+        await server.SaveAsync(later, low);
+
+        (await server.TableRowsAsync("/blood-readings.parquet")).ShouldBe([
+            [low.Id.ToString(), "2026-10-11 08:00:00+00", "2026-10-11 10:00:00", "50.4", "2.8", "sensor said 71"],
+            [later.Id.ToString(), "2026-10-11 09:00:00+00", "2026-10-11 11:00:00", "98.0", "5.4", null]
+        ]);
+    }
+
+    // "How far off was my sensor when I was low" is one join of her blood readings and her sensor's.
+    [Fact]
+    public async Task ABloodReading_IsSetBesideTheSensorsWithOneQuery()
+    {
+        await using var server = await SugaryServer.StartAsync();
+        await server.SaveAsync(Prick("2026-10-11T08:00:00Z", 52));
+        await server.SaveAsync(new GlucoseReading
+        {
+            At = DateTimeOffset.Parse("2026-10-11T08:01:00Z"), MgPerDl = 71, Trend = GlucoseTrend.Steady,
+            Source = GlucoseSource.Graph
+        });
+
+        var rows = await server.QueryAsync(
+            "select b.mg_dl, g.mg_dl from blood_readings b join glucose g "
+            + "on g.read_at between b.read_at - interval 5 minute and b.read_at + interval 5 minute");
+
+        rows.Single()!.AsArray().Select(cell => cell!.GetValue<double>()).ShouldBe([52, 71]);
+    }
+
+    // A blood reading taken for the sensor's, or the sensor's for the blood, misreads a low.
+    [Fact]
+    public async Task TheReadme_ExplainsTheBloodReadings()
+    {
+        await using var server = await SugaryServer.StartAsync();
+
+        var readme = await server.ReadAsync("/README.md");
+
+        readme.ShouldContain("## blood-readings.parquet");
+        readme.ShouldContain("finger-prick");
+        readme.ShouldContain("never in `glucose`");
+    }
+
+    private static BloodReading Prick(string at, double mgPerDl, string? note = null) => new()
+    {
+        Id = Guid.NewGuid(),
+        MeasuredAt = DateTimeOffset.Parse(at),
+        MgPerDl = mgPerDl,
+        Note = note
+    };
 
     // "When did she last ride her bike" is one query across the months of exercise.
     [Fact]

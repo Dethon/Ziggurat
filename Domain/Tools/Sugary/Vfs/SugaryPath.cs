@@ -6,7 +6,7 @@ namespace Domain.Tools.Sugary.Vfs;
 
 public enum SugaryNodeKind
 {
-    Root, People, Readme, Foods, Periods, DayNotes, DoseMeals, Sensors, Profile, Heights, Weights, Pens, MealsDir, ItemsDir, DosesDir, ExerciseDir, GlucoseDir, MealsMonth,
+    Root, People, Readme, Foods, Periods, DayNotes, BloodReadings, DoseMeals, Sensors, Profile, Heights, Weights, Pens, MealsDir, ItemsDir, DosesDir, ExerciseDir, GlucoseDir, MealsMonth,
     ItemsMonth, DosesMonth, ExerciseMonth, GlucoseMonth, Unknown
 }
 
@@ -26,6 +26,7 @@ public sealed record SugaryNode(SugaryNodeKind Kind, string? Month = null)
         SugaryNodeKind.Foods => "/" + SugaryPath.FoodsFileName,
         SugaryNodeKind.Periods => "/" + SugaryPath.PeriodsFileName,
         SugaryNodeKind.DayNotes => "/" + SugaryPath.DayNotesFileName,
+        SugaryNodeKind.BloodReadings => "/" + SugaryPath.BloodReadingsFileName,
         SugaryNodeKind.DoseMeals => "/" + SugaryPath.DoseMealsFileName,
         SugaryNodeKind.Sensors => "/" + SugaryPath.SensorsFileName,
         SugaryNodeKind.Profile => "/" + SugaryPath.ProfileFileName,
@@ -56,6 +57,7 @@ public static class SugaryPath
     public const string FoodsFileName = "foods" + TableExtension;
     public const string PeriodsFileName = "periods" + TableExtension;
     public const string DayNotesFileName = "day-notes" + TableExtension;
+    public const string BloodReadingsFileName = "blood-readings" + TableExtension;
     public const string DoseMealsFileName = "dose-meals" + TableExtension;
     public const string SensorsFileName = "sensors" + TableExtension;
     public const string ProfileFileName = "profile" + TableExtension;
@@ -145,6 +147,7 @@ public static class SugaryPath
             [FoodsFileName] => new SugaryNode(SugaryNodeKind.Foods),
             [PeriodsFileName] => new SugaryNode(SugaryNodeKind.Periods),
             [DayNotesFileName] => new SugaryNode(SugaryNodeKind.DayNotes),
+            [BloodReadingsFileName] => new SugaryNode(SugaryNodeKind.BloodReadings),
             [DoseMealsFileName] => new SugaryNode(SugaryNodeKind.DoseMeals),
             [SensorsFileName] => new SugaryNode(SugaryNodeKind.Sensors),
             [ProfileFileName] => new SugaryNode(SugaryNodeKind.Profile),

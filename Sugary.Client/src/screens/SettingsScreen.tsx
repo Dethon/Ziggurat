@@ -15,6 +15,7 @@ const EXPORTS = [
   { table: "items", label: "exportItems" },
   { table: "doses", label: "exportDoses" },
   { table: "exercise", label: "exportExercise" },
+  { table: "blood-readings", label: "exportBloodReadings" },
   { table: "periods", label: "exportPeriods" },
   { table: "day-notes", label: "exportDayNotes" },
   { table: "foods", label: "exportFoods" },

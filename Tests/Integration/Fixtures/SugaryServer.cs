@@ -337,6 +337,13 @@ public sealed class SugaryServer : IAsyncDisposable
         await db.SaveChangesAsync();
     }
 
+    public async Task SaveAsync(params BloodReading[] readings)
+    {
+        await using var db = Hers();
+        db.BloodReadings.AddRange(readings);
+        await db.SaveChangesAsync();
+    }
+
     public async Task SaveAsync(params Period[] periods)
     {
         await using var db = Hers();
