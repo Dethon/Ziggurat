@@ -48,6 +48,9 @@ export type Entry =
   | { type: "exercise"; id: string; at: number; session: Exercise }
   | { type: "blood"; id: string; at: number; reading: BloodReading };
 
+// Things logged at the same instant, in one order: the meal, then the dose taken for it, then the rest.
+const SAME_MINUTE: Record<Entry["type"], number> = { meal: 0, dose: 1, exercise: 2, blood: 3 };
+
 // Meals, doses, exercise and blood readings as one day reads, newest first. A dose taken at the same
 // moment as a meal (one saved with it) comes under it, as the dose taken for it.
 export function timeline(
@@ -61,7 +64,7 @@ export function timeline(
     ...doses.map((dose): Entry => ({ type: "dose", id: dose.id, at: Date.parse(dose.takenAt), dose })),
     ...sessions.map((session): Entry => ({ type: "exercise", id: session.id, at: Date.parse(session.startedAt), session })),
     ...readings.map((reading): Entry => ({ type: "blood", id: reading.id, at: Date.parse(reading.measuredAt), reading })),
-  ].toSorted((a, b) => b.at - a.at || (a.type === b.type ? 0 : a.type === "meal" ? -1 : 1));
+  ].toSorted((a, b) => b.at - a.at || SAME_MINUTE[a.type] - SAME_MINUTE[b.type]);
 }
 
 // The doses drawn as part of a meal they were taken for, each with the meal it is drawn under: linked

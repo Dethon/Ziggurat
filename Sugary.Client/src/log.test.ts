@@ -117,6 +117,16 @@ describe("timeline", () => {
     expect(entries.map((entry) => entry.type)).toEqual(["dose", "blood", "meal"]);
   });
 
+  it("keeps one order among things logged at the same minute: the meal, its dose, then the rest", () => {
+    const at = new Date(now.getTime() - 3 * 3_600_000).toISOString();
+    const prick: BloodReading = { id: "prick", mgPerDl: 52, measuredAt: at, note: null };
+    const walk: Exercise = { id: "walk", kind: "walk", name: null, startedAt: at, endedAt: null, note: null };
+    const lunch = { ...meal("lunch", 0), eatenAt: at };
+    const bolus = { ...dose("bolus", 0), takenAt: at };
+    expect(timeline([lunch], [bolus], [walk], [prick]).map((entry) => entry.id)).toEqual(["lunch", "bolus", "walk", "prick"]);
+    expect(timeline([], [bolus], [], [prick]).map((entry) => entry.id)).toEqual(["bolus", "prick"]);
+  });
+
   it("orders by the instant, whatever offset each time was written with", () => {
     const early = { ...meal("early", 0), eatenAt: "2026-10-15T10:00:00+02:00" };
     const late = { ...dose("late", 0), takenAt: "2026-10-15T09:30:00Z" };

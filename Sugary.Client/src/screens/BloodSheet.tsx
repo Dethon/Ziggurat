@@ -1,6 +1,6 @@
 import { useEffect, useId, useState } from "react";
 import { api } from "../api";
-import { bloodBounds, MAX_NOTE, readBlood, restoredReading, typedBlood } from "../blood";
+import { bloodBounds, inFuture, MAX_NOTE, readBlood, restoredReading, typedBlood } from "../blood";
 import { Icon } from "../components/Icon";
 import { Sheet } from "../components/Sheet";
 import { useEdited } from "../edited";
@@ -116,7 +116,8 @@ function BloodForm({
   // A recorded reading is saved again only once something about it changed.
   const edited = useEdited(values);
   const shown = useShown(values);
-  const ready = typeof read === "number" && !!when && (!reading || edited);
+  const later = !!when && inFuture(new Date(when).toISOString());
+  const ready = typeof read === "number" && !!when && !later && (!reading || edited);
 
   useEffect(() => onReady(ready), [ready, onReady]);
 
@@ -173,7 +174,18 @@ function BloodForm({
       </div>
       <label className="field">
         <span className="field-label">{t("when")}</span>
-        <input type="datetime-local" required value={when} onChange={(event) => setWhen(event.target.value)} />
+        <input
+          type="datetime-local"
+          required
+          value={when}
+          aria-invalid={later}
+          onChange={(event) => setWhen(event.target.value)}
+        />
+        {later && (
+          <span className="field-problem" role="alert">
+            {t("bloodInFuture")}
+          </span>
+        )}
       </label>
       <label className="field">
         <span className="field-label">{t("bloodNote")}</span>

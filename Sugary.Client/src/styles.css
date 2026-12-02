@@ -1372,6 +1372,21 @@ h1.title-small {
   color: var(--color-blood);
 }
 
+/* On the reading's card, under a hairline: a step she takes from what the sensor says. */
+.add-blood.row-link {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+
+.glucose-now > .add-blood {
+  margin-top: var(--space-2);
+  border-top: 1px solid var(--color-line);
+  min-height: 48px;
+}
+
 .blood-mark {
   display: grid;
   place-items: center;

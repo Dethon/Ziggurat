@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bloodBounds, readBlood, restoredReading, typedBlood } from "./blood";
+import { bloodBounds, inFuture, readBlood, restoredReading, typedBlood } from "./blood";
 import type { BloodReading } from "./types";
 
 describe("readBlood", () => {
@@ -34,6 +34,15 @@ describe("bloodBounds", () => {
   it("says the meter's range as she types it: only what readBlood keeps", () => {
     expect(bloodBounds("mgdl")).toEqual({ low: "20", high: "600" });
     expect(bloodBounds("mmol")).toEqual({ low: "1.2", high: "33.3" });
+  });
+});
+
+describe("inFuture", () => {
+  const now = new Date("2026-12-02T10:00:00Z");
+
+  it("is a time past the few minutes a phone's clock may run ahead, as the server refuses it", () => {
+    expect(inFuture(new Date("2026-12-02T10:05:00Z").toISOString(), now)).toBe(false);
+    expect(inFuture(new Date("2026-12-02T10:06:00Z").toISOString(), now)).toBe(true);
   });
 });
 

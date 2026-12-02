@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { api } from "../api";
 import { useConfirm } from "../components/Confirm";
 import { Fold } from "../components/Fold";
@@ -168,19 +168,21 @@ export function GlucoseScreen({ readOnly = false }: { readOnly?: boolean }) {
           touches, stands outside it. */}
       <div className="panes panes-glucose">
         <div className="pane pane-lead">
-          {now && (now.reading || now.link) && <Current now={now} fetchedAt={state.fetchedAt} />}
-          {/* Where she sees a low the sensor says, she says what her blood said. */}
-          {now && !readOnly && (
-            <button
-              type="button"
-              className="row-button add-blood"
-              aria-haspopup="dialog"
-              onClick={() => setAdding(true)}
-            >
-              <Icon name="prick" size={20} />
-              <span>{t("glucoseAddBlood")}</span>
-              <Icon name="plus" size={20} />
-            </button>
+          {/* Where she sees a low the sensor says, she says what her blood said: on the reading's card,
+              or alone with no card to hold it. */}
+          {now && (now.reading || now.link) ? (
+            <Current
+              now={now}
+              fetchedAt={state.fetchedAt}
+              addBlood={readOnly ? undefined : <AddBlood onAdd={() => setAdding(true)} />}
+            />
+          ) : (
+            now &&
+            !readOnly && (
+              <section className="card">
+                <AddBlood onAdd={() => setAdding(true)} />
+              </section>
+            )
           )}
 
           {now?.reading && (
@@ -314,7 +316,18 @@ function ViewSwitch({ view, onView }: { view: GlucoseView; onView: (view: Glucos
   );
 }
 
-function Current({ now, fetchedAt }: { now: GlucoseNow; fetchedAt: number }) {
+function AddBlood({ onAdd }: { onAdd: () => void }) {
+  const { t } = useSettings();
+  return (
+    <button type="button" className="row-link add-blood" aria-haspopup="dialog" onClick={onAdd}>
+      <Icon name="prick" size={20} />
+      <span>{t("glucoseAddBlood")}</span>
+      <Icon name="plus" size={20} />
+    </button>
+  );
+}
+
+function Current({ now, fetchedAt, addBlood }: { now: GlucoseNow; fetchedAt: number; addBlood?: ReactNode }) {
   const { t, language } = useSettings();
   const clock = useMinute();
   const { reading, link, unit } = now;
@@ -325,6 +338,7 @@ function Current({ now, fetchedAt }: { now: GlucoseNow; fetchedAt: number }) {
           {t("glucoseNoReading")}
         </h2>
         <p className="muted small">{t("glucoseNoReadingHint")}</p>
+        {addBlood}
       </section>
     );
   }
@@ -363,6 +377,7 @@ function Current({ now, fetchedAt }: { now: GlucoseNow; fetchedAt: number }) {
           </span>
         </p>
       )}
+      {addBlood}
     </section>
   );
 }
