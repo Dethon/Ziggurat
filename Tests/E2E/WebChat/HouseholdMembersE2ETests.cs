@@ -20,52 +20,11 @@ namespace Tests.E2E.WebChat;
 [Trait("Category", "E2E")]
 public partial class HouseholdMembersE2ETests(WebChatE2EFixture fixture)
 {
+    // Everything an owner mints from the one members page is shown once: an invite's link (which opens the
+    // invitee's enrollment), a Telegram group's code as the command to send, and a member's recovery link.
+    // The member is disabled on the way, and so signed out at once, then re-enabled.
     [SkippableFact]
-    public async Task AnOwner_InvitesSomebody_AndIsShownTheLinkOnce()
-    {
-        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
-
-        var tag = Guid.NewGuid().ToString("N")[..4];
-        var page = await MembersPageAsync(await SessionOfAsync($"Owner {tag}", "owner"));
-
-        await page.Locator("input[name=inviteName]").FillAsync($"Invitee {tag}", new LocatorFillOptions { Timeout = 30_000 });
-        await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Create invite" }).ClickAsync();
-
-        var minted = page.GetByRole(AriaRole.Region, new PageGetByRoleOptions { Name = "New link" });
-        await Assertions.Expect(minted).ToContainTextAsync($"An invite for Invitee {tag}");
-        var link = await minted.Locator("[data-member-link]").GetAttributeAsync("href");
-        link.ShouldNotBeNull().ShouldMatch(Enrollment().ToString());
-        await Assertions.Expect(minted.Locator("[data-telegram-start], [data-telegram-link]")).ToHaveCountAsync(1);
-        await ExpectEnrollmentForAsync(page, link, $"Invitee {tag}");
-
-        await page.ReloadAsync();
-        await Assertions.Expect(page.GetByRole(AriaRole.Heading, new PageGetByRoleOptions { Name = "Invite someone" }))
-            .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 30_000 });
-        await Assertions.Expect(page.GetByRole(AriaRole.Region, new PageGetByRoleOptions { Name = "New link" })).ToHaveCountAsync(0);
-    }
-
-    // A Telegram group is bound from here as well: this is the one members page.
-    [SkippableFact]
-    public async Task AnOwner_MintsATelegramGroupCode_ShownOnceAsTheCommandToSend()
-    {
-        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
-
-        var tag = Guid.NewGuid().ToString("N")[..4];
-        var page = await MembersPageAsync(await SessionOfAsync($"Owner {tag}", "owner"));
-
-        await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Bind a Telegram group" })
-            .ClickAsync(new LocatorClickOptions { Timeout = 30_000 });
-
-        var minted = page.GetByRole(AriaRole.Region, new PageGetByRoleOptions { Name = "New group code" });
-        await Assertions.Expect(minted.Locator("code")).ToHaveTextAsync(new Regex(@"^/bind [A-Za-z0-9_-]{20,}$"));
-        await page.ReloadAsync();
-        await Assertions.Expect(page.GetByRole(AriaRole.Heading, new PageGetByRoleOptions { Name = "Telegram groups" }))
-            .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 30_000 });
-        await Assertions.Expect(page.GetByRole(AriaRole.Region, new PageGetByRoleOptions { Name = "New group code" })).ToHaveCountAsync(0);
-    }
-
-    [SkippableFact]
-    public async Task AnOwner_DisablesAMember_WhoIsSignedOut_ReEnablesThem_AndMintsThemARecoveryLink()
+    public async Task AnOwner_InvitesSomebody_MintsAGroupCode_DisablesAndReEnablesAMember_AndIsShownEachLinkOnce()
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
 
@@ -74,6 +33,21 @@ public partial class HouseholdMembersE2ETests(WebChatE2EFixture fixture)
         var memberSession = await SessionOfAsync(name, "member");
         (await MeAsync(memberSession)).ShouldBe(HttpStatusCode.OK);
         var page = await MembersPageAsync(await SessionOfAsync($"Owner {tag}", "owner"));
+
+        await page.Locator("input[name=inviteName]").FillAsync($"Invitee {tag}", new LocatorFillOptions { Timeout = 30_000 });
+        await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Create invite" }).ClickAsync();
+        var minted = page.GetByRole(AriaRole.Region, new PageGetByRoleOptions { Name = "New link" });
+        await Assertions.Expect(minted).ToContainTextAsync($"An invite for Invitee {tag}");
+        var link = await minted.Locator("[data-member-link]").GetAttributeAsync("href");
+        link.ShouldNotBeNull().ShouldMatch(Enrollment().ToString());
+        await Assertions.Expect(minted.Locator("[data-telegram-start], [data-telegram-link]")).ToHaveCountAsync(1);
+        await ExpectEnrollmentForAsync(page, link, $"Invitee {tag}");
+
+        // A Telegram group is bound from here as well: this is the one members page.
+        await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Bind a Telegram group" }).ClickAsync();
+        var code = page.GetByRole(AriaRole.Region, new PageGetByRoleOptions { Name = "New group code" });
+        await Assertions.Expect(code.Locator("code")).ToHaveTextAsync(new Regex(@"^/bind [A-Za-z0-9_-]{20,}$"));
+
         var row = page.GetByRole(AriaRole.Article, new PageGetByRoleOptions { Name = name });
         await Assertions.Expect(row).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 30_000 });
         // A one-time schedule of theirs due while they are disabled is refused and gone by the time they
@@ -97,13 +71,16 @@ public partial class HouseholdMembersE2ETests(WebChatE2EFixture fixture)
         (await MeAsync(memberSession)).ShouldBe(HttpStatusCode.Unauthorized, "a re-enabled member signs in again");
 
         await row.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Recovery link" }).ClickAsync();
-        var minted = page.GetByRole(AriaRole.Region, new PageGetByRoleOptions { Name = "New link" });
         await Assertions.Expect(minted).ToContainTextAsync($"A recovery link for {name}");
         await ExpectEnrollmentForAsync(page, await minted.Locator("[data-member-link]").GetAttributeAsync("href"), name);
 
         await page.ReloadAsync();
         row = page.GetByRole(AriaRole.Article, new PageGetByRoleOptions { Name = name });
         await Assertions.Expect(row.GetByLabel("Sees all conversations")).ToBeCheckedAsync(new LocatorAssertionsToBeCheckedOptions { Timeout = 30_000 });
+        await Assertions.Expect(page.GetByRole(AriaRole.Heading, new PageGetByRoleOptions { Name = "Invite someone" })).ToBeVisibleAsync();
+        await Assertions.Expect(page.GetByRole(AriaRole.Heading, new PageGetByRoleOptions { Name = "Telegram groups" })).ToBeVisibleAsync();
+        await Assertions.Expect(minted).ToHaveCountAsync(0);
+        await Assertions.Expect(code).ToHaveCountAsync(0);
     }
 
     // Two owners with the page open: one makes a member an owner, the other — whose page still says

@@ -19,60 +19,49 @@ namespace Tests.E2E.WebChat;
 [Trait("Category", "E2E")]
 public partial class HouseholdAdminE2ETests(WebChatE2EFixture fixture)
 {
+    // From the chat, an owner opens the admin area and saves the household's settings (its name, put back
+    // after). The household's agents are what its turns run, so this then adds one of its own from a
+    // template, names it, restores the name it replaced and removes it, leaving the household's agents as
+    // they were, and removes it through the API should the page not get that far. What a rename does to a
+    // turn is the admin API's seam (HouseholdAgentsAdminTests).
     [SkippableFact]
-    public async Task AnOwner_OpensTheAdminArea_SavesTheHouseholdsSettings_AndSeesThem()
+    public async Task AnOwner_OpensTheAdminArea_SavesTheHouseholdsSettings_AndAddsRenamesRestoresAndRemovesAnAgent()
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
 
         var tag = Guid.NewGuid().ToString("N")[..4];
         var owner = $"Owner {tag}";
-        var page = await fixture.CreatePageSignedInAsync(await OwnerSessionAsync(owner));
-        await WebChatE2ETests.GotoWebChatAsync(page, fixture.WebChatUrl);
-        await Assertions.Expect(page.Locator(".signed-in-person"))
-            .ToHaveAttributeAsync("title", owner, new LocatorAssertionsToHaveAttributeOptions { Timeout = 60_000 });
-
-        await page.GetByLabel("Household settings").ClickAsync();
-
-        await Assertions.Expect(page).ToHaveURLAsync(new Regex("/admin/settings$"), new PageAssertionsToHaveURLOptions { Timeout = 30_000 });
-        var name = page.Locator("input[name=name]");
-        var zone = page.Locator("input[name=timeZone]");
-        await Assertions.Expect(name).Not.ToHaveValueAsync("", new LocatorAssertionsToHaveValueOptions { Timeout = 30_000 });
-        var (originalName, originalZone) = (await name.InputValueAsync(), await zone.InputValueAsync());
-        originalZone.ShouldBe("Europe/Madrid");
-
-        await name.FillAsync($"Casa {tag}");
-        await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Save" }).ClickAsync();
-        await Assertions.Expect(page.GetByRole(AriaRole.Status)).ToHaveTextAsync("Saved.");
-
-        await page.ReloadAsync();
-        await Assertions.Expect(name).ToHaveValueAsync($"Casa {tag}", new LocatorAssertionsToHaveValueOptions { Timeout = 30_000 });
-        await Assertions.Expect(zone).ToHaveValueAsync(originalZone);
-
-        await name.FillAsync(originalName);
-        await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Save" }).ClickAsync();
-        await Assertions.Expect(page.GetByRole(AriaRole.Status)).ToHaveTextAsync("Saved.");
-    }
-
-    // The household's agents are what its turns run, so this adds one of its own from a template,
-    // names it, restores the name it replaced and removes it, leaving the household's agents as they
-    // were — and removes it through the API should the page not get that far. What a rename does
-    // to a turn is the admin API's seam (HouseholdAgentsAdminTests).
-    [SkippableFact]
-    public async Task AnOwner_AddsAnAgent_RenamesIt_RestoresItsName_AndRemovesIt()
-    {
-        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
-
-        var tag = Guid.NewGuid().ToString("N")[..4];
         var (added, renamed) = ($"Cocina {tag}", $"Chef {tag}");
-        var page = await fixture.CreatePageSignedInAsync(await OwnerSessionAsync($"Owner {tag}"));
+        var page = await fixture.CreatePageSignedInAsync(await OwnerSessionAsync(owner));
         try
         {
             await WebChatE2ETests.GotoWebChatAsync(page, fixture.WebChatUrl);
-            await page.GetByLabel("Household settings").ClickAsync(new LocatorClickOptions { Timeout = 60_000 });
+            await Assertions.Expect(page.Locator(".signed-in-person"))
+                .ToHaveAttributeAsync("title", owner, new LocatorAssertionsToHaveAttributeOptions { Timeout = 60_000 });
+
+            await page.GetByLabel("Household settings").ClickAsync();
+
             await Assertions.Expect(page).ToHaveURLAsync(new Regex("/admin/settings$"), new PageAssertionsToHaveURLOptions { Timeout = 30_000 });
+            var name = page.Locator("input[name=name]");
+            var zone = page.Locator("input[name=timeZone]");
+            await Assertions.Expect(name).Not.ToHaveValueAsync("", new LocatorAssertionsToHaveValueOptions { Timeout = 30_000 });
+            var (originalName, originalZone) = (await name.InputValueAsync(), await zone.InputValueAsync());
+            originalZone.ShouldBe("Europe/Madrid");
+
+            await name.FillAsync($"Casa {tag}");
+            await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Save" }).ClickAsync();
+            await Assertions.Expect(page.GetByRole(AriaRole.Status)).ToHaveTextAsync("Saved.");
+
+            await page.ReloadAsync();
+            await Assertions.Expect(name).ToHaveValueAsync($"Casa {tag}", new LocatorAssertionsToHaveValueOptions { Timeout = 30_000 });
+            await Assertions.Expect(zone).ToHaveValueAsync(originalZone);
+
+            await name.FillAsync(originalName);
+            await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Save" }).ClickAsync();
+            await Assertions.Expect(page.GetByRole(AriaRole.Status)).ToHaveTextAsync("Saved.");
+
             await page.GetByRole(AriaRole.Link, new PageGetByRoleOptions { Name = "Agents" }).ClickAsync();
             await Assertions.Expect(page).ToHaveURLAsync(new Regex("/admin/agents$"), new PageAssertionsToHaveURLOptions { Timeout = 30_000 });
-
             // A template says what it makes beside the picker: a household told it has no voice agent
             // finds the one whose replies are spoken aloud by reading, not by knowing the home's names.
             await page.Locator("select[name=template]").SelectOptionAsync("nabu", new LocatorSelectOptionOptions { Timeout = 30_000 });

@@ -15,8 +15,13 @@ public class HouseholdListE2ETests(DashboardAdminE2EFixture fixture)
 {
     private const string LinkField = "Owner's passkey link";
 
+    // Every link the operator mints is shown once: a household's owner's on creating it, and an owner's
+    // recovery link from the household's row. Suspended from its row, once confirmed, a household's people
+    // are told so wherever the deployment's check stands (here the dashboard's own host, which would
+    // otherwise refuse them for not being the operator), and resumed from the same row, they are only that
+    // again. The home has no button: it is the operator's.
     [Fact]
-    public async Task TheOperator_CreatesAHousehold_AndIsShownItsOwnersLinkOnce()
+    public async Task TheOperator_CreatesHouseholds_IsShownEachLinkOnce_AndSuspendsOneFromItsRow_ItsPeopleToldSo_AndResumesIt()
     {
         var (page, home) = await fixture.CreateOperatorPageAsync();
         fixture.Connect(home, new ConnectedServer("vault", 1, DateTimeOffset.UtcNow.AddHours(-2), ["read_file"]));
@@ -37,42 +42,15 @@ public class HouseholdListE2ETests(DashboardAdminE2EFixture fixture)
         await Assertions.Expect(Row(page, "Home")).ToContainTextAsync("vault (since");
         await Assertions.Expect(Row(page, "Home")).ToContainTextAsync("Fran");
 
-        await page.ReloadAsync();
-        // A reload boots the WASM app again before the list is asked for, as the first open does.
-        await Assertions.Expect(Row(page, "Casa Pérez")).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 30_000 });
-        (await page.GetByLabel(LinkField).CountAsync()).ShouldBe(0, "a link is shown once");
-    }
+        var first = await link.InputValueAsync();
+        await casa.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Recovery link for Ana" }).ClickAsync();
+        await Assertions.Expect(link).Not.ToHaveValueAsync(first);
+        (await link.InputValueAsync()).ShouldStartWith($"{fixture.DashboardUrl}accounts/enroll/");
 
-    [Fact]
-    public async Task TheOperator_MintsARecoveryLinkForAnOwner()
-    {
-        var (page, _) = await fixture.CreateOperatorPageAsync();
-        await OpenAsync(page);
-        await page.GetByLabel("Household name").FillAsync("Casa Ruiz");
-        await page.GetByLabel("Owner's name").FillAsync("Bea");
-        await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Create household" }).ClickAsync();
-        var first = await WaitForLinkAsync(page);
-
-        await Row(page, "Casa Ruiz").GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Recovery link for Bea" })
-            .ClickAsync();
-
-        await Assertions.Expect(page.GetByLabel(LinkField)).Not.ToHaveValueAsync(first);
-        (await page.GetByLabel(LinkField).InputValueAsync()).ShouldStartWith($"{fixture.DashboardUrl}accounts/enroll/");
-        await Assertions.Expect(page.GetByRole(AriaRole.Status)).ToContainTextAsync("Bea");
-    }
-
-    // Suspended from its row, once confirmed, the household's people are told so wherever the deployment's check stands
-    // — here the dashboard's own host, which would otherwise refuse them for not being the operator — and
-    // resumed from the same row, they are only that again. The home has no button: it is the operator's.
-    [Fact]
-    public async Task TheOperator_SuspendsAHouseholdFromItsRow_ItsPeopleAreToldSo_AndResumesIt()
-    {
-        var (page, _) = await fixture.CreateOperatorPageAsync();
-        await OpenAsync(page);
         await page.GetByLabel("Household name").FillAsync("Casa Gil");
         await page.GetByLabel("Owner's name").FillAsync("Eva");
         await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Create household" }).ClickAsync();
-        await WaitForLinkAsync(page);
+        await Assertions.Expect(page.GetByRole(AriaRole.Status)).ToContainTextAsync("Eva");
         var row = Row(page, "Casa Gil");
         var eva = await fixture.OwnerSessionAsync(page, "Casa Gil");
         var suspend = row.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Suspend Casa Gil" });
@@ -104,6 +82,11 @@ public class HouseholdListE2ETests(DashboardAdminE2EFixture fixture)
         var (resumedStatus, resumedBody) = await fixture.OpenAsAsync(eva);
         resumedStatus.ShouldBe(HttpStatusCode.Forbidden);
         resumedBody.ShouldNotContain("Household suspended", customMessage: "resumed, she is refused only for not being the operator");
+
+        await page.ReloadAsync();
+        // A reload boots the WASM app again before the list is asked for, as the first open does.
+        await Assertions.Expect(Row(page, "Casa Pérez")).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 30_000 });
+        (await page.GetByLabel(LinkField).CountAsync()).ShouldBe(0, "a link is shown once");
     }
 
     // The dashboard's host lets in the operator's session alone: an owner of the home household is
@@ -124,13 +107,6 @@ public class HouseholdListE2ETests(DashboardAdminE2EFixture fixture)
         // The list is drawn once the WASM app has booted and asked the admin API; beside a second
         // suite that first boot took past thirty seconds, so it gets the navigation's sixty.
         await Assertions.Expect(Row(page, "Home")).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 60_000 });
-    }
-
-    private static async Task<string> WaitForLinkAsync(IPage page)
-    {
-        var link = page.GetByLabel(LinkField);
-        await Assertions.Expect(link).ToBeVisibleAsync();
-        return await link.InputValueAsync();
     }
 
     private static ILocator Row(IPage page, string household) =>
