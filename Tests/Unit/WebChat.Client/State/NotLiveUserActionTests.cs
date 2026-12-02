@@ -49,6 +49,38 @@ public sealed class NotLiveUserActionTests
         client.Topics.State.Topics.ShouldBeEmpty();
     }
 
+    // The send took the words out of the composer, and a session that could not be started sent them
+    // nowhere: they go back where they were typed, as a stop's returned messages do. A renewal of the
+    // connection (anybody's access changed in the household) lost a person's first message this way.
+    [Fact]
+    public async Task ANewConversation_StartedWhileNotLive_GivesItsWordsBackToTheComposer()
+    {
+        await using var client = new ScriptedChatClient();
+        await client.ConnectAsync();
+        client.Dispatcher.Dispatch(new SetAgents([new AgentCatalogEntry("agent-1", "Agent One", null)]));
+        client.Dispatcher.Dispatch(new SelectAgent("agent-1"));
+
+        client.GoNotLive();
+        client.Dispatcher.Dispatch(new SendMessage(null, "hello"));
+
+        await TestChat.Eventually(() => client.Composer.State.Handed?.Text == "hello");
+    }
+
+    [Fact]
+    public async Task AMessageToAConversationWhoseSessionCouldNotStart_GoesBackToTheComposer()
+    {
+        await using var client = new ScriptedChatClient();
+        await client.ConnectAsync();
+        SeedTopic(client);
+        client.Dispatcher.Dispatch(new TopicsLoaded(
+            [StoredTopic.FromMetadata(TestChat.Topic("topic-1")), StoredTopic.FromMetadata(TestChat.Topic("topic-2"))]));
+
+        client.GoNotLive();
+        client.Dispatcher.Dispatch(new SendMessage("topic-2", "hello again"));
+
+        await TestChat.Eventually(() => client.Composer.State.Handed?.Text == "hello again");
+    }
+
     // The second half of the same defect: the send goes through the enqueue call, and a false
     // from that means "there is no stream to enqueue onto". Not live must not read as false,
     // or the client opens a stream that has already failed and announces it.

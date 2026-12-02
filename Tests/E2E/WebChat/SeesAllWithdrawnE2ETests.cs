@@ -82,8 +82,23 @@ public partial class SeesAllWithdrawnE2ETests(WebChatE2EFixture fixture)
             .ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = 30_000 });
         await whose.SelectOptionAsync(new SelectOptionValue { Label = $"Writer {tag}'s" });
 
-        heard.Mark("send");
-        await SendAsync(page, $"Mine {tag}: answer in one short sentence.");
+        // A send a renewal of the connection cut short gives its words back to the composer, and siblings
+        // renew this household's pages at any moment: it is sent again, as the person would.
+        var words = $"Mine {tag}: answer in one short sentence.";
+        for (var attempt = 1; attempt <= 3; attempt++)
+        {
+            heard.Mark("send");
+            await SendAsync(page, words);
+            await page.WaitForFunctionAsync(
+                "words => document.querySelector('select.hearth-filter-select')?.value === 'mine' || document.querySelector('textarea.chat-input')?.value === words",
+                words, new PageWaitForFunctionOptions { Timeout = 30_000 });
+            if (await page.Locator("textarea.chat-input").InputValueAsync() != words)
+            {
+                break;
+            }
+
+            heard.Mark("given back");
+        }
 
         await ExpectOrDescribeAsync(page, heard,
             () => Assertions.Expect(whose).ToHaveValueAsync("mine", new LocatorAssertionsToHaveValueOptions { Timeout = 30_000 }));

@@ -97,6 +97,9 @@ loop ends on the channel completing, not on an `IsComplete`).
   so (`ChatStreamMessage.RefusedSend`, optional) and the page gives words and files back through
   `ReturnToComposer`. A refusal drawn under the reader's message keeps its Retry
   (`MessageActionsLogic.OffersRetry`, `RetryRefused`).
+- **A send whose session could not be started goes back too**: the composer gave its words up as it
+  sent, so `SendMessageEffect` hands them back with the not-live toast (a renewal of the connection, which
+  any access change in the household starts, lost a first message this way).
 - `ReturnToComposer` is the one merge for anything given back (`ComposerState.Handed`). The config patch
   a message was queued with is not kept: words go out on whatever the picker shows, never on a model
   held out of sight (the user's call).
