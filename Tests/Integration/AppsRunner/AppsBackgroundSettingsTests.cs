@@ -8,7 +8,7 @@ namespace Tests.Integration.AppsRunner;
 
 // What a person picks in an app's page, as its background script reads it: their own, as it is when asked
 // for, and only read. It outlasts their notifications, and goes once they have lost the app.
-[Collection(AppsRunnerLanes.Turns)]
+[Collection(AppsRunnerLanes.Checks)]
 public class AppsBackgroundSettingsTests(AppsRunnerContainer container) : AppsBackgroundDriver(container)
 {
     private const string TellsWhatWasPicked =
