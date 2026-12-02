@@ -1,6 +1,5 @@
 import { useState, type ReactNode } from "react";
 import { foldOpen, type FoldStart } from "../fold";
-import { DESKTOP } from "../wide";
 import { Icon } from "./Icon";
 
 const key = (id: string) => `sugary.fold.${id}`;
@@ -13,7 +12,8 @@ function stored(id: string): string | null {
   }
 }
 
-const desktop = () => typeof matchMedia === "function" && matchMedia(DESKTOP).matches;
+// The same literal as styles.css's "A desktop".
+const desktop = () => typeof matchMedia === "function" && matchMedia("(min-width: 64rem)").matches;
 
 // A card she can fold to its title, and its one-line gist while folded; how she left it is kept on the
 // device (a per-viewer convenience, so browser storage), else folded on a phone and open on a desktop.

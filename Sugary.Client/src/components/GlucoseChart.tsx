@@ -1,27 +1,13 @@
-import { useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from "react";
+import { useMemo, useRef, useState, type PointerEvent } from "react";
 import { chartBox, useWidth } from "../chart";
-import { useDesktop, useWide } from "../wide";
+import { useWide } from "../wide";
 import { chartTop, curvePath, curveRuns, formatGlucose, LOWEST, UNIT_LABEL } from "../glucose";
 import { formatDate, formatShortDay, formatTime } from "../format";
 import type { Entry } from "../log";
-import {
-  barWidth,
-  baselineOn,
-  baselineOver,
-  LETTER,
-  marksOf,
-  pearlsOf,
-  pointed,
-  runBoxes,
-  scaleWords,
-  tagBox,
-  timeTicks,
-  WORD_X,
-  type PlacedWord,
-} from "../overlay";
+import { barWidth, marksOf, pearlsOf, pointed, timeTicks } from "../overlay";
 import { useSettings } from "../settings";
 import type { GlucoseCurve, GlucoseUnit } from "../types";
-import { DIAMOND, LoggedLabels, LoggedMarks, markAmount, MarkKey, markKind, Pearl, PEARL_R, type MarkKind } from "./LoggedMarks";
+import { LoggedLabels, LoggedMarks, markAmount, MarkKey, markKind, Pearl, PEARL_R, type MarkKind } from "./LoggedMarks";
 
 // Drawn by hand, as every picture in the app is: one line, her target band behind it, the band's edges
 // and the ends of the time named. A touch or a pointer along it reads the nearest point. Drawn for a
@@ -29,18 +15,11 @@ import { DIAMOND, LoggedLabels, LoggedMarks, markAmount, MarkKey, markKind, Pear
 // its period (`withLog`), it draws that behind the curve (LoggedMarks), which keeps its own scale and
 // height: the lanes are added around it. Her blood readings (`blood`) are drawn whichever she picked, as
 // red pearls over the line, since they are glucose on the curve's own scale; with none, the curve alone
-// is drawn as it always was. A phone's card has no room for a gutter of words beside it: there its scale
-// and lanes are named inside the plot (`inside`), under the line, and a scale word with no place clear of
-// it is drawn over it, inside her band, so it covers no low and no high (scaleWords). Each is on a tag in
-// a colour the plot never uses, so it reads as a name, never as something she logged.
+// is drawn as it always was.
 const DRAWN = { width: 320, height: 180 };
 const WIDE_TALLEST = 2.2;
 const PLOT = { left: 34, right: 8, top: 8, bottom: 22 };
-const PLOT_INSIDE = { ...PLOT, left: 8 };
 const LANES = { top: 22, bottom: 16 };
-// Inside the plot basal's name sits over its lane's line, clear of the diamonds on it, so the lane has
-// the room for its tag over the line.
-const LANES_INSIDE = { ...LANES, top: 28 };
 const BASAL_LANE = -14;
 const NO_LANES = { top: 0, bottom: 0 };
 // How near what she logged a touch must be to read it, in the chart's own units.
@@ -48,7 +27,7 @@ const REACH = 12;
 // Past this the readout, with all it may say, fits one line.
 const ONE_LINE = 430;
 const LOGGED_KINDS = ["carbs", "rapid", "basal", "exercise"] as const;
-// A day's name centred this near either end of the chart would be cut off.
+// A day's name centred this near the chart's end would be cut off.
 const TICK_EDGE = 14;
 
 export function GlucoseChart({
@@ -78,13 +57,11 @@ export function GlucoseChart({
   const drawing = useRef<SVGSVGElement>(null);
   // A wide window gives the curve the room the glucose screen has under it, so its swings read.
   const box = chartBox(useWidth(drawing), DRAWN, useWide() ? WIDE_TALLEST : undefined);
-  const inside = !useDesktop();
-  const edges = inside ? PLOT_INSIDE : PLOT;
-  const lanes = withLog ? (inside ? LANES_INSIDE : LANES) : NO_LANES;
+  const lanes = withLog ? LANES : NO_LANES;
   const { width } = box;
   const height = box.height + lanes.top + lanes.bottom;
-  const plotWidth = width - edges.left - edges.right;
-  const plotHeight = box.height - edges.top - edges.bottom;
+  const plotWidth = width - PLOT.left - PLOT.right;
+  const plotHeight = box.height - PLOT.top - PLOT.bottom;
   const from = Date.parse(curve.from);
   const to = Date.parse(curve.to);
   const frame = useMemo(
@@ -123,22 +100,10 @@ export function GlucoseChart({
     [plotWidth, plotHeight],
   );
   const bar = barWidth(plotWidth, days);
-  // On a phone the scale's words are inside the plot, clear of the curve where they can be (scaleWords),
-  // and the amounts keep clear of them as of the bars.
-  const words = useMemo(() => {
-    if (!inside) {
-      return [];
-    }
-    const at = (mgPerDl: number) => ((frame.high - mgPerDl) / (frame.high - frame.low)) * plotHeight;
-    const named = (mgPerDl: number) => ({ text: formatGlucose(mgPerDl, unit, language), y: at(mgPerDl) });
-    const top = formatGlucose(frame.high, unit, language);
-    return scaleWords(top, named(targetHigh), named(targetLow), plotHeight, runBoxes(runs));
-  }, [inside, frame, plotHeight, targetHigh, targetLow, unit, language, runs]);
-  const wordBoxes = useMemo(() => words.map(({ box }) => box), [words]);
 
   function point(event: PointerEvent<SVGSVGElement>) {
     const box = event.currentTarget.getBoundingClientRect();
-    const at = from + (((event.clientX - box.left) / box.width) * width - edges.left) / plotWidth * (to - from);
+    const at = from + (((event.clientX - box.left) / box.width) * width - PLOT.left) / plotWidth * (to - from);
     const nearest = curve.points.reduce(
       (best, p, index) => (Math.abs(Date.parse(p.at) - at) < Math.abs(Date.parse(curve.points[best].at) - at) ? index : best),
       0,
@@ -188,7 +153,7 @@ export function GlucoseChart({
         onPointerDown={point}
         onPointerLeave={() => setHovered(null)}
       >
-        <g transform={`translate(${edges.left} ${edges.top + lanes.top})`}>
+        <g transform={`translate(${PLOT.left} ${PLOT.top + lanes.top})`}>
           <rect
             className="glucose-chart-band"
             x={0}
@@ -203,61 +168,39 @@ export function GlucoseChart({
               {marks.basal.length > 0 && (
                 <>
                   <line className="glucose-chart-axis" x1={0} x2={plotWidth} y1={plot.basalLane} y2={plot.basalLane} />
-                  {inside ? (
-                    <WordTag text={t("curveLaneBasal")} y={baselineOver(plot.basalLane - DIAMOND)} />
-                  ) : (
-                    <text className="glucose-chart-label" x={-6} y={plot.basalLane} dy="0.35em" textAnchor="end">
-                      {t("curveLaneBasal")}
-                    </text>
-                  )}
+                  <text className="glucose-chart-label" x={-6} y={plot.basalLane} dy="0.35em" textAnchor="end">
+                    {t("curveLaneBasal")}
+                  </text>
                 </>
               )}
-              {marks.exercise.length > 0 &&
-                (inside ? (
-                  <WordTag text={t("curveLaneExercise")} y={baselineOn(plot.exerciseLane)} />
-                ) : (
-                  <text className="glucose-chart-label" x={-6} y={plot.exerciseLane} dy="0.35em" textAnchor="end">
-                    {t("curveLaneExercise")}
-                  </text>
-                ))}
+              {marks.exercise.length > 0 && (
+                <text className="glucose-chart-label" x={-6} y={plot.exerciseLane} dy="0.35em" textAnchor="end">
+                  {t("curveLaneExercise")}
+                </text>
+              )}
               <LoggedMarks
                 marks={marks}
                 bar={bar}
                 plot={plot}
                 pointed={new Set(beside.map((entry) => entry.id))}
               />
-              <LoggedLabels
-                marks={marks}
-                bar={bar}
-                plot={plot}
-                runs={runs}
-                pearls={pearls}
-                words={wordBoxes}
-                t={t}
-                language={language}
-              />
+              <LoggedLabels marks={marks} bar={bar} plot={plot} runs={runs} pearls={pearls} t={t} language={language} />
             </>
           )}
           {[targetLow, targetHigh].map((edge) => (
             <g key={edge}>
               <line className="glucose-chart-edge" x1={0} x2={plotWidth} y1={y(edge)} y2={y(edge)} />
-              {!inside && (
-                <text className="glucose-chart-label" x={-6} y={y(edge)} dy="0.35em" textAnchor="end">
-                  {formatGlucose(edge, unit, language)}
-                </text>
-              )}
+              <text className="glucose-chart-label" x={-6} y={y(edge)} dy="0.35em" textAnchor="end">
+                {formatGlucose(edge, unit, language)}
+              </text>
             </g>
           ))}
-          {inside ? (
-            <ScaleWords words={words.filter(({ overCurve }) => !overCurve)} />
-          ) : (
-            <text className="glucose-chart-label" x={-6} y={0} dy="0.7em" textAnchor="end">
-              {formatGlucose(frame.high, unit, language)}
-            </text>
-          )}
+          <text className="glucose-chart-label" x={-6} y={0} dy="0.7em" textAnchor="end">
+            {formatGlucose(frame.high, unit, language)}
+          </text>
           <line className="glucose-chart-axis" x1={0} x2={plotWidth} y1={plotHeight} y2={plotHeight} />
           {ticks
-            .filter((at) => x(at) >= TICK_EDGE - edges.left && x(at) <= plotWidth - TICK_EDGE)
+            .filter((at) => x(at) <= plotWidth - TICK_EDGE)
             .map((at) => (
               <text key={at} className="glucose-chart-label" x={x(at)} y={plotHeight + lanes.bottom + 16} textAnchor="middle">
                 {tick(at)}
@@ -266,7 +209,6 @@ export function GlucoseChart({
           {runs.map((run, index) => (
             <path key={index} className="glucose-chart-line" d={curvePath(run)} />
           ))}
-          <ScaleWords words={words.filter(({ overCurve }) => overCurve)} />
           {pearls.map(({ id, x: px, y: py }) => (
             <g key={id} className={beside.some((entry) => entry.id === id) ? "pearl-pointed" : undefined}>
               <Pearl x={px} y={py} r={PEARL_R} />
@@ -281,33 +223,6 @@ export function GlucoseChart({
         </g>
       </svg>
     </div>
-  );
-}
-
-// The scale's words set inside the plot (scaleWords), each on its tag.
-function ScaleWords({ words }: { words: readonly PlacedWord[] }) {
-  return words.map(({ text, y }) => <WordTag key={`${text} ${y}`} text={text} y={y} />);
-}
-
-// A word inside the plot on its tag, sized to its letters as drawn once they are; placing it counted on
-// a letter's usual width (LETTER), which the tag never outgrows by much.
-function WordTag({ text, y }: { text: string; y: number }) {
-  const letters = useRef<SVGTextElement>(null);
-  const [wide, setWide] = useState(text.length * LETTER);
-  useLayoutEffect(() => {
-    const drawn = letters.current?.getComputedTextLength();
-    if (drawn) {
-      setWide(drawn);
-    }
-  }, [text]);
-  const tag = tagBox(y, wide);
-  return (
-    <g className="glucose-chart-tag">
-      <rect x={tag.left} y={tag.top} width={tag.right - tag.left} height={tag.bottom - tag.top} rx={3} />
-      <text ref={letters} x={WORD_X} y={y}>
-        {text}
-      </text>
-    </g>
   );
 }
 
