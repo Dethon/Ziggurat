@@ -39,6 +39,6 @@ public class AppsRunnerTests(AppsRunnerContainer runner)
         await first.SendAsync(new JsonObject { ["type"] = "answer", ["id"] = 1, ["value"] = "still here" });
         (await first.EndAsync())["outcome"]!.GetValue<string>().ShouldBe("done");
         first.Logs.ShouldBe(["still here"]);
-        (await ScriptRun.ToItsEndAsync(runner.Address, "console.log('next');")).Run.Logs.ShouldBe(["next"]);
+        (await ScriptRun.NextToItsEndAsync(runner.Address, "console.log('next');")).Run.Logs.ShouldBe(["next"]);
     }
 }

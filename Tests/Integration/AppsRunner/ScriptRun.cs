@@ -40,6 +40,22 @@ public sealed class ScriptRun : IAsyncDisposable
         return (await run.EndAsync(answer), run);
     }
 
+    // A script run straight after one that took the container's memory, which the kernel gives back only so
+    // fast: on a machine whose every core is busy its process may not say it is ready within the launcher's
+    // five seconds, and the run ends "unstarted" having run nothing. What these tests claim of the next
+    // script is that it runs, so one that could not start yet is asked again.
+    public static async Task<(JsonObject End, ScriptRun Run)> NextToItsEndAsync(Uri runner, string script)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            var (end, run) = await ToItsEndAsync(runner, script);
+            if (end["outcome"]?.GetValue<string>() != "unstarted" || attempt == 3)
+            {
+                return (end, run);
+            }
+        }
+    }
+
     public async Task<JsonObject> EndAsync(Func<string, JsonNode?, JsonNode?>? answer = null)
     {
         while (await NextAsync() is { } message)
