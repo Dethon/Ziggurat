@@ -3,7 +3,7 @@ import { api } from "./api";
 import { timeline } from "./log";
 import { markAmount } from "./components/LoggedMarks";
 import { translator } from "./i18n";
-import { barWidth, entriesIn, marksOf, pearlsOf, placeLabels, pointed, reaches, runBoxes, scaleWords, sessionSpan, timeTicks, type Box } from "./overlay";
+import { barWidth, entriesIn, marksOf, pearlsOf, placeLabels, pointed, reaches, runBoxes, scaleWords, sessionSpan, tagBox, timeTicks, type Box } from "./overlay";
 import type { BloodReading, Dose, Exercise, Meal } from "./types";
 
 const HOUR = 3_600_000;
@@ -301,25 +301,25 @@ describe("a phone's words for the curve's scale, inside its plot", () => {
 
   it("sets them at the left: the top's under the top, the high edge's over its line, the low edge's under its", () => {
     expect(set()).toEqual([
-      { text: "13.9", y: 10, end: false },
-      { text: "10.0", y: 37, end: false },
+      { text: "13.9", y: 11, end: false },
+      { text: "10.0", y: 35, end: false },
       { text: "3.9", y: 112, end: false },
     ]);
   });
 
   it("sets an edge's on the other side of its line where the curve runs through the first", () => {
     expect(set(curveAt(28, 36))).toContainEqual({ text: "10.0", y: 52, end: false });
-    expect(set(curveAt(104, 110))).toContainEqual({ text: "3.9", y: 97, end: false });
+    expect(set(curveAt(104, 110))).toContainEqual({ text: "3.9", y: 95, end: false });
   });
 
   it("sets an edge's at the right end, outside her band, where the curve runs through both sides at the left", () => {
-    expect(set(curveAt(20, 60))).toContainEqual({ text: "10.0", y: 37, end: true });
+    expect(set(curveAt(20, 60))).toContainEqual({ text: "10.0", y: 35, end: true });
   });
 
   it("sets an edge's at the left inside her band, over the curve, where the curve runs through every place for it", () => {
     const words = scaleWords(top, high, low, { width, floor }, curveAt(20, 120, width));
     expect(words.find(({ text }) => text === "10.0")).toMatchObject({ y: 52, end: false, overCurve: true });
-    expect(words.find(({ text }) => text === "3.9")).toMatchObject({ y: 97, end: false, overCurve: true });
+    expect(words.find(({ text }) => text === "3.9")).toMatchObject({ y: 95, end: false, overCurve: true });
   });
 
   it("draws only a word with no place clear of the curve over it", () => {
@@ -332,21 +332,26 @@ describe("a phone's words for the curve's scale, inside its plot", () => {
   });
 
   it("sets the low edge's over its line when the floor leaves no room under it", () => {
-    expect(set([], { high, low: { text: "3.0", y: 140 } })).toContainEqual({ text: "3.0", y: 137, end: false });
+    expect(set([], { high, low: { text: "3.0", y: 140 } })).toContainEqual({ text: "3.0", y: 135, end: false });
   });
 
   it("sets the top's at the right end when it would touch the high edge's at the left", () => {
     expect(set([], { high: { text: "13.0", y: 20 }, low })).toEqual([
-      { text: "13.9", y: 10, end: true },
-      { text: "13.0", y: 17, end: false },
+      { text: "13.9", y: 11, end: true },
+      { text: "13.0", y: 15, end: false },
       { text: "3.9", y: 112, end: false },
     ]);
   });
 
-  it("boxes each word where it is set, for the amounts to keep clear of", () => {
+  it("boxes each word's tag where it is set, for the curve and the amounts to keep clear of", () => {
     const [, left] = scaleWords(top, high, low, { width, floor }, []);
-    expect(left.box).toEqual({ left: 2, right: 2 + 4 * 6.2, top: 28, bottom: 39 });
+    expect(left).toMatchObject({ x: 4, box: { left: 1, right: 4 + 4 * 6.2 + 3, top: 25, bottom: 38 } });
     const [, right] = scaleWords(top, high, low, { width, floor }, curveAt(20, 60));
-    expect(right).toMatchObject({ x: 298, box: { left: 298 - 4 * 6.2, right: 298, top: 28, bottom: 39 } });
+    expect(right).toMatchObject({ x: 296, box: { left: 296 - 4 * 6.2 - 3, right: 299, top: 25, bottom: 38 } });
+  });
+
+  it("is a tag a little wider than its letters, from just over their tops to just under their feet", () => {
+    expect(tagBox({ x: 4, y: 35, end: false }, 20)).toEqual({ left: 1, right: 27, top: 25, bottom: 38 });
+    expect(tagBox({ x: 296, y: 35, end: true }, 20)).toEqual({ left: 273, right: 299, top: 25, bottom: 38 });
   });
 });

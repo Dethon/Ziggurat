@@ -87,6 +87,8 @@ const SHORTEST = 4;
 // band a pixel across would read as a line.
 const NARROWEST_BAND = 4;
 const NARROWEST_SESSION = 5;
+// How far a basal dose's diamond reaches each way from its middle.
+export const DIAMOND = 4.5;
 const LABEL_EDGE = 8;
 
 const barHeight = (bar: Bar, share: number, plotHeight: number) => Math.max(SHORTEST, bar.size * share * plotHeight);
@@ -165,7 +167,7 @@ export function LoggedMarks({
         <path
           key={id}
           className={`logged-basal${on(id)}`}
-          d={`M${x} ${plot.basalLane - 4.5}l4.5 4.5-4.5 4.5-4.5-4.5Z`}
+          d={`M${x} ${plot.basalLane - DIAMOND}l${DIAMOND} ${DIAMOND}-${DIAMOND} ${DIAMOND}-${DIAMOND}-${DIAMOND}Z`}
         />
       ))}
     </g>

@@ -2950,16 +2950,15 @@ h1.marked .icon {
   font-variant-numeric: tabular-nums;
 }
 
-/* A word inside the plot keeps the card behind its letters, over a bar or a lane's line. */
-.glucose-chart-word {
-  paint-order: stroke;
-  stroke: var(--color-surface);
-  stroke-width: 3px;
-  stroke-linejoin: round;
+/* A word inside a phone's plot, on a tag in the ink's own tone, so it reads as a name, never as a mark. */
+.glucose-chart-tag > rect {
+  fill: var(--color-muted);
 }
 
-.glucose-chart-plate {
+.glucose-chart-tag > text {
   fill: var(--color-surface);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
 }
 
 .glucose-chart-line {
