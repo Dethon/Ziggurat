@@ -150,7 +150,7 @@ public class AppsRunnerEndingTests(AppsRunnerContainer runner)
     [InlineData("calls without end", "for (;;) call('read', {}).catch(() => {});")]
     public async Task MoreThanARunMaySay_EndsIt(string what, string script)
     {
-        var (end, _) = await ScriptRun.ToItsEndAsync(runner.Address, script);
+        var (end, _) = await ScriptRun.ToItsEndAsync(runner.Address, script, answering: false);
 
         end["outcome"]!.GetValue<string>().ShouldBe("output", what);
         (await runner.ScriptsAsync()).ShouldBe(0);
