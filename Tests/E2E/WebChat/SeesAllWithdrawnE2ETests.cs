@@ -15,8 +15,12 @@ namespace Tests.E2E.WebChat;
 [Trait("Category", "E2E")]
 public partial class SeesAllWithdrawnE2ETests(WebChatE2EFixture fixture)
 {
+    // Someone who sees all reads their own list until they ask for another person's. A conversation started
+    // while the list shows another person's is the starter's own: the list moves to theirs and holds its row,
+    // rather than leave it in the other person's list. And a withdrawn grant closes the other person's topic
+    // they had open.
     [SkippableFact]
-    public async Task AWithdrawnGrant_ClosesTheOtherPersonsTopicTheMemberHadOpen()
+    public async Task ANewConversationStartedWhileListingAnotherPersons_MovesTheListToMine_AndAWithdrawnGrantClosesTheirTopicTheMemberHadOpen()
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
 
@@ -43,7 +47,6 @@ public partial class SeesAllWithdrawnE2ETests(WebChatE2EFixture fixture)
         await WebChatE2ETests.GotoWebChatAsync(page, fixture.WebChatUrl);
         await WebChatE2ETests.SelectAgentAsync(page);
 
-        // Someone who sees all reads their own list until they ask for another person's.
         var whose = page.GetByLabel("Whose conversations");
         await Assertions.Expect(whose).ToHaveValueAsync("mine", new LocatorAssertionsToHaveValueOptions { Timeout = 30_000 });
         var row = page.Locator(".topic-item", new PageLocatorOptions { HasText = $"Private {tag}" });
@@ -51,51 +54,19 @@ public partial class SeesAllWithdrawnE2ETests(WebChatE2EFixture fixture)
         await Assertions.Expect(whose.Locator("option", new LocatorLocatorOptions { HasText = $"Writer {tag}'s" }))
             .ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = 30_000 });
         await whose.SelectOptionAsync(new SelectOptionValue { Label = $"Writer {tag}'s" });
-
-        await ExpectOrDescribeAsync(page, heard, () => row.ClickAsync(new LocatorClickOptions { Timeout = 60_000 }));
-        var shown = page.Locator(".chat-message", new PageLocatorOptions { HasText = words });
-        await Assertions.Expect(shown).ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = 30_000 });
-
-        await SetSeesAllAsync(owner, reader, false);
-
-        await Assertions.Expect(row).ToHaveCountAsync(0, new LocatorAssertionsToHaveCountOptions { Timeout = 60_000 });
-        await Assertions.Expect(shown).ToHaveCountAsync(0, new LocatorAssertionsToHaveCountOptions { Timeout = 60_000 });
-    }
-
-    // A conversation started while the list shows another person's is the starter's own: the list
-    // moves to theirs and holds its row, rather than leave it in the other person's list.
-    [SkippableFact]
-    public async Task ANewConversation_StartedWhileListingAnotherPersons_MovesTheListToMine()
-    {
-        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
-
-        var tag = Guid.NewGuid().ToString("N")[..4];
-        var reader = $"Reader {tag}";
-        var owner = await fixture.CreatePageSignedInAsync((await PersonAsync($"Owner {tag}", "owner")).Session);
-        await PersonAsync($"Writer {tag}", "member");
-        await using var readerContext = await ContextOfAsync(owner, (await PersonAsync(reader, "member")).Session);
-        await SetSeesAllAsync(owner, reader, true);
-
-        var page = await readerContext.NewPageAsync();
-        var heard = await HeardOnAsync(page);
-        await WebChatE2ETests.GotoWebChatAsync(page, fixture.WebChatUrl);
-        await WebChatE2ETests.SelectAgentAsync(page);
-        var whose = page.GetByLabel("Whose conversations");
-        await Assertions.Expect(whose.Locator("option", new LocatorLocatorOptions { HasText = $"Writer {tag}'s" }))
-            .ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = 30_000 });
-        await whose.SelectOptionAsync(new SelectOptionValue { Label = $"Writer {tag}'s" });
+        await ExpectOrDescribeAsync(page, heard, () => row.WaitForAsync(new LocatorWaitForOptions { Timeout = 60_000 }));
 
         // A send a renewal of the connection cut short gives its words back to the composer, and siblings
         // renew this household's pages at any moment: it is sent again, as the person would.
-        var words = $"Mine {tag}: answer in one short sentence.";
+        var mine = $"Mine {tag}: answer in one short sentence.";
         for (var attempt = 1; attempt <= 3; attempt++)
         {
             heard.Mark("send");
-            await SendAsync(page, words);
+            await SendAsync(page, mine);
             await page.WaitForFunctionAsync(
                 "words => document.querySelector('select.hearth-filter-select')?.value === 'mine' || document.querySelector('textarea.chat-input')?.value === words",
-                words, new PageWaitForFunctionOptions { Timeout = 30_000 });
-            if (await page.Locator("textarea.chat-input").InputValueAsync() != words)
+                mine, new PageWaitForFunctionOptions { Timeout = 30_000 });
+            if (await page.Locator("textarea.chat-input").InputValueAsync() != mine)
             {
                 break;
             }
@@ -107,6 +78,17 @@ public partial class SeesAllWithdrawnE2ETests(WebChatE2EFixture fixture)
             () => Assertions.Expect(whose).ToHaveValueAsync("mine", new LocatorAssertionsToHaveValueOptions { Timeout = 30_000 }));
         await page.Locator(".topic-item", new PageLocatorOptions { HasText = $"Mine {tag}" })
             .WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
+        await Assertions.Expect(row).ToHaveCountAsync(0);
+
+        await whose.SelectOptionAsync(new SelectOptionValue { Label = $"Writer {tag}'s" });
+        await ExpectOrDescribeAsync(page, heard, () => row.ClickAsync(new LocatorClickOptions { Timeout = 60_000 }));
+        var shown = page.Locator(".chat-message", new PageLocatorOptions { HasText = words });
+        await Assertions.Expect(shown).ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = 30_000 });
+
+        await SetSeesAllAsync(owner, reader, false);
+
+        await Assertions.Expect(row).ToHaveCountAsync(0, new LocatorAssertionsToHaveCountOptions { Timeout = 60_000 });
+        await Assertions.Expect(shown).ToHaveCountAsync(0, new LocatorAssertionsToHaveCountOptions { Timeout = 60_000 });
     }
 
     // Sent the way a person sends, not pressed blind. Every page of this household renews its connection
