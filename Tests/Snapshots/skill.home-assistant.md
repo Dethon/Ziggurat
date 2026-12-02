@@ -1,4 +1,4 @@
-# home-assistant — description 149 / 150 tokens, body 3593 / 3600 tokens, served by mcp-homeassistant
+# home-assistant — description 149 / 150 tokens, body 3567 / 3600 tokens, served by mcp-homeassistant
 
 ================================================================================================
 
@@ -143,9 +143,7 @@ be a recurring alarm, and deleting it by uid drops every day it was set for.
 
 Music plays through Music Assistant (MA). The MA player for a room is the `media_player`
 whose `state.json` attributes include `app_id: music_assistant` and `mass_player_type`.
-Other media_players (TVs, etc.) also list `music_assistant.*` actions, but MA calls on
-them do nothing — when a room has more than one player, read `state.json` and pick the MA
-one. Default the target to the **speaking room**'s player (the room the request came
+When a room has more than one player, read `state.json` and pick the MA one. Default the target to the **speaking room**'s player (the room the request came
 from) unless another room is named; "everywhere" => run it on every room's MA player.
 
 - Tracks, artists, albums, radio: play directly by name from the player directory:
