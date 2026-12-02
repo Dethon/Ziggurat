@@ -64,7 +64,7 @@ public interface IHomeAssistantClient
         IReadOnlyList<string> entityIds, CancellationToken ct = default);
 
     // Home Assistant's own words for the services of these domains, keyed `domain.service`: what a
-    // service does and what each of its fields means. Since 2025 `/api/services` carries almost none
+    // service does and what each of its fields means. On 2026.11.3 `/api/services` carried almost none
     // of them — they are translations, served by the WebSocket command `frontend/get_translations`
     // (category `services`, English). A service with no text is absent; no domains asks nothing.
     Task<IReadOnlyDictionary<string, HaServiceText>> ListServiceTextsAsync(

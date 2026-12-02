@@ -401,7 +401,7 @@ public class HaCatalogProviderTests
         }
     }
 
-    // Since Home Assistant 2025 `/api/services` says almost nothing about a service (9 of 275 on
+    // On Home Assistant 2026.11.3 `/api/services` said almost nothing about a service (9 of 275 on
     // the live home carried a description): its words are translations, served over the WebSocket.
     // `--help` is where the model reads what an argument means — the radiator's `--duration` was a
     // bare TEXT, and "0 = until the next scheduled setpoint" would have spared it an hour computed

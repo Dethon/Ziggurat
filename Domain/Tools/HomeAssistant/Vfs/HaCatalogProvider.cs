@@ -124,7 +124,7 @@ public sealed class HaCatalogProvider(
         }
     }
 
-    // Home Assistant's words for what a service and its fields do are translations since 2025, not
+    // Home Assistant's words for what a service and its fields do are translations (on 2026.11.3, measured), not
     // part of `/api/services`; `--help` is where the model reads them. They fill only what the
     // published catalog left blank. A read that fails leaves the catalog as published, said once.
     private static async Task<IReadOnlyList<HaServiceDefinition>> WithTextsAsync(
