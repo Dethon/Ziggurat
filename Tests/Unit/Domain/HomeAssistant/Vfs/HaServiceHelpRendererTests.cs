@@ -18,7 +18,7 @@ public class HaServiceHelpRendererTests
             ("brightness_pct", Field("Brightness", false, JsonNode.Parse("""{"number":{"min":1,"max":100}}"""))),
             ("flash", Field(null, false, JsonNode.Parse("""{"select":{"options":["short","long"]}}"""))));
 
-        var help = HaServiceHelpRenderer.Render("light.kitchen", svc);
+        var help = HaServiceHelpRenderer.Render(Entity("light.kitchen", "off"), svc);
 
         help.ShouldContain("turn_on — call light.turn_on on light.kitchen");
         help.ShouldContain("--brightness_pct");
@@ -30,7 +30,7 @@ public class HaServiceHelpRendererTests
     [Fact]
     public void Render_NoFields_SaysNoArguments()
     {
-        HaServiceHelpRenderer.Render("light.kitchen", Service("light", "toggle", AnyEntityTarget()))
+        HaServiceHelpRenderer.Render(Entity("light.kitchen", "off"), Service("light", "toggle", AnyEntityTarget()))
             .ShouldContain("(no arguments)");
     }
 
@@ -40,7 +40,7 @@ public class HaServiceHelpRendererTests
         var svc = Service("vacuum", "clean_segment", AnyEntityTarget(),
             ("cleaning_area_id", Field("Area to clean", true, JsonNode.Parse("""{"area":{}}"""))));
 
-        var help = HaServiceHelpRenderer.Render("vacuum.roborock", svc);
+        var help = HaServiceHelpRenderer.Render(Entity("vacuum.roborock", "docked"), svc);
 
         help.ShouldContain("--cleaning_area_id");
         help.ShouldContain("AREA_ID");
@@ -58,6 +58,60 @@ public class HaServiceHelpRendererTests
         var svc = Service("music_assistant", "play_media", AnyEntityTarget(),
             ("media_id", Field(null, true, JsonNode.Parse("""{"object":{"multiple":false}}"""))));
 
-        HaServiceHelpRenderer.Render("media_player.office", svc).ShouldContain("TEXT or JSON");
+        HaServiceHelpRenderer.Render(Entity("media_player.office", "idle"), svc).ShouldContain("TEXT or JSON");
+    }
+
+    // The radiator's turn showed what a bare TEXT costs: `--duration TEXT` sent the model guessing
+    // at a format and computing "07:13" by hand. A duration says its shape and HA's own example.
+    [Fact]
+    public void Render_DurationSelector_SaysItsShape_AndTheExample()
+    {
+        var svc = Service("evohome", "set_zone_override", AnyEntityTarget(),
+            ("duration", new HaServiceField
+            {
+                Description = "If 0 the change is until the next scheduled setpoint.",
+                Example = JsonValue.Create("02:15"),
+                Selector = JsonNode.Parse("""{"duration":{"enable_second":false}}""")
+            }));
+
+        var help = HaServiceHelpRenderer.Render(Entity("climate.hab_fran", "heat"), svc);
+
+        help.ShouldContain("--duration  DURATION HH:MM  If 0 the change is until the next scheduled setpoint.  e.g. 02:15");
+    }
+
+    // A state selector takes one of the entity's own states or attribute values — the radiator's
+    // `--hvac_mode` takes `off` or `heat`, an air conditioner's five more. The help says this
+    // entity's, from the list its state carries, where it used to say TEXT.
+    [Theory]
+    [InlineData("""{"state":{"hide_states":["unavailable","unknown"]}}""", "climate.hab_fran", "hvac_modes", "ONE OF [off,heat]")]
+    [InlineData("""{"state":{"attribute":"preset_mode"}}""", "climate.hab_fran", "preset_modes", "ONE OF [off,heat]")]
+    [InlineData("""{"state":{"attribute":"source"}}""", "media_player.office", "source_list", "ONE OF [off,heat]")]
+    [InlineData("""{"state":{"attribute":"fan_speed"}}""", "vacuum.roborock", "fan_speed_list", "ONE OF [off,heat]")]
+    [InlineData("""{"state":{}}""", "select.mop_mode", "options", "ONE OF [off,heat]")]
+    public void Render_StateSelector_ListsTheEntitysOwnChoices(string selector, string entityId, string listAttribute, string expected)
+    {
+        var svc = Service("climate", "set_hvac_mode", AnyEntityTarget(),
+            ("value", Field(null, true, JsonNode.Parse(selector))));
+        var entity = Entity(entityId, "heat", (listAttribute, new JsonArray("off", "heat")));
+
+        HaServiceHelpRenderer.Render(entity, svc).ShouldContain($"--value  {expected}  (required)");
+    }
+
+    [Fact]
+    public void Render_StateSelector_WithNoListOnTheEntity_SaysText()
+    {
+        var svc = Service("climate", "set_hvac_mode", AnyEntityTarget(),
+            ("hvac_mode", Field(null, true, JsonNode.Parse("""{"state":{}}"""))));
+
+        HaServiceHelpRenderer.Render(Entity("climate.bare", "off"), svc).ShouldContain("--hvac_mode  TEXT  (required)");
+    }
+
+    // Two helps run in one command used to run together ("TEXTset_zone_override"): a help ends
+    // its last line the way any command's output does.
+    [Fact]
+    public void Render_EndsWithANewline()
+    {
+        HaServiceHelpRenderer.Render(Entity("light.kitchen", "off"), Service("light", "toggle", AnyEntityTarget()))
+            .ShouldEndWith("\n");
     }
 }

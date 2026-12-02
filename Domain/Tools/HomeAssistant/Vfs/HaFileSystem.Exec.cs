@@ -55,7 +55,7 @@ public sealed partial class HaFileSystem
         var args = tokens.Skip(1).ToList();
         if (args.Contains("--help") || args.Contains("-h"))
         {
-            return done(0, HaServiceHelpRenderer.Render(entityId, svc), "");
+            return done(0, HaServiceHelpRenderer.Render(resolution.Entity, svc), "");
         }
 
         JsonObject data;
