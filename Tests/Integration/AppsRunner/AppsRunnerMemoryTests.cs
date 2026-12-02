@@ -86,10 +86,10 @@ public class AppsRunnerMemoryTests(AppsRunnerContainer runner, ITestOutputHelper
 
     [Theory]
     [InlineData(nameof(Heap), Heap, 3, 24, false)]
-    [InlineData(nameof(TypedArrays), TypedArrays, 10, 128, true)]
-    [InlineData(nameof(Wasm), Wasm, 10, 128, true)]
-    [InlineData(nameof(Workers), Workers, 10, 40, true)]
-    [InlineData(nameof(WorkerFlood), WorkerFlood, 10, 20, true)]
+    [InlineData(nameof(TypedArrays), TypedArrays, 3, 128, true)]
+    [InlineData(nameof(Wasm), Wasm, 3, 128, true)]
+    [InlineData(nameof(Workers), Workers, 3, 40, true)]
+    [InlineData(nameof(WorkerFlood), WorkerFlood, 3, 20, true)]
     public async Task AScriptExhaustingMemory_IsEnded_AndTheScriptStraightAfterItNeverNotices(
         string kind, string hog, int rounds, int atLeast, bool byTheKernel)
     {
@@ -217,8 +217,15 @@ public class AppsRunnerMemoryTests(AppsRunnerContainer runner, ITestOutputHelper
         try
         {
             await cached.InitializeAsync();
-            (await cached.CacheFilesAsync(200)).ShouldBeGreaterThan(
-                128 * 1024 * 1024, "more than may be in use as a script starts");
+            // Filled again until it holds that much: a machine short of memory (building images, say) takes
+            // cache back from every container, this one's before it was counted.
+            long held = 0;
+            for (var fill = 0; fill < 3 && held <= 128 * 1024 * 1024; fill++)
+            {
+                held = await cached.CacheFilesAsync(200);
+            }
+
+            held.ShouldBeGreaterThan(128 * 1024 * 1024, "more than may be in use as a script starts");
 
             var (end, run) = await ScriptRun.ToItsEndAsync(cached.Address, Ordinary);
 

@@ -210,7 +210,7 @@ public class ModalJudgmentDismissalTests(IsolatedSessionBrowserFixture fixture) 
     {
         var dismisser = new ModalDismisser(modalJudge);
         var browser = new PlaywrightWebBrowser(
-            wsEndpoint: fixture.WsEndpoint, modalDismisser: dismisser, metricsPublisher: _published);
+            browserFactory: TestPlaywright.Camoufox(fixture.WsEndpoint), modalDismisser: dismisser, metricsPublisher: _published);
         _browsers.Add(browser);
         await browser.EnsureInitializedAsync();
         return browser;

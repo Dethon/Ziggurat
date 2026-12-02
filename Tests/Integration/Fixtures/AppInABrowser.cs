@@ -10,8 +10,7 @@ namespace Tests.Integration.Fixtures;
 public sealed class AppInABrowser : IAsyncDisposable
 {
     private readonly ConcurrentQueue<string> _violations = new();
-    private IPlaywright _playwright = null!;
-    private IBrowser _browser = null!;
+    private SharedChromium.Lease _browser = null!;
 
     public required AppsServer Server { get; init; }
     public required string Origin { get; init; }
@@ -21,11 +20,7 @@ public sealed class AppInABrowser : IAsyncDisposable
     public static async Task<AppInABrowser> AtAsync(AppsServer server, string host, string? browser = null)
     {
         var app = new AppInABrowser { Server = server, Origin = $"http://{host}:{server.Settings.Listeners.Pages}" };
-        app._playwright = await Playwright.CreateAsync();
-        app._browser = await app._playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions
-        {
-            Headless = Environment.GetEnvironmentVariable("PLAYWRIGHT_HEADLESS") != "false"
-        });
+        app._browser = await SharedChromium.LeaseAsync();
         var context = await app._browser.NewContextAsync();
         app.Page = await context.NewPageAsync();
         app.Page.Console += (_, message) =>
@@ -64,7 +59,6 @@ public sealed class AppInABrowser : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         await _browser.DisposeAsync();
-        _playwright.Dispose();
         await Server.DisposeAsync();
     }
 }

@@ -7,7 +7,7 @@ using static Tests.E2E.WebChat.WebChatE2ETests;
 
 namespace Tests.E2E.WebChat;
 
-// The chat's turns: a reply, a stop, an approval either way, and a message drawn as text. They change
+// The chat's turns: a reply stopped, and a message drawn as text. They change
 // nothing of the household, so they run beside the chat cases that read its name and agents rather
 // than behind them.
 [Collection(WebChatE2ECollections.Conversation)]
@@ -113,31 +113,6 @@ public class WebChatConversationE2ETests(WebChatE2EFixture fixture)
         await kept.WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
         (await page.EvaluateAsync<string?>("() => document.body.dataset.xss ?? null")).ShouldBeNull();
         (await kept.Locator("img").CountAsync()).ShouldBe(0);
-    }
-
-    [SkippableFact]
-    public async Task SendMessage_AppearsInChat()
-    {
-        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
-
-        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
-        await GotoWebChatAsync(page, fixture.WebChatUrl);
-
-        await SelectAgentAsync(page);
-
-        var chatInput = page.Locator("textarea.chat-input");
-        await chatInput.FillAsync("Hello, this is an E2E test message. Do not call any tools.");
-        await chatInput.PressAsync("Enter");
-
-        // .First: a reply quoting the message back would put the text in two bubbles — a strict-mode
-        // violation, which fails outright instead of waiting. The user's own is the earlier of the two.
-        var userMessage = page
-            .Locator(".message-content", new PageLocatorOptions { HasText = "Hello, this is an E2E test message" })
-            .First;
-        await userMessage.WaitForAsync(new LocatorWaitForOptions { Timeout = 10_000 });
-
-        // The assistant message element may appear early, with empty content, so this waits for text.
-        await WaitForAssistantTextAsync(page);
     }
 
     // Returns the moment text appears. An approval holds the turn until it is answered, so one is

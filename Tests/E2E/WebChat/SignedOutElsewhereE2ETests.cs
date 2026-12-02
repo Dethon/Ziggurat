@@ -18,7 +18,7 @@ public partial class SignedOutElsewhereE2ETests(WebChatE2EFixture fixture)
 
         var tag = Guid.NewGuid().ToString("N")[..4];
         var (user, phoneSession) = await fixture.PersonAsync($"Person {tag}", "member");
-        var phone = await fixture.CreatePageSignedInAsync(phoneSession);
+        var phone = await fixture.CreatePageSignedInAsync(phoneSession, withServiceWorker: true);
         // The fixture keeps one page of its own at a time, and this test needs two devices at once:
         // the laptop is a context of the test's own on the same browser.
         await using var laptopContext = await phone.Context.Browser!.NewContextAsync(new BrowserNewContextOptions { IgnoreHTTPSErrors = true });
@@ -41,7 +41,8 @@ public partial class SignedOutElsewhereE2ETests(WebChatE2EFixture fixture)
         await otherDevice.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Sign out this device" }).ClickAsync();
         await Assertions.Expect(laptop.Locator("li[data-session-id]")).ToHaveCountAsync(1);
 
-        await phone.WaitForURLAsync(new Regex("/accounts/sign-in"), new PageWaitForURLOptions { Timeout = 60_000 });
+        await Assertions.Expect(phone).ToHaveURLAsync(new Regex("/accounts/sign-in"),
+            new PageAssertionsToHaveURLOptions { Timeout = 60_000 });
     }
 
     private async Task<string> SessionAsync(string user) =>

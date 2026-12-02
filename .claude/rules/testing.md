@@ -57,6 +57,8 @@ The suite runs at full width. Wait for the thing, never for a while: `Eventually
 
 ## Length
 
+- Theories are not enumerated at discovery (`preEnumerateTheories` in `xunit.runner.json`): a run's
+  discovery is seconds of its wall clock. A row runs under its method's name, so a filter names the method
 - A simulated span is stepped at the coarsest step that still shows the claim; a fine cadence that is
   a claim of its own gets its own short case
 - A class whose cases add up past ten seconds is a chain, even with no container in it: name it in `HeavyFirstCollectionOrderer`, or
@@ -69,6 +71,9 @@ The suite runs at full width. Wait for the thing, never for a while: `Eventually
   run it alone and time its steps
 - An in-process server starts through `TestPort.StartWebAsync`, never `GetAvailable` and a bind of its
   own
+- A port a test binds for its body is a `TestPort.Lease()` declared before what binds it, never a
+  `Release` at the body's end: that ran before the test's `await using` server stopped, and the port was
+  issued to another test while still bound
 
 ## Containers
 
@@ -127,6 +132,9 @@ The suite runs at full width. Wait for the thing, never for a while: `Eventually
 - A flag Chromium takes per process (a host-resolver rule naming a port the stack picked) cannot ride the
   shared browser: the fixture declares `OwnBrowserArgs` and gets a browser of its own once its containers
   are up (`AppSpacesE2EFixture`, which maps the apps domain to the stack's Caddy)
+- An address a full load lands on is waited for with `Expect(page).ToHaveURLAsync`, never
+  `WaitForURLAsync`, which waits for the load event too and in loaded runs missed it for its whole
+  timeout; what the page shows next is asserted anyway
 - A page's first wait pays for the app's boot, so the boot gets a wait of its own (loading screen gone,
   or composer enabled) before the wait for what the test asked
 - A sweep over an app's pages walks them in one page (its links, or `Blazor.navigateTo`), collecting

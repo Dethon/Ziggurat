@@ -9,7 +9,7 @@ namespace Tests.E2E.WebChat;
 public class WebChatTopicManagementE2ETests(WebChatE2EFixture fixture)
 {
     [SkippableFact]
-    public async Task SelectTopic_LoadsMessages()
+    public async Task SelectTopic_LoadsMessages_AndDeleteTopic_RemovesItFromTheSidebar()
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
 
@@ -70,6 +70,40 @@ public class WebChatTopicManagementE2ETests(WebChatE2EFixture fixture)
             {
             }
         }
+
+        await DeleteAsync(page, page.Locator(".topic-item", new PageLocatorOptions { HasText = $"Topic two {tag}" }));
+    }
+
+    // From the row's actions, past any overlay a sibling's approval raises.
+    //
+    // A row renders the button that opens its actions or the actions and never both, so an attempt has to
+    // ask which state the row is in rather than assume it is back where the last attempt started. Retrying
+    // both clicks together looks equivalent and is not: the first click has already opened the row's
+    // actions, so every later attempt waited out its timeout on a button that cannot come back, and one
+    // intercepted confirm click failed the test three attempts later for the wrong reason.
+    private static async Task DeleteAsync(IPage page, ILocator row)
+    {
+        var confirmDelete = row.Locator(".confirm-delete-btn");
+        for (var attempt = 0; ; attempt++)
+        {
+            await WebChatE2ETests.DismissApprovalOverlayAsync(page);
+            try
+            {
+                if (await confirmDelete.CountAsync() == 0)
+                {
+                    await row.Locator(".topic-actions-btn").ClickAsync(new LocatorClickOptions { Timeout = 5_000 });
+                }
+
+                await confirmDelete.ClickAsync(new LocatorClickOptions { Timeout = 5_000 });
+                break;
+            }
+            catch (TimeoutException) when (attempt < 2)
+            {
+                // Overlay re-armed between dismissal and a click; loop to dismiss and retry.
+            }
+        }
+
+        await Assertions.Expect(row).ToBeHiddenAsync(new LocatorAssertionsToBeHiddenOptions { Timeout = 10_000 });
     }
 
     // A finished reply's notification, tapped, opens the app at its space with the conversation in the
@@ -188,60 +222,6 @@ public class WebChatTopicManagementE2ETests(WebChatE2EFixture fixture)
 
         var renamedRow = page.Locator(".topic-item", new PageLocatorOptions { HasText = renamedTo });
         await renamedRow.WaitForAsync(new LocatorWaitForOptions { Timeout = 10_000 });
-    }
-
-    [SkippableFact]
-    public async Task DeleteTopic_RemovesFromSidebar()
-    {
-        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
-
-        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
-        await WebChatE2ETests.GotoWebChatAsync(page, fixture.WebChatUrl);
-
-        await WebChatE2ETests.SelectAgentAsync(page);
-
-        // Unique per run: this one deletes the row it finds, so matching an earlier run's row would
-        // delete somebody else's conversation and then assert against the survivor.
-        var tag = Guid.NewGuid().ToString("N")[..4];
-
-        var chatInput = page.Locator("textarea.chat-input");
-        await chatInput.FillAsync($"Topic to delete {tag} in E2E test — answer in one short sentence.");
-        await chatInput.PressAsync("Enter");
-
-        var ourTopic = page.Locator(".topic-item", new PageLocatorOptions { HasText = $"Topic to delete {tag}" });
-        await ourTopic.WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
-
-        // The same dismiss-and-retry guard as the other helpers: a pending approval leaked by a
-        // sibling test can raise the full-viewport overlay at any moment and intercept these
-        // clicks.
-        //
-        // A row renders the button that opens its actions or the actions and never both, so an attempt has to
-        // ask which state the row is in rather than assume it is back where the last attempt
-        // started. Retrying both clicks together looks equivalent and is not: the first click has
-        // already opened the row's actions, so every later attempt waited out its timeout on a
-        // button that cannot come back, and one intercepted confirm click failed the test three
-        // attempts later for the wrong reason.
-        var confirmDelete = ourTopic.Locator(".confirm-delete-btn");
-        for (var attempt = 0; ; attempt++)
-        {
-            await WebChatE2ETests.DismissApprovalOverlayAsync(page);
-            try
-            {
-                if (await confirmDelete.CountAsync() == 0)
-                {
-                    await ourTopic.Locator(".topic-actions-btn").ClickAsync(new LocatorClickOptions { Timeout = 5_000 });
-                }
-
-                await confirmDelete.ClickAsync(new LocatorClickOptions { Timeout = 5_000 });
-                break;
-            }
-            catch (TimeoutException) when (attempt < 2)
-            {
-                // Overlay re-armed between dismissal and a click; loop to dismiss and retry.
-            }
-        }
-
-        await Assertions.Expect(ourTopic).ToBeHiddenAsync(new LocatorAssertionsToBeHiddenOptions { Timeout = 10_000 });
     }
 
     // Archived from its row, a conversation leaves the list and stays open; the archive lists it and

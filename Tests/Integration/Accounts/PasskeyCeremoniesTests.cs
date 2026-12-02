@@ -20,23 +20,11 @@ public class PasskeyCeremoniesTests : IAsyncLifetime
     private const string CreateButton = "Create a passkey";
     private const string SignInButton = "Sign in with a passkey";
 
-    private IPlaywright _playwright = null!;
-    private IBrowser _browser = null!;
+    private SharedChromium.Lease _browser = null!;
 
-    public async Task InitializeAsync()
-    {
-        _playwright = await Playwright.CreateAsync();
-        _browser = await _playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions
-        {
-            Headless = Environment.GetEnvironmentVariable("PLAYWRIGHT_HEADLESS") != "false"
-        });
-    }
+    public async Task InitializeAsync() => _browser = await SharedChromium.LeaseAsync();
 
-    public async Task DisposeAsync()
-    {
-        await _browser.CloseAsync();
-        _playwright.Dispose();
-    }
+    public async Task DisposeAsync() => await _browser.DisposeAsync();
 
     [Fact]
     public async Task AMintedLink_EnrollsAPasskeyOnceAndThenRefuses()

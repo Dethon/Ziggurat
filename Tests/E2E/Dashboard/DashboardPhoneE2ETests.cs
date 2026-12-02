@@ -35,10 +35,11 @@ public class DashboardPhoneE2ETests(DashboardE2EFixture fixture)
         ("/background", "Background")
     ];
 
-    // The overview opened at its address, then each other page reached inside the same app: a phone
-    // page apiece booted the app five times over to measure five widths.
+    // The overview opened at its address, then each other page reached inside the same app (a phone page
+    // apiece booted the app five times over to measure five widths), and last the sidebar's names: what a
+    // phone shows at once, and what waits behind More.
     [Fact]
-    public async Task EveryPage_FitsAPhonesWidth()
+    public async Task EveryPage_FitsAPhonesWidth_AndIsReachedByItsName()
     {
         var page = await fixture.CreatePageAsync(hasTouch: true, isMobile: true);
         await page.GotoAsync(fixture.DashboardUrl);
@@ -55,16 +56,9 @@ public class DashboardPhoneE2ETests(DashboardE2EFixture fixture)
         }
 
         overflowing.ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task EveryPage_IsReachedByItsName()
-    {
-        var page = await fixture.CreatePageAsync(hasTouch: true, isMobile: true);
-        await page.GotoAsync(fixture.DashboardUrl);
 
         var tokens = page.Locator("nav.sidebar a[href='/tokens']");
-        await Assertions.Expect(tokens).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 60_000 });
+        await Assertions.Expect(tokens).ToBeVisibleAsync();
         await Assertions.Expect(tokens).ToHaveTextAsync("Tokens");
 
         var voice = page.Locator("nav.sidebar a[href='/voice']");

@@ -20,14 +20,14 @@ public class TextSearchMemoryTests : IDisposable
     public void Dispose() => Directory.Delete(_testDir, true);
 
     // The large log is usually the file the search was for, so it is read rather than skipped — and
-    // reading it holds only what a match needs. Under a whole-file read this file costs half a
-    // gigabyte of live strings; the ceiling below is far above what streaming needs and far below
-    // that.
+    // reading it holds only what a match needs. Under a whole-file read this file costs over a hundred
+    // megabytes of live strings; the ceiling below is far above what streaming needs and far below that.
+    // No larger than that tells the two apart: the run waits for this case alone at its end.
     [Fact]
     public async Task Run_AFileFarLargerThanMemory_ReturnsItsMatchesWithoutHoldingIt()
     {
         const int lineLength = 16 * 1024;
-        const int lineCount = 16 * 1024;
+        const int lineCount = 4 * 1024;
         WriteHugeFile("huge.md", lineLength, lineCount, "kubernetes on the last line");
 
         var baseline = GC.GetTotalMemory(forceFullCollection: true);
@@ -62,8 +62,8 @@ public class TextSearchMemoryTests : IDisposable
         match["line"]!.GetValue<int>().ShouldBe(lineCount);
         match["text"]!.ToString().ShouldStartWith("kubernetes on the last line");
         match["context"]!["before"]!.AsArray().Count.ShouldBe(1);
-        // Streaming holds kilobytes and a whole-file read four hundred megabytes more.
-        (peak - baseline).ShouldBeLessThan(128L * 1024 * 1024);
+        // Streaming holds kilobytes and a whole-file read a hundred megabytes more.
+        (peak - baseline).ShouldBeLessThan(48L * 1024 * 1024);
     }
 
     // Apparent size without the write cost: the body is a hole, and only the newline ending each

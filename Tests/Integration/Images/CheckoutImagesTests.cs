@@ -7,7 +7,9 @@ using Tests.E2E.Fixtures;
 namespace Tests.Integration.Images;
 
 // Every checkout of the repository shares one Docker, so what a test starts must be its own checkout's, by
-// what is in it: against real builds of a base and an image on it, in checkouts of two files each.
+// what is in it: against real builds of a base and an image on it, in checkouts of two files each. A build
+// and the look for what is left over after it are some six seconds of a core, so what makes code another
+// source is Tests.Unit.E2E.CheckoutImagesTests', and here is what only Docker can say.
 public sealed class CheckoutImagesTests : IAsyncLifetime
 {
     private static readonly E2EImageSpec _base = new("checkout-images-test-base", "Base.Dockerfile", ["lib"]);
@@ -18,44 +20,32 @@ public sealed class CheckoutImagesTests : IAsyncLifetime
     public Task InitializeAsync() => Task.CompletedTask;
 
     // Whichever was built last, and whoever puts another image under this checkout's name: what is there says
-    // what it was built from.
+    // what it was built from. A checkout that is gone by then leaves no images once the next build is done.
     [Fact]
-    public async Task TwoCheckoutsWithDifferentCode_EachRunTheirOwn_EvenUnderTheOthersName()
+    public async Task TwoCheckoutsWithDifferentCode_EachRunTheirOwn_BuiltOnce_EvenUnderTheOthersName_AndOneGoneLeavesNone()
     {
         var mine = Checkout(lib: "my lib", app: "my app");
         var theirs = Checkout(lib: "their lib", app: "their app");
         await Task.WhenAll(Ensure(mine), Ensure(theirs));
         (await HeldAsync(mine)).ShouldBe("my lib, my app");
         (await HeldAsync(theirs)).ShouldBe("their lib, their app");
+        (await Ensure(mine)).ShouldBeFalse("the same code is not built again");
 
         using var docker = new DockerClientBuilder().Build();
         var name = _leaf.ImageNameIn(mine).Split(':');
         await docker.Images.TagImageAsync(
             _leaf.ImageNameIn(theirs), new ImageTagParameters { RepositoryName = name[0], Tag = name[1] });
         (await HeldAsync(mine)).ShouldBe("their lib, their app");
+        Directory.Delete(theirs, recursive: true);
 
         await Ensure(mine);
 
         (await HeldAsync(mine)).ShouldBe("my lib, my app");
-    }
-
-    // A branch switched to in place: what differs may be older than the last build, or a file that is gone.
-    [Theory]
-    [InlineData("lib/older.txt", "their lib", "my app")]
-    [InlineData("app/extra.txt", "my lib", "their app")]
-    public async Task CodeThatChangedWithoutLookingNewer_IsBuiltAgain(string gone, string lib, string app)
-    {
-        var mine = Checkout(lib: "my lib", app: "my app");
-        File.WriteAllText(Path.Combine(mine, gone), "x");
-        await Ensure(mine);
-        File.Delete(Path.Combine(mine, gone));
-        Write(mine, "lib/code.txt", lib);
-        Write(mine, "app/code.txt", app);
-
-        await Ensure(mine);
-
-        (await HeldAsync(mine)).ShouldBe($"{lib}, {app}");
-        (await FilesAsync(mine)).Keys.ShouldNotContain($"held/{gone}");
+        // Another test's build may be the one removing them.
+        await Eventually.Until(
+            async () => !await ExistsAsync(_leaf.ImageNameIn(theirs)) && !await ExistsAsync(_base.ImageNameIn(theirs)),
+            "the gone checkout's images to be removed");
+        (await ExistsAsync(_base.ImageNameIn(mine))).ShouldBeTrue();
     }
 
     // Its base is built and it waits its turn, as beside another checkout's build: what is edited then is not in
@@ -65,7 +55,9 @@ public sealed class CheckoutImagesTests : IAsyncLifetime
     {
         var mine = Checkout(lib: "my lib", app: "my app");
         Task<bool> first;
-        await using (new FileStream(CheckoutImages.LockPath(_leaf.Name), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
+        // Waited for, as a build waits: another checkout's run, or this one's own, may be building it.
+        using var promptly = new CancellationTokenSource(TimeSpan.FromMinutes(1));
+        await using (await CheckoutImages.AcquireImageFileLockAsync(_leaf.Name, promptly.Token))
         {
             first = Ensure(mine);
             await Eventually.Until(async () => await ExistsAsync(_base.ImageNameIn(mine)), "its base to be built");
@@ -76,39 +68,6 @@ public sealed class CheckoutImagesTests : IAsyncLifetime
         await Ensure(mine);
 
         (await HeldAsync(mine)).ShouldBe("my newer lib, my app");
-    }
-
-    [Fact]
-    public async Task TheSameCode_IsNotBuiltAgain()
-    {
-        var mine = Checkout(lib: "my lib", app: "my app");
-        await Ensure(mine);
-        using var docker = new DockerClientBuilder().Build();
-        var built = (await docker.Images.InspectImageAsync(_leaf.ImageNameIn(mine))).ID;
-        Directory.EnumerateFiles(mine, "*", SearchOption.AllDirectories).ToList()
-            .ForEach(file => File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddDays(1)));
-
-        (await Ensure(mine)).ShouldBeFalse();
-
-        (await docker.Images.InspectImageAsync(_leaf.ImageNameIn(mine))).ID.ShouldBe(built);
-    }
-
-    [Fact]
-    public async Task ACheckoutThatIsGone_LeavesNoImages_AndAnotherKeepsItsOwn()
-    {
-        var gone = Checkout(lib: "old lib", app: "old app");
-        var kept = Checkout(lib: "kept lib", app: "kept app");
-        await Task.WhenAll(Ensure(gone), Ensure(kept));
-        Directory.Delete(gone, recursive: true);
-
-        await Ensure(Checkout(lib: "new lib", app: "new app"));
-
-        // Another test's build may be the one removing them.
-        await Eventually.Until(
-            async () => !await ExistsAsync(_leaf.ImageNameIn(gone)) && !await ExistsAsync(_base.ImageNameIn(gone)),
-            "the gone checkout's images to be removed");
-        (await ExistsAsync(_leaf.ImageNameIn(kept))).ShouldBeTrue();
-        (await ExistsAsync(_base.ImageNameIn(kept))).ShouldBeTrue();
     }
 
     public async Task DisposeAsync()

@@ -20,7 +20,9 @@ public class PlaywrightWebBrowser(
     IMetricsPublisher? metricsPublisher = null,
     IPersonStateStore? personStates = null,
     TimeSpan? workDeadline = null,
-    TimeSpan? connectDeadline = null)
+    TimeSpan? connectDeadline = null,
+    TimeSpan? navigationDeadline = null,
+    TimeProvider? clock = null)
     : IWebBrowser, IHandoffBrowser, IPersonContexts, IAsyncDisposable
 {
     private IPlaywright? _playwright;
@@ -36,6 +38,7 @@ public class PlaywrightWebBrowser(
     private readonly Dictionary<string, Task<IBrowserContext>> _personContexts = [];
     private readonly SemaphoreSlim _initLock = new(1, 1);
     private readonly BrowserSessionManager _sessions = new(
+        timeProvider: clock,
         idleTimeout: idleTimeout ?? TimeSpan.FromMinutes(30),
         pruneInterval: TimeSpan.FromMinutes(5),
         tabCap: tabCap,
@@ -50,6 +53,11 @@ public class PlaywrightWebBrowser(
     private long _connectionGeneration;
     private const int MaxCaptchaRetries = 2;
     private const int MaxFollowedNavigations = 3;
+
+    // How long each step of a navigation may take. Playwright times these by the system's clock, so a
+    // test of a page that never gets there names its own; every other wait here goes by the sessions'.
+    private readonly float _navigationTimeoutMs =
+        (float)(navigationDeadline ?? TimeSpan.FromSeconds(30)).TotalMilliseconds;
 
     // How long a navigation the page started on its own is waited for before the page is read as
     // it stands. Short of the 30s navigation cap: a server that never answers costs this, not that.
@@ -188,7 +196,7 @@ public class PlaywrightWebBrowser(
             response = await page.GotoAsync(request.Url, new PageGotoOptions
             {
                 WaitUntil = WaitUntilState.Commit,
-                Timeout = 30000
+                Timeout = _navigationTimeoutMs
             });
         }
         catch (PlaywrightException ex) when (ex.Message.Contains("Timeout", StringComparison.OrdinalIgnoreCase))
@@ -201,7 +209,7 @@ public class PlaywrightWebBrowser(
             }
             else
             {
-                await PageReads.EnsureAnsweringAsync(page);
+                await PageReads.EnsureAnsweringAsync(page, _sessions.Time);
                 throw;
             }
         }
@@ -214,7 +222,7 @@ public class PlaywrightWebBrowser(
             }
             else
             {
-                await PageReads.EnsureAnsweringAsync(page);
+                await PageReads.EnsureAnsweringAsync(page, _sessions.Time);
                 throw;
             }
         }
@@ -234,7 +242,7 @@ public class PlaywrightWebBrowser(
                     await page.WaitForFunctionAsync(
                         "() => { const i = document.querySelector('img'); return !!i && i.complete && i.naturalWidth > 0; }",
                         null,
-                        new() { Timeout = 30000 });
+                        new() { Timeout = _navigationTimeoutMs });
                 }
                 else
                 {
@@ -252,7 +260,7 @@ public class PlaywrightWebBrowser(
                     await page.WaitForFunctionAsync(
                         "() => document.readyState === 'interactive' || document.readyState === 'complete'",
                         null,
-                        new() { Timeout = 30000 });
+                        new() { Timeout = _navigationTimeoutMs });
                 }
             }
             catch (TimeoutException)
@@ -265,7 +273,7 @@ public class PlaywrightWebBrowser(
             }
         }
 
-        var html = await PageReads.ContentAsync(page);
+        var html = await PageReads.ContentAsync(page, _sessions.Time);
         var captchaRetries = 0;
         while (ContainsCaptcha(html) && captchaRetries < MaxCaptchaRetries)
         {
@@ -291,9 +299,9 @@ public class PlaywrightWebBrowser(
             // a DataDome or Cloudflare interstitial answers 403, and keeping that status made the
             // envelope report an http error over the content the solve had just unlocked.
             var reloaded = await page.ReloadAsync(new PageReloadOptions
-            { WaitUntil = WaitUntilState.DOMContentLoaded, Timeout = 30000 });
+            { WaitUntil = WaitUntilState.DOMContentLoaded, Timeout = _navigationTimeoutMs });
             response = reloaded ?? response;
-            html = await PageReads.ContentAsync(page);
+            html = await PageReads.ContentAsync(page, _sessions.Time);
             captchaRetries++;
         }
 
@@ -348,7 +356,7 @@ public class PlaywrightWebBrowser(
         // left unlisted on exactly the pages scrollToLoad targets.
         await ctx.StampAsync(start => StripDomNoiseAsync(page, start));
 
-        html = await PageReads.ContentAsync(page);
+        html = await PageReads.ContentAsync(page, _sessions.Time);
         var processed = await HtmlProcessor.ProcessAsync(request, html, ct);
 
         var status = navigationTimedOut || processed.IsPartial
@@ -411,7 +419,7 @@ public class PlaywrightWebBrowser(
             var outcome = await _sessions.OnCurrentTabAsync(sessionId, StampPolicy.None,
                 async ctx =>
                 {
-                    var html = await PageReads.ContentAsync(ctx.Page);
+                    var html = await PageReads.ContentAsync(ctx.Page, _sessions.Time);
                     // Only the page's content is processed here; nothing is judged, so nobody is asked.
                     var request = new BrowseRequest(SessionId: sessionId, Url: ctx.UrlBefore) { Caller = JudgmentCaller.None };
                     var processed = await HtmlProcessor.ProcessAsync(request, html, ct);

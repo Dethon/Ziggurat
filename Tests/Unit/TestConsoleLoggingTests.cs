@@ -16,6 +16,11 @@ public class TestConsoleLoggingTests
     [InlineData("McpServerSugary.Glucose.GlucosePoller", LogLevel.Warning, true)]
     [InlineData("Microsoft.AspNetCore.DataProtection.KeyManagement.XmlKeyManager", LogLevel.Warning, false)]
     [InlineData("Microsoft.AspNetCore.StaticFiles.StaticFileMiddleware", LogLevel.Warning, false)]
+    [InlineData("ModelContextProtocol.Server.McpServer", LogLevel.Warning, false)]
+    [InlineData("ModelContextProtocol.Server.McpServer", LogLevel.Error, true)]
+    [InlineData("Mcp.Hosting.Tunnel.TunnelClient", LogLevel.Warning, false)]
+    [InlineData("Mcp.Hosting.Tunnel.TunnelClient", LogLevel.Error, true)]
+    [InlineData("Microsoft.EntityFrameworkCore.Migrations", LogLevel.Warning, false)]
     public void AServerStartedInTheSuite_WritesToTheConsoleOnlyWhatIsWorthReading(
         string category, LogLevel level, bool written)
     {

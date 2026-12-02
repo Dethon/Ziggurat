@@ -79,9 +79,12 @@ public class WebChatE2ETests(WebChatE2EFixture fixture)
     // The one guard for any single click a leaked approval overlay can intercept: dismiss
     // whatever is showing, click, and on interception dismiss and try again. The overlay rides
     // a fire-and-forget resume chain, so it can arrive between the dismissal and the click.
+    // Tried for a minute in all, not three times: a page still booting beside a second suite was
+    // not ready for its click within three tries' fifteen seconds.
     internal static async Task ClickThroughApprovalsAsync(IPage page, ILocator target)
     {
-        for (var attempt = 0; ; attempt++)
+        var giveUp = DateTime.UtcNow + TimeSpan.FromMinutes(1);
+        while (true)
         {
             await DismissApprovalOverlayAsync(page);
             try
@@ -89,7 +92,7 @@ public class WebChatE2ETests(WebChatE2EFixture fixture)
                 await target.ClickAsync(new LocatorClickOptions { Timeout = 5_000 });
                 return;
             }
-            catch (TimeoutException) when (attempt < 2)
+            catch (TimeoutException) when (DateTime.UtcNow < giveUp)
             {
             }
         }
@@ -301,7 +304,8 @@ public class WebChatE2ETests(WebChatE2EFixture fixture)
     }
 
     // A space is its household's configuration: its name and colour on the page and in the manifest an
-    // install reads, and the agent it opens on when the person picked none there.
+    // install reads, and the agent it opens on when the person picked none there. Its picker is the
+    // household's agents, in its configuration's order and under the names it gives them.
     [SkippableFact]
     public async Task ASpace_OpensWithItsHouseholdsNameColourAndAgent()
     {
@@ -323,6 +327,8 @@ public class WebChatE2ETests(WebChatE2EFixture fixture)
         installed["short_name"]!.GetValue<string>().ShouldBe(kitchen.Name);
         installed["start_url"]!.GetValue<string>().ShouldBe($"/{kitchen.Slug}");
         installed["theme_color"]!.GetValue<string>().ShouldBe(kitchen.AccentColor);
+        await Assertions.Expect(page.Locator(".agent-seg:visible .agent-seg-name"))
+            .ToHaveTextAsync([.. WebChatStack.Agents.Agents.Select(agent => agent.Definition!.Name)]);
     }
 
     // An installed app's browser reads the manifest a launch links, as early as the page's first, and
@@ -337,7 +343,7 @@ public class WebChatE2ETests(WebChatE2EFixture fixture)
         const string accentApplied =
             "color => getComputedStyle(document.documentElement).getPropertyValue('--space-accent').trim() === color";
 
-        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
+        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex(), withServiceWorker: true);
         await GotoWebChatAsync(page, fixture.DefaultSpaceUrl + kitchen.Slug);
         await page.WaitForFunctionAsync(accentApplied, kitchen.AccentColor);
 
@@ -365,21 +371,6 @@ public class WebChatE2ETests(WebChatE2EFixture fixture)
             linked["icons"]![0]!["src"]!.GetValue<string>()
                 .ShouldBe($"/icon.svg?color={Uri.EscapeDataString(kitchen.AccentColor)}", href);
         }
-    }
-
-    // The picker is the household's agents, in its configuration's order and under the names it gives
-    // them: the home's, for the people of the home this stack signs in.
-    [SkippableFact]
-    public async Task ThePicker_ShowsTheHouseholdsAgentsUnderItsNames()
-    {
-        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
-
-        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
-        await GotoWebChatAsync(page, fixture.WebChatUrl);
-        await SelectAgentAsync(page);
-
-        await Assertions.Expect(page.Locator(".agent-seg:visible .agent-seg-name"))
-            .ToHaveTextAsync([.. WebChatStack.Agents.Agents.Select(agent => agent.Definition!.Name)]);
     }
 
 }

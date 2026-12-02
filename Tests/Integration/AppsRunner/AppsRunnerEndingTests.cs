@@ -33,7 +33,7 @@ public class AppsRunnerEndingTests(AppsRunnerContainer runner)
         clock.Elapsed.ShouldBeGreaterThan(_deadline * 0.9);
         run.Logs.ShouldBe(["began"]);
         (await runner.ScriptsAsync()).ShouldBe(0);
-        (await ScriptRun.ToItsEndAsync(runner.Address, "console.log('next');")).Run.Logs.ShouldBe(["next"]);
+        (await ScriptRun.NextToItsEndAsync(runner.Address, "console.log('next');")).Run.Logs.ShouldBe(["next"]);
     }
 
     // A script's end is its process's: what it left running may still fail once its body has returned, and
@@ -112,7 +112,7 @@ public class AppsRunnerEndingTests(AppsRunnerContainer runner)
         run.Drop();
 
         await Eventually.Until(async () => await runner.ScriptsAsync() == 0, "the script of a lost connection to be ended");
-        (await ScriptRun.ToItsEndAsync(runner.Address, "console.log('next');")).Run.Logs.ShouldBe(["next"]);
+        (await ScriptRun.NextToItsEndAsync(runner.Address, "console.log('next');")).Run.Logs.ShouldBe(["next"]);
         await run.DisposeAsync();
     }
 
@@ -150,11 +150,11 @@ public class AppsRunnerEndingTests(AppsRunnerContainer runner)
     [InlineData("calls without end", "for (;;) call('read', {}).catch(() => {});")]
     public async Task MoreThanARunMaySay_EndsIt(string what, string script)
     {
-        var (end, _) = await ScriptRun.ToItsEndAsync(runner.Address, script);
+        var (end, _) = await ScriptRun.ToItsEndAsync(runner.Address, script, answering: false);
 
         end["outcome"]!.GetValue<string>().ShouldBe("output", what);
         (await runner.ScriptsAsync()).ShouldBe(0);
-        (await ScriptRun.ToItsEndAsync(runner.Address, "console.log('next');")).Run.Logs.ShouldBe(["next"]);
+        (await ScriptRun.NextToItsEndAsync(runner.Address, "console.log('next');")).Run.Logs.ShouldBe(["next"]);
     }
 
     // Answers nobody reads are not kept without end either: the launcher's memory is every run's.
@@ -168,7 +168,7 @@ public class AppsRunnerEndingTests(AppsRunnerContainer runner)
 
         end["outcome"]!.GetValue<string>().ShouldBe("output", $"{run.Unanswered} unanswered");
         (await runner.LauncherAsync()).ShouldBe(launcher, "what it would not keep did not end the launcher either");
-        var (nextEnd, next) = await ScriptRun.ToItsEndAsync(runner.Address, "console.log('next');");
+        var (nextEnd, next) = await ScriptRun.NextToItsEndAsync(runner.Address, "console.log('next');");
         next.Logs.ShouldBe(["next"], nextEnd.ToJsonString());
     }
 

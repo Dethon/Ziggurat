@@ -68,7 +68,6 @@ public sealed class EvalStack : IAsyncDisposable
     private readonly List<IHost> _servers = [];
     private readonly List<int> _ports = [];
     private ServiceProvider? _agentServices;
-    private IPlaywright? _playwright;
     private IBrowser? _browser;
 
     // The household's satellites, the stack's roster unless the scenario names its own: a glucose alarm
@@ -476,8 +475,7 @@ public sealed class EvalStack : IAsyncDisposable
     // One browser per stack, launched the way every web fixture launches one.
     private async Task<IBrowser> LaunchAsync()
     {
-        _playwright ??= await Playwright.CreateAsync();
-        _browser = await EvalWeb.LaunchBrowserAsync(_playwright);
+        _browser = await EvalWeb.LaunchBrowserAsync(await TestPlaywright.DriverAsync());
 
         return _browser;
     }
@@ -771,7 +769,6 @@ public sealed class EvalStack : IAsyncDisposable
             await _browser.CloseAsync();
         }
 
-        _playwright?.Dispose();
 
         if (Directory.Exists(VaultPath))
         {

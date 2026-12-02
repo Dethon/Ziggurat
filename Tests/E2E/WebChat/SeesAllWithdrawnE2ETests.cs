@@ -27,16 +27,19 @@ public partial class SeesAllWithdrawnE2ETests(WebChatE2EFixture fixture)
         await using var readerContext = await ContextOfAsync(owner, (await PersonAsync(reader, "member")).Session);
 
         var writer = await writerContext.NewPageAsync();
+        var writerHeard = await HeardOnAsync(writer);
         await WebChatE2ETests.GotoWebChatAsync(writer, fixture.WebChatUrl);
         await WebChatE2ETests.SelectAgentAsync(writer);
         var words = $"Private {tag}: answer in one short sentence.";
         await SendAsync(writer, words);
-        await writer.Locator(".topic-item", new PageLocatorOptions { HasText = $"Private {tag}" })
-            .WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
+        await ExpectOrDescribeAsync(writer, writerHeard, () =>
+            writer.Locator(".topic-item", new PageLocatorOptions { HasText = $"Private {tag}" })
+                .WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 }));
 
         await SetSeesAllAsync(owner, reader, true);
 
         var page = await readerContext.NewPageAsync();
+        var heard = await HeardOnAsync(page);
         await WebChatE2ETests.GotoWebChatAsync(page, fixture.WebChatUrl);
         await WebChatE2ETests.SelectAgentAsync(page);
 
@@ -49,7 +52,7 @@ public partial class SeesAllWithdrawnE2ETests(WebChatE2EFixture fixture)
             .ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = 30_000 });
         await whose.SelectOptionAsync(new SelectOptionValue { Label = $"Writer {tag}'s" });
 
-        await row.ClickAsync(new LocatorClickOptions { Timeout = 60_000 });
+        await ExpectOrDescribeAsync(page, heard, () => row.ClickAsync(new LocatorClickOptions { Timeout = 60_000 }));
         var shown = page.Locator(".chat-message", new PageLocatorOptions { HasText = words });
         await Assertions.Expect(shown).ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = 30_000 });
 
@@ -82,8 +85,23 @@ public partial class SeesAllWithdrawnE2ETests(WebChatE2EFixture fixture)
             .ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = 30_000 });
         await whose.SelectOptionAsync(new SelectOptionValue { Label = $"Writer {tag}'s" });
 
-        heard.Mark("send");
-        await SendAsync(page, $"Mine {tag}: answer in one short sentence.");
+        // A send a renewal of the connection cut short gives its words back to the composer, and siblings
+        // renew this household's pages at any moment: it is sent again, as the person would.
+        var words = $"Mine {tag}: answer in one short sentence.";
+        for (var attempt = 1; attempt <= 3; attempt++)
+        {
+            heard.Mark("send");
+            await SendAsync(page, words);
+            await page.WaitForFunctionAsync(
+                "words => document.querySelector('select.hearth-filter-select')?.value === 'mine' || document.querySelector('textarea.chat-input')?.value === words",
+                words, new PageWaitForFunctionOptions { Timeout = 30_000 });
+            if (await page.Locator("textarea.chat-input").InputValueAsync() != words)
+            {
+                break;
+            }
+
+            heard.Mark("given back");
+        }
 
         await ExpectOrDescribeAsync(page, heard,
             () => Assertions.Expect(whose).ToHaveValueAsync("mine", new LocatorAssertionsToHaveValueOptions { Timeout = 30_000 }));
@@ -138,7 +156,7 @@ public partial class SeesAllWithdrawnE2ETests(WebChatE2EFixture fixture)
         {
             await expectation();
         }
-        catch (PlaywrightException failure)
+        catch (Exception failure) when (failure is PlaywrightException or TimeoutException)
         {
             throw new PlaywrightException($"{failure.Message}\n--- what the page held ---\n{await DescribeAsync(page, heard)}", failure);
         }
@@ -235,7 +253,7 @@ public partial class SeesAllWithdrawnE2ETests(WebChatE2EFixture fixture)
         if (!owner.Url.EndsWith("/admin/members", StringComparison.Ordinal))
         {
             await owner.GotoAsync(fixture.DefaultSpaceUrl + "admin/members");
-            await owner.WaitForURLAsync(new Regex("/admin/members$"));
+            await Assertions.Expect(owner).ToHaveURLAsync(new Regex("/admin/members$"), new PageAssertionsToHaveURLOptions { Timeout = 30_000 });
         }
 
         var row = owner.GetByRole(AriaRole.Article, new PageGetByRoleOptions { Name = name });

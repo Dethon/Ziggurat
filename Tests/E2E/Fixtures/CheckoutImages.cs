@@ -166,7 +166,7 @@ internal static class CheckoutImages
     // An OS file handle opened with FileShare.None is released automatically if the process
     // dies, so no stale-lock cleanup is needed. Bounded by the caller's CancellationToken
     // (the fixture timeout). One per image whichever checkout's it is, so a checkout leaves none behind.
-    private static async Task<FileStream> AcquireImageFileLockAsync(string name, CancellationToken ct)
+    internal static async Task<FileStream> AcquireImageFileLockAsync(string name, CancellationToken ct)
     {
         while (true)
         {
@@ -182,7 +182,7 @@ internal static class CheckoutImages
         }
     }
 
-    internal static string LockPath(string name) =>
+    private static string LockPath(string name) =>
         Path.Combine(Path.GetTempPath(), $"ziggurat-tests-image-{name}.lock");
 
     // Everything the image is built from, as it is now: the files it copies in, its Dockerfile, what keeps

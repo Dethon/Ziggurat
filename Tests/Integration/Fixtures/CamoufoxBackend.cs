@@ -5,6 +5,7 @@ using Domain.Judgments;
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Containers;
 using Infrastructure.Clients.Browser;
+using Tests.Integration.Clients;
 
 namespace Tests.Integration.Fixtures;
 
@@ -98,7 +99,7 @@ internal sealed class CamoufoxBackend
         // Camoufox is exactly the server the shared pool would also be handed, and the timing
         // classes would then be measuring it under the other collections' load.
         var local = pool != QuietPool && await backend.TryInitializeLocalAsync();
-        if (local || await backend.TryInitializeContainerAsync())
+        if (local || await backend.TryInitializeContainerAsync(ownDriver: pool == QuietPool))
         {
             return backend;
         }
@@ -117,13 +118,15 @@ internal sealed class CamoufoxBackend
 
         try
         {
-            Browser = new PlaywrightWebBrowser(wsEndpoint: localWsEndpoint);
+            Browser = new PlaywrightWebBrowser(browserFactory: TestPlaywright.Camoufox(localWsEndpoint));
+            // Warmed on a routed page: a third party's answering is no part of the browser being ready.
+            await HermeticPage.EnsureRouteAsync(Browser);
             WsEndpoint = localWsEndpoint;
 
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
             var request = new BrowseRequest(
                 SessionId: "test-init",
-                Url: "https://example.com",
+                Url: HermeticPage.AnchorUrl,
                 MaxLength: 1000)
             { Caller = JudgmentCaller.None };
             var result = await Browser.NavigateAsync(request, cts.Token);
@@ -168,7 +171,9 @@ internal sealed class CamoufoxBackend
         }
     }
 
-    private async Task<bool> TryInitializeContainerAsync()
+    // The quiet pool's browser keeps a driver of its own too: its classes time production paths, and the run's
+    // shared driver (TestPlaywright) carries every other browser class's traffic.
+    private async Task<bool> TryInitializeContainerAsync(bool ownDriver)
     {
         try
         {
@@ -226,12 +231,16 @@ internal sealed class CamoufoxBackend
             var port = _container.GetMappedPublicPort(9377);
 
             WsEndpoint = $"ws://{host}:{port}/browser";
-            Browser = new PlaywrightWebBrowser(wsEndpoint: WsEndpoint);
+            Browser = ownDriver
+                ? new PlaywrightWebBrowser(wsEndpoint: WsEndpoint)
+                : new PlaywrightWebBrowser(browserFactory: TestPlaywright.Camoufox(WsEndpoint));
+            // Warmed on a routed page: a third party's answering is no part of the browser being ready.
+            await HermeticPage.EnsureRouteAsync(Browser);
 
             using var warmupCts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
             var request = new BrowseRequest(
                 SessionId: "test-init",
-                Url: "https://example.com",
+                Url: HermeticPage.AnchorUrl,
                 MaxLength: 1000)
             { Caller = JudgmentCaller.None };
             var result = await Browser.NavigateAsync(request, warmupCts.Token);

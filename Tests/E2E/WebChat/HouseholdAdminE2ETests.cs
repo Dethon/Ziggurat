@@ -33,7 +33,7 @@ public partial class HouseholdAdminE2ETests(WebChatE2EFixture fixture)
 
         await page.GetByLabel("Household settings").ClickAsync();
 
-        await page.WaitForURLAsync(new Regex("/admin/settings$"));
+        await Assertions.Expect(page).ToHaveURLAsync(new Regex("/admin/settings$"), new PageAssertionsToHaveURLOptions { Timeout = 30_000 });
         var name = page.Locator("input[name=name]");
         var zone = page.Locator("input[name=timeZone]");
         await Assertions.Expect(name).Not.ToHaveValueAsync("", new LocatorAssertionsToHaveValueOptions { Timeout = 30_000 });
@@ -69,9 +69,9 @@ public partial class HouseholdAdminE2ETests(WebChatE2EFixture fixture)
         {
             await WebChatE2ETests.GotoWebChatAsync(page, fixture.WebChatUrl);
             await page.GetByLabel("Household settings").ClickAsync(new LocatorClickOptions { Timeout = 60_000 });
-            await page.WaitForURLAsync(new Regex("/admin/settings$"));
+            await Assertions.Expect(page).ToHaveURLAsync(new Regex("/admin/settings$"), new PageAssertionsToHaveURLOptions { Timeout = 30_000 });
             await page.GetByRole(AriaRole.Link, new PageGetByRoleOptions { Name = "Agents" }).ClickAsync();
-            await page.WaitForURLAsync(new Regex("/admin/agents$"));
+            await Assertions.Expect(page).ToHaveURLAsync(new Regex("/admin/agents$"), new PageAssertionsToHaveURLOptions { Timeout = 30_000 });
 
             // A template says what it makes beside the picker: a household told it has no voice agent
             // finds the one whose replies are spoken aloud by reading, not by knowing the home's names.

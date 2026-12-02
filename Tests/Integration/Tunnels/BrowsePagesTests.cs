@@ -286,11 +286,7 @@ public class BrowsePagesTests(RedisFixture redis) : IClassFixture<RedisFixture>,
         await using var server = await StartWebSearchAsync(_household, _browser);
         await using var hostile = await StartHostileWebSearchAsync(_lucia.TenantId);
         var link = await CallAsync(Home, "web_login", new() { ["url"] = "https://shop.test/login" });
-        using var playwright = await Microsoft.Playwright.Playwright.CreateAsync();
-        await using var chromium = await playwright.Chromium.LaunchAsync(new Microsoft.Playwright.BrowserTypeLaunchOptions
-        {
-            Headless = Environment.GetEnvironmentVariable("PLAYWRIGHT_HEADLESS") != "false"
-        });
+        await using var chromium = await SharedChromium.LeaseAsync();
         var page = await chromium.NewPageAsync();
         var refused = new System.Collections.Concurrent.ConcurrentQueue<string>();
         page.Console += (_, message) => refused.Enqueue(message.Text);

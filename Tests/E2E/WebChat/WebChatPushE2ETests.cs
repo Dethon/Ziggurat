@@ -10,7 +10,7 @@ namespace Tests.E2E.WebChat;
 // a finished reply's notification shows what it said and leads to its conversation, one notification
 // per conversation, and none on a page already showing the space. The tap itself cannot be made here;
 // it navigates to the notification's url, which AnAddressNamingAConversation_OpensIt covers.
-[Collection(WebChatE2ECollections.Topics)]
+[Collection(WebChatE2ECollections.Page)]
 [Trait("Category", "E2E")]
 public class WebChatPushE2ETests(WebChatE2EFixture fixture)
 {
@@ -199,8 +199,11 @@ public class WebChatPushE2ETests(WebChatE2EFixture fixture)
                 topicId = "topic 7"
             }));
 
+        // One after the worker has handled the last, as pushes come seconds apart: two handed over at once are
+        // handled side by side, and the earlier one's notification, shown last, once replaced the later one.
         public async Task DeliverAsync(string payload)
         {
+            await Eventually.Until(() => Volatile.Read(ref _handled) == _delivered, "the worker to handle the last push");
             await _cdp.SendAsync("ServiceWorker.deliverPushMessage", new Dictionary<string, object>
             {
                 ["origin"] = _origin,

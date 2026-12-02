@@ -55,7 +55,7 @@ public class AppSpacesE2ETests(AppSpacesE2EFixture fixture)
         await PublishedAppAsync(member, $"diary-{tag}", $"Diary {tag}", tag);
         try
         {
-            var page = await fixture.CreatePageSignedInAsync(memberSession);
+            var page = await fixture.CreatePageSignedInAsync(memberSession, withServiceWorker: true);
             await WebChatE2ETests.GotoWebChatAsync(page, fixture.DefaultSpaceUrl);
             await WebChatE2ETests.SelectAgentAsync(page);
 
@@ -67,7 +67,10 @@ public class AppSpacesE2ETests(AppSpacesE2EFixture fixture)
             await Assertions.Expect(app).ToHaveAttributeAsync("href", link);
             await app.ClickAsync();
 
-            await page.WaitForURLAsync(new Regex($"^{Regex.Escape(link)}"), new PageWaitForURLOptions { Timeout = 60_000 });
+            // The address, not the load event WaitForURL also waits for, which once went unseen for its whole
+            // minute in a loaded run: what the app shows next is what says its page arrived.
+            await Assertions.Expect(page).ToHaveURLAsync(new Regex($"^{Regex.Escape(link)}"),
+                new PageAssertionsToHaveURLOptions { Timeout = 60_000 });
             await Assertions.Expect(page.Locator("#out")).ToContainTextAsync($"Lemons {tag}: three",
                 new LocatorAssertionsToContainTextOptions { Timeout = 30_000 });
 

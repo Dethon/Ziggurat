@@ -18,9 +18,9 @@ public sealed class SessionRecoveryTests : IDisposable
     public SessionRecoveryTests()
     {
         _spaceStore = new SpaceStore(_dispatcher);
-        _topicService = new FakeTopicService(_calls);
+        _topicService = new FakeTopicService(_calls).WithSpace("default").WithSpace("other", "Other", "#445566");
 
-        _recovery = new SessionRecovery(_topicService, _pushService, _spaceStore);
+        _recovery = new SessionRecovery(_topicService, _pushService, _spaceStore, _dispatcher);
     }
 
     // The connection that came back is its person already — the hub took them from the proxy's
@@ -35,6 +35,22 @@ public sealed class SessionRecoveryTests : IDisposable
 
         _topicService.JoinedSpaces.ShouldBe(["other"]);
         _pushService.ResubscribeCalls.ShouldBe(1);
+    }
+
+    // A connection renewed while the page was still loading came back before the page knew its space: it
+    // still showed the placeholder slug, which another household has no space by, and the hub refused the
+    // join, leaving the page in no space at all. It joins what the page's first load would have.
+    [Fact]
+    public async Task RecoverAsync_BeforeThePageKnewItsSpace_JoinsTheHouseholdsFirst()
+    {
+        var elsewhere = new FakeTopicService(_calls).WithSpace("home", "Home", "#998877");
+        var recovery = new SessionRecovery(elsewhere, _pushService, _spaceStore, _dispatcher);
+
+        await recovery.RecoverAsync();
+
+        elsewhere.JoinedSpaces.ShouldBe(["home"]);
+        _spaceStore.State.CurrentSlug.ShouldBe("home");
+        _spaceStore.State.Named.ShouldBeTrue();
     }
 
     [Fact]

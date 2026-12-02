@@ -14,6 +14,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Shouldly;
+using Tests.Integration.Fixtures;
 using Tests.Unit;
 using Tests.Unit.McpChannelVoice;
 
@@ -67,63 +68,66 @@ public class InsistentAnnounceE2ETests
             }
         };
 
-        var apiPort = GetFreePort();
-        var builder = WebApplication.CreateBuilder();
-        builder.WebHost.UseKestrel(opts => opts.Listen(IPAddress.Loopback, apiPort));
-        builder.Services.AddSingleton(settings);
-        builder.Services.AddSingleton(settings.Announce);
-        builder.Services.AddSingleton(settings.WyomingClient);
-        builder.Services.AddSingleton(new SatelliteRegistry(settings.Satellites));
-        builder.Services.AddSingleton<SatelliteSessionRegistry>();
-        builder.Services.AddSingleton<ActiveAlertRegistry>();
-        // Read rather than ignored: AlarmAcknowledged is the loop's own statement that it stopped
-        // because the alert was acknowledged, which is the half a count of rings cannot prove.
         var metrics = new RecordingMetricsPublisher();
-        builder.Services.AddSingleton<IMetricsPublisher>(metrics);
-
-        var tts = new Mock<ITextToSpeech>();
-        tts.Setup(t => t.SynthesizeAsync(It.IsAny<string>(), It.IsAny<SynthesisOptions>(), It.IsAny<CancellationToken>()))
-            .Returns<string, SynthesisOptions, CancellationToken>((_, _, _) => FakeTtsAudio());
-        builder.Services.AddSingleton(tts.Object);
-        builder.Services.AddSingleton<TranscriptDispatcher>(_ => null!);
-
-        var stt = new Mock<ISpeechToText>();
-        builder.Services.AddSingleton(stt.Object);
-        builder.Services.AddSingleton<ReplyTextAccumulator>();
-        builder.Services.AddSingleton(TimeProvider.System);
-        builder.Services.AddSingleton<VoiceConversationManager>(sp => new VoiceConversationManager(
-            new FakeTopicMinter(), sp.GetRequiredService<ReplyTextAccumulator>(),
-            sp.GetRequiredService<TimeProvider>(), TimeSpan.FromMinutes(5),
-            NullLogger<VoiceConversationManager>.Instance));
-        builder.Services.AddSingleton<AnnouncementService>();
-        builder.Services.AddHttpClient();
-        // Only the repeat loop's gap runs on a clock this test drives. Everything else in the hub
-        // — playback streaming audio down a real socket, the satellite host's reconnects — keeps
-        // the system clock, because those waits are the transport's and faking them would change
-        // what the test exercises. The controller is the one service whose wait belongs to the
-        // behaviour under test: how long it leaves between rings.
         var rings = new ArmedClock();
-        builder.Services.AddSingleton<InsistentAnnouncementController>(sp =>
-            new InsistentAnnouncementController(
-                sp.GetRequiredService<SatelliteRegistry>(),
-                sp.GetRequiredService<SatelliteSessionRegistry>(),
-                sp.GetRequiredService<ITextToSpeech>(),
-                sp.GetRequiredService<VoiceSettings>(),
-                sp.GetRequiredService<ActiveAlertRegistry>(),
-                sp.GetRequiredService<IMetricsPublisher>(),
-                rings,
-                sp.GetRequiredService<IHttpClientFactory>(),
-                NullLogger<InsistentAnnouncementController>.Instance));
-        // The host takes the arbiter as a constructor dependency; without these the container fails
-        // to activate it and the whole test dies at StartAsync before reaching any assertion.
-        builder.Services.AddSingleton(settings.Arbitration);
-        builder.Services.AddSingleton<WakeArbiter>();
-        builder.Services.AddSingleton<SilenceGateFactory>();
-        builder.Services.AddHostedService<WyomingSatelliteHost>();
+        // On a port of the band, started on another when the one it drew was taken first.
+        var (apiPort, app) = await TestPort.StartWebAsync(port =>
+        {
+            var builder = WebApplication.CreateBuilder();
+            builder.WebHost.UseKestrel(opts => opts.Listen(IPAddress.Loopback, port));
+            builder.Services.AddSingleton(settings);
+            builder.Services.AddSingleton(settings.Announce);
+            builder.Services.AddSingleton(settings.WyomingClient);
+            builder.Services.AddSingleton(new SatelliteRegistry(settings.Satellites));
+            builder.Services.AddSingleton<SatelliteSessionRegistry>();
+            builder.Services.AddSingleton<ActiveAlertRegistry>();
+            // Read rather than ignored: AlarmAcknowledged is the loop's own statement that it stopped
+            // because the alert was acknowledged, which is the half a count of rings cannot prove.
+            builder.Services.AddSingleton<IMetricsPublisher>(metrics);
 
-        var app = builder.Build();
-        AnnounceEndpoint.Map(app);
-        await app.StartAsync(ct);
+            var tts = new Mock<ITextToSpeech>();
+            tts.Setup(t => t.SynthesizeAsync(It.IsAny<string>(), It.IsAny<SynthesisOptions>(), It.IsAny<CancellationToken>()))
+                .Returns<string, SynthesisOptions, CancellationToken>((_, _, _) => FakeTtsAudio());
+            builder.Services.AddSingleton(tts.Object);
+            builder.Services.AddSingleton<TranscriptDispatcher>(_ => null!);
+
+            var stt = new Mock<ISpeechToText>();
+            builder.Services.AddSingleton(stt.Object);
+            builder.Services.AddSingleton<ReplyTextAccumulator>();
+            builder.Services.AddSingleton(TimeProvider.System);
+            builder.Services.AddSingleton<VoiceConversationManager>(sp => new VoiceConversationManager(
+                new FakeTopicMinter(), sp.GetRequiredService<ReplyTextAccumulator>(),
+                sp.GetRequiredService<TimeProvider>(), TimeSpan.FromMinutes(5),
+                NullLogger<VoiceConversationManager>.Instance));
+            builder.Services.AddSingleton<AnnouncementService>();
+            builder.Services.AddHttpClient();
+            // Only the repeat loop's gap runs on a clock this test drives. Everything else in the hub
+            // — playback streaming audio down a real socket, the satellite host's reconnects — keeps
+            // the system clock, because those waits are the transport's and faking them would change
+            // what the test exercises. The controller is the one service whose wait belongs to the
+            // behaviour under test: how long it leaves between rings.
+            builder.Services.AddSingleton<InsistentAnnouncementController>(sp =>
+                new InsistentAnnouncementController(
+                    sp.GetRequiredService<SatelliteRegistry>(),
+                    sp.GetRequiredService<SatelliteSessionRegistry>(),
+                    sp.GetRequiredService<ITextToSpeech>(),
+                    sp.GetRequiredService<VoiceSettings>(),
+                    sp.GetRequiredService<ActiveAlertRegistry>(),
+                    sp.GetRequiredService<IMetricsPublisher>(),
+                    rings,
+                    sp.GetRequiredService<IHttpClientFactory>(),
+                    NullLogger<InsistentAnnouncementController>.Instance));
+            // The host takes the arbiter as a constructor dependency; without these the container fails
+            // to activate it and the whole test dies at StartAsync before reaching any assertion.
+            builder.Services.AddSingleton(settings.Arbitration);
+            builder.Services.AddSingleton<WakeArbiter>();
+            builder.Services.AddSingleton<SilenceGateFactory>();
+            builder.Services.AddHostedService<WyomingSatelliteHost>();
+
+            var built = builder.Build();
+            AnnounceEndpoint.Map(built);
+            return built;
+        });
 
         var sessions = app.Services.GetRequiredService<SatelliteSessionRegistry>();
         await WaitForAsync(() => sessions.Get("kitchen-01") is not null, TimeSpan.FromSeconds(5));
@@ -176,6 +180,7 @@ public class InsistentAnnounceE2ETests
             .ShouldNotContain(e => e.Metric == VoiceMetric.AlarmUnacknowledged);
 
         await app.StopAsync(CancellationToken.None);
+        TestPort.Release(apiPort);
         satListener.Stop();
         await cts.CancelAsync();
         try
@@ -201,12 +206,4 @@ public class InsistentAnnounceE2ETests
         await Task.Yield();
     }
 
-    private static int GetFreePort()
-    {
-        var l = new TcpListener(IPAddress.Loopback, 0);
-        l.Start();
-        var p = ((IPEndPoint)l.LocalEndpoint).Port;
-        l.Stop();
-        return p;
-    }
 }

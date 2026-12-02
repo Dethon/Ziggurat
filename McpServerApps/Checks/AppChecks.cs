@@ -39,8 +39,8 @@ namespace McpServerApps.Checks;
 // - **A check past a limit waits for a slot**, inside its own deadline, which runs from when it was
 //   asked; one past its deadline is stopped and says so.
 public sealed class AppChecks(
-    AppsSettings settings, AppSessions sessions, BuiltAppStore store, BackgroundChecks background, TimeProvider clock,
-    ILogger<AppChecks> logger)
+    AppsSettings settings, AppSessions sessions, BuiltAppStore store, BackgroundChecks background, CheckDriver driver,
+    TimeProvider clock, ILogger<AppChecks> logger)
 {
     public const string LatestDirectory = "latest";
     public const string ReportFile = "report.json";
@@ -202,6 +202,11 @@ public sealed class AppChecks(
     // had not, and stopped one that waited across a step forward the moment it started.
     private readonly record struct Asked(DateTimeOffset At, long Timestamp);
 
+    // Through the one driver every check shares (CheckDriver.OpenAsync); what fails is the browser's, and the
+    // check says so.
+    private Task<IBrowser> OpenBrowserAsync(CheckBrowserSettings browser, BrowserTypeLaunchOptions options, CancellationToken ct) =>
+        driver.OpenAsync(playwright => CheckBrowser.OpenAsync(playwright, browser, options), ct);
+
     private TimeSpan Remaining(Asked asked) =>
         settings.Checks.Deadline - clock.GetElapsedTime(asked.Timestamp) is var left && left > TimeSpan.Zero ? left : TimeSpan.Zero;
 
@@ -232,8 +237,7 @@ public sealed class AppChecks(
         string? failure = null;
         try
         {
-            using var playwright = await Playwright.CreateAsync().WaitAsync(stopped.Token);
-            await using var browser = await CheckBrowser.OpenAsync(playwright, limits.Browser, CheckBrowser.Options(settings, address));
+            await using var browser = await OpenBrowserAsync(limits.Browser, CheckBrowser.Options(settings, address), stopped.Token);
             await using var closing = stopped.Token.Register(() => _ = browser.CloseAsync());
             foreach (var viewport in request.Viewports)
             {

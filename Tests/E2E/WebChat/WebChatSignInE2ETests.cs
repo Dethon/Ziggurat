@@ -13,6 +13,10 @@ namespace Tests.E2E.WebChat;
 [Trait("Category", "E2E")]
 public class WebChatSignInE2ETests(WebChatE2EFixture fixture)
 {
+    // An address is waited for as itself, never with the load event WaitForURL also waits for, which loaded
+    // runs left unseen past its timeout (AppSpacesE2ETests): what the page shows next is asked of it anyway.
+    private static readonly PageAssertionsToHaveURLOptions _arrives = new() { Timeout = 60_000 };
+
     // A browser that installed the chat client before sign-in existed holds a worker that answers
     // every navigation with its own cached app, so the passkey link the upgrade's migration prints
     // opened there showed the old app's "nothing at this address". That navigation is also what
@@ -83,13 +87,13 @@ public class WebChatSignInE2ETests(WebChatE2EFixture fixture)
         var (_, minted) = await fixture.AccountsAsync("mint-link", "--user", userId);
         var link = minted.Split('\n').Select(l => l.Trim()).Single(l => l.StartsWith("http", StringComparison.Ordinal));
 
-        var page = await fixture.CreatePageAsync();
+        var page = await fixture.CreatePageAsync(withServiceWorker: true);
         await AddVirtualAuthenticatorAsync(page);
 
         // Enrolling lands the browser on the deployment's front page, signed in.
         await page.GotoAsync(link);
         await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Create a passkey" }).ClickAsync();
-        await page.WaitForURLAsync(fixture.DefaultSpaceUrl);
+        await Assertions.Expect(page).ToHaveURLAsync(fixture.DefaultSpaceUrl, _arrives);
 
         // The front page installs the app's service worker, which answers navigations from its
         // cache: it is what an installed app is, and it must still let sign-in through.
@@ -98,37 +102,12 @@ public class WebChatSignInE2ETests(WebChatE2EFixture fixture)
         await page.Context.ClearCookiesAsync();
 
         await page.GotoAsync(fixture.WebChatUrl);
-        await page.WaitForURLAsync(url => url.Contains("/accounts/sign-in", StringComparison.Ordinal));
+        await Assertions.Expect(page).ToHaveURLAsync(new Regex("/accounts/sign-in"), _arrives);
         await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Sign in with a passkey" }).ClickAsync();
-        await page.WaitForURLAsync(fixture.WebChatUrl);
+        await Assertions.Expect(page).ToHaveURLAsync(fixture.WebChatUrl, _arrives);
 
         await Assertions.Expect(page.Locator(".signed-in-person"))
             .ToHaveAttributeAsync("title", name, new LocatorAssertionsToHaveAttributeOptions { Timeout = 60_000 });
-        await Assertions.Expect(page.Locator("textarea.chat-input"))
-            .ToBeEnabledAsync(new LocatorAssertionsToBeEnabledOptions { Timeout = 60_000 });
-    }
-
-    // An installed app has no address bar: the person's own account — passkeys, devices, signing out —
-    // is reached from the avatar, and the account page's Back returns to the chat it was opened from,
-    // with nothing but taps on the pages themselves.
-    [SkippableFact]
-    public async Task TheAvatar_OpensTheAccountPage_WhoseBackReturnsToTheChat()
-    {
-        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
-
-        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
-        await GotoWebChatAsync(page, fixture.WebChatUrl);
-        var chat = page.Url;
-        var avatar = page.Locator("button.signed-in-person");
-        await Assertions.Expect(avatar).ToBeEnabledAsync(new LocatorAssertionsToBeEnabledOptions { Timeout = 60_000 });
-
-        await avatar.ClickAsync();
-        await page.WaitForURLAsync(url => url.Contains("/accounts/account", StringComparison.Ordinal));
-        await Assertions.Expect(page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Sign out", Exact = true }))
-            .ToBeVisibleAsync();
-
-        await page.Locator("a[data-back]").ClickAsync();
-        await page.WaitForURLAsync(chat);
         await Assertions.Expect(page.Locator("textarea.chat-input"))
             .ToBeEnabledAsync(new LocatorAssertionsToBeEnabledOptions { Timeout = 60_000 });
     }
@@ -143,7 +122,7 @@ public class WebChatSignInE2ETests(WebChatE2EFixture fixture)
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
 
-        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
+        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex(), withServiceWorker: true);
         await GotoWebChatAsync(page, fixture.WebChatUrl);
         await Assertions.Expect(page.Locator("textarea.chat-input"))
             .ToBeEnabledAsync(new LocatorAssertionsToBeEnabledOptions { Timeout = 60_000 });
@@ -166,21 +145,21 @@ public class WebChatSignInE2ETests(WebChatE2EFixture fixture)
 
         // The page itself was loaded: the app's own window, routing the path as one of its own, would
         // still carry what was set on it.
-        await page.WaitForURLAsync(url => url.Contains("/browse/", StringComparison.Ordinal));
-        await page.WaitForLoadStateAsync(LoadState.DOMContentLoaded);
+        await Assertions.Expect(page).ToHaveURLAsync(new Regex("/browse/"), _arrives);
         (await page.EvaluateAsync<bool>("() => window.beforeTheLink === true")).ShouldBeFalse();
     }
 
     // Leaving the app by a full load — the agent's login link, the account page — and coming back in the
     // same window opens the conversation that was on screen, where the agent's reply arrives. An
-    // installed app has no address bar to say which, and it came back to the list.
+    // installed app has no address bar to say which, and it came back to the list. And it has no address
+    // bar to reach the person's own account by either: the avatar opens it, and its Back returns.
     [SkippableFact]
     public async Task ComingBackFromAnotherServicesPage_OpensTheConversationThatWasOpen()
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
 
         var tag = Guid.NewGuid().ToString("N")[..4];
-        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
+        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex(), withServiceWorker: true);
         await GotoWebChatAsync(page, fixture.WebChatUrl);
         await SelectAgentAsync(page);
         await page.Locator("textarea.chat-input").FillAsync($"Errand {tag}: answer only OK.");
@@ -190,7 +169,9 @@ public class WebChatSignInE2ETests(WebChatE2EFixture fixture)
         await Assertions.Expect(open).ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = 30_000 });
 
         await page.Locator("button.signed-in-person").ClickAsync();
-        await page.WaitForURLAsync(url => url.Contains("/accounts/account", StringComparison.Ordinal));
+        await Assertions.Expect(page).ToHaveURLAsync(new Regex("/accounts/account"), _arrives);
+        await Assertions.Expect(page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Sign out", Exact = true }))
+            .ToBeVisibleAsync();
         await page.Locator("a[data-back]").ClickAsync();
 
         await Assertions.Expect(open).ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = 60_000 });

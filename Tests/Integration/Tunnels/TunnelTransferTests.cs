@@ -34,45 +34,11 @@ namespace Tests.Integration.Tunnels;
 
 // What is large enough to be cut partway, over a tunnel that then pauses: every Kestrel it passes through
 // has half of it and is sent nothing more, or has written what nobody takes.
-public class TunnelTransferTests(RedisFixture redis) : IClassFixture<RedisFixture>, IAsyncLifetime
+public class TunnelTransferTests(RedisFixture redis) : TunnelTransferBase(redis), IClassFixture<RedisFixture>
 {
-    private const string AgentCredential = "agent-credential";
     private const string PageTag = "page";
-    private const int Size = 32 * 1024 * 1024;
 
     private static readonly TimeSpan _promptly = TimeSpan.FromSeconds(30);
-
-    private readonly string _keyDirectory = Path.Combine(Path.GetTempPath(), "tunnel-tests", Guid.NewGuid().ToString("N"));
-    private AccountsServer _accounts = null!;
-    private RelayHost _relay = null!;
-    private CuttableLink _link = null!;
-    private SigningKeyStore _keys = null!;
-    private string _household = null!;
-
-    public async Task InitializeAsync()
-    {
-        _accounts = await AccountsServer.StartAsync(s => s with
-        {
-            Callers = new Dictionary<string, string> { ["agent"] = AgentCredential },
-            Redis = new() { ConnectionString = redis.ConnectionString }
-        });
-        _household = (await _accounts.MintOperatorAsync("Fran")).TenantId;
-        _keys = SigningKeyStore.Open(new SigningKeySettings { KeyDirectory = _keyDirectory });
-        _relay = await RelayHost.StartAsync(
-            _accounts, AgentCredential, redis.ConnectionString, _keys, new RecordingMetricsPublisher(),
-            audio: http => WriteAsync(http, chunk: 1024),
-            // Longer than the pause, which is as long as a deployment's whole wait.
-            tunnel: new TunnelSettings { ResumeWait = TimeSpan.FromMinutes(3) });
-        _link = new CuttableLink(_relay.Port);
-    }
-
-    public async Task DisposeAsync()
-    {
-        await _link.DisposeAsync();
-        await _relay.DisposeAsync();
-        await _accounts.DisposeAsync();
-        Directory.Delete(_keyDirectory, recursive: true);
-    }
 
     // Everything at once over one pause, which has to be a real one: Kestrel times these by its own clock.
     // It holds a request to an average of 240 bytes a second after its first five, so one that had brought
@@ -82,9 +48,9 @@ public class TunnelTransferTests(RedisFixture redis) : IClassFixture<RedisFixtur
     [Fact]
     public async Task WhatWasCutPartway_FinishesWholeAndOnce_AfterAFullMinutesPause()
     {
-        var pages = TestPort.GetAvailable();
-        var bridge = TestPort.GetAvailable();
-        var lemonade = TestPort.GetAvailable();
+        using var pages = TestPort.Lease();
+        using var bridge = TestPort.Lease();
+        using var lemonade = TestPort.Lease();
         var uploads = 0;
         await using var sandbox = await StartAsync(
             HouseholdServerNames.Sandbox,
@@ -195,10 +161,6 @@ public class TunnelTransferTests(RedisFixture redis) : IClassFixture<RedisFixtur
         }
 
         problems.ShouldBeEmpty();
-        foreach (var port in new[] { pages, bridge, lemonade })
-        {
-            TestPort.Release(port);
-        }
     }
 
     // With no limit on how slowly it comes, what ends a request that stalls is its tunnel, or its caller.
@@ -207,7 +169,7 @@ public class TunnelTransferTests(RedisFixture redis) : IClassFixture<RedisFixtur
     [InlineData(true)]
     public async Task ARequestThatStalls_EndsWithItsTunnelOrItsCaller(bool byCaller)
     {
-        var pages = TestPort.GetAvailable();
+        using var pages = TestPort.Lease();
         var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var begun = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         await using var server = await StartAsync(
@@ -247,58 +209,6 @@ public class TunnelTransferTests(RedisFixture redis) : IClassFixture<RedisFixtur
         await ended.Task.WaitAsync(_promptly);
         await caller.CancelAsync();
         await Should.ThrowAsync<Exception>(upload);
-        TestPort.Release(pages);
-    }
-
-    // A file far larger than either end may hold, copied off a machine and onto it while its connection
-    // keeps dropping.
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task AFileCopiedAcrossDrops_IsTheFileItWas(bool offTheMachine)
-    {
-        var name = OutpostServerName.For("laptop");
-        var credential = (await _accounts.MintTunnelCredentialAsync(_household, name)).Credential;
-        await using var laptop = await OutpostMachine.StartAsync(_link.Hub, credential, "laptop");
-        await Eventually.Until(() => laptop.IsAdmitted && _relay.Registry.Find(_household, name) is not null, "its tunnel opens");
-        var opening = Opening(name);
-        await using var agent = await McpClientManager.CreateAsync(
-            "jonas", "fran", "test", [opening.OutpostEndpoint], new McpClientHandlers(),
-            callTokens: new CallTokens(_keys, TimeProvider.System));
-        var registry = new VirtualFileSystemRegistry();
-        McpFileSystemDiscovery.Mount(agent.DialledServers, registry, NullLogger.Instance);
-        var bytes = Content();
-        var disk = new ChunkedDisk(new Dictionary<string, string> { ["here.bin"] = Encoding.Latin1.GetString(bytes) });
-        registry.Mount(new FileSystemMount("notes", "/notes", "The notes."), disk);
-        var onTheMachine = Path.Combine(laptop.WorkingDirectory, offTheMachine ? "there.bin" : "copied.bin");
-        if (offTheMachine)
-        {
-            await File.WriteAllBytesAsync(onTheMachine, bytes);
-        }
-
-        using var stopping = new CancellationTokenSource();
-        long relayHeld = 0, machineHeld = 0;
-        var cutting = CutAsync(opening, () =>
-        {
-            relayHeld = Math.Max(relayHeld, opening.Held);
-            machineHeld = Math.Max(machineHeld, laptop.Held);
-        }, stopping.Token);
-        var copied = offTheMachine
-            ? await new VfsCopyTool(registry).RunAsync($"outpost:laptop{onTheMachine}", "/notes/copied.bin")
-            : await new VfsCopyTool(registry).RunAsync("/notes/here.bin", $"outpost:laptop{onTheMachine}");
-        await stopping.CancelAsync();
-        var cuts = await cutting;
-
-        (copied["status"]?.GetValue<string>()).ShouldBe("ok", copied.ToJsonString());
-        cuts.ShouldBeGreaterThan(3, "its connection kept dropping");
-        var copy = offTheMachine ? Encoding.Latin1.GetBytes(disk.Files["copied.bin"]) : await File.ReadAllBytesAsync(onTheMachine);
-        SHA256.HashData(copy).ShouldBe(SHA256.HashData(bytes));
-        // Each end holds what waits until there is room, and what never waits, which is little. Whichever
-        // is sending the file holds some of it.
-        (offTheMachine ? machineHeld : relayHeld).ShouldBeGreaterThan(128 * 1024);
-        relayHeld.ShouldBeLessThan(TunnelCarrier.Roomy + (128 * 1024));
-        machineHeld.ShouldBeLessThan(TunnelCarrier.Roomy + (128 * 1024));
-        _relay.Registry.Find(_household, name).ShouldBeSameAs(opening);
     }
 
     // Said once by the host, for every listener of a server on a tunnel, and for none of one that is
@@ -325,13 +235,6 @@ public class TunnelTransferTests(RedisFixture redis) : IClassFixture<RedisFixtur
 
     private sealed record Settings(McpGateSettings Mcp) : IMcpHostSettings;
 
-    private static byte[] Content()
-    {
-        var body = new byte[Size];
-        new Random(1).NextBytes(body);
-        return body;
-    }
-
     private async Task<TunnelledServer> StartAsync(
         string name, Dictionary<string, int>? backCalls = null, IReadOnlyDictionary<string, int>? listeners = null,
         Action<WebApplication>? routes = null)
@@ -342,19 +245,6 @@ public class TunnelTransferTests(RedisFixture redis) : IClassFixture<RedisFixtur
         await Eventually.Until(
             () => server.IsAdmitted && _relay.Registry.Find(_household, name) is not null, $"{name}'s tunnel opens");
         return server;
-    }
-
-    private OpenTunnel Opening(string name) => _relay.Registry.Find(_household, name)!;
-
-    // The same bytes every time, in writes of this many, each on its way before the next.
-    private static async Task WriteAsync(HttpContext http, int chunk)
-    {
-        http.Response.ContentLength = Size;
-        foreach (var piece in Content().Chunk(chunk))
-        {
-            await http.Response.Body.WriteAsync(piece, http.RequestAborted);
-            await http.Response.Body.FlushAsync(http.RequestAborted);
-        }
     }
 
     // Read as far as its first byte, so that it has begun and is then left unread.
@@ -377,42 +267,6 @@ public class TunnelTransferTests(RedisFixture redis) : IClassFixture<RedisFixtur
         catch (Exception ex)
         {
             problems.Add($"{what}: {ex.GetType().Name} {ex.Message.ReplaceLineEndings(" ")}");
-        }
-    }
-
-    // Every so many bytes, in either direction, for as long as the copy goes on.
-    private async Task<int> CutAsync(OpenTunnel opening, Action meanwhile, CancellationToken ct)
-    {
-        var cuts = 0;
-        while (!ct.IsCancellationRequested)
-        {
-            var resumes = opening.Resumes;
-            _link.CutAfter(3 * 1024 * 1024);
-            while (opening.Resumes == resumes && !ct.IsCancellationRequested)
-            {
-                meanwhile();
-                await Task.Delay(5, CancellationToken.None);
-            }
-
-            cuts += (int)(opening.Resumes - resumes);
-        }
-
-        return cuts;
-    }
-
-    // Read a chunk at a time, as a mount on a server is: each is a request of its own, and one of the whole
-    // file would be more than a server takes. Its bytes are the ones it keeps, where the fake it extends
-    // reads text.
-    private sealed class ChunkedDisk(Dictionary<string, string> files) : MemoryDisk("notes", files)
-    {
-        public override async IAsyncEnumerable<ReadOnlyMemory<byte>> ReadChunksAsync(
-            string path, [EnumeratorCancellation] CancellationToken ct)
-        {
-            foreach (var chunk in Encoding.Latin1.GetBytes(Files[path.Trim('/')]).Chunk(256 * 1024))
-            {
-                await Task.Yield();
-                yield return chunk;
-            }
         }
     }
 

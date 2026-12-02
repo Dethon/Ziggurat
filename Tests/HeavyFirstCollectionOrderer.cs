@@ -22,6 +22,11 @@ public class HeavyFirstCollectionOrderer : ITestCollectionOrderer
         // The canary waits on a real provider: its time costs the machine nothing, so it is offered
         // a thread before the work that does.
         "OpenRouterCanaryTests",
+        // So do these. One case pauses for a real minute, since Kestrel times a stalled request by its own
+        // clock; the other waits most of one, since a WebSocket's pings go by the system's. Offered a thread
+        // behind the chains below, they began at forty seconds.
+        "TunnelTransferTests",
+        "TunnelOneSidedDropTests",
         "WebChatE2E.",
         // Every Camoufox collection — the shared chain, the timing pair and the isolated lanes —
         // waits on a browser container before its first test, and the class pinning a fingerprint
@@ -31,7 +36,7 @@ public class HeavyFirstCollectionOrderer : ITestCollectionOrderer
         // The sandbox image's fifty-two cases behind one container: unnamed, it was offered its thread
         // anywhere from 5 s to 65 s in, and the late runs ended on it.
         "SandboxE2E",
-        // The apps runner's four lanes (AppsRunnerLanes), each a chain over a container of its own, since a
+        // The apps runner's five lanes (AppsRunnerLanes), each a chain over a container of its own, since a
         // runner takes one script at a time: its memory gate, the deadlines it waits out, a Chromium a check.
         "AppsRunner",
         // The sandbox image again, a container per case, one of which waits out a command's own timeout.
@@ -42,18 +47,20 @@ public class HeavyFirstCollectionOrderer : ITestCollectionOrderer
         "EvalWebTests",
         // A whole eval stack a case, its sandbox and an apps runner among it, and a check's Chromium.
         "EvalAppsTests",
-        // A dozen small image builds in one class.
+        // Small image builds, one after another.
         "Images.CheckoutImagesTests",
         "SugaryClip",
         "DashboardE2E",
         "DashboardAdminE2E",
         // The Lemonade container's chain by name: "Lemonade" matches nineteen classes.
         "LemonadeEntrypointConfigTests",
+        // The speaker extractor's container, seconds to load its model: offered a thread last, it ended the run.
+        "TseExtractorServiceTests",
         // The longest classes that start nothing but their own in-process servers: a class is
         // serialised, so its sum is its length.
         "McpWebBrowseAsMeTests",
-        // A Chromium per check, and checks held open to their limits and deadline.
-        "AppChecksTests",
+        // A Chromium per check, and checks held open to their limits and deadline: three classes.
+        "AppChecks",
         // A Chromium per case, ten of them: about ten seconds alone, more under the full run.
         "AppsServingInABrowserTests",
         // An apps server a case, a Chromium in some: each class ten seconds or more under the full run.
@@ -67,22 +74,51 @@ public class HeavyFirstCollectionOrderer : ITestCollectionOrderer
         "HouseholdMigrationCommandTests",
         "SugaryPeopleApiTests",
         "HouseholdChannelServersTests",
-        // Three seeds of three seconds each: the cuts take the time they take.
-        "TunnelRandomCutsTests",
+        // A file copied each way while its connection keeps dropping.
+        "TunnelCopyTests",
         // A drop at each step of a session build, for each kind of server: some twenty seconds together.
         "TunnelPausedTests",
         // Calls given up while a tunnel is down, each with a server, a machine or a sandbox's port of its own.
         "TunnelWithdrawnTests",
-        // One case pauses for a real minute, since Kestrel times a stalled request by its own clock.
-        "TunnelTransferTests",
-        // A minute of real time: a WebSocket's pings go by the system's clock.
-        "TunnelOneSidedDropTests",
         // Pauses longer than a channel's health check is given.
         "TunnelledChannelPausedTests",
         // Eighty-one hub cases, a quarter-second settle in most: twelve seconds in one class, and late
         // in discovery order, so it started at 65 s and was the run's last class to finish.
         "ChatHubQueueTests",
         "Lemonade",
+        // Classes of ten seconds or more that start nothing but servers of their own, longest first. Left in
+        // discovery order they were handed a thread only once the chains above let one go, at sixty to
+        // ninety-five seconds, and the run ended on them.
+        "KeysAdminTests",
+        "HouseholdConfigurationTests",
+        "HouseholdSpacesAdminTests",
+        "SugaryGlucosePollerTests",
+        "PasskeyCeremoniesTests",
+        "SugaryGlucoseWatchEngineTests",
+        "AppWritesApiTests",
+        "McpChannelConnectionRunTests",
+        "MultiAgentFactoryHouseholdTests",
+        "McpSugaryServerTests",
+        "AppsAsksTests",
+        "TelegramLinkingTests",
+        "ThreadSessionDialPolicyTests",
+        "ReadAheadTests",
+        "TunnelWireTests",
+        "SugaryEstimateApiTests",
+        "SugaryGlucoseLinkApiTests",
+        "HouseholdMembersAdminTests",
+        "SugaryAppAccessTests",
+        "HouseholdAgentsAdminTests",
+        "AccountPageTests",
+        "AppsViewerSettingsCheckTests",
+        "ChannelReceiveContractTests",
+        "TunnelResumeTests",
+        "TunnelResumeTrustTests",
+        "ChatHubTopicVisibilityTests",
+        "SugaryDoseApiTests",
+        "WebLoginHandoffTests",
+        "BashRunnerTests",
+        "HandoffViewTests",
     ];
 
     public IEnumerable<ITestCollection> OrderTestCollections(IEnumerable<ITestCollection> testCollections) =>

@@ -33,14 +33,34 @@ public sealed class ScriptRun : IAsyncDisposable
     }
 
     // The whole run: each call answered with what `answer` makes of its name and arguments, until the end.
+    // Unanswering, its calls are read and left: a run whose claim is how a flood of them ends. Answered,
+    // the launcher closes on answers it never read, and a socket closed with bytes unread is reset, which
+    // took the run's end with it from a client still answering the backlog on a loaded machine.
     public static async Task<(JsonObject End, ScriptRun Run)> ToItsEndAsync(
-        Uri runner, string script, TimeSpan? deadline = null, Func<string, JsonNode?, JsonNode?>? answer = null)
+        Uri runner, string script, TimeSpan? deadline = null, Func<string, JsonNode?, JsonNode?>? answer = null,
+        bool answering = true)
     {
         await using var run = await StartAsync(runner, script, deadline);
-        return (await run.EndAsync(answer), run);
+        return (await run.EndAsync(answer, answering), run);
     }
 
-    public async Task<JsonObject> EndAsync(Func<string, JsonNode?, JsonNode?>? answer = null)
+    // A script run straight after one that took the container's memory, which the kernel gives back only so
+    // fast: on a machine whose every core is busy its process may not say it is ready within the launcher's
+    // five seconds, and the run ends "unstarted" having run nothing. What these tests claim of the next
+    // script is that it runs, so one that could not start yet is asked again.
+    public static async Task<(JsonObject End, ScriptRun Run)> NextToItsEndAsync(Uri runner, string script)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            var (end, run) = await ToItsEndAsync(runner, script);
+            if (end["outcome"]?.GetValue<string>() != "unstarted" || attempt == 3)
+            {
+                return (end, run);
+            }
+        }
+    }
+
+    public async Task<JsonObject> EndAsync(Func<string, JsonNode?, JsonNode?>? answer = null, bool answering = true)
     {
         while (await NextAsync() is { } message)
         {
@@ -48,7 +68,7 @@ public sealed class ScriptRun : IAsyncDisposable
             {
                 case "end":
                     return message;
-                case "call":
+                case "call" when answering:
                     await AnswerAsync(new JsonObject
                     {
                         ["type"] = "answer",

@@ -1,5 +1,6 @@
 using Domain.Contracts;
 using Domain.Judgments;
+using Infrastructure.Clients.Browser;
 using Microsoft.Playwright;
 using Shouldly;
 using Tests.Integration.Fixtures;
@@ -25,22 +26,29 @@ public class HungPageBrowseTests(IsolatedSessionBrowserFixture fixture)
     {
         Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
 
+        // Both bounds in full are a minute and a half of a core held by the page. Playwright's goes by the
+        // system's clock, so it is named here, and still leaves the live page time on a loaded machine; the
+        // read's is PageReads' own, gone past once it waits.
+        var clock = new ArmedClock();
+        await using var browser = new PlaywrightWebBrowser(
+            browserFactory: TestPlaywright.Camoufox(fixture.WsEndpoint), navigationDeadline: TimeSpan.FromSeconds(10), clock: clock);
         var hung = $"https://hung-{Guid.NewGuid():N}.test";
         var live = $"https://live-{Guid.NewGuid():N}.test";
-        await fixture.Browser.RouteOnContextAsync($"{hung}/**", route => FulfillAsync(route, HangingPage));
-        await fixture.Browser.RouteOnContextAsync($"{live}/**", route => FulfillAsync(route, LivePage));
+        await browser.RouteOnContextAsync($"{hung}/**", route => FulfillAsync(route, HangingPage));
+        await browser.RouteOnContextAsync($"{live}/**", route => FulfillAsync(route, LivePage));
 
         var sessionId = $"test-{Guid.NewGuid():N}";
         try
         {
-            var result = await fixture.Browser.NavigateAsync(
-                    new BrowseRequest(sessionId, $"{hung}/search") { Caller = JudgmentCaller.None })
-                .WaitAsync(TimeSpan.FromMinutes(3));
+            var browse = browser.NavigateAsync(
+                new BrowseRequest(sessionId, $"{hung}/search") { Caller = JudgmentCaller.None });
+            await clock.AdvancePastAsync(PageReads.Deadline);
+            var result = await browse.WaitAsync(TimeSpan.FromMinutes(1));
 
             result.Status.ShouldBe(BrowseStatus.Error, result.ErrorMessage);
             result.ErrorMessage.ShouldNotBeNull().ShouldContain("stopped responding");
 
-            var next = await fixture.Browser.NavigateAsync(
+            var next = await browser.NavigateAsync(
                     new BrowseRequest(sessionId, $"{live}/") { Caller = JudgmentCaller.None })
                 .WaitAsync(TimeSpan.FromMinutes(1));
             next.Status.ShouldBe(BrowseStatus.Success, next.ErrorMessage);
@@ -48,7 +56,7 @@ public class HungPageBrowseTests(IsolatedSessionBrowserFixture fixture)
         }
         finally
         {
-            await fixture.Browser.CloseSessionAsync(sessionId);
+            await browser.CloseSessionAsync(sessionId);
         }
     }
 

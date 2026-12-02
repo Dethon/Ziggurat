@@ -63,7 +63,7 @@ public sealed class HearthFlickE2ETests(WebChatE2EFixture fixture, ITestOutputHe
         string SelectedAfterTap,
         string Report);
 
-    private async Task<Run> RunGestureThenTapAsync(bool fast, int attempt = 1)
+    private async Task<Run> RunGestureThenTapAsync(bool fast)
     {
         // isMobile is not a synonym for hasTouch: it turns on Chromium's mobile emulation
         // (390x844, DSF 3, hasTouch) and with it the tap heuristics a phone is judged by.
@@ -79,26 +79,8 @@ public sealed class HearthFlickE2ETests(WebChatE2EFixture fixture, ITestOutputHe
         await CreateTopicAsync(page, $"Row delta {tag} answer briefly");
         var rowsAtRest = await WebChatE2ETests.WaitForRowsToStopMovingAsync(page, tag);
 
-        await EnsurePeekAsync(page);
-
-        // An approval overlay covers the whole viewport and would swallow the gesture, so it has to
-        // be gone before the drag — but it rides a fire-and-forget resume chain and a sibling's can
-        // land at any moment, including after this point. Sampling the count once therefore reported
-        // an overlay that arrived a moment earlier as a defect in the sheet. Dismiss and re-read
-        // until the viewport is actually clear, and only then insist on it.
-        await WebChatE2ETests.DismissApprovalOverlayAsync(page);
-        await Assertions.Expect(page.Locator(".approval-modal-overlay"))
-            .ToHaveCountAsync(0, new LocatorAssertionsToHaveCountOptions { Timeout = 15_000 });
-
         await InstallTapLogAsync(page);
-
         var cdp = await page.Context.NewCDPSessionAsync(page);
-
-        // Start on the peek bar's grab handle. _onDown (app.js:361-366) refuses to start a drag
-        // from a button unless it is `.hearth-handle`, and Chromium's touch adjustment retargets
-        // the middle of `.hearth-peek` onto the config trigger — so the handle is the only point
-        // on the peek bar from which the sheet actually drags.
-        var (x, y) = await CentreOfAsync(page, ".hearth-handle");
 
         // Velocity is pixels-per-frame over the frame interval the drag stamps on its own events.
         // Fast = 37.5px per 16ms frame ≈ -2.3 px/ms, straight into _settle's velocity branch.
@@ -110,20 +92,51 @@ public sealed class HearthFlickE2ETests(WebChatE2EFixture fixture, ITestOutputHe
         var gapMs = fast ? 0 : 18;
         var frameMs = fast ? 16.0 : 34.0;
 
-        var swipeStartedAt = DateTime.UtcNow;
-        var monotonic = System.Diagnostics.Stopwatch.StartNew();
-        await DragAsync(cdp, x, y, y - travel, steps, gapMs, frameMs);
-        var releasedAt = DateTime.UtcNow;
-
-        // CDP takes each frame's time as wall-clock seconds, and Chromium turns it into the event's
-        // timeStamp by the wall clock's offset from its own monotonic one as the frame arrives. The
-        // VM's wall clock steps now and then — once by 1.8 s backwards mid-flick — and the frames
-        // after the step land that far apart: the app read -0.017 px/ms off a flick stamped at
-        // -2.3. Such a gesture measured the clock, not the sheet, so it is made again on a fresh page.
-        var clockStepped = Math.Abs((releasedAt - swipeStartedAt).TotalMilliseconds - monotonic.ElapsedMilliseconds) > 100;
-        if (clockStepped && attempt < 3)
+        double x, y;
+        DateTime swipeStartedAt, releasedAt;
+        for (var attempt = 1; ; attempt++)
         {
-            return await RunGestureThenTapAsync(fast, attempt + 1);
+            await EnsurePeekAsync(page);
+            // Still, before the handle is measured: a sheet sent back from Full is still sliding down for its
+            // transition, and a drag aimed at where the handle was mid-way moved nothing.
+            await page.WaitForFunctionAsync(
+                "() => { const h = document.querySelector('.hearth'); return h.classList.contains('detent-peek') && h.getAnimations().length === 0; }",
+                null, new PageWaitForFunctionOptions { Timeout = 15_000, PollingInterval = 50 });
+
+            // An approval overlay covers the whole viewport and would swallow the gesture, so it has to
+            // be gone before the drag — but it rides a fire-and-forget resume chain and a sibling's can
+            // land at any moment, including after this point. Sampling the count once therefore reported
+            // an overlay that arrived a moment earlier as a defect in the sheet. Dismiss and re-read
+            // until the viewport is actually clear, and only then insist on it.
+            await WebChatE2ETests.DismissApprovalOverlayAsync(page);
+            await Assertions.Expect(page.Locator(".approval-modal-overlay"))
+                .ToHaveCountAsync(0, new LocatorAssertionsToHaveCountOptions { Timeout = 15_000 });
+
+            // Start on the peek bar's grab handle. _onDown (app.js:361-366) refuses to start a drag
+            // from a button unless it is `.hearth-handle`, and Chromium's touch adjustment retargets
+            // the middle of `.hearth-peek` onto the config trigger — so the handle is the only point
+            // on the peek bar from which the sheet actually drags.
+            (x, y) = await CentreOfAsync(page, ".hearth-handle");
+
+            swipeStartedAt = DateTime.UtcNow;
+            var monotonic = System.Diagnostics.Stopwatch.StartNew();
+            await DragAsync(cdp, x, y, y - travel, steps, gapMs, frameMs);
+            releasedAt = DateTime.UtcNow;
+
+            // CDP takes each frame's time as wall-clock seconds, and Chromium turns it into the event's
+            // timeStamp by the wall clock's offset from its own monotonic one as the frame arrives. The
+            // VM's wall clock steps now and then — once by 1.8 s backwards mid-flick, and at times every
+            // half minute — and the frames after the step land that far apart: the app read -0.017 px/ms
+            // off a flick stamped at -2.3. Such a gesture measured the clock, not the sheet, so it is made
+            // again from the peek it began at: a page of its own and its rows are some twenty seconds.
+            var clockStepped = Math.Abs((releasedAt - swipeStartedAt).TotalMilliseconds - monotonic.ElapsedMilliseconds) > 100;
+            if (!clockStepped || attempt == 3)
+            {
+                break;
+            }
+
+            await WaitForSheetSettledAsync(page);
+            await DrainLogAsync(page, "a gesture the clock stepped in");
         }
 
         // Read the app's own velocity the instant the drag released — do not hope, assert.

@@ -1,5 +1,6 @@
 using Domain.Conversations;
 using Domain.DTOs.Channel;
+using Domain.DTOs.WebChat;
 using WebChat.Client.Contracts;
 using WebChat.Client.Extensions;
 using WebChat.Client.Models;
@@ -157,6 +158,7 @@ public sealed class SendMessageEffect : IDisposable
             if (!started.IsLive)
             {
                 _dispatcher.Dispatch(new ShowError(NotLiveToast.Message));
+                GiveBack(action);
                 return;
             }
 
@@ -165,18 +167,20 @@ public sealed class SendMessageEffect : IDisposable
                 return;
             }
 
-            _dispatcher.Dispatch(new AddTopic(topic));
-            _dispatcher.Dispatch(new SelectTopic(topic.TopicId));
-            _dispatcher.Dispatch(new MessagesLoaded(topic.TopicId, []));
-
-            // No early return, unlike the other user actions: the conversation is already on
-            // screen, so the send still runs and its own failure toast dedupes into this one.
+            // Saved before it is shown: no other call makes a new topic the hub's, so one shown over
+            // a save a renewal cut off was a row no list would hold again, its turn's words lost
+            // with it once the page reloaded.
             var saved = await _topicService.SaveTopicAsync(topic.ToMetadata(), isNew: true);
             if (!saved.IsLive)
             {
                 _dispatcher.Dispatch(new ShowError(NotLiveToast.Message));
+                GiveBack(action);
+                return;
             }
 
+            _dispatcher.Dispatch(new AddTopic(topic));
+            _dispatcher.Dispatch(new SelectTopic(topic.TopicId));
+            _dispatcher.Dispatch(new MessagesLoaded(topic.TopicId, []));
             TopicListMoves.ToTheStartersOwn(topic, _topicsStore.State, _dispatcher);
         }
         else
@@ -191,6 +195,7 @@ public sealed class SendMessageEffect : IDisposable
                 if (!started.IsLive)
                 {
                     _dispatcher.Dispatch(new ShowError(NotLiveToast.Message));
+                    GiveBack(action);
                     return;
                 }
             }
@@ -221,6 +226,13 @@ public sealed class SendMessageEffect : IDisposable
         await _streamingService.SendMessageAsync(
             topic, action.Message, correlationId, action.Attachments);
     }
+
+    // The send took the words out of the composer, and a session that could not be started sent them
+    // nowhere: they go back where they were typed, files and all, as a stop's returned messages do (a
+    // renewal of the connection, which anybody's access changing in the household starts, lost them).
+    private void GiveBack(SendMessage action) =>
+        _dispatcher.Dispatch(new ReturnToComposer(action.TopicId ?? "",
+            [new ReturnedMessage(Guid.NewGuid().ToString("N"), action.Message, action.Attachments ?? [], null)]));
 
     // Picking a file with nothing selected starts the conversation there and then, before a word
     // has been typed, so it is named after the file. The opening message is what the person meant

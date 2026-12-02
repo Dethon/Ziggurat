@@ -1,5 +1,7 @@
 using System.Reflection;
 using System.Text.RegularExpressions;
+using DotNet.Testcontainers.Containers;
+using Moq;
 using Shouldly;
 
 namespace Tests.Unit;
@@ -56,6 +58,36 @@ public class TestContainersTests
 
         offenders.ShouldBeEmpty(
             $"Pass TestContainers.LabelArgs so the containers group under {TestContainers.ProjectName}.");
+    }
+
+    // The clock here steps back by a second or more as WSL resyncs it, at times twice a minute. One that did
+    // as a container started stamped its line from before the container's own creation, which is as far back
+    // as Testcontainers' wait for a line reads: the WebChat stack waited out its five minutes on an agent
+    // that was up, and every test on it failed.
+    [Fact]
+    public async Task ALine_IsFound_ThoughTheClockSteppedBackToBeforeItsContainerWasCreated()
+    {
+        var created = new DateTime(2026, 12, 1, 22, 49, 39, 718, DateTimeKind.Utc);
+        var logged = created.AddMilliseconds(-200);
+        var container = new Mock<IContainer>();
+        container.SetupGet(c => c.CreatedTime).Returns(created);
+        container.Setup(c => c.GetLogsAsync(
+                It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((DateTime since, DateTime _, bool _, CancellationToken _) =>
+                (logged >= since ? "Application started. Press Ctrl+C to shut down." : "", ""));
+
+        (await new TestContainers.UntilLogged("Application started").UntilAsync(container.Object)).ShouldBeTrue();
+        (await new TestContainers.UntilLogged("Never said").UntilAsync(container.Object)).ShouldBeFalse();
+    }
+
+    // Testcontainers' own reads only from the container's creation, by a clock that steps back.
+    [Fact]
+    public void EveryWaitForALine_IsTheHelpers()
+    {
+        SuiteSources()
+            .Where(file => File.ReadAllText(file).Contains(".UntilMessageIsLogged(", StringComparison.Ordinal))
+            .Select(Path.GetFileName)
+            .ShouldBeEmpty($"Use {nameof(TestContainers)}.{nameof(TestContainers.Logged)}.");
     }
 
     private static IEnumerable<string> SuiteSources()

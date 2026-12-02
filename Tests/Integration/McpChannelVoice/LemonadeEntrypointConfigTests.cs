@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Text.Json.Nodes;
 using Shouldly;
 using Tests.Integration.Fixtures;
@@ -13,30 +12,14 @@ namespace Tests.Integration.McpChannelVoice;
 // --network none: VAD-model presence is controlled by seeding the file, and the download
 // path degrades to no-VAD (fail-open) instead of hitting the network. LemonadeImageFixture
 // provisions lemonade:latest (building it when missing), so the only skips left are a
-// non-Linux host and an unusable docker.
-public class LemonadeEntrypointConfigTests : IClassFixture<LemonadeImageFixture>, IDisposable
+// non-Linux host and an unusable docker. One container serves the class (LemonadeEntrypointShell),
+// and each case runs the script in it with a config directory of its own: a container a case was
+// twenty-one starts and removals, some five seconds of a core each to Docker alone.
+public class LemonadeEntrypointConfigTests(LemonadeEntrypointShell shell) : IClassFixture<LemonadeEntrypointShell>
 {
     private const string VadModelFile = "ggml-silero-v5.1.2.bin";
 
-    private readonly string? _imageSkipReason;
-    private readonly HostMountDirectory _mount;
-    private readonly string _configDir;
-
-    public LemonadeEntrypointConfigTests(LemonadeImageFixture image)
-    {
-        _imageSkipReason = image.SkipReason;
-        _mount = HostMountDirectory.Claim("lemonade-entrypoint");
-        _configDir = _mount.Path;
-        // The image runs as UID 10001; the mount must be writable for config.json. Guarded because
-        // File.SetUnixFileMode throws PlatformNotSupportedException on Windows — which would fail
-        // the constructor (an error, not a skip) before RunEntrypoint's platform gate can fire.
-        if (!OperatingSystem.IsWindows())
-        {
-            File.SetUnixFileMode(_configDir, (UnixFileMode)0b111_111_111);
-        }
-    }
-
-    public void Dispose() => _mount.Dispose();
+    private readonly string _configDir = shell.NewConfigDirectory();
 
     private void SeedVadModel()
     {
@@ -64,26 +47,9 @@ public class LemonadeEntrypointConfigTests : IClassFixture<LemonadeImageFixture>
         // The entrypoint is a Linux shell run through a Linux container over a unix-mode bind
         // mount; only assert it on a Linux host rather than hard-failing elsewhere.
         Skip.IfNot(OperatingSystem.IsLinux(), "lemonade entrypoint test requires a Linux docker host");
-        Skip.If(_imageSkipReason is not null, _imageSkipReason);
+        Skip.If(shell.SkipReason is not null, shell.SkipReason);
 
-        var script = Path.Combine(RepoRoot(), "DockerCompose", "lemonade", "entrypoint.sh");
-        List<string> args =
-        [
-            "run", "--rm", "--network", "none",
-            .. TestContainers.LabelArgs("lemonade-entrypoint"),
-            "--entrypoint", "sh",
-            "-e", "STT_CONFIG_ONLY=1",
-            "-e", "LEMONADE_CONFIG_DIR=/cfg",
-            "-v", $"{script}:/entrypoint.sh:ro",
-            "-v", $"{_configDir}:/cfg"
-        ];
-        foreach (var (key, value) in env)
-        {
-            args.AddRange(["-e", $"{key}={value}"]);
-        }
-        args.AddRange([LemonadeImageFixture.Image, "/entrypoint.sh"]);
-
-        return Run("docker", args);
+        return shell.RunEntrypoint(_configDir, env);
     }
 
     // The pre-pull payload is echoed before the STT_CONFIG_ONLY seam precisely so it can be
@@ -417,20 +383,81 @@ public class LemonadeEntrypointConfigTests : IClassFixture<LemonadeImageFixture>
 
         config["whispercpp"]!["backend"]!.GetValue<string>().ShouldBe("vulkan");
     }
+}
 
-    private static string RepoRoot()
+// The lemonade image idling as root, with no network and the working tree's entrypoint mounted, and
+// beneath /cfgs a directory each case writes its config to. A case runs the script as the image's own
+// user, with /cfg (the path its config names) a link to its directory: the cases of a class run one
+// at a time.
+public sealed class LemonadeEntrypointShell : IAsyncLifetime
+{
+    private readonly HostMountDirectory _mount = HostMountDirectory.Claim("lemonade-entrypoint");
+    private readonly string _name = $"lemonade-entrypoint-{Guid.NewGuid():N}";
+
+    public string? SkipReason { get; private set; }
+
+    public async Task InitializeAsync()
     {
-        var dir = AppContext.BaseDirectory;
-        while (dir is not null && !File.Exists(Path.Combine(dir, "Ziggurat.sln")))
+        if (!OperatingSystem.IsLinux() || (SkipReason = await LemonadeImageFixture.EnsureAsync()) is not null)
         {
-            dir = Path.GetDirectoryName(dir);
+            return;
         }
-        return dir ?? throw new InvalidOperationException("Ziggurat.sln not found above test directory");
+
+        // The image runs as UID 10001, which writes the cases' directories.
+        File.SetUnixFileMode(_mount.Path, (UnixFileMode)0b111_111_111);
+        var script = Path.Combine(E2E.Fixtures.TestHelpers.FindSolutionRoot(), "DockerCompose", "lemonade", "entrypoint.sh");
+        var started = Docker(
+        [
+            "run", "-d", "--name", _name, "--network", "none", "--user", "0",
+            .. TestContainers.LabelArgs("lemonade-entrypoint"),
+            "--entrypoint", "sleep",
+            "-v", $"{script}:/entrypoint.sh:ro",
+            "-v", $"{_mount.Path}:/cfgs",
+            LemonadeImageFixture.Image, "infinity"
+        ]);
+        started.Exit.ShouldBe(0, started.StdErr);
     }
 
-    private static (int Exit, string StdOut, string StdErr) Run(string command, IEnumerable<string> args)
+    public Task DisposeAsync()
     {
-        var psi = new ProcessStartInfo(command)
+        if (SkipReason is null && OperatingSystem.IsLinux())
+        {
+            Docker(["rm", "-f", _name]);
+        }
+
+        _mount.Dispose();
+        return Task.CompletedTask;
+    }
+
+    public string NewConfigDirectory()
+    {
+        var directory = Path.Combine(_mount.Path, Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(directory, (UnixFileMode)0b111_111_111);
+        }
+
+        return directory;
+    }
+
+    public (int Exit, string StdOut, string StdErr) RunEntrypoint(string configDirectory, IEnumerable<(string Key, string Value)> env)
+    {
+        var linked = Docker(["exec", "--user", "0", _name, "ln", "-sfn", $"/cfgs/{Path.GetFileName(configDirectory)}", "/cfg"]);
+        linked.Exit.ShouldBe(0, linked.StdErr);
+        List<string> args = ["exec", "--user", "lemonade", "-e", "STT_CONFIG_ONLY=1", "-e", "LEMONADE_CONFIG_DIR=/cfg"];
+        foreach (var (key, value) in env)
+        {
+            args.AddRange(["-e", $"{key}={value}"]);
+        }
+
+        args.AddRange([_name, "sh", "/entrypoint.sh"]);
+        return Docker(args);
+    }
+
+    private static (int Exit, string StdOut, string StdErr) Docker(IEnumerable<string> args)
+    {
+        var psi = new System.Diagnostics.ProcessStartInfo("docker")
         {
             RedirectStandardOutput = true,
             RedirectStandardError = true
@@ -440,12 +467,12 @@ public class LemonadeEntrypointConfigTests : IClassFixture<LemonadeImageFixture>
             psi.ArgumentList.Add(arg);
         }
 
-        using var process = Process.Start(psi)!;
+        using var process = System.Diagnostics.Process.Start(psi)!;
         var stdout = process.StandardOutput.ReadToEndAsync();
         var stderr = process.StandardError.ReadToEndAsync();
-        // The cap bounds a container that will never finish, not one a busy Docker is slow to start:
-        // a minute was a claim about the machine, and a full suite running beside it broke it.
-        process.WaitForExit(TimeSpan.FromMinutes(5)).ShouldBeTrue($"{command} timed out");
+        // The cap bounds a command that will never finish, not one a busy Docker is slow to start: a
+        // minute was a claim about the machine, and a full suite running beside it broke it.
+        process.WaitForExit(TimeSpan.FromMinutes(5)).ShouldBeTrue("docker timed out");
         return (process.ExitCode, stdout.Result, stderr.Result);
     }
 }

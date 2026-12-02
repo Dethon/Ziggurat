@@ -248,8 +248,11 @@ public class OutpostTunnelTests(RedisFixture redis, McpVaultServerFixture vault)
     {
         var credential = await _accounts.MintTunnelCredentialAsync(_household, OutpostServerName.For(name));
         var machine = await OutpostMachine.StartAsync(_relay.Hub, credential.Credential, name, jailed, exec);
+        // Admitted as far as the machine knows too: one closed before it has read that is a drop to the
+        // relay, which then holds its tunnel open for the whole of its resume wait.
         await Eventually.Until(
-            () => _relay.Registry.Find(_household, OutpostServerName.For(name)) is not null, $"{name}'s tunnel opens");
+            () => machine.IsAdmitted && _relay.Registry.Find(_household, OutpostServerName.For(name)) is not null,
+            $"{name}'s tunnel opens");
         return machine;
     }
 

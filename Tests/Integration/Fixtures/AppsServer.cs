@@ -10,6 +10,7 @@ using Domain.DTOs.Channel;
 using Domain.DTOs.Household;
 using Domain.Security;
 using Infrastructure.Clients.Channels;
+using McpServerApps.Checks;
 using McpServerApps.Modules;
 using McpServerApps.Serving;
 using McpServerApps.Settings;
@@ -31,6 +32,9 @@ namespace Tests.Integration.Fixtures;
 public sealed class AppsServer : IAsyncDisposable
 {
     public const string AppsDomain = "apps.test";
+
+    // Never disposed: its Node process ends with the run's.
+    private static readonly CheckDriver _checkDriver = new();
 
     // Two people of one household, who keep their own apps, and one of another.
     public static readonly Account Her = new("household-home", "user-her");
@@ -149,6 +153,9 @@ public sealed class AppsServer : IAsyncDisposable
                     appsFeature: feature.Read)));
             // The accounts service's test key, which a test's own accounts service signs with too.
             builder.Services.Replace(ServiceDescriptor.Singleton(sp => TestAssertions.Verifier(sp.GetRequiredService<TimeProvider>())));
+            // One driver for every server of the run, as one serves every check of a server: a driver apiece was
+            // sixty Node processes started for a browser each.
+            builder.Services.Replace(ServiceDescriptor.Singleton(_checkDriver));
             services?.Invoke(builder.Services);
             var built = builder.Build();
             built.MapMcp("/mcp");

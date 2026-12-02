@@ -15,6 +15,12 @@ public sealed class WebChatDictationE2ETests(WebChatE2EFixture fixture)
 {
     // The whole of a good dictation: a held microphone, a finger that drifts a little while it is
     // held, words in the composer, and a recording whose bytes are what whisper can actually read.
+    //
+    // Opened once and on the processed path, the verdict of the route experiment made permanent. The
+    // wedge that kept coming back was per-path: the raw capture path came up born-dead until a reboot
+    // while the processed path recorded fine through the same wedge, confirmed live on the phone that
+    // suffers it. So every open asks for echo cancellation, with no probe, no mid-run swap and no
+    // remembered route: one grant per dictation, wedge-immune by default.
     [SkippableFact]
     public async Task HoldingTheMicrophoneAndLettingGo_PutsTheWordsInTheComposerToSend()
     {
@@ -23,6 +29,17 @@ public sealed class WebChatDictationE2ETests(WebChatE2EFixture fixture)
         Fixture.Transcript = "hola desde el micrófono";
 
         var page = await OpenAsync();
+        await page.EvaluateAsync(
+            """
+            () => {
+                window.__opens = [];
+                const open = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+                navigator.mediaDevices.getUserMedia = constraints => {
+                    window.__opens.push(constraints);
+                    return open(constraints);
+                };
+            }
+            """);
         var cdp = await page.Context.NewCDPSessionAsync(page);
         var mic = await PressableMicAsync(page);
 
@@ -47,6 +64,8 @@ public sealed class WebChatDictationE2ETests(WebChatE2EFixture fixture)
         var composer = page.Locator("textarea.chat-input");
         await Assertions.Expect(composer)
             .ToHaveValueAsync("hola desde el micrófono", new LocatorAssertionsToHaveValueOptions { Timeout = 30_000 });
+        (await page.EvaluateAsync<int>("() => window.__opens.length")).ShouldBe(1);
+        (await page.EvaluateAsync<bool>("() => window.__opens[0].audio.echoCancellation === true")).ShouldBeTrue();
         await Assertions.Expect(page.Locator(".chat-message.user")).ToHaveCountAsync(0);
 
         // One control in that spot, always the one the person is about to use: with something to

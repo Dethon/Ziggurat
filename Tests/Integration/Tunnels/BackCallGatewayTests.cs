@@ -339,6 +339,24 @@ public class BackCallGatewayTests(RedisFixture redis) : IClassFixture<RedisFixtu
         Refusals().ShouldHaveSingleItem().ShouldSatisfyAllConditions(m => m.ShouldContain("'redis'"), m => m.ShouldContain(_home));
     }
 
+    // The tag is the server's to write, up to the largest message a tunnel takes, and a refusal quotes
+    // it in the agent's log, on the errors feed and back to the server.
+    [Fact]
+    public async Task ARefusedStreamsTag_IsQuotedOnlySoFar()
+    {
+        var credential = await _accounts.MintTunnelCredentialAsync(_home, "vault");
+        await using var server = await TunnelPeer.DialAsync(_relay, credential.Credential, "vault", offers: null);
+        (await server.ControlAsync()).ShouldNotBeNull()["type"]!.GetValue<string>().ShouldBe("admitted");
+
+        await server.SendAsync(TunnelFrames.Open, 2, Encoding.UTF8.GetBytes(new string('x', 100_000)));
+
+        var (frame, _, reason) = await server.FrameAsync();
+        frame.ShouldBe(TunnelFrames.Reset);
+        reason.Length.ShouldBeLessThan(200);
+        Refusals().ShouldHaveSingleItem().ShouldSatisfyAllConditions(
+            m => m.Length.ShouldBeLessThan(300), m => m.ShouldContain("'xxx"), m => m.ShouldContain(_home));
+    }
+
     private IReadOnlyList<string> Refusals() =>
         [.. _metrics.Published.OfType<ErrorEvent>().Where(e => e.ErrorType == BackCallGateway.RefusedErrorType).Select(e => e.Message)];
 

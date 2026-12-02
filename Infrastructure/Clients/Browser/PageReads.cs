@@ -11,12 +11,12 @@ internal static class PageReads
     // makes a dead one wait.
     public static readonly TimeSpan Deadline = TimeSpan.FromSeconds(60);
 
-    public static async Task<string> ContentAsync(IPage page, TimeProvider? time = null)
+    public static async Task<string> ContentAsync(IPage page, TimeProvider time)
     {
         var read = page.ContentAsync();
         try
         {
-            return await read.WaitAsync(Deadline, time ?? TimeProvider.System);
+            return await read.WaitAsync(Deadline, time);
         }
         catch (System.TimeoutException)
         {
@@ -30,11 +30,11 @@ internal static class PageReads
     // For a navigation that never committed: the page may have held its thread before the browser could
     // say it had, on a tab still at about:blank. A tab only waiting for its site answers at once, if
     // sometimes only to refuse, and one that does not is hung, and throws as any read of it would.
-    public static async Task EnsureAnsweringAsync(IPage page)
+    public static async Task EnsureAnsweringAsync(IPage page, TimeProvider time)
     {
         try
         {
-            await ContentAsync(page);
+            await ContentAsync(page, time);
         }
         catch (PlaywrightException)
         {

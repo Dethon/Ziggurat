@@ -36,7 +36,10 @@ public class AppsBackgroundErrorsTests(AppsRunnerContainer container) : AppsBack
     public async Task TheAuthorsFailedRun_SaysHowItEnded_OfWhichCommit_AndWhatItThrew(string script, string ended, string? message)
     {
         Runner.FromRunner = said => said.Contains("\"cut\"") ? throw new IOException("cut") : Task.CompletedTask;
-        await using var server = await FailingAsync(script, s => s with { Background = s.Background with { Deadline = TimeSpan.FromSeconds(3) } });
+        // Three seconds for the run that waits them out, and a minute for the rest: filling the memory gate took a
+        // starved machine past three, and the run ended for its time, not its memory.
+        var deadline = TimeSpan.FromSeconds(ended == "deadline" ? 3 : 60);
+        await using var server = await FailingAsync(script, s => s with { Background = s.Background with { Deadline = deadline } });
         var app = await OnAsync(server, "her-phone");
 
         await PassAsync(Interval);

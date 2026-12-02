@@ -12,7 +12,6 @@ namespace Tests.Integration.Clients;
 [Collection(PlaywrightCollections.Timing)]
 public class PopupGraceTests(QuietBrowserFixture fixture)
 {
-    [Trait("Category", "External")]
     [SkippableFact]
     public async Task AClickThatOpensANewTab_AnswersFromThePopup()
     {
@@ -28,10 +27,11 @@ public class PopupGraceTests(QuietBrowserFixture fixture)
             var sessionId = $"test-{Guid.NewGuid():N}";
             try
             {
-                await BrowseAsync(sessionId, "https://example.com/");
+                await HermeticPage.EnsureRouteAsync(fixture.Browser);
+                await BrowseAsync(sessionId, HermeticPage.AnchorUrl);
                 await InjectAsync(sessionId,
                     """
-                    <button id="open" onclick="window.open('https://example.org/')">Open elsewhere</button>
+                    <button id="open" onclick="window.open('https://hermetic-other.test/')">Open elsewhere</button>
                     """);
                 var snapshot = await fixture.Browser.SnapshotAsync(new SnapshotRequest(sessionId));
                 var buttonRef = System.Text.RegularExpressions.Regex
@@ -49,16 +49,16 @@ public class PopupGraceTests(QuietBrowserFixture fixture)
 
                 // The action answers from where the site actually took the model, not with a stale
                 // diff of the page left behind.
-                result.Url.ShouldNotBeNull().ShouldContain("example.org");
+                result.Url.ShouldNotBeNull().ShouldContain("hermetic-other.test");
                 result.Snapshot.ShouldNotBeNull();
 
                 // The popup joined the pool as the tab the next ref-less call addresses…
                 (await fixture.Browser.SnapshotAsync(new SnapshotRequest(sessionId)))
-                    .Url.ShouldNotBeNull().ShouldContain("example.org");
+                    .Url.ShouldNotBeNull().ShouldContain("hermetic-other.test");
 
                 // …and the opener lives on beside it, still addressable by its URL.
                 (await fixture.Browser.SnapshotAsync(
-                        new SnapshotRequest(sessionId, ForUrl: "https://example.com/")))
+                        new SnapshotRequest(sessionId, ForUrl: HermeticPage.AnchorUrl)))
                     .ErrorMessage.ShouldBeNull();
                 return true;
             }

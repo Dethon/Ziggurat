@@ -207,7 +207,7 @@ public class BrowseTabsTests(IsolatedSessionBrowserFixture fixture)
         // pruning is wall-clock policy, and the shared fixture's half-hour window cannot elapse
         // inside a test.
         await using var browser = new PlaywrightWebBrowser(
-            wsEndpoint: fixture.WsEndpoint,
+            browserFactory: TestPlaywright.Camoufox(fixture.WsEndpoint),
             idleTimeout: TimeSpan.FromMilliseconds(1));
 
         await HermeticPage.EnsureRouteAsync(browser);
