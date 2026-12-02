@@ -139,13 +139,24 @@ public class StopReturnsQueueE2ETests(WebChatE2EFixture fixture)
                         dump.AppendLine($"KEY {k} ({type}) TTL {(await fixture.RedisAsync("PTTL", k)).Trim()}\n{(v.Length > 3000 ? v[..3000] : v)}");
                     }
                 }
-                // And what the agent said of it: every warning or failure, and whatever names the conversation.
-                var threadId = System.Text.RegularExpressions.Regex.Match(dump.ToString(), "\"ThreadId\":(\\d+)").Groups[1].Value;
-                var said = (await fixture.AgentLogAsync())
-                    .Where(entry => entry.StartsWith("warn", StringComparison.Ordinal) || entry.StartsWith("fail", StringComparison.Ordinal)
-                                    || (threadId.Length > 0 && entry.Contains(threadId, StringComparison.Ordinal)))
-                    .TakeLast(40);
-                var log = new[] { dump.ToString(), "AGENT:", string.Join("\n", said) };
+                // And what the agent and the channel said of it: whatever names the conversation, its topic or a
+                // stop, and every warning or failure but the fake model's refusals of judgments, which are many.
+                var held = dump.ToString();
+                var names = new[] { "\"ThreadId\":(\\d+)", "\"ChatId\":(\\d+)", "\"TopicId\":\"(\\w+)\"" }
+                    .Select(pattern => System.Text.RegularExpressions.Regex.Match(held, pattern).Groups[1].Value)
+                    .Where(name => name.Length > 0)
+                    .ToList();
+                bool Telling(string entry) =>
+                    !entry.Contains("for a judgment", StringComparison.Ordinal)
+                    && (entry.StartsWith("warn", StringComparison.Ordinal) || entry.StartsWith("fail", StringComparison.Ordinal)
+                        || entry.Contains("ancel", StringComparison.Ordinal) || entry.Contains("Stop", StringComparison.Ordinal) || entry.Contains("stopp", StringComparison.Ordinal)
+                        || names.Any(name => entry.Contains(name, StringComparison.Ordinal)));
+                var log = new[]
+                {
+                    held,
+                    "AGENT:", string.Join("\n", (await fixture.AgentLogAsync()).Where(Telling).TakeLast(60)),
+                    "CHANNEL:", string.Join("\n", (await fixture.ChannelLogAsync()).Where(Telling).TakeLast(60))
+                };
                 throw new TimeoutException(
                     $"The stopped turn was never kept ({words}). The store holds:\n{string.Join('\n', log)}", e);
             }

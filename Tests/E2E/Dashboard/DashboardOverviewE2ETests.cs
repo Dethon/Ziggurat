@@ -7,19 +7,30 @@ using Tests.E2E.Fixtures;
 
 namespace Tests.E2E.Dashboard;
 
-// The overview as it opens, and as what the services publish reaches it without a refresh: one page, since
-// each boots the whole app.
+// The overview as it opens, as what the services publish reaches it without a refresh, and every link in
+// the sidebar from it: one page, since each boots the whole app.
 [Collection("DashboardE2E")]
 [Trait("Category", "E2E")]
 public class DashboardOverviewE2ETests(DashboardE2EFixture fixture)
 {
+    private static readonly (string Href, string Title)[] _pages =
+    [
+        ("/tokens", "Token Usage"),
+        ("/tools", "Tool Calls"),
+        ("/errors", "Errors"),
+        ("/schedules", "Schedule Executions"),
+        ("/memory", "Memory"),
+        ("/latency", "Latency"),
+        ("/voice", "Voice")
+    ];
+
     private static readonly JsonSerializerOptions _jsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase
     };
 
     [Fact]
-    public async Task TheOverview_ShowsItsFiguresHealthAndConnection_AndWhatIsPublishedArrivesWithoutARefresh()
+    public async Task TheOverview_ShowsItsFiguresHealthAndConnection_WhatIsPublishedArrivesWithoutARefresh_AndEverySidebarLinkOpensItsPage()
     {
         var page = await fixture.CreatePageAsync();
         await page.GotoAsync(fixture.DashboardUrl, new PageGotoOptions { WaitUntil = WaitUntilState.NetworkIdle });
@@ -63,5 +74,14 @@ public class DashboardOverviewE2ETests(DashboardE2EFixture fixture)
             await Task.Delay(500);
             return await inputTokens.TextContentAsync() != before && await service.CountAsync() > 0;
         }, "the published figures and heartbeat to reach the page");
+
+        // The sidebar comes from MainLayout, there since the overview was drawn.
+        foreach (var (href, title) in _pages)
+        {
+            await page.Locator($"nav.sidebar a[href='{href}']").ClickAsync();
+
+            await page.WaitForURLAsync($"**{href}");
+            await Assertions.Expect(page.Locator("h2")).ToContainTextAsync(title);
+        }
     }
 }
