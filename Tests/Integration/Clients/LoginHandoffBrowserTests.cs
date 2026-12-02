@@ -95,8 +95,14 @@ public class LoginHandoffBrowserTests(IsolatedSessionBrowserFixture fixture, Red
             socket.Options.Cookies = cookies;
             await socket.ConnectAsync(new Uri($"{server.PagesAddress.Replace("http", "ws")}{BrowsePagePath.For(account.TenantId)}/handoff/live"),
                 CancellationToken.None);
+            // The page's fields are told as text beside its pictures, in no order with them: a loaded machine
+            // sent the fields first. The first picture is what is waited for.
             var buffer = new byte[512 * 1024];
-            var frame = await socket.ReceiveAsync(buffer, CancellationToken.None);
+            WebSocketReceiveResult frame;
+            do
+            {
+                frame = await socket.ReceiveAsync(buffer, CancellationToken.None).WaitAsync(TimeSpan.FromMinutes(1));
+            } while (frame.MessageType == WebSocketMessageType.Text);
             frame.MessageType.ShouldBe(WebSocketMessageType.Binary);
             buffer[0].ShouldBe((byte)0xFF, "a frame is a JPEG");
 
