@@ -1,3 +1,6 @@
+using System.Diagnostics;
+using System.Net;
+using System.Net.Sockets;
 using Infrastructure.Memory;
 using NRedisStack.RedisStackCommands;
 using Shouldly;
@@ -103,6 +106,105 @@ public class RedisSharingTests
             await fabricated.DisposeAsync();
             await real.DisposeAsync();
             await keys.DisposeAsync();
+        }
+    }
+
+    // The strings give a command thirty seconds, and the client takes its connect timeout from that when
+    // none is named: a handshake the machine's port forwarding left unanswered, under load, held a pool's
+    // start for thirty seconds and every class behind it, and abortConnect=false hid it as a slow pass.
+    // A connect nobody answers is given up as a deployment would, and the next one made.
+    [Fact]
+    public async Task AHandshakeNobodyAnswers_IsGivenUpInSeconds_NotTheThirtyACommandGets()
+    {
+        var fixture = new RedisFixture();
+        await fixture.InitializeAsync();
+        try
+        {
+            await using var link = new FirstConnectionUnanswered(fixture.Endpoint);
+            var clock = Stopwatch.StartNew();
+
+            await using var connection = await ConnectionMultiplexer.ConnectAsync(
+                $"{fixture.ConnectionString.Replace(fixture.Endpoint, link.Endpoint)},abortConnect=false");
+            await connection.GetDatabase().PingAsync();
+
+            clock.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(15));
+        }
+        finally
+        {
+            await fixture.DisposeAsync();
+        }
+    }
+
+    // Accepts the first connection and never says a word on it; every later one is carried to Redis.
+    private sealed class FirstConnectionUnanswered : IAsyncDisposable
+    {
+        private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
+        private readonly CancellationTokenSource _stopping = new();
+        private readonly string _redis;
+        private readonly List<TcpClient> _held = [];
+        private readonly Task _accepting;
+
+        public FirstConnectionUnanswered(string redis)
+        {
+            _redis = redis;
+            _listener.Start();
+            _accepting = AcceptAsync();
+        }
+
+        public string Endpoint => $"127.0.0.1:{((IPEndPoint)_listener.LocalEndpoint).Port}";
+
+        private async Task AcceptAsync()
+        {
+            var first = true;
+            try
+            {
+                while (true)
+                {
+                    var client = await _listener.AcceptTcpClientAsync(_stopping.Token);
+                    lock (_held)
+                    {
+                        _held.Add(client);
+                    }
+
+                    if (first)
+                    {
+                        first = false;
+                        continue;
+                    }
+
+                    _ = CarryAsync(client);
+                }
+            }
+            catch (OperationCanceledException)
+            {
+            }
+        }
+
+        private async Task CarryAsync(TcpClient client)
+        {
+            var at = _redis.LastIndexOf(':');
+            using var redis = new TcpClient();
+            try
+            {
+                await redis.ConnectAsync(_redis[..at], int.Parse(_redis[(at + 1)..]), _stopping.Token);
+                await Task.WhenAny(
+                    client.GetStream().CopyToAsync(redis.GetStream(), _stopping.Token),
+                    redis.GetStream().CopyToAsync(client.GetStream(), _stopping.Token));
+            }
+            catch (Exception e) when (e is IOException or SocketException or OperationCanceledException)
+            {
+            }
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            await _stopping.CancelAsync();
+            _listener.Stop();
+            await _accepting;
+            lock (_held)
+            {
+                _held.ForEach(client => client.Dispose());
+            }
         }
     }
 }
