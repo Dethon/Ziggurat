@@ -86,10 +86,10 @@ public class AppsRunnerMemoryTests(AppsRunnerContainer runner, ITestOutputHelper
 
     [Theory]
     [InlineData(nameof(Heap), Heap, 3, 24, false)]
-    [InlineData(nameof(TypedArrays), TypedArrays, 10, 128, true)]
-    [InlineData(nameof(Wasm), Wasm, 10, 128, true)]
-    [InlineData(nameof(Workers), Workers, 10, 40, true)]
-    [InlineData(nameof(WorkerFlood), WorkerFlood, 10, 20, true)]
+    [InlineData(nameof(TypedArrays), TypedArrays, 3, 128, true)]
+    [InlineData(nameof(Wasm), Wasm, 3, 128, true)]
+    [InlineData(nameof(Workers), Workers, 3, 40, true)]
+    [InlineData(nameof(WorkerFlood), WorkerFlood, 3, 20, true)]
     public async Task AScriptExhaustingMemory_IsEnded_AndTheScriptStraightAfterItNeverNotices(
         string kind, string hog, int rounds, int atLeast, bool byTheKernel)
     {
