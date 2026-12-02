@@ -306,37 +306,13 @@ public class WebChatE2ETests(WebChatE2EFixture fixture)
     // A space is its household's configuration: its name and colour on the page and in the manifest an
     // install reads, and the agent it opens on when the person picked none there. Its picker is the
     // household's agents, in its configuration's order and under the names it gives them.
-    [SkippableFact]
-    public async Task ASpace_OpensWithItsHouseholdsNameColourAndAgent()
-    {
-        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
-        var kitchen = WebChatStack.Kitchen;
-
-        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
-        await GotoWebChatAsync(page, fixture.DefaultSpaceUrl + kitchen.Slug);
-
-        await Assertions.Expect(page.Locator(".agent-seg.on:visible").First)
-            .ToContainTextAsync("Vision Agent", new LocatorAssertionsToContainTextOptions { Timeout = 60_000 });
-        await Assertions.Expect(page).ToHaveTitleAsync(new Regex($"{kitchen.Name}$"));
-        await page.WaitForFunctionAsync(
-            "color => getComputedStyle(document.documentElement).getPropertyValue('--space-accent').trim() === color",
-            kitchen.AccentColor);
-        var manifestHref = await page.Locator("link[rel=manifest]").GetAttributeAsync("href");
-        var manifest = await page.APIRequest.GetAsync(new Uri(new Uri(fixture.WebChatUrl), manifestHref).ToString());
-        var installed = JsonNode.Parse(await manifest.TextAsync())!.AsObject();
-        installed["short_name"]!.GetValue<string>().ShouldBe(kitchen.Name);
-        installed["start_url"]!.GetValue<string>().ShouldBe($"/{kitchen.Slug}");
-        installed["theme_color"]!.GetValue<string>().ShouldBe(kitchen.AccentColor);
-        await Assertions.Expect(page.Locator(".agent-seg:visible .agent-seg-name"))
-            .ToHaveTextAsync([.. WebChatStack.Agents.Agents.Select(agent => agent.Definition!.Name)]);
-    }
-
+    //
     // An installed app's browser reads the manifest a launch links, as early as the page's first, and
     // swaps the app's icon and name for whatever it says: a default-coloured one linked before the hub
     // had named the space turned the space's installed app into the default space's. A page that has
     // heard from the hub once links the space's own from the start and never another on the way.
     [SkippableFact]
-    public async Task ASpaceOpenedAgain_LinksOnlyItsOwnManifest_FromTheFirst()
+    public async Task ASpace_OpensWithItsHouseholdsNameColourAndAgent_AndOpenedAgainLinksOnlyItsOwnManifestFromTheFirst()
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
         var kitchen = WebChatStack.Kitchen;
@@ -345,7 +321,19 @@ public class WebChatE2ETests(WebChatE2EFixture fixture)
 
         var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex(), withServiceWorker: true);
         await GotoWebChatAsync(page, fixture.DefaultSpaceUrl + kitchen.Slug);
+
+        await Assertions.Expect(page.Locator(".agent-seg.on:visible").First)
+            .ToContainTextAsync("Vision Agent", new LocatorAssertionsToContainTextOptions { Timeout = 60_000 });
+        await Assertions.Expect(page).ToHaveTitleAsync(new Regex($"{kitchen.Name}$"));
         await page.WaitForFunctionAsync(accentApplied, kitchen.AccentColor);
+        var manifestHref = await page.Locator("link[rel=manifest]").GetAttributeAsync("href");
+        var manifest = await page.APIRequest.GetAsync(new Uri(new Uri(fixture.WebChatUrl), manifestHref).ToString());
+        var installed = JsonNode.Parse(await manifest.TextAsync())!.AsObject();
+        installed["short_name"]!.GetValue<string>().ShouldBe(kitchen.Name);
+        installed["start_url"]!.GetValue<string>().ShouldBe($"/{kitchen.Slug}");
+        installed["theme_color"]!.GetValue<string>().ShouldBe(kitchen.AccentColor);
+        await Assertions.Expect(page.Locator(".agent-seg:visible .agent-seg-name"))
+            .ToHaveTextAsync([.. WebChatStack.Agents.Agents.Select(agent => agent.Definition!.Name)]);
 
         await page.AddInitScriptAsync("""
             window.__manifestHrefs = [];
@@ -364,13 +352,11 @@ public class WebChatE2ETests(WebChatE2EFixture fixture)
         hrefs.ShouldNotBeEmpty();
         foreach (var href in hrefs)
         {
-            var manifest = await page.APIRequest.GetAsync(new Uri(new Uri(fixture.WebChatUrl), href).ToString());
-            var linked = JsonNode.Parse(await manifest.TextAsync())!.AsObject();
+            var linked = JsonNode.Parse(await (await page.APIRequest.GetAsync(new Uri(new Uri(fixture.WebChatUrl), href).ToString())).TextAsync())!.AsObject();
             linked["short_name"]!.GetValue<string>().ShouldBe(kitchen.Name, href);
             linked["theme_color"]!.GetValue<string>().ShouldBe(kitchen.AccentColor, href);
             linked["icons"]![0]!["src"]!.GetValue<string>()
                 .ShouldBe($"/icon.svg?color={Uri.EscapeDataString(kitchen.AccentColor)}", href);
         }
     }
-
 }
