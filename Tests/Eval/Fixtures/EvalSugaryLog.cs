@@ -31,7 +31,7 @@ public static class EvalSugaryLog
         DatabasePath = Path.Combine(directory, "sugary.db"),
         HomeZone = "Europe/Madrid",
         // Nothing in an eval looks a barcode up; an address nothing listens on says so.
-        OpenFoodFactsUrl = "http://127.0.0.1:9/",
+        OpenFoodFactsUrl = Tests.Integration.Fixtures.DeadEnd.Url(),
         Uploads = new UploadSettings { StoragePath = Path.Combine(directory, "uploads") },
         // The household's voice server dialled directly, as the eval's fake hub answers it: the relay a
         // deployment reaches it through is the agent's, and the eval runs none.

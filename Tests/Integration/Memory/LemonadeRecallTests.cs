@@ -52,10 +52,10 @@ public class LemonadeRecallTests(LemonadeMemorySearchFixture redisFixture, Lemon
         var userId = $"user_{Guid.NewGuid():N}";
         await StoreAsync(store, CreateEmbeddingService(), userId, "Al usuario le gusta TypeScript");
 
-        // Nothing is listening on this port, which is what a stopped Lemonade looks like.
+        // Nothing answers here (DeadEnd), which is what a stopped Lemonade looks like.
         var unreachable = new EmbeddingService(new HttpClient(), new EmbeddingOptions
         {
-            BaseAddress = "http://127.0.0.1:9/v1/",
+            BaseAddress = DeadEnd.Url("/v1/"),
             Model = LemonadeFixture.EmbeddingModel,
             Dimension = LemonadeFixture.EmbeddingDimension,
             Timeout = TimeSpan.FromSeconds(5)
