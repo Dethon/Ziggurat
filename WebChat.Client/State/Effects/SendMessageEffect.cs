@@ -26,6 +26,7 @@ public sealed class SendMessageEffect : IDisposable
     private readonly TopicStreams _topicStreams;
     private readonly ITopicService _topicService;
     private readonly IChatMessagingService _messagingService;
+    private readonly IChatLiveConnection _liveConnection;
     private readonly UserIdentityStore _userIdentityStore;
     private readonly IMessagePipeline _pipeline;
     private readonly ComposerStore _composerStore;
@@ -47,6 +48,7 @@ public sealed class SendMessageEffect : IDisposable
         TopicStreams topicStreams,
         ITopicService topicService,
         IChatMessagingService messagingService,
+        IChatLiveConnection liveConnection,
         UserIdentityStore userIdentityStore,
         IMessagePipeline pipeline,
         ComposerStore composerStore,
@@ -61,6 +63,7 @@ public sealed class SendMessageEffect : IDisposable
         _topicStreams = topicStreams;
         _topicService = topicService;
         _messagingService = messagingService;
+        _liveConnection = liveConnection;
         _userIdentityStore = userIdentityStore;
         _pipeline = pipeline;
         _composerStore = composerStore;
@@ -151,30 +154,28 @@ public sealed class SendMessageEffect : IDisposable
                 TenantId = state.Viewer?.TenantId
             };
 
-            var started = await _sessionService.StartSessionAsync(topic);
+            // A renewal (anybody's access changing in the household starts one) cuts a call off without
+            // saying whether the hub had it, and a save it had left a conversation the person was told had
+            // not gone through: sending again made a second. Starting and saving a topic whose id is chosen
+            // here are the same made once or twice (a second save is its owner naming it what it is), so
+            // they are made again once the connection is back; only one that does not come back gives up.
+            var begun = await BeginAsync(topic);
+            if (begun is null && await _liveConnection.EnsureLiveAsync())
+            {
+                begun = await BeginAsync(topic);
+            }
 
             // Three outcomes, not two. A server that refuses is live and has answered, and
             // stays as silent as it is today; a call that could not be made says so once.
-            if (!started.IsLive)
+            if (begun is null)
             {
                 _dispatcher.Dispatch(new ShowError(NotLiveToast.Message));
                 GiveBack(action);
                 return;
             }
 
-            if (!started.Value)
+            if (begun is false)
             {
-                return;
-            }
-
-            // Saved before it is shown: no other call makes a new topic the hub's, so one shown over
-            // a save a renewal cut off was a row no list would hold again, its turn's words lost
-            // with it once the page reloaded.
-            var saved = await _topicService.SaveTopicAsync(topic.ToMetadata(), isNew: true);
-            if (!saved.IsLive)
-            {
-                _dispatcher.Dispatch(new ShowError(NotLiveToast.Message));
-                GiveBack(action);
                 return;
             }
 
@@ -225,6 +226,26 @@ public sealed class SendMessageEffect : IDisposable
         // not when the reply completes.
         await _streamingService.SendMessageAsync(
             topic, action.Message, correlationId, action.Attachments);
+    }
+
+    // Whether the hub has the new topic: true once started and saved, false if it refused to start it, null
+    // if a call could not be made. Saved before it is shown: no other call makes a new topic the hub's, so
+    // one shown over a save a renewal cut off was a row no list would hold again, its turn's words lost with
+    // it once the page reloaded.
+    private async Task<bool?> BeginAsync(StoredTopic topic)
+    {
+        var started = await _sessionService.StartSessionAsync(topic);
+        if (!started.IsLive)
+        {
+            return null;
+        }
+
+        if (!started.Value)
+        {
+            return false;
+        }
+
+        return (await _topicService.SaveTopicAsync(topic.ToMetadata(), isNew: true)).IsLive ? true : null;
     }
 
     // The send took the words out of the composer, and a session that could not be started sent them

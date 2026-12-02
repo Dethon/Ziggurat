@@ -35,7 +35,7 @@ public partial class SeesAllWithdrawnE2ETests(WebChatE2EFixture fixture)
         await WebChatE2ETests.GotoWebChatAsync(writer, fixture.WebChatUrl);
         await WebChatE2ETests.SelectAgentAsync(writer);
         var words = $"Private {tag}: answer in one short sentence.";
-        await SendUntilListedAsync(writer, writerHeard, words, $"Private {tag}");
+        await SendAsync(writer, words);
         await ExpectOrDescribeAsync(writer, writerHeard, () =>
             writer.Locator(".topic-item", new PageLocatorOptions { HasText = $"Private {tag}" })
                 .WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 }));
@@ -56,7 +56,7 @@ public partial class SeesAllWithdrawnE2ETests(WebChatE2EFixture fixture)
         await whose.SelectOptionAsync(new SelectOptionValue { Label = $"Writer {tag}'s" });
         await ExpectOrDescribeAsync(page, heard, () => row.WaitForAsync(new LocatorWaitForOptions { Timeout = 60_000 }));
 
-        await SendUntilListedAsync(page, heard, $"Mine {tag}: answer in one short sentence.", $"Mine {tag}");
+        await SendAsync(page, $"Mine {tag}: answer in one short sentence.");
         await ExpectOrDescribeAsync(page, heard,
             () => Assertions.Expect(whose).ToHaveValueAsync("mine", new LocatorAssertionsToHaveValueOptions { Timeout = 30_000 }));
         await page.Locator(".topic-item", new PageLocatorOptions { HasText = $"Mine {tag}" })
@@ -72,30 +72,6 @@ public partial class SeesAllWithdrawnE2ETests(WebChatE2EFixture fixture)
 
         await Assertions.Expect(row).ToHaveCountAsync(0, new LocatorAssertionsToHaveCountOptions { Timeout = 60_000 });
         await Assertions.Expect(shown).ToHaveCountAsync(0, new LocatorAssertionsToHaveCountOptions { Timeout = 60_000 });
-    }
-
-    // A send a renewal of the connection cut short gives its words back to the composer, and this household's
-    // pages are renewed at any moment (its people are being made and granted beside it): it is sent again, as
-    // the person would, until its conversation is listed. A miss is left to the caller's described wait.
-    private static async Task SendUntilListedAsync(IPage page, PageLog heard, string words, string row)
-    {
-        foreach (var attempt in Enumerable.Range(1, 3))
-        {
-            heard.Mark("send");
-            await SendAsync(page, words);
-            await page.WaitForFunctionAsync(
-                """
-                a => [...document.querySelectorAll('.topic-item')].some(r => r.textContent.includes(a.row))
-                    || document.querySelector('textarea.chat-input')?.value === a.words
-                """,
-                new { words, row }, new PageWaitForFunctionOptions { Timeout = 30_000 });
-            if (await page.Locator("textarea.chat-input").InputValueAsync() != words)
-            {
-                return;
-            }
-
-            heard.Mark("given back");
-        }
     }
 
     // Sent the way a person sends, not pressed blind. Every page of this household renews its connection
