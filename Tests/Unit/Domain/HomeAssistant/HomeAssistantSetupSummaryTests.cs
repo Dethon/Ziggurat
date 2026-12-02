@@ -220,6 +220,43 @@ public class HomeAssistantSetupSummaryTests
         text.ShouldContain("light: turn_on\n");
     }
 
+    // An unavailable entity is narrowed by the features its state still reports, as Home Assistant
+    // narrows it: a receiver gone off the network that still reports SELECT_SOURCE keeps the
+    // source line the registry restores, and one whose integration stopped reporting it offers no
+    // call HA would refuse. Shapes as Home Assistant 2026.11 publishes them (2048 = SELECT_SOURCE).
+    [Fact]
+    public async Task GetAsync_AnUnavailableEntity_KeepsTheChoiceLineItsReportedFeaturesAdmit()
+    {
+        var client = new FakeHaClient
+        {
+            States =
+            {
+                Entity("media_player.receiver", "unavailable",
+                    ("friendly_name", JsonValue.Create("Receiver")), ("supported_features", JsonValue.Create(2048 | 128))),
+                Entity("media_player.speaker", "unavailable",
+                    ("friendly_name", JsonValue.Create("Speaker")), ("supported_features", JsonValue.Create(128)))
+            },
+            Services =
+            {
+                Service("media_player", "select_source",
+                    JsonNode.Parse("""{"entity":[{"domain":["media_player"],"supported_features":[2048]}]}""")),
+                Service("media_player", "turn_on",
+                    JsonNode.Parse("""{"entity":[{"domain":["media_player"],"supported_features":[128]}]}"""))
+            },
+            Registry =
+            {
+                ["media_player.receiver"] = Capabilities("media_player.receiver", new JsonObject { ["source_list"] = new JsonArray("TV", "Bluetooth") }),
+                ["media_player.speaker"] = Capabilities("media_player.speaker", new JsonObject { ["source_list"] = new JsonArray("Line in") })
+            }
+        };
+
+        var text = await Build(client).GetAsync(CancellationToken.None);
+
+        text.ShouldContain("media_player.receiver_(receiver) — ./select_source --source: TV, Bluetooth\n");
+        text.ShouldContain("media_player.speaker_(speaker)\n");
+        text.ShouldNotContain("Line in");
+    }
+
     [Fact]
     public async Task GetAsync_WithNoActionableEntities_OmitsTheActionTable()
     {
