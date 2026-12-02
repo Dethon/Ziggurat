@@ -41,7 +41,8 @@ public partial class SignedOutElsewhereE2ETests(WebChatE2EFixture fixture)
         await otherDevice.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Sign out this device" }).ClickAsync();
         await Assertions.Expect(laptop.Locator("li[data-session-id]")).ToHaveCountAsync(1);
 
-        await phone.WaitForURLAsync(new Regex("/accounts/sign-in"), new PageWaitForURLOptions { Timeout = 60_000 });
+        await Assertions.Expect(phone).ToHaveURLAsync(new Regex("/accounts/sign-in"),
+            new PageAssertionsToHaveURLOptions { Timeout = 60_000 });
     }
 
     private async Task<string> SessionAsync(string user) =>

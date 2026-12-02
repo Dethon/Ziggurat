@@ -13,6 +13,10 @@ namespace Tests.E2E.WebChat;
 [Trait("Category", "E2E")]
 public class WebChatSignInE2ETests(WebChatE2EFixture fixture)
 {
+    // An address is waited for as itself, never with the load event WaitForURL also waits for, which loaded
+    // runs left unseen past its timeout (AppSpacesE2ETests): what the page shows next is asked of it anyway.
+    private static readonly PageAssertionsToHaveURLOptions _arrives = new() { Timeout = 60_000 };
+
     // A browser that installed the chat client before sign-in existed holds a worker that answers
     // every navigation with its own cached app, so the passkey link the upgrade's migration prints
     // opened there showed the old app's "nothing at this address". That navigation is also what
@@ -89,7 +93,7 @@ public class WebChatSignInE2ETests(WebChatE2EFixture fixture)
         // Enrolling lands the browser on the deployment's front page, signed in.
         await page.GotoAsync(link);
         await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Create a passkey" }).ClickAsync();
-        await page.WaitForURLAsync(fixture.DefaultSpaceUrl);
+        await Assertions.Expect(page).ToHaveURLAsync(fixture.DefaultSpaceUrl, _arrives);
 
         // The front page installs the app's service worker, which answers navigations from its
         // cache: it is what an installed app is, and it must still let sign-in through.
@@ -98,9 +102,9 @@ public class WebChatSignInE2ETests(WebChatE2EFixture fixture)
         await page.Context.ClearCookiesAsync();
 
         await page.GotoAsync(fixture.WebChatUrl);
-        await page.WaitForURLAsync(url => url.Contains("/accounts/sign-in", StringComparison.Ordinal));
+        await Assertions.Expect(page).ToHaveURLAsync(new Regex("/accounts/sign-in"), _arrives);
         await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Sign in with a passkey" }).ClickAsync();
-        await page.WaitForURLAsync(fixture.WebChatUrl);
+        await Assertions.Expect(page).ToHaveURLAsync(fixture.WebChatUrl, _arrives);
 
         await Assertions.Expect(page.Locator(".signed-in-person"))
             .ToHaveAttributeAsync("title", name, new LocatorAssertionsToHaveAttributeOptions { Timeout = 60_000 });
@@ -140,10 +144,8 @@ public class WebChatSignInE2ETests(WebChatE2EFixture fixture)
         await ClickThroughApprovalsAsync(page, page.Locator("#message-link"));
 
         // The page itself was loaded: the app's own window, routing the path as one of its own, would
-        // still carry what was set on it. Asked of the window at the address, not after its load event,
-        // which a loaded run once left unseen past its timeout, as it did the app space's (AppSpacesE2ETests).
-        await Assertions.Expect(page).ToHaveURLAsync(new Regex("/browse/"),
-            new PageAssertionsToHaveURLOptions { Timeout = 60_000 });
+        // still carry what was set on it.
+        await Assertions.Expect(page).ToHaveURLAsync(new Regex("/browse/"), _arrives);
         (await page.EvaluateAsync<bool>("() => window.beforeTheLink === true")).ShouldBeFalse();
     }
 
@@ -167,7 +169,7 @@ public class WebChatSignInE2ETests(WebChatE2EFixture fixture)
         await Assertions.Expect(open).ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = 30_000 });
 
         await page.Locator("button.signed-in-person").ClickAsync();
-        await page.WaitForURLAsync(url => url.Contains("/accounts/account", StringComparison.Ordinal));
+        await Assertions.Expect(page).ToHaveURLAsync(new Regex("/accounts/account"), _arrives);
         await Assertions.Expect(page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Sign out", Exact = true }))
             .ToBeVisibleAsync();
         await page.Locator("a[data-back]").ClickAsync();

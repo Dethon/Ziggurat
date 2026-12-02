@@ -132,6 +132,9 @@ The suite runs at full width. Wait for the thing, never for a while: `Eventually
 - A flag Chromium takes per process (a host-resolver rule naming a port the stack picked) cannot ride the
   shared browser: the fixture declares `OwnBrowserArgs` and gets a browser of its own once its containers
   are up (`AppSpacesE2EFixture`, which maps the apps domain to the stack's Caddy)
+- An address a full load lands on is waited for with `Expect(page).ToHaveURLAsync`, never
+  `WaitForURLAsync`, which waits for the load event too and in loaded runs missed it for its whole
+  timeout; what the page shows next is asserted anyway
 - A page's first wait pays for the app's boot, so the boot gets a wait of its own (loading screen gone,
   or composer enabled) before the wait for what the test asked
 - A sweep over an app's pages walks them in one page (its links, or `Blazor.navigateTo`), collecting
