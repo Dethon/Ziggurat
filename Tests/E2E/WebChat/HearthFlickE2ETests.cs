@@ -25,35 +25,29 @@ public sealed class HearthFlickE2ETests(WebChatE2EFixture fixture, ITestOutputHe
 {
     private const double FlickThreshold = -0.6;     // app.js _settle: `if (h._vy < -FLICK) detent = 'Full'`
 
+    // The control is the slow slide on the same sheet: same start (Peek), same end (Full), same tap,
+    // only slower. The reporter says that one works; if it fails too, the flick is measuring something
+    // other than the bug.
     [SkippableFact]
-    public async Task MobileViewport_FlickingTheSheetOpenThenTappingARow_SelectsThatRow()
+    public async Task MobileViewport_FlickingTheSheetOpenThenTappingARow_SelectsThatRow_AsSlidingItOpenSlowlyDoes()
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
+        var sheet = await OpenSheetAsync();
 
-        var run = await RunGestureThenTapAsync(fast: true);
+        var flick = await GestureThenTapAsync(sheet, fast: true);
 
         // The gesture must genuinely be a flick by the app's own measure, or this test has
         // measured nothing at all.
-        run.Vy.ShouldBeLessThan(FlickThreshold, run.Report);
-        run.DetentAfterGesture.Contains("detent-full").ShouldBeTrue(run.Report);
+        flick.Vy.ShouldBeLessThan(FlickThreshold, flick.Report);
+        flick.DetentAfterGesture.Contains("detent-full").ShouldBeTrue(flick.Report);
+        flick.SelectedAfterTap.ShouldBe(flick.AimedRow, flick.Report);
 
-        run.SelectedAfterTap.ShouldBe(run.AimedRow, run.Report);
-    }
-
-    // The control. Same start (Peek), same end (Full), same tap — only slower. The reporter says
-    // this one works; if it fails too, the tests are measuring something other than the bug.
-    [SkippableFact]
-    public async Task MobileViewport_SlidingTheSheetOpenSlowlyThenTappingARow_SelectsThatRow()
-    {
-        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
-
-        var run = await RunGestureThenTapAsync(fast: false);
+        var slide = await GestureThenTapAsync(sheet, fast: false);
 
         // Deliberately NOT a flick: the position-ratio branch of _settle commits Full instead.
-        run.Vy.ShouldBeGreaterThan(FlickThreshold, run.Report);
-        run.DetentAfterGesture.Contains("detent-full").ShouldBeTrue(run.Report);
-
-        run.SelectedAfterTap.ShouldBe(run.AimedRow, run.Report);
+        slide.Vy.ShouldBeGreaterThan(FlickThreshold, slide.Report);
+        slide.DetentAfterGesture.Contains("detent-full").ShouldBeTrue(slide.Report);
+        slide.SelectedAfterTap.ShouldBe(slide.AimedRow, slide.Report);
     }
 
     private sealed record Run(
@@ -63,7 +57,9 @@ public sealed class HearthFlickE2ETests(WebChatE2EFixture fixture, ITestOutputHe
         string SelectedAfterTap,
         string Report);
 
-    private async Task<Run> RunGestureThenTapAsync(bool fast)
+    private sealed record Sheet(IPage Page, ICDPSession Cdp, string Tag, string RowsAtRest);
+
+    private async Task<Sheet> OpenSheetAsync()
     {
         // isMobile is not a synonym for hasTouch: it turns on Chromium's mobile emulation
         // (390x844, DSF 3, hasTouch) and with it the tap heuristics a phone is judged by.
@@ -81,6 +77,12 @@ public sealed class HearthFlickE2ETests(WebChatE2EFixture fixture, ITestOutputHe
 
         await InstallTapLogAsync(page);
         var cdp = await page.Context.NewCDPSessionAsync(page);
+        return new Sheet(page, cdp, tag, rowsAtRest);
+    }
+
+    private async Task<Run> GestureThenTapAsync(Sheet sheet, bool fast)
+    {
+        var (page, cdp, tag, rowsAtRest) = sheet;
 
         // Velocity is pixels-per-frame over the frame interval the drag stamps on its own events.
         // Fast = 37.5px per 16ms frame ≈ -2.3 px/ms, straight into _settle's velocity branch.
