@@ -2,47 +2,42 @@ using Domain.Contracts;
 using Domain.Judgments;
 using Shouldly;
 using Tests.Integration.Fixtures;
-using Xunit.Abstractions;
 
 namespace Tests.Integration.Clients;
 
+// A browse session over its life, and sessions browsing at once, on routed pages (HermeticPage): these
+// browsed example.com, Wikipedia and Reddit, which made a bare run lean on third parties for blank
+// pages and read a slow one as the browser failing.
 [Collection(PlaywrightCollections.SharedBrowser)]
-public class PlaywrightWebBrowserTests(
-    PlaywrightWebBrowserFixture fixture,
-    ITestOutputHelper testOutputHelper) : IAsyncLifetime
+public class PlaywrightWebBrowserTests(PlaywrightWebBrowserFixture fixture) : IAsyncLifetime
 {
     public async Task InitializeAsync()
     {
         // Clear cookies between tests to ensure isolation
         await fixture.ClearContextStateAsync();
+        await HermeticPage.EnsureRouteAsync(fixture.Browser);
     }
 
-    public Task DisposeAsync()
-    {
-        return Task.CompletedTask;
-    }
+    public Task DisposeAsync() => Task.CompletedTask;
 
-    private string GetUniqueSessionId()
-    {
-        return $"test-{Guid.NewGuid():N}";
-    }
+    private static string NewSessionId() => $"test-{Guid.NewGuid():N}";
+
+    private Task<BrowseResult> BrowseAsync(string sessionId, string url) =>
+        fixture.Browser.NavigateAsync(new BrowseRequest(sessionId, url, MaxLength: 5000) { Caller = JudgmentCaller.None });
 
     // Every web_action call in four weeks of production failed at almost exactly 15.0s — the
     // operation timeout — because an unresolvable ref was waited on as if it were merely slow. A ref
     // that is not on the page is stale, so the wait cannot succeed no matter how long it runs; the
     // agent needs to be told to re-snapshot, quickly, rather than after a 15-second silence.
-    [Trait("Category", "External")]
     [SkippableFact]
     public async Task ActionAsync_WithStaleRef_FailsFastWithRefreshHint()
     {
         Skip.IfNot(fixture.IsAvailable, $"Playwright not available: {fixture.InitializationError}");
 
-        var sessionId = GetUniqueSessionId();
+        var sessionId = NewSessionId();
         try
         {
-            await fixture.Browser.NavigateAsync(new BrowseRequest(
-                SessionId: sessionId, Url: "https://example.com", MaxLength: 5000)
-            { Caller = JudgmentCaller.None });
+            (await BrowseAsync(sessionId, HermeticPage.AnchorUrl)).Status.ShouldBe(BrowseStatus.Success);
 
             var sw = System.Diagnostics.Stopwatch.StartNew();
             var result = await fixture.Browser.ActionAsync(new WebActionRequest(
@@ -59,145 +54,46 @@ public class PlaywrightWebBrowserTests(
         }
     }
 
-    [Trait("Category", "External")]
+    // A session keeps what it browsed across calls, says where it is, moves on to another site, and
+    // once closed is gone.
     [SkippableFact]
-    public async Task NavigateAsync_WithSimplePage_ReturnsContent()
+    public async Task ASession_BrowsesOn_SaysWhereItIs_AndIsGoneOnceClosed()
     {
         Skip.IfNot(fixture.IsAvailable, $"Playwright not available: {fixture.InitializationError}");
 
-        var sessionId = GetUniqueSessionId();
+        var sessionId = NewSessionId();
         try
         {
-            // Act
-            var request = new BrowseRequest(
-                SessionId: sessionId,
-                Url: "https://example.com",
-                MaxLength: 5000)
-            { Caller = JudgmentCaller.None };
-            var result = await fixture.Browser.NavigateAsync(request);
+            var first = await BrowseAsync(sessionId, HermeticPage.AnchorUrl);
+            first.Status.ShouldBe(BrowseStatus.Success);
+            first.SessionId.ShouldBe(sessionId);
+            first.Title.ShouldBe("anchor");
 
-            // Assert
-            result.Status.ShouldBe(BrowseStatus.Success);
-            result.SessionId.ShouldBe(sessionId);
-            result.Title.ShouldNotBeNullOrEmpty();
-            result.Content.ShouldNotBeNullOrEmpty();
-            result.Content.ShouldContain("example");
+            var current = await fixture.Browser.GetCurrentPageAsync(sessionId);
+            current.Status.ShouldBe(BrowseStatus.Success);
+            current.Url.ShouldNotBeNull().ShouldContain("hermetic-anchor.test");
+
+            (await BrowseAsync(sessionId, HermeticPage.OtherUrl)).Status.ShouldBe(BrowseStatus.Success);
+            (await fixture.Browser.GetCurrentPageAsync(sessionId)).Url.ShouldNotBeNull().ShouldContain("hermetic-other.test");
         }
         finally
         {
             await fixture.Browser.CloseSessionAsync(sessionId);
         }
+
+        (await fixture.Browser.GetCurrentPageAsync(sessionId)).Status.ShouldBe(BrowseStatus.SessionNotFound);
     }
 
-    [Trait("Category", "External")]
-    [SkippableFact]
-    public async Task NavigateAsync_SessionPersistsAcrossCalls()
-    {
-        Skip.IfNot(fixture.IsAvailable, $"Playwright not available: {fixture.InitializationError}");
-
-        var sessionId = GetUniqueSessionId();
-        try
-        {
-            var request1 = new BrowseRequest(
-                SessionId: sessionId,
-                Url: "https://example.com",
-                MaxLength: 1000)
-            { Caller = JudgmentCaller.None };
-            // Partial counts throughout this case: what it pins is that the session survives two
-            // navigations and ends up on the second URL, and a DOMContentLoaded that does not
-            // arrive returns Partial with the page present and the session perfectly intact. The
-            // hosts are reached over the network from inside the container, so demanding Success
-            // made a slow third party read as the session failing to persist.
-            var result1 = await fixture.Browser.NavigateAsync(request1);
-            result1.Status.ShouldBeOneOf(BrowseStatus.Success, BrowseStatus.Partial);
-
-            var request2 = new BrowseRequest(
-                SessionId: sessionId,
-                Url: "https://example.org",
-                MaxLength: 1000)
-            { Caller = JudgmentCaller.None };
-            var result2 = await fixture.Browser.NavigateAsync(request2);
-
-            // Assert - both navigations should work and session should persist
-            result2.Status.ShouldBeOneOf(BrowseStatus.Success, BrowseStatus.Partial);
-            result2.SessionId.ShouldBe(sessionId);
-            result2.Url.ShouldContain("example.org");
-
-            var currentPage = await fixture.Browser.GetCurrentPageAsync(sessionId);
-            currentPage.Status.ShouldBeOneOf(BrowseStatus.Success, BrowseStatus.Partial);
-            currentPage.Url.ShouldContain("example.org");
-        }
-        finally
-        {
-            await fixture.Browser.CloseSessionAsync(sessionId);
-        }
-    }
-
-    [Trait("Category", "External")]
-    [SkippableFact]
-    public async Task GetCurrentPageAsync_WithValidSession_ReturnsContent()
-    {
-        Skip.IfNot(fixture.IsAvailable, $"Playwright not available: {fixture.InitializationError}");
-
-        var sessionId = GetUniqueSessionId();
-        try
-        {
-            var browseRequest = new BrowseRequest(
-                SessionId: sessionId,
-                Url: "https://example.com",
-                MaxLength: 2000)
-            { Caller = JudgmentCaller.None };
-            await fixture.Browser.NavigateAsync(browseRequest);
-
-            var result = await fixture.Browser.GetCurrentPageAsync(sessionId);
-
-            // Assert
-            result.Status.ShouldBe(BrowseStatus.Success);
-            result.SessionId.ShouldBe(sessionId);
-            result.Content.ShouldNotBeNullOrEmpty();
-        }
-        finally
-        {
-            await fixture.Browser.CloseSessionAsync(sessionId);
-        }
-    }
-
-    [Trait("Category", "External")]
-    [SkippableFact]
-    public async Task CloseSessionAsync_ClosesSession()
-    {
-        Skip.IfNot(fixture.IsAvailable, $"Playwright not available: {fixture.InitializationError}");
-
-        var sessionId = GetUniqueSessionId();
-
-        var browseRequest = new BrowseRequest(
-            SessionId: sessionId,
-            Url: "https://example.com",
-            MaxLength: 1000)
-        { Caller = JudgmentCaller.None };
-        await fixture.Browser.NavigateAsync(browseRequest);
-
-        await fixture.Browser.CloseSessionAsync(sessionId);
-
-        var result = await fixture.Browser.GetCurrentPageAsync(sessionId);
-        result.Status.ShouldBe(BrowseStatus.SessionNotFound);
-    }
-
-    [Trait("Category", "External")]
+    // A name that resolves nowhere (.invalid never does) is an error, not a hang or an empty page.
     [SkippableFact]
     public async Task NavigateAsync_WithNonexistentDomain_ReturnsError()
     {
         Skip.IfNot(fixture.IsAvailable, $"Playwright not available: {fixture.InitializationError}");
 
-        var sessionId = GetUniqueSessionId();
+        var sessionId = NewSessionId();
         try
         {
-            var request = new BrowseRequest(
-                SessionId: sessionId,
-                Url: "https://this-domain-definitely-does-not-exist-xyz123.com",
-                MaxLength: 1000)
-            { Caller = JudgmentCaller.None };
-            var result = await fixture.Browser.NavigateAsync(request);
+            var result = await BrowseAsync(sessionId, "https://nothing-answers-here.invalid/");
 
             result.Status.ShouldBe(BrowseStatus.Error);
             result.ErrorMessage.ShouldNotBeNullOrEmpty();
@@ -208,56 +104,40 @@ public class PlaywrightWebBrowserTests(
         }
     }
 
-    [Trait("Category", "External")]
+    // Sessions browsing, snapshotting and acting at once stay each other's strangers: each lands on its
+    // own page, snapshots its own, and acts on its own ref.
     [SkippableFact]
-    public async Task NavigateAsync_ParallelSessions_AllSucceedIndependently()
+    public async Task ParallelSessions_BrowseSnapshotAndAct_EachOnItsOwnPage()
     {
         Skip.IfNot(fixture.IsAvailable, $"Playwright not available: {fixture.InitializationError}");
 
-        var sessions = Enumerable.Range(0, 4).Select(_ => GetUniqueSessionId()).ToList();
-
-        // Four live pages, none of them heavy. What this pins is that four sessions navigate at
-        // once without landing in each other's pages, and the check for that is the host each one
-        // reports — which an encyclopaedia article answers no better than a page of boilerplate
-        // does. Two of these used to be full articles, 800KB and up, and the pair of them was most
-        // of the test's seven seconds; Special:BlankPage is 34KB of the same site. The snapshot
-        // case below still loads one real article.
-        var urls = new[]
-        {
-            "https://example.com",
-            "https://example.org",
-            "https://example.net",
-            "https://en.wikipedia.org/wiki/Special:BlankPage"
-        };
-
+        var sessions = Enumerable.Range(0, 4).Select(_ => NewSessionId()).ToList();
+        string[] urls = [HermeticPage.AnchorUrl, HermeticPage.OtherUrl, HermeticPage.AnchorUrl + "b", HermeticPage.OtherUrl + "c"];
         try
         {
-            var navigateTasks = sessions.Select((sid, i) =>
-                fixture.Browser.NavigateAsync(new BrowseRequest(
-                    SessionId: sid,
-                    Url: urls[i],
-                    MaxLength: 5000)
-                { Caller = JudgmentCaller.None })).ToList();
+            var browsed = await Task.WhenAll(sessions.Select((sid, i) => BrowseAsync(sid, urls[i])));
+            browsed.ShouldAllBe(r => r.Status == BrowseStatus.Success);
+            await Task.WhenAll(sessions.Select((sid, i) => HermeticPage.InjectAsync(
+                fixture.Browser, sid, $"<h1>Page {i}</h1><button>Press {i}</button>")));
 
-            var results = await Task.WhenAll(navigateTasks);
-
-            results.ShouldAllBe(r => r.Status == BrowseStatus.Success || r.Status == BrowseStatus.Partial);
+            var snapshots = await Task.WhenAll(sessions.Select(sid => fixture.Browser.SnapshotAsync(new SnapshotRequest(sid))));
+            var acted = await Task.WhenAll(sessions.Select((sid, i) =>
+            {
+                var buttonRef = System.Text.RegularExpressions.Regex
+                    .Match(snapshots[i].Snapshot!, @"button ""Press \d"" \[ref=(e-\d+)\]").Groups[1].Value;
+                return fixture.Browser.ActionAsync(new WebActionRequest(sid, buttonRef, WebActionType.Hover));
+            }));
+            var pages = await Task.WhenAll(sessions.Select(sid => fixture.Browser.GetCurrentPageAsync(sid)));
 
             for (var i = 0; i < sessions.Count; i++)
             {
-                results[i].SessionId.ShouldBe(sessions[i]);
-                results[i].Url.ShouldContain(new Uri(urls[i]).Host);
-            }
-
-            // Verify sessions didn't cross-contaminate via GetCurrentPageAsync in parallel
-            var pageTasks = sessions.Select(sid =>
-                fixture.Browser.GetCurrentPageAsync(sid)).ToList();
-            var pages = await Task.WhenAll(pageTasks);
-
-            for (var i = 0; i < sessions.Count; i++)
-            {
-                pages[i].Status.ShouldBe(BrowseStatus.Success);
-                pages[i].Url.ShouldContain(new Uri(urls[i]).Host);
+                browsed[i].SessionId.ShouldBe(sessions[i]);
+                browsed[i].Url.ShouldBe(urls[i]);
+                snapshots[i].Snapshot.ShouldNotBeNull().ShouldContain($"Press {i}");
+                acted[i].Status.ShouldBe(WebActionStatus.Success, acted[i].ErrorMessage);
+                acted[i].SessionId.ShouldBe(sessions[i]);
+                pages[i].Url.ShouldBe(urls[i]);
+                pages[i].Content.ShouldNotBeNull().ShouldContain($"Page {i}");
             }
         }
         finally
@@ -265,148 +145,4 @@ public class PlaywrightWebBrowserTests(
             await Task.WhenAll(sessions.Select(sid => fixture.Browser.CloseSessionAsync(sid)));
         }
     }
-
-    [Trait("Category", "External")]
-    [SkippableFact]
-    public async Task SnapshotAsync_ParallelSessions_ReturnIndependentSnapshots()
-    {
-        Skip.IfNot(fixture.IsAvailable, $"Playwright not available: {fixture.InitializationError}");
-
-        var sessions = Enumerable.Range(0, 3).Select(_ => GetUniqueSessionId()).ToList();
-
-        // Three live pages whose content differs, because "the snapshots are not each other's" is
-        // the whole assertion — three copies of the same boilerplate would pass it by accident, and
-        // three encyclopaedia articles spent fifteen seconds proving it. One real article stays:
-        // walking an accessibility tree of that size is worth doing once, and this is the case that
-        // does it.
-        var urls = new[]
-        {
-            "https://example.com",
-            "https://en.wikipedia.org/wiki/Special:BlankPage",
-            "https://en.wikipedia.org/wiki/C_Sharp_(programming_language)"
-        };
-
-        try
-        {
-            // Set up: navigate each session to its page in parallel. The browser handles concurrent
-            // sessions (see NavigateAsync_ParallelSessions); navigating sequentially here needlessly
-            // serialized three live-site loads and dominated this test's wall-clock.
-            var setupResults = await Task.WhenAll(sessions.Select((sid, i) =>
-                fixture.Browser.NavigateAsync(new BrowseRequest(
-                    SessionId: sid,
-                    Url: urls[i],
-                    MaxLength: 1000)
-                { Caller = JudgmentCaller.None })));
-            setupResults.ShouldAllBe(r => r.Status == BrowseStatus.Success || r.Status == BrowseStatus.Partial);
-
-            var snapshotTasks = sessions.Select(sid =>
-                fixture.Browser.SnapshotAsync(new SnapshotRequest(SessionId: sid))).ToList();
-
-            var snapshots = await Task.WhenAll(snapshotTasks);
-
-            for (var i = 0; i < sessions.Count; i++)
-            {
-                snapshots[i].SessionId.ShouldBe(sessions[i]);
-                snapshots[i].Snapshot.ShouldNotBeNullOrEmpty();
-                snapshots[i].RefCount.ShouldBeGreaterThan(0);
-                snapshots[i].Url!.ShouldContain(new Uri(urls[i]).Host);
-
-                testOutputHelper.WriteLine($"Session {i} ({urls[i]}): {snapshots[i].RefCount} refs, " +
-                                           $"snapshot length: {snapshots[i].Snapshot!.Length}");
-            }
-
-            // Snapshots should be different from each other (different pages)
-            snapshots[0].Snapshot.ShouldNotBe(snapshots[1].Snapshot);
-            snapshots[1].Snapshot.ShouldNotBe(snapshots[2].Snapshot);
-        }
-        finally
-        {
-            await Task.WhenAll(sessions.Select(sid => fixture.Browser.CloseSessionAsync(sid)));
-        }
-    }
-
-    [Trait("Category", "External")]
-    [SkippableFact]
-    public async Task ActionAsync_ParallelSessions_ExecuteIndependently()
-    {
-        Skip.IfNot(fixture.IsAvailable, $"Playwright not available: {fixture.InitializationError}");
-
-        var sessions = Enumerable.Range(0, 3).Select(_ => GetUniqueSessionId()).ToList();
-        // Use lightweight pages so element actions resolve quickly under parallel load
-        var urls = new[]
-        {
-            "https://example.com",
-            "https://example.com",
-            "https://example.com"
-        };
-
-        try
-        {
-            // Set up: navigate each session in parallel (see NavigateAsync_ParallelSessions).
-            var setupResults = await Task.WhenAll(sessions.Select((sid, i) =>
-                fixture.Browser.NavigateAsync(new BrowseRequest(
-                    SessionId: sid, Url: urls[i], MaxLength: 500)
-                { Caller = JudgmentCaller.None })));
-            // Partial counts, as it does for the sibling above: this is setup, and the subject is
-            // what the refs do afterwards. example.com is reached over the network from inside the
-            // container, and a DOMContentLoaded that does not arrive returns Partial with the page
-            // perfectly present — 167 characters of it — after spending the production 30s budget.
-            setupResults.ShouldAllBe(r =>
-                r.Status == BrowseStatus.Success || r.Status == BrowseStatus.Partial);
-
-            // Snapshot to assign element refs
-            var snapshotTasks = sessions.Select(sid =>
-                fixture.Browser.SnapshotAsync(new SnapshotRequest(SessionId: sid))).ToList();
-            var snapshots = await Task.WhenAll(snapshotTasks);
-
-            snapshots.ShouldAllBe(s => s.RefCount > 0);
-
-            // Execute hover actions in parallel on e-1 (lightweight page, fast element resolution)
-            var actionTasks = sessions.Select(sid =>
-                fixture.Browser.ActionAsync(new WebActionRequest(
-                    SessionId: sid,
-                    Ref: "e-1",
-                    Action: WebActionType.Hover))).ToList();
-
-            var actionResults = await Task.WhenAll(actionTasks);
-
-            for (var i = 0; i < sessions.Count; i++)
-            {
-                actionResults[i].SessionId.ShouldBe(sessions[i]);
-                actionResults[i].Status.ShouldBe(WebActionStatus.Success);
-                actionResults[i].Snapshot.ShouldNotBeNullOrEmpty();
-
-                testOutputHelper.WriteLine($"Session {i}: status={actionResults[i].Status}, " +
-                                           $"url={actionResults[i].Url}");
-            }
-
-            // Verify sessions remain independent after actions
-            var pageTasks = sessions.Select(sid =>
-                fixture.Browser.GetCurrentPageAsync(sid)).ToList();
-            var pages = await Task.WhenAll(pageTasks);
-
-            pages.ShouldAllBe(p => p.Status == BrowseStatus.Success);
-            pages.ShouldAllBe(p => p.Url!.Contains("example.com"));
-        }
-        finally
-        {
-            await Task.WhenAll(sessions.Select(sid => fixture.Browser.CloseSessionAsync(sid)));
-        }
-    }
-
-    private Task<BrowseResult> BrowseTheThreadAsync(string sessionId) =>
-        fixture.Browser.NavigateAsync(new BrowseRequest(
-            SessionId: sessionId,
-            Url: "https://www.reddit.com/r/anime/comments/wbj3yc/can_someone_recommend_a_hidden_gem_isekai_pls/",
-            MaxLength: 20000,
-            UseReadability: true)
-        { Caller = JudgmentCaller.None });
-
-    // The comments are <shreddit-comment> custom elements, which is exactly what readability used
-    // to discard as non-content. Asking the live DOM separates "reddit did not send the thread"
-    // from "the thread is here and the extractor did not reach it".
-    private async Task<bool> CommentsAreOnThePageAsync(string sessionId) =>
-        await fixture.Browser.EvaluateOnSessionAsync<int>(
-            sessionId, "() => document.querySelectorAll('shreddit-comment').length") > 0;
-
 }

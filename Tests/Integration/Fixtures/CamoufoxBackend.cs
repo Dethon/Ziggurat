@@ -5,6 +5,7 @@ using Domain.Judgments;
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Containers;
 using Infrastructure.Clients.Browser;
+using Tests.Integration.Clients;
 
 namespace Tests.Integration.Fixtures;
 
@@ -118,12 +119,14 @@ internal sealed class CamoufoxBackend
         try
         {
             Browser = new PlaywrightWebBrowser(wsEndpoint: localWsEndpoint);
+            // Warmed on a routed page: a third party's answering is no part of the browser being ready.
+            await HermeticPage.EnsureRouteAsync(Browser);
             WsEndpoint = localWsEndpoint;
 
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
             var request = new BrowseRequest(
                 SessionId: "test-init",
-                Url: "https://example.com",
+                Url: HermeticPage.AnchorUrl,
                 MaxLength: 1000)
             { Caller = JudgmentCaller.None };
             var result = await Browser.NavigateAsync(request, cts.Token);
@@ -227,11 +230,13 @@ internal sealed class CamoufoxBackend
 
             WsEndpoint = $"ws://{host}:{port}/browser";
             Browser = new PlaywrightWebBrowser(wsEndpoint: WsEndpoint);
+            // Warmed on a routed page: a third party's answering is no part of the browser being ready.
+            await HermeticPage.EnsureRouteAsync(Browser);
 
             using var warmupCts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
             var request = new BrowseRequest(
                 SessionId: "test-init",
-                Url: "https://example.com",
+                Url: HermeticPage.AnchorUrl,
                 MaxLength: 1000)
             { Caller = JudgmentCaller.None };
             var result = await Browser.NavigateAsync(request, warmupCts.Token);
