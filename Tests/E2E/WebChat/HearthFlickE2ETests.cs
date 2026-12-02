@@ -97,6 +97,11 @@ public sealed class HearthFlickE2ETests(WebChatE2EFixture fixture, ITestOutputHe
         for (var attempt = 1; ; attempt++)
         {
             await EnsurePeekAsync(page);
+            // Still, before the handle is measured: a sheet sent back from Full is still sliding down for its
+            // transition, and a drag aimed at where the handle was mid-way moved nothing.
+            await page.WaitForFunctionAsync(
+                "() => { const h = document.querySelector('.hearth'); return h.classList.contains('detent-peek') && h.getAnimations().length === 0; }",
+                null, new PageWaitForFunctionOptions { Timeout = 15_000, PollingInterval = 50 });
 
             // An approval overlay covers the whole viewport and would swallow the gesture, so it has to
             // be gone before the drag — but it rides a fire-and-forget resume chain and a sibling's can
