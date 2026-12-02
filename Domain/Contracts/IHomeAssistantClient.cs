@@ -171,6 +171,10 @@ public record HaEntityState
         new Dictionary<string, JsonNode?>();
     public DateTimeOffset? LastChanged { get; init; }
     public DateTimeOffset? LastUpdated { get; init; }
+
+    // The integration that provides the entity, from the entity registry (the states endpoint does
+    // not say). Null when unknown — the registry was not read, or has no entry for the entity.
+    public string? Platform { get; init; }
 }
 
 [PublicAPI]

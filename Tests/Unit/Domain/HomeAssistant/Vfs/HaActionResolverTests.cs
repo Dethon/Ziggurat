@@ -116,4 +116,92 @@ public class HaActionResolverRequiredAttributeTests
 
         HaActionResolver.ServicesFor(nulled, [_statistics]).ShouldBeEmpty();
     }
+}// A directory offers only the actions Home Assistant would carry out on that entity. HA enforces two
+// of a target selector's filters itself: `supported_features` (the entity must support every bit of
+// at least one listed value) and `integration` (the service is its platform's, registered for that
+// platform's entities alone). Offering past them put an air conditioner's fan, swing and vane
+// actions in every radiator's directory and the radiators' Evohome overrides in every air
+// conditioner's, and the model, its first call taken without effect, went down that list.
+public class HaActionResolverTargetFilterTests
+{
+    // Shapes as Home Assistant 2026.11 publishes them.
+    private static readonly List<HaServiceDefinition> _climate =
+    [
+        Service("climate", "turn_off", Target("""{"domain":["climate"],"supported_features":[128]}""")),
+        Service("climate", "set_hvac_mode", Target("""{"domain":["climate"]}""")),
+        Service("climate", "set_temperature", Target("""{"domain":["climate"],"supported_features":[1,2]}""")),
+        Service("climate", "set_fan_mode", Target("""{"domain":["climate"],"supported_features":[8]}""")),
+        Service("climate", "set_swing_mode", Target("""{"domain":["climate"],"supported_features":[32]}""")),
+        Service("evohome", "set_zone_override", Target("""{"integration":"evohome","domain":["climate"],"supported_features":[1]}""")),
+        Service("evohome", "set_system_mode", Target("""{"integration":"evohome","domain":["climate"]}""")),
+        Service("melcloud", "set_vane_vertical", Target("""{"integration":"melcloud","domain":["climate"]}"""))
+    ];
+
+    // supported_features 401 = target temperature, preset, turn off, turn on.
+    private static readonly HaEntityState _radiator = Features("climate.hab_fran", 401) with { Platform = "evohome" };
+
+    // 937 = target temperature, fan mode, swing mode, turn off, turn on, horizontal swing.
+    private static readonly HaEntityState _airConditioner = Features("climate.fran_s_office", 937) with { Platform = "melcloud" };
+
+    // 400 = preset, turn off, turn on: Evohome's controller has no target temperature of its own.
+    private static readonly HaEntityState _controller = Features("climate.home", 400) with { Platform = "evohome" };
+
+    [Fact]
+    public void ServicesFor_ARadiator_OffersItsOwnActions_AndNoneOfTheAirConditioners()
+    {
+        Names(_radiator).ShouldBe(["evohome.set_zone_override", "set_hvac_mode", "set_temperature", "turn_off"]);
+    }
+
+    [Fact]
+    public void ServicesFor_AnAirConditioner_OffersItsOwnActions_AndNoneOfTheRadiators()
+    {
+        Names(_airConditioner).ShouldBe(
+            ["melcloud.set_vane_vertical", "set_fan_mode", "set_hvac_mode", "set_swing_mode", "set_temperature", "turn_off"]);
+    }
+
+    // Evohome registers its system mode for every one of its climate entities, but only the
+    // controller takes it — a zone refuses it at run time. Nothing in the published target says so,
+    // so the resolver knows it by name.
+    [Fact]
+    public void ServicesFor_EvohomesSystemMode_IsTheControllersAlone()
+    {
+        Names(_controller).ShouldBe(["evohome.set_system_mode", "set_hvac_mode", "turn_off"]);
+        Names(_radiator).ShouldNotContain("evohome.set_system_mode");
+    }
+
+    // A feature value names bits that must all be set; any one listed value is enough.
+    [Fact]
+    public void ServicesFor_AFeatureValue_NeedsEveryOneOfItsBits()
+    {
+        List<HaServiceDefinition> services = [Service("climate", "toggle", Target("""{"domain":["climate"],"supported_features":[384]}"""))];
+
+        HaActionResolver.ServicesFor(Features("climate.both", 384), services).ShouldHaveSingleItem();
+        HaActionResolver.ServicesFor(Features("climate.off_only", 128), services).ShouldBeEmpty();
+    }
+
+    // An entity whose state carries no supported_features supports none.
+    [Fact]
+    public void ServicesFor_NoSupportedFeatures_AdmitsOnlyUnfilteredActions()
+    {
+        Names(Entity("climate.bare", "off") with { Platform = "generic_thermostat" }).ShouldBe(["set_hvac_mode"]);
+    }
+
+    // The platform comes from the entity registry. One the catalog could not read is unknown, not
+    // "none": a failed registry read must not take Music Assistant's actions off every speaker.
+    [Fact]
+    public void ServicesFor_AnUnknownPlatform_DoesNotNarrowByIntegration()
+    {
+        Names(Features("climate.unread", 401)).ShouldContain("evohome.set_zone_override");
+        Names(Features("climate.unread", 401)).ShouldContain("melcloud.set_vane_vertical");
+    }
+
+    private static IReadOnlyList<string> Names(HaEntityState entity) =>
+        HaActionResolver.ServicesFor(entity, _climate)
+            .Select(s => HaActionResolver.CommandName(s, "climate"))
+            .ToList();
+
+    private static HaEntityState Features(string id, int features) =>
+        Entity(id, "heat", ("supported_features", JsonValue.Create(features)));
+
+    private static JsonNode Target(string selector) => JsonNode.Parse($$"""{"entity":[{{selector}}]}""")!;
 }
