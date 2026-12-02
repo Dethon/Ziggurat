@@ -88,6 +88,7 @@ public static class SugaryApp
         api.MapProfileEndpoints();
         api.MapPushEndpoints();
         api.MapExerciseEndpoints();
+        api.MapBloodReadingEndpoints();
         api.MapPeriodEndpoints();
         api.MapGlucoseEndpoints();
         api.MapDayNoteEndpoints();
