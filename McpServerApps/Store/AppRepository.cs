@@ -51,6 +51,10 @@ public sealed partial class AppRepository(string gitDirectory, string workTree)
     // commit holds (there is then nothing new to serve).
     public async Task<string?> CommitAllAsync(string message, CancellationToken ct)
     {
+        // The index starts empty, so every file is read for what it holds: kept, git would take one as unchanged
+        // by its size and times to the second, and a rewrite of the same length in the same second (or after the
+        // clock stepped back) was left out of a publish that then said nothing had changed.
+        await GitAsync(ct, "read-tree", "--empty");
         // Forced: a .gitignore in the tree (an npm project's names dist/) must not keep the build out
         // of what is served. The tree holds nothing the agent did not mean to publish.
         await GitAsync(ct, "add", "--all", "--force");

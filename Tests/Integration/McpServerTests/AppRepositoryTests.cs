@@ -1,0 +1,39 @@
+using McpServerApps.Store;
+using Shouldly;
+
+namespace Tests.Integration.McpServerTests;
+
+public sealed class AppRepositoryTests : IDisposable
+{
+    private readonly DirectoryInfo _root = Directory.CreateTempSubdirectory("app-repository-");
+
+    public void Dispose() => _root.Delete(recursive: true);
+
+    // Git takes a file as unchanged by what stat says of it: its size, its times to the second, its inode. A
+    // rewrite of the same length in the same second says the same, and only git's racy check catches it,
+    // which reads the index's own time; WSL steps its clock back a second now and then, and a publish then
+    // said nothing had changed (AppsPublishingTests' rollback case, in a full run). What stat cannot tell
+    // apart is made so here: the same times, git told not to read ctime, the index from later on.
+    [Fact]
+    public async Task CommitAll_CommitsARewriteStatCannotTellFromWhatWasThere()
+    {
+        var repository = new AppRepository(Path.Combine(_root.FullName, "git"), Path.Combine(_root.FullName, "tree"));
+        await repository.InitAsync(CancellationToken.None);
+        await File.AppendAllTextAsync(Path.Combine(repository.GitDirectory, "config"), "[core]\n\ttrustctime = false\n");
+        var page = Path.Combine(repository.WorkTree, "index.html");
+        var written = DateTime.UtcNow.AddMinutes(-5);
+        await File.WriteAllTextAsync(page, "<h1>One</h1>");
+        File.SetLastWriteTimeUtc(page, written);
+        var first = await repository.CommitAllAsync("one", CancellationToken.None);
+        File.SetLastWriteTimeUtc(Path.Combine(repository.GitDirectory, "index"), DateTime.UtcNow.AddMinutes(5));
+
+        await File.WriteAllTextAsync(page, "<h1>Two</h1>");
+        File.SetLastWriteTimeUtc(page, written);
+        var second = await repository.CommitAllAsync("two", CancellationToken.None);
+
+        second.ShouldNotBeNull("a rewrite is committed however stat reads it");
+        second.ShouldNotBe(first);
+        var served = await repository.EntryAsync(second, "index.html", CancellationToken.None);
+        System.Text.Encoding.UTF8.GetString(served.ShouldBeOfType<CommittedEntry.File>().Bytes).ShouldBe("<h1>Two</h1>");
+    }
+}
