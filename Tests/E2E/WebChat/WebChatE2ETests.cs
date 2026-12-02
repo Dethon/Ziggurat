@@ -79,9 +79,12 @@ public class WebChatE2ETests(WebChatE2EFixture fixture)
     // The one guard for any single click a leaked approval overlay can intercept: dismiss
     // whatever is showing, click, and on interception dismiss and try again. The overlay rides
     // a fire-and-forget resume chain, so it can arrive between the dismissal and the click.
+    // Tried for a minute in all, not three times: a page still booting beside a second suite was
+    // not ready for its click within three tries' fifteen seconds.
     internal static async Task ClickThroughApprovalsAsync(IPage page, ILocator target)
     {
-        for (var attempt = 0; ; attempt++)
+        var giveUp = DateTime.UtcNow + TimeSpan.FromMinutes(1);
+        while (true)
         {
             await DismissApprovalOverlayAsync(page);
             try
@@ -89,7 +92,7 @@ public class WebChatE2ETests(WebChatE2EFixture fixture)
                 await target.ClickAsync(new LocatorClickOptions { Timeout = 5_000 });
                 return;
             }
-            catch (TimeoutException) when (attempt < 2)
+            catch (TimeoutException) when (DateTime.UtcNow < giveUp)
             {
             }
         }

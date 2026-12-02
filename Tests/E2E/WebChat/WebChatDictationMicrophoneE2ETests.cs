@@ -97,14 +97,14 @@ public sealed class WebChatDictationMicrophoneE2ETests(WebChatE2EFixture fixture
         Fixture.Transcript = "esto probaría que se subió algo";
 
         var page = await OpenAsync();
-        // Longer than the hold below, so the release lands with certainty inside the wait rather
-        // than at the mercy of how quickly the machine opens a fake device.
+        // Held open until the test lets it, so the release lands inside the wait whatever the machine's
+        // load: a timer of 2.5 s once ran out before a starved run's release arrived.
         await page.EvaluateAsync(
             """
             () => {
                 const open = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
                 navigator.mediaDevices.getUserMedia = constraints =>
-                    new Promise(resolve => setTimeout(() => resolve(open(constraints)), 2500));
+                    new Promise(resolve => { window.openTheMicrophone = () => resolve(open(constraints)); });
             }
             """);
 
@@ -122,8 +122,9 @@ public sealed class WebChatDictationMicrophoneE2ETests(WebChatE2EFixture fixture
             .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 30_000 });
         (await refusal.InnerTextAsync()).ShouldContain("microphone");
 
-        // Long past the moment the microphone finishes opening, so a late arrival cannot rescue it.
-        await Task.Delay(2_500);
+        // The microphone opens after all, and its late arrival cannot rescue the recording.
+        await page.EvaluateAsync("() => window.openTheMicrophone?.()");
+        await Task.Delay(1_000);
         await Assertions.Expect(page.Locator("textarea.chat-input")).ToHaveValueAsync("");
         await Assertions.Expect(page.Locator(".composer-hint")).ToBeHiddenAsync();
     }
