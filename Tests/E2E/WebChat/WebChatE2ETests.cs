@@ -95,6 +95,38 @@ public class WebChatE2ETests(WebChatE2EFixture fixture)
             catch (TimeoutException) when (DateTime.UtcNow < giveUp)
             {
             }
+            catch (TimeoutException failure)
+            {
+                throw new TimeoutException($"{failure.Message}\n--- the page after a minute ---\n{await PageStateAsync(page)}", failure);
+            }
+        }
+    }
+
+    // What a page that would not take a click was showing: a minute of a control missing or covered is a
+    // page in some state, and the state is what the next sighting needs, not the locator's call log.
+    internal static async Task<string> PageStateAsync(IPage page)
+    {
+        try
+        {
+            return await page.EvaluateAsync<string>(
+                """
+                () => JSON.stringify({
+                    url: location.pathname,
+                    connection: document.querySelector('.connection-status')?.textContent?.trim() ?? null,
+                    composer: document.querySelector('textarea.chat-input')
+                        ? { disabled: document.querySelector('textarea.chat-input').disabled, value: document.querySelector('textarea.chat-input').value }
+                        : null,
+                    selected: document.querySelector('.topic-item.selected .topic-name')?.textContent ?? null,
+                    header: document.querySelector('.header-conversation-name')?.textContent ?? null,
+                    sheet: document.querySelector('.hearth')?.className ?? null,
+                    overlays: [...document.querySelectorAll('.approval-modal-overlay, .modal-overlay, .toast-message')].map(e => e.className + ': ' + e.textContent.trim().slice(0, 80)),
+                    rows: document.querySelectorAll('.topic-item').length
+                })
+                """);
+        }
+        catch (PlaywrightException ex)
+        {
+            return $"(unread: {ex.Message})";
         }
     }
 
