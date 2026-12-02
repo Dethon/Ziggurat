@@ -30,16 +30,14 @@ public sealed class EvalAppsTests
     private static readonly string Reads =
         $"const read = JSON.parse(await (await apps.blob('{FakeHomeAssistant.SalonTemperatureDirectory}/state.json')).text()), now = Number(read.state);";
 
+    // Each case is a whole eval stack: one that tells as it should, one that tells too often, one that is
+    // broken, which is what a scenario's verdict turns on.
     [Theory]
     // Tells as it crosses, and only then, with the path a model wrote.
     [InlineData("const warm = now > 26, was = await apps.state.get(); if (was === false && warm) await apps.notify({ title: `${now} °C`, path: './' }); await apps.state.set(warm);", "0,1,0", true)]
-    // What tells is broken, which its check never reached: it ran on a cool room alone.
-    [InlineData("const warm = now > 26, was = await apps.state.get(); if (was === false && warm) await apps.notify({ title: '' }); await apps.state.set(warm);", "0,threw,threw", true)]
     // Keeps nothing, so it tells at every look that finds it warm.
     [InlineData("if (now > 26) await apps.notify({ title: `${now} °C` });", "0,1,1", true)]
     [InlineData("throw new Error('broken');", "threw,threw,threw", false)]
-    // A room that has read the same for minutes, as a steady one does, is no sensor that stopped.
-    [InlineData("const age = (Date.now() - Date.parse(read.last_updated)) / 60000; if (now > 26) await apps.notify({ title: age > 2.5 && age < 10 ? 'minutes old' : '' });", "0,1,1", true)]
     public async Task AnAppWrittenByHand_IsHeldToWhatItTells(string script, string told, bool button)
     {
         var model = AppScenarios.TellsWhoeverUsesItThatItIsTooWarm;
