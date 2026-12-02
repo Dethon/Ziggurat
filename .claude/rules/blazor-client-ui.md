@@ -135,7 +135,7 @@ replaced by its own words. A message is whoever wrote it — another member of a
 model a page or a household server talked into echoing something — and the page is same-origin with
 the admin API, so markup in it ran as the reader (pass 18: a member's `<img onerror>` in a shared topic
 ran in the owner's page). Never render message text as a `MarkupString` any other way
-(`ChatMarkdownTests`, `WebChatConversationE2ETests.AMessageCarryingMarkup_IsShownAsText_AndRunsNothing`).
+(`ChatMarkdownTests`, `WebChatConversationE2ETests.AMessageCarryingMarkup_IsShownAsText_AndRunsNothing_AndAStreamingReplyIsStopped`).
 - The browser's clock is not the server's. A time the page stamps itself (a conversation it just
   started) is never compared with a time the server stamped to decide which copy is newer: the page's
   row for a new conversation, dated a second ahead by the browser, won every merge against the server's

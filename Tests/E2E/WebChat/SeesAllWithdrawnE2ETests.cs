@@ -35,7 +35,7 @@ public partial class SeesAllWithdrawnE2ETests(WebChatE2EFixture fixture)
         await WebChatE2ETests.GotoWebChatAsync(writer, fixture.WebChatUrl);
         await WebChatE2ETests.SelectAgentAsync(writer);
         var words = $"Private {tag}: answer in one short sentence.";
-        await SendAsync(writer, words);
+        await ExpectOrDescribeAsync(writer, writerHeard, () => SendAsync(writer, words));
         await ExpectOrDescribeAsync(writer, writerHeard, () =>
             writer.Locator(".topic-item", new PageLocatorOptions { HasText = $"Private {tag}" })
                 .WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 }));
@@ -56,7 +56,7 @@ public partial class SeesAllWithdrawnE2ETests(WebChatE2EFixture fixture)
         await whose.SelectOptionAsync(new SelectOptionValue { Label = $"Writer {tag}'s" });
         await ExpectOrDescribeAsync(page, heard, () => row.WaitForAsync(new LocatorWaitForOptions { Timeout = 60_000 }));
 
-        await SendAsync(page, $"Mine {tag}: answer in one short sentence.");
+        await ExpectOrDescribeAsync(page, heard, () => SendAsync(page, $"Mine {tag}: answer in one short sentence."));
         await ExpectOrDescribeAsync(page, heard,
             () => Assertions.Expect(whose).ToHaveValueAsync("mine", new LocatorAssertionsToHaveValueOptions { Timeout = 30_000 }));
         await page.Locator(".topic-item", new PageLocatorOptions { HasText = $"Mine {tag}" })
