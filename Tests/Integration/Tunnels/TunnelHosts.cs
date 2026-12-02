@@ -188,8 +188,14 @@ internal sealed class RelayHost : IAsyncDisposable
         return Port;
     }
 
+    // Once, whoever asks first: a test that stops the relay itself leaves it stopped for its class.
     public async ValueTask DisposeAsync()
     {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        {
+            return;
+        }
+
         await _app.StopAsync();
         await _app.DisposeAsync();
         if (!_keepsPort)
@@ -197,6 +203,8 @@ internal sealed class RelayHost : IAsyncDisposable
             TestPort.Release(Port);
         }
     }
+
+    private int _disposed;
 
 }
 

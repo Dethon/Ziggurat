@@ -86,10 +86,21 @@ internal sealed class BackCallTransport : IConnectionListenerFactory, IConnectio
         public override void Abort(ConnectionAbortedException? abortReason) =>
             _stream.Reset(abortReason?.Message ?? "the connection was aborted");
 
+        // Never throws: Kestrel stops tracking a connection only once this returns, and one it still tracks
+        // holds the host's shutdown to its whole timeout. Completing the output flushes what is buffered,
+        // which a stream reset under it (its server's caller hung up) refuses; those bytes have nowhere
+        // to go.
         public override async ValueTask DisposeAsync()
         {
             await Transport.Input.CompleteAsync();
-            await Transport.Output.CompleteAsync();
+            try
+            {
+                await Transport.Output.CompleteAsync();
+            }
+            catch (IOException)
+            {
+            }
+
             await _stream.DisposeAsync();
         }
 

@@ -286,7 +286,9 @@ new back-call, or a server that comes to need one, names its server here and in 
 - **The relay's end is a Kestrel of its own** (`BackCallGateway` over `BackCallTransport`: one stream,
   one connection), so Kestrel reads the HTTP, never a parser of ours; the tunnel rides as the
   `BackCallOrigin` feature. Not the agent's Kestrel: a listener added in code replaces its configured
-  ones. Another tag is reset and reported (the mux reads only `MaxTag` bytes of one, since a refusal quotes it); a non-POST, a path off its tag's list (a `..` in a bridge path included),
+  ones. A connection's dispose never throws (its stream reset under it refuses the last flush): Kestrel
+  keeps tracking one that did, and the agent's stop waited out its whole timeout
+  (`AChangeBeingMadeWhenTheTunnelDrops_IsFinishedAndLogged`). Another tag is reset and reported (the mux reads only `MaxTag` bytes of one, since a refusal quotes it); a non-POST, a path off its tag's list (a `..` in a bridge path included),
   or a server the tag is not for is 403, reported as `ErrorEvent` `BackCallRefused` — never the
   credential.
 - **Every back-call it lets through says who asked**: `X-Ziggurat-Back-Call-Household` and

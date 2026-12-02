@@ -264,7 +264,8 @@ public class TunnelWithdrawnTests(RedisFixture redis) : IClassFixture<RedisFixtu
     }
 
     // Past the bridge's gate, it is being done: it finishes and is in the change log, whether or not its
-    // daemon is still there to be answered.
+    // daemon is still there to be answered. And an answer with nobody to take it holds nothing open: the
+    // agent's connection for it kept the agent's stop waiting the whole of its 30 s.
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -296,6 +297,7 @@ public class TunnelWithdrawnTests(RedisFixture redis) : IClassFixture<RedisFixtu
         await IdleAsync(sandbox);
         disk.Changes.ShouldHaveSingleItem();
         call.Changes.ShouldHaveSingleItem().Path.ShouldBe("/notes/late.md");
+        await _relay.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(15));
     }
 
     // The same at the agent's own route, which hears of a client that hangs up as the gateway between the
