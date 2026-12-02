@@ -54,6 +54,8 @@ public class HeavyFirstCollectionOrderer : ITestCollectionOrderer
         "DashboardAdminE2E",
         // The Lemonade container's chain by name: "Lemonade" matches nineteen classes.
         "LemonadeEntrypointConfigTests",
+        // The speaker extractor's container, seconds to load its model: offered a thread last, it ended the run.
+        "TseExtractorServiceTests",
         // The longest classes that start nothing but their own in-process servers: a class is
         // serialised, so its sum is its length.
         "McpWebBrowseAsMeTests",
@@ -116,6 +118,7 @@ public class HeavyFirstCollectionOrderer : ITestCollectionOrderer
         "SugaryDoseApiTests",
         "WebLoginHandoffTests",
         "BashRunnerTests",
+        "HandoffViewTests",
     ];
 
     public IEnumerable<ITestCollection> OrderTestCollections(IEnumerable<ITestCollection> testCollections) =>

@@ -10,7 +10,7 @@ namespace Tests.E2E.WebChat;
 // a finished reply's notification shows what it said and leads to its conversation, one notification
 // per conversation, and none on a page already showing the space. The tap itself cannot be made here;
 // it navigates to the notification's url, which AnAddressNamingAConversation_OpensIt covers.
-[Collection(WebChatE2ECollections.Approvals)]
+[Collection(WebChatE2ECollections.Page)]
 [Trait("Category", "E2E")]
 public class WebChatPushE2ETests(WebChatE2EFixture fixture)
 {
