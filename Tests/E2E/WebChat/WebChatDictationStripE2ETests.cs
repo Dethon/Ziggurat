@@ -139,33 +139,6 @@ public sealed class WebChatDictationStripE2ETests(WebChatE2EFixture fixture) : D
         (stop.X + stop.Width).ShouldBeLessThanOrEqualTo(latchedStrip.X + latchedStrip.Width + 1);
     }
 
-    // The same row on a desktop, where the composer is wide and the strip has room to be any height
-    // it likes.
-    [SkippableFact]
-    public async Task OnADesktopViewport_TheStripStandsAsTallAsTheMicrophoneBesideIt()
-    {
-        Skip.If(string.IsNullOrEmpty(Fixture.WebChatUrl), "WebChat stack not available");
-        Fixture.TranscriptionStatus = 200;
-        Fixture.Transcript = "hola";
-
-        var page = await OpenAsync(width: 1280, height: 900);
-
-        var cdp = await page.Context.NewCDPSessionAsync(page);
-        var mic = await PressableMicAsync(page);
-        await TouchAsync(cdp, "touchStart", Point(mic.X, mic.Y));
-        await Assertions.Expect(page.Locator("[data-testid=dictation-strip]"))
-            .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 15_000 });
-
-        var strip = await page.Locator("[data-testid=dictation-strip]").BoundingBoxAsync();
-        var button = await page.Locator("[data-testid=dictation-mic]").BoundingBoxAsync();
-
-        await TouchAsync(cdp, "touchEnd");
-
-        strip.ShouldNotBeNull();
-        button.ShouldNotBeNull();
-        strip.Height.ShouldBe(button.Height, tolerance: 1);
-    }
-
     // The processed path, pinned as applied settings rather than as the request. Echo
     // cancellation is deliberately ON: the platform's raw capture path is the one the phone
     // wedges — born-dead grants, zeros on a healthy graph, cleared only by reboot — while the
@@ -183,13 +156,13 @@ public sealed class WebChatDictationStripE2ETests(WebChatE2EFixture fixture) : D
     // both — then goes unpulled and hears silence. Nothing below this can catch that on a desktop,
     // which is exactly why the shape of the graph is asserted rather than only its results.
     [SkippableFact]
-    public async Task TheMicrophoneIsOpenedOnThePathThatSurvivesTheWedge()
+    public async Task OnADesktop_TheMicrophoneIsOpenedOnThePathThatSurvivesTheWedge_InAStripAsTallAsIt()
     {
         Skip.If(string.IsNullOrEmpty(Fixture.WebChatUrl), "WebChat stack not available");
         Fixture.TranscriptionStatus = 200;
         Fixture.Transcript = "hola";
 
-        var page = await OpenAsync();
+        var page = await OpenAsync(width: 1280, height: 900);
         // There is no way to ask a node what it is connected to, so the connections are noted as
         // they are made.
         await page.EvaluateAsync(
@@ -211,6 +184,13 @@ public sealed class WebChatDictationStripE2ETests(WebChatE2EFixture fixture) : D
         await TouchAsync(cdp, "touchStart", Point(mic.X, mic.Y));
         await Assertions.Expect(page.Locator("[data-testid=dictation-strip]"))
             .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 15_000 });
+
+        // On a desktop the composer is wide, and the strip has room to be any height it likes.
+        var strip = await page.Locator("[data-testid=dictation-strip]").BoundingBoxAsync();
+        var button = await page.Locator("[data-testid=dictation-mic]").BoundingBoxAsync();
+        strip.ShouldNotBeNull();
+        button.ShouldNotBeNull();
+        strip.Height.ShouldBe(button.Height, tolerance: 1);
 
         // The level meter hangs off the microphone now rather than sitting in the recording path,
         // so that what is drawn cannot change what is encoded. It still has to be hearing

@@ -11,7 +11,7 @@ namespace Tests.E2E.WebChat;
 public sealed class HearthNavigationE2ETests(WebChatE2EFixture fixture) : HearthE2EBase
 {
     [SkippableFact]
-    public async Task DesktopViewport_ShowsTheRail()
+    public async Task DesktopViewport_ShowsTheRail_AndKeepsTheConnectionStatusInTheHeader()
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
 
@@ -19,31 +19,18 @@ public sealed class HearthNavigationE2ETests(WebChatE2EFixture fixture) : Hearth
         await page.SetViewportSizeAsync(1280, 900);
         await page.GotoAsync(fixture.WebChatUrl, new PageGotoOptions { WaitUntil = WaitUntilState.NetworkIdle });
 
-        var rail = page.Locator(".hearth .agent-segmented");
-        await rail.WaitForAsync(new LocatorWaitForOptions { Timeout = 10_000, State = WaitForSelectorState.Visible });
-        (await rail.IsVisibleAsync()).ShouldBeTrue();
+        // Drawn once the app has booted: the minute every first wait gives it.
+        await page.Locator(".hearth .agent-segmented")
+            .WaitForAsync(new LocatorWaitForOptions { Timeout = 60_000, State = WaitForSelectorState.Visible });
+        await Assertions.Expect(page.Locator(".header .connection-status .status-dot.connected"))
+            .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 30_000 });
+        await Assertions.Expect(page.Locator(".header .header-conversation-name")).ToBeHiddenAsync();
     }
 
+    // One page, since each boots the whole app: what its header and drawer show before a conversation and
+    // with one, the agent menu closed by a tap outside it, and last the sheet opened by its handle.
     [SkippableFact]
-    public async Task MobileViewport_ShowsPeekBarAndExpandsOnHandleTap()
-    {
-        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
-
-        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
-        await page.SetViewportSizeAsync(390, 844);
-        await page.GotoAsync(fixture.WebChatUrl, new PageGotoOptions { WaitUntil = WaitUntilState.NetworkIdle });
-
-        // The sheet is drawn once the app has booted: the minute every first wait gives it.
-        await page.Locator(".hearth-peek").WaitForAsync(new LocatorWaitForOptions { Timeout = 60_000 });
-
-        // Tapping the handle cycles to half/full and reveals the search field.
-        await TapHearthHandleAsync(page);
-        await TapHearthHandleAsync(page);
-        await Assertions.Expect(page.Locator(".hearth-search-input")).ToBeVisibleAsync();
-    }
-
-    [SkippableFact]
-    public async Task MobileViewport_ShowsConversationTitleInHeaderAndStatusDotInDrawer()
+    public async Task MobileViewport_ShowsTitleAndStatus_ClosesTheAgentMenuOutsideIt_AndExpandsOnHandleTap()
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
 
@@ -62,28 +49,6 @@ public sealed class HearthNavigationE2ETests(WebChatE2EFixture fixture) : Hearth
         await Assertions.Expect(page.Locator(".hearth-peek .status-dot")).ToBeVisibleAsync();
         await Assertions.Expect(page.Locator(".header .connection-status")).ToBeHiddenAsync();
 
-        // Once a conversation exists, its name and time show in the top bar.
-        await WebChatE2ETests.SelectAgentAsync(page);
-        var chatInput = page.Locator("textarea.chat-input");
-        await chatInput.FillAsync("Header title E2E check");
-        await chatInput.PressAsync("Enter");
-
-        await Assertions.Expect(page.Locator(".header .header-conversation-name"))
-            .Not.ToBeEmptyAsync(new LocatorAssertionsToBeEmptyOptions { Timeout = 30_000 });
-        await Assertions.Expect(page.Locator(".header .header-conversation-time")).ToBeVisibleAsync();
-    }
-
-    [SkippableFact]
-    public async Task MobileViewport_TapOutsideTheAgentDropdownClosesIt()
-    {
-        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
-
-        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
-        await page.SetViewportSizeAsync(390, 844);
-        await page.GotoAsync(fixture.WebChatUrl, new PageGotoOptions { WaitUntil = WaitUntilState.NetworkIdle });
-
-        // The sheet is drawn once the app has booted: the minute every first wait gives it.
-        await page.Locator(".hearth-peek").WaitForAsync(new LocatorWaitForOptions { Timeout = 60_000 });
         await WebChatE2ETests.SelectAgentAsync(page);
 
         // A pending approval leaked by a sibling test can be replayed onto this fresh page at any
@@ -102,19 +67,20 @@ public sealed class HearthNavigationE2ETests(WebChatE2EFixture fixture) : Hearth
         await page.Mouse.ClickAsync(195, 300);
 
         await Assertions.Expect(menu).Not.ToBeVisibleAsync();
-    }
 
-    [SkippableFact]
-    public async Task DesktopViewport_KeepsConnectionStatusInHeader()
-    {
-        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
+        // Once a conversation exists, its name and time show in the top bar.
+        var chatInput = page.Locator("textarea.chat-input");
+        await chatInput.FillAsync("Header title E2E check");
+        await chatInput.PressAsync("Enter");
 
-        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
-        await page.SetViewportSizeAsync(1280, 900);
-        await page.GotoAsync(fixture.WebChatUrl, new PageGotoOptions { WaitUntil = WaitUntilState.NetworkIdle });
+        await Assertions.Expect(page.Locator(".header .header-conversation-name"))
+            .Not.ToBeEmptyAsync(new LocatorAssertionsToBeEmptyOptions { Timeout = 30_000 });
+        await Assertions.Expect(page.Locator(".header .header-conversation-time")).ToBeVisibleAsync();
 
-        await Assertions.Expect(page.Locator(".header .connection-status")).ToBeVisibleAsync();
-        await Assertions.Expect(page.Locator(".header .header-conversation-name")).ToBeHiddenAsync();
+        // Tapping the handle cycles to half/full and reveals the search field.
+        await TapHearthHandleAsync(page);
+        await TapHearthHandleAsync(page);
+        await Assertions.Expect(page.Locator(".hearth-search-input")).ToBeVisibleAsync();
     }
 
     // The drag wrote the sheet's transform through requestAnimationFrame while the release

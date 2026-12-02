@@ -9,22 +9,60 @@ using static Tests.E2E.WebChat.WebChatE2ETests;
 
 namespace Tests.E2E.WebChat;
 
-// The chat page itself, signed in: the welcome at rest, the connection status, the composer's controls
-// and spacing, a slug that is no space, and a page that is its account. None reads the household's name
+// The chat page itself, signed in: the welcome at rest, the composer's controls and spacing, a page that
+// is its account, and a slug that is no space. None reads the household's name
 // or agents, so they run apart from the Chat collection, which keeps the cases that do beside the
 // settings page that changes them.
 [Collection(WebChatE2ECollections.Page)]
 [Trait("Category", "E2E")]
 public class WebChatPageE2ETests(WebChatE2EFixture fixture)
 {
+    // One signed-in page asked everything it is at rest, since each page boots the whole app: its welcome,
+    // its account, and its composer empty and then with something to send.
     [SkippableFact]
-    public async Task IdleWelcomeScreen_HasNoPerpetualAnimations()
+    public async Task APageAtRest_IsStill_IsItsAccount_AndDrawsItsComposersControlsEvenlyAsIcons()
+    {
+        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
+
+        var user = fixture.NextUserIndex();
+        var page = await fixture.CreateSignedInPageAsync(user);
+        await GotoWebChatAsync(page, fixture.WebChatUrl);
+
+        await AssertTheWelcomeIsStillAsync(page);
+        await SelectAgentAsync(page);
+        await AssertItIsItsAccountAsync(page, user);
+
+        var field = page.Locator("textarea.chat-input");
+        var attach = page.Locator("label.attach-button");
+        await AssertDrawnAsAnIconAsync(attach);
+        (await attach.GetAttributeAsync("title")).ShouldNotBeNullOrEmpty();
+        // The microphone holds the right-hand place until there is something to send.
+        await AssertComposerGapsMatchAsync(attach, field, page.Locator("[data-testid=dictation-mic]"));
+
+        await field.FillAsync("something to send");
+
+        var send = page.Locator("[data-testid=composer-send]");
+        await AssertComposerGapsMatchAsync(attach, field, send);
+        await AssertDrawnAsAnIconAsync(send);
+        (await send.GetAttributeAsync("aria-label")).ShouldNotBeNullOrEmpty();
+    }
+
+    // A slug that is none of the household's spaces is nobody's space to show: the page opens the
+    // household's first space instead, under the deployment's own name.
+    [SkippableFact]
+    public async Task ASlugThatIsNoSpaceOfTheHousehold_OpensItsFirstSpace()
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
 
         var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
-        await GotoWebChatAsync(page, fixture.WebChatUrl);
+        await GotoWebChatAsync(page, fixture.DefaultSpaceUrl + "nowhere");
+        await SelectAgentAsync(page);
 
+        await Assertions.Expect(page).ToHaveTitleAsync("Herfluffness' Assistants");
+    }
+
+    private static async Task AssertTheWelcomeIsStillAsync(IPage page)
+    {
         // The welcome/empty-state screen is the idle foreground state (no conversation selected).
         // Any CSS animation that loops forever here keeps the browser compositor awake every frame,
         // pinning GPU usage even while the user is idle. The empty-state must declare no such animation.
@@ -77,100 +115,10 @@ public class WebChatPageE2ETests(WebChatE2EFixture fixture)
             $"Idle .empty-state must declare no perpetually-looping animations, but found: {offenders}");
     }
 
-    // A slug that is none of the household's spaces is nobody's space to show: the page opens the
-    // household's first space instead, under the deployment's own name.
-    [SkippableFact]
-    public async Task ASlugThatIsNoSpaceOfTheHousehold_OpensItsFirstSpace()
-    {
-        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
-
-        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
-        await GotoWebChatAsync(page, fixture.DefaultSpaceUrl + "nowhere");
-        await SelectAgentAsync(page);
-
-        await Assertions.Expect(page).ToHaveTitleAsync("Herfluffness' Assistants");
-    }
-
-    [SkippableFact]
-    public async Task ConnectionStatus_ShowsConnected()
-    {
-        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
-
-        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
-        await GotoWebChatAsync(page, fixture.WebChatUrl);
-
-        // Allow up to 30 seconds for the hub to become reachable and the Blazor
-        // client to complete the handshake.
-        var connectedDot = page.Locator(".connection-status .status-dot.connected");
-        await connectedDot.WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
-        (await connectedDot.IsVisibleAsync()).ShouldBeTrue();
-    }
-
-    // The field sits between two icons and the eye reads it as centred between them, so the two
-    // gaps have to be one gap. They were written in two places -- the row's own gap on one side of
-    // the field, the wrapper holding attach and field on the other -- and drifted apart, leaving
-    // the field closer to the clip than to the control opposite it.
-    [SkippableFact]
-    public async Task TheComposerField_SitsTheSameDistanceFromTheControlOnEitherSide()
-    {
-        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
-
-        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
-        await GotoWebChatAsync(page, fixture.WebChatUrl);
-
-        await SelectAgentAsync(page);
-
-        var field = page.Locator("textarea.chat-input");
-        var attach = page.Locator("label.attach-button");
-
-        // The microphone holds the right-hand place until there is something to send.
-        await AssertComposerGapsMatchAsync(attach, field, page.Locator("[data-testid=dictation-mic]"));
-
-        await field.FillAsync("something to send");
-        await AssertComposerGapsMatchAsync(attach, field, page.Locator("[data-testid=composer-send]"));
-    }
-
-    // Attach, send and cancel are drawn for the same reason the microphone is: a text label beside
-    // a row of icons reads as a different kind of control, and the platform's own "+" is neither
-    // the weight nor the colour of the shapes next to it.
-    [SkippableFact]
-    public async Task TheComposerControls_AreDrawnAsIconsRatherThanWords()
-    {
-        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
-
-        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
-        await GotoWebChatAsync(page, fixture.WebChatUrl);
-
-        await SelectAgentAsync(page);
-
-        var attach = page.Locator("label.attach-button");
-        await Assertions.Expect(attach.Locator("svg")).ToBeVisibleAsync();
-        (await attach.InnerTextAsync()).Trim().ShouldBeEmpty();
-
-        // Send only takes the microphone's place once there is something to send.
-        await page.Locator("textarea.chat-input").FillAsync("something to send");
-
-        var send = page.Locator("[data-testid=composer-send]");
-        await Assertions.Expect(send.Locator("svg")).ToBeVisibleAsync();
-        (await send.InnerTextAsync()).Trim().ShouldBeEmpty();
-
-        // Every one of them says what it is to a screen reader, which the words used to do.
-        (await attach.GetAttributeAsync("title")).ShouldNotBeNullOrEmpty();
-        (await send.GetAttributeAsync("aria-label")).ShouldNotBeNullOrEmpty();
-    }
-
     // Nobody is picked any more: a signed-in page is its account, named in the header from the
     // accounts service, and the configuration the page reads lists nobody.
-    [SkippableFact]
-    public async Task ASignedInPage_IsItsAccountWithNoUserToPick()
+    private async Task AssertItIsItsAccountAsync(IPage page, int user)
     {
-        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
-
-        var user = fixture.NextUserIndex();
-        var page = await fixture.CreateSignedInPageAsync(user);
-        await GotoWebChatAsync(page, fixture.WebChatUrl);
-        await SelectAgentAsync(page);
-
         await Assertions.Expect(page.Locator(".signed-in-person"))
             .ToHaveAttributeAsync("title", WebChatE2EFixture.NameOf(user));
         (await page.Locator(".user-dropdown-menu, .avatar-button").CountAsync()).ShouldBe(0);
@@ -181,6 +129,20 @@ public class WebChatPageE2ETests(WebChatE2EFixture fixture)
         configured.Select(p => p.Key).ShouldNotContain(key => key.Equals("users", StringComparison.OrdinalIgnoreCase));
     }
 
+    // Attach, send and cancel are drawn for the same reason the microphone is: a text label beside
+    // a row of icons reads as a different kind of control, and the platform's own "+" is neither
+    // the weight nor the colour of the shapes next to it. Each still says what it is to a screen
+    // reader, which the words used to do.
+    private static async Task AssertDrawnAsAnIconAsync(ILocator control)
+    {
+        await Assertions.Expect(control.Locator("svg")).ToBeVisibleAsync();
+        (await control.InnerTextAsync()).Trim().ShouldBeEmpty();
+    }
+
+    // The field sits between two icons and the eye reads it as centred between them, so the two
+    // gaps have to be one gap. They were written in two places -- the row's own gap on one side of
+    // the field, the wrapper holding attach and field on the other -- and drifted apart, leaving
+    // the field closer to the clip than to the control opposite it.
     private static async Task AssertComposerGapsMatchAsync(ILocator left, ILocator field, ILocator right)
     {
         // BoundingBoxAsync does not wait: it answers null for a control that is not on screen yet,

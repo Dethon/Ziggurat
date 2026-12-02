@@ -27,6 +27,7 @@ public class TurnActivityE2ETests(WebChatE2EFixture fixture)
         try
         {
             await HoldOnAnApprovalAsync(page, $"{topic}: {ToolDemand}");
+            (await page.Locator(".approval-modal .tool-name").First.TextContentAsync()).ShouldNotBeNullOrEmpty();
             await page.Locator(".btn-approve").ClickAsync();
             await IdleAsync(page);
 
