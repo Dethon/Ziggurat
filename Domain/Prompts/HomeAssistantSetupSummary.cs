@@ -36,8 +36,11 @@ public class HomeAssistantSetupSummary(
         + "directory finds none. Use this table instead of globbing to discover actions. The `every entity` "
         + "lines name the actions every directory has, read-only classes included (an `every "
         + "entity with <attribute>` line: every entity whose state.json carries that attribute); "
-        + "a class absent from the rest has only those. If one entity lacks a listed action, "
-        + "`exec` returns exitCode 127 and `stderr` names the ones it does have.";
+        + "a class absent from the rest has only those. A class whose entities offer different "
+        + "actions has one line per set, the entities that have it named by object id in parentheses "
+        + "— use the set of the entity you act on; another's actions are not in its directory. If "
+        + "one entity lacks a listed action, `exec` returns exitCode 127 and `stderr` names the ones "
+        + "it does have.";
 
     public async Task<string> GetAsync(CancellationToken ct = default)
     {
@@ -165,16 +168,30 @@ public class HomeAssistantSetupSummary(
                 .ToList()
             : [];
 
-    // Grouped by class, not per entity: every entity of a class exposes the same actions, so the
-    // per-entity form costs ~4.4k tokens to say what ~350 says. That size difference is the whole
-    // point — a round trip costs ~1.15s, prompt prefill ~0.05ms/token, so buying a turn back with
-    // tokens only works while the tokens stay cheap.
+    // Grouped by class, not per entity: the per-entity form costs ~4.4k tokens to say what ~350
+    // says. That size difference is the whole point — a round trip costs ~1.15s, prompt prefill
+    // ~0.05ms/token, so buying a turn back with tokens only works while the tokens stay cheap. But a
+    // class's entities do not all offer the same actions (a radiator and an air conditioner are
+    // both `climate`), and a line saying the union offered each what only the other does; so a
+    // class whose entities differ gets one line per distinct set, naming the entities that have it.
     private static IReadOnlyList<string> BuildActionTable(HaCatalog catalog) =>
         catalog.ClassDomains()
-            .Select(classDomain => (classDomain, actions: ActionsFor(classDomain, catalog)))
-            .Where(x => x.actions.Count > 0)
-            .Select(x => $"{x.classDomain}: {string.Join(", ", x.actions)}")
+            .SelectMany(classDomain => ActionLines(classDomain, catalog))
             .ToList();
+
+    private static IEnumerable<string> ActionLines(string classDomain, HaCatalog catalog)
+    {
+        var sets = catalog.ObjectIdsFor(classDomain)
+            .Select(objectId => (objectId, actions: ActionsOf(catalog.EntityById($"{classDomain}.{objectId}")!, classDomain, catalog)))
+            .Where(x => x.actions.Count > 0)
+            .GroupBy(x => string.Join(", ", x.actions), StringComparer.Ordinal)
+            .Select(g => (actions: g.Key, objectIds: g.Select(x => x.objectId).ToList()))
+            .OrderBy(g => g.objectIds[0], StringComparer.Ordinal)
+            .ToList();
+        return sets.Count == 1
+            ? [$"{classDomain}: {sets[0].actions}"]
+            : sets.Select(g => $"{classDomain} ({string.Join(", ", g.objectIds)}): {g.actions}");
+    }
 
     // Said once, above the table: on every class line it would put every read-only class into the
     // table to repeat one word. An action narrowed by an attribute gets its own line naming it,
@@ -191,15 +208,11 @@ public class HomeAssistantSetupSummary(
                 + string.Join(", ", g.Select(svc => svc.Service).Distinct(StringComparer.Ordinal).OrderBy(a => a, StringComparer.Ordinal)))
             .ToList();
 
-    private static IReadOnlyList<string> ActionsFor(string classDomain, HaCatalog catalog) =>
-        catalog.ObjectIdsFor(classDomain)
-            .Select(objectId => catalog.EntityById($"{classDomain}.{objectId}")!)
-            .SelectMany(entity => HaActionResolver
-                .ServicesFor(entity, catalog.Services)
-                .Where(svc => !svc.AppliesToEveryEntity)
-                .Select(svc => HaActionResolver.CommandName(svc, classDomain)))
+    private static IReadOnlyList<string> ActionsOf(HaEntityState entity, string classDomain, HaCatalog catalog) =>
+        HaActionResolver.ServicesFor(entity, catalog.Services)
+            .Where(svc => !svc.AppliesToEveryEntity)
+            .Select(svc => HaActionResolver.CommandName(svc, classDomain))
             .Distinct(StringComparer.Ordinal)
             .OrderBy(a => a, StringComparer.Ordinal)
             .ToList();
-
 }

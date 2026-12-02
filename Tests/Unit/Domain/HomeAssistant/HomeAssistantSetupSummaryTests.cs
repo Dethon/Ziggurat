@@ -187,6 +187,39 @@ public class HomeAssistantSetupSummaryTests
         text.ShouldNotContain("sensor:");
     }
 
+    // Entities of one class no longer offer one set of actions: a radiator and an air conditioner
+    // are both `climate`, and each directory lists only what Home Assistant carries out on it. One
+    // line per class said the union, which is what sent the model through an air conditioner's
+    // actions for a radiator. A class whose entities differ says each set once, naming the
+    // entities (by object id) that have it; a class whose entities agree keeps its one line.
+    [Fact]
+    public async Task GetAsync_AClassWhoseEntitiesDiffer_ListsEachSetWithTheEntitiesThatHaveIt()
+    {
+        var client = new FakeHaClient
+        {
+            States =
+            {
+                Entity("climate.hab_fran", "heat", ("supported_features", JsonValue.Create(401))),
+                Entity("climate.salon", "auto", ("supported_features", JsonValue.Create(401))),
+                Entity("climate.living_room", "off", ("supported_features", JsonValue.Create(937))),
+                Entity("light.kitchen", "off"),
+                Entity("light.desk", "on"),
+            },
+            Services =
+            {
+                Service("climate", "turn_off", JsonNode.Parse("""{"entity":[{"domain":["climate"],"supported_features":[128]}]}""")),
+                Service("climate", "set_fan_mode", JsonNode.Parse("""{"entity":[{"domain":["climate"],"supported_features":[8]}]}""")),
+                Service("light", "turn_on", DomainTarget("light")),
+            }
+        };
+
+        var text = await Build(client).GetAsync(CancellationToken.None);
+
+        text.ShouldContain("climate (hab_fran, salon): turn_off\n");
+        text.ShouldContain("climate (living_room): set_fan_mode, turn_off\n");
+        text.ShouldContain("light: turn_on\n");
+    }
+
     [Fact]
     public async Task GetAsync_WithNoActionableEntities_OmitsTheActionTable()
     {
