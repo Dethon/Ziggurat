@@ -259,6 +259,36 @@ public sealed class ChatLiveConnectionTests : IDisposable
         _factory.Created.Count.ShouldBe(7);
     }
 
+    // A rebuild that ran out of attempts (a renewal while the hub was slow to let anybody in) left the page
+    // Disconnected for the visibility and online triggers, which a visible page on a steady network never
+    // fires: its composer stayed disabled until somebody reloaded. It keeps trying by itself, as a first
+    // connect does.
+    [Fact]
+    public async Task ARenewalWhoseRebuildRunsOutOfAttempts_KeepsTryingByItselfUntilLive()
+    {
+        await _liveConnection.ConnectAsync();
+        foreach (var _ in Enumerable.Range(0, 6))
+        {
+            _factory.Enqueue(new FakeHubConnection
+            {
+                StartBehavior = _ => Task.FromException(new HttpRequestException("502 Bad Gateway"))
+            });
+        }
+
+        await AdvanceUntilCompleteAsync(_liveConnection.RenewAsync());
+        _connectionStore.State.Status.ShouldBe(ConnectionStatus.Disconnected);
+
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+        while (_connectionStore.State.Status != ConnectionStatus.Connected && DateTime.UtcNow < deadline)
+        {
+            _timeProvider.Advance(TimeSpan.FromSeconds(1));
+            await Task.Delay(5);
+        }
+
+        _connectionStore.State.Status.ShouldBe(ConnectionStatus.Connected);
+        _factory.Created.Count.ShouldBe(8);
+    }
+
     // A refusal is the session check's answer, which no retry gets past.
     [Fact]
     public async Task ConnectAsync_FirstConnectRefused_DoesNotTryAgain()
