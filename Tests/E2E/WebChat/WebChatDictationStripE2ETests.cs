@@ -28,7 +28,7 @@ public sealed class WebChatDictationStripE2ETests(WebChatE2EFixture fixture) : D
     // flared side stays inside the arc below it, so the outline itself is sampled and folded about
     // the middle.
     [SkippableFact]
-    public async Task AtRest_TheMeterReadsAQuietMicrophoneAsQuietAndTheControlIsADrawnMicrophone()
+    public async Task AtRest_TheMeterReadsAQuietMicrophoneAsQuiet_TheControlIsADrawnMicrophone_AndAKeyPressLatchesADictationEscapeThrowsAway()
     {
         Skip.If(string.IsNullOrEmpty(Fixture.WebChatUrl), "WebChat stack not available");
 
@@ -72,6 +72,33 @@ public sealed class WebChatDictationStripE2ETests(WebChatE2EFixture fixture) : D
         // A sample every ~0.15 units of outline, so anything above a fifth of a unit is the drawing
         // being asymmetrical rather than the sampling being coarse.
         strayed.ShouldBeLessThan(0.2);
+
+        // Nobody should have to hold a key down, so a keyboard press starts a latched dictation
+        // outright, and Escape is how it is abandoned without reaching for the trash button. The two
+        // buttons it puts on screen are drawn for the same reason the microphone is, and the one that
+        // ends the dictation reads as sending the words on rather than as halting a machine.
+        Fixture.TranscriptionStatus = 200;
+        Fixture.Transcript = "esto se descarta";
+        await mic.FocusAsync();
+        await mic.PressAsync("Enter");
+
+        // Latched from the start: the stop button is there without anything having been released.
+        var trash = page.Locator("[data-testid=dictation-trash]");
+        var stop = page.Locator("[data-testid=dictation-stop]");
+        await Assertions.Expect(stop)
+            .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 15_000 });
+
+        await Assertions.Expect(trash.Locator("svg")).ToBeVisibleAsync();
+        await Assertions.Expect(stop.Locator("svg")).ToBeVisibleAsync();
+        (await trash.InnerTextAsync()).ShouldNotContain("🗑");
+        (await stop.InnerTextAsync()).ShouldNotContain("■");
+
+        await page.Keyboard.PressAsync("Escape");
+
+        await Assertions.Expect(page.Locator("[data-testid=dictation-strip]"))
+            .ToBeHiddenAsync(new LocatorAssertionsToBeHiddenOptions { Timeout = 15_000 });
+        await Task.Delay(1_500);
+        await Assertions.Expect(page.Locator("textarea.chat-input")).ToHaveValueAsync("");
     }
 
     // The strip takes the textarea's place rather than sitting above it, so the composer must not
@@ -245,40 +272,5 @@ public sealed class WebChatDictationStripE2ETests(WebChatE2EFixture fixture) : D
         // transcriber needs is ours, downstream, and the same on every device.
         opened.GetProperty("contextRate").GetDouble()
             .ShouldBe(opened.GetProperty("deviceRate").GetDouble());
-    }
-
-    // Nobody should have to hold a key down, so a keyboard press starts a latched dictation
-    // outright — and Escape is how it is abandoned without reaching for the trash button. The two
-    // buttons it puts on screen are drawn for the same reason the microphone is, and the one that
-    // ends the dictation reads as sending the words on rather than as halting a machine.
-    [SkippableFact]
-    public async Task PressingEnterOnTheMicrophone_LatchesAndEscapeThrowsItAway()
-    {
-        Skip.If(string.IsNullOrEmpty(Fixture.WebChatUrl), "WebChat stack not available");
-        Fixture.TranscriptionStatus = 200;
-        Fixture.Transcript = "esto se descarta";
-
-        var page = await OpenAsync();
-        var mic = page.Locator("[data-testid=dictation-mic]");
-        await mic.FocusAsync();
-        await mic.PressAsync("Enter");
-
-        // Latched from the start: the stop button is there without anything having been released.
-        var trash = page.Locator("[data-testid=dictation-trash]");
-        var stop = page.Locator("[data-testid=dictation-stop]");
-        await Assertions.Expect(stop)
-            .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 15_000 });
-
-        await Assertions.Expect(trash.Locator("svg")).ToBeVisibleAsync();
-        await Assertions.Expect(stop.Locator("svg")).ToBeVisibleAsync();
-        (await trash.InnerTextAsync()).ShouldNotContain("🗑");
-        (await stop.InnerTextAsync()).ShouldNotContain("■");
-
-        await page.Keyboard.PressAsync("Escape");
-
-        await Assertions.Expect(page.Locator("[data-testid=dictation-strip]"))
-            .ToBeHiddenAsync(new LocatorAssertionsToBeHiddenOptions { Timeout = 15_000 });
-        await Task.Delay(1_500);
-        await Assertions.Expect(page.Locator("textarea.chat-input")).ToHaveValueAsync("");
     }
 }

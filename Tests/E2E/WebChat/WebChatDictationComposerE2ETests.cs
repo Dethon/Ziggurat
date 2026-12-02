@@ -12,8 +12,12 @@ namespace Tests.E2E.WebChat;
 public sealed class WebChatDictationComposerE2ETests(WebChatE2EFixture fixture) : DictationE2EBase(fixture)
 {
 
+    // Two dictations on one page. Slid away from, the first is thrown away with nothing in the composer.
+    // Sliding up to latch is the one gesture nothing on screen announces, so the way up has to be visible
+    // under the finger that could make it, and gone the moment it has been made. Letting go then does not
+    // end the second dictation: the stop button does.
     [SkippableFact]
-    public async Task SlidingAwayFromTheMicrophone_ThrowsTheRecordingAwayWithNothingInTheComposer()
+    public async Task SlidingAwayThrowsTheRecordingAway_AndSlidingUpToLatchThenPressingStop_PutsTheWordsInTheComposer()
     {
         Skip.If(string.IsNullOrEmpty(Fixture.WebChatUrl), "WebChat stack not available");
         Fixture.TranscriptionStatus = 200;
@@ -42,21 +46,9 @@ public sealed class WebChatDictationComposerE2ETests(WebChatE2EFixture fixture) 
         // did would be answered by a stub on the same machine well inside this.
         await Task.Delay(1_000);
         await Assertions.Expect(page.Locator("textarea.chat-input")).ToHaveValueAsync("");
-    }
 
-    // Sliding up to latch is the one gesture nothing on screen announces, so the way up has to be
-    // visible under the finger that could make it — and gone the moment it has been made. Letting
-    // go then does not end the dictation: the stop button does.
-    [SkippableFact]
-    public async Task SlidingUpToLatchAndThenPressingStop_PutsTheWordsInTheComposer()
-    {
-        Skip.If(string.IsNullOrEmpty(Fixture.WebChatUrl), "WebChat stack not available");
-        Fixture.TranscriptionStatus = 200;
         Fixture.Transcript = "un dictado enganchado";
-
-        var page = await OpenAsync();
-        var cdp = await page.Context.NewCDPSessionAsync(page);
-        var mic = await PressableMicAsync(page);
+        mic = await PressableMicAsync(page);
         var lift = page.Locator("[data-testid=dictation-lift]");
 
         await TouchAsync(cdp, "touchStart", Point(mic.X, mic.Y));
