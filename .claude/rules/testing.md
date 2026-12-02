@@ -57,6 +57,8 @@ The suite runs at full width. Wait for the thing, never for a while: `Eventually
 
 ## Length
 
+- Theories are not enumerated at discovery (`preEnumerateTheories` in `xunit.runner.json`): a run's
+  discovery is seconds of its wall clock. A row runs under its method's name, so a filter names the method
 - A simulated span is stepped at the coarsest step that still shows the claim; a fine cadence that is
   a claim of its own gets its own short case
 - A class whose cases add up past ten seconds is a chain, even with no container in it: name it in `HeavyFirstCollectionOrderer`, or
