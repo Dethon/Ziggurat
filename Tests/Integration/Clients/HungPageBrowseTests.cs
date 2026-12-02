@@ -31,7 +31,7 @@ public class HungPageBrowseTests(IsolatedSessionBrowserFixture fixture)
         // read's is PageReads' own, gone past once it waits.
         var clock = new ArmedClock();
         await using var browser = new PlaywrightWebBrowser(
-            wsEndpoint: fixture.WsEndpoint, navigationDeadline: TimeSpan.FromSeconds(10), clock: clock);
+            browserFactory: TestPlaywright.Camoufox(fixture.WsEndpoint), navigationDeadline: TimeSpan.FromSeconds(10), clock: clock);
         var hung = $"https://hung-{Guid.NewGuid():N}.test";
         var live = $"https://live-{Guid.NewGuid():N}.test";
         await browser.RouteOnContextAsync($"{hung}/**", route => FulfillAsync(route, HangingPage));

@@ -118,7 +118,7 @@ internal sealed class CamoufoxBackend
 
         try
         {
-            Browser = new PlaywrightWebBrowser(wsEndpoint: localWsEndpoint);
+            Browser = new PlaywrightWebBrowser(browserFactory: TestPlaywright.Camoufox(localWsEndpoint));
             // Warmed on a routed page: a third party's answering is no part of the browser being ready.
             await HermeticPage.EnsureRouteAsync(Browser);
             WsEndpoint = localWsEndpoint;
@@ -229,7 +229,7 @@ internal sealed class CamoufoxBackend
             var port = _container.GetMappedPublicPort(9377);
 
             WsEndpoint = $"ws://{host}:{port}/browser";
-            Browser = new PlaywrightWebBrowser(wsEndpoint: WsEndpoint);
+            Browser = new PlaywrightWebBrowser(browserFactory: TestPlaywright.Camoufox(WsEndpoint));
             // Warmed on a routed page: a third party's answering is no part of the browser being ready.
             await HermeticPage.EnsureRouteAsync(Browser);
 

@@ -5,6 +5,7 @@ using Domain.Judgments;
 using Infrastructure.Clients.Browser;
 using Microsoft.Playwright;
 using Shouldly;
+using Tests.Integration.Fixtures;
 
 namespace Tests.Eval.Fixtures;
 
@@ -15,15 +16,13 @@ namespace Tests.Eval.Fixtures;
 public class EvalWebTests : IAsyncLifetime
 {
     private EvalWeb _web = null!;
-    private IPlaywright _playwright = null!;
     private IBrowser _browser = null!;
     private PlaywrightWebBrowser _browsing = null!;
 
     public async Task InitializeAsync()
     {
         _web = await EvalWeb.StartAsync();
-        _playwright = await Playwright.CreateAsync();
-        _browser = await EvalWeb.LaunchBrowserAsync(_playwright);
+        _browser = await EvalWeb.LaunchBrowserAsync(await TestPlaywright.DriverAsync());
         _browsing = new PlaywrightWebBrowser(browserFactory: () => Task.FromResult(_browser));
     }
 
@@ -31,7 +30,6 @@ public class EvalWebTests : IAsyncLifetime
     {
         await _browsing.DisposeAsync();
         await _browser.CloseAsync();
-        _playwright.Dispose();
         await _web.DisposeAsync();
     }
 

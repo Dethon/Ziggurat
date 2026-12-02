@@ -26,8 +26,7 @@ public class AppsServingInABrowserTests
         await server.ExecAsync(AppsServer.Her, "/glucose", "./publish");
         var host = server.Published("glucose", id);
         var origin = $"http://{host}:{server.Settings.Listeners.Pages}";
-        using var playwright = await Playwright.CreateAsync();
-        await using var browser = await LaunchAsync(playwright);
+        await using var browser = await SharedChromium.LeaseAsync();
         var context = await browser.NewContextAsync();
         var page = await context.NewPageAsync();
         await SetAppCookieAsync(page, origin, server.SessionFor(AppsServer.Her, host));
@@ -63,8 +62,7 @@ public class AppsServingInABrowserTests
         await server.CreateAsync(AppsServer.Her, "/glucose/main.js", "import { drawn } from 'chart'; document.body.dataset.chart = drawn;");
         var host = server.Preview("glucose", id);
         var origin = $"http://{host}:{server.Settings.Listeners.Pages}";
-        using var playwright = await Playwright.CreateAsync();
-        await using var browser = await LaunchAsync(playwright);
+        await using var browser = await SharedChromium.LeaseAsync();
         var page = await (await browser.NewContextAsync()).NewPageAsync();
         await SetAppCookieAsync(page, origin, server.SessionFor(AppsServer.Her, host));
         var violations = await ViolationsAsync(page);
@@ -122,8 +120,7 @@ public class AppsServingInABrowserTests
         await server.ExecAsync(AppsServer.Her, "/glucose", "./publish");
         var host = server.Published("glucose", id);
         var origin = $"http://{host}:{server.Settings.Listeners.Pages}";
-        using var playwright = await Playwright.CreateAsync();
-        await using var browser = await LaunchAsync(playwright);
+        await using var browser = await SharedChromium.LeaseAsync();
         var page = await (await browser.NewContextAsync()).NewPageAsync();
         await SetAppCookieAsync(page, origin, server.SessionFor(AppsServer.Her, host));
         var violations = await ViolationsAsync(page);
@@ -174,8 +171,7 @@ public class AppsServingInABrowserTests
         await server.ExecAsync(AppsServer.Her, "/lights", "./publish");
         var host = server.Published("lights", id);
         var origin = $"http://{host}:{server.Settings.Listeners.Pages}";
-        using var playwright = await Playwright.CreateAsync();
-        await using var browser = await LaunchAsync(playwright);
+        await using var browser = await SharedChromium.LeaseAsync();
         var page = await (await browser.NewContextAsync()).NewPageAsync();
         await SetAppCookieAsync(page, origin, server.SessionFor(AppsServer.Her, host));
         var violations = await ViolationsAsync(page);
@@ -235,8 +231,7 @@ public class AppsServingInABrowserTests
         await server.ExecAsync(AppsServer.Her, "/lists", "./publish");
         var host = server.Published("lists", id);
         var origin = $"http://{host}:{server.Settings.Listeners.Pages}";
-        using var playwright = await Playwright.CreateAsync();
-        await using var browser = await LaunchAsync(playwright);
+        await using var browser = await SharedChromium.LeaseAsync();
         var page = await (await browser.NewContextAsync()).NewPageAsync();
         await SetAppCookieAsync(page, origin, server.SessionFor(AppsServer.Her, host));
         var violations = await ViolationsAsync(page);
@@ -284,8 +279,7 @@ public class AppsServingInABrowserTests
             document.getElementById('writes').textContent = `${created.mocked} ${'writes' in apps}`;
             """);
         await server.ExecAsync(AppsServer.Her, "/lists", "./publish");
-        using var playwright = await Playwright.CreateAsync();
-        await using var browser = await LaunchAsync(playwright);
+        await using var browser = await SharedChromium.LeaseAsync();
 
         foreach (var host in new[] { server.Preview("lists", id), server.Published("lists", id) })
         {
@@ -343,8 +337,7 @@ public class AppsServingInABrowserTests
         await server.ExecAsync(AppsServer.Her, "/glucose", "./publish");
         var host = server.Published("glucose", id);
         var origin = $"http://{host}:{server.Settings.Listeners.Pages}";
-        using var playwright = await Playwright.CreateAsync();
-        await using var browser = await LaunchAsync(playwright);
+        await using var browser = await SharedChromium.LeaseAsync();
         var page = await (await browser.NewContextAsync()).NewPageAsync();
         await SetAppCookieAsync(page, origin, server.SessionFor(AppsServer.Her, host));
         var violations = await ViolationsAsync(page);
@@ -427,8 +420,7 @@ public class AppsServingInABrowserTests
         await server.ExecAsync(AppsServer.Her, "/glucose", "./publish");
         var host = server.Published("glucose", id);
         var origin = $"http://{host}:{server.Settings.Listeners.Pages}";
-        using var playwright = await Playwright.CreateAsync();
-        await using var browser = await LaunchAsync(playwright);
+        await using var browser = await SharedChromium.LeaseAsync();
         var page = await (await browser.NewContextAsync()).NewPageAsync();
         await SetAppCookieAsync(page, origin, server.SessionFor(AppsServer.Her, host));
         var violations = await ViolationsAsync(page);
@@ -487,8 +479,7 @@ public class AppsServingInABrowserTests
         (await server.ExecAsync(AppsServer.Her, "/glucose", "./publish"))["exitCode"]!.GetValue<int>().ShouldBe(0);
         var host = server.Published("glucose", id);
         var origin = $"http://{host}:{server.Settings.Listeners.Pages}";
-        using var playwright = await Playwright.CreateAsync();
-        await using var browser = await LaunchAsync(playwright);
+        await using var browser = await SharedChromium.LeaseAsync();
         var context = await browser.NewContextAsync();
         var fetched = new ConcurrentQueue<string>();
         await context.RouteAsync("https://cdn.jsdelivr.net/**", route =>
@@ -529,8 +520,7 @@ public class AppsServingInABrowserTests
         await server.ExecAsync(AppsServer.Her, "/glucose", "./publish");
         var host = server.Published("glucose", id);
         var origin = $"http://{host}:{server.Settings.Listeners.Pages}";
-        using var playwright = await Playwright.CreateAsync();
-        await using var browser = await LaunchAsync(playwright);
+        await using var browser = await SharedChromium.LeaseAsync();
         var context = await browser.NewContextAsync();
         var fromNetwork = 0;
         var offline = false;
@@ -602,8 +592,7 @@ public class AppsServingInABrowserTests
         await server.ExecAsync(AppsServer.Her, "/glucose", "./publish");
         var host = server.Published("glucose", id);
         var origin = $"http://{host}:{server.Settings.Listeners.Pages}";
-        using var playwright = await Playwright.CreateAsync();
-        await using var browser = await LaunchAsync(playwright);
+        await using var browser = await SharedChromium.LeaseAsync();
         var context = await browser.NewContextAsync();
         var page = await context.NewPageAsync();
         await SetAppCookieAsync(page, origin, server.SessionFor(AppsServer.Her, host));
@@ -650,8 +639,7 @@ public class AppsServingInABrowserTests
         await server.ExecAsync(AppsServer.Her, "/glucose", "./publish");
         var host = server.Published("glucose", id);
         var origin = $"http://{host}:{server.Settings.Listeners.Pages}";
-        using var playwright = await Playwright.CreateAsync();
-        await using var browser = await LaunchAsync(playwright);
+        await using var browser = await SharedChromium.LeaseAsync();
         var context = await browser.NewContextAsync();
         var page = await context.NewPageAsync();
         await SetAppCookieAsync(page, origin, server.SessionFor(AppsServer.Her, host));
@@ -695,8 +683,7 @@ public class AppsServingInABrowserTests
         await server.CreateAsync(author, "/glucose/index.html", "<!doctype html><title>Glucose</title><h1>Glucose</h1>");
         await server.ExecAsync(author, "/glucose", "./publish");
         var origin = $"http://{server.Published("glucose", id)}:{server.Settings.Listeners.Pages}";
-        using var playwright = await Playwright.CreateAsync();
-        await using var browser = await LaunchAsync(playwright);
+        await using var browser = await SharedChromium.LeaseAsync();
         var context = await browser.NewContextAsync();
         await context.AddCookiesAsync([
             new Cookie
@@ -733,12 +720,6 @@ public class AppsServingInABrowserTests
             return null;
         }
     }
-
-    private static Task<IBrowser> LaunchAsync(IPlaywright playwright) =>
-        playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions
-        {
-            Headless = Environment.GetEnvironmentVariable("PLAYWRIGHT_HEADLESS") != "false"
-        });
 
     // The cookie the app sign-in will set: host-only (a URL, never a domain, which Playwright's own
     // cookie call would make it and a `__Host-` cookie refuses), Secure, the whole origin.

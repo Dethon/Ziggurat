@@ -22,7 +22,7 @@ public class HungBeforeCommitBrowseTests(IsolatedSessionBrowserFixture fixture)
         // As in HungPageBrowseTests.
         var clock = new ArmedClock();
         await using var browser = new PlaywrightWebBrowser(
-            wsEndpoint: fixture.WsEndpoint, navigationDeadline: TimeSpan.FromSeconds(10), clock: clock);
+            browserFactory: TestPlaywright.Camoufox(fixture.WsEndpoint), navigationDeadline: TimeSpan.FromSeconds(10), clock: clock);
         var hungHost = $"hung-{Guid.NewGuid():N}.test";
         var live = $"https://live-{Guid.NewGuid():N}.test";
         await browser.AddInitScriptOnContextAsync($"if (location.hostname === '{hungHost}') for (;;) {{}}");

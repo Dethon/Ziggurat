@@ -17,7 +17,7 @@ public class UnansweredBrowseTests(IsolatedSessionBrowserFixture fixture)
         Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
 
         await using var browser = new PlaywrightWebBrowser(
-            wsEndpoint: fixture.WsEndpoint, navigationDeadline: TimeSpan.FromSeconds(5));
+            browserFactory: TestPlaywright.Camoufox(fixture.WsEndpoint), navigationDeadline: TimeSpan.FromSeconds(5));
         var silent = $"https://silent-{Guid.NewGuid():N}.test";
         var over = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         await browser.RouteOnContextAsync($"{silent}/**", async route =>

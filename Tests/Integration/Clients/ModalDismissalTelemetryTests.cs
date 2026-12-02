@@ -27,7 +27,7 @@ public class ModalDismissalTelemetryTests(IsolatedSessionBrowserFixture fixture)
             return;
         }
 
-        _browser = new PlaywrightWebBrowser(wsEndpoint: fixture.WsEndpoint, metricsPublisher: _published);
+        _browser = new PlaywrightWebBrowser(browserFactory: TestPlaywright.Camoufox(fixture.WsEndpoint), metricsPublisher: _published);
         await _browser.EnsureInitializedAsync();
     }
 
