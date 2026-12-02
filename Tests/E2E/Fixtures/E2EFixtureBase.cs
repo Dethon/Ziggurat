@@ -156,33 +156,18 @@ public abstract class E2EFixtureBase : IAsyncLifetime
         await context.GrantPermissionsAsync(["microphone"]);
         await StartTraceAsync(context);
 
-        // The app references third-party CDNs (Google Fonts, avatar service) as render-blocking
-        // resources. When those are unreachable — offline, or a restrictive VPN like Cloudflare
-        // WARP that black-holes WSL→internet — the page's load event never fires and navigation
-        // times out. Tests only need the locally served app, so abort anything off the test host.
-        await context.RouteAsync("**/*", async route =>
-        {
-            var url = route.Request.Url;
-            var isExternal = url.StartsWith("http", StringComparison.OrdinalIgnoreCase)
-                && !url.Contains("127.0.0.1", StringComparison.OrdinalIgnoreCase)
-                && !url.Contains("localhost", StringComparison.OrdinalIgnoreCase);
-            if (isExternal)
-            {
-                await route.AbortAsync();
-            }
-            else
-            {
-                await route.ContinueAsync();
-            }
-        });
-
+        // Nothing routes its requests: the clients load nothing off their own host, and a catch-all route
+        // that aborted what was (Google Fonts and an avatar service, once, render-blocking and unreachable
+        // behind some VPNs) put every request a page made through the driver and this process, some
+        // twenty-five seconds of the E2E run's cores. A client that takes a third party's resource again
+        // brings that back with it.
         return await context.NewPageAsync();
     }
 
     // A browser of its own on a profile kept in userDataDir, so what it installed — a service worker
-    // above all — is still there when the profile is opened again. Nothing routes its requests:
-    // CreatePageAsync's catch-all route arms interception, and an intercepted worker script is never
-    // byte-compared, so every update check reinstalls the worker. The caller closes it.
+    // above all — is still there when the profile is opened again. Nothing may route its requests: an
+    // intercepted worker script is never byte-compared, so every update check reinstalls the worker. The
+    // caller closes it.
     public Task<IBrowserContext> OpenProfileAsync(string userDataDir) =>
         (_sharedPlaywright ?? throw new InvalidOperationException("Browser not initialized. Call InitializeAsync first."))
             .Chromium.LaunchPersistentContextAsync(userDataDir, new BrowserTypeLaunchPersistentContextOptions
