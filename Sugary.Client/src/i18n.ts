@@ -354,7 +354,7 @@ const en = {
 
   recordTitle: "Add to your log",
   recordDose: "Insulin",
-  recordBlood: "Blood glucose",
+  recordBlood: "Blood",
   bloodShort: "blood",
   bloodTitle: "Blood glucose",
   bloodEditTitle: "Edit blood glucose",
@@ -372,6 +372,7 @@ const en = {
   bloodInFuture: "That time hasn't come yet.",
   bloodUnitUnreadable: "Your glucose unit couldn't be read just now, so the reading can't be typed. Try again in a moment.",
   glucoseAddBlood: "Log a blood reading",
+  glucoseAddBloodShort: "Blood reading",
   dayUnits: "{n}\u00a0u insulin",
   mealDosesTitle: "Insulin for this meal",
   mealAddDose: "Add a dose for it",
@@ -1121,7 +1122,7 @@ const es: Strings = {
 
   recordTitle: "Apuntar en el diario",
   recordDose: "Insulina",
-  recordBlood: "Glucemia capilar",
+  recordBlood: "Capilar",
   bloodShort: "capilar",
   bloodTitle: "Glucemia capilar",
   bloodEditTitle: "Editar glucemia capilar",
@@ -1139,6 +1140,7 @@ const es: Strings = {
   bloodInFuture: "Esa hora todavía no ha llegado.",
   bloodUnitUnreadable: "No se ha podido leer tu unidad de glucosa, así que no se puede escribir la lectura. Prueba otra vez en un momento.",
   glucoseAddBlood: "Apuntar glucemia capilar",
+  glucoseAddBloodShort: "Capilar",
   dayUnits: "{n}\u00a0u de insulina",
   mealDosesTitle: "Insulina de esta comida",
   mealAddDose: "Apuntar una dosis",

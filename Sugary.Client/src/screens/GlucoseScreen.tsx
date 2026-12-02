@@ -319,10 +319,15 @@ function ViewSwitch({ view, onView }: { view: GlucoseView; onView: (view: Glucos
 function AddBlood({ onAdd }: { onAdd: () => void }) {
   const { t } = useSettings();
   return (
-    <button type="button" className="row-link add-blood" aria-haspopup="dialog" onClick={onAdd}>
-      <Icon name="prick" size={20} />
-      <span>{t("glucoseAddBlood")}</span>
-      <Icon name="plus" size={20} />
+    <button
+      type="button"
+      className="button button-quiet button-small add-blood"
+      aria-label={t("glucoseAddBlood")}
+      aria-haspopup="dialog"
+      onClick={onAdd}
+    >
+      <Icon name="prick" size={18} />
+      {t("glucoseAddBloodShort")}
     </button>
   );
 }
@@ -360,9 +365,12 @@ function Current({ now, fetchedAt, addBlood }: { now: GlucoseNow; fetchedAt: num
           <Icon name={trend.icon} size={40} />
         </span>
       </div>
-      <p className="glucose-meta" aria-hidden="true">
-        {t(trend.label)} · {age}
-      </p>
+      <div className="glucose-foot">
+        <p className="glucose-meta" aria-hidden="true">
+          {t(trend.label)} · {age}
+        </p>
+        {addBlood}
+      </div>
       {stale && (
         <p className="notice notice-caution">
           <Icon name="clock" size={18} />
@@ -377,7 +385,6 @@ function Current({ now, fetchedAt, addBlood }: { now: GlucoseNow; fetchedAt: num
           </span>
         </p>
       )}
-      {addBlood}
     </section>
   );
 }

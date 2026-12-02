@@ -337,29 +337,47 @@ export function LogScreen({
             <section className="record" aria-labelledby="record-title">
               <h2 id="record-title">{t("recordTitle")}</h2>
               {current ? (
-                <>
-                  <button type="button" className="row-button add-dose" aria-haspopup="dialog" onClick={() => setDoseSheet("new")}>
+                // A low in the middle of a walk is when she checks her blood most: side by side, one row.
+                <div className="record-during">
+                  <button
+                    type="button"
+                    className="row-button add-dose"
+                    aria-label={t("addDose")}
+                    aria-haspopup="dialog"
+                    onClick={() => setDoseSheet("new")}
+                  >
                     <Icon name="insulin" size={20} />
-                    <span>{t("addDose")}</span>
+                    <span>{t("recordDose")}</span>
                     <Icon name="plus" size={20} />
                   </button>
-                  {/* A low in the middle of a walk is when she checks her blood most. */}
-                  <button type="button" className="row-button add-blood" aria-haspopup="dialog" onClick={() => setBloodSheet("new")}>
+                  <button
+                    type="button"
+                    className="row-button add-blood"
+                    aria-label={t("glucoseAddBlood")}
+                    aria-haspopup="dialog"
+                    onClick={() => setBloodSheet("new")}
+                  >
                     <Icon name="prick" size={20} />
-                    <span>{t("glucoseAddBlood")}</span>
+                    <span>{t("recordBlood")}</span>
                     <Icon name="plus" size={20} />
                   </button>
-                </>
+                </div>
               ) : (
                 <>
                   {/* Insulin and a blood reading open their sheets; a walk or the gym starts at once, the toast
-                      taking it back. */}
+                      taking it back. All five in one row. */}
                   <div className="tiles tiles-record">
                     <button type="button" className="tile tile-dose" aria-haspopup="dialog" onClick={() => setDoseSheet("new")}>
                       <Icon name="insulin" size={26} />
                       {t("recordDose")}
                     </button>
-                    <button type="button" className="tile tile-blood" aria-haspopup="dialog" onClick={() => setBloodSheet("new")}>
+                    <button
+                      type="button"
+                      className="tile tile-blood"
+                      aria-label={t("glucoseAddBlood")}
+                      aria-haspopup="dialog"
+                      onClick={() => setBloodSheet("new")}
+                    >
                       <Icon name="prick" size={26} />
                       {t("recordBlood")}
                     </button>
