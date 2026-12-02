@@ -61,6 +61,13 @@ public class HeavyFirstCollectionOrderer : ITestCollectionOrderer
         "McpWebBrowseAsMeTests",
         // A Chromium per check, and checks held open to their limits and deadline: three classes.
         "AppChecks",
+        // Classes of fifty and more quick cases, each starting servers of its own: a case waits its turn for a
+        // thread like any other, so behind the run's flood of short classes they spread to three times their
+        // sum, and offered threads at sixty seconds they ended the run at ninety-seven.
+        "AppsAsksTests",
+        "TunnelResumeTrustTests",
+        "TunnelWireTests",
+        "TunnelRelayTests",
         // A Chromium per case, ten of them: about ten seconds alone, more under the full run.
         "AppsServingInABrowserTests",
         // An apps server a case, a Chromium in some: each class ten seconds or more under the full run.
@@ -99,11 +106,9 @@ public class HeavyFirstCollectionOrderer : ITestCollectionOrderer
         "McpChannelConnectionRunTests",
         "MultiAgentFactoryHouseholdTests",
         "McpSugaryServerTests",
-        "AppsAsksTests",
         "TelegramLinkingTests",
         "ThreadSessionDialPolicyTests",
         "ReadAheadTests",
-        "TunnelWireTests",
         "SugaryEstimateApiTests",
         "SugaryGlucoseLinkApiTests",
         "HouseholdMembersAdminTests",
@@ -113,7 +118,6 @@ public class HeavyFirstCollectionOrderer : ITestCollectionOrderer
         "AppsViewerSettingsCheckTests",
         "ChannelReceiveContractTests",
         "TunnelResumeTests",
-        "TunnelResumeTrustTests",
         "ChatHubTopicVisibilityTests",
         "SugaryDoseApiTests",
         "WebLoginHandoffTests",
