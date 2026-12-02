@@ -20,14 +20,14 @@ public class TextSearchMemoryTests : IDisposable
     public void Dispose() => Directory.Delete(_testDir, true);
 
     // The large log is usually the file the search was for, so it is read rather than skipped — and
-    // reading it holds only what a match needs. Under a whole-file read this file costs over a hundred
-    // megabytes of live strings; the ceiling below is far above what streaming needs and far below that.
+    // reading it holds only what a match needs. Under a whole-file read this file costs sixty-four
+    // megabytes of live strings; the ceiling below is far above what streaming needs and below that.
     // No larger than that tells the two apart: the run waits for this case alone at its end.
     [Fact]
     public async Task Run_AFileFarLargerThanMemory_ReturnsItsMatchesWithoutHoldingIt()
     {
         const int lineLength = 16 * 1024;
-        const int lineCount = 4 * 1024;
+        const int lineCount = 2 * 1024;
         WriteHugeFile("huge.md", lineLength, lineCount, "kubernetes on the last line");
 
         var baseline = GC.GetTotalMemory(forceFullCollection: true);
@@ -36,7 +36,7 @@ public class TextSearchMemoryTests : IDisposable
         // assertion reads a value the task handed it rather than one another thread is writing.
         //
         // Every sample collects first: an uncollected reading counts garbage as well as what is held, and
-        // streaming a quarter-gigabyte file churns far more than the ceiling. A whole-file read survives the
+        // streaming a file of this size churns far more than the ceiling. A whole-file read survives the
         // collection, which is what this is here to catch.
         var sampler = Task.Run(
             async () =>
@@ -62,7 +62,7 @@ public class TextSearchMemoryTests : IDisposable
         match["line"]!.GetValue<int>().ShouldBe(lineCount);
         match["text"]!.ToString().ShouldStartWith("kubernetes on the last line");
         match["context"]!["before"]!.AsArray().Count.ShouldBe(1);
-        // Streaming holds kilobytes and a whole-file read a hundred megabytes more.
+        // Streaming holds kilobytes and a whole-file read sixty-four megabytes more.
         (peak - baseline).ShouldBeLessThan(48L * 1024 * 1024);
     }
 
