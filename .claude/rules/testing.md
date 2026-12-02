@@ -110,7 +110,8 @@ The suite runs at full width. Wait for the thing, never for a while: `Eventually
   truncation — else an earlier run's row matches too and Playwright's strict mode fails on the pair
 - A gesture is input, not timing: a press waits for a control that can take it (a disabled button gets
   no pointer event), clicks go through `ClickThroughApprovalsAsync` (a sibling's approval overlay covers
-  the viewport), and a CDP drag stamps its own frames (the app reads flick velocity off event timestamps)
+  the viewport; a target there before a click that timed out and gone after it counts as clicked, since
+  what the click set off took it away), and a CDP drag stamps its own frames (the app reads flick velocity off event timestamps)
 - A wait belongs to the test that can satisfy it: never wait for "nothing anywhere is streaming";
   `WaitForRowsToStopMovingAsync` asks only of rows carrying the caller's tag (`RowSettle`)
 - Dismissing an approval overlay is a wait, not a poke: ask until the viewport is clear, and treat an
