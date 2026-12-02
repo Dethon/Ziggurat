@@ -35,27 +35,30 @@ public sealed class FakeMusicAssistantServer : IAsyncDisposable
         _port = port;
     }
 
-    public static async Task<FakeMusicAssistantServer> StartAsync()
+    // Started as every in-process server is (TestPort.StartWebAsync): on another port when its own was taken
+    // between the probe and the bind.
+    public static async Task<FakeMusicAssistantServer> StartAsync(Func<int>? next = null)
     {
-        var port = TestPort.GetAvailable();
-        var builder = WebApplication.CreateBuilder();
-        builder.WebHost.UseKestrel(o => o.Listen(IPAddress.Loopback, port));
-        var app = builder.Build();
-
         FakeMusicAssistantServer server = null!;
-        app.UseWebSockets();
-        app.Map("/ws", async context =>
+        var (port, app) = await TestPort.StartWebAsync(port =>
         {
-            if (!context.WebSockets.IsWebSocketRequest)
+            var builder = WebApplication.CreateBuilder();
+            builder.WebHost.UseKestrel(o => o.Listen(IPAddress.Loopback, port));
+            var built = builder.Build();
+            built.UseWebSockets();
+            built.Map("/ws", async context =>
             {
-                context.Response.StatusCode = 400;
-                return;
-            }
-            using var socket = await context.WebSockets.AcceptWebSocketAsync();
-            await server.ServeAsync(socket, context.RequestAborted);
-        });
+                if (!context.WebSockets.IsWebSocketRequest)
+                {
+                    context.Response.StatusCode = 400;
+                    return;
+                }
+                using var socket = await context.WebSockets.AcceptWebSocketAsync();
+                await server.ServeAsync(socket, context.RequestAborted);
+            });
+            return built;
+        }, next);
 
-        await app.StartAsync();
         server = new FakeMusicAssistantServer(app, $"http://127.0.0.1:{port}", port);
         return server;
     }

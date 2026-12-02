@@ -1,3 +1,5 @@
+using System.Net;
+using System.Net.Sockets;
 using Domain.Exceptions;
 using Domain.Tools.MusicAssistant;
 using Infrastructure.Clients.MusicAssistant;
@@ -14,6 +16,23 @@ public class MusicAssistantClientTests
 
     private static MusicAssistantClient Client(FakeMusicAssistantServer server, string? token = null) =>
         new(server.BaseUrl, token ?? FakeMusicAssistantServer.ValidToken);
+
+    // The fake drew a port and bound it itself, so one something else on the machine took in between failed the
+    // test on "address already in use" (an eval fixture's case, in a full run): it starts as every in-process
+    // server does, on another port when its own is taken.
+    [Fact]
+    public async Task TheFake_GivenAPortAlreadyTaken_StartsOnAnother()
+    {
+        using var squatter = new TcpListener(IPAddress.Loopback, 0);
+        squatter.Start();
+        var taken = ((IPEndPoint)squatter.LocalEndpoint).Port;
+        var offered = new Queue<int>([taken, TestPort.GetAvailable()]);
+
+        await using var server = await FakeMusicAssistantServer.StartAsync(offered.Dequeue);
+
+        server.BaseUrl.ShouldNotEndWith($":{taken}");
+        (await Client(server).GetPodcastEpisodesAsync(Show, CancellationToken.None)).Count.ShouldBe(3);
+    }
 
     [Fact]
     public async Task GetPodcastEpisodesAsync_ReturnsEveryEpisodeWithItsPlayableUri()
