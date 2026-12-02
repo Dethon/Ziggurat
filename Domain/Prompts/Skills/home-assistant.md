@@ -33,6 +33,8 @@ claims:
 - home-assistant.index-line-choices-are-acted-on-directly: An entity line that names an action, its flag and the choices it takes is acted on in one call, with no state.json read and no --help first, and turn_on switches a TV on even when its state reads unavailable.
 - home-assistant.spoken-name-takes-the-nearest-choice: A name that came through speech recognition takes the nearest listed choice or entity rather than a search of the home for the literal word.
 - home-assistant.empty-changed-is-a-success: An empty changed[] after a command, an app launch or a button press is reported as success, never as a failure or a doubt.
+- home-assistant.a-disputed-action-is-read-once: When the user says an action did not take effect, the entity's ./history is read once and the reply says what it shows; nothing sleeps and re-reads, and no other action is tried in its place.
+- home-assistant.off-holds-until-changed: Switching a device off is its ./turn_off, which holds until the user changes it; an override or expiry is set only when the user asked for one.
 - home-assistant.past-is-read-from-history: A question about the past or a trend of a value is answered from the recorded changes ./history lists or the compiled rows ./statistics returns, never from state.json or repeated reads of it.
 ---
 
@@ -77,17 +79,18 @@ does not resolve.
 4. Act: `domain__filesystem__exec` from the entity directory, e.g.
    `domain__filesystem__exec(path="/ha/entities/light/kitchen_(kitchen)", command="./turn_on --brightness_pct 60")`.
    Inside a sandbox command an action also runs by its path, from any script.
+   `./turn_off` switches a device off until the user changes it; set an override, duration
+   or expiry only when asked.
 
 ### Reading results
 
-- `exitCode` 0 = the action succeeded (`stdout` carries `{ok, changed[]}` and
-  any service `response`). This is your confirmation — it is internal, so don't quote
-  `changed[]` verbatim, and do NOT read `state.json` afterwards to check it
-  worked. HA applies the action right away but only stores the new value after a
-  short delay, so a read taken now returns the OLD value and would wrongly look
-  unchanged. Trust the `exitCode` and `changed[]`; never re-read to verify. An empty
-  `changed[]` after a command, an app launch or a button press is normal — the effect
-  arrives later — and is still a success.
+- `exitCode` 0 = the action succeeded (`stdout` carries `{ok, changed[]}` and any service
+  `response`). That is your confirmation — internal, so don't quote `changed[]`. Do NOT read
+  `state.json` afterwards to check it: HA stores the new value after a short delay, so a read
+  now returns the OLD value. An empty `changed[]` after a command, an app launch or a button
+  press is normal — the effect arrives later — and is still a success.
+- If the user says it did not happen, read the entity's `./history --hours 1` once, say what
+  it shows and offer to send it again. Never `sleep` and re-read, nor try its other actions.
 - `exitCode` 2 = bad argument: re-run `--help` and rebuild; don't repeat the
   same shape.
 - `exitCode` 1 = HA rejected the call; `stderr` has the reason.
@@ -171,9 +174,7 @@ be a recurring alarm, and deleting it by uid drops every day it was set for.
 
 Music plays through Music Assistant (MA). The MA player for a room is the `media_player`
 whose `state.json` attributes include `app_id: music_assistant` and `mass_player_type`.
-Other media_players (TVs, etc.) also list `music_assistant.*` actions, but MA calls on
-them do nothing — when a room has more than one player, read `state.json` and pick the MA
-one. Default the target to the **speaking room**'s player (the room the request came
+When a room has more than one player, read `state.json` and pick the MA one. Default the target to the **speaking room**'s player (the room the request came
 from) unless another room is named; "everywhere" => run it on every room's MA player.
 
 - Tracks, artists, albums, radio: play directly by name from the player directory:
@@ -242,8 +243,6 @@ talk.
 
 ### Notes
 
-- `state.json` always reflects HA's current stored state (nothing is cached
-  on our side), but that store lags an action you just issued by the delay
-  noted above. So read it only to fetch an attribute you did NOT just change,
-  as INPUT to the next action (e.g. `source_list` before `select_source`) —
-  never to confirm a change you just made.
+- `state.json` is HA's stored state, cached nowhere on our side: read it for an attribute
+  you did NOT just change, as INPUT to the next action (e.g. `source_list` before
+  `select_source`), never to confirm a change.

@@ -35,6 +35,12 @@ public static class HomeAssistantSkill
     public static readonly PromptClaim ExitCodeIsTheConfirmation =
         _document.Claim("home-assistant.exit-code-is-the-confirmation");
 
+    public static readonly PromptClaim ADisputedActionIsReadOnce =
+        _document.Claim("home-assistant.a-disputed-action-is-read-once");
+
+    public static readonly PromptClaim OffHoldsUntilChanged =
+        _document.Claim("home-assistant.off-holds-until-changed");
+
     public static readonly PromptClaim ExitCodesAreNeverVoiced =
         _document.Claim("home-assistant.exit-codes-are-never-voiced");
 

@@ -55,6 +55,20 @@ public class FakeHaClient : IHomeAssistantClient
     public virtual Task<string?> GetTimeZoneAsync(CancellationToken ct = default)
         => TimeZoneFailure is null ? Task.FromResult(TimeZone) : Task.FromException<string?>(TimeZoneFailure);
 
+    // Home Assistant's own words for its services, keyed `domain.service`, and the domains each read asked.
+    public Dictionary<string, HaServiceText> ServiceTexts { get; init; } = new(StringComparer.Ordinal);
+    public List<IReadOnlyList<string>> ServiceTextReads { get; } = [];
+    public Exception? ServiceTextsFailure { get; set; }
+
+    public virtual Task<IReadOnlyDictionary<string, HaServiceText>> ListServiceTextsAsync(
+        IReadOnlyList<string> domains, CancellationToken ct = default)
+    {
+        ServiceTextReads.Add(domains);
+        return ServiceTextsFailure is null
+            ? Task.FromResult<IReadOnlyDictionary<string, HaServiceText>>(ServiceTexts)
+            : Task.FromException<IReadOnlyDictionary<string, HaServiceText>>(ServiceTextsFailure);
+    }
+
     // The entity registry's entries per entity id, and which ids each read asked for.
     public Dictionary<string, HaRegistryEntry> Registry { get; init; } = new(StringComparer.Ordinal);
     public List<IReadOnlyList<string>> RegistryReads { get; } = [];

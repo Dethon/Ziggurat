@@ -230,6 +230,43 @@ public class HomeAssistantClient(HttpClient httpClient, string token, TimeSpan? 
             : [];
     }
 
+    // The translations come back flat, one key per text, `component.<domain>.services.<service>.`
+    // then `description` or `fields.<field>.description`; names, section titles and the rest are
+    // not what a help line says, so they are left behind.
+    public async Task<IReadOnlyDictionary<string, HaServiceText>> ListServiceTextsAsync(
+        IReadOnlyList<string> domains, CancellationToken ct = default)
+    {
+        if (domains.Count == 0)
+        {
+            return new Dictionary<string, HaServiceText>(StringComparer.Ordinal);
+        }
+        var result = await SendCommandAsync(new JsonObject
+        {
+            ["type"] = "frontend/get_translations",
+            ["language"] = "en",
+            ["category"] = "services",
+            ["integration"] = new JsonArray([.. domains.Select(d => (JsonNode)d)])
+        }, ct);
+
+        var texts = (result?["resources"] as JsonObject ?? [])
+            .Select(kv => (Key: kv.Key.Split('.'), Text: kv.Value is JsonValue v && v.TryGetValue<string>(out var t) ? t : null))
+            .Where(x => x.Text is { Length: > 0 } && x.Key is ["component", _, "services", _, ..])
+            .Select(x => (Service: $"{x.Key[1]}.{x.Key[3]}", Path: x.Key[4..], x.Text))
+            .ToList();
+
+        return texts
+            .GroupBy(x => x.Service, StringComparer.Ordinal)
+            .ToDictionary(
+                g => g.Key,
+                g => new HaServiceText
+                {
+                    Description = g.FirstOrDefault(x => x.Path is ["description"]).Text,
+                    Fields = g.Where(x => x.Path is ["fields", _, "description"])
+                        .ToDictionary(x => x.Path[1], x => x.Text!, StringComparer.Ordinal)
+                },
+                StringComparer.Ordinal);
+    }
+
     // The registry answers an object keyed by the ids asked, each an extended entry or null for an
     // id it does not know; an entry's `capabilities` is an object or null (a `remote` has none,
     // whatever it serves), and an empty object is as good as none.

@@ -54,6 +54,11 @@ public sealed class FakeHomeAssistantSocket : IAsyncDisposable
 
     public sealed record RegistryEntry(string Platform, string ConfigEntryId, JsonObject? Capabilities = null);
 
+    // Service translations as `frontend/get_translations` (category `services`) answers them: flat
+    // keys, `component.<domain>.services.<service>....`, kept only for the domains a request names.
+    public Dictionary<string, string> ServiceTranslations { get; } = [];
+    public JsonObject? LastTranslationsRequest { get; private set; }
+
     // Entity states for `GET /api/states/{id}`: the state and its attributes. An id not here is 404.
     public Dictionary<string, (string State, JsonObject Attributes)> States { get; } = [];
 
@@ -205,6 +210,10 @@ public sealed class FakeHomeAssistantSocket : IAsyncDisposable
         {
             return RegistryEntries(id, request);
         }
+        if (type == "frontend/get_translations")
+        {
+            return Translations(id, request);
+        }
         if (type is not ("calendar/event/create" or "calendar/event/delete"))
         {
             return Error(id, "unknown_command", $"Unknown command: {type}");
@@ -284,6 +293,20 @@ public sealed class FakeHomeAssistantSocket : IAsyncDisposable
         }
         var frame = Result(id);
         frame["result"] = result;
+        return frame;
+    }
+
+    private JsonObject Translations(int id, JsonObject request)
+    {
+        LastTranslationsRequest = (JsonObject)request.DeepClone();
+        var domains = request["integration"]?.AsArray().Select(n => n!.GetValue<string>()).ToHashSet() ?? [];
+        var resources = new JsonObject();
+        foreach (var (key, text) in ServiceTranslations.Where(t => domains.Contains(t.Key.Split('.')[1])))
+        {
+            resources[key] = text;
+        }
+        var frame = Result(id);
+        frame["result"] = new JsonObject { ["resources"] = resources };
         return frame;
     }
 
