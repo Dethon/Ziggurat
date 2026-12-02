@@ -9,18 +9,21 @@ import { MealThumb } from "../components/MealThumb";
 import { OutcomeBadge } from "../components/OutcomeBadge";
 import { PortionSheet } from "../components/PortionSheet";
 import { Sheet } from "../components/Sheet";
+import { restoredReading } from "../blood";
 import { DOSE_ICON, restored } from "../dose";
 import { canStopNow, duration, elapsedMinutes, EXERCISE_ICON, restored as restoredSession, running, sessionMinutes, sessionName, startNow } from "../exercise";
 import { errorMessage } from "../errors";
 import { openedExercise } from "../stale";
 import { formatDay, formatTime, formatUnits, rationCount, rationText, toLocalInput } from "../format";
+import { formatGlucose, UNIT_LABEL } from "../glucose";
 import { localDay } from "../cycle";
 import { attachedDoses, byDay, dayKey, dayUnits, insulinBelow, matches, mealEdited, onPeriod, OUTCOME_ICON, pendingOutcomes, rapidUnits, timeline, withDose, withoutDose } from "../log";
 import { mealNames, sentence } from "../meal";
 import { useMinute } from "../clock";
 import { useSettings } from "../settings";
 import { useToast } from "../toast";
-import type { Dose, DraftItem, Exercise, Meal, Outcome, Period } from "../types";
+import type { BloodReading, Dose, DraftItem, Exercise, GlucoseUnit, Meal, Outcome, Period } from "../types";
+import { BloodSheet } from "./BloodSheet";
 import { DoseSheet } from "./DoseSheet";
 import { ExerciseSheet, type ExerciseOpening } from "./ExerciseSheet";
 import { FoodsSheet } from "./FoodsSheet";
@@ -69,6 +72,11 @@ export function LogScreen({
   const loaded = useRef<Meal[]>([]);
   const [doses, setDoses] = useState<Dose[]>([]);
   const [sessions, setSessions] = useState<Exercise[]>([]);
+  const [readings, setReadings] = useState<BloodReading[]>([]);
+  // Her glucose unit, to say her blood readings in; null until read, and the sheet then reads it itself.
+  const [unit, setUnit] = useState<GlucoseUnit | null>(null);
+  // The blood reading sheet: a new reading, one she opened, or closed.
+  const [bloodSheet, setBloodSheet] = useState<BloodReading | "new" | null>(null);
   const [exerciseSheet, setExerciseSheet] = useState<ExerciseOpening | null>(null);
   // Only to mark her period days; the Log reads as it did without them.
   const [periods, setPeriods] = useState<Period[]>([]);
@@ -90,11 +98,16 @@ export function LogScreen({
         // The doses of the days the loaded meals span, and every dose once there are no older meals.
         const oldest = all.at(-1);
         const since = hasMore && oldest ? startOfDay(oldest.eatenAt) : null;
-        const [taken, done] = await Promise.all([api.allDoses(since), api.allExercise(since)]);
+        const [taken, done, pricked] = await Promise.all([
+          api.allDoses(since),
+          api.allExercise(since),
+          api.allBloodReadings(since),
+        ]);
         loaded.current = all;
         setMeals(all);
         setDoses(taken);
         setSessions(done);
+        setReadings(pricked);
         setMore(hasMore);
         setError(null);
       } catch (failure) {
@@ -107,6 +120,7 @@ export function LogScreen({
   useEffect(() => {
     void loadPage(0);
     api.periods().then(setPeriods, () => {});
+    api.glucoseNow().then((now) => setUnit(now.unit), () => {});
   }, [loadPage]);
 
   // One tap records it; the toast offers it back.
@@ -243,6 +257,35 @@ export function LogScreen({
     }
   }
 
+  const putReading = (reading: BloodReading) =>
+    setReadings((current) => [reading, ...current.filter((r) => r.id !== reading.id)]);
+
+  function readingSaved(reading: BloodReading) {
+    setBloodSheet(null);
+    putReading(reading);
+    toast({ text: t("bloodSaved") });
+  }
+
+  // Gone at once; the toast offers it back, saved again with every value she recorded.
+  async function removeReading(reading: BloodReading) {
+    try {
+      await api.deleteBloodReading(reading.id);
+      setBloodSheet(null);
+      setReadings((current) => current.filter((r) => r.id !== reading.id));
+      toast({
+        text: t("bloodDeleted"),
+        action: {
+          label: t("undo"),
+          run: () =>
+            void api.createBloodReading(restoredReading(reading)).then(putReading, (failure) => setError(errorMessage(failure, t, "save"))),
+        },
+      });
+    } catch (failure) {
+      setBloodSheet(null);
+      setError(errorMessage(failure, t, "save"));
+    }
+  }
+
   const current = running(sessions);
 
   function dayLabel(date: Date): string {
@@ -261,8 +304,8 @@ export function LogScreen({
   const shown = (meals ?? []).filter((meal) => matches(meal, query));
   const pending = searching ? [] : pendingOutcomes(meals ?? [], now);
   // A search looks through meals by their foods; doses have none, so they step aside while it runs.
-  const days = byDay(timeline(shown, searching ? [] : doses, searching ? [] : sessions));
-  const empty = meals?.length === 0 && doses.length === 0 && sessions.length === 0;
+  const days = byDay(timeline(shown, searching ? [] : doses, searching ? [] : sessions, searching ? [] : readings));
+  const empty = meals?.length === 0 && doses.length === 0 && sessions.length === 0 && readings.length === 0;
   const open = openId === null ? null : (meals?.find((meal) => meal.id === openId) ?? null);
 
   return (
@@ -294,18 +337,49 @@ export function LogScreen({
             <section className="record" aria-labelledby="record-title">
               <h2 id="record-title">{t("recordTitle")}</h2>
               {current ? (
-                <button type="button" className="row-button add-dose" aria-haspopup="dialog" onClick={() => setDoseSheet("new")}>
-                  <Icon name="insulin" size={20} />
-                  <span>{t("addDose")}</span>
-                  <Icon name="plus" size={20} />
-                </button>
+                // A low in the middle of a walk is when she checks her blood most: side by side, one row.
+                <div className="record-during">
+                  <button
+                    type="button"
+                    className="row-button add-dose"
+                    aria-label={t("addDose")}
+                    aria-haspopup="dialog"
+                    onClick={() => setDoseSheet("new")}
+                  >
+                    <Icon name="insulin" size={20} />
+                    <span>{t("recordDose")}</span>
+                    <Icon name="plus" size={20} />
+                  </button>
+                  <button
+                    type="button"
+                    className="row-button add-blood"
+                    aria-label={t("glucoseAddBlood")}
+                    aria-haspopup="dialog"
+                    onClick={() => setBloodSheet("new")}
+                  >
+                    <Icon name="prick" size={20} />
+                    <span>{t("recordBlood")}</span>
+                    <Icon name="plus" size={20} />
+                  </button>
+                </div>
               ) : (
                 <>
-                  {/* Insulin opens its sheet; a walk or the gym starts at once, the toast taking it back. */}
+                  {/* Insulin and a blood reading open their sheets; a walk or the gym starts at once, the toast
+                      taking it back. All five in one row. */}
                   <div className="tiles tiles-record">
                     <button type="button" className="tile tile-dose" aria-haspopup="dialog" onClick={() => setDoseSheet("new")}>
                       <Icon name="insulin" size={26} />
                       {t("recordDose")}
+                    </button>
+                    <button
+                      type="button"
+                      className="tile tile-blood"
+                      aria-label={t("glucoseAddBlood")}
+                      aria-haspopup="dialog"
+                      onClick={() => setBloodSheet("new")}
+                    >
+                      <Icon name="prick" size={26} />
+                      {t("recordBlood")}
                     </button>
                     {SHORTCUTS.map((kind) => (
                       <button key={kind} type="button" className="tile tile-exercise" onClick={() => void startExercise(kind)}>
@@ -432,6 +506,17 @@ export function LogScreen({
                       </li>
                     );
                   }
+                  if (entry.type === "blood") {
+                    return (
+                      <li key={entry.id}>
+                        <BloodRow
+                          reading={entry.reading}
+                          unit={unit ?? "mgdl"}
+                          onOpen={readOnly ? undefined : () => setBloodSheet(entry.reading)}
+                        />
+                      </li>
+                    );
+                  }
                   if (entry.type === "dose") {
                     // Under the meal it was taken for, drawn smaller and joined to it, as part of that meal.
                     return (
@@ -482,6 +567,16 @@ export function LogScreen({
           onClose={() => setDoseSheet(null)}
           onSaved={doseSaved}
           onDelete={(dose) => void removeDose(dose)}
+        />
+      )}
+
+      {bloodSheet && (
+        <BloodSheet
+          reading={bloodSheet === "new" ? undefined : bloodSheet}
+          unit={unit ?? undefined}
+          onClose={() => setBloodSheet(null)}
+          onSaved={readingSaved}
+          onDelete={(reading) => void removeReading(reading)}
         />
       )}
 
@@ -565,6 +660,28 @@ function DoseRow({ dose, onOpen }: { dose: Dose; onOpen?: () => void }) {
           {formatTime(dose.takenAt, language)}
           <span className="dose-kind-word">{t(`dose_${dose.kind}`)}</span>
           {dose.note && <span className="dose-note">{dose.note}</span>}
+        </span>
+      </span>
+    </Row>
+  );
+}
+
+// A finger-prick in the day: the glucose in her blood, always with its unit, when she took it and her note.
+function BloodRow({ reading, unit, onOpen }: { reading: BloodReading; unit: GlucoseUnit; onOpen?: () => void }) {
+  const { t, language } = useSettings();
+  return (
+    <Row className="meal-row blood-row" onOpen={onOpen}>
+      <span className="meal-thumb blood-mark">
+        <Icon name="prick" />
+      </span>
+      <span className="item-text">
+        <span className="item-name">
+          {formatGlucose(reading.mgPerDl, unit, language)} {UNIT_LABEL[unit]}
+        </span>
+        <span className="item-meta">
+          {formatTime(reading.measuredAt, language)}
+          <span className="dose-kind-word">{t("bloodShort")}</span>
+          {reading.note && <span className="dose-note">{reading.note}</span>}
         </span>
       </span>
     </Row>

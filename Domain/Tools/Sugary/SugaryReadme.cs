@@ -21,7 +21,7 @@ public static class SugaryReadme
           # Sugary — the carb log of the person you are talking with
 
           The meals they logged in Sugary, the foods in each meal, the insulin doses they recorded, the exercise
-          they did, the foods they keep, their menstrual periods, the notes they wrote about their days,
+          they did, the blood glucose they measured with a meter, the foods they keep, their menstrual periods, the notes they wrote about their days,
           their glucose as their sensor measured it, who they are (sex, diabetes, height and weight over time)
           and the insulin pens they use, as Parquet tables. They are rendered from Sugary's database each time they are read, so they are
           always current. Nothing here can be written: the log changes only through Sugary.
@@ -31,6 +31,7 @@ public static class SugaryReadme
           - `doses/<YYYY-MM>.parquet` — one row per insulin dose they took that month, oldest first.
           - `dose-meals.parquet` — one row per meal a dose was taken for.
           - `exercise/<YYYY-MM>.parquet` — one row per session of exercise they started that month, oldest first.
+          - `blood-readings.parquet` — one row per finger-prick they took with a meter, oldest first.
           - `foods.parquet` — one row per food they keep on their own list.
           - `periods.parquet` — one row per menstrual period they recorded, oldest first.
           - `day-notes.parquet` — one row per day they said something of (words, flow, symptoms), oldest first.
@@ -48,7 +49,7 @@ public static class SugaryReadme
           ## Asking
 
           - **`query`** answers one DuckDB SQL statement over the whole log, every month at once, as the
-            tables `meals`, `items`, `doses`, `dose_meals`, `exercise`, `foods`, `periods`, `day_notes`,
+            tables `meals`, `items`, `doses`, `dose_meals`, `exercise`, `blood_readings`, `foods`, `periods`, `day_notes`,
             `glucose`, `sensors`, `profile`, `heights`, `weights` and `pens`. Join on `meal_id` (meals, items, dose_meals), `dose_id` (doses,
             dose_meals) and `food_id` (items, foods); join `glucose` to the rest on time (below). Only the
             rows that answer come back.
@@ -150,6 +151,20 @@ public static class SugaryReadme
             while it is still running, which is not zero minutes.
           - `kind` — what they did: `walk`, `gym`, or `other` for anything else.
           - `name` — what they called an `other` session (a bike ride, a swim); empty for a walk or the gym.
+          - `note` — what they wrote about it.
+
+          ## blood-readings.parquet
+
+          The glucose in their blood as a meter measured it from a finger-prick, which they recorded in the app,
+          often when their sensor said they were low. A sensor reads the fluid under the skin and lags their
+          blood, most of all when glucose moves fast, so where the two differ this is the one measured in
+          their blood. These are never in `glucose`, and no statistic below counts them: to set one beside
+          the sensor, join `glucose` on `read_at` within a few minutes of it.
+
+          - `reading_id` — the reading's identifier.
+          - `read_at` — when they took it, on the same clock as the meals.
+          - `mg_dl` — the value in mg/dL, as every value is kept, whatever unit they read in.
+          - `mmol_l` — the same value in mmol/L (mg/dL ÷ 18.016), to one decimal.
           - `note` — what they wrote about it.
 
           ## periods.parquet

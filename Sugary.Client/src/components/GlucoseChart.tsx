@@ -4,16 +4,18 @@ import { useWide } from "../wide";
 import { chartTop, curvePath, curveRuns, formatGlucose, LOWEST, UNIT_LABEL } from "../glucose";
 import { formatDate, formatShortDay, formatTime } from "../format";
 import type { Entry } from "../log";
-import { barWidth, marksOf, pointed, timeTicks } from "../overlay";
+import { barWidth, marksOf, pearlsOf, pointed, timeTicks } from "../overlay";
 import { useSettings } from "../settings";
 import type { GlucoseCurve, GlucoseUnit } from "../types";
-import { LoggedLabels, LoggedMarks, markAmount, MarkKey, markKind, type MarkKind } from "./LoggedMarks";
+import { LoggedLabels, LoggedMarks, markAmount, MarkKey, markKind, Pearl, PEARL_R, type MarkKind } from "./LoggedMarks";
 
 // Drawn by hand, as every picture in the app is: one line, her target band behind it, the band's edges
 // and the ends of the time named. A touch or a pointer along it reads the nearest point. Drawn for a
 // phone's card, and drawn wider rather than larger on a desktop's (chartBox). Given what she logged in
 // its period (`withLog`), it draws that behind the curve (LoggedMarks), which keeps its own scale and
-// height: the lanes are added around it.
+// height: the lanes are added around it. Her blood readings (`blood`) are drawn whichever she picked, as
+// red pearls over the line, since they are glucose on the curve's own scale; with none, the curve alone
+// is drawn as it always was.
 const DRAWN = { width: 320, height: 180 };
 const WIDE_TALLEST = 2.2;
 const PLOT = { left: 34, right: 8, top: 8, bottom: 22 };
@@ -35,6 +37,7 @@ export function GlucoseChart({
   targetHigh,
   withLog,
   logged,
+  blood,
   label,
 }: {
   curve: GlucoseCurve;
@@ -44,6 +47,8 @@ export function GlucoseChart({
   // Drawn with the room for what she logged, and with it once it is read.
   withLog: boolean;
   logged: readonly Entry[] | null;
+  // Her blood readings in the period, drawn with the log or without it.
+  blood: readonly Entry[];
   label: string;
 }) {
   const { t, language } = useSettings();
@@ -59,9 +64,23 @@ export function GlucoseChart({
   const from = Date.parse(curve.from);
   const to = Date.parse(curve.to);
   const frame = useMemo(
-    () => ({ from, to, width: plotWidth, height: plotHeight, low: LOWEST, high: chartTop(curve.points) }),
-    [from, to, plotWidth, plotHeight, curve],
+    () => ({
+      from,
+      to,
+      width: plotWidth,
+      height: plotHeight,
+      low: LOWEST,
+      high: chartTop(
+        curve.points,
+        blood.flatMap((entry) => (entry.type === "blood" ? [entry.reading.mgPerDl] : [])),
+      ),
+    }),
+    [from, to, plotWidth, plotHeight, curve, blood],
   );
+  const pearls = useMemo(() => pearlsOf(blood, frame), [blood, frame]);
+  // What a touch reads beside the curve: everything she logged, or her blood readings alone.
+  const pointable = logged ?? blood;
+  const readsMarks = withLog || pearls.length > 0;
   const runs = useMemo(() => curveRuns(curve.points, curve.bucketMinutes, frame), [curve, frame]);
   const y = (mgPerDl: number) => ((frame.high - mgPerDl) / (frame.high - frame.low)) * plotHeight;
   const x = (at: number) => ((at - from) / (to - from)) * plotWidth;
@@ -93,17 +112,21 @@ export function GlucoseChart({
 
   // A curve read again while she points may be shorter than the one she pointed at.
   const shown = hovered === null ? null : (curve.points[hovered.index] ?? null);
-  const beside = logged && hovered ? pointed(logged, hovered.at, (REACH / plotWidth) * (to - from), to) : [];
+  const beside = hovered ? pointed(pointable, hovered.at, (REACH / plotWidth) * (to - from), to) : [];
   return (
     <div ref={card} className="glucose-chart">
-      {withLog && (
+      {readsMarks && (
         <Key
-          kinds={["glucose", "range", ...LOGGED_KINDS.filter((kind) => marks === null || marks[kind].length > 0)]}
+          kinds={[
+            "glucose",
+            ...(withLog ? (["range", ...LOGGED_KINDS.filter((kind) => marks === null || marks[kind].length > 0)] as const) : []),
+            ...(pearls.length > 0 ? (["blood"] as const) : []),
+          ]}
           range={{ low: formatGlucose(targetLow, unit, language), high: formatGlucose(targetHigh, unit, language) }}
         />
       )}
       <p
-        className={`glucose-readout${withLog ? " glucose-readout-logged" : ""}${width > ONE_LINE ? " glucose-readout-wide" : ""}`}
+        className={`glucose-readout${readsMarks ? " glucose-readout-logged" : ""}${width > ONE_LINE ? " glucose-readout-wide" : ""}`}
         aria-hidden="true"
       >
         {shown && (
@@ -112,11 +135,11 @@ export function GlucoseChart({
             {days <= 2 ? formatTime(shown.at, language) : `${formatShortDay(shown.at, language)} ${formatTime(shown.at, language)}`}
           </span>
         )}
-        {withLog && !shown && t("curvePointHint")}
+        {readsMarks && !shown && t("curvePointHint")}
         {beside.map((entry) => (
           <span key={entry.id} className="glucose-readout-mark">
             <MarkKey kind={markKind(entry)} />
-            <strong>{markAmount(entry, to, t, language)}</strong> {formatTime(new Date(entry.at).toISOString(), language)}
+            <strong>{markAmount(entry, to, t, language, unit)}</strong> {formatTime(new Date(entry.at).toISOString(), language)}
           </span>
         ))}
       </p>
@@ -159,7 +182,7 @@ export function GlucoseChart({
                 plot={plot}
                 pointed={new Set(beside.map((entry) => entry.id))}
               />
-              <LoggedLabels marks={marks} bar={bar} plot={plot} runs={runs} t={t} language={language} />
+              <LoggedLabels marks={marks} bar={bar} plot={plot} runs={runs} pearls={pearls} t={t} language={language} />
             </>
           )}
           {[targetLow, targetHigh].map((edge) => (
@@ -183,6 +206,11 @@ export function GlucoseChart({
             ))}
           {runs.map((run, index) => (
             <path key={index} className="glucose-chart-line" d={curvePath(run)} />
+          ))}
+          {pearls.map(({ id, x: px, y: py }) => (
+            <g key={id} className={beside.some((entry) => entry.id === id) ? "pearl-pointed" : undefined}>
+              <Pearl x={px} y={py} r={PEARL_R} />
+            </g>
           ))}
           {shown && (
             <g className="glucose-chart-hover">

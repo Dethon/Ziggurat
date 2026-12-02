@@ -4,6 +4,7 @@ import { formatDate, formatTime } from "../format";
 import type { Entry } from "../log";
 import { mealNames } from "../meal";
 import { useSettings } from "../settings";
+import type { GlucoseUnit } from "../types";
 import { Fold } from "./Fold";
 import { Icon } from "./Icon";
 import { MarkKey, markAmount, markKind } from "./LoggedMarks";
@@ -13,9 +14,21 @@ import { OutcomeBadge } from "./OutcomeBadge";
 // words, and what was eaten. Folded on every visit, and only read: what she logged is changed in the
 // Log. `entries` is null while there is no log of this period to show; the card stays, so one she
 // opened stays open as she changes the period.
-export function LoggedList({ entries, now, unreadable }: { entries: readonly Entry[] | null; now: number; unreadable: boolean }) {
+export function LoggedList({
+  entries,
+  now,
+  unit,
+  unreadable,
+}: {
+  entries: readonly Entry[] | null;
+  now: number;
+  unit: GlucoseUnit;
+  unreadable: boolean;
+}) {
   const { t } = useSettings();
   const count = (type: Entry["type"]) => entries?.filter((entry) => entry.type === type).length ?? 0;
+  // Blood readings are counted only where there are some: most periods have none.
+  const gist = (logged: string, blood: number) => (blood > 0 ? t("curveLogGistBlood", { gist: logged, n: blood }) : logged);
   return (
     <Fold
       id="glucose-log"
@@ -24,7 +37,7 @@ export function LoggedList({ entries, now, unreadable }: { entries: readonly Ent
       start="folded"
       gist={
         entries && entries.length > 0
-          ? t("curveLogGist", { meals: count("meal"), doses: count("dose"), sessions: count("exercise") })
+          ? gist(t("curveLogGist", { meals: count("meal"), doses: count("dose"), sessions: count("exercise") }), count("blood"))
           : undefined
       }
       lede={
@@ -42,7 +55,7 @@ export function LoggedList({ entries, now, unreadable }: { entries: readonly Ent
         // A scroll of its own, reached by the keyboard too, so a long period never buries what follows.
         <ul className="logged-list" tabIndex={0} aria-label={t("curveLogTitle")}>
           {entries.map((entry) => (
-            <Row key={entry.id} entry={entry} now={now} />
+            <Row key={entry.id} entry={entry} now={now} unit={unit} />
           ))}
         </ul>
       )}
@@ -50,7 +63,7 @@ export function LoggedList({ entries, now, unreadable }: { entries: readonly Ent
   );
 }
 
-function Row({ entry, now }: { entry: Entry; now: number }) {
+function Row({ entry, now, unit }: { entry: Entry; now: number; unit: GlucoseUnit }) {
   const { t, language } = useSettings();
   const iso = new Date(entry.at).toISOString();
   const kind = markKind(entry);
@@ -64,11 +77,12 @@ function Row({ entry, now }: { entry: Entry; now: number }) {
         <span className="logged-chips">
           <span className="logged-chip">
             <MarkKey kind={kind} />
-            <strong>{entry.type === "exercise" ? sessionName(entry.session, t) : markAmount(entry, now, t, language)}</strong>
+            <strong>{entry.type === "exercise" ? sessionName(entry.session, t) : markAmount(entry, now, t, language, unit)}</strong>
             {entry.type === "dose" && t(`dose_${entry.dose.kind}`)}
+            {entry.type === "blood" && t("bloodShort")}
           </span>
           {entry.type === "meal" && <MealChips entry={entry} />}
-          {entry.type === "exercise" && <span>{markAmount(entry, now, t, language)}</span>}
+          {entry.type === "exercise" && <span>{markAmount(entry, now, t, language, unit)}</span>}
         </span>
         <Detail entry={entry} />
       </div>
@@ -104,5 +118,7 @@ function Detail({ entry }: { entry: Entry }) {
         : t("exerciseRunning");
       return <span className="logged-detail">{note ? `${times} · ${note}` : times}</span>;
     }
+    case "blood":
+      return entry.reading.note && <span className="logged-detail">{entry.reading.note}</span>;
   }
 }

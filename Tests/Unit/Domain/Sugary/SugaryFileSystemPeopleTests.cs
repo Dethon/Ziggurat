@@ -346,6 +346,9 @@ public class SugaryFileSystemPeopleTests
         public Task<IReadOnlyList<LoggedDayNote>> DayNotesAsync(Account owner, CancellationToken ct) =>
             For(owner).DayNotesAsync(owner, ct);
 
+        public Task<IReadOnlyList<LoggedBloodReading>> BloodReadingsAsync(Account owner, CancellationToken ct) =>
+            For(owner).BloodReadingsAsync(owner, ct);
+
         public Task<IReadOnlyList<SavedFood>> FoodsAsync(Account owner, CancellationToken ct) => For(owner).FoodsAsync(owner, ct);
 
         public Task<IReadOnlyList<string>> GlucoseMonthsAsync(Account owner, TimeZoneInfo zone, CancellationToken ct) =>

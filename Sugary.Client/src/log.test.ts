@@ -17,7 +17,7 @@ import {
 } from "./log";
 import { fromLogged, scaled } from "./carbs";
 import { toLocalInput } from "./format";
-import type { Dose, Exercise, Meal } from "./types";
+import type { BloodReading, Dose, Exercise, Meal } from "./types";
 
 const now = new Date("2026-10-15T20:00:00Z");
 const meal = (id: string, hoursAgo: number, outcome: Meal["outcome"] = "unknown", names = ["toast"]): Meal => ({
@@ -107,6 +107,24 @@ describe("timeline", () => {
     const entries = timeline([meal("lunch", 6)], [dose("basal", 2, "basal")], [walk, gym]);
     expect(entries.map((entry) => entry.id)).toEqual(["gym", "basal", "walk", "lunch"]);
     expect(entries.map((entry) => entry.type)).toEqual(["exercise", "dose", "exercise", "meal"]);
+  });
+
+  it("puts her blood readings among them by when she took them", () => {
+    const at = (hoursAgo: number) => new Date(now.getTime() - hoursAgo * 3_600_000).toISOString();
+    const prick: BloodReading = { id: "prick", mgPerDl: 52, measuredAt: at(3), note: null };
+    const entries = timeline([meal("lunch", 6)], [dose("basal", 2, "basal")], [], [prick]);
+    expect(entries.map((entry) => entry.id)).toEqual(["basal", "prick", "lunch"]);
+    expect(entries.map((entry) => entry.type)).toEqual(["dose", "blood", "meal"]);
+  });
+
+  it("keeps one order among things logged at the same minute: the meal, its dose, then the rest", () => {
+    const at = new Date(now.getTime() - 3 * 3_600_000).toISOString();
+    const prick: BloodReading = { id: "prick", mgPerDl: 52, measuredAt: at, note: null };
+    const walk: Exercise = { id: "walk", kind: "walk", name: null, startedAt: at, endedAt: null, note: null };
+    const lunch = { ...meal("lunch", 0), eatenAt: at };
+    const bolus = { ...dose("bolus", 0), takenAt: at };
+    expect(timeline([lunch], [bolus], [walk], [prick]).map((entry) => entry.id)).toEqual(["lunch", "bolus", "walk", "prick"]);
+    expect(timeline([], [bolus], [], [prick]).map((entry) => entry.id)).toEqual(["bolus", "prick"]);
   });
 
   it("orders by the instant, whatever offset each time was written with", () => {

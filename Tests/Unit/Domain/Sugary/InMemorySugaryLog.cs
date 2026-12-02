@@ -21,6 +21,7 @@ public sealed class InMemorySugaryLog : ISugaryLog
     public List<LoggedExercise> Exercise { get; } = [];
     public List<LoggedPeriod> Periods { get; } = [];
     public List<LoggedDayNote> DayNotes { get; } = [];
+    public List<LoggedBloodReading> BloodReadings { get; } = [];
     public List<SavedFood> Foods { get; } = [];
     public List<LoggedGlucose> Glucose { get; } = [];
     public List<LoggedSensor> Sensors { get; } = [];
@@ -53,6 +54,9 @@ public sealed class InMemorySugaryLog : ISugaryLog
 
     public Task<IReadOnlyList<LoggedDayNote>> DayNotesAsync(Account owner, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<LoggedDayNote>>([.. DayNotes]);
+
+    public Task<IReadOnlyList<LoggedBloodReading>> BloodReadingsAsync(Account owner, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<LoggedBloodReading>>([.. BloodReadings]);
 
     public Task<LoggedProfile> ProfileAsync(Account owner, CancellationToken ct) => Task.FromResult(Profile);
 

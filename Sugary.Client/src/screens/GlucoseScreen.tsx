@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { api } from "../api";
 import { useConfirm } from "../components/Confirm";
 import { Fold } from "../components/Fold";
@@ -45,6 +45,7 @@ import type { Language } from "../i18n";
 import { timeline, type Entry } from "../log";
 import { entriesIn, LONGEST_DRAWN, reaches } from "../overlay";
 import { overRecord, useShown } from "../stale";
+import { BloodSheet } from "./BloodSheet";
 import { useSettings } from "../settings";
 import { useToast } from "../toast";
 import type { GlucoseCurve, GlucoseLink, GlucoseNow, GlucosePoint, GlucoseSettings, GlucoseStatistics, GlucoseUnit, GlucoseView } from "../types";
@@ -66,6 +67,10 @@ export function GlucoseScreen({ readOnly = false }: { readOnly?: boolean }) {
   // What she logged since `from`, and whether the last reading of it failed.
   const [log, setLog] = useState<{ from: string; entries: Entry[] } | null>(null);
   const [logUnreadable, setLogUnreadable] = useState(false);
+  // Bumped by a blood reading saved here, so the log is read again with it.
+  const [logSaves, setLogSaves] = useState(0);
+  const [adding, setAdding] = useState(false);
+  const toast = useToast();
 
   function changeLook(change: Partial<GlucoseLook>) {
     const next = { ...look, ...change };
@@ -129,7 +134,7 @@ export function GlucoseScreen({ readOnly = false }: { readOnly?: boolean }) {
     return () => {
       current = false;
     };
-  }, [newest, period]);
+  }, [newest, period, logSaves]);
 
   // The curve's own period of it, and only once it reaches back that far.
   const logged = useMemo(
@@ -140,6 +145,8 @@ export function GlucoseScreen({ readOnly = false }: { readOnly?: boolean }) {
     [curve, log],
   );
 
+  // Drawn over the curve whichever she picked, and at every period.
+  const blood = useMemo(() => logged?.filter((entry) => entry.type === "blood") ?? [], [logged]);
   const tooLong = period > LONGEST_DRAWN;
   // With its lanes while its log is still being read, so the chart never jumps; without, once it could not.
   const withLog = shows === "log" && !tooLong && (logged !== null || !logUnreadable);
@@ -161,7 +168,22 @@ export function GlucoseScreen({ readOnly = false }: { readOnly?: boolean }) {
           touches, stands outside it. */}
       <div className="panes panes-glucose">
         <div className="pane pane-lead">
-          {now && (now.reading || now.link) && <Current now={now} fetchedAt={state.fetchedAt} />}
+          {/* Where she sees a low the sensor says, she says what her blood said: on the reading's card,
+              or alone with no card to hold it. */}
+          {now && (now.reading || now.link) ? (
+            <Current
+              now={now}
+              fetchedAt={state.fetchedAt}
+              addBlood={readOnly ? undefined : <AddBlood onAdd={() => setAdding(true)} />}
+            />
+          ) : (
+            now &&
+            !readOnly && (
+              <section className="card">
+                <AddBlood onAdd={() => setAdding(true)} />
+              </section>
+            )
+          )}
 
           {now?.reading && (
             <div className="glucose-period">
@@ -201,7 +223,8 @@ export function GlucoseScreen({ readOnly = false }: { readOnly?: boolean }) {
                       targetHigh={now.targetHigh}
                       withLog={withLog}
                       logged={withLog ? logged : null}
-                      label={t(withLog && logged ? "curveSpokenLogged" : "curveSpoken", {
+                      blood={blood}
+                      label={t(withLog && logged ? "curveSpokenLogged" : blood.length > 0 ? "curveSpokenBlood" : "curveSpoken", {
                         period: periodLabel(period, t),
                         low: formatGlucose(now.targetLow, now.unit, language),
                         high: formatGlucose(now.targetHigh, now.unit, language),
@@ -213,7 +236,7 @@ export function GlucoseScreen({ readOnly = false }: { readOnly?: boolean }) {
                   )}
                   {shows === "log" && tooLong && <p className="muted small">{t("curveLogTooLong", { n: LONGEST_DRAWN })}</p>}
                 </section>
-                {curve && <LoggedList entries={logged} now={Date.parse(curve.to)} unreadable={logUnreadable} />}
+                {curve && <LoggedList entries={logged} now={Date.parse(curve.to)} unit={now.unit} unreadable={logUnreadable} />}
               </div>
               {statistics && <Statistics figures={statistics} unit={now.unit} />}
             </div>
@@ -224,6 +247,18 @@ export function GlucoseScreen({ readOnly = false }: { readOnly?: boolean }) {
           {now && !readOnly && <LinkCard now={now} onChanged={() => void load()} />}
         </div>
       </div>
+
+      {adding && now && (
+        <BloodSheet
+          unit={now.unit}
+          onClose={() => setAdding(false)}
+          onSaved={() => {
+            setAdding(false);
+            setLogSaves((saves) => saves + 1);
+            toast({ text: t("bloodSaved") });
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -232,12 +267,13 @@ export function GlucoseScreen({ readOnly = false }: { readOnly?: boolean }) {
 // they started.
 async function readLog(from: string): Promise<Entry[]> {
   const sessionsFrom = new Date(Date.parse(from) - MAX_HOURS * 3_600_000).toISOString();
-  const [meals, doses, sessions] = await Promise.all([
+  const [meals, doses, sessions, readings] = await Promise.all([
     api.allMeals(from),
     api.allDoses(from),
     api.allExercise(sessionsFrom),
+    api.allBloodReadings(from),
   ]);
-  return timeline(meals, doses, sessions);
+  return timeline(meals, doses, sessions, readings);
 }
 
 // Her glucose alone, or with what she logged drawn over it.
@@ -280,7 +316,23 @@ function ViewSwitch({ view, onView }: { view: GlucoseView; onView: (view: Glucos
   );
 }
 
-function Current({ now, fetchedAt }: { now: GlucoseNow; fetchedAt: number }) {
+function AddBlood({ onAdd }: { onAdd: () => void }) {
+  const { t } = useSettings();
+  return (
+    <button
+      type="button"
+      className="button button-quiet button-small add-blood"
+      aria-label={t("glucoseAddBlood")}
+      aria-haspopup="dialog"
+      onClick={onAdd}
+    >
+      <Icon name="prick" size={18} />
+      {t("glucoseAddBloodShort")}
+    </button>
+  );
+}
+
+function Current({ now, fetchedAt, addBlood }: { now: GlucoseNow; fetchedAt: number; addBlood?: ReactNode }) {
   const { t, language } = useSettings();
   const clock = useMinute();
   const { reading, link, unit } = now;
@@ -291,6 +343,7 @@ function Current({ now, fetchedAt }: { now: GlucoseNow; fetchedAt: number }) {
           {t("glucoseNoReading")}
         </h2>
         <p className="muted small">{t("glucoseNoReadingHint")}</p>
+        {addBlood}
       </section>
     );
   }
@@ -312,9 +365,12 @@ function Current({ now, fetchedAt }: { now: GlucoseNow; fetchedAt: number }) {
           <Icon name={trend.icon} size={40} />
         </span>
       </div>
-      <p className="glucose-meta" aria-hidden="true">
-        {t(trend.label)} · {age}
-      </p>
+      <div className="glucose-foot">
+        <p className="glucose-meta" aria-hidden="true">
+          {t(trend.label)} · {age}
+        </p>
+        {addBlood}
+      </div>
       {stale && (
         <p className="notice notice-caution">
           <Icon name="clock" size={18} />

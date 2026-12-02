@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 namespace McpServerSugary.Store;
 
 // The log is meant to be read by other tools next to glucose data, so it is plain tables with
-// plain columns: one row per meal, one row per item, one row per recipe and per ingredient, one row per dose, one row per insulin pen, one row per person's profile and per height or weight they recorded, one row per session of exercise, one row per period, one row per noted day, one row per linked
+// plain columns: one row per meal, one row per item, one row per recipe and per ingredient, one row per dose, one row per insulin pen, one row per person's profile and per height or weight they recorded, one row per session of exercise, one row per blood reading, one row per period, one row per noted day, one row per linked
 // glucose account and per person it follows, one row per glucose reading and per sensor worn, enums,
 // times and days as readable text.
 //
@@ -45,6 +45,7 @@ public partial class SugaryDbContext(DbContextOptions<SugaryDbContext> options) 
     public DbSet<PushSubscription> PushSubscriptions => Set<PushSubscription>();
     public DbSet<WidgetToken> WidgetTokens => Set<WidgetToken>();
     public DbSet<ExerciseSession> ExerciseSessions => Set<ExerciseSession>();
+    public DbSet<BloodReading> BloodReadings => Set<BloodReading>();
     public DbSet<Period> Periods => Set<Period>();
     public DbSet<DayNote> DayNotes => Set<DayNote>();
     public DbSet<GlucoseLink> GlucoseLinks => Set<GlucoseLink>();
@@ -143,6 +144,12 @@ public partial class SugaryDbContext(DbContextOptions<SugaryDbContext> options) 
         exercise.HasIndex(e => e.StartedAt);
         exercise.Property(e => e.Kind).HasConversion<string>();
 
+        var blood = modelBuilder.Entity<BloodReading>();
+        blood.Property(r => r.MeasuredAt).HasConversion(
+            value => value.UtcDateTime,
+            stored => new DateTimeOffset(DateTime.SpecifyKind(stored, DateTimeKind.Utc)));
+        blood.HasIndex(r => r.MeasuredAt);
+
         // A day is stored as yyyy-MM-dd text, which sorts as days do. Each person notes their own days,
         // so a day is a note's key within its person's log.
         modelBuilder.Entity<Period>().HasIndex(p => p.Start);
@@ -224,6 +231,7 @@ public partial class SugaryDbContext(DbContextOptions<SugaryDbContext> options) 
         Personal(modelBuilder.Entity<PushSubscription>());
         Personal(widgetToken);
         Personal(exercise);
+        Personal(blood);
         Personal(modelBuilder.Entity<Period>());
         Personal(modelBuilder.Entity<DayNote>());
         Personal(cycleReminder);

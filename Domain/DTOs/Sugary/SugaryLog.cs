@@ -89,6 +89,9 @@ public sealed record LoggedExercise(
     DateTimeOffset? EndedAt,
     string? Note);
 
+// A finger-prick she took with a meter, in mg/dL: apart from her sensor's readings.
+public sealed record LoggedBloodReading(Guid Id, DateTimeOffset At, double MgPerDl, string? Note);
+
 // A period as she recorded it: days on her calendar, with no end while it is still going.
 public sealed record LoggedPeriod(Guid Id, DateOnly Start, DateOnly? End);
 

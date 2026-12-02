@@ -1352,14 +1352,79 @@ h1.title-small {
   margin-bottom: var(--space-2);
 }
 
+/* All five in one row, a word each, never hyphenated; a row too narrow for "Gimnasio" (a small phone,
+   large text) puts insulin and a blood reading over the three kinds of exercise. */
+.record {
+  container: record / inline-size;
+}
+
 .tiles-record {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+}
+
+@container record (max-width: 21rem) {
+  .tiles-record {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: var(--space-2);
+  }
+
+  .tiles-record .tile {
+    grid-column: span 2;
+  }
+
+  .tiles-record .tile-dose,
+  .tiles-record .tile-blood {
+    grid-column: span 3;
+  }
+}
+
+/* While a session runs: a dose and a blood reading, side by side. */
+.record-during {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.record-during .row-button {
+  padding-inline: var(--space-3);
+  gap: var(--space-2);
+}
+
+.tile-blood .icon,
+.add-blood .icon:first-child,
+.blood-mark {
+  color: var(--color-blood);
+}
+
+/* On the reading's card, beside its age: a step she takes from what the sensor says. */
+.glucose-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.glucose-now .add-blood {
+  margin-top: var(--space-2);
+}
+
+.glucose-foot .add-blood {
+  margin-top: 0;
+}
+
+.blood-mark {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--color-danger-soft);
 }
 
 .tiles-record .tile {
   min-height: 76px;
-  padding-inline: var(--space-1);
-  hyphens: auto;
+  padding-inline: 0;
+  font-size: var(--text-label);
   overflow-wrap: break-word;
 }
 
@@ -2994,6 +3059,29 @@ h1.marked .icon {
 
 .mark-key-basal {
   fill: var(--color-muted);
+}
+
+/* A blood reading, over the curve (components/LoggedMarks.tsx Pearl): a red bead with a rim of the
+   card's colour, so it reads over the line and the band; the one pointed at grows. */
+.pearl > circle:first-child {
+  fill: var(--color-blood);
+  stroke: var(--color-surface);
+  stroke-width: 1.5;
+}
+
+.pearl-light {
+  fill: #ffffff;
+  fill-opacity: 0.55;
+}
+
+.pearl-pointed .pearl {
+  transform-box: fill-box;
+  transform-origin: center;
+  transform: scale(1.35);
+}
+
+.mark-key-blood .pearl > circle:first-child {
+  stroke: none;
 }
 
 .mark-key-exercise {

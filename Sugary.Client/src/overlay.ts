@@ -1,6 +1,6 @@
 import { shownTotal } from "./carbs";
 import { MAX_HOURS } from "./exercise";
-import type { XY } from "./glucose";
+import type { Frame, XY } from "./glucose";
 import type { Entry } from "./log";
 import type { Exercise } from "./types";
 
@@ -98,6 +98,28 @@ export function marksOf(entries: readonly Entry[], { from, to, width }: Window &
       return [{ id: entry.id, x: start, width: x(Math.min(to, span.to)) - start }];
     }),
   };
+}
+
+export interface Pearl extends XY {
+  id: string;
+}
+
+// Her blood readings of the period, each where it stands on the curve's own scale, so a low the sensor
+// missed reads as the gap between the pearl and the line. One beyond the chart is held at its edge, as
+// the line is.
+export function pearlsOf(entries: readonly Entry[], frame: Frame): Pearl[] {
+  const { from, to, width, height, low, high } = frame;
+  return entriesIn(entries, from, to).flatMap((entry) =>
+    entry.type === "blood"
+      ? [
+          {
+            id: entry.id,
+            x: ((entry.at - from) / (to - from)) * width,
+            y: ((high - Math.min(high, Math.max(low, entry.reading.mgPerDl))) / (high - low)) * height,
+          },
+        ]
+      : [],
+  );
 }
 
 // How wide a bar is drawn: a readable one over a day, thinner as more days share the same width.

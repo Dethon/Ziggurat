@@ -248,9 +248,10 @@ export const curvePath = ([first, ...rest]: readonly XY[]) => {
 export const curveSegments = (points: readonly GlucosePoint[], bucketMinutes: number | null, frame: Frame): string[] =>
   curveRuns(points, bucketMinutes, frame).map(curvePath);
 
-// How high the chart reaches: enough for her highest, at least 250, at most what a sensor reads.
-export const chartTop = (points: readonly GlucosePoint[]) =>
-  Math.min(HIGHEST, Math.max(250, Math.ceil(Math.max(0, ...points.map((p) => p.mgPerDl)) / 50) * 50));
+// How high the chart reaches: enough for her highest, or a blood reading over it, at least 250, at most
+// what a sensor reads.
+export const chartTop = (points: readonly GlucosePoint[], blood: readonly number[] = []) =>
+  Math.min(HIGHEST, Math.max(250, Math.ceil(Math.max(0, ...points.map((p) => p.mgPerDl), ...blood) / 50) * 50));
 
 // The link's state as the poller left it: what went wrong and what she can do about it.
 export function linkFailureText(code: string, t: Translate): string {

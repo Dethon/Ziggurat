@@ -3,7 +3,7 @@ import { covers, localDay } from "./cycle";
 import { plain } from "./foods";
 import { fromLogged, toMealItem } from "./carbs";
 import { toLocalInput } from "./format";
-import type { Dose, DraftItem, Exercise, LinkedDose, Meal, Outcome, Period } from "./types";
+import type { BloodReading, Dose, DraftItem, Exercise, LinkedDose, Meal, Outcome, Period } from "./types";
 
 const HOUR = 3_600_000;
 // Glucose says little about a meal before about two hours, so a meal is asked about from then on.
@@ -40,21 +40,31 @@ export function matches(meal: Meal, query: string): boolean {
   return wanted === "" || meal.items.some((item) => plain(item.name).includes(wanted));
 }
 
-// One row of the Log's day: a meal, a dose or a session of exercise, at the instant it happened
-// (a session at its start).
+// One row of the Log's day: a meal, a dose, a session of exercise or a blood reading, at the instant
+// it happened (a session at its start).
 export type Entry =
   | { type: "meal"; id: string; at: number; meal: Meal }
   | { type: "dose"; id: string; at: number; dose: Dose }
-  | { type: "exercise"; id: string; at: number; session: Exercise };
+  | { type: "exercise"; id: string; at: number; session: Exercise }
+  | { type: "blood"; id: string; at: number; reading: BloodReading };
 
-// Meals, doses and exercise as one day reads, newest first. A dose taken at the same moment as a
-// meal (one saved with it) comes under it, as the dose taken for it.
-export function timeline(meals: readonly Meal[], doses: readonly Dose[], sessions: readonly Exercise[] = []): Entry[] {
+// Things logged at the same instant, in one order: the meal, then the dose taken for it, then the rest.
+const SAME_MINUTE: Record<Entry["type"], number> = { meal: 0, dose: 1, exercise: 2, blood: 3 };
+
+// Meals, doses, exercise and blood readings as one day reads, newest first. A dose taken at the same
+// moment as a meal (one saved with it) comes under it, as the dose taken for it.
+export function timeline(
+  meals: readonly Meal[],
+  doses: readonly Dose[],
+  sessions: readonly Exercise[] = [],
+  readings: readonly BloodReading[] = [],
+): Entry[] {
   return [
     ...meals.map((meal): Entry => ({ type: "meal", id: meal.id, at: Date.parse(meal.eatenAt), meal })),
     ...doses.map((dose): Entry => ({ type: "dose", id: dose.id, at: Date.parse(dose.takenAt), dose })),
     ...sessions.map((session): Entry => ({ type: "exercise", id: session.id, at: Date.parse(session.startedAt), session })),
-  ].toSorted((a, b) => b.at - a.at || (a.type === b.type ? 0 : a.type === "meal" ? -1 : 1));
+    ...readings.map((reading): Entry => ({ type: "blood", id: reading.id, at: Date.parse(reading.measuredAt), reading })),
+  ].toSorted((a, b) => b.at - a.at || SAME_MINUTE[a.type] - SAME_MINUTE[b.type]);
 }
 
 // The doses drawn as part of a meal they were taken for, each with the meal it is drawn under: linked

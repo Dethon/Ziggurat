@@ -1,5 +1,6 @@
 import { asDayNote, kept } from "./days";
 import type {
+  BloodReading,
   CyclePhases,
   DayEntry,
   DayNote,
@@ -23,6 +24,7 @@ import type {
   Period,
   Recipe,
   SaveDose,
+  SaveBloodReading,
   SaveExercise,
   SaveFood,
   SaveMeal,
@@ -203,6 +205,13 @@ export const api = {
   updateExercise: (id: string, session: SaveExercise, loaded: SaveExercise) =>
     request<Exercise>(`/exercise/${id}`, json("PUT", { ...session, loaded })),
   deleteExercise: (id: string) => request<void>(`/exercise/${id}`, { method: "DELETE" }),
+  allBloodReadings: (from: string | null) =>
+    everyPage((skip) => pageOf<BloodReading>("/blood-readings", from, skip, RECORD_PAGE)),
+  createBloodReading: (reading: SaveBloodReading) => request<BloodReading>("/blood-readings", json("POST", reading)),
+  updateBloodReading: (id: string, reading: SaveBloodReading, loaded: SaveBloodReading) =>
+    request<BloodReading>(`/blood-readings/${id}`, json("PUT", { ...reading, loaded })),
+  deleteBloodReading: (id: string) => request<void>(`/blood-readings/${id}`, { method: "DELETE" }),
+
   // What she called her other sessions, the latest first, for Otro to offer back.
   exerciseNames: () => request<string[]>("/exercise/names"),
 
@@ -267,7 +276,7 @@ export const api = {
 
   // Each time carries its offset in the phone's own zone, so the file reads like the clock on the wall.
   exportUrl: (
-    table: "meals" | "items" | "doses" | "exercise" | "periods" | "day-notes" | "foods" | "profile" | "heights" | "weights" | "pens",
+    table: "meals" | "items" | "doses" | "exercise" | "blood-readings" | "periods" | "day-notes" | "foods" | "profile" | "heights" | "weights" | "pens",
   ) =>
     withPerson(`/api/export/${table}.csv?tz=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}`),
 };

@@ -70,7 +70,7 @@ public class SugaryFileSystemTests
         var doses = (await mount.GlobAsync("/doses", "*.parquet", CancellationToken.None)).ShouldBeOfType<FsResult<FsGlobResult>.Ok>().Value;
 
         all.Entries.ShouldBe([
-            "/README.md", "/day-notes.parquet", "/dose-meals.parquet", "/doses/", "/doses/2026-08.parquet", "/doses/2026-09.parquet", "/exercise/",
+            "/README.md", "/blood-readings.parquet", "/day-notes.parquet", "/dose-meals.parquet", "/doses/", "/doses/2026-08.parquet", "/doses/2026-09.parquet", "/exercise/",
             "/foods.parquet", "/glucose/", "/heights.parquet", "/items/", "/items/2026-10.parquet", "/meals/", "/meals/2026-10.parquet",
             "/pens.parquet", "/periods.parquet", "/profile.parquet", "/sensors.parquet", "/weights.parquet"
         ]);
@@ -91,8 +91,8 @@ public class SugaryFileSystemTests
         var glob = (await mount.GlobAsync("/", "*.parquet", CancellationToken.None)).ShouldBeOfType<FsResult<FsGlobResult>.Ok>().Value;
 
         glob.Entries.ShouldBe([
-            "/day-notes.parquet", "/dose-meals.parquet", "/foods.parquet", "/heights.parquet", "/pens.parquet", "/periods.parquet",
-            "/profile.parquet", "/sensors.parquet", "/weights.parquet"
+            "/blood-readings.parquet", "/day-notes.parquet", "/dose-meals.parquet", "/foods.parquet", "/heights.parquet", "/pens.parquet",
+            "/periods.parquet", "/profile.parquet", "/sensors.parquet", "/weights.parquet"
         ]);
     }
 

@@ -329,7 +329,8 @@ Sugary is a carb-counting PWA for people with type 1 diabetes (`Sugary.Client`, 
 served by `mcp-sugary` on its own host behind the session check. A person photographs, films,
 describes or scans a meal, and the `sugary` agent estimates its carbohydrates. The app also logs
 insulin doses (never pre-filled), pens with replacement reminders, exercise, periods with a forecast,
-recipes and a household pantry. It also reads glucose from LibreLinkUp. The log is SQLite in its own
+recipes and a household pantry. It also reads glucose from LibreLinkUp, beside the finger-prick
+readings a person logs from a meter. The log is SQLite in its own
 volume, and every row belongs to one person
 ([ADR 0043](docs/adr/0043-sugarys-log-is-sqlite-in-its-own-volume.md)). The agent reads the log
 through `/sugary` and can create glucose watches.

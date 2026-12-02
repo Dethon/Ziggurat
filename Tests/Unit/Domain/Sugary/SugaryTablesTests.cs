@@ -102,6 +102,21 @@ public class SugaryTablesTests
             """");
 
     [Fact]
+    public void BloodReadings_AreOneRowEach_OldestFirst_InBothUnits() =>
+        SugaryCsv.Write(SugaryTables.BloodReadings(
+        [
+            new LoggedBloodReading(Guid.Parse("77777777-7777-7777-7777-777777777777"),
+                DateTimeOffset.Parse("2026-08-10T08:00:00Z"), 98, null),
+            new LoggedBloodReading(Guid.Parse("66666666-6666-6666-6666-666666666666"),
+                DateTimeOffset.Parse("2026-08-09T17:00:00Z"), 50.4, "sensor said 71")
+        ], _madrid)).ShouldBe(""""
+            reading_id,read_at,mg_dl,mmol_l,note
+            66666666-6666-6666-6666-666666666666,2026-08-09T19:00:00+02:00,50.4,2.8,sensor said 71
+            77777777-7777-7777-7777-777777777777,2026-08-10T10:00:00+02:00,98,5.4,
+
+            """");
+
+    [Fact]
     public void Periods_AreTheCsvTheyHaveAlwaysBeen() =>
         SugaryCsv.Write(SugaryTables.Periods(
         [

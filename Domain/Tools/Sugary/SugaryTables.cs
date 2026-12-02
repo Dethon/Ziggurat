@@ -7,7 +7,7 @@ namespace Domain.Tools.Sugary;
 
 // The log as tables another tool can lay beside glucose readings: one with a row per meal, one
 // with a row per food eaten, one with her saved foods, one with a row per insulin dose, one with a
-// row per session of exercise, one with a row per period, one with a row per day she wrote a note on,
+// row per session of exercise, one with a row per blood reading, one with a row per period, one with a row per day she wrote a note on,
 // one with a row per glucose reading and one with a row per sensor. The first three's columns, order
 // and spelling are the standalone app's export, so a reader of either reads both; the rest are
 // Sugary's own. A dose is joined to the meals it was for through dose_meals, a row per link, so
@@ -53,6 +53,12 @@ public static class SugaryTables
         new("exercise_id", ColumnType.Text), new("started_at", ColumnType.Instant),
         new("ended_at", ColumnType.Instant), new("minutes", ColumnType.Integer), new("kind", ColumnType.Text),
         new("name", ColumnType.Text), new("note", ColumnType.Text)
+    ];
+
+    private static readonly TableColumn[] _bloodColumns =
+    [
+        new("reading_id", ColumnType.Text), new("read_at", ColumnType.Instant), new("mg_dl", ColumnType.Decimal),
+        new("mmol_l", ColumnType.Decimal), new("note", ColumnType.Text)
     ];
 
     private static readonly TableColumn[] _periodColumns =
@@ -142,6 +148,13 @@ public static class SugaryTables
                 ? (int)Math.Round((last - session.StartedAt).TotalMinutes, MidpointRounding.AwayFromZero)
                 : null,
             Word(session.Kind), session.Name, session.Note))]);
+
+    // Her finger-pricks, oldest first, on the glucose table's columns so the two line up by `read_at`;
+    // mmol/L worked out on every read, as the glucose table's is.
+    public static Table BloodReadings(IEnumerable<LoggedBloodReading> readings, TimeZoneInfo zone) =>
+        new("blood_readings", _bloodColumns, [.. readings.OrderBy(reading => reading.At).Select(reading => Row(
+            reading.Id.ToString(), On(reading.At, zone), reading.MgPerDl,
+            Math.Round(reading.MgPerDl / MgDlPerMmolL, 1, MidpointRounding.AwayFromZero), reading.Note))]);
 
     // Each period's length (both ends counted) and the cycle it began (to the next start) are worked
     // out here, from her days on every read, so a reader never does date arithmetic and the

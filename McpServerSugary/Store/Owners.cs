@@ -1,6 +1,6 @@
 namespace McpServerSugary.Store;
 
-// A row of one person's log: a meal, a dose, a pen, a period, a day's note, a session of exercise, a
+// A row of one person's log: a meal, a dose, a pen, a period, a day's note, a session of exercise, a blood reading, a
 // phone that asked for reminders. Both ids are the accounts service's, the household's beside the
 // person's because every record carries its tenant.
 public interface IPersonal

@@ -3,8 +3,8 @@ import { api } from "./api";
 import { timeline } from "./log";
 import { markAmount } from "./components/LoggedMarks";
 import { translator } from "./i18n";
-import { barWidth, entriesIn, marksOf, placeLabels, pointed, reaches, runBoxes, sessionSpan, timeTicks, type Box } from "./overlay";
-import type { Dose, Exercise, Meal } from "./types";
+import { barWidth, entriesIn, marksOf, pearlsOf, placeLabels, pointed, reaches, runBoxes, sessionSpan, timeTicks, type Box } from "./overlay";
+import type { BloodReading, Dose, Exercise, Meal } from "./types";
 
 const HOUR = 3_600_000;
 const from = Date.parse("2026-10-14T12:00:00Z");
@@ -95,7 +95,7 @@ describe("whether a log is enough for a curve", () => {
 });
 
 describe("how much of it there was", () => {
-  const amount = (entry: ReturnType<typeof timeline>[number]) => markAmount(entry, to, translator("en"), "en");
+  const amount = (entry: ReturnType<typeof timeline>[number]) => markAmount(entry, to, translator("en"), "en", "mgdl");
   const of = (session: Exercise) => amount(timeline([], [], [session])[0]);
 
   it("is how long a session took, or has taken so far", () => {
@@ -257,5 +257,33 @@ describe("the log a period asks for", () => {
     expect(asked.map((url) => url.pathname)).toEqual(["/api/meals", "/api/meals"]);
     expect(asked.map((url) => url.searchParams.get("from"))).toEqual(["2026-10-01T00:00:00Z", "2026-10-01T00:00:00Z"]);
     expect(asked.map((url) => url.searchParams.get("skip"))).toEqual(["0", "200"]);
+  });
+});
+
+const prick = (id: string, hours: number, mgPerDl: number): BloodReading => ({ id, mgPerDl, measuredAt: at(hours), note: null });
+
+describe("a blood reading's amount", () => {
+  const entry = timeline([], [], [], [prick("p", 2, 52)])[0];
+
+  it("is the glucose in her blood, in her unit", () => {
+    expect(markAmount(entry, to, translator("en"), "en", "mgdl")).toBe("52 mg/dL");
+    expect(markAmount(entry, to, translator("es"), "es", "mmol")).toBe("2,9 mmol/L");
+  });
+});
+
+describe("the pearls", () => {
+  const frame = { from, to, width: 240, height: 100, low: 40, high: 250 };
+
+  it("stand where her blood was, on the curve's own scale", () => {
+    const entries = timeline([meal("lunch", 1)], [], [], [prick("low", 6, 54), prick("high", 18, 250)]);
+    expect(pearlsOf(entries, frame)).toEqual([
+      { id: "high", x: 180, y: 0 },
+      { id: "low", x: 60, y: (196 / 210) * 100 },
+    ]);
+  });
+
+  it("hold a reading beyond the chart at its edge, and leave out one outside the period", () => {
+    const entries = timeline([], [], [], [prick("lo", 1, 25), prick("before", -1, 60), prick("after", 25, 60)]);
+    expect(pearlsOf(entries, frame)).toEqual([{ id: "lo", x: 10, y: 100 }]);
   });
 });

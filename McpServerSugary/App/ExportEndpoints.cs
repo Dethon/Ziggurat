@@ -27,6 +27,7 @@ public static class ExportEndpoints
         export.MapGet("/exercise.csv", ExerciseAsync);
         export.MapGet("/periods.csv", PeriodsAsync);
         export.MapGet("/day-notes.csv", DayNotesAsync);
+        export.MapGet("/blood-readings.csv", BloodReadingsAsync);
         export.MapGet("/profile.csv", ProfileAsync);
         export.MapGet("/heights.csv", HeightsAsync);
         export.MapGet("/weights.csv", WeightsAsync);
@@ -71,6 +72,18 @@ public static class ExportEndpoints
             ? File(SugaryTables.Exercise(
                     await log.ExerciseAsync(person.Log, from ?? DateTimeOffset.MinValue, to ?? DateTimeOffset.MaxValue, ct), zone),
                 "sugary-exercise.csv")
+            : UnknownClock(tz);
+
+    // A few a week at most, so the period is cut from all of them here.
+    private static async Task<IResult> BloodReadingsAsync(
+        ISugaryLog log, Person person, CancellationToken ct, DateTimeOffset? from = null, DateTimeOffset? to = null,
+        string? tz = null) =>
+        Clock(tz) is { } zone
+            ? File(SugaryTables.BloodReadings(
+                    (await log.BloodReadingsAsync(person.Log, ct)).Where(reading =>
+                        reading.At >= (from ?? DateTimeOffset.MinValue) && reading.At < (to ?? DateTimeOffset.MaxValue)),
+                    zone),
+                "sugary-blood-readings.csv")
             : UnknownClock(tz);
 
     // Days carry no clock, so these take no zone.

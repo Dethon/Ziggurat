@@ -210,6 +210,16 @@ export interface Exercise {
 
 export type SaveExercise = Omit<Exercise, "id">;
 
+// A finger-prick she took with a meter, in mg/dL as every reading is kept; apart from her sensor's.
+export interface BloodReading {
+  id: string;
+  mgPerDl: number;
+  measuredAt: string;
+  note: string | null;
+}
+
+export type SaveBloodReading = Omit<BloodReading, "id">;
+
 // A period as she recorded it: the day it started and the day it ended, both yyyy-MM-dd on her
 // calendar, with no end while it is going.
 export interface Period {

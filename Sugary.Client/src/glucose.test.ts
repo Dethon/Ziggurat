@@ -4,6 +4,7 @@ import {
   ageMinutes,
   ageText,
   band,
+  chartTop,
   curveSegments,
   DEFAULT_VIEW,
   formatGlucose,
@@ -291,6 +292,12 @@ describe("the curve", () => {
   it("holds a reading beyond the frame at its edge", () => {
     const [segment] = curveSegments([{ at: at(0), mgPerDl: 400 }, { at: at(5), mgPerDl: 20 }], null, frame);
     expect(segment).toMatch(/^M0,0L[\d.]+,100$/);
+  });
+
+  it("reaches as high as her highest reading, or a blood reading over it", () => {
+    expect(chartTop([{ at: at(0), mgPerDl: 120 }])).toBe(250);
+    expect(chartTop([{ at: at(0), mgPerDl: 120 }], [262])).toBe(300);
+    expect(chartTop([{ at: at(0), mgPerDl: 120 }], [580])).toBe(HIGHEST);
   });
 });
 

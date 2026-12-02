@@ -15,12 +15,46 @@ partial class SugaryDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261123200131_WidgetTokens";
+    public override string LastMigrationId => "20261202095359_BloodReadings";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
 #pragma warning disable 612, 618
         modelBuilder.HasAnnotation("ProductVersion", "11.0.0");
+
+        modelBuilder.Entity("McpServerSugary.Store.BloodReading", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("TEXT");
+
+                b.Property<DateTime>("MeasuredAt")
+                    .HasColumnType("TEXT");
+
+                b.Property<double>("MgPerDl")
+                    .HasColumnType("REAL");
+
+                b.Property<string>("Note")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("TenantId")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("UserId")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .HasColumnType("TEXT");
+
+                b.HasKey("Id");
+
+                b.HasIndex("MeasuredAt");
+
+                b.HasIndex("UserId");
+
+                b.ToTable("BloodReadings");
+            });
 
         modelBuilder.Entity("McpServerSugary.Store.BodyMeasurement", b =>
             {
