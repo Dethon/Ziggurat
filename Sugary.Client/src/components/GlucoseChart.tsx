@@ -26,7 +26,8 @@ import { LoggedLabels, LoggedMarks, markAmount, MarkKey, markKind, Pearl, PEARL_
 // height: the lanes are added around it. Her blood readings (`blood`) are drawn whichever she picked, as
 // red pearls over the line, since they are glucose on the curve's own scale; with none, the curve alone
 // is drawn as it always was. A phone's card has no room for a gutter of words beside it: there its scale
-// and lanes are named inside the plot (`inside`), under the line, so they hide no reading either.
+// and lanes are named inside the plot (`inside`), under the line, and a scale word with no place clear of
+// it is drawn over it on a plate, inside her band, so it covers no low and no high (scaleWords).
 const DRAWN = { width: 320, height: 180 };
 const WIDE_TALLEST = 2.2;
 const PLOT = { left: 34, right: 8, top: 8, bottom: 22 };
@@ -261,12 +262,12 @@ export function GlucoseChart({
           {runs.map((run, index) => (
             <path key={index} className="glucose-chart-line" d={curvePath(run)} />
           ))}
+          <ScaleWords words={words.filter(({ overCurve }) => overCurve)} />
           {pearls.map(({ id, x: px, y: py }) => (
             <g key={id} className={beside.some((entry) => entry.id === id) ? "pearl-pointed" : undefined}>
               <Pearl x={px} y={py} r={PEARL_R} />
             </g>
           ))}
-          <ScaleWords words={words.filter(({ overCurve }) => overCurve)} />
           {shown && (
             <g className="glucose-chart-hover">
               <line x1={x(Date.parse(shown.at))} x2={x(Date.parse(shown.at))} y1={0} y2={plotHeight} />

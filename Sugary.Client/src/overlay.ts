@@ -237,9 +237,10 @@ export interface PlacedWord extends ScaleWord {
 // A phone's chart has no gutter for its scale, so its words are set inside the plot, under the line: the
 // top's under the top, the high edge's over its line and the low edge's under its, outside her band, all
 // at the left. An edge's goes to the other side of its line where the curve runs through the first, then
-// to the right end, outside her band first, and stays at the left, outside it and drawn over the curve,
-// where the curve runs through every place; the low edge's goes over its line too when the floor leaves no room under it. The
-// top's goes to the right end when it would touch an edge's at the left, and is left out when at both.
+// to the right end, outside her band first; where the curve runs through every place, it is drawn over the
+// curve at the left, on the side of its line inside her band. The high edge's goes under its line when the
+// top leaves no room over it, the low edge's over its line when the floor leaves none under it. The top's
+// goes to the right end when it would touch an edge's at the left, and is left out when at both.
 export function scaleWords(
   top: string,
   high: ScaleWord,
@@ -255,20 +256,22 @@ export function scaleWords(
   };
   const over = ({ text, y }: ScaleWord, end: boolean) => at(text, y - WORD_CLEAR, end);
   const under = ({ text, y }: ScaleWord, end: boolean) => at(text, y + WORD_CLEAR + WORD_RISE, end);
-  const roomUnder = (word: PlacedWord) => word.box.bottom + WORD_CLEAR <= plot.floor;
+  const inPlot = (word: PlacedWord) => word.box.top >= 0 && word.box.bottom + WORD_CLEAR <= plot.floor;
   const clear = (word: PlacedWord, of: readonly Box[]) => !of.some((other) => overlap(word.box, other));
   const near = (words: readonly PlacedWord[]) => words.map(({ box }) => grown(box, WORD_CLEAR));
-  // The first place clear of the curve and of the words already set, else the first clear of the words.
-  const pick = (spots: readonly PlacedWord[], set: readonly PlacedWord[]): PlacedWord | undefined => {
+  // The first place clear of the curve and of the words already set; else, over the curve, the place
+  // `crossing` names (the side of its line inside her band, so its plate covers no low and no high) or the
+  // first clear of the words.
+  const pick = (spots: readonly PlacedWord[], set: readonly PlacedWord[], crossing?: PlacedWord) => {
     const clearOfCurve = spots.find((word) => clear(word, curve) && clear(word, near(set)));
-    const crossing = spots.find((word) => clear(word, near(set)));
-    return clearOfCurve ?? (crossing && { ...crossing, overCurve: true });
+    const crossed = [crossing, ...spots].find((word) => word && clear(word, near(set)));
+    return clearOfCurve ?? (crossed && { ...crossed, overCurve: true });
   };
-  const highSpots = [false, true].flatMap((end) => [over(high, end), under(high, end)]);
+  const highSpots = [false, true].flatMap((end) => [over(high, end), under(high, end)].filter(inPlot));
   // Nothing is set before it, so a place is always found.
-  const highWord = pick(highSpots, [])!;
-  const lowSpots = [false, true].flatMap((end) => [under(low, end), over(low, end)].filter((word) => roomUnder(word)));
-  const lowWord = pick(lowSpots, [highWord]) ?? { ...lowSpots[0], overCurve: true };
+  const highWord = pick(highSpots, [], under(high, false))!;
+  const lowSpots = [false, true].flatMap((end) => [under(low, end), over(low, end)].filter(inPlot));
+  const lowWord = pick(lowSpots, [highWord], over(low, false)) ?? { ...over(low, false), overCurve: true };
   const topWord = pick([at(top, 1 + WORD_RISE, false), at(top, 1 + WORD_RISE, true)], [highWord, lowWord]);
   return [...(topWord ? [topWord] : []), highWord, lowWord];
 }

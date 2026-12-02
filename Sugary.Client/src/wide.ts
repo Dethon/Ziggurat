@@ -25,10 +25,10 @@ function subscribeTo(query: string): (changed: () => void) => () => void {
   return subscribe;
 }
 
-function matching(query: string): boolean {
+function useMatching(query: string): boolean {
   return useSyncExternalStore(subscribeTo(query), () => matchMedia(query).matches);
 }
 
-export const useWide = (): boolean => matching(WIDE);
+export const useWide = (): boolean => useMatching(WIDE);
 
-export const useDesktop = (): boolean => matching(DESKTOP);
+export const useDesktop = (): boolean => useMatching(DESKTOP);

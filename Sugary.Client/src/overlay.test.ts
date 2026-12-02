@@ -316,10 +316,19 @@ describe("a phone's words for the curve's scale, inside its plot", () => {
     expect(set(curveAt(20, 60))).toContainEqual({ text: "10.0", y: 37, end: true });
   });
 
-  it("keeps an edge's at the left, outside her band and over the curve, where the curve runs through every place for it", () => {
+  it("sets an edge's at the left inside her band, over the curve, where the curve runs through every place for it", () => {
+    const words = scaleWords(top, high, low, { width, floor }, curveAt(20, 120, width));
+    expect(words.find(({ text }) => text === "10.0")).toMatchObject({ y: 52, end: false, overCurve: true });
+    expect(words.find(({ text }) => text === "3.9")).toMatchObject({ y: 97, end: false, overCurve: true });
+  });
+
+  it("draws only a word with no place clear of the curve over it", () => {
     const words = scaleWords(top, high, low, { width, floor }, curveAt(20, 60, width));
-    expect(words.find(({ text }) => text === "10.0")).toMatchObject({ y: 37, end: false, overCurve: true });
     expect(words.find(({ text }) => text === "3.9")).toMatchObject({ overCurve: false });
+  });
+
+  it("sets the high edge's under its line when the top leaves no room over it", () => {
+    expect(set([], { high: { text: "10.0", y: 8 }, low })).toContainEqual({ text: "10.0", y: 20, end: false });
   });
 
   it("sets the low edge's over its line when the floor leaves no room under it", () => {
