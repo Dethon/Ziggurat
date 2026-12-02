@@ -20,6 +20,10 @@ namespace Tests.Integration.Fixtures;
 // every payload, so a test can prove a state change in the home reaches the callback.
 public class HomeAssistantFixture : IAsyncLifetime
 {
+    // One home for every class that drives one, which run one after another: a boot is seconds of a core, and
+    // the classes are seconds long.
+    public const string Collection = "Home Assistant";
+
     private IContainer _container = null!;
     private HostMountDirectory? _mount;
     private string _configDir = null!;
@@ -109,3 +113,6 @@ public class HomeAssistantFixture : IAsyncLifetime
         }
     }
 }
+
+[CollectionDefinition(HomeAssistantFixture.Collection)]
+public class HomeAssistantCollection : ICollectionFixture<HomeAssistantFixture>;

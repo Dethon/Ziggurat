@@ -8,7 +8,8 @@ using Xunit.Abstractions;
 
 namespace Tests.Integration.Clients;
 
-public class HomeAssistantClientTests(HomeAssistantFixture fixture, ITestOutputHelper output) : IClassFixture<HomeAssistantFixture>
+[Collection(HomeAssistantFixture.Collection)]
+public class HomeAssistantClientTests(HomeAssistantFixture fixture, ITestOutputHelper output)
 {
     [Fact]
     public async Task ListStatesAsync_ReturnsSeededTestEntity()

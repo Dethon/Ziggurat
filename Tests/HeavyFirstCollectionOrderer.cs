@@ -1,3 +1,4 @@
+using Tests.Integration.Fixtures;
 using Xunit.Abstractions;
 
 [assembly: TestCollectionOrderer("Tests.HeavyFirstCollectionOrderer", "Tests")]
@@ -76,7 +77,7 @@ public class HeavyFirstCollectionOrderer : ITestCollectionOrderer
         // the integration loader has run — seconds on an idle machine, but it was being offered a
         // thread behind every unit test and then racing a three-minute readiness cap against a
         // daemon busy starting everything else. It boots something, so it belongs here.
-        "HomeAssistantClientTests",
+        HomeAssistantFixture.Collection,
         // The integration classes that otherwise start last and end the run.
         "HouseholdMigrationCommandTests",
         "SugaryPeopleApiTests",
