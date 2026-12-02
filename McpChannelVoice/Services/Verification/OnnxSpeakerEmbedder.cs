@@ -14,7 +14,9 @@ public sealed class OnnxSpeakerEmbedder(string modelPath) : ISpeakerEmbedder, ID
 {
     // A default session takes a thread for every core and spins them between runs, which on a 32-core box made
     // one embedding cost seconds of cores taken from whatever else shares the box. A few threads that sleep
-    // between utterances embed one as quickly.
+    // between utterances take a thirteenth of the CPU for about ten milliseconds more per
+    // embedding (measured on a 32-thread box, 2026-12-02: median 65 ms against 55, 2.6 against 35 core-s
+    // over fifteen).
     internal const int Threads = 4;
 
     private readonly InferenceSession _session = new(modelPath, SessionOptions());
