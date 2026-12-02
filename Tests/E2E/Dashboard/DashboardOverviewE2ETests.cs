@@ -1,15 +1,25 @@
+using System.Text.Json;
+using Domain.DTOs.Metrics;
 using Microsoft.Playwright;
 using Shouldly;
+using StackExchange.Redis;
 using Tests.E2E.Fixtures;
 
 namespace Tests.E2E.Dashboard;
 
+// The overview as it opens, and as what the services publish reaches it without a refresh: one page, since
+// each boots the whole app.
 [Collection("DashboardE2E")]
 [Trait("Category", "E2E")]
 public class DashboardOverviewE2ETests(DashboardE2EFixture fixture)
 {
+    private static readonly JsonSerializerOptions _jsonOptions = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+    };
+
     [Fact]
-    public async Task LoadOverview_ShowsKpiCardsHealthGridAndConnectionStatus()
+    public async Task TheOverview_ShowsItsFiguresHealthAndConnection_AndWhatIsPublishedArrivesWithoutARefresh()
     {
         var page = await fixture.CreatePageAsync();
         await page.GotoAsync(fixture.DashboardUrl, new PageGotoOptions { WaitUntil = WaitUntilState.NetworkIdle });
@@ -29,12 +39,29 @@ public class DashboardOverviewE2ETests(DashboardE2EFixture fixture)
         // The shortest window is the last twenty-four hours, never a calendar "Today".
         var timePills = page.Locator(".page-header .pill");
         (await timePills.AllTextContentsAsync()).Select(t => t.Trim()).ShouldBe(["24h", "7d", "30d"]);
+        (await page.Locator(".health-grid").CountAsync()).ShouldBeGreaterThan(0);
 
-        var healthGrid = page.Locator(".health-grid");
-        (await healthGrid.CountAsync()).ShouldBeGreaterThan(0);
+        await page.Locator(".connection-status.live").WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
+        var inputTokens = page.Locator(".kpi-card").Filter(new LocatorFilterOptions { HasText = "Input Tokens" }).Locator(".kpi-value");
+        var before = await inputTokens.TextContentAsync();
+        var service = page.Locator(".health-grid .health-name").Filter(new LocatorFilterOptions { HasText = "e2e-test-service" });
 
-        var status = page.Locator(".connection-status");
-        await status.WaitForAsync(new LocatorWaitForOptions { Timeout = 10_000 });
-        (await status.IsVisibleAsync()).ShouldBeTrue();
+        // Live once its connection says so, which is before the hub has subscribed it: what is published
+        // before that reaches nobody, so it is published again until the page shows it.
+        await using var redis = await ConnectionMultiplexer.ConnectAsync(fixture.RedisConnectionString);
+        var subscriber = redis.GetSubscriber();
+        var channel = RedisChannel.Literal("metrics:events");
+        await Eventually.Until(async () =>
+        {
+            await subscriber.PublishAsync(channel, JsonSerializer.Serialize<MetricEvent>(new TokenUsageEvent
+            {
+                Sender = "e2e-test", Model = "test-model", InputTokens = 1000, OutputTokens = 500, Cost = 0.01m,
+                AgentId = "test-agent"
+            }, _jsonOptions));
+            await subscriber.PublishAsync(channel, JsonSerializer.Serialize<MetricEvent>(
+                new HeartbeatEvent { Service = "e2e-test-service", AgentId = "test-agent" }, _jsonOptions));
+            await Task.Delay(500);
+            return await inputTokens.TextContentAsync() != before && await service.CountAsync() > 0;
+        }, "the published figures and heartbeat to reach the page");
     }
 }

@@ -108,31 +108,6 @@ public class WebChatSignInE2ETests(WebChatE2EFixture fixture)
             .ToBeEnabledAsync(new LocatorAssertionsToBeEnabledOptions { Timeout = 60_000 });
     }
 
-    // An installed app has no address bar: the person's own account — passkeys, devices, signing out —
-    // is reached from the avatar, and the account page's Back returns to the chat it was opened from,
-    // with nothing but taps on the pages themselves.
-    [SkippableFact]
-    public async Task TheAvatar_OpensTheAccountPage_WhoseBackReturnsToTheChat()
-    {
-        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
-
-        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex(), withServiceWorker: true);
-        await GotoWebChatAsync(page, fixture.WebChatUrl);
-        var chat = page.Url;
-        var avatar = page.Locator("button.signed-in-person");
-        await Assertions.Expect(avatar).ToBeEnabledAsync(new LocatorAssertionsToBeEnabledOptions { Timeout = 60_000 });
-
-        await avatar.ClickAsync();
-        await page.WaitForURLAsync(url => url.Contains("/accounts/account", StringComparison.Ordinal));
-        await Assertions.Expect(page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Sign out", Exact = true }))
-            .ToBeVisibleAsync();
-
-        await page.Locator("a[data-back]").ClickAsync();
-        await page.WaitForURLAsync(chat);
-        await Assertions.Expect(page.Locator("textarea.chat-input"))
-            .ToBeEnabledAsync(new LocatorAssertionsToBeEnabledOptions { Timeout = 60_000 });
-    }
-
     // A link in a message to a page another service serves on this host — the agent's login link, the
     // logins page — is opened as that page by a full load, never routed inside the app, which in an
     // installed app (no address bar) would leave the person on the chat with the login never opened.
@@ -173,7 +148,8 @@ public class WebChatSignInE2ETests(WebChatE2EFixture fixture)
 
     // Leaving the app by a full load — the agent's login link, the account page — and coming back in the
     // same window opens the conversation that was on screen, where the agent's reply arrives. An
-    // installed app has no address bar to say which, and it came back to the list.
+    // installed app has no address bar to say which, and it came back to the list. And it has no address
+    // bar to reach the person's own account by either: the avatar opens it, and its Back returns.
     [SkippableFact]
     public async Task ComingBackFromAnotherServicesPage_OpensTheConversationThatWasOpen()
     {
@@ -191,6 +167,8 @@ public class WebChatSignInE2ETests(WebChatE2EFixture fixture)
 
         await page.Locator("button.signed-in-person").ClickAsync();
         await page.WaitForURLAsync(url => url.Contains("/accounts/account", StringComparison.Ordinal));
+        await Assertions.Expect(page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Sign out", Exact = true }))
+            .ToBeVisibleAsync();
         await page.Locator("a[data-back]").ClickAsync();
 
         await Assertions.Expect(open).ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = 60_000 });

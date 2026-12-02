@@ -68,9 +68,17 @@ public sealed class HearthNavigationE2ETests(WebChatE2EFixture fixture) : Hearth
 
         await Assertions.Expect(menu).Not.ToBeVisibleAsync();
 
-        // Once a conversation exists, its name and time show in the top bar.
+        // The attach control is a label wearing the button class, so it only looks like the rest of the
+        // composer for as long as it takes the same size as them. The phone breakpoint shrinks every
+        // button, and a control that opts out of that shrink stands taller than the control beside it —
+        // the microphone until something is typed, and Send after.
         var chatInput = page.Locator("textarea.chat-input");
+        var attach = page.Locator("label.attach-button");
+        await AssertAsTallAsync(attach, page.Locator("[data-testid=dictation-mic]"));
         await chatInput.FillAsync("Header title E2E check");
+        await AssertAsTallAsync(attach, page.Locator("[data-testid=composer-send]"));
+
+        // Once a conversation exists, its name and time show in the top bar.
         await chatInput.PressAsync("Enter");
 
         await Assertions.Expect(page.Locator(".header .header-conversation-name"))
@@ -81,6 +89,14 @@ public sealed class HearthNavigationE2ETests(WebChatE2EFixture fixture) : Hearth
         await TapHearthHandleAsync(page);
         await TapHearthHandleAsync(page);
         await Assertions.Expect(page.Locator(".hearth-search-input")).ToBeVisibleAsync();
+    }
+
+    private static async Task AssertAsTallAsync(ILocator control, ILocator beside)
+    {
+        await Assertions.Expect(control).ToBeVisibleAsync();
+        await Assertions.Expect(beside).ToBeVisibleAsync();
+        (await control.BoundingBoxAsync()).ShouldNotBeNull().Height
+            .ShouldBe((await beside.BoundingBoxAsync()).ShouldNotBeNull().Height, tolerance: 1);
     }
 
     // The drag wrote the sheet's transform through requestAnimationFrame while the release

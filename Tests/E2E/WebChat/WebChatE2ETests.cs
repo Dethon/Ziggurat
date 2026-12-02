@@ -301,7 +301,8 @@ public class WebChatE2ETests(WebChatE2EFixture fixture)
     }
 
     // A space is its household's configuration: its name and colour on the page and in the manifest an
-    // install reads, and the agent it opens on when the person picked none there.
+    // install reads, and the agent it opens on when the person picked none there. Its picker is the
+    // household's agents, in its configuration's order and under the names it gives them.
     [SkippableFact]
     public async Task ASpace_OpensWithItsHouseholdsNameColourAndAgent()
     {
@@ -323,6 +324,8 @@ public class WebChatE2ETests(WebChatE2EFixture fixture)
         installed["short_name"]!.GetValue<string>().ShouldBe(kitchen.Name);
         installed["start_url"]!.GetValue<string>().ShouldBe($"/{kitchen.Slug}");
         installed["theme_color"]!.GetValue<string>().ShouldBe(kitchen.AccentColor);
+        await Assertions.Expect(page.Locator(".agent-seg:visible .agent-seg-name"))
+            .ToHaveTextAsync([.. WebChatStack.Agents.Agents.Select(agent => agent.Definition!.Name)]);
     }
 
     // An installed app's browser reads the manifest a launch links, as early as the page's first, and
@@ -365,21 +368,6 @@ public class WebChatE2ETests(WebChatE2EFixture fixture)
             linked["icons"]![0]!["src"]!.GetValue<string>()
                 .ShouldBe($"/icon.svg?color={Uri.EscapeDataString(kitchen.AccentColor)}", href);
         }
-    }
-
-    // The picker is the household's agents, in its configuration's order and under the names it gives
-    // them: the home's, for the people of the home this stack signs in.
-    [SkippableFact]
-    public async Task ThePicker_ShowsTheHouseholdsAgentsUnderItsNames()
-    {
-        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
-
-        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
-        await GotoWebChatAsync(page, fixture.WebChatUrl);
-        await SelectAgentAsync(page);
-
-        await Assertions.Expect(page.Locator(".agent-seg:visible .agent-seg-name"))
-            .ToHaveTextAsync([.. WebChatStack.Agents.Agents.Select(agent => agent.Definition!.Name)]);
     }
 
 }

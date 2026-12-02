@@ -131,36 +131,4 @@ public class WebChatAttachmentE2ETests(WebChatE2EFixture fixture)
         download.SuggestedFilename.ShouldBe("e2e-photo.png");
         await Assertions.Expect(menu).ToHaveCountAsync(0);
     }
-
-    // The attach control is a label wearing the button class, so it only looks like the rest of
-    // the composer for as long as it takes the same size as them. The phone breakpoint shrinks
-    // every button, and a control that opts out of that shrink stands taller than the field and
-    // the control beside it — which is the microphone until something is typed, and Send after.
-    [SkippableFact]
-    public async Task OnAPhoneViewport_TheAttachButtonIsAsTallAsTheSendButton()
-    {
-        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
-
-        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
-        await page.SetViewportSizeAsync(390, 844);
-        await WebChatE2ETests.GotoWebChatAsync(page, fixture.WebChatUrl);
-
-        await WebChatE2ETests.SelectAgentAsync(page);
-
-        var attach = page.Locator("label.attach-button");
-        var micBox = await page.Locator("[data-testid=dictation-mic]").BoundingBoxAsync();
-        var attachBox = await attach.BoundingBoxAsync();
-
-        attachBox.ShouldNotBeNull();
-        micBox.ShouldNotBeNull();
-        attachBox.Height.ShouldBe(micBox.Height, tolerance: 1);
-
-        // And the send button, which takes the microphone's place the moment there is text.
-        await page.Locator("textarea.chat-input").FillAsync("something to send");
-        var sendBox = await page.Locator("[data-testid=composer-send]")
-            .BoundingBoxAsync();
-
-        sendBox.ShouldNotBeNull();
-        (await attach.BoundingBoxAsync())!.Height.ShouldBe(sendBox.Height, tolerance: 1);
-    }
 }
