@@ -19,16 +19,32 @@ public sealed class CheckoutImagesTests : IAsyncLifetime
 
     public Task InitializeAsync() => Task.CompletedTask;
 
-    // Whichever was built last, and whoever puts another image under this checkout's name: what is there says
-    // what it was built from. A checkout that is gone by then leaves no images once the next build is done.
+    // One scenario, since every build is seconds of a core. Both checkouts start building with the leaf held, as
+    // beside another checkout's build: what mine edits once its base is built is not in that base, and is in the
+    // next. Then whichever was built last, and whoever puts another image under this checkout's name: what is
+    // there says what it was built from. A checkout that is gone by then leaves no images once the next build
+    // is done.
     [Fact]
-    public async Task TwoCheckoutsWithDifferentCode_EachRunTheirOwn_BuiltOnce_EvenUnderTheOthersName_AndOneGoneLeavesNone()
+    public async Task TwoCheckouts_EachRunTheirOwn_BuiltOnceFromWhatTheirSourceSays_EvenUnderTheOthersName_AndOneGoneLeavesNone()
     {
         var mine = Checkout(lib: "my lib", app: "my app");
         var theirs = Checkout(lib: "their lib", app: "their app");
-        await Task.WhenAll(Ensure(mine), Ensure(theirs));
-        (await HeldAsync(mine)).ShouldBe("my lib, my app");
+        Task first;
+        // Waited for, as a build waits: another checkout's run may be building it.
+        using var promptly = new CancellationTokenSource(TimeSpan.FromMinutes(1));
+        await using (await CheckoutImages.AcquireImageFileLockAsync(_leaf.Name, promptly.Token))
+        {
+            first = Task.WhenAll(Ensure(mine), Ensure(theirs));
+            await Eventually.Until(
+                async () => await ExistsAsync(_base.ImageNameIn(mine)) && await ExistsAsync(_base.ImageNameIn(theirs)),
+                "both bases to be built");
+            Write(mine, "lib/code.txt", "my newer lib");
+        }
+
+        await first;
         (await HeldAsync(theirs)).ShouldBe("their lib, their app");
+        (await Ensure(mine)).ShouldBeTrue("an edit to the base is built next time");
+        (await HeldAsync(mine)).ShouldBe("my newer lib, my app");
         (await Ensure(mine)).ShouldBeFalse("the same code is not built again");
 
         using var docker = new DockerClientBuilder().Build();
@@ -40,34 +56,12 @@ public sealed class CheckoutImagesTests : IAsyncLifetime
 
         await Ensure(mine);
 
-        (await HeldAsync(mine)).ShouldBe("my lib, my app");
+        (await HeldAsync(mine)).ShouldBe("my newer lib, my app");
         // Another test's build may be the one removing them.
         await Eventually.Until(
             async () => !await ExistsAsync(_leaf.ImageNameIn(theirs)) && !await ExistsAsync(_base.ImageNameIn(theirs)),
             "the gone checkout's images to be removed");
         (await ExistsAsync(_base.ImageNameIn(mine))).ShouldBeTrue();
-    }
-
-    // Its base is built and it waits its turn, as beside another checkout's build: what is edited then is not in
-    // the base it is built on.
-    [Fact]
-    public async Task AnEditToTheBaseBeforeTheImageIsBuilt_IsInItNextTime()
-    {
-        var mine = Checkout(lib: "my lib", app: "my app");
-        Task<bool> first;
-        // Waited for, as a build waits: another checkout's run, or this one's own, may be building it.
-        using var promptly = new CancellationTokenSource(TimeSpan.FromMinutes(1));
-        await using (await CheckoutImages.AcquireImageFileLockAsync(_leaf.Name, promptly.Token))
-        {
-            first = Ensure(mine);
-            await Eventually.Until(async () => await ExistsAsync(_base.ImageNameIn(mine)), "its base to be built");
-            Write(mine, "lib/code.txt", "my newer lib");
-        }
-
-        await first;
-        await Ensure(mine);
-
-        (await HeldAsync(mine)).ShouldBe("my newer lib, my app");
     }
 
     public async Task DisposeAsync()

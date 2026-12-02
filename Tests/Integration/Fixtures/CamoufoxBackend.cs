@@ -154,15 +154,9 @@ internal sealed class CamoufoxBackend
         try
         {
             using var client = new DockerClientBuilder().Build();
-            var images = await client.Images.ListImagesAsync(new ImagesListParameters
-            {
-                Filters = new Dictionary<string, IDictionary<string, bool>>
-                {
-                    ["reference"] = new Dictionary<string, bool> { [CamoufoxImageName] = true }
-                }
-            });
-
-            return images.Count > 0;
+            // An inspect, not a filtered listing: Docker Desktop reads every image for a listing, seconds of a core.
+            await client.Images.InspectImageAsync(CamoufoxImageName);
+            return true;
         }
         catch
         {

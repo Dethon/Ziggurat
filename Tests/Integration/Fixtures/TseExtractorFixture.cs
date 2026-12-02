@@ -108,14 +108,16 @@ public class TseExtractorFixture : IAsyncLifetime
     private static async Task<bool> ImageExistsAsync()
     {
         using var client = new DockerClientBuilder().Build();
-        var images = await client.Images.ListImagesAsync(new ImagesListParameters
+        // An inspect, not a filtered listing: Docker Desktop reads every image for a listing, seconds of a core.
+        try
         {
-            Filters = new Dictionary<string, IDictionary<string, bool>>
-            {
-                ["reference"] = new Dictionary<string, bool> { [Image] = true }
-            }
-        });
-        return images.Count > 0;
+            await client.Images.InspectImageAsync(Image);
+            return true;
+        }
+        catch (DockerImageNotFoundException)
+        {
+            return false;
+        }
     }
 
     private static string? LocateCheckpointDir()
