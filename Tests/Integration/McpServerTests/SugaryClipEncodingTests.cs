@@ -21,8 +21,10 @@ namespace Tests.Integration.McpServerTests;
 // the suite's longest; the helpers stay with SugaryClipApiTests.
 public class SugaryClipEncodingTests
 {
+    // The sound of a meal is the conversation at the table: it never leaves the server, and what the
+    // agent fetches is the one shape every video model takes.
     [SkippableFact]
-    public async Task AFilmedMeal_ReachesTheTurnAsAClipNamingItsStills_EachAnAttachmentOfTheSameMessage()
+    public async Task AFilmedMeal_ReachesTheTurnAsASilentClipOfTheOneShape_NamingItsStills_EachAnAttachmentOfItsOwn()
     {
         Skip.If(TestClips.Missing is not null, TestClips.Missing);
         await using var server = await SugaryServer.StartAsync();
@@ -37,6 +39,13 @@ public class SugaryClipEncodingTests
         var attachments = turn.Attachments.ShouldNotBeNull();
         var clip = attachments.Where(a => a.MediaType.StartsWith("video/")).ShouldHaveSingleItem();
         clip.MediaType.ShouldBe("video/mp4");
+        var sent = await TestClips.ProbeAsync((await FetchAsync(agent, clip)).ShouldNotBeNull());
+        var streams = sent["streams"]!.AsArray();
+        streams.ShouldHaveSingleItem()!["codec_type"]!.GetValue<string>().ShouldBe("video");
+        streams[0]!["codec_name"]!.GetValue<string>().ShouldBe("h264");
+        streams[0]!["width"]!.GetValue<int>().ShouldBe(960);
+        streams[0]!["height"]!.GetValue<int>().ShouldBe(540);
+        sent["format"]!["format_name"]!.GetValue<string>().ShouldContain("mp4");
         var stills = clip.Stills.ShouldNotBeNull();
         stills.Count.ShouldBeInRange(6, 8);
         stills.Distinct().Count().ShouldBe(stills.Count);
@@ -54,32 +63,6 @@ public class SugaryClipEncodingTests
             picture["width"]!.GetValue<int>().ShouldBe(1280);
             picture["height"]!.GetValue<int>().ShouldBe(720);
         }
-
-        await ReplyAsync(agent, turn, Estimate);
-        (await answer).StatusCode.ShouldBe(HttpStatusCode.OK);
-    }
-
-    // The sound of a meal is the conversation at the table: it never leaves the server, and what the
-    // agent fetches is the one shape every video model takes.
-    [SkippableFact]
-    public async Task AClipWithSound_IsSentAsH264WithinFiveHundredFortyLines_AndWithNoSound()
-    {
-        Skip.If(TestClips.Missing is not null, TestClips.Missing);
-        await using var server = await SugaryServer.StartAsync();
-        var agent = await server.AgentAsync();
-        var app = await server.SignedInAsync();
-
-        var answer = app.PostAsync("/api/estimates", Form("paella", clip: await TestClips.WithSound()));
-        var turn = await NextTurnAsync(agent);
-
-        var clip = turn.Attachments.ShouldNotBeNull().Single(a => a.MediaType == "video/mp4");
-        var probe = await TestClips.ProbeAsync((await FetchAsync(agent, clip)).ShouldNotBeNull());
-        var streams = probe["streams"]!.AsArray();
-        streams.ShouldHaveSingleItem()!["codec_type"]!.GetValue<string>().ShouldBe("video");
-        streams[0]!["codec_name"]!.GetValue<string>().ShouldBe("h264");
-        streams[0]!["width"]!.GetValue<int>().ShouldBe(960);
-        streams[0]!["height"]!.GetValue<int>().ShouldBe(540);
-        probe["format"]!["format_name"]!.GetValue<string>().ShouldContain("mp4");
 
         await ReplyAsync(agent, turn, Estimate);
         (await answer).StatusCode.ShouldBe(HttpStatusCode.OK);
@@ -145,8 +128,13 @@ public class SugaryClipEncodingTests
 
     // Her photos and her clip go together: the text counts the photos she took, never the stills,
     // and the photos stay ordinary pictures beside them.
+    //
+    // The choice between clip and stills is the send's, made for the model the turn resolved to
+    // (ADR-0045), and the wire tests pin it over references built by hand. This pins that the
+    // references this channel actually sends drive it: the clip alone for a model that watches
+    // video, the stills and her photo for one that only sees pictures, and never a refusal.
     [SkippableFact]
-    public async Task PhotosAndAClip_GoOnOneTurn_AndTheTextCountsHerPhotosAlone()
+    public async Task PhotosAndAClip_GoOnOneTurn_WhoseTextCountsHerPhotosAlone_AndGiveEachModelWhatItTakes()
     {
         Skip.If(TestClips.Missing is not null, TestClips.Missing);
         await using var server = await SugaryServer.StartAsync();
@@ -165,27 +153,6 @@ public class SugaryClipEncodingTests
         (await FetchAsync(agent, photos.ShouldHaveSingleItem())).ShouldBe(photo);
         // Kept with the photos, under the conversation WebChat files the same meal under.
         attachments.Select(a => a.Id.Split('/')[0]).Distinct().ShouldHaveSingleItem();
-
-        await ReplyAsync(agent, turn, Estimate);
-        (await answer).StatusCode.ShouldBe(HttpStatusCode.OK);
-    }
-
-    // The choice between clip and stills is the send's, made for the model the turn resolved to
-    // (ADR-0045), and the wire tests pin it over references built by hand. This pins that the
-    // references this channel actually sends drive it: the clip alone for a model that watches
-    // video, the stills and her photo for one that only sees pictures, and never a refusal.
-    [SkippableFact]
-    public async Task TheTurnsAttachments_GiveAVideoModelTheClip_AndAPictureModelTheStillsAndPhotos()
-    {
-        Skip.If(TestClips.Missing is not null, TestClips.Missing);
-        await using var server = await SugaryServer.StartAsync();
-        var agent = await server.AgentAsync();
-        var app = await server.SignedInAsync();
-
-        var answer = app.PostAsync("/api/estimates", Form("", photos: [[0xFF, 0xD8, 9]], clip: await TestClips.Silent()));
-        var turn = await NextTurnAsync(agent);
-        var attachments = turn.Attachments.ShouldNotBeNull();
-        var clip = attachments.Single(a => a.MediaType == "video/mp4");
 
         var watched = ClipSelection.For(
             attachments, new ModelInputs("google/gemini-3.8-flash", Images: true, Video: true), withinCap: true);
