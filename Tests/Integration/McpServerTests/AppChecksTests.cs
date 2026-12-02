@@ -61,6 +61,27 @@ public sealed class AppChecksTests : AppChecksBase
         viewports.ShouldAllBe(v => v!["accessibility"]!.GetValue<string>().Contains("heading \"Glucose today\" [level=1]"));
     }
 
+    // A driver is a process of its own, half a second and more to start, which every check started again for
+    // a browser it closes with the check: one serves every check, and one that has gone is started again.
+    [Fact]
+    public async Task Checks_ShareOneDriver_AndOneThatWentIsReplaced()
+    {
+        await using var server = await StartAsync();
+        await server.AppAsync(AppsServer.Her, "glucose");
+        await server.CreateAsync(AppsServer.Her, "/glucose/index.html", "<!doctype html><title>Glucose</title><h1>Glucose</h1>");
+        var driver = server.Services.GetRequiredService<CheckDriver>();
+
+        (await server.ExecAsync(AppsServer.Her, "/glucose", "./check --viewport 800x600"))["exitCode"]!.GetValue<int>().ShouldBe(0);
+        (await server.ExecAsync(AppsServer.Her, "/glucose", "./check --viewport 800x600"))["exitCode"]!.GetValue<int>().ShouldBe(0);
+        driver.Started.ShouldBe(1);
+
+        (await driver.GetAsync(CancellationToken.None)).Dispose();
+        var ran = await server.ExecAsync(AppsServer.Her, "/glucose", "./check --viewport 800x600");
+
+        ran["exitCode"]!.GetValue<int>().ShouldBe(0, ran.ToJsonString());
+        driver.Started.ShouldBe(2);
+    }
+
     // A check of one assertion file runs that file alone, so the agent never moves the others out of
     // checks/ and back (an app build lost track of one it had moved); a name no file has is refused,
     // naming the files there are.

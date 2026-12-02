@@ -68,6 +68,7 @@ public static class ConfigModule
             .AddSingleton(sp => new ScriptFetches(
                 ScriptFetches.HandlerOn(sp.GetRequiredService<PublicDialler>()), settings))
             // A check runs the preview in a browser of its own, as the person whose turn asked.
+            .AddSingleton<CheckDriver>()
             .AddSingleton<AppChecks>()
             .AddSingleton(sp => new AppsFileSystem(
                 sp.GetRequiredService<BuiltAppStore>(), sp.GetRequiredService<AppChecks>(), settings.AppsDomain,
