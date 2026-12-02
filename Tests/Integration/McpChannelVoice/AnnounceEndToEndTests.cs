@@ -12,6 +12,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Shouldly;
+using Tests.Integration.Fixtures;
 using Tests.Unit.McpChannelVoice;
 
 namespace Tests.Integration.McpChannelVoice;
@@ -71,48 +72,51 @@ public class AnnounceEndToEndTests
             }
         };
 
-        var apiPort = GetFreePort();
+        // On a port of the band, started on another when the one it drew was taken first.
+        var (apiPort, app) = await TestPort.StartWebAsync(port =>
+        {
 
-        var builder = WebApplication.CreateBuilder();
-        builder.WebHost.UseKestrel(opts => opts.Listen(IPAddress.Loopback, apiPort));
-        builder.Services.AddSingleton(settings);
-        builder.Services.AddSingleton(settings.Announce);
-        builder.Services.AddSingleton(settings.WyomingClient);
-        builder.Services.AddSingleton(new SatelliteRegistry(settings.Satellites));
-        builder.Services.AddSingleton<SatelliteSessionRegistry>();
-        builder.Services.AddSingleton<IMetricsPublisher>(Mock.Of<IMetricsPublisher>());
+            var builder = WebApplication.CreateBuilder();
+            builder.WebHost.UseKestrel(opts => opts.Listen(IPAddress.Loopback, port));
+            builder.Services.AddSingleton(settings);
+            builder.Services.AddSingleton(settings.Announce);
+            builder.Services.AddSingleton(settings.WyomingClient);
+            builder.Services.AddSingleton(new SatelliteRegistry(settings.Satellites));
+            builder.Services.AddSingleton<SatelliteSessionRegistry>();
+            builder.Services.AddSingleton<IMetricsPublisher>(Mock.Of<IMetricsPublisher>());
 
-        var tts = new Mock<ITextToSpeech>();
-        tts.Setup(t => t.SynthesizeAsync(It.IsAny<string>(), It.IsAny<SynthesisOptions>(), It.IsAny<CancellationToken>()))
-            .Returns<string, SynthesisOptions, CancellationToken>((_, _, _) => FakeTtsAudio());
-        builder.Services.AddSingleton(tts.Object);
-        builder.Services.AddSingleton<TranscriptDispatcher>(_ => null!);
+            var tts = new Mock<ITextToSpeech>();
+            tts.Setup(t => t.SynthesizeAsync(It.IsAny<string>(), It.IsAny<SynthesisOptions>(), It.IsAny<CancellationToken>()))
+                .Returns<string, SynthesisOptions, CancellationToken>((_, _, _) => FakeTtsAudio());
+            builder.Services.AddSingleton(tts.Object);
+            builder.Services.AddSingleton<TranscriptDispatcher>(_ => null!);
 
-        var stt = new Mock<ISpeechToText>();
-        builder.Services.AddSingleton(stt.Object);
+            var stt = new Mock<ISpeechToText>();
+            builder.Services.AddSingleton(stt.Object);
 
-        builder.Services.AddSingleton<ReplyTextAccumulator>();
-        builder.Services.AddSingleton(TimeProvider.System);
-        builder.Services.AddSingleton<VoiceConversationManager>(sp => new VoiceConversationManager(
-            new FakeTopicMinter(),
-            sp.GetRequiredService<ReplyTextAccumulator>(),
-            sp.GetRequiredService<TimeProvider>(),
-            TimeSpan.FromMinutes(5),
-            NullLogger<VoiceConversationManager>.Instance));
-        builder.Services.AddSingleton<AnnouncementService>();
-        builder.Services.AddSingleton<ActiveAlertRegistry>();
-        builder.Services.AddHttpClient();
-        builder.Services.AddSingleton<InsistentAnnouncementController>();
-        // The host takes the arbiter as a constructor dependency; without these the container fails
-        // to activate it and the whole test dies at StartAsync before reaching any assertion.
-        builder.Services.AddSingleton(settings.Arbitration);
-        builder.Services.AddSingleton<WakeArbiter>();
-        builder.Services.AddSingleton<SilenceGateFactory>();
-        builder.Services.AddHostedService<WyomingSatelliteHost>();
+            builder.Services.AddSingleton<ReplyTextAccumulator>();
+            builder.Services.AddSingleton(TimeProvider.System);
+            builder.Services.AddSingleton<VoiceConversationManager>(sp => new VoiceConversationManager(
+                new FakeTopicMinter(),
+                sp.GetRequiredService<ReplyTextAccumulator>(),
+                sp.GetRequiredService<TimeProvider>(),
+                TimeSpan.FromMinutes(5),
+                NullLogger<VoiceConversationManager>.Instance));
+            builder.Services.AddSingleton<AnnouncementService>();
+            builder.Services.AddSingleton<ActiveAlertRegistry>();
+            builder.Services.AddHttpClient();
+            builder.Services.AddSingleton<InsistentAnnouncementController>();
+            // The host takes the arbiter as a constructor dependency; without these the container fails
+            // to activate it and the whole test dies at StartAsync before reaching any assertion.
+            builder.Services.AddSingleton(settings.Arbitration);
+            builder.Services.AddSingleton<WakeArbiter>();
+            builder.Services.AddSingleton<SilenceGateFactory>();
+            builder.Services.AddHostedService<WyomingSatelliteHost>();
 
-        var app = builder.Build();
-        AnnounceEndpoint.Map(app);
-        await app.StartAsync(ct);
+            var built = builder.Build();
+            AnnounceEndpoint.Map(built);
+            return built;
+        });
 
         // Wait for the hub to dial out and register the satellite session.
         var sessions = app.Services.GetRequiredService<SatelliteSessionRegistry>();
@@ -150,6 +154,7 @@ public class AnnounceEndToEndTests
         alerts.ShouldAllBe(alert => !alert);
 
         await app.StopAsync(CancellationToken.None);
+        TestPort.Release(apiPort);
         satListener.Stop();
         await cts.CancelAsync();
         try
@@ -176,12 +181,4 @@ public class AnnounceEndToEndTests
         await Task.Yield();
     }
 
-    private static int GetFreePort()
-    {
-        var l = new TcpListener(IPAddress.Loopback, 0);
-        l.Start();
-        var p = ((IPEndPoint)l.LocalEndpoint).Port;
-        l.Stop();
-        return p;
-    }
 }
