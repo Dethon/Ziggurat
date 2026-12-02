@@ -107,7 +107,7 @@ link's enrollment (`/accounts/*`, the accounts service) and a login handoff and 
 (`/browse/*`) — and the proxy routes them past it. `otherServicesPages` in
 `service-worker.published.js` lists them so their navigations reach the network; a page added under
 another service needs its path there, or an installed app hands the person the chat instead. The
-signed-out E2E (`ASignedOutBrowser_SignsInAndComesBackAsThemselves`) waits for the worker to control
+signed-out E2E (`WebChatSignInE2ETests`, `ASignedOutBrowser_SignsInAsThemselves_…`) waits for the worker to control
 the page before signing out, which is the case that loops without it.
 
 A worker from before that list (master's) answered those pages with the app too, so once a new

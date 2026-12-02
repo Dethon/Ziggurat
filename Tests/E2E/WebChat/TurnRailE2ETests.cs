@@ -13,8 +13,10 @@ namespace Tests.E2E.WebChat;
 [Trait("Category", "E2E")]
 public sealed class TurnRailE2ETests(WebChatE2EFixture fixture)
 {
+    // Then a reply streaming in grows the conversation under the reader: a jump away from the end is not
+    // pulled back to it, and the pill follows the end again from where it lands.
     [SkippableFact]
-    public async Task OnADesktop_TheRailJumpsToATurn_PreviewsIt_AndThePillComesBackToTheEnd()
+    public async Task OnADesktop_TheRailJumpsToATurn_PreviewsIt_ThePillComesBackToTheEnd_AndWhileAReplyStreamsAJumpStaysWhereItLanded()
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
         var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
@@ -50,6 +52,34 @@ public sealed class TurnRailE2ETests(WebChatE2EFixture fixture)
         await WaitForTheEndAsync(page);
         await Assertions.Expect(page.Locator(".scroll-to-end")).ToBeHiddenAsync();
         await WaitForLitAsync(page, [false, false, true]);
+
+        // Every row but the last is tall, so the reply streaming into the last one still grows the
+        // conversation.
+        await page.AddStyleTagAsync(new PageAddStyleTagOptions { Content = ".messages-area > *:last-child { min-height: 0; }" });
+        await SendAsync(page, "Write a very long and detailed story about a lighthouse keeper. Do not call any tools.");
+        var stop = page.Locator("[data-testid=composer-cancel]");
+        await stop.WaitForAsync(new LocatorWaitForOptions { Timeout = 60_000 });
+        await Assertions.Expect(page.Locator(".chat-message.assistant .message-content")).ToHaveCountAsync(4,
+            new LocatorAssertionsToHaveCountOptions { Timeout = 120_000 });
+
+        try
+        {
+            await Assertions.Expect(page.Locator(".turn-rail-mark")).ToHaveCountAsync(4);
+            await track.ClickAsync(new LocatorClickOptions { Position = new Position { X = 6, Y = 1 } });
+            await WaitForQuestionAtTheTopAsync(page, words[0]);
+            await WaitForGrowthAsync(page);
+            await WaitForQuestionAtTheTopAsync(page, words[0]);
+
+            await page.Locator(".scroll-to-end").ClickAsync();
+            await WaitForTheEndAsync(page);
+            await WaitForGrowthAsync(page);
+            await WaitForTheEndAsync(page);
+        }
+        finally
+        {
+            await ClickThroughApprovalsAsync(page, stop);
+            await IdleAsync(page);
+        }
     }
 
     // A phone has no pointer to hover with: the rail is a thin one at the edge, a tap on a strip jumps to
@@ -71,52 +101,6 @@ public sealed class TurnRailE2ETests(WebChatE2EFixture fixture)
         var pill = (await page.Locator(".scroll-to-end").BoundingBoxAsync())!;
         await page.Touchscreen.TapAsync(pill.X + pill.Width / 2, pill.Y + pill.Height / 2);
         await WaitForTheEndAsync(page);
-    }
-
-    // A reply streaming in grows the conversation under the reader: a jump away from the end is not pulled
-    // back to it, and the pill follows the end again from where it lands.
-    [SkippableFact]
-    public async Task WhileAReplyStreams_AJumpStaysWhereItLanded_AndThePillFollowsTheEndAgain()
-    {
-        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
-        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
-        await page.SetViewportSizeAsync(1280, 640);
-        await GotoWebChatAsync(page, fixture.WebChatUrl);
-        await SelectAgentAsync(page);
-
-        var tag = Guid.NewGuid().ToString("N")[..4];
-        var word = $"Rail{tag}Before";
-        await SendAsync(page, $"Reply with only the word {word}");
-        await WaitForAsync(page, () => AnswerTo(page, word), $"the answer {word}");
-        await IdleAsync(page);
-
-        // Every row but the last is stretched, so the conversation overflows and the reply streaming
-        // into the last one still grows it.
-        await page.AddStyleTagAsync(new PageAddStyleTagOptions { Content = ".messages-area > *:not(:last-child) { min-height: 420px; }" });
-        await SendAsync(page, $"Rail {tag}: write a very long and detailed story about a lighthouse keeper. Do not call any tools.");
-        var stop = page.Locator("[data-testid=composer-cancel]");
-        await stop.WaitForAsync(new LocatorWaitForOptions { Timeout = 60_000 });
-        await Assertions.Expect(page.Locator(".chat-message.assistant .message-content")).ToHaveCountAsync(2,
-            new LocatorAssertionsToHaveCountOptions { Timeout = 120_000 });
-
-        try
-        {
-            await Assertions.Expect(page.Locator(".turn-rail-mark")).ToHaveCountAsync(2);
-            await page.Locator(".turn-rail-track").ClickAsync(new LocatorClickOptions { Position = new Position { X = 6, Y = 1 } });
-            await WaitForQuestionAtTheTopAsync(page, word);
-            await WaitForGrowthAsync(page);
-            await WaitForQuestionAtTheTopAsync(page, word);
-
-            await page.Locator(".scroll-to-end").ClickAsync();
-            await WaitForTheEndAsync(page);
-            await WaitForGrowthAsync(page);
-            await WaitForTheEndAsync(page);
-        }
-        finally
-        {
-            await ClickThroughApprovalsAsync(page, stop);
-            await IdleAsync(page);
-        }
     }
 
     // Three answered turns, each row made tall so the conversation overflows whatever the viewport: the
