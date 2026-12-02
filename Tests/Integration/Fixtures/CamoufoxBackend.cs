@@ -99,7 +99,7 @@ internal sealed class CamoufoxBackend
         // Camoufox is exactly the server the shared pool would also be handed, and the timing
         // classes would then be measuring it under the other collections' load.
         var local = pool != QuietPool && await backend.TryInitializeLocalAsync();
-        if (local || await backend.TryInitializeContainerAsync())
+        if (local || await backend.TryInitializeContainerAsync(ownDriver: pool == QuietPool))
         {
             return backend;
         }
@@ -171,7 +171,9 @@ internal sealed class CamoufoxBackend
         }
     }
 
-    private async Task<bool> TryInitializeContainerAsync()
+    // The quiet pool's browser keeps a driver of its own too: its classes time production paths, and the run's
+    // shared driver (TestPlaywright) carries every other browser class's traffic.
+    private async Task<bool> TryInitializeContainerAsync(bool ownDriver)
     {
         try
         {
@@ -229,7 +231,9 @@ internal sealed class CamoufoxBackend
             var port = _container.GetMappedPublicPort(9377);
 
             WsEndpoint = $"ws://{host}:{port}/browser";
-            Browser = new PlaywrightWebBrowser(browserFactory: TestPlaywright.Camoufox(WsEndpoint));
+            Browser = ownDriver
+                ? new PlaywrightWebBrowser(wsEndpoint: WsEndpoint)
+                : new PlaywrightWebBrowser(browserFactory: TestPlaywright.Camoufox(WsEndpoint));
             // Warmed on a routed page: a third party's answering is no part of the browser being ready.
             await HermeticPage.EnsureRouteAsync(Browser);
 

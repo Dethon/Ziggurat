@@ -35,6 +35,10 @@ public static class SharedChromium
             return context;
         }
 
+        // A page in a context of its own, as a browser's NewPageAsync makes one.
+        public async Task<IPage> NewPageAsync(BrowserNewPageOptions? options = null) =>
+            await (await NewContextAsync(new BrowserNewContextOptions { ViewportSize = options?.ViewportSize })).NewPageAsync();
+
         public async ValueTask DisposeAsync()
         {
             IBrowserContext[] contexts;

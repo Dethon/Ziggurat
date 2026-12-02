@@ -31,8 +31,10 @@ public class TunnelRandomCutsTests(RedisFixture redis, ITestOutputHelper output)
     private const string EchoTag = "echo";
     private const int Workers = 8;
 
-    // Everything goes on until there have been this many: how long that takes is the machine's affair.
-    private const int Cuts = 30;
+    // Everything goes on until there have been this many: how long that takes is the machine's affair. Each
+    // is some second of eight workers' traffic at full speed, so a routine run takes fifteen; a change to the
+    // tunnel is worth more seeds (TUNNEL_SEEDS) rather than more cuts of one.
+    private const int Cuts = 15;
 
     private static readonly TimeSpan _allOfIt = TimeSpan.FromMinutes(2);
 

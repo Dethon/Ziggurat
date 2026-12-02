@@ -20,8 +20,7 @@ public sealed class HandoffViewTests(RedisFixture redis) : IClassFixture<RedisFi
 {
     private readonly FakeHandoffBrowser _browser = new();
     private WebIdentityServerHarness _server = null!;
-    private IPlaywright _playwright = null!;
-    private IBrowser _chromium = null!;
+    private SharedChromium.Lease _chromium = null!;
 
     // One key for the class, and nobody's logins remembered as each test starts: a Done saves them.
     private static readonly string _stateKey = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
@@ -43,18 +42,13 @@ public sealed class HandoffViewTests(RedisFixture redis) : IClassFixture<RedisFi
                 Handoff = s.Handoff with { PublicBaseUrl = "https://assistants.test" },
                 Logins = s.Logins with { StateKey = _stateKey }
             });
-        _playwright = await Playwright.CreateAsync();
-        _chromium = await _playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions
-        {
-            Headless = Environment.GetEnvironmentVariable("PLAYWRIGHT_HEADLESS") != "false"
-        });
+        _chromium = await SharedChromium.LeaseAsync();
         _browser.Frame = await PictureAsync();
     }
 
     public async Task DisposeAsync()
     {
         await _chromium.DisposeAsync();
-        _playwright.Dispose();
         await _server.DisposeAsync();
     }
 

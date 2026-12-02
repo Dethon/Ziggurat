@@ -15,7 +15,6 @@ namespace Tests.Integration.Clients;
 [Collection(PlaywrightCollections.IsolatedSessionsB)]
 public class AccessibilitySnapshotRefContractTests(IsolatedSessionBrowserFixture fixture) : IAsyncLifetime
 {
-    private IPlaywright? _playwright;
     private IBrowser? _browser;
     private IBrowserContext? _context;
 
@@ -26,8 +25,8 @@ public class AccessibilitySnapshotRefContractTests(IsolatedSessionBrowserFixture
             return;
         }
 
-        _playwright = await Playwright.CreateAsync();
-        _browser = await _playwright.Firefox.ConnectAsync(fixture.WsEndpoint!);
+        // Through the run's one driver (TestPlaywright): a driver a case was a Node process apiece.
+        _browser = await (await TestPlaywright.DriverAsync()).Firefox.ConnectAsync(fixture.WsEndpoint!);
         _context = await _browser.NewContextAsync();
     }
 
@@ -50,7 +49,6 @@ public class AccessibilitySnapshotRefContractTests(IsolatedSessionBrowserFixture
             }
         }
 
-        _playwright?.Dispose();
     }
 
     [Trait("Category", "External")]
