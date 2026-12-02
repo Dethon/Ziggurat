@@ -36,7 +36,7 @@ public partial class HouseholdKeysE2ETests(WebChatE2EFixture fixture)
         await page.GetByLabel("Household settings").ClickAsync();
         await page.GetByRole(AriaRole.Link, new PageGetByRoleOptions { Name = "Keys" }).ClickAsync();
 
-        await page.WaitForURLAsync(new Regex("/admin/keys$"));
+        await Assertions.Expect(page).ToHaveURLAsync(new Regex("/admin/keys$"), new PageAssertionsToHaveURLOptions { Timeout = 30_000 });
         var openRouter = page.Locator("form[aria-labelledby=admin-key-openrouter]");
         await Assertions.Expect(openRouter.Locator(".admin-key-status"))
             .ToHaveTextAsync("Not set", new LocatorAssertionsToHaveTextOptions { Timeout = 30_000 });
@@ -84,8 +84,7 @@ public partial class HouseholdKeysE2ETests(WebChatE2EFixture fixture)
 
         await WebChatE2ETests.GotoWebChatAsync(page, fixture.WebChatUrl);
 
-        await page.WaitForURLAsync(new Regex("/admin/keys$"),
-            new PageWaitForURLOptions { Timeout = 60_000, WaitUntil = WaitUntilState.DOMContentLoaded });
+        await Assertions.Expect(page).ToHaveURLAsync(new Regex("/admin/keys$"), new PageAssertionsToHaveURLOptions { Timeout = 60_000 });
         await Assertions.Expect(page.GetByRole(AriaRole.Note))
             .ToContainTextAsync("answer nobody until it has an OpenRouter key", new LocatorAssertionsToContainTextOptions { Timeout = 30_000 });
     }

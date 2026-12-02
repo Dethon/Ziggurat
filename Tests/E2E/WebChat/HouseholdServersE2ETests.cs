@@ -51,9 +51,9 @@ public partial class HouseholdServersE2ETests(WebChatE2EFixture fixture)
         var page = await fixture.CreatePageSignedInAsync(ownerSession);
         await WebChatE2ETests.GotoWebChatAsync(page, fixture.WebChatUrl);
         await page.GetByLabel("Household settings").ClickAsync(new LocatorClickOptions { Timeout = 60_000 });
-        await page.WaitForURLAsync(new Regex("/admin/settings$"));
+        await Assertions.Expect(page).ToHaveURLAsync(new Regex("/admin/settings$"), new PageAssertionsToHaveURLOptions { Timeout = 30_000 });
         await page.GetByRole(AriaRole.Link, new PageGetByRoleOptions { Name = "Servers" }).ClickAsync();
-        await page.WaitForURLAsync(new Regex("/admin/servers$"));
+        await Assertions.Expect(page).ToHaveURLAsync(new Regex("/admin/servers$"), new PageAssertionsToHaveURLOptions { Timeout = 30_000 });
         return page;
     }
 

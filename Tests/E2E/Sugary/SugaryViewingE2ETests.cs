@@ -45,7 +45,7 @@ public class SugaryViewingE2ETests(WebChatE2EFixture fixture)
             ]);
             var owner = await ownerContext.NewPageAsync();
             await owner.GotoAsync(fixture.DefaultSpaceUrl + "admin/members");
-            await owner.WaitForURLAsync(new Regex("/admin/members$"));
+            await Assertions.Expect(owner).ToHaveURLAsync(new Regex("/admin/members$"), new PageAssertionsToHaveURLOptions { Timeout = 30_000 });
             var row = owner.GetByRole(AriaRole.Article, new PageGetByRoleOptions { Name = $"Reader-{tag}" });
             await row.GetByLabel("Reads everyone's Sugary log").SetCheckedAsync(true, new LocatorSetCheckedOptions { Timeout = 60_000 });
             await row.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Save" }).ClickAsync();

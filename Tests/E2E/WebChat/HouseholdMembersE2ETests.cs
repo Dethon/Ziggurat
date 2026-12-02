@@ -145,7 +145,7 @@ public partial class HouseholdMembersE2ETests(WebChatE2EFixture fixture)
     private async Task<IPage> MembersPageAsync(IPage page)
     {
         await page.GotoAsync(fixture.DefaultSpaceUrl + "admin/members");
-        await page.WaitForURLAsync(new Regex("/admin/members$"));
+        await Assertions.Expect(page).ToHaveURLAsync(new Regex("/admin/members$"), new PageAssertionsToHaveURLOptions { Timeout = 30_000 });
         // The area boots the app before it draws its menu.
         await Assertions.Expect(page.GetByRole(AriaRole.Link, new PageGetByRoleOptions { Name = "Members" }))
             .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 60_000 });

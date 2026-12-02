@@ -253,7 +253,7 @@ public partial class SeesAllWithdrawnE2ETests(WebChatE2EFixture fixture)
         if (!owner.Url.EndsWith("/admin/members", StringComparison.Ordinal))
         {
             await owner.GotoAsync(fixture.DefaultSpaceUrl + "admin/members");
-            await owner.WaitForURLAsync(new Regex("/admin/members$"));
+            await Assertions.Expect(owner).ToHaveURLAsync(new Regex("/admin/members$"), new PageAssertionsToHaveURLOptions { Timeout = 30_000 });
         }
 
         var row = owner.GetByRole(AriaRole.Article, new PageGetByRoleOptions { Name = name });
