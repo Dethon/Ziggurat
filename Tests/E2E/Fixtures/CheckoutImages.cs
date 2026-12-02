@@ -39,8 +39,10 @@ internal static class CheckoutImages
     private static readonly ConcurrentDictionary<string, SemaphoreSlim> _imageLocks = new();
 
     // The repository every image of this checkout's is in, and nothing else's is.
+    private const string RepositoryPrefix = "ziggurat-tests-";
+
     internal static string RepositoryOf(string checkout) =>
-        $"ziggurat-tests-{Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(Root(checkout))))[..12]}/";
+        $"{RepositoryPrefix}{Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(Root(checkout))))[..12]}/";
 
     // Whether it had to be built. Its base is seen to first, whoever else asks for it.
     internal static async Task<bool> EnsureAsync(string checkout, E2EImageSpec spec, CancellationToken ct)
@@ -255,15 +257,18 @@ internal static class CheckoutImages
     {
         try
         {
+            // Asked by repository, where every checkout's images are (RepositoryOf): Docker Desktop answers a
+            // label filter by reading every image it has, three seconds of a core after each build, and this
+            // one from the names alone in a tenth of that.
             var built = await docker.Images.ListImagesAsync(new ImagesListParameters
             {
                 Filters = new Dictionary<string, IDictionary<string, bool>>
                 {
-                    ["label"] = new Dictionary<string, bool> { [CheckoutLabel] = true }
+                    ["reference"] = new Dictionary<string, bool> { [$"{RepositoryPrefix}*/*"] = true }
                 }
             }, ct);
             await Task.WhenAll(built
-                .Where(image => IsOfACheckoutGone(image.Labels))
+                .Where(image => image.Labels is not null && IsOfACheckoutGone(image.Labels))
                 .SelectMany(image => (image.RepoTags ?? [])
                     .Where(tag => tag.StartsWith(RepositoryOf(image.Labels[CheckoutLabel]), StringComparison.Ordinal)))
                 .Select(name => RemoveAsync(docker, name, ct)));
