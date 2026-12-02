@@ -199,8 +199,11 @@ public class WebChatPushE2ETests(WebChatE2EFixture fixture)
                 topicId = "topic 7"
             }));
 
+        // One after the worker has handled the last, as pushes come seconds apart: two handed over at once are
+        // handled side by side, and the earlier one's notification, shown last, once replaced the later one.
         public async Task DeliverAsync(string payload)
         {
+            await Eventually.Until(() => Volatile.Read(ref _handled) == _delivered, "the worker to handle the last push");
             await _cdp.SendAsync("ServiceWorker.deliverPushMessage", new Dictionary<string, object>
             {
                 ["origin"] = _origin,
