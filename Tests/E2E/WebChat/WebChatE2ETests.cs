@@ -81,23 +81,35 @@ public class WebChatE2ETests(WebChatE2EFixture fixture)
     // a fire-and-forget resume chain, so it can arrive between the dismissal and the click.
     // Tried for a minute in all, not three times: a page still booting beside a second suite was
     // not ready for its click within three tries' fifteen seconds.
-    internal static async Task ClickThroughApprovalsAsync(IPage page, ILocator target)
+    //
+    // A click is acknowledged once the page has run what it set off, so on a busy machine one can land
+    // and still outlast its five seconds; when what it set off took the target away (Send hides once the
+    // composer is empty, a conversation's name turns into its editor), trying again waited out the minute
+    // for a control that was never coming back. A target there before the click and gone after it is a
+    // click that landed: the caller's next assertion is what checks it did what it was for.
+    internal static async Task ClickThroughApprovalsAsync(IPage page, ILocator target, int clickTimeoutMs = 5_000)
     {
         var giveUp = DateTime.UtcNow + TimeSpan.FromMinutes(1);
         while (true)
         {
             await DismissApprovalOverlayAsync(page);
+            var shown = await target.IsVisibleAsync();
             try
             {
-                await target.ClickAsync(new LocatorClickOptions { Timeout = 5_000 });
+                await target.ClickAsync(new LocatorClickOptions { Timeout = clickTimeoutMs });
                 return;
-            }
-            catch (TimeoutException) when (DateTime.UtcNow < giveUp)
-            {
             }
             catch (TimeoutException failure)
             {
-                throw new TimeoutException($"{failure.Message}\n--- the page after a minute ---\n{await PageStateAsync(page)}", failure);
+                if (shown && !await target.IsVisibleAsync())
+                {
+                    return;
+                }
+
+                if (DateTime.UtcNow >= giveUp)
+                {
+                    throw new TimeoutException($"{failure.Message}\n--- the page after a minute ---\n{await PageStateAsync(page)}", failure);
+                }
             }
         }
     }
