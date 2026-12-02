@@ -16,7 +16,7 @@
   sandbox                  Skill                 123 / 130    body 1317 / 1350, served by mcp-sandbox
   web-browsing             Skill                 121 / 130    body 2066 / 2100, served by mcp-websearch
   home-watches             Skill                 115 / 120    body 1749 / 2200, served by mcp-homeassistant
-  home-assistant           Skill                 149 / 150    body 3592 / 3600, served by mcp-homeassistant
+  home-assistant           Skill                 149 / 150    body 3593 / 3600, served by mcp-homeassistant
 
 ================================================================================================
 

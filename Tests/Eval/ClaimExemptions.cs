@@ -46,6 +46,16 @@ public static class ClaimExemptions
             + "call at all (every thread on the prod host, checked 2026-08-20), so the probe is "
             + "an artifact of the eval's fresh-context condition — worth the retry it "
             + "occasionally costs, not more prose."),
+        [HomeAssistantSkill.ADisputedActionIsReadOnce.Id] = new(ExemptionKind.Unwritten,
+            "Written on 2026-12-02 after a radiator's turn_off was taken by Evohome's cloud and not "
+            + "applied, and the model slept 40 s per check and ran four other actions. A scenario "
+            + "needs a fake device that accepts a call without changing, a second user turn saying "
+            + "nothing changed, and the fake home's history to answer that window."),
+        [HomeAssistantSkill.OffHoldsUntilChanged.Id] = new(ExemptionKind.Unwritten,
+            "Written on 2026-12-02 after the model turned a radiator off with a duration it picked "
+            + "itself and the user had to ask again for it to stay off. A scenario needs an "
+            + "Evohome-like radiator in the fake home (turn_off beside set_zone_override) and a "
+            + "check that turn_off ran with no override."),
         [HomeAssistantSkill.ThePastIsReadFromHistory.Id] = new(ExemptionKind.Unwritten,
             "Written on 2026-09-04 with the action. A scenario needs the fake home to keep a past — "
             + "its history endpoint answers every window empty — and a turn that asks about one, "
