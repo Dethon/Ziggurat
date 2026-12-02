@@ -59,6 +59,10 @@ public class TseExtractorFixture : IAsyncLifetime
                 .WithPortBinding(TsePort, true)
                 .WithBindMount(modelDir, "/models", AccessMode.ReadOnly)
                 .WithBindMount(_voicesDir, "/voices", AccessMode.ReadOnly)
+                // A thread per physical core is the sidecar's choice for a box of its own. Beside the full
+                // suite those sixteen threads spun waiting on each other: one two-second extraction took ten
+                // seconds and thirty-eight cores' worth, where alone it is a third of a second.
+                .WithEnvironment("TSE_TORCH_THREADS", "2")
                 .WithWaitStrategy(Wait.ForUnixContainer()
                     .UntilHttpRequestIsSucceeded(r => r.ForPort(TsePort).ForPath("/health")))
                 .Build();
