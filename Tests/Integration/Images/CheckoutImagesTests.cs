@@ -20,9 +20,9 @@ public sealed class CheckoutImagesTests : IAsyncLifetime
     public Task InitializeAsync() => Task.CompletedTask;
 
     // Whichever was built last, and whoever puts another image under this checkout's name: what is there says
-    // what it was built from.
+    // what it was built from. A checkout that is gone by then leaves no images once the next build is done.
     [Fact]
-    public async Task TwoCheckoutsWithDifferentCode_EachRunTheirOwn_BuiltOnce_EvenUnderTheOthersName()
+    public async Task TwoCheckoutsWithDifferentCode_EachRunTheirOwn_BuiltOnce_EvenUnderTheOthersName_AndOneGoneLeavesNone()
     {
         var mine = Checkout(lib: "my lib", app: "my app");
         var theirs = Checkout(lib: "their lib", app: "their app");
@@ -36,10 +36,16 @@ public sealed class CheckoutImagesTests : IAsyncLifetime
         await docker.Images.TagImageAsync(
             _leaf.ImageNameIn(theirs), new ImageTagParameters { RepositoryName = name[0], Tag = name[1] });
         (await HeldAsync(mine)).ShouldBe("their lib, their app");
+        Directory.Delete(theirs, recursive: true);
 
         await Ensure(mine);
 
         (await HeldAsync(mine)).ShouldBe("my lib, my app");
+        // Another test's build may be the one removing them.
+        await Eventually.Until(
+            async () => !await ExistsAsync(_leaf.ImageNameIn(theirs)) && !await ExistsAsync(_base.ImageNameIn(theirs)),
+            "the gone checkout's images to be removed");
+        (await ExistsAsync(_base.ImageNameIn(mine))).ShouldBeTrue();
     }
 
     // Its base is built and it waits its turn, as beside another checkout's build: what is edited then is not in
@@ -62,25 +68,6 @@ public sealed class CheckoutImagesTests : IAsyncLifetime
         await Ensure(mine);
 
         (await HeldAsync(mine)).ShouldBe("my newer lib, my app");
-    }
-
-    [Fact]
-    public async Task ACheckoutThatIsGone_LeavesNoImages_AndAnotherKeepsItsOwn()
-    {
-        var gone = Checkout(lib: "old lib", app: "old app");
-        await Ensure(gone);
-        Directory.Delete(gone, recursive: true);
-
-        // What it builds next is what removes them, once its own are there.
-        var kept = Checkout(lib: "kept lib", app: "kept app");
-        await Ensure(kept);
-
-        // Another test's build may be the one removing them.
-        await Eventually.Until(
-            async () => !await ExistsAsync(_leaf.ImageNameIn(gone)) && !await ExistsAsync(_base.ImageNameIn(gone)),
-            "the gone checkout's images to be removed");
-        (await ExistsAsync(_leaf.ImageNameIn(kept))).ShouldBeTrue();
-        (await ExistsAsync(_base.ImageNameIn(kept))).ShouldBeTrue();
     }
 
     public async Task DisposeAsync()
