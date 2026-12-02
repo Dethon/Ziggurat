@@ -25,4 +25,15 @@ public class EmbeddingMathTests
         var v = OnnxSpeakerEmbedder.L2Normalize([1f, 2f, 3f]);
         OnnxSpeakerEmbedder.Cosine(v, v).ShouldBe(1.0, 1e-5);
     }
+
+    // A default session takes a thread per core and spins them between runs: on a 32-core box one
+    // embedding cost eleven seconds of cores, taken from whatever else the voice box runs.
+    [Fact]
+    public void TheModel_RunsOnAFewThreads()
+    {
+        using var options = OnnxSpeakerEmbedder.SessionOptions();
+
+        options.IntraOpNumThreads.ShouldBeInRange(1, OnnxSpeakerEmbedder.Threads);
+        options.InterOpNumThreads.ShouldBe(1);
+    }
 }

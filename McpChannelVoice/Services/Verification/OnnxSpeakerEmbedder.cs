@@ -12,7 +12,24 @@ namespace McpChannelVoice.Services.Verification;
 // calls; one instance serves the whole hub.
 public sealed class OnnxSpeakerEmbedder(string modelPath) : ISpeakerEmbedder, IDisposable
 {
-    private readonly InferenceSession _session = new(modelPath);
+    // A default session takes a thread for every core and spins them between runs, which on a 32-core box made
+    // one embedding cost seconds of cores taken from whatever else shares the box. A few threads that sleep
+    // between utterances embed one as quickly.
+    internal const int Threads = 4;
+
+    private readonly InferenceSession _session = new(modelPath, SessionOptions());
+
+    internal static Microsoft.ML.OnnxRuntime.SessionOptions SessionOptions()
+    {
+        var options = new Microsoft.ML.OnnxRuntime.SessionOptions
+        {
+            IntraOpNumThreads = Math.Min(Threads, Environment.ProcessorCount),
+            InterOpNumThreads = 1
+        };
+        options.AddSessionConfigEntry("session.intra_op.allow_spinning", "0");
+        options.AddSessionConfigEntry("session.inter_op.allow_spinning", "0");
+        return options;
+    }
 
     public float[] Embed(ReadOnlySpan<byte> pcmS16Le)
     {
