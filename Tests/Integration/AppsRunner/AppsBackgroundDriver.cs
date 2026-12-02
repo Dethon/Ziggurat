@@ -66,7 +66,16 @@ public abstract class AppsBackgroundDriver(AppsRunnerContainer container) : Apps
         await Agent.DisposeAsync();
         await Notes.DisposeAsync();
         await Sugary.DisposeAsync();
+        await HandOnTheRunnerFreeAsync();
     }
+
+    // A run this test's server left going ends with its connection, which the launcher hears a moment later:
+    // the lane's next test found the runner busy at its first poll, and with the poller on a test's clock
+    // every later poll went by before it was free, so that test saw no run at all. Each hands it on free.
+    private async Task HandOnTheRunnerFreeAsync() =>
+        await Eventually.Until(
+            async () => (await ScriptRun.ToItsEndAsync(Container.Address, "")).End["outcome"]?.GetValue<string>() == "done",
+            "the lane's runner to take a script again");
 
     // Any interval holds one run of each, wherever in it theirs falls (an app's id, and so its place, is
     // new each time). The loop is at its wait again once everything due at the last one has run, so each
