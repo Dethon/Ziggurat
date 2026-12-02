@@ -2,13 +2,14 @@ import { memo, useId } from "react";
 import { formatGrams, shownTotal } from "../carbs";
 import { canStopNow, duration, elapsedMinutes, sessionMinutes } from "../exercise";
 import { formatUnits } from "../format";
-import type { XY } from "../glucose";
+import { formatGlucose, UNIT_LABEL, type XY } from "../glucose";
 import type { Language, Translate } from "../i18n";
 import type { Entry } from "../log";
 import { placeLabels, runBoxes, type Bar, type Box, type Marks } from "../overlay";
+import type { GlucoseUnit } from "../types";
 
 // What the curve's key, its readout and the list under it name by one drawing each.
-export type MarkKind = "glucose" | "range" | "carbs" | "rapid" | "basal" | "exercise";
+export type MarkKind = "glucose" | "range" | "carbs" | "rapid" | "basal" | "exercise" | "blood";
 
 export function markKind(entry: Entry): MarkKind {
   switch (entry.type) {
@@ -18,11 +19,14 @@ export function markKind(entry: Entry): MarkKind {
       return entry.dose.kind;
     case "exercise":
       return "exercise";
+    case "blood":
+      return "blood";
   }
 }
 
-// How much of it there was, as the Log says it: grams, units or how long (so far, while it runs).
-export function markAmount(entry: Entry, now: number, t: Translate, language: Language): string {
+// How much of it there was, as the Log says it: grams, units, how long (so far, while it runs) or the
+// glucose in her blood, in her unit.
+export function markAmount(entry: Entry, now: number, t: Translate, language: Language, unit: GlucoseUnit): string {
   switch (entry.type) {
     case "meal":
       return t("grams", { n: formatGrams(shownTotal(entry.meal.items).best) });
@@ -34,7 +38,23 @@ export function markAmount(entry: Entry, now: number, t: Translate, language: La
         ? t("exerciseTooLong")
         : duration(minutes ?? elapsedMinutes(entry.session, new Date(now)), t);
     }
+    case "blood":
+      return `${formatGlucose(entry.reading.mgPerDl, unit, language)} ${UNIT_LABEL[unit]}`;
   }
+}
+
+// A pearl's radius on the chart: a reading of its own, a little smaller than the one pointed at.
+export const PEARL_R = 4;
+
+// A blood reading as the chart draws it: a red pearl, lit from the top left so it reads as a bead over
+// the line rather than a hole in it.
+export function Pearl({ x, y, r }: XY & { r: number }) {
+  return (
+    <g className="pearl">
+      <circle cx={x} cy={y} r={r} />
+      <circle className="pearl-light" cx={x - r * 0.35} cy={y - r * 0.35} r={r * 0.32} />
+    </g>
+  );
 }
 
 // A mark as the chart draws it, small, beside its name.
@@ -52,6 +72,7 @@ export function MarkKey({ kind }: { kind: MarkKind }) {
       {kind === "rapid" && <rect x={5} y={1} width={4} height={12} rx={1} />}
       {kind === "basal" && <path d="M7 2l5 5-5 5-5-5Z" />}
       {kind === "exercise" && <path d="M1.5 5.5l4-4M1.5 12.5l11-11M8.5 12.5l4-4M1.5 1.5h11v11h-11Z" />}
+      {kind === "blood" && <Pearl x={7} y={7} r={5} />}
     </svg>
   );
 }
@@ -166,6 +187,7 @@ export const LoggedLabels = memo(function LoggedLabels({
   bar,
   plot,
   runs,
+  pearls,
   t,
   language,
 }: {
@@ -173,6 +195,7 @@ export const LoggedLabels = memo(function LoggedLabels({
   bar: number;
   plot: Plot;
   runs: readonly (readonly XY[])[];
+  pearls: readonly XY[];
   t: Translate;
   language: Language;
 }) {
@@ -205,6 +228,7 @@ export const LoggedLabels = memo(function LoggedLabels({
   const texts = new Map(labels.map(({ id, text }) => [id, text]));
   const taken = [
     ...runBoxes(runs),
+    ...pearls.map(({ x, y }) => ({ left: x - PEARL_R, right: x + PEARL_R, top: y - PEARL_R, bottom: y + PEARL_R })),
     ...carbs.map(({ meal, top }) => barBox(meal, bar, top, plot.height)),
     ...rapid.map(({ dose, bottom }) => barBox(dose, rapidBar, 0, bottom)),
   ];

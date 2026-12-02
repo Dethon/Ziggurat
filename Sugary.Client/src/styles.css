@@ -1352,8 +1352,31 @@ h1.title-small {
   margin-bottom: var(--space-2);
 }
 
+/* Two that open a sheet, insulin and a blood reading, over the three kinds of exercise. */
 .tiles-record {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+
+.tiles-record .tile {
+  grid-column: span 2;
+}
+
+.tiles-record .tile-dose,
+.tiles-record .tile-blood {
+  grid-column: span 3;
+}
+
+.tile-blood .icon,
+.add-blood .icon:first-child,
+.blood-mark {
+  color: var(--color-blood);
+}
+
+.blood-mark {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--color-danger-soft);
 }
 
 .tiles-record .tile {
@@ -2994,6 +3017,29 @@ h1.marked .icon {
 
 .mark-key-basal {
   fill: var(--color-muted);
+}
+
+/* A blood reading, over the curve (components/LoggedMarks.tsx Pearl): a red bead with a rim of the
+   card's colour, so it reads over the line and the band; the one pointed at grows. */
+.pearl > circle:first-child {
+  fill: var(--color-blood);
+  stroke: var(--color-surface);
+  stroke-width: 1.5;
+}
+
+.pearl-light {
+  fill: #ffffff;
+  fill-opacity: 0.55;
+}
+
+.pearl-pointed .pearl {
+  transform-box: fill-box;
+  transform-origin: center;
+  transform: scale(1.35);
+}
+
+.mark-key-blood .pearl > circle:first-child {
+  stroke: none;
 }
 
 .mark-key-exercise {
