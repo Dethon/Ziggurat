@@ -139,9 +139,21 @@ public class StopReturnsQueueE2ETests(WebChatE2EFixture fixture)
                         dump.AppendLine($"KEY {k} ({type}) TTL {(await fixture.RedisAsync("PTTL", k)).Trim()}\n{(v.Length > 3000 ? v[..3000] : v)}");
                     }
                 }
+                // Kept under some other conversation's key (a session that fell back to a key of its own): any
+                // line whose last messages hold these words, and every turn still marked running.
+                foreach (var k in (await fixture.RedisAsync("--scan", "--pattern", "agent-key:*")).Split('\n', StringSplitOptions.RemoveEmptyEntries))
+                {
+                    if ((await fixture.RedisAsync("TYPE", k)).Trim() == "list"
+                        && await fixture.RedisAsync("LRANGE", k, "-4", "-1") is var tail && tail.Contains(words))
+                    {
+                        dump.AppendLine($"ALSO UNDER {k}");
+                    }
+                }
+
+                dump.AppendLine($"RUNNING {(await fixture.RedisAsync("--scan", "--pattern", "agent-turn:*")).Replace('\n', ' ')}");
+                var held = dump.ToString();
                 // And what the agent and the channel said of it: whatever names the conversation, its topic or a
                 // stop, and every warning or failure but the fake model's refusals of judgments, which are many.
-                var held = dump.ToString();
                 var names = new[] { "\"ThreadId\":(\\d+)", "\"ChatId\":(\\d+)", "\"TopicId\":\"(\\w+)\"" }
                     .Select(pattern => System.Text.RegularExpressions.Regex.Match(held, pattern).Groups[1].Value)
                     .Where(name => name.Length > 0)
