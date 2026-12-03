@@ -465,6 +465,11 @@ internal sealed class ConversationGroup(
     {
         var drawn = unsettled.Concat(unstarted).Where(DrawnAtStop).ToList();
         unstarted.Except(drawn).ToList().ForEach(t => LogDroppedTurn(logger, t.Message));
+        // A stopped turn the history decided nothing about and the page did not draw goes too, and says so:
+        // its in-flight mark is cleared as any turn's end clears it, so nothing else would tell.
+        unsettled.Except(drawn).ToList().ForEach(t => logger.LogWarning(
+            "Group teardown dropped a stopped turn the history never kept for conversation {ConversationId} and agent {AgentId}",
+            t.Message.ConversationId, t.Message.AgentId));
         if (drawn.Count == 0)
         {
             return;

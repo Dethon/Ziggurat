@@ -462,6 +462,60 @@ public class ChatMonitorConversationGroupTests
         agent.ReceivedMessages.ShouldBeEmpty();
     }
 
+    // A running turn stopped before its run reached the history, which so decided nothing about it: drawn on
+    // the page (the cancel names what it handed back), the group keeps it; otherwise it is dropped, as
+    // anything behind a cancel naming nothing always was, and named as every turn a group drops is, never
+    // gone without a word (a stopped turn once vanished from a loaded run with nothing saying where).
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Group_RunningTurnStoppedBeforeItsHistory_IsKept_OrNamedAsDropped(bool namesWhatItHandedBack)
+    {
+        var logger = new Mock<ILogger<ChatMonitor>>();
+        var grouping = new FakeGrouping(new AgentKey("conv-1"));
+        var channel = new FakeChannelConnection();
+        var agent = new FakeAiAgent
+        {
+            // The stop is written from inside the turn, so it arrives while the turn runs.
+            TurnGate = ct =>
+            {
+                grouping.Write((channel, MonitorTestMocks.CreateChannelMessage(content: "/cancel") with
+                {
+                    ReturnedTurnKeys = namesWhatItHandedBack ? [] : null
+                }));
+                grouping.Complete();
+                return Task.Delay(Timeout.InfiniteTimeSpan, ct);
+            }
+        };
+        await using var group = new ConversationGroup(
+            new AgentKey("conv-1"),
+            [channel],
+            MonitorTestMocks.CreateAgentFactory(agent),
+            new DeliveryTargetResolver([channel], logger.Object),
+            new ChatThreadResolver(),
+            new Mock<IMetricsPublisher>().Object,
+            null,
+            skillPreloader: null,
+            TestAssertions.Verifier(),
+            delegations: null,
+            standing: null,
+            households: null,
+            logger.Object);
+        grouping.Write((channel, MonitorTestMocks.CreateChannelMessage(content: "hola")));
+
+        await foreach (var _ in group.RunAsync(grouping, grouping.Complete, CancellationToken.None).WithCancellation(
+                           new CancellationTokenSource(TimeSpan.FromSeconds(30)).Token))
+        { }
+
+        agent.Kept.ShouldBe(namesWhatItHandedBack ? [["hola"]] : []);
+        logger.Verify(l => l.Log(
+            LogLevel.Warning,
+            It.IsAny<EventId>(),
+            It.Is<It.IsAnyType>((state, _) => $"{state}".Contains("dropped") && $"{state}".Contains("conv-1")),
+            It.IsAny<Exception?>(),
+            It.IsAny<Func<It.IsAnyType, Exception?, string>>()), namesWhatItHandedBack ? Times.Never() : Times.Once());
+    }
+
     [Fact]
     public async Task Group_ThreadResolverDisposedAtShutdown_LogsAndCompletesTheGroup()
     {
