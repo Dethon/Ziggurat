@@ -301,7 +301,7 @@ public class AppsServingTests
         (await scriptsAsync(published)).ShouldBe("script-src 'self' https://cdn.jsdelivr.net/npm/chart.js@4.4.1/");
     }
 
-    // A page gets the app's web manifest, its service worker and the client library, whatever the
+    // A page gets the app's web manifest, its icon, its service worker and the client library, whatever the
     // agent wrote: as files on the origin, since the policy runs no inline script. Nothing else is touched.
     [Theory]
     [InlineData("<!doctype html><html lang=\"en\"><HEAD data-x=\"1\"><title>Hi</title></HEAD><body>Hi</body></html>",
@@ -321,6 +321,7 @@ public class AppsServingTests
         page.Content.Headers.ContentType!.MediaType.ShouldBe("text/html");
         (await page.Content.ReadAsStringAsync()).ShouldBe(string.Format(served,
             "<link rel=\"manifest\" href=\"/_app/manifest.webmanifest\" crossorigin=\"use-credentials\">"
+            + "<link rel=\"icon\" href=\"/_app/icon.svg\" type=\"image/svg+xml\">"
             + "<script src=\"/_app/apps.js\"></script>"
             + "<script src=\"/_app/register.js\" defer></script>"));
     }

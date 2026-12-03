@@ -147,7 +147,8 @@ by the apps server (`McpServerApps`, container `mcp-apps`); its **app manifest**
   JS modules are not read, since the policy refuses any outside the pinned set.
 - **`/_app/` is the server's** (`AppOriginFiles`: manifest, icon, worker with `Service-Worker-Allowed: /`,
   registration, client library), never shadowed by an app file; every `.html` gets its tags first in
-  `<head>`, the manifest link `crossorigin="use-credentials"` since the manifest is behind the session.
+  `<head>`, the manifest link `crossorigin="use-credentials"` since the manifest is behind the session, and
+  an icon link to `/_app/icon.svg`, so no `/favicon.ico` is asked for (a check saw its 404 by timing).
   That link comes first, so a manifest of the app's own is never the one installed.
 - **The icon** (`/_app/icon.svg`) is `SpaceIcon`'s frame with its corner badge, around the manifest's `icon`
   (an SVG the origin serves, `AppIcon`: put in as a data-URI picture, never markup) or else the accent
