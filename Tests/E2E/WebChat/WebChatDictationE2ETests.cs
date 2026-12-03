@@ -62,8 +62,7 @@ public sealed class WebChatDictationE2ETests(WebChatE2EFixture fixture)
         // The words land in the composer, not in a message: the person is always the one who
         // presses send.
         var composer = page.Locator("textarea.chat-input");
-        await Assertions.Expect(composer)
-            .ToHaveValueAsync("hola desde el micrófono", new LocatorAssertionsToHaveValueOptions { Timeout = 30_000 });
+        await ExpectDictatedAsync(page, "hola desde el micrófono");
         (await page.EvaluateAsync<int>("() => window.__opens.length")).ShouldBe(1);
         (await page.EvaluateAsync<bool>("() => window.__opens[0].audio.echoCancellation === true")).ShouldBeTrue();
         await Assertions.Expect(page.Locator(".chat-message.user")).ToHaveCountAsync(0);
@@ -145,8 +144,7 @@ public sealed class WebChatDictationE2ETests(WebChatE2EFixture fixture)
         await Task.Delay(HoldMs);
         await TouchAsync(cdp, "touchEnd");
 
-        await Assertions.Expect(composer)
-            .ToHaveValueAsync("quedó registrado", new LocatorAssertionsToHaveValueOptions { Timeout = 30_000 });
+        await ExpectDictatedAsync(page, "quedó registrado");
 
         // The context closes after the upload, and its own statechange handler is what writes the
         // line, the same handler that names a phone suspending the graph mid-run: this dictation's is

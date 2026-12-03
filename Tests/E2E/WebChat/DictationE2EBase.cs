@@ -54,7 +54,7 @@ public abstract class DictationE2EBase
         {
             await wait();
         }
-        catch (Exception ex) when (ex is TimeoutException or PlaywrightException)
+        catch (Exception ex) when (ex is TimeoutException or PlaywrightException or PlaywrightAssertionException)
         {
             var trace = await page.EvaluateAsync<string>(
                 "() => JSON.stringify({ trace: window.dictation ? window.dictation._trace : null, " +
@@ -115,6 +115,12 @@ public abstract class DictationE2EBase
     // One held dictation, start to release, for cases that care only about how it ended. Held until
     // the recorder holds that long of audio: timed from the strip, a loaded machine let go before
     // the sound arrived and the case read an empty composer as whatever it was asserting.
+    // The words a dictation brought, waited for with the recorder's trace beside a failure: once in a loaded run
+    // a recording was held and let go and the composer stayed empty, and nothing said whether it was sent.
+    protected static Task ExpectDictatedAsync(IPage page, string words) =>
+        WithTraceAsync(page, () => Assertions.Expect(page.Locator("textarea.chat-input"))
+            .ToHaveValueAsync(words, new LocatorAssertionsToHaveValueOptions { Timeout = 30_000 }));
+
     protected static async Task DictateAsync(ICDPSession cdp, IPage page, int holdMs)
     {
         var mic = await PressableMicAsync(page);

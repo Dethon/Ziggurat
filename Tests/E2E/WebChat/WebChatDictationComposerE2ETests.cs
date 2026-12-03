@@ -86,8 +86,7 @@ public sealed class WebChatDictationComposerE2ETests(WebChatE2EFixture fixture) 
             new PageWaitForFunctionOptions { Timeout = 30_000 });
         await stop.ClickAsync();
 
-        await Assertions.Expect(page.Locator("textarea.chat-input"))
-            .ToHaveValueAsync("un dictado enganchado", new LocatorAssertionsToHaveValueOptions { Timeout = 30_000 });
+        await ExpectDictatedAsync(page, "un dictado enganchado");
         // The stop button finishes the dictation; it never sends.
         await Assertions.Expect(page.Locator(".chat-message.user")).ToHaveCountAsync(0);
     }
@@ -190,8 +189,7 @@ public sealed class WebChatDictationComposerE2ETests(WebChatE2EFixture fixture) 
 
         // And the control really does still work, rather than merely looking as though it might.
         await DictateAsync(cdp, page, HoldMs);
-        await Assertions.Expect(page.Locator("textarea.chat-input"))
-            .ToHaveValueAsync("el micrófono volvió", new LocatorAssertionsToHaveValueOptions { Timeout = 30_000 });
+        await ExpectDictatedAsync(page, "el micrófono volvió");
 
         // The words the dictation just delivered are still in the box, and a composer with text in
         // it offers send rather than the microphone — so they go, or there is nothing to press.
