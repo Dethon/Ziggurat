@@ -74,39 +74,74 @@ public partial class SeesAllWithdrawnE2ETests(WebChatE2EFixture fixture)
         await Assertions.Expect(shown).ToHaveCountAsync(0, new LocatorAssertionsToHaveCountOptions { Timeout = 60_000 });
     }
 
+    // Somebody's grant changing renews every open page of the household. A person typing meanwhile keeps
+    // what they typed: the renewal is the page's business, the draft is theirs (once in a loaded run the
+    // composer came back from a renewal empty, and the send it was about to make never happened).
+    [SkippableFact]
+    public async Task ADraftBeingTyped_SurvivesTheHouseholdsAccessChanging()
+    {
+        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
+
+        var tag = Guid.NewGuid().ToString("N")[..4];
+        var reader = $"Reader {tag}";
+        var owner = await fixture.CreatePageSignedInAsync((await PersonAsync($"Owner {tag}", "owner")).Session);
+        await using var writerContext = await ContextOfAsync(owner, (await PersonAsync($"Writer {tag}", "member")).Session);
+        await PersonAsync(reader, "member");
+        var writer = await writerContext.NewPageAsync();
+        var heard = await HeardOnAsync(writer);
+        await WebChatE2ETests.GotoWebChatAsync(writer, fixture.WebChatUrl);
+        await WebChatE2ETests.SelectAgentAsync(writer);
+        var input = writer.Locator("textarea.chat-input");
+        await Assertions.Expect(input).ToBeEnabledAsync(new LocatorAssertionsToBeEnabledOptions { Timeout = 30_000 });
+        var draft = $"Half a thought {tag}";
+        await input.FillAsync(draft);
+        var renewals = Renewals(heard);
+
+        await SetSeesAllAsync(owner, reader, true);
+
+        // The renewal heard and over: the composer disabled while it lasted, enabled again after.
+        await Eventually.Until(() => Renewals(heard) > renewals, "the writer's page to hear the access change");
+        await Assertions.Expect(input).ToBeEnabledAsync(new LocatorAssertionsToBeEnabledOptions { Timeout = 30_000 });
+        await Eventually.Settle();
+        await ExpectOrDescribeAsync(writer, heard, () => Assertions.Expect(input).ToHaveValueAsync(draft));
+    }
+
+    private static int Renewals(PageLog heard) =>
+        heard.Lines.Count(line => line.EndsWith("OnAccessChanged", StringComparison.Ordinal));
+
     // Sent the way a person sends, not pressed blind. Every page of this household renews its connection
     // whenever anybody's role or grant changes in it — siblings in other collections change them at any
     // moment — and the composer is disabled while that lasts: an Enter pressed into it then reaches
     // nothing, and the words simply stay put. Send waits for a control that can take them (through any
-    // approval a sibling's reply leaked over the page); and since a renewal can still start between that
-    // check and the click, the click is made again while the composer visibly holds the words. It never
-    // sends twice: a click that was taken emptied the composer first, and one on a render not caught up
-    // yet finds nothing to send.
+    // approval a sibling's reply leaked over the page), and is made again while the words are unsent. It
+    // never sends twice: words that left are drawn in the conversation, and words in neither the composer
+    // nor the conversation are typed again (once in a loaded run, a page renewed as it first connected
+    // came back with the composer empty and no Send to press).
     private static async Task SendAsync(IPage page, string words)
     {
         var input = page.Locator("textarea.chat-input");
         var send = page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Send", Exact = true });
-        await input.FillAsync(words);
+        var sent = page.Locator(".chat-message.user", new PageLocatorOptions { HasText = words });
         foreach (var attempt in Enumerable.Range(1, 3))
         {
-            await WebChatE2ETests.ClickThroughApprovalsAsync(page, send);
+            if (await sent.CountAsync() > 0)
+            {
+                return;
+            }
+
+            if (await input.InputValueAsync() != words)
+            {
+                await input.FillAsync(words);
+            }
+
             try
             {
+                await WebChatE2ETests.ClickThroughApprovalsAsync(page, send);
                 await Assertions.Expect(input).ToHaveValueAsync("", new LocatorAssertionsToHaveValueOptions { Timeout = 5_000 });
                 return;
             }
-            catch (PlaywrightException) when (attempt < 3)
+            catch (Exception ex) when ((ex is PlaywrightException or TimeoutException) && attempt < 3)
             {
-                var held = await input.InputValueAsync();
-                if (held == "")
-                {
-                    return;
-                }
-
-                if (held != words)
-                {
-                    throw;
-                }
             }
         }
     }
