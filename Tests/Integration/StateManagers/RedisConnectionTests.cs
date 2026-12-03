@@ -37,9 +37,13 @@ public class RedisConnectionTests : IAsyncLifetime
             (await connection.GetDatabase().PingAsync()).ShouldBeGreaterThan(TimeSpan.Zero);
         }
 
+        // At once: the client's own retries of a refused password each waited out its connect timeout, so a
+        // deployment with the wrong one took up to fifteen seconds to say so.
+        var refusing = System.Diagnostics.Stopwatch.StartNew();
         var thrown = Should.Throw<RedisConnectionException>(() =>
             RedisConnection.ConnectResiliently($"{Endpoint},password=not-it"));
 
         thrown.Message.ShouldContain("authentication", Case.Insensitive);
+        refusing.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(3));
     }
 }
