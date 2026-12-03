@@ -158,8 +158,11 @@ public class StopReturnsQueueE2ETests(WebChatE2EFixture fixture)
                     .Select(pattern => System.Text.RegularExpressions.Regex.Match(held, pattern).Groups[1].Value)
                     .Where(name => name.Length > 0)
                     .ToList();
+                // A turn's Debug trace counts for this conversation's alone: every turn's end says "cancelled".
                 bool Telling(string entry) =>
-                    !entry.Contains("for a judgment", StringComparison.Ordinal)
+                    entry.StartsWith("dbug", StringComparison.Ordinal)
+                        ? names.Any(name => entry.Contains(name, StringComparison.Ordinal))
+                        : !entry.Contains("for a judgment", StringComparison.Ordinal)
                     && (entry.StartsWith("warn", StringComparison.Ordinal) || entry.StartsWith("fail", StringComparison.Ordinal)
                         || entry.Contains("ancel", StringComparison.Ordinal) || entry.Contains("Stop", StringComparison.Ordinal) || entry.Contains("stopp", StringComparison.Ordinal)
                         || names.Any(name => entry.Contains(name, StringComparison.Ordinal)));
