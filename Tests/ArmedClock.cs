@@ -29,6 +29,9 @@ public sealed class ArmedClock(DateTimeOffset start) : FakeTimeProvider(start)
     private readonly List<TimeSpan> _armed = [];
     private readonly HashSet<Tracked> _outstanding = [];
 
+    // Callbacks under way on any thread: an advance is over once what it set off has run, not once it began.
+    private int _running;
+
     // Set on a thread while it runs a timer's callback, so an advance made from inside one does not wait for
     // what only that thread, once back out of the callback, fires.
     [ThreadStatic] private static int _inCallback;
@@ -78,7 +81,7 @@ public sealed class ArmedClock(DateTimeOffset start) : FakeTimeProvider(start)
         var now = base.GetUtcNow();
         if (!SpinWait.SpinUntil(() => !DueAt(now), TimeSpan.FromSeconds(30)))
         {
-            throw new TimeoutException("A timer an advance made due never fired");
+            throw new TimeoutException("A timer an advance made due never fired, or its callback never returned");
         }
     }
 
@@ -86,7 +89,7 @@ public sealed class ArmedClock(DateTimeOffset start) : FakeTimeProvider(start)
     {
         lock (_gate)
         {
-            return _outstanding.Any(timer => timer.WakeAt <= now);
+            return _running > 0 || _outstanding.Any(timer => timer.WakeAt <= now);
         }
     }
 
@@ -175,6 +178,7 @@ public sealed class ArmedClock(DateTimeOffset start) : FakeTimeProvider(start)
             lock (clock._gate)
             {
                 _fired++;
+                clock._running++;
                 // A one-shot that has fired waits for nothing more, whether or not its owner has let it go yet.
                 WakeAt = !Periodic(_period) || IsSpent ? DateTimeOffset.MaxValue : WakeAt + _period;
                 if (IsSpent)
@@ -191,6 +195,10 @@ public sealed class ArmedClock(DateTimeOffset start) : FakeTimeProvider(start)
             finally
             {
                 _inCallback--;
+                lock (clock._gate)
+                {
+                    clock._running--;
+                }
             }
         };
 
