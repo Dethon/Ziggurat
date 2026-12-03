@@ -70,9 +70,8 @@ The suite runs at full width. Wait for the thing, never for a while: `Eventually
 - A case whose time jumps between runs by a round number is waiting out a timeout, not slowed by load:
   run it alone and time its steps
 - An in-process server starts through `TestPort.StartWebAsync`, or `TestPort.StartAsync` for several ports
-  or a group where one is told another's port first, drawing its ports inside the start and releasing them
-  once stopped; never `GetAvailable` and a bind of its own. `TestPortConformanceTests` names the draws
-  that bind nothing
+  or a group where one is told another's port first, drawing its ports inside the start; never
+  `GetAvailable` and a bind of its own. `TestPortConformanceTests` names the draws that bind nothing
 
 ## Containers
 
