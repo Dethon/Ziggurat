@@ -238,21 +238,13 @@ public class HouseholdUsageAdminTests(RedisFixture redis) : IClassFixture<RedisF
     [Fact]
     public async Task WithTheObservabilityHostDown_TheUsageIsUnavailable()
     {
-        var nowhere = TestPort.GetAvailable();
-        try
-        {
-            await using var accounts = await AccountsServer.StartAsync(s => s with { ObservabilityUrl = $"http://localhost:{nowhere}" });
-            var (_, ana) = await accounts.SeedHouseholdAsync("Casa", "Ana");
+        await using var accounts = await AccountsServer.StartAsync(s => s with { ObservabilityUrl = DeadEnd.Url().TrimEnd('/') });
+        var (_, ana) = await accounts.SeedHouseholdAsync("Casa", "Ana");
 
-            var answer = await accounts.Admin(await accounts.MintSessionAsync(ana)).GetAsync(AdminProtocol.Usage);
+        var answer = await accounts.Admin(await accounts.MintSessionAsync(ana)).GetAsync(AdminProtocol.Usage);
 
-            answer.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
-            (await answer.Content.ReadFromJsonAsync<AdminRefusal>())!.Message.ShouldNotBeNullOrWhiteSpace();
-        }
-        finally
-        {
-            TestPort.Release(nowhere);
-        }
+        answer.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
+        (await answer.Content.ReadFromJsonAsync<AdminRefusal>())!.Message.ShouldNotBeNullOrWhiteSpace();
     }
 
     // A household the operator gave the apps feature, and its owner.

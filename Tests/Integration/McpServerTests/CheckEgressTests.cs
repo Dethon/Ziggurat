@@ -54,9 +54,11 @@ public sealed class CheckEgressTests : IAsyncLifetime
     [Fact]
     public async Task APortItCannotBind_FailsTheListenerAtOnce()
     {
-        var taken = TestPort.GetAvailable();
-        using var holder = new TcpListener(IPAddress.Any, taken);
+        // Bound at 0, so the port is held from the moment it is chosen: a port drawn and then bound here
+        // was taken by another test process in between.
+        using var holder = new TcpListener(IPAddress.Any, 0);
         holder.Start();
+        var taken = ((IPEndPoint)holder.LocalEndpoint).Port;
         var settings = new AppsSettings { AppsDomain = "apps.test", Listeners = new AppListeners { Egress = taken } };
         using var egress = new CheckEgress(settings, new PublicDialler(_network), NullLogger<CheckEgress>.Instance);
 
@@ -65,7 +67,6 @@ public sealed class CheckEgressTests : IAsyncLifetime
         (await Should.ThrowAsync<SocketException>(egress.Listening.WaitAsync(TimeSpan.FromSeconds(10))))
             .SocketErrorCode.ShouldBe(SocketError.AddressAlreadyInUse);
         holder.Stop();
-        TestPort.Release(taken);
     }
 
     // A public origin is tunnelled to, at the address it was judged on, and the tunnel carries both ways.

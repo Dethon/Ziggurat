@@ -8,7 +8,9 @@ namespace Tests.Unit;
 // inside the start and start it again on others when one was taken between the probe and the bind: the
 // claim and the probe keep test processes apart and nothing keeps out the rest of the machine, so under
 // WSL's mirrored networking a port drawn and then bound by hand died on "address already in use" in a
-// test about something else. A draw outside them binds nothing in this process, and says why here.
+// test about something else. A draw outside them binds nothing in this process, and says why here. A
+// draw is never an address meant to be unreachable: released, it is free for any process to bind, and a
+// second test run's server answered there; that is DeadEnd. A port meant to be held taken is bound at 0.
 public partial class TestPortConformanceTests
 {
     private static readonly Dictionary<string, (int Draws, string Why)> _drawsThatBindNothing = new()
@@ -18,19 +20,7 @@ public partial class TestPortConformanceTests
         [Path.Combine("Tests", "Unit", "TestPortTests.cs")] =
             (8, "the allocator's own tests, and the free ports offered after a taken one"),
         [Path.Combine("Tests", "Integration", "Clients", "MusicAssistantClientTests.cs")] =
-            (2, "the free port offered after a taken one, and a server that is nowhere: nothing may listen there"),
-        [Path.Combine("Tests", "Integration", "McpServerTests", "CheckEgressTests.cs")] =
-            (1, "a port held taken on purpose, for the egress that cannot bind it"),
-        [Path.Combine("Tests", "Integration", "Channels", "ChannelReceiveContractTests.cs")] =
-            (1, "a channel server that is nowhere: nothing may listen there"),
-        [Path.Combine("Tests", "Integration", "Clients", "LibreLinkUpClientTests.cs")] =
-            (1, "a service that is nowhere: nothing may listen there"),
-        [Path.Combine("Tests", "Integration", "Agents", "ThreadSessionDialPolicyTests.cs")] =
-            (1, "an endpoint that is nowhere: nothing may listen there"),
-        [Path.Combine("Tests", "Integration", "Accounts", "HouseholdServersAdminTests.cs")] =
-            (1, "an agent that is nowhere: nothing may listen there"),
-        [Path.Combine("Tests", "Integration", "Accounts", "HouseholdUsageAdminTests.cs")] =
-            (1, "an observability host that is nowhere: nothing may listen there"),
+            (1, "the free port offered after a taken one"),
         [Path.Combine("Tests", "Integration", "Accounts", "AccountsCommandTests.cs")] =
             (1, "a command run as the shipped binary, which must exit without ever binding it"),
         [Path.Combine("Tests", "E2E", "Fixtures", "WebChatStack.cs")] =

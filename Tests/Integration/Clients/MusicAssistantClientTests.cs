@@ -110,7 +110,7 @@ public class MusicAssistantClientTests
     [Fact]
     public async Task GetPodcastEpisodesAsync_ServerUnreachable_ThrowsMusicAssistantException()
     {
-        var client = new MusicAssistantClient($"http://127.0.0.1:{TestPort.GetAvailable()}", "t");
+        var client = new MusicAssistantClient(DeadEnd.Url().TrimEnd('/'), "t");
 
         await Should.ThrowAsync<MusicAssistantException>(
             () => client.GetPodcastEpisodesAsync(Show, CancellationToken.None));

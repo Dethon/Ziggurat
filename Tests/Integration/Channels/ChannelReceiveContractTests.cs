@@ -485,13 +485,12 @@ public class ChannelReceiveContractTests
     [Fact]
     public async Task McpChannelConnection_WhenServerIsDown_DisposesWithoutHanging()
     {
-        // No server listening on this port at all.
-        var port = TestPort.GetAvailable();
+        // Nothing serves there: every connection is reset.
         await using var connection = new McpChannelConnection("signalr");
 
         // ConnectAsync throws, so no pump was ever started; dispose must not wait on one.
         await Should.ThrowAsync<Exception>(
-            () => connection.ConnectAsync($"http://localhost:{port}/mcp", CancellationToken.None));
+            () => connection.ConnectAsync(DeadEnd.Url("/mcp"), CancellationToken.None));
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         await connection.DisposeAsync().AsTask().WaitAsync(cts.Token);

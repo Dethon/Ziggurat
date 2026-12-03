@@ -156,25 +156,17 @@ public class HouseholdServersAdminTests(RedisFixture redis) : IClassFixture<Redi
     [Fact]
     public async Task WithoutTheAgentsRelay_EachServerIsListed_AsUnknown()
     {
-        var nowhere = TestPort.GetAvailable();
-        try
+        await using var accounts = await AccountsServer.StartAsync(s => s with
         {
-            await using var accounts = await AccountsServer.StartAsync(s => s with
-            {
-                Callers = new Dictionary<string, string> { ["agent"] = AgentCredential },
-                AgentUrl = $"http://localhost:{nowhere}"
-            });
-            var (_, ana) = await accounts.SeedHouseholdAsync("Casa", "Ana");
-            var admin = accounts.Admin(await accounts.MintSessionAsync(ana));
+            Callers = new Dictionary<string, string> { ["agent"] = AgentCredential },
+            AgentUrl = DeadEnd.Url().TrimEnd('/')
+        });
+        var (_, ana) = await accounts.SeedHouseholdAsync("Casa", "Ana");
+        var admin = accounts.Admin(await accounts.MintSessionAsync(ana));
 
-            await AddAsync(admin, "vault");
+        await AddAsync(admin, "vault");
 
-            (await ListAsync(admin)).Servers.ShouldHaveSingleItem().Connection.ShouldBe(ServerConnection.Unknown);
-        }
-        finally
-        {
-            TestPort.Release(nowhere);
-        }
+        (await ListAsync(admin)).Servers.ShouldHaveSingleItem().Connection.ShouldBe(ServerConnection.Unknown);
     }
 
     // With nobody to tell, the revocation stands and the relay refuses the credential on the tunnel's

@@ -11,11 +11,10 @@ namespace Tests.Integration.Agents;
 // See docs/adr/0027-static-endpoints-fail-dynamic-ones-are-dropped.md.
 public class ThreadSessionDialPolicyTests(McpVaultServerFixture vault) : IClassFixture<McpVaultServerFixture>
 {
-    // Nothing is listening here, and nothing ever will be: the port is taken and released, so the
-    // dial is refused rather than left hanging — which is what an outpost's machine looks like once
-    // its network has gone but its registration has not yet lapsed.
-    private static McpServerEndpoint Dead(McpEndpointOrigin origin) =>
-        new($"http://localhost:{TestPort.GetAvailable()}/mcp", origin);
+    // Nothing serves here, and nothing ever will: every connection is reset, so the dial fails at once
+    // rather than hanging, which is what an outpost's machine looks like once its network has gone but
+    // its registration has not yet lapsed.
+    private static McpServerEndpoint Dead(McpEndpointOrigin origin) => new(DeadEnd.Url("/mcp"), origin);
 
     [Fact]
     public async Task ADeadDynamicEndpoint_LeavesTheSessionBuiltFromTheRest()
