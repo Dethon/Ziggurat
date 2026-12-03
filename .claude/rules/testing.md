@@ -68,9 +68,11 @@ The suite runs at full width. Wait for the thing, never for a while: `Eventually
 - A class whose cases add up past ten seconds is a chain, even with no container in it: name it in `HeavyFirstCollectionOrderer`, or
   split it
 - An address meant to be unreachable is `DeadEnd.Url(...)`, never a port assumed closed (on WSL
-  `127.0.0.1:1` is dropped, not refused) nor a stopped fake's or a drawn one, which another test's server may bind meanwhile; a port held taken on purpose is bound at 0. The two
+  `127.0.0.1:1` is dropped, not refused) nor a stopped fake's or a drawn one, which another test's
+  server may bind meanwhile; a port held taken on purpose is bound at 0. The two
   `…WhereNothingIsListening_GivesUpWithoutWaitingOutTheSdkDefault` cases dial `localhost:1` on
   purpose: their claim is the handshake bound, so they need the hang
+- A test server's accept loop is `AcceptLoop.RunAsync`, ended by its token and `listener.Stop()`
 - A case whose time jumps between runs by a round number is waiting out a timeout, not slowed by load:
   run it alone and time its steps
 - An in-process server starts through `TestPort.StartWebAsync`, or `TestPort.StartAsync` for several ports

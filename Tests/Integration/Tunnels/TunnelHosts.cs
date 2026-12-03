@@ -538,19 +538,7 @@ internal sealed class EchoListener : IAsyncDisposable
 
     public int Port => ((IPEndPoint)_listener.LocalEndpoint).Port;
 
-    private async Task AcceptAsync()
-    {
-        try
-        {
-            while (true)
-            {
-                _ = EchoAsync(await _listener.AcceptTcpClientAsync(_stopping.Token));
-            }
-        }
-        catch (Exception ex) when (ex is OperationCanceledException or SocketException or ObjectDisposedException)
-        {
-        }
-    }
+    private Task AcceptAsync() => AcceptLoop.RunAsync(_listener, _stopping.Token, connection => _ = EchoAsync(connection));
 
     private async Task EchoAsync(TcpClient connection)
     {

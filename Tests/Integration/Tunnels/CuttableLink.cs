@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
 using Domain.DTOs.Tunnel;
+using Tests.Integration.Fixtures;
 
 namespace Tests.Integration.Tunnels;
 
@@ -77,21 +78,7 @@ internal sealed class CuttableLink : IAsyncDisposable
         }
     }
 
-    private async Task AcceptAsync()
-    {
-        try
-        {
-            while (true)
-            {
-                _ = PassAsync(await _listener.AcceptTcpClientAsync(_stopping.Token));
-            }
-        }
-        // Or the listener stopped between two accepts, which says "Not listening" rather than that it was stopped.
-        catch (Exception ex) when (ex is OperationCanceledException or SocketException or ObjectDisposedException
-                                   || (ex is InvalidOperationException && _stopping.IsCancellationRequested))
-        {
-        }
-    }
+    private Task AcceptAsync() => AcceptLoop.RunAsync(_listener, _stopping.Token, server => _ = PassAsync(server));
 
     private async Task PassAsync(TcpClient server)
     {

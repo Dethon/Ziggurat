@@ -153,31 +153,24 @@ public class RedisSharingTests
 
         public string Endpoint => $"127.0.0.1:{((IPEndPoint)_listener.LocalEndpoint).Port}";
 
-        private async Task AcceptAsync()
+        private Task AcceptAsync()
         {
             var first = true;
-            try
+            return AcceptLoop.RunAsync(_listener, _stopping.Token, client =>
             {
-                while (true)
+                lock (_held)
                 {
-                    var client = await _listener.AcceptTcpClientAsync(_stopping.Token);
-                    lock (_held)
-                    {
-                        _held.Add(client);
-                    }
-
-                    if (first)
-                    {
-                        first = false;
-                        continue;
-                    }
-
-                    _ = CarryAsync(client);
+                    _held.Add(client);
                 }
-            }
-            catch (OperationCanceledException)
-            {
-            }
+
+                if (first)
+                {
+                    first = false;
+                    return;
+                }
+
+                _ = CarryAsync(client);
+            });
         }
 
         private async Task CarryAsync(TcpClient client)

@@ -10,6 +10,7 @@ using Mcp.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Client;
 using Shouldly;
+using Tests.Integration.Fixtures;
 using Tests.Integration.McpServers;
 
 namespace Tests.Integration.Agents;
@@ -111,21 +112,7 @@ public class DialledMountAwayTests
 
         public string Endpoint => $"http://localhost:{((IPEndPoint)_listener.LocalEndpoint).Port}/mcp";
 
-        private async Task AcceptAsync()
-        {
-            try
-            {
-                while (true)
-                {
-                    _ = PassAsync(await _listener.AcceptTcpClientAsync(_stopping.Token));
-                }
-            }
-            // Or the listener stopped between two accepts, which says "Not listening" (CuttableLinkTests).
-            catch (Exception ex) when (ex is OperationCanceledException or SocketException or ObjectDisposedException
-                                       || (ex is InvalidOperationException && _stopping.IsCancellationRequested))
-            {
-            }
-        }
+        private Task AcceptAsync() => AcceptLoop.RunAsync(_listener, _stopping.Token, from => _ = PassAsync(from));
 
         private async Task PassAsync(TcpClient from)
         {
