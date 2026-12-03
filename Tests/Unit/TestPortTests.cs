@@ -87,4 +87,37 @@ public class TestPortTests
         using var http = new HttpClient();
         (await http.GetStringAsync($"http://127.0.0.1:{port}/")).ShouldBe("here");
     }
+
+    // A server on two ports, or two servers where one is told of the other before it starts, is started
+    // as one: every port drawn inside the start, and the whole of it started again on fresh ones when any
+    // of them was taken between the probe and the bind.
+    [Fact]
+    public async Task StartAsync_ASecondPortTakenBetweenTheProbeAndTheBind_StartsAllOfItOnFreshPorts()
+    {
+        using var squatter = new TcpListener(IPAddress.Loopback, 0);
+        squatter.Start();
+        var taken = ((IPEndPoint)squatter.LocalEndpoint).Port;
+        var offered = new Queue<int>([TestPort.GetAvailable(), taken, TestPort.GetAvailable(), TestPort.GetAvailable()]);
+        var attempts = 0;
+
+        var (ports, app) = await TestPort.StartAsync(async draw =>
+        {
+            attempts++;
+            int[] ports = [draw(), draw()];
+            var builder = WebApplication.CreateSlimBuilder();
+            builder.WebHost.UseKestrel(o => ports.ToList().ForEach(port => o.Listen(IPAddress.Loopback, port)));
+            var built = builder.Build();
+            built.MapGet("/", () => "here");
+            return (ports, await TestPort.StartedAsync(built));
+        }, offered.Dequeue);
+        await using var _ = app;
+
+        attempts.ShouldBe(2);
+        ports.ShouldNotContain(taken);
+        using var http = new HttpClient();
+        foreach (var port in ports)
+        {
+            (await http.GetStringAsync($"http://127.0.0.1:{port}/")).ShouldBe("here");
+        }
+    }
 }
