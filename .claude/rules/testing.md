@@ -69,11 +69,10 @@ The suite runs at full width. Wait for the thing, never for a while: `Eventually
   purpose: their claim is the handshake bound, so they need the hang
 - A case whose time jumps between runs by a round number is waiting out a timeout, not slowed by load:
   run it alone and time its steps
-- An in-process server starts through `TestPort.StartWebAsync`, never `GetAvailable` and a bind of its
-  own
-- A port a test binds for its body is a `TestPort.Lease()` declared before what binds it, never a
-  `Release` at the body's end: that ran before the test's `await using` server stopped, and the port was
-  issued to another test while still bound
+- An in-process server starts through `TestPort.StartWebAsync`, or `TestPort.StartAsync` for several ports
+  or a group where one is told another's port first, drawing its ports inside the start and releasing them
+  once stopped; never `GetAvailable` and a bind of its own. `TestPortConformanceTests` names the draws
+  that bind nothing
 
 ## Containers
 

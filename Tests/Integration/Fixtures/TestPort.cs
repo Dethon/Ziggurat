@@ -31,31 +31,9 @@ public static class TestPort
 
     private static int BandTop => Math.Min(EphemeralRangeStart, DockerEphemeralRangeStart);
 
+    // A port of the band. A server's are drawn inside StartWebAsync or StartAsync; a draw anywhere else binds
+    // nothing, and TestPortConformanceTests names each with its reason.
     public static int GetAvailable() => _pool.Get();
-
-    // A port given back when the lease is disposed: declared before the server that binds it, so the server
-    // is stopped first. One given back at the end of a test's body was issued again while the test's
-    // `await using` server still held it, and the next test to draw it died on "address already in use".
-    public static PortLease Lease() => new(GetAvailable());
-
-    public sealed class PortLease(int port) : IDisposable
-    {
-        private int _released;
-
-        public int Port => port;
-
-        public static implicit operator int(PortLease lease) => lease.Port;
-
-        public override string ToString() => port.ToString(System.Globalization.CultureInfo.InvariantCulture);
-
-        public void Dispose()
-        {
-            if (Interlocked.Exchange(ref _released, 1) == 0)
-            {
-                Release(port);
-            }
-        }
-    }
 
     // An in-process server on a port of the band, started on another when its port was taken between
     // the probe and the bind. The claim and the probe keep test processes apart and nothing keeps out
