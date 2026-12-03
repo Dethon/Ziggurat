@@ -6,6 +6,7 @@ using Domain.DTOs;
 using Domain.DTOs.Channel;
 using Domain.DTOs.Household;
 using Domain.DTOs.Sugary;
+using McpServerApps.Background;
 using McpServerApps.Settings;
 using McpServerApps.Store;
 using McpServerSugary.Store;
@@ -103,16 +104,18 @@ public abstract class AppsBackgroundDriver(AppsRunnerContainer container, ITestO
     {
         for (var passed = TimeSpan.Zero; passed < span; passed += Poll)
         {
-            await Clock.WaitForLiveAsync(Poll);
-            // The poller's own wait, and only it: another of the same length would answer for a poller still
-            // at work, and this advance would then go by under it.
-            var waiting = Clock.LiveCreators(Poll);
-            waiting.Count.ShouldBe(1, $"one poll's wait outstanding, armed by:\n{string.Join("\n----\n", waiting)}");
+            await PollerParkedAsync();
             Clock.Advance(Poll);
         }
 
-        await Clock.WaitForLiveAsync(Poll);
+        await PollerParkedAsync();
     }
+
+    // The poller's own wait, known by who armed it: the agent shares the clock, so a wait of a poll's length is
+    // not the poller's for being that long.
+    private Task PollerParkedAsync() => Eventually.Until(
+        () => Clock.LiveCreators(Poll).Any(by => by.Contains(nameof(BackgroundPoller), StringComparison.Ordinal)),
+        "the poller to wait for its next poll");
 
     protected IReadOnlyList<(string Device, string Body)> Told() =>
         [.. Push.Sent.Select(sent => (sent.Endpoint[(sent.Endpoint.LastIndexOf('/') + 1)..], sent.Payload["body"]!.GetValue<string>()))];

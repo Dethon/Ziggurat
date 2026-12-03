@@ -29,4 +29,31 @@ public class ArmedClockTests
 
         stuck.ShouldBe(0);
     }
+
+    // FakeTimeProvider wakes timers on one thread at a time, and reading the clock takes that turn too, so an
+    // advance made meanwhile returned having fired nothing: the wait it ended still looked outstanding, and the
+    // background tests took it for the poller parked again and read a run before it had been made.
+    [Fact]
+    public async Task AnAdvanceMadeWhileAnotherThreadIsWakingTimers_ReturnsOnceWhatItMadeDueHasFired()
+    {
+        var clock = new ArmedClock();
+        using var holding = new ManualResetEventSlim();
+        using var held = new ManualResetEventSlim();
+        using var blocker = clock.CreateTimer(_ =>
+        {
+            held.Set();
+            holding.Wait();
+        }, null, TimeSpan.FromSeconds(1), Timeout.InfiniteTimeSpan);
+        var waking = Task.Run(() => clock.Advance(TimeSpan.FromSeconds(1)));
+        held.Wait(TimeSpan.FromSeconds(10)).ShouldBeTrue();
+        var fired = 0;
+        using var ours = clock.CreateTimer(_ => Interlocked.Increment(ref fired), null, TimeSpan.FromSeconds(1), Timeout.InfiniteTimeSpan);
+        _ = Task.Delay(200).ContinueWith(_ => holding.Set());
+
+        clock.Advance(TimeSpan.FromSeconds(1));
+
+        Volatile.Read(ref fired).ShouldBe(1);
+        clock.IsLive(TimeSpan.FromSeconds(1)).ShouldBeFalse();
+        await waking;
+    }
 }
