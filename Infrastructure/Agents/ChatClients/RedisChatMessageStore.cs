@@ -9,13 +9,15 @@ using Domain.Metrics;
 using Infrastructure.Metrics;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
+using Microsoft.Extensions.Logging;
 
 namespace Infrastructure.Agents.ChatClients;
 
 public sealed class RedisChatMessageStore(
     IThreadStateStore store,
     IMetricsPublisher? metricsPublisher = null,
-    string? conversationId = null) : ChatHistoryProvider
+    string? conversationId = null,
+    ILogger? logger = null) : ChatHistoryProvider
 {
     internal const string StateKey = "ChatHistoryProviderState";
 
@@ -318,8 +320,13 @@ public sealed class RedisChatMessageStore(
     {
         var said = Said(session);
         // A turn whose message the channel handed back to its sender is theirs to send again, not kept.
-        if ((_turns.TryGetValue(session, out var turn) && turn.IsReturned) || !await StillTheLineReadAsync(session))
+        var notKept = _turns.TryGetValue(session, out var turn) && turn.IsReturned ? "its message was handed back"
+            : !await StillTheLineReadAsync(session) ? "its conversation moved on or gone"
+            : null;
+        if (notKept is not null)
         {
+            // Said, since nothing else is: the person sees their stopped words vanish from the conversation.
+            logger?.LogInformation("A stopped turn of conversation {ConversationId} was not kept: {Why}", conversationId, notKept);
             await ClearTurnInFlightAsync(session);
             return;
         }

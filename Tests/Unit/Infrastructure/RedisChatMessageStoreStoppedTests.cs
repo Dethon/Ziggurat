@@ -4,6 +4,7 @@ using Domain.Extensions;
 using Infrastructure.Agents.ChatClients;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
+using Microsoft.Extensions.Logging;
 using Moq;
 using Shouldly;
 
@@ -83,6 +84,7 @@ public class RedisChatMessageStoreStoppedTests
             whileStopping: () => _stored.Clear());
 
         _stored.ShouldBeEmpty();
+        _logs.Messages.ShouldContain(said => said.Contains("not kept") && said.Contains("moved on or gone"));
     }
 
     // The first turn of a conversation has no line to compare: its topic deleted is the conversation gone.
@@ -212,10 +214,13 @@ public class RedisChatMessageStoreStoppedTests
         }
     }
 
+    // What a stopped turn not kept says, which nothing else does.
+    private readonly CapturingLoggerProvider _logs = new(LogLevel.Information);
+
     private async Task StopAfterAsync(IChatClient client, int updatesRead, Action? whileStopping = null, string key = Key)
     {
         using var cts = new CancellationTokenSource();
-        var history = new RedisChatMessageStore(_store.Object);
+        var history = new RedisChatMessageStore(_store.Object, logger: _logs.CreateLogger(nameof(RedisChatMessageStore)));
         var agent = client.AsAIAgent(new ChatClientAgentOptions { ChatHistoryProvider = history });
         var session = await agent.CreateSessionAsync();
         session.StateBag.SetValue(RedisChatMessageStore.StateKey, key);

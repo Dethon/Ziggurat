@@ -131,8 +131,8 @@ public class StopReturnsQueueE2ETests(WebChatE2EFixture fixture)
 
                     dump.AppendLine($"TOPIC {record}");
                     var chat = System.Text.RegularExpressions.Regex.Match(record, "\"ChatId\":(\\d+)").Groups[1].Value;
-                    var thread = System.Text.RegularExpressions.Regex.Match(record, "\"ThreadId\":(\\d+)").Groups[1].Value;
-                    foreach (var k in (await fixture.RedisAsync("--scan", "--pattern", $"*{chat}:{thread}*")).Split('\n', StringSplitOptions.RemoveEmptyEntries))
+                    // Every key of the chat, not only this thread's: a turn kept or marked under another thread shows there.
+                    foreach (var k in (await fixture.RedisAsync("--scan", "--pattern", $"*{chat}*")).Split('\n', StringSplitOptions.RemoveEmptyEntries))
                     {
                         var type = (await fixture.RedisAsync("TYPE", k)).Trim();
                         var v = type switch { "list" => await fixture.RedisAsync("LRANGE", k, "0", "-1"), "string" => await fixture.RedisAsync("GET", k), "hash" => await fixture.RedisAsync("HGETALL", k), _ => type };
