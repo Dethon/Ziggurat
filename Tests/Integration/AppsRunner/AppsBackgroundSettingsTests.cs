@@ -3,13 +3,15 @@ using System.Text.Json.Nodes;
 using McpServerApps.Background;
 using Shouldly;
 using Tests.Integration.Fixtures;
+using Xunit.Abstractions;
 
 namespace Tests.Integration.AppsRunner;
 
 // What a person picks in an app's page, as its background script reads it: their own, as it is when asked
 // for, and only read. It outlasts their notifications, and goes once they have lost the app.
 [Collection(AppsRunnerLanes.Checks)]
-public class AppsBackgroundSettingsTests(AppsRunnerContainer container) : AppsBackgroundDriver(container)
+public class AppsBackgroundSettingsTests(AppsRunnerContainer container, ITestOutputHelper output)
+    : AppsBackgroundDriver(container, output)
 {
     private const string TellsWhatWasPicked =
         "await apps.notify({ title: 'Picked', body: JSON.stringify(await apps.settings.get()) });";

@@ -6,13 +6,15 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Shouldly;
 using Tests.Integration.Fixtures;
+using Xunit.Abstractions;
 
 namespace Tests.Integration.AppsRunner;
 
 // What a background script remembers between runs: one value for each person and app, kept only when a run
 // ends normally, and gone once the app's notifications end for that person, whatever becomes of their devices.
 [Collection(AppsRunnerLanes.Turns)]
-public class AppsBackgroundStateTests(AppsRunnerContainer container) : AppsBackgroundDriver(container)
+public class AppsBackgroundStateTests(AppsRunnerContainer container, ITestOutputHelper output)
+    : AppsBackgroundDriver(container, output)
 {
     // Tells its viewer what it remembered, then remembers something else.
     private const string TellsWhatItKept =

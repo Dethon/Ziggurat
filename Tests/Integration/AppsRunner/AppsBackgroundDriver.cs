@@ -11,15 +11,19 @@ using McpServerApps.Store;
 using McpServerSugary.Store;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 using Shouldly;
 using Tests.Integration.Fixtures;
+using Tests.Unit;
+using Xunit.Abstractions;
 
 namespace Tests.Integration.AppsRunner;
 
 // What the background script tests share: an apps server whose poller keeps the test's clock, over the real
 // runner with a relay in front (RecordingRunner), reading as each person through the agent's real route from
 // Sugary, whose log is each person's own, so who a script reads as shows. `/notes` is there to write to.
-public abstract class AppsBackgroundDriver(AppsRunnerContainer container) : AppsNotificationsDriver, IAsyncLifetime
+public abstract class AppsBackgroundDriver(AppsRunnerContainer container, ITestOutputHelper output)
+    : AppsNotificationsDriver, IAsyncLifetime
 {
     protected const int EveryMinutes = 5;
     protected static readonly TimeSpan Poll = TimeSpan.FromMinutes(1);
@@ -38,6 +42,11 @@ public abstract class AppsBackgroundDriver(AppsRunnerContainer container) : Apps
     protected TextFileServer Notes { get; private set; } = null!;
     protected AppCallsAgent Agent { get; private set; } = null!;
     protected RecordingRunner Runner { get; private set; } = null!;
+
+    // What the servers say of their background runs, and whatever they warn of, written beside the test's
+    // result: a due run that never ran (a standing not to be had now, a runner found busy) leaves no other trace.
+    private protected CapturingLoggerProvider ServerLogs { get; } = new((category, level) =>
+        level >= LogLevel.Warning || category.StartsWith("McpServerApps.Background.", StringComparison.Ordinal));
 
     public async Task InitializeAsync()
     {
@@ -62,6 +71,11 @@ public abstract class AppsBackgroundDriver(AppsRunnerContainer container) : Apps
 
     public async Task DisposeAsync()
     {
+        foreach (var line in ServerLogs.Messages)
+        {
+            output.WriteLine(line);
+        }
+
         await Runner.DisposeAsync();
         await Agent.DisposeAsync();
         await Notes.DisposeAsync();
@@ -149,6 +163,7 @@ public abstract class AppsBackgroundDriver(AppsRunnerContainer container) : Apps
             services: registered =>
             {
                 registered.Replace(ServiceDescriptor.Singleton<TimeProvider>(Clock));
+                registered.AddSingleton<ILoggerProvider>(ServerLogs);
                 services?.Invoke(registered);
             });
         foreach (var (path, content) in files ?? new Dictionary<string, string>())

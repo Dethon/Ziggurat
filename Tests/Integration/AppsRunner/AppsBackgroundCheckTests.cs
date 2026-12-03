@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 using Tests.Integration.Fixtures;
+using Xunit.Abstractions;
 
 namespace Tests.Integration.AppsRunner;
 
@@ -19,7 +20,8 @@ namespace Tests.Integration.AppsRunner;
 // check's person on its call token: from nothing, then from what that run saved. It shows what a real run
 // would do, and leaves nothing of it. In real Chromium beside it, as every check is.
 [Collection(AppsRunnerLanes.Checks)]
-public class AppsBackgroundCheckTests(AppsRunnerContainer container) : AppsBackgroundDriver(container)
+public class AppsBackgroundCheckTests(AppsRunnerContainer container, ITestOutputHelper output)
+    : AppsBackgroundDriver(container, output)
 {
     private const string FirstOf = "empty state";
     private const string SecondOf = "what run 1 saved";

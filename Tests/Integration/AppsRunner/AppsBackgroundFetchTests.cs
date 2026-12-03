@@ -13,6 +13,7 @@ using Microsoft.Extensions.Logging;
 using Shouldly;
 using Tests.Integration.Fixtures;
 using Tests.Unit;
+using Xunit.Abstractions;
 
 namespace Tests.Integration.AppsRunner;
 
@@ -20,7 +21,8 @@ namespace Tests.Integration.AppsRunner;
 // address judged on every hop. The names and addresses are arranged (ArrangedNetwork), and every dial that
 // gets that far reaches a real https server here (ArrangedSite).
 [Collection(AppsRunnerLanes.Scripts)]
-public class AppsBackgroundFetchTests(AppsRunnerContainer container) : AppsBackgroundDriver(container)
+public class AppsBackgroundFetchTests(AppsRunnerContainer container, ITestOutputHelper output)
+    : AppsBackgroundDriver(container, output)
 {
     private const string Shop = "https://shop.example.org";
     private const string Www = "https://www.example.org";

@@ -16,6 +16,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Shouldly;
 using Tests.E2E.Fixtures;
 using Tests.Integration.Fixtures;
+using Xunit.Abstractions;
 
 namespace Tests.Integration.AppsRunner;
 
@@ -25,7 +26,8 @@ namespace Tests.Integration.AppsRunner;
 // shows. The clock is the test's, shared by the apps server and the agent; a relay in front of the runner
 // keeps what is sent to it.
 [Collection(AppsRunnerLanes.Scripts)]
-public class AppsBackgroundTests(AppsRunnerContainer container) : AppsBackgroundDriver(container)
+public class AppsBackgroundTests(AppsRunnerContainer container, ITestOutputHelper output)
+    : AppsBackgroundDriver(container, output)
 {
     [Fact]
     public async Task WithEveryPageClosed_AScriptTellsEachPersonWhatItReadAsThem_AndRunsForNobodyElse()
@@ -182,6 +184,9 @@ public class AppsBackgroundTests(AppsRunnerContainer container) : AppsBackground
         set(true);
         await PassAsync(Interval);
         Runner.Runs.ShouldBe(0);
+        // And says so, since nothing else would: each run waits for its next turn.
+        ServerLogs.Messages.ShouldContain(m => m.Contains(why == ForNow.DevicesUnreadable
+            ? "devices could not be read" : "cannot be made now"));
 
         set(false);
         await PassAsync(Interval);

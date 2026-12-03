@@ -11,13 +11,15 @@ using Microsoft.Extensions.Logging;
 using Shouldly;
 using Tests.Integration.Fixtures;
 using Tests.Unit;
+using Xunit.Abstractions;
 
 namespace Tests.Integration.AppsRunner;
 
 // Many people's background scripts over one runner: spread over their intervals, one at a time, households
 // in turn, each at most once waiting, and nothing that is slow, stuck or down holding the rest up for good.
 [Collection(AppsRunnerLanes.Turns)]
-public class AppsBackgroundTurnsTests(AppsRunnerContainer container) : AppsBackgroundDriver(container)
+public class AppsBackgroundTurnsTests(AppsRunnerContainer container, ITestOutputHelper output)
+    : AppsBackgroundDriver(container, output)
 {
     [Fact]
     public async Task RunsAreSpreadOverTheirInterval_AndAsTheyWereAfterARestart()

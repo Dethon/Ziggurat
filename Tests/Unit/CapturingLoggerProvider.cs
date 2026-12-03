@@ -12,9 +12,13 @@ namespace Tests.Unit;
 // modified" attributed to whatever the test happened to be checking — and two appends racing can
 // lose one outright. Enumerating a ConcurrentQueue takes its own snapshot, so callers keep the live
 // reference they already hold and read a consistent view of it.
-internal sealed class CapturingLoggerProvider(Func<LogLevel, bool> keep) : ILoggerProvider
+internal sealed class CapturingLoggerProvider(Func<string, LogLevel, bool> keep) : ILoggerProvider
 {
     private readonly ConcurrentQueue<string> _messages = new();
+
+    public CapturingLoggerProvider(Func<LogLevel, bool> keep) : this((_, level) => keep(level))
+    {
+    }
 
     public CapturingLoggerProvider(LogLevel minimum) : this(level => level >= minimum)
     {
@@ -22,7 +26,7 @@ internal sealed class CapturingLoggerProvider(Func<LogLevel, bool> keep) : ILogg
 
     public IReadOnlyCollection<string> Messages => _messages;
 
-    public ILogger CreateLogger(string categoryName) => new CapturingLogger(_messages, keep);
+    public ILogger CreateLogger(string categoryName) => new CapturingLogger(_messages, level => keep(categoryName, level));
 
     public void Dispose()
     {

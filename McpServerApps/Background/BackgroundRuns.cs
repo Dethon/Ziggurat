@@ -95,6 +95,8 @@ public sealed class BackgroundRuns(
                     await endings.EndAsync(app, person, ct);
                     return null;
                 default:
+                    // Nothing else says so: the run counts as this turn's, and the next comes an interval on.
+                    logger.LogInformation("A background run of app {App} cannot be made now; it waits for its next turn", app.Id);
                     return null;
             }
         }
