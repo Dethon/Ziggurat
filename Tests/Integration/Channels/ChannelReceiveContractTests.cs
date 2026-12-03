@@ -71,9 +71,8 @@ public class ChannelReceiveContractTests
         string channelId, Action<IServiceCollection> configureChannel)
     {
         var subscriberId = ChannelProtocol.ChannelClientNamePrefix + channelId;
-        var port = TestPort.GetAvailable();
 
-        var app = await StartChannelServerAsync(port, configureChannel);
+        var (port, app) = await StartChannelServerAsync(configureChannel);
         var inbox = app.Services.GetRequiredService<ChannelInbox>();
         try
         {
@@ -144,9 +143,7 @@ public class ChannelReceiveContractTests
     [Fact]
     public async Task Telegram_BuffersForTheIdTheAgentConnectionDerives()
     {
-        var port = TestPort.GetAvailable();
-        var app = await StartChannelServerAsync(
-            port,
+        var (port, app) = await StartChannelServerAsync(
             services => services.ConfigureChannel(
                 new TelegramSettings.ChannelSettings { Mcp = McpTestSecret.Gate }));
         await using var connection = new McpChannelConnection("telegram", mcpSecret: McpTestSecret.Value, callTokens: McpTestSecret.CallTokens);
@@ -183,16 +180,8 @@ public class ChannelReceiveContractTests
     [Fact]
     public async Task McpChannelConnection_ToAGatedChannelServer_ConnectsReconnectsAndDelivers()
     {
-        var port = TestPort.GetAvailable();
+        var (port, app) = await StartGatedChannelServerAsync();
         var endpoint = $"http://localhost:{port}/mcp";
-        var builder = WebApplication.CreateBuilder();
-        builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, port));
-        builder.Services
-            .AddMcpHost(new GatedChannelSettings())
-            .AddChannelServer(DeliveryPolicy.Broadcast, noOutboundSurface: true);
-        var app = builder.Build();
-        app.MapMcp("/mcp");
-        await app.StartAsync();
 
         await using var connection = new McpChannelConnection("signalr", mcpSecret: McpTestSecret.Value, callTokens: McpTestSecret.CallTokens);
         try
@@ -256,15 +245,7 @@ public class ChannelReceiveContractTests
     [Fact]
     public async Task McpChannelConnection_WithoutTheSecret_IsRefusedByAGatedChannelServer()
     {
-        var port = TestPort.GetAvailable();
-        var builder = WebApplication.CreateBuilder();
-        builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, port));
-        builder.Services
-            .AddMcpHost(new GatedChannelSettings())
-            .AddChannelServer(DeliveryPolicy.Broadcast, noOutboundSurface: true);
-        var app = builder.Build();
-        app.MapMcp("/mcp");
-        await app.StartAsync();
+        var (port, app) = await StartGatedChannelServerAsync();
 
         await using var connection = new McpChannelConnection("signalr");
         try
@@ -288,10 +269,9 @@ public class ChannelReceiveContractTests
     [Fact]
     public async Task McpChannelConnection_SurfacesEnqueuedMessagesOnItsStream()
     {
-        var port = TestPort.GetAvailable();
         var inbox = new ChannelInbox();
 
-        var app = await StartServerAsync(port, inbox, b => b.WithTools<McpChannelReceiveTool>());
+        var (port, app) = await StartServerAsync(inbox, b => b.WithTools<McpChannelReceiveTool>());
         await using var connection = new McpChannelConnection("signalr");
         try
         {
@@ -324,10 +304,9 @@ public class ChannelReceiveContractTests
     [Fact]
     public async Task McpChannelConnection_AfterReconnect_KeepsPumping()
     {
-        var port = TestPort.GetAvailable();
         var inbox = new ChannelInbox();
 
-        var app = await StartServerAsync(port, inbox, b => b.WithTools<McpChannelReceiveTool>());
+        var (port, app) = await StartServerAsync(inbox, b => b.WithTools<McpChannelReceiveTool>());
         var endpoint = $"http://localhost:{port}/mcp";
         await using var connection = new McpChannelConnection("signalr");
         try
@@ -378,10 +357,9 @@ public class ChannelReceiveContractTests
     [Fact]
     public async Task McpChannelConnection_WithAStableSubscriberId_DrainsWhatBufferedWhileItWasDown()
     {
-        var port = TestPort.GetAvailable();
         var inbox = new ChannelInbox();
 
-        var app = await StartServerAsync(port, inbox, b => b.WithTools<McpChannelReceiveTool>());
+        var (port, app) = await StartServerAsync(inbox, b => b.WithTools<McpChannelReceiveTool>());
         var endpoint = $"http://localhost:{port}/mcp";
         var restarted = new McpChannelConnection("signalr");
         var original = new McpChannelConnection("signalr");
@@ -430,9 +408,8 @@ public class ChannelReceiveContractTests
     [Fact]
     public async Task McpChannelConnection_AnAnswerLostAfterTheInboxLetItGo_IsDeliveredAgainOnTheNextPoll()
     {
-        var port = TestPort.GetAvailable();
         var inbox = new ChannelInbox();
-        var app = await StartServerAsync(port, inbox, b => b.WithTools<LosingFirstAnswerReceiveTool>());
+        var (port, app) = await StartServerAsync(inbox, b => b.WithTools<LosingFirstAnswerReceiveTool>());
         var connection = new McpChannelConnection("signalr");
         try
         {
@@ -469,9 +446,8 @@ public class ChannelReceiveContractTests
     [Fact]
     public async Task ChannelReceive_AnArgumentItDoesNotKnow_IsIgnored()
     {
-        var port = TestPort.GetAvailable();
         var inbox = new ChannelInbox();
-        var app = await StartServerAsync(port, inbox, b => b.WithTools<McpChannelReceiveTool>());
+        var (port, app) = await StartServerAsync(inbox, b => b.WithTools<McpChannelReceiveTool>());
         try
         {
             await using var client = await McpClient.CreateAsync(
@@ -524,12 +500,10 @@ public class ChannelReceiveContractTests
     [Fact]
     public async Task McpChannelConnection_ConnectingTwice_LeavesOnlyOnePumpPolling()
     {
-        var port = TestPort.GetAvailable();
         var inbox = new ChannelInbox();
         var posts = 0;
 
-        var app = await StartServerAsync(
-            port,
+        var (port, app) = await StartServerAsync(
             inbox,
             b => b.WithTools<McpChannelReceiveTool>(),
             web => web.Use(async (context, next) =>
@@ -584,11 +558,10 @@ public class ChannelReceiveContractTests
     [Fact]
     public async Task McpChannelConnection_WhenASecondPollerSharesItsSubscriberId_WarnsAboutTheSplitStream()
     {
-        var port = TestPort.GetAvailable();
         var inbox = new ChannelInbox();
         var warnings = new System.Collections.Concurrent.ConcurrentQueue<string>();
 
-        var app = await StartServerAsync(port, inbox, b => b.WithTools<McpChannelReceiveTool>());
+        var (port, app) = await StartServerAsync(inbox, b => b.WithTools<McpChannelReceiveTool>());
         var endpoint = $"http://localhost:{port}/mcp";
         await using var connection = new McpChannelConnection(
             "signalr", logger: new CapturingConnectionLogger(warnings));
@@ -638,11 +611,9 @@ public class ChannelReceiveContractTests
     [Fact]
     public async Task AHeldLongPoll_DoesNotBlockOtherToolCallsOnTheSameClient()
     {
-        var port = TestPort.GetAvailable();
         var inbox = new ChannelInbox();
 
-        var app = await StartServerAsync(
-            port,
+        var (port, app) = await StartServerAsync(
             inbox,
             b => b.WithTools<McpChannelReceiveTool>().WithTools<ImmediateTool>());
         try
@@ -686,51 +657,63 @@ public class ChannelReceiveContractTests
 
     // Boots a channel server from its own ConfigModule, so the MCP registration under test — tools,
     // transport options and all — is byte-for-byte what ships.
-    private static async Task<WebApplication> StartChannelServerAsync(
-        int port, Action<IServiceCollection> configureChannel)
-    {
-        var builder = WebApplication.CreateBuilder();
-        builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, port));
-
-        var hostServices = builder.Services.Count;
-        configureChannel(builder.Services);
-
-        // Only the workers the module itself added: a Telegram poller, a
-        // Wyoming dialer — all reaching for infrastructure that is not here. The web host's own
-        // hosted service was registered before this point and must survive, or Kestrel never
-        // listens.
-        var moduleWorkers = builder.Services
-            .Skip(hostServices)
-            .Where(descriptor => descriptor.ServiceType == typeof(IHostedService))
-            .ToArray();
-        foreach (var worker in moduleWorkers)
+    private static Task<(int Port, WebApplication App)> StartChannelServerAsync(Action<IServiceCollection> configureChannel) =>
+        TestPort.StartWebAsync(port =>
         {
-            builder.Services.Remove(worker);
-        }
+            var builder = WebApplication.CreateBuilder();
+            builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, port));
 
-        var app = builder.Build();
-        app.MapMcp("/mcp");
-        await app.StartAsync();
-        return app;
-    }
+            var hostServices = builder.Services.Count;
+            configureChannel(builder.Services);
 
-    private static async Task<WebApplication> StartServerAsync(
-        int port,
+            // Only the workers the module itself added: a Telegram poller, a
+            // Wyoming dialer — all reaching for infrastructure that is not here. The web host's own
+            // hosted service was registered before this point and must survive, or Kestrel never
+            // listens.
+            var moduleWorkers = builder.Services
+                .Skip(hostServices)
+                .Where(descriptor => descriptor.ServiceType == typeof(IHostedService))
+                .ToArray();
+            foreach (var worker in moduleWorkers)
+            {
+                builder.Services.Remove(worker);
+            }
+
+            var app = builder.Build();
+            app.MapMcp("/mcp");
+            return app;
+        });
+
+    // A channel server booted through the hosting library, gated on the deployment secret.
+    private static Task<(int Port, WebApplication App)> StartGatedChannelServerAsync() =>
+        TestPort.StartWebAsync(port =>
+        {
+            var builder = WebApplication.CreateBuilder();
+            builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, port));
+            builder.Services
+                .AddMcpHost(new GatedChannelSettings())
+                .AddChannelServer(DeliveryPolicy.Broadcast, noOutboundSurface: true);
+            var app = builder.Build();
+            app.MapMcp("/mcp");
+            return app;
+        });
+
+    private static Task<(int Port, WebApplication App)> StartServerAsync(
         ChannelInbox inbox,
         Action<IMcpServerBuilder> registerTool,
-        Action<WebApplication>? configure = null)
-    {
-        var builder = WebApplication.CreateBuilder();
-        builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, port));
-        builder.Services.AddSingleton(inbox);
-        registerTool(builder.Services.AddMcpServer().WithHttpTransport());
+        Action<WebApplication>? configure = null) =>
+        TestPort.StartWebAsync(port =>
+        {
+            var builder = WebApplication.CreateBuilder();
+            builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, port));
+            builder.Services.AddSingleton(inbox);
+            registerTool(builder.Services.AddMcpServer().WithHttpTransport());
 
-        var app = builder.Build();
-        configure?.Invoke(app);
-        app.MapMcp("/mcp");
-        await app.StartAsync();
-        return app;
-    }
+            var app = builder.Build();
+            configure?.Invoke(app);
+            app.MapMcp("/mcp");
+            return app;
+        });
 
     private static async Task<ChannelReceiveResult> Poll(McpClient client, string subscriberId, int maxWaitMs)
     {

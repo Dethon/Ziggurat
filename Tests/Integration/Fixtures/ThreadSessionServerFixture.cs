@@ -18,33 +18,33 @@ public class ThreadSessionServerFixture : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
-        _port = TestPort.GetAvailable();
+        (_port, var app) = await TestPort.StartWebAsync(port =>
+        {
+            var builder = WebApplication.CreateBuilder();
+            builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, port));
 
-        var builder = WebApplication.CreateBuilder();
-        builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, _port));
-
-        builder.Services
-            .AddMcpServer(options =>
-            {
-                options.ServerInfo = new Implementation
+            builder.Services
+                .AddMcpServer(options =>
                 {
-                    Name = "ThreadSessionTestServer",
-                    Version = "1.0.0"
-                };
-                options.Capabilities = new ServerCapabilities
-                {
-                    Prompts = new PromptsCapability()
-                };
-            })
-            .WithHttpTransport()
-            .WithTools<TestEchoTool>()
-            .WithPrompts<TestPrompt>();
+                    options.ServerInfo = new Implementation
+                    {
+                        Name = "ThreadSessionTestServer",
+                        Version = "1.0.0"
+                    };
+                    options.Capabilities = new ServerCapabilities
+                    {
+                        Prompts = new PromptsCapability()
+                    };
+                })
+                .WithHttpTransport()
+                .WithTools<TestEchoTool>()
+                .WithPrompts<TestPrompt>();
 
-        var app = builder.Build();
-        app.MapMcp("/mcp");
-
+            var built = builder.Build();
+            built.MapMcp("/mcp");
+            return built;
+        });
         _host = app;
-        await _host.StartAsync();
 
         McpEndpoint = $"http://localhost:{_port}/mcp";
     }

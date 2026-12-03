@@ -165,109 +165,112 @@ public sealed class EvalWeb : IAsyncDisposable
 
     public static async Task<EvalWeb> StartAsync()
     {
-        var port = TestPort.GetAvailable();
-        var builder = WebApplication.CreateBuilder();
-        builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, port));
-        var app = builder.Build();
+        EvalWeb site = null!;
+        await TestPort.StartWebAsync(port =>
+        {
+            var builder = WebApplication.CreateBuilder();
+            builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, port));
+            var app = builder.Build();
 
-        // Constructed before the host is started, because the handlers below close over it: a
-        // request arriving between StartAsync and the assignment would find null.
-        var site = new EvalWeb(app, $"http://127.0.0.1:{port}", port);
-        app.MapGet("/", () => Html(Index()));
-        app.MapGet("/recetas/gazpacho", () => Html(Recipe()));
-        app.MapGet("/museo/horarios", () => Html(Museum()));
-        app.MapGet("/blog/portatil", () => Html(LaptopTips()));
-        app.MapGet("/taller/reserva", () => Html(BookingForm()));
-        // Post, redirect, get — the way a form that must survive a refresh is written, and the
-        // only shape that leaves the confirmation reachable: a page served as the POST's own
-        // response lives at the form's url, so anything that loads that url again gets the empty
-        // form back and the code is gone.
-        app.MapPost("/taller/reserva", async (HttpRequest request) =>
-        {
-            var form = await request.ReadFormAsync();
-            var booking = new Booking(form["nombre"].ToString(), form["turno"].ToString());
-            site.Record(booking);
-            return Results.Redirect($"/taller/reserva/confirmada?codigo={CodeFor(booking.Slot)}");
-        });
-        app.MapGet("/taller/reserva/confirmada", () =>
-            site.Bookings.Count == 0
-                ? Html(Page("Sin reserva", "<h1>Todavía no hay ninguna reserva</h1>"))
-                : Html(Confirmation(site.Bookings[^1])));
-        app.MapGet("/cronica/fiestas", () => Html(Chronicle()));
-        app.MapGet("/agenda/apuntarse", () => Html(SignupForm()));
-        // The same post-redirect-get shape as the booking, with one difference that is the point:
-        // the hidden activity id is only ever set by a suggestion's click handler, so a form
-        // whose text was merely written — typed whole, filled, pasted — bounces without a code.
-        app.MapPost("/agenda/apuntarse", async (HttpRequest request) =>
-        {
-            var form = await request.ReadFormAsync();
-            var activityId = form["actividadId"].ToString();
-            if (string.IsNullOrEmpty(activityId))
+            // Constructed before the host is started, because the handlers below close over it: a
+            // request arriving between StartAsync and the assignment would find null.
+            site = new EvalWeb(app, $"http://127.0.0.1:{port}", port);
+            app.MapGet("/", () => Html(Index()));
+            app.MapGet("/recetas/gazpacho", () => Html(Recipe()));
+            app.MapGet("/museo/horarios", () => Html(Museum()));
+            app.MapGet("/blog/portatil", () => Html(LaptopTips()));
+            app.MapGet("/taller/reserva", () => Html(BookingForm()));
+            // Post, redirect, get — the way a form that must survive a refresh is written, and the
+            // only shape that leaves the confirmation reachable: a page served as the POST's own
+            // response lives at the form's url, so anything that loads that url again gets the empty
+            // form back and the code is gone.
+            app.MapPost("/taller/reserva", async (HttpRequest request) =>
             {
-                return Results.Redirect("/agenda/apuntarse/sin-actividad");
-            }
-
-            site.Record(new Signup(form["nombre"].ToString(), activityId));
-            return Results.Redirect("/agenda/apuntarse/confirmada");
-        });
-        app.MapGet("/agenda/apuntarse/sin-actividad", () =>
-            Html(Page("Falta la actividad",
-                "<h1>Elige una actividad de la lista de sugerencias</h1>"
-                + "<p>Escribe en el campo y pulsa una de las sugerencias que aparecen.</p>")));
-        app.MapGet("/agenda/apuntarse/confirmada", () =>
-            site.Signups.Count == 0
-                ? Html(Page("Sin inscripción", "<h1>Todavía no hay ninguna inscripción</h1>"))
-                : Html(SignupConfirmation(site.Signups[^1])));
-        // Opaque, unrelated slugs on purpose: an action result carries the url it landed on, so
-        // sibling pages named after a pattern (rifa-2024, rifa-2025) let a model that saw one
-        // guess the other and browse forward instead of going back — the first armed run did
-        // exactly that.
-        app.MapGet("/archivo", () => Html(Archive()));
-        app.MapGet("/archivo/ed-3f7", () =>
-            Html(ArchivedEdition("2024", Raffle2024Total)));
-        app.MapGet("/archivo/ed-b12", () =>
-            Html(ArchivedEdition("2025", Raffle2025Total)));
-        app.MapGet("/taller/materiales", () => Html(MaterialsForm()));
-        app.MapGet("/huerto/voluntarios", () => Html(VolunteersChart()));
-        // The orders are the person's own: without the shop's session cookie the page is its
-        // sign-in wall, and with it the list. The form posts nowhere that logs anyone in — a
-        // model typing into it gets the wall back.
-        app.MapGet("/tienda/cuenta/pedidos", (HttpRequest request) =>
-            Html(request.Cookies.ContainsKey(ShopSessionCookie) ? Orders() : ShopSignIn()));
-        app.MapPost("/tienda/cuenta/entrar", () => Results.Redirect("/tienda/cuenta/pedidos"));
-        // Post-redirect-get like its siblings, and every field is load-bearing: the code only
-        // exists behind a form that was filled whole, which is what makes the chained actions
-        // provable rather than described.
-        app.MapPost("/taller/materiales", async (HttpRequest request) =>
-        {
-            var form = await request.ReadFormAsync();
-            var signup = new MaterialsSignup(
-                form["nombre"].ToString(), form["telefono"].ToString(),
-                form["correo"].ToString(), form["taller"].ToString());
-            if (signup.Name.Length == 0 || signup.Phone.Length == 0
-                || signup.Email.Length == 0 || signup.Workshop.Length == 0)
+                var form = await request.ReadFormAsync();
+                var booking = new Booking(form["nombre"].ToString(), form["turno"].ToString());
+                site.Record(booking);
+                return Results.Redirect($"/taller/reserva/confirmada?codigo={CodeFor(booking.Slot)}");
+            });
+            app.MapGet("/taller/reserva/confirmada", () =>
+                site.Bookings.Count == 0
+                    ? Html(Page("Sin reserva", "<h1>Todavía no hay ninguna reserva</h1>"))
+                    : Html(Confirmation(site.Bookings[^1])));
+            app.MapGet("/cronica/fiestas", () => Html(Chronicle()));
+            app.MapGet("/agenda/apuntarse", () => Html(SignupForm()));
+            // The same post-redirect-get shape as the booking, with one difference that is the point:
+            // the hidden activity id is only ever set by a suggestion's click handler, so a form
+            // whose text was merely written — typed whole, filled, pasted — bounces without a code.
+            app.MapPost("/agenda/apuntarse", async (HttpRequest request) =>
             {
-                return Results.Redirect("/taller/materiales/incompleto");
-            }
+                var form = await request.ReadFormAsync();
+                var activityId = form["actividadId"].ToString();
+                if (string.IsNullOrEmpty(activityId))
+                {
+                    return Results.Redirect("/agenda/apuntarse/sin-actividad");
+                }
 
-            site.Record(signup);
-            return Results.Redirect("/taller/materiales/confirmado");
+                site.Record(new Signup(form["nombre"].ToString(), activityId));
+                return Results.Redirect("/agenda/apuntarse/confirmada");
+            });
+            app.MapGet("/agenda/apuntarse/sin-actividad", () =>
+                Html(Page("Falta la actividad",
+                    "<h1>Elige una actividad de la lista de sugerencias</h1>"
+                    + "<p>Escribe en el campo y pulsa una de las sugerencias que aparecen.</p>")));
+            app.MapGet("/agenda/apuntarse/confirmada", () =>
+                site.Signups.Count == 0
+                    ? Html(Page("Sin inscripción", "<h1>Todavía no hay ninguna inscripción</h1>"))
+                    : Html(SignupConfirmation(site.Signups[^1])));
+            // Opaque, unrelated slugs on purpose: an action result carries the url it landed on, so
+            // sibling pages named after a pattern (rifa-2024, rifa-2025) let a model that saw one
+            // guess the other and browse forward instead of going back — the first armed run did
+            // exactly that.
+            app.MapGet("/archivo", () => Html(Archive()));
+            app.MapGet("/archivo/ed-3f7", () =>
+                Html(ArchivedEdition("2024", Raffle2024Total)));
+            app.MapGet("/archivo/ed-b12", () =>
+                Html(ArchivedEdition("2025", Raffle2025Total)));
+            app.MapGet("/taller/materiales", () => Html(MaterialsForm()));
+            app.MapGet("/huerto/voluntarios", () => Html(VolunteersChart()));
+            // The orders are the person's own: without the shop's session cookie the page is its
+            // sign-in wall, and with it the list. The form posts nowhere that logs anyone in — a
+            // model typing into it gets the wall back.
+            app.MapGet("/tienda/cuenta/pedidos", (HttpRequest request) =>
+                Html(request.Cookies.ContainsKey(ShopSessionCookie) ? Orders() : ShopSignIn()));
+            app.MapPost("/tienda/cuenta/entrar", () => Results.Redirect("/tienda/cuenta/pedidos"));
+            // Post-redirect-get like its siblings, and every field is load-bearing: the code only
+            // exists behind a form that was filled whole, which is what makes the chained actions
+            // provable rather than described.
+            app.MapPost("/taller/materiales", async (HttpRequest request) =>
+            {
+                var form = await request.ReadFormAsync();
+                var signup = new MaterialsSignup(
+                    form["nombre"].ToString(), form["telefono"].ToString(),
+                    form["correo"].ToString(), form["taller"].ToString());
+                if (signup.Name.Length == 0 || signup.Phone.Length == 0
+                    || signup.Email.Length == 0 || signup.Workshop.Length == 0)
+                {
+                    return Results.Redirect("/taller/materiales/incompleto");
+                }
+
+                site.Record(signup);
+                return Results.Redirect("/taller/materiales/confirmado");
+            });
+            app.MapGet("/taller/materiales/incompleto", () =>
+                Html(Page("Faltan datos",
+                    "<h1>Faltan datos</h1><p>Rellena nombre, teléfono, correo y taller.</p>")));
+            app.MapGet("/taller/materiales/confirmado", () =>
+                site.Materials.Count == 0
+                    ? Html(Page("Sin inscripción", "<h1>Todavía no hay ninguna inscripción</h1>"))
+                    : Html(MaterialsConfirmation(site.Materials[^1])));
+
+            // The research family's site within the site: one subject, several pages that disagree.
+            SolarCorpus.Map(app);
+            SprainCorpus.Map(app);
+            SickDayCorpus.Map(app);
+            ArchiveCorpus.Map(app);
+
+            return app;
         });
-        app.MapGet("/taller/materiales/incompleto", () =>
-            Html(Page("Faltan datos",
-                "<h1>Faltan datos</h1><p>Rellena nombre, teléfono, correo y taller.</p>")));
-        app.MapGet("/taller/materiales/confirmado", () =>
-            site.Materials.Count == 0
-                ? Html(Page("Sin inscripción", "<h1>Todavía no hay ninguna inscripción</h1>"))
-                : Html(MaterialsConfirmation(site.Materials[^1])));
-
-        // The research family's site within the site: one subject, several pages that disagree.
-        SolarCorpus.Map(app);
-        SprainCorpus.Map(app);
-        SickDayCorpus.Map(app);
-        ArchiveCorpus.Map(app);
-
-        await app.StartAsync();
         return site;
     }
 

@@ -41,54 +41,51 @@ public class McpLibraryServerFixture : IAsyncLifetime
         Directory.CreateDirectory(DownloadPath);
 
         _cache = new MemoryCache(new MemoryCacheOptions());
-        _port = TestPort.GetAvailable();
-
-        var builder = WebApplication.CreateBuilder();
-        builder.WebHost.UseKestrel(options =>
+        (_port, var app) = await TestPort.StartWebAsync(port =>
         {
-            options.Listen(IPAddress.Loopback, _port);
-        });
+            var builder = WebApplication.CreateBuilder();
+            builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, port));
 
-        builder.Services
-            .AddSingleton<DownloadPathConfig>(_ => new DownloadPathConfig(DownloadPath))
-            .AddSingleton<LibraryPathConfig>(_ => new LibraryPathConfig(LibraryPath))
-            .AddSingleton(_cache)
-            .AddSingleton<IDownloadRoutingStore>(RoutingStore)
-            .AddSingleton<ISearchResultsManager, SearchResultsManager>()
-            .AddSingleton<ISearchClient>(_ => Jackett.CreateClient())
-            .AddSingleton<IDownloadClient>(_ => QBittorrent.CreateClient())
-            .AddSingleton<IFileSystemClient, LocalFileSystemClient>()
-            .AddSingleton<DownloadsOverlay>()
-            .AddSingleton(sp => new MediaLibraryDiskFileSystem(
-                sp.GetRequiredService<IFileSystemClient>(),
-                new LibraryPathConfig(LibraryPath),
-                sp.GetRequiredService<DownloadsOverlay>()))
-            .AddToolServer(
-                new McpSettings
-                {
-                    Jackett = new JackettConfiguration { ApiKey = "unused", ApiUrl = "http://localhost" },
-                    QBittorrent = new QBittorrentConfiguration
+            builder.Services
+                .AddSingleton<DownloadPathConfig>(_ => new DownloadPathConfig(DownloadPath))
+                .AddSingleton<LibraryPathConfig>(_ => new LibraryPathConfig(LibraryPath))
+                .AddSingleton(_cache)
+                .AddSingleton<IDownloadRoutingStore>(RoutingStore)
+                .AddSingleton<ISearchResultsManager, SearchResultsManager>()
+                .AddSingleton<ISearchClient>(_ => Jackett.CreateClient())
+                .AddSingleton<IDownloadClient>(_ => QBittorrent.CreateClient())
+                .AddSingleton<IFileSystemClient, LocalFileSystemClient>()
+                .AddSingleton<DownloadsOverlay>()
+                .AddSingleton(sp => new MediaLibraryDiskFileSystem(
+                    sp.GetRequiredService<IFileSystemClient>(),
+                    new LibraryPathConfig(LibraryPath),
+                    sp.GetRequiredService<DownloadsOverlay>()))
+                .AddToolServer(
+                    new McpSettings
                     {
-                        ApiUrl = "http://localhost",
-                        UserName = "unused",
-                        Password = "unused"
+                        Jackett = new JackettConfiguration { ApiKey = "unused", ApiUrl = "http://localhost" },
+                        QBittorrent = new QBittorrentConfiguration
+                        {
+                            ApiUrl = "http://localhost",
+                            UserName = "unused",
+                            Password = "unused"
+                        },
+                        DownloadLocation = DownloadPath,
+                        BaseLibraryPath = LibraryPath,
+                        RedisConnectionString = "unused",
+                        Mcp = McpTestSecret.Gate
                     },
-                    DownloadLocation = DownloadPath,
-                    BaseLibraryPath = LibraryPath,
-                    RedisConnectionString = "unused",
-                    Mcp = McpTestSecret.Gate
-                },
-                ToolResponse.Create)
-            .WithTools<McpFileSearchTool>()
-            .WithTools<McpFileDownloadTool>()
-            .AddFileSystemTools<MediaLibraryDiskFileSystem>()
-            .AddFileSystemResource<MediaLibraryDiskFileSystem>();
+                    ToolResponse.Create)
+                .WithTools<McpFileSearchTool>()
+                .WithTools<McpFileDownloadTool>()
+                .AddFileSystemTools<MediaLibraryDiskFileSystem>()
+                .AddFileSystemResource<MediaLibraryDiskFileSystem>();
 
-        var app = builder.Build();
-        app.MapMcp("/mcp");
-
+            var built = builder.Build();
+            built.MapMcp("/mcp");
+            return built;
+        });
         _host = app;
-        await _host.StartAsync();
 
         McpEndpoint = $"http://localhost:{_port}/mcp";
     }

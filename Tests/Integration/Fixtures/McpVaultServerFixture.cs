@@ -24,7 +24,6 @@ public class McpVaultServerFixture : IAsyncLifetime
         VaultPath = Path.Combine(Path.GetTempPath(), $"mcp-vault-{Guid.NewGuid()}");
         Directory.CreateDirectory(VaultPath);
 
-        var port = TestPort.GetAvailable();
         var settings = new McpSettings
         {
             VaultPath = VaultPath,
@@ -32,30 +31,29 @@ public class McpVaultServerFixture : IAsyncLifetime
             Mcp = McpTestSecret.Gate
         };
 
-        var builder = WebApplication.CreateBuilder();
-        builder.WebHost.UseKestrel(options =>
+        var (port, app) = await TestPort.StartWebAsync(port =>
         {
-            options.Listen(IPAddress.Loopback, port);
+            var builder = WebApplication.CreateBuilder();
+            builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, port));
+
+            builder.Services
+                .AddTransient<LibraryPathConfig>(_ => new LibraryPathConfig(settings.VaultPath))
+                .AddTransient<global::Domain.Contracts.IFileSystemClient, LocalFileSystemClient>()
+                .AddSingleton(sp => new TextDiskFileSystem(
+                    "vault",
+                    "Personal Obsidian vault.",
+                    sp.GetRequiredService<global::Domain.Contracts.IFileSystemClient>(),
+                    new LibraryPathConfig(settings.VaultPath),
+                    settings.AllowedExtensions))
+                .AddToolServer(settings, ToolResponse.Create)
+                .AddFileSystemTools<TextDiskFileSystem>()
+                .AddFileSystemResource<TextDiskFileSystem>();
+
+            var built = builder.Build();
+            built.MapMcp("/mcp");
+            return built;
         });
-
-        builder.Services
-            .AddTransient<LibraryPathConfig>(_ => new LibraryPathConfig(settings.VaultPath))
-            .AddTransient<global::Domain.Contracts.IFileSystemClient, LocalFileSystemClient>()
-            .AddSingleton(sp => new TextDiskFileSystem(
-                "vault",
-                "Personal Obsidian vault.",
-                sp.GetRequiredService<global::Domain.Contracts.IFileSystemClient>(),
-                new LibraryPathConfig(settings.VaultPath),
-                settings.AllowedExtensions))
-            .AddToolServer(settings, ToolResponse.Create)
-            .AddFileSystemTools<TextDiskFileSystem>()
-            .AddFileSystemResource<TextDiskFileSystem>();
-
-        var app = builder.Build();
-        app.MapMcp("/mcp");
-
         _host = app;
-        await _host.StartAsync();
 
         McpEndpoint = $"http://localhost:{port}/mcp";
     }

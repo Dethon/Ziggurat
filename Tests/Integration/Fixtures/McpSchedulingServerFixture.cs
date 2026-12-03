@@ -30,7 +30,6 @@ public class McpSchedulingServerFixture : IAsyncLifetime
         // any other class — the connection string carries it.
         _redis = (await RedisPool.GetAsync(RedisPool.KeysPool)).LeaseDatabase();
 
-        var port = TestPort.GetAvailable();
         var settings = new SchedulingSettings
         {
             RedisConnectionString = _redis.ConnectionString,
@@ -39,21 +38,23 @@ public class McpSchedulingServerFixture : IAsyncLifetime
             Mcp = McpTestSecret.Gate
         };
 
-        var builder = WebApplication.CreateBuilder();
-        builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, port));
-        builder.Services.ConfigureScheduling(settings);
-        // No accounts service here: every household's schedules are read in this machine's zone, as
-        // the server read them before households had one. A household's own is CallHouseholdTests'.
-        builder.Services.Replace(ServiceDescriptor.Singleton<IHouseholdConfiguration>(new EveryHouseholdIn(TimeZoneInfo.Local, [new HouseholdAgentName("jonas", "Jonas", "test agent")])));
+        var (port, app) = await TestPort.StartWebAsync(port =>
+        {
+            var builder = WebApplication.CreateBuilder();
+            builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, port));
+            builder.Services.ConfigureScheduling(settings);
+            // No accounts service here: every household's schedules are read in this machine's zone, as
+            // the server read them before households had one. A household's own is CallHouseholdTests'.
+            builder.Services.Replace(ServiceDescriptor.Singleton<IHouseholdConfiguration>(new EveryHouseholdIn(TimeZoneInfo.Local, [new HouseholdAgentName("jonas", "Jonas", "test agent")])));
 
-        var app = builder.Build();
-        app.MapMcp("/mcp");
+            var built = builder.Build();
+            built.MapMcp("/mcp");
 
-        app.Services.GetRequiredService<IMutableAgentCatalog>()
-            .Replace([new AgentCatalogEntry("jonas", "Jonas", "test agent")]);
-
+            built.Services.GetRequiredService<IMutableAgentCatalog>()
+                .Replace([new AgentCatalogEntry("jonas", "Jonas", "test agent")]);
+            return built;
+        });
         _host = app;
-        await _host.StartAsync();
 
         McpEndpoint = $"http://localhost:{port}/mcp";
     }

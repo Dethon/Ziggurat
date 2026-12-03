@@ -38,36 +38,37 @@ public class McpLibraryConversationScopeTests : IAsyncLifetime
     {
         _cache = new MemoryCache(new MemoryCacheOptions());
         _downloads = new RecordingDownloadClient();
-        var port = TestPort.GetAvailable();
-
-        var builder = WebApplication.CreateBuilder();
-        builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, port));
-        builder.Services
-            .AddSingleton(new DownloadPathConfig(Path.Combine(Path.GetTempPath(), "mcp-library-scope")))
-            .AddSingleton<IMemoryCache>(_cache)
-            .AddSingleton<ISearchResultsManager, SearchResultsManager>()
-            .AddSingleton<IDownloadRoutingStore, InMemoryDownloadRoutingStore>()
-            .AddSingleton<ISearchClient>(new StubSearchClient())
-            .AddSingleton<IDownloadClient>(_downloads)
-            .AddMcpServer()
-            .WithHttpTransport()
-            .WithRequestFilters(filters => filters.AddCallToolFilter(next => async (context, ct) =>
-            {
-                try
+        (var port, _app) = await TestPort.StartWebAsync(port =>
+        {
+            var builder = WebApplication.CreateBuilder();
+            builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, port));
+            builder.Services
+                .AddSingleton(new DownloadPathConfig(Path.Combine(Path.GetTempPath(), "mcp-library-scope")))
+                .AddSingleton<IMemoryCache>(_cache)
+                .AddSingleton<ISearchResultsManager, SearchResultsManager>()
+                .AddSingleton<IDownloadRoutingStore, InMemoryDownloadRoutingStore>()
+                .AddSingleton<ISearchClient>(new StubSearchClient())
+                .AddSingleton<IDownloadClient>(_downloads)
+                .AddMcpServer()
+                .WithHttpTransport()
+                .WithRequestFilters(filters => filters.AddCallToolFilter(next => async (context, ct) =>
                 {
-                    return await next(context, ct);
-                }
-                catch (Exception ex)
-                {
-                    return ToolResponse.Create(ex);
-                }
-            }))
-            .WithTools<McpFileSearchTool>()
-            .WithTools<McpFileDownloadTool>();
+                    try
+                    {
+                        return await next(context, ct);
+                    }
+                    catch (Exception ex)
+                    {
+                        return ToolResponse.Create(ex);
+                    }
+                }))
+                .WithTools<McpFileSearchTool>()
+                .WithTools<McpFileDownloadTool>();
 
-        _app = builder.Build();
-        _app.MapMcp("/mcp");
-        await _app.StartAsync();
+            var built = builder.Build();
+            built.MapMcp("/mcp");
+            return built;
+        });
 
         _endpoint = $"http://localhost:{port}/mcp";
     }

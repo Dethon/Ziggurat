@@ -309,25 +309,23 @@ public sealed class EvalStack : IAsyncDisposable
 
     private async Task<string> StartTimersAsync(Scenario scenario)
     {
-        var port = TestPort.GetAvailable();
-        var builder = WebApplication.CreateBuilder();
-        builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, port));
-        builder.Services.ConfigureTimers(new TimerSettings { Mcp = McpTestSecret.Gate });
+        var endpoint = await StartAsync(builder =>
+        {
+            builder.Services.ConfigureTimers(new TimerSettings { Mcp = McpTestSecret.Gate });
 
-        // After the server's own registration, so the last word is the pinned one. The hub is
-        // replaced at the transport rather than at the adapter: the adapters, their token header
-        // and their failure mapping are production code a scenario is entitled to exercise.
-        builder.Services.Replace(ServiceDescriptor.Singleton(_ => (TimeProvider)Clock));
-        // No accounts service: the eval household's timers are shown in the pinned clock's zone, as
-        // its schedules are read in it.
-        builder.Services.Replace(ServiceDescriptor.Singleton<IHouseholdConfiguration>(new EveryHouseholdIn(Clock.LocalTimeZone)));
-        builder.Services.AddHttpClient(VoiceHubHttp.ClientName, client =>
-            {
-                client.BaseAddress = new Uri("http://voice-hub.eval/");
-            })
-            .ConfigurePrimaryHttpMessageHandler(() => VoiceHub);
-
-        var endpoint = await StartAsync(builder, port);
+            // After the server's own registration, so the last word is the pinned one. The hub is
+            // replaced at the transport rather than at the adapter: the adapters, their token header
+            // and their failure mapping are production code a scenario is entitled to exercise.
+            builder.Services.Replace(ServiceDescriptor.Singleton(_ => (TimeProvider)Clock));
+            // No accounts service: the eval household's timers are shown in the pinned clock's zone, as
+            // its schedules are read in it.
+            builder.Services.Replace(ServiceDescriptor.Singleton<IHouseholdConfiguration>(new EveryHouseholdIn(Clock.LocalTimeZone)));
+            builder.Services.AddHttpClient(VoiceHubHttp.ClientName, client =>
+                {
+                    client.BaseAddress = new Uri("http://voice-hub.eval/");
+                })
+                .ConfigurePrimaryHttpMessageHandler(() => VoiceHub);
+        });
         await ArmAsync(_servers[^1].Services.GetRequiredService<TimerFileSystem>(), scenario);
 
         return endpoint;
@@ -376,17 +374,15 @@ public sealed class EvalStack : IAsyncDisposable
     {
         VaultPath = EvalVault.Seed();
 
-        var port = TestPort.GetAvailable();
-        var builder = WebApplication.CreateBuilder();
-        builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, port));
-        builder.Services.ConfigureMcp(new VaultSettings
+        return await StartAsync(builder =>
         {
-            VaultPath = VaultPath,
-            AllowedExtensions = [".md", ".txt", ".json", ".yaml", ".yml"],
-            Mcp = McpTestSecret.Gate
+            builder.Services.ConfigureMcp(new VaultSettings
+            {
+                VaultPath = VaultPath,
+                AllowedExtensions = [".md", ".txt", ".json", ".yaml", ".yml"],
+                Mcp = McpTestSecret.Gate
+            });
         });
-
-        return await StartAsync(builder, port);
     }
 
     // Home Assistant's own server, with the home behind it faked at the REST API. The catalog, the
@@ -396,44 +392,42 @@ public sealed class EvalStack : IAsyncDisposable
         Music = await FakeMusicAssistantServer.StartAsync();
         HomeSocket = await Home.StartSocketAsync();
 
-        var port = TestPort.GetAvailable();
-        var builder = WebApplication.CreateBuilder();
-        builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, port));
-        builder.Services.ConfigureMcp(new HomeAssistantSettings
+        return await StartAsync(builder =>
         {
-            HomeAssistant = new HomeAssistantConfiguration
+            builder.Services.ConfigureMcp(new HomeAssistantSettings
             {
-                // The socket's address: REST never reaches it (the handler below answers first),
-                // but the websocket client derives /api/websocket from this base.
-                BaseUrl = HomeSocket.BaseUrl,
-                Token = FakeHomeAssistant.Token
-            },
-            // Configured, so the server advertises the podcast-episode action — a deployment
-            // without Music Assistant does not, and a scenario about episodes would then be
-            // testing a toolset nobody runs.
-            MusicAssistant = new MusicAssistantConfiguration
-            {
-                BaseUrl = Music.BaseUrl,
-                Token = FakeMusicAssistantServer.ValidToken
-            },
-            Mcp = McpTestSecret.Gate
+                HomeAssistant = new HomeAssistantConfiguration
+                {
+                    // The socket's address: REST never reaches it (the handler below answers first),
+                    // but the websocket client derives /api/websocket from this base.
+                    BaseUrl = HomeSocket.BaseUrl,
+                    Token = FakeHomeAssistant.Token
+                },
+                // Configured, so the server advertises the podcast-episode action — a deployment
+                // without Music Assistant does not, and a scenario about episodes would then be
+                // testing a toolset nobody runs.
+                MusicAssistant = new MusicAssistantConfiguration
+                {
+                    BaseUrl = Music.BaseUrl,
+                    Token = FakeMusicAssistantServer.ValidToken
+                },
+                Mcp = McpTestSecret.Gate
+            });
+
+            // The typed client keeps its name from the interface it is registered against, so this
+            // reaches the same client the server resolves and replaces only its transport.
+            builder.Services.AddHttpClient(nameof(IHomeAssistantClient))
+                .ConfigurePrimaryHttpMessageHandler(() => Home);
+
+            // The hub a watch's announcement target is resolved against, the same fake the timers
+            // server rings: a room the roster does not have is refused here as it is in prod.
+            builder.Services.AddHttpClient(VoiceHubHttp.ClientName)
+                .ConfigurePrimaryHttpMessageHandler(() => VoiceHub);
+
+            // The scenario's instant for a listing's default window, a history's "now" and every
+            // stamp on the mount; real timers, because a watch write retries on a delay.
+            builder.Services.Replace(ServiceDescriptor.Singleton<TimeProvider>(new PinnedClock(Clock)));
         });
-
-        // The typed client keeps its name from the interface it is registered against, so this
-        // reaches the same client the server resolves and replaces only its transport.
-        builder.Services.AddHttpClient(nameof(IHomeAssistantClient))
-            .ConfigurePrimaryHttpMessageHandler(() => Home);
-
-        // The hub a watch's announcement target is resolved against, the same fake the timers
-        // server rings: a room the roster does not have is refused here as it is in prod.
-        builder.Services.AddHttpClient(VoiceHubHttp.ClientName)
-            .ConfigurePrimaryHttpMessageHandler(() => VoiceHub);
-
-        // The scenario's instant for a listing's default window, a history's "now" and every
-        // stamp on the mount; real timers, because a watch write retries on a delay.
-        builder.Services.Replace(ServiceDescriptor.Singleton<TimeProvider>(new PinnedClock(Clock)));
-
-        return await StartAsync(builder, port);
     }
 
     // The websearch server, with both of its externals replaced and nothing else: Brave answers
@@ -444,32 +438,30 @@ public sealed class EvalStack : IAsyncDisposable
     {
         Web = await EvalWeb.StartAsync();
 
-        var port = TestPort.GetAvailable();
-        var builder = WebApplication.CreateBuilder();
-        builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, port));
-        builder.Services.ConfigureMcp(new WebSearchSettings
+        return await StartAsync(builder =>
         {
-            BraveSearch = new BraveSearchConfiguration { ApiUrl = EvalWeb.SearchApiUrl },
-            Mcp = McpTestSecret.Gate,
-            // Every turn acts for the run's account (EvalRun), so a turn can browse as its person
-            // and hand them a login from any channel; the link's address is a placeholder nothing
-            // opens. No state key: nothing is remembered between runs. The handoff's links live on
-            // the run's Redis.
-            RedisConnectionString = redisConnectionString,
-            Handoff = new HandoffConfiguration { PublicBaseUrl = EvalWeb.HandoffBase }
+            builder.Services.ConfigureMcp(new WebSearchSettings
+            {
+                BraveSearch = new BraveSearchConfiguration { ApiUrl = EvalWeb.SearchApiUrl },
+                Mcp = McpTestSecret.Gate,
+                // Every turn acts for the run's account (EvalRun), so a turn can browse as its person
+                // and hand them a login from any channel; the link's address is a placeholder nothing
+                // opens. No state key: nothing is remembered between runs. The handoff's links live on
+                // the run's Redis.
+                RedisConnectionString = redisConnectionString,
+                Handoff = new HandoffConfiguration { PublicBaseUrl = EvalWeb.HandoffBase }
+            });
+
+            // A stack with no accounts service: every household holds a key, which the fake Brave ignores.
+            builder.Services.Replace(ServiceDescriptor.Singleton<IHouseholdConfiguration>(new EveryHouseholdIn(Clock.LocalTimeZone)));
+            builder.Services.AddHttpClient(BraveSearchClients.ClientName)
+                .ConfigurePrimaryHttpMessageHandler(() => Web.SearchTransport);
+
+            // The one browser behind every role the module gives it — the tabs browsed, the tabs a
+            // person logs in on, their contexts — so a handoff opens in the browser the turn reads.
+            builder.Services.Replace(ServiceDescriptor.Singleton(sp => new PlaywrightWebBrowser(
+                browserFactory: LaunchAsync, personStates: sp.GetRequiredService<IPersonStateStore>())));
         });
-
-        // A stack with no accounts service: every household holds a key, which the fake Brave ignores.
-        builder.Services.Replace(ServiceDescriptor.Singleton<IHouseholdConfiguration>(new EveryHouseholdIn(Clock.LocalTimeZone)));
-        builder.Services.AddHttpClient(BraveSearchClients.ClientName)
-            .ConfigurePrimaryHttpMessageHandler(() => Web.SearchTransport);
-
-        // The one browser behind every role the module gives it — the tabs browsed, the tabs a
-        // person logs in on, their contexts — so a handoff opens in the browser the turn reads.
-        builder.Services.Replace(ServiceDescriptor.Singleton(sp => new PlaywrightWebBrowser(
-            browserFactory: LaunchAsync, personStates: sp.GetRequiredService<IPersonStateStore>())));
-
-        return await StartAsync(builder, port);
     }
 
     // One browser per stack, launched the way every web fixture launches one.
@@ -489,12 +481,10 @@ public sealed class EvalStack : IAsyncDisposable
         _sugaryPath = Path.Combine(Path.GetTempPath(), $"eval-sugary-{Guid.NewGuid():N}");
         Directory.CreateDirectory(_sugaryPath);
 
-        var port = TestPort.GetAvailable();
-        var builder = WebApplication.CreateBuilder();
-        builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, port));
-        EvalSugaryLog.Configure(builder.Services, EvalSugaryLog.Settings(_sugaryPath), scenario.SugaryPeople, VoiceHub);
-
-        var endpoint = await StartAsync(builder, port);
+        var endpoint = await StartAsync(builder =>
+        {
+            EvalSugaryLog.Configure(builder.Services, EvalSugaryLog.Settings(_sugaryPath), scenario.SugaryPeople, VoiceHub);
+        });
         _sugary = _servers[^1].Services;
         await EvalSugaryLog.SeedAsync(_sugary);
 
@@ -509,27 +499,25 @@ public sealed class EvalStack : IAsyncDisposable
     {
         await ClearSchedulesAsync(redisConnectionString);
 
-        var port = TestPort.GetAvailable();
-        var builder = WebApplication.CreateBuilder();
-        builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, port));
-        builder.Services.ConfigureScheduling(new SchedulingSettings
+        var endpoint = await StartAsync(builder =>
         {
-            RedisConnectionString = redisConnectionString,
-            // Long enough that nothing dispatches during a turn. The clock is pinned anyway, so a
-            // due schedule is one the scenario armed rather than one the turn created.
-            DispatchIntervalSeconds = 3600,
-            Delivery = new DeliverySettings { DefaultDeliverTo = ["signalr"] },
-            Mcp = McpTestSecret.Gate
+            builder.Services.ConfigureScheduling(new SchedulingSettings
+            {
+                RedisConnectionString = redisConnectionString,
+                // Long enough that nothing dispatches during a turn. The clock is pinned anyway, so a
+                // due schedule is one the scenario armed rather than one the turn created.
+                DispatchIntervalSeconds = 3600,
+                Delivery = new DeliverySettings { DefaultDeliverTo = ["signalr"] },
+                Mcp = McpTestSecret.Gate
+            });
+            builder.Services.Replace(ServiceDescriptor.Singleton(_ => (TimeProvider)Clock));
+            // A stack with no accounts service: the eval household's schedules are read in the zone the
+            // pinned clock is in, as the home's are on the deployment, and its agents — the directories
+            // under /schedules — are the shipped agents, as the home's are, so a scenario that schedules
+            // work writes into the same directory a deployment would.
+            builder.Services.Replace(ServiceDescriptor.Singleton<IHouseholdConfiguration>(new EveryHouseholdIn(
+                Clock.LocalTimeZone, [.. shipped.Agents.Select(a => new HouseholdAgentName(a.Id, a.Name, a.Description))])));
         });
-        builder.Services.Replace(ServiceDescriptor.Singleton(_ => (TimeProvider)Clock));
-        // A stack with no accounts service: the eval household's schedules are read in the zone the
-        // pinned clock is in, as the home's are on the deployment, and its agents — the directories
-        // under /schedules — are the shipped agents, as the home's are, so a scenario that schedules
-        // work writes into the same directory a deployment would.
-        builder.Services.Replace(ServiceDescriptor.Singleton<IHouseholdConfiguration>(new EveryHouseholdIn(
-            Clock.LocalTimeZone, [.. shipped.Agents.Select(a => new HouseholdAgentName(a.Id, a.Name, a.Description))])));
-
-        var endpoint = await StartAsync(builder, port);
 
         return endpoint;
     }
@@ -553,11 +541,19 @@ public sealed class EvalStack : IAsyncDisposable
         await database.KeyDeleteAsync([.. keys]);
     }
 
-    private async Task<string> StartAsync(WebApplicationBuilder builder, int port)
+    // A server of the stack on a loopback port, configured by `configure` and started on another port when
+    // its own was taken between the probe and the bind (configured again then, from scratch).
+    private async Task<string> StartAsync(Action<WebApplicationBuilder> configure)
     {
-        var app = builder.Build();
-        app.MapMcp("/mcp");
-        await app.StartAsync();
+        var (port, app) = await TestPort.StartWebAsync(port =>
+        {
+            var builder = WebApplication.CreateBuilder();
+            builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, port));
+            configure(builder);
+            var built = builder.Build();
+            built.MapMcp("/mcp");
+            return built;
+        });
         _servers.Add(app);
         _ports.Add(port);
 

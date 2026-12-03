@@ -31,7 +31,6 @@ public class McpSandboxServerFixture : IAsyncLifetime
         HomeDir = Path.Combine(Path.GetTempPath(), $"mcp-sandbox-{Guid.NewGuid()}");
         Directory.CreateDirectory(HomeDir);
 
-        var port = TestPort.GetAvailable();
         var settings = new McpSettings
         {
             ContainerRoot = SandboxRoot,
@@ -42,41 +41,40 @@ public class McpSandboxServerFixture : IAsyncLifetime
             Mcp = McpTestSecret.Gate
         };
 
-        var builder = WebApplication.CreateBuilder();
-        builder.WebHost.UseKestrel(options =>
+        var (port, app) = await TestPort.StartWebAsync(port =>
         {
-            options.Listen(IPAddress.Loopback, port);
+            var builder = WebApplication.CreateBuilder();
+            builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, port));
+
+            builder.Services
+                .AddTransient<LibraryPathConfig>(_ => new LibraryPathConfig(settings.ContainerRoot))
+                .AddTransient<IFileSystemClient, LocalFileSystemClient>()
+                .AddSingleton(new BashRunnerOptions
+                {
+                    ContainerRoot = settings.ContainerRoot,
+                    DefaultTimeoutSeconds = settings.DefaultTimeoutSeconds,
+                    MaxTimeoutSeconds = settings.MaxTimeoutSeconds,
+                    OutputCapBytes = settings.OutputCapBytes,
+                    Environment = CommandEnvironment.Minimal(settings.HomeDir, System.Environment.GetEnvironmentVariable)
+                })
+                .AddSingleton<ICommandRunner, BashRunner>()
+                .AddSingleton(sp => new SandboxFileSystem(
+                    "sandbox",
+                    "Linux sandbox container.",
+                    sp.GetRequiredService<IFileSystemClient>(),
+                    new LibraryPathConfig(settings.ContainerRoot),
+                    TextFileExtensions.Default,
+                    sp.GetRequiredService<ICommandRunner>(),
+                    settings.HomeDir))
+                .AddToolServer(settings, ToolResponse.Create)
+                .AddFileSystemTools<SandboxFileSystem>()
+                .AddFileSystemResource<SandboxFileSystem>();
+
+            var built = builder.Build();
+            built.MapMcp("/mcp");
+            return built;
         });
-
-        builder.Services
-            .AddTransient<LibraryPathConfig>(_ => new LibraryPathConfig(settings.ContainerRoot))
-            .AddTransient<IFileSystemClient, LocalFileSystemClient>()
-            .AddSingleton(new BashRunnerOptions
-            {
-                ContainerRoot = settings.ContainerRoot,
-                DefaultTimeoutSeconds = settings.DefaultTimeoutSeconds,
-                MaxTimeoutSeconds = settings.MaxTimeoutSeconds,
-                OutputCapBytes = settings.OutputCapBytes,
-                Environment = CommandEnvironment.Minimal(settings.HomeDir, System.Environment.GetEnvironmentVariable)
-            })
-            .AddSingleton<ICommandRunner, BashRunner>()
-            .AddSingleton(sp => new SandboxFileSystem(
-                "sandbox",
-                "Linux sandbox container.",
-                sp.GetRequiredService<IFileSystemClient>(),
-                new LibraryPathConfig(settings.ContainerRoot),
-                TextFileExtensions.Default,
-                sp.GetRequiredService<ICommandRunner>(),
-                settings.HomeDir))
-            .AddToolServer(settings, ToolResponse.Create)
-            .AddFileSystemTools<SandboxFileSystem>()
-            .AddFileSystemResource<SandboxFileSystem>();
-
-        var app = builder.Build();
-        app.MapMcp("/mcp");
-
         _host = app;
-        await _host.StartAsync();
 
         McpEndpoint = $"http://localhost:{port}/mcp";
     }

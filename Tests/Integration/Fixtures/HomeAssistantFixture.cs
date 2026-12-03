@@ -50,19 +50,21 @@ public class HomeAssistantFixture : IAsyncLifetime
         // Bound before the container starts, because the seed writes the url into configuration.yaml
         // and a rest_command is only read at Home Assistant's start. On all interfaces: the
         // container reaches the host through its gateway, not through loopback.
-        var port = TestPort.GetAvailable();
-        var builder = WebApplication.CreateBuilder();
-        builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Any, port));
-        var app = builder.Build();
-        app.MapPost("/api/homeassistant/watch-fired", async (HttpContext ctx) =>
+        var (port, app) = await TestPort.StartWebAsync(port =>
         {
-            var body = await JsonNode.ParseAsync(ctx.Request.Body);
-            _fires.Enqueue(new WatchCallback(
-                ctx.Request.Headers["X-Announce-Token"].FirstOrDefault(),
-                body as JsonObject ?? new JsonObject()));
-            return Results.StatusCode(CallbackStatus);
+            var builder = WebApplication.CreateBuilder();
+            builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Any, port));
+            var built = builder.Build();
+            built.MapPost("/api/homeassistant/watch-fired", async (HttpContext ctx) =>
+            {
+                var body = await JsonNode.ParseAsync(ctx.Request.Body);
+                _fires.Enqueue(new WatchCallback(
+                    ctx.Request.Headers["X-Announce-Token"].FirstOrDefault(),
+                    body as JsonObject ?? new JsonObject()));
+                return Results.StatusCode(CallbackStatus);
+            });
+            return built;
         });
-        await app.StartAsync();
         _listener = app;
 
         _mount = HostMountDirectory.Claim("ha-test");
