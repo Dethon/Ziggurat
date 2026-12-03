@@ -155,8 +155,9 @@ public class AppsBackgroundTurnsTests(AppsRunnerContainer container) : AppsBackg
     public async Task AScriptThatKeepsRunningOutOfTime_RunsLessAndLessOften_UntilAnotherIsPublished()
     {
         // Kept for a failure to say what happened: it once saw four runs, not five (one run in some twenty-five
-        // of the suite, never in 120 of its own), which a run that found nothing to do at its start would give.
-        var logs = new CapturingLoggerProvider(LogLevel.Warning);
+        // of the suite, never in 120 of its own), which a first run that found nothing to do, or a runner busy for
+        // five polls, would give. A run's "ended as" is Information.
+        var logs = new CapturingLoggerProvider(LogLevel.Information);
         await using var server = await RunningAsync(script: null,
             services: services => services.AddSingleton<ILoggerProvider>(logs));
         await OnAsync(server, AppsServer.Her, "slow", script: "console.log('slow run');");
@@ -165,8 +166,9 @@ public class AppsBackgroundTurnsTests(AppsRunnerContainer container) : AppsBackg
         var minutes = await SlowRunsMinutesAsync(80);
 
         minutes.Zip(minutes.Skip(1)).Select(pair => pair.Second - pair.First).ShouldBe([5, 10, 20, 40],
-            $"runs at minutes {string.Join(", ", minutes)}, {Runner.Runs} asked of the runner; "
-            + $"the server warned: {string.Join(" | ", logs.Messages)}");
+            $"runs at minutes {string.Join(", ", minutes)}, {Runner.Runs} asked of the runner, {Told().Count} told; the server said: "
+            + string.Join(" | ", logs.Messages.Where(said => said.Contains("background", StringComparison.OrdinalIgnoreCase)
+                || said.Contains("could not", StringComparison.OrdinalIgnoreCase) || said.Contains("failed", StringComparison.OrdinalIgnoreCase))));
         Told().Count.ShouldBe(80 / EveryMinutes);
 
         await server.CreateAsync(AppsServer.Her, "/slow/background.js", "console.log('slow run'); // another", overwrite: true);
