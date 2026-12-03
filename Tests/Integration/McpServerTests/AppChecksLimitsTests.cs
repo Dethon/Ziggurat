@@ -120,13 +120,11 @@ public sealed class AppChecksLimitsTests(PlaywrightBrowserServer browserServer) 
             }
         });
         var allowed = $"https://127.0.0.1:{((System.Net.IPEndPoint)inside.LocalEndpoint).Port}";
-        var egress = TestPort.GetAvailable();
         await using var server = await StartAsync(s => s with
         {
             AppsDomain = appsDomain,
             Cdns = [.. s.Cdns, allowed],
-            Listeners = s.Listeners with { Egress = egress },
-            Checks = s.Checks with { Browser = s.Checks.Browser with { Proxy = $"127.0.0.1:{egress}" } }
+            Checks = s.Checks with { Browser = s.Checks.Browser with { Proxy = $"127.0.0.1:{s.Listeners.Egress}" } }
         });
         await server.AppAsync(AppsServer.Her, "glucose");
         await server.CreateAsync(AppsServer.Her, "/glucose/index.html",

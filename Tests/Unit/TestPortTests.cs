@@ -3,6 +3,8 @@ using System.Net;
 using System.Net.Sockets;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Shouldly;
 using Tests.Integration.Fixtures;
 
@@ -118,6 +120,48 @@ public class TestPortTests
         foreach (var port in ports)
         {
             (await http.GetStringAsync($"http://127.0.0.1:{port}/")).ShouldBe("here");
+        }
+    }
+
+    // Not every port a server takes is Kestrel's: a hosted service binds its own as the host starts (a
+    // tunnelled server's back-calls), and loses it the same way, with a bare SocketException.
+    [Fact]
+    public async Task StartAsync_APortAHostedServiceBindsTakenBetweenTheProbeAndTheBind_StartsOnAnother()
+    {
+        using var squatter = new TcpListener(IPAddress.Loopback, 0);
+        squatter.Start();
+        var taken = ((IPEndPoint)squatter.LocalEndpoint).Port;
+        var offered = new Queue<int>([taken, TestPort.GetAvailable()]);
+
+        var (port, app) = await TestPort.StartAsync(async draw =>
+        {
+            var port = draw();
+            var builder = WebApplication.CreateSlimBuilder();
+            builder.WebHost.UseKestrel(o => o.Listen(IPAddress.Loopback, 0));
+            builder.Services.AddHostedService(_ => new Binding(port));
+            return (port, await TestPort.StartedAsync(builder.Build()));
+        }, offered.Dequeue);
+        await using var _ = app;
+
+        port.ShouldNotBe(taken);
+        using var client = new TcpClient();
+        await client.ConnectAsync(IPAddress.Loopback, port);
+    }
+
+    private sealed class Binding(int port) : IHostedService
+    {
+        private readonly TcpListener _listener = new(IPAddress.Loopback, port);
+
+        public Task StartAsync(CancellationToken cancellationToken)
+        {
+            _listener.Start();
+            return Task.CompletedTask;
+        }
+
+        public Task StopAsync(CancellationToken cancellationToken)
+        {
+            _listener.Stop();
+            return Task.CompletedTask;
         }
     }
 }

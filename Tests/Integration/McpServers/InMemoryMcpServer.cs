@@ -38,7 +38,8 @@ public static class InMemoryMcpServer
         }
 
         // A port the server takes for itself moves when it was taken before the bind; one a test
-        // named is the address that test already handed out, so it stays.
+        // named is the address that test already handed out, so it stays, and a bind lost on it is
+        // the test's to start again (TestPort.StartAsync).
         WebApplication app;
         if (port is null)
         {
@@ -47,8 +48,7 @@ public static class InMemoryMcpServer
         }
         else
         {
-            app = build(port.Value);
-            await app.StartAsync();
+            app = await TestPort.StartedAsync(build(port.Value));
         }
 
         var endpoint = $"http://localhost:{port}/mcp";
