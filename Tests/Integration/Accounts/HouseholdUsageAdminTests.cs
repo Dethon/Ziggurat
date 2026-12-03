@@ -285,34 +285,44 @@ public class HouseholdUsageAdminTests(RedisFixture redis) : IClassFixture<RedisF
 
         // appsUrl: where the apps server whose listing names the household's published apps listens, which then
         // verifies the service's assertions and reads its households' configuration as compose wires it.
-        public static async Task<UsageStack> StartAsync(RedisFixture redis, string? appsUrl = null)
-        {
-            var port = TestPort.GetAvailable();
-            var accounts = await AccountsServer.StartAsync(s => appsUrl is null
-                ? s with { ObservabilityUrl = $"http://localhost:{port}" }
-                : s with
-                {
-                    ObservabilityUrl = $"http://localhost:{port}",
-                    Callers = new Dictionary<string, string> { ["mcp-apps"] = AppsCredential },
-                    Redis = new() { ConnectionString = redis.ConnectionString },
-                    Signing = new SigningKeySettings { PrivateKey = TestSigningKeys.Accounts },
-                    AppsUrl = appsUrl
-                });
+        // The observability host's port is drawn first, since the accounts service is told it, and the two
+        // are started again on another when the host loses it.
+        public static Task<UsageStack> StartAsync(RedisFixture redis, string? appsUrl = null) =>
+            TestPort.StartAsync(async draw =>
+            {
+                var port = draw();
+                var accounts = await AccountsServer.StartAsync(s => appsUrl is null
+                    ? s with { ObservabilityUrl = $"http://localhost:{port}" }
+                    : s with
+                    {
+                        ObservabilityUrl = $"http://localhost:{port}",
+                        Callers = new Dictionary<string, string> { ["mcp-apps"] = AppsCredential },
+                        Redis = new() { ConnectionString = redis.ConnectionString },
+                        Signing = new SigningKeySettings { PrivateKey = TestSigningKeys.Accounts },
+                        AppsUrl = appsUrl
+                    });
 
-            var builder = WebApplication.CreateBuilder();
-            builder.WebHost.UseKestrel(kestrel => kestrel.ListenLocalhost(port));
-            builder.Logging.ClearProviders();
-            builder.Services.AddSingleton(redis.Connection);
-            builder.Services.AddSingleton<TimeProvider>(accounts.Clock);
-            builder.Services.AddSingleton<MetricsQueryService>();
-            builder.Services.AddOperatorGate(new Uri(accounts.Address, InternalApi.JwksPath).ToString(), new TokenVerificationSettings());
-            var app = builder.Build();
-            app.UseOperatorGate();
-            app.UseRouting();
-            app.MapMetricsApi();
-            await app.StartAsync();
-            return new UsageStack(accounts, app, port, redis);
-        }
+                try
+                {
+                    var builder = WebApplication.CreateBuilder();
+                    builder.WebHost.UseKestrel(kestrel => kestrel.ListenLocalhost(port));
+                    builder.Logging.ClearProviders();
+                    builder.Services.AddSingleton(redis.Connection);
+                    builder.Services.AddSingleton<TimeProvider>(accounts.Clock);
+                    builder.Services.AddSingleton<MetricsQueryService>();
+                    builder.Services.AddOperatorGate(new Uri(accounts.Address, InternalApi.JwksPath).ToString(), new TokenVerificationSettings());
+                    var app = builder.Build();
+                    app.UseOperatorGate();
+                    app.UseRouting();
+                    app.MapMetricsApi();
+                    return new UsageStack(accounts, await TestPort.StartedAsync(app), port, redis);
+                }
+                catch
+                {
+                    await accounts.DisposeAsync();
+                    throw;
+                }
+            });
 
         public async Task SeedAsync(params MetricEvent[] events)
         {

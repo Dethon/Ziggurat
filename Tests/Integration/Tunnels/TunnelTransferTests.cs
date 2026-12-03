@@ -48,14 +48,11 @@ public class TunnelTransferTests(RedisFixture redis) : TunnelTransferBase(redis)
     [Fact]
     public async Task WhatWasCutPartway_FinishesWholeAndOnce_AfterAFullMinutesPause()
     {
-        using var pages = TestPort.Lease();
-        using var bridge = TestPort.Lease();
-        using var lemonade = TestPort.Lease();
         var uploads = 0;
         await using var sandbox = await StartAsync(
             HouseholdServerNames.Sandbox,
-            new Dictionary<string, int> { [BackCallProtocol.VfsBridge] = bridge },
-            new Dictionary<string, int> { [PageTag] = pages },
+            [BackCallProtocol.VfsBridge],
+            [PageTag],
             app =>
             {
                 app.MapPost("/upload", async (HttpContext http) =>
@@ -67,8 +64,8 @@ public class TunnelTransferTests(RedisFixture redis) : TunnelTransferBase(redis)
                 app.MapGet("/whole", (HttpContext http) => WriteAsync(http, chunk: Size));
                 app.MapGet("/pieces", (HttpContext http) => WriteAsync(http, chunk: 1024));
             });
-        await using var voice = await StartAsync(
-            HouseholdServerNames.Voice, new Dictionary<string, int> { [BackCallProtocol.Lemonade] = lemonade });
+        await using var voice = await StartAsync(HouseholdServerNames.Voice, [BackCallProtocol.Lemonade]);
+        var bridge = sandbox.BackCall(BackCallProtocol.VfsBridge);
         OpenTunnel[] openings = [Opening(HouseholdServerNames.Sandbox), Opening(HouseholdServerNames.Voice)];
         using var toServer = new HttpClient(_relay.Registry.StreamsTo(_household, HouseholdServerNames.Sandbox, PageTag))
         {
@@ -76,7 +73,7 @@ public class TunnelTransferTests(RedisFixture redis) : TunnelTransferBase(redis)
         };
         using var toLemonade = new HttpClient
         {
-            BaseAddress = new Uri($"http://127.0.0.1:{lemonade}"), Timeout = Timeout.InfiniteTimeSpan
+            BaseAddress = new Uri($"http://127.0.0.1:{voice.BackCall(BackCallProtocol.Lemonade)}"), Timeout = Timeout.InfiniteTimeSpan
         };
         var disk = new ActingDisk();
         var call = _relay.Bridge.Mint(
@@ -169,11 +166,10 @@ public class TunnelTransferTests(RedisFixture redis) : TunnelTransferBase(redis)
     [InlineData(true)]
     public async Task ARequestThatStalls_EndsWithItsTunnelOrItsCaller(bool byCaller)
     {
-        using var pages = TestPort.Lease();
         var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var begun = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         await using var server = await StartAsync(
-            "vault", listeners: new Dictionary<string, int> { [PageTag] = pages }, routes: app => app.MapPost("/upload", async (HttpContext http) =>
+            "vault", listeners: [PageTag], routes: app => app.MapPost("/upload", async (HttpContext http) =>
             {
                 begun.SetResult();
                 try
@@ -236,7 +232,7 @@ public class TunnelTransferTests(RedisFixture redis) : TunnelTransferBase(redis)
     private sealed record Settings(McpGateSettings Mcp) : IMcpHostSettings;
 
     private async Task<TunnelledServer> StartAsync(
-        string name, Dictionary<string, int>? backCalls = null, IReadOnlyDictionary<string, int>? listeners = null,
+        string name, IReadOnlyCollection<string>? backCalls = null, IReadOnlyCollection<string>? listeners = null,
         Action<WebApplication>? routes = null)
     {
         var credential = (await _accounts.MintTunnelCredentialAsync(_household, name)).Credential;

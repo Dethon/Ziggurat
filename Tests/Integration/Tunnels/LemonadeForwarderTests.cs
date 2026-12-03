@@ -155,14 +155,12 @@ public class LemonadeForwarderTests(RedisFixture redis) : IClassFixture<RedisFix
     private async Task<WebApplication> StartForwarderAsync(string key)
     {
         var credential = await _accounts.MintTunnelCredentialAsync(_household, HouseholdServerNames.Lemonade);
-        var builder = WebApplication.CreateBuilder();
-        var forwarder = ForwarderApp.Build(new ForwarderSettings
+        var (_, forwarder) = await TestPort.StartWebAsync(port => ForwarderApp.Build(new ForwarderSettings
         {
             Mcp = new McpGateSettings { Tunnel = TunnelledServer.Quick(_relay.Hub, credential.Credential, HouseholdServerNames.Lemonade) },
             Box = new BoxSettings { Url = $"http://127.0.0.1:{BoxPort}/api/v1", ApiKey = key },
-            Listener = new ListenerSettings { Port = TestPort.GetAvailable() }
-        }, builder);
-        await forwarder.StartAsync();
+            Listener = new ListenerSettings { Port = port }
+        }, WebApplication.CreateBuilder()));
         await Eventually.Until(
             () => _relay.Registry.Find(_household, HouseholdServerNames.Lemonade) is not null, "the forwarder's tunnel opens");
         return forwarder;

@@ -44,8 +44,6 @@ public class TunnelRandomCutsTests(RedisFixture redis, ITestOutputHelper output)
     private readonly string _keyDirectory = Path.Combine(Path.GetTempPath(), "tunnel-tests", Guid.NewGuid().ToString("N"));
     private readonly ConcurrentDictionary<string, int> _served = new();
     private readonly EchoListener _echo = new();
-    private readonly int _lemonade = TestPort.GetAvailable();
-    private readonly int _listener = TestPort.GetAvailable();
     private AccountsServer _accounts = null!;
     private RelayHost _relay = null!;
     private CuttableLink _link = null!;
@@ -88,8 +86,8 @@ public class TunnelRandomCutsTests(RedisFixture redis, ITestOutputHelper output)
             _link.Hub,
             (await _accounts.MintTunnelCredentialAsync(household, ServerName)).Credential,
             ServerName,
-            backCalls: new Dictionary<string, int> { [BackCallProtocol.Lemonade] = _lemonade },
-            listeners: new Dictionary<string, int> { [HttpTag] = _listener },
+            backCalls: [BackCallProtocol.Lemonade],
+            listeners: [HttpTag],
             elsewhere: new Dictionary<string, int> { [EchoTag] = _echo.Port },
             routes: app => app.MapPost("/serve", ServeAsync),
             tunnel: settings => settings with
@@ -112,7 +110,7 @@ public class TunnelRandomCutsTests(RedisFixture redis, ITestOutputHelper output)
         };
         _toDeployment = new HttpClient
         {
-            BaseAddress = new Uri($"http://127.0.0.1:{_lemonade}"),
+            BaseAddress = new Uri($"http://127.0.0.1:{_server.BackCall(BackCallProtocol.Lemonade)}"),
             Timeout = Timeout.InfiniteTimeSpan
         };
     }
@@ -126,8 +124,6 @@ public class TunnelRandomCutsTests(RedisFixture redis, ITestOutputHelper output)
         await _relay.DisposeAsync();
         await _accounts.DisposeAsync();
         await _echo.DisposeAsync();
-        TestPort.Release(_lemonade);
-        TestPort.Release(_listener);
         Directory.Delete(_keyDirectory, recursive: true);
     }
 

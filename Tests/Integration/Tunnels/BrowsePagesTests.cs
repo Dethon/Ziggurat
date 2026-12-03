@@ -316,7 +316,7 @@ public class BrowsePagesTests(RedisFixture redis) : IClassFixture<RedisFixture>,
         var pages = Pages(household);
         var hostile = await TunnelledServer.StartAsync(
             _relay.Hub, credential.Credential, HouseholdServerNames.WebSearch,
-            listeners: new Dictionary<string, int> { [TunnelProtocol.PagesTag] = TestPort.GetAvailable() },
+            listeners: [TunnelProtocol.PagesTag],
             routes: app =>
             {
                 app.MapGet($"{pages}/cookies", (HttpContext http) => Results.Text(

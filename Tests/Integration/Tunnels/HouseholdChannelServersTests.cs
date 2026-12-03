@@ -350,9 +350,8 @@ public class HouseholdChannelServersTests(RedisFixture redis) : IClassFixture<Re
         var person = new Account(casa, lucia);
         await using var agent = await TunnelledAgent.StartAsync(
             _relay, TunnelledAgent.Endpoint("homeassistant"), TunnelledAgent.Endpoint("voice", attachOnly: true));
-        var port = TestPort.GetAvailable();
         await using var home = await TunnelledHomeAssistant.StartAsync(
-            port, _relay.Hub, (await _accounts.MintTunnelCredentialAsync(casa, "homeassistant")).Credential);
+            _relay.Hub, (await _accounts.MintTunnelCredentialAsync(casa, "homeassistant")).Credential);
         await using var casaVoice = await TunnelledChannelServer.StartAsync(
             _relay.Hub, (await _accounts.MintTunnelCredentialAsync(casa, "voice")).Credential, "voice");
         await using var homeVoice = await TunnelledChannelServer.StartAsync(
@@ -363,14 +362,13 @@ public class HouseholdChannelServersTests(RedisFixture redis) : IClassFixture<Re
             "both households' voice servers are connected");
         await TunnelledHomeAssistant.WriteWatchAsync(_relay, person, TunnelledHomeAssistant.LauraWatch(["voice"]), _cts.Token);
 
-        await TunnelledHomeAssistant.FireAsync(port, ["voice"], _cts.Token);
+        await TunnelledHomeAssistant.FireAsync(home.Port, ["voice"], _cts.Token);
 
         await Eventually.Until(
             () => casaVoice.Replies.Contains(HouseholdAnsweringFactory.AnswerFor(casa, "jonas")),
             "the watch's turn is spoken on Casa's voice server");
         agent.Factory.Created.ShouldContain((casa, "jonas", person));
         homeVoice.Replies.ShouldBeEmpty();
-        TestPort.Release(port);
     }
 
     // A download finishing is nobody's turn, but it came through the household's own library, so its

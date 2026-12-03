@@ -143,7 +143,7 @@ public class TunnelStreamsTests(RedisFixture redis) : IClassFixture<RedisFixture
     {
         var server = await TunnelledServer.StartAsync(
             _relay.Hub, credential, ServerName,
-            listeners: new Dictionary<string, int> { [Tag] = TestPort.GetAvailable() },
+            listeners: [Tag],
             routes: app =>
             {
                 app.MapGet("/who", () => answers);

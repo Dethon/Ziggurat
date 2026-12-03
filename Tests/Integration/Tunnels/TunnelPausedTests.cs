@@ -105,7 +105,7 @@ public abstract class TunnelPausedHarness(RedisFixture redis) : IClassFixture<Re
 
     private protected async Task<TunnelledServer> StartAsync(
         Kind kind, IReadOnlyDictionary<string, int>? elsewhere = null,
-        IReadOnlyDictionary<string, int>? listeners = null, Action<WebApplication>? routes = null)
+        IReadOnlyCollection<string>? listeners = null, Action<WebApplication>? routes = null)
     {
         _kind = kind;
         var name = NameOf(kind);
@@ -446,11 +446,10 @@ public class TunnelPausedTests(RedisFixture redis) : TunnelPausedHarness(redis)
     [Fact]
     public async Task AStreamedAnswer_GoesOn_AndTheNextRequestIsOnTheSameConnections()
     {
-        using var port = TestPort.Lease();
         var rest = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         await using var server = await StartAsync(
             Kind.Household,
-            listeners: new Dictionary<string, int> { [PageTag] = port },
+            listeners: [PageTag],
             routes: app =>
             {
                 app.MapGet("/connection", (HttpContext http) => http.Connection.Id);
