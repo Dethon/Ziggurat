@@ -157,6 +157,14 @@ public sealed class RedisChatMessageStore(
             settled.Settle();
         }
 
+        logger?.LogDebug("A turn of conversation {ConversationId} reached the history: {Outcome}", conversationId,
+            context.InvokeException switch
+            {
+                null => "answered",
+                OperationCanceledException => "stopped",
+                var other => $"failed ({other.GetType().Name})"
+            });
+
         // A turn the person stopped was said as far as it got: kept, marked interrupted, and read.
         if (context.InvokeException is OperationCanceledException)
         {
@@ -260,6 +268,8 @@ public sealed class RedisChatMessageStore(
 
             await store.AppendMessagesAsync(redisKey, newMessages);
             Wrote(context.Session, replaced, newMessages);
+            logger?.LogDebug("Conversation {ConversationId} kept {Count} message(s), {Replaced} replaced",
+                conversationId, newMessages.Length, replaced);
         }
         finally
         {

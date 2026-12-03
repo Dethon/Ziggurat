@@ -882,6 +882,8 @@ public sealed class ChatHub(
         // The cancel names what was handed back: a steer's turn may have started at the agent already.
         var returned = await streamService.StopAsync(topicId, async handedBack =>
         {
+            logger.LogDebug("Stopping topic {TopicId} of conversation {ConversationId}: {Count} handed back",
+                topicId, session?.Identity.ConversationId ?? "(no session: the agent is not told)", handedBack.Count);
             if (session is not null)
             {
                 await notificationEmitter.EmitCancelAsync(new ChannelCancelNotification

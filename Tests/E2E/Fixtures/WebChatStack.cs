@@ -793,6 +793,8 @@ internal sealed partial class WebChatStack
             .WithNetworkAliases("mcp-channel-signalr")
             .WithPortBinding(8080, true)
             .WithEnvironment("REDISCONNECTIONSTRING", "redis:6379")
+            // A stop's cancel and what it handed back, which StopReturnsQueue's dump reads.
+            .WithEnvironment("Logging__LogLevel__McpChannelSignalR.Hubs.ChatHub", "Debug")
             .WithEnvironment("MCP__SHAREDSECRET", McpTestSecret.For("mcp-channel-signalr"))
             .WithEnvironment("MCP__AUDIENCE", "mcp-channel-signalr")
             .WithEnvironment("MCP__AGENTKEYSURL", AgentKeysUrl)
@@ -959,7 +961,13 @@ internal sealed partial class WebChatStack
                 // A built app's asks, on the apps server's own channel, as in the deployment.
                 { "channelId": "apps", "endpoint": "http://mcp-apps:8080/mcp" }
               ],
-              "Logging": { "LogLevel": { "Default": "{{agentLogLevel}}" } }
+              // A stopped turn's end, traced at Debug: StopReturnsQueue's turn once ended keeping nothing and
+              // saying nothing, and the dump reads these.
+              "Logging": { "LogLevel": {
+                "Default": "{{agentLogLevel}}",
+                "Domain.Monitor.ChatMonitor": "Debug",
+                "Infrastructure.Agents.ChatClients.RedisChatMessageStore": "Debug"
+              } }
             }
             """);
 
