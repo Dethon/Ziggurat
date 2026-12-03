@@ -175,14 +175,16 @@ public sealed class ArmedClock(DateTimeOffset start) : FakeTimeProvider(start)
 
         public TimerCallback Wrap(TimerCallback callback) => state =>
         {
+            // Read on the thread waking timers, which no other wakes while it does, so this is the provider's time.
+            var began = clock.GetUtcNow();
             lock (clock._gate)
             {
                 _fired++;
                 clock._running++;
                 // A one-shot that has fired waits for nothing more, whether or not its owner has let it go yet.
-                WakeAt = !Periodic(_period) || IsSpent ? DateTimeOffset.MaxValue : WakeAt + _period;
-                if (IsSpent)
+                if (!Periodic(_period))
                 {
+                    WakeAt = DateTimeOffset.MaxValue;
                     clock._outstanding.Remove(this);
                 }
             }
@@ -195,8 +197,16 @@ public sealed class ArmedClock(DateTimeOffset start) : FakeTimeProvider(start)
             finally
             {
                 _inCallback--;
+                var ended = clock.GetUtcNow();
                 lock (clock._gate)
                 {
+                    // As the provider reschedules one: a period on from when it was due, or from now where time
+                    // moved during the callback.
+                    if (Periodic(_period) && !IsSpent)
+                    {
+                        WakeAt = (ended == began ? WakeAt : ended) + _period;
+                    }
+
                     clock._running--;
                 }
             }

@@ -31,6 +31,10 @@ The suite runs at full width. Wait for the thing, never for a while: `Eventually
   created yet (it fires nothing, and the code hangs on a clock already past): take an `ArmedClock`,
   wait for the timer naming the span the production code passes (a loop usually has more than one
   wait outstanding, and matching loosely settles the wrong one), then advance.
+- **An advance has fired what it made due once `ArmedClock.Advance` returns**; a bare
+  `FakeTimeProvider`'s may not have: it wakes timers on one thread at a time, reading the clock takes
+  that turn, and an advance made meanwhile returns firing nothing. So a test that asks what is
+  outstanding after an advance advances an `ArmedClock` through its own type, never as a `FakeTimeProvider`.
 - **An absence is bought with time.** A "and nothing further" claim waits out `Eventually.Settle()`;
   pinning both halves, poll for the reachable one, settle, then assert.
 - **A cross-thread collection is read through a snapshot.** A harness recording from a background

@@ -56,4 +56,26 @@ public class ArmedClockTests
         clock.IsLive(TimeSpan.FromSeconds(1)).ShouldBeFalse();
         await waking;
     }
+
+    // The provider reschedules a periodic timer from where time is once its callback returns, if time moved during
+    // it; an advance that reckoned a period on from when it was due waited for a firing the provider never makes.
+    [Fact]
+    public void APeriodicTimerWhoseCallbackMovedTime_IsDueAPeriodOnFromThen()
+    {
+        var clock = new ArmedClock();
+        var fired = 0;
+        using var ticking = clock.CreateTimer(_ =>
+        {
+            if (Interlocked.Increment(ref fired) == 1)
+            {
+                clock.Advance(TimeSpan.FromMilliseconds(500));
+            }
+        }, null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
+        clock.Advance(TimeSpan.FromSeconds(1));
+
+        Should.CompleteIn(() => clock.Advance(TimeSpan.FromMilliseconds(500)), TimeSpan.FromSeconds(5));
+        Volatile.Read(ref fired).ShouldBe(1);
+        clock.Advance(TimeSpan.FromMilliseconds(500));
+        Volatile.Read(ref fired).ShouldBe(2);
+    }
 }
