@@ -155,6 +155,8 @@ public sealed class BackgroundPoller(
                         next = NextAfter(now, wait, due.Every, subject);
                     }
 
+                    logger.LogDebug("A background run of app {App} is next due at {Next}", app.Id, next);
+
                     _next[subject] = (wait, due.Every, next);
                 }
             }
@@ -165,10 +167,21 @@ public sealed class BackgroundPoller(
 
     private sealed record DueFor(TimeSpan Every, IReadOnlyList<Account> People);
 
-    private async Task<DueFor> DueForAsync(BuiltApp app, CancellationToken ct) =>
-        File.Exists(store.ChoicesFile(app)) && await ServedAsync(app, ct) is { EveryMinutes: var every }
-            ? new DueFor(TimeSpan.FromMinutes(every), await choices.PeopleAsync(app, ct))
-            : new DueFor(TimeSpan.Zero, []);
+    private async Task<DueFor> DueForAsync(BuiltApp app, CancellationToken ct)
+    {
+        if (!File.Exists(store.ChoicesFile(app)))
+        {
+            return new DueFor(TimeSpan.Zero, []);
+        }
+
+        if (await ServedAsync(app, ct) is not { EveryMinutes: var every })
+        {
+            logger.LogDebug("App {App} has notifications on and serves nothing that runs in the background", app.Id);
+            return new DueFor(TimeSpan.Zero, []);
+        }
+
+        return new DueFor(TimeSpan.FromMinutes(every), await choices.PeopleAsync(app, ct));
+    }
 
     // One household's or app's unreadable files stop nobody else's runs, and lose nothing planned of its own:
     // null, and its times stay as they were.

@@ -37,7 +37,7 @@ public abstract class AppsBackgroundDriver(AppsRunnerContainer container, ITestO
         """;
 
     protected AppsRunnerContainer Container { get; } = container;
-    protected ArmedClock Clock { get; } = new();
+    protected ArmedClock Clock { get; } = new() { KeepsCreators = true };
     protected SugaryServer Sugary { get; private set; } = null!;
     protected TextFileServer Notes { get; private set; } = null!;
     protected AppCallsAgent Agent { get; private set; } = null!;
@@ -46,7 +46,10 @@ public abstract class AppsBackgroundDriver(AppsRunnerContainer container, ITestO
     // What the servers say of their background runs, and whatever they warn of, written beside the test's
     // result: a due run that never ran (a standing not to be had now, a runner found busy) leaves no other trace.
     private protected CapturingLoggerProvider ServerLogs { get; } = new((category, level) =>
-        level >= LogLevel.Warning || category.StartsWith("McpServerApps.Background.", StringComparison.Ordinal));
+        level >= LogLevel.Warning || category.StartsWith(BackgroundLogs, StringComparison.Ordinal));
+
+    // Down to Debug, where a run judged to be none says why and the poller what it planned.
+    private const string BackgroundLogs = "McpServerApps.Background.";
 
     public async Task InitializeAsync()
     {
@@ -71,6 +74,7 @@ public abstract class AppsBackgroundDriver(AppsRunnerContainer container, ITestO
 
     public async Task DisposeAsync()
     {
+        output.WriteLine($"{Runner.Runs} asked of the runner");
         foreach (var line in ServerLogs.Messages)
         {
             output.WriteLine(line);
@@ -100,6 +104,10 @@ public abstract class AppsBackgroundDriver(AppsRunnerContainer container, ITestO
         for (var passed = TimeSpan.Zero; passed < span; passed += Poll)
         {
             await Clock.WaitForLiveAsync(Poll);
+            // The poller's own wait, and only it: another of the same length would answer for a poller still
+            // at work, and this advance would then go by under it.
+            var waiting = Clock.LiveCreators(Poll);
+            waiting.Count.ShouldBe(1, $"one poll's wait outstanding, armed by:\n{string.Join("\n----\n", waiting)}");
             Clock.Advance(Poll);
         }
 
@@ -164,6 +172,7 @@ public abstract class AppsBackgroundDriver(AppsRunnerContainer container, ITestO
             {
                 registered.Replace(ServiceDescriptor.Singleton<TimeProvider>(Clock));
                 registered.AddSingleton<ILoggerProvider>(ServerLogs);
+                registered.AddLogging(logging => logging.AddFilter(BackgroundLogs, LogLevel.Debug));
                 services?.Invoke(registered);
             });
         foreach (var (path, content) in files ?? new Dictionary<string, string>())

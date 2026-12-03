@@ -30,6 +30,12 @@ public sealed class ArmedClock(DateTimeOffset start) : FakeTimeProvider(start)
     private readonly List<TimeSpan> _armed = [];
     private readonly List<TimeSpan> _live = [];
 
+    // Who armed each wait still outstanding, kept only where a test asks: a stack apiece would cost every
+    // timer of the suite.
+    private readonly Dictionary<object, (TimeSpan Due, string By)> _creators = [];
+
+    public bool KeepsCreators { get; init; }
+
     public ArmedClock() : this(DateTimeOffset.UtcNow)
     {
     }
@@ -41,13 +47,18 @@ public sealed class ArmedClock(DateTimeOffset start) : FakeTimeProvider(start)
         // at once, and an advance between the two moved time under a timer the provider did not hold
         // yet, which was then due a whole span later and never fired.
         var inner = base.CreateTimer(callback, state, dueTime, period);
+        var tracked = new Tracked(inner, this, dueTime);
         lock (_gate)
         {
             _armed.Add(dueTime);
             _live.Add(dueTime);
+            if (KeepsCreators)
+            {
+                _creators[tracked] = (dueTime, Environment.StackTrace);
+            }
         }
 
-        return new Tracked(inner, this, dueTime);
+        return tracked;
     }
 
     // Waits for the code under test to arm the wait this advance is meant to end, then ends it.
@@ -96,6 +107,15 @@ public sealed class ArmedClock(DateTimeOffset start) : FakeTimeProvider(start)
     // Whether a wait of that length is outstanding now: what shows that one ended was let go.
     public bool IsLive(TimeSpan due) => Live(due);
 
+    // The stacks that armed the waits of that length outstanding now (KeepsCreators).
+    public IReadOnlyList<string> LiveCreators(TimeSpan due)
+    {
+        lock (_gate)
+        {
+            return [.. _creators.Values.Where(c => c.Due == due).Select(c => c.By)];
+        }
+    }
+
     private bool Live(TimeSpan due)
     {
         lock (_gate)
@@ -133,6 +153,7 @@ public sealed class ArmedClock(DateTimeOffset start) : FakeTimeProvider(start)
 
             lock (clock._gate)
             {
+                clock._creators.Remove(this);
                 clock._live.Remove(due);
             }
         }

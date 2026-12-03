@@ -11,8 +11,7 @@ namespace Tests.Integration.AppsRunner;
 
 // The relay in front of the real runner stands for nothing of the deployment's, so it must lose no run the
 // deployment would not: the runner is reached through Docker Desktop's port forwarding, which the deployment
-// never goes through, and one connection it dropped was a run lost to the apps server, so a test that counted
-// runs or what they told saw one fewer.
+// never goes through, and a connection dropped there would be a run lost to the apps server.
 public class RecordingRunnerTests
 {
     [Fact]

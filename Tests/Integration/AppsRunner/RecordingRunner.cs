@@ -112,10 +112,10 @@ public sealed class RecordingRunner : IAsyncDisposable
         }
     }
 
-    // The runner, dialled before the apps server's connection is taken, and dialled again when the way there
+    // The runner, dialled before the apps server's connection is taken, and dialled again if the way there
     // drops it: that way is Docker Desktop's port forwarding, which the deployment never goes through, and a
-    // connection it dropped once taken was a run the apps server counted as made and lost, so a test counting
-    // runs or what they told saw one fewer. Never reached is a runner that is down.
+    // connection dropped once taken would be a run the apps server counts as made and lost, which no test of
+    // what runs and what they told means to see. Never reached is a runner that is down.
     private static async Task<ClientWebSocket?> DialAsync(Uri runner, CancellationToken ct)
     {
         for (var attempt = 1; ; attempt++)
