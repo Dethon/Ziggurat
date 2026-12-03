@@ -170,47 +170,24 @@ public sealed class WebChatDictationE2ETests(WebChatE2EFixture fixture)
         Fixture.TranscriptionStatus = 200;
         Fixture.Transcript = "no debería existir";
 
-        IPage? tapped = null;
+        // The press is as long as its own events say, stamped here a tenth of a second apart, and the release
+        // is sent well after the 400 ms floor has gone by in real time: a page that timed the gesture by when
+        // its handlers ran read every tap on a machine running a second suite as the hold it had become.
+        var page = await OpenAsync();
+        var cdp = await page.Context.NewCDPSessionAsync(page);
+        var mic = await PressableMicAsync(page);
+        var pressedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0;
 
-        // The press has to outlast the run starting — _onUp returns without deciding anything when
-        // there is no run yet — and end well inside the 400 ms mis-tap floor, which dictation.js
-        // measures on the page's own performance.now(). Waiting for the run makes the press as short
-        // as this gesture can be and still be one, but the release is still a round trip, and on a
-        // machine running a second suite a stalled one carried the press past the floor, where the
-        // app is right to treat the gesture as the hold it had become. So the tap is the best of a
-        // few: a page that never shows the hint on any of them has a tap that does not work.
-        var aTapLanded = await LatencyBudget.HoldsOnceAsync(async () =>
-        {
-            var page = await OpenAsync();
-            var cdp = await page.Context.NewCDPSessionAsync(page);
-            var mic = await PressableMicAsync(page);
+        await HearthFlickE2ETests.TouchAsync(cdp, "touchStart", pressedAt, Point(mic.X, mic.Y));
+        await page.WaitForFunctionAsync(
+            "() => window.dictation && window.dictation._run",
+            null,
+            new PageWaitForFunctionOptions { Timeout = 15_000 });
+        await Task.Delay(600);
+        await HearthFlickE2ETests.TouchAsync(cdp, "touchEnd", pressedAt + 0.1);
 
-            await TouchAsync(cdp, "touchStart", Point(mic.X, mic.Y));
-            await page.WaitForFunctionAsync(
-                "() => window.dictation && window.dictation._run",
-                null,
-                new PageWaitForFunctionOptions { Timeout = 15_000 });
-            await TouchAsync(cdp, "touchEnd");
-
-            // Either the tap's hint or the hold's ending — a transcript, or a refusal when the hold
-            // was too short to have heard anything: whichever the page decided.
-            await page.WaitForFunctionAsync(
-                "() => document.querySelector('.composer-hint') !== null" +
-                " || document.querySelector('.composer-refusal') !== null" +
-                " || document.querySelector('textarea.chat-input')?.value !== ''",
-                null,
-                new PageWaitForFunctionOptions { Timeout = 15_000 });
-            if (!await page.Locator(".composer-hint").IsVisibleAsync())
-            {
-                return false;
-            }
-
-            tapped = page;
-            return true;
-        });
-
-        aTapLanded.ShouldBeTrue("no tap showed the hold hint; every press was read as a hold");
-        var page = tapped!;
+        await Assertions.Expect(page.Locator(".composer-hint"))
+            .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 15_000 });
         await Task.Delay(1_500);
         await Assertions.Expect(page.Locator("textarea.chat-input")).ToHaveValueAsync("");
         await Assertions.Expect(page.Locator(".composer-refusal")).ToBeHiddenAsync();
