@@ -141,7 +141,7 @@ public sealed class WebChatDictationE2ETests(WebChatE2EFixture fixture)
             }
             """);
 
-        await Task.Delay(HoldMs);
+        await HoldUntilRecordedAsync(page, HoldMs * FakeMicrophoneAudio.TranscriptionRate / 1_000, HoldMs);
         await TouchAsync(cdp, "touchEnd");
 
         await ExpectDictatedAsync(page, "quedó registrado");
