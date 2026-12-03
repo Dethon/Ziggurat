@@ -76,6 +76,14 @@ public sealed class RecordingRunner : IAsyncDisposable
         }
 
         await (Dialled?.Invoke().WaitAsync(context.RequestAborted) ?? Task.CompletedTask);
+        var ct = context.RequestAborted;
+        using var real = await DialAsync(runner, ct);
+        if (real is null)
+        {
+            context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+            return;
+        }
+
         Interlocked.Increment(ref _runs);
         _toRunner.Enqueue($"{context.Request.Path}{context.Request.QueryString}");
         // But the handshake's key: random, and the socket's own to make, so it can spell anything looked for here.
@@ -85,9 +93,6 @@ public sealed class RecordingRunner : IAsyncDisposable
         }
 
         using var asked = await context.WebSockets.AcceptWebSocketAsync();
-        using var real = new ClientWebSocket();
-        var ct = context.RequestAborted;
-        await real.ConnectAsync(runner, ct);
         var now = Interlocked.Increment(ref _now);
         lock (_most)
         {
@@ -104,6 +109,33 @@ public sealed class RecordingRunner : IAsyncDisposable
         if (!await ended)
         {
             asked.Abort();
+        }
+    }
+
+    // The runner, dialled before the apps server's connection is taken, and dialled again when the way there
+    // drops it: that way is Docker Desktop's port forwarding, which the deployment never goes through, and a
+    // connection it dropped once taken was a run the apps server counted as made and lost, so a test counting
+    // runs or what they told saw one fewer. Never reached is a runner that is down.
+    private static async Task<ClientWebSocket?> DialAsync(Uri runner, CancellationToken ct)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            var real = new ClientWebSocket();
+            try
+            {
+                await real.ConnectAsync(runner, ct);
+                return real;
+            }
+            catch (Exception ex) when (ex is WebSocketException or HttpRequestException or IOException && !ct.IsCancellationRequested)
+            {
+                real.Dispose();
+                if (attempt == 5)
+                {
+                    return null;
+                }
+
+                await Task.Delay(TimeSpan.FromMilliseconds(100 * attempt), ct);
+            }
         }
     }
 
