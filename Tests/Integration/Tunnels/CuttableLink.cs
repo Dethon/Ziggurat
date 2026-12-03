@@ -86,7 +86,9 @@ internal sealed class CuttableLink : IAsyncDisposable
                 _ = PassAsync(await _listener.AcceptTcpClientAsync(_stopping.Token));
             }
         }
-        catch (Exception ex) when (ex is OperationCanceledException or SocketException or ObjectDisposedException)
+        // Or the listener stopped between two accepts, which says "Not listening" rather than that it was stopped.
+        catch (Exception ex) when (ex is OperationCanceledException or SocketException or ObjectDisposedException
+                                   || (ex is InvalidOperationException && _stopping.IsCancellationRequested))
         {
         }
     }
