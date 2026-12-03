@@ -154,13 +154,19 @@ public class AppsBackgroundTurnsTests(AppsRunnerContainer container) : AppsBackg
     [Fact]
     public async Task AScriptThatKeepsRunningOutOfTime_RunsLessAndLessOften_UntilAnotherIsPublished()
     {
-        await using var server = await RunningAsync(script: null);
+        // Kept for a failure to say what happened: it once saw four runs, not five (one run in some twenty-five
+        // of the suite, never in 120 of its own), which a run that found nothing to do at its start would give.
+        var logs = new CapturingLoggerProvider(LogLevel.Warning);
+        await using var server = await RunningAsync(script: null,
+            services: services => services.AddSingleton<ILoggerProvider>(logs));
         await OnAsync(server, AppsServer.Her, "slow", script: "console.log('slow run');");
         await OnAsync(server, AppsServer.Neighbour, "quick");
 
         var minutes = await SlowRunsMinutesAsync(80);
 
-        minutes.Zip(minutes.Skip(1)).Select(pair => pair.Second - pair.First).ShouldBe([5, 10, 20, 40]);
+        minutes.Zip(minutes.Skip(1)).Select(pair => pair.Second - pair.First).ShouldBe([5, 10, 20, 40],
+            $"runs at minutes {string.Join(", ", minutes)}, {Runner.Runs} asked of the runner; "
+            + $"the server warned: {string.Join(" | ", logs.Messages)}");
         Told().Count.ShouldBe(80 / EveryMinutes);
 
         await server.CreateAsync(AppsServer.Her, "/slow/background.js", "console.log('slow run'); // another", overwrite: true);
