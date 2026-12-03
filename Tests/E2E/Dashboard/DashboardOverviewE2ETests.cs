@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Domain.DTOs.Metrics;
 using Microsoft.Playwright;
 using Shouldly;
@@ -80,7 +81,7 @@ public class DashboardOverviewE2ETests(DashboardE2EFixture fixture)
         {
             await page.Locator($"nav.sidebar a[href='{href}']").ClickAsync();
 
-            await page.WaitForURLAsync($"**{href}");
+            await Assertions.Expect(page).ToHaveURLAsync(new Regex($"{Regex.Escape(href)}$"), new PageAssertionsToHaveURLOptions { Timeout = 30_000 });
             await Assertions.Expect(page.Locator("h2")).ToContainTextAsync(title);
         }
     }

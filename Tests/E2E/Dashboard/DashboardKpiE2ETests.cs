@@ -68,7 +68,7 @@ public class DashboardKpiE2ETests(DashboardE2EFixture fixture)
             if (path != "/")
             {
                 await page.EvaluateAsync("path => Blazor.navigateTo(path)", path);
-                await page.WaitForURLAsync($"**{path}");
+                await Assertions.Expect(page).ToHaveURLAsync(new Regex($"{Regex.Escape(path)}$"), new PageAssertionsToHaveURLOptions { Timeout = 30_000 });
             }
 
             // Every digit, whatever the browser's locale puts between them.

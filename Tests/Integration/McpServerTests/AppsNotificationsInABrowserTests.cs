@@ -99,8 +99,8 @@ public class AppsNotificationsInABrowserTests
 
         await app.Page.ClickAsync("#webchat");
 
-        await app.Page.WaitForURLAsync($"{AppsServer.MainHost}/");
-        (await app.Page.TitleAsync()).ShouldBe("WebChat");
+        await Assertions.Expect(app.Page).ToHaveURLAsync($"{AppsServer.MainHost}/", new PageAssertionsToHaveURLOptions { Timeout = 30_000 });
+        await Assertions.Expect(app.Page).ToHaveTitleAsync("WebChat");
     }
 
     [Theory]
