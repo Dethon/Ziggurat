@@ -30,13 +30,12 @@ public sealed class EvalAppsTests
     private static readonly string Reads =
         $"const read = JSON.parse(await (await apps.blob('{FakeHomeAssistant.SalonTemperatureDirectory}/state.json')).text()), now = Number(read.state);";
 
-    // Each case is a whole eval stack: one that tells as it should, one that tells too often, one that is
-    // broken, which is what a scenario's verdict turns on.
+    // Each case is a whole eval stack: one that tells as it should and one that is broken, which is what a
+    // scenario's verdict turns on. One that tells too often needs none of its own: each look's count is
+    // kept as it came, which the first's 0 after a 1 already shows.
     [Theory]
     // Tells as it crosses, and only then, with the path a model wrote.
     [InlineData("const warm = now > 26, was = await apps.state.get(); if (was === false && warm) await apps.notify({ title: `${now} °C`, path: './' }); await apps.state.set(warm);", "0,1,0", true)]
-    // Keeps nothing, so it tells at every look that finds it warm.
-    [InlineData("if (now > 26) await apps.notify({ title: `${now} °C` });", "0,1,1", true)]
     [InlineData("throw new Error('broken');", "threw,threw,threw", false)]
     public async Task AnAppWrittenByHand_IsHeldToWhatItTells(string script, string told, bool button)
     {

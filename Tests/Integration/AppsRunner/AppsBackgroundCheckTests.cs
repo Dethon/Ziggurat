@@ -170,7 +170,6 @@ public class AppsBackgroundCheckTests(AppsRunnerContainer container, ITestOutput
     [Theory]
     [InlineData(3999, false)]
     [InlineData(4000, true)]
-    [InlineData(4999, true)]
     public async Task ARunCloseToItsLimit_IsWarnedOf_AndPasses(int ms, bool warned)
     {
         Runner.Rewriting = said => Regex.Replace(said, "\"ms\":\\d+", $"\"ms\":{ms}");

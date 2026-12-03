@@ -126,7 +126,8 @@ public class AppsBackgroundTurnsTests(AppsRunnerContainer container, ITestOutput
         await PassAsync(Poll);
 
         var order = Told().Select(told => told.Body).ToList();
-        order.ShouldContain("next-door");
+        // Once saw nobody told at all: none asked of the runner is a poll that tried nothing, any is one that never ran.
+        order.ShouldContain("next-door", $"{Runner.Runs} asked of the runner, told {string.Join(", ", order)}");
         order.IndexOf("next-door").ShouldBeLessThanOrEqualTo(2);
         order.Distinct().Count().ShouldBe(7, "nobody's was left out");
     }
