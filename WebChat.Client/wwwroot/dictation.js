@@ -85,7 +85,10 @@ window.dictation = {
     },
 
     // Called from .NET: the latched stop button, and the trash button / Escape / a topic change.
-    stop: function () { this._finish(); },
+    stop: function () {
+        if (this._run) this._note('stopped');
+        this._finish();
+    },
     discard: function () { this._discard(); },
 
     isRecording: function () { return !!this._run && !this._run.ending; },
@@ -139,6 +142,8 @@ window.dictation = {
         // Below the tap slop a drifting press is still a hold, so only the clock decides whether
         // this was a mis-tap: the press's own two events', which say when the finger went down and
         // came up, not when a busy page got round to its handlers, which made a tap a hold.
+        const held = Math.round(e.timeStamp - run.press.at);
+        d._note('release', held + 'ms, ' + (held < d._limits.minMs ? 'a tap' : 'a hold'));
         if (e.timeStamp - run.press.at < d._limits.minMs) {
             d._discard();
             d._invoke('MisTapped', 'Hold the microphone to record.');
@@ -657,7 +662,9 @@ window.dictation = {
         // so a timer that outlived its own dictation would cut the next one short — and stopping
         // the clock on every exit is the other half of the same promise, not a substitute for this.
         run.cap = setTimeout(() => {
-            if (this._run === run) this._finish();
+            if (this._run !== run) return;
+            this._note('cap', this._limits.maxMs + 'ms');
+            this._finish();
         }, left);
     },
 

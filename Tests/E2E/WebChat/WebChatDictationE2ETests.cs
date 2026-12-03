@@ -186,8 +186,10 @@ public sealed class WebChatDictationE2ETests(WebChatE2EFixture fixture)
         await Task.Delay(600);
         await HearthFlickE2ETests.TouchAsync(cdp, "touchEnd", pressedAt + 0.1);
 
-        await Assertions.Expect(page.Locator(".composer-hint"))
-            .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 15_000 });
+        // Once in a loaded run a tap ended as a recording that heard nothing, and nothing said how it ended:
+        // the recorder's trace does (the press, how the run ended, what it recorded).
+        await WithTraceAsync(page, () => Assertions.Expect(page.Locator(".composer-hint"))
+            .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 15_000 }));
         await Task.Delay(1_500);
         await Assertions.Expect(page.Locator("textarea.chat-input")).ToHaveValueAsync("");
         await Assertions.Expect(page.Locator(".composer-refusal")).ToBeHiddenAsync();
