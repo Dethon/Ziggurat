@@ -3,6 +3,7 @@ using Shouldly;
 using Tests.Unit.WebChat.Client.Fixtures;
 using WebChat.Client.Models;
 using WebChat.Client.State.Composer;
+using WebChat.Client.State.Connection;
 using WebChat.Client.State.Effects;
 using WebChat.Client.State.Topics;
 
@@ -171,6 +172,40 @@ public sealed class ComposerDictationTests
         upload.MinMs.ShouldBe(400);
         upload.Url.ShouldContain("/api/dictation");
         upload.Url.ShouldContain("space=default");
+    }
+
+    // The ticket is asked for as the press lands, and the recording goes on whatever the connection does:
+    // asked for while it was coming back, it is asked for again once it is back, so the words are not lost
+    // to a reconnect that was over long before the person let go.
+    [Fact]
+    public async Task ATicketAskedForWhileTheConnectionComesBack_IsMintedOnceItIsBack()
+    {
+        await using var client = await StartAsync();
+        client.GoNotLive();
+        client.Dispatcher.Dispatch(new ConnectionReconnecting());
+
+        var minting = client.Service<DictationEffect>().MintTicketAsync();
+        await client.Clock.WaitUntilArmedAsync(DictationEffect.LiveAgainWithin);
+        client.GoLive();
+        client.Dispatcher.Dispatch(new ConnectionReconnected());
+
+        (await minting).ShouldNotBeNull().Token.ShouldBe("dictation-ticket-1");
+    }
+
+    // A connection that does not come back hands the browser no ticket, in the time a person waits on words,
+    // and the browser says it could not reach the server: recording through the gap was fine, the failure is
+    // the ordinary one.
+    [Fact]
+    public async Task ATicketAskedForWhileTheConnectionNeverComesBack_IsGivenUpOn()
+    {
+        await using var client = await StartAsync();
+        client.GoNotLive();
+        client.Dispatcher.Dispatch(new ConnectionReconnecting());
+
+        var minting = client.Service<DictationEffect>().MintTicketAsync();
+        await client.Clock.AdvancePastAsync(DictationEffect.LiveAgainWithin);
+
+        (await minting).ShouldBeNull();
     }
 
     // The microphone is registered with what the server said it is allowed to record, so the
