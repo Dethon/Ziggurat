@@ -24,6 +24,9 @@ const en = {
   removeClip: "Remove video",
   clip: "Video",
   clipSpoken: "Video, {s} seconds",
+  galleryOneClip: "One video at a time: the first one you picked was added.",
+  galleryClipTooLarge: "That video is over 200\u00a0MB. Pick a shorter one, or film the plate.",
+  galleryClipTooLong: "That video is {s}\u00a0s long. Pick one of at most 20\u00a0s, or film the plate.",
   estimatesUnavailable:
     "Estimating from a photo or a description is not available yet. Add what you are eating from your pantry, a package or by hand.",
 
@@ -791,6 +794,9 @@ const es: Strings = {
   removeClip: "Quitar vídeo",
   clip: "Vídeo",
   clipSpoken: "Vídeo de {s} segundos",
+  galleryOneClip: "Un vídeo cada vez: se ha añadido el primero que elegiste.",
+  galleryClipTooLarge: "Ese vídeo pasa de 200\u00a0MB. Elige uno más corto, o graba el plato.",
+  galleryClipTooLong: "Ese vídeo dura {s}\u00a0s. Elige uno de 20\u00a0s como mucho, o graba el plato.",
   estimatesUnavailable:
     "Todavía no se puede calcular a partir de una foto o una descripción. Añade lo que vas a comer desde tu despensa, un producto envasado o a mano.",
 
