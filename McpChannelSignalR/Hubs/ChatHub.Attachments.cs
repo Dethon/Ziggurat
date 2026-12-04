@@ -7,8 +7,6 @@ using Microsoft.AspNetCore.SignalR;
 
 namespace McpChannelSignalR.Hubs;
 
-// Files: what the composer may send, the upload, dictation and download tickets, and the file checks
-// that refuse a message before anything of it is written.
 public sealed partial class ChatHub
 {
     // The dictation cap and mis-tap floor ride along so changing either needs no client deploy.
@@ -36,9 +34,8 @@ public sealed partial class ChatHub
             topicId, session.AgentId, session.Identity, CurrentSpaceSlug ?? AttachmentService.SpaceDefault);
     }
 
-    // Minted per render, never published: one upload store serves every space. The file is held to its
-    // topic's rule, under the agent the file names (a household's own agent is not in the registered
-    // catalogue); a file that names no agent was the home's, so any of its agents.
+    // Minted per render, never published: one upload store serves every space. Checked under the agent the
+    // file names (a household's own is not in the registered catalogue); none named means any home agent.
     public async Task<AttachmentDownload?> CreateAttachmentDownload(string attachmentId)
     {
         if (attachmentService.ConversationOf(attachmentId) is { } held
@@ -65,14 +62,14 @@ public sealed partial class ChatHub
             ? Task.FromResult<string?>(TopicRefusals.NotYourFiles)
             : CapabilityRefusalAsync(session.AgentId, configPatch, attachments, ct);
 
-    // A page names files by id and the agent fetches whatever is named, so another conversation's file
-    // would leak into this line. An unknown id (swept since) passes: the agent gets nothing and says so.
+    // The agent fetches whatever id is named, so another conversation's file would leak into this line.
+    // An unknown id (swept since) passes: the agent gets nothing and says so.
     private bool NamesAnotherConversationsFile(ChannelSession session, IReadOnlyList<AttachmentReference>? attachments) =>
         (attachments ?? []).Any(a => attachmentService.ConversationOf(a.Id) is { } held
                                      && held.ConversationId != session.Identity.ConversationId);
 
-    // The composer already blocks this; the guard is for the model changing between picking a file and
-    // sending it, and the agent does not check again. The household's agent, on its model there.
+    // The composer blocks this too, but the model may change between picking a file and sending it, and
+    // the agent does not check again.
     private async Task<string?> CapabilityRefusalAsync(
         string? agentId,
         AgentConfigPatch? configPatch,

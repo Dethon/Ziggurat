@@ -2,11 +2,8 @@ using Domain.DTOs.Channel;
 
 namespace McpChannelSignalR.Services;
 
-// Stop, unshare and delete: what waited in a topic handed back to its senders, or forgotten.
 public sealed partial class StreamService
 {
-    // Everything queued goes back to its sender before cancelTurn tells the agent (naming what went back),
-    // so no turn ending meanwhile starts the next behind the cancel. Answers what went back, in queue order.
     public Task<IReadOnlyList<QueuedMessage>> StopAsync(
         string topicId, Func<IReadOnlyList<QueuedMessage>, Task> cancelTurn) =>
         InAgentOrderAsync(async () =>
@@ -36,7 +33,6 @@ public sealed partial class StreamService
         }
     }
 
-    // Handed over once: whichever of the sender's pages asks first.
     public IReadOnlyList<QueuedMessage> TakeReturned(string topicId, Account by)
     {
         lock (_streamLock)
@@ -65,8 +61,7 @@ public sealed partial class StreamService
         }
     }
 
-    // Only the owner writes in it now. Others' waiting, dispatching (place given up) and returned
-    // messages move to them by person, and any still being admitted follow (RunningQueue.PrivateTo).
+    // Others' words move to them by person, and any still being admitted follow (RunningQueue.PrivateTo).
     // A steer already sent is left to the agent.
     public Unsharing Unshare(string topicId, Account owner)
     {
@@ -120,7 +115,6 @@ public sealed partial class StreamService
         }
     }
 
-    // Handed over once: whichever of their pages asks first.
     public IReadOnlyList<QueuedMessage> TakeUnshared(Account by)
     {
         lock (_streamLock)

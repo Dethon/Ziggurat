@@ -2,7 +2,6 @@ using ModelContextProtocol.Client;
 
 namespace Infrastructure.Clients.Channels;
 
-// A channel client, and the replies on their way through it (McpChannelConnection.BeginReply).
 internal sealed class ChannelReplies(McpClient client)
 {
     private readonly Lock _gate = new();

@@ -3,11 +3,9 @@ using Domain.DTOs.WebChat;
 
 namespace McpChannelSignalR.Services;
 
-// Steers: taken out of the queue into the running turn, and drawn at its end (chat-queue.md, "Steering").
 public sealed partial class StreamService
 {
-    // While the running turn is the sender's own: taken out of the queue to wait as pending ahead of it
-    // until the turn ends (StartSteers); the caller sends it to the agent now.
+    // Waits as pending until the turn ends (StartSteers); the caller sends it to the agent now.
     public Steering Steer(string topicId, string queuedId, Account by)
     {
         lock (_streamLock)
@@ -31,8 +29,7 @@ public sealed partial class StreamService
         }
     }
 
-    // A steer the agent could not be sent, back at the queue's head; false if a stop took it with the
-    // stream. If the turn ended while it was being sent, its place is given up and the queue goes on.
+    // Back at the queue's head. If the turn ended while it was being sent, its place is given up and the queue goes on.
     public bool Unsteer(string topicId, QueuedMessage steer)
     {
         EndedStream? ended = null;
@@ -84,11 +81,9 @@ public sealed partial class StreamService
         Announce(ended);
     }
 
-    // The steers' messages are written now, in order, before any of their answer. Only heard (or already
-    // answered) steers are drawn; an unheard one (the last) waits for SteerHeard or Unsteer, and if nothing
-    // else was drawn nothing runs until then (EndedUnheard). Unanswered ones go in together under the first
-    // key (ReceiptFor tells the agent); the others keep their pending place until each ends under its own
-    // key. An already-answered steer (refused on arrival) is drawn with its answer. Answers what is still pending.
+    // Messages are written before any of their answer. An unheard last steer waits for SteerHeard or Unsteer,
+    // and if nothing else was drawn nothing runs until then (EndedUnheard). Steers drawn together keep their
+    // pending place until each ends under its own key. Answers what is still pending.
     private int StartSteers(string topicId, RunningQueue running, int remaining, string? endedBy)
     {
         List<string> together = [];

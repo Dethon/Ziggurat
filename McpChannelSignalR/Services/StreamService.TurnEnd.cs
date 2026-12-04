@@ -2,7 +2,6 @@ using Domain.DTOs.WebChat;
 
 namespace McpChannelSignalR.Services;
 
-// A turn's end or a place given up: the steers, the queue's head, or the stream's end and its push.
 public sealed partial class StreamService
 {
     private void CompleteStream(string topicId, bool startsSteers, string? endedBy = null)
@@ -16,9 +15,8 @@ public sealed partial class StreamService
         Announce(ended);
     }
 
-    // The next waiting turn starts on the same stream; it ends only once nothing is pending or queued.
     // Under _streamLock, in the same step as whatever gave the place up, so a stop in between can neither
-    // lose a message nor end another stream. Answers the ended stream to Announce, if it ended.
+    // lose a message nor end another stream.
     private EndedStream? GiveUpPlace(string topicId, bool startsSteers, string? endedBy = null)
     {
         var running = RunningOf(topicId);

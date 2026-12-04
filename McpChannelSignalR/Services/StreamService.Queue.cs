@@ -5,11 +5,9 @@ using McpChannelSignalR.Internal;
 
 namespace McpChannelSignalR.Services;
 
-// The queue behind a running stream: places held on it, enqueue, withdraw, and starting a dispatched head.
 public sealed partial class StreamService
 {
-    // A send opens the topic's stream, or holds a pending place on the running one so it cannot end
-    // during admission; the place is given up by Enqueue or Release, naming the stream it was held on.
+    // A held place keeps the running stream from ending during admission; Enqueue or Release gives it up.
     public (BroadcastChannel<ChatStreamMessage> Channel, CancellationToken Token, bool Opened, StreamKey Stream) OpenOrHold(
         string topicId, string prompt, string senderId, Account person, CancellationToken parentToken)
     {
@@ -30,7 +28,6 @@ public sealed partial class StreamService
         }
     }
 
-    // Null when nothing runs to queue behind.
     public StreamKey? Hold(string topicId)
     {
         lock (_streamLock)
@@ -57,8 +54,7 @@ public sealed partial class StreamService
         return linked.Token;
     }
 
-    // The held place becomes a message at the back of the queue, or, if a stop took that stream
-    // meanwhile, is handed back with the rest of it; a stream opened since is no part of it.
+    // If a stop took the held stream meanwhile, handed back with the rest of it; a stream opened since is no part of it.
     public Queueing Enqueue(StreamKey held, SenderSnapshot sender, TurnMessage turn)
     {
         EndedStream? ended;
@@ -104,7 +100,7 @@ public sealed partial class StreamService
         return Queueing.Returned;
     }
 
-    // The message was refused. Only on the stream it was held on: a stop took that one's places with it.
+    // Only on the stream it was held on: a stop took that one's places with it.
     public void Release(StreamKey held)
     {
         EndedStream? ended;
@@ -121,7 +117,6 @@ public sealed partial class StreamService
         Announce(ended);
     }
 
-    // The topic's queue now, in the order it will run.
     public QueueSnapshot QueueOf(string topicId)
     {
         lock (_streamLock)
@@ -148,8 +143,8 @@ public sealed partial class StreamService
         }
     }
 
-    // Null when it waits there and is theirs; one gone is told apart by where it went (sent, or handed
-    // back by a stop), so a page that lost the race says the right thing.
+    // One gone is told apart by where it went (sent, or handed back by a stop), so a page that lost the
+    // race says the right thing.
     private string? RefusalToTake(string topicId, string queuedId, Account by)
     {
         var topic = _topics.GetValueOrDefault(topicId);
@@ -163,7 +158,7 @@ public sealed partial class StreamService
             : TopicRefusals.AlreadySent;
     }
 
-    // Under _streamLock, the step a turn's end takes the head in: taken out or sent, never both.
+    // Under _streamLock (chat-queue.md, "Withdrawal").
     private QueuedMessage TakeOut(RunningQueue running, string queuedId)
     {
         var at = running.Waiting.FindIndex(m => m.Id == queuedId);
@@ -199,8 +194,7 @@ public sealed partial class StreamService
             return true;
         });
 
-    // A send that opened the stream starts only while that stream still runs: a stop during vouching
-    // hands it back, never sends it behind the cancel with no stream to answer on.
+    // A stop during vouching hands the send back, never sends it behind the cancel with no stream to answer on.
     public Task<SendStart> StartSendAsync(StreamKey opened, SenderSnapshot sender, TurnMessage turn, Func<Task> start) =>
         InAgentOrderAsync(async () =>
         {

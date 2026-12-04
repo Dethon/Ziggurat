@@ -11,7 +11,7 @@ using ModelContextProtocol.Protocol;
 
 namespace Infrastructure.Clients.Channels;
 
-// The agent's connection to one channel server. Not connected is five behaviours (ADR 0011).
+// The agent's connection to one channel server.
 //   McpChannelConnection.cs                the run: connect, register the catalog, health-check, reconnect
 //   McpChannelConnection.Connection.cs     dialling, the health probe, letting a replaced client go
 //   McpChannelConnection.Pump.cs           polling channel_receive and dispatching what it hands over
@@ -25,22 +25,18 @@ public sealed partial class McpChannelConnection(
     bool attachOnly = false,
     ILogger<McpChannelConnection>? logger = null,
     TimeSpan? healthCheckInterval = null,
-    // The channel server's own credential, presented on every dial. Null presents nothing, which a gated
-    // server refuses; the dial is then retried like any other.
+    // Null presents nothing: a gated server refuses, and the dial is retried like any other.
     string? mcpSecret = null,
-    // Every call is a tool call the server's gate asks a token for: an approval signed for the turn it
-    // guards, the rest (the poll, a reply, the catalog) for nobody. Null signs nothing, and a gated server
-    // refuses every call.
+    // An approval's token is signed for the turn it guards, every other call's for nobody. Null signs
+    // nothing, and a gated server refuses every call.
     CallTokens? callTokens = null,
-    // How long one probe may take before the link counts as down; the interval unless said otherwise. A test
-    // ticking every few milliseconds gives it longer, or a busy machine's late answer reads as a dead link.
+    // The interval unless said: a test ticking every few milliseconds gives it longer, or a busy machine's
+    // late answer reads as a dead link.
     TimeSpan? healthCheckTimeout = null,
-    // How long a reply still on its way has once a check has failed; HealthCheckInterval unless a test says.
     TimeSpan? replyWithin = null)
     : IChannelConnection, IAlertChannel, IMcpChannelConnection, IAsyncDisposable
 {
-    // Longer than the relay takes to notice a silent drop, so a check that the drop failed is known to
-    // have been failed by it (TunnelPolicyFileTests).
+    // Longer than the relay takes to notice a silent drop (TunnelPolicyFileTests).
     public static readonly TimeSpan HealthCheckInterval = TimeSpan.FromSeconds(30);
 
     // Backed off this far, a retry waits on something waiting longer will not fix.
@@ -50,36 +46,30 @@ public sealed partial class McpChannelConnection(
     private readonly Channel<AlertSignal> _alertChannel = Channel.CreateUnbounded<AlertSignal>();
     private McpClient? _client;
 
-    // What replies go through: the client, and while it reconnects after a failed check, the one the check
-    // was made on. A failed check says only that it was not answered in time; a busy server still takes
-    // what the conversation says meanwhile.
+    // While reconnecting after a failed check, still the client the check was made on: a failed check says
+    // only that it was not answered in time, and a busy server still takes replies.
     private ChannelReplies? _replies;
 
-    // Every client given up after a failed check with a reply still on its way, and what ends all those
-    // waits at once, with the run.
+    // Clients given up with a reply still on its way; _ending ends all those waits at once, with the run.
     private Task _lettingGo = Task.CompletedTask;
     private CancellationTokenSource _ending = new();
 
     // A household's own server's tunnel: set with the client, the same for the whole run.
     private ITunnelOpening? _opening;
 
-    // The client for whatever starts something, which a paused tunnel has none for: nobody knows whether its
-    // server will be back, and whoever asks has other channels. What continues something (a reply, an
-    // approval, a settling, the poll) goes to _client itself, and waits.
+    // For whatever starts something; a paused tunnel has none (channels.md, "Connections"). What continues
+    // something goes to _client itself, and waits.
     private McpClient? Startable => _opening is null or { IsConnected: true } ? _client : null;
 
-    // What the far end offers, for this connection generation alone (ADR 0012). Tagged with the client it
-    // came from rather than cleared when a generation ends: a probe in flight writes its answer whenever it
-    // lands, and a later generation does not recognise it, where clearing a bare field leaves the old
-    // server's tools in the new cache in one of the two orderings. Holding one disposed client is the cost.
+    // Tagged with the client it came from rather than cleared when a generation ends (ADR 0012): a probe in
+    // flight lands whenever, and clearing a bare field leaves the old server's tools in the new cache in one
+    // of the two orderings.
     private ToolSet? _tools;
     private CancellationTokenSource? _pumpCts;
     private Task? _pumpTask;
 
-    // Who this connection is to the channel's inbox on every poll, and the last batch it received (0 before
-    // the first): a batch whose answer never arrived is handed to it again on its next poll, a reconnect's
-    // included, and one that did never twice. Per connection, never per process: a connection made afresh
-    // is another poller. Read and written by the one pump that runs.
+    // Kept across reconnects, never per process: a connection made afresh is another poller (channels.md,
+    // "A batch is handed out"). Touched only by the one pump that runs.
     private readonly string _poller = Guid.NewGuid().ToString("N");
     private long _received;
 
@@ -96,8 +86,7 @@ public sealed partial class McpChannelConnection(
 
     public bool ShowsToolCalls { get; init; }
 
-    // Each household's own Lemonade box's models, sent with the catalog to a channel that shows people a
-    // picker; null sends none. Read with the catalog, so a box gaining or losing a model re-registers.
+    // Read with the catalog, so a box gaining or losing a model re-registers.
     public Func<IReadOnlyDictionary<string, IReadOnlyList<PatchableModel>>>? HouseholdLemonadeModels { get; init; }
 
     public bool IsConnected => Startable is not null;
@@ -112,9 +101,8 @@ public sealed partial class McpChannelConnection(
     public Task RunAsync(string endpoint, Func<IReadOnlyList<AgentCatalogEntry>> catalog, CancellationToken ct) =>
         RunAsync(McpServerEndpoint.Configured(endpoint, mcpSecret), catalog, ct);
 
-    // Connect, register the catalog, watch health, reconnect, re-register, for as long as the token lives.
-    // When it goes the connection lets go: a run that ended (the agent stopping, or the tunnel it was bound
-    // to closing) is a channel not connected (ADR 0011), and the next run starts from nothing.
+    // A run that ended (the agent stopping, or its tunnel closing) is a channel not connected (ADR 0011),
+    // and the next run starts from nothing.
     public async Task RunAsync(
         McpServerEndpoint endpoint, Func<IReadOnlyList<AgentCatalogEntry>> catalog, CancellationToken ct)
     {
@@ -145,8 +133,7 @@ public sealed partial class McpChannelConnection(
                 }
                 else if (Fingerprint(entries) != lastRegistered)
                 {
-                    // Attachment capability is refreshed hourly from the model provider, and a model gaining
-                    // image support reaches the channels without a restart this way.
+                    // How an hourly capability refresh (a model gaining images) reaches channels without a restart.
                     logger?.LogInformation(
                         "The agent catalog changed; re-registering it with channel {ChannelId}", ChannelId);
                     registered = await TryRegisterAgentsAsync(entries, ct);
@@ -224,8 +211,7 @@ public sealed partial class McpChannelConnection(
     private RegisterAgentsParams Registration(IReadOnlyList<AgentCatalogEntry> agents) =>
         new() { Agents = agents, HouseholdLemonadeModels = HouseholdLemonadeModels?.Invoke() };
 
-    // Value equality over a catalog whose members are lists, which records compare by reference. The wire
-    // shape is the comparison that matters to the channel anyway.
+    // Records compare their list members by reference; the wire shape is what matters to the channel anyway.
     private static string Fingerprint(RegisterAgentsParams registration) =>
         JsonSerializer.Serialize(registration, ChannelProtocol.SerializerOptions);
 

@@ -10,7 +10,6 @@ using Microsoft.AspNetCore.SignalR;
 
 namespace McpChannelSignalR.Hubs;
 
-// The household's agents, spaces and people.
 public sealed partial class ChatHub
 {
     // On the deployment's models as the agent registered them (AgentCatalogBuilder.ForHousehold).
@@ -20,13 +19,10 @@ public sealed partial class ChatHub
     public async Task<bool> ValidateAgent(string agentId) =>
         (await HouseholdAgentsAsync(Context.ConnectionAborted)).Agents.Any(agent => agent.Id == agentId);
 
-    // In the configuration's order, which is the order a person is shown them in.
     public async Task<IReadOnlyList<HouseholdSpace>> GetSpaces() =>
         SpaceListing.Ordered(await HouseholdSpacesAsync(Context.ConnectionAborted));
 
-    // Every place the space switcher offers (SpaceSwitcher): the spaces, app spaces with their app's link,
-    // then the person's own apps no space shares. The apps are the apps server's to say, for the
-    // connection's session; GetSpaces stays chat spaces alone, for installed clients.
+    // The apps are the apps server's to say, for the connection's session.
     public async Task<IReadOnlyList<SwitcherEntry>> GetSpacesAndApps([FromServices] IPersonsApps personsApps)
     {
         var ct = Context.ConnectionAborted;
@@ -51,7 +47,7 @@ public sealed partial class ChatHub
             throw new HubException(NoSuchSpace);
         }
 
-        // Removed spaces' topics are listed with the default space, found by what topics are kept under.
+        // Removed spaces are found by what topics are kept under.
         Context.Items[HouseholdSpacesItem] = spaces;
         Context.Items[ListedWithItem] = spaceSlug == SpaceListing.DefaultOf(spaces)
             ? SpaceListing.ListedWith(spaceSlug, spaces, await threadStore.SpacesHoldingTopicsAsync(SignedIn.TenantId))
@@ -59,16 +55,15 @@ public sealed partial class ChatHub
         await SwitchSpaceGroupAsync(spaceSlug);
     }
 
-    // Chat spaces alone: an app space holds no topics, and an installed client that knows no app spaces
-    // would show one it cannot open.
+    // An app space holds no topics, and an installed client would show one it cannot open.
     private async Task<IReadOnlyList<HouseholdSpace>> HouseholdSpacesAsync(CancellationToken ct) =>
         SpaceListing.ChatSpaces((await HouseholdViewAsync(households.SpacesAsync, "spaces", UnvouchedSpacesError, ct)).Spaces);
 
     private Task<HouseholdAgentNames> HouseholdAgentsAsync(CancellationToken ct) =>
         HouseholdViewAsync(households.AgentNamesAsync, "agents", UnvouchedAgentsError, ct);
 
-    // Asked with the accounts service's fresh word for the person, not the arrival assertion (ten minutes,
-    // while a page stays connected for hours): the household is the one that word names.
+    // On the accounts service's fresh word, not the arrival assertion (ten minutes; a page stays
+    // connected for hours).
     private async Task<T> HouseholdViewAsync<T>(
         Func<string, HouseholdProof, CancellationToken, Task<T>> view, string what, string refusal, CancellationToken ct)
     {
@@ -107,8 +102,7 @@ public sealed partial class ChatHub
             .Select(group => Groups.AddToGroupAsync(Context.ConnectionId, group)));
     }
 
-    // Whom a sees-all reader may narrow their list to; anyone else has nobody to pick, so is told nobody
-    // rather than refused.
+    // Anyone but a sees-all reader has nobody to narrow their list to: told nobody, not refused.
     public async Task<IReadOnlyList<HouseholdMemberName>> GetHouseholdPeople()
     {
         if (!Viewer.SeesAll)

@@ -6,15 +6,13 @@ using ModelContextProtocol.Protocol;
 
 namespace Infrastructure.Clients.Channels;
 
-// Approvals and alerts: asked, offered and settled.
 public sealed partial class McpChannelConnection
 {
     public async Task<ToolApprovalResult?> AskApprovalAsync(ApprovalAsk ask, CancellationToken ct)
     {
         var client = RequireClient();
-        // The turn's context rides as `_meta`, as on a tool the model calls: the approval is asked from inside
-        // the call it guards, and the channel needs whose question it is and whether it was addressed to the
-        // local box, which is never put to a hosted judge.
+        // The turn's context rides as `_meta`: the channel needs whose question it is and whether it was
+        // addressed to the local box, which is never put to a hosted judge.
         var result = await client.CallToolAsync(new CallToolRequestParams
         {
             Name = ChannelProtocol.RequestApprovalTool,

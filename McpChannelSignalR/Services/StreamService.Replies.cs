@@ -5,7 +5,6 @@ using Domain.DTOs.WebChat;
 
 namespace McpChannelSignalR.Services;
 
-// Replies arriving from the agent: written to the stream, held for a steer, or ending a turn.
 public sealed partial class StreamService
 {
     public async Task WriteReplyAsync(SendReplyParams p)
@@ -98,8 +97,7 @@ public sealed partial class StreamService
         }
     }
 
-    // A turn's end is answered with every id the topic's last stop handed back: a steer among them may be
-    // waiting at the agent, which would otherwise run it, and naming the never-sent rest costs nothing.
+    // Names every id the last stop handed back: a steer among them may wait at the agent, which would run it.
     public ReplyReceipt ReceiptFor(SendReplyParams p)
     {
         if (!p.IsComplete || sessionService.GetTopicIdByConversationId(p.ConversationId) is not { } topicId)
@@ -117,8 +115,7 @@ public sealed partial class StreamService
         }
     }
 
-    // A reply under a not-yet-started steer's key is its early answer: kept on the steer, not written
-    // into the reply still streaming.
+    // A reply under a not-yet-started steer's key is its early answer, not part of the reply still streaming.
     private bool HeldForSteer(string topicId, string? turnKey, ChatStreamMessage message, bool isComplete)
     {
         if (turnKey is null || !_waitingSteerKeys.ContainsKey(turnKey))

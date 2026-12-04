@@ -9,12 +9,9 @@ using Microsoft.AspNetCore.SignalR;
 
 namespace McpChannelSignalR.Hubs;
 
-// The topic's queue behind a running reply: enqueue, withdraw, steer, stop, and the words handed back
-// (chat-queue.md).
 public sealed partial class ChatHub
 {
-    // Sent once the running turn ends (QueueDispatcher). False when nothing runs to queue behind: the
-    // page's signal to open a stream itself. A refusal is a HubException, never a stream end.
+    // False when nothing runs to queue behind: the page's signal to open a stream itself.
     public async Task<bool> EnqueueMessage(
         string topicId,
         string message,
@@ -37,7 +34,6 @@ public sealed partial class ChatHub
         return refusal is null ? queued : throw new HubException(refusal);
     }
 
-    // With its revision, as pushed: a page catching up keeps whichever was read later.
     public async Task<QueueChangedNotification> GetQueue(string topicId)
     {
         var session = await SessionToReadAsync(topicId);
@@ -45,8 +41,8 @@ public sealed partial class ChatHub
             .ToNotification(topicId, session?.SpaceSlug ?? SpaceConfig.DefaultSlug);
     }
 
-    // Also deletes its files nothing else names (the conversation, the queue), and only this
-    // conversation's: nothing checked the ids a page queued. Unreadable just now, they are left to the sweep.
+    // Deletes its files nothing else holds, only this conversation's (nothing checked the ids a page
+    // queued); with the conversation unreadable, they are left to the sweep.
     public async Task RemoveQueued(string topicId, string queuedId)
     {
         var withdrawal = await WithdrawAsync(topicId, queuedId);
@@ -71,13 +67,12 @@ public sealed partial class ChatHub
             .Except(withdrawal.StillQueuedAttachments()));
     }
 
-    // Into the sender's composer; its files are kept, since the composer holds them now.
+    // Its files are kept: the composer holds them now.
     public async Task<ReturnedMessage> TakeBackQueued(string topicId, string queuedId) =>
         (await WithdrawAsync(topicId, queuedId)).Message.ToReturned();
 
-    // The caller's queued message into their own running turn, at its next tool boundary. Vouched for
-    // afresh for the session that queued it (a device signed out meanwhile sends nothing; it keeps its
-    // place), then taken and sent in agent order. Written on the stream at the turn's end (StartSteers).
+    // Vouched for afresh for the session that queued it (signed out since: refused, it keeps its place).
+    // Written on the stream at the turn's end (StartSteers).
     public async Task SteerQueued(string topicId, string queuedId)
     {
         await SessionToReadAsync(topicId);
@@ -155,8 +150,7 @@ public sealed partial class ChatHub
         return withdrawn;
     }
 
-    // Admitted as a send is before it waits (and vouched for again as it leaves). The held place on the
-    // stream is given up either way: by queueing, or, refused, by Release. A stop meanwhile hands it back.
+    // Vouched for again as it leaves. The held place is given up either way: by queueing, or refused, by Release.
     private async Task<(bool Queued, string? Refusal)> QueueAsync(
         ChannelSession session, SenderSnapshot sender, TurnMessage turn, StreamKey stream, CancellationToken ct)
     {

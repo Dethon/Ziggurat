@@ -7,7 +7,6 @@ using ModelContextProtocol.Protocol;
 
 namespace Infrastructure.Clients.Channels;
 
-// create_conversation, and a conversation's attachments fetched and kept.
 public sealed partial class McpChannelConnection
 {
     public async Task<string?> CreateConversationAsync(
@@ -77,9 +76,8 @@ public sealed partial class McpChannelConnection
         }
     }
 
-    // Null on every way of not getting bytes (no client, no such tool, a refusal, a reconnect under the
-    // call): hydration turns each into the same placeholder. Signed for the turn through its `_meta`, as an
-    // approval is: a store keeping a household's files hands them only to a call acting for that household.
+    // Null on every way of not getting bytes: hydration turns each into the same placeholder. Signed for the
+    // turn: a store keeping a household's files hands them only to a call acting for that household.
     public async Task<byte[]?> FetchAttachmentAsync(string attachmentId, ConversationContext? turn, CancellationToken ct)
     {
         var client = _client;

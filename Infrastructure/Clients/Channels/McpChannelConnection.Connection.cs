@@ -7,18 +7,17 @@ using ModelContextProtocol.Protocol;
 
 namespace Infrastructure.Clients.Channels;
 
-// Dialling, the health probe, and letting a replaced client go once its replies are answered.
 public sealed partial class McpChannelConnection
 {
-    // The SDK's default handshake timeout is a minute, past the health-check cadence. The handshake is one
-    // round trip to a server that already accepted the connection; anything slower is the retry's business.
+    // The SDK's minute default is past the health-check cadence; the handshake is one round trip to a server
+    // that already accepted, so anything slower is the retry's business.
     private static readonly TimeSpan _initializationTimeout = TimeSpan.FromSeconds(10);
 
     public Task ConnectAsync(string endpoint, CancellationToken ct) =>
         ConnectAsync(McpServerEndpoint.Configured(endpoint, mcpSecret), ct);
 
-    // A dialled server presents the endpoint's credential; a household's server is reached through its
-    // tunnel's client, which presents the tunnel's own, signed for the synthetic address it was admitted with.
+    // A household's server is reached through its tunnel's client, which presents the tunnel's own
+    // credential, signed for the synthetic address it was admitted with.
     public async Task ConnectAsync(McpServerEndpoint endpoint, CancellationToken ct)
     {
         // Two pumps share one subscriberId and displace each other's waiter.
@@ -70,10 +69,8 @@ public sealed partial class McpChannelConnection
 
         try
         {
-            // The listing is the probe's answer too: the server behind a client can be replaced without a
-            // reconnect (a recreated container), and a tool it gained must not stay unseen until a restart.
-            // Bounded, since a dialled server's calls have no HttpClient timeout (channels.md): a probe never
-            // answered would hold the run for good.
+            // The listing is the probe's answer too: a recreated container behind the same client may have
+            // gained a tool. Bounded: a dialled server's calls have no HttpClient timeout (channels.md).
             using var probe = CancellationTokenSource.CreateLinkedTokenSource(ct);
             probe.CancelAfter(healthCheckTimeout ?? healthCheckInterval ?? HealthCheckInterval);
             var tools = await client.ListToolsAsync(cancellationToken: probe.Token);
@@ -86,9 +83,8 @@ public sealed partial class McpChannelConnection
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            // The caller's shutdown, not ill health: false would reconnect on a cancelled token, connect
-            // nothing, and leave what follows working a dead client believed up. Any other cancellation is
-            // not connected (ADR 0011).
+            // The caller's shutdown, not ill health: false would reconnect on a cancelled token and leave a
+            // dead client believed up.
             throw;
         }
         catch when (opening is not null && (!opening.IsConnected || opening.Resumes != carriedOn))
@@ -117,9 +113,8 @@ public sealed partial class McpChannelConnection
         await ConnectAsync(endpoint, ct);
     }
 
-    // Once another client has taken its place and no reply is on its way, or else after replyWithin: waiting
-    // on a reply to a server really gone holds up every other channel. What else it held (an approval, an
-    // offer) ends with it. Time the tunnel is paused does not count: a reply waits out a pause.
+    // Once no reply is on its way, or else after replyWithin: a reply to a server really gone holds up every
+    // other channel. What else it held ends with it. Paused tunnel time does not count.
     private async Task LetGoAsync(ChannelReplies former, ITunnelOpening? opening, CancellationToken ending)
     {
         var within = replyWithin ?? HealthCheckInterval;

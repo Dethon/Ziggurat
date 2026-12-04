@@ -4,7 +4,6 @@ using ModelContextProtocol.Protocol;
 
 namespace Infrastructure.Clients.Channels;
 
-// send_reply, through whichever client its replies are counted on (ChannelReplies).
 public sealed partial class McpChannelConnection
 {
     public async Task<ReplyReceipt> SendReplyAsync(SendReplyParams reply, CancellationToken ct)
@@ -29,8 +28,7 @@ public sealed partial class McpChannelConnection
 
     private static async Task<ReplyReceipt> SendReplyAsync(McpClient client, SendReplyParams reply, CancellationToken ct)
     {
-        // Hand-built on the per-chunk hot path, sparing ToArguments's reflection (channels.md): byte-identical
-        // to it, ContentType.ToString() being the JsonStringEnumConverter spelling.
+        // Hand-built (channels.md); ContentType.ToString() is the JsonStringEnumConverter spelling.
         var result = await client.CallToolAsync(
             ChannelProtocol.SendReplyTool,
             new Dictionary<string, object?>

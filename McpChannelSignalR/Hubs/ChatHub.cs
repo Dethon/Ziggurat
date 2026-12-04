@@ -14,8 +14,7 @@ using Microsoft.AspNetCore.SignalR;
 
 namespace McpChannelSignalR.Hubs;
 
-// The WebChat hub. Its public methods are the wire API installed pages call by name: never rename or
-// re-sign one (chat-hub.md, chat-queue.md).
+// The WebChat hub. Its public methods are the wire API installed pages bind by name: never rename or re-sign one.
 //   ChatHub.cs              the connection's person, space and the topic-visibility guards
 //   ChatHub.Household.cs    the household's agents, spaces and people
 //   ChatHub.Attachments.cs  composer limits, file tickets, and the file checks on admission
@@ -43,42 +42,36 @@ public sealed partial class ChatHub(
 {
     private readonly HouseholdAgentCatalogue _agents = new(households, catalog);
 
-    // Told when the household could not be asked for its person: signed out since, or the accounts
-    // service unreachable just now.
+    // Unvouched: signed out since, or the accounts service unreachable just now.
     private const string UnvouchedSpacesError = "This household's spaces could not be read right now.";
 
     private const string UnvouchedAgentsError = "This household's agents could not be read right now.";
 
     private const string UnvouchedPeopleError = "This household's people could not be read right now.";
 
-    // The person the proxy's session check named as the connection arrived; without it
-    // SignedInConnectionFilter admits no call.
+    // Stamped by SignedInConnectionFilter, which admits no call without it.
     internal const string AccountItem = "Account";
 
-    // The name that account goes by, as the accounts service said on arrival; absent when it could not.
     internal const string DisplayNameItem = "DisplayName";
 
-    // The space joined last, the household's spaces as of that join, and the removed spaces' slugs that
-    // space lists beside its own.
+    // Set by JoinSpace; ListedWith is the removed spaces whose topics the joined space lists.
     private const string SpaceSlugItem = "SpaceSlug";
     private const string HouseholdSpacesItem = "HouseholdSpaces";
     private const string ListedWithItem = "ListedWith";
 
     private const string NoSuchConversation = TopicRefusals.NoSuchConversation;
 
-    // Seeing a topic is not writing in it (a sees-all reader changes nothing in another's private one).
     private const string ReadOnlyConversation = "Only the person whose conversation this is can change it until they share it.";
 
-    // Continuing a shared topic is not deciding it: its name and whether it exists stay its owner's.
     private const string OwnersConversation = "Only the person whose conversation this is can rename, archive or delete it.";
 
-    // Another household's space is answered as one that does not exist, so naming it tells nothing.
+    // Also another household's: naming one tells nothing.
     private const string NoSuchSpace = "No such space.";
 
     private string? CurrentSpaceSlug =>
         Context.Items.TryGetValue(SpaceSlugItem, out var slug) ? slug as string : null;
 
-    // Both asked once on JoinSpace, so a page costs no configuration read and no scan.
+    // Kept from JoinSpace, so a page costs no configuration read.
     private IReadOnlyList<HouseholdSpace>? JoinedHouseholdSpaces =>
         Context.Items.TryGetValue(HouseholdSpacesItem, out var spaces) ? spaces as IReadOnlyList<HouseholdSpace> : null;
 
@@ -87,8 +80,7 @@ public sealed partial class ChatHub(
             ? listed
             : [];
 
-    // A topic's news is heard in its own space while the household has it, else in the default space
-    // that lists it now: nobody can join a removed one.
+    // A removed space's topics are heard in the default space that lists them: nobody can join a removed one.
     private string HeardIn(string topicSlug) =>
         JoinedHouseholdSpaces is { } spaces ? SpaceListing.ShownIn(topicSlug, spaces) : topicSlug;
 
@@ -96,20 +88,17 @@ public sealed partial class ChatHub(
 
     private TopicViewer Viewer => SignedIn.Viewer;
 
-    // The account's name, or its id when no name was learned.
     private string TurnSender => Context.Items.TryGetValue(DisplayNameItem, out var name) && name is string { Length: > 0 } shown
         ? shown
         : SignedIn.UserId;
 
-    // Captured now, so the turn can be sent and vouched for after this call is over.
+    // Captured now: the turn may be sent and vouched for after this call is over.
     private SenderSnapshot SenderOf(string topicId, ChannelSession session) =>
         SenderSnapshot.Of(SignedIn, TurnSender, topicId, session);
 
     // Liveness probe on foreground: a backgrounded mobile connection can report Connected over a dead socket.
     public bool Ping() => true;
 
-    // No for another person's private topic, a conversation another topic holds, and one no topic holds
-    // that this topic's own id does not name (another channel's, which nobody reads by naming it).
     public async Task<bool> StartSession(string agentId, string topicId, long chatId, long threadId, string? topicName = null)
     {
         var held = await threadStore.GetTopicByChatIdAndThreadIdAsync(agentId, chatId, threadId);
@@ -119,7 +108,7 @@ public sealed partial class ChatHub(
         return mayOpen && sessionService.StartSession(topicId, agentId, chatId, threadId, CurrentSpaceSlug, topicName);
     }
 
-    // A topic that holds nothing yet can only be over the conversation its own id names, which nobody else has.
+    // An unheld conversation opens only under the topic whose id names it: another channel's is read by nobody.
     private static bool IsItsOwnConversation(string topicId, long chatId, long threadId) =>
         ConversationIdGenerator.CreateFor(topicId) == new ConversationIdentity(chatId, threadId);
 
@@ -149,8 +138,7 @@ public sealed partial class ChatHub(
         }
     }
 
-    // A session no topic holds yet is an unsaved topic whose id only its opener knows; any other is held
-    // to its topic's rule (TopicOfAsync).
+    // A session no topic holds is an unsaved topic whose id only its opener knows, so a null topic passes.
     private Task<ChannelSession?> SessionToReadAsync(string topicId) => SessionHeldToAsync(topicId, RequireSees);
 
     private Task<ChannelSession?> SessionToContinueAsync(string topicId) => SessionHeldToAsync(topicId, RequireMayContinue);

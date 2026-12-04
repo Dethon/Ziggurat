@@ -9,24 +9,21 @@ using Microsoft.Extensions.AI;
 
 namespace McpChannelSignalR.Hubs;
 
-// Rewriting a conversation's line in place (HistoryRewrite, chat-hub.md "Rewrites"), and forking it.
 public sealed partial class ChatHub
 {
-    // The message and everything after it on the line leave the conversation; on a reply, its whole turn.
     public async Task DeleteFrom(string agentId, string topicId, long chatId, string entryId, string? lastSeen)
     {
         var (topic, key) = await RewritableAsync(agentId, topicId, chatId);
         await RewriteAsync(topic, key, new CutFrom(entryId, lastSeen));
     }
 
-    // Before an edit's re-run: the message and what followed are kept as a version, the line ends before it.
+    // Before an edit's re-run: the line ends before the message, which is kept with what followed as a version.
     public async Task PutAsideFrom(string agentId, string topicId, long chatId, string entryId, string? lastSeen)
     {
         var (topic, key) = await RewritableAsync(agentId, topicId, chatId);
         await RewriteAsync(topic, key, new PutAsideFrom(entryId, lastSeen));
     }
 
-    // A message or a reply corrected in place, no turn run; the old line is kept as a version.
     public async Task EditInPlace(string agentId, string topicId, long chatId, string entryId, string text, string? lastSeen)
     {
         var (topic, key) = await RewritableAsync(agentId, topicId, chatId);
@@ -40,15 +37,13 @@ public sealed partial class ChatHub
         await RewriteAsync(topic, key, new PutAsideReply(userEntryId, lastSeen));
     }
 
-    // By the version's place in the order a person flips through them.
     public async Task SwitchVersion(string agentId, string topicId, long chatId, string slot, int index, string? lastSeen)
     {
         var (topic, key) = await RewritableAsync(agentId, topicId, chatId);
         await RewriteAsync(topic, key, new SwitchVersion(slot, index, lastSeen));
     }
 
-    // A new private topic of the forker's holding the line up to the entry (HistoryFork), files copied.
-    // Seeing is enough: a sees-all reader and a mirrored topic fork like any other.
+    // Into a new private topic of the forker's. Seeing is enough: a sees-all reader and a mirrored topic fork like any other.
     public async Task<ForkedTopic> Fork(string agentId, string topicId, long chatId, string entryId)
     {
         var source = await threadStore.GetTopicAsync(SignedIn.TenantId, agentId, chatId, topicId)
@@ -82,8 +77,8 @@ public sealed partial class ChatHub
             await threadStore.GetTopicAsync(SignedIn.TenantId, agentId, identity.ChatId, forkId) ?? topic, fork.ComposerText);
     }
 
-    // Copied only when this store holds them all; another channel's (a Telegram photo) keeps its
-    // reference. Sandbox paths are the household's, not the conversation's, so they stay as they are.
+    // Copied only when this store holds them all; another channel's (a Telegram photo) keeps its reference.
+    // Sandbox paths are the household's, not the conversation's, so they stay.
     private async Task<ChatMessage> WithOwnFilesAsync(ChatMessage message, AgentKey to, string spaceSlug)
     {
         if (message.GetAttachments() is not { Count: > 0 } attachments)
@@ -108,7 +103,6 @@ public sealed partial class ChatHub
         return message;
     }
 
-    // One this person may write in, no other channel mirrors, and no reply is being written to.
     private async Task<(TopicMetadata Topic, string Key)> RewritableAsync(string agentId, string topicId, long chatId)
     {
         var topic = await threadStore.GetTopicAsync(SignedIn.TenantId, agentId, chatId, topicId)

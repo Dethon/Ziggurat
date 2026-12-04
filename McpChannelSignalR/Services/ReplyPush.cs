@@ -6,9 +6,8 @@ using McpChannelSignalR.Internal;
 
 namespace McpChannelSignalR.Services;
 
-// The push a stream's end sends phones. The topic's name and what the reply said ride on it, so a
-// private topic's goes to its owner's devices alone, as its hub news does (TopicAudience); any other's
-// to the space.
+// The push a stream's end sends phones. It carries the topic's name and the reply's words, so a private
+// topic's goes to its owner alone (TopicAudience).
 internal sealed class ReplyPush(
     IThreadStateStore threadStore, IPushNotificationService pushNotificationService, ILogger logger)
 {

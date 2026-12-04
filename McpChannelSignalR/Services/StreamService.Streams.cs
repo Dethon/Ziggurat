@@ -4,7 +4,6 @@ using McpChannelSignalR.Internal;
 
 namespace McpChannelSignalR.Services;
 
-// The topic's broadcast stream: opening, joining, writing, cancelling, and what a page asks of it.
 public sealed partial class StreamService
 {
     // Under the lock, or a concurrent CompleteStream could hand back a completed channel.
@@ -70,8 +69,6 @@ public sealed partial class StreamService
         }
     }
 
-    // A page resuming: null when nothing runs. Carried is what came since the state the page drew
-    // (StreamSeen.Since), or everything for a page that says nothing.
     public (ChannelReader<ChatStreamMessage> Live, IReadOnlyList<ChatStreamMessage> Carried)? Join(
         string topicId, StreamSeen? seen = null)
     {
@@ -123,8 +120,7 @@ public sealed partial class StreamService
         }
     }
 
-    // A send joining a stream another send opened (two people in a shared topic) reads only its own
-    // wire, so it is handed what the stream carried before it subscribed.
+    // A send joining another's stream (a shared topic) reads only its own wire, so it gets what came before.
     public (ChannelReader<ChatStreamMessage> Live, IReadOnlyList<ChatStreamMessage> Carried) Join(
         string topicId, BroadcastChannel<ChatStreamMessage> channel)
     {

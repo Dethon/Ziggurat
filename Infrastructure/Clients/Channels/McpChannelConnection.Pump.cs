@@ -9,7 +9,6 @@ using ModelContextProtocol.Protocol;
 
 namespace Infrastructure.Clients.Channels;
 
-// Polling channel_receive, and turning what it hands over into messages and alert signals.
 public sealed partial class McpChannelConnection
 {
     private const string CancelCommandContent = "/cancel";
@@ -27,10 +26,8 @@ public sealed partial class McpChannelConnection
         TimeSpan.FromMilliseconds(ChannelProtocol.DefaultReceiveWaitMs / 2.0);
     private static readonly TimeSpan _earlyEmptyThrottle = TimeSpan.FromMilliseconds(250);
 
-    // One displaced poll is routine: our own reconnect's fresh poll retires the dying pump's. A run of them
-    // is another process polling the same subscriber id (two agents on one channel server), each message
-    // reaching one of the two at random. Three in a row is past any reconnect; the re-warn comes about once
-    // a minute at the 250ms throttle.
+    // One displaced poll is routine (our own reconnect retires the dying pump's); three in a row is another
+    // process polling the same subscriber id. The re-warn comes about once a minute at the 250ms throttle.
     private const int SplitStreamWarnThreshold = 3;
     private const int SplitStreamRewarnEvery = 240;
 

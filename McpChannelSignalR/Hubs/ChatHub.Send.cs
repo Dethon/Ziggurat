@@ -12,7 +12,6 @@ using Microsoft.Extensions.AI;
 
 namespace McpChannelSignalR.Hubs;
 
-// Sending a turn and following its stream, or resuming one.
 public sealed partial class ChatHub
 {
     public async Task<bool> IsProcessing(string topicId)
@@ -33,8 +32,6 @@ public sealed partial class ChatHub
         CancellationToken cancellationToken) =>
         ResumeStreamFrom(topicId, null, cancellationToken);
 
-    // The page says how much of the stream it drew; everything carried since is handed over first, taken
-    // with the subscription (StreamService.Join), so nothing written between the two is lost.
     public async IAsyncEnumerable<ChatStreamMessage> ResumeStreamFrom(
         string topicId,
         StreamSeen? seen,
@@ -52,8 +49,7 @@ public sealed partial class ChatHub
             yield break;
         }
 
-        // A page from before StreamSeen gets the people's messages alone: it cannot tell a message's rest
-        // from its whole.
+        // A page from before StreamSeen gets people's messages alone: it cannot tell a message's rest from its whole.
         foreach (var earlier in carried.Where(m => seen is not null ? m.ApprovalRequest is null : m.UserMessage is not null))
         {
             yield return earlier;
@@ -72,8 +68,6 @@ public sealed partial class ChatHub
         }
     }
 
-    // A reply streams only while the page's person may see the topic (made private mid-reply), re-asked
-    // only when the audience changed (StreamService.AudienceOf).
     private async IAsyncEnumerable<ChatStreamMessage> WhileTheyMaySee(
         string topicId, IAsyncEnumerable<ChatStreamMessage> chunks)
     {
@@ -103,8 +97,8 @@ public sealed partial class ChatHub
         CancellationToken cancellationToken) =>
         SendTurn(topicId, message, correlationId, configPatch, attachments, rerunOf: null, cancellationToken);
 
-    // A reroll: the message the line already ends on (rerunOf, its entry id), sent again as itself so the
-    // agent answers it again rather than hearing it twice. Its own method: installed pages bind SendMessage.
+    // A reroll of the line's last message (rerunOf, its entry id): answered again, not heard twice.
+    // Its own method because installed pages bind SendMessage.
     public IAsyncEnumerable<ChatStreamMessage> SendRerun(
         string topicId,
         string message,
@@ -115,7 +109,7 @@ public sealed partial class ChatHub
         CancellationToken cancellationToken) =>
         SendTurn(topicId, message, correlationId, configPatch, attachments, rerunOf, cancellationToken);
 
-    // The model carries on a cut-off reply (stopped, or out of room) on a hidden ask (Continuation).
+    // Carries on a cut-off reply (stopped, or out of room) on a hidden ask (Continuation).
     public async IAsyncEnumerable<ChatStreamMessage> SendContinue(
         string topicId,
         string? correlationId,
@@ -165,15 +159,14 @@ public sealed partial class ChatHub
         var userId = SignedIn.UserId;
         var conversationId = session.Identity.ConversationId;
 
-        // The prompt is what a joining page draws as the person's message; Continue's ask is none.
+        // What a joining page draws as the person's message; Continue's ask is hidden.
         var (broadcastChannel, linkedToken, opened, stream) =
             streamService.OpenOrHold(topicId, continuation ? "" : message, userId, SignedIn.Account, cancellationToken);
 
         // Subscribe before emitting so no early reply chunks are lost.
         var (subscription, carried) = streamService.Join(topicId, broadcastChannel);
 
-        // A page that had not heard the stream start must not jump the queue: the message queues, and the
-        // wire follows the stream, which carries it once its turn starts.
+        // A page that had not heard the stream start must not jump the queue: the wire follows the stream instead.
         if (!opened && rerunOf is null && !continuation)
         {
             var (_, refusal) = await QueueAsync(
@@ -192,8 +185,7 @@ public sealed partial class ChatHub
             yield break;
         }
 
-        // Refused before anything is written or emitted, on the stream-error path an undeliverable message
-        // uses, so every browser sees the same end.
+        // Answered on the stream, so every browser sees the same end.
         if (await AdmissionRefusalAsync(session, configPatch, attachments, cancellationToken) is { } refused)
         {
             await AnswerRefusedAsync(topicId, conversationId, refused);
@@ -237,8 +229,7 @@ public sealed partial class ChatHub
             yield break;
         }
 
-        // The topic's other pages follow a stream they are told started; told only once it has, since a
-        // stop may have taken it back. A queued message needs no telling: it rides the stream.
+        // Told only once started: a stop may have taken it back.
         await hubSender.TellTurnStartedAsync(
             threadStore, await threadStore.TopicOfAsync(session), topicId, sender.SpaceSlug);
 
@@ -286,8 +277,7 @@ public sealed partial class ChatHub
         });
     }
 
-    // A refused first message leaves a conversation that never held one: forgotten, not listed empty.
-    // Nobody else is told, since nothing was ever said there.
+    // After a refused first message: not listed empty, and nobody is told, since nothing was said there.
     private async Task ForgetIfNeverUsedAsync(string agentId, long chatId, string topicId)
     {
         if (await threadStore.GetTopicAsync(SignedIn.TenantId, agentId, chatId, topicId) is { MessageCount: 0 })

@@ -30,7 +30,7 @@ public sealed partial class StreamService(
     private readonly ConcurrentDictionary<string, string> _currentSenderIds = new();
     private readonly ReplyPush _push = new(threadStore, pushNotificationService, logger);
 
-    // How much of a finished reply its push shows (ReplyPush): a phone draws a line or two.
+    // A phone draws a line or two of the finished reply.
     public const int PushExcerptLength = 140;
 
     // Each topic's queue and what hangs off it, kept under _streamLock with the stream itself: a message
@@ -38,12 +38,11 @@ public sealed partial class StreamService(
     private readonly Dictionary<string, TopicQueue> _topics = new();
     private long _lastStreamId;
 
-    // What unsharing took out of a topic, by sender: the topic is no longer theirs to take it from.
-    // Under _streamLock.
+    // What unsharing took out, by sender (no longer theirs to take from the topic). Under _streamLock.
     private readonly Dictionary<Account, List<QueuedMessage>> _unshared = new();
 
-    // Steers sent and not drawn yet, every topic's: written under _streamLock, read without it, so a
-    // reply chunk takes the lock only when its key is here. Safe: Steer adds the key before the agent is sent it.
+    // Steers sent and not drawn yet: written under _streamLock, read without it, so a reply chunk takes the
+    // lock only when its key is here. Safe because Steer adds the key before the agent is sent it.
     private readonly ConcurrentDictionary<string, byte> _waitingSteerKeys = new();
 
     // What an ended stream tells phones (ReplyPush), sent once _streamLock is let go.
@@ -58,8 +57,7 @@ public sealed partial class StreamService(
     private readonly Channel<QueuedTurn> _dispatches = Channel.CreateUnbounded<QueuedTurn>(
         new UnboundedChannelOptions { SingleReader = true });
 
-    // Queue changes with no hub call in hand (a fire attaching mid-turn), for the dispatcher to tell: this
-    // service writes, it never tells.
+    // Queue changes with no hub call in hand (a fire attaching mid-turn): this service writes, the dispatcher tells.
     private readonly Channel<QueueChange> _queueChanges = Channel.CreateUnbounded<QueueChange>(
         new UnboundedChannelOptions { SingleReader = true });
 
@@ -67,8 +65,7 @@ public sealed partial class StreamService(
     private readonly ConcurrentDictionary<string, int> _audiences = new();
     private readonly Lock _streamLock = new();
 
-    // A queued turn starts wholly before a stop's cancel (it is the turn cancelled) or not at all: just
-    // behind it the agent would take it for a turn of its own. One for every topic; each step is in memory.
+    // chat-queue.md, "One order to the agent". One for every topic: each step is in memory.
     private readonly SemaphoreSlim _agentOrder = new(1, 1);
 
     // Buffer-and-write is one step and a join's take-buffer-and-subscribe is one, so a joiner misses
@@ -76,7 +73,6 @@ public sealed partial class StreamService(
     private readonly Lock _writeLock = new();
     private bool _disposed;
 
-    // Every step that tells the agent of a turn's start or stop goes through here (_agentOrder).
     public async Task<T> InAgentOrderAsync<T>(Func<Task<T>> step)
     {
         await _agentOrder.WaitAsync();

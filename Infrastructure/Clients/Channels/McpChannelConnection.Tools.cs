@@ -2,7 +2,6 @@ using ModelContextProtocol.Client;
 
 namespace Infrastructure.Clients.Channels;
 
-// What the far end offers (ADR 0012), and starting something on it only while its tunnel is there.
 public sealed partial class McpChannelConnection
 {
     private sealed record ToolSet(McpClient Owner, IReadOnlySet<string> Names);
@@ -25,7 +24,6 @@ public sealed partial class McpChannelConnection
         return tools.Names.Contains(toolName);
     }
 
-    // Whether the far end offers what would start something, and is still there to ask.
     private async Task<bool> StartAsync(McpClient client, string toolName, CancellationToken ct)
     {
         try

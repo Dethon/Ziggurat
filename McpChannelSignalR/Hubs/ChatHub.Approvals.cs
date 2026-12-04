@@ -7,7 +7,6 @@ using Microsoft.AspNetCore.SignalR;
 
 namespace McpChannelSignalR.Hubs;
 
-// Approvals and alerts asked of the person, and the push subscriptions that reach them off the page.
 public sealed partial class ChatHub
 {
     public async Task SubscribePush(PushSubscriptionDto subscription)
@@ -51,7 +50,6 @@ public sealed partial class ChatHub
         }
     }
 
-    // False is "not yours to answer" and it stays pending. One acting for nobody follows its topic's rule.
     public async Task<bool> RespondToApprovalAsync(string approvalId, ToolApprovalResult result)
     {
         var topic = await ApprovalTopicAsync(approvalId);
@@ -72,7 +70,7 @@ public sealed partial class ChatHub
     public IReadOnlyList<ToolApprovalRequestMessage> GetOfferedApprovals() =>
         approvalService.OfferedTo(SignedIn.UserId);
 
-    // False is "not yours to dismiss" or already ended; only its person's dismissal stops it everywhere.
+    // Only its person's dismissal stops it everywhere.
     public Task<bool> DismissAlert(string alertId, [FromServices] AlertService alerts) =>
         alerts.DismissAsync(alertId, SignedIn.Account);
 
@@ -80,8 +78,7 @@ public sealed partial class ChatHub
     public IReadOnlyList<AlertOfferedNotification> GetOfferedAlerts([FromServices] AlertService alerts) =>
         alerts.OfferedTo(SignedIn.Account);
 
-    // Reading is never deciding (sees-all settles nothing). Acting for nobody: the owner, in a shared topic
-    // also whoever's turn is running, and in an unowned one whoever sees it.
+    // A sees-all reader settles nothing in another's topic: reading is never deciding.
     private bool MayAnswerIn(TopicMetadata topic) =>
         topic.OwnerId is null
             ? Viewer.Sees(topic)
