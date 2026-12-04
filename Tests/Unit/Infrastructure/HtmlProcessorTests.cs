@@ -553,4 +553,67 @@ public class HtmlProcessorTests
         HtmlProcessor.ReadabilityExtractionLooksTruncated(extractedLength, bodyLength)
             .ShouldBe(expected);
     }
+
+    // A shop's product page: readability settles on a stray blob, so the browse falls back — and
+    // the whole body led with ten thousand characters of navigation before the first fact of the
+    // product (amazon.es, 2026-12-03). The page names its content with a main landmark; the
+    // fallback reads that, and the navigation around it stays out.
+    [Fact]
+    public void ReadabilityFallback_ReadsTheMainLandmarkRatherThanTheWholeBody()
+    {
+        var facts = string.Join("", Enumerable.Range(0, 40).Select(i => $"<li>Feature {i}: tempered glass, nine H hardness</li>"));
+        var html = $"""
+                    <!DOCTYPE html>
+                    <html><head><title>Screen protector</title></head>
+                    <body>
+                      <header><nav><ul>{Departments}</ul></nav></header>
+                      <div id="dp-container" role="main">
+                        <span id="productTitle">Screen protector for the X500 Pro Max</span>
+                        <div id="availability"><span>Temporarily out of stock.</span></div>
+                        <ul>{facts}</ul>
+                      </div>
+                      <footer><ul>{Departments}</ul></footer>
+                    </body></html>
+                    """;
+
+        var content = FallBack(html).Content.ShouldNotBeNull();
+
+        content.ShouldStartWith("Screen protector for the X500 Pro Max", Case.Sensitive, content[..Math.Min(300, content.Length)]);
+        content.ShouldContain("Temporarily out of stock.");
+        content.ShouldNotContain("Department number");
+    }
+
+    // A main landmark too thin to be the content (a hero banner) is not trusted over the body, and
+    // neither is one of several: the page has not said which is its content.
+    [Theory]
+    [InlineData("<main><h1>Welcome</h1></main>")]
+    [InlineData("<main>{0}</main><div role=\"main\">{0}</div>")]
+    public void ReadabilityFallback_ANotSingleOrThinMainLandmark_LeavesTheWholeBody(string landmarks)
+    {
+        var prose = string.Concat(Enumerable.Repeat("A sentence of real content about the product. ", 30));
+        var html = $"<!DOCTYPE html><html><body><nav><ul>{Departments}</ul></nav>{string.Format(landmarks, prose)}</body></html>";
+
+        FallBack(html).Content.ShouldNotBeNull().ShouldContain("Department number 1");
+    }
+
+    // A landmark nested in another is part of it, not a second one.
+    [Fact]
+    public void ReadabilityFallback_ANestedMainLandmark_IsPartOfTheOuterOne()
+    {
+        var prose = string.Concat(Enumerable.Repeat("A sentence of real content about the product. ", 30));
+        var html = $"<!DOCTYPE html><html><body><nav><ul>{Departments}</ul></nav><main><div role=\"main\">{prose}</div></main></body></html>";
+
+        var content = FallBack(html).Content.ShouldNotBeNull();
+
+        content.ShouldContain("A sentence of real content");
+        content.ShouldNotContain("Department number");
+    }
+
+    private static readonly string Departments =
+        string.Join("", Enumerable.Range(0, 50).Select(i => $"<li><a href=\"/d{i}\">Department number {i}</a></li>"));
+
+    private static HtmlProcessingResult FallBack(string html) =>
+        HtmlProcessor.ProcessMainOrBody(
+            new BrowseRequest(SessionId: "test", Url: "https://shop.example/dp/X", UseReadability: true) { Caller = JudgmentCaller.None },
+            new AngleSharp.Html.Parser.HtmlParser().ParseDocument(html));
 }
