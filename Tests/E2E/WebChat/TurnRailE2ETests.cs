@@ -54,8 +54,19 @@ public sealed class TurnRailE2ETests(WebChatE2EFixture fixture)
         await Assertions.Expect(page.Locator(".scroll-to-end")).ToBeHiddenAsync();
         await WaitForLitAsync(page, [false, false, true]);
 
-        // A row at the end growing with nothing rendered (a picture loading) is followed too.
-        await page.AddStyleTagAsync(new PageAddStyleTagOptions { Content = ".messages-area > *:last-child { min-height: 900px; }" });
+        // A row at the end growing with nothing rendered (a picture loading) is followed too, even with a scroll
+        // in the same frame read before the growth is followed: the last step of a smooth scroll, which once in a
+        // loaded run took the distance the row grew by for the reader leaving the end.
+        await page.WaitForFunctionAsync("() => !window.chatScroll._glide");
+        await page.EvaluateAsync(
+            """
+            () => {
+                const grow = document.createElement('style');
+                grow.textContent = '.messages-area > *:last-child { min-height: 900px; }';
+                document.head.appendChild(grow);
+                document.querySelector('.messages-area').dispatchEvent(new Event('scroll'));
+            }
+            """);
         await WaitForTheEndAsync(page);
 
         // Every row but the last is tall, so the reply streaming into the last one still grows the

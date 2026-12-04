@@ -277,14 +277,23 @@ window.chatScroll = {
         this._stickyState = true;
 
         const self = this;
+        let lastTop = element.scrollTop;
         this._scrollHandler = () => {
             const glide = self._glide;
             if (glide && self._arrived(element, glide)) {
                 self._endGlide();
             }
             // A smooth scroll passes through the follow zone on its way somewhere else, or has not
-            // reached the end it is going to: neither says where the reader wants to be.
-            self._stickyState = self._glide ? self._glide.sticky : self.isAtBottom(element);
+            // reached the end it is going to: neither says where the reader wants to be. And the end
+            // followed is left only by moving up: a scroll that held still or went down while the
+            // conversation grew below (a smooth scroll's last step in the frame a row grew) was the end
+            // moving away, which the resize that follows catches up with.
+            const top = element.scrollTop;
+            const movedUp = top < lastTop - 1;
+            lastTop = top;
+            self._stickyState = self._glide
+                ? self._glide.sticky
+                : self.isAtBottom(element) || (self._stickyState && !movedUp);
             self.refresh();
         };
         element.addEventListener('scroll', this._scrollHandler, { passive: true });
