@@ -92,9 +92,9 @@ public partial class SeesAllWithdrawnE2ETests(WebChatE2EFixture fixture)
         await WebChatE2ETests.GotoWebChatAsync(writer, fixture.WebChatUrl);
         await WebChatE2ETests.SelectAgentAsync(writer);
         var input = writer.Locator("textarea.chat-input");
-        await Assertions.Expect(input).ToBeEnabledAsync(new LocatorAssertionsToBeEnabledOptions { Timeout = 30_000 });
         var draft = $"Half a thought {tag}";
-        await input.FillAsync(draft);
+        await TypeIntoAsync(input, draft);
+        heard.Mark("typed");
         var renewals = Renewals(heard);
 
         await SetSeesAllAsync(owner, reader, true);
@@ -104,6 +104,24 @@ public partial class SeesAllWithdrawnE2ETests(WebChatE2EFixture fixture)
         await Assertions.Expect(input).ToBeEnabledAsync(new LocatorAssertionsToBeEnabledOptions { Timeout = 30_000 });
         await Eventually.Settle();
         await ExpectOrDescribeAsync(writer, heard, () => Assertions.Expect(input).ToHaveValueAsync(draft));
+    }
+
+    // A draft is in the box before anything is asked of it. A fill checks the composer can take words and then
+    // types them, two trips apart, and a sibling's renewal disabling it between them leaves the words nowhere,
+    // as a keystroke into a disabled box goes nowhere (once in a loaded run, three renewals in seven seconds).
+    private static async Task TypeIntoAsync(ILocator input, string draft)
+    {
+        foreach (var attempt in Enumerable.Range(1, 3))
+        {
+            await Assertions.Expect(input).ToBeEnabledAsync(new LocatorAssertionsToBeEnabledOptions { Timeout = 30_000 });
+            await input.FillAsync(draft);
+            if (await input.InputValueAsync() == draft || attempt == 3)
+            {
+                break;
+            }
+        }
+
+        await Assertions.Expect(input).ToHaveValueAsync(draft);
     }
 
     private static int Renewals(PageLog heard) =>
@@ -204,6 +222,36 @@ public partial class SeesAllWithdrawnE2ETests(WebChatE2EFixture fixture)
                         console.warn(`[e2e] ${now}`);
                     }
                 }).observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+
+                // And its words: every write to the composer's value, with who wrote it, and every input
+                // the page heard (once in a loaded run a draft was gone after a renewal with nothing to say
+                // how). A brand-new composer is said too, so a remount shows.
+                const said = (v) => JSON.stringify(String(v).slice(0, 24));
+                const value = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value');
+                Object.defineProperty(HTMLTextAreaElement.prototype, 'value', {
+                    configurable: true,
+                    get() { return value.get.call(this); },
+                    set(v) {
+                        if (this.classList?.contains('chat-input')) {
+                            const by = (new Error().stack ?? '').split('\n').slice(2, 6).map(l => l.trim()).join(' < ');
+                            console.warn(`[e2e] composer value set ${said(v)} over ${said(value.get.call(this))} by ${by}`);
+                        }
+                        value.set.call(this, v);
+                    }
+                });
+                document.addEventListener('input', e => {
+                    if (e.target.classList?.contains('chat-input')) {
+                        console.warn(`[e2e] composer input ${said(e.target.value)}`);
+                    }
+                }, true);
+                let composer = null;
+                new MutationObserver(() => {
+                    const input = document.querySelector('textarea.chat-input');
+                    if (input && input !== composer) {
+                        console.warn(`[e2e] composer ${composer ? 'replaced' : 'first drawn'} (${input.getAttribute('_bl_') ?? [...input.attributes].map(a => a.name).filter(n => n.startsWith('_bl_')).join()})`);
+                        composer = input;
+                    }
+                }).observe(document, { subtree: true, childList: true });
             })();
             """);
         page.WebSocket += (_, socket) => socket.FrameReceived += (_, frame) =>
