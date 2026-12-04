@@ -186,9 +186,12 @@ public class PlaywrightWebBrowser(
     // The tab's page as it stands, processed as the request asks: no navigation, no overlay pass, and
     // no restamp — the refs the load stamped are still on the page, so a later window lists its
     // pictures by the refs the first one promised.
-    private async Task<BrowseResult> ReadAsItStandsAsync(BrowseRequest request, TabWorkContext ctx, CancellationToken ct)
+    private async Task<BrowseResult> ReadAsItStandsAsync(BrowseRequest request, TabWorkContext ctx, CancellationToken ct) =>
+        await ProcessAsItStandsAsync(request, ctx, await PageReads.ContentAsync(ctx.Page, _sessions.Time), ct);
+
+    private static async Task<BrowseResult> ProcessAsItStandsAsync(
+        BrowseRequest request, TabWorkContext ctx, string html, CancellationToken ct)
     {
-        var html = await PageReads.ContentAsync(ctx.Page, _sessions.Time);
         var processed = await HtmlProcessor.ProcessAsync(request, html, ct);
 
         return new BrowseResult(
@@ -214,19 +217,38 @@ public class PlaywrightWebBrowser(
     // A later window of a page the session's tab already shows. Loading it again cost seconds a
     // window and applied one render's offsets to another's text. Null when no tab shows it, so the
     // browse loads it; a selector always loads, so a fresh look at the page stays one call away.
+    //
+    // The tab must still show the document its browse read, where it read it: a click since may
+    // have moved it to another page (its asked-for address unchanged), or a script to another
+    // address in the same document. The browse marked that document (ReadMark); anything else is
+    // loaded. A scroll to load more is a load's work, so that asks for one too.
     private async Task<BrowseResult?> ReadNextWindowAsync(BrowseRequest request, CancellationToken ct)
     {
-        if (request is not { Offset: > 0, Selector: null })
+        if (request is not { Offset: > 0, Selector: null, ScrollToLoad: false })
         {
             return null;
         }
 
         var context = await ContextForAsync(request.Person);
         var outcome = await _sessions.OnUrlAsync(request.SessionId, request.Url, context, StampPolicy.None,
-            ctx => ReadAsItStandsAsync(request, ctx, ct), ct);
+            async ctx =>
+            {
+                var html = await PageReads.ContentAsync(ctx.Page, _sessions.Time);
+                return ReadMarkOf(html) == ctx.Page.Url ? await ProcessAsItStandsAsync(request, ctx, html, ct) : null;
+            }, ct);
 
-        return outcome is TabOutcome<BrowseResult>.Ran ran ? ran.Result : null;
+        return outcome is TabOutcome<BrowseResult?>.Ran ran ? ran.Result : null;
     }
+
+    private const string ReadMark = "data-ziggurat-read";
+
+    private static readonly Regex _readMarkPattern =
+        new("<html\\b[^>]*\\s" + ReadMark + "=\"([^\"]*)\"", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    internal static string? ReadMarkOf(string html) =>
+        _readMarkPattern.Match(html) is { Success: true } match
+            ? System.Net.WebUtility.HtmlDecode(match.Groups[1].Value)
+            : null;
 
     // A page that hung once tends to hang again: its own script holds its thread.
     private static string UnresponsiveMessage(string url) =>
@@ -1732,6 +1754,10 @@ public class PlaywrightWebBrowser(
 
                     // Remove SVGs — icons/graphics that bloat HTML without adding text value
                     document.querySelectorAll('svg').forEach(el => el.remove());
+
+                    // The document a browse read, and at which address: a later window reads this
+                    // document only while it still holds the mark there (ReadNextWindowAsync).
+                    document.documentElement.setAttribute('{{ReadMark}}', location.href);
 
                     // Compact link hrefs: strip tracking params and shorten same-site URLs
                     const currentHost = location.hostname;

@@ -85,17 +85,57 @@ public class PagingReadsTheTabTests(IsolatedSessionBrowserFixture fixture)
         }
     }
 
+    // A tab a click has since moved to another page no longer shows the one asked for: reading it
+    // would page through the wrong document, so the page is loaded.
+    [SkippableFact]
+    public async Task AnOffsetIntoAPageTheTabHasLeft_LoadsItRatherThanReadingWhereTheTabWent()
+    {
+        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
+
+        var (url, loads) = await ServeAsync();
+        var sessionId = $"test-{Guid.NewGuid():N}";
+        try
+        {
+            var first = await BrowseAsync(sessionId, url, offset: 0);
+            var next = first.NextOffset.ShouldNotBeNull();
+            var snapshot = await fixture.Browser.SnapshotAsync(new SnapshotRequest(sessionId, "#elsewhere"));
+            var linkRef = System.Text.RegularExpressions.Regex.Match(snapshot.Snapshot ?? "", @"\[ref=(e-\d+)\]").Groups[1].Value;
+            linkRef.ShouldNotBeNullOrEmpty(snapshot.Snapshot);
+            var click = await fixture.Browser.ActionAsync(new WebActionRequest(sessionId, linkRef, WaitForNavigation: true));
+            click.Status.ShouldBe(WebActionStatus.Success, click.ErrorMessage);
+
+            var second = await BrowseAsync(sessionId, url, offset: next, maxLength: 100_000);
+
+            loads().ShouldBe(2);
+            second.Content.ShouldNotBeNull().ShouldContain("Paragraph 59");
+            second.Content.ShouldNotContain("Another page");
+        }
+        finally
+        {
+            await fixture.Browser.CloseSessionAsync(sessionId);
+        }
+    }
+
     private async Task<(string Url, Func<int> Loads)> ServeAsync()
     {
         var host = $"https://paging-{Guid.NewGuid():N}.test";
         var loads = 0;
         await fixture.Browser.RouteOnContextAsync($"{host}/**", route =>
         {
+            if (route.Request.Url.EndsWith("/elsewhere"))
+            {
+                return route.FulfillAsync(new()
+                {
+                    ContentType = "text/html",
+                    Body = $"<!DOCTYPE html><html><head><title>Elsewhere</title></head><body><h1>Another page</h1>{Paragraphs.Replace("Paragraph", "Another page's paragraph")}</body></html>"
+                });
+            }
+
             var load = Interlocked.Increment(ref loads);
             return route.FulfillAsync(new()
             {
                 ContentType = "text/html",
-                Body = $"<!DOCTYPE html><html><head><title>Article</title></head><body><article><h1>Load {load}.</h1>{Paragraphs}</article></body></html>"
+                Body = $"<!DOCTYPE html><html><head><title>Article</title></head><body><article><h1>Load {load}.</h1><p><a id=\"elsewhere\" href=\"/elsewhere\">Elsewhere</a></p>{Paragraphs}</article></body></html>"
             });
         });
         return ($"{host}/article", () => Volatile.Read(ref loads));
