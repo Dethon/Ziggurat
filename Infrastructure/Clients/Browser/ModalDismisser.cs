@@ -332,10 +332,24 @@ public class ModalDismisser(ModalJudge? judge = null, ILogger? logger = null)
 
     // Clicks, then verifies the page is still the page: a control that navigated away was not a
     // dismissal, so the browser goes back and the answer is false. Every path clicks through here.
+    //
+    // A click is acknowledged once the page has run what it set off, so on a busy machine one can land and
+    // still outlast its timeout: a control gone after its click timed out was clicked, and took its wall with
+    // it (once in a loaded run a wall a word closed was counted as left standing). One still there refused.
     private static async Task<bool> ClickWithoutLeavingAsync(
         IPage page, ILocator control, string urlBefore, CancellationToken ct, int timeoutMs = 1000)
     {
-        await control.ClickAsync(new LocatorClickOptions { Timeout = timeoutMs });
+        try
+        {
+            await control.ClickAsync(new LocatorClickOptions { Timeout = timeoutMs });
+        }
+        catch (TimeoutException)
+        {
+            if (await IsCurrentlyVisibleAsync(control))
+            {
+                throw;
+            }
+        }
 
         await Task.Delay(100, ct);
         if (page.Url != urlBefore && !IsSamePageNavigation(urlBefore, page.Url))

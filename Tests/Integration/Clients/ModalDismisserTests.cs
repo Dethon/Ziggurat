@@ -195,6 +195,33 @@ public class ModalDismisserTests(QuietBrowserFixture fixture) : IAsyncLifetime
         dismissed.ShouldBeTrue("the overlay was left standing on every attempt");
     }
 
+    // A click lands, and closes the wall, but the browser acknowledges it only after the click's timeout:
+    // here the page's own handler holds the main thread past it, as a loaded machine holds the
+    // acknowledgement (once in a loaded run a wall a word closed was counted as left standing this way).
+    // A control that is gone after its click timed out was clicked.
+    [Trait("Category", "External")]
+    [SkippableFact]
+    public async Task DismissModalsAsync_AClickAcknowledgedPastItsTimeout_ThatClosedTheWall_IsADismissal()
+    {
+        Skip.If(string.IsNullOrEmpty(fixture.WsEndpoint), "Camoufox WebSocket endpoint unknown.");
+
+        var page = await _context!.NewPageAsync();
+        await page.SetContentAsync(
+            "<!doctype html><html><body>" +
+            "<div id='signup' class='newsletter-wall' " +
+            "style='position:fixed;top:0;left:0;right:0;height:200px;background:#eee;z-index:9999'>" +
+            "Subscribe to our newsletter " +
+            "<button class='signup-reject' onclick=\"document.getElementById('signup').style.display='none';" +
+            " const until = performance.now() + 1500; while (performance.now() < until) {}\">No thanks</button>" +
+            "</div><p>Main content</p></body></html>");
+
+        var result = await new ModalDismisser().DismissModalsAsync(page, JudgmentCaller.None, CancellationToken.None);
+
+        result.ShouldContain(r => r.Type == ModalType.Newsletter);
+        (await page.Locator("#signup").IsVisibleAsync()).ShouldBeFalse();
+        await page.CloseAsync();
+    }
+
     // A control named ONLY by aria-labelledby: its textContent is empty and it carries no
     // aria-label/value/title/alt, so Playwright's role locator finds it by its accessible name
     // while a narrowing that approximates the name from the element's own attributes filters it
