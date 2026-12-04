@@ -909,6 +909,20 @@ window.getBoundingClientRect = function (element) {
 (function () {
     let timeout;
     const tooltip = () => document.getElementById('tooltip');
+    const margin = 8;
+
+    // Above the pointer, clear of the control it names, and never past the screen's edge: a control at
+    // the end of a row (the phone's archive toggle) put the tip's start under the finger and the rest off
+    // the right side. Below the pointer only when there is no room above.
+    const placeTooltip = (tip, x, y) => {
+        tip.style.left = '0px';
+        tip.style.top = '0px';
+        const { width, height } = tip.getBoundingClientRect();
+        const above = y - height - 20;
+        const top = above >= margin ? above : y + 20;
+        tip.style.left = Math.min(Math.max(x, margin), Math.max(margin, window.innerWidth - width - margin)) + 'px';
+        tip.style.top = Math.min(top, Math.max(margin, window.innerHeight - height - margin)) + 'px';
+    };
 
     document.addEventListener('mouseenter', e => {
         const target = e.target.closest?.('[data-tooltip]');
@@ -922,8 +936,7 @@ window.getBoundingClientRect = function (element) {
             const tip = tooltip();
             if (tip) {
                 tip.textContent = target.dataset.tooltip;
-                tip.style.left = (x) + 'px';
-                tip.style.top = (y - 24) + 'px';
+                placeTooltip(tip, x, y);
                 tip.classList.add('visible');
             }
         }, 400);

@@ -4296,8 +4296,10 @@ select:focus:not(:focus-visible) {
 /* agent config — model & reasoning-effort dropdowns, next to the agent selector */
 /* Rarely changed, so it collapses to a gear beside the agent selector; it widens into a labelled
    chip only while an override is active, since those persist across reloads. */
-.agent-config { position: relative; flex: 0 0 auto; display: inline-flex; max-width: 45%; }
-.agent-config-trigger { display: inline-flex; align-items: center; gap: 0.35rem; min-width: 0;
+/* It gives way before the rail does: the search row also holds the household filter for whoever sees
+   every topic, and an override's chip names a model, so on its own it ran past the rail's edge. */
+.agent-config { position: relative; flex: 0 1 auto; min-width: 0; display: inline-flex; max-width: 45%; }
+.agent-config-trigger { display: inline-flex; align-items: center; gap: 0.35rem; min-width: 0; max-width: 100%;
     padding: 0.35rem 0.5rem; border-radius: 999px;
     background: var(--bg-tertiary); border: 1px solid var(--border-color);
     color: var(--text-muted); font-family: inherit; font-size: 0.75rem; font-weight: 600;
@@ -4307,7 +4309,10 @@ select:focus:not(:focus-visible) {
     border-color: color-mix(in srgb, var(--accent) 45%, var(--border-color)); }
 .agent-config-gear { flex: 0 0 auto; }
 .agent-config-summary { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Held to the rail's inner width: it hangs left from the chip at the rail's right edge, and a long model
+   name would otherwise widen it past the rail's left one (the names ellipse instead). */
 .agent-config-menu { position: absolute; top: calc(100% + 8px); right: 0; z-index: 2; min-width: 220px;
+    max-width: min(296px, calc(100vw - 1.5rem));
     display: flex; flex-direction: column; gap: 0.6rem; padding: 0.75rem;
     background: var(--bg-elevated); border: 1px solid var(--border-color); border-radius: 16px;
     box-shadow: var(--shadow-lg); animation: comboDrop 0.14s ease-out; }
