@@ -173,6 +173,17 @@ public sealed class TurnRailE2ETests(WebChatE2EFixture fixture)
                         sticky = value;
                     }
                 });
+                // And every change of the conversation's height, with where the view stood a frame later.
+                const area = document.querySelector('.messages-area');
+                let height = area.scrollHeight;
+                const grown = new ResizeObserver(() => {
+                    if (area.scrollHeight === height) return;
+                    height = area.scrollHeight;
+                    const at = Math.round(performance.now());
+                    requestAnimationFrame(() => trace.push(`${at}ms grew to ${height}`
+                        + ` (${Math.round(area.scrollHeight - area.scrollTop - area.clientHeight)}px from the end a frame later)`));
+                });
+                for (const child of area.children) grown.observe(child);
             }
             """);
 
@@ -195,11 +206,22 @@ public sealed class TurnRailE2ETests(WebChatE2EFixture fixture)
             new PageWaitForFunctionOptions { Timeout = 60_000 });
     }
 
-    private static Task WaitForTheEndAsync(IPage page) =>
-        page.WaitForFunctionAsync(
-            "() => { const a = document.querySelector('.messages-area'); return a.scrollHeight - a.scrollTop - a.clientHeight <= 2; }",
-            null,
-            new PageWaitForFunctionOptions { Timeout = 10_000 });
+    // Says, if the end is never reached, how following went (once in a loaded run a row grown at the end was
+    // not followed).
+    private static async Task WaitForTheEndAsync(IPage page)
+    {
+        try
+        {
+            await page.WaitForFunctionAsync(
+                "() => { const a = document.querySelector('.messages-area'); return a.scrollHeight - a.scrollTop - a.clientHeight <= 2; }",
+                null,
+                new PageWaitForFunctionOptions { Timeout = 10_000 });
+        }
+        catch (TimeoutException ex)
+        {
+            throw new TimeoutException($"{ex.Message}\nFollowing: {await FollowingTraceAsync(page)}", ex);
+        }
+    }
 
     private static Task WaitForLitAsync(IPage page, bool[] lit) =>
         page.WaitForFunctionAsync(
