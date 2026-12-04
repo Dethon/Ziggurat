@@ -77,6 +77,14 @@ public sealed class AppTurnAgentTests(RedisFixture redis) : IClassFixture<RedisF
 
     private readonly ScriptedJudge _judge = new(_ => new JudgmentOutcome.Absent(AbsenceReason.Error));
 
+    // One preloader for the conversation group that starts a turn's judgment and the agent's skills provider
+    // that takes it, as the host registers one: with none on the agent's side nobody awaited the judgment,
+    // and in a loaded run the turn ended before it had asked the judge.
+    private ISkillPreloader Preloader =>
+        _preloader ??= new SkillPreloader(_judge, new SkillPreloadSettings { DeadlineMs = 600 }, TimeProvider.System);
+
+    private ISkillPreloader? _preloader;
+
     // The household's features: the apps feature on, unless a case turns it off.
     private FeaturesSection _features = new() { Apps = true };
 
@@ -950,7 +958,7 @@ public sealed class AppTurnAgentTests(RedisFixture redis) : IClassFixture<RedisF
             RecallHook(definitions),
             new Logger<ChatMonitor>(new LoggerFactory([_warnings])),
             TestAssertions.Verifier(),
-            skillPreloader: new SkillPreloader(_judge, new SkillPreloadSettings { DeadlineMs = 600 }, TimeProvider.System),
+            skillPreloader: Preloader,
             agentDefinitions: definitions,
             standing: new HouseholdAccountStanding(households),
             checks: TestCheckCalls.Verifier());
@@ -990,6 +998,7 @@ public sealed class AppTurnAgentTests(RedisFixture redis) : IClassFixture<RedisF
             // The real screen over the judge, which never answers here: a command headed for a person's own
             // machine is then asked about.
             .AddSingleton<IExecScreen>(new ExecScreen(_judge, new ExecScreenSettings(), TimeProvider.System))
+            .AddSingleton(Preloader)
             .BuildServiceProvider();
         return new MultiAgentFactory(
             services, definitions,
