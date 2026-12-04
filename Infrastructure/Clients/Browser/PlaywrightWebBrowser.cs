@@ -22,7 +22,8 @@ public class PlaywrightWebBrowser(
     TimeSpan? workDeadline = null,
     TimeSpan? connectDeadline = null,
     TimeSpan? navigationDeadline = null,
-    TimeProvider? clock = null)
+    TimeProvider? clock = null,
+    string? timeZone = null)
     : IWebBrowser, IHandoffBrowser, IPersonContexts, IAsyncDisposable
 {
     private IPlaywright? _playwright;
@@ -51,6 +52,7 @@ public class PlaywrightWebBrowser(
     // path replace only the connection that actually failed, so concurrent callers don't tear down a
     // connection another caller already re-established.
     private long _connectionGeneration;
+    public const string DefaultTimeZone = "Europe/Madrid";
     private const int MaxCaptchaRetries = 2;
     private const int MaxFollowedNavigations = 3;
 
@@ -152,6 +154,11 @@ public class PlaywrightWebBrowser(
         // The pre-navigation jitter and acquiring the tab are independent, so the delay runs
         // alongside page creation (measured ~150ms) instead of after it. A random gap still precedes
         // GotoAsync — it just no longer costs anything on top of work already happening.
+        if (await ReadNextWindowAsync(request, ct) is { } window)
+        {
+            return window;
+        }
+
         var jitter = Task.Delay(Random.Shared.Next(50, 150), ct);
 
         var context = await ContextForAsync(request.Person);
@@ -176,13 +183,81 @@ public class PlaywrightWebBrowser(
         };
     }
 
+    // The tab's page as it stands, processed as the request asks: no navigation, no overlay pass, and
+    // no restamp — the refs the load stamped are still on the page, so a later window lists its
+    // pictures by the refs the first one promised.
+    private async Task<BrowseResult> ReadAsItStandsAsync(BrowseRequest request, TabWorkContext ctx, CancellationToken ct) =>
+        await ProcessAsItStandsAsync(request, ctx, await PageReads.ContentAsync(ctx.Page, _sessions.Time), ct);
+
+    private static async Task<BrowseResult> ProcessAsItStandsAsync(
+        BrowseRequest request, TabWorkContext ctx, string html, CancellationToken ct)
+    {
+        var processed = await HtmlProcessor.ProcessAsync(request, html, ct);
+
+        return new BrowseResult(
+            SessionId: request.SessionId,
+            Url: ctx.Page.Url,
+            Status: processed.IsPartial ? BrowseStatus.Partial : BrowseStatus.Success,
+            Title: processed.Title,
+            Content: processed.Content,
+            ContentLength: processed.ContentLength,
+            Truncated: processed.Truncated,
+            Metadata: processed.Metadata,
+            StructuredData: null,
+            DismissedModals: null,
+            ErrorMessage: processed.ErrorMessage
+        )
+        {
+            ImageCount = processed.ImageCount,
+            ImagesBeyondWindow = processed.ImagesBeyondWindow,
+            NextOffset = processed.NextOffset
+        };
+    }
+
+    // A later window of a page the session's tab already shows. Loading it again cost seconds a
+    // window and applied one render's offsets to another's text. Null when no tab shows it, so the
+    // browse loads it; a selector always loads, so a fresh look at the page stays one call away.
+    //
+    // The tab must still show the document its browse read, where it read it: a click since may
+    // have moved it to another page (its asked-for address unchanged), or a script to another
+    // address in the same document. The browse marked that document (ReadMark); anything else is
+    // loaded. A scroll to load more is a load's work, so that asks for one too.
+    private async Task<BrowseResult?> ReadNextWindowAsync(BrowseRequest request, CancellationToken ct)
+    {
+        if (request is not { Offset: > 0, Selector: null, ScrollToLoad: false })
+        {
+            return null;
+        }
+
+        var context = await ContextForAsync(request.Person);
+        var outcome = await _sessions.OnUrlAsync(request.SessionId, request.Url, context, StampPolicy.None,
+            async ctx =>
+            {
+                var html = await PageReads.ContentAsync(ctx.Page, _sessions.Time);
+                return ReadMarkOf(html) == ctx.Page.Url ? await ProcessAsItStandsAsync(request, ctx, html, ct) : null;
+            }, ct);
+
+        return outcome is TabOutcome<BrowseResult?>.Ran ran ? ran.Result : null;
+    }
+
+    private const string ReadMark = "data-ziggurat-read";
+
+    private static readonly Regex _readMarkPattern =
+        new("<html\\b[^>]*\\s" + ReadMark + "=\"([^\"]*)\"", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    internal static string? ReadMarkOf(string html) =>
+        _readMarkPattern.Match(html) is { Success: true } match
+            ? System.Net.WebUtility.HtmlDecode(match.Groups[1].Value)
+            : null;
+
     // A page that hung once tends to hang again: its own script holds its thread.
     private static string UnresponsiveMessage(string url) =>
         $"The page at {url} stopped responding, so its tab was closed. Browsing it again is likely "
         + "to hang the same way; prefer another source.";
 
     private async Task<BrowseResult> BrowsePageAsync(
-        BrowseRequest request, TabWorkContext ctx, CancellationToken ct, bool mayAskAgain = true)
+        BrowseRequest request, TabWorkContext ctx, CancellationToken ct, bool mayAskAgain = true,
+        bool mayPassGate = true)
     {
         var page = ctx.Page;
         var navigationTimedOut = false;
@@ -305,6 +380,14 @@ public class PlaywrightWebBrowser(
             captchaRetries++;
         }
 
+        // A click-through gate stands where the page should be, and its answer lands elsewhere (the
+        // shop's home page), so the page is asked for again once it is passed — once: a gate that
+        // comes back is what the browse reports.
+        if (mayPassGate && ClickThroughGateForm(html, page.Url) is { } gate && await PassClickThroughGateAsync(page, gate))
+        {
+            return await BrowsePageAsync(request, ctx, ct, mayAskAgain, mayPassGate: false);
+        }
+
         // One event per overlay the dismisser detected, whatever became of it; a page with no
         // overlay publishes nothing, so the count is of walls and not of browses.
         var overlays = await _modalDismisser.DismissAsync(page, request.Caller, ct);
@@ -347,7 +430,7 @@ public class PlaywrightWebBrowser(
         var settledStatus = await SettledStatusAsync(page, response);
         if (mayAskAgain && MovedItselfOntoAnError(request.Url, response, page.Url, settledStatus))
         {
-            return await BrowsePageAsync(request, ctx, ct, mayAskAgain: false);
+            return await BrowsePageAsync(request, ctx, ct, mayAskAgain: false, mayPassGate);
         }
 
         // Strip hidden overlays, dismissed modals, and non-content noise from DOM to prevent them
@@ -424,33 +507,11 @@ public class PlaywrightWebBrowser(
     {
         try
         {
+            // Only the page's content is processed here; nothing is judged, so nobody is asked.
             var outcome = await _sessions.OnCurrentTabAsync(sessionId, StampPolicy.None,
-                async ctx =>
-                {
-                    var html = await PageReads.ContentAsync(ctx.Page, _sessions.Time);
-                    // Only the page's content is processed here; nothing is judged, so nobody is asked.
-                    var request = new BrowseRequest(SessionId: sessionId, Url: ctx.UrlBefore) { Caller = JudgmentCaller.None };
-                    var processed = await HtmlProcessor.ProcessAsync(request, html, ct);
-
-                    return new BrowseResult(
-                        SessionId: sessionId,
-                        Url: ctx.Page.Url,
-                        Status: processed.IsPartial ? BrowseStatus.Partial : BrowseStatus.Success,
-                        Title: processed.Title,
-                        Content: processed.Content,
-                        ContentLength: processed.ContentLength,
-                        Truncated: processed.Truncated,
-                        Metadata: processed.Metadata,
-                        StructuredData: null,
-                        DismissedModals: null,
-                        ErrorMessage: processed.ErrorMessage
-                    )
-                    {
-                        ImageCount = processed.ImageCount,
-                        ImagesBeyondWindow = processed.ImagesBeyondWindow,
-                        NextOffset = processed.NextOffset
-                    };
-                }, ct);
+                ctx => ReadAsItStandsAsync(
+                    new BrowseRequest(SessionId: sessionId, Url: ctx.UrlBefore) { Caller = JudgmentCaller.None }, ctx, ct),
+                ct);
 
             return outcome switch
             {
@@ -524,7 +585,10 @@ public class PlaywrightWebBrowser(
         });
 
         return new SnapshotResult(
-            request.SessionId, ctx.Page.Url, captured!.Snapshot, captured.RefCount, null);
+            request.SessionId, ctx.Page.Url, captured!.Snapshot, captured.RefCount, null)
+        {
+            SelectorMatches = captured.Matched
+        };
     }
 
     public async Task<WebActionResult> ActionAsync(WebActionRequest request, CancellationToken ct = default)
@@ -1388,8 +1452,10 @@ public class PlaywrightWebBrowser(
         {
             StorageState = storageState,
             ViewportSize = new ViewportSize { Width = 1920, Height = 1080 },
+            // English pages, in the timezone of the address the browser browses from: a site
+            // comparing the clock it reports with where its address is sees one place.
             Locale = "en-US",
-            TimezoneId = "America/New_York",
+            TimezoneId = timeZone ?? DefaultTimeZone,
             HasTouch = false,
             IsMobile = false,
             JavaScriptEnabled = true,
@@ -1689,6 +1755,10 @@ public class PlaywrightWebBrowser(
                     // Remove SVGs — icons/graphics that bloat HTML without adding text value
                     document.querySelectorAll('svg').forEach(el => el.remove());
 
+                    // The document a browse read, and at which address: a later window reads this
+                    // document only while it still holds the mark there (ReadNextWindowAsync).
+                    document.documentElement.setAttribute('{{ReadMark}}', location.href);
+
                     // Compact link hrefs: strip tracking params and shorten same-site URLs
                     const currentHost = location.hostname;
                     document.querySelectorAll('a[href]').forEach(a => {
@@ -1986,6 +2056,60 @@ public class PlaywrightWebBrowser(
         return html.Contains("captcha-delivery.com", StringComparison.OrdinalIgnoreCase) ||
                html.Contains("datadome", StringComparison.OrdinalIgnoreCase) ||
                _dataDomeLoaderPattern.IsMatch(html);
+    }
+
+    // Amazon's click-through gate: in place of the page, one form whose only control is a button,
+    // nothing to type. Its known address is /errors/validateCaptcha; on an Amazon storefront the
+    // shape alone is the gate, since no source shows the address and the store's own pages carry
+    // many forms. A form asking for a picture's characters is a captcha, the person's to read, and
+    // is left standing; no other form is ever pressed. Answers the selector of the form to press.
+    private const string ValidateCaptchaForm = "form[action*='/errors/validateCaptcha']";
+
+    internal static string? ClickThroughGateForm(string html, string url)
+    {
+        var onAmazon = Uri.TryCreate(url, UriKind.Absolute, out var uri)
+                       && Domain.Tools.Web.RegistrableDomain.Of(uri.Host).StartsWith("amazon.", StringComparison.OrdinalIgnoreCase);
+        if (!onAmazon && !html.Contains("/errors/validateCaptcha", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        var document = new AngleSharp.Html.Parser.HtmlParser().ParseDocument(html);
+        if (document.QuerySelector("img[src*='/captcha/']") is not null)
+        {
+            return null;
+        }
+
+        static bool onlyAButton(AngleSharp.Dom.IElement form) =>
+            form.QuerySelector("button, input[type='submit']") is not null
+            && form.QuerySelector("input:not([type='hidden']):not([type='submit']), textarea, select") is null;
+
+        return document.QuerySelectorAll(ValidateCaptchaForm) is [var known] && onlyAButton(known) ? ValidateCaptchaForm
+            : onAmazon && document.QuerySelectorAll("form") is [var only] && onlyAButton(only) ? "form"
+            : null;
+    }
+
+    // Presses the gate's button, the one control its form has, and waits for the answer to commit.
+    // False when the press or its navigation fails: the browse then reads the gate as it stands.
+    private async Task<bool> PassClickThroughGateAsync(IPage page, string form)
+    {
+        var before = page.Url;
+        try
+        {
+            // Listening before the press: a wait begun after it races the navigation.
+            var navigated = page.WaitForURLAsync(url => url != before,
+                new() { Timeout = _navigationTimeoutMs, WaitUntil = WaitUntilState.Commit });
+            _ = navigated.ContinueWith(static t => t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+
+            await page.Locator($"{form} button, {form} input[type='submit']")
+                .First.ClickAsync();
+            await navigated;
+            return true;
+        }
+        catch (Exception ex) when (ex is PlaywrightException or TimeoutException)
+        {
+            return false;
+        }
     }
 
     private async Task<(bool Solved, string? Message)> TrySolveCaptchaAsync(

@@ -124,6 +124,7 @@ public static class ConfigModule
                     tabCap: settings.Browsing.TabCap,
                     idleTimeout: TimeSpan.FromMinutes(settings.Browsing.SessionIdleTimeoutMinutes),
                     workDeadline: TimeSpan.FromMinutes(settings.Browsing.WorkDeadlineMinutes),
+                    timeZone: settings.Browsing.TimeZone,
                     // No key is the feature off, all the way off: a dismisser with no judge skips
                     // the control listing too, which is a chained-locator EvaluateAll over every
                     // overlay the cheap paths left standing on every navigation.

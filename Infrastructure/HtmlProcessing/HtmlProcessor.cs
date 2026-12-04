@@ -76,6 +76,26 @@ public static partial class HtmlProcessor
             ExtractMetadata(document));
     }
 
+    // Readability's fallback. A shop's product page names its content with a main landmark and
+    // surrounds it with navigation — ten thousand characters of it on amazon.es, read before the
+    // first fact of the product. One outermost landmark holding at least what a trusted extraction
+    // holds is the page's own word for its content; several, or a thin one (a hero banner), say
+    // nothing, and the body is read whole as before.
+    internal static HtmlProcessingResult ProcessMainOrBody(BrowseRequest request, IDocument document)
+    {
+        var landmarks = document.QuerySelectorAll("main, [role='main']")
+            .Where(el => el.ParentElement?.Closest("main, [role='main']") is null)
+            .ToList();
+
+        if (landmarks is [var main] && main.TextContent.Trim().Length >= MinTrustedExtractionChars)
+        {
+            return CreateSuccessResult(request.MaxLength, request.Offset, document.Title,
+                HtmlConverter.Convert(main, WebFetchOutputFormat.Markdown), ExtractMetadata(document));
+        }
+
+        return ProcessFullBody(request, document);
+    }
+
     private static async Task<HtmlProcessingResult> ProcessWithReadabilityAsync(
         BrowseRequest request, string html, IDocument document, CancellationToken ct)
     {
@@ -83,7 +103,7 @@ public static partial class HtmlProcessor
 
         if (string.IsNullOrEmpty(article.Content))
         {
-            return ProcessFullBody(request, document);
+            return ProcessMainOrBody(request, document);
         }
 
         // Readability can also fail by succeeding: on a page whose real content sits in custom
@@ -95,7 +115,7 @@ public static partial class HtmlProcessor
                 (article.TextContent ?? string.Empty).Length,
                 (document.Body?.TextContent ?? string.Empty).Trim().Length))
         {
-            return ProcessFullBody(request, document);
+            return ProcessMainOrBody(request, document);
         }
 
         var metadata = UpdateMetadataFromArticle(ExtractMetadata(document), article);

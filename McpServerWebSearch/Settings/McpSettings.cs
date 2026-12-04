@@ -1,6 +1,7 @@
 using Domain.Security;
 using Domain.Tools.Web;
 using Infrastructure.Clients.Accounts;
+using Infrastructure.Clients.Browser;
 using Infrastructure.Judgments;
 using Infrastructure.Metrics;
 using Mcp.Hosting;
@@ -73,6 +74,9 @@ public record BrowsingConfiguration
 
     // How long one call may hold a tab before its page is taken for hung and closed.
     public int WorkDeadlineMinutes { get; init; } = 10;
+
+    // The IANA timezone pages see: where the deployment's address is.
+    public string TimeZone { get; init; } = PlaywrightWebBrowser.DefaultTimeZone;
 }
 
 public record HandoffConfiguration

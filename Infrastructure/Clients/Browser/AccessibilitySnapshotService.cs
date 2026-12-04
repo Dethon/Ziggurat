@@ -238,9 +238,9 @@ public class AccessibilitySnapshotService
                 return { snapshot: tree ? format(tree, 0) : '', refCount: refCounter };
             }
             const roots = [...document.querySelectorAll(selectorScope)];
-            if (roots.length === 0) return { snapshot: '', refCount: 0 };
+            if (roots.length === 0) return { snapshot: '', refCount: 0, matched: 0 };
             const parts = roots.map(r => buildTree(r)).filter(Boolean).map(t => format(t, 0)).filter(Boolean);
-            return { snapshot: parts.join('\n'), refCount: refCounter };
+            return { snapshot: parts.join('\n'), refCount: refCounter, matched: roots.length };
         }
         """;
 
@@ -281,7 +281,8 @@ public class AccessibilitySnapshotService
         var result = await page.EvaluateAsync<JsonElement>(SnapshotScript, args);
         var snapshot = result.GetProperty("snapshot").GetString() ?? "";
         var refCount = result.GetProperty("refCount").GetInt32();
-        return new SnapshotCaptureResult(snapshot, refCount);
+        int? matched = result.TryGetProperty("matched", out var m) ? m.GetInt32() : null;
+        return new SnapshotCaptureResult(snapshot, refCount, matched);
     }
 
     public async Task<SnapshotCaptureResult> CaptureScopedAsync(
@@ -296,5 +297,6 @@ public class AccessibilitySnapshotService
     public static ILocator ResolveRef(IPage page, string @ref)
         => page.Locator($"[data-ref='{@ref}']");
 
-    public record SnapshotCaptureResult(string Snapshot, int RefCount);
+    // Matched is how many elements the selector scope named; null when there was no scope.
+    public record SnapshotCaptureResult(string Snapshot, int RefCount, int? Matched = null);
 }

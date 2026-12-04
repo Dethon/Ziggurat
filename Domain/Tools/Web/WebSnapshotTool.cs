@@ -32,14 +32,25 @@ public class WebSnapshotTool(IWebBrowser browser)
             return new WebSnapshotToolResult(error, null);
         }
 
+        // An empty scoped snapshot says why, in web_browse's words for the same miss: a model told
+        // nothing went on guessing selectors for text a snapshot never lists.
+        var (status, body) = result switch
+        {
+            { SelectorMatches: 0 } => ("partial", $"CSS selector '{selector}' did not match any elements"),
+            { SelectorMatches: { } matched, Snapshot: null or "" } => ("success",
+                $"CSS selector '{selector}' matched {matched} element{(matched == 1 ? "" : "s")}, but they hold nothing a "
+                + "snapshot lists: only text, or nothing visible. Read their text with web_browse and the same selector."),
+            _ => ("success", result.Snapshot ?? string.Empty)
+        };
+
         var envelope = new JsonObject
         {
-            ["status"] = "success",
+            ["status"] = status,
             ["sessionId"] = result.SessionId,
             ["url"] = result.Url,
             ["refCount"] = result.RefCount
         };
 
-        return new WebSnapshotToolResult(envelope, result.Snapshot ?? string.Empty);
+        return new WebSnapshotToolResult(envelope, body);
     }
 }

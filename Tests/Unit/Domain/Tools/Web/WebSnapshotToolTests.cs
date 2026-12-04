@@ -55,6 +55,32 @@ public class WebSnapshotToolTests
         result.Envelope.AsObject()["ok"]!.GetValue<bool>().ShouldBeFalse();
     }
 
+    [Fact]
+    public async Task RunAsync_ASelectorThatMatchedNothing_IsPartialAndSaysSo()
+    {
+        _browser.Setup(b => b.SnapshotAsync(It.IsAny<SnapshotRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SnapshotResult("s1", "https://example.com", "", 0, null) { SelectorMatches = 0 });
+
+        var result = await _tool.TestRun("s1", "#acrPopover", CancellationToken.None);
+
+        result.Envelope["status"]!.GetValue<string>().ShouldBe("partial");
+        result.Body.ShouldBe("CSS selector '#acrPopover' did not match any elements");
+    }
+
+    [Fact]
+    public async Task RunAsync_ASelectorThatMatchedOnlyText_SendsItsTextToWebBrowse()
+    {
+        _browser.Setup(b => b.SnapshotAsync(It.IsAny<SnapshotRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SnapshotResult("s1", "https://example.com", "", 0, null) { SelectorMatches = 2 });
+
+        var result = await _tool.TestRun("s1", "#price, #stock", CancellationToken.None);
+
+        result.Envelope["status"]!.GetValue<string>().ShouldBe("success");
+        var body = result.Body.ShouldNotBeNull();
+        body.ShouldContain("matched 2 elements");
+        body.ShouldContain("web_browse");
+    }
+
     private class TestableWebSnapshotTool(IWebBrowser browser) : WebSnapshotTool(browser)
     {
         public Task<WebSnapshotToolResult> TestRun(string sessionId, string? selector, CancellationToken ct)
