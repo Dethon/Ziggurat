@@ -173,6 +173,8 @@ public sealed class HouseholdImporter(IDbContextFactory<AccountsDbContext> conte
             Role = person.Operator ? Role.Owner : person.Role,
             IsOperator = person.Operator,
             UsesSugary = person.UsesSugary,
+            // The people from before chatted on the web already.
+            UsesWebChat = true,
             CreatedAt = clock.Time.GetUtcNow()
         };
         db.Users.Add(created);

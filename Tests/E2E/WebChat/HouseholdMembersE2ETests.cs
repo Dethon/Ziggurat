@@ -116,6 +116,42 @@ public partial class HouseholdMembersE2ETests(WebChatE2EFixture fixture)
         await Assertions.Expect(firstRow.Locator("select[name=role]")).ToHaveValueAsync("owner");
     }
 
+    // WebChat is an owner's to turn on or off for each member (user's decision, 2026-12-04), so a household
+    // can hold somebody who uses Sugary alone. Turned off while the member's chat is open, their page leaves
+    // for their account, which says why; turned on again, the chat opens for them. An owner's own stays on.
+    [SkippableFact]
+    public async Task AnOwner_TurnsWebChatOffForAMember_WhoseOpenChatLeavesSayingWhy_AndOnAgain()
+    {
+        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
+
+        var tag = Guid.NewGuid().ToString("N")[..4];
+        var name = $"Member {tag}";
+        var memberSession = await SessionOfAsync(name, "member");
+        var owner = await MembersPageAsync(await SessionOfAsync($"Owner {tag}", "owner"));
+        await using var memberContext = await ContextOfAsync(owner, memberSession);
+        var chat = await memberContext.NewPageAsync();
+        await WebChatE2ETests.GotoWebChatAsync(chat, fixture.WebChatUrl);
+        await WebChatE2ETests.SelectAgentAsync(chat);
+
+        var ownersOwn = owner.GetByRole(AriaRole.Article, new PageGetByRoleOptions { Name = $"Owner {tag}" }).GetByLabel("Uses WebChat");
+        await Assertions.Expect(ownersOwn).ToBeCheckedAsync(new LocatorAssertionsToBeCheckedOptions { Timeout = 30_000 });
+        await Assertions.Expect(ownersOwn).ToBeDisabledAsync();
+
+        var row = owner.GetByRole(AriaRole.Article, new PageGetByRoleOptions { Name = name });
+        await row.GetByLabel("Uses WebChat").UncheckAsync(new LocatorUncheckOptions { Timeout = 30_000 });
+        await row.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Save" }).ClickAsync();
+        await Assertions.Expect(owner.GetByRole(AriaRole.Status)).ToHaveTextAsync("Saved.");
+
+        await Assertions.Expect(chat).ToHaveURLAsync(new Regex("/accounts/account"), new PageAssertionsToHaveURLOptions { Timeout = 60_000 });
+        await Assertions.Expect(chat.Locator("[data-no-webchat]")).ToBeVisibleAsync();
+
+        await row.GetByLabel("Uses WebChat").CheckAsync();
+        await row.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Save" }).ClickAsync();
+        await Assertions.Expect(owner.GetByRole(AriaRole.Status)).ToHaveTextAsync("Saved.");
+        await WebChatE2ETests.GotoWebChatAsync(chat, fixture.WebChatUrl);
+        await WebChatE2ETests.SelectAgentAsync(chat);
+    }
+
     private async Task<IPage> MembersPageAsync(string ownerSession) =>
         await MembersPageAsync(await fixture.CreatePageSignedInAsync(ownerSession));
 

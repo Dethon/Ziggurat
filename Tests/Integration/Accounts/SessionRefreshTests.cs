@@ -149,6 +149,22 @@ public class SessionRefreshTests
             .Claims.ShouldNotBeNull().ChannelId.ShouldBe(ChannelIds.SignalR);
     }
 
+    // A member WebChat is off for is nobody to the chat hub, so a page that kept its connection past the
+    // change starts no turn and lists no apps; Sugary, asking on its own channel, still has them.
+    [Fact]
+    public async Task AMemberWithoutWebChat_IsNobodyToTheChatHub_ButSugaryStillHasThem()
+    {
+        await using var server = await StartAsync();
+        await server.MintOperatorAsync("Fran");
+        var laura = await server.SeedMemberAsync("Laura", webChat: false);
+        var phone = await IssueAsync(server, laura);
+
+        (await RefreshAsync(server, laura, phone.Id, SignalRCredential)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await RefreshAsync(server, laura, phone.Id, SignalRCredential, AppChannels.PersonsApps)).StatusCode
+            .ShouldBe(HttpStatusCode.NotFound);
+        (await RefreshAsync(server, laura, phone.Id, SugaryCredential)).StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
     private static async Task<IssuedSession> IssueAsync(AccountsServer server, string userId) =>
         (await server.Service<SessionStore>().IssueAsync(userId, null, "phone", CancellationToken.None)).ShouldNotBeNull();
 

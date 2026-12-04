@@ -16,7 +16,11 @@ namespace Infrastructure.Clients.Accounts;
 // outcome — a suspended household's, SuspendedHouseholdAnswer, to HouseholdSuspendedException where the
 // answer is a person — and any other is a failure, thrown, so a caller never mistakes an outage for a
 // stranger.
-public sealed class AccountsResolverClient(HttpClient http, string credential)
+//
+// sessionChannel: the channel a session is asked after on, for a caller that is several at once (a host
+// run's one credential) and must not be answered on another's — a person the chat refuses is nobody on
+// signalr and somebody on sugary. None is the first of the caller's own.
+public sealed class AccountsResolverClient(HttpClient http, string credential, string? sessionChannel = null)
     : IAccountResolver, ITelegramAccounts, ISessionAccounts, IAppSignIns
 {
     public const string ClientName = "accounts";
@@ -43,7 +47,7 @@ public sealed class AccountsResolverClient(HttpClient http, string credential)
 
     public async Task<ResolvedAccount?> SessionAsync(string userId, string sessionId, CancellationToken ct)
     {
-        using var response = await PostAsync(SessionPath, new SessionQuery(userId, sessionId), ct);
+        using var response = await PostAsync(SessionPath, new SessionQuery(userId, sessionId, sessionChannel), ct);
         return await PersonOrNobodyAsync(response, ct);
     }
 

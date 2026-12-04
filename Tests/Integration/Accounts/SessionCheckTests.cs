@@ -67,6 +67,54 @@ public class SessionCheckTests
         assertion.Claims.ShouldNotBeNull().SessionId.ShouldBe(phone.Id);
     }
 
+    // WebChat is on for a member only once an owner says so (user's decision, 2026-12-04). Off, the chat's
+    // channels refuse them — the chat client's pages, its hub and uploads (signalr) and SexyTime's
+    // (sexytime), which closes with WebChat — 403 rather than a sign-in, saying why: a page in words, a
+    // script with a refusal it can tell from a suspended household's. The rest of what they use lets
+    // them in.
+    [Theory]
+    [InlineData("signalr")]
+    [InlineData("sexytime")]
+    public async Task AMemberWithoutWebChat_IsRefusedOnTheChatsChannels_AndToldWhy(string channel)
+    {
+        await using var server = await AccountsServer.StartAsync();
+        await server.MintOperatorAsync("Fran");
+        var session = await server.MintSessionAsync(await server.SeedMemberAsync("Laura", webChat: false));
+
+        var script = await server.VerifyAsync(session, uri: "/hubs/chat/negotiate", accept: "*/*", channel: channel);
+        var page = await server.VerifyAsync(session, channel: channel);
+
+        script.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        script.Headers.GetValues(SessionCheck.RefusalHeader).ShouldBe([SessionCheck.NoWebChatRefusal]);
+        script.Headers.Contains(ForwardedAccount.AssertionHeader).ShouldBeFalse();
+        page.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        page.Headers.Contains(ForwardedAccount.AssertionHeader).ShouldBeFalse();
+        (await page.Content.ReadAsStringAsync()).ShouldContain("data-no-webchat");
+    }
+
+    [Theory]
+    [InlineData("sugary")]
+    [InlineData("admin")]
+    public async Task AMemberWithoutWebChat_IsLetInOnEveryOtherChannel(string channel)
+    {
+        await using var server = await AccountsServer.StartAsync();
+        await server.MintOperatorAsync("Fran");
+        var session = await server.MintSessionAsync(await server.SeedMemberAsync("Laura", webChat: false));
+
+        (await server.VerifyAsync(session, channel: channel)).StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
+    // An owner's admin area is in the chat client, so an owner is let in whatever their row says.
+    [Fact]
+    public async Task AnOwner_IsLetIntoTheChat_WhateverTheirRowSays()
+    {
+        await using var server = await AccountsServer.StartAsync();
+        var fran = await server.MintOperatorAsync("Fran");
+        var pablo = await server.SeedPersonAsync(fran.TenantId, "Pablo", global::Accounts.Store.Role.Owner, webChat: false);
+
+        (await server.VerifyAsync(await server.MintSessionAsync(pablo))).StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
     [Fact]
     public async Task AnAssertion_LivesTenMinutes()
     {

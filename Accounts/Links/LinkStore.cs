@@ -60,6 +60,7 @@ public sealed class LinkStore(IDbContextFactory<AccountsDbContext> contexts, Acc
             DisplayName = displayName.Trim(),
             Role = Role.Owner,
             IsOperator = true,
+            UsesWebChat = true,
             CreatedAt = clock.Time.GetUtcNow()
         };
         db.Users.Add(created);
@@ -77,7 +78,8 @@ public sealed class LinkStore(IDbContextFactory<AccountsDbContext> contexts, Acc
         var household = new Tenant { Id = Tokens.NewId(), Name = name, CreatedAt = now };
         var owner = new User
         {
-            Id = Tokens.NewId(), TenantId = household.Id, DisplayName = ownerName, Role = Role.Owner, CreatedAt = now
+            Id = Tokens.NewId(), TenantId = household.Id, DisplayName = ownerName, Role = Role.Owner, UsesWebChat = true,
+            CreatedAt = now
         };
         db.Tenants.Add(household);
         db.Users.Add(owner);
@@ -197,6 +199,9 @@ public sealed class LinkStore(IDbContextFactory<AccountsDbContext> contexts, Acc
             TenantId = invite.TenantId,
             DisplayName = invite.DisplayName ?? "",
             Role = invite.Role ?? Role.Member,
+            // Off for a member: an owner turns WebChat on for whoever is to chat, so somebody invited to
+            // use Sugary alone is let into nothing else.
+            UsesWebChat = invite.Role == Role.Owner,
             CreatedAt = clock.Time.GetUtcNow()
         };
         db.Users.Add(user);

@@ -6,6 +6,7 @@ using Accounts.Passkeys;
 using Accounts.Sessions;
 using Accounts.Store;
 using Domain.DTOs.Admin;
+using Domain.DTOs.Channel;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Playwright;
 using Shouldly;
@@ -389,7 +390,8 @@ public class PasskeyCeremoniesTests : IAsyncLifetime
         await laura.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = CreateButton }).ClickAsync();
         await Assertions.Expect(laura).ToHaveURLAsync(server.Address.ToString(), new PageAssertionsToHaveURLOptions { Timeout = 30_000 });
 
-        var check = await server.VerifyAsync(await SessionOfAsync(lauraContext));
+        // Asked on Sugary's channel: the chat's refuses an invited member until WebChat is on for them.
+        var check = await server.VerifyAsync(await SessionOfAsync(lauraContext), channel: ChannelIds.Sugary);
         check.StatusCode.ShouldBe(HttpStatusCode.OK);
         check.Headers.GetValues("X-Ziggurat-User").Single().ShouldNotBe(fran.UserId);
         check.Headers.GetValues("X-Ziggurat-Tenant").ShouldBe([fran.TenantId]);

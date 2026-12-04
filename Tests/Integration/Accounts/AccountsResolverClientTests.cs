@@ -61,6 +61,25 @@ public class AccountsResolverClientTests
             () => ClientFor(server, "wrong").SessionAsync(fran.UserId, phone.Id, CancellationToken.None));
     }
 
+    // Sugary asks after a session on its own channel, even holding one credential with the chat hub (a host
+    // run's): asked on the hub's, a person WebChat is off for would be nobody, and their phones forgotten.
+    [Fact]
+    public async Task AClientNamingItsSessionsChannel_IsAnsweredOnIt_ForSomebodyTheChatRefuses()
+    {
+        await using var server = await StartAsync(new() { ["mcp-sugary"] = Credential });
+        await server.MintOperatorAsync("Fran");
+        var laura = await server.SeedMemberAsync("Laura", webChat: false);
+        var phone = (await server.Service<SessionStore>().IssueAsync(laura, null, "phone", CancellationToken.None))!;
+
+        var sugarys = await new AccountsResolverClient(new HttpClient { BaseAddress = server.Address }, Credential, ChannelIds.Sugary)
+            .SessionAsync(laura, phone.Id, CancellationToken.None);
+        var hubs = await ClientFor(server, Credential).SessionAsync(laura, phone.Id, CancellationToken.None);
+
+        (await server.VerifyAssertionAsync(sugarys.ShouldNotBeNull().Assertion)).Claims.ShouldNotBeNull()
+            .ChannelId.ShouldBe(ChannelIds.Sugary);
+        hubs.ShouldBeNull();
+    }
+
     // The session lookup still answers for a suspended household (the agent words that refusal), so
     // whoever acts on the answer with no session check in front of it has to be told.
     [Fact]
@@ -285,10 +304,10 @@ public class AccountsResolverClientTests
         await Should.ThrowAsync<HttpRequestException>(() => ClientFor(server, "wrong").RenewAsync(fran.UserId, phone.Id, CancellationToken.None));
     }
 
-    private static Task<AccountsServer> StartAsync() =>
+    private static Task<AccountsServer> StartAsync(Dictionary<string, string>? alsoCalling = null) =>
         AccountsServer.StartAsync(s => s with
         {
-            Callers = new Dictionary<string, string>
+            Callers = new Dictionary<string, string>(alsoCalling ?? [])
             {
                 ["mcp-channel-signalr"] = Credential, ["mcp-channel-telegram"] = Credential, ["mcp-channel-voice"] = Credential,
                 ["mcp-apps"] = Credential

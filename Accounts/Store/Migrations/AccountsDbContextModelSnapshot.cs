@@ -450,6 +450,8 @@ namespace Accounts.Store.Migrations
 
                     b.Property<bool>("UsesSugary");
 
+                    b.Property<bool>("UsesWebChat");
+
                     b.HasKey("Id");
 
                     b.HasIndex("TenantId");

@@ -5,6 +5,7 @@ using Accounts.Commands;
 using Accounts.Internal;
 using Accounts.Members;
 using Accounts.Settings;
+using Domain.DTOs.Channel;
 using Domain.Security;
 using Domain.Security.Signing;
 using Microsoft.Data.Sqlite;
@@ -123,7 +124,8 @@ public class AccountsCommandTests
         var laura = AccountsServer.ParseWho(output);
         laura.TenantId.ShouldBe(fran.TenantId);
         laura.UserId.ShouldNotBe(fran.UserId);
-        var check = await server.VerifyAsync(await server.MintSessionAsync(laura.UserId));
+        // Asked on Sugary's channel: the chat's refuses a member somebody new until WebChat is on for them.
+        var check = await server.VerifyAsync(await server.MintSessionAsync(laura.UserId), channel: ChannelIds.Sugary);
         check.Headers.GetValues("X-Ziggurat-User").ShouldBe([laura.UserId]);
         check.Headers.GetValues("X-Ziggurat-Roles").ShouldBe(["member"]);
     }
@@ -139,7 +141,8 @@ public class AccountsCommandTests
 
         exit.ShouldBe(0, output);
         var laura = AccountsServer.ParseWho(output);
-        var check = await server.VerifyAsync(await server.MintSessionAsync(laura.UserId));
+        // Asked on Sugary's channel: the chat's refuses a member somebody new until WebChat is on for them.
+        var check = await server.VerifyAsync(await server.MintSessionAsync(laura.UserId), channel: ChannelIds.Sugary);
         check.Headers.GetValues("X-Ziggurat-Roles").ShouldBe([roles]);
     }
 
@@ -158,6 +161,26 @@ public class AccountsCommandTests
         var laura = AccountsServer.ParseWho(output);
         (await server.Service<global::Accounts.Members.MemberStore>().ListAsync(laura.TenantId, CancellationToken.None))
             .Single(m => m.Id == laura.UserId).UsesSugary.ShouldBe(usesSugary);
+    }
+
+    // WebChat starts off for a member somebody new and on for an owner; the test stacks seed their chatting
+    // people with it on. The flags go in any order.
+    [Theory]
+    [InlineData(new[] { "create-user", "--name", "Laura" }, false)]
+    [InlineData(new[] { "create-user", "--name", "Laura", "--webchat" }, true)]
+    [InlineData(new[] { "create-user", "--name", "Laura", "--sugary", "--webchat" }, true)]
+    [InlineData(new[] { "create-user", "--name", "Laura", "--webchat", "--role", "member", "--sugary" }, true)]
+    [InlineData(new[] { "create-user", "--name", "Laura", "--role", "owner" }, true)]
+    public async Task CreateUser_UsesWebChatOnlyWhenAskedOrAnOwner(string[] args, bool usesWebChat)
+    {
+        await using var server = await AccountsServer.StartAsync();
+
+        var (exit, output) = await server.RunAsync(args);
+
+        exit.ShouldBe(0, output);
+        var laura = AccountsServer.ParseWho(output);
+        (await server.Service<global::Accounts.Members.MemberStore>().ListAsync(laura.TenantId, CancellationToken.None))
+            .Single(m => m.Id == laura.UserId).UsesWebChat.ShouldBe(usesWebChat);
     }
 
     [Theory]

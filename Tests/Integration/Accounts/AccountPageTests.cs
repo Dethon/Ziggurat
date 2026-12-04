@@ -427,6 +427,23 @@ public class AccountPageTests
         holders.ShouldNotContain("Pablo");
     }
 
+    // The chat client sends somebody it refuses here, so the page says WebChat is not on for them and who
+    // can turn it on; it says nothing of it to anyone who has it.
+    [Fact]
+    public async Task ThePage_TellsAMemberWithoutWebChatSo_AndNobodyElse()
+    {
+        await using var server = await AccountsServer.StartAsync();
+        await server.MintOperatorAsync("Fran");
+        var laura = await server.SeedMemberAsync("Laura", webChat: false);
+        var pablo = await server.SeedMemberAsync("Pablo");
+
+        var lauras = await server.SignedIn(await server.MintSessionAsync(laura)).PageAsync(Account);
+        var pablos = await server.SignedIn(await server.MintSessionAsync(pablo)).PageAsync(Account);
+
+        lauras.ShouldContain("data-no-webchat");
+        pablos.ShouldNotContain("data-no-webchat");
+    }
+
     // A Sugary log is a health record: everyone in the household can see who may read it, in the app and
     // through their agent.
     [Fact]

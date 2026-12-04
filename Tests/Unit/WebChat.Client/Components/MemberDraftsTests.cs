@@ -71,6 +71,16 @@ public class MemberDraftsTests
     }
 
     [Fact]
+    public void UsingWebChat_IsSentAlone()
+    {
+        var drafts = new MemberDrafts();
+        drafts.Reset(new AdminMembers([_carlos]));
+        drafts.For(_carlos).UsesWebChat = true;
+
+        drafts.EditOf(_carlos).ShouldBe(new MemberEdit(UsesWebChat: true));
+    }
+
+    [Fact]
     public void ASaveOfOneField_SendsThatFieldAlone()
     {
         var drafts = new MemberDrafts();

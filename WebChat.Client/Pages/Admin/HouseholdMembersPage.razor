@@ -68,6 +68,19 @@
                         <span>Sees all conversations</span>
                     </label>
                     <label class="admin-check">
+                        @* An owner's stays on: the admin area is in the chat client. *@
+                        @if (draft.Role == AdminMember.Owner || member.IsOperator)
+                        {
+                            <input type="checkbox" name="usesWebChat" checked disabled />
+                            <span>Uses WebChat, as every owner does</span>
+                        }
+                        else
+                        {
+                            <input type="checkbox" name="usesWebChat" @bind="draft.UsesWebChat" />
+                            <span>Uses WebChat</span>
+                        }
+                    </label>
+                    <label class="admin-check">
                         <input type="checkbox" name="usesSugary" @bind="draft.UsesSugary" />
                         <span>Uses Sugary</span>
                     </label>
