@@ -159,7 +159,7 @@ public class StopReturnsQueueE2ETests(WebChatE2EFixture fixture)
                     .Where(name => name.Length > 0)
                     .ToList();
                 // A turn's Debug trace counts for this conversation's alone: every turn's end says "cancelled".
-                bool Telling(string entry) =>
+                bool telling(string entry) =>
                     entry.StartsWith("dbug", StringComparison.Ordinal)
                         ? names.Any(name => entry.Contains(name, StringComparison.Ordinal))
                         : !entry.Contains("for a judgment", StringComparison.Ordinal)
@@ -169,8 +169,8 @@ public class StopReturnsQueueE2ETests(WebChatE2EFixture fixture)
                 var log = new[]
                 {
                     held,
-                    "AGENT:", string.Join("\n", (await fixture.AgentLogAsync()).Where(Telling).TakeLast(60)),
-                    "CHANNEL:", string.Join("\n", (await fixture.ChannelLogAsync()).Where(Telling).TakeLast(60))
+                    "AGENT:", string.Join("\n", (await fixture.AgentLogAsync()).Where(telling).TakeLast(60)),
+                    "CHANNEL:", string.Join("\n", (await fixture.ChannelLogAsync()).Where(telling).TakeLast(60))
                 };
                 throw new TimeoutException(
                     $"The stopped turn was never kept ({words}). The store holds:\n{string.Join('\n', log)}", e);

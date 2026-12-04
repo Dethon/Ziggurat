@@ -27,8 +27,8 @@ public abstract class AppsBackgroundDriver(AppsRunnerContainer container, ITestO
     : AppsNotificationsDriver, IAsyncLifetime
 {
     protected const int EveryMinutes = 5;
-    protected static readonly TimeSpan Poll = TimeSpan.FromMinutes(1);
-    protected static readonly TimeSpan Interval = TimeSpan.FromMinutes(EveryMinutes);
+    protected static readonly TimeSpan _poll = TimeSpan.FromMinutes(1);
+    protected static readonly TimeSpan _interval = TimeSpan.FromMinutes(EveryMinutes);
 
     // Tells its viewer what their own log says.
     protected const string TellsNotes =
@@ -102,10 +102,10 @@ public abstract class AppsBackgroundDriver(AppsRunnerContainer container, ITestO
     // before it returns, so one live after that is the next.
     protected async Task PassAsync(TimeSpan span)
     {
-        for (var passed = TimeSpan.Zero; passed < span; passed += Poll)
+        for (var passed = TimeSpan.Zero; passed < span; passed += _poll)
         {
             await PollerParkedAsync();
-            Clock.Advance(Poll);
+            Clock.Advance(_poll);
         }
 
         await PollerParkedAsync();
@@ -114,7 +114,7 @@ public abstract class AppsBackgroundDriver(AppsRunnerContainer container, ITestO
     // The poller's own wait, known by who armed it: the agent shares the clock, so a wait of a poll's length is
     // not the poller's for being that long.
     private Task PollerParkedAsync() => Eventually.Until(
-        () => Clock.LiveCreators(Poll).Any(by => by.Contains(nameof(BackgroundPoller), StringComparison.Ordinal)),
+        () => Clock.LiveCreators(_poll).Any(by => by.Contains(nameof(BackgroundPoller), StringComparison.Ordinal)),
         "the poller to wait for its next poll");
 
     protected IReadOnlyList<(string Device, string Body)> Told() =>
@@ -167,7 +167,7 @@ public abstract class AppsBackgroundDriver(AppsRunnerContainer container, ITestO
                     AgentUrl = Agent.Address,
                     // The launcher holds a run to it in real time, which a machine busy with other tests may use
                     // up: a test of the limit sets its own, and what ships is held by AppsSkillTests.
-                    Background = s.Background with { Runner = Runner.Address, Poll = Poll, Deadline = TimeSpan.FromSeconds(30) }
+                    Background = s.Background with { Runner = Runner.Address, Poll = _poll, Deadline = TimeSpan.FromSeconds(30) }
                 };
                 return configure?.Invoke(running) ?? running;
             },
