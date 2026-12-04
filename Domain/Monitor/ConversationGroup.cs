@@ -103,7 +103,7 @@ internal sealed partial class ConversationGroup(
     // How many turns the pump admitted, and, once a stop's cancel named what it handed back, how many it had
     // admitted by then and on which channel. Such a channel sends nothing after its cancel but a new
     // stream's, so a person's message from before it that it does not name was drawn on their page and is
-    // kept as stopped (KeepDrawnAsync). A cancel naming nothing keeps nothing. Pump-only until the group ends.
+    // kept as stopped (KeepDrawnAsync). A cancel without ReturnedTurnKeys keeps nothing. Pump-only until the group ends.
     private long _admitted;
     private long? _drawnBefore;
     private string? _stoppedOn;
