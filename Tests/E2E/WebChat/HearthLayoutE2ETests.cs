@@ -7,9 +7,9 @@ using Tests.E2E.Fixtures;
 namespace Tests.E2E.WebChat;
 
 // What the hearth draws stays on the screen: the desktop rail's search row, at its fullest, inside the
-// rail, and a tooltip inside the phone's screen. Its people are the stack's second household's
+// rail, and a tooltip inside the phone's screen. The rail's owner is the stack's second household's
 // (PersonElsewhereAsync), since the fullest row needs a sees-all grant, which renews every open page of
-// the household.
+// the household; the tooltip's reader changes nobody and is one of the home's.
 [Collection(WebChatE2ECollections.Members)]
 [Trait("Category", "E2E")]
 public sealed partial class HearthLayoutE2ETests(WebChatE2EFixture fixture) : HearthE2EBase
@@ -70,9 +70,7 @@ public sealed partial class HearthLayoutE2ETests(WebChatE2EFixture fixture) : He
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
 
-        var page = await fixture.CreatePageSignedInAsync(
-            (await fixture.PersonElsewhereAsync($"Member {Guid.NewGuid().ToString("N")[..4]}", "member")).Session,
-            hasTouch: true, isMobile: true);
+        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex(), hasTouch: true, isMobile: true);
         await WebChatE2ETests.GotoWebChatAsync(page, fixture.WebChatUrl);
         await WebChatE2ETests.SelectAgentAsync(page);
         await TapHearthHandleAsync(page);
