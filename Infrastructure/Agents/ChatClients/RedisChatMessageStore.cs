@@ -173,7 +173,15 @@ public sealed class RedisChatMessageStore(
                 return default;
             }
 
-            return KeepStoppedAsync(context, context.Session);
+            return KeepStoppedAsync(context, context.Session, reply: null);
+        }
+
+        // A stop that lands as the last word arrives finds a reply that ended: nothing threw, but the token the
+        // write would wait on is cancelled, and once in a loaded run the turn was kept nowhere. It is a whole
+        // reply, kept whole, under a stopped turn's refusals: handed back, or its conversation gone.
+        if (context.InvokeException is null && cancellationToken.IsCancellationRequested && context.Session is not null)
+        {
+            return KeepStoppedAsync(context, context.Session, reply: context.ResponseMessages ?? []);
         }
 
         if (context.InvokeException is not { } failure)
@@ -326,9 +334,13 @@ public sealed class RedisChatMessageStore(
         }
     }
 
-    private async ValueTask KeepStoppedAsync(InvokedContext context, AgentSession session)
+    // reply: the turn's own answer when it ended before the stop reached it; otherwise what streamed is kept.
+    private async ValueTask KeepStoppedAsync(
+        InvokedContext context, AgentSession session, IEnumerable<ChatMessage>? reply)
     {
-        var said = Said(session);
+        IReadOnlyList<ChatMessage> said = reply is null ? Said(session) : [.. reply];
+        _streamed.Remove(session);
+
         // A turn whose message the channel handed back to its sender is theirs to send again, not kept.
         var notKept = _turns.TryGetValue(session, out var turn) && turn.IsReturned ? "its message was handed back"
             : !await StillTheLineReadAsync(session) ? "its conversation moved on or gone"

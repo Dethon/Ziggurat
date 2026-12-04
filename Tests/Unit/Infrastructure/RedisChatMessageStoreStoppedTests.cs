@@ -37,6 +37,18 @@ public class RedisChatMessageStoreStoppedTests
             [("user", "hola", false), ("assistant", "Once upon ", true)]);
     }
 
+    // A stop that lands as the last word arrives finds a reply that ended: the run's token is cancelled but
+    // nothing threw. Once in a loaded run such a turn was kept nowhere, its write refused by the cancelled
+    // token. It is a whole reply, kept as one, unmarked.
+    [Fact]
+    public async Task AStopAsTheLastWordArrives_KeepsTheWholeReply()
+    {
+        await StopAfterAsync(new Scripted([new TextContent("Once upon ")], [new TextContent("a time")]), updatesRead: 2);
+
+        _stored.Select(m => (m.Role.Value, m.Text, m.IsInterrupted())).ShouldBe(
+            [("user", "hola", false), ("assistant", "Once upon a time", false)]);
+    }
+
     [Fact]
     public async Task AStopBeforeAnyText_KeepsThePersonsMessageAlone()
     {
