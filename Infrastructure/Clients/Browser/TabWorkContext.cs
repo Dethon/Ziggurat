@@ -1,0 +1,129 @@
+using Microsoft.Playwright;
+
+namespace Infrastructure.Clients.Browser;
+
+// What the work sees: the page, the address the tab held before it, and the stamp start where its policy
+// allows. The lease never crosses: opened when the work asks, committed in the pipeline's tail, so a work
+// cannot hold the counters wrong.
+public sealed class TabWorkContext
+{
+    private readonly BrowserSessionManager _manager;
+    private readonly BrowserSession _session;
+    private readonly BrowserTab _tab;
+    private readonly StampPolicy _stamping;
+    private readonly CancellationToken _ct;
+    private readonly Lock _leaseGate = new();
+    private BrowserSessionManager.RefStampLease? _lease;
+    private bool _abandoned;
+    private int _stampedCount;
+    private bool? _augment;
+
+    internal TabWorkContext(
+        BrowserSessionManager manager,
+        BrowserSession session,
+        BrowserTab tab,
+        StampPolicy stamping,
+        string urlBefore,
+        long startedAt,
+        CancellationToken ct)
+    {
+        _manager = manager;
+        _session = session;
+        _tab = tab;
+        _stamping = stamping;
+        UrlBefore = urlBefore;
+        StartedAt = startedAt;
+        _ct = ct;
+    }
+
+    // The touch the call began with; a popup adopted after it keeps current through the tail.
+    internal long StartedAt { get; }
+
+    // The raw Playwright page. Convention, not the type system, keeps it from escaping the lock.
+    public IPage Page => _tab.Page;
+
+    // Read under the lock: a navigation queued ahead of this call already moved the tab.
+    public string UrlBefore { get; }
+
+    // Augment (keep existing refs, number only what appeared) rather than restamp. Latched on first read, so
+    // the capture and the lease's supersede flag answer "did the work navigate" the same way.
+    public bool AugmentRefs => _augment ??=
+        _stamping is StampPolicy.Augmenting && BrowserSessionManager.SafeUrl(_tab.Page) == UrlBefore;
+
+    // The script receives the start number and answers how many refs it wrote; the count is committed after
+    // the work.
+    public async Task StampAsync(Func<int, Task<int>> stamp)
+    {
+        if (_stamping.Namespace is not { } ns)
+        {
+            throw new InvalidOperationException("This intent's stamping policy is None.");
+        }
+
+        // A second ask would wait on the lock its first lease holds: refused rather than deadlocking the tab.
+        if (_lease is not null)
+        {
+            throw new InvalidOperationException("This work already stamped; one stamp per run.");
+        }
+
+        var lease = await _manager.BeginStampAsync(_session.SessionId, ns, _tab, _ct);
+        lock (_leaseGate)
+        {
+            if (_abandoned)
+            {
+                lease.Dispose();
+                throw new InvalidOperationException("This work outran its deadline; its tab was closed.");
+            }
+
+            _lease = lease;
+        }
+
+        _stampedCount = await stamp(lease.Start);
+    }
+
+    // A popup is reported once the new page says it is ready, which can be after its gesture settled. Ends
+    // the moment one is offered to this tab, so only a quiet act pays the grace.
+    public async Task<bool> WaitForPopupAsync(TimeSpan grace)
+    {
+        try
+        {
+            await _tab.PopupOffered.WaitAsync(grace, _manager.Time, _ct);
+            return true;
+        }
+        catch (TimeoutException)
+        {
+            return false;
+        }
+    }
+
+    internal void CommitLease()
+    {
+        if (_lease is null)
+        {
+            return;
+        }
+
+        _lease.Commit(_stampedCount, supersede: !AugmentRefs);
+        _lease.Dispose();
+        _lease = null;
+    }
+
+    internal void ReleaseLease()
+    {
+        lock (_leaseGate)
+        {
+            _lease?.Dispose();
+            _lease = null;
+        }
+    }
+
+    // The lease goes back now, and a later stamp is refused: nothing would be left to commit or release it.
+    internal void Abandon()
+    {
+        lock (_leaseGate)
+        {
+            _abandoned = true;
+            _lease?.Dispose();
+            _lease = null;
+        }
+    }
+}

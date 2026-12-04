@@ -9,7 +9,7 @@ paths:
   - "McpServerWebSearch/McpTools/McpWebScreenshotTool.cs"
   - "McpServerWebSearch/McpTools/McpWebBrowseTool.cs"
   - "Infrastructure/Clients/Browser/*Image*"
-  - "Infrastructure/Clients/Browser/PlaywrightWebBrowser.cs"
+  - "Infrastructure/Clients/Browser/PlaywrightWebBrowser*.cs"
   - "Infrastructure/HtmlProcessing/**"
 ---
 
