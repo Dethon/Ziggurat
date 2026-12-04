@@ -38,8 +38,8 @@ public class WebSnapshotTool(IWebBrowser browser)
         {
             { SelectorMatches: 0 } => ("partial", $"CSS selector '{selector}' did not match any elements"),
             { SelectorMatches: { } matched, Snapshot: null or "" } => ("success",
-                $"CSS selector '{selector}' matched {matched} element{(matched == 1 ? "" : "s")}, but they hold only text, "
-                + "which a snapshot does not list. Read it with web_browse and the same selector."),
+                $"CSS selector '{selector}' matched {matched} element{(matched == 1 ? "" : "s")}, but they hold nothing a "
+                + "snapshot lists: only text, or nothing visible. Read their text with web_browse and the same selector."),
             _ => ("success", result.Snapshot ?? string.Empty)
         };
 
