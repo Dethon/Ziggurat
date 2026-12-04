@@ -40,15 +40,28 @@ export function clipTooLong(seconds: number | null): boolean {
   return seconds !== null && seconds > CLIP_MAX_SECONDS;
 }
 
-// How long a video runs, read from the file as the browser sees it; null where it cannot tell.
-export function clipSeconds(file: Blob): Promise<number | null> {
+// How long to wait for the browser to read a video's length. Some never answer for a format they
+// cannot play (an iPhone's HEVC on a desktop), and the server reads it anyway.
+const LENGTH_PATIENCE_MS = 3000;
+
+// How long a video runs, read from the file as the browser sees it; null where it cannot tell, or
+// does not say in time.
+export function clipSeconds(file: Blob, patienceMs = LENGTH_PATIENCE_MS): Promise<number | null> {
   return new Promise((resolve) => {
     const video = document.createElement("video");
     const url = URL.createObjectURL(file);
+    let settled = false;
     const done = (seconds: number | null) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      clearTimeout(patience);
+      video.removeAttribute("src");
       URL.revokeObjectURL(url);
       resolve(seconds);
     };
+    const patience = setTimeout(() => done(null), patienceMs);
     video.preload = "metadata";
     video.muted = true;
     video.onloadedmetadata = () =>

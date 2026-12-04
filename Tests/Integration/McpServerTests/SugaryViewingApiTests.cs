@@ -173,6 +173,24 @@ public class SugaryViewingApiTests
         (await CodeOf(await server.As(_off).GetAsync("/api/foods"), HttpStatusCode.Forbidden)).ShouldBe("sugary-not-yours");
     }
 
+    // What fills the pantry is the pantry's too: a reader with no log of their own, or looking at hers,
+    // has a food worked out by the model as anyone does. No agent listens here, so getting as far as
+    // asking it is the admission.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AFoodEstimate_IsThePantrys_WhoeversLogIsOpen(bool readerUsesSugary)
+    {
+        await using var server = await SugaryServer.StartAsync(sugaryPeople: People(readerUsesSugary));
+        var reader = server.As(_reader);
+
+        foreach (var address in new[] { "/api/food-estimates", $"/api/food-estimates?person={SugaryServer.Her.UserId}" })
+        {
+            var asked = await reader.PostAsync(address, new MultipartFormDataContent { { new StringContent("pan"), "description" } });
+            asked.StatusCode.ShouldBe(HttpStatusCode.BadGateway, address);
+        }
+    }
+
     private static JsonObject Food(string name) => new()
     {
         ["name"] = name, ["carbsPer100g"] = 46, ["unit"] = "g", ["portionGrams"] = null, ["portionCarbs"] = null,

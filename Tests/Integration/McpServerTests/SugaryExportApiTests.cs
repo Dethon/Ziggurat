@@ -134,6 +134,23 @@ public class SugaryExportApiTests
         lines[1].ShouldBe($"{id},Pan de molde,46,g,32,,8480000823298,label");
     }
 
+    // A food the model worked out says so in the export as in the mount.
+    [Fact]
+    public async Task AFoodTheModelWorkedOut_ExportsAsAnEstimate()
+    {
+        await using var server = await SugaryServer.StartAsync();
+        var client = await server.SignedInAsync();
+        var food = new JsonObject
+        {
+            ["name"] = "Croissant", ["carbsPer100g"] = null, ["unit"] = "g", ["portionGrams"] = null,
+            ["portionCarbs"] = 26, ["barcode"] = null, ["source"] = "estimate"
+        };
+        var id = (await (await client.PostAsJsonAsync("/api/foods", food)).Content
+            .ReadFromJsonAsync<JsonNode>())!["id"]!.GetValue<string>();
+
+        (await LinesAsync(client, "/api/export/foods.csv"))[1].ShouldBe($"{id},Croissant,,g,,26,,estimate");
+    }
+
     private static async Task<string> SaveDoseAsync(
         HttpClient client, string takenAt, double units, string kind, string? note = null) =>
         (await (await client.PostAsJsonAsync("/api/doses", new JsonObject

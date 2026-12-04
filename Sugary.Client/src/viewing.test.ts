@@ -88,6 +88,7 @@ describe("whose log a request reads", () => {
     expect(withPerson("/api/recipes/r1")).toBe("/api/recipes/r1");
     expect(withPerson("/api/products/8410")).toBe("/api/products/8410");
     expect(withPerson("/api/labels")).toBe("/api/labels");
+    expect(withPerson("/api/food-estimates")).toBe("/api/food-estimates");
   });
 
   it("names the person looked at on a call through the app's own request", async () => {

@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { CLIP_MAX_BYTES, clipTooLong, sortGallery } from "./gallery";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { CLIP_MAX_BYTES, clipSeconds, clipTooLong, sortGallery } from "./gallery";
 
 const file = (name: string, type: string, size = 10) =>
   new File([new Uint8Array(size)], name, { type });
@@ -65,5 +65,34 @@ describe("clipTooLong", () => {
 
   it("lets a clip whose length the phone did not say through, for the server to judge", () => {
     expect(clipTooLong(null)).toBe(false);
+  });
+});
+
+describe("clipSeconds", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  // A video element as a browser makes one, which fires what the test says and nothing else.
+  function browserWhose(video: Record<string, unknown>) {
+    vi.stubGlobal("document", { createElement: () => Object.assign(video, { removeAttribute: () => {} }) });
+    return video;
+  }
+
+  it("reads the length the browser says", async () => {
+    const element = browserWhose({ duration: 12.4 });
+    const seconds = clipSeconds(video("v"));
+    (element.onloadedmetadata as () => void)();
+    expect(await seconds).toBe(12.4);
+  });
+
+  // A browser that never reads the video must not keep it from being added: the server reads it.
+  it("gives up on a browser that never says, leaving the length to the server", async () => {
+    vi.useFakeTimers();
+    browserWhose({});
+    const seconds = clipSeconds(video("v"), 3000);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(await seconds).toBeNull();
   });
 });
