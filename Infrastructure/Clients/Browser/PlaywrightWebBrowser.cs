@@ -2080,12 +2080,12 @@ public class PlaywrightWebBrowser(
             return null;
         }
 
-        static bool OnlyAButton(AngleSharp.Dom.IElement form) =>
+        static bool onlyAButton(AngleSharp.Dom.IElement form) =>
             form.QuerySelector("button, input[type='submit']") is not null
             && form.QuerySelector("input:not([type='hidden']):not([type='submit']), textarea, select") is null;
 
-        return document.QuerySelectorAll(ValidateCaptchaForm) is [var known] && OnlyAButton(known) ? ValidateCaptchaForm
-            : onAmazon && document.QuerySelectorAll("form") is [var only] && OnlyAButton(only) ? "form"
+        return document.QuerySelectorAll(ValidateCaptchaForm) is [var known] && onlyAButton(known) ? ValidateCaptchaForm
+            : onAmazon && document.QuerySelectorAll("form") is [var only] && onlyAButton(only) ? "form"
             : null;
     }
 
