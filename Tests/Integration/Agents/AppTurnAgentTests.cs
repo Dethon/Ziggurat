@@ -37,6 +37,7 @@ using Moq;
 using Shouldly;
 using Tests.Integration.Fixtures;
 using Tests.Integration.McpServers;
+using Tests.Unit;
 using Tests.Unit.Domain;
 using Tests.Unit.Domain.Skills;
 
@@ -66,6 +67,7 @@ public sealed class AppTurnAgentTests(RedisFixture redis) : IClassFixture<RedisF
     private RunningServer _kit = null!;
 
     private readonly List<MetricEvent> _published = [];
+    private readonly CapturingLoggerProvider _warnings = new(LogLevel.Warning);
     private readonly MemoryExtractionQueue _extractions = new();
     private readonly Mock<IEmbeddingService> _embeddings = new();
     private const string Answered = "Nothing was done: nobody here may approve that.";
@@ -158,7 +160,11 @@ public sealed class AppTurnAgentTests(RedisFixture redis) : IClassFixture<RedisF
         _extractions.Complete();
         (await _extractions.ReadAllAsync(CancellationToken.None).ToListAsync())
             .ShouldHaveSingleItem().ConversationId.ShouldBe("chat-1");
-        _judge.Asked.Select(r => r.Caller.ConversationId).ShouldBe(["chat-1"]);
+        // Once in a loaded run no judge was asked at all, and nothing said why: a preload that was not asked
+        // publishes nothing, one that failed publishes an error and warns.
+        _judge.Asked.Select(r => r.Caller.ConversationId).ShouldBe(["chat-1"],
+            $"preloads [{string.Join(", ", Published.OfType<SkillPreloadEvent>().Select(e => e.Outcome))}];"
+            + $" warnings [{string.Join(" | ", _warnings.Messages)}]");
     }
 
     // An ask declaring none of the agent's servers dials none: a server of the agent's that cannot be
@@ -942,7 +948,7 @@ public sealed class AppTurnAgentTests(RedisFixture redis) : IClassFixture<RedisF
             new ChatThreadResolver(),
             Metrics(),
             RecallHook(definitions),
-            NullLogger<ChatMonitor>.Instance,
+            new Logger<ChatMonitor>(new LoggerFactory([_warnings])),
             TestAssertions.Verifier(),
             skillPreloader: new SkillPreloader(_judge, new SkillPreloadSettings { DeadlineMs = 600 }, TimeProvider.System),
             agentDefinitions: definitions,
