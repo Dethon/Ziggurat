@@ -162,6 +162,9 @@ loop ends on the channel completing, not on an `IsComplete`).
   does not know as nothing). The group records them (`ConversationGroup.TurnsReturned`) and
   drops a pending turn named there. So a steer is either drawn (then cancelled and kept as stopped) or
   returned and never run; a steer already answered (refused on arrival, nothing stored) is still returned.
+- **A stop is kept however the stream ended** (`RedisChatMessageStore.InvokedCoreAsync`): cancelled, failing
+  because of the cancel (an exception with the token cancelled; what was said, marked interrupted), or
+  ending clean as the stop came in (the whole reply, unmarked).
 - **A message the hub drew always survives a stop**: the group keeps a person's message it admitted
   before the cancel that the cancel does not name (`ConversationGroup._drawnBefore`) and the history
   never settled (`TurnSteering.IsSettled`) as a stopped turn with no answer

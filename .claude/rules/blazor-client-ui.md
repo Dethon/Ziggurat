@@ -127,6 +127,12 @@ test installs the old worker on a profile of its own (`OpenProfileAsync`) and op
 nothing routed. The E2E stack's Caddyfile mirrors the deployment's `@shell` route, without which a
 signed-out browser can never fetch the new worker at all.
 
+## The followed end is left only by moving up
+
+WebChat follows the conversation's end until the reader moves up from where the view last followed, by
+however little each step (`initStickyScroll` in `app.js`); a scroll that held still or went down while
+the conversation grew keeps following. Both halves are steps of `TurnRailE2ETests`.
+
 ## A message is Markdown, never markup
 
 WebChat draws a message through `ChatMarkdown` (`WebChat.Client/Helpers`) alone: Markdig with raw HTML

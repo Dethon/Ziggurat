@@ -55,6 +55,10 @@ The suite runs at full width. Wait for the thing, never for a while: `Eventually
   `TunnelledServer.IsAdmitted` as well as for the registry.
 - **A burst is not the same claim as a race.** Interleave concurrent operations on the suite's shared
   multiplexer in batches, never hundreds at once.
+- **A claim inside the code's own real-time window is a latency budget.** Where it holds only if the code
+  meets its window (the dismisser's 300 ms find, 1 s click), take the best of a few attempts
+  (`LatencyBudget.HoldsOnceAsync`), each still asserting what must never happen
+  (`ModalDismisserTests.DismissModalsAsync_AWallTwoKindsMatch_IsOneDismissal`).
 - **An observation beats a margin.** Where nothing on the wire marks a phase's end, expose the state
   internally (`WakeArbiter.IsDeciding`) rather than sleeping a multiple of it, and wait for both edges ("has it closed?" is answered at once
   by a window not yet opened).
@@ -89,6 +93,9 @@ The suite runs at full width. Wait for the thing, never for a while: `Eventually
   (`NoTest_StartsAnImageOfOursByTheNameEveryCheckoutShares`). Each checkout has its own, on its own
   base, known by a label of what its source says (read before its base is built) and never by file times; one that is
   gone from this machine loses its images at the next build. `camoufox`, `lemonade` and `tse-extractor` alone reuse compose's image as it is
+- A name a test takes where the machine is shared (an image, a lock file in the temp folder) carries its
+  process: a second suite beside this one runs the same test at once, and the two queued behind each
+  other's builds (`CheckoutImagesTests`)
 - What a test writes outside the repository it removes, or keeps in one fixed place and reuses;
   output that comes out the same every run is made once and named by its recipe (`ClipCache`)
 
@@ -115,7 +122,9 @@ The suite runs at full width. Wait for the thing, never for a while: `Eventually
 - A gesture is input, not timing: a press waits for a control that can take it (a disabled button gets
   no pointer event), clicks go through `ClickThroughApprovalsAsync` (a sibling's approval overlay covers
   the viewport; a target there before a click that timed out and gone after it counts as clicked, since
-  what the click set off took it away), and a CDP drag stamps its own frames (the app reads flick velocity off event timestamps)
+  what the click set off took it away; or its effect is seen, as the hearth's detent changing,
+  `TapHearthHandleAsync`), a flick at a sheet still moving is made again from rest, and a CDP drag
+  stamps its own frames (the app reads flick velocity off event timestamps)
 - A wait belongs to the test that can satisfy it: never wait for "nothing anywhere is streaming";
   `WaitForRowsToStopMovingAsync` asks only of rows carrying the caller's tag (`RowSettle`)
 - Dismissing an approval overlay is a wait, not a poke: ask until the viewport is clear, and treat an
@@ -141,7 +150,12 @@ The suite runs at full width. Wait for the thing, never for a while: `Eventually
   `WaitForURLAsync`, which waits for the load event too and in loaded runs missed it for its whole
   timeout; what the page shows next is asserted anyway
 - A page's first wait pays for the app's boot, so the boot gets a wait of its own (loading screen gone,
-  or composer enabled) before the wait for what the test asked
+  or composer enabled) before the wait for what the test asked, through `PageHistory.ExplainingAsync`, so
+  a page that never booted says what it saw fail
+- A fill is read back: `FillAsync` into a control disabled while it fills returns with no error and no
+  text; fill until the value reads back (`SeesAllWithdrawnE2ETests.TypeIntoAsync`)
+- A failed `Expect` throws `PlaywrightAssertionException`, a `PlaywrightException` and never a
+  `TimeoutException`: a catch meant for a failed wait names `PlaywrightException`
 - A sweep over an app's pages walks them in one page (its links, or `Blazor.navigateTo`), collecting
   failures into one assertion, never a `CreatePageAsync` per route
 - To see where a run's wall clock went, set `E2E_TRACE_FILE` (`E2ETrace`) and read it beside the
