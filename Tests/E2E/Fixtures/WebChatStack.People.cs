@@ -70,8 +70,11 @@ internal sealed partial class WebChatStack
         using var saved = await client.SendAsync(save);
         if (saved.StatusCode != HttpStatusCode.SeeOther)
         {
+            // The page answers a fault with no body: what went wrong is in the service's log.
+            var log = (await LogOfAsync(_accounts)).Where(e => e.StartsWith("fail:") || e.Contains("Exception")).TakeLast(5);
             throw new InvalidOperationException(
-                $"renaming a pooled person answered {(int)saved.StatusCode}: {await saved.Content.ReadAsStringAsync()}");
+                $"renaming a pooled person answered {(int)saved.StatusCode}: {await saved.Content.ReadAsStringAsync()}\n" +
+                string.Join("\n", log));
         }
     }
 
