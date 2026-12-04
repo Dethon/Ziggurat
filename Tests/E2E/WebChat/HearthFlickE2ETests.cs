@@ -95,8 +95,10 @@ public sealed class HearthFlickE2ETests(WebChatE2EFixture fixture, ITestOutputHe
         var gapMs = fast ? 0 : 18;
         var frameMs = fast ? 16.0 : 34.0;
 
-        double x, y;
+        double x, y, vy;
         DateTime swipeStartedAt, releasedAt;
+        string gestureLog;
+        Settle settle;
         for (var attempt = 1; ; attempt++)
         {
             await EnsurePeekAsync(page);
@@ -128,20 +130,27 @@ public sealed class HearthFlickE2ETests(WebChatE2EFixture fixture, ITestOutputHe
             // A gesture the wall clock stepped under (GestureClock) measured the clock, not the sheet: the
             // app once read -0.017 px/ms off a flick stamped at -2.3. It is made again from the peek it
             // began at: a page of its own and its rows are some twenty seconds.
-            if (!clockStepped || attempt == 3)
+            if (clockStepped && attempt < 3)
+            {
+                await WaitForSheetSettledAsync(page);
+                await DrainLogAsync(page, "a gesture the clock stepped in");
+                continue;
+            }
+
+            // Read the app's own velocity the instant the drag released — do not hope, assert.
+            vy = await page.EvaluateAsync<double>("() => window.hearthSheet._vy");
+            gestureLog = await DrainLogAsync(page, $"GESTURE ({(fast ? "FLICK" : "SLOW SLIDE")}, {travel}px / {steps} steps / {gapMs}ms gap)");
+            settle = await WaitForSheetSettledAsync(page);
+
+            // A sheet still sliding when the settle's cap ran out would be aimed at while it moves on, and the
+            // row above the aimed one takes the tap: that measures the machine (once in a loaded run the
+            // flick alone took eight seconds), so the gesture is made again from the peek.
+            if (settle.Settled || attempt == 3)
             {
                 break;
             }
-
-            await WaitForSheetSettledAsync(page);
-            await DrainLogAsync(page, "a gesture the clock stepped in");
         }
 
-        // Read the app's own velocity the instant the drag released — do not hope, assert.
-        var vy = await page.EvaluateAsync<double>("() => window.hearthSheet._vy");
-        var gestureLog = await DrainLogAsync(page, $"GESTURE ({(fast ? "FLICK" : "SLOW SLIDE")}, {travel}px / {steps} steps / {gapMs}ms gap)");
-
-        var settle = await WaitForSheetSettledAsync(page);
         var detentAfterGesture = settle.SheetClass;
 
         var aim = await AimAtAnUnselectedRowAsync(page, tag);
