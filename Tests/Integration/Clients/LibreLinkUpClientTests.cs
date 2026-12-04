@@ -456,11 +456,6 @@ public class LibreLinkUpClientTests
         Failure(answer).ShouldBeOfType<LibreLinkUpFailure.Unreachable>();
     }
 
-    private sealed class FailsBare : HttpMessageHandler
-    {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
-            throw new System.Net.Sockets.SocketException((int)System.Net.Sockets.SocketError.ConnectionReset);
-    }
 
     [Fact]
     public async Task ACancelledCall_IsCancelledNotUnreachable()

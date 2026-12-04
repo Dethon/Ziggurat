@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Sockets;
 using Domain.DTOs.Tunnel;
 using Domain.Exceptions;
 
@@ -38,7 +39,7 @@ public static class VoiceHubHttp
         {
             response = await client.SendAsync(message, ct);
         }
-        catch (HttpRequestException ex)
+        catch (Exception ex) when (ex is HttpRequestException or SocketException)
         {
             throw new VoiceHubUnavailableException($"The voice hub is unreachable: {ex.Message}", ex);
         }

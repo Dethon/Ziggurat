@@ -71,11 +71,6 @@ public class PersonsAppsClientTests
         (await client.ListAsync(fran.UserId, session, [], CancellationToken.None)).ShouldBeNull();
     }
 
-    private sealed class FailsBare : HttpMessageHandler
-    {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
-            throw new System.Net.Sockets.SocketException((int)System.Net.Sockets.SocketError.ConnectionReset);
-    }
 
     // A deployment with no apps server lists nobody's apps, and asks the accounts service nothing for it.
     [Fact]

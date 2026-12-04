@@ -1,3 +1,4 @@
+using System.Net.Sockets;
 using Domain.DTOs.Tunnel;
 using Infrastructure.Clients.Accounts;
 using Infrastructure.Tunnels;
@@ -36,7 +37,7 @@ public static class TunnelApi
             {
                 holders = await accounts.HoldersAsync(serverName, ct);
             }
-            catch (HttpRequestException ex)
+            catch (Exception ex) when (ex is HttpRequestException or SocketException)
             {
                 return Results.Problem(
                     $"The accounts service could not say who holds {serverName}: {ex.Message}",

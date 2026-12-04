@@ -1,3 +1,4 @@
+using System.Net.Sockets;
 using Telegram.Bot;
 using Telegram.Bot.Exceptions;
 
@@ -22,7 +23,7 @@ public static class PrivateChatOffer
             {
                 // Never opened a chat with this bot; the next may have one.
             }
-            catch (HttpRequestException)
+            catch (Exception ex) when (ex is HttpRequestException or SocketException)
             {
                 // An accounts service that could not say which chat is theirs shows it to nobody.
                 return false;

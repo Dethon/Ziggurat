@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -82,7 +83,7 @@ public abstract class HttpKeyProbe<TKey>(IHttpClientFactory http, AccountsSettin
         {
             return new KeyProbeOutcome.Unreachable($"{Provider} did not answer in time");
         }
-        catch (HttpRequestException)
+        catch (Exception ex) when (ex is HttpRequestException or SocketException)
         {
             return new KeyProbeOutcome.Unreachable($"{Provider} could not be reached");
         }

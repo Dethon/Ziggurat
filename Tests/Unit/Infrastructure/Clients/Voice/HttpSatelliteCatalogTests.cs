@@ -48,6 +48,14 @@ public class HttpSatelliteCatalogTests
     }
 
     [Fact]
+    public async Task GetAllAsync_ABareReset_ThrowsVoiceHubUnavailable()
+    {
+        var sut = new HttpSatelliteCatalog(VoiceHubStubHandler.Factory(new FailsBare()), "secret");
+
+        await Should.ThrowAsync<VoiceHubUnavailableException>(() => sut.GetAllAsync(CancellationToken.None));
+    }
+
+    [Fact]
     public async Task GetAllAsync_RequestTimeout_ThrowsVoiceHubUnavailable()
     {
         // The HttpClient request timeout surfaces as TaskCanceledException with the caller's token
