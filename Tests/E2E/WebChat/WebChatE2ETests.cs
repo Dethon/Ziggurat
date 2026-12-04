@@ -53,23 +53,13 @@ public class WebChatE2ETests(WebChatE2EFixture fixture)
             await Assertions.Expect(chatInput).ToBeEnabledAsync(new LocatorAssertionsToBeEnabledOptions { Timeout = 10_000 });
         }
 
-        // Start a fresh topic so previous test messages don't pollute context.
-        // The approval overlay is pushed by StreamResumeService via a fire-and-forget
-        // SignalR chain (InitializationEffect → LoadTopicHistoryAsync → TryResumeStreamAsync),
-        // so it can arrive at any point — including the window between the wait above and
-        // this click. Guard the click with a dismiss-and-retry.
+        // Start a fresh topic so previous test messages don't pollute context. Through approvals: a sibling's
+        // overlay can arrive at any point. And for a minute, as every click: twice five seconds was once in a
+        // loaded run too short for the button to be found stable at all.
         var newTopicBtn = page.Locator(".hearth-new:visible");
         if (await newTopicBtn.IsVisibleAsync())
         {
-            try
-            {
-                await newTopicBtn.ClickAsync(new LocatorClickOptions { Timeout = 5_000 });
-            }
-            catch (TimeoutException)
-            {
-                await DismissApprovalOverlayAsync(page);
-                await newTopicBtn.ClickAsync(new LocatorClickOptions { Timeout = 5_000 });
-            }
+            await ClickThroughApprovalsAsync(page, newTopicBtn);
         }
     }
 
