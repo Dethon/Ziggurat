@@ -14,12 +14,13 @@ namespace McpServerApps.Checks;
 // A built app's preview in its own headless Chromium, as the person whose turn ran `./check`, at each viewport
 // asked; what it saw goes to `/<slug>/.checks/latest/`. The page reaches only its origin, the CDNs and its
 // manifest's `connect` origins; anything else is aborted and reported. Contracts: apps.md, "Checks".
-//   AppChecks.cs             the run: slot, deadline, browser, report, publishing it
+//   AppChecks.cs             the run: slot, deadline, browser, report
 //   AppChecks.Viewport.cs    one viewport's page and the icon
 //   AppChecks.ViewportRun.cs what one viewport saw
 //   AppChecks.Answers.cs     reading the page's answered requests (writes, refused reads, failed asks)
 //   AppChecks.Assertions.cs  the app's assertion files, run in the page
 //   CheckSlots.cs            the concurrency limits
+//   CheckRuns.cs             each check's own folder, swept and published
 public sealed partial class AppChecks(
     AppsSettings settings, AppSessions sessions, BuiltAppStore store, BackgroundChecks background, CheckDriver driver,
     TimeProvider clock, ILogger<AppChecks> logger)
@@ -41,6 +42,7 @@ public sealed partial class AppChecks(
     };
 
     private readonly CheckSlots _slots = new(settings, clock);
+    private readonly CheckRuns _runs = new();
 
     internal int Running => _slots.Running;
 
@@ -94,9 +96,8 @@ public sealed partial class AppChecks(
         var host = $"{app.Slug}-{app.Id}{AppOrigin.PreviewSuffix}.{settings.AppsDomain}";
         var address = $"http://{host}";
         var checks = store.ChecksDirectory(app);
-        Sweep(checks);
-        var run = Path.Combine(checks, $"run-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(run);
+        using var lease = _runs.Begin(checks);
+        var run = lease.Path;
         var writes = new CheckWrites(request.Settings);
         var session = sessions.OpenCheck(
             app.Author, new AppOrigin(app.Id, Preview: true), request.CallToken, request.Household, deadlineAt, writes);
@@ -138,7 +139,7 @@ public sealed partial class AppChecks(
             await script;
             if (ct.IsCancellationRequested)
             {
-                Directory.Delete(run, recursive: true);
+                _runs.Discard(lease);
             }
         }
 
@@ -168,40 +169,8 @@ public sealed partial class AppChecks(
             Background = await script
         };
         await File.WriteAllTextAsync(Path.Combine(run, ReportFile), JsonSerializer.Serialize(report, _json), CancellationToken.None);
-        Publish(checks, run);
+        _runs.Publish(checks, lease);
         return report;
-    }
-
-    // What a crashed or stopped check left half done.
-    private static void Sweep(string checks)
-    {
-        if (!Directory.Exists(checks))
-        {
-            return;
-        }
-
-        foreach (var stale in Directory.EnumerateDirectories(checks)
-                     .Where(d => Path.GetFileName(d) is var name && (name.StartsWith("run-") || name.StartsWith("retired-"))))
-        {
-            Directory.Delete(stale, recursive: true);
-        }
-    }
-
-    // Whole: the last run's files never mix with this one's.
-    private static void Publish(string checks, string run)
-    {
-        var latest = Path.Combine(checks, LatestDirectory);
-        var retired = Path.Combine(checks, $"retired-{Guid.NewGuid():N}");
-        if (Directory.Exists(latest))
-        {
-            Directory.Move(latest, retired);
-        }
-
-        Directory.Move(run, latest);
-        if (Directory.Exists(retired))
-        {
-            Directory.Delete(retired, recursive: true);
-        }
     }
 
     private static string OriginOf(string url) =>
