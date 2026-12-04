@@ -93,7 +93,7 @@ docker compose -f DockerCompose/docker-compose.yml -p jackbot restart mcp-channe
 
 The migration runs before the home moves into the tenant kit: the voice profiles and remembered logins it renames are still the deployment's then (`./volumes/voices`, the deployment's Redis), and the move carries them over afterwards (`TenantKit/README.md`, "Moving the home onto the tunnel").
 
-Each `<name>` is a person's `name` in the file. The run prints a passkey link for each person it created; running it again changes nothing and says so. A bucket of memories under a name nobody is listed with is named in the output: add the name to its person's `oldNames` and run again. `--home-keys` takes either half of the keys and never the OpenRouter key (the home pays with the deployment's); a keys section saved by hand before the run keeps what it holds and is given the rest. `-T` is what lets compose pass the pipe through. `.claude/rules/household-migration.md` has what each step does.
+Each `<name>` is a person's `name` in the file. The run prints a passkey link for each person it created; running it again changes nothing and says so. A bucket of memories under a name nobody is listed with is named in the output: add the name to its person's `oldNames` and run again. `--home-keys` takes either half of the keys and never the OpenRouter key (the home pays with the deployment's); a keys section saved by hand before the run keeps what it holds and is given the rest. `-T` is what lets compose pass the pipe through. Each step's header in `HouseholdMigration/Steps/` says what it moves.
 
 ## The Sugary app
 
