@@ -138,6 +138,7 @@ public class ModalDismisser(ModalJudge? judge = null)
         // (async consent walls) on ANY page, and replaces the old unconditional 200ms settle + the
         // per-selector 3000/500ms WaitForAsync timeouts that every navigation paid with no modal.
         var sw = Stopwatch.StartNew();
+        var refused = false;
         while (true)
         {
             // One round trip decides, for every pattern at once, whether a real overlay is on the
@@ -150,7 +151,9 @@ public class ModalDismisser(ModalJudge? judge = null)
             var outcomes = candidates
                 .Zip(results, (pattern, result) => result.Outcome ?? ModalOverlayOutcome.LeftStanding(pattern.Type))
                 .ToList();
-            var refused = results.Any(result => result.Refused);
+            // Once refused, the wall keeps its longer window: a later pass that found nothing to press (a
+            // name read that failed on a busy host) says nothing about whether the control is there.
+            refused |= results.Any(result => result.Refused);
 
             if (outcomes.Any(o => o.Dismissed is not null))
             {
