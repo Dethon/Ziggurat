@@ -130,7 +130,8 @@ public static class ConfigModule
                     modalDismisser: new ModalDismisser(
                         !string.IsNullOrWhiteSpace(settings.OpenRouter.ApiKey)
                             ? new ModalJudge(sp.GetRequiredService<IJudge>(), settings.Judgment, TimeProvider.System)
-                            : null),
+                            : null,
+                        sp.GetRequiredService<ILogger<ModalDismisser>>()),
                     metricsPublisher: sp.GetRequiredService<IMetricsPublisher>(),
                     personStates: sp.GetRequiredService<IPersonStateStore>());
             });

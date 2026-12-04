@@ -4,6 +4,8 @@ using System.Text.RegularExpressions;
 using Domain.Contracts;
 using Domain.Judgments;
 using Domain.Tools.Web;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Playwright;
 
 namespace Infrastructure.Clients.Browser;
@@ -13,8 +15,13 @@ namespace Infrastructure.Clients.Browser;
 // control's name, and — for an overlay both of those left standing — a judgment over what its
 // controls say (ModalJudge). Without a judge the third step does not exist and the page is left
 // exactly as before.
-public class ModalDismisser(ModalJudge? judge = null)
+//
+// Every pass is traced at Debug — the kinds it found, and per control why it was passed over or how its
+// click failed — since a wall left standing says nothing of which of those it was.
+public class ModalDismisser(ModalJudge? judge = null, ILogger? logger = null)
 {
+    private readonly ILogger _logger = logger ?? NullLogger.Instance;
+
     private static readonly IReadOnlyList<ModalPattern> _defaultPatterns =
     [
         new(
@@ -101,15 +108,6 @@ public class ModalDismisser(ModalJudge? judge = null)
 
     private const int ModalPollIntervalMs = 75;
 
-    // How many more passes a wall already standing is given once a control it offered refused the click:
-    // one still sliding in, or a host too busy to say it has stopped moving, takes a click past its
-    // second, and a first pass that long has used up the window for finding a wall. Counted in passes,
-    // not time: each refused click already waits its second, and a clock would cut the retry short on
-    // exactly the busy host that needed it. Only a refused click earns them, so a wall the cheap paths
-    // find nothing to press on goes to the judge as before (ModalDismisserTests: a control refusing its
-    // first click).
-    private const int PassesAfterARefusal = 2;
-
     // What the browse envelope reports: the overlays that were closed. The measure is DismissAsync.
     public async Task<IReadOnlyList<ModalDismissed>> DismissModalsAsync(
         IPage page,
@@ -140,23 +138,20 @@ public class ModalDismisser(ModalJudge? judge = null)
         // (async consent walls) on ANY page, and replaces the old unconditional 200ms settle + the
         // per-selector 3000/500ms WaitForAsync timeouts that every navigation paid with no modal.
         var sw = Stopwatch.StartNew();
-        var refused = false;
-        var passesAfterTheWindow = 0;
         while (true)
         {
             // One round trip decides, for every pattern at once, whether a real overlay is on the
             // page. Only patterns that matched go on to the (much rarer) button-probing path.
             var hasOverlay = await DetectOverlayContainersAsync(page, patterns);
             var candidates = patterns.Where((_, i) => hasOverlay[i]).ToList();
+            _logger.LogDebug("Modal pass at {ElapsedMs} ms on {Url}: found {Kinds}",
+                sw.ElapsedMilliseconds, page.Url, candidates.Count == 0 ? "nothing" : string.Join(", ", candidates.Select(c => c.Type)));
 
             var results = await Task.WhenAll(candidates
                 .Select(pattern => TryDismissPatternSafeAsync(page, pattern, ct)));
             var outcomes = candidates
-                .Zip(results, (pattern, result) => result.Outcome ?? ModalOverlayOutcome.LeftStanding(pattern.Type))
+                .Zip(results, (pattern, result) => result ?? ModalOverlayOutcome.LeftStanding(pattern.Type))
                 .ToList();
-            // Once refused, the wall keeps its passes: a later pass that found nothing to press (a name read
-            // that failed on a busy host) says nothing about whether the control is there.
-            refused |= results.Any(result => result.Refused);
 
             if (outcomes.Any(o => o.Dismissed is not null))
             {
@@ -170,8 +165,7 @@ public class ModalDismisser(ModalJudge? judge = null)
                 return await StillStandingAsync(page, outcomes, caller, ct);
             }
 
-            if (sw.ElapsedMilliseconds >= ModalDetectionWindowMs
-                && (!refused || passesAfterTheWindow++ >= PassesAfterARefusal))
+            if (sw.ElapsedMilliseconds >= ModalDetectionWindowMs)
             {
                 // Nothing dismissable appeared within the window. Skip the Escape fallback: there is
                 // no visible overlay, so it would only cost latency on the common no-modal page.
@@ -416,6 +410,16 @@ public class ModalDismisser(ModalJudge? judge = null)
         }
     }
 
+    private void Passed(ModalPattern pattern, string control, string why) =>
+        _logger.LogDebug("Modal {Kind}: {Control} {Why}", pattern.Type, control, why);
+
+    // A Playwright failure's first line and the end of its call log, which names the check that waited.
+    private static string Said(Exception ex)
+    {
+        var lines = ex.Message.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return $"{ex.GetType().Name}: {string.Join(" / ", lines.Take(1).Concat(lines.Skip(1).TakeLast(3)))}";
+    }
+
     // Brief wait for the close animation, then an Escape fallback for a sibling modal.
     private async Task SettleAfterDismissalAsync(IPage page, CancellationToken ct)
     {
@@ -430,11 +434,7 @@ public class ModalDismisser(ModalJudge? judge = null)
         }
     }
 
-    // A pass's outcome for one pattern, and whether a control it found refused the click: the one
-    // failure another pass can mend.
-    private readonly record struct PatternPass(ModalOverlayOutcome? Outcome, bool Refused);
-
-    private async Task<PatternPass> TryDismissPatternSafeAsync(
+    private async Task<ModalOverlayOutcome?> TryDismissPatternSafeAsync(
         IPage page,
         ModalPattern pattern,
         CancellationToken ct)
@@ -443,20 +443,20 @@ public class ModalDismisser(ModalJudge? judge = null)
         {
             return await TryDismissPatternAsync(page, pattern, ct);
         }
-        catch
+        catch (Exception ex)
         {
+            Passed(pattern, "the pass", $"threw {Said(ex)}");
             // Modal dismissal is best-effort
-            return default;
+            return null;
         }
     }
 
-    private async Task<PatternPass> TryDismissPatternAsync(
+    private async Task<ModalOverlayOutcome?> TryDismissPatternAsync(
         IPage page,
         ModalPattern pattern,
         CancellationToken ct)
     {
         var urlBefore = page.Url;
-        var refused = false;
 
         // Probe every button selector in one round trip. Per-selector this used to be an
         // IsVisibleAsync, a tagName evaluate, a possible getAttribute, and a TextContentAsync — and
@@ -476,6 +476,8 @@ public class ModalDismisser(ModalJudge? judge = null)
                 continue;
             }
 
+            Passed(pattern, buttonSelector, $"probed {probe.Outcome}");
+
             try
             {
                 var button = page.Locator(buttonSelector).First;
@@ -487,6 +489,7 @@ public class ModalDismisser(ModalJudge? judge = null)
                     if (!await IsCurrentlyVisibleAsync(button) ||
                         await WouldCauseNavigationAsync(button, urlBefore))
                     {
+                        Passed(pattern, buttonSelector, "not visible, or would navigate");
                         continue;
                     }
                 }
@@ -496,18 +499,19 @@ public class ModalDismisser(ModalJudge? judge = null)
                     : await button.TextContentAsync(new LocatorTextContentOptions { Timeout = 500 });
                 if (!await ClickWithoutLeavingAsync(page, button, urlBefore, ct))
                 {
+                    Passed(pattern, buttonSelector, "clicked, and the page left");
                     continue;
                 }
 
-                return new PatternPass(new ModalOverlayOutcome(
+                return new ModalOverlayOutcome(
                     pattern.Type,
                     ModalDismissalPath.Selector,
-                    new ModalDismissed(pattern.Type, buttonSelector, buttonText?.Trim())), Refused: false);
+                    new ModalDismissed(pattern.Type, buttonSelector, buttonText?.Trim()));
             }
-            catch
+            catch (Exception ex)
             {
                 // Button not found or click failed, try next selector
-                refused = true;
+                Passed(pattern, buttonSelector, $"threw {Said(ex)}");
             }
         }
 
@@ -560,35 +564,39 @@ public class ModalDismisser(ModalJudge? judge = null)
                         continue;
                     }
 
+                    var named = $"text({textPattern}) as {_textPatternRoles[roleIndex]} {index} of [{string.Join(", ", texts)}]";
+
                     try
                     {
                         var candidate = locator.Nth(index);
                         if (!await IsCurrentlyVisibleAsync(candidate) ||
                             await WouldCauseNavigationAsync(candidate, urlBefore))
                         {
+                            Passed(pattern, named, "not visible, or would navigate");
                             continue;
                         }
 
                         if (!await ClickWithoutLeavingAsync(page, candidate, urlBefore, ct))
                         {
+                            Passed(pattern, named, "clicked, and the page left");
                             continue;
                         }
 
-                        return new PatternPass(new ModalOverlayOutcome(
+                        return new ModalOverlayOutcome(
                             pattern.Type,
                             ModalDismissalPath.Text,
-                            new ModalDismissed(pattern.Type, $"text({textPattern})", textPattern)), Refused: false);
+                            new ModalDismissed(pattern.Type, $"text({textPattern})", textPattern));
                     }
-                    catch
+                    catch (Exception ex)
                     {
                         // Candidate went stale or refused the click, try the next one.
-                        refused = true;
+                        Passed(pattern, named, $"threw {Said(ex)}");
                     }
                 }
             }
         }
 
-        return new PatternPass(null, refused);
+        return null;
     }
 
     // Approximates each candidate's ACCESSIBLE NAME, which is what Playwright matched the role

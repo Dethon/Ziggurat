@@ -195,37 +195,6 @@ public class ModalDismisserTests(QuietBrowserFixture fixture) : IAsyncLifetime
         dismissed.ShouldBeTrue("the overlay was left standing on every attempt");
     }
 
-    // A wall already standing whose control cannot take a click within the word path's second (one still
-    // sliding in, or a host too busy to say it has stopped moving) is tried again, not left standing for
-    // having used up the window to find it: a loaded run left a cookie wall up that way, in a browse whose
-    // first pass outlasted the window.
-    [Trait("Category", "External")]
-    [SkippableFact]
-    public async Task DismissModalsAsync_AWallWhoseControlRefusesTheFirstClick_IsTriedAgain()
-    {
-        Skip.If(string.IsNullOrEmpty(fixture.WsEndpoint), "Camoufox WebSocket endpoint unknown.");
-
-        var page = await _context!.NewPageAsync();
-        await page.SetContentAsync(
-            "<!doctype html><html><body>" +
-            "<div id='cmp' class='cookie-consent' " +
-            "style='position:fixed;top:0;left:0;right:0;height:200px;background:#ddd;z-index:9999'>" +
-            "We use cookies. <button id='accept' disabled " +
-            "onclick=\"document.getElementById('cmp').style.display='none'\">Accept</button></div>" +
-            "<p>Main content</p></body></html>");
-
-        // Enabled from here, once the first pass has spent a second on each refused click, and not by the page's own
-        // timer: a busy browser runs that late, and in a loaded run it came after the dismisser had given up.
-        var dismissing = new ModalDismisser().DismissModalsAsync(page, JudgmentCaller.None, CancellationToken.None);
-        await Task.Delay(2_500);
-        await page.EvaluateAsync("() => document.getElementById('accept').disabled = false");
-        var result = await dismissing;
-
-        result.ShouldHaveSingleItem().Type.ShouldBe(ModalType.CookieConsent);
-        (await page.Locator("#cmp").IsVisibleAsync()).ShouldBeFalse();
-        await page.CloseAsync();
-    }
-
     // A control named ONLY by aria-labelledby: its textContent is empty and it carries no
     // aria-label/value/title/alt, so Playwright's role locator finds it by its accessible name
     // while a narrowing that approximates the name from the element's own attributes filters it
