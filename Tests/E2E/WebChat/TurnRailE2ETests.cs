@@ -69,6 +69,25 @@ public sealed class TurnRailE2ETests(WebChatE2EFixture fixture)
             """);
         await WaitForTheEndAsync(page);
 
+        // And a reader leaving the end slowly — a scrollbar dragged, a finger eased up, a pixel a frame — has left
+        // it: following is left by moving up, however small each step.
+        await page.EvaluateAsync(
+            """
+            () => new Promise(done => {
+                const area = document.querySelector('.messages-area');
+                let frames = 80;
+                const step = () => {
+                    area.scrollTop -= 1;
+                    if (--frames > 0) requestAnimationFrame(step); else requestAnimationFrame(() => done());
+                };
+                requestAnimationFrame(step);
+            })
+            """);
+        await page.WaitForFunctionAsync("() => !window.chatScroll._stickyState");
+        await Assertions.Expect(page.Locator(".scroll-to-end")).ToBeVisibleAsync();
+        await page.Locator(".scroll-to-end").ClickAsync();
+        await WaitForTheEndAsync(page);
+
         // Every row but the last is tall, so the reply streaming into the last one still grows the
         // conversation.
         await page.AddStyleTagAsync(new PageAddStyleTagOptions { Content = ".messages-area > *:last-child { min-height: 0; }" });
