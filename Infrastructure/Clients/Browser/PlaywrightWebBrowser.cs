@@ -234,7 +234,8 @@ public class PlaywrightWebBrowser(
         + "to hang the same way; prefer another source.";
 
     private async Task<BrowseResult> BrowsePageAsync(
-        BrowseRequest request, TabWorkContext ctx, CancellationToken ct, bool mayAskAgain = true)
+        BrowseRequest request, TabWorkContext ctx, CancellationToken ct, bool mayAskAgain = true,
+        bool mayPassGate = true)
     {
         var page = ctx.Page;
         var navigationTimedOut = false;
@@ -357,6 +358,14 @@ public class PlaywrightWebBrowser(
             captchaRetries++;
         }
 
+        // A click-through gate stands where the page should be, and its answer lands elsewhere (the
+        // shop's home page), so the page is asked for again once it is passed — once: a gate that
+        // comes back is what the browse reports.
+        if (mayPassGate && IsClickThroughGate(html) && await PassClickThroughGateAsync(page))
+        {
+            return await BrowsePageAsync(request, ctx, ct, mayAskAgain, mayPassGate: false);
+        }
+
         // One event per overlay the dismisser detected, whatever became of it; a page with no
         // overlay publishes nothing, so the count is of walls and not of browses.
         var overlays = await _modalDismisser.DismissAsync(page, request.Caller, ct);
@@ -399,7 +408,7 @@ public class PlaywrightWebBrowser(
         var settledStatus = await SettledStatusAsync(page, response);
         if (mayAskAgain && MovedItselfOntoAnError(request.Url, response, page.Url, settledStatus))
         {
-            return await BrowsePageAsync(request, ctx, ct, mayAskAgain: false);
+            return await BrowsePageAsync(request, ctx, ct, mayAskAgain: false, mayPassGate);
         }
 
         // Strip hidden overlays, dismissed modals, and non-content noise from DOM to prevent them
@@ -2021,6 +2030,48 @@ public class PlaywrightWebBrowser(
         return html.Contains("captcha-delivery.com", StringComparison.OrdinalIgnoreCase) ||
                html.Contains("datadome", StringComparison.OrdinalIgnoreCase) ||
                _dataDomeLoaderPattern.IsMatch(html);
+    }
+
+    // Amazon's click-through gate: one form answering /errors/validateCaptcha with a button and
+    // nothing to type. A form asking for the characters of a picture is a captcha, the person's to
+    // read, and is left standing; no other form is ever pressed.
+    private const string ClickThroughGateForm = "form[action*='/errors/validateCaptcha']";
+
+    internal static bool IsClickThroughGate(string html)
+    {
+        if (!html.Contains("/errors/validateCaptcha", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var document = new AngleSharp.Html.Parser.HtmlParser().ParseDocument(html);
+        return document.QuerySelectorAll(ClickThroughGateForm) is [var form]
+               && form.QuerySelector("button, input[type='submit']") is not null
+               && form.QuerySelector("input:not([type='hidden']):not([type='submit']), textarea") is null
+               && document.QuerySelector("img[src*='/captcha/']") is null;
+    }
+
+    // Presses the gate's button, the one control its form has, and waits for the answer to commit.
+    // False when the press or its navigation fails: the browse then reads the gate as it stands.
+    private async Task<bool> PassClickThroughGateAsync(IPage page)
+    {
+        var before = page.Url;
+        try
+        {
+            // Listening before the press: a wait begun after it races the navigation.
+            var navigated = page.WaitForURLAsync(url => url != before,
+                new() { Timeout = _navigationTimeoutMs, WaitUntil = WaitUntilState.Commit });
+            _ = navigated.ContinueWith(static t => t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+
+            await page.Locator($"{ClickThroughGateForm} button, {ClickThroughGateForm} input[type='submit']")
+                .First.ClickAsync();
+            await navigated;
+            return true;
+        }
+        catch (Exception ex) when (ex is PlaywrightException or TimeoutException)
+        {
+            return false;
+        }
     }
 
     private async Task<(bool Solved, string? Message)> TrySolveCaptchaAsync(
