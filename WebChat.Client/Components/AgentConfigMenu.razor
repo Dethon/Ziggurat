@@ -10,8 +10,11 @@
 @if (SelectedAgent is { PatchableModels.Count: > 0 } agent)
 {
     @* A patch exists only while the selection differs from the agent's defaults, so the trigger
-       labels itself in exactly the case where a persisted override would otherwise be invisible. *@
+       always labels an override, which persists and would otherwise be invisible; with NamesDefault
+       it labels the defaults too, and only an override carries the accent. *@
     var patch = OverrideFor(agent);
+    var summary = patch is not null ? SummaryFor(agent, patch) : NamesDefault ? CurrentSummary(agent) : null;
+    var summarisedModel = patch is not null ? patch.Model : CurrentModel(agent);
 
     <div class="agent-config @(_open ? "open" : "")" @ref="_root">
         <button class="agent-config-trigger @(patch is null ? "" : "overridden")"
@@ -19,13 +22,13 @@
                 aria-haspopup="dialog" aria-expanded="@_open"
                 title="@TriggerTitle(agent)">
             <Icon Glyph="Icons.Gear" Size="16" Class="agent-config-gear" />
-            @if (patch is not null)
+            @if (summary is not null)
             {
-                @if (AgentSettingsSelectors.IsLemonadeModel(patch.Model))
+                @if (AgentSettingsSelectors.IsLemonadeModel(summarisedModel))
                 {
                     <Icon Glyph="Icons.Lemon" Size="14" Class="model-lemon" />
                 }
-                <span class="agent-config-summary">@SummaryFor(agent, patch)</span>
+                <span class="agent-config-summary">@summary</span>
             }
         </button>
 
@@ -86,6 +89,10 @@
 }
 
 @code {
+    // Where the trigger has a line of its own (the desktop rail) it names the model at default too;
+    // squeezed into a row of other controls it is a gear until an override needs saying.
+    [Parameter] public bool NamesDefault { get; set; }
+
     private IReadOnlyList<AgentCatalogEntry> _agents = [];
     private string? _selectedAgentId;
     private AgentSettingsState _settings = AgentSettingsState.Initial;
@@ -143,6 +150,10 @@
 
     private string SummaryFor(AgentCatalogEntry agent, AgentConfigPatch patch) =>
         string.Join(" · ", new[] { ModelNameFor(agent, patch.Model), patch.ReasoningEffort }
+            .Where(value => !string.IsNullOrWhiteSpace(value)));
+
+    private string CurrentSummary(AgentCatalogEntry agent) =>
+        string.Join(" · ", new[] { ModelNameFor(agent, CurrentModel(agent)), CurrentEffort(agent) }
             .Where(value => !string.IsNullOrWhiteSpace(value)));
 
     private string TriggerTitle(AgentCatalogEntry agent) =>
