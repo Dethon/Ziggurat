@@ -59,7 +59,7 @@ paths:
 ## Ceremonies
 
 - Pages send a strict CSP and `no-referrer`: the enrollment address carries its token.
-- `/accounts/theme.js` reads the chat client's `localStorage` key `theme` (`WebChat.Client/wwwroot/app.js`): rename both or neither.
+- `/accounts/theme.js` reads the chat client's `localStorage` key `theme` (`WebChat.Client/wwwroot/js/page.js`): rename both or neither.
 - **Sign-in auto-offers the passkey only in an installed app, at most once a minute**, never after `signedOut=1` — deliberate.
 - Tests: CDP's virtual authenticator belongs to the page, so sign in after enrollment on the same page.
 

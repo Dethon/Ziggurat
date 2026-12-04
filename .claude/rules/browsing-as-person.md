@@ -18,8 +18,11 @@ paths:
   - "Domain/Tools/Web/public_suffix_list.dat"
   - "Infrastructure/Clients/Browser/*Handoff*"
   - "Infrastructure/Clients/Browser/*Person*"
-  - "Infrastructure/Clients/Browser/PlaywrightWebBrowser.cs"
-  - "Infrastructure/Clients/Browser/BrowserSessionManager.cs"
+  - "Infrastructure/Clients/Browser/PlaywrightWebBrowser*.cs"
+  - "Infrastructure/Clients/Browser/BrowserSession*"
+  - "Infrastructure/Clients/Browser/BrowserTab.cs"
+  - "Infrastructure/Clients/Browser/Tab*.cs"
+  - "Infrastructure/Clients/Browser/StampPolicy.cs"
   - "Infrastructure/Clients/Browser/AccessibilitySnapshotService.cs"
 ---
 

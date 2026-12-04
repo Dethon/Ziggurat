@@ -12,7 +12,29 @@
     <link rel="preload" href="/fonts/hanken-grotesk-400.woff2" as="font" type="font/woff2" crossorigin/>
     <link rel="preload" href="/fonts/fraunces.woff2" as="font" type="font/woff2" crossorigin/>
 
-    <link href="css/app.css" rel="stylesheet"/>
+    <!-- One stylesheet per area: the order is the cascade, so a file overrides those above it. -->
+    <link href="css/theme.css" rel="stylesheet"/>
+    <link href="css/base.css" rel="stylesheet"/>
+    <link href="css/layout.css" rel="stylesheet"/>
+    <link href="css/sidebar.css" rel="stylesheet"/>
+    <link href="css/messages-area.css" rel="stylesheet"/>
+    <link href="css/messages.css" rel="stylesheet"/>
+    <link href="css/message-actions.css" rel="stylesheet"/>
+    <link href="css/composer.css" rel="stylesheet"/>
+    <link href="css/attachments.css" rel="stylesheet"/>
+    <link href="css/buttons.css" rel="stylesheet"/>
+    <link href="css/empty-state.css" rel="stylesheet"/>
+    <link href="css/activity.css" rel="stylesheet"/>
+    <link href="css/tool-calls.css" rel="stylesheet"/>
+    <link href="css/json-tree.css" rel="stylesheet"/>
+    <link href="css/errors.css" rel="stylesheet"/>
+    <link href="css/responsive.css" rel="stylesheet"/>
+    <link href="css/modals.css" rel="stylesheet"/>
+    <link href="css/toasts.css" rel="stylesheet"/>
+    <link href="css/hearth.css" rel="stylesheet"/>
+    <link href="css/dictation.css" rel="stylesheet"/>
+    <link href="css/admin.css" rel="stylesheet"/>
+    <link href="css/admin-pages.css" rel="stylesheet"/>
     <!-- With credentials: the page is behind the session check, and a browser fetches a manifest
          without cookies unless told to. -->
     <link rel="manifest" crossorigin="use-credentials"/>
@@ -84,7 +106,13 @@
 </div>
 <script src="push-notifications.js"></script>
 <script src="_framework/blazor.webassembly.js"></script>
-<script src="app.js"></script>
+<!-- The window.* globals Blazor calls through JS interop, by concern. -->
+<script src="js/page.js"></script>
+<script src="js/input.js"></script>
+<script src="js/chat-scroll.js"></script>
+<script src="js/space.js"></script>
+<script src="js/hearth-sheet.js"></script>
+<script src="js/helpers.js"></script>
 <script src="dictation.js"></script>
 <script>
     if ('serviceWorker' in navigator) {

@@ -123,7 +123,7 @@ public sealed class HearthTapE2ETests(WebChatE2EFixture fixture) : HearthE2EBase
             .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 10_000 });
     }
 
-    // Dragging the sheet open arms a trailing-click swallow (app.js _onUp). A genuine tap that
+    // Dragging the sheet open arms a trailing-click swallow (hearth-sheet.js _onUp). A genuine tap that
     // follows the drag starts with its own pointerdown, which must disarm the swallow — only the
     // stray click of the drag gesture itself (mouse release, no new pointerdown) may be eaten.
     // The drag and the tap are dispatched synthetically from inside the page so the tap lands a

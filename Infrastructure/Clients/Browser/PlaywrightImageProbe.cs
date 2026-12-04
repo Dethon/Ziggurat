@@ -81,9 +81,8 @@ internal sealed class PlaywrightImageProbe(IPage page) : IImagePageProbe
                     const response = await fetch(url, { credentials });
                     const mediaType = response.headers.get('content-type');
                     if (!response.ok) return JSON.stringify({ ok: false, mediaType });
-                    // Never index a typed array here: Camoufox evaluates in an isolated world
-                    // since 152.0.4-beta.29, where reading a page-made Uint8Array through Xrays
-                    // throws, and the image would fall to the canvas rung and leave re-encoded.
+                    // Never index a typed array here (isolated world, camoufox.md): the image would fall
+                    // to the canvas rung and leave re-encoded.
                     const blob = await response.blob();
                     const dataUrl = await new Promise((resolve, reject) => {
                         const reader = new FileReader();
@@ -116,21 +115,17 @@ internal sealed class PlaywrightImageProbe(IPage page) : IImagePageProbe
                           probe.crossOrigin = 'anonymous';
                           probe.onload = () => resolve(probe);
                           probe.onerror = () => resolve(null);
-                          // Already in the page and decoded: this is a cache hit, not a second
-                          // download, whenever the element itself has loaded.
+                          // A cache hit, not a second download, whenever the element itself has loaded.
                           probe.src = url;
                       });
 
                       const source = drawn
                           || (img.complete && img.naturalWidth > 0 ? img : null);
-                      // No probe result and no decoded element either: the bytes never arrived
-                      // at all — a dead link, not a CDN guarding its pixels.
+                      // Neither the probe nor the element decoded: a dead link, not a CDN guarding its pixels.
                       if (!source) return JSON.stringify({ kind: 'never-loaded' });
 
-                      // A source with no intrinsic size — a viewBox-only SVG reports
-                      // naturalWidth 0 — would size the canvas 0x0 and leave as a zero-byte
-                      // "success" the vision provider rejects whole. The pixels are on screen,
-                      // so answer tainted and let the rungs below the canvas have it.
+                      // A viewBox-only SVG has naturalWidth 0: its 0x0 canvas would leave as a zero-byte
+                      // "success" the vision provider rejects whole. Tainted lets the rungs below have it.
                       if (!source.naturalWidth || !source.naturalHeight) {
                           return JSON.stringify({ kind: 'tainted' });
                       }
@@ -140,8 +135,7 @@ internal sealed class PlaywrightImageProbe(IPage page) : IImagePageProbe
                       canvas.height = source.naturalHeight;
                       canvas.getContext('2d').drawImage(source, 0, 0);
 
-                      // Throws a SecurityError on a tainted canvas -- an image the browser will
-                      // show but not let script read. The pixels are on screen all the same.
+                      // A tainted canvas (shown, but not readable by script) throws a SecurityError.
                       const dataUrl = canvas.toDataURL('image/png');
                       return JSON.stringify({ kind: 'drawn', data: dataUrl.split(',')[1] });
                   } catch (e) {

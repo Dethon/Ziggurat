@@ -1,0 +1,200 @@
+using Domain.Conversations;
+using Domain.DTOs.WebChat;
+using Domain.Extensions;
+using Microsoft.Extensions.AI;
+
+namespace Infrastructure.StateManagers;
+
+// A history drawn as the transcript a reader is shown; what is shown, counted and searched is Transcript's.
+internal static class ChatHistoryProjection
+{
+    private static readonly IEqualityComparer<ChatMessage> _byReference = ReferenceEqualityComparer.Instance;
+
+    public static IReadOnlyList<ChatHistoryMessage> Project(ConversationHistory conversation, long chatId, long threadId)
+    {
+        var messages = conversation.Messages;
+
+        // A turn's format is on its request alone.
+        var formats = new Dictionary<ChatMessage, string?>(ReferenceEqualityComparer.Instance);
+        string? format = null;
+        foreach (var message in messages)
+        {
+            if (message.Role == ChatRole.User)
+            {
+                format = message.GetResponseFormat()?.Name;
+            }
+
+            formats[message] = format;
+        }
+
+        var names = new Dictionary<ChatMessage, string>(ReferenceEqualityComparer.Instance);
+        foreach (var (index, message) in messages.Index())
+        {
+            names[message] = HistoryEntries.IdAt(messages, index);
+        }
+
+        var readable = Readable(messages);
+        var drawn = readable.ToHashSet(_byReference);
+
+        // Tool calls are hidden; the reply they lead to names them, or their last result standing for a
+        // wordless reply.
+        var tools = new Dictionary<ChatMessage, IReadOnlyList<string>>(ReferenceEqualityComparer.Instance);
+        List<string> calling = [];
+
+        // That result goes by the id its calls streamed under, so the live page's bubble keeps its name
+        // (EntryIdNaming) and rewrites from it are not taken for stale.
+        var wordlessIds = new Dictionary<ChatMessage, string?>(ReferenceEqualityComparer.Instance);
+        string? callingId = null;
+        bool saysSomething(ChatMessage m) => m.Role == ChatRole.Assistant && !string.IsNullOrWhiteSpace(TextOf(m));
+        bool standsForAWordlessReply(ChatMessage m) =>
+            m.Role == ChatRole.Tool && drawn.Contains(m) && string.IsNullOrWhiteSpace(TextOf(m));
+        foreach (var message in messages)
+        {
+            calling.AddRange(message.Contents.OfType<FunctionCallContent>().Select(c => BareToolName(c.Name)));
+            callingId = message.Contents.OfType<FunctionCallContent>().Any() ? message.MessageId : callingId;
+            if (message.Role == ChatRole.User)
+            {
+                calling.Clear();
+            }
+            else if (calling.Count > 0 && (saysSomething(message) || standsForAWordlessReply(message)))
+            {
+                tools[message] = [.. calling.Distinct()];
+                calling.Clear();
+                if (message.Role == ChatRole.Tool)
+                {
+                    wordlessIds[message] = callingId;
+                }
+            }
+        }
+
+        // What followed a Continue is the rest of the reply it continues, interrupted only if its last part was.
+        var continues = Continued(messages);
+        var rest = continues
+            .GroupBy(x => x.Value, x => x.Key, _byReference)
+            .ToDictionary(g => g.Key, g => g.ToList(), _byReference);
+
+        var steps = TranscriptSteps.Of(messages, $"{chatId}:{threadId}");
+
+        var projected = readable
+            .Select(m => new ChatHistoryMessage(
+                wordlessIds.GetValueOrDefault(m) ?? m.MessageId,
+                m.Role == ChatRole.Tool ? ChatRole.Assistant.Value : m.Role.Value,
+                TextOf(m),
+                m.GetAuthorId(),
+                m.GetTimestamp(),
+                m.GetAttachments(),
+                m.GetSenderId(),
+                IsError: m.Role == ChatRole.Assistant && m.IsFailedTurn(),
+                ResponseFormat: formats[m],
+                EntryId: names[m],
+                ToolsCalled: tools.GetValueOrDefault(m),
+                Model: m.Role == ChatRole.User ? null : m.GetModel(),
+                IsInterrupted: m.IsInterrupted() && !rest.ContainsKey(m)
+                               && !(continues.TryGetValue(m, out var root) && !ReferenceEquals(rest[root][^1], m)),
+                ContinuesPrevious: continues.ContainsKey(m),
+                Steps: steps.GetValueOrDefault(m)?.Before,
+                StepsAfter: steps.GetValueOrDefault(m)?.After))
+            .ToList();
+
+        return WithVersions(conversation, readable, projected);
+    }
+
+    // Bubbles, so a reply after a Continue is no extra unread.
+    public static int Shown(IReadOnlyList<ChatMessage> messages)
+    {
+        var readable = Readable(messages).ToHashSet(_byReference);
+        var continuing = false;
+        return messages.Count(m =>
+        {
+            if (m.Role == ChatRole.User)
+            {
+                continuing = m.IsContinuation();
+            }
+
+            return !(continuing && m.Role == ChatRole.Assistant && !m.IsFailedTurn()) && readable.Contains(m);
+        });
+    }
+
+    public static IReadOnlyList<ChatMessage> Readable(IReadOnlyList<ChatMessage> messages) =>
+        Transcript.Shown(messages);
+
+    public static string TextOf(ChatMessage message) => Transcript.TextOf(message);
+
+    public static string Text(IEnumerable<ChatMessage> messages) =>
+        string.Join(
+            ' ',
+            messages.Select(TextOf).Where(t => !string.IsNullOrWhiteSpace(t)));
+
+    // Each reply after a Continue, to the first reply of its chain.
+    private static Dictionary<ChatMessage, ChatMessage> Continued(IReadOnlyList<ChatMessage> messages)
+    {
+        var continued = new Dictionary<ChatMessage, ChatMessage>(ReferenceEqualityComparer.Instance);
+        ChatMessage? reply = null;
+        var continuing = false;
+        foreach (var message in messages)
+        {
+            if (message.Role == ChatRole.User)
+            {
+                continuing = message.IsContinuation() && reply is not null;
+                reply = continuing ? reply : null;
+                continue;
+            }
+
+            if (message.Role != ChatRole.Assistant || string.IsNullOrWhiteSpace(TextOf(message)))
+            {
+                continue;
+            }
+
+            // A failed Continue's error continues nothing.
+            if (message.IsFailedTurn())
+            {
+                continuing = false;
+                continue;
+            }
+
+            if (continuing)
+            {
+                continued[message] = continued.GetValueOrDefault(reply!) ?? reply!;
+            }
+
+            reply = message;
+        }
+
+        return continued;
+    }
+
+    // mcp__timers__timer_set is timer_set to a person.
+    private static string BareToolName(string name) =>
+        name.LastIndexOf("__", StringComparison.Ordinal) is var at and >= 0 ? name[(at + 2)..] : name;
+
+    // On the first bubble after the slot. A slot ending the line (a reroll stopped or failed) draws a NoReply
+    // line; one inside a version put aside draws nothing.
+    private static IReadOnlyList<ChatHistoryMessage> WithVersions(
+        ConversationHistory conversation, IReadOnlyList<ChatMessage> readable, List<ChatHistoryMessage> projected)
+    {
+        var messages = conversation.Messages;
+        var shown = readable.Index().ToDictionary(x => x.Item, x => x.Index, _byReference);
+        ChatHistoryMessage? noReply = null;
+        foreach (var slot in conversation.Versions.Keys)
+        {
+            var after = slot == HistoryRewrite.Root ? -1 : HistoryEntries.IndexOf(messages, slot);
+            if (after is not { } at || conversation.PositionAt(slot) is not { } position)
+            {
+                continue;
+            }
+
+            var versions = new MessageVersions(slot, position.Index, position.Count);
+            if (messages.Skip(at + 1).FirstOrDefault(shown.ContainsKey) is { } first)
+            {
+                projected[shown[first]] = projected[shown[first]] with { Versions = versions };
+            }
+            else if (at + 1 == messages.Count)
+            {
+                noReply = new ChatHistoryMessage(
+                    null, ChatRole.Assistant.Value, "", null, null, Versions: versions, NoReply: true);
+            }
+        }
+
+        return noReply is null ? projected : [.. projected, noReply];
+    }
+}

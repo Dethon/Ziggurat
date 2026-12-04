@@ -1,0 +1,81 @@
+using Domain.Apps;
+using McpServerApps.Background;
+
+namespace McpServerApps.Checks;
+
+public sealed record CheckReport
+{
+    public required string App { get; init; }
+
+    // As a person opens it, through the proxy.
+    public required string Origin { get; init; }
+    public required string Path { get; init; }
+
+    // StartedAt is later when it waited for a slot.
+    public required DateTimeOffset AskedAt { get; init; }
+    public required DateTimeOffset StartedAt { get; init; }
+    public required DateTimeOffset FinishedAt { get; init; }
+    public required TimeSpan Deadline { get; init; }
+
+    // An unfinished viewport has only what it saw by then.
+    public required bool DeadlineHit { get; init; }
+
+    public IReadOnlyList<string> Unopened { get; init; } = [];
+    public bool IconShown { get; init; }
+    public string? Error { get; init; }
+    public required IReadOnlyList<ViewportReport> Viewports { get; init; }
+
+    // None without a script.
+    public CheckScript? Background { get; init; }
+}
+
+public sealed record ViewportReport
+{
+    public required string Name { get; init; }
+    public required int Width { get; init; }
+    public required int Height { get; init; }
+    public string? Screenshot { get; init; }
+
+    // None where no assertion ran.
+    public string? ScreenshotAfter { get; init; }
+
+    // Whether the network went quiet within Checks:Settle before the page was shown.
+    public required bool Settled { get; init; }
+
+    // False when the deadline cut it: assertions not run are missing.
+    public bool Finished { get; init; }
+    public string? Error { get; init; }
+    public required IReadOnlyList<ConsoleEntry> Console { get; init; }
+    public required IReadOnlyList<FailedRequest> FailedRequests { get; init; }
+    public required IReadOnlyList<PolicyViolation> PolicyViolations { get; init; }
+
+    // From here to Notifications: envelope answers are the page's to handle, never failures. Writes, ask writes and
+    // notifications are in the order answered, each made nowhere (a check is mocked).
+    public required IReadOnlyList<RefusedRead> RefusedReads { get; init; }
+    public required IReadOnlyList<FailedAsk> FailedAsks { get; init; }
+    public required IReadOnlyList<AppWriteEntry> Writes { get; init; }
+
+    // An ask that wrote nothing is not here.
+    public required IReadOnlyList<CheckAskWrites> AskWrites { get; init; }
+    public required IReadOnlyList<AppNotificationEntry> Notifications { get; init; }
+    public string? Accessibility { get; init; }
+    public required IReadOnlyList<AssertionOutcome> Assertions { get; init; }
+}
+
+public sealed record ConsoleEntry(string Type, string Text, string? Location);
+
+// A request that failed outright (Error) or was answered 400 or worse (Status), but for a refused read.
+public sealed record FailedRequest(string Method, string Url, int? Status, string? Error);
+
+public sealed record RefusedRead(string Operation, string? Path, string? ErrorCode, string? Message);
+
+// Text: only a JSON ask's. Writes are mocked, never refused: a refused call is the model's to read.
+public sealed record CheckAskWrites(int Status, string? Text, IReadOnlyList<AppWriteEntry> Writes);
+
+// Reply: the reply that was no JSON; Failure: the agent's words for a failed turn (both the preview's alone).
+public sealed record FailedAsk(
+    int Status, string? Text, string ErrorCode, string? Message, string? Hint, string? Reply, string? Failure);
+
+public sealed record PolicyViolation(string Directive, string? BlockedUri, string? SourceFile, int? Line, string? Sample);
+
+public sealed record AssertionOutcome(string File, bool Passed, string Message);

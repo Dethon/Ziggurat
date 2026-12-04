@@ -2,7 +2,8 @@
 paths:
   - "McpChannelSignalR/Services/**"
   - "McpChannelSignalR/Hubs/**"
-  - "Domain/Monitor/ConversationGroup.cs"
+  - "Domain/Monitor/ConversationGroup*.cs"
+  - "Domain/Monitor/TurnRefusals.cs"
   - "Domain/Agents/TurnSteering*"
   - "Infrastructure/Agents/McpAgent.cs"
   - "Infrastructure/Agents/ChatClients/**"

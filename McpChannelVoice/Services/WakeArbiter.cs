@@ -318,7 +318,7 @@ public sealed class WakeArbiter(
             // connection drops, and the satellite resets itself to Idle when hub_rx closes. A re-arm
             // that TIMES OUT is not: the connection stays up, the hub's capture is gone, and the
             // satellite sits in Mode::Streaming, where it does not feed its wake detector at all
-            // (satellite/src/satellite/state_machine.rs) and has no streaming timeout of its own.
+            // (satellite/src/satellite/state_machine/mod.rs) and has no streaming timeout of its own.
             // That satellite is deaf until something else drops the connection, so this is an Error,
             // and it gets its own WakeSuppressed row — a different fact from why a loser lost, hence
             // a distinct Outcome, and emitted only on the timeout so a suppressed loser whose socket

@@ -5,21 +5,22 @@ Date: 2026-08-04
 
 ## Context
 
-`Infrastructure/Clients/Channels/McpChannelConnection.cs` implements two interfaces,
+`McpChannelConnection` (`Infrastructure/Clients/Channels/McpChannelConnection*.cs`, one class
+in partial files) implements two interfaces,
 `Domain.Contracts.IChannelConnection` and `Infrastructure`'s `IMcpChannelConnection`.
 Between them they describe none of what the connection does when it has no client.
 
 There is no client between construction and the first `ConnectAsync`, and again for the
 whole of a reconnect. In that window the type behaves five different ways:
 
-- `SendReplyAsync`, `RequestApprovalAsync` and `NotifyAutoApprovedAsync` throw
-  `InvalidOperationException`, via the private `EnsureConnected`
+- `SendReplyAsync`, `AskApprovalAsync` and `NotifyAutoApprovedAsync` throw
+  `InvalidOperationException`, via the private `NotConnected` (`BeginReply`, `RequireClient`)
 - `CreateConversationAsync` returns null
 - `RegisterAgentsAsync` returns silently
 - `IsHealthyAsync` returns false
 - `Messages` yields forever, because the channel reader has nothing to give
 
-(Members, not line numbers: the file moves often enough that a line reference goes stale
+(Members, not files or line numbers: the class moves often enough that either goes stale
 faster than the behaviour it describes.)
 
 Reading the five side by side invites the conclusion that they drifted and should be

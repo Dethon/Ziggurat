@@ -1,0 +1,323 @@
+/* One tool call. */
+.tool-call {
+    overflow: hidden;
+    border: 1px solid var(--border-light);
+    border-radius: 10px;
+    background: var(--bg-primary);
+    transition: border-color var(--transition-fast);
+}
+
+.tool-call.open {
+    border-color: var(--border-color);
+}
+
+.tool-call.failed {
+    border-color: var(--error-border);
+}
+
+.tool-call-header {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    width: 100%;
+    min-width: 0;
+    padding: 0.4rem 0.65rem;
+    background: transparent;
+    border: 0;
+    color: var(--text-secondary);
+    font: inherit;
+    font-size: 0.8125rem;
+    text-align: left;
+    cursor: pointer;
+    transition: background-color var(--transition-fast);
+}
+
+.tool-call-header:hover {
+    background: var(--accent-subtle);
+}
+
+.tool-call-name {
+    flex: 0 0 auto;
+    color: var(--text-primary);
+    font-family: var(--activity-mono);
+    font-size: 0.75rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.tool-call-server {
+    flex: 0 0 auto;
+    padding: 0 0.35rem;
+    border-radius: 4px;
+    background: var(--bg-tertiary);
+    color: var(--text-muted);
+    font-size: 0.65rem;
+    white-space: nowrap;
+}
+
+.tool-call-summary {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text-muted);
+    font-family: var(--activity-mono);
+    font-size: 0.72rem;
+}
+
+.tool-call-status {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    color: var(--text-muted);
+}
+
+.tool-call.done .tool-call-status {
+    color: var(--success);
+}
+
+.tool-call.failed .tool-call-status {
+    color: var(--error);
+}
+
+.tool-call.declined .tool-call-status {
+    color: var(--warning);
+}
+
+.tool-call-body {
+    display: flex;
+    flex-direction: column;
+    gap: 0.7rem;
+    padding: 0.65rem;
+    border-top: 1px solid var(--border-light);
+}
+
+.tool-section-label {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 22px;
+    margin-bottom: 0.25rem;
+    color: var(--text-muted);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.tool-args {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 0.3rem 0.75rem;
+    margin: 0;
+    font-size: 0.78rem;
+}
+
+.tool-args dt {
+    color: var(--text-muted);
+    font-family: var(--activity-mono);
+    font-size: 0.72rem;
+    line-height: 1.6;
+}
+
+.tool-args dd {
+    min-width: 0;
+    margin: 0;
+    color: var(--text-primary);
+    overflow-wrap: anywhere;
+}
+
+.tool-args code {
+    padding: 0;
+    background: none;
+    color: inherit;
+    font-family: var(--activity-mono);
+    font-size: 0.72rem;
+}
+
+.tool-block {
+    max-height: 22rem;
+    margin: 0;
+    padding: 0.5rem 0.65rem;
+    overflow: auto;
+    background: var(--code-bg);
+    border: 1px solid var(--code-border);
+    border-radius: 8px;
+    color: var(--text-primary);
+    font-family: var(--activity-mono);
+    font-size: 0.72rem;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.tool-args dd .tool-block {
+    max-height: 14rem;
+}
+
+.tool-text-failed {
+    color: var(--error);
+}
+
+/* A command's output reads as a terminal, the same in either theme. */
+.tool-terminal {
+    overflow: hidden;
+    background: var(--terminal-bg);
+    border: 1px solid var(--terminal-rule);
+    border-radius: 8px;
+}
+
+.terminal-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.3rem 0.65rem;
+    border-bottom: 1px solid var(--terminal-rule);
+    color: var(--terminal-muted);
+    font-family: var(--activity-mono);
+    font-size: 0.6875rem;
+}
+
+.terminal-exit {
+    padding: 0 0.4rem;
+    border-radius: 4px;
+    font-weight: 600;
+}
+
+.terminal-exit.ok {
+    color: #86cf98;
+    background: rgba(108, 192, 138, 0.14);
+}
+
+.terminal-exit.bad {
+    color: #f58f74;
+    background: rgba(240, 121, 90, 0.16);
+}
+
+.terminal-out,
+.terminal-err {
+    max-height: 22rem;
+    margin: 0;
+    padding: 0.5rem 0.65rem;
+    overflow: auto;
+    color: var(--terminal-text);
+    font-family: var(--activity-mono);
+    font-size: 0.72rem;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.terminal-err {
+    color: var(--terminal-err);
+    border-top: 1px dashed var(--terminal-rule);
+}
+
+.terminal-empty {
+    padding: 0.5rem 0.65rem;
+    color: var(--terminal-muted);
+    font-size: 0.72rem;
+    font-style: italic;
+}
+
+.tool-failure {
+    padding: 0.5rem 0.65rem;
+    background: var(--error-bg);
+    border: 1px solid var(--error-border);
+    border-radius: 8px;
+    color: var(--error);
+    font-size: 0.8rem;
+}
+
+.tool-failure p {
+    margin: 0.2rem 0 0;
+    overflow-wrap: anywhere;
+}
+
+.tool-failure-hint {
+    color: var(--text-secondary);
+}
+
+.tool-failure-code {
+    padding: 0.05rem 0.4rem;
+    border-radius: 4px;
+    background: rgba(192, 73, 47, 0.12);
+    font-family: var(--activity-mono);
+    font-size: 0.6875rem;
+    font-weight: 600;
+}
+
+.tool-note {
+    color: var(--text-muted);
+    font-size: 0.78rem;
+    font-style: italic;
+}
+
+.tool-note.declined {
+    color: var(--warning);
+    font-style: normal;
+}
+
+.tool-copy {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    background: none;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    color: var(--text-muted);
+    cursor: pointer;
+}
+
+.tool-copy:hover {
+    border-color: var(--border-color);
+    color: var(--accent);
+}
+
+.tool-copy.copied {
+    color: var(--success);
+}
+
+/* The pictures a call showed the model: icon-sized in folded titles, full thumbnails inside the opened
+   call. */
+.tool-call-images .message-attachments {
+    margin: 0;
+}
+
+.tool-call-images .attachment-thumbnail img {
+    max-width: 180px;
+    max-height: 140px;
+    border: 1px solid var(--border-light);
+}
+
+.picture-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.2rem;
+    flex: 0 0 auto;
+    color: var(--text-muted);
+    font-size: 0.65rem;
+    font-weight: 600;
+}
+
+.picture-badge img {
+    width: 20px;
+    height: 20px;
+    object-fit: cover;
+    border-radius: 4px;
+    border: 1px solid var(--border-color);
+}
+
+.activity-pictures {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.2rem;
+    flex: 0 0 auto;
+    color: var(--text-muted);
+    font-size: 0.6875rem;
+    font-weight: 600;
+}
