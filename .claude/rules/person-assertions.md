@@ -16,7 +16,7 @@ paths:
   - "Agent/App/AgentApi.cs"
   - "Agent/App/TopicMintingApi.cs"
   - "McpChannelSignalR/Hubs/SignedInConnectionFilter.cs"
-  - "McpChannelSignalR/Hubs/ChatHub.cs"
+  - "McpChannelSignalR/Hubs/ChatHub*.cs"
   - "McpChannelTelegram/Services/TelegramAccess.cs"
   - "McpChannelVoice/Services/TranscriptDispatcher.cs"
   - "McpServerSugary/App/Person.cs"
