@@ -12,8 +12,14 @@ namespace Tests.Integration.Images;
 // source is Tests.Unit.E2E.CheckoutImagesTests', and here is what only Docker can say.
 public sealed class CheckoutImagesTests : IAsyncLifetime
 {
-    private static readonly E2EImageSpec _base = new("checkout-images-test-base", "Base.Dockerfile", ["lib"]);
-    private static readonly E2EImageSpec _leaf = new("checkout-images-test-leaf", "Leaf.Dockerfile", ["app"], _base);
+    // Named for this process. An image's locks are the machine's, one per name, and a second suite running beside
+    // this one runs this test too: the two queued behind each other's builds, past a minute in a loaded run.
+    private static readonly string _process = $"-{Environment.ProcessId}";
+    private static readonly E2EImageSpec _base = new($"checkout-images-test-base{_process}", "Base.Dockerfile", ["lib"]);
+    private static readonly E2EImageSpec _leaf = new($"checkout-images-test-leaf{_process}", "Leaf.Dockerfile", ["app"], _base);
+
+    // A build under a loaded Docker is tens of seconds: the wait bounds a hang, and claims nothing of how long.
+    private static readonly TimeSpan _buildsWithin = TimeSpan.FromMinutes(3);
 
     private readonly List<string> _checkouts = [];
 
@@ -36,7 +42,7 @@ public sealed class CheckoutImagesTests : IAsyncLifetime
             first = Task.WhenAll(Ensure(mine), Ensure(theirs));
             await Eventually.Until(
                 async () => await ExistsAsync(_base.ImageNameIn(mine)) && await ExistsAsync(_base.ImageNameIn(theirs)),
-                "both bases to be built");
+                "both bases to be built", _buildsWithin, TimeSpan.FromMilliseconds(250));
             Write(mine, "lib/code.txt", "my newer lib");
         }
 
@@ -57,7 +63,7 @@ public sealed class CheckoutImagesTests : IAsyncLifetime
         // Another test's build may be the one removing them.
         await Eventually.Until(
             async () => !await ExistsAsync(_leaf.ImageNameIn(theirs)) && !await ExistsAsync(_base.ImageNameIn(theirs)),
-            "the gone checkout's images to be removed");
+            "the gone checkout's images to be removed", _buildsWithin, TimeSpan.FromMilliseconds(250));
         (await ExistsAsync(_base.ImageNameIn(mine))).ShouldBeTrue();
     }
 
@@ -73,6 +79,7 @@ public sealed class CheckoutImagesTests : IAsyncLifetime
         }
 
         _checkouts.Where(Directory.Exists).ToList().ForEach(c => Directory.Delete(c, recursive: true));
+        new[] { _base.Name, _leaf.Name }.Select(CheckoutImages.LockPath).Where(File.Exists).ToList().ForEach(File.Delete);
     }
 
     private static Task<bool> Ensure(string checkout) =>

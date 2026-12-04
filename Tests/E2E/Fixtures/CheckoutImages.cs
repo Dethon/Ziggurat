@@ -184,7 +184,7 @@ internal static class CheckoutImages
         }
     }
 
-    private static string LockPath(string name) =>
+    internal static string LockPath(string name) =>
         Path.Combine(Path.GetTempPath(), $"ziggurat-tests-image-{name}.lock");
 
     // Everything the image is built from, as it is now: the files it copies in, its Dockerfile, what keeps
