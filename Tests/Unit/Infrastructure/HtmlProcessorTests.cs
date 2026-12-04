@@ -566,13 +566,13 @@ public class HtmlProcessorTests
                     <!DOCTYPE html>
                     <html><head><title>Screen protector</title></head>
                     <body>
-                      <header><nav><ul>{Departments}</ul></nav></header>
+                      <header><nav><ul>{_departments}</ul></nav></header>
                       <div id="dp-container" role="main">
                         <span id="productTitle">Screen protector for the X500 Pro Max</span>
                         <div id="availability"><span>Temporarily out of stock.</span></div>
                         <ul>{facts}</ul>
                       </div>
-                      <footer><ul>{Departments}</ul></footer>
+                      <footer><ul>{_departments}</ul></footer>
                     </body></html>
                     """;
 
@@ -591,7 +591,7 @@ public class HtmlProcessorTests
     public void ReadabilityFallback_ANotSingleOrThinMainLandmark_LeavesTheWholeBody(string landmarks)
     {
         var prose = string.Concat(Enumerable.Repeat("A sentence of real content about the product. ", 30));
-        var html = $"<!DOCTYPE html><html><body><nav><ul>{Departments}</ul></nav>{string.Format(landmarks, prose)}</body></html>";
+        var html = $"<!DOCTYPE html><html><body><nav><ul>{_departments}</ul></nav>{string.Format(landmarks, prose)}</body></html>";
 
         FallBack(html).Content.ShouldNotBeNull().ShouldContain("Department number 1");
     }
@@ -601,7 +601,7 @@ public class HtmlProcessorTests
     public void ReadabilityFallback_ANestedMainLandmark_IsPartOfTheOuterOne()
     {
         var prose = string.Concat(Enumerable.Repeat("A sentence of real content about the product. ", 30));
-        var html = $"<!DOCTYPE html><html><body><nav><ul>{Departments}</ul></nav><main><div role=\"main\">{prose}</div></main></body></html>";
+        var html = $"<!DOCTYPE html><html><body><nav><ul>{_departments}</ul></nav><main><div role=\"main\">{prose}</div></main></body></html>";
 
         var content = FallBack(html).Content.ShouldNotBeNull();
 
@@ -609,7 +609,7 @@ public class HtmlProcessorTests
         content.ShouldNotContain("Department number");
     }
 
-    private static readonly string Departments =
+    private static readonly string _departments =
         string.Join("", Enumerable.Range(0, 50).Select(i => $"<li><a href=\"/d{i}\">Department number {i}</a></li>"));
 
     private static HtmlProcessingResult FallBack(string html) =>
