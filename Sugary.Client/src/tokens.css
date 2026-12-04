@@ -46,8 +46,8 @@
      marks it with; told apart by eye, and by every kind of colour blindness, on either card. */
   --color-logged-carbs: #c9770a;
   --color-logged-rapid: #b0234f;
-  /* A blood reading is a red pearl over the curve: a true red, apart from rapid insulin's raspberry
-     by hue as well as by shape (a bead, never a bar). */
+  /* A blood reading is a red dot over the curve: a true red, apart from rapid insulin's raspberry
+     by hue as well as by shape (a dot, never a bar). */
   --color-blood: #d0201a;
   --color-caution: #7f5200;
   --color-caution-soft: #f7e7cc;

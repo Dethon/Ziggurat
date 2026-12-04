@@ -46,15 +46,10 @@ export function markAmount(entry: Entry, now: number, t: Translate, language: La
 // A pearl's radius on the chart: a reading of its own, a little smaller than the one pointed at.
 export const PEARL_R = 4;
 
-// A blood reading as the chart draws it: a red pearl, lit from the top left so it reads as a bead over
-// the line rather than a hole in it.
+// A blood reading as the chart draws it: a flat red dot, with a rim of the card's colour so it reads
+// over the line rather than as a hole in it (user's decision, 2026-12-04: a lit bead looked volumetric).
 export function Pearl({ x, y, r }: XY & { r: number }) {
-  return (
-    <g className="pearl">
-      <circle cx={x} cy={y} r={r} />
-      <circle className="pearl-light" cx={x - r * 0.35} cy={y - r * 0.35} r={r * 0.32} />
-    </g>
-  );
+  return <circle className="pearl" cx={x} cy={y} r={r} />;
 }
 
 // A mark as the chart draws it, small, beside its name.

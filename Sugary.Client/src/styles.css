@@ -3070,17 +3070,12 @@ h1.marked .icon {
   fill: var(--color-muted);
 }
 
-/* A blood reading, over the curve (components/LoggedMarks.tsx Pearl): a red bead with a rim of the
+/* A blood reading, over the curve (components/LoggedMarks.tsx Pearl): a flat red dot with a rim of the
    card's colour, so it reads over the line and the band; the one pointed at grows. */
-.pearl > circle:first-child {
+.pearl {
   fill: var(--color-blood);
   stroke: var(--color-surface);
   stroke-width: 1.5;
-}
-
-.pearl-light {
-  fill: #ffffff;
-  fill-opacity: 0.55;
 }
 
 .pearl-pointed .pearl {
@@ -3089,7 +3084,7 @@ h1.marked .icon {
   transform: scale(1.35);
 }
 
-.mark-key-blood .pearl > circle:first-child {
+.mark-key-blood .pearl {
   stroke: none;
 }
 

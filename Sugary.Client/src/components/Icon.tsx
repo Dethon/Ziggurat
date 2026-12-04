@@ -63,8 +63,10 @@ const paths = {
   // Her height and her weight: a ruler stood on end, and a bathroom scale with its dial.
   ruler: "M8.5 3.5h7v17h-7v-17ZM8.5 7h3M8.5 10.5h2M8.5 14h3M8.5 17.5h2",
   scale: "M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM8.5 10a3.5 3.5 0 0 1 7 0M12 10l1.5-1.8",
-  // A finger-prick: a fingertip with the drop of blood a meter reads standing over it.
-  prick: "M12 2.5c1.5 2 2.6 3.5 2.6 5a2.6 2.6 0 0 1-5.2 0c0-1.5 1.1-3 2.6-5ZM4.5 21v-3a7.5 7.5 0 0 1 15 0v3",
+  // A finger-prick: the meter that reads it, its screen over a drop of blood. A drop stood on a
+  // fingertip read as a candle (user, 2026-12-04), and a lone drop is the period's.
+  prick:
+    "M6.5 3.5h11a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2h-11a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2ZM8 6.5h8v3.5H8V6.5ZM12 12.5c1.2 1.6 2 2.7 2 3.6a2 2 0 0 1-4 0c0-.9.8-2 2-3.6Z",
   // A person, for their account.
   person: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4.5 20a7.5 7.5 0 0 1 15 0",
 } as const;
