@@ -99,6 +99,7 @@ public static class SugaryApp
         api.MapExportEndpoints();
         api.MapEstimateEndpoints();
         api.MapLabelEndpoints();
+        api.MapPantryFoodEndpoints();
         api.MapWidgetTokenEndpoints();
 
         api.MapFallback(() => Results.NotFound());

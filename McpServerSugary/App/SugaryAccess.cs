@@ -18,8 +18,9 @@ namespace McpServerSugary.App;
 //   own household (else 403 not-granted, never an empty log). Their own log is as it was.
 // - A holder Sugary is off for reads the others and has no log: anything else but the session and the
 //   pantry is sugary-not-yours.
-// - The pantry (foods, recipes, a product's or a label's reading) is the household's, whoever's log is
-//   open: anyone the app admits reads and changes it, and ?person= says nothing there.
+// - The pantry (foods, recipes, a product's or a label's reading, a food the model worked out) is the
+//   household's, whoever's log is open: anyone the app admits reads and changes it, and ?person= says
+//   nothing there.
 //
 // Somebody the view does not list is let through to their own log: the accounts service lists every
 // member not disabled, and a disabled one's session is refused before it gets here, so only a stand-in
@@ -33,7 +34,7 @@ internal static class SugaryAccess
     public const string Unreadable = "people-unreadable";
 
     // The household's, not a person's log: the pantry and what fills it.
-    private static readonly string[] _household = ["/api/foods", "/api/recipes", "/api/products", "/api/labels"];
+    private static readonly string[] _household = ["/api/foods", "/api/recipes", "/api/products", "/api/labels", "/api/food-estimates"];
 
     // A request of the app names whose log it reads in its address.
     public static Task<IResult?> AdmitAsync(HttpContext http, Person person, CancellationToken ct) =>

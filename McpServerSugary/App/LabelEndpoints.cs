@@ -64,21 +64,11 @@ public static class LabelEndpoints
     // Read back in WebChat as a meal is, so a misread can be traced to what the model was shown.
     private const string ReviewTitle = "Nutrition label";
 
-    // The agent's own error is logged by the channel and answered with no detail, as an estimate's is.
-    private static IResult Answer(TurnReply reply, ILogger log) => reply switch
-    {
-        TurnReply.Answered answered => Read(answered.Text, log),
-        // A turn the agent refused for the household (Sugary off, its key refused, out of credit) is
-        // forbidden with the refusal's code, which the app says in her language with who can fix it.
-        TurnReply.Failed failed when RefusalAnswers.CodeOf(failed.Reason) is { } code => Problem(StatusCodes.Status403Forbidden, code),
-        TurnReply.Failed => Problem(StatusCodes.Status502BadGateway, ""),
-        TurnReply.Unanswered => Problem(StatusCodes.Status502BadGateway, "The model returned no answer."),
-        TurnReply.NotListening => Problem(StatusCodes.Status502BadGateway,
-            "The label reader is not connected right now. Try again in a moment, or add the food by hand."),
-        TurnReply.TimedOut => Problem(StatusCodes.Status504GatewayTimeout,
-            "Reading the label took too long. Try again, or add the food by hand."),
-        _ => throw new InvalidOperationException($"No answer for a turn that ended as {reply}.")
-    };
+    private static IResult Answer(TurnReply reply, ILogger log) => reply is TurnReply.Answered answered
+        ? Read(answered.Text, log)
+        : TurnFailures.Of(reply,
+            "The label reader is not connected right now. Try again in a moment, or add the food by hand.",
+            "Reading the label took too long. Try again, or add the food by hand.");
 
     // A label that could not be read is an answer, said as one: 422 with the model's reason, or with an
     // empty detail when it gave none, which the app answers with its own "I couldn't read that label"

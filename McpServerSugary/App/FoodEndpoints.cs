@@ -151,8 +151,6 @@ public static class FoodEndpoints
         { Unit: not (null or "g" or "ml") } => "The unit must be g or ml.",
         { Barcode: { } barcode } when !string.IsNullOrWhiteSpace(barcode) && !Barcodes.IsValid(barcode.Trim()) =>
             "That is not a product barcode.",
-        // A food's numbers come from a label, a barcode or the person; a photo estimate is not a fact to keep.
-        { Source: ItemSource.Estimate } => "A food cannot come from an estimate.",
         _ when !Enum.IsDefined(request.Source) => "Unknown source.",
         _ => null
     };

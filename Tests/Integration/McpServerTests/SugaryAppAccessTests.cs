@@ -66,6 +66,7 @@ public class SugaryAppAccessTests
         { "GET", "/api/export/day-notes.csv" },
         { "POST", "/api/estimates" },
         { "POST", "/api/labels" },
+        { "POST", "/api/food-estimates" },
         { "GET", "/api/nope" }
     };
 

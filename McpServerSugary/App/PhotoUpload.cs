@@ -6,7 +6,7 @@ using Microsoft.AspNetCore.Http;
 
 namespace McpServerSugary.App;
 
-// What a meal's or a label's photos must be before anything is kept or sent: the standalone app's
+// What a meal's, a pantry food's or a label's photos must be before anything is kept or sent: the standalone app's
 // rules, with the size ceiling set by what the models take. Each reason is shown to her as written.
 public static class PhotoUpload
 {
@@ -29,18 +29,19 @@ public static class PhotoUpload
     //
     // A clip is refused only by a model that takes neither video nor pictures, since one that sees
     // pictures alone is sent the clip's stills instead.
-    public static string? ModelRefusal(IReadOnlyList<IFormFile> photos, bool filmed, AgentCatalogEntry? agent)
+    public static string? ModelRefusal(
+        IReadOnlyList<IFormFile> photos, bool filmed, AgentCatalogEntry? agent, EstimatedThing what)
     {
         var model = AttachmentCapability.EffectiveModel(agent, null) ?? "The estimating model";
         if (filmed && AttachmentCapability.Refusal(agent, null, [ClipUpload.MediaType]) is not null)
         {
-            return $"{model} can neither watch a clip nor read photos, so this meal cannot be estimated from it. " +
-                   "Describe it in words instead, or count it by hand.";
+            return $"{model} can neither watch a clip nor read photos, so this {what.Noun} cannot be estimated from it. " +
+                   $"Describe it in words instead, or {what.Otherwise}.";
         }
 
         return BlindModel(photos, agent) is not null
-            ? $"{model} cannot read photos, so this meal cannot be estimated from them. " +
-              "Describe it in words instead, or count it by hand."
+            ? $"{model} cannot read photos, so this {what.Noun} cannot be estimated from them. " +
+              $"Describe it in words instead, or {what.Otherwise}."
             : null;
     }
 
