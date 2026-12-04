@@ -73,11 +73,7 @@ public partial class ModalDismisser
             var raw = await page.EvaluateAsync<JsonElement>(
                 """
                 ([selectors, currentUrl]) => {
-                    // querySelectorAll does not cross a shadow boundary, but the page.Locator calls
-                    // this replaced did. A CMP rendered as a web component was invisible to the scan,
-                    // and because a pattern that fails the gate is dropped entirely, the text
-                    // fallback that WOULD have pierced never ran either. Roots are collected once per
-                    // call rather than per selector, so the extra '*' traversal is paid once.
+                    // querySelectorAll stops at shadow roots, and a CMP can be a web component: collect them once.
                     const roots = [document];
                     (function collect(root) {
                         root.querySelectorAll('*').forEach(e => {
@@ -153,11 +149,7 @@ public partial class ModalDismisser
                 $$"""
                 ([selectors, maxScanned]) => {
                     const isOverlay = {{ModalPageScripts.OverlayPredicateJs}};
-                    // querySelectorAll does not cross a shadow boundary, but the page.Locator calls
-                    // this replaced did. A CMP rendered as a web component was invisible to the scan,
-                    // and because a pattern that fails the gate is dropped entirely, the text
-                    // fallback that WOULD have pierced never ran either. Roots are collected once per
-                    // call rather than per selector, so the extra '*' traversal is paid once.
+                    // Shadow roots: as in ProbeButtonsAsync.
                     const roots = [document];
                     (function collect(root) {
                         root.querySelectorAll('*').forEach(e => {
@@ -172,14 +164,9 @@ public partial class ModalDismisser
                     try { elements = queryAllDeep(selector); }
                     catch { return false; }
                     const limit = Math.min(elements.length, maxScanned);
-                    // 'absolute' alone is not an overlay (see OverlayPredicateJs). Dropping the old
-                    // 10-container cap was right — a real banner can sit behind more than ten
-                    // same-class elements — but it also exposed every incidental absolutely
-                    // positioned box on the page, and one of those opening a pattern hands the
-                    // loose text fallbacks a licence to click. AgeGate's list contains "si", which
-                    // substring-matches a site's own "Sign in". A real absolute overlay declares
-                    // itself: it stacks above the content, or it covers a serious part of the
-                    // viewport.
+                    // No small cap: a real banner can sit behind many same-class elements. That is why a
+                    // bare 'absolute' box is no overlay (OverlayPredicateJs): one opening a pattern lets the
+                    // loose text fallbacks click, and AgeGate's "si" matches a site's own "Sign in".
                     for (let i = 0; i < limit; i++) {
                         if (isOverlay(elements[i])) return true;
                     }

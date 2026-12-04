@@ -14,20 +14,10 @@ public partial class PlaywrightWebBrowser
             return await page.EvaluateAsync<int>($$"""
                 (startNumber) => {
                     const MIN_IMAGE_SIDE = {{PageImageEntry.MinRenderedSide}};
-                    // Measure every image as the reader would have seen it, then keep the address
-                    // only for the ones big enough to be about something. Markup width/height is
-                    // never consulted: it lies as often as it is absent, and a stylesheet-sized
-                    // image carries neither. One pass over the whole page, so measuring an
-                    // image-heavy page costs no round trip per image.
-                    //
-                    // This runs before anything below removes a node, and must stay there: with
-                    // <style> stripped first, a stylesheet-sized image measures at its intrinsic
-                    // size -- zero for one whose bytes have not arrived -- and every CSS-sized
-                    // content image on the page filters out as furniture.
-                    //
-                    // getBoundingClientRect is read for every image before any attribute is
-                    // written, because writing into the DOM between reads forces a reflow per
-                    // image -- the difference between one layout pass and hundreds.
+                    // Measured before anything below removes a node: with <style> gone, a CSS-sized image
+                    // measures at its intrinsic size (zero before its bytes arrive) and filters out as
+                    // furniture. Every box is read before any attribute is written: a write between reads
+                    // forces a reflow per image.
                     const images = Array.from(document.querySelectorAll('img'));
                     const boxes = images.map(img => {
                         const rect = img.getBoundingClientRect();
@@ -37,11 +27,8 @@ public partial class PlaywrightWebBrowser
                         };
                     });
 
-                    // Numbered over survivors only, in document order, so the ref the entry writes
-                    // is the ref this page answers to. The counter lives here rather than in the
-                    // extractor because the fetch resolves against this DOM, not against the text.
-                    // It starts where the session left off, so a number stamped here was never
-                    // stamped by an earlier page or pass.
+                    // Survivors only, in document order, so the ref an entry writes is the one this page
+                    // answers to; counted here, not in the extractor, as the fetch resolves against this DOM.
                     let stampedCount = 0;
 
                     images.forEach((img, i) => {
@@ -57,9 +44,8 @@ public partial class PlaywrightWebBrowser
                             img.removeAttribute('data-img-ref');
                         }
 
-                        // The address is stripped for everything that did not survive, as before:
-                        // long CDN URLs bloat the markdown and buy nothing. A survivor keeps its
-                        // src so the fetch can resolve the ref against it.
+                        // A survivor keeps its src for the fetch to resolve its ref against; the rest only
+                        // bloat the markdown.
                         if (!survives) {
                             img.removeAttribute('src');
                         }
@@ -71,20 +57,14 @@ public partial class PlaywrightWebBrowser
                         img.removeAttribute('data-path');
                     });
 
-                    // Remove script/style/noscript — they contribute nothing to text content
                     document.querySelectorAll('script, style, noscript').forEach(el => el.remove());
-
-                    // Remove iframes (ads, trackers) — they contribute no text content
                     document.querySelectorAll('iframe').forEach(el => el.remove());
-
-                    // Remove SVGs — icons/graphics that bloat HTML without adding text value
                     document.querySelectorAll('svg').forEach(el => el.remove());
 
                     // The document a browse read, and at which address: a later window reads this
                     // document only while it still holds the mark there (ReadNextWindowAsync).
                     document.documentElement.setAttribute('{{ReadMark}}', location.href);
 
-                    // Compact link hrefs: strip tracking params and shorten same-site URLs
                     const currentHost = location.hostname;
                     document.querySelectorAll('a[href]').forEach(a => {
                         try {

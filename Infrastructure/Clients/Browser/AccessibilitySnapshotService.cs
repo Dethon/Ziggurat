@@ -13,12 +13,8 @@ public class AccessibilitySnapshotService
         (args) => {
             const selectorScope = typeof args === 'string' ? args : args?.scope;
             const preserveRefs = args?.preserveRefs === true;
-            // Augment keeps every ref already on the document and stamps fresh numbers only onto
-            // elements that have none — a non-navigating action must not invalidate the refs the
-            // model is mid-flow with.
+            // Augment keeps every ref already stamped and numbers only elements without one.
             const augmentRefs = args?.augmentRefs === true;
-            // Numbers continue from where the session last stopped, so a ref stamped here is a
-            // number no earlier page or snapshot in the session ever answered to.
             const startNumber = args?.startNumber ?? 1;
             const maskedPassword = '{{MaskedPassword}}';
             if (!preserveRefs && !augmentRefs) {
@@ -132,8 +128,7 @@ public class AccessibilitySnapshotService
                 return s;
             }
 
-            // A password field says whether it is filled and never what with — whoever typed it,
-            // the model, the person on a handoff or the page's own script.
+            // A password reads only as filled, whoever typed it: the model, a handoff or the page itself.
             function getValue(el) {
                 if (el.tagName === 'INPUT' && (el.type || '').toLowerCase() === 'password') {
                     return el.value ? maskedPassword : null;
@@ -153,11 +148,8 @@ public class AccessibilitySnapshotService
                 return cs.display === 'none' || cs.visibility === 'hidden';
             }
 
-            // Must not be looser than Playwright's own definition of visible — a NON-EMPTY bounding
-            // box, i.e. both dimensions positive. A ref is a promise that web_action can act on the
-            // element, and it resolves one with WaitForAsync(Visible, 15s); advertising a 120x0
-            // wrapper or a zero-size fixed element therefore buys a guaranteed 15-second dead wait
-            // ending in "Operation timed out." rather than a usable action.
+            // No looser than Playwright's visible (both box dimensions positive): web_action resolves a
+            // ref with WaitForAsync(Visible, 15s), so a 120x0 wrapper would be a 15-second dead wait.
             function isVisible(el) {
                 const rect = el.getBoundingClientRect();
                 return rect.width > 0 && rect.height > 0;
@@ -179,7 +171,6 @@ public class AccessibilitySnapshotService
             function buildTree(el) {
                 if (isHidden(el)) return null;
                 let role = getRole(el);
-                // If the implicit role is not in our known sets, try inferring clickability
                 if (!role || (!interactiveRoles.has(role) && !structuralRoles.has(role))) {
                     role = inferClickable(el) || role;
                 }
