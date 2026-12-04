@@ -22,7 +22,8 @@ public class PlaywrightWebBrowser(
     TimeSpan? workDeadline = null,
     TimeSpan? connectDeadline = null,
     TimeSpan? navigationDeadline = null,
-    TimeProvider? clock = null)
+    TimeProvider? clock = null,
+    string? timeZone = null)
     : IWebBrowser, IHandoffBrowser, IPersonContexts, IAsyncDisposable
 {
     private IPlaywright? _playwright;
@@ -51,6 +52,7 @@ public class PlaywrightWebBrowser(
     // path replace only the connection that actually failed, so concurrent callers don't tear down a
     // connection another caller already re-established.
     private long _connectionGeneration;
+    public const string DefaultTimeZone = "Europe/Madrid";
     private const int MaxCaptchaRetries = 2;
     private const int MaxFollowedNavigations = 3;
 
@@ -1391,8 +1393,10 @@ public class PlaywrightWebBrowser(
         {
             StorageState = storageState,
             ViewportSize = new ViewportSize { Width = 1920, Height = 1080 },
+            // English pages, in the timezone of the address the browser browses from: a site
+            // comparing the clock it reports with where its address is sees one place.
             Locale = "en-US",
-            TimezoneId = "America/New_York",
+            TimezoneId = timeZone ?? DefaultTimeZone,
             HasTouch = false,
             IsMobile = false,
             JavaScriptEnabled = true,
