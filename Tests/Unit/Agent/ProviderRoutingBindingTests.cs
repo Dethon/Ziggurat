@@ -135,7 +135,7 @@ public class ProviderRoutingBindingTests
 
     // The JSON provider records an empty object as a null-valued key, so `"providerRouting": {}`
     // binds to null and the agent INHERITS the global default -- {} is not a wholesale opt-out.
-    // CLAUDE.md documents that trap; this pins the binder behavior the documentation relies on.
+    // .claude/rules/openrouter-routing.md documents that trap; this pins the binder behavior the documentation relies on.
     // The key-presence assert keeps the null from ever meaning "the test's JSON lost the key".
     [Fact]
     public void Bind_EmptyJsonObject_YieldsNull()

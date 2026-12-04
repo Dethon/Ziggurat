@@ -76,7 +76,7 @@ set -euo pipefail
 #     nabu-micclock.service, an endless zero-stream into the mic card's (unconnected) output
 #     that keeps capture clocked 24/7.
 #     This was the reSpeaker XVF3800 on firmware <=2.0.6; its 2.0.10 fixed it (see
-#     satellite/CLAUDE.md for the version check + DFU flash), so a unit on current firmware
+#     .claude/rules/satellite-hardware-deploy.md for the version check + DFU flash), so a unit on current firmware
 #     probes clean and gets no feeder. The probe stays for other UAC hardware.
 #     The probe is only valid on a COLD engine (warm engines pass capture-alone for minutes), so
 #     the verdict is sticky across re-provisions — and a FIRST provision should run against a

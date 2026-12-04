@@ -5,7 +5,7 @@ namespace Tests.Unit;
 
 // An address a page lands on is waited for with Expect(page).ToHaveURLAsync. Playwright's wait for a URL waits
 // for the load event as well, which a loaded run can miss for the wait's whole time once the address is already
-// there: RevokingAPasskeyOnTheAccountPage timed out at 30 s that way beside a second suite. testing.md said so,
+// there: RevokingAPasskeyOnTheAccountPage timed out at 30 s that way beside a second suite. A rule said so,
 // and a dozen such waits were written all the same.
 public class UrlWaitConformanceTests
 {
