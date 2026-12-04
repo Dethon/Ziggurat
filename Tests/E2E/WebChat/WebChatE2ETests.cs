@@ -35,26 +35,8 @@ public class WebChatE2ETests(WebChatE2EFixture fixture)
         // agent is selected. The boot is in this wait too, which in a full-suite run is the
         // container serving every other test at the same time, so it is given what the boot and
         // the connect used to be given apiece.
-        await PageHistory.ExplainingAsync(page, async () =>
-        {
-            try
-            {
-                await E2ETrace.TimeAsync("page:composer-enabled", () =>
-                    Assertions.Expect(chatInput).ToBeEnabledAsync(new LocatorAssertionsToBeEnabledOptions { Timeout = 60_000 }));
-            }
-            catch (TimeoutException)
-            {
-                // Input still disabled — initialization may not have auto-selected an agent;
-                // fall through to manually select the first agent in the switcher.
-                var firstAgent = page.Locator(".agent-seg:visible").First;
-                if (await firstAgent.IsVisibleAsync())
-                {
-                    await firstAgent.ClickAsync();
-                }
-
-                await Assertions.Expect(chatInput).ToBeEnabledAsync(new LocatorAssertionsToBeEnabledOptions { Timeout = 10_000 });
-            }
-        });
+        await PageHistory.ExplainingAsync(page, () => E2ETrace.TimeAsync("page:composer-enabled", () =>
+            Assertions.Expect(chatInput).ToBeEnabledAsync(new LocatorAssertionsToBeEnabledOptions { Timeout = 60_000 })));
 
         // Start a fresh topic so previous test messages don't pollute context. Through approvals: a sibling's
         // overlay can arrive at any point. And for a minute, as every click: twice five seconds was once in a

@@ -10,31 +10,35 @@ internal static class PageHistory
 {
     public static async Task<string> DescribeAsync(IPage page)
     {
-        var lines = new List<string>();
+        var requests = new List<string>();
+        var errors = new List<string>();
         try
         {
-            lines.AddRange((await page.ConsoleMessagesAsync())
-                .Where(m => m.Type is "error" or "warning")
-                .Select(m => $"console {m.Type}: {m.Text}"));
-            lines.AddRange((await page.PageErrorsAsync()).Select(error => $"page error: {error}"));
             foreach (var request in await page.RequestsAsync())
             {
                 if (request.Failure is { } failure)
                 {
-                    lines.Add($"failed {request.Method} {request.Url}: {failure}");
+                    requests.Add($"failed {request.Method} {request.Url}: {failure}");
                 }
                 else if (await AnsweredAsync(request) is { Status: >= 400 } response)
                 {
-                    lines.Add($"{response.Status} {request.Method} {request.Url}");
+                    requests.Add($"{response.Status} {request.Method} {request.Url}");
                 }
             }
+
+            errors.AddRange((await page.ConsoleMessagesAsync())
+                .Where(m => m.Type is "error" or "warning" && !m.Text.Contains("blocked by Playwright"))
+                .Select(m => $"console {m.Type}: {m.Text}"));
+            errors.AddRange((await page.PageErrorsAsync()).Select(error => $"page error: {error}"));
         }
         catch (PlaywrightException ex)
         {
-            lines.Add($"(the page's history could not be read: {ex.Message})");
+            errors.Add($"(the page's history could not be read: {ex.Message})");
         }
 
-        return lines.Count == 0 ? "nothing failed that the page saw" : string.Join("\n", lines.TakeLast(40));
+        // Capped apiece and the errors last, so a page that failed many requests still shows why.
+        var lines = requests.TakeLast(20).Concat(errors.TakeLast(20)).ToList();
+        return lines.Count == 0 ? "nothing failed that the page saw" : string.Join("\n", lines);
     }
 
     // A request still in flight is waited for by ResponseAsync, and one that never ends (a long poll) would hold
