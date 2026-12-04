@@ -222,6 +222,32 @@ public class ModalDismisserTests(QuietBrowserFixture fixture) : IAsyncLifetime
         await page.CloseAsync();
     }
 
+    // A wall two kinds both match (a `modal cookie-banner` is a cookie wall and a newsletter to the scan) is
+    // clicked by both at once: the click that closed it is the dismissal, and the other kind's, which found
+    // its control gone, was the same wall and is not counted again.
+    [Trait("Category", "External")]
+    [SkippableFact]
+    public async Task DismissModalsAsync_AWallTwoKindsMatch_IsOneDismissal()
+    {
+        Skip.If(string.IsNullOrEmpty(fixture.WsEndpoint), "Camoufox WebSocket endpoint unknown.");
+
+        var page = await _context!.NewPageAsync();
+        await page.SetContentAsync(
+            "<!doctype html><html><body>" +
+            "<div id='wall' class='modal cookie-banner' " +
+            "style='position:fixed;top:0;left:0;right:0;height:200px;background:#eee;z-index:9999'>" +
+            "We use cookies " +
+            "<button class='accept' onclick=\"document.getElementById('wall').style.display='none'\">Accept</button>" +
+            "<button class='close' onclick=\"document.getElementById('wall').style.display='none'\">Close</button>" +
+            "</div><p>Main content</p></body></html>");
+
+        var result = await new ModalDismisser().DismissModalsAsync(page, JudgmentCaller.None, CancellationToken.None);
+
+        result.Count.ShouldBe(1, string.Join(", ", result.Select(r => $"{r.Type} by {r.Selector}")));
+        (await page.Locator("#wall").IsVisibleAsync()).ShouldBeFalse();
+        await page.CloseAsync();
+    }
+
     // A control named ONLY by aria-labelledby: its textContent is empty and it carries no
     // aria-label/value/title/alt, so Playwright's role locator finds it by its accessible name
     // while a narrowing that approximates the name from the element's own attributes filters it

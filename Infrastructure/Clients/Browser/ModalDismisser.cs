@@ -147,11 +147,7 @@ public class ModalDismisser(ModalJudge? judge = null, ILogger? logger = null)
             _logger.LogDebug("Modal pass at {ElapsedMs} ms on {Url}: found {Kinds}",
                 sw.ElapsedMilliseconds, page.Url, candidates.Count == 0 ? "nothing" : string.Join(", ", candidates.Select(c => c.Type)));
 
-            var results = await Task.WhenAll(candidates
-                .Select(pattern => TryDismissPatternSafeAsync(page, pattern, ct)));
-            var outcomes = candidates
-                .Zip(results, (pattern, result) => result ?? ModalOverlayOutcome.LeftStanding(pattern.Type))
-                .ToList();
+            var outcomes = await DismissInTurnAsync(page, candidates, ct);
 
             if (outcomes.Any(o => o.Dismissed is not null))
             {
@@ -176,6 +172,31 @@ public class ModalDismisser(ModalJudge? judge = null, ILogger? logger = null)
 
             await Task.Delay(ModalPollIntervalMs, ct);
         }
+    }
+
+    // One kind at a time, as the judged path does and for its reason: the container selectors overlap, so
+    // two kinds can be one wall, and tried together both clicked it — each a dismissal, the wall counted
+    // twice. After a dismissal a kind is tried only if its overlay is still there; one that is gone was
+    // the wall just closed.
+    private async Task<IReadOnlyList<ModalOverlayOutcome>> DismissInTurnAsync(
+        IPage page,
+        IReadOnlyList<ModalPattern> candidates,
+        CancellationToken ct)
+    {
+        var outcomes = new List<ModalOverlayOutcome>();
+        foreach (var pattern in candidates)
+        {
+            if (outcomes.Any(o => o.Dismissed is not null)
+                && !(await DetectOverlayContainersAsync(page, [pattern]))[0])
+            {
+                continue;
+            }
+
+            outcomes.Add(await TryDismissPatternSafeAsync(page, pattern, ct)
+                         ?? ModalOverlayOutcome.LeftStanding(pattern.Type));
+        }
+
+        return outcomes;
     }
 
     // Once per navigation, after the cheap paths have had the whole window: the overlays they left
