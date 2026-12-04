@@ -122,17 +122,12 @@ public sealed class HearthFlickE2ETests(WebChatE2EFixture fixture, ITestOutputHe
             (x, y) = await CentreOfAsync(page, ".hearth-handle");
 
             swipeStartedAt = DateTime.UtcNow;
-            var monotonic = System.Diagnostics.Stopwatch.StartNew();
-            await DragAsync(cdp, x, y, y - travel, steps, gapMs, frameMs);
+            var clockStepped = await DragAsync(cdp, x, y, y - travel, steps, gapMs, frameMs);
             releasedAt = DateTime.UtcNow;
 
-            // CDP takes each frame's time as wall-clock seconds, and Chromium turns it into the event's
-            // timeStamp by the wall clock's offset from its own monotonic one as the frame arrives. The
-            // VM's wall clock steps now and then — once by 1.8 s backwards mid-flick, and at times every
-            // half minute — and the frames after the step land that far apart: the app read -0.017 px/ms
-            // off a flick stamped at -2.3. Such a gesture measured the clock, not the sheet, so it is made
-            // again from the peek it began at: a page of its own and its rows are some twenty seconds.
-            var clockStepped = Math.Abs((releasedAt - swipeStartedAt).TotalMilliseconds - monotonic.ElapsedMilliseconds) > 100;
+            // A gesture the wall clock stepped under (GestureClock) measured the clock, not the sheet: the
+            // app once read -0.017 px/ms off a flick stamped at -2.3. It is made again from the peek it
+            // began at: a page of its own and its rows are some twenty seconds.
             if (!clockStepped || attempt == 3)
             {
                 break;
@@ -236,7 +231,8 @@ public sealed class HearthFlickE2ETests(WebChatE2EFixture fixture, ITestOutputHe
 
     // frameMs is the interval the gesture claims between frames, which is now also the interval the
     // app sees. gapMs is still real waiting, because the sheet's own animation runs on real time.
-    internal static async Task DragAsync(
+    // Answers whether the wall clock stepped while it was made, which makes its stamps unreliable.
+    internal static async Task<bool> DragAsync(
         ICDPSession cdp, double x, double yFrom, double yTo, int steps, int gapMs, double frameMs)
     {
         var clock = new GestureClock();
@@ -254,6 +250,7 @@ public sealed class HearthFlickE2ETests(WebChatE2EFixture fixture, ITestOutputHe
         }
 
         await TouchAsync(cdp, "touchEnd", frame(steps + 1));
+        return clock.Stepped;
     }
 
     // ---- instrumentation ---------------------------------------------------------------------
@@ -502,16 +499,24 @@ public sealed class HearthFlickE2ETests(WebChatE2EFixture fixture, ITestOutputHe
     }
 }
 
-// The stamps of one gesture's events, in the gesture's own time. Chromium reads a CDP stamp against its
-// wall clock as the event arrives, so a stamp taken once and offset later moves with any step that clock
-// takes in between: WSL steps a guest clock that fell behind under load, and a tap stamped 100 ms long was
-// read as 1,110 ms. Each stamp is instead how long ago that moment was, on a monotonic clock, written
-// against the wall clock at the moment it is sent, so a step moves both sides alike.
+// The stamps of one gesture's events, in the gesture's own time, and whether they can be trusted. CDP takes
+// an event's time as wall-clock seconds and Chromium turns it into the event's timeStamp by the wall clock's
+// offset from its monotonic one as the event arrives. Under load this VM's wall clock steps back by about a
+// second every half minute (measured beside a dual run: -1,027 to -1,076 ms, 32 s apart), and a step between
+// a stamp and its arrival moves that event by the step: a 100 ms tap was read as a 1,110 ms hold. Each stamp
+// is how long ago its moment was on a monotonic clock, written against the wall clock as it is sent, which
+// keeps a step between two events out of their gap; one inside an event's flight is only detectable, so a
+// gesture the clock stepped under is made again.
 internal sealed class GestureClock
 {
     private readonly Stopwatch _since = Stopwatch.StartNew();
+    private readonly double _wallAtStart = WallSeconds();
 
     // Evaluate as the event is sent, never ahead of it.
-    public double At(double secondsIntoGesture) =>
-        DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0 - (_since.Elapsed.TotalSeconds - secondsIntoGesture);
+    public double At(double secondsIntoGesture) => WallSeconds() - (_since.Elapsed.TotalSeconds - secondsIntoGesture);
+
+    // Asked once the gesture's last event has been answered.
+    public bool Stepped => Math.Abs(WallSeconds() - _wallAtStart - _since.Elapsed.TotalSeconds) > 0.1;
+
+    private static double WallSeconds() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0;
 }
