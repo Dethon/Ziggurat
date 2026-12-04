@@ -212,11 +212,14 @@ public class ModalDismisserTests(QuietBrowserFixture fixture) : IAsyncLifetime
             "style='position:fixed;top:0;left:0;right:0;height:200px;background:#ddd;z-index:9999'>" +
             "We use cookies. <button id='accept' disabled " +
             "onclick=\"document.getElementById('cmp').style.display='none'\">Accept</button></div>" +
-            "<p>Main content</p>" +
-            "<script>setTimeout(() => document.getElementById('accept').disabled = false, 2000);</script>" +
-            "</body></html>");
+            "<p>Main content</p></body></html>");
 
-        var result = await new ModalDismisser().DismissModalsAsync(page, JudgmentCaller.None, CancellationToken.None);
+        // Enabled from here, once the first pass has spent a second on each refused click, and not by the page's own
+        // timer: a busy browser runs that late, and in a loaded run it came after the dismisser had given up.
+        var dismissing = new ModalDismisser().DismissModalsAsync(page, JudgmentCaller.None, CancellationToken.None);
+        await Task.Delay(2_500);
+        await page.EvaluateAsync("() => document.getElementById('accept').disabled = false");
+        var result = await dismissing;
 
         result.ShouldHaveSingleItem().Type.ShouldBe(ModalType.CookieConsent);
         (await page.Locator("#cmp").IsVisibleAsync()).ShouldBeFalse();

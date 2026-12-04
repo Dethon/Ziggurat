@@ -101,12 +101,14 @@ public class ModalDismisser(ModalJudge? judge = null)
 
     private const int ModalPollIntervalMs = 75;
 
-    // How long a wall already standing keeps being tried while a control it offered refused the click:
+    // How many more passes a wall already standing is given once a control it offered refused the click:
     // one still sliding in, or a host too busy to say it has stopped moving, takes a click past its
-    // second, and a first pass that long has used up the window for finding a wall. Only a refused
-    // click earns this, so a wall the cheap paths find nothing to press on goes to the judge as before
-    // (ModalDismisserTests: a control refusing its first click).
-    private const int RefusedClickWindowMs = 3000;
+    // second, and a first pass that long has used up the window for finding a wall. Counted in passes,
+    // not time: each refused click already waits its second, and a clock would cut the retry short on
+    // exactly the busy host that needed it. Only a refused click earns them, so a wall the cheap paths
+    // find nothing to press on goes to the judge as before (ModalDismisserTests: a control refusing its
+    // first click).
+    private const int PassesAfterARefusal = 2;
 
     // What the browse envelope reports: the overlays that were closed. The measure is DismissAsync.
     public async Task<IReadOnlyList<ModalDismissed>> DismissModalsAsync(
@@ -139,6 +141,7 @@ public class ModalDismisser(ModalJudge? judge = null)
         // per-selector 3000/500ms WaitForAsync timeouts that every navigation paid with no modal.
         var sw = Stopwatch.StartNew();
         var refused = false;
+        var passesAfterTheWindow = 0;
         while (true)
         {
             // One round trip decides, for every pattern at once, whether a real overlay is on the
@@ -151,8 +154,8 @@ public class ModalDismisser(ModalJudge? judge = null)
             var outcomes = candidates
                 .Zip(results, (pattern, result) => result.Outcome ?? ModalOverlayOutcome.LeftStanding(pattern.Type))
                 .ToList();
-            // Once refused, the wall keeps its longer window: a later pass that found nothing to press (a
-            // name read that failed on a busy host) says nothing about whether the control is there.
+            // Once refused, the wall keeps its passes: a later pass that found nothing to press (a name read
+            // that failed on a busy host) says nothing about whether the control is there.
             refused |= results.Any(result => result.Refused);
 
             if (outcomes.Any(o => o.Dismissed is not null))
@@ -167,7 +170,8 @@ public class ModalDismisser(ModalJudge? judge = null)
                 return await StillStandingAsync(page, outcomes, caller, ct);
             }
 
-            if (sw.ElapsedMilliseconds >= (refused ? RefusedClickWindowMs : ModalDetectionWindowMs))
+            if (sw.ElapsedMilliseconds >= ModalDetectionWindowMs
+                && (!refused || passesAfterTheWindow++ >= PassesAfterARefusal))
             {
                 // Nothing dismissable appeared within the window. Skip the Escape fallback: there is
                 // no visible overlay, so it would only cost latency on the common no-modal page.
