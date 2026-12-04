@@ -20,8 +20,9 @@ public class AppsRunnerEndingTests(AppsRunnerContainer runner)
     [InlineData("console.log('began'); setInterval(() => {}, 1000);")]
     public async Task AScriptStillGoingAtItsDeadline_IsEnded_AndNothingOfItIsLeft(string script)
     {
+        // That it ended at its deadline and not before is AnEnd_SaysHowLongTheScriptRan's, timed from before the
+        // run was sent: a clock started here, once the send returned, read 0.79 s of a one-second deadline.
         await using var run = await ScriptRun.StartAsync(runner.Address, script, _deadline);
-        var clock = Stopwatch.StartNew();
 
         JsonObject? end = null;
         while (end is null && await run.NextAsync() is { } message)
@@ -30,7 +31,6 @@ public class AppsRunnerEndingTests(AppsRunnerContainer runner)
         }
 
         end.ShouldNotBeNull()["outcome"]!.GetValue<string>().ShouldBe("deadline");
-        clock.Elapsed.ShouldBeGreaterThan(_deadline * 0.9);
         run.Logs.ShouldBe(["began"]);
         (await runner.ScriptsAsync()).ShouldBe(0);
         (await ScriptRun.NextToItsEndAsync(runner.Address, "console.log('next');")).Run.Logs.ShouldBe(["next"]);
