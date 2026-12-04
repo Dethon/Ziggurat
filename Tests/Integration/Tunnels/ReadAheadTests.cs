@@ -93,7 +93,7 @@ public class ReadAheadTests
     [Fact]
     public async Task AClientThatKeepsWriting_IsSentOnAsItIsRead()
     {
-        const int Size = 128 * 1024 * 1024;
+        const int size = 128 * 1024 * 1024;
         var (client, server) = await ConnectedAsync();
         using var connected = client;
         using var accepted = server;
@@ -101,15 +101,15 @@ public class ReadAheadTests
         using var stopping = new CancellationTokenSource();
         var stream = new GatedStream();
         stream.Open();
-        var writing = client.GetStream().WriteAsync(new byte[Size]).AsTask();
+        var writing = client.GetStream().WriteAsync(new byte[size]).AsTask();
 
         // There is more to read from the first.
         await Eventually.Until(() => server.Available > 64 * 1024, "the connection fills");
         var copying = ReadAhead.CopyAsync(network, stream, stopping.Token);
         await writing.WaitAsync(_promptly);
 
-        stream.Taken.ShouldBeGreaterThan(Size / 2);
-        await Eventually.Until(() => stream.Taken == Size, "all of it is sent");
+        stream.Taken.ShouldBeGreaterThan(size / 2);
+        await Eventually.Until(() => stream.Taken == size, "all of it is sent");
         await stopping.CancelAsync();
         await Should.ThrowAsync<OperationCanceledException>(copying.WaitAsync(_promptly));
     }

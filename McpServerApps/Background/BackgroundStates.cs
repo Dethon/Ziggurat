@@ -34,7 +34,7 @@ public sealed class BackgroundStates(BuiltAppStore store)
             {
                 foreach (var run in _open.Keys.Where(run => run.App.Id == app.Id && people.Contains(run.Person)))
                 {
-                    run.Over = true;
+                    run._over = true;
                 }
 
                 if (await KeptList.ReadAsync<Kept>(store.StateFile(app), ct) is { } kept && kept.Any(k => people.Any(k.Is)))
@@ -49,7 +49,7 @@ public sealed class BackgroundStates(BuiltAppStore store)
     internal Task KeepAsync(RunState run, string json, CancellationToken ct) =>
         OneAtATimeAsync(run.App, ct, async () =>
         {
-            if (!run.Over && await KeptList.ReadAsync<Kept>(store.StateFile(run.App), ct) is { } kept)
+            if (!run._over && await KeptList.ReadAsync<Kept>(store.StateFile(run.App), ct) is { } kept)
             {
                 await KeptList.WriteAsync(store.StateFile(run.App),
                     [.. kept.Where(k => !k.Is(run.Person)), new Kept(run.Person.TenantId, run.Person.UserId, json)], ct);
@@ -82,7 +82,7 @@ public sealed class RunState(BackgroundStates states, BuiltApp app, Account pers
     internal Account Person => person;
 
     // They were turned off for the person since: there is nobody to remember it for.
-    internal volatile bool Over;
+    internal volatile bool _over;
 
     public ScriptState Value { get; } = new(ct => states.ReadAsync(app, person, ct));
 

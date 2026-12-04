@@ -64,20 +64,20 @@ public class AppsBackgroundTurnsTests(AppsRunnerContainer container, ITestOutput
             await OnAsync(server, AppsServer.Her, "slow");
             Once("\"notify\"", () =>
             {
-                Clock.Advance(Interval * 3);
+                Clock.Advance(_interval * 3);
                 return Task.CompletedTask;
             });
 
-            await PassAsync(Interval);
+            await PassAsync(_interval);
             Runner.Runs.ShouldBe(2);
-            await PassAsync(Interval);
+            await PassAsync(_interval);
             Runner.Runs.ShouldBe(3);
             CopyDirectory(server.Settings.StoragePath, copy);
         }
 
-        Clock.Advance(Interval * 3);
+        Clock.Advance(_interval * 3);
         await using var again = await RestartedAsync(copy);
-        await PassAsync(Interval);
+        await PassAsync(_interval);
 
         Runner.Runs.ShouldBe(4);
         Runner.MostAtOnce.ShouldBe(1);
@@ -93,9 +93,9 @@ public class AppsBackgroundTurnsTests(AppsRunnerContainer container, ITestOutput
         }
 
         Runner.Down = true;
-        await PassAsync(Interval * 3);
+        await PassAsync(_interval * 3);
         Runner.Down = false;
-        await PassAsync(Poll);
+        await PassAsync(_poll);
 
         Told().Select(told => told.Body).ShouldBe(["app-0", "app-1", "app-2"], ignoreOrder: true);
         Runner.MostAtOnce.ShouldBe(1);
@@ -114,16 +114,16 @@ public class AppsBackgroundTurnsTests(AppsRunnerContainer container, ITestOutput
 
         var next = await PublishAsync(server, AppsServer.Neighbour, "next-door");
         Runner.Down = true;
-        await PassAsync(Interval);
+        await PassAsync(_interval);
         Runner.Down = false;
         Once("\"notify\"", async () =>
         {
             await TurnOnAsync(server, next.Host, server.SessionFor(AppsServer.Neighbour, next.Host),
                 PhoneOf(AppsServer.Neighbour));
-            Clock.Advance(Interval);
+            Clock.Advance(_interval);
         });
 
-        await PassAsync(Poll);
+        await PassAsync(_poll);
 
         var order = Told().Select(told => told.Body).ToList();
         // Once saw nobody told at all: none asked of the runner is a poll that tried nothing, any is one that never ran.
@@ -140,11 +140,11 @@ public class AppsBackgroundTurnsTests(AppsRunnerContainer container, ITestOutput
         var ended = await OnAsync(server, AppsServer.Neighbour, "ended", session: "ended-session");
         await OnAsync(server, AppsServer.Her, "standing");
         Runner.Down = true;
-        await PassAsync(Interval);
+        await PassAsync(_interval);
 
         SignIns.End("ended-session");
         Runner.Down = false;
-        await PassAsync(Poll);
+        await PassAsync(_poll);
 
         Told().Select(told => told.Body).ShouldBe(["standing"]);
         Runner.Runs.ShouldBe(1);
@@ -204,7 +204,7 @@ public class AppsBackgroundTurnsTests(AppsRunnerContainer container, ITestOutput
         var hers = server.SessionFor(AppsServer.Her, host);
 
         await TurnOffAsync(server, host, hers);
-        await PassAsync(Poll);
+        await PassAsync(_poll);
         await TurnOnAsync(server, host, hers, PhoneOf(AppsServer.Her));
 
         (await SlowRunsMinutesAsync(EveryMinutes)).Count.ShouldBe(1);
@@ -221,7 +221,7 @@ public class AppsBackgroundTurnsTests(AppsRunnerContainer container, ITestOutput
             Clock.Advance(TimeSpan.FromSeconds(30));
             return Task.CompletedTask;
         });
-        await PassAsync(Interval);
+        await PassAsync(_interval);
         var before = Told().Count;
         before.ShouldBeGreaterThan(0);
 
@@ -231,9 +231,9 @@ public class AppsBackgroundTurnsTests(AppsRunnerContainer container, ITestOutput
         }
 
         Runner.Down = true;
-        await PassAsync(Interval);
+        await PassAsync(_interval);
         Runner.Down = false;
-        await PassAsync(Poll);
+        await PassAsync(_poll);
 
         Told().Skip(before).Select(told => told.Body).ToList().IndexOf("slow").ShouldBeInRange(0, 1);
     }
@@ -251,7 +251,7 @@ public class AppsBackgroundTurnsTests(AppsRunnerContainer container, ITestOutput
         }
 
         Runner.Down = true;
-        await PassAsync(Interval);
+        await PassAsync(_interval);
         Runner.Down = false;
         // Each of the slow ones takes ten seconds, as the server's clock has it.
         Runner.FromRunner = said =>
@@ -263,7 +263,7 @@ public class AppsBackgroundTurnsTests(AppsRunnerContainer container, ITestOutput
 
             return Task.CompletedTask;
         };
-        await PassAsync(Poll);
+        await PassAsync(_poll);
 
         // Those that were waiting, once each: the time that passed may have reached another of some app's times.
         var order = Told().Select(told => told.Body).Distinct().Select(app => app.Split('-')[0]).ToList();
@@ -290,7 +290,7 @@ public class AppsBackgroundTurnsTests(AppsRunnerContainer container, ITestOutput
 
         // Its next time of its own is in the hour after, so told in a minute is the one that waited, unless
         // it is told again before then.
-        await PassAsync(Poll);
+        await PassAsync(_poll);
         Told().Select(told => told.Body).ShouldBe(["waiting"]);
     }
 
@@ -330,12 +330,12 @@ public class AppsBackgroundTurnsTests(AppsRunnerContainer container, ITestOutput
             Once("\"notify\"", stall);
         }
 
-        var passing = PassAsync(Interval);
+        var passing = PassAsync(_interval);
         await stalled.Task.WaitAsync(TimeSpan.FromSeconds(30));
         var held = TimeSpan.FromSeconds(seconds);
         await Clock.AdvancePastLiveAsync(held, held);
         await passing;
-        await PassAsync(Interval);
+        await PassAsync(_interval);
 
         Told().Select(told => told.Body).Distinct().ShouldBe(["app-0", "app-1"], ignoreOrder: true);
     }
@@ -349,15 +349,15 @@ public class AppsBackgroundTurnsTests(AppsRunnerContainer container, ITestOutput
         var late = await OnAsync(server, AppsServer.Her, "late", session: "a-session-of-hers");
         IEnumerable<string> saying() => logs.Messages.Where(message => message.Contains("later than its whole interval"));
 
-        await PassAsync(Interval);
+        await PassAsync(_interval);
         Told().Count.ShouldBe(1);
         saying().ShouldBeEmpty();
 
         Runner.Down = true;
-        await PassAsync(Interval * 3);
+        await PassAsync(_interval * 3);
         saying().ShouldBeEmpty("it has not started yet");
         Runner.Down = false;
-        await PassAsync(Poll);
+        await PassAsync(_poll);
 
         Told().Count.ShouldBe(2);
         saying().Count().ShouldBe(1);
@@ -379,7 +379,7 @@ public class AppsBackgroundTurnsTests(AppsRunnerContainer container, ITestOutput
             script: "console.log('a word of hers'); await apps.notify({ title: 'A word of hers' }); throw new Error('a word of hers');");
         IReadOnlyList<BackgroundRunEvent> runs() => [.. metrics.Published.OfType<BackgroundRunEvent>()];
         // Longer than it can be late, so neither is taken for the other.
-        var took = Interval * 4;
+        var took = _interval * 4;
         Once("\"notify\"", () =>
         {
             Clock.Advance(took);
@@ -387,24 +387,24 @@ public class AppsBackgroundTurnsTests(AppsRunnerContainer container, ITestOutput
         });
 
         Runner.Down = true;
-        await PassAsync(Interval);
+        await PassAsync(_interval);
         runs().ShouldBeEmpty("none of it has run");
         Runner.Down = false;
-        await PassAsync(Poll);
+        await PassAsync(_poll);
 
         var run = runs()[0];
         run.TenantId.ShouldBe(AppsServer.Her.TenantId);
         run.App.ShouldBe($"watch-{app.Id}");
         run.Outcome.ShouldBe("threw");
         run.DurationMs.ShouldBe((long)took.TotalMilliseconds);
-        run.DelayMs.ShouldBeInRange((long)Poll.TotalMilliseconds, (long)(Interval + Poll).TotalMilliseconds);
+        run.DelayMs.ShouldBeInRange((long)_poll.TotalMilliseconds, (long)(_interval + _poll).TotalMilliseconds);
         string[] never = [AppsServer.Her.UserId, "a-session-of-hers", "phone-of", "a word of hers", "A word of hers"];
         var said = JsonSerializer.Serialize<MetricEvent>(run);
         never.Where(said.Contains).ShouldBeEmpty();
 
         var ran = runs().Count;
         server.Feature.On = false;
-        await PassAsync(Interval);
+        await PassAsync(_interval);
         runs().Count.ShouldBe(ran, "a run judged to be none is none");
     }
 
@@ -421,7 +421,7 @@ public class AppsBackgroundTurnsTests(AppsRunnerContainer container, ITestOutput
         var app = (await server.Store.ListAsync(AppsServer.Her.TenantId, CancellationToken.None)).Single(kept => kept.Slug == "watch");
         Directory.CreateDirectory(outcome == "done" ? server.Store.StateFile(app) : server.Store.ErrorsFile(app));
 
-        await PassAsync(Interval);
+        await PassAsync(_interval);
 
         metrics.Published.OfType<BackgroundRunEvent>().ShouldHaveSingleItem().Outcome.ShouldBe(outcome);
     }
@@ -437,7 +437,7 @@ public class AppsBackgroundTurnsTests(AppsRunnerContainer container, ITestOutput
         var host = Share(server);
         await TurnOnAsync(server, host, server.SessionFor(AppsServer.Her, host), "her-phone");
 
-        await PassAsync(Interval);
+        await PassAsync(_interval);
 
         var answers = Runner.SentToRunner.Where(sent => sent.Contains("\"answer\"")).Select(sent => JsonNode.Parse(sent)!).ToList();
         answers.Select(answer => answer["error"]?["errorCode"]?.GetValue<string>())
@@ -465,7 +465,7 @@ public class AppsBackgroundTurnsTests(AppsRunnerContainer container, ITestOutput
         for (var minute = 0; minute < minutes; minute++)
         {
             var before = Told().Count;
-            await PassAsync(Poll);
+            await PassAsync(_poll);
             foreach (var (device, app) in Told().Skip(before))
             {
                 told.Add($"{app} {device}", minute);
@@ -499,7 +499,7 @@ public class AppsBackgroundTurnsTests(AppsRunnerContainer container, ITestOutput
         var ran = new List<int>();
         for (var minute = 0; minute < minutes; minute++)
         {
-            await PassAsync(Poll);
+            await PassAsync(_poll);
             ran.AddRange(Enumerable.Repeat(minute, Interlocked.Exchange(ref runs, 0)));
         }
 
@@ -542,7 +542,7 @@ public class AppsBackgroundTurnsTests(AppsRunnerContainer container, ITestOutput
         {
             StoragePath = storage,
             AgentUrl = Agent.Address,
-            Background = s.Background with { Runner = Runner.Address, Poll = Poll, Deadline = TimeSpan.FromSeconds(30) }
+            Background = s.Background with { Runner = Runner.Address, Poll = _poll, Deadline = TimeSpan.FromSeconds(30) }
         },
         services: services => services.Replace(ServiceDescriptor.Singleton<TimeProvider>(Clock)));
 }

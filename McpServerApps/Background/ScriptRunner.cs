@@ -71,7 +71,7 @@ public sealed class ScriptRunner(AppsSettings settings, TimeProvider clock, ILog
                 {
                     case ScriptMessage.Call call when answers.Count < settings.Background.MaxCalls:
                         unanswered[call.Id] = (call.Name, null);
-                        answers.Add(AnswerAsync(call));
+                        answers.Add(answerAsync(call));
                         break;
                     // Answered before the next message is read, so however many there are, one waits at a time.
                     case ScriptMessage.Call { Id: var id, Name: var name }:
@@ -90,7 +90,7 @@ public sealed class ScriptRunner(AppsSettings settings, TimeProvider clock, ILog
                         {
                             Took = took,
                             Waiting = [.. waiting.Select(call => call.Name).Distinct()],
-                            Stalled = Volatile.Read(ref stalled) || waiting.Any(call => call.Asked is { } asked && Lost(asked))
+                            Stalled = Volatile.Read(ref stalled) || waiting.Any(call => call.Asked is { } asked && lost(asked))
                         };
                 }
             }
@@ -113,15 +113,15 @@ public sealed class ScriptRunner(AppsSettings settings, TimeProvider clock, ILog
 
         // Its time is from when the script made it, the wait for its turn included, so that it is refused in
         // time however many the script makes at once.
-        async Task AnswerAsync(ScriptMessage.Call call)
+        async Task answerAsync(ScriptMessage.Call call)
         {
             using var limit = new CancellationTokenSource(settings.Background.CallTimeout, clock);
             using var calling = CancellationTokenSource.CreateLinkedTokenSource(running.Token, limit.Token);
             try
             {
-                if (!await IsItsTurnAsync(calling.Token))
+                if (!await isItsTurnAsync(calling.Token))
                 {
-                    await SayAsync(call, Say(call, OutOfTime()));
+                    await sayAsync(call, say(call, outOfTime()));
                     return;
                 }
 
@@ -129,14 +129,14 @@ public sealed class ScriptRunner(AppsSettings settings, TimeProvider clock, ILog
                 {
                     var asked = clock.GetTimestamp();
                     unanswered[call.Id] = (call.Name, asked);
-                    var answer = await AnswerOrRefuseAsync(call, limit.Token, calling.Token);
+                    var answer = await answerOrRefuseAsync(call, limit.Token, calling.Token);
                     // However it was then answered: what gave up on it may have made its own answer of that.
-                    if (answer.Answer.Stalled || (limit.IsCancellationRequested && Lost(asked)))
+                    if (answer.Answer.Stalled || (limit.IsCancellationRequested && lost(asked)))
                     {
                         Volatile.Write(ref stalled, true);
                     }
 
-                    await SayAsync(call, answer);
+                    await sayAsync(call, answer);
                 }
                 finally
                 {
@@ -152,7 +152,7 @@ public sealed class ScriptRunner(AppsSettings settings, TimeProvider clock, ILog
         }
 
         // False where its time ran out first. Nothing was asked for it: what took it was the script's other calls.
-        async Task<bool> IsItsTurnAsync(CancellationToken calling)
+        async Task<bool> isItsTurnAsync(CancellationToken calling)
         {
             try
             {
@@ -165,7 +165,7 @@ public sealed class ScriptRunner(AppsSettings settings, TimeProvider clock, ILog
             }
         }
 
-        async Task SayAsync(ScriptMessage.Call call, (ScriptAnswer Answer, byte[] Message) said)
+        async Task sayAsync(ScriptMessage.Call call, (ScriptAnswer Answer, byte[] Message) said)
         {
             record?.Answered(call.Name, said.Answer);
             await SendAsync(socket, sending, said.Message, running.Token);
@@ -174,12 +174,12 @@ public sealed class ScriptRunner(AppsSettings settings, TimeProvider clock, ILog
 
         // However a call fails here, the script is answered, with what can be sent: unanswered, it would wait
         // out its time.
-        async Task<(ScriptAnswer Answer, byte[] Message)> AnswerOrRefuseAsync(
+        async Task<(ScriptAnswer Answer, byte[] Message)> answerOrRefuseAsync(
             ScriptMessage.Call call, CancellationToken limit, CancellationToken calling)
         {
             try
             {
-                return Say(call, call.Cut
+                return say(call, call.Cut
                     ? new ScriptAnswer.Refused(ToolError.Result(ToolError.Codes.InvalidArgument,
                         "What was sent has half of a character, as a string cut through an emoji does.",
                         "Cut text by its characters ([...text].slice), or mend it (text.toWellFormed())."))
@@ -187,26 +187,26 @@ public sealed class ScriptRunner(AppsSettings settings, TimeProvider clock, ILog
             }
             catch (OperationCanceledException) when (limit.IsCancellationRequested && !running.IsCancellationRequested)
             {
-                return Say(call, OutOfTime());
+                return say(call, outOfTime());
             }
             catch (Exception ex) when (!running.IsCancellationRequested)
             {
                 // Its type alone: what failed may hold what the run read.
                 logger.LogError("A background script's call failed here: {Failure}", ex.GetType().Name);
-                return Say(call, new ScriptAnswer.Refused(
+                return say(call, new ScriptAnswer.Refused(
                     ToolError.Result(ToolError.Codes.InternalError, "The call failed on the server.", "Try it again at the next run.")));
             }
         }
 
         // Half of what a call has, gone on one that was asked and not answered, is what it asked not answering,
         // whether the call's time or the run's ended it.
-        bool Lost(long asked) => clock.GetElapsedTime(asked) >= settings.Background.CallTimeout / 2;
+        bool lost(long asked) => clock.GetElapsedTime(asked) >= settings.Background.CallTimeout / 2;
 
-        ScriptAnswer OutOfTime() => new ScriptAnswer.Refused(ToolError.Result(ToolError.Codes.Timeout,
+        ScriptAnswer outOfTime() => new ScriptAnswer.Refused(ToolError.Result(ToolError.Codes.Timeout,
             $"It had no answer within the {settings.Background.CallTimeout.TotalSeconds:0.#} seconds a call has, so it was given up.",
             "Ask for less at once, or go on without it; what was asked may not be answering now."));
 
-        static (ScriptAnswer, byte[]) Say(ScriptMessage.Call call, ScriptAnswer answer) => (answer, Bytes(AnswerTo(call.Id, answer)));
+        static (ScriptAnswer, byte[]) say(ScriptMessage.Call call, ScriptAnswer answer) => (answer, Bytes(AnswerTo(call.Id, answer)));
     }
 
     private static JsonObject AnswerTo(long id, ScriptAnswer answer)
@@ -322,7 +322,7 @@ public sealed record ScriptEnd(string Outcome, ScriptError? Error)
 
     // The launcher's words for it (launcher.mjs). Kept where an app's author reads them, so nothing else it
     // might say is one.
-    internal static readonly IReadOnlyList<string> Said =
+    internal static readonly IReadOnlyList<string> _said =
         [Done, "threw", Deadline, "memory", "output", "protocol", "died", Busy, Unstarted];
 }
 
@@ -357,7 +357,7 @@ internal abstract record ScriptMessage
                                                                 && id.TryGetInt64(out var number) && Text(message, "name") is { } name =>
                 new Call(number, name, cut || !message.TryGetProperty("args", out var args) ? null : JsonNode.Parse(args.GetRawText()), cut),
             "log" when Text(message, "level") is { } level && Text(message, "text") is { } text => new Log(new ScriptLog(level, text)),
-            "end" when Text(message, "outcome") is { } outcome && ScriptEnd.Said.Contains(outcome) =>
+            "end" when Text(message, "outcome") is { } outcome && ScriptEnd._said.Contains(outcome) =>
                 new End(outcome, message.TryGetProperty("error", out var error) ? ErrorOf(error) : null, TookOf(message)),
             _ => null
         };

@@ -104,7 +104,7 @@ internal sealed class RelayHost : IAsyncDisposable
 
         // Its port is known as it is built: the shared Lemonade's stand-in is this host itself, named in the
         // back-call settings before it listens.
-        WebApplication Build(int listening)
+        WebApplication build(int listening)
         {
             var builder = WebApplication.CreateBuilder();
             if (logs is not null)
@@ -176,8 +176,8 @@ internal sealed class RelayHost : IAsyncDisposable
         // A port it is given is one somebody was told before it started (a restart's servers redial it, an
         // accounts service asks the agent there): started on it once, and a lost bind is the caller's to retry.
         var (listening, started) = port is { } restarted
-            ? (restarted, await TestPort.StartedAsync(Build(restarted)))
-            : await TestPort.StartWebAsync(Build);
+            ? (restarted, await TestPort.StartedAsync(build(restarted)))
+            : await TestPort.StartWebAsync(build);
         return new RelayHost(started, listening, bridge, reached, certificate is not null);
     }
 

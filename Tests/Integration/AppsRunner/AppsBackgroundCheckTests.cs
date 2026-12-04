@@ -86,7 +86,7 @@ public class AppsBackgroundCheckTests(AppsRunnerContainer container, ITestOutput
         await using var server = await RunningAsync("await apps.state.set('the real one');\nawait apps.notify({ title: 'Real', body: 'real' });");
         var host = Share(server);
         await TurnOnAsync(server, host, server.SessionFor(AppsServer.Her, host), "her-phone");
-        await PassAsync(Interval);
+        await PassAsync(_interval);
         var app = (await server.Store.ListAsync(AppsServer.Her.TenantId, CancellationToken.None)).Single();
         string kept() => File.ReadAllText(server.Store.StateFile(app)) + File.ReadAllText(server.Store.NotifiedFile(app))
                                                                       + File.ReadAllText(server.Store.ChoicesFile(app));
@@ -277,9 +277,9 @@ public class AppsBackgroundCheckTests(AppsRunnerContainer container, ITestOutput
 
         await CreateAsync(server, "await call('at check', {}).catch(() => {});");
         Runner.Down = true;
-        await PassAsync(Interval);
+        await PassAsync(_interval);
         Runner.Down = false;
-        var passing = PassAsync(Poll);
+        var passing = PassAsync(_poll);
         await reached.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
         var checking = CheckAsync(server);
@@ -319,7 +319,7 @@ public class AppsBackgroundCheckTests(AppsRunnerContainer container, ITestOutput
         await CreateAsync(server, "await call('at check', {}).catch(() => {});");
         var turns = server.Services.GetRequiredService<RunnerTurns>();
         var held = await turns.ForTheTimerAsync(CancellationToken.None);
-        var passing = PassAsync(Interval);
+        var passing = PassAsync(_interval);
         await Eventually.Until(() => turns.Waiting == 1, "the timer's run to wait for the runner");
         var checking = CheckAsync(server);
         await Eventually.Until(() => turns.Waiting == 2, "the check to wait behind it");
