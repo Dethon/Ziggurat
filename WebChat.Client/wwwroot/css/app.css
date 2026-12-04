@@ -4240,6 +4240,11 @@ select:focus:not(:focus-visible) {
 
 .hearth-body { display: flex; flex-direction: column; min-height: 0; flex: 1; }
 .hearth-rail-head { padding: 0.75rem 0.75rem 0.5rem; }
+/* The agent's model on a line of its own, so an override's name has the rail's width. The padding
+   sits on the chip: the agent may offer no models, and the line then holds nothing. */
+.hearth-config { display: flex; }
+.hearth-config .agent-config { max-width: calc(100% - 1.5rem); margin: 0 0.75rem 0.5rem; }
+.hearth-config .agent-config-menu { left: 0; right: auto; }
 .hearth-search { display: flex; align-items: center; gap: 0.5rem; padding: 0 0.75rem 0.5rem; }
 .hearth-search-input {
     flex: 1; min-width: 6rem; width: 100%; padding: 0.5rem 0.75rem; border-radius: 10px;
@@ -4256,10 +4261,9 @@ select:focus:not(:focus-visible) {
 .hearth-archive-toggle.on { background: var(--accent); border-color: var(--accent); color: var(--user-text); }
 /* Whose conversations, for whoever sees the household's every one: a list of its own, in the search
    row for the same reason the archive toggle is. The search keeps most of the row and the picker
-   ellipses a long name: on the desktop rail, which also carries the agent settings, it is held to
-   "Everyone's"; the phone's sheet, without them, gives it room for a name. */
+   ellipses a long name. */
 .hearth-filter-select {
-    flex: 0 1 5.5rem; min-width: 4.5rem; height: 2rem; padding: 0 0.5rem; border-radius: 10px;
+    flex: 0 1 7.5rem; min-width: 4.5rem; height: 2rem; padding: 0 0.5rem; border-radius: 10px;
     background: var(--bg-tertiary); border: 1px solid var(--border-color);
     color: var(--text-primary); font-family: inherit; font-size: 0.85rem;
     text-overflow: ellipsis; white-space: nowrap; overflow: hidden; cursor: pointer;
@@ -4293,11 +4297,10 @@ select:focus:not(:focus-visible) {
 .agent-mono { width: 22px; height: 22px; border-radius: 7px; display: grid; place-items: center;
     color: #fff; font-family: 'Fraunces', serif; font-weight: 600; font-size: 0.7rem; flex: 0 0 auto; }
 
-/* agent config — model & reasoning-effort dropdowns, next to the agent selector */
-/* Rarely changed, so it collapses to a gear beside the agent selector; it widens into a labelled
-   chip only while an override is active, since those persist across reloads. */
-/* It gives way before the rail does: the search row also holds the household filter for whoever sees
-   every topic, and an override's chip names a model, so on its own it ran past the rail's edge. */
+/* agent config — model & reasoning-effort dropdowns */
+/* On the phone's peek bar it is rarely changed, so it collapses to a gear beside the agent selector and
+   widens into a labelled chip only while an override is active, since those persist across reloads; it
+   gives way before the bar does. The desktop rail gives it a line of its own (.hearth-config). */
 .agent-config { position: relative; flex: 0 1 auto; min-width: 0; display: inline-flex; max-width: 45%; }
 .agent-config-trigger { display: inline-flex; align-items: center; gap: 0.35rem; min-width: 0; max-width: 100%;
     padding: 0.35rem 0.5rem; border-radius: 999px;
@@ -4309,8 +4312,8 @@ select:focus:not(:focus-visible) {
     border-color: color-mix(in srgb, var(--accent) 45%, var(--border-color)); }
 .agent-config-gear { flex: 0 0 auto; }
 .agent-config-summary { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* Held to the rail's inner width: it hangs left from the chip at the rail's right edge, and a long model
-   name would otherwise widen it past the rail's left one (the names ellipse instead). */
+/* Held to the rail's inner width: a long model name would otherwise widen it past the rail's edge
+   (the names ellipse instead). */
 .agent-config-menu { position: absolute; top: calc(100% + 8px); right: 0; z-index: 2; min-width: 220px;
     max-width: min(296px, calc(100vw - 1.5rem));
     display: flex; flex-direction: column; gap: 0.6rem; padding: 0.75rem;
@@ -4412,8 +4415,7 @@ select:focus:not(:focus-visible) {
 
     /* The config trigger rides the peek bar so it is reachable without expanding the sheet, and
        opens upward from there for the same reason the agent combo does. */
-    .hearth-search .agent-config { display: none; }
-    .hearth-filter-select { flex-basis: 7.5rem; }
+    .hearth-config { display: none; }
     /* left-anchored here: the trigger sits at the start of the peek row, not the end */
     .hearth-peek .agent-config-menu { top: auto; bottom: calc(100% + 8px); left: 0; right: auto;
         animation: comboRise 0.14s ease-out; }

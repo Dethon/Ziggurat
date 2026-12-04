@@ -38,6 +38,12 @@
                            OnAgentSelected="SelectAgent" />
         </div>
 
+        @* The agent's model on a line of its own, under the agents it configures: sharing the search
+           row, an override's name had a sliver of it. The phone's rides the peek bar instead. *@
+        <div class="hearth-config">
+            <AgentConfigMenu NamesDefault="true" />
+        </div>
+
         <div class="hearth-search">
             <input class="hearth-search-input" type="search" placeholder="Search conversations"
                    value="@_search" @oninput="OnSearchInput" @ref="_searchInput"
@@ -64,7 +70,6 @@
                     data-tooltip="Archived">
                 <Icon Glyph="Icons.Archive" Size="18" />
             </button>
-            <AgentConfigMenu />
         </div>
 
         <div class="hearth-rows">
