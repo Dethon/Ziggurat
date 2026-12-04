@@ -296,8 +296,17 @@ window.chatScroll = {
         }
 
         // A row grows with no scroll and no render of the list: an image loading, a group opening, a
-        // reply streaming into its bubble. Each row is watched, and rows come and go with the list.
-        this._contentResize = new ResizeObserver(() => self.refresh());
+        // reply streaming into its bubble. Each row is watched, and rows come and go with the list. While
+        // the end is followed it is followed here too, since no render will snap to it, and a glide to the
+        // end still under way is overtaken: the end it set out for has moved. A glide to a turn has stopped
+        // following, so it lands where it was sent.
+        this._contentResize = new ResizeObserver(() => {
+            if (self._stickyState && !self.isAtBottom(element, 1)) {
+                self._endGlide();
+                element.scrollTop = element.scrollHeight;
+            }
+            self.refresh();
+        });
         this._contentResize.observe(element);
         for (const child of element.children) this._contentResize.observe(child);
         this._contentMutation = new MutationObserver(records => {
@@ -487,10 +496,13 @@ window.chatScroll = {
             area.scrollTop = target;
             return;
         }
-        // Ended by arriving, by the reader scrolling, or — should the browser stop short — in time.
+        // Ended by arriving, by the reader scrolling, or — should the browser stop short — in time, and a
+        // glide to the end that stopped short is put there.
         const glide = { target, sticky, timer: 0 };
         glide.timer = setTimeout(() => {
-            if (this._glide === glide) this._endGlide();
+            if (this._glide !== glide) return;
+            this._endGlide();
+            if (sticky && this._stickyState) area.scrollTop = area.scrollHeight;
         }, 1500);
         this._glide = glide;
         area.scrollTo({ top: target, behavior: 'smooth' });

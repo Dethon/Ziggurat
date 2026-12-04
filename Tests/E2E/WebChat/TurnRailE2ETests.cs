@@ -22,6 +22,7 @@ public sealed class TurnRailE2ETests(WebChatE2EFixture fixture)
         var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
         await page.SetViewportSizeAsync(1280, 640);
         var words = await ThreeTurnsAsync(page);
+        await TraceFollowingAsync(page);
 
         var track = page.Locator(".turn-rail-track");
         await Assertions.Expect(page.Locator(".turn-rail-mark")).ToHaveCountAsync(3);
@@ -53,6 +54,10 @@ public sealed class TurnRailE2ETests(WebChatE2EFixture fixture)
         await Assertions.Expect(page.Locator(".scroll-to-end")).ToBeHiddenAsync();
         await WaitForLitAsync(page, [false, false, true]);
 
+        // A row at the end growing with nothing rendered (a picture loading) is followed too.
+        await page.AddStyleTagAsync(new PageAddStyleTagOptions { Content = ".messages-area > *:last-child { min-height: 900px; }" });
+        await WaitForTheEndAsync(page);
+
         // Every row but the last is tall, so the reply streaming into the last one still grows the
         // conversation.
         await page.AddStyleTagAsync(new PageAddStyleTagOptions { Content = ".messages-area > *:last-child { min-height: 0; }" });
@@ -74,6 +79,11 @@ public sealed class TurnRailE2ETests(WebChatE2EFixture fixture)
             await WaitForTheEndAsync(page);
             await WaitForGrowthAsync(page);
             await WaitForTheEndAsync(page);
+        }
+        catch (Exception ex) when (ex is TimeoutException or PlaywrightException)
+        {
+            // Once in a loaded run the end stopped being followed after the pill was pressed mid-reply.
+            throw new TimeoutException($"{ex.Message}\nFollowing: {await FollowingTraceAsync(page)}", ex);
         }
         finally
         {
@@ -144,6 +154,37 @@ public sealed class TurnRailE2ETests(WebChatE2EFixture fixture)
             """,
             word,
             new PageWaitForFunctionOptions { Timeout = 10_000 });
+
+    // Every change of whether the conversation follows its end, with what the scroll was doing then: what a
+    // wait for the end that timed out reports.
+    private static Task TraceFollowingAsync(IPage page) =>
+        page.EvaluateAsync(
+            """
+            () => {
+                const scroll = window.chatScroll;
+                const trace = window.__following = [];
+                let sticky = scroll._stickyState;
+                Object.defineProperty(scroll, '_stickyState', {
+                    get: () => sticky,
+                    set: value => {
+                        const a = document.querySelector('.messages-area');
+                        if (value !== sticky) trace.push(`${Math.round(performance.now())}ms ${value ? 'follows' : 'stops'}`
+                            + ` (glide ${!!scroll._glide}, ${Math.round(a.scrollHeight - a.scrollTop - a.clientHeight)}px from the end)`);
+                        sticky = value;
+                    }
+                });
+            }
+            """);
+
+    private static async Task<string> FollowingTraceAsync(IPage page) =>
+        await page.EvaluateAsync<string>(
+            """
+            () => {
+                const a = document.querySelector('.messages-area');
+                return (window.__following ?? []).join('; ') + `; now ${window.chatScroll._stickyState ? 'following' : 'not following'},`
+                    + ` glide ${!!window.chatScroll._glide}, ${Math.round(a.scrollHeight - a.scrollTop - a.clientHeight)}px from the end`;
+            }
+            """);
 
     private static async Task WaitForGrowthAsync(IPage page)
     {
