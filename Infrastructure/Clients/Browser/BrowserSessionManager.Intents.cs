@@ -2,18 +2,15 @@ using Microsoft.Playwright;
 
 namespace Infrastructure.Clients.Browser;
 
-// The tab protocol: one method per intent (a browse of a URL, a ref-less call on the current tab, a call
-// addressed by URL, a call routed by a ref). The caller hands over the work and gets its result or a named
-// wall; the ordering (acquire or route, lock, re-check under the lock, run, supersede, commit) lives here once.
+// The tab protocol, one method per intent; the caller gets its work's result or a named wall. The ordering
+// (acquire or route, lock, re-check under the lock, run, supersede, commit) lives here once.
 public partial class BrowserSessionManager
 {
-    // Each retry is a fresh acquisition, which at the cap evicts another tab: an unbounded spin would churn
-    // tabs whose refs the model holds. Three misses is a session replacing tabs faster than a browse can hold
-    // one, and the retryable wall beats joining the churn.
+    // Each retry is a fresh acquisition, which at the cap evicts a tab whose refs the model holds: past three,
+    // the retryable wall beats joining the churn.
     public const int AcquireRetryBound = 3;
 
-    // An existence check, not a wait: the element was in the agent's snapshot, so it is still there or the
-    // page moved on. Long enough to ride out a re-render.
+    // An existence check, not a wait (the element was in the agent's snapshot); long enough for a re-render.
     public const int RefResolutionTimeoutMs = 2_000;
 
     // Always supersedes the tab's refs: even a same-URL re-browse reloads the DOM.
@@ -81,9 +78,8 @@ public partial class BrowserSessionManager
         }
     }
 
-    // The composed-snapshot exception. Refuses when the session no longer holds the URL: another tab would
-    // attach its refs to this page's text. The context is part of the address: one URL may be open both
-    // anonymously and as a person.
+    // Refuses when the session no longer holds the URL: another tab would attach its refs to this page's text.
+    // The context is part of the address: one URL may be open both anonymously and as a person.
     public async Task<TabOutcome<T>> OnUrlAsync<T>(
         string sessionId,
         string url,

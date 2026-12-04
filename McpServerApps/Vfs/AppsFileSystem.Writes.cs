@@ -7,7 +7,6 @@ using Domain.Tools.Text;
 
 namespace McpServerApps.Vfs;
 
-// Writing and deleting within an app; writing /<slug>/app.json creates the app.
 public sealed partial class AppsFileSystem
 {
     public override async Task<FsResult<FsCreateResult>> CreateAsync(
@@ -181,8 +180,7 @@ public sealed partial class AppsFileSystem
         }
     }
 
-    // How a binary file arrives: a copy from another mount, or a sandbox command writing anything that
-    // is not text, streams its bytes here a chunk at a time.
+    // A copy from another mount, or a sandbox command writing anything not text, streams here a chunk at a time.
     public override async Task<FsResult<FsBlobWriteResult>> WriteBlobAsync(
         string path, string contentBase64, long offset, bool overwrite, bool createDirectories, CancellationToken ct)
     {

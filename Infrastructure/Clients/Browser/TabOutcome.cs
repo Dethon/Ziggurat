@@ -1,7 +1,6 @@
 namespace Infrastructure.Clients.Browser;
 
-// The work's result, or a named wall: one arm per way the tab protocol refuses, so a caller maps them in
-// one switch and never meets an unnamed refusal.
+// The work's result, or one arm per way the tab protocol refuses, so a caller maps every refusal in one switch.
 public abstract record TabOutcome<T>
 {
     // PopupAnswered: the answer came from a popup the action opened, not the acting tab.

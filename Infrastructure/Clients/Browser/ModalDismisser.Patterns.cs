@@ -89,9 +89,8 @@ public partial class ModalDismisser
 
     private static readonly AriaRole[] _textPatternRoles = [AriaRole.Button, AriaRole.Link];
 
-    // Playwright matches a role locator's Name case-insensitively as a substring, so the alternation of the
-    // escaped words selects exactly their union. Keyed by pattern instance, not ModalType: a pattern built
-    // elsewhere that reuses a default Type gets a regex from its own words, not the default's.
+    // Playwright matches a role locator's Name case-insensitively as a substring, so the alternation selects
+    // exactly the words' union. Keyed by instance, not ModalType: a pattern reusing a default Type keeps its words.
     private static readonly Dictionary<ModalPattern, Regex> _textPatternRegexes =
         new(
             _defaultPatterns

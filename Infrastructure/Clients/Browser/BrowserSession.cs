@@ -8,9 +8,8 @@ public class BrowserSession(string sessionId, DateTimeOffset createdAt)
     // Oldest fall off first; a ref whose entry fell off routes as unknown.
     private const int MaxRanges = 128;
 
-    // Url as the model asked for it, the spelling a recovery names; LandedUrl as the page reported it at
-    // stamp time (a redirect, trailing slash or https upgrade respells the same page). A tab has moved past
-    // the ref only if it sits somewhere neither names.
+    // Url as the model asked (the spelling a recovery names), LandedUrl as the page reported it at stamp time
+    // (a redirect respells the same page). A tab has moved past the ref only if it sits where neither names.
     private sealed record RefRange(
         RefNamespace Ns, int Start, int End, BrowserTab Tab, string Url, string LandedUrl)
     {
@@ -29,8 +28,7 @@ public class BrowserSession(string sessionId, DateTimeOffset createdAt)
     internal BrowserTab? CurrentTab { get; set; }
     internal SessionRefCounters Counters { get; } = new();
 
-    // A sequence, not a clock: a WSL2 host steps its wall clock backwards every half minute, and the pool
-    // evicted the tab the model had just used.
+    // A sequence, not a clock: a WSL2 host steps its wall clock backwards, and the pool evicted the tab just used.
     private long _touchSequence;
 
     private readonly Lock _touchGate = new();
@@ -50,9 +48,8 @@ public class BrowserSession(string sessionId, DateTimeOffset createdAt)
         }
     }
 
-    // A call's closing touch. A popup adopted while the call worked (its click answering after the grace, a
-    // ref-less read queued on the opener) is what the site just did: the tail refreshes its own tab's LRU
-    // place without taking current back.
+    // A popup adopted while the call worked is what the site just did: the call's tail refreshes its own tab's
+    // LRU place without taking current back.
     internal void TouchAfterWork(BrowserTab tab, long startedAt)
     {
         lock (_touchGate)
@@ -204,7 +201,6 @@ public class BrowserSession(string sessionId, DateTimeOffset createdAt)
                 null => new RefRouting.Unknown(),
                 { State: RefRangeState.Active } when _tabs.Contains(entry.Tab) && !entry.Tab.Page.IsClosed
                     => new RefRouting.Routed(entry.Tab),
-                // A redirect's spelling once sent the model "go back" from a page it had not left.
                 { State: RefRangeState.Superseded } when _tabs.Contains(entry.Tab)
                     => new RefRouting.Superseded(entry.Url, CurrentUrlIfMoved(entry)),
                 _ => new RefRouting.Closed(entry.Url)

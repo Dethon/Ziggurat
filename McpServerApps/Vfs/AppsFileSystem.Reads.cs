@@ -5,7 +5,6 @@ using Domain.Tools.Text;
 
 namespace McpServerApps.Vfs;
 
-// Listing, reading and searching the apps.
 public sealed partial class AppsFileSystem
 {
     public override async Task<FsResult<FsGlobResult>> GlobAsync(string basePath, string pattern, CancellationToken ct)

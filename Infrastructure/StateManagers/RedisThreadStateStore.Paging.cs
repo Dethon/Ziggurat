@@ -4,8 +4,7 @@ using StackExchange.Redis;
 
 namespace Infrastructure.StateManagers;
 
-// A space's topics paged off its orderings by last write, and searched. Archived is a stretch of the ordering
-// below the cutoff plus the whole ordering of those archived by hand (ADR 0024).
+// Archived = the ordering below the cutoff plus the whole archived-by-hand ordering (ADR 0024).
 public sealed partial class RedisThreadStateStore
 {
     public async Task<TopicPage> GetTopicPageAsync(
@@ -23,7 +22,7 @@ public sealed partial class RedisThreadStateStore
             Cursor);
     }
 
-    // Both ranges at once, deliberately: search is the way into the archive, so a cutoff has no business in it.
+    // No cutoff: search is the way into the archive.
     public Task<TopicPage> SearchTopicsAsync(
         string agentId, string spaceSlug, TopicViewer viewer, string query, string? cursor, int pageSize,
         IReadOnlyList<string>? alsoSpaces = null, TopicFilter? filter = null) =>
@@ -33,11 +32,10 @@ public sealed partial class RedisThreadStateStore
             hit => ReadTopicAsync(TopicKey(viewer.TenantId, agentId, hit.ChatId, hit.TopicId)),
             TopicSearchDocuments.CursorFor);
 
-    // A scan of the household's orderings, since nothing else names a slug the household no longer has: the
-    // hub asks once as a connection joins its default space, not per page.
+    // A key scan, since nothing else names a slug the household no longer has; asked once per connection.
     public async Task<IReadOnlyList<string>> SpacesHoldingTopicsAsync(string tenantId)
     {
-        // Both of a space's orderings: one whose every topic was archived by hand holds them all the same.
+        // Both orderings: a space whose every topic was archived by hand has only the second.
         string[] prefixes = [$"topics@{tenantId}:", $"topics-archived@{tenantId}:"];
         var slugs = new HashSet<string>(StringComparer.Ordinal);
         foreach (var endpoint in redis.GetEndPoints())
@@ -56,15 +54,13 @@ public sealed partial class RedisThreadStateStore
         return [.. slugs];
     }
 
-    // Whether topics can be searched, the index made if it is missing: the household migration's, once it
-    // has moved the documents under their households.
+    // The household migration's, once the documents are under their households.
     public Task<bool> EnsureSearchIndexAsync() => _searchDocuments.EnsureIndexAsync();
 
-    // A stretch of one ordering, by score: from From, up to but not including Until.
+    // Until is exclusive.
     private readonly record struct IndexRange(string Key, double From, double Until);
 
-    // The cutoff is subtracted from the current time on every read, so a changed horizon takes effect with no
-    // migration or backfill, and the two lists partition a space's topics exactly.
+    // The cutoff is taken per read, so a changed horizon needs no migration; the two lists partition a space.
     private IEnumerable<IndexRange> Ranges(string household, string agentId, string spaceSlug, bool archived)
     {
         var index = IndexKey(household, agentId, spaceSlug);
@@ -80,9 +76,8 @@ public sealed partial class RedisThreadStateStore
 
     private long ArchiveCutoff() => (time.GetUtcNow() - retention.ArchiveHorizon).ToUnixTimeMilliseconds();
 
-    // Key expiry drops a purged topic's record and leaves its index member below the archive horizon, where
-    // nothing reads. The score is last write, so everything below the purge cutoff is expired by definition:
-    // one range removal, no scan, no job.
+    // Expiry drops a purged record but not its index member; scored by last write, everything below the purge
+    // cutoff is expired, so one range removal cleans up.
     private Task TrimPurgedAsync(string household, string agentId, string spaceSlug)
     {
         var purged = (time.GetUtcNow() - retention.PurgeHorizon).ToUnixTimeMilliseconds();
@@ -93,10 +88,8 @@ public sealed partial class RedisThreadStateStore
                 ArchivedByHandKey(household, agentId, spaceSlug), double.NegativeInfinity, purged));
     }
 
-    // One page of what the viewer may see, read a run at a time until the page is full or the ordering runs
-    // out. The end is decided on what the run held, not on what resolved or was shown: a member whose record
-    // is gone, or a topic the viewer may not know exists, is one fewer row and not the end of the range. The
-    // cursor is the entry the page filled on, so the next page passes over nothing twice.
+    // The end is decided on what the run held, not on what resolved or was shown: a gone record or an unseen
+    // topic is one fewer row, not the end of the range.
     private async Task<TopicPage> FillPageAsync<TEntry>(
         TopicViewer viewer,
         TopicFilter? filter,
@@ -143,14 +136,12 @@ public sealed partial class RedisThreadStateStore
         return new TopicPage(shown, null);
     }
 
-    // Past the cutoff its age keeps it archived whatever was done by hand, so the row says nothing of the
-    // hand: a way back offered there would bring nothing back.
+    // Past the cutoff its age keeps it archived, so an unarchive offered on the row would do nothing.
     private TopicMetadata ArchivedAsItStands(TopicMetadata topic) =>
         topic.ArchivedByHand && LastWriteScore(topic) < ArchiveCutoff() ? topic with { ArchivedByHand = false } : topic;
 
-    // Several stretches read as one: each from the same cursor, merged in the order one sorted set answers
-    // (score descending, ties by member descending), so the merged run's cursor is a cursor of each. A topic
-    // is in one ordering of one space alone, so no member is read twice.
+    // Merged in a sorted set's own order (score, then member, both descending), so the merged run's cursor is
+    // a cursor of each. A topic is in one ordering alone, so no member is read twice.
     private async Task<IReadOnlyList<SortedSetEntry>> ReadIndexRangesAsync(
         IReadOnlyList<IndexRange> ranges, string? cursor, int take)
     {
@@ -169,18 +160,15 @@ public sealed partial class RedisThreadStateStore
         ];
     }
 
-    // Keyset paging over the order the structure already holds, so nothing sorts in memory: the next page
-    // starts right below the cursor's row.
     private async Task<IReadOnlyList<SortedSetEntry>> ReadIndexRangeAsync(IndexRange range, string? cursor, int take)
     {
-        // A cursor can stand above this stretch: it is the merged list's, and the row it names may be one
-        // archived by hand yesterday. It has cut nothing off here, and the stretch is read from its own top.
+        // The merged list's cursor may stand above this stretch (its row since archived by hand): then it
+        // cuts nothing here.
         var from = ParseCursor(cursor);
         var within = from is { } at && at.Score < range.Until ? at.Score : (double?)null;
 
-        // The cursor's own score is read again inclusively, since it may still hold tied rows the page break
-        // split off, and what the previous page showed is dropped by member; the over-fetch covers exactly
-        // the tied members that may be dropped.
+        // The cursor's score is read inclusively, since the page break may have split its ties; the over-fetch
+        // covers exactly the tied members dropped below.
         var served = within is { } score
             ? await _db.SortedSetLengthAsync(range.Key, score, score)
             : 0L;
@@ -194,8 +182,7 @@ public sealed partial class RedisThreadStateStore
             skip: 0,
             take: take + served);
 
-        // Equal scores order members reverse-lexicographically, so at the cursor's score everything at or
-        // above the cursor member has been served already.
+        // Ties order members descending, so at the cursor's score everything at or above its member was served.
         return entries
             .Where(e => from is not { } c
                 || e.Score < c.Score
@@ -204,8 +191,7 @@ public sealed partial class RedisThreadStateStore
             .ToList();
     }
 
-    // Score plus member, because the score alone cannot say where inside a run of tied scores a page ended:
-    // two topics written the same millisecond share one.
+    // Score plus member: two topics written the same millisecond tie.
     private static string Cursor(SortedSetEntry member) =>
         $"{member.Score.ToString(CultureInfo.InvariantCulture)}:{member.Element}";
 

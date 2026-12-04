@@ -3,9 +3,8 @@ namespace Infrastructure.Clients.Browser;
 // Page functions ModalDismisser splices into its in-page scripts: one copy each, so its steps cannot disagree.
 internal static class ModalPageScripts
 {
-    // An approximation of the accessible name, close enough for a substring match: aria-labelledby (resolved
-    // in the element's own tree, so inside a shadow root too), aria-label, visible text, then the attribute
-    // names. One function, so the name the judge is shown is the name the word step narrows on.
+    // An approximation of the accessible name, close enough for a substring match; aria-labelledby resolves
+    // in the element's own tree, so inside a shadow root too.
     internal const string AccessibleNameJs =
         """
         el => {
@@ -47,9 +46,8 @@ internal static class ModalPageScripts
         }
         """;
 
-    // A matched container that is an overlay, not content: fixed or sticky, or absolute and either stacked
-    // above the page or covering a serious part of the viewport. The scan and the judge's listing share it,
-    // so they agree on which container's buttons are the wall's.
+    // A matched container that is an overlay, not content. Shared, so the scan and the judge's listing agree on
+    // which container's buttons are the wall's.
     internal const string OverlayPredicateJs =
         """
         el => {

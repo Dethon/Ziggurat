@@ -28,7 +28,6 @@ public partial class PlaywrightWebBrowser
         }
         catch (PlaywrightException ex) when (ex.Message.Contains("Timeout", StringComparison.OrdinalIgnoreCase))
         {
-            // Timed out: proceed with whatever content loaded.
             var currentUrl = page.Url;
             if (!string.IsNullOrEmpty(currentUrl) && currentUrl != "about:blank")
             {
@@ -54,8 +53,7 @@ public partial class PlaywrightWebBrowser
             }
         }
 
-        // The commit says what arrived. Camoufox never reports DOMContentLoaded for the image-viewer document a
-        // picture's URL renders, so an image document waits for its one image to decode instead.
+        // Camoufox never reports DOMContentLoaded for an image document, so it waits for its image to decode.
         var committedType = response?.Headers.GetValueOrDefault("content-type")?.Split(';')[0].Trim();
         if (!navigationTimedOut)
         {
@@ -70,9 +68,8 @@ public partial class PlaywrightWebBrowser
                 }
                 else
                 {
-                    // The state, not the event: on a fresh context's first page Playwright sometimes missed a
-                    // DOMContentLoaded that fired before it listened, and the wait spent its whole timeout on a
-                    // complete document (reported Partial). readyState is the same fact without the race.
+                    // The state, not the event: Playwright can miss a DOMContentLoaded fired before it listened
+                    // (a fresh context's first page) and wait out its timeout on a complete document.
                     await page.WaitForFunctionAsync(
                         "() => document.readyState === 'interactive' || document.readyState === 'complete'",
                         null,
@@ -146,9 +143,8 @@ public partial class PlaywrightWebBrowser
 
         await WaitForDomStabilityAsync(page, ct: ct);
 
-        // A page that looks settled may already have sent itself on, its next document not yet answered (a bot
-        // check whose server is slow): read now, the browse would extract the check. Firefox can show such a
-        // page complete with no request yet in flight; it says it is leaving (LeavingMark), waited out alike.
+        // A settled-looking page may already have sent itself on (a slow bot check): read now, the browse would
+        // extract the check. Firefox can show it complete with nothing in flight, hence LeavingMark.
         for (var followed = 0; !navigationTimedOut && followed < MaxFollowedNavigations && await IsLeavingAsync(page, selfNavigation); followed++)
         {
             await selfNavigation.WaitAsync(_selfNavigationDeadline, ct);
@@ -156,17 +152,15 @@ public partial class PlaywrightWebBrowser
             await WaitForDomStabilityAsync(page, ct: ct);
         }
 
-        // A bot check answers 200, its script sends the page on, and the server refuses that follow-up while
-        // leaving behind what lets the next visit through (Reddit, every session's first browse). So a page whose
-        // own script moved it onto an error is asked for once more; landing there again reports the error.
+        // A bot check (Reddit) refuses its own script's follow-up while setting what lets the next visit through,
+        // so a page that moved itself onto an error is asked for once more.
         var settledStatus = await SettledStatusAsync(page, response);
         if (mayAskAgain && MovedItselfOntoAnError(request.Url, response, page.Url, settledStatus))
         {
             return await BrowsePageAsync(request, ctx, ct, mayAskAgain: false, mayPassGate);
         }
 
-        // Noise would spend the content budget. After the scroll and the stability wait, so images the scroll
-        // lazy-loaded are measured and stamped, on exactly the pages scrollToLoad targets.
+        // After the scroll and the stability wait, so lazy-loaded images are measured and stamped.
         await ctx.StampAsync(start => StripDomNoiseAsync(page, start));
 
         html = await PageReads.ContentAsync(page, _sessions.Time);

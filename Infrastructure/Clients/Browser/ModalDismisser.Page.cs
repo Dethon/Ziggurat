@@ -7,10 +7,8 @@ namespace Infrastructure.Clients.Browser;
 // What the page shows, read in as few round trips as possible, and the click every step makes.
 public partial class ModalDismisser
 {
-    // Every step clicks through here. A control that navigated away was no dismissal: the browser goes back and
-    // the answer is false. A click is acknowledged once the page ran what it set off, so on a busy machine one
-    // lands and still times out: a control gone after the timeout was clicked (a loaded run once counted such
-    // a closed wall as left standing); one still there refused.
+    // A control that navigated away was no dismissal: the browser goes back. On a busy machine a click can land
+    // and still time out: a control gone after the timeout was clicked, one still there refused.
     private static async Task<bool> ClickWithoutLeavingAsync(
         IPage page, ILocator control, string urlBefore, CancellationToken ct, int timeoutMs = 1000)
     {
@@ -37,8 +35,7 @@ public partial class ModalDismisser
     }
 
     // The accessible name a role locator matched on, not textContent: that is empty for exactly the controls
-    // the word step exists to reach (an <input type="submit"> named by its value, an icon button by
-    // aria-label), and narrowing on it left a wall whose only control was named that way standing every browse.
+    // the word step exists to reach (an <input type="submit"> named by its value, an icon button by aria-label).
     private static async Task<IReadOnlyList<string>> AccessibleNamesAsync(ILocator locator)
     {
         try
@@ -65,9 +62,7 @@ public partial class ModalDismisser
 
     private readonly record struct ButtonProbe(ButtonProbeOutcome Outcome, string? Text);
 
-    // Per selector, in one round trip: whether it resolves to a visible element that would not navigate away,
-    // and its text. Mirrors Playwright's visibility (a non-empty box, not visibility:hidden) and
-    // WouldCauseNavigationAsync, which rejects only anchors whose raw href points off the page.
+    // Per selector, in one round trip. Mirrors Playwright's visibility and WouldCauseNavigationAsync.
     private static async Task<IReadOnlyList<ButtonProbe>> ProbeButtonsAsync(
         IPage page,
         IReadOnlyList<string> buttonSelectors,
@@ -144,10 +139,8 @@ public partial class ModalDismisser
         }
     }
 
-    // Per pattern, in one round trip and one traversal a selector: whether the page shows a real overlay, not
-    // content that matched a generic container selector ([class*='age']). Per-candidate Playwright calls cost
-    // up to 44 round trips a poll (2.7 s on bbc.com, 4.9 s on imdb.com). Scanning stops at the first overlay,
-    // with no cap of ten matches: a real banner can sit behind more same-class content.
+    // Per pattern, in one round trip: whether the page shows a real overlay, not content that matched a generic
+    // container selector ([class*='age']). Per-candidate Playwright calls cost seconds a poll.
     private static async Task<IReadOnlyList<bool>> DetectOverlayContainersAsync(
         IPage page,
         IReadOnlyList<ModalPattern> patterns)

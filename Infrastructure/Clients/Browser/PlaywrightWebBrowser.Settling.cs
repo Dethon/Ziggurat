@@ -17,14 +17,12 @@ public partial class PlaywrightWebBrowser
         await page.EvaluateAsync("() => window.scrollTo(0, 0)");
     }
 
-    // Ramped, so a settled page waits less than one still rendering. Capped at 1200 ms on purpose: a longer
-    // tail cost 2.4 s on pages that never settle (elmundo.es, github.com), whose churn is ads and carousels.
+    // Ramped, so a settled page waits less. Capped at 1200 ms: a longer tail cost 2.4 s on pages that never
+    // settle (ads, carousels).
     private static readonly int[] _stabilityIntervalsMs = [100, 300, 400, 400];
 
-    // Element count plus text length, not the serialized document: ~20 bytes a check instead of up to 2 MB
-    // (824 ms of transfer on a 1.8 MB page), and it tracks what is extracted, so a spinner's inline style no
-    // longer counts as rendering. documentElement, not body: body is null on XML and frameset documents, and
-    // the throw would turn a working browse into an error.
+    // Not the serialized document: up to 2 MB a check, and a spinner's inline style would count as rendering.
+    // documentElement, not body: body is null on XML and frameset documents.
     private const string DomFingerprintScript =
         """
         () => {
@@ -34,8 +32,7 @@ public partial class PlaywrightWebBrowser
         }
         """;
 
-    // Catches client-side rendering after DOMContentLoaded. The sleeps are the only real cost, so the baseline
-    // reading is taken at once.
+    // The sleeps are the only real cost, so the baseline reading is taken at once.
     internal static async Task WaitForDomStabilityAsync(
         IPage page,
         CancellationToken ct = default,
@@ -70,8 +67,7 @@ public partial class PlaywrightWebBrowser
         }
     }
 
-    // Null when the page navigated during the reading: a change like any other, not a failed browse. A closed
-    // page or a dead connection still throws: no later reading can answer that.
+    // Null when the page navigated mid-reading, a change like any other; a closed page or dead connection throws.
     private static async Task<string?> ReadFingerprintAsync(IPage page)
     {
         try
@@ -122,7 +118,6 @@ public partial class PlaywrightWebBrowser
         return true;
     }
 
-    // The first document's readiness, for one the page navigated to.
     private static async Task WaitForReadyStateAsync(IPage page)
     {
         try

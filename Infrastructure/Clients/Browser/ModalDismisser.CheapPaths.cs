@@ -29,8 +29,7 @@ public partial class ModalDismisser
     {
         var urlBefore = page.Url;
 
-        // One round trip for every selector: Playwright calls per selector re-resolve it each time, ~30 round
-        // trips and document traversals a pattern, which cost seconds on large pages.
+        // One round trip for every selector: a Playwright call per selector cost seconds on large pages.
         var probes = await ProbeButtonsAsync(page, pattern.ButtonSelectors, urlBefore);
 
         for (var index = 0; index < pattern.ButtonSelectors.Count; index++)
@@ -81,8 +80,7 @@ public partial class ModalDismisser
         }
 
         // One combined regex per role, not a GetByRole per word: each resolution computes the accessibility
-        // tree (250-480 ms on a 1.8 MB page; 18 of them were 4.5-4.9 s of every imdb.com browse). Playwright
-        // still matches the accessible name itself. Priority is word-major, role-minor.
+        // tree (seconds of every imdb.com browse). Priority is word-major, role-minor.
         if (pattern.ButtonTextPatterns is { Count: > 0 })
         {
             var nameRegex = TextPatternRegexFor(pattern);

@@ -5,8 +5,7 @@ namespace Infrastructure.Clients.Browser;
 // The connection to Camoufox: made under _initLock within a deadline, and replaced when it drops.
 public partial class PlaywrightWebBrowser
 {
-    // A connection found dead (the WebSocket dropped between calls or mid-flight) is replaced and the operation
-    // run once more, so the first call after a drop is not sacrificed.
+    // A dead connection is replaced and the operation run once more, so the first call after a drop is not lost.
     private async Task<T> ExecuteWithReconnectAsync<T>(Func<Task<T>> operation)
     {
         var generation = await EnsureInitializedAsync();

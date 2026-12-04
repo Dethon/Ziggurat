@@ -6,12 +6,10 @@ using Microsoft.Playwright;
 
 namespace McpServerApps.Checks;
 
-// What the page was answered, read for what it says of the page alone: what was written is the server's
-// (CheckWrites). An answer in the tools' envelope is the page's to handle, so its console line is dropped;
-// anything else 400 or worse (no session's 404, nobody answering) is a failed request.
+// What was written is CheckWrites' word, never these answers. Outside the tools' envelope, 400 or worse (no
+// session's 404, nobody answering) is a failed request.
 public sealed partial class AppChecks
 {
-    // A read (POST /_vfs/<operation>) or an ask (POST /_ask) the preview's library made, on the preview itself.
     private static bool IsOn(string url, string preview, string path) =>
         string.Equals(OriginOf(url), preview, StringComparison.OrdinalIgnoreCase)
         && new Uri(url).AbsolutePath.StartsWith(path, StringComparison.Ordinal);
@@ -21,7 +19,6 @@ public sealed partial class AppChecks
         IsOn(url, preview, $"{AppNotifications.OriginPath}/")
         || (IsOn(url, preview, $"{AppCalls.OriginPath}/") && WriteOperation(url) is not null);
 
-    // The write a /_vfs/<operation> on the preview is, or null for a read.
     private static string? WriteOperation(string url) =>
         new Uri(url).AbsolutePath[(AppCalls.OriginPath.Length + 1)..] is var operation && AppCalls.Operations.IsWrite(operation)
             ? operation
@@ -57,8 +54,7 @@ public sealed partial class AppChecks
         return null;
     }
 
-    // Null where the answer is no envelope: no JSON (the origin's 404 page), or fields not of the envelope's types
-    // (FromEnvelope reads them as strings). An envelope naming no code is still a failure: internal_error.
+    // Null where the answer is no envelope (no JSON, or fields not of its types); one naming no code is internal_error.
     internal static FailedAsk? ReadFailedAsk(int status, string? asked, string answer)
     {
         try
@@ -93,10 +89,10 @@ public sealed partial class AppChecks
 
     private const int MaxAskedText = 200;
 
-    // The ask's text as its wire names it (AppAskRequest, read with JSON's web names).
+    // AppAskRequest's wire name.
     private static readonly string _askedTextField = JsonNamingPolicy.CamelCase.ConvertName(nameof(AppAskRequest.Text));
 
-    // What the page asked, when it asked in JSON (an ask with images is a form, its text left unsaid), clipped.
+    // JSON asks only: an ask with images is a form, its text left unsaid.
     private static string? AskedText(string? body)
     {
         try
@@ -110,7 +106,6 @@ public sealed partial class AppChecks
         }
     }
 
-    // An ask's text as the report shows it.
     internal static string? ClippedAsk(string? text) => text is { Length: > MaxAskedText } ? $"{text[..MaxAskedText]}…" : text;
 
     // A page gone before the body was read leaves the why unsaid.

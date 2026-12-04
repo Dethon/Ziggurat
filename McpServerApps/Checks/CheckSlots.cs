@@ -2,8 +2,7 @@ using McpServerApps.Settings;
 
 namespace McpServerApps.Checks;
 
-// The checks' concurrency limits (Checks:PerHousehold, Checks:Total). A check past a limit waits for a slot
-// within its deadline and only then is refused, naming the limit that kept it out.
+// Checks:PerHousehold and Checks:Total; past either, a check waits within its deadline (apps.md, "Checks").
 internal sealed class CheckSlots(AppsSettings settings, TimeProvider clock)
 {
     private readonly Lock _gate = new();
@@ -73,7 +72,7 @@ internal sealed class CheckSlots(AppsSettings settings, TimeProvider clock)
         }
     }
 
-    // Under the gate: takes a slot, or names the limit that is full.
+    // Under the gate.
     private CheckOutcome.Refused? TryTake(string household)
     {
         var limits = settings.Checks;

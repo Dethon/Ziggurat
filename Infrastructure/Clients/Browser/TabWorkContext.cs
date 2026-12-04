@@ -2,9 +2,8 @@ using Microsoft.Playwright;
 
 namespace Infrastructure.Clients.Browser;
 
-// What the work sees: the page, the address the tab held before it, and the stamp start where its policy
-// allows. The lease never crosses: opened when the work asks, committed in the pipeline's tail, so a work
-// cannot hold the counters wrong.
+// What the work sees. The lease never crosses: opened when the work asks, committed in the pipeline's tail,
+// so a work cannot hold the counters wrong.
 public sealed class TabWorkContext
 {
     private readonly BrowserSessionManager _manager;
@@ -50,8 +49,7 @@ public sealed class TabWorkContext
     public bool AugmentRefs => _augment ??=
         _stamping is StampPolicy.Augmenting && BrowserSessionManager.SafeUrl(_tab.Page) == UrlBefore;
 
-    // The script receives the start number and answers how many refs it wrote; the count is committed after
-    // the work.
+    // The script answers how many refs it wrote; the count is committed after the work.
     public async Task StampAsync(Func<int, Task<int>> stamp)
     {
         if (_stamping.Namespace is not { } ns)
@@ -80,8 +78,7 @@ public sealed class TabWorkContext
         _stampedCount = await stamp(lease.Start);
     }
 
-    // A popup is reported once the new page says it is ready, which can be after its gesture settled. Ends
-    // the moment one is offered to this tab, so only a quiet act pays the grace.
+    // Ends the moment a popup is offered to this tab, so only a quiet act pays the grace.
     public async Task<bool> WaitForPopupAsync(TimeSpan grace)
     {
         try

@@ -11,7 +11,7 @@ public partial class PlaywrightWebBrowser
     {
         try
         {
-            // Only the ref-less back falls to the tab last touched. Each wall maps to its action status here, once.
+            // Only the ref-less back falls to the tab last touched.
             var outcome = request.Action == WebActionType.Back || string.IsNullOrEmpty(request.Ref)
                 ? await _sessions.OnCurrentTabAsync(
                     request.SessionId, StampPolicy.Restamp(RefNamespace.Element),
@@ -118,8 +118,8 @@ public partial class PlaywrightWebBrowser
                 ? await GetNearbyHtmlAsync(page, targetSelector)
                 : null;
 
-            // Listening before the gesture (one begun after races the navigation), and for the commit alone: the
-            // load event held a posted-and-redirected form's answer the whole thirty seconds when it came late.
+            // Listening before the gesture (one begun after races the navigation), and for the commit alone: a late
+            // load event held a posted-and-redirected form's answer the whole 30 s.
             var navigated = request.WaitForNavigation
                 ? page.WaitForURLAsync(url => url != ctx.UrlBefore,
                     new() { Timeout = 30000, WaitUntil = WaitUntilState.Commit })
@@ -181,8 +181,7 @@ public partial class PlaywrightWebBrowser
                         new() { Timeout = 15000 });
                 }
 
-                // The document's own word, not Playwright's record of its events, which after a click from a
-                // page Back returned to sometimes missed a DOMContentLoaded right on the commit.
+                // The document's own word: after Back, Playwright sometimes missed a DOMContentLoaded on the commit.
                 try
                 {
                     await page.WaitForFunctionAsync("() => document.readyState !== 'loading'", null,
@@ -193,7 +192,7 @@ public partial class PlaywrightWebBrowser
                     // A document still parsing after that is read as it stands.
                 }
 
-                // As a browse does: a confirmation its own script draws is read once it stops changing.
+                // A confirmation the page's own script draws is read once it stops changing.
                 await WaitForDomStabilityAsync(page, ct);
             }
             else
@@ -239,8 +238,6 @@ public partial class PlaywrightWebBrowser
         var page = ctx.Page;
         var navigationOccurred = page.Url != ctx.UrlBefore;
 
-        // Same document: only elements the action surfaced get fresh numbers (ctx.AugmentRefs); a navigation
-        // restamps the new document.
         var after = await CaptureNumberedAsync(request.SessionId, ctx, null);
 
         // A diff of a new page would repeat all of it as removed and added.
@@ -305,8 +302,6 @@ public partial class PlaywrightWebBrowser
         """, targetSelector);
     }
 
-    // A click that opened a new tab answers from where the site took the model: the popup's URL, content and
-    // fresh refs.
     private async Task<WebActionResult> AnswerFromPopupAsync(string sessionId, TabWorkContext ctx)
     {
         try

@@ -8,12 +8,10 @@ using Microsoft.Playwright;
 
 namespace McpServerApps.Checks;
 
-// One viewport's page, and the icon as it installs.
 public sealed partial class AppChecks
 {
-    // A context of its own per viewport. Everything is captured only while the page is still the preview: the
-    // route sees a navigation's first request alone, so an origin the app may reach can redirect the browser
-    // anywhere.
+    // Captured only while the page is still the preview: the route sees a navigation's first request alone, so an
+    // origin the app may reach can redirect the browser anywhere.
     private async Task ViewAsync(
         IBrowser browser, ViewportRun seen, string url, string session, IReadOnlySet<string> reachable,
         IReadOnlyList<CheckAssertion> assertions, string run, CancellationToken stopped)
@@ -158,7 +156,6 @@ public sealed partial class AppChecks
             seen.Assertions.Add(onPreview() ? outcome : outcome with { Passed = false, Message = LeftThePreview });
         }
 
-        // Where the assertions left the page (a story read to its end).
         if (seen.Assertions.Count > 0 && onPreview())
         {
             await page.ScreenshotAsync(new PageScreenshotOptions { Path = Path.Combine(run, viewport.ScreenshotAfter), Timeout = 0 });
@@ -183,7 +180,7 @@ public sealed partial class AppChecks
         seen.Finished = true;
     }
 
-    // Drawn by the check's own browser from the server's own SVG (the badge included), at each launcher size.
+    // From the server's own SVG (badge included), so it shows what installs.
     private static async Task ShowIconAsync(IBrowser browser, string svg, string run, CancellationToken stopped)
     {
         await using var context = await browser.NewContextAsync(new BrowserNewContextOptions
@@ -207,7 +204,7 @@ public sealed partial class AppChecks
         }
     }
 
-    // The drawing the working tree's manifest names, as the preview serves it: a file under its root, no link.
+    // As the preview serves it: a file under the tree's root, never a link.
     private byte[]? IconDrawing(BuiltApp app, AppManifest manifest)
     {
         if (manifest.Icon is not { } icon)
@@ -225,7 +222,6 @@ public sealed partial class AppChecks
 
     private const string ViolationBinding = "__zigguratCheckPolicyViolation";
 
-    // Every content-policy refusal the document meets, handed to the check as it happens.
     private const string ViolationListener =
         $$"""
           document.addEventListener('securitypolicyviolation', e => globalThis.{{ViolationBinding}}(JSON.stringify({

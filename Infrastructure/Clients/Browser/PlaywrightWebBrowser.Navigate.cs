@@ -19,8 +19,7 @@ public partial class PlaywrightWebBrowser
 
         try
         {
-            // The WebSocket can drop mid-navigation: reconnect and re-run on a fresh page. Serialized per tab
-            // inside, so browses of different URLs run in parallel.
+            // Serialized per tab inside, so browses of different URLs run in parallel.
             return await ExecuteWithReconnectAsync(() => NavigateOnceAsync(request, ct));
         }
         catch (PersonStateUnreadableException ex)
@@ -32,7 +31,6 @@ public partial class PlaywrightWebBrowser
         }
         catch (PlaywrightException ex) when (IsConnectionClosed(ex))
         {
-            // Still dead after the reconnect and retry: most likely a page that crashes the browser every load.
             return CreateErrorResult(request.SessionId, request.Url,
                 "The browser connection dropped while loading the page and could not recover. " +
                 "This usually means the page itself crashed the browser; try a different URL or try again later.");
@@ -62,7 +60,7 @@ public partial class PlaywrightWebBrowser
             return window;
         }
 
-        // A random gap before the goto, run alongside acquiring the tab rather than after it.
+        // A random gap before the goto, overlapping the tab's acquisition rather than following it.
         var jitter = Task.Delay(Random.Shared.Next(50, 150), ct);
 
         var context = await ContextForAsync(request.Person);
@@ -91,7 +89,7 @@ public partial class PlaywrightWebBrowser
     {
         try
         {
-            // Only the page's content is processed here; nothing is judged, so nobody is asked.
+            // Nothing is judged, so nobody is asked.
             var outcome = await _sessions.OnCurrentTabAsync(sessionId, StampPolicy.None,
                 ctx => ReadAsItStandsAsync(
                     new BrowseRequest(SessionId: sessionId, Url: ctx.UrlBefore) { Caller = JudgmentCaller.None }, ctx, ct),
@@ -114,8 +112,7 @@ public partial class PlaywrightWebBrowser
         }
     }
 
-    // No navigation, no overlay pass, no restamp: a later window lists its pictures by the refs the load
-    // stamped and the first window promised.
+    // No navigation, overlay pass or restamp: a later window lists pictures by the refs the load stamped.
     private async Task<BrowseResult> ReadAsItStandsAsync(BrowseRequest request, TabWorkContext ctx, CancellationToken ct) =>
         await ProcessAsItStandsAsync(request, ctx, await PageReads.ContentAsync(ctx.Page, _sessions.Time), ct);
 
@@ -144,10 +141,8 @@ public partial class PlaywrightWebBrowser
         };
     }
 
-    // A later window of a page a tab already shows: loading it again cost seconds a window and applied one
-    // render's offsets to another's text. Null (so the browse loads) when no tab shows it, or the tab no
-    // longer shows the document its browse marked (ReadMark), at that address: a click may have moved it
-    // with its asked-for address unchanged. A selector or a scroll to load more always loads.
+    // Reloading for a later window would apply one render's offsets to another's text. Null (so the browse
+    // loads) unless the tab still shows the document its browse marked: a click may move it, address unchanged.
     private async Task<BrowseResult?> ReadNextWindowAsync(BrowseRequest request, CancellationToken ct)
     {
         if (request is not { Offset: > 0, Selector: null, ScrollToLoad: false })
@@ -181,8 +176,7 @@ public partial class PlaywrightWebBrowser
         $"The page at {url} stopped responding, so its tab was closed. Browsing it again is likely "
         + "to hang the same way; prefer another source.";
 
-    // Gecko's NS_ERROR_* codes, wrapped in a Playwright call log, told the agent nothing about whether a
-    // retry was worth it, so it re-browsed URLs that would never load. Each code keeps its own advice.
+    // Each Gecko code says whether a retry is worth it; the raw call log made the agent re-browse dead URLs.
     internal static string DescribeNavigationError(string playwrightMessage)
     {
         var code = playwrightMessage.Split('\n')[0].Trim();

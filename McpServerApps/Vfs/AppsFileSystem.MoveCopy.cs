@@ -5,7 +5,6 @@ using McpServerApps.Store;
 
 namespace McpServerApps.Vfs;
 
-// Moving within one app (an app's directory moved is the app renamed) and copying between apps.
 public sealed partial class AppsFileSystem
 {
     public override async Task<FsResult<FsMoveResult>> MoveAsync(string sourcePath, string destinationPath, CancellationToken ct)

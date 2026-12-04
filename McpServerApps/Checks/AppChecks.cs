@@ -11,13 +11,9 @@ using Microsoft.Playwright;
 
 namespace McpServerApps.Checks;
 
-// A check: a built app's preview opened in a headless Chromium of its own (CheckBrowser), as the person whose
-// turn ran `./check` (an app session on the call's own token, AppSessions.OpenCheck), at each viewport asked.
-// What it saw is written where the mount shows it (`/<slug>/.checks/latest/`): a screenshot per viewport and a
-// report of the console, failed requests, policy violations, the writes (CheckWrites: the server's word, never
-// the page's), an accessibility snapshot and the app's assertion files' outcomes. Its background script runs
-// twice beside it (BackgroundChecks), once per check. Nothing of the app runs outside the page: the page
-// reaches only its origin, the CDNs and its manifest's `connect` origins; anything else is aborted and reported.
+// A built app's preview in its own headless Chromium, as the person whose turn ran `./check`, at each viewport
+// asked; what it saw goes to `/<slug>/.checks/latest/`. The page reaches only its origin, the CDNs and its
+// manifest's `connect` origins; anything else is aborted and reported. Contracts: apps.md, "Checks".
 //   AppChecks.cs             the run: slot, deadline, browser, report, publishing it
 //   AppChecks.Viewport.cs    one viewport's page and the icon
 //   AppChecks.ViewportRun.cs what one viewport saw
@@ -31,12 +27,10 @@ public sealed partial class AppChecks(
     public const string LatestDirectory = "latest";
     public const string ReportFile = "report.json";
 
-    // The home screen icon as it installs, at full size and at launcher size.
     public static readonly IReadOnlyList<int> IconSizes = [512, 64];
 
     public static string IconFile(int size) => $"icon-{size}.png";
 
-    // A phone and a desktop, when a check names none.
     public static readonly IReadOnlyList<CheckViewport> DefaultViewports = [new(390, 844), new(1280, 800)];
 
     private const int MaxEntries = 200;
@@ -52,8 +46,7 @@ public sealed partial class AppChecks(
 
     internal int Waiting => _slots.Waiting;
 
-    // What the app says a check's page and script start with of a viewer's settings (null where it says nothing),
-    // held to what a real page could have saved.
+    // Held to what a real page could have saved; null where the app's tree says nothing.
     public async Task<(string? Json, ToolErrorResult? Problem)> SettingsAsync(BuiltApp app, string path, CancellationToken ct)
     {
         var limit = settings.ViewerSettings.MaxBytes;
@@ -62,8 +55,7 @@ public sealed partial class AppChecks(
             : (null, AppViewerSettings.Takes(limit));
     }
 
-    // The deadline runs from the ask, a wait for a slot included: the page reads on the call's token, which has
-    // the deadline's length left when it arrives and no more.
+    // From the ask, a slot wait included: the call's token has the deadline's length left and no more.
     public async Task<CheckOutcome> RunAsync(BuiltApp app, CheckRequest request, CancellationToken ct)
     {
         var asked = new Asked(clock.GetUtcNow(), clock.GetTimestamp());
@@ -85,7 +77,6 @@ public sealed partial class AppChecks(
     // The wall clock for what the report and session say, the passing one for every span (apps.md, "Checks").
     private readonly record struct Asked(DateTimeOffset At, long Timestamp);
 
-    // Through the one driver every check shares (CheckDriver.OpenAsync).
     private Task<IBrowser> OpenBrowserAsync(CheckBrowserSettings browser, BrowserTypeLaunchOptions options, CancellationToken ct) =>
         driver.OpenAsync(playwright => CheckBrowser.OpenAsync(playwright, browser, options), ct);
 
@@ -112,7 +103,7 @@ public sealed partial class AppChecks(
         var reachable = new HashSet<string>([address, .. settings.Cdns, .. request.Manifest.Connect], StringComparer.OrdinalIgnoreCase);
         using var deadline = new CancellationTokenSource(Remaining(asked), clock);
         using var stopped = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
-        // Beside the viewports, since each may take most of the check; it ends with the check.
+        // Beside the viewports, not after: each may take most of the check.
         var script = background.RunAsync(app, request, stopped.Token);
         var viewports = new List<ViewportRun>();
         var iconShown = false;
@@ -151,8 +142,7 @@ public sealed partial class AppChecks(
             }
         }
 
-        // A write still being answered when its page closed (a worker's) is the report's once answered; past the
-        // deadline nothing more is waited for.
+        // A write still being answered as its page closed (a worker's) is reported once answered, until the deadline.
         try
         {
             await writes.SettledAsync().WaitAsync(stopped.Token);
@@ -182,8 +172,7 @@ public sealed partial class AppChecks(
         return report;
     }
 
-    // What an earlier check left half done (a crash, a server stopped mid-check). A household runs one
-    // check at a time, so nothing else is writing here.
+    // What a crashed or stopped check left half done.
     private static void Sweep(string checks)
     {
         if (!Directory.Exists(checks))
@@ -198,7 +187,7 @@ public sealed partial class AppChecks(
         }
     }
 
-    // The finished run becomes what the mount shows, whole: the last run's files never mix with this one's.
+    // Whole: the last run's files never mix with this one's.
     private static void Publish(string checks, string run)
     {
         var latest = Path.Combine(checks, LatestDirectory);

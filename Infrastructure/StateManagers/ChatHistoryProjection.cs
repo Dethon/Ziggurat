@@ -5,8 +5,7 @@ using Microsoft.Extensions.AI;
 
 namespace Infrastructure.StateManagers;
 
-// A conversation's history drawn as the transcript a reader is shown. The same set is what a badge counts
-// and what a conversation is searched by, so unread never says more than the transcript shows.
+// A history drawn as the transcript a reader is shown; what is shown, counted and searched is Transcript's.
 internal static class ChatHistoryProjection
 {
     private static readonly IEqualityComparer<ChatMessage> _byReference = ReferenceEqualityComparer.Instance;
@@ -15,7 +14,7 @@ internal static class ChatHistoryProjection
     {
         var messages = conversation.Messages;
 
-        // A turn's format is on its request alone; the answers until the next request are its.
+        // A turn's format is on its request alone.
         var formats = new Dictionary<ChatMessage, string?>(ReferenceEqualityComparer.Instance);
         string? format = null;
         foreach (var message in messages)
@@ -37,13 +36,13 @@ internal static class ChatHistoryProjection
         var readable = Readable(messages);
         var drawn = readable.ToHashSet(_byReference);
 
-        // A turn's tool calls are hidden; the reply they lead to names them, and so does the last of their
-        // results when it stands for a reply that said nothing.
+        // Tool calls are hidden; the reply they lead to names them, or their last result standing for a
+        // wordless reply.
         var tools = new Dictionary<ChatMessage, IReadOnlyList<string>>(ReferenceEqualityComparer.Instance);
         List<string> calling = [];
 
-        // Such a reply goes by the id its calls streamed under, so the page that drew them as they ran names
-        // its bubble from this one (EntryIdNaming) and rewrites from it are not taken for stale.
+        // That result goes by the id its calls streamed under, so the live page's bubble keeps its name
+        // (EntryIdNaming) and rewrites from it are not taken for stale.
         var wordlessIds = new Dictionary<ChatMessage, string?>(ReferenceEqualityComparer.Instance);
         string? callingId = null;
         bool saysSomething(ChatMessage m) => m.Role == ChatRole.Assistant && !string.IsNullOrWhiteSpace(TextOf(m));
@@ -68,8 +67,7 @@ internal static class ChatHistoryProjection
             }
         }
 
-        // A continued reply is one reply: what followed a Continue is drawn as the rest of the reply it
-        // continues (ContinuesPrevious), which is cut off only if the last of it was.
+        // What followed a Continue is the rest of the reply it continues, interrupted only if its last part was.
         var continues = Continued(messages);
         var rest = continues
             .GroupBy(x => x.Value, x => x.Key, _byReference)
@@ -101,8 +99,7 @@ internal static class ChatHistoryProjection
         return WithVersions(conversation, readable, projected);
     }
 
-    // How many bubbles messages make: what a reader is shown, a reply after a Continue being the rest of the
-    // one before it rather than one more.
+    // Bubbles, so a reply after a Continue is no extra unread.
     public static int Shown(IReadOnlyList<ChatMessage> messages)
     {
         var readable = Readable(messages).ToHashSet(_byReference);
@@ -118,9 +115,6 @@ internal static class ChatHistoryProjection
         });
     }
 
-    // Role alone is not the test: a tool-using turn persists assistant-role function calls with nothing to
-    // render, a message carrying only files must survive reload, and a call the person turned down reads as
-    // a line of the reply (the turn ends on it with no text).
     public static IReadOnlyList<ChatMessage> Readable(IReadOnlyList<ChatMessage> messages) =>
         Transcript.Shown(messages);
 
@@ -131,7 +125,7 @@ internal static class ChatHistoryProjection
             ' ',
             messages.Select(TextOf).Where(t => !string.IsNullOrWhiteSpace(t)));
 
-    // Each reply read after a Continue, to the reply it continues (the first of a chain of continues).
+    // Each reply after a Continue, to the first reply of its chain.
     private static Dictionary<ChatMessage, ChatMessage> Continued(IReadOnlyList<ChatMessage> messages)
     {
         var continued = new Dictionary<ChatMessage, ChatMessage>(ReferenceEqualityComparer.Instance);
@@ -151,7 +145,7 @@ internal static class ChatHistoryProjection
                 continue;
             }
 
-            // A failed Continue's error is the error it is, and carries nothing on.
+            // A failed Continue's error continues nothing.
             if (message.IsFailedTurn())
             {
                 continuing = false;
@@ -173,9 +167,8 @@ internal static class ChatHistoryProjection
     private static string BareToolName(string name) =>
         name.LastIndexOf("__", StringComparison.Ordinal) is var at and >= 0 ? name[(at + 2)..] : name;
 
-    // Each slot's versions on the first bubble after it, the one a person flips. A slot ending the line with
-    // nothing after it (a reroll stopped or failed) is drawn as a line saying so, carrying them. A slot inside
-    // a version put aside is not on the line, and draws nothing.
+    // On the first bubble after the slot. A slot ending the line (a reroll stopped or failed) draws a NoReply
+    // line; one inside a version put aside draws nothing.
     private static IReadOnlyList<ChatHistoryMessage> WithVersions(
         ConversationHistory conversation, IReadOnlyList<ChatMessage> readable, List<ChatHistoryMessage> projected)
     {

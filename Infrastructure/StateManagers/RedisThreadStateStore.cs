@@ -9,17 +9,9 @@ using StackExchange.Redis;
 
 namespace Infrastructure.StateManagers;
 
-// A topic is its household's, and every key holding one says whose: the record, the space's two orderings and
-// the search document (TopicSearchDocuments). A page, a search and a read by id all name the household, so one
-// household is never answered with another's topic. The '@' keeps these keys apart from the shape before
-// households (`topic:{agentId}:...`, `topics:{agentId}:{slug}`), so the household migration's pattern for what
-// is still unmoved never matches a household's.
-//
-// The conversation's pointer to its topic is the one key with no household, deliberately: a conversation's id
-// is the same whichever household holds it, and the agent appending to a history knows only that. Its value
-// names the household beside the topic, and whoever asks by conversation still applies TopicViewer. Histories
-// are keyed by conversation too. A topic of a turn acting for nobody is kept under NoHousehold, which no viewer
-// is of, so nobody lists or searches it.
+// Household scoping: chat-hub.md. The '@' keeps household keys apart from the pre-household shape
+// (`topic:{agentId}:...`), which the household migration's pattern matches. The conversation pointer has no
+// household because the agent appending to a history knows only the conversation; its value names one.
 //   RedisThreadStateStore.cs         a conversation's history line, its versions and its turn mark
 //   RedisThreadStateStore.Keys.cs    every key's shape
 //   RedisThreadStateStore.Topics.cs  a topic's record: saved, stamped by each write, read, archived, deleted
@@ -32,8 +24,7 @@ public sealed partial class RedisThreadStateStore(
 {
     private readonly IDatabase _db = redis.GetDatabase();
 
-    // Every key a topic owns carries the same expiry, refreshed on every write, so a purge takes the whole
-    // conversation at once rather than in pieces.
+    // One expiry for every key a topic owns, refreshed on each write, so a purge takes them all at once.
     private readonly TimeSpan _expiration = retention.PurgeHorizon;
 
     private readonly TopicSearchDocuments _searchDocuments = new(redis, retention.PurgeHorizon);
@@ -59,8 +50,6 @@ public sealed partial class RedisThreadStateStore(
             fields.ToDictionary(f => f.Name.ToString(), f => JsonSerializer.Deserialize<SlotVersions>(f.Value.ToString())!)));
     }
 
-    // Read, decided in Domain, then written only if the line is still the one read and no turn began
-    // meanwhile: the read's two checks made again inside the transaction.
     public async Task<RewriteOutcome> RewriteAsync(string key, HistoryRewrite rewrite)
     {
         var (raw, history) = await ReadConversationAsync(key);
@@ -155,13 +144,10 @@ public sealed partial class RedisThreadStateStore(
             return;
         }
 
-        // The record first, then the line: a page that sees the turn in the history reads its row off the
-        // record next, and a row read between a push and a later stamp kept the old preview.
+        // Record before line: a page that sees the turn in the history reads its row off the record next.
         await StampLastWriteAsync(key, messages);
         await _db.ListRightPushAsync(key, Serialize(messages));
         await _db.KeyExpireAsync(key, _expiration);
-
-        // The versions beside the line live as long as it does.
         await _db.KeyExpireAsync(VersionsKey(key), _expiration);
     }
 

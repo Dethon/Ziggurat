@@ -4,7 +4,6 @@ namespace McpServerApps.Checks;
 
 public sealed partial class AppChecks
 {
-    // What one viewport saw, gathered from the page's events as they come.
     private sealed class ViewportRun(CheckViewport viewport, CheckWrites.ViewportWrites written)
     {
         public CheckViewport Viewport => viewport;
@@ -13,10 +12,9 @@ public sealed partial class AppChecks
         public ConcurrentQueue<PolicyViolation> Violations { get; } = new();
         public ConcurrentQueue<Task<RefusedRead>> Refusals { get; } = new();
         public ConcurrentQueue<Task<FailedAsk?>> FailedAsks { get; } = new();
-        // The writes' answers (AppChecks.Answers.cs).
+        // The writes' answers.
         public ConcurrentQueue<Task> Answers { get; } = new();
 
-        // The writes the page sent that it has no answer to yet, by the browser's request id.
         private readonly ConcurrentDictionary<string, TaskCompletionSource> _sent = new(StringComparer.Ordinal);
 
         public void Sent(string request) =>
@@ -39,8 +37,8 @@ public sealed partial class AppChecks
             }
         }
 
-        // Once every write the page has sent is answered (the server keeps a write before answering it) and every
-        // write the server is answering (a worker's) is kept; a write sent after this is asked is not waited for.
+        // Every write sent is answered (the server keeps one before answering) and every one the server is still
+        // answering (a worker's) kept; one sent after this is asked is not waited for.
         public async Task<ListedWrites> WritesAsync(CancellationToken stopped)
         {
             await Task.WhenAll(_sent.Values.Select(sent => sent.Task)).WaitAsync(stopped);
@@ -48,7 +46,7 @@ public sealed partial class AppChecks
             return written.Listed(MaxEntries);
         }
 
-        // The addresses answered with the tools' envelope: a refused read's, a failed ask's, a refused write's.
+        // Addresses answered with the tools' envelope.
         public ConcurrentQueue<string> EnvelopeUrls { get; } = new();
         public List<AssertionOutcome> Assertions { get; } = [];
         public string? Screenshot { get; set; }

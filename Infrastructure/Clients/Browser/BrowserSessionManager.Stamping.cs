@@ -5,9 +5,8 @@ namespace Infrastructure.Clients.Browser;
 // Handing out ref numbers, and routing a ref back to the tab that stamped it.
 public partial class BrowserSessionManager
 {
-    // The lease holds the session's stamping lock across the page script, since the count is known only
-    // after it ran: two stamps peeking the same start would reissue every number the slower one writes. A
-    // stamp naming its tab records its range in the session's registry, which routes each ref back.
+    // Holds the session's stamping lock across the page script, since the count is known only after it ran:
+    // two stamps peeking the same start would reissue every number the slower one writes.
     internal async Task<RefStampLease> BeginStampAsync(
         string sessionId, RefNamespace ns, BrowserTab? tab = null, CancellationToken ct = default)
     {

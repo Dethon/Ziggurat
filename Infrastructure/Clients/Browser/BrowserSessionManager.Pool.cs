@@ -6,9 +6,8 @@ namespace Infrastructure.Clients.Browser;
 // and the per-tab lock.
 public partial class BrowserSessionManager
 {
-    // A live tab whose address (asked-for or landed-on) matches exactly is reloaded in place; anything else
-    // opens a new tab. Under the session's own gate, so two parallel browses of one session get two tabs
-    // rather than racing into one, and one session's pool work never queues behind another's.
+    // An exact match (asked-for or landed-on address) is reloaded in place, else a new tab opens. Under the
+    // session's own gate, so two parallel browses get two tabs and sessions never queue behind each other.
     private async Task<TabAcquisition> AcquireTabForBrowseAsync(
         string sessionId, string url, IBrowserContext context, CancellationToken ct = default)
     {
@@ -78,8 +77,7 @@ public partial class BrowserSessionManager
             var tab = Admit(
                 session, sessionId, popup, SafeUrl(popup), opener?.Context ?? popup.Context, adopted: true);
 
-            // Pending on its opener alone: a session-global handoff let a parallel action on another tab
-            // claim the popup's URL and snapshot as its own answer.
+            // Pending on its opener alone: held session-wide, a parallel action on another tab claimed it.
             opener?.OfferPopup(tab);
 
             return tab;
@@ -158,8 +156,7 @@ public partial class BrowserSessionManager
         }
     }
 
-    // Any tool call routed to a tab, view_image included: its LRU place, current tab, and the session's one
-    // idle clock. Answers the touch's place in the order, which the call's tail is measured against.
+    // Every routed call, view_image included. Answers the touch's place in the order, for the call's tail.
     private long Touch(BrowserSession session, BrowserTab tab)
     {
         var touch = session.TouchCurrent(tab);

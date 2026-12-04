@@ -7,8 +7,6 @@ using StackExchange.Redis;
 
 namespace Infrastructure.StateManagers;
 
-// A topic's record: saved, stamped by every write to its line, read, archived and deleted, and placed in its
-// space's orderings.
 public sealed partial class RedisThreadStateStore
 {
     public async Task SaveTopicAsync(TopicMetadata topic, bool keepTtl = false)
@@ -19,7 +17,6 @@ public sealed partial class RedisThreadStateStore
             TopicKey(household, topic.AgentId, topic.ChatId, topic.TopicId), json,
             expiry: keepTtl ? null : _expiration, keepTtl: keepTtl);
 
-        // Without the pointer, the way from a conversation back to its topic is a scan of every key.
         await _db.StringSetAsync(
             ConversationKey(topic.AgentId, topic.ChatId, topic.ThreadId), Holder(household, topic.TopicId),
             expiry: keepTtl ? null : _expiration, keepTtl: keepTtl);
@@ -35,8 +32,7 @@ public sealed partial class RedisThreadStateStore
 
         if (topic is not null)
         {
-            // The pointer goes only while it still leads here: deleting another household's record of the
-            // conversation is no reason to cut this one off.
+            // Only while it still leads here: it may be another household's record of the conversation.
             if (await HolderAsync(agentId, chatId, topic.ThreadId) == (tenantId, topicId))
             {
                 await _db.KeyDeleteAsync(ConversationKey(agentId, chatId, topic.ThreadId));
@@ -59,8 +55,7 @@ public sealed partial class RedisThreadStateStore
             : null;
     }
 
-    // Who holds a conversation, as its pointer says. A pointer holding a bare topic id leads nowhere: the
-    // household migration rewrites it.
+    // A pre-household pointer (a bare topic id) leads nowhere until the household migration rewrites it.
     private async Task<(string Household, string TopicId)?> HolderAsync(string agentId, long chatId, long threadId)
     {
         var value = (await _db.StringGetAsync(ConversationKey(agentId, chatId, threadId))).ToString();
@@ -74,10 +69,8 @@ public sealed partial class RedisThreadStateStore
         return json.IsNullOrEmpty ? null : JsonSerializer.Deserialize<TopicMetadata>(json.ToString());
     }
 
-    // Every retention decision reads this one value, so it is stamped wherever a history is appended to, not
-    // by the browser alone: a conversation nobody watches is ordered and retained on the same terms. The
-    // row's preview is written on the same pass, so drawing a row costs no history read, and what the
-    // conversation is searched by grows with it.
+    // On every append, not by the browser: retention reads this value, and a conversation nobody watches is
+    // retained on the same terms.
     private async Task StampLastWriteAsync(string historyKey, IReadOnlyList<ChatMessage> appended)
     {
         if (AgentKey.ChatConversationParts(historyKey) is not { } key)
@@ -98,9 +91,6 @@ public sealed partial class RedisThreadStateStore
             [
                 time.GetUtcNow().ToString("O"),
                 Snippet(appended) ?? "",
-
-                // Counted in the messages a reader is shown, so a badge means what a person would count on
-                // screen: one reply with six tool calls is not seven unread.
                 ChatHistoryProjection.Shown(appended),
                 (long)_expiration.TotalMilliseconds
             ]);
@@ -116,8 +106,7 @@ public sealed partial class RedisThreadStateStore
         await _searchDocuments.WriteAsync(stamped, ChatHistoryProjection.Text(appended));
     }
 
-    // The record told what the rewritten line holds: its count, every reader's position no further than that,
-    // its preview and what it is found by. Its place in the orderings is left, since a rewrite says nothing.
+    // The orderings stay: a rewrite is no new write.
     private async Task RestampAsync(string historyKey, IReadOnlyList<ChatMessage> line)
     {
         if (AgentKey.ChatConversationParts(historyKey) is not { } parts
@@ -141,8 +130,7 @@ public sealed partial class RedisThreadStateStore
             topic, wholeText: ChatHistoryProjection.Text(ChatHistoryProjection.Readable(line)));
     }
 
-    // The last thing said that had anything to say, as text: a reply's markdown read, not shown raw. A
-    // message carrying only files leaves the previous preview standing rather than blanking the row.
+    // A files-only message leaves the previous preview standing.
     private string? Snippet(IEnumerable<ChatMessage> messages)
     {
         var text = messages
@@ -156,10 +144,8 @@ public sealed partial class RedisThreadStateStore
             : text.Length > retention.SnippetLength ? text[..retention.SnippetLength] + "…" : text;
     }
 
-    // Asked of the store rather than told by a browser, whose count is a round trip behind: a reply landing
-    // while it read would come back unread on the conversation the person is looking at. The position is set
-    // from the count inside the script, so a stamp landing in between loses nothing. The record is all it
-    // touches: the ordering's score is the last write, which reading is not.
+    // The position is the store's count, set inside the script, never the browser's (a round trip behind: a
+    // reply landing meanwhile would come back unread). Reading moves no ordering.
     public async Task MarkTopicReadAsync(string tenantId, string agentId, long chatId, string topicId, string userId)
     {
         await _db.ScriptEvaluateAsync(TopicRecordScripts.MarkRead, [TopicKey(tenantId, agentId, chatId, topicId)], [userId]);

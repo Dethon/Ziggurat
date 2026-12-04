@@ -5,8 +5,7 @@ namespace Infrastructure.Clients.Browser;
 // The shared pipeline under an already-held tab lock, and the deadline every work runs within.
 public partial class BrowserSessionManager
 {
-    // Touch, read the URL before the work, run it, decide supersede, note where the tab landed, commit the
-    // lease. A page that died along the way answers the closed wall over anything the work said.
+    // A page that died along the way answers the closed wall over anything the work said.
     private async Task<TabOutcome<T>> RunOnLockedTabAsync<T>(
         BrowserSession session,
         BrowserTab tab,
@@ -32,7 +31,6 @@ public partial class BrowserSessionManager
             }
             catch (Exception ex) when (IsConnectionClosed(ex) && tab.Page.IsClosed)
             {
-                // One tab dying throws the same text as the connection dying; the closed page tells them apart.
                 return new TabOutcome<T>.Closed(tab.RequestedUrl);
             }
 
@@ -50,10 +48,8 @@ public partial class BrowserSessionManager
         }
     }
 
-    // A hung page answers no call (web-browsing.md). A bounded read finds one itself (PageReads); past the
-    // deadline, or once cancelled (a person's stop, which Playwright's reads never look at), the work is
-    // abandoned: its context gives the lease back and refuses another. Either way the page is closed, which
-    // ends every call pending on it, so an abandoned work unwinds alone.
+    // Past the deadline, or once cancelled (a person's stop, which Playwright's reads never look at), the work
+    // is abandoned. Either way the page is closed, which ends every call pending on it, so the work unwinds alone.
     private async Task<(bool Finished, T Result)> WithinDeadlineAsync<T>(
         BrowserTab tab, TabWorkContext ctx, Func<Task<T>> run, CancellationToken ct)
     {
@@ -122,7 +118,7 @@ public partial class BrowserSessionManager
         ctx.CommitLease();
     }
 
-    // A page, context or connection is unusable; which one, Page.IsClosed decides at the catch site.
+    // A page, context or connection is unusable: the same text for each, so Page.IsClosed decides at the catch site.
     internal static bool IsConnectionClosed(Exception ex) =>
         ex is PlaywrightException &&
         (ex.Message.Contains("has been closed", StringComparison.OrdinalIgnoreCase) ||

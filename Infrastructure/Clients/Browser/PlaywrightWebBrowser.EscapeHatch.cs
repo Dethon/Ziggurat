@@ -11,7 +11,6 @@ public partial class PlaywrightWebBrowser
         await EvaluateOnSessionAsync<object?>(sessionId, script);
     }
 
-    // What the page answers, for a test that asks the DOM what a step left behind.
     internal async Task<T> EvaluateOnSessionAsync<T>(string sessionId, string script)
     {
         var outcome = await _sessions.OnCurrentTabAsync(sessionId, StampPolicy.None,
@@ -21,7 +20,7 @@ public partial class PlaywrightWebBrowser
             : throw new InvalidOperationException($"Session '{sessionId}' not found");
     }
 
-    // For a test that waited on a tab change and has to say why it never came. Changes nothing.
+    // For a test whose awaited tab change never came. Changes nothing.
     internal string DescribeTabs(string sessionId) =>
         _sessions.Get(sessionId) is not { } session
             ? "no such session"
@@ -58,7 +57,6 @@ public partial class PlaywrightWebBrowser
         }
     }
 
-    // The measure-and-strip step on a session's own page, out of band.
     internal async Task AnnotateImagesOnSessionAsync(string sessionId)
     {
         var outcome = await _sessions.OnCurrentTabAsync(

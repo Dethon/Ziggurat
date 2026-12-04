@@ -10,13 +10,11 @@ internal class BrowserTab(IPage page, string requestedUrl, IBrowserContext conte
     // For life: whose cookies its requests carry. Reuse matches only within it; a popup joins its opener's.
     public IBrowserContext Context { get; } = context;
 
-    // The address the model asked for, verbatim — the one it knows to ask for again.
+    // Verbatim: the address the model knows to ask for again.
     public string RequestedUrl { get; internal set; } = requestedUrl;
 
-    // Where the page actually landed, updated by every navigation.
     public string FinalUrl { get; internal set; } = requestedUrl;
 
-    // Its place in the session's touch order; the highest is the most recently touched.
     public long LastTouch { get; internal set; }
 
     // For a page the site opened, its place in the touch order when it was adopted.

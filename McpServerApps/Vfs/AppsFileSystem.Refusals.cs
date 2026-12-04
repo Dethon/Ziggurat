@@ -5,11 +5,9 @@ using McpServerApps.Store;
 
 namespace McpServerApps.Vfs;
 
-// Why a call is refused: its agent, the app's sharing, the quota, a reserved or dependency path, nobody.
 public sealed partial class AppsFileSystem
 {
-    // Only the household's own agents build apps (a person's registered agent resolves for its owner alone, so
-    // nobody else could read through it), checked against the agent names the call's household proves.
+    // A registered agent resolves for its owner alone, so nobody else could read through it (apps.md).
     private async Task<FsResult<T>?> ManifestRefusalAsync<T>(string manifest, CancellationToken ct) where T : class
     {
         if (_household is null || _agentId is null

@@ -3,9 +3,8 @@ using Microsoft.Playwright;
 
 namespace Infrastructure.Clients.Browser;
 
-// The tab-pool policy in one place: which tab a browse lands on, which tab dies at the cap, which tab is
-// current, and which numbers the stamping scripts may hand out. Everything here runs in milliseconds against
-// faked pages; the browser above it only carries pages around.
+// The tab-pool policy: which tab a browse lands on, dies at the cap or is current, and which numbers the
+// stamping scripts may hand out. Kept apart from the browser so it is tested against faked pages.
 //   BrowserSessionManager.cs           sessions: creation, idle pruning, teardown
 //   BrowserSessionManager.Intents.cs   the tab protocol's intents (browse, current tab, by URL, by ref)
 //   BrowserSessionManager.Action.cs    the by-ref action, and the popup that may answer it
@@ -18,8 +17,7 @@ public partial class BrowserSessionManager : IAsyncDisposable
 {
     public const int DefaultTabCap = 3;
 
-    // The net under every work, above the slowest browse that ends on its own (web-browsing.md). A page that
-    // hangs on a read is found far sooner, by the read's own bound (PageReads).
+    // The net under every work (web-browsing.md); a hung read is found far sooner by PageReads' own bound.
     public static readonly TimeSpan DefaultWorkDeadline = TimeSpan.FromMinutes(10);
 
     // Closing is a browser-level call that answers even for a page whose script holds its thread;
@@ -121,7 +119,7 @@ public partial class BrowserSessionManager : IAsyncDisposable
 
     public void Clear()
     {
-        // As Remove, for every session: the connection died under all of them.
+        // As Remove: the connection died under every session.
         _sessions.Clear();
     }
 

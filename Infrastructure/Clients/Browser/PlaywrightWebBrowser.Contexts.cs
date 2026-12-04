@@ -48,7 +48,6 @@ public partial class PlaywrightWebBrowser
 
     public event Action? ContextsClosed;
 
-    // Restored from what the person has remembered, when no state is handed in.
     private async Task<IBrowserContext> NewPersonContextAsync(string person, string? storageState)
     {
         storageState ??= personStates is null ? null : (await personStates.LoadAsync(person))?.StorageState;
@@ -116,7 +115,6 @@ public partial class PlaywrightWebBrowser
         }
         catch (PlaywrightException)
         {
-            // The context died with its connection; nothing it held is left to save.
             return null;
         }
     }

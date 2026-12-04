@@ -3,9 +3,7 @@ namespace Infrastructure.Clients.Browser;
 // The by-ref intent's action shape: an act, then the answer from the popup it opened or from the acting tab.
 public partial class BrowserSessionManager
 {
-    // `act` performs the gesture; a non-null result (a refusal) short-circuits, which the class constraint
-    // lets null mean "carry on". Then a popup the act opened answers via `popup` under its own nested lock,
-    // and otherwise `answer` reads the acting tab.
+    // A non-null `act` result (a refusal) short-circuits; the class constraint lets null mean "carry on".
     public async Task<TabOutcome<T>> OnRefAsync<T>(
         string sessionId,
         string refString,
@@ -38,8 +36,7 @@ public partial class BrowserSessionManager
             T? result;
             try
             {
-                // A popup left over from an earlier, unrelated call on this tab must not divert
-                // this action's answer.
+                // A popup left over from an earlier call on this tab must not divert this answer.
                 TakePendingPopup(session!.SessionId, tab);
 
                 // Each phase is bounded on its own, so a wedge closes the page that wedged: the
@@ -55,9 +52,8 @@ public partial class BrowserSessionManager
                 {
                     if (TakePendingPopup(session.SessionId, tab) is { } popupTab)
                     {
-                        // The popup replaces the acting tab's answer, never its bookkeeping: an
-                        // act that moved the acting tab too must still unmake the refs stamped
-                        // on the document it left. Committed before the popup answers, so the
+                        // The popup replaces the acting tab's answer, never its bookkeeping (an act
+                        // that moved the tab must still unmake its refs). Committed first, so the
                         // popup's own tail touches last and stays current.
                         CommitTail(session, tab, ctx, supersedeAlways: false);
                         if (await AnswerFromPopupAsync(session, popupTab, popup, ct) is { } popupOutcome)

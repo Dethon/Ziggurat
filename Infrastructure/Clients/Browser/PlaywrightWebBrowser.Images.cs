@@ -6,9 +6,8 @@ namespace Infrastructure.Clients.Browser;
 // view_image's fetches and web_screenshot (web-images.md).
 public partial class PlaywrightWebBrowser
 {
-    // Through the page that listed the picture: many images are served only with its cookies, referer and
-    // fingerprint (a bare HttpClient gets a 403 or a placeholder pixel), and the ref resolves against the live
-    // DOM, so no URL has to enter the model's context.
+    // Through the page that listed the picture: many images are served only with its cookies and referer, and
+    // the ref resolves against the live DOM, so no URL enters the model's context.
     public async Task<ImageFetchResult> FetchImagesAsync(
         ImageFetchRequest request, CancellationToken ct = default)
     {
@@ -18,8 +17,8 @@ public partial class PlaywrightWebBrowser
                 SessionMissing: _sessions.Get(request.SessionId) is null);
         }
 
-        // Sequential: eight fetches at once out of one context read as a burst to a rate-limiting site. One
-        // routed run per ref, so each wall falls out per image, and peeking at an old tab's picture refocuses it.
+        // Sequential: parallel fetches out of one context read as a burst to a rate-limiting site. One routed
+        // run per ref, so each wall falls out per image and peeking at an old tab's picture refocuses it.
         var images = new List<FetchedImage>(request.Refs.Count);
         foreach (var imageRef in request.Refs)
         {
@@ -67,8 +66,7 @@ public partial class PlaywrightWebBrowser
         }
     }
 
-    // The current tab, as web_snapshot and back address it. Moves nothing but the scroll it was asked for: a
-    // screenshot between two fills must leave the form's refs standing.
+    // Moves nothing but the scroll asked for: a screenshot between two fills must leave the form's refs standing.
     public async Task<ScreenshotResult> ScreenshotAsync(ScreenshotRequest request, CancellationToken ct = default)
     {
         try
@@ -98,8 +96,7 @@ public partial class PlaywrightWebBrowser
         }
     }
 
-    // A screen is a viewport's height of the document. JPEG: a 1920x1080 PNG of a photo-heavy page runs to
-    // megabytes the model sees no better.
+    // JPEG: a PNG of a photo-heavy page runs to megabytes the model sees no better.
     private static async Task<ScreenshotResult> CaptureScreenAsync(ScreenshotRequest request, IPage page)
     {
         var position = await page.EvaluateAsync<int[]>(ScreenPositionScript, request.Screen);
@@ -122,9 +119,8 @@ public partial class PlaywrightWebBrowser
     private const int ScreenshotQuality = 80;
     private const int ScreenshotTimeoutMs = 10_000;
 
-    // Scrolls to the screen asked for (the last, past the end), then answers [screen, screens]. By the
-    // document's own scroll: a page scrolling an inner pane is one screen. Instant, or smooth scrolling is
-    // photographed mid-way. Pictures the scroll lazily loads are waited for, briefly.
+    // Answers [screen, screens] by the document's own scroll, so a page scrolling an inner pane is one screen.
+    // Instant, or smooth scrolling is photographed mid-way.
     private const string ScreenPositionScript =
         """
         async (screen) => {

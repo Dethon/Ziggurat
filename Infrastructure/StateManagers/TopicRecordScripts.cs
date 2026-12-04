@@ -1,15 +1,12 @@
 namespace Infrastructure.StateManagers;
 
-// A topic's record patched in place, each script touching only its own fields: the stamp runs on the Agent
-// host and mark-read on the channel host against the same record, and a whole-record read-modify-write loses
-// the other's fields on the designed flow (mark-read fires while the reply is stamped, and the viewed
-// conversation comes back badged unread). KEEPTTL where the patch is no write to the conversation.
+// Each script patches only its own fields: stamp (Agent host) and mark-read (channel host) race on one record,
+// and a whole-record read-modify-write would badge the viewed conversation unread. KEEPTTL where the patch is
+// no write to the conversation.
 internal static class TopicRecordScripts
 {
-    // Lua numbers are doubles and a WebChat chat id is a 63-bit hash, so a decoded id is noise, and encoding
-    // writes that noise over the record, after which every read of the topic throws. The identity fields
-    // cross as the raw text they were; matching the quoted name is safe, since inside a string value its
-    // quotes would be escaped.
+    // Lua numbers are doubles and a WebChat chat id is 63 bits: re-encoded, it corrupts the record and every
+    // read throws. The ids are copied back as raw text (a quoted name inside a string value is escaped).
     private const string KeepWideIds =
         """
         local updated = cjson.encode(topic)
@@ -36,8 +33,7 @@ internal static class TopicRecordScripts
         return updated
         """;
 
-    // A count taken back, for messages a retry replaced; a read position past what is left is what is left.
-    // KEEPTTL: the append that follows stamps the write.
+    // For messages a retry replaced. KEEPTTL: the append that follows stamps the write.
     public static readonly string Uncount =
         $$"""
         local json = redis.call('GET', KEYS[1])
@@ -55,8 +51,6 @@ internal static class TopicRecordScripts
         redis.call('SET', KEYS[1], updated, 'KEEPTTL')
         """;
 
-    // A line rewritten: what it now holds counted, every position past that brought back to it, and its
-    // preview the last thing said on it (none when nothing is).
     public static readonly string Recount =
         $$"""
         local json = redis.call('GET', KEYS[1])
@@ -76,9 +70,7 @@ internal static class TopicRecordScripts
         return updated
         """;
 
-    // KEEPTTL: a mark-read that reset the clock would keep the record alive months past the history it
-    // describes. The reader's own position alone (ReadBy): the shared ReadPosition is only what topics
-    // read before it were left at.
+    // KEEPTTL, or a read would keep the record alive past its history. ReadPosition is legacy: ReadBy alone.
     public static readonly string MarkRead =
         $$"""
         local json = redis.call('GET', KEYS[1])
@@ -90,7 +82,7 @@ internal static class TopicRecordScripts
         redis.call('SET', KEYS[1], updated, 'KEEPTTL')
         """;
 
-    // Archived by hand, or no longer. KEEPTTL: what is archived is purged when it would have been.
+    // KEEPTTL: archiving moves no purge date.
     public static readonly string Archive =
         $$"""
         local json = redis.call('GET', KEYS[1])
@@ -102,10 +94,8 @@ internal static class TopicRecordScripts
         return updated
         """;
 
-    // The topic put in whichever of its two orderings its record, as it stands, says. Read here rather than
-    // taken from the caller: a reply's stamp and an archiving may cross between their records and orderings,
-    // and whichever places last places what the record ended as, so a topic is never in an ordering its record
-    // denies. An empty score keeps the one the topic has.
+    // The ordering is read off the record here, not taken from the caller: a stamp and an archiving may cross,
+    // and whichever places last places what the record ended as. An empty score keeps the current one.
     public const string Place =
         """
         local json = redis.call('GET', KEYS[1])

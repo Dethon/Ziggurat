@@ -3,11 +3,8 @@ using McpServerApps.Store;
 
 namespace McpServerApps.Vfs;
 
-// What a mount path is (AppNode) and every path an app lists.
 public sealed partial class AppsFileSystem
 {
-    // The app's directory, its action files, its working tree (never a .git anywhere in it), its runtime errors
-    // and what its last check saw.
     private IReadOnlyList<ListedPath> Listing(BuiltApp app)
     {
         var tree = store.Repository(app).WorkTree;
@@ -51,8 +48,7 @@ public sealed partial class AppsFileSystem
         }
     }
 
-    // A path the mount lists (mount-relative, no leading slash) and where it is kept on disk ("" for an
-    // action file, which is kept nowhere).
+    // Path is mount-relative, no leading slash; Full is "" for an action file, kept nowhere.
     private sealed record ListedPath(string Path, string Full, bool IsDirectory);
 
     private async Task<AppNode> ResolveAsync(string path, CancellationToken ct)
@@ -75,8 +71,7 @@ public sealed partial class AppsFileSystem
             (null, _) => new AppNode.Missing(segments[0], relative),
             (_, [_]) => new AppNode.AppDirectory(app),
             (_, [_, var action]) when AppActions.Actions.Contains(action) => new AppNode.Action(app, action),
-            // What the server keeps beside the tree, shown where the agent looks for it: every write there is
-            // refused as a reserved name's.
+            // The server's, beside the tree: a write there is refused as a reserved name's.
             (_, [_, ChecksOutput, ..]) => new AppNode.Entry(app, relative,
                 Path.Combine([store.ChecksDirectory(app), .. segments[2..]]), store.ChecksDirectory(app)),
             (_, [_, ErrorsOutput]) => new AppNode.Entry(app, relative, store.ErrorsFile(app), Path.GetDirectoryName(store.ErrorsFile(app))!),
@@ -95,7 +90,6 @@ public sealed partial class AppsFileSystem
         // Full is where it is kept, under Base: the working tree, or the checks' own directory.
         public sealed record Entry(BuiltApp App, string Relative, string Full, string Base) : AppNode;
 
-        // A slug the person has no app by, with what was asked under it.
         public sealed record Missing(string Slug, string Relative) : AppNode;
 
         public sealed record Invalid(string Reason) : AppNode;

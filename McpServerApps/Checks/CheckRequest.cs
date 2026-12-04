@@ -10,11 +10,10 @@ public sealed record CheckViewport(int Width, int Height)
     public string ScreenshotAfter => $"{Name}-after.png";
 }
 
-// One assertion file of the app's `checks/`, by its path in the app, and its text.
+// One file of the app's `checks/`.
 public sealed record CheckAssertion(string File, string Source);
 
-// CallToken is the asking call's, which the page reads and asks with; Household is the one it proved, which
-// the asks' cap is read on.
+// CallToken: the asking call's, which the page reads and asks with. Household: the one it proved, for the asks' cap.
 public sealed record CheckRequest(
     IReadOnlyList<CheckViewport> Viewports, string Path, AppManifest Manifest, IReadOnlyList<CheckAssertion> Assertions,
     string CallToken, ICallHousehold Household, string? Settings = null);

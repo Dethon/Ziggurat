@@ -8,11 +8,9 @@ using McpServerApps.Store;
 
 namespace McpServerApps.Vfs;
 
-// The calling person's built apps as a mount: /apps/<slug>/ is one app's working tree, written with the file
-// tools the agent already has; removing the directory deletes the app. Its action files (AppActions) run on
-// the mount itself, so they need no sandbox. What a check saw (`/<slug>/.checks/latest/`) and the runtime errors
-// its pages reported (`/<slug>/errors`) are the server's, read-only. Each call acts for the person its verified
-// token names, in that person's household; a call naming nobody is refused rather than shown an empty list.
+// The calling person's built apps as a mount: /apps/<slug>/ is one app's working tree; removing it deletes the
+// app. Action files (AppActions) run on the mount itself, no sandbox; `.checks/` and `errors` are the server's,
+// read-only. A call naming nobody is refused rather than shown an empty list.
 //   AppsFileSystem.cs           the caller's view, the descriptions, exec
 //   AppsFileSystem.Reads.cs     glob, info, read, search, blob reads
 //   AppsFileSystem.Writes.cs    create (and creating an app), edit, delete, blob writes
@@ -25,10 +23,8 @@ public sealed partial class AppsFileSystem(BuiltAppStore store, AppChecks checks
 {
     public const string Name = "apps";
 
-    // Where the mount shows what the app's last check saw (BuiltAppStore.ChecksDirectory), read-only.
     public const string ChecksOutput = ".checks";
 
-    // Where the mount shows the runtime errors the app's pages reported (BuiltAppStore.ErrorsFile), read-only.
     public const string ErrorsOutput = "errors";
 
     // The longest slug whose preview label (`<slug>-<id>-preview`) is still one DNS label.
@@ -37,7 +33,6 @@ public sealed partial class AppsFileSystem(BuiltAppStore store, AppChecks checks
     // Never the agent's to write, so a later release can serve them without colliding with a file.
     private static readonly string[] _reserved = [.. AppActions.Actions, ErrorsOutput, ChecksOutput];
 
-    // What the text read opens: the shared text list plus what a web app is made of besides.
     private static readonly string[] _textFiles =
         [.. TextFileExtensions.Default, ".svg", ".webmanifest", ".map", ".vue", ".svelte", ".astro", ".jsonc", ".mdx"];
 
@@ -60,7 +55,7 @@ public sealed partial class AppsFileSystem(BuiltAppStore store, AppChecks checks
 
     public override string FilesystemName => Name;
 
-    // Every turn of an agent offered /apps reads this, under the mounts section's budget; the how is the `apps` skill's.
+    // Read on every turn of an agent offered /apps, within the mounts budget; the how is the `apps` skill's.
     public const string MountDescription =
         "The person's own built apps — small read-only web apps, each a git repository served on an origin of "
         + "its own: /apps/<slug>/ is one app's working tree, and writing its app.json creates it. Building, "

@@ -8,16 +8,13 @@ using Microsoft.Playwright;
 
 namespace Infrastructure.Clients.Browser;
 
-// Closes the overlays a page puts between the browser and its content, in three steps that each cost more
-// than the last and run only when the one before came up empty: a selector, a word in a control's name, and,
-// for an overlay both left standing, a judgment over its controls (ModalJudge; without one, no third step).
+// Closes the overlays over a page's content in three steps, each only when the cheaper one came up empty: a
+// selector, a word in a control's name, and a judgment over the controls of an overlay both left (ModalJudge).
 //
-// The container selectors overlap: a `modal cookie-banner` is a cookie wall and a newsletter to the scan, so
-// two kinds can be one wall. Every step tries the kinds one at a time and, after a dismissal, rescans and
-// drops a kind whose overlay is gone: it was the wall just closed, counted once under the kind that closed it.
+// The container selectors overlap (a `modal cookie-banner` is a cookie wall and a newsletter), so kinds are
+// tried one at a time and, after a dismissal, a kind whose overlay is gone is dropped: one wall, counted once.
 //
-// Every pass is traced at Debug (the kinds found; per control why it was passed over or how its click
-// failed): a wall left standing says nothing of which it was.
+// Every pass is traced at Debug: a wall left standing says nothing of which it was.
 //   ModalDismisser.cs             the polling window and the order of the three steps
 //   ModalDismisser.Patterns.cs    the default patterns and their text regexes
 //   ModalDismisser.CheapPaths.cs  the selector and word steps
@@ -28,14 +25,12 @@ public partial class ModalDismisser(ModalJudge? judge = null, ILogger? logger = 
 {
     private readonly ILogger _logger = logger ?? NullLogger.Instance;
 
-    // The price a no-modal page pays, and how late an async-injected wall can appear and still be closed. A
-    // wall already present goes on the first poll; missing a late one rarely costs content (extraction strips
-    // overlays), so the window stays short (ModalDismisserTests).
+    // The price a no-modal page pays, and how late an injected wall can still be closed. Missing a late one
+    // rarely costs content (extraction strips overlays), so the window stays short (ModalDismisserTests).
     private const int ModalDetectionWindowMs = 300;
 
     private const int ModalPollIntervalMs = 75;
 
-    // What the browse envelope reports: the overlays that were closed.
     public async Task<IReadOnlyList<ModalDismissed>> DismissModalsAsync(
         IPage page,
         JudgmentCaller caller,
@@ -45,8 +40,7 @@ public partial class ModalDismisser(ModalJudge? judge = null, ILogger? logger = 
             .OfType<ModalDismissed>()
             .ToList();
 
-    // One outcome per overlay the last pass detected: how it was closed, or that it was left standing. No
-    // overlay, an empty list. caller (the browsing turn) only ever reaches the judge.
+    // One outcome per overlay the last pass detected. caller (the browsing turn) only ever reaches the judge.
     public async Task<IReadOnlyList<ModalOverlayOutcome>> DismissAsync(
         IPage page,
         JudgmentCaller caller,
@@ -54,8 +48,7 @@ public partial class ModalDismisser(ModalJudge? judge = null, ILogger? logger = 
     {
         var patterns = _defaultPatterns;
 
-        // Each pass is fast and acts only on a real visible overlay, so a content page with modal-ish class
-        // names does nothing and a no-modal page polls cheaply until the window.
+        // A pass acts only on a real visible overlay, so a content page with modal-ish class names does nothing.
         var sw = Stopwatch.StartNew();
         while (true)
         {
@@ -74,8 +67,8 @@ public partial class ModalDismisser(ModalJudge? judge = null, ILogger? logger = 
 
             if (sw.ElapsedMilliseconds >= ModalDetectionWindowMs)
             {
-                // No Escape fallback: nothing visible to close. An overlay the last pass detected and neither
-                // cheap path closed is the miss this measure counts, and the one thing the judge is asked.
+                // No Escape fallback: nothing visible to close. What neither cheap path closed is the miss this
+                // measure counts, and the one thing the judge is asked.
                 return await JudgeStandingOverlaysAsync(page, outcomes, caller, ct);
             }
 
@@ -104,10 +97,9 @@ public partial class ModalDismisser(ModalJudge? judge = null, ILogger? logger = 
         return outcomes;
     }
 
-    // Once per navigation, after the cheap paths had the whole window. Anything but a confident pick of a
-    // listed control leaves the page as it was, with the judge's answer on the outcome so the miss still
-    // counts. Judged together, two kinds of one wall spent two judgments, and the first click shifted the
-    // list the second was about to click into.
+    // Anything but a confident pick leaves the page as it was, the judge's answer on the outcome so the miss
+    // still counts. One at a time: judged together, two kinds of one wall spent two judgments, and the first
+    // click shifted the list the second was about to click into.
     private async Task<IReadOnlyList<ModalOverlayOutcome>> JudgeStandingOverlaysAsync(
         IPage page,
         IReadOnlyList<ModalOverlayOutcome> outcomes,
@@ -187,7 +179,6 @@ public partial class ModalDismisser(ModalJudge? judge = null, ILogger? logger = 
         }
         catch
         {
-            // Ignore escape key failures
         }
     }
 

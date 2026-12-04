@@ -37,14 +37,11 @@ public partial class PlaywrightWebBrowser(
 {
     private IPlaywright? _playwright;
     private IBrowser? _browser;
-    // The anonymous context, shared by every browse that is not made as a person; it carries no
-    // person's cookies. Further contexts join _contexts as they are made, and every one of them
-    // dies with the connection that made it.
+    // Shared by every browse not made as a person. Every context in _contexts dies with its connection.
     private IBrowserContext? _anonymous;
     private readonly List<IBrowserContext> _contexts = [];
 
-    // One context per person, made on that person's first browse over this connection. A task, so
-    // two parallel first browses share one context rather than racing to make two.
+    // A task, so two parallel first browses as one person share one context rather than racing to make two.
     private readonly Dictionary<string, Task<IBrowserContext>> _personContexts = [];
     private readonly SemaphoreSlim _initLock = new(1, 1);
     private readonly BrowserSessionManager _sessions = new(
@@ -57,31 +54,30 @@ public partial class PlaywrightWebBrowser(
     private readonly IMetricsPublisher _metricsPublisher = metricsPublisher ?? NoOpMetricsPublisher.Instance;
     private readonly AccessibilitySnapshotService _snapshotService = new();
     private bool _initialized;
-    // Bumped under _initLock per connection, so a reconnect replaces only the connection that failed, never
-    // one another caller already re-established.
+    // Bumped under _initLock, so a reconnect replaces only the connection that failed, never one another
+    // caller already re-established.
     private long _connectionGeneration;
     public const string DefaultTimeZone = "Europe/Madrid";
     private const int MaxCaptchaRetries = 2;
     private const int MaxFollowedNavigations = 3;
 
-    // Each step of a navigation. Playwright times these by the system's clock, so a test of a page that never
-    // gets there names its own; every other wait here goes by the sessions'.
+    // Playwright times navigation steps by the system clock, so a test names its own; every other wait here
+    // goes by the sessions' clock.
     private readonly float _navigationTimeoutMs =
         (float)(navigationDeadline ?? TimeSpan.FromSeconds(30)).TotalMilliseconds;
 
-    // A navigation the page started on its own, before it is read as it stands. Short of the navigation cap:
-    // a server that never answers costs this, not that.
+    // For a navigation the page started on its own; short of the navigation cap, so a server that never
+    // answers costs this, not that.
     private static readonly TimeSpan _selfNavigationDeadline = TimeSpan.FromSeconds(10);
     private const int DefaultOperationTimeoutMs = 15_000;
     private const int ConnectionRetryAttempts = 3;
     private const int ConnectionRetryDelayMs = 2_000;
 
-    // Connecting, then making the first context, each. Both run under _initLock, which every browse waits
-    // behind, and neither has a bound of its own: a driver failing to start can leave it unanswered for ever.
+    // Connecting, then making the first context, each: both run under _initLock, which every browse waits
+    // behind, and neither has a bound of its own.
     private readonly TimeSpan _connectDeadline = connectDeadline ?? TimeSpan.FromSeconds(60);
 
-    // A click that changed nothing it can see waits this for a popup it may have opened: reported once the new
-    // page says it is ready, tens of milliseconds usually, past a second on a cold one.
+    // A click that changed nothing waits this for a popup it may have opened: past a second on a cold page.
     private static readonly TimeSpan _popupGrace = TimeSpan.FromMilliseconds(1500);
 
     private PlaywrightHandoffTabs? _handoffTabs;

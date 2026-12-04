@@ -41,7 +41,7 @@ public partial class ModalDismisser
         }
 
         // The judge took hundreds of milliseconds and the click resolves the list afresh: a different name at
-        // that index means the page moved, and the click would land on whatever took the control's place.
+        // that index means the page moved.
         var control = controls.First(c => c.Index == pick.Index);
         var target = locator.Nth(control.Index);
         if ((await AccessibleNamesAsync(target)).FirstOrDefault() != control.Name)
@@ -69,18 +69,16 @@ public partial class ModalDismisser
             pick.Latency);
     }
 
-    // The pick is one control, so it is given time to stop moving: a wall still sliding in, or a busy host,
-    // took a click past a second. The cheap steps keep a second each: they try candidates in turn, and one
-    // that cannot be clicked must not hold up the browse.
+    // The pick is one control, so it may wait out a wall still sliding in (past a second); the cheap steps
+    // keep a second each, as they try candidates in turn.
     private const int JudgedClickTimeoutMs = 5000;
 
     // What a person would click to answer a wall, chained under the container selector.
     internal const string ControlSelector =
         "button, a, input[type='submit'], input[type='button'], [role='button']";
 
-    // In document order, capped. Listed only when visible, inside a container that is itself an overlay (the
-    // container selectors also match content, whose buttons are the page's own), and not navigating away,
-    // so a judgment never clicks what the cheap steps could not.
+    // Only controls inside a container that is itself an overlay (the container selectors also match content)
+    // and not navigating away, so a judgment never clicks what the cheap steps could not.
     private static async Task<IReadOnlyList<ModalControl>> ListOverlayControlsAsync(
         ILocator controls,
         string containerSelector,

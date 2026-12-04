@@ -3,16 +3,14 @@ using Microsoft.Playwright;
 
 namespace McpServerApps.Checks;
 
-// The app's assertion files, run in the page.
 public sealed partial class AppChecks
 {
-    // The member of an assertion's `apps` that reads the viewport's writes.
+    // `apps.writes` in an assertion.
     public const string WritesMember = "writes";
 
-    // An assertion file is the body of an async function run in the page: it passes when it returns (the value is
-    // its message) and fails with what it throws; one cut short by the deadline is no outcome. Its `apps.writes()` is
-    // answered here, over CDP (ViewportRun.WritesAsync). The run is held by its handle alone, never by a name the
-    // page could replace, define first or shadow.
+    // An async function body: it passes when it returns (the value is its message), fails with what it throws, and
+    // has no outcome when the deadline cuts it. Held by its handle alone, never a name the page could replace,
+    // define first or shadow.
     private static async Task<AssertionOutcome> AssertAsync(ICDPSession cdp, ViewportRun seen, CheckAssertion assertion, CancellationToken stopped)
     {
         try
@@ -55,7 +53,6 @@ public sealed partial class AppChecks
         return Thrown(called) is { } thrown ? throw new PlaywrightException(thrown) : called;
     }
 
-    // What an evaluation threw, as the page described it.
     private static string? Thrown(JsonElement evaluated) =>
         evaluated.TryGetProperty("exceptionDetails", out var details)
             ? details.TryGetProperty("exception", out var exception) && exception.TryGetProperty("description", out var description)
@@ -63,8 +60,8 @@ public sealed partial class AppChecks
                 : details.GetProperty("text").GetString()
             : null;
 
-    // The run of one assertion: started as it is made, asked `next()` until it has an outcome, each `writes()` it
-    // awaits answering `{ asked: true }` until `deliver` hands every one waiting what was written so far.
+    // Asked `next()` until it has an outcome; each awaited `writes()` answers `{ asked: true }` until `deliver`
+    // hands every waiter what was written so far.
     private static string AssertionRun(string source) =>
         $$"""
           (() => {

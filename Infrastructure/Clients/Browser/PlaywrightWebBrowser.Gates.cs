@@ -8,8 +8,7 @@ namespace Infrastructure.Clients.Browser;
 // click-through gate, pressed.
 public partial class PlaywrightWebBrowser
 {
-    // Anchored on a path or attribute boundary: a bare "dd.js" also matched content-hashed bundles ending in
-    // "dd" (github.com's marketing-navigation-ece1017251744ddd.js) and reported the whole site CaptchaRequired.
+    // Anchored on a boundary: a bare "dd.js" matched hashed bundles ending in "dd" and flagged all of github.com.
     private static readonly Regex _dataDomeLoaderPattern =
         new("""[/"'=]dd\.js\b""", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
@@ -20,10 +19,8 @@ public partial class PlaywrightWebBrowser
                _dataDomeLoaderPattern.IsMatch(html);
     }
 
-    // Amazon's click-through gate: in place of the page, one form whose only control is a button. Known by
-    // its /errors/validateCaptcha address, or on an Amazon storefront by that shape alone (no source confirms
-    // the address there). A form asking for a picture's characters is a captcha, the person's to read, and is
-    // left standing; no other form is ever pressed. Answers the selector of the form to press.
+    // Amazon's gate: one form whose only control is a button, at /errors/validateCaptcha or, on an Amazon
+    // storefront, by that shape alone. A picture captcha is the person's to read; no other form is ever pressed.
     private const string ValidateCaptchaForm = "form[action*='/errors/validateCaptcha']";
 
     internal static string? ClickThroughGateForm(string html, string url)
@@ -130,7 +127,6 @@ public partial class PlaywrightWebBrowser
     {
         var uri = new Uri(websiteUrl);
 
-        // "datadome=value"
         var cookieParts = cookieValue.Split('=', 2);
         var cookieName = cookieParts.Length > 0 ? cookieParts[0] : "datadome";
         var cookieVal = cookieParts.Length > 1 ? cookieParts[1] : cookieValue;
