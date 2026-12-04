@@ -189,7 +189,12 @@ public record SnapshotResult(
     string? Url,
     string? Snapshot,
     int RefCount,
-    string? ErrorMessage);
+    string? ErrorMessage)
+{
+    // How many elements a scoped snapshot's selector named, null for the whole page: an empty
+    // scoped snapshot is either a selector that named nothing or elements holding only text.
+    public int? SelectorMatches { get; init; }
+}
 
 public enum WebActionType
 {

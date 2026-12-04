@@ -524,7 +524,10 @@ public class PlaywrightWebBrowser(
         });
 
         return new SnapshotResult(
-            request.SessionId, ctx.Page.Url, captured!.Snapshot, captured.RefCount, null);
+            request.SessionId, ctx.Page.Url, captured!.Snapshot, captured.RefCount, null)
+        {
+            SelectorMatches = captured.Matched
+        };
     }
 
     public async Task<WebActionResult> ActionAsync(WebActionRequest request, CancellationToken ct = default)
