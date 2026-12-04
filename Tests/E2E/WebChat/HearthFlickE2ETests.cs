@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using Microsoft.Playwright;
 using Shouldly;
@@ -238,8 +239,8 @@ public sealed class HearthFlickE2ETests(WebChatE2EFixture fixture, ITestOutputHe
     internal static async Task DragAsync(
         ICDPSession cdp, double x, double yFrom, double yTo, int steps, int gapMs, double frameMs)
     {
-        var stampedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0;
-        double frame(int i) => stampedAt + (i * frameMs / 1000.0);
+        var clock = new GestureClock();
+        double frame(int i) => clock.At(i * frameMs / 1000.0);
 
         await TouchAsync(cdp, "touchStart", frame(0), Point(x, yFrom));
 
@@ -499,4 +500,18 @@ public sealed class HearthFlickE2ETests(WebChatE2EFixture fixture, ITestOutputHe
             ?? throw new InvalidOperationException($"{selector} has no bounding box");
         return ((float)(box.X + box.Width / 2), (float)(box.Y + box.Height / 2));
     }
+}
+
+// The stamps of one gesture's events, in the gesture's own time. Chromium reads a CDP stamp against its
+// wall clock as the event arrives, so a stamp taken once and offset later moves with any step that clock
+// takes in between: WSL steps a guest clock that fell behind under load, and a tap stamped 100 ms long was
+// read as 1,110 ms. Each stamp is instead how long ago that moment was, on a monotonic clock, written
+// against the wall clock at the moment it is sent, so a step moves both sides alike.
+internal sealed class GestureClock
+{
+    private readonly Stopwatch _since = Stopwatch.StartNew();
+
+    // Evaluate as the event is sent, never ahead of it.
+    public double At(double secondsIntoGesture) =>
+        DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0 - (_since.Elapsed.TotalSeconds - secondsIntoGesture);
 }

@@ -176,15 +176,15 @@ public sealed class WebChatDictationE2ETests(WebChatE2EFixture fixture)
         var page = await OpenAsync();
         var cdp = await page.Context.NewCDPSessionAsync(page);
         var mic = await PressableMicAsync(page);
-        var pressedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0;
+        var gesture = new GestureClock();
 
-        await HearthFlickE2ETests.TouchAsync(cdp, "touchStart", pressedAt, Point(mic.X, mic.Y));
+        await HearthFlickE2ETests.TouchAsync(cdp, "touchStart", gesture.At(0), Point(mic.X, mic.Y));
         await page.WaitForFunctionAsync(
             "() => window.dictation && window.dictation._run",
             null,
             new PageWaitForFunctionOptions { Timeout = 15_000 });
         await Task.Delay(600);
-        await HearthFlickE2ETests.TouchAsync(cdp, "touchEnd", pressedAt + 0.1);
+        await HearthFlickE2ETests.TouchAsync(cdp, "touchEnd", gesture.At(0.1));
 
         // Once in a loaded run a tap ended as a recording that heard nothing, and nothing said how it ended:
         // the recorder's trace does (the press, how the run ended, what it recorded).
