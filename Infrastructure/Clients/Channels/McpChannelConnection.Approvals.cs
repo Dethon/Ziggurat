@@ -1,0 +1,137 @@
+using System.Text.Json;
+using Domain.DTOs;
+using Domain.DTOs.Channel;
+using Infrastructure.Agents.Mcp;
+using ModelContextProtocol.Protocol;
+
+namespace Infrastructure.Clients.Channels;
+
+// Approvals and alerts: asked, offered and settled.
+public sealed partial class McpChannelConnection
+{
+    public async Task<ToolApprovalResult?> AskApprovalAsync(ApprovalAsk ask, CancellationToken ct)
+    {
+        var client = RequireClient();
+        // The turn's context rides as `_meta`, as on a tool the model calls: the approval is asked from inside
+        // the call it guards, and the channel needs whose question it is and whether it was addressed to the
+        // local box, which is never put to a hosted judge.
+        var result = await client.CallToolAsync(new CallToolRequestParams
+        {
+            Name = ChannelProtocol.RequestApprovalTool,
+            Arguments = Arguments(new RequestApprovalParams
+            {
+                ConversationId = ask.ConversationId,
+                Mode = ApprovalMode.Request,
+                Requests = ask.Requests,
+                ApprovalId = ask.ApprovalId
+            }),
+            Meta = ConversationContextMeta.Build(ask.Turn)
+        }, ct);
+
+        return ChannelProtocol.ParseApprovalAnswer(result.Content.OfType<TextContentBlock>().FirstOrDefault()?.Text);
+    }
+
+    // Null on every way of not being answered here: not connected, a channel that offers nothing (a
+    // dual-role server, voice), a refused call. None of them is the person saying no.
+    public async Task<ToolApprovalResult?> OfferApprovalAsync(ApprovalAsk ask, CancellationToken ct)
+    {
+        var client = Startable;
+        if (client is null || ask.Asker is not { } asker
+            || !await StartAsync(client, ChannelProtocol.OfferApprovalTool, ct))
+        {
+            return null;
+        }
+
+        var result = await client.CallToolAsync(new CallToolRequestParams
+        {
+            Name = ChannelProtocol.OfferApprovalTool,
+            Arguments = Arguments(new OfferApprovalParams
+            {
+                ApprovalId = ask.ApprovalId,
+                ConversationId = ask.ConversationId,
+                Asker = asker,
+                AgentId = ask.Turn?.AgentId,
+                Requests = ask.Requests
+            }),
+            Meta = ConversationContextMeta.Build(ask.Turn)
+        }, ct);
+
+        return result.IsError == true
+            ? null
+            : ChannelProtocol.ParseApprovalAnswer(result.Content.OfType<TextContentBlock>().FirstOrDefault()?.Text);
+    }
+
+    public async Task SettleApprovalAsync(string approvalId, ToolApprovalResult result, CancellationToken ct)
+    {
+        var client = _client;
+        if (client is null || !await OffersToolAsync(client, ChannelProtocol.SettleApprovalTool, ct))
+        {
+            return;
+        }
+
+        await client.CallToolAsync(
+            ChannelProtocol.SettleApprovalTool,
+            ChannelProtocol.ToArguments(new SettleApprovalParams { ApprovalId = approvalId, Result = result }),
+            cancellationToken: ct);
+    }
+
+    public async Task NotifyAutoApprovedAsync(
+        string conversationId,
+        IReadOnlyList<ToolApprovalRequest> requests,
+        CancellationToken ct)
+    {
+        var client = RequireClient();
+        await client.CallToolAsync(
+            ChannelProtocol.RequestApprovalTool,
+            ChannelProtocol.ToArguments(new RequestApprovalParams
+            {
+                ConversationId = conversationId,
+                Mode = ApprovalMode.Notify,
+                Requests = requests
+            }),
+            cancellationToken: ct);
+    }
+
+    // Signed for nobody: an alert is no turn, and whom it is for is named in the offer, as an approval's
+    // asker is.
+    public async Task<bool> OfferAlertAsync(ChannelAlertNotification alert, CancellationToken ct)
+    {
+        var client = Startable;
+        if (client is null || !await StartAsync(client, ChannelProtocol.OfferAlertTool, ct))
+        {
+            return false;
+        }
+
+        var result = await client.CallToolAsync(
+            ChannelProtocol.OfferAlertTool,
+            ChannelProtocol.ToArguments(new OfferAlertParams
+            {
+                AlertId = alert.AlertId,
+                Owner = alert.Owner,
+                Text = alert.Text,
+                Kind = alert.Kind,
+                AgentId = alert.AgentId
+            }),
+            cancellationToken: ct);
+
+        return result.IsError != true
+               && result.Content.OfType<TextContentBlock>().FirstOrDefault()?.Text == ChannelProtocol.AlertDismissed;
+    }
+
+    public async Task SettleAlertAsync(string alertId, bool dismissed, CancellationToken ct)
+    {
+        var client = _client;
+        if (client is null || !await OffersToolAsync(client, ChannelProtocol.SettleAlertTool, ct))
+        {
+            return;
+        }
+
+        await client.CallToolAsync(
+            ChannelProtocol.SettleAlertTool,
+            ChannelProtocol.ToArguments(new SettleAlertParams { AlertId = alertId, Dismissed = dismissed }),
+            cancellationToken: ct);
+    }
+
+    private static Dictionary<string, JsonElement> Arguments<T>(T value) =>
+        ChannelProtocol.ToArguments(value).ToDictionary(a => a.Key, a => (JsonElement)a.Value!);
+}
