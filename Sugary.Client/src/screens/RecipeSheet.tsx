@@ -32,12 +32,14 @@ export function RecipeSheet({
   recipe,
   foods: given,
   labels,
+  estimates,
   onDone,
   onClose,
 }: {
   recipe: Recipe | null;
   foods: Food[];
   labels: boolean;
+  estimates: boolean;
   onDone: () => void;
   onClose: () => void;
 }) {
@@ -93,6 +95,7 @@ export function RecipeSheet({
       <FoodSheet
         food={null}
         labels={labels}
+        estimates={estimates}
         onOpen={include}
         onDone={(saved) => (saved ? include(saved) : back())}
         onClose={back}

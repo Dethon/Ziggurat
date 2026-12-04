@@ -286,6 +286,7 @@ function Shell({
         {tab === "foods" && shown.includes("foods") && (
           <FoodsScreen
             labels={session.labels}
+            estimates={session.estimates}
             onAddToMeal={
               // No meal is being built while somebody else's log is open.
               someoneElses

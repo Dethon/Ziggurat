@@ -9,14 +9,15 @@ import { ShareChips } from "../components/ShareChips";
 import { Sheet } from "../components/Sheet";
 import { useEdited } from "../edited";
 import { errorMessage } from "../errors";
-import { countedByPortion, fromPack, originOf, search, sourceFor } from "../foods";
+import { countedByPortion, fromEstimated, fromPack, originOf, search, sourceFor, type Origin } from "../foods";
 import { bindUnits } from "../meal";
 import { usePantry } from "../pantry";
 import { asFood, describeRecipe, helping, shelf, usedIn, type ShelfEntry } from "../recipes";
 import { useSaving } from "../saving";
 import { useSettings } from "../settings";
 import { openedFood } from "../stale";
-import type { DraftItem, Food, Recipe, SaveFood, Unit } from "../types";
+import type { DraftItem, EstimatedFood, Food, Recipe, SaveFood, Unit } from "../types";
+import { FoodEstimateSheet } from "./FoodEstimateSheet";
 
 type View =
   | { kind: "list" }
@@ -24,16 +25,19 @@ type View =
   | { kind: "helping"; recipe: Recipe }
   | { kind: "edit"; food: Food | null; already?: boolean };
 
-const SOURCE_ICON: Record<Food["source"], IconName> = { barcode: "barcode", label: "label", manual: "pencil" };
+const SOURCE_ICON: Record<Food["source"], IconName> = { barcode: "barcode", label: "label", manual: "pencil", estimate: "sparkle" };
 
 // Her own foods and recipes, opened from a meal to add one to it. Changing them lives on the Foods tab.
-// `labels` says whether a new food can be read off a photo of its nutrition table, as on the meal screen.
+// `labels` says whether a new food can be read off a photo of its nutrition table, and `estimates`
+// whether the model can work one out from her words or pictures, as on the meal screen.
 export function FoodsSheet({
   labels,
+  estimates,
   onClose,
   onAdd,
 }: {
   labels: boolean;
+  estimates: boolean;
   onClose: () => void;
   onAdd: (item: DraftItem) => void;
 }) {
@@ -61,6 +65,7 @@ export function FoodsSheet({
         food={view.food}
         already={view.already}
         labels={labels}
+        estimates={estimates}
         usedBy={view.food ? usedIn(recipes ?? [], view.food.id).map((recipe) => recipe.name) : []}
         onOpen={(food) => setView({ kind: "edit", food, already: true })}
         onDone={backToList}
@@ -313,12 +318,13 @@ export function HelpingSheet({
 }
 
 // A new food or one of hers, to change or delete. A new one can be filled in from a pack, by its
-// barcode or a photo of its nutrition table; a pack she already keeps opens that food instead
-// (`onOpen`), which then says so (`already`).
+// barcode or a photo of its nutrition table, or by the model from her words, photos or a video; a pack
+// she already keeps opens that food instead (`onOpen`), which then says so (`already`).
 export function FoodSheet({
   food,
   already = false,
   labels,
+  estimates,
   usedBy = [],
   onOpen,
   onDone,
@@ -328,6 +334,7 @@ export function FoodSheet({
   food: Food | null;
   already?: boolean;
   labels: boolean;
+  estimates: boolean;
   // The names of the recipes that use this food, which keep it from being deleted.
   usedBy?: readonly string[];
   onOpen: (food: Food) => void;
@@ -348,8 +355,9 @@ export function FoodSheet({
   const { busy, error, setError, run } = useSaving(t);
   // Where the numbers came from, which a pack read into a new food replaces.
   const [origin, setOrigin] = useState(() => originOf(food));
-  const [finding, setFinding] = useState(false);
-  // What the label reading had to say about the numbers, beside them.
+  // Which way of filling a new food in is open: a pack, or the model.
+  const [filling, setFilling] = useState<"pack" | "estimate" | null>(null);
+  // What the label reading or the model had to say about the numbers, beside them.
   const [packNote, setPackNote] = useState<string | null>(null);
 
   const per100 = parseAmount(density);
@@ -366,7 +374,7 @@ export function FoodSheet({
     portionGrams: byWeight ? usual : null,
     portionCarbs: byWeight ? null : fixed,
     barcode: origin.barcode,
-    source: sourceFor(origin, byWeight, per100),
+    source: sourceFor(origin, byWeight, per100, fixed),
   };
   // One of hers is saved again only once something about it changed.
   const edited = useEdited(next);
@@ -382,7 +390,7 @@ export function FoodSheet({
           return;
         }
       } catch (failure) {
-        setFinding(false);
+        setFilling(null);
         setError(errorMessage(failure, t));
         return;
       }
@@ -395,15 +403,33 @@ export function FoodSheet({
     setPortion(pack.portion);
     setOrigin(pack.origin);
     setPackNote(found.food.note);
-    setFinding(false);
+    setFilling(null);
   }
 
-  if (finding) {
+  function fromModel(estimated: EstimatedFood) {
+    setError(null);
+    const worked = fromEstimated(estimated);
+    setName(worked.name);
+    setByWeight(worked.byWeight);
+    setUnit(worked.unit);
+    setDensity(worked.density);
+    setPortion(worked.portion);
+    setPortionCarbs(worked.portionCarbs);
+    setOrigin(worked.origin);
+    setPackNote(estimated.note);
+    setFilling(null);
+  }
+
+  if (filling === "pack") {
     return (
-      <Sheet title={t("foodFromPack")} onClose={onClose} onBack={() => setFinding(false)}>
+      <Sheet title={t("foodFromPack")} onClose={onClose} onBack={() => setFilling(null)}>
         <ProductFinder labels={labels} onFound={(found) => void fromFound(found)} />
       </Sheet>
     );
+  }
+
+  if (filling === "estimate") {
+    return <FoodEstimateSheet onEstimated={fromModel} onClose={onClose} onBack={() => setFilling(null)} />;
   }
 
   return (
@@ -433,17 +459,20 @@ export function FoodSheet({
           </p>
         )}
         {food === null && (
-          <button type="button" className="button button-secondary" onClick={() => setFinding(true)}>
-            <Icon name="barcode" />
-            {t(origin.source === "manual" ? "foodFromPack" : "foodFromPackAgain")}
-          </button>
+          <>
+            <button type="button" className="button button-secondary" onClick={() => setFilling("pack")}>
+              <Icon name="barcode" />
+              {t(origin.source === "barcode" || origin.source === "label" ? "foodFromPackAgain" : "foodFromPack")}
+            </button>
+            {estimates && (
+              <button type="button" className="button button-secondary" onClick={() => setFilling("estimate")}>
+                <Icon name="sparkle" />
+                {t(origin.source === "estimate" ? "foodByAiAgain" : "foodByAi")}
+              </button>
+            )}
+          </>
         )}
-        {origin.source !== "manual" && food === null && (
-          <p className="muted small provenance-line">
-            <Icon name={origin.source === "barcode" ? "barcode" : "label"} size={18} />
-            <span>{origin.source === "barcode" ? t("sourceProduct", { code: origin.barcode ?? "" }) : t("sourceLabel")}</span>
-          </p>
-        )}
+        {origin.source !== "manual" && food === null && <Provenance origin={origin} />}
         {packNote && (
           <p className="notice">
             <Icon name="info" size={18} /> <span>{bindUnits(packNote)}</span>
@@ -539,5 +568,23 @@ export function FoodSheet({
       </form>
       {confirming}
     </Sheet>
+  );
+}
+
+// Where a new food's numbers came from, before she saves it: a product looked up, a label read, or
+// the model's estimate, which she is asked to check.
+function Provenance({ origin }: { origin: Origin }) {
+  const { t } = useSettings();
+  return (
+    <p className="muted small provenance-line">
+      <Icon name={SOURCE_ICON[origin.source]} size={18} />
+      <span>
+        {origin.source === "barcode"
+          ? t("sourceProduct", { code: origin.barcode ?? "" })
+          : origin.source === "estimate"
+            ? t("sourceEstimateFood")
+            : t("sourceLabel")}
+      </span>
+    </p>
   );
 }

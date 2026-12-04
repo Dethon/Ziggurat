@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "./api";
-import { labelFailureMessage } from "./errors";
+import { foodEstimateFailureMessage, labelFailureMessage } from "./errors";
 import { translator } from "./i18n";
 
 // The server's answer as ASP.NET writes a problem, read through the app's own request.
@@ -92,5 +92,42 @@ describe("a refusal for the household", () => {
     const { errorMessage } = await import("./errors");
     const en = translator("en");
     expect(errorMessage(new ApiError(403, "something-new"), en, "estimate")).toBe(en("errorGeneric"));
+  });
+});
+
+async function estimatingFails(): Promise<unknown> {
+  try {
+    await api.estimateFood({ photos: [], clip: null, description: "paella, pan y flan", language: "es" });
+  } catch (failure) {
+    return failure;
+  }
+  throw new Error("the food was estimated");
+}
+
+describe("a pantry food the model could not tell", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const es = translator("es");
+
+  it("shows the model's reason as it came", async () => {
+    answering(422, { detail: "Eso es una comida entera, no un alimento." });
+
+    expect(foodEstimateFailureMessage(await estimatingFails(), es)).toBe("Eso es una comida entera, no un alimento.");
+  });
+
+  it("says so in her language when no reason came", async () => {
+    answering(422, { detail: "" });
+
+    expect(foodEstimateFailureMessage(await estimatingFails(), es)).toBe(es("foodEstimateNotUnderstood"));
+  });
+
+  it("says a refused photo or clip, and an estimate that never came, in a food's words", async () => {
+    answering(400, { title: "Bad Request", detail: "Photos must be JPEG, PNG or WebP." });
+    expect(foodEstimateFailureMessage(await estimatingFails(), es)).toBe(es("foodEstimateMediaRefused"));
+
+    answering(502, { title: "Bad Gateway", detail: "" });
+    expect(foodEstimateFailureMessage(await estimatingFails(), es)).toBe(es("foodEstimateNoAnswer"));
   });
 });

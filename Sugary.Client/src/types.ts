@@ -54,12 +54,24 @@ export interface Food {
   portionGrams: number | null;
   portionCarbs: number | null;
   barcode: string | null;
-  source: Exclude<ItemSource, "estimate">;
+  // `estimate`: the model worked the numbers out from her words, photos or a video, and she kept them.
+  source: ItemSource;
   uses: number;
   lastUsedAt: string | null;
 }
 
 export type SaveFood = Omit<Food, "id" | "uses" | "lastUsedAt">;
+
+// A food with no barcode, as the model worked it out for her pantry: weighed by its carbs per 100, or
+// counted by the piece by the carbs of one. She checks it on the food's sheet before it is kept.
+export interface EstimatedFood {
+  name: string;
+  carbsPer100g: number | null;
+  unit: Unit;
+  portionGrams: number | null;
+  portionCarbs: number | null;
+  note: string | null;
+}
 
 // How much of one of her foods goes in: in its unit for a food by weight, how many of its portions
 // for one by portion.

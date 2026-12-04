@@ -1059,7 +1059,7 @@ function MealSheet({
           onClose={() => setRevising(null)}
         />
       )}
-      {adding === "foods" && <FoodsSheet labels={labels} onClose={() => setAdding(null)} onAdd={add} />}
+      {adding === "foods" && <FoodsSheet labels={labels} estimates={estimates} onClose={() => setAdding(null)} onAdd={add} />}
       {adding === "packaged" && <PackagedSheet labels={labels} onClose={() => setAdding(null)} onAdd={add} />}
       {adding === "manual" && <ManualSheet onClose={() => setAdding(null)} onAdd={add} />}
       {doseOpen && (
