@@ -1,4 +1,5 @@
 using Accounts.Links;
+using Accounts.Sessions;
 using Accounts.Signing;
 using Accounts.Store;
 using Domain.DTOs.Channel;
@@ -67,13 +68,15 @@ public static class IdentityResolution
                 .Where(u => (household == null || u.TenantId == household) && u.DisabledAt == null);
 
             // A suspended household's person is told so by the channel rather than vouched for, and is no
-            // stranger either: they are who they are, let in nowhere until it is resumed.
+            // stranger either: they are who they are, let in nowhere until it is resumed. So is a person
+            // whose WebChat is off on a channel that closes with it (Telegram; voice is the household's).
             return await people
                     .Select(u => new { User = u, Suspended = db.Tenants.Any(t => t.Id == u.TenantId && t.SuspendedAt != null) })
                     .FirstOrDefaultAsync(ct) switch
             {
                 null => Results.NotFound(),
                 { Suspended: true } => Suspended,
+                { User: var user } when WebChatAccess.Guards(query.Channel) && !WebChatAccess.IsOn(user) => WebChatOff(http),
                 { User: var user } => Results.Ok(
                     new ResolvedIdentity(user.TenantId, user.Id, user.DisplayName, assertions.Of(user, query.Channel)))
             };
@@ -106,4 +109,10 @@ public static class IdentityResolution
     }
 
     public static IResult Suspended => Results.StatusCode((int)SuspendedHouseholdAnswer.Status);
+
+    public static IResult WebChatOff(HttpContext http)
+    {
+        http.Response.Headers[WebChatOffAnswer.Header] = WebChatOffAnswer.Refusal;
+        return Results.StatusCode((int)WebChatOffAnswer.Status);
+    }
 }

@@ -29,6 +29,19 @@ public class IdentityResolutionTests
             }
         });
 
+    // Voice is the household's, not a chat: a member whose WebChat (and so Telegram) is off is still
+    // recognised by voice (user's decision, 2026-12-04).
+    [Fact]
+    public async Task AMemberWithoutWebChat_IsStillResolvedByVoice()
+    {
+        await using var server = await StartAsync();
+        var laura = await server.SeedMemberAsync("Laura", webChat: false);
+
+        var response = await ResolveAsync(server, "voice", laura, VoiceCredential);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
     // A voice profile is named after the account it belongs to; the chat hub's person is a session's
     // (SessionRefreshTests), never an id resolved here.
     [Fact]

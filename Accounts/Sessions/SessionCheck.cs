@@ -1,6 +1,7 @@
 using Accounts.Pages;
 using Accounts.Settings;
 using Accounts.Signing;
+using Domain.DTOs.Channel;
 using Domain.Security;
 
 namespace Accounts.Sessions;
@@ -28,14 +29,14 @@ public static class SessionCheck
 
     // Said on every suspended refusal, which forward_auth copies back with it, so an app's script tells
     // the proxy's 403 from its own (Sugary's are JSON with a code of their own).
-    public const string RefusalHeader = "X-Ziggurat-Refusal";
+    public const string RefusalHeader = WebChatOffAnswer.Header;
     public const string SuspendedRefusal = "suspended";
 
     // Said when WebChat is off for the person and the channel asked is the chat's (WebChatAccess).
-    public const string NoWebChatRefusal = "no-webchat";
+    public const string NoWebChatRefusal = WebChatOffAnswer.Refusal;
 
     public const string NoWebChatNotice =
-        "WebChat is not on for you. An owner of your household can turn it on for you on its members page.";
+        "WebChat and Telegram are not on for you. An owner of your household can turn them on for you on its members page.";
 
     public static void Map(IEndpointRouteBuilder routes) =>
         routes.MapGet(Path, async (

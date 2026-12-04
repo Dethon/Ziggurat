@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Accounts.Store;
 using Domain.DTOs.Admin;
+using Domain.DTOs.Channel;
 using Domain.Security;
 using Microsoft.EntityFrameworkCore;
 using Shouldly;
@@ -43,6 +44,13 @@ public partial class TelegramLinkingTests
         var redeemed = (await response.Content.ReadFromJsonAsync<JsonObject>())!;
         redeemed["outcome"]!.GetValue<string>().ShouldBe("invited");
         redeemed["displayName"]!.GetValue<string>().ShouldBe("Laura");
+        // An invited member's chat is off until an owner turns it on, Telegram's with WebChat's, so the
+        // redemption vouches for nobody yet.
+        redeemed["webChatOff"]!.GetValue<bool>().ShouldBeTrue();
+        redeemed["assertion"].ShouldBeNull();
+        await ShouldBeWebChatOffAsync(await PostAsync(server, "/accounts/internal/resolve", new { channel = "telegram", identity = $"{LauraTelegram}" }));
+        (await owner.PutAsync(AdminProtocol.Member(redeemed["userId"]!.GetValue<string>()), new MemberEdit(UsesWebChat: true)))
+            .StatusCode.ShouldBe(HttpStatusCode.OK);
         var resolved = await ResolveAsync(server, LauraTelegram);
         resolved["userId"]!.GetValue<string>().ShouldBe(redeemed["userId"]!.GetValue<string>());
         resolved["tenantId"]!.GetValue<string>().ShouldBe(redeemed["tenantId"]!.GetValue<string>());
@@ -329,6 +337,38 @@ public partial class TelegramLinkingTests
             .StatusCode.ShouldBe(HttpStatusCode.NotFound);
         (await PostAsync(server, "/accounts/internal/telegram/of-account", new { tenantId = "elsewhere", userId = laura }))
             .StatusCode.ShouldBe(HttpStatusCode.NotFound);
+    }
+
+    // Telegram is a chat, so it closes with WebChat (user's decision, 2026-12-04): a member whose WebChat
+    // is off links their Telegram, and asks it for a passkey link into the web apps (Sugary), but is no
+    // person the bot may start a turn for, nor offer a question to.
+    [Fact]
+    public async Task AMemberWithoutWebChat_LinksTheirTelegram_ButIsNoTelegramPerson()
+    {
+        await using var server = await StartAsync();
+        var laura = await server.SeedMemberAsync("Laura", webChat: false);
+
+        var linked = await StartWithAsync(server, LauraTelegram, await TelegramCodeAsync(server, laura));
+
+        linked.StatusCode.ShouldBe(HttpStatusCode.OK);
+        var answer = (await linked.Content.ReadFromJsonAsync<JsonObject>())!;
+        answer["outcome"]!.GetValue<string>().ShouldBe("linked");
+        answer["displayName"]!.GetValue<string>().ShouldBe("Laura");
+        answer["webChatOff"]!.GetValue<bool>().ShouldBeTrue();
+        answer["assertion"].ShouldBeNull();
+        await ShouldBeWebChatOffAsync(await PostAsync(server, "/accounts/internal/resolve", new { channel = "telegram", identity = $"{LauraTelegram}" }));
+        var tenantId = (await server.Service<IDbContextFactory<AccountsDbContext>>().CreateDbContext().Users.SingleAsync(u => u.Id == laura)).TenantId;
+        (await PostAsync(server, "/accounts/internal/telegram/of-account", new { tenantId, userId = laura }))
+            .StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await PostAsync(server, "/accounts/internal/telegram/web-link", new { telegramId = LauraTelegram }))
+            .StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
+    private static async Task ShouldBeWebChatOffAsync(HttpResponseMessage response)
+    {
+        response.StatusCode.ShouldBe(WebChatOffAnswer.Status);
+        response.Headers.GetValues(WebChatOffAnswer.Header).ShouldBe([WebChatOffAnswer.Refusal]);
+        (await response.Content.ReadAsStringAsync()).ShouldNotContain("assertion");
     }
 
     [Theory]

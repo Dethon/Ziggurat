@@ -1,4 +1,5 @@
 using System.Globalization;
+using Accounts.Sessions;
 using Accounts.Store;
 using Domain.DTOs.Channel;
 using Microsoft.EntityFrameworkCore;
@@ -224,7 +225,8 @@ public sealed class TelegramLinks(IDbContextFactory<AccountsDbContext> contexts,
         await using var db = await contexts.CreateDbContextAsync(ct);
         var identity = await db.LinkedIdentities
             .Where(l => l.Channel == Channel && l.UserId == userId)
-            .Join(db.Users.Where(u => u.TenantId == tenantId && u.DisabledAt == null), l => l.UserId, u => u.Id, (l, _) => l.Identity)
+            .Join(db.Users.Where(u => u.TenantId == tenantId && u.DisabledAt == null).Where(WebChatAccess.On),
+                l => l.UserId, u => u.Id, (l, _) => l.Identity)
             .FirstOrDefaultAsync(ct);
         return long.TryParse(identity, NumberStyles.Integer, CultureInfo.InvariantCulture, out var telegramId)
             ? telegramId

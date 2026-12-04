@@ -72,12 +72,12 @@
                         @if (draft.Role == AdminMember.Owner || member.IsOperator)
                         {
                             <input type="checkbox" name="usesWebChat" checked disabled />
-                            <span>Uses WebChat, as every owner does</span>
+                            <span>Uses WebChat and Telegram, as every owner does</span>
                         }
                         else
                         {
                             <input type="checkbox" name="usesWebChat" @bind="draft.UsesWebChat" />
-                            <span>Uses WebChat</span>
+                            <span>Uses WebChat and Telegram</span>
                         }
                     </label>
                     <label class="admin-check">

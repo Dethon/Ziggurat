@@ -150,7 +150,7 @@ it is; `readsSugaryLogs` and `usesSugary`: `.claude/rules/sugary.md`; `usesWebCh
   turn, as every voice utterance). Two lag: the hub's `TopicViewer` is the connection's, so `PeopleChanged`
   makes each open page renew its connection (`OnAccessChanged`, `ReconnectionEffect` closes a topic no longer
   visible); Telegram keeps an admitting assertion for `LinkCache:Linked`.
-- **The page** is `/admin/members` (`HouseholdMembersPage`): role, sees-all, "Uses WebChat" (checked and disabled for an owner, or a row set to owner), "Uses Sugary" and "Reads everyone's
+- **The page** is `/admin/members` (`HouseholdMembersPage`): role, sees-all, "Uses WebChat and Telegram" (`usesWebChat`; checked and disabled for an owner, or a row set to owner), "Uses Sugary" and "Reads everyone's
   Sugary log" saved together, each sent only when changed (`MemberDrafts`, `MemberEdit.ChangesNothing`); Recovery link not offered for the operator or the disabled, Disable (behind a confirmation)
   not for the operator. Its E2E test makes its own people in the stack's second household
   (`PersonElsewhereAsync`).

@@ -14,7 +14,8 @@ namespace Infrastructure.Clients.Accounts;
 // for itself (it references no project here), so the wire shape is the records below and the
 // camelCase the web defaults give both ends. A refusal the service means is a status this maps to an
 // outcome — a suspended household's, SuspendedHouseholdAnswer, to HouseholdSuspendedException where the
-// answer is a person — and any other is a failure, thrown, so a caller never mistakes an outage for a
+// answer is a person, and a person whose WebChat is off, WebChatOffAnswer, to WebChatOffException on a
+// chat's resolution — and any other is a failure, thrown, so a caller never mistakes an outage for a
 // stranger.
 //
 // sessionChannel: the channel a session is asked after on, for a caller that is several at once (a host
@@ -40,6 +41,12 @@ public sealed class AccountsResolverClient(HttpClient http, string credential, s
         }
 
         ThrowIfSuspended(response);
+        if (response.StatusCode == WebChatOffAnswer.Status
+            && response.Headers.TryGetValues(WebChatOffAnswer.Header, out var refusal)
+            && refusal.Contains(WebChatOffAnswer.Refusal))
+        {
+            throw new WebChatOffException();
+        }
 
         var answer = await ReadAsync<Answer>(response, ct);
         return new ResolvedAccount(new Account(answer.TenantId, answer.UserId), answer.DisplayName, answer.Assertion);
@@ -91,9 +98,10 @@ public sealed class AccountsResolverClient(HttpClient http, string credential, s
         }
 
         var started = await ReadAsync<Started>(response, ct);
-        return new TelegramStart(
-            started.Outcome == "invited" ? TelegramStartOutcome.Invited : TelegramStartOutcome.Linked,
-            new ResolvedAccount(new Account(started.TenantId, started.UserId), started.DisplayName, started.Assertion));
+        var outcome = started.Outcome == "invited" ? TelegramStartOutcome.Invited : TelegramStartOutcome.Linked;
+        return started is { WebChatOff: false, Assertion: { } assertion }
+            ? new TelegramStart(outcome, new ResolvedAccount(new Account(started.TenantId, started.UserId), started.DisplayName, assertion))
+            : new TelegramStart(outcome, WebChatOffName: started.DisplayName);
     }
 
     public async Task<TelegramWebLink> MintWebLinkAsync(long telegramId, CancellationToken ct)
@@ -193,7 +201,8 @@ public sealed class AccountsResolverClient(HttpClient http, string credential, s
 
     private sealed record StartQuery(long TelegramId, string Code);
 
-    private sealed record Started(string Outcome, string TenantId, string UserId, string DisplayName, string Assertion);
+    private sealed record Started(
+        string Outcome, string TenantId, string UserId, string DisplayName, string? Assertion, bool WebChatOff = false);
 
     private sealed record PersonQuery(long TelegramId);
 

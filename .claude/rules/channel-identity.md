@@ -58,6 +58,7 @@ project — so a route's shape and status codes are changed on both sides togeth
   - `group` `{ chatId }` → 200 `{ tenantId }`, or 404 for a group bound to none.
   - `of-account` `{ tenantId, userId }` → 200 `{ telegramId }` (the person's private chat, where their
     approvals are offered); 404 for a person who linked none or a household that does not hold them.
+- **A person whose WebChat is off is no Telegram person** (`WebChatAccess`, user's decision, 2026-12-04; voice is the household's and still resolves them): `resolve` on `telegram` answers `WebChatOffAnswer` (403 + `X-Ziggurat-Refusal: no-webchat`; the header tells it from a caller's 403), which the client throws as `WebChatOffException`; `start` still redeems and names them but signs nothing (`webChatOff: true`, no assertion; `TelegramStart.WebChatOffName`); `of-account` is 404, so nothing is offered there. `web-link` still answers, for the web apps that stay open.
 - Every identity resolved carries an `assertion` on the channel asked about (`ResolvedIdentity.Assertion`,
   `TelegramStarted.Assertion`); `bind`, `group` and `of-account` sign nothing. A channel server carries
   the assertion on the turn it starts, never keeps it past half its life, and never reads it.
