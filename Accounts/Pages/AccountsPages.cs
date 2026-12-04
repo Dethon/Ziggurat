@@ -159,7 +159,7 @@ public static class AccountsPages
         })();
         """;
 
-    // Colours are the chat's own (WebChat.Client's app.css), so leaving the app for sign-in or the
+    // Colours are the chat's own (WebChat.Client's css/theme.css), so leaving the app for sign-in or the
     // account page does not feel like leaving it. Padded by the safe areas: in an installed app these
     // pages are drawn under the status bar and over the gesture bar.
     private const string Style =

@@ -1,0 +1,164 @@
+/* Self-hosted fonts (Ember Study) */
+
+@font-face {
+    font-family: 'Fraunces';
+    src: url('/fonts/fraunces.woff2') format('woff2');
+    font-weight: 400 700;
+    font-style: normal;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: 'Hanken Grotesk';
+    src: url('/fonts/hanken-grotesk-400.woff2') format('woff2');
+    font-weight: 400;
+    font-style: normal;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: 'Hanken Grotesk';
+    src: url('/fonts/hanken-grotesk-600.woff2') format('woff2');
+    font-weight: 600;
+    font-style: normal;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: 'JetBrains Mono';
+    src: url('/fonts/jetbrains-mono-400.woff2') format('woff2');
+    font-weight: 400;
+    font-style: normal;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: 'JetBrains Mono';
+    src: url('/fonts/jetbrains-mono-500.woff2') format('woff2');
+    font-weight: 500;
+    font-style: normal;
+    font-display: swap;
+}
+
+/* Theme Variables */
+
+/* Light Theme (Default) */
+:root {
+    /* Backgrounds — warm paper */
+    --bg-primary: #f3ede1;
+    --bg-secondary: #fffaf1;
+    --bg-tertiary: #ece4d4;
+    --bg-elevated: #fffaf1;
+
+    /* Text — warm ink */
+    --text-primary: #2a2118;
+    --text-secondary: #7a6a52;
+    --text-muted: #a08a68;
+
+    /* Accent — ember is the single constant action color */
+    --accent: #e9601f;
+    --accent-hover: #cf5214;
+    --accent-light: #f7d9c4;
+    --accent-subtle: #fbeee2;
+
+    /* Per-space tint: ember unless a space overrides it (accentHelper) */
+    --space-accent: var(--accent);
+
+    /* Message Bubbles */
+    --user-bg: #e9601f;
+    --user-text: #fff3e9;
+    --assistant-bg: #fffaf1;
+    --assistant-border: #e6dbc6;
+
+    /* UI Elements */
+    --border-color: #e6dbc6;
+    --border-light: #efe7d7;
+    --input-bg: #fffaf1;
+    --input-border: #ddd0b8;
+    --input-focus: #e9601f;
+
+    /* Scrollbar */
+    --scrollbar-thumb: #d9c9ad;
+    --scrollbar-thumb-hover: #c2ad8a;
+    --scrollbar-track: transparent;
+
+    /* Shadows — warm-tinted */
+    --shadow-sm: 0 1px 2px rgba(60, 40, 20, 0.06);
+    --shadow-md: 0 4px 6px -1px rgba(60, 40, 20, 0.12), 0 2px 4px -1px rgba(60, 40, 20, 0.07);
+    --shadow-lg: 0 10px 15px -3px rgba(60, 40, 20, 0.14), 0 4px 6px -2px rgba(60, 40, 20, 0.08);
+    --shadow-message: 0 1px 3px rgba(60, 40, 20, 0.10);
+
+    /* Status Colors */
+    --success: #5aa06e;
+    --warning: #d9a441;
+    --error: #c0492f;
+    --error-bg: #fbe7df;
+    --error-border: #f0c4b4;
+
+    /* Code Blocks */
+    --code-bg: #efe6d4;
+    --code-border: #e6dbc6;
+
+    /* Transitions */
+    --transition-fast: 150ms ease;
+    --transition-normal: 200ms ease;
+    --transition-slow: 300ms ease;
+}
+
+/* Dark Theme */
+[data-theme="dark"] {
+    /* Backgrounds — warm espresso */
+    --bg-primary: #171310;
+    --bg-secondary: #211b15;
+    --bg-tertiary: #2c241c;
+    --bg-elevated: #241e17;
+
+    /* Text */
+    --text-primary: #efe4d2;
+    --text-secondary: #c2b49a;
+    --text-muted: #a4937a;
+
+    /* Accent — ember, slightly brighter for dark contrast */
+    --accent: #f0712f;
+    --accent-hover: #f3884c;
+    --accent-light: #3a2417;
+    --accent-subtle: #2a1d13;
+
+    /* Per-space tint */
+    --space-accent: var(--accent);
+
+    /* Message Bubbles */
+    --user-bg: #f0712f;
+    --user-text: #fff3e9;
+    --assistant-bg: #241e17;
+    --assistant-border: #3a2f24;
+
+    /* UI Elements */
+    --border-color: #3a2f24;
+    --border-light: #241e17;
+    --input-bg: #241e17;
+    --input-border: #4a3d2e;
+    --input-focus: #f0712f;
+
+    /* Scrollbar */
+    --scrollbar-thumb: #4a3d2e;
+    --scrollbar-thumb-hover: #6a5a44;
+    --scrollbar-track: transparent;
+
+    /* Shadows */
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+    --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.5), 0 2px 4px -1px rgba(0, 0, 0, 0.4);
+    --shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.5), 0 4px 6px -2px rgba(0, 0, 0, 0.4);
+    --shadow-message: 0 2px 8px rgba(0, 0, 0, 0.35);
+
+    /* Status Colors */
+    --success: #6cc08a;
+    --warning: #e6bb63;
+    --error: #f0795a;
+    --error-bg: #2e1813;
+    --error-border: #5a2c1f;
+
+    /* Code Blocks */
+    --code-bg: #120f0c;
+    --code-border: #3a2f24;
+}

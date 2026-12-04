@@ -1,0 +1,305 @@
+/* Streaming Cursor */
+
+/* Target the last element inside message-content so cursor appears inline */
+.streaming-cursor .message-content > *:last-child::after {
+    content: "|";
+    color: var(--accent);
+    font-weight: bold;
+    animation: cursor-blink 1s step-end infinite;
+    margin-left: 2px;
+}
+
+/* Fallback for empty content or plain text */
+.streaming-cursor .message-content:empty::after {
+    content: "|";
+    color: var(--accent);
+    font-weight: bold;
+    animation: cursor-blink 1s step-end infinite;
+}
+
+@keyframes cursor-blink {
+    0%, 50% { opacity: 1; }
+    51%, 100% { opacity: 0; }
+}
+
+/* A reply's activity: everything it did before its answer (TurnActivity, ToolCallView) — one quiet, foldable group above the answer, never bubbles of its own. The screen decides its width, never its words: what it previews changes with every chunk. */
+
+.turn-activity {
+    --activity-mono: 'JetBrains Mono', 'Fira Code', 'Consolas', monospace;
+    --terminal-bg: #1d1814;
+    --terminal-rule: #2f2720;
+    --terminal-text: #ece3d3;
+    --terminal-muted: #a8977d;
+    --terminal-err: #f3a48d;
+    align-self: flex-start;
+    width: 75%;
+    min-width: 0;
+    border: 1px solid var(--border-color);
+    border-radius: 14px;
+    background: transparent;
+    animation: messageSlide 0.3s ease-out;
+    transition: background-color var(--transition-normal), border-color var(--transition-normal),
+        box-shadow var(--transition-normal);
+}
+
+.turn-activity.open {
+    background: var(--assistant-bg);
+    border-color: var(--assistant-border);
+    box-shadow: var(--shadow-sm);
+}
+
+/* The answer sits right under what led to it. */
+.turn-activity + .message-wrapper.agent {
+    margin-top: -0.625rem;
+}
+
+.activity-header {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    width: 100%;
+    min-width: 0;
+    padding: 0.45rem 0.8rem;
+    background: transparent;
+    border: 0;
+    border-radius: 13px;
+    color: var(--text-secondary);
+    font: inherit;
+    font-size: 0.8125rem;
+    text-align: left;
+    cursor: pointer;
+    transition: background-color var(--transition-fast), color var(--transition-fast);
+}
+
+.activity-header:hover {
+    background: var(--accent-subtle);
+}
+
+.activity-header:focus-visible,
+.tool-call-header:focus-visible,
+.step-more:focus-visible,
+.tool-copy:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+}
+
+.turn-activity.open .activity-header {
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+    border-bottom: 1px solid var(--border-light);
+}
+
+.activity-icon {
+    display: inline-flex;
+    flex: 0 0 auto;
+    color: var(--accent);
+}
+
+.turn-activity.has-failures:not(.live) .activity-icon {
+    color: var(--error);
+}
+
+.activity-title {
+    flex: 0 0 auto;
+    font-weight: 600;
+    color: var(--text-primary);
+    white-space: nowrap;
+}
+
+/* While the reply works, its title shimmers: alive, without anything moving about. */
+.turn-activity.live .activity-title {
+    background: linear-gradient(90deg, var(--text-secondary) 0%, var(--text-primary) 45%, var(--text-secondary) 90%);
+    background-size: 200% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    animation: activity-shimmer 2.2s linear infinite;
+}
+
+.activity-preview {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text-muted);
+    font-family: var(--activity-mono);
+    font-size: 0.72rem;
+}
+
+.activity-chip {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 9rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    padding: 0.05rem 0.45rem;
+    border-radius: 6px;
+    background: var(--bg-tertiary);
+    color: var(--text-secondary);
+    font-family: var(--activity-mono);
+    font-size: 0.6875rem;
+}
+
+.activity-spacer {
+    flex: 1 1 auto;
+}
+
+.activity-badge {
+    flex: 0 0 auto;
+    padding: 0.05rem 0.5rem;
+    border: 1px solid var(--border-color);
+    border-radius: 999px;
+    color: var(--text-muted);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.activity-badge.failed {
+    color: var(--error);
+    border-color: var(--error-border);
+    background: var(--error-bg);
+}
+
+.activity-spinner {
+    display: inline-block;
+    width: 14px;
+    height: 14px;
+    border: 2px solid var(--accent-light);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: activity-spin 0.8s linear infinite;
+}
+
+.activity-spinner.small {
+    width: 11px;
+    height: 11px;
+    border-width: 1.5px;
+}
+
+@keyframes activity-spin {
+    to { transform: rotate(360deg); }
+}
+
+@keyframes activity-shimmer {
+    from { background-position: 100% 0; }
+    to { background-position: -100% 0; }
+}
+
+/* The steps, in order, on a rail. */
+.activity-steps {
+    list-style: none;
+    margin: 0;
+    padding: 0.8rem 0.875rem 0.875rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.7rem;
+}
+
+.activity-step {
+    position: relative;
+    display: grid;
+    grid-template-columns: 22px minmax(0, 1fr);
+    gap: 0.65rem;
+}
+
+.activity-step::before {
+    content: "";
+    position: absolute;
+    left: 10.5px;
+    top: 24px;
+    bottom: -0.7rem;
+    width: 1px;
+    background: var(--border-color);
+}
+
+.activity-step:last-child::before {
+    display: none;
+}
+
+.step-marker {
+    position: relative;
+    z-index: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: var(--bg-tertiary);
+    color: var(--text-secondary);
+}
+
+.activity-step.tool .step-marker {
+    background: var(--accent-subtle);
+    color: var(--accent);
+}
+
+.step-body {
+    min-width: 0;
+    padding-top: 2px;
+    color: var(--text-secondary);
+    font-size: 0.8125rem;
+}
+
+.step-label {
+    margin-bottom: 0.15rem;
+    color: var(--text-muted);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.reasoning-text {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    line-height: 1.55;
+}
+
+.reasoning-text.folded {
+    max-height: 7.75em;
+    overflow: hidden;
+    -webkit-mask-image: linear-gradient(to bottom, #000 55%, transparent);
+    mask-image: linear-gradient(to bottom, #000 55%, transparent);
+}
+
+.step-more {
+    margin-top: 0.2rem;
+    padding: 0;
+    background: none;
+    border: 0;
+    border-radius: 4px;
+    color: var(--accent);
+    font: inherit;
+    font-size: 0.75rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.step-words {
+    color: var(--text-primary);
+    font-size: 0.875rem;
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+}
+
+.step-words > :first-child {
+    margin-top: 0;
+}
+
+.step-words > :last-child {
+    margin-bottom: 0;
+}
+
+.step-pending {
+    padding-top: 3px;
+    color: var(--text-muted);
+    font-style: italic;
+}
+
+.activity-step.pending .step-marker {
+    background: transparent;
+}

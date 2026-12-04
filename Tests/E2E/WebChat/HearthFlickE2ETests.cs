@@ -24,7 +24,7 @@ namespace Tests.E2E.WebChat;
 [Trait("Category", "E2E")]
 public sealed class HearthFlickE2ETests(WebChatE2EFixture fixture, ITestOutputHelper output)
 {
-    private const double FlickThreshold = -0.6;     // app.js _settle: `if (h._vy < -FLICK) detent = 'Full'`
+    private const double FlickThreshold = -0.6;     // hearth-sheet.js _settle: `if (h._vy < -FLICK) detent = 'Full'`
 
     // The control is the slow slide on the same sheet: same start (Peek), same end (Full), same tap,
     // only slower. The reporter says that one works; if it fails too, the flick is measuring something
@@ -117,7 +117,7 @@ public sealed class HearthFlickE2ETests(WebChatE2EFixture fixture, ITestOutputHe
             await Assertions.Expect(page.Locator(".approval-modal-overlay"))
                 .ToHaveCountAsync(0, new LocatorAssertionsToHaveCountOptions { Timeout = 15_000 });
 
-            // Start on the peek bar's grab handle. _onDown (app.js:361-366) refuses to start a drag
+            // Start on the peek bar's grab handle. _onDown (hearth-sheet.js) refuses to start a drag
             // from a button unless it is `.hearth-handle`, and Chromium's touch adjustment retargets
             // the middle of `.hearth-peek` onto the config trigger — so the handle is the only point
             // on the peek bar from which the sheet actually drags.
@@ -223,7 +223,7 @@ public sealed class HearthFlickE2ETests(WebChatE2EFixture fixture, ITestOutputHe
     //
     // The timestamp is supplied rather than left to Chromium, and that is what makes the gesture a
     // gesture instead of a measurement of this machine. The app reads its velocity as
-    // `(y - lastY) / (e.timeStamp - lastT)` (app.js:505), and an unstamped dispatch is stamped on
+    // `(y - lastY) / (e.timeStamp - lastT)` (hearth-sheet.js _onMove), and an unstamped dispatch is stamped on
     // arrival — so the divisor was however long the CDP round trip took. Dispatching the same
     // 37px-per-frame flick on a busy box stretched that divisor until the app measured -0.50 px/ms
     // against a -0.6 threshold and the test failed for having faithfully reported the load. Stamping

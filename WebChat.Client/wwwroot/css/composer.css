@@ -1,0 +1,283 @@
+/* Streaming Indicator */
+
+.streaming-indicator {
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+    padding: 0.625rem 0;
+    color: var(--text-secondary);
+    font-size: 0.8125rem;
+    font-weight: 500;
+}
+
+.streaming-dots {
+    display: flex;
+    gap: 5px;
+}
+
+.streaming-dots span {
+    width: 7px;
+    height: 7px;
+    background-color: var(--accent);
+    border-radius: 50%;
+    animation: pulse 1.4s infinite ease-in-out both;
+}
+
+.streaming-dots span:nth-child(1) {
+    animation-delay: -0.32s;
+}
+
+.streaming-dots span:nth-child(2) {
+    animation-delay: -0.16s;
+}
+
+@keyframes pulse {
+    0%, 80%, 100% {
+        transform: scale(0.6);
+        opacity: 0.5;
+    }
+    40% {
+        transform: scale(1);
+        opacity: 1;
+    }
+}
+
+/* Connection Status Banner */
+
+.chat-container > .connection-status {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    padding: 0.5rem 1rem;
+    font-size: 0.8125rem;
+    font-weight: 500;
+    animation: statusSlideDown 0.2s ease-out;
+}
+
+@keyframes statusSlideDown {
+    from {
+        opacity: 0;
+        transform: translateY(-100%);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+.chat-container > .connection-status.reconnecting {
+    background: linear-gradient(90deg, var(--accent-subtle) 0%, var(--accent-light) 100%);
+    color: var(--accent);
+    border-bottom: 1px solid var(--accent);
+}
+
+.chat-container > .connection-status.reconnecting .status-icon {
+    animation: spin 1s linear infinite;
+}
+
+.chat-container > .connection-status.disconnected {
+    background: var(--error-bg);
+    color: var(--error);
+    border-bottom: 1px solid var(--error-border);
+}
+
+/* Input Area */
+
+.input-area {
+    padding: 1.25rem 1.5rem;
+    background-color: var(--bg-secondary);
+    border-top: 1px solid var(--border-color);
+    transition: background-color var(--transition-slow), border-color var(--transition-slow);
+}
+
+/* One height for everything in the composer's bottom row — the field, the buttons and the recording
+   strip that takes the field's place — so no control stands shorter than its neighbour. One gap too:
+   the row is two nested flex containers, and a gap written in each leaves the field nearer the clip
+   on its left than the microphone on its right. */
+.input-container {
+    --composer-control-height: 48px;
+    --composer-gap: 0.875rem;
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--composer-gap);
+    align-items: flex-end;
+    max-width: 900px;
+    margin: 0 auto;
+}
+
+.input-container.dragging {
+    outline: 2px dashed var(--accent);
+    outline-offset: 6px;
+    border-radius: 14px;
+}
+
+.input-wrapper {
+    flex: 1;
+    display: flex;
+    align-items: flex-end;
+    gap: var(--composer-gap);
+}
+
+/* Composer attachments */
+
+.composer-refusal {
+    flex-basis: 100%;
+    padding: 0.5rem 0.75rem;
+    border-radius: 10px;
+    background-color: var(--accent-light);
+    color: var(--text-primary);
+    font-size: 0.8125rem;
+}
+
+.composer-attachments {
+    flex-basis: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+/* The messages waiting for the running reply, one line each, in the order they will run. */
+.queue-chips {
+    flex-basis: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+/* One height for every chip, whether it offers actions or not: a steering chip, or another person's,
+   would otherwise sit shorter than the reader's own above or below it. */
+.queue-chip {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-width: 0;
+    min-height: calc(1.75rem + 0.7rem + 2px);
+    box-sizing: border-box;
+    padding: 0.35rem 0.6rem;
+    border: 1px dashed var(--input-border);
+    border-radius: 10px;
+    background-color: var(--input-bg);
+    color: var(--text-secondary);
+    font-size: 0.8125rem;
+}
+
+.queue-chip.mine {
+    color: var(--text-primary);
+}
+
+.queue-chip-sender {
+    flex: none;
+    font-weight: 600;
+}
+
+/* Steered into the running reply: it has left the queue and waits only for that reply to end. */
+.queue-chip.steering {
+    border-style: solid;
+}
+
+.queue-chip-steering {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.2rem;
+    font-weight: 600;
+}
+
+.queue-chip-text {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.queue-chip-files {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.2rem;
+}
+
+.queue-chip-action {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 1.75rem;
+    min-height: 1.75rem;
+    border: none;
+    border-radius: 6px;
+    background: none;
+    color: var(--text-secondary);
+    cursor: pointer;
+    padding: 0;
+}
+
+.queue-chip-action:hover {
+    color: var(--text-primary);
+}
+
+.composer-attachment {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    max-width: 100%;
+    padding: 0.35rem 0.6rem;
+    border: 1px solid var(--input-border);
+    border-radius: 10px;
+    background-color: var(--input-bg);
+    font-size: 0.8125rem;
+}
+
+.composer-attachment.failed {
+    border-color: var(--error, #c0392b);
+}
+
+.composer-attachment .attachment-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 14rem;
+}
+
+.composer-attachment .attachment-error {
+    color: var(--error, #c0392b);
+}
+
+.attachment-progress {
+    width: 5rem;
+    height: 0.4rem;
+}
+
+.attachment-remove {
+    display: inline-flex;
+    align-items: center;
+    border: none;
+    background: none;
+    color: var(--text-secondary);
+    cursor: pointer;
+    padding: 0;
+    line-height: 1;
+}
+
+/* No min-height here: it would outrank the height .btn drops to at the phone breakpoint and
+   leave this control standing taller than the field and the send button beside it. */
+.attach-button {
+    position: relative;
+    overflow: hidden;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+}
+
+.attach-input {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    cursor: pointer;
+}

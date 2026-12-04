@@ -1,0 +1,339 @@
+/* Chat messages: who sent them, the bubble, its content and its footer */
+
+.message-wrapper {
+    display: flex;
+    gap: 0.75rem;
+    align-items: flex-start;
+}
+
+.message-wrapper.agent {
+    display: block;
+}
+
+.message-wrapper.user {
+    flex-direction: row-reverse;
+}
+
+.message-avatar-column {
+    flex-shrink: 0;
+    width: 28px;
+    padding-top: 0.25rem; /* Align avatar with message bubble top */
+}
+
+.avatar-placeholder-space {
+    width: 28px;
+    height: 28px;
+}
+
+/* Avatar image component styles */
+.avatar-image-container {
+    border-radius: 50%;
+    overflow: hidden;
+    flex-shrink: 0;
+}
+
+.avatar-image-container img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center;
+}
+
+.avatar-fallback {
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: white;
+    font-weight: 600;
+    font-size: 0.75rem;
+    user-select: none;
+}
+
+/* Your own messages: ember gradient (the theme accent) */
+.chat-message.user.own {
+    background: linear-gradient(135deg, #e9601f 0%, #cf4f15 100%);
+}
+
+[data-theme="dark"] .chat-message.user.own {
+    background: linear-gradient(135deg, #f0712f 0%, #d65f1e 100%);
+}
+
+.message-wrapper .chat-message {
+    flex: 1;
+    max-width: 75%;
+}
+
+.message-wrapper.user .chat-message {
+    flex: 0 1 auto;
+}
+
+.message-wrapper.agent .chat-message {
+    max-width: 75%;
+}
+
+.chat-message {
+    max-width: 75%;
+    padding: 1rem 1.25rem;
+    border-radius: 18px;
+    line-height: 1.6;
+    word-wrap: break-word;
+    animation: messageSlide 0.3s ease-out;
+    transition: background-color var(--transition-slow);
+}
+
+@keyframes messageSlide {
+    from {
+        opacity: 0;
+        transform: translateY(10px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+/* Other users' messages (group chats): muted terracotta, distinct from your own ember */
+.chat-message.user {
+    align-self: flex-end;
+    background: linear-gradient(135deg, #c2531f 0%, #a8431a 100%);
+    color: var(--user-text);
+    border-bottom-right-radius: 6px;
+    box-shadow: var(--shadow-message);
+}
+
+.chat-message.assistant {
+    align-self: flex-start;
+    background-color: var(--assistant-bg);
+    border: 1px solid var(--assistant-border);
+    border-bottom-left-radius: 6px;
+    box-shadow: var(--shadow-message);
+}
+
+.chat-message.error {
+    background-color: var(--error-bg);
+    border-color: var(--error-border);
+    color: var(--error);
+}
+
+.btn-retry {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    margin-top: 0.625rem;
+    padding: 0.375rem 0.75rem;
+    background: transparent;
+    border: 1px solid var(--error);
+    border-radius: 8px;
+    color: var(--error);
+    font-size: 0.8125rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all var(--transition-normal);
+}
+
+.btn-retry:hover {
+    background: var(--error);
+    color: white;
+}
+
+/* Message Content */
+.message-content {
+    font-size: 0.9375rem;
+}
+
+.message-content p {
+    margin: 0 0 0.75rem 0;
+}
+
+.message-content p:last-child {
+    margin-bottom: 0;
+}
+
+.message-content code {
+    background-color: var(--code-bg);
+    padding: 0.2rem 0.5rem;
+    border-radius: 6px;
+    font-family: 'JetBrains Mono', 'Fira Code', 'Consolas', 'Monaco', monospace;
+    font-size: 0.85em;
+    border: 1px solid var(--code-border);
+}
+
+.chat-message.user .message-content code {
+    background-color: rgba(255, 255, 255, 0.2);
+    border-color: rgba(255, 255, 255, 0.3);
+}
+
+.message-content pre {
+    background-color: var(--code-bg);
+    padding: 1rem;
+    border-radius: 12px;
+    overflow-x: auto;
+    margin: 0.75rem 0;
+    border: 1px solid var(--code-border);
+}
+
+/* Every horizontally scrollable markdown element gets the themed scrollbar,
+   otherwise the browser paints its native one over the message bubble. */
+.message-content pre,
+.message-content table {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+.message-content pre::-webkit-scrollbar,
+.message-content table::-webkit-scrollbar {
+    height: 6px;
+}
+
+.message-content pre::-webkit-scrollbar-track,
+.message-content table::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+    border-radius: 3px;
+}
+
+.message-content pre::-webkit-scrollbar-thumb,
+.message-content table::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border-radius: 3px;
+}
+
+.message-content pre::-webkit-scrollbar-thumb:hover,
+.message-content table::-webkit-scrollbar-thumb:hover {
+    background: var(--scrollbar-thumb-hover);
+}
+
+.message-content pre code {
+    padding: 0;
+    background: none;
+    border: none;
+    font-size: 0.875rem;
+}
+
+.message-content table {
+    display: block;
+    overflow-x: auto;
+    max-width: 100%;
+    border-collapse: collapse;
+    margin: 0.75rem 0;
+    font-size: 0.875rem;
+}
+
+.message-content th,
+.message-content td {
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--code-border);
+    text-align: left;
+    white-space: nowrap;
+}
+
+.message-content thead th {
+    background-color: var(--code-bg);
+    font-weight: 600;
+}
+
+.message-content ul, .message-content ol {
+    margin: 0.5rem 0;
+    padding-left: 1.5rem;
+}
+
+.message-content li {
+    margin-bottom: 0.375rem;
+}
+
+.message-content a {
+    color: var(--accent);
+    text-decoration: none;
+    border-bottom: 1px solid transparent;
+    transition: border-color var(--transition-normal);
+}
+
+.message-content a:hover {
+    border-bottom-color: var(--accent);
+}
+
+.chat-message.user .message-content a {
+    color: var(--user-text);
+    border-bottom-color: rgba(255, 255, 255, 0.5);
+}
+
+.chat-message.user .message-content a:hover {
+    border-bottom-color: var(--user-text);
+}
+
+/* Message Footer (timestamp + copy button) */
+.message-footer {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.375rem;
+    margin-top: 0.25rem;
+}
+
+.message-timestamp {
+    font-size: 0.6875rem;
+    color: var(--text-muted);
+    opacity: 0.7;
+    transition: opacity var(--transition-fast);
+}
+
+.chat-message:hover .message-timestamp {
+    opacity: 1;
+}
+
+.chat-message.user .message-timestamp {
+    color: rgba(255, 255, 255, 0.7);
+}
+
+.chat-message.user:hover .message-timestamp {
+    color: rgba(255, 255, 255, 0.9);
+}
+
+/* Copy Button */
+.btn-copy {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: transparent;
+    border: none;
+    padding: 0.25rem;
+    border-radius: 6px;
+    color: var(--text-muted);
+    cursor: pointer;
+    opacity: 0;
+    transition: opacity var(--transition-fast), color var(--transition-fast), background-color var(--transition-fast);
+}
+
+.chat-message:hover .btn-copy {
+    opacity: 0.6;
+}
+
+.chat-message:hover .btn-copy:hover {
+    opacity: 1;
+    background-color: var(--bg-tertiary);
+}
+
+.btn-copy.copied {
+    opacity: 1;
+    color: #10b981;
+}
+
+.chat-message.user .btn-copy {
+    color: rgba(255, 255, 255, 0.7);
+}
+
+.chat-message.user:hover .btn-copy:hover {
+    background-color: rgba(255, 255, 255, 0.15);
+    color: white;
+}
+
+.chat-message.user .btn-copy.copied {
+    color: rgba(255, 255, 255, 0.95);
+}
+
+/* On touch devices, always show the copy button */
+@media (hover: none) {
+    .btn-copy {
+        opacity: 0.5;
+    }
+}

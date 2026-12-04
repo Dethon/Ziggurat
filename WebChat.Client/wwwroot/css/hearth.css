@@ -1,0 +1,251 @@
+/* The Hearth — navigation */
+
+.hearth { display: flex; flex-direction: column; min-height: 0; }
+/* Mobile-only chrome */
+.hearth-peek { display: none; }
+.hearth-bottom { display: none; }
+
+.hearth-body { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.hearth-rail-head { padding: 0.75rem 0.75rem 0.5rem; }
+/* The agent's model on a line of its own, so an override's name has the rail's width. The padding
+   sits on the chip: the agent may offer no models, and the line then holds nothing. */
+.hearth-config { display: flex; }
+.hearth-config .agent-config { max-width: calc(100% - 1.5rem); margin: 0 0.75rem 0.5rem; }
+.hearth-config .agent-config-menu { left: 0; right: auto; }
+.hearth-search { display: flex; align-items: center; gap: 0.5rem; padding: 0 0.75rem 0.5rem; }
+.hearth-search-input {
+    flex: 1; min-width: 6rem; width: 100%; padding: 0.5rem 0.75rem; border-radius: 10px;
+    background: var(--bg-tertiary); border: 1px solid var(--border-color);
+    color: var(--text-primary); font-family: inherit; font-size: 0.85rem;
+}
+/* Reads the archived range of the same list. Sits with the search box because both are ways of
+   asking for conversations the ordinary list is not showing. */
+.hearth-archive-toggle {
+    flex: 0 0 auto; display: grid; place-items: center; width: 2rem; height: 2rem;
+    border-radius: 10px; border: 1px solid var(--border-color); background: var(--bg-tertiary);
+    color: var(--text-secondary); font-size: 0.9rem; cursor: pointer;
+}
+.hearth-archive-toggle.on { background: var(--accent); border-color: var(--accent); color: var(--user-text); }
+/* Whose conversations, for whoever sees the household's every one: a list of its own, in the search
+   row for the same reason the archive toggle is. The search keeps most of the row and the picker
+   ellipses a long name. */
+.hearth-filter-select {
+    flex: 0 1 7.5rem; min-width: 4.5rem; height: 2rem; padding: 0 0.5rem; border-radius: 10px;
+    background: var(--bg-tertiary); border: 1px solid var(--border-color);
+    color: var(--text-primary); font-family: inherit; font-size: 0.85rem;
+    text-overflow: ellipsis; white-space: nowrap; overflow: hidden; cursor: pointer;
+}
+.hearth-rows { flex: 1; overflow-y: auto; padding: 0 0.625rem 0.75rem; scroll-snap-type: y proximity;
+    /* Contain overscroll so a downward pull at the top of the list doesn't chain into the
+       browser's pull-to-refresh. The rest of the sheet is touch-action:none; the chat area
+       (outside the drawer) keeps its default pull-to-refresh. */
+    overscroll-behavior-y: contain;
+    scrollbar-width: thin; scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track); }
+.hearth-rows::-webkit-scrollbar { width: 8px; }
+.hearth-rows::-webkit-scrollbar-track { background: var(--scrollbar-track); }
+.hearth-rows::-webkit-scrollbar-thumb { background: var(--scrollbar-thumb); border-radius: 4px; }
+.hearth-rows::-webkit-scrollbar-thumb:hover { background: var(--scrollbar-thumb-hover); }
+.topic-preview { font-size: 0.75rem; color: var(--text-muted); margin-top: 0.15rem;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* agent switcher — segmented (desktop) */
+/* --agent-cols and .stacked come from AgentRailLayout, which knows how many agents there are */
+.agent-segmented { display: grid; grid-template-columns: repeat(var(--agent-cols, 3), minmax(0, 1fr)); gap: 0.25rem;
+    background: var(--bg-tertiary); border-radius: 12px; padding: 0.25rem; }
+.agent-seg { min-width: 0; display: flex; align-items: center; gap: 0.4rem; justify-content: center;
+    padding: 0.4rem 0.5rem; border: none; background: transparent; border-radius: 9px;
+    color: var(--text-secondary); font-family: inherit; font-weight: 600; cursor: pointer; position: relative; }
+.agent-seg.on { background: var(--accent); color: var(--user-text); }
+.agent-seg-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent-segmented.stacked .agent-seg { flex-direction: column; gap: 0.2rem; padding: 0.45rem 0.25rem 0.35rem;
+    font-size: 0.75rem; line-height: 1.2; }
+.agent-segmented.stacked .agent-seg-name { max-width: 100%; }
+.agent-segmented.stacked .agent-activity-dot { position: absolute; top: 5px; right: 5px; }
+.agent-mono { width: 22px; height: 22px; border-radius: 7px; display: grid; place-items: center;
+    color: #fff; font-family: 'Fraunces', serif; font-weight: 600; font-size: 0.7rem; flex: 0 0 auto; }
+
+/* agent config — model & reasoning-effort dropdowns */
+/* On the phone's peek bar it is rarely changed, so it collapses to a gear beside the agent selector and
+   widens into a labelled chip only while an override is active, since those persist across reloads; it
+   gives way before the bar does. The desktop rail gives it a line of its own (.hearth-config). */
+.agent-config { position: relative; flex: 0 1 auto; min-width: 0; display: inline-flex; max-width: 45%; }
+.agent-config-trigger { display: inline-flex; align-items: center; gap: 0.35rem; min-width: 0; max-width: 100%;
+    padding: 0.35rem 0.5rem; border-radius: 999px;
+    background: var(--bg-tertiary); border: 1px solid var(--border-color);
+    color: var(--text-muted); font-family: inherit; font-size: 0.75rem; font-weight: 600;
+    cursor: pointer; transition: color var(--transition-fast), background var(--transition-fast); }
+.agent-config-trigger:hover { color: var(--text-primary); }
+.agent-config-trigger.overridden { background: var(--accent-subtle); color: var(--text-primary);
+    border-color: color-mix(in srgb, var(--accent) 45%, var(--border-color)); }
+.agent-config-gear { flex: 0 0 auto; }
+.agent-config-summary { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Held to the rail's inner width: a long model name would otherwise widen it past the rail's edge
+   (the names ellipse instead). */
+.agent-config-menu { position: absolute; top: calc(100% + 8px); right: 0; z-index: 2; min-width: 220px;
+    max-width: min(296px, calc(100vw - 1.5rem));
+    display: flex; flex-direction: column; gap: 0.6rem; padding: 0.75rem;
+    background: var(--bg-elevated); border: 1px solid var(--border-color); border-radius: 16px;
+    box-shadow: var(--shadow-lg); animation: comboDrop 0.14s ease-out; }
+.agent-config-row { display: flex; flex-direction: column; gap: 0.3rem; }
+.agent-config-label { font-size: 0.7rem; font-weight: 600; color: var(--text-muted);
+    text-transform: uppercase; letter-spacing: 0.04em; }
+.agent-config-select { padding: 0.4rem 0.5rem; border-radius: 10px;
+    background: var(--bg-tertiary); border: 1px solid var(--border-color);
+    color: var(--text-primary); font-family: inherit; font-size: 0.8rem; }
+/* The model picker is a listbox on the agent combo's pattern, so an entry can carry an icon. */
+.agent-config-combo { position: relative; display: flex; }
+.agent-config-combo-trigger { display: flex; align-items: center; gap: 0.4rem; width: 100%; min-width: 0;
+    padding: 0.4rem 0.5rem; border-radius: 10px;
+    background: var(--bg-tertiary); border: 1px solid var(--border-color);
+    color: var(--text-primary); font-family: inherit; font-size: 0.8rem; cursor: pointer; text-align: left; }
+.agent-config-combo-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent-config-combo-caret { flex: 0 0 auto; color: var(--text-muted); transition: transform var(--transition-fast); }
+.agent-config-combo.open .agent-config-combo-caret { transform: rotate(180deg); }
+.agent-config-combo-menu { position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 3;
+    max-height: 40dvh; overflow-y: auto;
+    display: flex; flex-direction: column; gap: 2px; padding: 0.35rem;
+    background: var(--bg-elevated); border: 1px solid var(--border-color); border-radius: 12px;
+    box-shadow: var(--shadow-lg); animation: comboDrop 0.14s ease-out; }
+.agent-config-item { display: flex; align-items: center; gap: 0.45rem; width: 100%; padding: 0.45rem 0.6rem;
+    border: none; background: transparent; border-radius: 8px; color: var(--text-primary);
+    font-family: inherit; font-size: 0.8rem; font-weight: 500; cursor: pointer; text-align: left; white-space: nowrap; }
+.agent-config-item:hover { background: var(--bg-tertiary); }
+.agent-config-item.on { background: var(--accent-subtle); }
+.agent-config-item-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* The lemon marks a model on the Lemonade chat host, in the list and on the gear summary. It is
+   Lemonade's own mark and brings its own colours, so no theme rule paints it. */
+.model-lemon { flex: 0 0 auto; }
+.agent-activity-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent);
+    box-shadow: 0 0 8px 1px color-mix(in srgb, var(--accent) 70%, transparent); }
+.is-streaming .agent-activity-dot, .agent-seg .agent-activity-dot { animation: emberPulse 1.6s ease-in-out infinite; }
+
+@keyframes emberPulse { 0%,100% { opacity: 0.5; } 50% { opacity: 1; } }
+
+/* Desktop: the Hearth IS a pinned left rail */
+@media (min-width: 768px) {
+    .chat-layout { display: flex; flex-direction: row; }
+    .chat-container { order: 2; flex: 1; min-width: 0; }
+    .hearth { order: 1; width: 320px; min-width: 320px; border-right: 1px solid var(--border-color);
+        background: var(--bg-secondary); }
+    .hearth-bottom { display: flex; align-items: center; gap: 0.5rem; padding: 0.6rem 0.75rem;
+        border-top: 1px solid var(--border-color); }
+    .hearth-new { margin-left: auto; width: 34px; height: 34px; border-radius: 10px; border: none;
+        background: var(--accent); color: var(--user-text); font-size: 1.2rem; cursor: pointer; }
+}
+
+/* Mobile: the Hearth is a draggable bottom sheet */
+@media (max-width: 767px) {
+    .chat-layout { display: block; height: 100dvh; }
+    .chat-container { height: 100%; padding-bottom: 64px; }   /* fill area below the header; reserve room for the peek bar */
+
+    .hearth {
+        position: fixed; left: 0; right: 0; bottom: 0; z-index: 40;
+        height: 92dvh; background: var(--bg-secondary);
+        border-top-left-radius: 18px; border-top-right-radius: 18px;
+        box-shadow: 0 -10px 30px -12px rgba(60,40,20,0.35);
+        transform: translateY(var(--sheet-offset, calc(92dvh - 64px)));
+        transition: transform 280ms cubic-bezier(.2,.8,.2,1);
+        touch-action: none;
+    }
+    .hearth.detent-peek  { --sheet-offset: calc(92dvh - 64px); }
+    .hearth.detent-half  { --sheet-offset: 46dvh; }
+    .hearth.detent-full  { --sheet-offset: 0dvh; }
+    .hearth.dragging { transition: none; }   /* JS owns the transform during a drag */
+
+    /* Peek bar: drag handle sits above; row = [agent-chip] [topic+time flex:1] [unread?] [new-chat] */
+    .hearth-peek {
+        display: flex; align-items: center; gap: 0.5rem;
+        min-height: 64px; padding: 0 0.875rem; padding-top: 14px;   /* 14px top clears the drag handle */
+    }
+    .hearth-handle { width: 36px; height: 4px; border-radius: 3px; background: var(--border-color);
+        border: none; position: absolute; top: 7px; left: 50%; transform: translateX(-50%); padding: 0; cursor: grab; }
+    /* The conversation name and time live in the top bar here, so the peek row just needs
+       filler between the selectors and the trailing unread badge + new-chat button. */
+    .hearth-peek-spacer { flex: 1; min-width: 0; }
+
+    /* Connection state rides the peek bar as a bare dot, between the agent and model selectors. */
+    .hearth-peek .status-dot { flex: 0 0 auto; }
+    .header .connection-status { display: none; }
+
+    .header { gap: 0.75rem; }
+    .header-title { flex: 0 0 auto; }
+    /* The phone's top bar is the whole width the title has, so it takes all of it. */
+    .header-conversation { max-width: none; }
+    /* No hover plate on a touch screen: :hover sticks after a tap there. */
+    .header-conversation-name:hover { background: none; }
+
+    /* Peek-bar new-chat button (mobile) */
+    .hearth-peek .hearth-new { flex-shrink: 0; width: 32px; height: 32px; border-radius: 10px; border: none;
+        background: var(--accent); color: var(--user-text); font-size: 1.2rem; cursor: pointer; }
+
+    .hearth-bottom { display: none; }   /* agent chip + new chat live in the peek bar on mobile */
+
+    /* The config trigger rides the peek bar so it is reachable without expanding the sheet, and
+       opens upward from there for the same reason the agent combo does. */
+    .hearth-config { display: none; }
+    /* left-anchored here: the trigger sits at the start of the peek row, not the end */
+    .hearth-peek .agent-config-menu { top: auto; bottom: calc(100% + 8px); left: 0; right: auto;
+        animation: comboRise 0.14s ease-out; }
+    .hearth.detent-full .hearth-peek .agent-config-menu { top: calc(100% + 8px); bottom: auto;
+        animation: comboDrop 0.14s ease-out; }
+    .hearth-peek .agent-config-combo-menu { top: auto; bottom: calc(100% + 4px); animation: comboRise 0.14s ease-out; }
+    .hearth.detent-full .hearth-peek .agent-config-combo-menu { top: calc(100% + 4px); bottom: auto;
+        animation: comboDrop 0.14s ease-out; }
+
+    .hearth-body {
+        padding-bottom: env(safe-area-inset-bottom);
+        /* The sheet is a fixed 92dvh box slid down by --sheet-offset, so at the half and peek
+           detents its lower part hangs below the viewport: the body is capped to the visible
+           height, less the 64px peek bar, so the conversation list scrolls within view. */
+        max-height: calc(92dvh - var(--sheet-offset, 0px) - 64px);
+    }
+
+    .agent-segmented { display: none; }   /* mobile uses the popover chip in the peek bar */
+}
+
+/* agent chip + combobox (mobile) — anchored dropdown that opens UP from the peek bar */
+.agent-combo { position: relative; display: inline-flex; }
+.agent-chip { display: flex; align-items: center; gap: 0.4rem; padding: 0.35rem 0.6rem; border-radius: 999px;
+    background: var(--bg-tertiary); border: 1px solid var(--border-color); color: var(--text-primary);
+    font-family: inherit; font-weight: 600; cursor: pointer; }
+.agent-chip-caret { flex: 0 0 auto; color: var(--text-muted); transition: transform var(--transition-fast); }
+.agent-combo.open .agent-chip-caret { transform: rotate(180deg); }
+.agent-combo-menu { position: absolute; bottom: calc(100% + 8px); left: 0; z-index: 2;
+    min-width: max(220px, 100%); max-height: 50dvh; overflow-y: auto;
+    display: flex; flex-direction: column; gap: 2px; padding: 0.5rem;
+    background: var(--bg-elevated); border: 1px solid var(--border-color); border-radius: 16px;
+    box-shadow: var(--shadow-lg); animation: comboRise 0.14s ease-out; }
+@keyframes comboRise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+.agent-combo-item { display: flex; align-items: center; gap: 0.5rem; width: 100%; padding: 0.6rem 0.75rem;
+    border: none; background: transparent; border-radius: 10px; color: var(--text-primary);
+    font-family: inherit; font-weight: 500; cursor: pointer; text-align: left; white-space: nowrap; }
+.agent-combo-item:hover { background: var(--bg-tertiary); }
+.agent-combo-item.on { background: var(--accent-subtle); }
+.agent-combo-name { flex: 1; }
+/* fully expanded: the chip sits at the top of the sheet, so the menu opens DOWN instead of up */
+.hearth.detent-full .agent-combo-menu { top: calc(100% + 8px); bottom: auto; animation: comboDrop 0.14s ease-out; }
+.hearth.detent-full .agent-combo.open .agent-chip-caret { transform: none; }
+@keyframes comboDrop { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: translateY(0); } }
+
+/* Space switcher (the header's mark): the household's spaces and the person's apps */
+
+.space-switcher { position: relative; display: inline-flex; }
+.space-switcher-toggle { display: flex; align-items: center; gap: 0.25rem; padding: 0.125rem 0.25rem; border: none;
+    border-radius: 10px; background: transparent; color: var(--text-muted); cursor: pointer; }
+.space-switcher-toggle:hover, .space-switcher.open .space-switcher-toggle { background: var(--bg-tertiary); }
+.space-switcher-caret { flex: 0 0 auto; transition: transform var(--transition-fast); }
+.space-switcher.open .space-switcher-caret { transform: rotate(180deg); }
+.space-switcher-menu { position: absolute; top: calc(100% + 8px); left: 0; z-index: 30;
+    min-width: 240px; max-width: min(360px, calc(100vw - 2rem)); max-height: 60dvh; overflow-y: auto;
+    display: flex; flex-direction: column; gap: 2px; padding: 0.5rem;
+    background: var(--bg-elevated); border: 1px solid var(--border-color); border-radius: 16px;
+    box-shadow: var(--shadow-lg); animation: comboDrop 0.14s ease-out; }
+.space-switcher-item { display: flex; align-items: center; gap: 0.6rem; padding: 0.6rem 0.75rem; border-radius: 10px;
+    color: var(--text-primary); font-size: 0.9375rem; font-weight: 500; text-decoration: none; }
+.space-switcher-item:hover { background: var(--bg-tertiary); }
+.space-switcher-item.on { background: var(--accent-subtle); }
+.space-switcher-dot { flex: 0 0 auto; width: 12px; height: 12px; margin: 0 2px; border-radius: 50%; }
+.space-switcher-app { flex: 0 0 auto; display: inline-flex; }
+.space-switcher-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.space-switcher-private { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 0.25rem;
+    color: var(--text-muted); font-size: 0.75rem; }
