@@ -67,7 +67,7 @@ public sealed class AppCallRunner(
     }
 
     // Only a standing that could not be read is worth asking again; every other refusal holds until somebody
-    // changes it, as it does for a turn (ConversationGroup.RefuseByStandingAsync).
+    // changes it, as it does for a turn (TurnRefusals.RefuseByStandingAsync).
     internal static ToolErrorResult Refused(StandingRefusal refusal) => refusal switch
     {
         StandingRefusal.Suspended => ToolError.PermissionDenied(
