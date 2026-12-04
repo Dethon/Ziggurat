@@ -154,6 +154,11 @@ public class PlaywrightWebBrowser(
         // The pre-navigation jitter and acquiring the tab are independent, so the delay runs
         // alongside page creation (measured ~150ms) instead of after it. A random gap still precedes
         // GotoAsync — it just no longer costs anything on top of work already happening.
+        if (await ReadNextWindowAsync(request, ct) is { } window)
+        {
+            return window;
+        }
+
         var jitter = Task.Delay(Random.Shared.Next(50, 150), ct);
 
         var context = await ContextForAsync(request.Person);
@@ -176,6 +181,51 @@ public class PlaywrightWebBrowser(
             _ => CreateErrorResult(request.SessionId, request.Url,
                 $"Unexpected tab outcome: {outcome.GetType().Name}")
         };
+    }
+
+    // The tab's page as it stands, processed as the request asks: no navigation, no overlay pass, and
+    // no restamp — the refs the load stamped are still on the page, so a later window lists its
+    // pictures by the refs the first one promised.
+    private async Task<BrowseResult> ReadAsItStandsAsync(BrowseRequest request, TabWorkContext ctx, CancellationToken ct)
+    {
+        var html = await PageReads.ContentAsync(ctx.Page, _sessions.Time);
+        var processed = await HtmlProcessor.ProcessAsync(request, html, ct);
+
+        return new BrowseResult(
+            SessionId: request.SessionId,
+            Url: ctx.Page.Url,
+            Status: processed.IsPartial ? BrowseStatus.Partial : BrowseStatus.Success,
+            Title: processed.Title,
+            Content: processed.Content,
+            ContentLength: processed.ContentLength,
+            Truncated: processed.Truncated,
+            Metadata: processed.Metadata,
+            StructuredData: null,
+            DismissedModals: null,
+            ErrorMessage: processed.ErrorMessage
+        )
+        {
+            ImageCount = processed.ImageCount,
+            ImagesBeyondWindow = processed.ImagesBeyondWindow,
+            NextOffset = processed.NextOffset
+        };
+    }
+
+    // A later window of a page the session's tab already shows. Loading it again cost seconds a
+    // window and applied one render's offsets to another's text. Null when no tab shows it, so the
+    // browse loads it; a selector always loads, so a fresh look at the page stays one call away.
+    private async Task<BrowseResult?> ReadNextWindowAsync(BrowseRequest request, CancellationToken ct)
+    {
+        if (request is not { Offset: > 0, Selector: null })
+        {
+            return null;
+        }
+
+        var context = await ContextForAsync(request.Person);
+        var outcome = await _sessions.OnUrlAsync(request.SessionId, request.Url, context, StampPolicy.None,
+            ctx => ReadAsItStandsAsync(request, ctx, ct), ct);
+
+        return outcome is TabOutcome<BrowseResult>.Ran ran ? ran.Result : null;
     }
 
     // A page that hung once tends to hang again: its own script holds its thread.
@@ -426,33 +476,11 @@ public class PlaywrightWebBrowser(
     {
         try
         {
+            // Only the page's content is processed here; nothing is judged, so nobody is asked.
             var outcome = await _sessions.OnCurrentTabAsync(sessionId, StampPolicy.None,
-                async ctx =>
-                {
-                    var html = await PageReads.ContentAsync(ctx.Page, _sessions.Time);
-                    // Only the page's content is processed here; nothing is judged, so nobody is asked.
-                    var request = new BrowseRequest(SessionId: sessionId, Url: ctx.UrlBefore) { Caller = JudgmentCaller.None };
-                    var processed = await HtmlProcessor.ProcessAsync(request, html, ct);
-
-                    return new BrowseResult(
-                        SessionId: sessionId,
-                        Url: ctx.Page.Url,
-                        Status: processed.IsPartial ? BrowseStatus.Partial : BrowseStatus.Success,
-                        Title: processed.Title,
-                        Content: processed.Content,
-                        ContentLength: processed.ContentLength,
-                        Truncated: processed.Truncated,
-                        Metadata: processed.Metadata,
-                        StructuredData: null,
-                        DismissedModals: null,
-                        ErrorMessage: processed.ErrorMessage
-                    )
-                    {
-                        ImageCount = processed.ImageCount,
-                        ImagesBeyondWindow = processed.ImagesBeyondWindow,
-                        NextOffset = processed.NextOffset
-                    };
-                }, ct);
+                ctx => ReadAsItStandsAsync(
+                    new BrowseRequest(SessionId: sessionId, Url: ctx.UrlBefore) { Caller = JudgmentCaller.None }, ctx, ct),
+                ct);
 
             return outcome switch
             {
