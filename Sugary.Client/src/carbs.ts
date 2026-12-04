@@ -96,13 +96,17 @@ export function amountForCarbs(carbs: number, carbsPer100g: number): number | nu
 
 // A food from her own list. With a density the amount is a weight; without one it is how many of
 // her usual portions she is having.
+// An item's `estimate` is the meal's own (its confidence, its revision, the first estimate it counts
+// towards), so a pantry food the model once worked out goes in as one of hers, by its food id.
+const itemSourceOf = (food: Food): ItemSource => (food.source === "estimate" ? "manual" : food.source);
+
 export function fromFood(food: Food, amount: number): DraftItem {
   if (food.carbsPer100g !== null) {
     return fromPackaged(
       { name: food.name, carbsPer100g: food.carbsPer100g, servingGrams: food.portionGrams, unit: food.unit, note: null },
       amount,
       food.name,
-      food.source,
+      itemSourceOf(food),
       food.id,
     );
   }
@@ -111,7 +115,7 @@ export function fromFood(food: Food, amount: number): DraftItem {
     ...manualItem(food.name, carbs),
     portion: amount === 1 ? null : `× ${amount.toLocaleString("en", { maximumFractionDigits: 2 })}`,
     grams: food.portionGrams === null ? null : round1(amount * food.portionGrams),
-    source: food.source,
+    source: itemSourceOf(food),
     foodId: food.id,
   };
 }

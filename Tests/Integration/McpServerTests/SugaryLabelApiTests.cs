@@ -15,10 +15,10 @@ using Tests.Integration.Fixtures;
 
 namespace Tests.Integration.McpServerTests;
 
-// A nutrition label photographed in the app, read by the sugary agent on the label model: the app
-// posts the photo as it always did, the agent receives a turn asking for the label's format and
-// switched to the stronger model, and the app gets the printed values back — or the reason they
-// could not be read. The agent is played over MCP by its own channel connection.
+// A nutrition label photographed in the app, read by the sugary agent on the model its meals are
+// estimated on: the app posts the photo as it always did, the agent receives a turn asking for the
+// label's format and switched to no other model, and the app gets the printed values back — or the
+// reason they could not be read. The agent is played over MCP by its own channel connection.
 public class SugaryLabelApiTests
 {
     private static readonly TimeSpan _wait = TimeSpan.FromSeconds(20);
@@ -27,7 +27,7 @@ public class SugaryLabelApiTests
         """{"readable":true,"carbsPer100g":61.5,"unit":"g","servingGrams":25,"name":"Galletas María","note":null}""";
 
     [Fact]
-    public async Task ALabelPhoto_IsATurnOnTheLabelModel_InTheLabelsFormat_AndItsValuesReachTheApp()
+    public async Task ALabelPhoto_IsATurnOnTheAgentsOwnModel_InTheLabelsFormat_AndItsValuesReachTheApp()
     {
         await using var server = await SugaryServer.StartAsync();
         var agent = await server.AgentAsync();
@@ -37,9 +37,7 @@ public class SugaryLabelApiTests
         var answer = app.PostAsync("/api/labels", Form(photo));
         var turn = await NextTurnAsync(agent);
 
-        turn.ConfigPatch.ShouldNotBeNull().Model.ShouldBe("anthropic/claude-opus-5.5");
-        turn.ConfigPatch.Model.ShouldBe(server.Settings.LabelModel);
-        turn.ConfigPatch.ReasoningEffort.ShouldBeNull();
+        turn.ConfigPatch.ShouldBeNull();
         turn.ResponseFormat.ShouldNotBeNull().Name.ShouldBe(NutritionLabelSchema.Name);
         JsonElement.DeepEquals(turn.ResponseFormat.Schema, NutritionLabelSchema.Format.Schema).ShouldBeTrue();
         turn.Content.ShouldBe(LabelTurn.Text("en"));
@@ -249,15 +247,14 @@ public class SugaryLabelApiTests
         StoredFiles(server).ShouldBeEmpty(what);
     }
 
-    // A label is read by the label model, so whether a photo can go is asked about that model and not
-    // the agent's own: a label model that cannot see refuses the label even when the meal model can,
-    // and the other way round a label still goes.
+    // A label is read on the agent's own model, the one meals are estimated on, so a model that
+    // cannot see refuses the label before anything is kept or sent, worded for a label.
     [Fact]
-    public async Task ALabelModelThatCannotSee_HasTheLabelRefused_WhileAMealPhotoStillGoes()
+    public async Task AnAgentModelThatCannotSee_HasTheLabelRefused_BeforeAnythingIsSent()
     {
         await using var server = await SugaryServer.StartAsync();
         var agent = await server.AgentAsync();
-        AgentCatalogEntry[] registered = [Sugary(sees: [AttachmentKind.Image], labelModelSees: [], labelModel: server.Settings.LabelModel)];
+        AgentCatalogEntry[] registered = [Sugary(sees: [])];
         await agent.RegisterAgentsAsync(registered, CancellationToken.None);
         server.HouseholdRuns(registered);
         var app = await server.SignedInAsync();
@@ -266,74 +263,26 @@ public class SugaryLabelApiTests
 
         refused.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         (await DetailAsync(refused)).ShouldBe(
-            "anthropic/claude-opus-5.5 cannot read photos, so this label cannot be read. Add the food by hand.");
+            "google/gemini-3.8-flash cannot read photos, so this label cannot be read. Add the food by hand.");
         StoredFiles(server).ShouldBeEmpty();
+    }
 
-        var meal = app.PostAsync("/api/estimates", MealForm(Photo(2, 10)));
+    [Fact]
+    public async Task AnAgentModelThatSees_TakesTheLabel()
+    {
+        await using var server = await SugaryServer.StartAsync();
+        var agent = await server.AgentAsync();
+        AgentCatalogEntry[] registered = [Sugary(sees: [AttachmentKind.Image])];
+        await agent.RegisterAgentsAsync(registered, CancellationToken.None);
+        server.HouseholdRuns(registered);
+        var app = await server.SignedInAsync();
+
+        var answer = app.PostAsync("/api/labels", Form(Photo(1, 10)));
         var turn = await NextTurnAsync(agent);
+
         turn.Attachments.ShouldNotBeNull().Count.ShouldBe(1);
         turn.ConfigPatch.ShouldBeNull();
-        await ReplyAsync(agent, turn, """{"items":[],"questions":[],"notes":[]}""");
-        (await meal).StatusCode.ShouldBe(HttpStatusCode.OK);
-    }
-
-    [Fact]
-    public async Task ALabelModelThatSees_TakesTheLabel_EvenWhenTheMealModelCannot()
-    {
-        await using var server = await SugaryServer.StartAsync();
-        var agent = await server.AgentAsync();
-        AgentCatalogEntry[] registered = [Sugary(sees: [], labelModelSees: [AttachmentKind.Image], labelModel: server.Settings.LabelModel)];
-        await agent.RegisterAgentsAsync(registered, CancellationToken.None);
-        server.HouseholdRuns(registered);
-        var app = await server.SignedInAsync();
-
-        var answer = app.PostAsync("/api/labels", Form(Photo(1, 10)));
-        var turn = await NextTurnAsync(agent);
-
-        turn.Attachments.ShouldNotBeNull().Count.ShouldBe(1);
         await ReplyAsync(agent, turn, Galletas);
-        (await answer).StatusCode.ShouldBe(HttpStatusCode.OK);
-    }
-
-    // The agent honours a patch only for a model on its patchable list, and otherwise runs its own
-    // model with a warning in its log (McpAgentReasoningTests.RunStreaming_NonWhitelistedModelPatch_*).
-    // For a label that would be a silent read on the cheaper model, shown as a printed value — the
-    // misread the stronger model is there to prevent. So when the agent's registered catalogue says
-    // the label model is not one it may switch to, the label is refused before anything is sent.
-    [Fact]
-    public async Task ALabelModelTheAgentMayNotSwitchTo_HasTheLabelRefused_BeforeAnythingIsSent()
-    {
-        await using var server = await SugaryServer.StartAsync();
-        var agent = await server.AgentAsync();
-        AgentCatalogEntry[] registered = [Sugary(sees: [AttachmentKind.Image], labelModelSees: [AttachmentKind.Image], labelModel: "other/model")];
-        await agent.RegisterAgentsAsync(registered, CancellationToken.None);
-        server.HouseholdRuns(registered);
-        var app = await server.SignedInAsync();
-
-        // A turn sent would hold this request until the agent answered; none will.
-        var response = await app.PostAsync("/api/labels", Form(Photo(1, 10)));
-
-        response.StatusCode.ShouldBe(HttpStatusCode.BadGateway);
-        (await DetailAsync(response)).ShouldBe(
-            "anthropic/claude-opus-5.5 is not a model the sugary agent may switch to, so this label cannot be read. " +
-            "Add the food by hand.");
-        StoredFiles(server).ShouldBeEmpty();
-    }
-
-    // The label model may be the agent's own; then no switch is needed and the label goes.
-    [Fact]
-    public async Task ALabelModelThatIsTheAgentsOwn_TakesTheLabel()
-    {
-        await using var server = await SugaryServer.StartAsync();
-        var agent = await server.AgentAsync();
-        AgentCatalogEntry[] registered = [new AgentCatalogEntry("sugary", "Sugary", null, server.Settings.LabelModel, PatchableModels: [])];
-        await agent.RegisterAgentsAsync(registered, CancellationToken.None);
-        server.HouseholdRuns(registered);
-        var app = await server.SignedInAsync();
-
-        var answer = app.PostAsync("/api/labels", Form(Photo(1, 10)));
-        await ReplyAsync(agent, await NextTurnAsync(agent), Galletas);
-
         (await answer).StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 
@@ -372,16 +321,11 @@ public class SugaryLabelApiTests
             .Single()!.AsArray().Select(cell => cell!.ToString()).ShouldBe(["Galletas María", "61.5", "g", "25", "label"]);
     }
 
-    // The sugary agent as the agent host registers it: its own model and what it takes, and the label
-    // model among the models a turn may switch to, with what that one takes.
-    private static AgentCatalogEntry Sugary(
-        IReadOnlyList<AttachmentKind> sees, IReadOnlyList<AttachmentKind> labelModelSees, string labelModel) =>
+    // The sugary agent as the agent host registers it: its own model and what it takes, and a stronger
+    // one it may switch to that sees, which a label never asks for.
+    private static AgentCatalogEntry Sugary(IReadOnlyList<AttachmentKind> sees) =>
         new("sugary", "Sugary", null, "google/gemini-3.8-flash",
-            PatchableModels:
-            [
-                new PatchableModel("anthropic/claude-haiku-5.5", "Haiku 5.5", [AttachmentKind.Image]),
-                new PatchableModel(labelModel, "Label model", labelModelSees)
-            ],
+            PatchableModels: [new PatchableModel("anthropic/claude-opus-5.5", "Opus 5.5", [AttachmentKind.Image])],
             DefaultModelAttachmentKinds: sees);
 
     private static async Task<JsonNode> ReadAsync(HttpResponseMessage response)
@@ -400,20 +344,6 @@ public class SugaryLabelApiTests
         {
             { part, "photo", "label.jpg" },
             { new StringContent(language), "language" }
-        };
-    }
-
-    private static MultipartFormDataContent MealForm(byte[] photo)
-    {
-        var part = new ByteArrayContent(photo);
-        part.Headers.ContentType = new MediaTypeHeaderValue("image/jpeg");
-        return new MultipartFormDataContent
-        {
-            { part, "photos", "meal-0.jpg" },
-            { new StringContent(""), "description" },
-            { new StringContent(""), "clarifications" },
-            { new StringContent(""), "counted" },
-            { new StringContent("en"), "language" }
         };
     }
 

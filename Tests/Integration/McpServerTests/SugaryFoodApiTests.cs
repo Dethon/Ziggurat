@@ -96,7 +96,7 @@ public class SugaryFoodApiTests
     [InlineData("portionGrams", 0)]
     [InlineData("unit", "oz")]
     [InlineData("barcode", "12ab")]
-    [InlineData("source", "estimate")]
+    [InlineData("source", "guess")]
     public async Task AFoodThatMakesNoSense_IsRejected(string field, object value)
     {
         await using var server = await SugaryServer.StartAsync();

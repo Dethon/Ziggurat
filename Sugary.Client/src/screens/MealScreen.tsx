@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState, type ChangeEvent, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { api } from "../api";
 import { ActionBar } from "../components/ActionBar";
 import { shownTotal, toMealItem } from "../carbs";
 import { CameraButton, CameraFallbackNote } from "../components/Camera";
+import { GalleryButton } from "../components/GalleryButton";
 import { ClipThumb, type Clip } from "../components/ClipThumb";
 import { useConfirm } from "../components/Confirm";
 import { Icon } from "../components/Icon";
@@ -151,11 +152,6 @@ export function MealScreen({
     ? Object.entries(draft.answers).filter(([text]) => !draft.questions.some((q) => q.text === text))
     : [];
 
-  function pickPhotos(event: ChangeEvent<HTMLInputElement>) {
-    const files = [...(event.target.files ?? [])];
-    event.target.value = "";
-    void addPhotos(files);
-  }
 
   // Photos from the gallery and from the camera go the same way: shrunk for the upload, the first
   // one also kept small as the meal's picture in the log.
@@ -399,13 +395,13 @@ export function MealScreen({
                 </span>
               </CameraButton>
             )}
-            {photos.length < MAX_PHOTOS && (
-              <label className="button button-secondary tile-button">
-                <Icon name="image" />
-                {t("fromGallery")}
-                <input type="file" accept="image/*" multiple hidden onChange={pickPhotos} />
-              </label>
-            )}
+            <GalleryButton
+              room={MAX_PHOTOS - photos.length}
+              hasClip={clip !== null}
+              onPhotos={(picked) => void addPhotos(picked)}
+              onClip={addClip}
+              onProblem={setError}
+            />
           </div>
           <CameraFallbackNote modes={["photo", "video"]} />
 
@@ -724,7 +720,7 @@ export function MealScreen({
       )}
       {usual && <AmountSheet food={usual} onAdd={add} onClose={() => setUsual(null)} />}
       {confirming}
-      {sheet === "foods" && <FoodsSheet labels={labels} onClose={() => setSheet(null)} onAdd={add} />}
+      {sheet === "foods" && <FoodsSheet labels={labels} estimates={estimates} onClose={() => setSheet(null)} onAdd={add} />}
       {sheet === "packaged" && <PackagedSheet labels={labels} onClose={() => setSheet(null)} onAdd={add} />}
       {sheet === "manual" && <ManualSheet onClose={() => setSheet(null)} onAdd={add} />}
     </div>

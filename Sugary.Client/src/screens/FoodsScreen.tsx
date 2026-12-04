@@ -9,9 +9,18 @@ import { AmountSheet, FoodList, FoodSheet, HelpingSheet } from "./FoodsSheet";
 import { RecipeSheet } from "./RecipeSheet";
 
 // Her pantry: everything she keeps and cooks, to find, change, or add to the meal in two taps.
-// `labels` says whether a new food can be read off a photo of its nutrition table. Without
+// `labels` says whether a new food can be read off a photo of its nutrition table, `estimates` whether
+// the model can work one out from her words or pictures. Without
 // `onAddToMeal` (somebody else's log is open, and no meal is being built) nothing offers to add one.
-export function FoodsScreen({ labels, onAddToMeal }: { labels: boolean; onAddToMeal?: (item: DraftItem) => void }) {
+export function FoodsScreen({
+  labels,
+  estimates,
+  onAddToMeal,
+}: {
+  labels: boolean;
+  estimates: boolean;
+  onAddToMeal?: (item: DraftItem) => void;
+}) {
   const { t } = useSettings();
   const { foods, recipes, error, reload } = usePantry(t);
   const [editing, setEditing] = useState<{ food: Food | null; already?: boolean } | null>(null);
@@ -60,6 +69,7 @@ export function FoodsScreen({ labels, onAddToMeal }: { labels: boolean; onAddToM
           food={editing.food}
           already={editing.already}
           labels={labels}
+          estimates={estimates}
           usedBy={editing.food ? usedIn(recipes ?? [], editing.food.id).map((recipe) => recipe.name) : []}
           onOpen={(food) => setEditing({ food, already: true })}
           onClose={() => setEditing(null)}
@@ -75,6 +85,7 @@ export function FoodsScreen({ labels, onAddToMeal }: { labels: boolean; onAddToM
           recipe={cooking.recipe}
           foods={foods}
           labels={labels}
+          estimates={estimates}
           onClose={() => {
             setCooking(null);
             // A food made from the recipe stays in the pantry even if the recipe was not saved.

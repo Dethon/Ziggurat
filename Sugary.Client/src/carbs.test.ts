@@ -141,4 +141,11 @@ describe("her own foods", () => {
     expect(item).toMatchObject({ grams: null, carbsPer100g: null, portion: "× 1.5", carbs: 42, source: "manual", foodId: "food-2" });
     expect(fromFood(toast, 1).portion).toBeNull();
   });
+
+  // An item's `estimate` is the meal's own estimate (its confidence, its revision, the first estimate it
+  // counts towards); a pantry food the model once worked out is one of her foods, counted as she kept it.
+  it("count a food the model worked out as one of hers, never as the meal's estimate", () => {
+    expect(fromFood({ ...bread, source: "estimate" }, 64)).toMatchObject({ source: "manual", foodId: "food-1" });
+    expect(fromFood({ ...toast, source: "estimate" }, 1)).toMatchObject({ source: "manual", foodId: "food-2" });
+  });
 });

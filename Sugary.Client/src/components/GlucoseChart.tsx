@@ -14,7 +14,7 @@ import { LoggedLabels, LoggedMarks, markAmount, MarkKey, markKind, Pearl, PEARL_
 // phone's card, and drawn wider rather than larger on a desktop's (chartBox). Given what she logged in
 // its period (`withLog`), it draws that behind the curve (LoggedMarks), which keeps its own scale and
 // height: the lanes are added around it. Her blood readings (`blood`) are drawn whichever she picked, as
-// red pearls over the line, since they are glucose on the curve's own scale; with none, the curve alone
+// red dots over the line, since they are glucose on the curve's own scale; with none, the curve alone
 // is drawn as it always was.
 const DRAWN = { width: 320, height: 180 };
 const WIDE_TALLEST = 2.2;

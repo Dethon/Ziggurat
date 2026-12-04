@@ -51,12 +51,6 @@ public record SugarySettings : IMcpHostSettings
     // host's. Asked about only to refuse a photo its model cannot see; a test keeps the two equal.
     public string Agent { get; init; } = "sugary";
 
-    // The model a nutrition label is read on, switched to for that turn alone by the turn's config
-    // patch. A stronger one than meals use: a cheaper model read a protein row as carbs. The agent
-    // honours a patch only for a model on its patchableModels list, so this must be one of them (a
-    // test keeps it so), and a label is refused when the agent's catalogue says it is not.
-    public string LabelModel { get; init; } = "anthropic/claude-opus-5.5";
-
     // The deployment's VAPID keys (WEBPUSH__*, the ones WebChat pushes with). Unset, the app offers
     // no reminders and none are sent.
     public WebPushConfig WebPush { get; init; } = new();
@@ -97,7 +91,7 @@ public record UploadSettings : IUploadStoreSettings
     public string StoragePath { get; init; } = "/data/uploads";
 
     // The most any model the sugary agent may run on takes in one image: Anthropic's API refuses an
-    // image over 5 MB, and the label model and Haiku are among its patchable models. The app shrinks
+    // image over 5 MB, and Haiku is among its patchable models. The app shrinks
     // a photo to 1568 px before sending, which lands far below this; the standalone app allowed 8 MB.
     public long MaxPhotoBytes { get; init; } = 5L * 1024 * 1024;
 

@@ -98,7 +98,8 @@ public static class SugaryReadme
           - `carbs_per_100` — carbs per 100 g or 100 ml of the food, when known.
           - `carbs_g` — the carbs in this portion; `carbs_low_g`, `carbs_high_g` — its bounds.
           - `source` — where the numbers came from: `estimate` (the model), `label` (a nutrition label read),
-            `barcode` (a product looked up) or `manual` (typed by them or taken from their own foods).
+            `barcode` (a product looked up) or `manual` (typed by them or taken from their own foods). An item taken
+            from a food the model estimated for their pantry is `manual`, never `estimate`: its `food_id` says which.
           - `confidence` — how sure the estimate was: `low`, `medium` or `high`. Only on `estimate` items.
           - `edited` — `true` when they changed the item's numbers before saving the meal.
           - `food_id` — the food on their own list this item was made from, if any (`food_id` in `foods.parquet`).
@@ -202,7 +203,8 @@ public static class SugaryReadme
           - `portion_amount` — the amount they usually have, in its unit.
           - `portion_carbs_g` — the carbs in that usual portion, for a food kept without `carbs_per_100`.
           - `barcode` — the product's barcode, when it has one.
-          - `source` — where the numbers came from: `label`, `barcode` or `manual`.
+          - `source` — where the numbers came from: `label`, `barcode`, `manual`, or `estimate` (the model worked
+            them out from their words, photos or a video: a guess they checked, not a printed value).
 
           ## glucose/<YYYY-MM>.parquet
 

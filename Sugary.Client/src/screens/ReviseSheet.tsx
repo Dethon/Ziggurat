@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import { fromEstimate, shownTotal } from "../carbs";
 import { CameraButton, CameraFallbackNote } from "../components/Camera";
+import { GalleryButton } from "../components/GalleryButton";
 import { ClipThumb, type Clip } from "../components/ClipThumb";
 import { Icon } from "../components/Icon";
 import { ItemLine } from "../components/ItemRow";
@@ -77,11 +78,6 @@ export function ReviseSheet({
     }
   }
 
-  function pickPhotos(event: ChangeEvent<HTMLInputElement>) {
-    const files = [...(event.target.files ?? [])];
-    event.target.value = "";
-    void addPhotos(files);
-  }
 
   function removePhoto(photo: Photo) {
     URL.revokeObjectURL(photo.url);
@@ -284,13 +280,13 @@ export function ReviseSheet({
                       </span>
                     </CameraButton>
                   )}
-                  {photos.length < MAX_PHOTOS && (
-                    <label className="button button-secondary tile-button">
-                      <Icon name="image" />
-                      {t("fromGallery")}
-                      <input type="file" accept="image/*" multiple hidden onChange={pickPhotos} />
-                    </label>
-                  )}
+                  <GalleryButton
+                    room={MAX_PHOTOS - photos.length}
+                    hasClip={clip !== null}
+                    onPhotos={(picked) => void addPhotos(picked)}
+                    onClip={addClip}
+                    onProblem={setError}
+                  />
                 </div>
                 <CameraFallbackNote modes={["photo", "video"]} />
               </>

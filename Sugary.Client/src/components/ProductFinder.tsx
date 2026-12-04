@@ -7,6 +7,7 @@ import { useSettings } from "../settings";
 import type { ItemSource, PackagedFood } from "../types";
 import { BarcodeScanner, canScanLive, type ScanProblem } from "./BarcodeScanner";
 import { CameraButton, CameraFallbackNote } from "./Camera";
+import { GalleryButton } from "./GalleryButton";
 import { Icon } from "./Icon";
 
 // A pack as it was found: its numbers, and whether they came from its barcode or its label.
@@ -125,6 +126,14 @@ export function ProductFinder({ labels, onFound }: { labels: boolean; onFound: (
       >
         {busy && !live ? t("reading") : t(labels ? "packagedPhoto" : "barcodePhoto")}
       </CameraButton>
+      <GalleryButton
+        room={1}
+        clips={false}
+        className="button button-secondary"
+        disabled={busy}
+        onPhotos={(photos) => fromPhoto(photos[0])}
+        onProblem={setError}
+      />
       <CameraFallbackNote modes={["photo"]} />
       <form
         className="inline-form"

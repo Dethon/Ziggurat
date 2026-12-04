@@ -5,6 +5,7 @@ import type {
   DayEntry,
   DayNote,
   Dose,
+  EstimatedFood,
   Exercise,
   Food,
   GlucoseCurve,
@@ -67,7 +68,7 @@ export function setViewing(userId: string | null): void {
 }
 
 // The pantry and what fills it are the household's, whoever's log is open: asked, and changed, as nobody's.
-const HOUSEHOLD = ["/api/foods", "/api/recipes", "/api/products", "/api/labels"];
+const HOUSEHOLD = ["/api/foods", "/api/recipes", "/api/products", "/api/labels", "/api/food-estimates"];
 
 function household(address: string): boolean {
   const path = address.split("?")[0];
@@ -123,6 +124,13 @@ export interface EstimateInput {
   conversationId: string | null;
 }
 
+export interface FoodEstimateInput {
+  photos: Blob[];
+  clip: Blob | null;
+  description: string;
+  language: string;
+}
+
 // Her answers continue the conversation, whose first message already holds the photos, the clip
 // and her words, so a follow-up sends none of them again.
 export function estimateForm(input: EstimateInput): FormData {
@@ -172,6 +180,18 @@ export const api = {
     form.append("photo", photo, "label.jpg");
     form.append("language", language);
     return request<PackagedFood>("/labels", { method: "POST", body: form });
+  },
+
+  // A food with no barcode, worked out by the model from her words, photos or a clip; never kept from here.
+  estimateFood(input: FoodEstimateInput, signal?: AbortSignal) {
+    const form = new FormData();
+    input.photos.forEach((photo, index) => form.append("photos", photo, `food-${index}.jpg`));
+    if (input.clip) {
+      form.append("clip", input.clip, input.clip instanceof File ? input.clip.name : "food.mp4");
+    }
+    form.append("description", input.description);
+    form.append("language", input.language);
+    return request<EstimatedFood>("/food-estimates", { method: "POST", body: form, signal });
   },
 
   product: (barcode: string) => request<PackagedFood>(`/products/${encodeURIComponent(barcode)}`),
