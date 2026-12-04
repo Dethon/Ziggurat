@@ -383,7 +383,7 @@ public class PlaywrightWebBrowser(
         // A click-through gate stands where the page should be, and its answer lands elsewhere (the
         // shop's home page), so the page is asked for again once it is passed — once: a gate that
         // comes back is what the browse reports.
-        if (mayPassGate && IsClickThroughGate(html) && await PassClickThroughGateAsync(page))
+        if (mayPassGate && ClickThroughGateForm(html, page.Url) is { } gate && await PassClickThroughGateAsync(page, gate))
         {
             return await BrowsePageAsync(request, ctx, ct, mayAskAgain, mayPassGate: false);
         }
@@ -2058,28 +2058,40 @@ public class PlaywrightWebBrowser(
                _dataDomeLoaderPattern.IsMatch(html);
     }
 
-    // Amazon's click-through gate: one form answering /errors/validateCaptcha with a button and
-    // nothing to type. A form asking for the characters of a picture is a captcha, the person's to
-    // read, and is left standing; no other form is ever pressed.
-    private const string ClickThroughGateForm = "form[action*='/errors/validateCaptcha']";
+    // Amazon's click-through gate: in place of the page, one form whose only control is a button,
+    // nothing to type. Its known address is /errors/validateCaptcha; on an Amazon storefront the
+    // shape alone is the gate, since no source shows the address and the store's own pages carry
+    // many forms. A form asking for a picture's characters is a captcha, the person's to read, and
+    // is left standing; no other form is ever pressed. Answers the selector of the form to press.
+    private const string ValidateCaptchaForm = "form[action*='/errors/validateCaptcha']";
 
-    internal static bool IsClickThroughGate(string html)
+    internal static string? ClickThroughGateForm(string html, string url)
     {
-        if (!html.Contains("/errors/validateCaptcha", StringComparison.Ordinal))
+        var onAmazon = Uri.TryCreate(url, UriKind.Absolute, out var uri)
+                       && Domain.Tools.Web.RegistrableDomain.Of(uri.Host).StartsWith("amazon.", StringComparison.OrdinalIgnoreCase);
+        if (!onAmazon && !html.Contains("/errors/validateCaptcha", StringComparison.Ordinal))
         {
-            return false;
+            return null;
         }
 
         var document = new AngleSharp.Html.Parser.HtmlParser().ParseDocument(html);
-        return document.QuerySelectorAll(ClickThroughGateForm) is [var form]
-               && form.QuerySelector("button, input[type='submit']") is not null
-               && form.QuerySelector("input:not([type='hidden']):not([type='submit']), textarea") is null
-               && document.QuerySelector("img[src*='/captcha/']") is null;
+        if (document.QuerySelector("img[src*='/captcha/']") is not null)
+        {
+            return null;
+        }
+
+        static bool OnlyAButton(AngleSharp.Dom.IElement form) =>
+            form.QuerySelector("button, input[type='submit']") is not null
+            && form.QuerySelector("input:not([type='hidden']):not([type='submit']), textarea, select") is null;
+
+        return document.QuerySelectorAll(ValidateCaptchaForm) is [var known] && OnlyAButton(known) ? ValidateCaptchaForm
+            : onAmazon && document.QuerySelectorAll("form") is [var only] && OnlyAButton(only) ? "form"
+            : null;
     }
 
     // Presses the gate's button, the one control its form has, and waits for the answer to commit.
     // False when the press or its navigation fails: the browse then reads the gate as it stands.
-    private async Task<bool> PassClickThroughGateAsync(IPage page)
+    private async Task<bool> PassClickThroughGateAsync(IPage page, string form)
     {
         var before = page.Url;
         try
@@ -2089,7 +2101,7 @@ public class PlaywrightWebBrowser(
                 new() { Timeout = _navigationTimeoutMs, WaitUntil = WaitUntilState.Commit });
             _ = navigated.ContinueWith(static t => t.Exception, TaskContinuationOptions.OnlyOnFaulted);
 
-            await page.Locator($"{ClickThroughGateForm} button, {ClickThroughGateForm} input[type='submit']")
+            await page.Locator($"{form} button, {form} input[type='submit']")
                 .First.ClickAsync();
             await navigated;
             return true;

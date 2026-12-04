@@ -9,8 +9,10 @@ namespace Tests.Integration.Clients;
 // shopping" button in a form posting to /errors/validateCaptcha, nothing to type. Its answer
 // landed the browse on the shop's home page, not back on the product (amazon.es, 2026-12-03), and
 // the model had to click it and browse the product again. The browse passes it and asks again for
-// the page it was given, once. Built from the shape the transcript showed; Amazon itself did not
-// gate a fresh browser to probe.
+// the page it was given, once. Built from the shape the transcript showed (a heading, one form, one
+// button) and what scrape.do describes (the answer lands on the home page); Amazon itself did not
+// gate a fresh browser to probe, and no source shows the form's action, so on an Amazon storefront
+// the shape alone is the gate.
 [Collection(PlaywrightCollections.IsolatedSessionsC)]
 public class ClickThroughGateTests(IsolatedSessionBrowserFixture fixture)
 {
@@ -46,6 +48,31 @@ public class ClickThroughGateTests(IsolatedSessionBrowserFixture fixture)
             result.Content.ShouldNotBeNull().ShouldContain("Temporarily out of stock.", customMessage: seen);
             result.Url.ShouldBe($"{host}/dp/X", seen);
             shop.Validations.ShouldBe(1, seen);
+        }
+        finally
+        {
+            await fixture.Browser.CloseSessionAsync(sessionId);
+        }
+    }
+
+    // On an Amazon storefront the shape is the gate, whatever its form posts to.
+    [SkippableFact]
+    public async Task OnAnAmazonStorefront_TheShapeIsTheGateWhateverItsFormPostsTo()
+    {
+        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
+
+        var shop = new Shop(gateEveryVisit: false,
+            gate: GatePage.Replace("action=\"/errors/validateCaptcha\"", "action=\"../errors/continue\""));
+        var host = $"https://www.amazon.es/zg-{Guid.NewGuid():N}";
+        await shop.ServeAsync(fixture, host);
+        var sessionId = $"test-{Guid.NewGuid():N}";
+        try
+        {
+            var result = await Browse(sessionId, $"{host}/dp/X");
+
+            var seen = $"{shop}, at {result.Url}, {result.Status} {result.ErrorMessage}: {result.Content}";
+            result.Content.ShouldNotBeNull(seen).ShouldContain("Temporarily out of stock.", customMessage: seen);
+            shop.Submissions.ShouldBe(1, seen);
         }
         finally
         {
@@ -137,16 +164,19 @@ public class ClickThroughGateTests(IsolatedSessionBrowserFixture fixture)
         public override string ToString() =>
             $"{Validations} validations, {Submissions} form submissions, {Volatile.Read(ref _productAsks)} product asks";
 
-        public async Task<string> ServeAsync(IsolatedSessionBrowserFixture fixture)
+        // A host may carry a path prefix of its own: a route on a real storefront's address is
+        // scoped to a path no other case browses.
+        public async Task<string> ServeAsync(IsolatedSessionBrowserFixture fixture, string? at = null)
         {
-            var host = $"https://shop-{Guid.NewGuid():N}.test";
+            var host = at ?? $"https://shop-{Guid.NewGuid():N}.test";
+            var prefix = new Uri(host).AbsolutePath.TrimEnd('/');
             await fixture.Browser.RouteOnContextAsync($"{host}/**", route =>
             {
-                var path = new Uri(route.Request.Url).AbsolutePath;
+                var path = new Uri(route.Request.Url).AbsolutePath[prefix.Length..];
                 if (path.StartsWith("/errors/"))
                 {
                     Interlocked.Increment(ref _submissions);
-                    if (path == "/errors/validateCaptcha")
+                    if (path is "/errors/validateCaptcha" or "/errors/continue")
                     {
                         Interlocked.Increment(ref _validations);
                     }
