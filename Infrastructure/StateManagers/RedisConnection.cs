@@ -12,14 +12,20 @@ public static class RedisConnection
     public static IConnectionMultiplexer ConnectResiliently(string connectionString)
     {
         var options = ConfigurationOptions.Parse(connectionString);
+        var retries = options.ConnectRetry;
         try
         {
+            // Tried once: anything but a refused password is retried below anyway, and the client's own retries of
+            // a refused one each waited out its connect timeout, so a wrong password took up to fifteen seconds to end
+            // startup.
             options.AbortOnConnectFail = true;
+            options.ConnectRetry = 1;
             return ConnectionMultiplexer.Connect(options);
         }
         catch (RedisConnectionException ex) when (ex.FailureType != ConnectionFailureType.AuthenticationFailure)
         {
             options.AbortOnConnectFail = false;
+            options.ConnectRetry = retries;
             return ConnectionMultiplexer.Connect(options);
         }
     }

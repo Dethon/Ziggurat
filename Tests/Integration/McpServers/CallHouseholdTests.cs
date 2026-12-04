@@ -219,46 +219,50 @@ public class CallHouseholdTests(RedisFixture redis) : IClassFixture<RedisFixture
 
     private static async Task<ServerHost> StartIdealistaAsync(AccountsServer accounts, IdealistaApi api, TimeSpan? lifetime = null)
     {
-        var port = TestPort.GetAvailable();
-        var builder = WebApplication.CreateBuilder();
-        builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, port));
-        builder.Services.ConfigureMcp(new IdealistaSettings.McpSettings
+        var (port, app) = await TestPort.StartWebAsync(port =>
         {
-            Idealista = new IdealistaSettings.IdealistaConfiguration { ApiUrl = api.Address },
-            Mcp = McpTestSecret.Gate with { Audience = Idealista },
-            Accounts = new AccountsClientConfig
+            var builder = WebApplication.CreateBuilder();
+            builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, port));
+            builder.Services.ConfigureMcp(new IdealistaSettings.McpSettings
             {
-                BaseUrl = accounts.Address.ToString(), ConfigurationLifetime = lifetime ?? TimeSpan.FromMinutes(10)
-            }
+                Idealista = new IdealistaSettings.IdealistaConfiguration { ApiUrl = api.Address },
+                Mcp = McpTestSecret.Gate with { Audience = Idealista },
+                Accounts = new AccountsClientConfig
+                {
+                    BaseUrl = accounts.Address.ToString(), ConfigurationLifetime = lifetime ?? TimeSpan.FromMinutes(10)
+                }
+            });
+            var built = builder.Build();
+            built.MapMcp("/mcp");
+            return built;
         });
-        var app = builder.Build();
-        app.MapMcp("/mcp");
-        await app.StartAsync();
         return new ServerHost(app, port, Idealista);
     }
 
     private async Task<ServerHost> StartSchedulingAsync(AccountsServer accounts, TimeSpan? lifetime = null)
     {
-        var port = TestPort.GetAvailable();
-        var builder = WebApplication.CreateBuilder();
-        builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, port));
-        builder.Services.ConfigureScheduling(new SchedulingSettings
+        var (port, app) = await TestPort.StartWebAsync(port =>
         {
-            RedisConnectionString = redis.ConnectionString,
-            DispatchIntervalSeconds = 3600,
-            Delivery = TestDelegations.Delivery,
-            Mcp = McpTestSecret.Gate with { Audience = Scheduling },
-            Accounts = new AccountsClientConfig
+            var builder = WebApplication.CreateBuilder();
+            builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, port));
+            builder.Services.ConfigureScheduling(new SchedulingSettings
             {
-                BaseUrl = accounts.Address.ToString(), ConfigurationLifetime = lifetime ?? TimeSpan.FromMinutes(10)
-            }
+                RedisConnectionString = redis.ConnectionString,
+                DispatchIntervalSeconds = 3600,
+                Delivery = TestDelegations.Delivery,
+                Mcp = McpTestSecret.Gate with { Audience = Scheduling },
+                Accounts = new AccountsClientConfig
+                {
+                    BaseUrl = accounts.Address.ToString(), ConfigurationLifetime = lifetime ?? TimeSpan.FromMinutes(10)
+                }
+            });
+            var built = builder.Build();
+            built.MapMcp("/mcp");
+            // The home's catalogue, as the agent registers it with every channel.
+            built.Services.GetRequiredService<IMutableAgentCatalog>().Replace(
+                [new AgentCatalogEntry("jack", "Jack", "downloads"), new AgentCatalogEntry("jonas", "Jonas", "test agent")]);
+            return built;
         });
-        var app = builder.Build();
-        app.MapMcp("/mcp");
-        // The home's catalogue, as the agent registers it with every channel.
-        app.Services.GetRequiredService<IMutableAgentCatalog>().Replace(
-            [new AgentCatalogEntry("jack", "Jack", "downloads"), new AgentCatalogEntry("jonas", "Jonas", "test agent")]);
-        await app.StartAsync();
         return new ServerHost(app, port, Scheduling);
     }
 
@@ -347,28 +351,30 @@ public class CallHouseholdTests(RedisFixture redis) : IClassFixture<RedisFixture
 
         public static async Task<IdealistaApi> StartAsync()
         {
-            var port = TestPort.GetAvailable();
-            var builder = WebApplication.CreateBuilder();
-            builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, port));
-            builder.Services.AddSingleton(new ConcurrentQueue<(string, string)>());
-            var app = builder.Build();
-            app.MapPost("/oauth/token", (HttpRequest request, ConcurrentQueue<(string, string)> signedIn) =>
+            var (port, app) = await TestPort.StartWebAsync(port =>
             {
-                var basic = Encoding.UTF8.GetString(Convert.FromBase64String(
-                    request.Headers.Authorization.ToString()["Basic ".Length..])).Split(':', 2);
-                signedIn.Enqueue((basic[0], basic[1]));
-                return Results.Json(new { access_token = $"token-{basic[0]}", token_type = "bearer", expires_in = 3600 });
+                var builder = WebApplication.CreateBuilder();
+                builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, port));
+                builder.Services.AddSingleton(new ConcurrentQueue<(string, string)>());
+                var built = builder.Build();
+                built.MapPost("/oauth/token", (HttpRequest request, ConcurrentQueue<(string, string)> signedIn) =>
+                {
+                    var basic = Encoding.UTF8.GetString(Convert.FromBase64String(
+                        request.Headers.Authorization.ToString()["Basic ".Length..])).Split(':', 2);
+                    signedIn.Enqueue((basic[0], basic[1]));
+                    return Results.Json(new { access_token = $"token-{basic[0]}", token_type = "bearer", expires_in = 3600 });
+                });
+                built.MapPost("/3.5/es/search", () => Results.Json(new
+                {
+                    actualPage = 1,
+                    itemsPerPage = 20,
+                    total = 0,
+                    totalPages = 0,
+                    paginable = false,
+                    elementList = Array.Empty<object>()
+                }));
+                return built;
             });
-            app.MapPost("/3.5/es/search", () => Results.Json(new
-            {
-                actualPage = 1,
-                itemsPerPage = 20,
-                total = 0,
-                totalPages = 0,
-                paginable = false,
-                elementList = Array.Empty<object>()
-            }));
-            await app.StartAsync();
             return new IdealistaApi(app, port);
         }
 

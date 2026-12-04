@@ -138,7 +138,7 @@ public sealed class SugaryServer : IAsyncDisposable
     private const string ProbeConversation = "probe";
 
     // Open Food Facts is never called from a test: a lookup goes wherever `openFoodFacts` points, a
-    // stub, and with none it goes to an address nothing listens on. A test that waits out a turn
+    // stub, and with none it goes to an address that refuses it at once (DeadEnd). A test that waits out a turn
     // hands its clock to the one service that waits on the agent, and to nothing else: the channel
     // inbox decides liveness on the clock it is given, and a fake one advanced past a turn's wait
     // would make an agent polling in real time look gone.
@@ -155,7 +155,7 @@ public sealed class SugaryServer : IAsyncDisposable
             DatabasePath = Path.Combine(directory, "sugary.db"),
             HomeZone = homeZone,
             Mcp = McpTestSecret.Gate,
-            OpenFoodFactsUrl = openFoodFacts ?? "http://127.0.0.1:9/",
+            OpenFoodFactsUrl = openFoodFacts ?? DeadEnd.Url(),
             Uploads = new UploadSettings { StoragePath = Path.Combine(directory, "uploads") }
         };
         settings = configure?.Invoke(settings) ?? settings;

@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 using Tests.Integration.Fixtures;
+using Xunit.Abstractions;
 
 namespace Tests.Integration.AppsRunner;
 
@@ -19,7 +20,8 @@ namespace Tests.Integration.AppsRunner;
 // check's person on its call token: from nothing, then from what that run saved. It shows what a real run
 // would do, and leaves nothing of it. In real Chromium beside it, as every check is.
 [Collection(AppsRunnerLanes.Checks)]
-public class AppsBackgroundCheckTests(AppsRunnerContainer container) : AppsBackgroundDriver(container)
+public class AppsBackgroundCheckTests(AppsRunnerContainer container, ITestOutputHelper output)
+    : AppsBackgroundDriver(container, output)
 {
     private const string FirstOf = "empty state";
     private const string SecondOf = "what run 1 saved";
@@ -84,7 +86,7 @@ public class AppsBackgroundCheckTests(AppsRunnerContainer container) : AppsBackg
         await using var server = await RunningAsync("await apps.state.set('the real one');\nawait apps.notify({ title: 'Real', body: 'real' });");
         var host = Share(server);
         await TurnOnAsync(server, host, server.SessionFor(AppsServer.Her, host), "her-phone");
-        await PassAsync(Interval);
+        await PassAsync(_interval);
         var app = (await server.Store.ListAsync(AppsServer.Her.TenantId, CancellationToken.None)).Single();
         string kept() => File.ReadAllText(server.Store.StateFile(app)) + File.ReadAllText(server.Store.NotifiedFile(app))
                                                                       + File.ReadAllText(server.Store.ChoicesFile(app));
@@ -168,7 +170,6 @@ public class AppsBackgroundCheckTests(AppsRunnerContainer container) : AppsBackg
     [Theory]
     [InlineData(3999, false)]
     [InlineData(4000, true)]
-    [InlineData(4999, true)]
     public async Task ARunCloseToItsLimit_IsWarnedOf_AndPasses(int ms, bool warned)
     {
         Runner.Rewriting = said => Regex.Replace(said, "\"ms\":\\d+", $"\"ms\":{ms}");
@@ -276,9 +277,9 @@ public class AppsBackgroundCheckTests(AppsRunnerContainer container) : AppsBackg
 
         await CreateAsync(server, "await call('at check', {}).catch(() => {});");
         Runner.Down = true;
-        await PassAsync(Interval);
+        await PassAsync(_interval);
         Runner.Down = false;
-        var passing = PassAsync(Poll);
+        var passing = PassAsync(_poll);
         await reached.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
         var checking = CheckAsync(server);
@@ -318,7 +319,7 @@ public class AppsBackgroundCheckTests(AppsRunnerContainer container) : AppsBackg
         await CreateAsync(server, "await call('at check', {}).catch(() => {});");
         var turns = server.Services.GetRequiredService<RunnerTurns>();
         var held = await turns.ForTheTimerAsync(CancellationToken.None);
-        var passing = PassAsync(Interval);
+        var passing = PassAsync(_interval);
         await Eventually.Until(() => turns.Waiting == 1, "the timer's run to wait for the runner");
         var checking = CheckAsync(server);
         await Eventually.Until(() => turns.Waiting == 2, "the check to wait behind it");

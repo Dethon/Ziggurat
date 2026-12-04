@@ -650,9 +650,11 @@ public class AppsServingInABrowserTests
         await page.ReloadAsync();
 
         await Assertions.Expect(page.Locator("h1")).ToHaveTextAsync("This app was removed");
-        await Eventually.Until(async () => await RegistrationsAsync(page) == 0, "the removed app's worker unregisters itself");
+        await Eventually.Until(async () => await CountThroughReopenAsync(page, "navigator.serviceWorker.getRegistrations().then(r => r.length)") == 0,
+            "the removed app's worker unregisters itself");
+        await Eventually.Until(async () => await CountThroughReopenAsync(page, "caches.keys().then(k => k.length)") == 0,
+            "the removed app's worker forgets what it kept");
         await Assertions.Expect(page.Locator("h1")).ToHaveTextAsync("This app was removed");
-        (await page.EvaluateAsync<int>("caches.keys().then(k => k.length)")).ShouldBe(0);
     }
 
     // The app sign-in as a browser walks it: a person signed in on the main host opens their app's link
@@ -708,12 +710,13 @@ public class AppsServingInABrowserTests
         page.WaitForFunctionAsync("() => navigator.serviceWorker.controller !== null",
             options: new PageWaitForFunctionOptions { PollingInterval = 100, Timeout = 15_000 });
 
-    // The removed worker reopens the window as it goes, so a read may land on a page being replaced.
-    private static async Task<int?> RegistrationsAsync(IPage page)
+    // The removed worker reopens the window as it goes, after it has unregistered, so any read may land
+    // on a page being replaced: that read is asked again (an unguarded caches read failed so in a loaded run).
+    private static async Task<int?> CountThroughReopenAsync(IPage page, string count)
     {
         try
         {
-            return await page.EvaluateAsync<int>("navigator.serviceWorker.getRegistrations().then(r => r.length)");
+            return await page.EvaluateAsync<int>(count);
         }
         catch (PlaywrightException ex) when (ex.Message.Contains("Execution context was destroyed", StringComparison.Ordinal))
         {

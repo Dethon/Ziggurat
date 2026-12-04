@@ -45,23 +45,17 @@ public class MultiFileSystemFixture : IAsyncLifetime
         Directory.CreateDirectory(NotesPath);
         Directory.CreateDirectory(MediaPath);
 
-        var libraryPort = TestPort.GetAvailable();
-        var notesPort = TestPort.GetAvailable();
-        var mediaPort = TestPort.GetAvailable();
-
         // Each named what it publishes: a call carries the filesystem it is for, and a server
         // refuses a name it does not serve.
-        _libraryHost = BuildVaultHost(libraryPort, LibraryPath, "library", "Personal document library");
+        var started = await Task.WhenAll(
+            TestPort.StartWebAsync(port => BuildVaultHost(port, LibraryPath, "library", "Personal document library")),
+            TestPort.StartWebAsync(port => BuildVaultHost(port, NotesPath, "notes", "Personal notes")),
+            TestPort.StartWebAsync(BuildMediaHost));
+        (_libraryHost, _notesHost, _mediaHost) = (started[0].App, started[1].App, started[2].App);
 
-        _notesHost = BuildVaultHost(notesPort, NotesPath, "notes", "Personal notes");
-
-        _mediaHost = BuildMediaHost(mediaPort);
-
-        await Task.WhenAll(_libraryHost.StartAsync(), _notesHost.StartAsync(), _mediaHost.StartAsync());
-
-        LibraryEndpoint = $"http://localhost:{libraryPort}/mcp";
-        NotesEndpoint = $"http://localhost:{notesPort}/mcp";
-        MediaEndpoint = $"http://localhost:{mediaPort}/mcp";
+        LibraryEndpoint = $"http://localhost:{started[0].Port}/mcp";
+        NotesEndpoint = $"http://localhost:{started[1].Port}/mcp";
+        MediaEndpoint = $"http://localhost:{started[2].Port}/mcp";
     }
 
     // The media library as its own server, so the topology every cross-mount bug lives in — a mount
@@ -69,7 +63,7 @@ public class MultiFileSystemFixture : IAsyncLifetime
     // finally something a test can build. The shipped ConfigModule is not reusable here: it wants
     // Redis, qBittorrent and Jackett. So this repeats its two filesystem registrations, and the
     // conformance tests are what hold the real module to the same pair.
-    private IHost BuildMediaHost(int port)
+    private WebApplication BuildMediaHost(int port)
     {
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, port));
@@ -101,7 +95,7 @@ public class MultiFileSystemFixture : IAsyncLifetime
         public McpGateSettings Mcp => McpTestSecret.Gate;
     }
 
-    private static IHost BuildVaultHost(int port, string vaultPath, string name, string description)
+    private static WebApplication BuildVaultHost(int port, string vaultPath, string name, string description)
     {
         var settings = new McpSettings
         {

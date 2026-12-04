@@ -111,15 +111,14 @@ public class TunnelledChannelTests(RedisFixture redis) : IClassFixture<RedisFixt
     {
         var fran = new Account(_household, FranId);
         var credential = await _accounts.MintTunnelCredentialAsync(_household, "homeassistant");
-        using var port = TestPort.Lease();
-        await using var home = await TunnelledHomeAssistant.StartAsync(port, _relay.Hub, credential.Credential);
+        await using var home = await TunnelledHomeAssistant.StartAsync(_relay.Hub, credential.Credential);
         await using var connection = Connection("homeassistant");
         await using var running = await RunAsync(connection, "homeassistant");
         await Eventually.Until(() => _relay.Registry.Find(_household, "homeassistant") is not null, "the home's tunnel opens");
         await TunnelledHomeAssistant.WriteWatchAsync(_relay, fran, TunnelledHomeAssistant.LauraWatch(["telegram"]), _cts.Token);
         var reading = connection.Messages.FirstAsync(_cts.Token).AsTask();
 
-        using var http = new HttpClient { BaseAddress = new Uri($"http://localhost:{port}") };
+        using var http = new HttpClient { BaseAddress = new Uri($"http://localhost:{home.Port}") };
         http.DefaultRequestHeaders.Add(WatchFiredEndpoint.TokenHeader, "secret");
         await Eventually.Until(async () =>
             (await http.PostAsJsonAsync(WatchFiredEndpoint.Path, new

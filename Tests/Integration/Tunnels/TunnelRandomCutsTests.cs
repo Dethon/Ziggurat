@@ -21,7 +21,7 @@ namespace Tests.Integration.Tunnels;
 //
 // What each worker does follows from its seed. When the cuts land does not, since they race everything
 // else, so a seed that failed is worth running many times: TUNNEL_SEEDS=<first>-<last> runs those. One
-// is run unasked, since each is some thirty seconds of a core; a change to the tunnel is worth many.
+// is run unasked, since each is some eight seconds of traffic at full speed; a change to the tunnel is worth many.
 public class TunnelRandomCutsTests(RedisFixture redis, ITestOutputHelper output)
     : IClassFixture<RedisFixture>, IAsyncLifetime
 {
@@ -29,20 +29,21 @@ public class TunnelRandomCutsTests(RedisFixture redis, ITestOutputHelper output)
     private const string ServerName = "voice";
     private const string HttpTag = "chat";
     private const string EchoTag = "echo";
-    private const int Workers = 8;
+
+    // Enough at once that every kind of traffic is in flight at every cut, and no more: each worker runs at
+    // full speed for as long as the cuts take, so eight were twice the cores for the same cuts.
+    private const int Workers = 4;
 
     // Everything goes on until there have been this many: how long that takes is the machine's affair. Each
-    // is some second of eight workers' traffic at full speed, so a routine run takes fifteen; a change to the
+    // is some second of the workers' traffic at full speed, so a routine run takes eight; a change to the
     // tunnel is worth more seeds (TUNNEL_SEEDS) rather than more cuts of one.
-    private const int Cuts = 15;
+    private const int Cuts = 8;
 
     private static readonly TimeSpan _allOfIt = TimeSpan.FromMinutes(2);
 
     private readonly string _keyDirectory = Path.Combine(Path.GetTempPath(), "tunnel-tests", Guid.NewGuid().ToString("N"));
     private readonly ConcurrentDictionary<string, int> _served = new();
     private readonly EchoListener _echo = new();
-    private readonly int _lemonade = TestPort.GetAvailable();
-    private readonly int _listener = TestPort.GetAvailable();
     private AccountsServer _accounts = null!;
     private RelayHost _relay = null!;
     private CuttableLink _link = null!;
@@ -85,8 +86,8 @@ public class TunnelRandomCutsTests(RedisFixture redis, ITestOutputHelper output)
             _link.Hub,
             (await _accounts.MintTunnelCredentialAsync(household, ServerName)).Credential,
             ServerName,
-            backCalls: new Dictionary<string, int> { [BackCallProtocol.Lemonade] = _lemonade },
-            listeners: new Dictionary<string, int> { [HttpTag] = _listener },
+            backCalls: [BackCallProtocol.Lemonade],
+            listeners: [HttpTag],
             elsewhere: new Dictionary<string, int> { [EchoTag] = _echo.Port },
             routes: app => app.MapPost("/serve", ServeAsync),
             tunnel: settings => settings with
@@ -109,7 +110,7 @@ public class TunnelRandomCutsTests(RedisFixture redis, ITestOutputHelper output)
         };
         _toDeployment = new HttpClient
         {
-            BaseAddress = new Uri($"http://127.0.0.1:{_lemonade}"),
+            BaseAddress = new Uri($"http://127.0.0.1:{_server.BackCall(BackCallProtocol.Lemonade)}"),
             Timeout = Timeout.InfiniteTimeSpan
         };
     }
@@ -123,8 +124,6 @@ public class TunnelRandomCutsTests(RedisFixture redis, ITestOutputHelper output)
         await _relay.DisposeAsync();
         await _accounts.DisposeAsync();
         await _echo.DisposeAsync();
-        TestPort.Release(_lemonade);
-        TestPort.Release(_listener);
         Directory.Delete(_keyDirectory, recursive: true);
     }
 

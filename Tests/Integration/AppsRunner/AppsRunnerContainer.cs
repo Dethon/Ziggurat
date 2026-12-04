@@ -12,7 +12,9 @@ namespace Tests.Integration.AppsRunner;
 
 // A runner takes one script at a time, so the tests sharing one wait for each other: five lanes with a
 // runner each, the memory gate's apart from the rest since it fills its container. Every name holds
-// "AppsRunner", which HeavyFirstCollectionOrderer starts early.
+// "AppsRunner", which HeavyFirstCollectionOrderer starts early. A lane is named for what it was made for, and
+// the others are spread by length, since the longest lane is what the run waits for: the scripts lane with the
+// errors' cases behind it ran to the end of the run, while the protocol lane was done before a third of it.
 public static class AppsRunnerLanes
 {
     public const string Protocol = "AppsRunner protocol";

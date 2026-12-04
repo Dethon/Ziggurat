@@ -163,7 +163,8 @@ public sealed class WebChatDictationMicrophoneE2ETests(WebChatE2EFixture fixture
         await TouchAsync(cdp, "touchStart", Point(mic.X, mic.Y));
         await Assertions.Expect(page.Locator("[data-testid=dictation-strip]"))
             .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 15_000 });
-        await Task.Delay(HoldMs);
+        // A silent stream records samples all the same: held until it has, so the refusal is the silence's.
+        await HoldUntilRecordedAsync(page, HoldMs * FakeMicrophoneAudio.TranscriptionRate / 1_000, HoldMs);
         await TouchAsync(cdp, "touchEnd");
 
         var refusal = page.Locator(".composer-refusal");

@@ -40,27 +40,30 @@ namespace Tests.Integration.Tunnels;
 // so does a call a running turn makes, unsent. What would start something does not: a person is waiting
 // on it, and nobody knows whether the server will be back. Whichever it was, the server is there again
 // once its tunnel is carried on, though nothing about it but that has changed.
-public class TunnelPausedTests(RedisFixture redis) : IClassFixture<RedisFixture>, IAsyncLifetime
+//
+// Two classes over one harness, since each case is a relay and an accounts server of its own: as one class of
+// fifty-three cases it was a forty-second chain that ended the run.
+public abstract class TunnelPausedHarness(RedisFixture redis) : IClassFixture<RedisFixture>, IAsyncLifetime
 {
-    private const string AgentCredential = "agent-credential";
-    private const string PageTag = "chat";
-    private const string EchoTag = "echo";
+    private protected const string AgentCredential = "agent-credential";
+    private protected const string PageTag = "chat";
+    private protected const string EchoTag = "echo";
 
     // Well short of a pause, and of the 10 s a dial is given.
-    private static readonly TimeSpan _promptly = TimeSpan.FromSeconds(8);
+    private protected static readonly TimeSpan _promptly = TimeSpan.FromSeconds(8);
 
-    private readonly string _keyDirectory = Path.Combine(Path.GetTempPath(), "tunnel-tests", Guid.NewGuid().ToString("N"));
-    private readonly RecordingMetricsPublisher _metrics = new();
-    private readonly List<(IReadOnlyList<ChatMessage> Messages, IList<AITool> Tools)> _turns = [];
-    private readonly Held _held = new();
-    private Kind _kind;
-    private string? _modelCalls;
-    private Func<Task>? _beforeItAnswers;
-    private AccountsServer _accounts = null!;
-    private RelayHost _relay = null!;
-    private CuttableLink _link = null!;
-    private SigningKeyStore _keys = null!;
-    private string _household = null!;
+    private protected readonly string _keyDirectory = Path.Combine(Path.GetTempPath(), "tunnel-tests", Guid.NewGuid().ToString("N"));
+    private protected readonly RecordingMetricsPublisher _metrics = new();
+    private protected readonly List<(IReadOnlyList<ChatMessage> Messages, IList<AITool> Tools)> _turns = [];
+    private protected readonly Held _held = new();
+    private protected Kind _kind;
+    private protected string? _modelCalls;
+    private protected Func<Task>? _beforeItAnswers;
+    private protected AccountsServer _accounts = null!;
+    private protected RelayHost _relay = null!;
+    private protected CuttableLink _link = null!;
+    private protected SigningKeyStore _keys = null!;
+    private protected string _household = null!;
 
     public enum Kind
     {
@@ -90,6 +93,293 @@ public class TunnelPausedTests(RedisFixture redis) : IClassFixture<RedisFixture>
         Directory.Delete(_keyDirectory, recursive: true);
     }
 
+    public enum Caller
+    {
+        Tool,
+        Mount
+    }
+
+    // ---- what the tests share
+
+    private protected static string NameOf(Kind kind) => kind == Kind.Household ? "vault" : OutpostServerName.For("laptop");
+
+    private protected async Task<TunnelledServer> StartAsync(
+        Kind kind, IReadOnlyDictionary<string, int>? elsewhere = null,
+        IReadOnlyCollection<string>? listeners = null, Action<WebApplication>? routes = null)
+    {
+        _kind = kind;
+        var name = NameOf(kind);
+        var credential = (await _accounts.MintTunnelCredentialAsync(_household, name)).Credential;
+        var server = await TunnelledServer.StartAsync(
+            _link.Hub, credential, name, elsewhere: elsewhere, listeners: listeners, routes: routes,
+            mcp: mcp => mcp
+                .WithTools<HeldMountTools>()
+                .WithPrompts<ServedPrompts>()
+                .WithResources<ServedResources>()
+                .WithMessageFilters(filters => filters.AddIncomingFilter(next => async (context, ct) =>
+                {
+                    if (context.JsonRpcMessage is JsonRpcRequest { Method: var method })
+                    {
+                        await _held.OnAsync(method, ct);
+                    }
+
+                    await next(context, ct);
+                })));
+        await Eventually.Until(
+            () => _relay.Registry.Find(_household, name) is not null && server.IsAdmitted, "the tunnel opens");
+        return server;
+    }
+
+    private protected async Task<OpenTunnel> OpenAsync(Kind kind)
+    {
+        await Eventually.Until(() => _relay.Registry.Find(_household, NameOf(kind)) is not null, "the tunnel opens");
+        return _relay.Registry.Find(_household, NameOf(kind))!;
+    }
+
+    private protected async Task PauseAsync(OpenTunnel opening)
+    {
+        _link.Down = true;
+        _link.Cut();
+        await Eventually.Until(() => opening.IsPaused, "the relay notices");
+    }
+
+    private protected async Task CarryOnAsync(OpenTunnel opening)
+    {
+        _link.Down = false;
+        await Eventually.Until(() => !opening.IsPaused, "the tunnel is carried on");
+        opening.IsOpen.ShouldBeTrue();
+    }
+
+    private protected TunnelListing Listing() => new(_relay.Registry, NullLogger<TunnelListing>.Instance);
+
+    private protected async Task<McpClientManager> DialAsync() =>
+        await McpClientManager.CreateAsync(
+            "jonas", "fran", "test", [_relay.OwnServers.Resolve(_household, "vault")!], new McpClientHandlers(),
+            callTokens: new CallTokens(_keys, TimeProvider.System));
+
+    // What either says, as text: an answer, or why there is none.
+    private protected static async Task<string> CallAsync(McpClientManager agent, Caller caller, string? call, CancellationToken ct)
+    {
+        if (caller == Caller.Mount)
+        {
+            var server = agent.DialledServers.Single();
+            var mount = new McpFileSystemBackend(server.Client, "vault", advertisedOperations: null, link: server.Link);
+            return await mount.RemoveAsTextAsync(call!, ct);
+        }
+
+        var tool = agent.Tools.OfType<AIFunction>().Single(t => t.Name == (call is null ? "mcp__vault__who" : "mcp__vault__held"));
+        var arguments = new AIFunctionArguments();
+        if (call is not null)
+        {
+            arguments["call"] = call;
+        }
+
+        return (await tool.InvokeAsync(arguments, ct))!.ToString()!;
+    }
+
+    private protected McpAgent Agent()
+    {
+        var model = new Mock<IChatClient>();
+        model
+            .Setup(c => c.GetStreamingResponseAsync(
+                It.IsAny<IEnumerable<ChatMessage>>(), It.IsAny<ChatOptions?>(), It.IsAny<CancellationToken>()))
+            .Returns<IEnumerable<ChatMessage>, ChatOptions?, CancellationToken>((messages, options, _) =>
+            {
+                _turns.Add(([.. messages], options?.Tools ?? []));
+                return AnswerAsync();
+            });
+        return new McpAgent(
+            TestAgentSpec.Default with
+            {
+                TenantId = _household,
+                UsesOutposts = true,
+                McpServerEndpoints = [McpServerEndpoint.OwnServer("vault")]
+            },
+            new FunctionInvokingChatClient(model.Object),
+            Mock.Of<IThreadStateStore>(),
+            _metrics,
+            TimeProvider.System,
+            [],
+            [],
+            outposts: _relay.Outposts,
+            callTokens: new CallTokens(_keys, TimeProvider.System),
+            ownServers: _relay.OwnServers);
+    }
+
+    // "ok", or once asked to, first a call to the held tool.
+    private protected async IAsyncEnumerable<ChatResponseUpdate> AnswerAsync()
+    {
+        if (_beforeItAnswers is { } before)
+        {
+            _beforeItAnswers = null;
+            await before();
+        }
+
+        AIContent says = _modelCalls is { } call
+            ? new FunctionCallContent("call-1", "mcp__vault__held", new Dictionary<string, object?> { ["call"] = call })
+            : new TextContent("ok");
+        _modelCalls = null;
+        yield return new ChatResponseUpdate { Role = ChatRole.Assistant, Contents = [says] };
+    }
+
+    private protected ViewerRegistries Registries()
+    {
+        var households = new ViewerRegistriesTests.FakeHouseholds();
+        households.Add(
+            _household,
+            new AgentsSection
+            {
+                Agents =
+                [
+                    new HouseholdAgent
+                    {
+                        Id = "jonas",
+                        Definition = new AgentDefinition
+                        {
+                            Id = "jonas", Name = "Jonas", Model = "m",
+                            McpServerEndpoints = ["vault"], EnabledFeatures = ["filesystem"]
+                        }
+                    }
+                ]
+            },
+            ownServers: ["vault"]);
+        return new ViewerRegistries(
+            new AgentDefinitionProvider(new HouseholdAgentSource(households, new SharedServers()), new CustomAgentRegistry()),
+            McpTestSecret.Credentials, TimeProvider.System, _relay.OwnServers, new CallTokens(_keys, TimeProvider.System));
+    }
+
+    private protected static Task TurnAsync(
+        McpAgent agent, Microsoft.Agents.AI.AgentSession session, CancellationToken ct = default) =>
+        agent.RunStreamingAsync([new ChatMessage(ChatRole.User, "hello")], session, cancellationToken: ct)
+            .ToListAsync(ct).AsTask();
+
+    private protected bool IsOffered(int turn, Kind kind) =>
+        _turns[turn].Tools.Any(t => t.Name.StartsWith($"mcp__{NameOf(kind)}__", StringComparison.Ordinal));
+
+    // Of the server the turn is about. A turn with an outpost has no vault either, and says so.
+    private protected IReadOnlyList<string> OfflineIn(int turn) =>
+        _kind == Kind.Outpost
+            ? []
+            : _turns[turn].Messages.Last(m => m.Role == ChatRole.User).GetOfflineServers() ?? [];
+
+    private protected static async Task ReadAsync(Mcp.Hosting.Tunnel.TunnelStream stream, string expected)
+    {
+        var read = new byte[expected.Length];
+        await stream.ReadExactlyAsync(read).AsTask().WaitAsync(TimeSpan.FromSeconds(15));
+        System.Text.Encoding.UTF8.GetString(read).ShouldBe(expected);
+    }
+
+    private protected sealed record GatedSettings : IMcpHostSettings
+    {
+        public McpGateSettings Mcp => McpTestSecret.Gate;
+    }
+
+    // Dropped, with nobody who waits for that told yet.
+    private protected sealed class UnnoticedDrop : ITunnelOpening
+    {
+        public bool IsConnected { get; set; } = true;
+
+        public long Resumes => 0;
+
+        public Task<bool> ConnectedAsync(CancellationToken ct) => Task.FromResult(true);
+
+        public Task DroppedAsync(CancellationToken ct) => Task.Delay(Timeout.Infinite, ct);
+    }
+
+    // Goes to the server, until that method is asked of it: then the tunnel has gone.
+    private protected sealed class DropsAt(string method, UnnoticedDrop opening, Uri server) : DelegatingHandler(new SocketsHttpHandler())
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            if (request.Content is { } content && (await content.ReadAsStringAsync(ct)).Contains(method))
+            {
+                opening.IsConnected = false;
+                throw new HttpRequestException("the stream was reset");
+            }
+
+            request.RequestUri = server;
+            request.Headers.Add("Authorization", SharedSecret.Header(McpTestSecret.Value));
+            return await base.SendAsync(request, ct);
+        }
+    }
+
+    // What the server was asked, and the one method it does not answer until it is let.
+    private protected sealed class Held
+    {
+        private readonly ConcurrentQueue<string> _asked = new();
+        private TaskCompletionSource _released = Create();
+        private string? _method;
+
+        public bool Failing { get; set; }
+
+        public bool Reached { get; private set; }
+
+        public int Total => _asked.Count;
+
+        public int Count(string method) => _asked.Count(m => m == method);
+
+        public void Hold(string method) => (_method, Reached, _released) = (method, false, Create());
+
+        public void Release()
+        {
+            _method = null;
+            _released.TrySetResult();
+        }
+
+        public async Task OnAsync(string method, CancellationToken ct)
+        {
+            _asked.Enqueue(method);
+            if (Failing)
+            {
+                throw new McpProtocolException("not now", McpErrorCode.InternalError);
+            }
+
+            if (method == _method)
+            {
+                Reached = true;
+                await _released.Task.WaitAsync(ct);
+            }
+        }
+
+        private static TaskCompletionSource Create() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+
+    [McpServerToolType]
+    private protected sealed class HeldMountTools
+    {
+        // The mount's way to the same held call.
+        [McpServerTool(Name = "fs_delete")]
+        [Description("Runs until it is let finish.")]
+        public static async Task<string> Delete(string path, CancellationToken ct) =>
+            FsResultContract.ToNode(new FsRemoveResult
+            {
+                Status = "trashed",
+                Message = await HeldTools.Held(path, ct),
+                OriginalPath = path,
+                TrashPath = path
+            }).ToJsonString();
+    }
+
+    [McpServerPromptType]
+    private protected sealed class ServedPrompts
+    {
+        [McpServerPrompt(Name = "served_prompt")]
+        [Description("How this server works.")]
+        public static string Served() => "Works as it does.";
+    }
+
+    // A mount as an older server publishes one, so a build has a resource to list and to read.
+    [McpServerResourceType]
+    private protected sealed class ServedResources
+    {
+        [McpServerResource(UriTemplate = "filesystem://served", Name = "served", MimeType = "application/json")]
+        [Description("A mount.")]
+        public static string Served() => """{"name":"served","mountPoint":"outpost:laptop","operations":["fs_delete"]}""";
+    }
+}
+
+public class TunnelPausedTests(RedisFixture redis) : TunnelPausedHarness(redis)
+{
     [Theory]
     [InlineData(Kind.Household)]
     [InlineData(Kind.Outpost)]
@@ -156,11 +446,10 @@ public class TunnelPausedTests(RedisFixture redis) : IClassFixture<RedisFixture>
     [Fact]
     public async Task AStreamedAnswer_GoesOn_AndTheNextRequestIsOnTheSameConnections()
     {
-        using var port = TestPort.Lease();
         var rest = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         await using var server = await StartAsync(
             Kind.Household,
-            listeners: new Dictionary<string, int> { [PageTag] = port },
+            listeners: [PageTag],
             routes: app =>
             {
                 app.MapGet("/connection", (HttpContext http) => http.Connection.Id);
@@ -191,12 +480,6 @@ public class TunnelPausedTests(RedisFixture redis) : IClassFixture<RedisFixture>
 
         (await reader.ReadToEndAsync().WaitAsync(_promptly)).ShouldBe("last");
         (await client.GetStringAsync("/connection")).ShouldBe(connection);
-    }
-
-    public enum Caller
-    {
-        Tool,
-        Mount
     }
 
     [Theory]
@@ -476,79 +759,6 @@ public class TunnelPausedTests(RedisFixture redis) : IClassFixture<RedisFixture>
         (await back.IsStaleAsync(CancellationToken.None)).ShouldBeFalse();
     }
 
-    // Everything a session build asks of a server, one at a time: its tunnel drops while it has been
-    // asked and has not answered. Only that server is left out, whole, and nobody waits for it. It is
-    // back before the next turn, with the same generation, which must not look like no change.
-    public static TheoryData<string, Kind> Steps
-    {
-        get
-        {
-            var steps = new TheoryData<string, Kind>();
-            foreach (var step in new[]
-                     {
-                         RequestMethods.ServerDiscover, RequestMethods.ToolsList, RequestMethods.PromptsList,
-                         RequestMethods.PromptsGet, RequestMethods.ResourcesList, RequestMethods.ResourcesRead
-                     })
-            {
-                steps.Add(step, Kind.Household);
-                steps.Add(step, Kind.Outpost);
-            }
-
-            return steps;
-        }
-    }
-
-    [Theory]
-    [MemberData(nameof(Steps))]
-    public async Task AServerWhoseTunnelDropsWhileASessionIsBuilt_IsLeftOutWhole_AndIsBackOnTheNextTurn(string step, Kind kind)
-    {
-        await using var server = await StartAsync(kind);
-        var opening = await OpenAsync(kind);
-        await using var agent = Agent();
-        var conversation = await agent.CreateSessionAsync();
-        _held.Hold(step);
-
-        var turn = TurnAsync(agent, conversation);
-        await Eventually.Until(() => _held.Reached, $"the build asks for {step}");
-        await PauseAsync(opening);
-        await turn.WaitAsync(_promptly);
-
-        IsOffered(0, kind).ShouldBeFalse();
-        OfflineIn(0).ShouldBe(kind == Kind.Household ? ["vault"] : []);
-        _turns[0].Messages.ShouldNotBeEmpty("the turn went ahead without it");
-
-        _held.Release();
-        await CarryOnAsync(opening);
-        await TurnAsync(agent, conversation).WaitAsync(_promptly);
-
-        IsOffered(1, kind).ShouldBeTrue();
-        OfflineIn(1).ShouldBeEmpty();
-        _relay.Registry.Find(_household, NameOf(kind)).ShouldBeSameAs(opening);
-    }
-
-    // A close fails what was being asked, where a drop only leaves it waiting. A skill or a mount that
-    // could not be read is otherwise only left out, and the rest of the server kept.
-    [Theory]
-    [MemberData(nameof(Steps))]
-    public async Task AServerWhoseTunnelClosesWhileASessionIsBuilt_IsLeftOutWhole(string step, Kind kind)
-    {
-        await using var server = await StartAsync(kind);
-        var opening = await OpenAsync(kind);
-        await using var agent = Agent();
-        var conversation = await agent.CreateSessionAsync();
-        _held.Hold(step);
-
-        var turn = TurnAsync(agent, conversation);
-        await Eventually.Until(() => _held.Reached, $"the build asks for {step}");
-        await Eventually.Settle();
-        _link.Down = true;
-        await opening.CloseAsync(System.Net.WebSockets.WebSocketCloseStatus.PolicyViolation, TunnelProtocol.Revoked);
-        await turn.WaitAsync(_promptly);
-
-        IsOffered(0, kind).ShouldBeFalse();
-        OfflineIn(0).ShouldBe(kind == Kind.Household ? ["vault"] : []);
-    }
-
     // The same where the failure is all that is known so far: a mount that could not be read is only
     // left out, so it is the tunnel, asked once everything has answered, that says the server went.
     [Fact]
@@ -636,285 +846,85 @@ public class TunnelPausedTests(RedisFixture redis) : IClassFixture<RedisFixture>
 
         await Should.ThrowAsync<Exception>(TurnAsync(agent, conversation));
     }
+}
 
-    // ---- what the tests share
-
-    private static string NameOf(Kind kind) => kind == Kind.Household ? "vault" : OutpostServerName.For("laptop");
-
-    private async Task<TunnelledServer> StartAsync(
-        Kind kind, IReadOnlyDictionary<string, int>? elsewhere = null,
-        IReadOnlyDictionary<string, int>? listeners = null, Action<WebApplication>? routes = null)
+// What a session build makes of a tunnel that drops or closes at each thing it asks.
+public class TunnelPausedStepsTests(RedisFixture redis) : TunnelPausedHarness(redis)
+{
+    // Everything a session build asks of a server, one at a time: its tunnel drops while it has been
+    // asked and has not answered. Only that server is left out, whole, and nobody waits for it. It is
+    // back before the next turn, with the same generation, which must not look like no change.
+    public static TheoryData<string, Kind> Steps
     {
-        _kind = kind;
-        var name = NameOf(kind);
-        var credential = (await _accounts.MintTunnelCredentialAsync(_household, name)).Credential;
-        var server = await TunnelledServer.StartAsync(
-            _link.Hub, credential, name, elsewhere: elsewhere, listeners: listeners, routes: routes,
-            mcp: mcp => mcp
-                .WithTools<HeldMountTools>()
-                .WithPrompts<ServedPrompts>()
-                .WithResources<ServedResources>()
-                .WithMessageFilters(filters => filters.AddIncomingFilter(next => async (context, ct) =>
-                {
-                    if (context.JsonRpcMessage is JsonRpcRequest { Method: var method })
-                    {
-                        await _held.OnAsync(method, ct);
-                    }
+        get
+        {
+            var steps = new TheoryData<string, Kind>();
+            foreach (var step in new[]
+                     {
+                         RequestMethods.ServerDiscover, RequestMethods.ToolsList, RequestMethods.PromptsList,
+                         RequestMethods.PromptsGet, RequestMethods.ResourcesList, RequestMethods.ResourcesRead
+                     })
+            {
+                steps.Add(step, Kind.Household);
+                steps.Add(step, Kind.Outpost);
+            }
 
-                    await next(context, ct);
-                })));
-        await Eventually.Until(
-            () => _relay.Registry.Find(_household, name) is not null && server.IsAdmitted, "the tunnel opens");
-        return server;
+            return steps;
+        }
     }
 
-    private async Task<OpenTunnel> OpenAsync(Kind kind)
+    [Theory]
+    [MemberData(nameof(Steps))]
+    public async Task AServerWhoseTunnelDropsWhileASessionIsBuilt_IsLeftOutWhole_AndIsBackOnTheNextTurn(string step, Kind kind)
     {
-        await Eventually.Until(() => _relay.Registry.Find(_household, NameOf(kind)) is not null, "the tunnel opens");
-        return _relay.Registry.Find(_household, NameOf(kind))!;
+        await using var server = await StartAsync(kind);
+        var opening = await OpenAsync(kind);
+        await using var agent = Agent();
+        var conversation = await agent.CreateSessionAsync();
+        _held.Hold(step);
+
+        var turn = TurnAsync(agent, conversation);
+        await Eventually.Until(() => _held.Reached, $"the build asks for {step}");
+        await PauseAsync(opening);
+        await turn.WaitAsync(_promptly);
+
+        IsOffered(0, kind).ShouldBeFalse();
+        OfflineIn(0).ShouldBe(kind == Kind.Household ? ["vault"] : []);
+        _turns[0].Messages.ShouldNotBeEmpty("the turn went ahead without it");
+
+        _held.Release();
+        await CarryOnAsync(opening);
+        await TurnAsync(agent, conversation).WaitAsync(_promptly);
+
+        IsOffered(1, kind).ShouldBeTrue();
+        OfflineIn(1).ShouldBeEmpty();
+        _relay.Registry.Find(_household, NameOf(kind)).ShouldBeSameAs(opening);
     }
 
-    private async Task PauseAsync(OpenTunnel opening)
+    // A close fails what was being asked, where a drop only leaves it waiting. A skill or a mount that
+    // could not be read is otherwise only left out, and the rest of the server kept.
+    [Theory]
+    [MemberData(nameof(Steps))]
+    public async Task AServerWhoseTunnelClosesWhileASessionIsBuilt_IsLeftOutWhole(string step, Kind kind)
     {
+        await using var server = await StartAsync(kind);
+        var opening = await OpenAsync(kind);
+        await using var agent = Agent();
+        var conversation = await agent.CreateSessionAsync();
+        _held.Hold(step);
+
+        var turn = TurnAsync(agent, conversation);
+        await Eventually.Until(() => _held.Reached, $"the build asks for {step}");
+        await Eventually.Settle();
         _link.Down = true;
-        _link.Cut();
-        await Eventually.Until(() => opening.IsPaused, "the relay notices");
-    }
+        await opening.CloseAsync(System.Net.WebSockets.WebSocketCloseStatus.PolicyViolation, TunnelProtocol.Revoked);
+        await turn.WaitAsync(_promptly);
 
-    private async Task CarryOnAsync(OpenTunnel opening)
-    {
-        _link.Down = false;
-        await Eventually.Until(() => !opening.IsPaused, "the tunnel is carried on");
-        opening.IsOpen.ShouldBeTrue();
-    }
-
-    private TunnelListing Listing() => new(_relay.Registry, NullLogger<TunnelListing>.Instance);
-
-    private async Task<McpClientManager> DialAsync() =>
-        await McpClientManager.CreateAsync(
-            "jonas", "fran", "test", [_relay.OwnServers.Resolve(_household, "vault")!], new McpClientHandlers(),
-            callTokens: new CallTokens(_keys, TimeProvider.System));
-
-    // What either says, as text: an answer, or why there is none.
-    private static async Task<string> CallAsync(McpClientManager agent, Caller caller, string? call, CancellationToken ct)
-    {
-        if (caller == Caller.Mount)
-        {
-            var server = agent.DialledServers.Single();
-            var mount = new McpFileSystemBackend(server.Client, "vault", advertisedOperations: null, link: server.Link);
-            return await mount.RemoveAsTextAsync(call!, ct);
-        }
-
-        var tool = agent.Tools.OfType<AIFunction>().Single(t => t.Name == (call is null ? "mcp__vault__who" : "mcp__vault__held"));
-        var arguments = new AIFunctionArguments();
-        if (call is not null)
-        {
-            arguments["call"] = call;
-        }
-
-        return (await tool.InvokeAsync(arguments, ct))!.ToString()!;
-    }
-
-    private McpAgent Agent()
-    {
-        var model = new Mock<IChatClient>();
-        model
-            .Setup(c => c.GetStreamingResponseAsync(
-                It.IsAny<IEnumerable<ChatMessage>>(), It.IsAny<ChatOptions?>(), It.IsAny<CancellationToken>()))
-            .Returns<IEnumerable<ChatMessage>, ChatOptions?, CancellationToken>((messages, options, _) =>
-            {
-                _turns.Add(([.. messages], options?.Tools ?? []));
-                return AnswerAsync();
-            });
-        return new McpAgent(
-            TestAgentSpec.Default with
-            {
-                TenantId = _household,
-                UsesOutposts = true,
-                McpServerEndpoints = [McpServerEndpoint.OwnServer("vault")]
-            },
-            new FunctionInvokingChatClient(model.Object),
-            Mock.Of<IThreadStateStore>(),
-            _metrics,
-            TimeProvider.System,
-            [],
-            [],
-            outposts: _relay.Outposts,
-            callTokens: new CallTokens(_keys, TimeProvider.System),
-            ownServers: _relay.OwnServers);
-    }
-
-    // "ok", or once asked to, first a call to the held tool.
-    private async IAsyncEnumerable<ChatResponseUpdate> AnswerAsync()
-    {
-        if (_beforeItAnswers is { } before)
-        {
-            _beforeItAnswers = null;
-            await before();
-        }
-
-        AIContent says = _modelCalls is { } call
-            ? new FunctionCallContent("call-1", "mcp__vault__held", new Dictionary<string, object?> { ["call"] = call })
-            : new TextContent("ok");
-        _modelCalls = null;
-        yield return new ChatResponseUpdate { Role = ChatRole.Assistant, Contents = [says] };
-    }
-
-    private ViewerRegistries Registries()
-    {
-        var households = new ViewerRegistriesTests.FakeHouseholds();
-        households.Add(
-            _household,
-            new AgentsSection
-            {
-                Agents =
-                [
-                    new HouseholdAgent
-                    {
-                        Id = "jonas",
-                        Definition = new AgentDefinition
-                        {
-                            Id = "jonas", Name = "Jonas", Model = "m",
-                            McpServerEndpoints = ["vault"], EnabledFeatures = ["filesystem"]
-                        }
-                    }
-                ]
-            },
-            ownServers: ["vault"]);
-        return new ViewerRegistries(
-            new AgentDefinitionProvider(new HouseholdAgentSource(households, new SharedServers()), new CustomAgentRegistry()),
-            McpTestSecret.Credentials, TimeProvider.System, _relay.OwnServers, new CallTokens(_keys, TimeProvider.System));
-    }
-
-    private static Task TurnAsync(
-        McpAgent agent, Microsoft.Agents.AI.AgentSession session, CancellationToken ct = default) =>
-        agent.RunStreamingAsync([new ChatMessage(ChatRole.User, "hello")], session, cancellationToken: ct)
-            .ToListAsync(ct).AsTask();
-
-    private bool IsOffered(int turn, Kind kind) =>
-        _turns[turn].Tools.Any(t => t.Name.StartsWith($"mcp__{NameOf(kind)}__", StringComparison.Ordinal));
-
-    // Of the server the turn is about. A turn with an outpost has no vault either, and says so.
-    private IReadOnlyList<string> OfflineIn(int turn) =>
-        _kind == Kind.Outpost
-            ? []
-            : _turns[turn].Messages.Last(m => m.Role == ChatRole.User).GetOfflineServers() ?? [];
-
-    private static async Task ReadAsync(Mcp.Hosting.Tunnel.TunnelStream stream, string expected)
-    {
-        var read = new byte[expected.Length];
-        await stream.ReadExactlyAsync(read).AsTask().WaitAsync(TimeSpan.FromSeconds(15));
-        System.Text.Encoding.UTF8.GetString(read).ShouldBe(expected);
-    }
-
-    private sealed record GatedSettings : IMcpHostSettings
-    {
-        public McpGateSettings Mcp => McpTestSecret.Gate;
-    }
-
-    // Dropped, with nobody who waits for that told yet.
-    private sealed class UnnoticedDrop : ITunnelOpening
-    {
-        public bool IsConnected { get; set; } = true;
-
-        public long Resumes => 0;
-
-        public Task<bool> ConnectedAsync(CancellationToken ct) => Task.FromResult(true);
-
-        public Task DroppedAsync(CancellationToken ct) => Task.Delay(Timeout.Infinite, ct);
-    }
-
-    // Goes to the server, until that method is asked of it: then the tunnel has gone.
-    private sealed class DropsAt(string method, UnnoticedDrop opening, Uri server) : DelegatingHandler(new SocketsHttpHandler())
-    {
-        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
-        {
-            if (request.Content is { } content && (await content.ReadAsStringAsync(ct)).Contains(method))
-            {
-                opening.IsConnected = false;
-                throw new HttpRequestException("the stream was reset");
-            }
-
-            request.RequestUri = server;
-            request.Headers.Add("Authorization", SharedSecret.Header(McpTestSecret.Value));
-            return await base.SendAsync(request, ct);
-        }
-    }
-
-    // What the server was asked, and the one method it does not answer until it is let.
-    private sealed class Held
-    {
-        private readonly ConcurrentQueue<string> _asked = new();
-        private TaskCompletionSource _released = Create();
-        private string? _method;
-
-        public bool Failing { get; set; }
-
-        public bool Reached { get; private set; }
-
-        public int Total => _asked.Count;
-
-        public int Count(string method) => _asked.Count(m => m == method);
-
-        public void Hold(string method) => (_method, Reached, _released) = (method, false, Create());
-
-        public void Release()
-        {
-            _method = null;
-            _released.TrySetResult();
-        }
-
-        public async Task OnAsync(string method, CancellationToken ct)
-        {
-            _asked.Enqueue(method);
-            if (Failing)
-            {
-                throw new McpProtocolException("not now", McpErrorCode.InternalError);
-            }
-
-            if (method == _method)
-            {
-                Reached = true;
-                await _released.Task.WaitAsync(ct);
-            }
-        }
-
-        private static TaskCompletionSource Create() => new(TaskCreationOptions.RunContinuationsAsynchronously);
-    }
-
-    [McpServerToolType]
-    private sealed class HeldMountTools
-    {
-        // The mount's way to the same held call.
-        [McpServerTool(Name = "fs_delete")]
-        [Description("Runs until it is let finish.")]
-        public static async Task<string> Delete(string path, CancellationToken ct) =>
-            FsResultContract.ToNode(new FsRemoveResult
-            {
-                Status = "trashed",
-                Message = await HeldTools.Held(path, ct),
-                OriginalPath = path,
-                TrashPath = path
-            }).ToJsonString();
-    }
-
-    [McpServerPromptType]
-    private sealed class ServedPrompts
-    {
-        [McpServerPrompt(Name = "served_prompt")]
-        [Description("How this server works.")]
-        public static string Served() => "Works as it does.";
-    }
-
-    // A mount as an older server publishes one, so a build has a resource to list and to read.
-    [McpServerResourceType]
-    private sealed class ServedResources
-    {
-        [McpServerResource(UriTemplate = "filesystem://served", Name = "served", MimeType = "application/json")]
-        [Description("A mount.")]
-        public static string Served() => """{"name":"served","mountPoint":"outpost:laptop","operations":["fs_delete"]}""";
+        IsOffered(0, kind).ShouldBeFalse();
+        OfflineIn(0).ShouldBe(kind == Kind.Household ? ["vault"] : []);
     }
 }
+
 
 internal static class MountCalls
 {

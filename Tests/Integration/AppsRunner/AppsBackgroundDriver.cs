@@ -6,24 +6,29 @@ using Domain.DTOs;
 using Domain.DTOs.Channel;
 using Domain.DTOs.Household;
 using Domain.DTOs.Sugary;
+using McpServerApps.Background;
 using McpServerApps.Settings;
 using McpServerApps.Store;
 using McpServerSugary.Store;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 using Shouldly;
 using Tests.Integration.Fixtures;
+using Tests.Unit;
+using Xunit.Abstractions;
 
 namespace Tests.Integration.AppsRunner;
 
 // What the background script tests share: an apps server whose poller keeps the test's clock, over the real
 // runner with a relay in front (RecordingRunner), reading as each person through the agent's real route from
 // Sugary, whose log is each person's own, so who a script reads as shows. `/notes` is there to write to.
-public abstract class AppsBackgroundDriver(AppsRunnerContainer container) : AppsNotificationsDriver, IAsyncLifetime
+public abstract class AppsBackgroundDriver(AppsRunnerContainer container, ITestOutputHelper output)
+    : AppsNotificationsDriver, IAsyncLifetime
 {
     protected const int EveryMinutes = 5;
-    protected static readonly TimeSpan Poll = TimeSpan.FromMinutes(1);
-    protected static readonly TimeSpan Interval = TimeSpan.FromMinutes(EveryMinutes);
+    protected static readonly TimeSpan _poll = TimeSpan.FromMinutes(1);
+    protected static readonly TimeSpan _interval = TimeSpan.FromMinutes(EveryMinutes);
 
     // Tells its viewer what their own log says.
     protected const string TellsNotes =
@@ -33,11 +38,19 @@ public abstract class AppsBackgroundDriver(AppsRunnerContainer container) : Apps
         """;
 
     protected AppsRunnerContainer Container { get; } = container;
-    protected ArmedClock Clock { get; } = new();
+    protected ArmedClock Clock { get; } = new() { KeepsCreators = true };
     protected SugaryServer Sugary { get; private set; } = null!;
     protected TextFileServer Notes { get; private set; } = null!;
     protected AppCallsAgent Agent { get; private set; } = null!;
     protected RecordingRunner Runner { get; private set; } = null!;
+
+    // What the servers say of their background runs, and whatever they warn of, written beside the test's
+    // result: a due run that never ran (a standing not to be had now, a runner found busy) leaves no other trace.
+    private protected CapturingLoggerProvider ServerLogs { get; } = new((category, level) =>
+        level >= LogLevel.Warning || category.StartsWith(BackgroundLogs, StringComparison.Ordinal));
+
+    // Down to Debug, where a run judged to be none says why and the poller what it planned.
+    private const string BackgroundLogs = "McpServerApps.Background.";
 
     public async Task InitializeAsync()
     {
@@ -62,11 +75,26 @@ public abstract class AppsBackgroundDriver(AppsRunnerContainer container) : Apps
 
     public async Task DisposeAsync()
     {
+        output.WriteLine($"{Runner.Runs} asked of the runner");
+        foreach (var line in ServerLogs.Messages)
+        {
+            output.WriteLine(line);
+        }
+
         await Runner.DisposeAsync();
         await Agent.DisposeAsync();
         await Notes.DisposeAsync();
         await Sugary.DisposeAsync();
+        await HandOnTheRunnerFreeAsync();
     }
+
+    // A run this test's server left going ends with its connection, which the launcher hears a moment later:
+    // the lane's next test found the runner busy at its first poll, and with the poller on a test's clock
+    // every later poll went by before it was free, so that test saw no run at all. Each hands it on free.
+    private async Task HandOnTheRunnerFreeAsync() =>
+        await Eventually.Until(
+            async () => (await ScriptRun.ToItsEndAsync(Container.Address, "")).End["outcome"]?.GetValue<string>() == "done",
+            "the lane's runner to take a script again");
 
     // Any interval holds one run of each, wherever in it theirs falls (an app's id, and so its place, is
     // new each time). The loop is at its wait again once everything due at the last one has run, so each
@@ -74,14 +102,20 @@ public abstract class AppsBackgroundDriver(AppsRunnerContainer container) : Apps
     // before it returns, so one live after that is the next.
     protected async Task PassAsync(TimeSpan span)
     {
-        for (var passed = TimeSpan.Zero; passed < span; passed += Poll)
+        for (var passed = TimeSpan.Zero; passed < span; passed += _poll)
         {
-            await Clock.WaitForLiveAsync(Poll);
-            Clock.Advance(Poll);
+            await PollerParkedAsync();
+            Clock.Advance(_poll);
         }
 
-        await Clock.WaitForLiveAsync(Poll);
+        await PollerParkedAsync();
     }
+
+    // The poller's own wait, known by who armed it: the agent shares the clock, so a wait of a poll's length is
+    // not the poller's for being that long.
+    private Task PollerParkedAsync() => Eventually.Until(
+        () => Clock.LiveCreators(_poll).Any(by => by.Contains(nameof(BackgroundPoller), StringComparison.Ordinal)),
+        "the poller to wait for its next poll");
 
     protected IReadOnlyList<(string Device, string Body)> Told() =>
         [.. Push.Sent.Select(sent => (sent.Endpoint[(sent.Endpoint.LastIndexOf('/') + 1)..], sent.Payload["body"]!.GetValue<string>()))];
@@ -133,13 +167,15 @@ public abstract class AppsBackgroundDriver(AppsRunnerContainer container) : Apps
                     AgentUrl = Agent.Address,
                     // The launcher holds a run to it in real time, which a machine busy with other tests may use
                     // up: a test of the limit sets its own, and what ships is held by AppsSkillTests.
-                    Background = s.Background with { Runner = Runner.Address, Poll = Poll, Deadline = TimeSpan.FromSeconds(30) }
+                    Background = s.Background with { Runner = Runner.Address, Poll = _poll, Deadline = TimeSpan.FromSeconds(30) }
                 };
                 return configure?.Invoke(running) ?? running;
             },
             services: registered =>
             {
                 registered.Replace(ServiceDescriptor.Singleton<TimeProvider>(Clock));
+                registered.AddSingleton<ILoggerProvider>(ServerLogs);
+                registered.AddLogging(logging => logging.AddFilter(BackgroundLogs, LogLevel.Debug));
                 services?.Invoke(registered);
             });
         foreach (var (path, content) in files ?? new Dictionary<string, string>())

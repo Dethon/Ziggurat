@@ -28,20 +28,22 @@ public class RedisConnectionTests : IAsyncLifetime
 
     private string Endpoint => $"{_redis.Hostname}:{_redis.GetMappedPublicPort(6379)}";
 
+    // One container for both halves: a Redis that asks for a password, answered right and then wrong.
     [Fact]
-    public async Task ConnectResiliently_WithThePassword_Connects()
+    public async Task ConnectResiliently_ConnectsWithThePassword_AndAWrongOneFailsNamingRedisAuthentication()
     {
-        using var connection = RedisConnection.ConnectResiliently($"{Endpoint},password={Password}");
+        using (var connection = RedisConnection.ConnectResiliently($"{Endpoint},password={Password}"))
+        {
+            (await connection.GetDatabase().PingAsync()).ShouldBeGreaterThan(TimeSpan.Zero);
+        }
 
-        (await connection.GetDatabase().PingAsync()).ShouldBeGreaterThan(TimeSpan.Zero);
-    }
-
-    [Fact]
-    public void ConnectResiliently_WithAWrongPassword_FailsNamingRedisAuthentication()
-    {
+        // At once: the client's own retries of a refused password each waited out its connect timeout, so a
+        // deployment with the wrong one took up to fifteen seconds to say so.
+        var refusing = System.Diagnostics.Stopwatch.StartNew();
         var thrown = Should.Throw<RedisConnectionException>(() =>
             RedisConnection.ConnectResiliently($"{Endpoint},password=not-it"));
 
         thrown.Message.ShouldContain("authentication", Case.Insensitive);
+        refusing.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(3));
     }
 }

@@ -11,13 +11,15 @@ using Microsoft.Extensions.Logging;
 using Shouldly;
 using Tests.Integration.Fixtures;
 using Tests.Unit;
+using Xunit.Abstractions;
 
 namespace Tests.Integration.AppsRunner;
 
 // Many people's background scripts over one runner: spread over their intervals, one at a time, households
 // in turn, each at most once waiting, and nothing that is slow, stuck or down holding the rest up for good.
 [Collection(AppsRunnerLanes.Turns)]
-public class AppsBackgroundTurnsTests(AppsRunnerContainer container) : AppsBackgroundDriver(container)
+public class AppsBackgroundTurnsTests(AppsRunnerContainer container, ITestOutputHelper output)
+    : AppsBackgroundDriver(container, output)
 {
     [Fact]
     public async Task RunsAreSpreadOverTheirInterval_AndAsTheyWereAfterARestart()
@@ -62,20 +64,20 @@ public class AppsBackgroundTurnsTests(AppsRunnerContainer container) : AppsBackg
             await OnAsync(server, AppsServer.Her, "slow");
             Once("\"notify\"", () =>
             {
-                Clock.Advance(Interval * 3);
+                Clock.Advance(_interval * 3);
                 return Task.CompletedTask;
             });
 
-            await PassAsync(Interval);
+            await PassAsync(_interval);
             Runner.Runs.ShouldBe(2);
-            await PassAsync(Interval);
+            await PassAsync(_interval);
             Runner.Runs.ShouldBe(3);
             CopyDirectory(server.Settings.StoragePath, copy);
         }
 
-        Clock.Advance(Interval * 3);
+        Clock.Advance(_interval * 3);
         await using var again = await RestartedAsync(copy);
-        await PassAsync(Interval);
+        await PassAsync(_interval);
 
         Runner.Runs.ShouldBe(4);
         Runner.MostAtOnce.ShouldBe(1);
@@ -91,9 +93,9 @@ public class AppsBackgroundTurnsTests(AppsRunnerContainer container) : AppsBackg
         }
 
         Runner.Down = true;
-        await PassAsync(Interval * 3);
+        await PassAsync(_interval * 3);
         Runner.Down = false;
-        await PassAsync(Poll);
+        await PassAsync(_poll);
 
         Told().Select(told => told.Body).ShouldBe(["app-0", "app-1", "app-2"], ignoreOrder: true);
         Runner.MostAtOnce.ShouldBe(1);
@@ -112,19 +114,20 @@ public class AppsBackgroundTurnsTests(AppsRunnerContainer container) : AppsBackg
 
         var next = await PublishAsync(server, AppsServer.Neighbour, "next-door");
         Runner.Down = true;
-        await PassAsync(Interval);
+        await PassAsync(_interval);
         Runner.Down = false;
         Once("\"notify\"", async () =>
         {
             await TurnOnAsync(server, next.Host, server.SessionFor(AppsServer.Neighbour, next.Host),
                 PhoneOf(AppsServer.Neighbour));
-            Clock.Advance(Interval);
+            Clock.Advance(_interval);
         });
 
-        await PassAsync(Poll);
+        await PassAsync(_poll);
 
         var order = Told().Select(told => told.Body).ToList();
-        order.ShouldContain("next-door");
+        // Once saw nobody told at all: none asked of the runner is a poll that tried nothing, any is one that never ran.
+        order.ShouldContain("next-door", $"{Runner.Runs} asked of the runner, told {string.Join(", ", order)}");
         order.IndexOf("next-door").ShouldBeLessThanOrEqualTo(2);
         order.Distinct().Count().ShouldBe(7, "nobody's was left out");
     }
@@ -137,11 +140,11 @@ public class AppsBackgroundTurnsTests(AppsRunnerContainer container) : AppsBackg
         var ended = await OnAsync(server, AppsServer.Neighbour, "ended", session: "ended-session");
         await OnAsync(server, AppsServer.Her, "standing");
         Runner.Down = true;
-        await PassAsync(Interval);
+        await PassAsync(_interval);
 
         SignIns.End("ended-session");
         Runner.Down = false;
-        await PassAsync(Poll);
+        await PassAsync(_poll);
 
         Told().Select(told => told.Body).ShouldBe(["standing"]);
         Runner.Runs.ShouldBe(1);
@@ -154,13 +157,21 @@ public class AppsBackgroundTurnsTests(AppsRunnerContainer container) : AppsBackg
     [Fact]
     public async Task AScriptThatKeepsRunningOutOfTime_RunsLessAndLessOften_UntilAnotherIsPublished()
     {
-        await using var server = await RunningAsync(script: null);
+        // Kept for a failure to say what happened: it once saw four runs, not five (one run in some twenty-five
+        // of the suite, never in 120 of its own), which a first run that found nothing to do, or a runner busy for
+        // five polls, would give. A run's "ended as" is Information.
+        var logs = new CapturingLoggerProvider(LogLevel.Information);
+        await using var server = await RunningAsync(script: null,
+            services: services => services.AddSingleton<ILoggerProvider>(logs));
         await OnAsync(server, AppsServer.Her, "slow", script: "console.log('slow run');");
         await OnAsync(server, AppsServer.Neighbour, "quick");
 
         var minutes = await SlowRunsMinutesAsync(80);
 
-        minutes.Zip(minutes.Skip(1)).Select(pair => pair.Second - pair.First).ShouldBe([5, 10, 20, 40]);
+        minutes.Zip(minutes.Skip(1)).Select(pair => pair.Second - pair.First).ShouldBe([5, 10, 20, 40],
+            $"runs at minutes {string.Join(", ", minutes)}, {Runner.Runs} asked of the runner, {Told().Count} told; the server said: "
+            + string.Join(" | ", logs.Messages.Where(said => said.Contains("background", StringComparison.OrdinalIgnoreCase)
+                || said.Contains("could not", StringComparison.OrdinalIgnoreCase) || said.Contains("failed", StringComparison.OrdinalIgnoreCase))));
         Told().Count.ShouldBe(80 / EveryMinutes);
 
         await server.CreateAsync(AppsServer.Her, "/slow/background.js", "console.log('slow run'); // another", overwrite: true);
@@ -193,7 +204,7 @@ public class AppsBackgroundTurnsTests(AppsRunnerContainer container) : AppsBackg
         var hers = server.SessionFor(AppsServer.Her, host);
 
         await TurnOffAsync(server, host, hers);
-        await PassAsync(Poll);
+        await PassAsync(_poll);
         await TurnOnAsync(server, host, hers, PhoneOf(AppsServer.Her));
 
         (await SlowRunsMinutesAsync(EveryMinutes)).Count.ShouldBe(1);
@@ -210,7 +221,7 @@ public class AppsBackgroundTurnsTests(AppsRunnerContainer container) : AppsBackg
             Clock.Advance(TimeSpan.FromSeconds(30));
             return Task.CompletedTask;
         });
-        await PassAsync(Interval);
+        await PassAsync(_interval);
         var before = Told().Count;
         before.ShouldBeGreaterThan(0);
 
@@ -220,9 +231,9 @@ public class AppsBackgroundTurnsTests(AppsRunnerContainer container) : AppsBackg
         }
 
         Runner.Down = true;
-        await PassAsync(Interval);
+        await PassAsync(_interval);
         Runner.Down = false;
-        await PassAsync(Poll);
+        await PassAsync(_poll);
 
         Told().Skip(before).Select(told => told.Body).ToList().IndexOf("slow").ShouldBeInRange(0, 1);
     }
@@ -240,7 +251,7 @@ public class AppsBackgroundTurnsTests(AppsRunnerContainer container) : AppsBackg
         }
 
         Runner.Down = true;
-        await PassAsync(Interval);
+        await PassAsync(_interval);
         Runner.Down = false;
         // Each of the slow ones takes ten seconds, as the server's clock has it.
         Runner.FromRunner = said =>
@@ -252,7 +263,7 @@ public class AppsBackgroundTurnsTests(AppsRunnerContainer container) : AppsBackg
 
             return Task.CompletedTask;
         };
-        await PassAsync(Poll);
+        await PassAsync(_poll);
 
         // Those that were waiting, once each: the time that passed may have reached another of some app's times.
         var order = Told().Select(told => told.Body).Distinct().Select(app => app.Split('-')[0]).ToList();
@@ -279,7 +290,7 @@ public class AppsBackgroundTurnsTests(AppsRunnerContainer container) : AppsBackg
 
         // Its next time of its own is in the hour after, so told in a minute is the one that waited, unless
         // it is told again before then.
-        await PassAsync(Poll);
+        await PassAsync(_poll);
         Told().Select(told => told.Body).ShouldBe(["waiting"]);
     }
 
@@ -319,12 +330,12 @@ public class AppsBackgroundTurnsTests(AppsRunnerContainer container) : AppsBackg
             Once("\"notify\"", stall);
         }
 
-        var passing = PassAsync(Interval);
+        var passing = PassAsync(_interval);
         await stalled.Task.WaitAsync(TimeSpan.FromSeconds(30));
         var held = TimeSpan.FromSeconds(seconds);
         await Clock.AdvancePastLiveAsync(held, held);
         await passing;
-        await PassAsync(Interval);
+        await PassAsync(_interval);
 
         Told().Select(told => told.Body).Distinct().ShouldBe(["app-0", "app-1"], ignoreOrder: true);
     }
@@ -338,15 +349,15 @@ public class AppsBackgroundTurnsTests(AppsRunnerContainer container) : AppsBackg
         var late = await OnAsync(server, AppsServer.Her, "late", session: "a-session-of-hers");
         IEnumerable<string> saying() => logs.Messages.Where(message => message.Contains("later than its whole interval"));
 
-        await PassAsync(Interval);
+        await PassAsync(_interval);
         Told().Count.ShouldBe(1);
         saying().ShouldBeEmpty();
 
         Runner.Down = true;
-        await PassAsync(Interval * 3);
+        await PassAsync(_interval * 3);
         saying().ShouldBeEmpty("it has not started yet");
         Runner.Down = false;
-        await PassAsync(Poll);
+        await PassAsync(_poll);
 
         Told().Count.ShouldBe(2);
         saying().Count().ShouldBe(1);
@@ -368,7 +379,7 @@ public class AppsBackgroundTurnsTests(AppsRunnerContainer container) : AppsBackg
             script: "console.log('a word of hers'); await apps.notify({ title: 'A word of hers' }); throw new Error('a word of hers');");
         IReadOnlyList<BackgroundRunEvent> runs() => [.. metrics.Published.OfType<BackgroundRunEvent>()];
         // Longer than it can be late, so neither is taken for the other.
-        var took = Interval * 4;
+        var took = _interval * 4;
         Once("\"notify\"", () =>
         {
             Clock.Advance(took);
@@ -376,24 +387,24 @@ public class AppsBackgroundTurnsTests(AppsRunnerContainer container) : AppsBackg
         });
 
         Runner.Down = true;
-        await PassAsync(Interval);
+        await PassAsync(_interval);
         runs().ShouldBeEmpty("none of it has run");
         Runner.Down = false;
-        await PassAsync(Poll);
+        await PassAsync(_poll);
 
         var run = runs()[0];
         run.TenantId.ShouldBe(AppsServer.Her.TenantId);
         run.App.ShouldBe($"watch-{app.Id}");
         run.Outcome.ShouldBe("threw");
         run.DurationMs.ShouldBe((long)took.TotalMilliseconds);
-        run.DelayMs.ShouldBeInRange((long)Poll.TotalMilliseconds, (long)(Interval + Poll).TotalMilliseconds);
+        run.DelayMs.ShouldBeInRange((long)_poll.TotalMilliseconds, (long)(_interval + _poll).TotalMilliseconds);
         string[] never = [AppsServer.Her.UserId, "a-session-of-hers", "phone-of", "a word of hers", "A word of hers"];
         var said = JsonSerializer.Serialize<MetricEvent>(run);
         never.Where(said.Contains).ShouldBeEmpty();
 
         var ran = runs().Count;
         server.Feature.On = false;
-        await PassAsync(Interval);
+        await PassAsync(_interval);
         runs().Count.ShouldBe(ran, "a run judged to be none is none");
     }
 
@@ -410,7 +421,7 @@ public class AppsBackgroundTurnsTests(AppsRunnerContainer container) : AppsBackg
         var app = (await server.Store.ListAsync(AppsServer.Her.TenantId, CancellationToken.None)).Single(kept => kept.Slug == "watch");
         Directory.CreateDirectory(outcome == "done" ? server.Store.StateFile(app) : server.Store.ErrorsFile(app));
 
-        await PassAsync(Interval);
+        await PassAsync(_interval);
 
         metrics.Published.OfType<BackgroundRunEvent>().ShouldHaveSingleItem().Outcome.ShouldBe(outcome);
     }
@@ -426,7 +437,7 @@ public class AppsBackgroundTurnsTests(AppsRunnerContainer container) : AppsBackg
         var host = Share(server);
         await TurnOnAsync(server, host, server.SessionFor(AppsServer.Her, host), "her-phone");
 
-        await PassAsync(Interval);
+        await PassAsync(_interval);
 
         var answers = Runner.SentToRunner.Where(sent => sent.Contains("\"answer\"")).Select(sent => JsonNode.Parse(sent)!).ToList();
         answers.Select(answer => answer["error"]?["errorCode"]?.GetValue<string>())
@@ -454,7 +465,7 @@ public class AppsBackgroundTurnsTests(AppsRunnerContainer container) : AppsBackg
         for (var minute = 0; minute < minutes; minute++)
         {
             var before = Told().Count;
-            await PassAsync(Poll);
+            await PassAsync(_poll);
             foreach (var (device, app) in Told().Skip(before))
             {
                 told.Add($"{app} {device}", minute);
@@ -488,7 +499,7 @@ public class AppsBackgroundTurnsTests(AppsRunnerContainer container) : AppsBackg
         var ran = new List<int>();
         for (var minute = 0; minute < minutes; minute++)
         {
-            await PassAsync(Poll);
+            await PassAsync(_poll);
             ran.AddRange(Enumerable.Repeat(minute, Interlocked.Exchange(ref runs, 0)));
         }
 
@@ -531,7 +542,7 @@ public class AppsBackgroundTurnsTests(AppsRunnerContainer container) : AppsBackg
         {
             StoragePath = storage,
             AgentUrl = Agent.Address,
-            Background = s.Background with { Runner = Runner.Address, Poll = Poll, Deadline = TimeSpan.FromSeconds(30) }
+            Background = s.Background with { Runner = Runner.Address, Poll = _poll, Deadline = TimeSpan.FromSeconds(30) }
         },
         services: services => services.Replace(ServiceDescriptor.Singleton<TimeProvider>(Clock)));
 }

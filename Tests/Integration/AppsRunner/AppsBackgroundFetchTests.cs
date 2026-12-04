@@ -13,6 +13,7 @@ using Microsoft.Extensions.Logging;
 using Shouldly;
 using Tests.Integration.Fixtures;
 using Tests.Unit;
+using Xunit.Abstractions;
 
 namespace Tests.Integration.AppsRunner;
 
@@ -20,7 +21,8 @@ namespace Tests.Integration.AppsRunner;
 // address judged on every hop. The names and addresses are arranged (ArrangedNetwork), and every dial that
 // gets that far reaches a real https server here (ArrangedSite).
 [Collection(AppsRunnerLanes.Scripts)]
-public class AppsBackgroundFetchTests(AppsRunnerContainer container) : AppsBackgroundDriver(container)
+public class AppsBackgroundFetchTests(AppsRunnerContainer container, ITestOutputHelper output)
+    : AppsBackgroundDriver(container, output)
 {
     private const string Shop = "https://shop.example.org";
     private const string Www = "https://www.example.org";
@@ -41,10 +43,10 @@ public class AppsBackgroundFetchTests(AppsRunnerContainer container) : AppsBackg
               """);
         await OnAsync(server);
 
-        await PassAsync(Interval);
+        await PassAsync(_interval);
         Told().ShouldBeEmpty();
         price = "9.75";
-        await PassAsync(Interval);
+        await PassAsync(_interval);
 
         Told().ShouldBe([("her-phone", "9.75")]);
     }
@@ -66,7 +68,7 @@ public class AppsBackgroundFetchTests(AppsRunnerContainer container) : AppsBackg
 
         var answers = await AnswersAsync([$"'{Shop}/a?q=1#part'", $"'{Shop}/missing'", $"new URL('{Shop}/latin')"]);
 
-        answers.Select(answer => answer["value"]!.ToJsonString(JsonSerializerOptionsRelaxed)).ShouldBe(
+        answers.Select(answer => answer["value"]!.ToJsonString(_jsonSerializerOptionsRelaxed)).ShouldBe(
         [
             $$"""{"status":200,"contentType":"application/json","text":"{\"n\":1}","url":"{{Shop}}/a?q=1"}""",
             $$"""{"status":404,"contentType":"application/json","text":"{\"n\":1}","url":"{{Shop}}/missing"}""",
@@ -274,7 +276,7 @@ public class AppsBackgroundFetchTests(AppsRunnerContainer container) : AppsBackg
         var patience = server.Settings.Background.CallTimeout;
         await OnAsync(server);
 
-        var passing = PassAsync(Interval);
+        var passing = PassAsync(_interval);
         await asked.Task.WaitAsync(TimeSpan.FromSeconds(30));
         await Clock.AdvancePastLiveAsync(patience, patience);
         await passing;
@@ -292,10 +294,10 @@ public class AppsBackgroundFetchTests(AppsRunnerContainer container) : AppsBackg
         var host = Share(server, new AppReach { Connect = [Www] });
         await TurnOnAsync(server, host, server.SessionFor(AppsServer.Her, host), "her-phone");
 
-        await PassAsync(Interval);
+        await PassAsync(_interval);
         site.Requests.ShouldBeEmpty();
         Share(server, new AppReach { Connect = [Shop] });
-        await PassAsync(Interval);
+        await PassAsync(_interval);
 
         Told().Select(told => told.Body).ShouldBe(["permission_denied", "fetched"]);
     }
@@ -322,7 +324,7 @@ public class AppsBackgroundFetchTests(AppsRunnerContainer container) : AppsBackg
                                        || message.Contains("nowhere.example.org") || message.Contains("inside.example.org")).ShouldBeEmpty();
     }
 
-    private static readonly System.Text.Json.JsonSerializerOptions JsonSerializerOptionsRelaxed =
+    private static readonly System.Text.Json.JsonSerializerOptions _jsonSerializerOptionsRelaxed =
         new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     private async Task<ArrangedSite> SiteAsync(RequestDelegate answer)
@@ -376,7 +378,7 @@ public class AppsBackgroundFetchTests(AppsRunnerContainer container) : AppsBackg
         var lines = fetches.Select(args => $"await apps.fetch({args});").Concat(also).Select(line => $"try {{ {line} }} catch {{}}");
         await using var server = await FetchingAsync(string.Join('\n', lines), configure, services, shipped);
         await OnAsync(server);
-        await PassAsync(Interval);
+        await PassAsync(_interval);
         Runner.Runs.ShouldBe(1);
         return [.. Runner.SentToRunner.Where(sent => sent.Contains("\"type\":\"answer\"")).Select(sent => JsonNode.Parse(sent)!)];
     }

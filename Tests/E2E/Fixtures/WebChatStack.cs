@@ -466,14 +466,19 @@ internal sealed partial class WebChatStack
     // What the stack's Redis holds, read inside its container: the stack keeps its Redis to itself, and
     // a failure whose cause is the store's state says so through this.
     // The agent's log, whole entries (a multi-line entry is one), for a failure that is the agent's to explain.
-    public async Task<IReadOnlyList<string>> AgentLogAsync()
+    public Task<IReadOnlyList<string>> AgentLogAsync() => LogOfAsync(_agent);
+
+    // The chat channel's, likewise: the hub is where a stop decides what it hands back.
+    public Task<IReadOnlyList<string>> ChannelLogAsync() => LogOfAsync(_mcpChannelSignalR);
+
+    private static async Task<IReadOnlyList<string>> LogOfAsync(IContainer? container)
     {
-        if (_agent is null)
+        if (container is null)
         {
             return [];
         }
 
-        var (stdout, stderr) = await _agent.GetLogsAsync(timestampsEnabled: false);
+        var (stdout, stderr) = await container.GetLogsAsync(timestampsEnabled: false);
         var entries = new List<string>();
         foreach (var line in (stdout + stderr).Split('\n'))
         {
@@ -788,6 +793,8 @@ internal sealed partial class WebChatStack
             .WithNetworkAliases("mcp-channel-signalr")
             .WithPortBinding(8080, true)
             .WithEnvironment("REDISCONNECTIONSTRING", "redis:6379")
+            // A stop's cancel and what it handed back, which StopReturnsQueue's dump reads.
+            .WithEnvironment("Logging__LogLevel__McpChannelSignalR.Hubs.ChatHub", "Debug")
             .WithEnvironment("MCP__SHAREDSECRET", McpTestSecret.For("mcp-channel-signalr"))
             .WithEnvironment("MCP__AUDIENCE", "mcp-channel-signalr")
             .WithEnvironment("MCP__AGENTKEYSURL", AgentKeysUrl)
@@ -954,7 +961,13 @@ internal sealed partial class WebChatStack
                 // A built app's asks, on the apps server's own channel, as in the deployment.
                 { "channelId": "apps", "endpoint": "http://mcp-apps:8080/mcp" }
               ],
-              "Logging": { "LogLevel": { "Default": "{{agentLogLevel}}" } }
+              // A stopped turn's end, traced at Debug: StopReturnsQueue's turn once ended keeping nothing and
+              // saying nothing, and the dump reads these.
+              "Logging": { "LogLevel": {
+                "Default": "{{agentLogLevel}}",
+                "Domain.Monitor.ChatMonitor": "Debug",
+                "Infrastructure.Agents.ChatClients.RedisChatMessageStore": "Debug"
+              } }
             }
             """);
 

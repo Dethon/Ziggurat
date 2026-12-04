@@ -16,6 +16,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Shouldly;
 using Tests.E2E.Fixtures;
 using Tests.Integration.Fixtures;
+using Xunit.Abstractions;
 
 namespace Tests.Integration.AppsRunner;
 
@@ -25,7 +26,8 @@ namespace Tests.Integration.AppsRunner;
 // shows. The clock is the test's, shared by the apps server and the agent; a relay in front of the runner
 // keeps what is sent to it.
 [Collection(AppsRunnerLanes.Scripts)]
-public class AppsBackgroundTests(AppsRunnerContainer container) : AppsBackgroundDriver(container)
+public class AppsBackgroundTests(AppsRunnerContainer container, ITestOutputHelper output)
+    : AppsBackgroundDriver(container, output)
 {
     [Fact]
     public async Task WithEveryPageClosed_AScriptTellsEachPersonWhatItReadAsThem_AndRunsForNobodyElse()
@@ -34,12 +36,12 @@ public class AppsBackgroundTests(AppsRunnerContainer container) : AppsBackground
         var host = Share(server);
         await TurnOnAsync(server, host, server.SessionFor(AppsServer.Her, host), "her-phone");
 
-        await PassAsync(Interval);
+        await PassAsync(_interval);
         Runner.Runs.ShouldBe(1, "he never turned them on");
         Told().ShouldBe([("her-phone", "her lentils")]);
 
         await TurnOnAsync(server, host, server.SessionFor(AppsServer.Him, host), "his-phone");
-        await PassAsync(Interval);
+        await PassAsync(_interval);
 
         Runner.Runs.ShouldBe(3);
         Told().Skip(1).ShouldBe([("her-phone", "her lentils"), ("his-phone", "his paella")], ignoreOrder: true);
@@ -53,14 +55,14 @@ public class AppsBackgroundTests(AppsRunnerContainer container) : AppsBackground
         await using var server = await RunningAsync("await apps.notify({ title: 'Which', body: 'first' });");
         var host = Share(server);
         await TurnOnAsync(server, host, server.SessionFor(AppsServer.Her, host), "her-phone");
-        await PassAsync(Interval);
+        await PassAsync(_interval);
 
         await WriteAsync(server, "await apps.notify({ title: 'Which', body: 'second' });");
-        await PassAsync(Interval);
+        await PassAsync(_interval);
         await ShouldRunAsync(server, "./publish");
-        await PassAsync(Interval);
+        await PassAsync(_interval);
         await ShouldRunAsync(server, "./rollback HEAD~1");
-        await PassAsync(Interval);
+        await PassAsync(_interval);
 
         Told().Select(told => told.Body).ShouldBe(["first", "first", "second", "first"]);
     }
@@ -72,14 +74,14 @@ public class AppsBackgroundTests(AppsRunnerContainer container) : AppsBackground
         await using var server = await RunningAsync(script: null);
         var host = Share(server);
         await TurnOnAsync(server, host, server.SessionFor(AppsServer.Her, host), "her-phone");
-        await PassAsync(Interval);
+        await PassAsync(_interval);
         Runner.Runs.ShouldBe(0);
 
         await WriteAsync(server, TellsNotes, withManifest: true);
-        await PassAsync(Interval);
+        await PassAsync(_interval);
         Runner.Runs.ShouldBe(0);
         await ShouldRunAsync(server, "./publish");
-        await PassAsync(Interval);
+        await PassAsync(_interval);
 
         Told().ShouldBe([("her-phone", "her lentils")]);
     }
@@ -102,10 +104,10 @@ public class AppsBackgroundTests(AppsRunnerContainer container) : AppsBackground
         await TurnOnAsync(server, host, server.SessionFor(AppsServer.Her, host), "her-phone");
         await TurnOnAsync(server, host, server.SessionFor(AppsServer.Him, host), "his-phone");
 
-        await PassAsync(Interval);
+        await PassAsync(_interval);
         Told().Select(told => told.Body).ShouldBe(Enumerable.Repeat("true ReadError query /sugary permission_denied false true true", 2));
         Share(server);
-        await PassAsync(Interval);
+        await PassAsync(_interval);
 
         Told().Skip(2).Select(told => told.Body).ShouldBe(["went through", "went through"]);
     }
@@ -122,21 +124,21 @@ public class AppsBackgroundTests(AppsRunnerContainer container) : AppsBackground
         await TurnOnAsync(server, host, server.SessionFor(AppsServer.Her, host, "session-laptop"), "her-laptop");
         SignIns.End("session-phone");
 
-        await PassAsync(Interval);
+        await PassAsync(_interval);
         Told().ShouldBe([("her-laptop", "her lentils")]);
 
         SignIns.End("session-laptop");
-        await PassAsync(Interval);
+        await PassAsync(_interval);
         SignIns.Restore("session-phone");
         SignIns.Restore("session-laptop");
-        await PassAsync(Interval);
+        await PassAsync(_interval);
 
         Runner.Runs.ShouldBe(1);
         Phones.Of(AppsServer.Her).ShouldBeEmpty();
         (await StatusAsync(server, host, server.SessionFor(AppsServer.Her, host))).ShouldBe("webchat");
 
         Phones.Add(AppsServer.Her, Endpoint("her-phone"), "session-phone");
-        await PassAsync(Interval);
+        await PassAsync(_interval);
         Told().Skip(1).ShouldBe([("her-phone", "her lentils")]);
     }
 
@@ -180,11 +182,14 @@ public class AppsBackgroundTests(AppsRunnerContainer container) : AppsBackground
         }
 
         set(true);
-        await PassAsync(Interval);
+        await PassAsync(_interval);
         Runner.Runs.ShouldBe(0);
+        // And says so, since nothing else would: each run waits for its next turn.
+        ServerLogs.Messages.ShouldContain(m => m.Contains(why == ForNow.DevicesUnreadable
+            ? "devices could not be read" : "cannot be made now"));
 
         set(false);
-        await PassAsync(Interval);
+        await PassAsync(_interval);
         Told().ShouldBe([("her-phone", "her lentils"), ("his-phone", "his paella")], ignoreOrder: true);
     }
 
@@ -411,11 +416,11 @@ public class AppsBackgroundTests(AppsRunnerContainer container) : AppsBackground
         Push.Hanging.Add(Endpoint("her-laptop"));
         var limit = theCallsOwnLimitIsFirst ? server.Settings.Background.CallTimeout : server.Settings.Background.PushTimeout;
 
-        var passing = PassAsync(Interval);
+        var passing = PassAsync(_interval);
         await Eventually.Until(() => Push.Held == 1, "the hanging push");
         await Clock.AdvancePastLiveAsync(limit, limit);
         await passing;
-        await PassAsync(Interval);
+        await PassAsync(_interval);
 
         Told().ShouldBe([("her-phone", "once")]);
         Runner.Runs.ShouldBeGreaterThan(1, "a later run found its state");
@@ -433,7 +438,7 @@ public class AppsBackgroundTests(AppsRunnerContainer container) : AppsBackground
         await TurnOnAsync(server, host, hers, "her-phone");
         var turns = server.Services.GetRequiredService<RunnerTurns>();
         var held = await turns.ForACheckAsync(CancellationToken.None);
-        var passing = PassAsync(Interval);
+        var passing = PassAsync(_interval);
         await Eventually.Until(() => turns.Waiting == 1, "the run to wait for the runner");
 
         (await SaidAsync(await TurnOffAsync(server, host, hers))).ShouldBe("off");
@@ -454,7 +459,7 @@ public class AppsBackgroundTests(AppsRunnerContainer container) : AppsBackground
         await TurnOnAsync(server, host, server.SessionFor(AppsServer.Him, host), "his-phone");
 
         server.Spaces.Unshare(AppsServer.Her.TenantId);
-        await PassAsync(Interval);
+        await PassAsync(_interval);
 
         Told().ShouldBe([("her-phone", "her lentils")]);
         Share(server);
@@ -483,7 +488,7 @@ public class AppsBackgroundTests(AppsRunnerContainer container) : AppsBackground
         var hers = server.SessionFor(AppsServer.Her, host);
         await TurnOnAsync(server, host, hers, "her-phone");
 
-        await PassAsync(Interval);
+        await PassAsync(_interval);
 
         // The answers as they went to the script: one for each read, in the order it asked.
         var answered = Runner.SentToRunner.Where(sent => sent.Contains("\"answer\"")).Select(sent => JsonNode.Parse(sent)!).ToList();
@@ -511,7 +516,7 @@ public class AppsBackgroundTests(AppsRunnerContainer container) : AppsBackground
         var host = Share(server);
         await TurnOnAsync(server, host, server.SessionFor(AppsServer.Her, host), "her-phone");
 
-        await PassAsync(Interval);
+        await PassAsync(_interval);
 
         Told().Single().Body.Split(',').ShouldBe(ScriptLibrary.Members, ignoreOrder: true);
     }
@@ -529,10 +534,10 @@ public class AppsBackgroundTests(AppsRunnerContainer container) : AppsBackground
         var host = Share(server);
         await TurnOnAsync(server, host, server.SessionFor(AppsServer.Her, host), "her-phone");
 
-        await PassAsync(Interval * 2);
+        await PassAsync(_interval * 2);
         Push.Sent.ShouldBeEmpty();
         await SaveMealAsync(AppsServer.Her, "one more");
-        await PassAsync(Interval * 2);
+        await PassAsync(_interval * 2);
 
         Runner.Runs.ShouldBe(4);
         Push.Sent.ShouldHaveSingleItem().Payload["title"]!.GetValue<string>().ShouldBe("App · Freezer: Meals logged: 2");
@@ -570,7 +575,7 @@ public class AppsBackgroundTests(AppsRunnerContainer container) : AppsBackground
         await TurnOnAsync(server, host, server.SessionFor(AppsServer.Him, host, "his-session"), "his-phone");
         SignIns.End("his-session");
 
-        await PassAsync(Interval);
+        await PassAsync(_interval);
 
         var hers = Push.Sent.OrderBy(sent => int.TryParse(sent.Payload["title"]!.GetValue<string>()["App · Freezer: ".Length..], out var n) ? n : 99)
             .Select(sent => sent.Payload["body"]!.GetValue<string>()).ToList();
@@ -608,7 +613,7 @@ public class AppsBackgroundTests(AppsRunnerContainer container) : AppsBackground
         var hers = server.SessionFor(AppsServer.Her, host);
         await TurnOnAsync(server, host, hers, "her-phone");
 
-        await PassAsync(Interval);
+        await PassAsync(_interval);
 
         Told().ShouldBe([("her-phone", "permission_denied permission_denied permission_denied permission_denied")]);
         Directory.GetFiles(Notes.Directory).Select(Path.GetFileName).ShouldBe(["kept.md"]);
@@ -628,7 +633,7 @@ public class AppsBackgroundTests(AppsRunnerContainer container) : AppsBackground
         var session = server.SessionFor(AppsServer.Her, host, "secret-session");
         await TurnOnAsync(server, host, session, "secret-device");
 
-        await PassAsync(Interval);
+        await PassAsync(_interval);
 
         Told().ShouldBe([("secret-device", "her lentils")]);
         var sent = Runner.SentToRunner;
@@ -651,9 +656,9 @@ public class AppsBackgroundTests(AppsRunnerContainer container) : AppsBackground
         var host = Share(server);
         await TurnOnAsync(server, host, server.SessionFor(AppsServer.Her, host), "her-phone");
 
-        await PassAsync(Interval);
+        await PassAsync(_interval);
         Told().Count.ShouldBe(1);
-        await PassAsync(Interval);
+        await PassAsync(_interval);
 
         Told().Count.ShouldBe(2);
         Runner.Runs.ShouldBe(2);
@@ -676,7 +681,7 @@ public class AppsBackgroundTests(AppsRunnerContainer container) : AppsBackground
         var broken = Directory.CreateDirectory(Path.Combine(server.Settings.StoragePath, "a-broken-household", "brokenapp"));
         await File.WriteAllTextAsync(Path.Combine(broken.FullName, "app.meta.json"), "not json");
 
-        await PassAsync(Interval);
+        await PassAsync(_interval);
 
         Told().ShouldBe([("her-phone", "her lentils")]);
     }
@@ -697,7 +702,7 @@ public class AppsBackgroundTests(AppsRunnerContainer container) : AppsBackground
         var app = (await server.Store.ListAsync(AppsServer.Her.TenantId, CancellationToken.None)).Single();
         await File.WriteAllTextAsync(server.Store.NotifiedFile(app), "not json");
 
-        await PassAsync(Interval);
+        await PassAsync(_interval);
 
         var answered = Runner.SentToRunner.Where(sent => sent.Contains("\"answer\"")).ToList();
         answered.Count.ShouldBe(2);
@@ -725,7 +730,7 @@ public class AppsBackgroundTests(AppsRunnerContainer container) : AppsBackground
         var hers = server.SessionFor(AppsServer.Her, host);
         await TurnOnAsync(server, host, hers, "her-phone");
 
-        await PassAsync(Interval);
+        await PassAsync(_interval);
 
         Push.Sent.Select(sent => sent.Payload["title"]!.GetValue<string>()).ShouldBe(["App · Freezer: n0", "App · Freezer: n1"]);
         await ShouldBeAsync(await SendAsync(server, host, hers), HttpStatusCode.TooManyRequests, "quota_exceeded");
@@ -744,7 +749,7 @@ public class AppsBackgroundTests(AppsRunnerContainer container) : AppsBackground
         var host = Share(server);
         await TurnOnAsync(server, host, server.SessionFor(AppsServer.Her, host), "her-phone");
 
-        await PassAsync(Interval);
+        await PassAsync(_interval);
 
         Told().Select(told => told.Body).ShouldBe(["invalid_argument"]);
     }
@@ -770,7 +775,7 @@ public class AppsBackgroundTests(AppsRunnerContainer container) : AppsBackground
             {
                 StoragePath = copy,
                 AgentUrl = Agent.Address,
-                Background = s.Background with { Runner = runner ? Runner.Address : "", Poll = Poll },
+                Background = s.Background with { Runner = runner ? Runner.Address : "", Poll = _poll },
                 WebPush = keys ? s.WebPush : new WebPushConfig()
             },
             services: services => services.Replace(ServiceDescriptor.Singleton<TimeProvider>(Clock)));
@@ -779,7 +784,7 @@ public class AppsBackgroundTests(AppsRunnerContainer container) : AppsBackground
 
         for (var step = 0; step < EveryMinutes * 2; step++)
         {
-            Clock.Advance(Poll);
+            Clock.Advance(_poll);
             await Eventually.Settle();
         }
 

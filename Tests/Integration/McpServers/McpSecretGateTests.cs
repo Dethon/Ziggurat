@@ -109,18 +109,20 @@ public class McpSecretGateTests : IAsyncLifetime
 
     private async Task StartAsync(string secret)
     {
-        var port = TestPort.GetAvailable();
-        var builder = WebApplication.CreateBuilder();
-        builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, port));
-        builder.Services
-            .AddToolServer(new GatedSettings(McpTestSecret.Gate with { SharedSecret = secret }))
-            .WithTools<FailingTools>();
+        (var port, _app) = await TestPort.StartWebAsync(port =>
+        {
+            var builder = WebApplication.CreateBuilder();
+            builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, port));
+            builder.Services
+                .AddToolServer(new GatedSettings(McpTestSecret.Gate with { SharedSecret = secret }))
+                .WithTools<FailingTools>();
 
-        _app = builder.Build();
-        _app.MapMcp("/mcp");
-        _app.MapGet("/other", () => Results.Ok());
-        _app.MapGet("/mcpish", () => Results.Ok());
-        await _app.StartAsync();
+            var built = builder.Build();
+            built.MapMcp("/mcp");
+            built.MapGet("/other", () => Results.Ok());
+            built.MapGet("/mcpish", () => Results.Ok());
+            return built;
+        });
         _base = $"http://localhost:{port}";
     }
 

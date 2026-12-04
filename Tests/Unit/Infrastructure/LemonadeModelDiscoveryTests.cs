@@ -4,6 +4,7 @@ using Infrastructure.Agents.ChatClients;
 using Infrastructure.Clients;
 using Microsoft.Extensions.Logging;
 using Shouldly;
+using Tests.Integration.Fixtures;
 using WireMock.RequestBuilders;
 using WireMock.ResponseBuilders;
 using WireMock.Server;
@@ -108,8 +109,8 @@ public sealed class LemonadeModelDiscoveryTests : IDisposable
     [Fact]
     public async Task AnUnreachableHost_OffersNothingAndWarnsOnce()
     {
-        var url = _server.Url!;
-        _server.Stop();
+        // Nowhere, and never a stopped fake's port, which another test's server may take meanwhile.
+        var url = DeadEnd.Url().TrimEnd('/');
         var discovery = Discovery(url);
 
         await discovery.RefreshAsync(CancellationToken.None);

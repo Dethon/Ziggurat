@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Microsoft.Playwright;
 using Shouldly;
 using Tests.E2E.Fixtures;
@@ -50,7 +51,7 @@ public class DashboardPhoneE2ETests(DashboardE2EFixture fixture)
         foreach (var (path, title) in _pages)
         {
             await page.EvaluateAsync("path => Blazor.navigateTo(path)", path);
-            await page.WaitForURLAsync($"**{path}");
+            await Assertions.Expect(page).ToHaveURLAsync(new Regex($"{Regex.Escape(path)}$"), new PageAssertionsToHaveURLOptions { Timeout = 30_000 });
             await Assertions.Expect(page.Locator("h2")).ToContainTextAsync(title);
             overflowing.AddRange((await page.EvaluateAsync<string[]>(Overflowing)).Select(el => $"{path}: {el}"));
         }
@@ -68,7 +69,7 @@ public class DashboardPhoneE2ETests(DashboardE2EFixture fixture)
         await Assertions.Expect(voice).ToHaveTextAsync("Voice");
 
         await voice.ClickAsync();
-        await page.WaitForURLAsync("**/voice");
+        await Assertions.Expect(page).ToHaveURLAsync(new Regex("/voice$"), new PageAssertionsToHaveURLOptions { Timeout = 30_000 });
         await Assertions.Expect(voice).ToBeHiddenAsync();
         await Assertions.Expect(page.Locator("h2")).ToContainTextAsync("Voice");
     }

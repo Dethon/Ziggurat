@@ -135,7 +135,8 @@ public sealed class McpAgent : DisposableAgent
         _readImages = readImages;
         _bridge = bridge;
         _callTokens = callTokens;
-        _history = new RedisChatMessageStore(stateStore, metricsPublisher, spec.ConversationId);
+        _history = new RedisChatMessageStore(
+            stateStore, metricsPublisher, spec.ConversationId, _loggerFactory?.CreateLogger<RedisChatMessageStore>());
         _skills = new SkillsProvider(SkillsOf, skillPreloader, _history.LastProvided, RegistryOf, spec.Payer, spec.AgentId);
         _innerAgent = chatClient.AsAIAgent(new ChatClientAgentOptions
         {

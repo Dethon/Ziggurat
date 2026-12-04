@@ -3,6 +3,8 @@ using System.Net;
 using System.Net.Sockets;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Shouldly;
 using Tests.Integration.Fixtures;
 
@@ -86,5 +88,80 @@ public class TestPortTests
         port.ShouldNotBe(taken);
         using var http = new HttpClient();
         (await http.GetStringAsync($"http://127.0.0.1:{port}/")).ShouldBe("here");
+    }
+
+    // A server on two ports, or two servers where one is told of the other before it starts, is started
+    // as one: every port drawn inside the start, and the whole of it started again on fresh ones when any
+    // of them was taken between the probe and the bind.
+    [Fact]
+    public async Task StartAsync_ASecondPortTakenBetweenTheProbeAndTheBind_StartsAllOfItOnFreshPorts()
+    {
+        using var squatter = new TcpListener(IPAddress.Loopback, 0);
+        squatter.Start();
+        var taken = ((IPEndPoint)squatter.LocalEndpoint).Port;
+        var offered = new Queue<int>([TestPort.GetAvailable(), taken, TestPort.GetAvailable(), TestPort.GetAvailable()]);
+        var attempts = 0;
+
+        var (ports, app) = await TestPort.StartAsync(async draw =>
+        {
+            attempts++;
+            int[] ports = [draw(), draw()];
+            var builder = WebApplication.CreateSlimBuilder();
+            builder.WebHost.UseKestrel(o => ports.ToList().ForEach(port => o.Listen(IPAddress.Loopback, port)));
+            var built = builder.Build();
+            built.MapGet("/", () => "here");
+            return (ports, await TestPort.StartedAsync(built));
+        }, offered.Dequeue);
+        await using var _ = app;
+
+        attempts.ShouldBe(2);
+        ports.ShouldNotContain(taken);
+        using var http = new HttpClient();
+        foreach (var port in ports)
+        {
+            (await http.GetStringAsync($"http://127.0.0.1:{port}/")).ShouldBe("here");
+        }
+    }
+
+    // Not every port a server takes is Kestrel's: a hosted service binds its own as the host starts (a
+    // tunnelled server's back-calls), and loses it the same way, with a bare SocketException.
+    [Fact]
+    public async Task StartAsync_APortAHostedServiceBindsTakenBetweenTheProbeAndTheBind_StartsOnAnother()
+    {
+        using var squatter = new TcpListener(IPAddress.Loopback, 0);
+        squatter.Start();
+        var taken = ((IPEndPoint)squatter.LocalEndpoint).Port;
+        var offered = new Queue<int>([taken, TestPort.GetAvailable()]);
+
+        var (port, app) = await TestPort.StartAsync(async draw =>
+        {
+            var port = draw();
+            var builder = WebApplication.CreateSlimBuilder();
+            builder.WebHost.UseKestrel(o => o.Listen(IPAddress.Loopback, 0));
+            builder.Services.AddHostedService(_ => new Binding(port));
+            return (port, await TestPort.StartedAsync(builder.Build()));
+        }, offered.Dequeue);
+        await using var _ = app;
+
+        port.ShouldNotBe(taken);
+        using var client = new TcpClient();
+        await client.ConnectAsync(IPAddress.Loopback, port);
+    }
+
+    private sealed class Binding(int port) : IHostedService
+    {
+        private readonly TcpListener _listener = new(IPAddress.Loopback, port);
+
+        public Task StartAsync(CancellationToken cancellationToken)
+        {
+            _listener.Start();
+            return Task.CompletedTask;
+        }
+
+        public Task StopAsync(CancellationToken cancellationToken)
+        {
+            _listener.Stop();
+            return Task.CompletedTask;
+        }
     }
 }

@@ -1,3 +1,4 @@
+using System.Net.Sockets;
 using System.Text.Json;
 using Domain.Contracts;
 using Domain.DTOs.Metrics;
@@ -208,7 +209,7 @@ public sealed class BackCallGateway(
         {
             response = await _forward.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, http.RequestAborted);
         }
-        catch (HttpRequestException ex)
+        catch (Exception ex) when (ex is HttpRequestException or SocketException)
         {
             _logger.LogWarning(
                 "The '{Tag}' back-call of {ServerName} for household {TenantId} found its target unreachable: {Reason}",

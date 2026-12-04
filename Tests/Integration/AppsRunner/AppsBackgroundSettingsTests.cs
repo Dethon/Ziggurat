@@ -3,13 +3,15 @@ using System.Text.Json.Nodes;
 using McpServerApps.Background;
 using Shouldly;
 using Tests.Integration.Fixtures;
+using Xunit.Abstractions;
 
 namespace Tests.Integration.AppsRunner;
 
 // What a person picks in an app's page, as its background script reads it: their own, as it is when asked
 // for, and only read. It outlasts their notifications, and goes once they have lost the app.
-[Collection(AppsRunnerLanes.Turns)]
-public class AppsBackgroundSettingsTests(AppsRunnerContainer container) : AppsBackgroundDriver(container)
+[Collection(AppsRunnerLanes.Checks)]
+public class AppsBackgroundSettingsTests(AppsRunnerContainer container, ITestOutputHelper output)
+    : AppsBackgroundDriver(container, output)
 {
     private const string TellsWhatWasPicked =
         "await apps.notify({ title: 'Picked', body: JSON.stringify(await apps.settings.get()) });";
@@ -30,14 +32,14 @@ public class AppsBackgroundSettingsTests(AppsRunnerContainer container) : AppsBa
         await PickAsync(server, host, """{"low":70}""", hers);
         await PickAsync(server, host, """{"low":90}""", his);
 
-        await PassAsync(Interval);
+        await PassAsync(_interval);
 
         Runner.Runs.ShouldBe(2);
         Told().ShouldBe([("his-phone", "under 90")]);
 
         await PickAsync(server, host, """{"low":86}""", hers);
         await PickAsync(server, host, """{"low":80}""", his);
-        await PassAsync(Interval);
+        await PassAsync(_interval);
 
         Told().Skip(1).ShouldBe([("her-phone", "under 86")]);
     }
@@ -59,7 +61,7 @@ public class AppsBackgroundSettingsTests(AppsRunnerContainer container) : AppsBa
         await PickAsync(server, host, "\"his\"", his);
         await TurnOnAsync(server, host, server.SessionFor(AppsServer.Her, host), "her-phone");
 
-        await PassAsync(Interval);
+        await PassAsync(_interval);
 
         Told().ShouldBe([("her-phone", "null get permission_denied permission_denied null")]);
         (await PickedAsync(server, host, his)).ShouldBe("\"his\"");
@@ -74,13 +76,13 @@ public class AppsBackgroundSettingsTests(AppsRunnerContainer container) : AppsBa
         var his = server.SessionFor(AppsServer.Him, host);
         await PickAsync(server, host, "\"before any\"", his);
         await TurnOnAsync(server, host, his, "his-phone");
-        await PassAsync(Interval);
+        await PassAsync(_interval);
 
         await TurnOffAsync(server, host, his);
-        await PassAsync(Interval);
+        await PassAsync(_interval);
         (await PickedAsync(server, host, his)).ShouldBe("\"before any\"");
         await TurnOnAsync(server, host, his, "his-phone");
-        await PassAsync(Interval);
+        await PassAsync(_interval);
 
         Told().ShouldBe([("his-phone", "\"before any\""), ("his-phone", "\"before any\"")]);
     }
@@ -120,7 +122,7 @@ public class AppsBackgroundSettingsTests(AppsRunnerContainer container) : AppsBa
             server.Spaces.Unshare(AppsServer.Her.TenantId);
         }
 
-        await PassAsync(Interval);
+        await PassAsync(_interval);
 
         Runner.Runs.ShouldBe(how == FoundBy.ARun ? 0 : 1);
         Told().ShouldBeEmpty();

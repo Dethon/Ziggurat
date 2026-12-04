@@ -6,8 +6,9 @@ namespace Tests.Integration.Fixtures;
 // A Playwright browser server on this machine, as the deployment's `apps-browser` container runs one
 // (`run-server --unsafe`: a browser per connection, launched with the options the connection sends),
 // started from the driver the Playwright package ships beside the tests, so its version is the client's.
-// It finds its browsers where an in-process launch does. The server stops when its standard input
-// closes, which it does when this is disposed or the test host goes away.
+// It finds its browsers where an in-process launch does. It does not stop when its standard input
+// closes, so disposing ends it and the browsers it launched; the test host going away closes that input,
+// which is all a killed host leaves it.
 public sealed class PlaywrightBrowserServer : IAsyncLifetime
 {
     private Process? _process;
@@ -51,17 +52,9 @@ public sealed class PlaywrightBrowserServer : IAsyncLifetime
             return;
         }
 
-        _process.StandardInput.Close();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        try
-        {
-            await _process.WaitForExitAsync(timeout.Token);
-        }
-        catch (OperationCanceledException)
-        {
-            _process.Kill(entireProcessTree: true);
-        }
-
+        // Nothing it holds needs closing in order: it is a test's browsers.
+        _process.Kill(entireProcessTree: true);
+        await _process.WaitForExitAsync();
         _process.Dispose();
     }
 

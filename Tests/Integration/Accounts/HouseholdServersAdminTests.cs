@@ -156,25 +156,17 @@ public class HouseholdServersAdminTests(RedisFixture redis) : IClassFixture<Redi
     [Fact]
     public async Task WithoutTheAgentsRelay_EachServerIsListed_AsUnknown()
     {
-        var nowhere = TestPort.GetAvailable();
-        try
+        await using var accounts = await AccountsServer.StartAsync(s => s with
         {
-            await using var accounts = await AccountsServer.StartAsync(s => s with
-            {
-                Callers = new Dictionary<string, string> { ["agent"] = AgentCredential },
-                AgentUrl = $"http://localhost:{nowhere}"
-            });
-            var (_, ana) = await accounts.SeedHouseholdAsync("Casa", "Ana");
-            var admin = accounts.Admin(await accounts.MintSessionAsync(ana));
+            Callers = new Dictionary<string, string> { ["agent"] = AgentCredential },
+            AgentUrl = DeadEnd.Url().TrimEnd('/')
+        });
+        var (_, ana) = await accounts.SeedHouseholdAsync("Casa", "Ana");
+        var admin = accounts.Admin(await accounts.MintSessionAsync(ana));
 
-            await AddAsync(admin, "vault");
+        await AddAsync(admin, "vault");
 
-            (await ListAsync(admin)).Servers.ShouldHaveSingleItem().Connection.ShouldBe(ServerConnection.Unknown);
-        }
-        finally
-        {
-            TestPort.Release(nowhere);
-        }
+        (await ListAsync(admin)).Servers.ShouldHaveSingleItem().Connection.ShouldBe(ServerConnection.Unknown);
     }
 
     // With nobody to tell, the revocation stands and the relay refuses the credential on the tunnel's
@@ -261,7 +253,8 @@ public class HouseholdServersAdminTests(RedisFixture redis) : IClassFixture<Redi
 
     // The accounts service and the agent's relay, each asking the other as the deployment's do: the
     // relay verifies every tunnel's credential with accounts, and accounts lists a household's servers
-    // through the relay's own listing. The relay's port is taken first, since each is told the other.
+    // through the relay's own listing. The relay's port is drawn first, since each is told the other, and the
+    // two are started again on another when the relay loses it.
     private sealed class Stack(AccountsServer accounts, RelayHost relay, RecordingMetricsPublisher metrics, string keyDirectory)
         : IAsyncDisposable
     {
@@ -273,18 +266,29 @@ public class HouseholdServersAdminTests(RedisFixture redis) : IClassFixture<Redi
 
         public static async Task<Stack> StartAsync(RedisFixture redis)
         {
-            var port = TestPort.GetAvailable();
-            var accounts = await AccountsServer.StartAsync(s => s with
-            {
-                Callers = new Dictionary<string, string> { ["agent"] = AgentCredential },
-                Redis = new() { ConnectionString = redis.ConnectionString },
-                AgentUrl = $"http://localhost:{port}"
-            });
             var keyDirectory = Path.Combine(Path.GetTempPath(), "servers-admin-tests", Guid.NewGuid().ToString("N"));
             var keys = SigningKeyStore.Open(new SigningKeySettings { KeyDirectory = keyDirectory });
             var metrics = new RecordingMetricsPublisher();
-            var relay = await RelayHost.StartAsync(accounts, AgentCredential, redis.ConnectionString, keys, metrics, port);
-            return new Stack(accounts, relay, metrics, keyDirectory);
+            return await TestPort.StartAsync(async draw =>
+            {
+                var port = draw();
+                var accounts = await AccountsServer.StartAsync(s => s with
+                {
+                    Callers = new Dictionary<string, string> { ["agent"] = AgentCredential },
+                    Redis = new() { ConnectionString = redis.ConnectionString },
+                    AgentUrl = $"http://localhost:{port}"
+                });
+                try
+                {
+                    var relay = await RelayHost.StartAsync(accounts, AgentCredential, redis.ConnectionString, keys, metrics, port);
+                    return new Stack(accounts, relay, metrics, keyDirectory);
+                }
+                catch
+                {
+                    await accounts.DisposeAsync();
+                    throw;
+                }
+            });
         }
 
         public async ValueTask DisposeAsync()

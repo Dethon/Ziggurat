@@ -34,6 +34,7 @@ internal sealed class WebIdentityServerHarness : IAsyncDisposable
 
     private readonly WebApplication _app;
     private readonly string _endpoint;
+    private readonly IReadOnlyCollection<int> _backCalls;
 
     public RecordingBrowser Browser { get; }
 
@@ -44,9 +45,10 @@ internal sealed class WebIdentityServerHarness : IAsyncDisposable
     public string PagesAddress { get; }
 
     private WebIdentityServerHarness(
-        WebApplication app, string mcpAddress, string pagesAddress, RecordingBrowser browser)
+        WebApplication app, string mcpAddress, string pagesAddress, RecordingBrowser browser, IReadOnlyCollection<int> backCalls)
     {
         _app = app;
+        _backCalls = backCalls;
         McpAddress = mcpAddress;
         PagesAddress = pagesAddress;
         _endpoint = $"{mcpAddress}/mcp";
@@ -55,45 +57,54 @@ internal sealed class WebIdentityServerHarness : IAsyncDisposable
 
     public IServiceProvider Services => _app.Services;
 
+    // backCalls: the back-calls a tunnelled server makes, each on a loopback port drawn as it starts, which
+    // `settings` finds in the settings it is handed (Mcp.Tunnel.BackCalls) to point its clients at.
     public static async Task<WebIdentityServerHarness> StartAsync(
         Action<IServiceCollection>? configure = null,
         Func<McpSettings, McpSettings>? settings = null,
-        bool loggedIn = true)
+        bool loggedIn = true,
+        IReadOnlyCollection<string>? backCalls = null)
     {
         var browser = new RecordingBrowser();
-        var listeners = new ListenerConfiguration { Mcp = TestPort.GetAvailable(), Pages = TestPort.GetAvailable() };
-
-        var builder = WebApplication.CreateBuilder();
-        builder.WebHost.UseKestrel(options =>
+        var (listeners, backCallPorts, app) = await TestPort.StartAsync(async draw =>
         {
-            options.Listen(IPAddress.Loopback, listeners.Mcp);
-            options.Listen(IPAddress.Loopback, listeners.Pages);
+            var listeners = new ListenerConfiguration { Mcp = draw(), Pages = draw() };
+            var backCallPorts = (backCalls ?? []).ToDictionary(tag => tag, _ => draw());
+            var builder = WebApplication.CreateBuilder();
+            builder.WebHost.UseKestrel(options =>
+            {
+                options.Listen(IPAddress.Loopback, listeners.Mcp);
+                options.Listen(IPAddress.Loopback, listeners.Pages);
+            });
+            var configured = new McpSettings
+            {
+                Camoufox = null,
+                CapSolver = null,
+                RedisConnectionString = McpServerRegistrations.UnreachableRedis,
+                Mcp = McpTestSecret.Gate with
+                {
+                    Tunnel = McpTestSecret.Gate.Tunnel with { BackCalls = backCallPorts }
+                },
+                Listeners = listeners
+            };
+            builder.Services.ConfigureMcp(settings?.Invoke(configured) ?? configured);
+            builder.Services.RemoveAll<IWebBrowser>();
+            builder.Services.AddSingleton<IWebBrowser>(browser);
+            // Whether the person holds a login on whatever site an asMe browse names: the real answer
+            // reads a store this host has no Redis for, and what an asMe browse does with it is the
+            // subject here, not how logins are kept.
+            builder.Services.RemoveAll<ILoginSites>();
+            builder.Services.AddSingleton<ILoginSites>(new AnsweringLoginSites(loggedIn));
+            configure?.Invoke(builder.Services);
+
+            var app = builder.Build();
+            app.UseWebSockets();
+            app.MapMcp("/mcp");
+            app.MapHandoff();
+            return (listeners, backCallPorts.Values, await TestPort.StartedAsync(app));
         });
-        var configured = new McpSettings
-        {
-            Camoufox = null,
-            CapSolver = null,
-            RedisConnectionString = McpServerRegistrations.UnreachableRedis,
-            Mcp = McpTestSecret.Gate,
-            Listeners = listeners
-        };
-        builder.Services.ConfigureMcp(settings?.Invoke(configured) ?? configured);
-        builder.Services.RemoveAll<IWebBrowser>();
-        builder.Services.AddSingleton<IWebBrowser>(browser);
-        // Whether the person holds a login on whatever site an asMe browse names: the real answer
-        // reads a store this host has no Redis for, and what an asMe browse does with it is the
-        // subject here, not how logins are kept.
-        builder.Services.RemoveAll<ILoginSites>();
-        builder.Services.AddSingleton<ILoginSites>(new AnsweringLoginSites(loggedIn));
-        configure?.Invoke(builder.Services);
-
-        var app = builder.Build();
-        app.UseWebSockets();
-        app.MapMcp("/mcp");
-        app.MapHandoff();
-        await app.StartAsync();
         return new WebIdentityServerHarness(
-            app, $"http://localhost:{listeners.Mcp}", $"http://localhost:{listeners.Pages}", browser);
+            app, $"http://localhost:{listeners.Mcp}", $"http://localhost:{listeners.Pages}", browser, [.. backCallPorts]);
     }
 
     public async Task<CallToolResult> CallAsync(
@@ -158,6 +169,7 @@ internal sealed class WebIdentityServerHarness : IAsyncDisposable
         await _app.DisposeAsync();
         TestPort.Release(new Uri(McpAddress).Port);
         TestPort.Release(new Uri(PagesAddress).Port);
+        _backCalls.ToList().ForEach(TestPort.Release);
     }
 
     private sealed class AnsweringLoginSites(bool loggedIn) : ILoginSites

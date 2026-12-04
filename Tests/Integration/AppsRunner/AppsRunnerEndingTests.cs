@@ -20,8 +20,9 @@ public class AppsRunnerEndingTests(AppsRunnerContainer runner)
     [InlineData("console.log('began'); setInterval(() => {}, 1000);")]
     public async Task AScriptStillGoingAtItsDeadline_IsEnded_AndNothingOfItIsLeft(string script)
     {
+        // That it ended at its deadline and not before is AnEnd_SaysHowLongTheScriptRan's, timed from before the
+        // run was sent: a clock started here, once the send returned, read 0.79 s of a one-second deadline.
         await using var run = await ScriptRun.StartAsync(runner.Address, script, _deadline);
-        var clock = Stopwatch.StartNew();
 
         JsonObject? end = null;
         while (end is null && await run.NextAsync() is { } message)
@@ -30,7 +31,6 @@ public class AppsRunnerEndingTests(AppsRunnerContainer runner)
         }
 
         end.ShouldNotBeNull()["outcome"]!.GetValue<string>().ShouldBe("deadline");
-        clock.Elapsed.ShouldBeGreaterThan(_deadline * 0.9);
         run.Logs.ShouldBe(["began"]);
         (await runner.ScriptsAsync()).ShouldBe(0);
         (await ScriptRun.NextToItsEndAsync(runner.Address, "console.log('next');")).Run.Logs.ShouldBe(["next"]);
@@ -80,15 +80,17 @@ public class AppsRunnerEndingTests(AppsRunnerContainer runner)
         end["outcome"]!.GetValue<string>().ShouldBe(outcome, end.ToJsonString());
     }
 
-    // How long the script itself ran, its waits with it, however it ended.
+    // How long the script itself ran, its waits with it, however it ended. A script that ends of itself is
+    // given a deadline it cannot meet: once in a loaded run the runtime's start and a 300 ms wait outlasted
+    // one second.
     [Theory]
-    [InlineData("await new Promise((done) => setTimeout(done, 300));", "done", 300)]
-    [InlineData("await new Promise((done) => setTimeout(done, 300)); throw new Error('late');", "threw", 300)]
-    [InlineData("for (;;) {}", "deadline", 1000)]
-    public async Task AnEnd_SaysHowLongTheScriptRan(string script, string outcome, int atLeastMs)
+    [InlineData("await new Promise((done) => setTimeout(done, 300));", "done", 300, 30_000)]
+    [InlineData("await new Promise((done) => setTimeout(done, 300)); throw new Error('late');", "threw", 300, 30_000)]
+    [InlineData("for (;;) {}", "deadline", 1000, 1000)]
+    public async Task AnEnd_SaysHowLongTheScriptRan(string script, string outcome, int atLeastMs, int deadlineMs)
     {
         var clock = Stopwatch.StartNew();
-        await using var run = await ScriptRun.StartAsync(runner.Address, script, _deadline);
+        await using var run = await ScriptRun.StartAsync(runner.Address, script, TimeSpan.FromMilliseconds(deadlineMs));
         JsonObject? end = null;
         while (end is null && await run.NextAsync() is { } message)
         {

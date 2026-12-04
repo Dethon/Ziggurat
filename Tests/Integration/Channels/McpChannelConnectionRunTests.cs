@@ -159,15 +159,31 @@ public class McpChannelConnectionRunTests
         // A channel server that starts after the agent must still get connected to, so the first
         // connect backs off and retries rather than giving up.
         await ResetAsync();
-        var port = TestPort.GetAvailable();
-        var endpoint = $"http://localhost:{port}/mcp";
-
-        await using var connection = new McpChannelConnection(
-            "test", healthCheckInterval: TimeSpan.FromMilliseconds(50), healthCheckTimeout: _patientProbe);
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-        var run = connection.RunAsync(endpoint, () => _catalog, cts.Token);
 
-        await using var server = await StartServerAsync(port);
+        // The port is the connection's before it is the server's, so a server that loses it between the
+        // probe and the bind starts again on another, with a connection of its own dialling that one.
+        var (dialling, run, started) = await TestPort.StartAsync(async draw =>
+        {
+            var port = draw();
+            var connection = new McpChannelConnection(
+                "test", healthCheckInterval: TimeSpan.FromMilliseconds(50), healthCheckTimeout: _patientProbe);
+            var attempt = CancellationTokenSource.CreateLinkedTokenSource(cts.Token);
+            var run = connection.RunAsync($"http://localhost:{port}/mcp", () => _catalog, attempt.Token);
+            try
+            {
+                return (connection, run, await StartServerAsync(port));
+            }
+            catch
+            {
+                await attempt.CancelAsync();
+                await run.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                await connection.DisposeAsync();
+                throw;
+            }
+        });
+        await using var connection = dialling;
+        await using var server = started;
 
         await _registered.WaitAsync(cts.Token);
 
@@ -187,8 +203,8 @@ public class McpChannelConnectionRunTests
         await ResetAsync();
         Interlocked.Exchange(ref _firstInitializeSeen, 0);
 
-        var port = TestPort.GetAvailable();
-        await using var server = await StartSessionExpiringServerAsync(port);
+        var (port, app) = await StartSessionExpiringServerAsync();
+        await using var server = app;
         await using var connection = new McpChannelConnection(
             "test", healthCheckInterval: TimeSpan.FromMilliseconds(50), healthCheckTimeout: _patientProbe);
 
@@ -218,8 +234,8 @@ public class McpChannelConnectionRunTests
         Interlocked.Exchange(ref _registerRejected, 0);
         Interlocked.Exchange(ref _clientConnects, 0);
 
-        var port = TestPort.GetAvailable();
-        await using var server = await StartFlakyRegisterServerAsync(port);
+        var (port, app) = await StartFlakyRegisterServerAsync();
+        await using var server = app;
         await using var connection = new McpChannelConnection(
             "test", healthCheckInterval: TimeSpan.FromMilliseconds(50), healthCheckTimeout: _patientProbe);
 
@@ -456,20 +472,77 @@ public class McpChannelConnectionRunTests
     private static int _registerRejected;
     private static int _clientConnects;
 
-    private static async Task<WebApplication> StartFlakyRegisterServerAsync(int port)
-    {
-        var builder = WebApplication.CreateBuilder();
-        builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, port));
-        builder.Services
-            .AddMcpServer()
-            .WithHttpTransport()
-            .WithTools<RegisterTools>();
-
-        var app = builder.Build();
-        app.Use(async (context, next) =>
+    private static Task<(int Port, WebApplication App)> StartFlakyRegisterServerAsync() =>
+        TestPort.StartWebAsync(port =>
         {
-            if (HttpMethods.IsPost(context.Request.Method))
+            var builder = WebApplication.CreateBuilder();
+            builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, port));
+            builder.Services
+                .AddMcpServer()
+                .WithHttpTransport()
+                .WithTools<RegisterTools>();
+
+            var app = builder.Build();
+            app.Use(async (context, next) =>
             {
+                if (HttpMethods.IsPost(context.Request.Method))
+                {
+                    context.Request.EnableBuffering();
+                    string body;
+                    using (var reader = new StreamReader(context.Request.Body, leaveOpen: true))
+                    {
+                        body = await reader.ReadToEndAsync();
+                    }
+                    context.Request.Body.Position = 0;
+
+                    if (body.Contains("\"server/discover\""))
+                    {
+                        Interlocked.Increment(ref _clientConnects);
+                    }
+                    else if (body.Contains($"\"{ChannelProtocol.RegisterAgentsTool}\"") &&
+                        Interlocked.Exchange(ref _registerRejected, 1) == 0)
+                    {
+                        context.Response.StatusCode = StatusCodes.Status500InternalServerError;
+                        return;
+                    }
+                }
+                await next();
+            });
+            app.MapMcp("/mcp");
+            return app;
+        });
+
+    private const string ExpiringSession = "expiring-session";
+    private static int _firstInitializeSeen;
+
+    private static Task<(int Port, WebApplication App)> StartSessionExpiringServerAsync() =>
+        TestPort.StartWebAsync(port =>
+        {
+            var builder = WebApplication.CreateBuilder();
+            builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, port));
+            builder.Services
+                .AddMcpServer()
+                .WithHttpTransport()
+                .WithTools<RegisterTools>();
+
+            var app = builder.Build();
+            app.Use(async (context, next) =>
+            {
+                var inExpiringSession = context.Request.Headers["Mcp-Session-Id"] == ExpiringSession;
+                if (HttpMethods.IsGet(context.Request.Method) && inExpiringSession)
+                {
+                    // The 404 the client reads as "session expired": it cancels the transport's
+                    // internal token, under whatever call is in flight.
+                    context.Response.StatusCode = StatusCodes.Status404NotFound;
+                    return;
+                }
+
+                if (!HttpMethods.IsPost(context.Request.Method))
+                {
+                    await next();
+                    return;
+                }
+
                 context.Request.EnableBuffering();
                 string body;
                 using (var reader = new StreamReader(context.Request.Body, leaveOpen: true))
@@ -480,87 +553,30 @@ public class McpChannelConnectionRunTests
 
                 if (body.Contains("\"server/discover\""))
                 {
-                    Interlocked.Increment(ref _clientConnects);
-                }
-                else if (body.Contains($"\"{ChannelProtocol.RegisterAgentsTool}\"") &&
-                    Interlocked.Exchange(ref _registerRejected, 1) == 0)
-                {
-                    context.Response.StatusCode = StatusCodes.Status500InternalServerError;
+                    var id = JsonDocument.Parse(body).RootElement.GetProperty("id").GetInt64();
+                    context.Response.ContentType = "application/json";
+                    await context.Response.WriteAsync(
+                        "{\"jsonrpc\":\"2.0\",\"id\":" + id +
+                        ",\"error\":{\"code\":-32601,\"message\":\"Method not found\"}}");
                     return;
                 }
-            }
-            await next();
-        });
-        app.MapMcp("/mcp");
-        await app.StartAsync();
-        return app;
-    }
 
-    private const string ExpiringSession = "expiring-session";
-    private static int _firstInitializeSeen;
+                if (body.Contains("\"method\":\"initialize\"") &&
+                    Interlocked.Exchange(ref _firstInitializeSeen, 1) == 0)
+                {
+                    context.Response.Headers["Mcp-Session-Id"] = ExpiringSession;
+                }
+                else if (body.Contains("\"notifications/initialized\"") && inExpiringSession)
+                {
+                    // If this raced ahead of the expiry it is held open, never answered: the only way
+                    // the client-side call ends is the internal cancellation the 404 above triggers.
+                    await Task.Delay(Timeout.InfiniteTimeSpan, context.RequestAborted);
+                    return;
+                }
 
-    private static async Task<WebApplication> StartSessionExpiringServerAsync(int port)
-    {
-        var builder = WebApplication.CreateBuilder();
-        builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, port));
-        builder.Services
-            .AddMcpServer()
-            .WithHttpTransport()
-            .WithTools<RegisterTools>();
-
-        var app = builder.Build();
-        app.Use(async (context, next) =>
-        {
-            var inExpiringSession = context.Request.Headers["Mcp-Session-Id"] == ExpiringSession;
-            if (HttpMethods.IsGet(context.Request.Method) && inExpiringSession)
-            {
-                // The 404 the client reads as "session expired": it cancels the transport's
-                // internal token, under whatever call is in flight.
-                context.Response.StatusCode = StatusCodes.Status404NotFound;
-                return;
-            }
-
-            if (!HttpMethods.IsPost(context.Request.Method))
-            {
                 await next();
-                return;
-            }
-
-            context.Request.EnableBuffering();
-            string body;
-            using (var reader = new StreamReader(context.Request.Body, leaveOpen: true))
-            {
-                body = await reader.ReadToEndAsync();
-            }
-            context.Request.Body.Position = 0;
-
-            if (body.Contains("\"server/discover\""))
-            {
-                var id = JsonDocument.Parse(body).RootElement.GetProperty("id").GetInt64();
-                context.Response.ContentType = "application/json";
-                await context.Response.WriteAsync(
-                    "{\"jsonrpc\":\"2.0\",\"id\":" + id +
-                    ",\"error\":{\"code\":-32601,\"message\":\"Method not found\"}}");
-                return;
-            }
-
-            if (body.Contains("\"method\":\"initialize\"") &&
-                Interlocked.Exchange(ref _firstInitializeSeen, 1) == 0)
-            {
-                context.Response.Headers["Mcp-Session-Id"] = ExpiringSession;
-            }
-            else if (body.Contains("\"notifications/initialized\"") && inExpiringSession)
-            {
-                // If this raced ahead of the expiry it is held open, never answered: the only way
-                // the client-side call ends is the internal cancellation the 404 above triggers.
-                await Task.Delay(Timeout.InfiniteTimeSpan, context.RequestAborted);
-                return;
-            }
-
-            await next();
+            });
+            app.MapMcp("/mcp");
+            return app;
         });
-        app.MapMcp("/mcp");
-        await app.StartAsync();
-        return app;
-    }
 }

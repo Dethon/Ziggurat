@@ -25,6 +25,32 @@ public class DispatcherTests
         received.ShouldBe(["typed"]);
     }
 
+    // A page's state is read, reduced and written back one action at a time: the browser runs a page on one
+    // thread, and a host that does not (the client's own tests, whose streams end on the pool) must not lose
+    // a write to another made meanwhile (a send taken off as its stream ended stayed drawn, in a loaded run).
+    [Fact]
+    public async Task Dispatch_FromSeveralThreadsAtOnce_LosesNoStoresWrite()
+    {
+        var dispatcher = new Dispatcher();
+        var store = new Store<Counted>(new Counted(0));
+        using var registration = dispatcher.RegisterCatchAll(action =>
+            store.Dispatch(action, (state, _) => new Counted(state.Count + 1)));
+        using var start = new Barrier(8);
+
+        await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => Task.Run(() =>
+        {
+            start.SignalAndWait();
+            for (var i = 0; i < 20_000; i++)
+            {
+                dispatcher.Dispatch(new Increment());
+            }
+        })));
+
+        store.State.Count.ShouldBe(8 * 20_000);
+    }
+
+    private sealed record Counted(int Count);
+
     [Fact]
     public void Dispatch_ActionWithNoTypedHandler_ReachesCatchAll()
     {

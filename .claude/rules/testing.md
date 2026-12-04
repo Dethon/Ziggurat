@@ -31,6 +31,10 @@ The suite runs at full width. Wait for the thing, never for a while: `Eventually
   created yet (it fires nothing, and the code hangs on a clock already past): take an `ArmedClock`,
   wait for the timer naming the span the production code passes (a loop usually has more than one
   wait outstanding, and matching loosely settles the wrong one), then advance.
+- **An advance has fired what it made due once `ArmedClock.Advance` returns**; a bare
+  `FakeTimeProvider`'s may not have: it wakes timers on one thread at a time, reading the clock takes
+  that turn, and an advance made meanwhile returns firing nothing. So a test that asks what is
+  outstanding after an advance advances an `ArmedClock` through its own type, never as a `FakeTimeProvider`.
 - **An absence is bought with time.** A "and nothing further" claim waits out `Eventually.Settle()`;
   pinning both halves, poll for the reachable one, settle, then assert.
 - **A cross-thread collection is read through a snapshot.** A harness recording from a background
@@ -51,6 +55,10 @@ The suite runs at full width. Wait for the thing, never for a while: `Eventually
   `TunnelledServer.IsAdmitted` as well as for the registry.
 - **A burst is not the same claim as a race.** Interleave concurrent operations on the suite's shared
   multiplexer in batches, never hundreds at once.
+- **A claim inside the code's own real-time window is a latency budget.** Where it holds only if the code
+  meets its window (the dismisser's 300 ms find, 1 s click), take the best of a few attempts
+  (`LatencyBudget.HoldsOnceAsync`), each still asserting what must never happen
+  (`ModalDismisserTests.DismissModalsAsync_AWallTwoKindsMatch_IsOneDismissal`).
 - **An observation beats a margin.** Where nothing on the wire marks a phase's end, expose the state
   internally (`WakeArbiter.IsDeciding`) rather than sleeping a multiple of it, and wait for both edges ("has it closed?" is answered at once
   by a window not yet opened).
@@ -64,16 +72,16 @@ The suite runs at full width. Wait for the thing, never for a while: `Eventually
 - A class whose cases add up past ten seconds is a chain, even with no container in it: name it in `HeavyFirstCollectionOrderer`, or
   split it
 - An address meant to be unreachable is `DeadEnd.Url(...)`, never a port assumed closed (on WSL
-  `127.0.0.1:1` is dropped, not refused). The two
+  `127.0.0.1:1` is dropped, not refused) nor a stopped fake's or a drawn one, which another test's
+  server may bind meanwhile; a port held taken on purpose is bound at 0. The two
   `…WhereNothingIsListening_GivesUpWithoutWaitingOutTheSdkDefault` cases dial `localhost:1` on
   purpose: their claim is the handshake bound, so they need the hang
+- A test server's accept loop is `AcceptLoop.RunAsync`, ended by its token and `listener.Stop()`
 - A case whose time jumps between runs by a round number is waiting out a timeout, not slowed by load:
   run it alone and time its steps
-- An in-process server starts through `TestPort.StartWebAsync`, never `GetAvailable` and a bind of its
-  own
-- A port a test binds for its body is a `TestPort.Lease()` declared before what binds it, never a
-  `Release` at the body's end: that ran before the test's `await using` server stopped, and the port was
-  issued to another test while still bound
+- An in-process server starts through `TestPort.StartWebAsync`, or `TestPort.StartAsync` for several ports
+  or a group where one is told another's port first, drawing its ports inside the start; never
+  `GetAvailable` and a bind of its own. `TestPortConformanceTests` names the draws that bind nothing
 
 ## Containers
 
@@ -85,6 +93,9 @@ The suite runs at full width. Wait for the thing, never for a while: `Eventually
   (`NoTest_StartsAnImageOfOursByTheNameEveryCheckoutShares`). Each checkout has its own, on its own
   base, known by a label of what its source says (read before its base is built) and never by file times; one that is
   gone from this machine loses its images at the next build. `camoufox`, `lemonade` and `tse-extractor` alone reuse compose's image as it is
+- A name a test takes where the machine is shared (an image, a lock file in the temp folder) carries its
+  process: a second suite beside this one runs the same test at once, and the two queued behind each
+  other's builds (`CheckoutImagesTests`)
 - What a test writes outside the repository it removes, or keeps in one fixed place and reuses;
   output that comes out the same every run is made once and named by its recipe (`ClipCache`)
 
@@ -110,7 +121,10 @@ The suite runs at full width. Wait for the thing, never for a while: `Eventually
   truncation — else an earlier run's row matches too and Playwright's strict mode fails on the pair
 - A gesture is input, not timing: a press waits for a control that can take it (a disabled button gets
   no pointer event), clicks go through `ClickThroughApprovalsAsync` (a sibling's approval overlay covers
-  the viewport), and a CDP drag stamps its own frames (the app reads flick velocity off event timestamps)
+  the viewport; a target there before a click that timed out and gone after it counts as clicked, since
+  what the click set off took it away; or its effect is seen, as the hearth's detent changing,
+  `TapHearthHandleAsync`), a flick at a sheet still moving is made again from rest, and a CDP drag
+  stamps its own frames (the app reads flick velocity off event timestamps)
 - A wait belongs to the test that can satisfy it: never wait for "nothing anywhere is streaming";
   `WaitForRowsToStopMovingAsync` asks only of rows carrying the caller's tag (`RowSettle`)
 - Dismissing an approval overlay is a wait, not a poke: ask until the viewport is clear, and treat an
@@ -136,7 +150,12 @@ The suite runs at full width. Wait for the thing, never for a while: `Eventually
   `WaitForURLAsync`, which waits for the load event too and in loaded runs missed it for its whole
   timeout; what the page shows next is asserted anyway
 - A page's first wait pays for the app's boot, so the boot gets a wait of its own (loading screen gone,
-  or composer enabled) before the wait for what the test asked
+  or composer enabled) before the wait for what the test asked, through `PageHistory.ExplainingAsync`, so
+  a page that never booted says what it saw fail
+- A fill is read back: `FillAsync` into a control disabled while it fills returns with no error and no
+  text; fill until the value reads back (`SeesAllWithdrawnE2ETests.TypeIntoAsync`)
+- A failed `Expect` throws `PlaywrightAssertionException`, a `PlaywrightException` and never a
+  `TimeoutException`: a catch meant for a failed wait names `PlaywrightException`
 - A sweep over an app's pages walks them in one page (its links, or `Blazor.navigateTo`), collecting
   failures into one assertion, never a `CreatePageAsync` per route
 - To see where a run's wall clock went, set `E2E_TRACE_FILE` (`E2ETrace`) and read it beside the

@@ -2,6 +2,7 @@ using Domain.Contracts;
 using Domain.DTOs.Metrics;
 using Domain.Judgments;
 using Infrastructure.Clients.Browser;
+using Microsoft.Extensions.Logging;
 using Microsoft.Playwright;
 using Shouldly;
 using Tests.Integration.Fixtures;
@@ -14,10 +15,11 @@ namespace Tests.Integration.Clients;
 // here is the test's own — it carries the recording publisher — connected to the collection's
 // Camoufox, and every page is route-fulfilled so no third party stands between the test and the
 // wall it is measuring.
-[Collection(PlaywrightCollections.IsolatedSessionsC)]
+[Collection(PlaywrightCollections.IsolatedSessionsA)]
 public class ModalDismissalTelemetryTests(IsolatedSessionBrowserFixture fixture) : IAsyncLifetime
 {
     private readonly RecordingMetricsPublisher _published = new();
+    private readonly CapturingLoggerProvider _passes = new(LogLevel.Debug);
     private PlaywrightWebBrowser? _browser;
 
     public async Task InitializeAsync()
@@ -27,7 +29,10 @@ public class ModalDismissalTelemetryTests(IsolatedSessionBrowserFixture fixture)
             return;
         }
 
-        _browser = new PlaywrightWebBrowser(browserFactory: TestPlaywright.Camoufox(fixture.WsEndpoint), metricsPublisher: _published);
+        _browser = new PlaywrightWebBrowser(
+            browserFactory: TestPlaywright.Camoufox(fixture.WsEndpoint),
+            modalDismisser: new ModalDismisser(logger: _passes.CreateLogger(nameof(ModalDismisser))),
+            metricsPublisher: _published);
         await _browser.EnsureInitializedAsync();
     }
 
@@ -76,7 +81,10 @@ public class ModalDismissalTelemetryTests(IsolatedSessionBrowserFixture fixture)
 
         var result = await _browser!.NavigateAsync(new BrowseRequest(Guid.NewGuid().ToString(), url) { Caller = JudgmentCaller.None });
 
-        result.DismissedModals.ShouldNotBeNull().ShouldHaveSingleItem().Selector.ShouldBe("text(accept)");
+        // Twice in loaded runs the wall was left up and nothing said why: the passes do.
+        result.DismissedModals.ShouldNotBeNull().ShouldHaveSingleItem(
+            $"published [{string.Join(", ", _published.Published.OfType<ModalDismissalEvent>().Select(e => $"{e.Kind} {e.Outcome}"))}];"
+            + $" passes: {string.Join(" | ", _passes.Messages)}").Selector.ShouldBe("text(accept)");
         var evt = _published.Published.OfType<ModalDismissalEvent>().ShouldHaveSingleItem();
         evt.Kind.ShouldBe(ModalKinds.Cookie);
         evt.Outcome.ShouldBe(ModalDismissalOutcomes.Text);

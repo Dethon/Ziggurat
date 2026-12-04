@@ -15,7 +15,8 @@ namespace Tests.Integration.Clients;
 // endpoint, and the home posts the rendered prompt and the firing facts to the callback the
 // fixture owns. Crossing semantics are the home's own: a second change in the same direction does
 // not fire, a change back and across does.
-public class HomeAssistantWatchFireTests(HomeAssistantFixture fixture) : IClassFixture<HomeAssistantFixture>
+[Collection(HomeAssistantFixture.Collection)]
+public class HomeAssistantWatchFireTests(HomeAssistantFixture fixture)
 {
     private const string Sensor = "sensor.itest_glucose";
 

@@ -27,8 +27,12 @@ public static partial class AppOriginFiles
 
     // The manifest is fetched with the page's cookie (use-credentials), since the origin opens to its
     // app session alone; the library runs before the app's own scripts, the registration after parsing.
+    // The icon is the one the app installs with, so a tab shows it and the browser never asks for a
+    // /favicon.ico no app serves (a check listed that 404 among the page's console errors, or not, by timing);
+    // an icon link of the app's own comes later in the head and wins.
     public const string Tags =
         $"<link rel=\"manifest\" href=\"{ManifestPath}\" crossorigin=\"use-credentials\">"
+        + $"<link rel=\"icon\" href=\"{IconPath}\" type=\"image/svg+xml\">"
         + $"<script src=\"{LibraryPath}\"></script>"
         + $"<script src=\"{RegisterPath}\" defer></script>";
 

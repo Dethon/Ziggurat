@@ -59,6 +59,10 @@ public class TseExtractorFixture : IAsyncLifetime
                 .WithPortBinding(TsePort, true)
                 .WithBindMount(modelDir, "/models", AccessMode.ReadOnly)
                 .WithBindMount(_voicesDir, "/voices", AccessMode.ReadOnly)
+                // A thread per physical core is the sidecar's choice for a box of its own. Beside the full
+                // suite those sixteen threads spun waiting on each other: one two-second extraction took ten
+                // seconds and thirty-eight cores' worth, where alone it is a third of a second.
+                .WithEnvironment("TSE_TORCH_THREADS", "2")
                 .WithWaitStrategy(Wait.ForUnixContainer()
                     .UntilHttpRequestIsSucceeded(r => r.ForPort(TsePort).ForPath("/health")))
                 .Build();
@@ -108,14 +112,16 @@ public class TseExtractorFixture : IAsyncLifetime
     private static async Task<bool> ImageExistsAsync()
     {
         using var client = new DockerClientBuilder().Build();
-        var images = await client.Images.ListImagesAsync(new ImagesListParameters
+        // An inspect, not a filtered listing: Docker Desktop reads every image for a listing, seconds of a core.
+        try
         {
-            Filters = new Dictionary<string, IDictionary<string, bool>>
-            {
-                ["reference"] = new Dictionary<string, bool> { [Image] = true }
-            }
-        });
-        return images.Count > 0;
+            await client.Images.InspectImageAsync(Image);
+            return true;
+        }
+        catch (DockerImageNotFoundException)
+        {
+            return false;
+        }
     }
 
     private static string? LocateCheckpointDir()

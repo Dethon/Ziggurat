@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -279,6 +280,10 @@ public sealed class LibreLinkUpClient(
         catch (HttpRequestException e)
         {
             return Fails(e.HttpRequestError.ToString());
+        }
+        catch (SocketException e)
+        {
+            return Fails(e.SocketErrorCode.ToString());
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {

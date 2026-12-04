@@ -31,31 +31,9 @@ public static class TestPort
 
     private static int BandTop => Math.Min(EphemeralRangeStart, DockerEphemeralRangeStart);
 
+    // A port of the band. A server's are drawn inside StartWebAsync or StartAsync; a draw anywhere else binds
+    // nothing, and TestPortConformanceTests names each with its reason.
     public static int GetAvailable() => _pool.Get();
-
-    // A port given back when the lease is disposed: declared before the server that binds it, so the server
-    // is stopped first. One given back at the end of a test's body was issued again while the test's
-    // `await using` server still held it, and the next test to draw it died on "address already in use".
-    public static PortLease Lease() => new(GetAvailable());
-
-    public sealed class PortLease(int port) : IDisposable
-    {
-        private int _released;
-
-        public int Port => port;
-
-        public static implicit operator int(PortLease lease) => lease.Port;
-
-        public override string ToString() => port.ToString(System.Globalization.CultureInfo.InvariantCulture);
-
-        public void Dispose()
-        {
-            if (Interlocked.Exchange(ref _released, 1) == 0)
-            {
-                Release(port);
-            }
-        }
-    }
 
     // An in-process server on a port of the band, started on another when its port was taken between
     // the probe and the bind. The claim and the probe keep test processes apart and nothing keeps out
@@ -66,23 +44,49 @@ public static class TestPort
         Func<int, WebApplication> build, Func<int>? next = null) =>
         StartWebAsync(port => Task.FromResult(build(port)), next);
 
-    public static async Task<(int Port, WebApplication App)> StartWebAsync(
-        Func<int, Task<WebApplication>> build, Func<int>? next = null)
+    public static Task<(int Port, WebApplication App)> StartWebAsync(
+        Func<int, Task<WebApplication>> build, Func<int>? next = null) =>
+        StartAsync(async draw =>
+        {
+            var port = draw();
+            return (port, await StartedAsync(await build(port)));
+        }, next);
+
+    // What StartWebAsync is for anything else: a server on several ports, one that is not a web app, or a
+    // group where one is told another's port before that one binds it. `start` draws every port it binds
+    // from the draw it is handed, and disposes what it built before it throws; one that throws "address
+    // already in use" is called again, and draws fresh ports.
+    public static async Task<T> StartAsync<T>(Func<Func<int>, Task<T>> start, Func<int>? next = null)
     {
         next ??= GetAvailable;
         for (var attempt = 1; ; attempt++)
         {
-            var port = next();
-            var app = await build(port);
             try
             {
-                await app.StartAsync();
-                return (port, app);
+                return await start(next);
             }
             catch (Exception e) when (attempt < 5 && IsAddressInUse(e))
             {
-                await app.DisposeAsync();
             }
+        }
+    }
+
+    // A built app started, or stopped and disposed before the failure is thrown, for a start handed to
+    // StartAsync: a hosted service that bound its own port before Kestrel lost one (a tunnelled server's
+    // back-calls) lets it go when it is stopped, which disposing alone does not do.
+    public static async Task<WebApplication> StartedAsync(WebApplication app)
+    {
+        try
+        {
+            await app.StartAsync();
+            return app;
+        }
+        catch
+        {
+            using var stopping = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            await app.StopAsync(stopping.Token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            await app.DisposeAsync();
+            throw;
         }
     }
 

@@ -156,15 +156,25 @@ public sealed class ChatHubAttachmentTests : IDisposable
         // have polled once before the emit for this to be about the notification at all.
         await ReceiveAsync();
 
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-        await foreach (var _ in _hub.SendMessage(TopicId, "look", null, null, [reference], cts.Token))
+        // No agent answers here, so the reply's stream is ended once the notification is out, not waited out.
+        using var cts = new CancellationTokenSource();
+        var sending = Task.Run(async () =>
         {
-        }
+            await foreach (var _ in _hub.SendMessage(TopicId, "look", null, null, [reference], cts.Token))
+            {
+            }
+        });
+        var received = new List<ChannelMessageNotification>();
+        await Eventually.Until(async () =>
+        {
+            received.AddRange((await ReceiveAsync()).Select(item => item.Message).OfType<ChannelMessageNotification>());
+            return received.Count > 0;
+        }, "the message's notification");
+        await cts.CancelAsync();
+        await sending;
+        received.AddRange((await ReceiveAsync()).Select(item => item.Message).OfType<ChannelMessageNotification>());
 
-        var notification = (await ReceiveAsync())
-            .Select(item => item.Message)
-            .OfType<ChannelMessageNotification>()
-            .ShouldHaveSingleItem();
+        var notification = received.ShouldHaveSingleItem();
 
         notification.Attachments.ShouldNotBeNull();
         notification.Attachments!.Single().FileName.ShouldBe("photo.png");

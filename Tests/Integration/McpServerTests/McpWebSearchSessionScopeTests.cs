@@ -38,25 +38,26 @@ public class McpWebSearchSessionScopeTests : IAsyncLifetime
     public async Task InitializeAsync()
     {
         _browser = new RecordingBrowser();
-        var port = TestPort.GetAvailable();
-
-        var builder = WebApplication.CreateBuilder();
-        builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, port));
-        builder.Services.ConfigureMcp(new McpSettings
+        (var port, _app) = await TestPort.StartWebAsync(port =>
         {
-            Camoufox = null,
-            CapSolver = null,
-            // The host starts the heartbeat, which dials the metrics connection: unreachable but
-            // well-formed, so it hands back a disconnected multiplexer instead of failing start-up.
-            RedisConnectionString = McpServerRegistrations.UnreachableRedis,
-            Mcp = McpTestSecret.Gate
-        });
-        builder.Services.RemoveAll<IWebBrowser>();
-        builder.Services.AddSingleton<IWebBrowser>(_browser);
+            var builder = WebApplication.CreateBuilder();
+            builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, port));
+            builder.Services.ConfigureMcp(new McpSettings
+            {
+                Camoufox = null,
+                CapSolver = null,
+                // The host starts the heartbeat, which dials the metrics connection: unreachable but
+                // well-formed, so it hands back a disconnected multiplexer instead of failing start-up.
+                RedisConnectionString = McpServerRegistrations.UnreachableRedis,
+                Mcp = McpTestSecret.Gate
+            });
+            builder.Services.RemoveAll<IWebBrowser>();
+            builder.Services.AddSingleton<IWebBrowser>(_browser);
 
-        _app = builder.Build();
-        _app.MapMcp("/mcp");
-        await _app.StartAsync();
+            var built = builder.Build();
+            built.MapMcp("/mcp");
+            return built;
+        });
 
         _endpoint = $"http://localhost:{port}/mcp";
     }

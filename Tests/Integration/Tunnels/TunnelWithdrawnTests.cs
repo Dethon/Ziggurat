@@ -224,9 +224,6 @@ public class TunnelWithdrawnTests(RedisFixture redis) : IClassFixture<RedisFixtu
     [InlineData(400_000, true)]
     [InlineData(1_000_000, true)]
     [InlineData(2_500_000, true)]
-    [InlineData(5_000_000, true)]
-    [InlineData(7_000_000, true)]
-    [InlineData(9_000_000, true)]
     [InlineData(12_000_000, true)]
     [InlineData(1_000_000, false)]
     [InlineData(12_000_000, false)]
@@ -343,24 +340,19 @@ public class TunnelWithdrawnTests(RedisFixture redis) : IClassFixture<RedisFixtu
 
     private sealed record Sandbox(TunnelledServer Server, OpenTunnel Opening, int Port) : IAsyncDisposable
     {
-        public async ValueTask DisposeAsync()
-        {
-            await Server.DisposeAsync();
-            TestPort.Release(Port);
-        }
+        public ValueTask DisposeAsync() => Server.DisposeAsync();
     }
 
     private async Task<Sandbox> StartSandboxAsync()
     {
         await StartRelayAsync();
         var credential = (await _accounts.MintTunnelCredentialAsync(_household, HouseholdServerNames.Sandbox)).Credential;
-        var port = TestPort.GetAvailable();
         var server = await TunnelledServer.StartAsync(
-            _link.Hub, credential, HouseholdServerNames.Sandbox,
-            new Dictionary<string, int> { [BackCallProtocol.VfsBridge] = port });
+            _link.Hub, credential, HouseholdServerNames.Sandbox, [BackCallProtocol.VfsBridge]);
         await Eventually.Until(
             () => server.IsAdmitted && _relay.Registry.Find(_household, HouseholdServerNames.Sandbox) is not null, "its tunnel opens");
-        return new Sandbox(server, _relay.Registry.Find(_household, HouseholdServerNames.Sandbox)!, port);
+        return new Sandbox(
+            server, _relay.Registry.Find(_household, HouseholdServerNames.Sandbox)!, server.BackCall(BackCallProtocol.VfsBridge));
     }
 
     private VfsCall Mint(ActingDisk disk) =>

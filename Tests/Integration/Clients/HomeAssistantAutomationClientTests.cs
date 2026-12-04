@@ -8,7 +8,8 @@ namespace Tests.Integration.Clients;
 // The automation config API against a real Home Assistant: a watch is a real automation, so what
 // matters is that the home takes the config, lists the entity it creates, and refuses a bad one
 // with words the agent can act on.
-public class HomeAssistantAutomationClientTests(HomeAssistantFixture fixture) : IClassFixture<HomeAssistantFixture>
+[Collection(HomeAssistantFixture.Collection)]
+public class HomeAssistantAutomationClientTests(HomeAssistantFixture fixture)
 {
     [Fact]
     public async Task WriteReadListDelete_RoundTripsThroughTheRealHome()

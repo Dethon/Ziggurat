@@ -99,77 +99,86 @@ internal sealed class RelayHost : IAsyncDisposable
         // the relay is answered, and when.
         Func<Func<Task<HttpResponseMessage>>, Task<HttpResponseMessage>>? verdict = null)
     {
-        // Picked ahead rather than bound on port 0: the shared Lemonade's stand-in is this host itself,
-        // named in the back-call settings before it listens.
-        var listening = port ?? TestPort.GetAvailable();
         var bridge = new VfsBridge(TimeProvider.System, new VfsBridgeSettings());
         var reached = new ConcurrentQueue<ReachedTarget>();
-        var builder = WebApplication.CreateBuilder();
-        if (logs is not null)
-        {
-            // Every level, whatever the host is set to: which to keep is the provider's to say.
-            builder.Logging.AddProvider(logs).AddFilter<CapturingLoggerProvider>(null, LogLevel.Trace);
-        }
 
-        builder.WebHost.UseKestrel(options => options.Listen(on ?? IPAddress.Loopback, listening, listen =>
+        // Its port is known as it is built: the shared Lemonade's stand-in is this host itself, named in the
+        // back-call settings before it listens.
+        WebApplication build(int listening)
         {
-            if (certificate is not null)
+            var builder = WebApplication.CreateBuilder();
+            if (logs is not null)
             {
-                listen.UseHttps(new HttpsConnectionAdapterOptions
+                // Every level, whatever the host is set to: which to keep is the provider's to say.
+                builder.Logging.AddProvider(logs).AddFilter<CapturingLoggerProvider>(null, LogLevel.Trace);
+            }
+
+            builder.WebHost.UseKestrel(options => options.Listen(on ?? IPAddress.Loopback, listening, listen =>
+            {
+                if (certificate is not null)
                 {
-                    ServerCertificate = certificate.Leaf,
-                    ServerCertificateChain = certificate.Chain
-                });
-            }
-        }));
-        if (clock is not null)
-        {
-            builder.Services.AddKeyedSingleton(TunnelRelay.ClockKey, clock);
-        }
-
-        builder.Services
-            .AddSingleton(keys)
-            .AddSingleton(metrics)
-            .AddSingleton<IVfsBridge>(bridge)
-            // The deployment's own servers' credentials, as the agent holds them to dial each: the ones
-            // a shared server presents to the relay's endpoint.
-            .AddSingleton(new McpCredentials(sharedServers ?? new Dictionary<string, string>()))
-            .AddSingleton<IConnectionMultiplexer>(_ => ConnectionMultiplexer.Connect(redis))
-            .AddTunnelRelay(
-                tunnel ?? new TunnelSettings(),
-                new AccountsClientConfig { BaseUrl = accounts.Address.ToString() },
-                agentCredential,
-                new BackCallSettings { LemonadeUrl = $"http://127.0.0.1:{listening}" });
-        if (verdict is not null)
-        {
-            builder.Services.AddHttpClient(TunnelCredentialClient.ClientName)
-                .AddHttpMessageHandler(() => new Verdicts(verdict));
-        }
-
-        var app = builder.Build();
-        app.UseWebSockets();
-        app.MapTunnel();
-        app.MapConnectedServers(agentCredential);
-        app.MapBrowsePages();
-        app.MapRelayedCalls();
-        app.MapVfsBridge();
-        app.MapPost(TopicMinting.Path, (HttpContext http) =>
-        {
-            reached.Enqueue(ReachedTarget.Of(http));
-            return Results.Json(new TopicMinted("topic-1", "conversation-1"));
-        });
-        app.MapPost("/v1/audio/{verb}", async (HttpContext http) =>
-        {
-            reached.Enqueue(ReachedTarget.Of(http));
-            if (audio is not null)
+                    listen.UseHttps(new HttpsConnectionAdapterOptions
+                    {
+                        ServerCertificate = certificate.Leaf,
+                        ServerCertificateChain = certificate.Chain
+                    });
+                }
+            }));
+            if (clock is not null)
             {
-                await audio(http);
+                builder.Services.AddKeyedSingleton(TunnelRelay.ClockKey, clock);
             }
 
-            return http.Response.HasStarted ? Results.Empty : Results.Text("spoken");
-        });
-        await app.StartAsync();
-        return new RelayHost(app, listening, bridge, reached, certificate is not null);
+            builder.Services
+                .AddSingleton(keys)
+                .AddSingleton(metrics)
+                .AddSingleton<IVfsBridge>(bridge)
+                // The deployment's own servers' credentials, as the agent holds them to dial each: the ones
+                // a shared server presents to the relay's endpoint.
+                .AddSingleton(new McpCredentials(sharedServers ?? new Dictionary<string, string>()))
+                .AddSingleton<IConnectionMultiplexer>(_ => ConnectionMultiplexer.Connect(redis))
+                .AddTunnelRelay(
+                    tunnel ?? new TunnelSettings(),
+                    new AccountsClientConfig { BaseUrl = accounts.Address.ToString() },
+                    agentCredential,
+                    new BackCallSettings { LemonadeUrl = $"http://127.0.0.1:{listening}" });
+            if (verdict is not null)
+            {
+                builder.Services.AddHttpClient(TunnelCredentialClient.ClientName)
+                    .AddHttpMessageHandler(() => new Verdicts(verdict));
+            }
+
+            var app = builder.Build();
+            app.UseWebSockets();
+            app.MapTunnel();
+            app.MapConnectedServers(agentCredential);
+            app.MapBrowsePages();
+            app.MapRelayedCalls();
+            app.MapVfsBridge();
+            app.MapPost(TopicMinting.Path, (HttpContext http) =>
+            {
+                reached.Enqueue(ReachedTarget.Of(http));
+                return Results.Json(new TopicMinted("topic-1", "conversation-1"));
+            });
+            app.MapPost("/v1/audio/{verb}", async (HttpContext http) =>
+            {
+                reached.Enqueue(ReachedTarget.Of(http));
+                if (audio is not null)
+                {
+                    await audio(http);
+                }
+
+                return http.Response.HasStarted ? Results.Empty : Results.Text("spoken");
+            });
+            return app;
+        }
+
+        // A port it is given is one somebody was told before it started (a restart's servers redial it, an
+        // accounts service asks the agent there): started on it once, and a lost bind is the caller's to retry.
+        var (listening, started) = port is { } restarted
+            ? (restarted, await TestPort.StartedAsync(build(restarted)))
+            : await TestPort.StartWebAsync(build);
+        return new RelayHost(started, listening, bridge, reached, certificate is not null);
     }
 
     private sealed class Verdicts(Func<Func<Task<HttpResponseMessage>>, Task<HttpResponseMessage>> verdict)
@@ -214,24 +223,35 @@ internal sealed class RelayHost : IAsyncDisposable
 internal sealed class TunnelledServer : IAsyncDisposable
 {
     private readonly WebApplication _app;
+    private readonly IReadOnlyDictionary<string, int> _backCalls;
+    private readonly IReadOnlyDictionary<string, int> _listeners;
     private int _disposed;
 
-    private TunnelledServer(WebApplication app) => _app = app;
+    private TunnelledServer(
+        WebApplication app, IReadOnlyDictionary<string, int> backCalls, IReadOnlyDictionary<string, int> listeners) =>
+        (_app, _backCalls, _listeners) = (app, backCalls, listeners);
 
     // Whether the relay has admitted its tunnel as far as the server knows: its back-calls go out.
     public bool IsAdmitted => _app.Services.GetRequiredService<Mcp.Hosting.Tunnel.TunnelLink>().IsAdmitted;
 
+    // The loopback port its back-call under this tag is made at.
+    public int BackCall(string tag) => _backCalls[tag];
+
+    // The loopback port its listener under this tag answers on.
+    public int Listener(string tag) => _listeners[tag];
+
     internal sealed record Settings(McpGateSettings Mcp) : IMcpHostSettings;
 
-    // `backCalls` are the back-calls the server makes, each at the loopback port given;
+    // `backCalls` are the back-calls the server makes, each at a loopback port of its own (BackCall);
     // `hubAuthority` a certificate authority's PEM file the hub's certificate may chain to.
     // `delegations`, a store it keeps delegations in, as Home Assistant's server keeps its watches'.
-    public static async Task<TunnelledServer> StartAsync(
-        string hub, string credential, string serverName, Dictionary<string, int>? backCalls = null,
+    // Its ports are drawn as it starts (TestPort.StartAsync), and it starts on others when one was taken.
+    public static Task<TunnelledServer> StartAsync(
+        string hub, string credential, string serverName, IReadOnlyCollection<string>? backCalls = null,
         string hubAuthority = "", IDelegationStore? delegations = null,
-        // Listeners beside /mcp's, each a loopback port the relay reaches under its tag, answering the
-        // routes `routes` maps.
-        IReadOnlyDictionary<string, int>? listeners = null, Action<WebApplication>? routes = null,
+        // Listeners beside /mcp's, each on a loopback port of its own (Listener) the relay reaches under its
+        // tag, answering the routes `routes` maps.
+        IReadOnlyCollection<string>? listeners = null, Action<WebApplication>? routes = null,
         // Listeners the relay reaches under their tags that are not this host's: a socket of the test's.
         IReadOnlyDictionary<string, int>? elsewhere = null,
         Func<TunnelSettings, TunnelSettings>? tunnel = null,
@@ -240,59 +260,60 @@ internal sealed class TunnelledServer : IAsyncDisposable
         // Where its logs go besides the console.
         ILoggerProvider? logs = null,
         // What else it serves.
-        Action<IMcpServerBuilder>? mcp = null)
-    {
-        var builder = WebApplication.CreateBuilder();
-        if (logs is not null)
+        Action<IMcpServerBuilder>? mcp = null) =>
+        TestPort.StartAsync(async draw =>
         {
-            // Every level, whatever the host is set to: which to keep is the provider's to say.
-            builder.Logging.AddProvider(logs).AddFilter<CapturingLoggerProvider>(null, LogLevel.Trace);
-        }
-
-        if (clock is not null)
-        {
-            builder.Services.AddKeyedSingleton(TunnelClient.ClockKey, clock);
-        }
-
-        builder.WebHost.UseKestrel(options =>
-        {
-            options.Listen(IPAddress.Loopback, 0);
-            foreach (var port in (listeners ?? new Dictionary<string, int>()).Values)
+            var backCallPorts = (backCalls ?? []).ToDictionary(tag => tag, _ => draw());
+            var listenerPorts = (listeners ?? []).ToDictionary(tag => tag, _ => draw());
+            var builder = WebApplication.CreateBuilder();
+            if (logs is not null)
             {
-                options.Listen(IPAddress.Loopback, port);
+                // Every level, whatever the host is set to: which to keep is the provider's to say.
+                builder.Logging.AddProvider(logs).AddFilter<CapturingLoggerProvider>(null, LogLevel.Trace);
             }
-        });
-        foreach (var (tag, port) in (listeners ?? new Dictionary<string, int>())
-                 .Concat(elsewhere ?? new Dictionary<string, int>()))
-        {
-            builder.Services.AddTunnelListener(tag, port);
-        }
 
-        var server = builder.Services
-            .AddToolServer(new Settings(new McpGateSettings
+            if (clock is not null)
             {
-                Tunnel = (tunnel ?? (settings => settings))(Quick(hub, credential, serverName) with
-                {
-                    BackCalls = backCalls ?? [],
-                    HubCertificateAuthority = hubAuthority
-                })
-            }))
-            .WithTools<CallTokenGateTests.WhoTools>()
-            .WithTools<WaitTools>()
-            .WithTools<HeldTools>();
-        mcp?.Invoke(server);
-        if (delegations is not null)
-        {
-            builder.Services.AddSingleton(delegations);
-            server.WithTools<DelegationStoreTools>();
-        }
+                builder.Services.AddKeyedSingleton(TunnelClient.ClockKey, clock);
+            }
 
-        var app = builder.Build();
-        app.MapMcp("/mcp");
-        routes?.Invoke(app);
-        await app.StartAsync();
-        return new TunnelledServer(app);
-    }
+            builder.WebHost.UseKestrel(options =>
+            {
+                options.Listen(IPAddress.Loopback, 0);
+                foreach (var port in listenerPorts.Values)
+                {
+                    options.Listen(IPAddress.Loopback, port);
+                }
+            });
+            foreach (var (tag, port) in listenerPorts.Concat(elsewhere ?? new Dictionary<string, int>()))
+            {
+                builder.Services.AddTunnelListener(tag, port);
+            }
+
+            var server = builder.Services
+                .AddToolServer(new Settings(new McpGateSettings
+                {
+                    Tunnel = (tunnel ?? (settings => settings))(Quick(hub, credential, serverName) with
+                    {
+                        BackCalls = backCallPorts,
+                        HubCertificateAuthority = hubAuthority
+                    })
+                }))
+                .WithTools<CallTokenGateTests.WhoTools>()
+                .WithTools<WaitTools>()
+                .WithTools<HeldTools>();
+            mcp?.Invoke(server);
+            if (delegations is not null)
+            {
+                builder.Services.AddSingleton(delegations);
+                server.WithTools<DelegationStoreTools>();
+            }
+
+            var app = builder.Build();
+            app.MapMcp("/mcp");
+            routes?.Invoke(app);
+            return new TunnelledServer(await TestPort.StartedAsync(app), backCallPorts, listenerPorts);
+        });
 
     // Quick to come back, so a test waits on the reconnect rather than the schedule.
     public static TunnelSettings Quick(string hub, string credential, string serverName) => new()
@@ -313,6 +334,7 @@ internal sealed class TunnelledServer : IAsyncDisposable
         {
             await _app.StopAsync();
             await _app.DisposeAsync();
+            _backCalls.Values.Concat(_listeners.Values).ToList().ForEach(TestPort.Release);
         }
     }
 
@@ -516,19 +538,7 @@ internal sealed class EchoListener : IAsyncDisposable
 
     public int Port => ((IPEndPoint)_listener.LocalEndpoint).Port;
 
-    private async Task AcceptAsync()
-    {
-        try
-        {
-            while (true)
-            {
-                _ = EchoAsync(await _listener.AcceptTcpClientAsync(_stopping.Token));
-            }
-        }
-        catch (Exception ex) when (ex is OperationCanceledException or SocketException or ObjectDisposedException)
-        {
-        }
-    }
+    private Task AcceptAsync() => AcceptLoop.RunAsync(_listener, _stopping.Token, connection => _ = EchoAsync(connection));
 
     private async Task EchoAsync(TcpClient connection)
     {

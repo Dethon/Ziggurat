@@ -25,6 +25,7 @@ public sealed class ChatLiveConnection(
     private IChatHubConnection? _connection;
     private bool _disposed;
     private bool _refused;
+    private int _keepingTrying;
 
     // The one place that decides whether a hub call can be made. A connection that is null,
     // still connecting or reconnecting cannot carry one — the last two are present and not
@@ -138,14 +139,27 @@ public sealed class ChatLiveConnection(
     // Waits first, so the attempt that just failed is not repeated at once, and doubles up to a
     // ceiling, so a hub that stays down is asked about twice a minute rather than hammered. Ends once
     // live, refused (RebuildAsync has announced it) or disposed.
+    // One loop at a time: a rebuild it starts that gives up again would otherwise start another.
     private async Task KeepTryingAsync()
     {
-        var delay = _firstRetryDelay;
-        while (!_disposed && !_refused && LiveHubConnection is null)
+        if (Interlocked.Exchange(ref _keepingTrying, 1) == 1)
         {
-            await Task.Delay(delay, timeProvider);
-            delay = TimeSpan.FromTicks(Math.Min(delay.Ticks * 2, _maxRetryDelay.Ticks));
-            await ReconnectIfNeededAsync();
+            return;
+        }
+
+        try
+        {
+            var delay = _firstRetryDelay;
+            while (!_disposed && !_refused && LiveHubConnection is null)
+            {
+                await Task.Delay(delay, timeProvider);
+                delay = TimeSpan.FromTicks(Math.Min(delay.Ticks * 2, _maxRetryDelay.Ticks));
+                await ReconnectIfNeededAsync();
+            }
+        }
+        finally
+        {
+            Volatile.Write(ref _keepingTrying, 0);
         }
     }
 
@@ -358,11 +372,14 @@ public sealed class ChatLiveConnection(
         }
 
         // Still unreachable (e.g. offline). A failed attempt leaves a non-null, never-started
-        // connection that won't auto-reconnect, so reset to a clean Disconnected state and
-        // let the online/visibility listeners retry on the next resume rather than getting
-        // stuck — and don't let the failure escape uncaught into OnPageVisible.
+        // connection that won't auto-reconnect, so reset to a clean Disconnected state — and don't
+        // let the failure escape uncaught into OnPageVisible. The online and visibility listeners
+        // fire only for a page backgrounded or a network dropped, and a visible page whose renewal
+        // met a hub slow to let it in has neither happen to it: it keeps trying by itself, as a
+        // first connect does.
         await TearDownAsync();
         _connectionEventDispatcher.HandleClosed(null);
+        _ = KeepTryingAsync();
     }
 
     private enum Attempt

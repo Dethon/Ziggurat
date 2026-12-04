@@ -70,13 +70,15 @@ public sealed class SandboxE2EFixture : IAsyncLifetime
         // The agent's bridge endpoint, hosted here over whatever registry a test mints a call
         // against: the container reaches it through the host gateway, as compose's sandbox reaches
         // the agent by name.
-        var bridgePort = TestPort.GetAvailable();
-        var bridgeHost = WebApplication.CreateBuilder();
-        bridgeHost.WebHost.UseKestrel(options => options.Listen(IPAddress.Any, bridgePort));
-        bridgeHost.Services.AddSingleton<IVfsBridge>(Bridge);
-        var bridgeApp = bridgeHost.Build();
-        bridgeApp.MapVfsBridge();
-        await bridgeApp.StartAsync();
+        var (bridgePort, bridgeApp) = await TestPort.StartWebAsync(port =>
+        {
+            var bridgeHost = WebApplication.CreateBuilder();
+            bridgeHost.WebHost.UseKestrel(options => options.Listen(IPAddress.Any, port));
+            bridgeHost.Services.AddSingleton<IVfsBridge>(Bridge);
+            var built = bridgeHost.Build();
+            built.MapVfsBridge();
+            return built;
+        });
         _bridgeHost = bridgeApp;
 
         await E2EPhase.RunAsync(name, "container startup", _containerStartupTimeout, async ct =>

@@ -18,13 +18,15 @@ public static class EvalBridgeHost
 {
     public static async Task<(string Url, IHost Host, int Port)> StartAsync(VfsBridge bridge)
     {
-        var port = TestPort.GetAvailable();
-        var builder = WebApplication.CreateBuilder();
-        builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Any, port));
-        builder.Services.AddSingleton<IVfsBridge>(bridge);
-        var app = builder.Build();
-        app.MapVfsBridge();
-        await app.StartAsync();
+        var (port, app) = await TestPort.StartWebAsync(port =>
+        {
+            var builder = WebApplication.CreateBuilder();
+            builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Any, port));
+            builder.Services.AddSingleton<IVfsBridge>(bridge);
+            var built = builder.Build();
+            built.MapVfsBridge();
+            return built;
+        });
 
         return ($"http://host.docker.internal:{port}{VfsBridgeApi.Route}", app, port);
     }

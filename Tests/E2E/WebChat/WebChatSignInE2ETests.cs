@@ -73,15 +73,28 @@ public class WebChatSignInE2ETests(WebChatE2EFixture fixture)
         }
     }
 
-    // The proxy sends a page with no session to sign in, and sign-in brings it back to where it was
-    // going, as the account whose passkey answered. A real ceremony, against Chromium's virtual
-    // authenticator, through the stack's own Caddy and accounts service.
+    // One browser through sign-in and out to the deployment's other pages, with the service worker an
+    // installed app has. The proxy sends a page with no session to sign in, and sign-in brings it back to
+    // where it was going, as the account whose passkey answered: a real ceremony, against Chromium's
+    // virtual authenticator, through the stack's own Caddy and accounts service.
+    //
+    // Leaving the app by a full load (the agent's login link, the account page) and coming back in the
+    // same window opens the conversation that was on screen, where the agent's reply arrives. An
+    // installed app has no address bar to say which, and it came back to the list. And it has no address
+    // bar to reach the person's own account by either: the avatar opens it, and its Back returns.
+    //
+    // A link in a message to a page another service serves on this host (the agent's login link, the
+    // logins page) is opened as that page by a full load, never routed inside the app, which in an
+    // installed app would leave the person on the chat with the login never opened. The stack routes no
+    // /browse, so the page that loads is the app's shell again: what tells a load from the app's own
+    // routing is that the window was replaced.
     [SkippableFact]
-    public async Task ASignedOutBrowser_SignsInAndComesBackAsThemselves()
+    public async Task ASignedOutBrowser_SignsInAsThemselves_ComesBackFromTheirAccountToTheirConversation_AndALinkToAnotherServicesPageLoadsIt()
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
 
-        var name = $"Passkey-{Guid.NewGuid().ToString("N")[..4]}";
+        var tag = Guid.NewGuid().ToString("N")[..4];
+        var name = $"Passkey-{tag}";
         var (_, created) = await fixture.AccountsAsync("create-user", "--name", name);
         var userId = Regex.Match(created, "user (?<id>[0-9a-f]+),").Groups["id"].Value;
         var (_, minted) = await fixture.AccountsAsync("mint-link", "--user", userId);
@@ -110,57 +123,7 @@ public class WebChatSignInE2ETests(WebChatE2EFixture fixture)
             .ToHaveAttributeAsync("title", name, new LocatorAssertionsToHaveAttributeOptions { Timeout = 60_000 });
         await Assertions.Expect(page.Locator("textarea.chat-input"))
             .ToBeEnabledAsync(new LocatorAssertionsToBeEnabledOptions { Timeout = 60_000 });
-    }
 
-    // A link in a message to a page another service serves on this host — the agent's login link, the
-    // logins page — is opened as that page by a full load, never routed inside the app, which in an
-    // installed app (no address bar) would leave the person on the chat with the login never opened.
-    // The stack routes no /browse, so the page that loads is the app's shell again: what tells a load
-    // from the app's own routing is that the window was replaced.
-    [SkippableFact]
-    public async Task ALinkToAnotherServicesPage_OpensThatPage_NotTheAppsNotFound()
-    {
-        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
-
-        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex(), withServiceWorker: true);
-        await GotoWebChatAsync(page, fixture.WebChatUrl);
-        await Assertions.Expect(page.Locator("textarea.chat-input"))
-            .ToBeEnabledAsync(new LocatorAssertionsToBeEnabledOptions { Timeout = 60_000 });
-        // As ChatMarkdown draws a message's link: a plain anchor, no target.
-        await page.EvaluateAsync(
-            """
-            () => {
-              const link = document.createElement('a');
-              link.href = '/browse/0123456789abcdef0123456789abcdef/handoff/a-spent-link';
-              link.textContent = 'a link in a message';
-              link.id = 'message-link';
-              document.querySelector('.messages-area, main, body').append(link);
-            }
-            """);
-
-        await page.EvaluateAsync("() => { window.beforeTheLink = true; }");
-
-        // A sibling's approval overlay can cover the page at any moment (testing.md, "E2E Tests").
-        await ClickThroughApprovalsAsync(page, page.Locator("#message-link"));
-
-        // The page itself was loaded: the app's own window, routing the path as one of its own, would
-        // still carry what was set on it.
-        await Assertions.Expect(page).ToHaveURLAsync(new Regex("/browse/"), _arrives);
-        (await page.EvaluateAsync<bool>("() => window.beforeTheLink === true")).ShouldBeFalse();
-    }
-
-    // Leaving the app by a full load — the agent's login link, the account page — and coming back in the
-    // same window opens the conversation that was on screen, where the agent's reply arrives. An
-    // installed app has no address bar to say which, and it came back to the list. And it has no address
-    // bar to reach the person's own account by either: the avatar opens it, and its Back returns.
-    [SkippableFact]
-    public async Task ComingBackFromAnotherServicesPage_OpensTheConversationThatWasOpen()
-    {
-        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
-
-        var tag = Guid.NewGuid().ToString("N")[..4];
-        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex(), withServiceWorker: true);
-        await GotoWebChatAsync(page, fixture.WebChatUrl);
         await SelectAgentAsync(page);
         await page.Locator("textarea.chat-input").FillAsync($"Errand {tag}: answer only OK.");
         await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Send", Exact = true })
@@ -177,6 +140,27 @@ public class WebChatSignInE2ETests(WebChatE2EFixture fixture)
         await Assertions.Expect(open).ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = 60_000 });
         await Assertions.Expect(page.Locator(".chat-message.user", new PageLocatorOptions { HasText = $"Errand {tag}" }))
             .ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = 30_000 });
+
+        // As ChatMarkdown draws a message's link: a plain anchor, no target.
+        await page.EvaluateAsync(
+            """
+            () => {
+              const link = document.createElement('a');
+              link.href = '/browse/0123456789abcdef0123456789abcdef/handoff/a-spent-link';
+              link.textContent = 'a link in a message';
+              link.id = 'message-link';
+              document.querySelector('.messages-area, main, body').append(link);
+            }
+            """);
+        await page.EvaluateAsync("() => { window.beforeTheLink = true; }");
+
+        // A sibling's approval overlay can cover the page at any moment (testing.md, "E2E Tests").
+        await ClickThroughApprovalsAsync(page, page.Locator("#message-link"));
+
+        // The page itself was loaded: the app's own window, routing the path as one of its own, would
+        // still carry what was set on it.
+        await Assertions.Expect(page).ToHaveURLAsync(new Regex("/browse/"), _arrives);
+        (await page.EvaluateAsync<bool>("() => window.beforeTheLink === true")).ShouldBeFalse();
     }
 
     // A platform authenticator that keeps discoverable credentials and verifies its user, standing

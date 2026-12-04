@@ -14,8 +14,15 @@ namespace Tests.E2E.WebChat;
 [Trait("Category", "E2E")]
 public class SteerNowE2ETests(WebChatE2EFixture fixture)
 {
+    // One page, one reply steered and then, in a new conversation, two steered into another.
+    //
+    // A steered reply ends after its tool call, and the steer is answered next. Two messages steered into
+    // the same reply go in together: both are drawn where the reply was cut, one after the other, and
+    // answered once. Each asks for a word of its own, so a single answer naming both shows the model was
+    // asked once with both in view; answered one by one, the first would be answered before the second was
+    // drawn. A fresh load of the conversation reads the same.
     [SkippableFact]
-    public async Task ASteeredReply_EndsAfterItsToolCall_AndTheSteerIsAnsweredNext()
+    public async Task ASteeredReply_EndsAfterItsToolCallAndTheSteerIsAnsweredNext_AndTwoSteersIntoOneReplyAreDrawnTogetherAndAnsweredOnce()
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
         var tag = Guid.NewGuid().ToString("N")[..4];
@@ -23,6 +30,9 @@ public class SteerNowE2ETests(WebChatE2EFixture fixture)
         await GotoWebChatAsync(page, fixture.WebChatUrl);
         await SelectAgentAsync(page);
         var steerWords = $"Reply with only the word STEER{tag}. Do not call any tools.";
+        var topic = $"Together {tag}";
+        var oneWords = $"Reply with the word ONE{tag}. Do not call any tools.";
+        var twoWords = $"And in the same reply, after it, the word TWO{tag}. Do not call any tools.";
 
         try
         {
@@ -66,31 +76,8 @@ public class SteerNowE2ETests(WebChatE2EFixture fixture)
             said.Skip(steered + 1).ShouldContain(line => line.StartsWith("assistant:") && line.Contains($"STEER{tag}"));
             said.ShouldNotContain(line => line.Contains($"AFTER{tag}") && line.StartsWith("assistant:"));
             said.Count(line => line.Contains($"word STEER{tag}")).ShouldBe(1);
-        }
-        finally
-        {
-            await DrainPendingApprovalsAsync(page);
-        }
-    }
 
-    // Two messages steered into the same reply go in together: both are drawn where the reply was cut, one
-    // after the other, and answered once. Each asks for a word of its own, so a single answer naming both
-    // shows the model was asked once with both in view; answered one by one, the first would be answered
-    // before the second was drawn. A fresh load of the conversation reads the same.
-    [SkippableFact]
-    public async Task TwoSteersIntoOneReply_AreDrawnTogether_AndAnsweredOnce()
-    {
-        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
-        var tag = Guid.NewGuid().ToString("N")[..4];
-        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
-        await GotoWebChatAsync(page, fixture.WebChatUrl);
-        await SelectAgentAsync(page);
-        var topic = $"Together {tag}";
-        var oneWords = $"Reply with the word ONE{tag}. Do not call any tools.";
-        var twoWords = $"And in the same reply, after it, the word TWO{tag}. Do not call any tools.";
-
-        try
-        {
+            await ClickThroughApprovalsAsync(page, page.Locator("button[aria-label='New chat']:visible").First);
             await HoldOnAnApprovalAsync(page,
                 $"{topic}: IMPORTANT: You MUST call a tool right now, before writing anything. Use your file " +
                 $"search/glob tool to find all files with pattern **/*. Only once the tool has returned, reply " +
@@ -99,11 +86,11 @@ public class SteerNowE2ETests(WebChatE2EFixture fixture)
             foreach (var (words, word) in new[] { (oneWords, $"ONE{tag}"), (twoWords, $"TWO{tag}") })
             {
                 await SendAsync(page, words);
-                var chip = page.Locator("[data-testid=queue-chip]", new PageLocatorOptions { HasText = word });
-                var steer = chip.Locator("[data-testid=queue-chip-steer]");
-                await Assertions.Expect(steer).ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = 30_000 });
-                await steer.DispatchEventAsync("click");
-                await Assertions.Expect(chip.Locator("[data-testid=queue-chip-steering]"))
+                var queued = page.Locator("[data-testid=queue-chip]", new PageLocatorOptions { HasText = word });
+                var steerIt = queued.Locator("[data-testid=queue-chip-steer]");
+                await Assertions.Expect(steerIt).ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = 30_000 });
+                await steerIt.DispatchEventAsync("click");
+                await Assertions.Expect(queued.Locator("[data-testid=queue-chip-steering]"))
                     .ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = 30_000 });
             }
 

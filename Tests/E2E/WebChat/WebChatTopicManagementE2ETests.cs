@@ -8,48 +8,54 @@ namespace Tests.E2E.WebChat;
 [Trait("Category", "E2E")]
 public class WebChatTopicManagementE2ETests(WebChatE2EFixture fixture)
 {
+    // Two conversations, and what a person does with them from the sidebar and the address bar. The stack
+    // serves one row a page, so after a reload the older is only reachable if the sidebar asks for the page
+    // below its cursor (real-browser scroll with rows reordering underneath is what a fake cannot
+    // reproduce). Selected, it loads its messages. A finished reply's notification, tapped, opens the app
+    // at its space with the conversation in the address (push-handler.js): the window is made to forget the
+    // conversation it had open, and the address names the other, so the one on screen after the load is the
+    // address's doing; the address is cleaned after. It names the newer, since a conversation the first list
+    // does not hold opens nothing (OpenTopicEffect). Deleted, a conversation leaves the sidebar.
     [SkippableFact]
-    public async Task SelectTopic_LoadsMessages_AndDeleteTopic_RemovesItFromTheSidebar()
+    public async Task TheSidebarPagesToAnOlderConversation_SelectingItLoadsIt_AnAddressNamingTheOtherOpensIt_AndDeletingItRemovesIt()
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
 
         var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
         await WebChatE2ETests.GotoWebChatAsync(page, fixture.WebChatUrl);
-
         await WebChatE2ETests.SelectAgentAsync(page);
 
         // A conversation outlives the run that made it, and the user this test is handed comes off a
         // counter that restarts every run — so a later run can be shown the rows an earlier one left
         // behind under the same name. Two rows reading "Topic one" is a strict-mode violation, which
         // fails outright rather than waiting, and it fails on the run that collided rather than the
-        // one that seeded it. A per-run tag is what the gesture suites already use for this.
+        // one that seeded it.
         var tag = Guid.NewGuid().ToString("N")[..4];
 
         var chatInput = page.Locator("textarea.chat-input");
         await chatInput.FillAsync($"Topic one {tag} message for E2E — answer in one short sentence.");
         await chatInput.PressAsync("Enter");
-
         await page.Locator(".message-content").First.WaitForAsync(new LocatorWaitForOptions { Timeout = 60_000 });
 
         await WebChatE2ETests.ClickThroughApprovalsAsync(page, page.Locator(".hearth-new:visible"));
-
         await Assertions.Expect(chatInput).ToBeEnabledAsync(new LocatorAssertionsToBeEnabledOptions { Timeout = 5_000 });
         await chatInput.FillAsync($"Topic two {tag} message for E2E — answer in one short sentence.");
         await chatInput.PressAsync("Enter");
-
         await page.Locator(".message-content").First.WaitForAsync(new LocatorWaitForOptions { Timeout = 60_000 });
 
-        // The wait above only proves the typed bubble rendered — topic two's reply is still
-        // streaming, and every chunk bumps its LastMessageAt, which is the key the rows are
-        // ordered by. A click aimed at "Topic one" then lands on whichever row slid under it,
-        // and when that row is topic two, HandleTopicClick sees the selection is unchanged and
-        // dispatches nothing: the click "succeeds" and the messages never switch. Wait for the
-        // order to stop moving first.
+        // The rows reorder under every streamed chunk (LastMessageAt is their key), and a scroll or a
+        // click aimed at a moving list lands wherever the list happens to be.
         await WebChatE2ETests.WaitForRowsToStopMovingAsync(page, tag);
 
-        // Can't rely on position — other tests' topics may also be visible.
+        // The reload is the point: it is the only way to see what one page of the sidebar actually
+        // holds, because both conversations were created in this client and are held whether they were
+        // paged to or not.
+        await WebChatE2ETests.GotoWebChatAsync(page, fixture.WebChatUrl);
+        await WebChatE2ETests.SelectAgentAsync(page);
+        await page.EvaluateAsync(
+            "() => { const r = document.querySelector('.hearth-rows'); if (r) r.scrollTop = r.scrollHeight; }");
         var topic1 = page.Locator(".topic-item", new PageLocatorOptions { HasText = $"Topic one {tag}" });
-        await topic1.WaitForAsync(new LocatorWaitForOptions { Timeout = 10_000 });
+        await topic1.WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
 
         // .First, because the agent often quotes the message back and then two bubbles carry the
         // text — a strict-mode violation, which fails outright instead of waiting.
@@ -70,6 +76,28 @@ public class WebChatTopicManagementE2ETests(WebChatE2EFixture fixture)
             {
             }
         }
+
+        // The household's first space, whichever the stack made it; its page is where a push leads. Topic
+        // two's id is read off the window's memory while it is open, then the memory is forgotten.
+        var slug = await page.EvaluateAsync<string>("() => location.pathname.split('/').filter(Boolean)[0] || 'default'");
+        var topic2 = page.Locator(".topic-item", new PageLocatorOptions { HasText = $"Topic two {tag}" });
+        var topic2Content = page
+            .Locator(".message-content", new PageLocatorOptions { HasText = $"Topic two {tag} message for E2E" }).First;
+        var topic1Id = await (await page.WaitForFunctionAsync($"() => sessionStorage.getItem('openTopic:{slug}')"))
+            .JsonValueAsync<string>();
+        await WebChatE2ETests.ClickThroughApprovalsAsync(page, topic2);
+        await topic2Content.WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
+        var topicId = await page.WaitForFunctionAsync(
+            $"() => {{ const id = sessionStorage.getItem('openTopic:{slug}'); return id && id !== '{topic1Id}' ? id : null; }}");
+        var agentId = await page.Locator(".agent-seg.on:visible").First.GetAttributeAsync("data-agent-id");
+        await WebChatE2ETests.ClickThroughApprovalsAsync(page, topic1);
+        await messageContent.WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
+        await page.EvaluateAsync($"() => sessionStorage.removeItem('openTopic:{slug}')");
+
+        await WebChatE2ETests.GotoWebChatAsync(page,
+            $"{new Uri(page.Url).GetLeftPart(UriPartial.Authority)}/{slug}?agent={Uri.EscapeDataString(agentId!)}&topic={Uri.EscapeDataString(await topicId.JsonValueAsync<string>())}");
+        await topic2Content.WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
+        await page.WaitForFunctionAsync("() => !location.search.includes('topic=')");
 
         await DeleteAsync(page, page.Locator(".topic-item", new PageLocatorOptions { HasText = $"Topic two {tag}" }));
     }
@@ -104,124 +132,6 @@ public class WebChatTopicManagementE2ETests(WebChatE2EFixture fixture)
         }
 
         await Assertions.Expect(row).ToBeHiddenAsync(new LocatorAssertionsToBeHiddenOptions { Timeout = 10_000 });
-    }
-
-    // A finished reply's notification, tapped, opens the app at its space with the conversation in the
-    // address (push-handler.js). The window is made to forget the conversation it had open, so the
-    // one on screen after the load is the address's doing; the address is cleaned after.
-    [SkippableFact]
-    public async Task AnAddressNamingAConversation_OpensIt()
-    {
-        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
-
-        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
-        await WebChatE2ETests.GotoWebChatAsync(page, fixture.WebChatUrl);
-        await WebChatE2ETests.SelectAgentAsync(page);
-
-        var tag = Guid.NewGuid().ToString("N")[..4];
-        var chatInput = page.Locator("textarea.chat-input");
-        await chatInput.FillAsync($"Launched {tag} for E2E — answer in one short sentence.");
-        await chatInput.PressAsync("Enter");
-        await page.Locator(".message-content").First.WaitForAsync(new LocatorWaitForOptions { Timeout = 60_000 });
-        await WebChatE2ETests.WaitForRowsToStopMovingAsync(page, tag);
-
-        // The household's first space, whichever the stack made it; its page is where a push leads.
-        var slug = await page.EvaluateAsync<string>("() => location.pathname.split('/').filter(Boolean)[0] || 'default'");
-        var topicId = await page.WaitForFunctionAsync($"() => sessionStorage.getItem('openTopic:{slug}')");
-        var agentId = await page.Locator(".agent-seg.on:visible").First.GetAttributeAsync("data-agent-id");
-
-        await page.EvaluateAsync($"() => sessionStorage.removeItem('openTopic:{slug}')");
-
-        await WebChatE2ETests.GotoWebChatAsync(page,
-            $"{new Uri(page.Url).GetLeftPart(UriPartial.Authority)}/{slug}?agent={Uri.EscapeDataString(agentId!)}&topic={Uri.EscapeDataString(await topicId.JsonValueAsync<string>())}");
-
-        await page.Locator(".message-content", new PageLocatorOptions { HasText = $"Launched {tag} for E2E" }).First
-            .WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
-        await page.WaitForFunctionAsync("() => !location.search.includes('topic=')");
-    }
-
-    // The stack serves one row a page, so a second conversation is only reachable if the sidebar
-    // asks for the page below its cursor. Real-browser scroll behaviour with rows reordering
-    // underneath is the case a fake cannot reproduce.
-    [SkippableFact]
-    public async Task ScrollingTheSidebar_ReachesAConversationBelowTheFirstPage()
-    {
-        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
-
-        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
-        await WebChatE2ETests.GotoWebChatAsync(page, fixture.WebChatUrl);
-        await WebChatE2ETests.SelectAgentAsync(page);
-
-        var tag = Guid.NewGuid().ToString("N")[..4];
-
-        var chatInput = page.Locator("textarea.chat-input");
-        await chatInput.FillAsync($"Paged one {tag} for E2E — answer in one short sentence.");
-        await chatInput.PressAsync("Enter");
-        await page.Locator(".message-content").First.WaitForAsync(new LocatorWaitForOptions { Timeout = 60_000 });
-
-        await WebChatE2ETests.ClickThroughApprovalsAsync(page, page.Locator(".hearth-new:visible"));
-        await Assertions.Expect(chatInput).ToBeEnabledAsync(new LocatorAssertionsToBeEnabledOptions { Timeout = 5_000 });
-        await chatInput.FillAsync($"Paged two {tag} for E2E — answer in one short sentence.");
-        await chatInput.PressAsync("Enter");
-        await page.Locator(".message-content").First.WaitForAsync(new LocatorWaitForOptions { Timeout = 60_000 });
-
-        // The rows reorder under every streamed chunk, and a scroll aimed at a moving list lands
-        // wherever the list happens to be.
-        await WebChatE2ETests.WaitForRowsToStopMovingAsync(page, tag);
-
-        // The reload is the point: it is the only way to see what one page of the sidebar
-        // actually holds, because both conversations were created in this client and are held
-        // whether they were paged to or not.
-        await WebChatE2ETests.GotoWebChatAsync(page, fixture.WebChatUrl);
-        await WebChatE2ETests.SelectAgentAsync(page);
-
-        await page.EvaluateAsync(
-            "() => { const r = document.querySelector('.hearth-rows'); if (r) r.scrollTop = r.scrollHeight; }");
-
-        var older = page.Locator(".topic-item", new PageLocatorOptions { HasText = $"Paged one {tag}" });
-        await older.WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
-    }
-
-    // The title only shows in the top bar on a phone, and that is where it is renamed: tap it,
-    // type over it, press Enter. The conversation list is the proof the new name stuck.
-    [SkippableFact]
-    public async Task RenameTopic_FromTheMobileHeader_RenamesTheConversation()
-    {
-        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
-
-        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
-        await page.SetViewportSizeAsync(390, 844);
-        await WebChatE2ETests.GotoWebChatAsync(page, fixture.WebChatUrl);
-
-        await WebChatE2ETests.SelectAgentAsync(page);
-
-        // Unique per run, for the same reason as the topic rows above: the name this test settles on
-        // is the one it then looks up, and an earlier run's row carrying it would match too.
-        var tag = Guid.NewGuid().ToString("N")[..4];
-        var renamedTo = $"Renamed {tag} in E2E test";
-
-        var chatInput = page.Locator("textarea.chat-input");
-        await chatInput.FillAsync($"Topic to rename {tag} in E2E test — answer in one short sentence.");
-        await chatInput.PressAsync("Enter");
-
-        // Renaming while the reply is still streaming races the read-marker save over the same
-        // topic key, so let the turn finish first — the race is the stack's, not this feature's.
-        await page.Locator(".message-content").First.WaitForAsync(new LocatorWaitForOptions { Timeout = 60_000 });
-
-        var headerName = page.Locator(".header-conversation-name");
-        await Assertions.Expect(headerName).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 10_000 });
-        await WebChatE2ETests.ClickThroughApprovalsAsync(page, headerName);
-
-        var editor = page.Locator(".header-conversation-edit");
-        await Assertions.Expect(editor).ToBeFocusedAsync(new LocatorAssertionsToBeFocusedOptions { Timeout = 5_000 });
-        await editor.FillAsync(renamedTo);
-        await editor.PressAsync("Enter");
-
-        await Assertions.Expect(headerName).ToHaveTextAsync(
-            renamedTo, new LocatorAssertionsToHaveTextOptions { Timeout = 10_000 });
-
-        var renamedRow = page.Locator(".topic-item", new PageLocatorOptions { HasText = renamedTo });
-        await renamedRow.WaitForAsync(new LocatorWaitForOptions { Timeout = 10_000 });
     }
 
     // Archived from its row, a conversation leaves the list and stays open; the archive lists it and
@@ -287,10 +197,12 @@ public class WebChatTopicManagementE2ETests(WebChatE2EFixture fixture)
             .ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = 60_000 });
     }
 
-    // On a phone the row's actions are tapped inside the sheet: neither tap opens the conversation
-    // under it, which would drop the sheet, and the three buttons leave the name its room.
+    // On a phone the title shows in the top bar, and that is where it is renamed: tap it, type over it,
+    // press Enter; the conversation list is the proof the new name stuck. The row's actions are tapped
+    // inside the sheet: neither tap opens the conversation under it, which would drop the sheet, and the
+    // three buttons leave the name its room.
     [SkippableFact]
-    public async Task ArchiveTopic_OnAPhone_IsTwoTapsInTheOpenSheet()
+    public async Task OnAPhone_AConversationIsRenamedFromTheHeader_AndArchivedInTwoTapsInTheOpenSheet()
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
 
@@ -301,11 +213,23 @@ public class WebChatTopicManagementE2ETests(WebChatE2EFixture fixture)
         await WebChatE2ETests.SelectAgentAsync(page);
         var row = await StartAndSettleAsync(page, tag);
 
+        // Renaming while the reply is still streaming races the read-marker save over the same topic key;
+        // the reply is settled above.
+        var renamedTo = $"Archive {tag} renamed in E2E";
+        var headerName = page.Locator(".header-conversation-name");
+        await Assertions.Expect(headerName).ToBeVisibleAsync(_shown);
+        await WebChatE2ETests.ClickThroughApprovalsAsync(page, headerName);
+        var editor = page.Locator(".header-conversation-edit");
+        await Assertions.Expect(editor).ToBeFocusedAsync(new LocatorAssertionsToBeFocusedOptions { Timeout = 5_000 });
+        await editor.FillAsync(renamedTo);
+        await editor.PressAsync("Enter");
+        await Assertions.Expect(headerName).ToHaveTextAsync(renamedTo, new LocatorAssertionsToHaveTextOptions { Timeout = 10_000 });
+
         await page.Locator(".hearth-handle").TapAsync();
         await page.Locator(".hearth-handle").TapAsync();
         var sheet = page.Locator(".hearth.detent-full");
         await Assertions.Expect(sheet).ToBeVisibleAsync(_shown);
-        await Assertions.Expect(row).ToBeVisibleAsync(_shown);
+        await Assertions.Expect(row).ToHaveTextAsync(new System.Text.RegularExpressions.Regex(renamedTo), new LocatorAssertionsToHaveTextOptions { Timeout = 10_000 });
 
         await row.GetByLabel("Archive or delete conversation").TapAsync();
         var archive = row.GetByLabel("Archive conversation");

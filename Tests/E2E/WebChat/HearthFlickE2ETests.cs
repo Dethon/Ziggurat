@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using Microsoft.Playwright;
 using Shouldly;
@@ -25,35 +26,29 @@ public sealed class HearthFlickE2ETests(WebChatE2EFixture fixture, ITestOutputHe
 {
     private const double FlickThreshold = -0.6;     // app.js _settle: `if (h._vy < -FLICK) detent = 'Full'`
 
+    // The control is the slow slide on the same sheet: same start (Peek), same end (Full), same tap,
+    // only slower. The reporter says that one works; if it fails too, the flick is measuring something
+    // other than the bug.
     [SkippableFact]
-    public async Task MobileViewport_FlickingTheSheetOpenThenTappingARow_SelectsThatRow()
+    public async Task MobileViewport_FlickingTheSheetOpenThenTappingARow_SelectsThatRow_AsSlidingItOpenSlowlyDoes()
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
+        var sheet = await OpenSheetAsync();
 
-        var run = await RunGestureThenTapAsync(fast: true);
+        var flick = await GestureThenTapAsync(sheet, fast: true);
 
         // The gesture must genuinely be a flick by the app's own measure, or this test has
         // measured nothing at all.
-        run.Vy.ShouldBeLessThan(FlickThreshold, run.Report);
-        run.DetentAfterGesture.Contains("detent-full").ShouldBeTrue(run.Report);
+        flick.Vy.ShouldBeLessThan(FlickThreshold, flick.Report);
+        flick.DetentAfterGesture.Contains("detent-full").ShouldBeTrue(flick.Report);
+        flick.SelectedAfterTap.ShouldBe(flick.AimedRow, flick.Report);
 
-        run.SelectedAfterTap.ShouldBe(run.AimedRow, run.Report);
-    }
-
-    // The control. Same start (Peek), same end (Full), same tap — only slower. The reporter says
-    // this one works; if it fails too, the tests are measuring something other than the bug.
-    [SkippableFact]
-    public async Task MobileViewport_SlidingTheSheetOpenSlowlyThenTappingARow_SelectsThatRow()
-    {
-        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
-
-        var run = await RunGestureThenTapAsync(fast: false);
+        var slide = await GestureThenTapAsync(sheet, fast: false);
 
         // Deliberately NOT a flick: the position-ratio branch of _settle commits Full instead.
-        run.Vy.ShouldBeGreaterThan(FlickThreshold, run.Report);
-        run.DetentAfterGesture.Contains("detent-full").ShouldBeTrue(run.Report);
-
-        run.SelectedAfterTap.ShouldBe(run.AimedRow, run.Report);
+        slide.Vy.ShouldBeGreaterThan(FlickThreshold, slide.Report);
+        slide.DetentAfterGesture.Contains("detent-full").ShouldBeTrue(slide.Report);
+        slide.SelectedAfterTap.ShouldBe(slide.AimedRow, slide.Report);
     }
 
     private sealed record Run(
@@ -63,7 +58,9 @@ public sealed class HearthFlickE2ETests(WebChatE2EFixture fixture, ITestOutputHe
         string SelectedAfterTap,
         string Report);
 
-    private async Task<Run> RunGestureThenTapAsync(bool fast)
+    private sealed record Sheet(IPage Page, ICDPSession Cdp, string Tag, string RowsAtRest);
+
+    private async Task<Sheet> OpenSheetAsync()
     {
         // isMobile is not a synonym for hasTouch: it turns on Chromium's mobile emulation
         // (390x844, DSF 3, hasTouch) and with it the tap heuristics a phone is judged by.
@@ -81,6 +78,12 @@ public sealed class HearthFlickE2ETests(WebChatE2EFixture fixture, ITestOutputHe
 
         await InstallTapLogAsync(page);
         var cdp = await page.Context.NewCDPSessionAsync(page);
+        return new Sheet(page, cdp, tag, rowsAtRest);
+    }
+
+    private async Task<Run> GestureThenTapAsync(Sheet sheet, bool fast)
+    {
+        var (page, cdp, tag, rowsAtRest) = sheet;
 
         // Velocity is pixels-per-frame over the frame interval the drag stamps on its own events.
         // Fast = 37.5px per 16ms frame ≈ -2.3 px/ms, straight into _settle's velocity branch.
@@ -92,8 +95,10 @@ public sealed class HearthFlickE2ETests(WebChatE2EFixture fixture, ITestOutputHe
         var gapMs = fast ? 0 : 18;
         var frameMs = fast ? 16.0 : 34.0;
 
-        double x, y;
+        double x, y, vy;
         DateTime swipeStartedAt, releasedAt;
+        string gestureLog;
+        Settle settle;
         for (var attempt = 1; ; attempt++)
         {
             await EnsurePeekAsync(page);
@@ -119,31 +124,33 @@ public sealed class HearthFlickE2ETests(WebChatE2EFixture fixture, ITestOutputHe
             (x, y) = await CentreOfAsync(page, ".hearth-handle");
 
             swipeStartedAt = DateTime.UtcNow;
-            var monotonic = System.Diagnostics.Stopwatch.StartNew();
-            await DragAsync(cdp, x, y, y - travel, steps, gapMs, frameMs);
+            var clockStepped = await DragAsync(cdp, x, y, y - travel, steps, gapMs, frameMs);
             releasedAt = DateTime.UtcNow;
 
-            // CDP takes each frame's time as wall-clock seconds, and Chromium turns it into the event's
-            // timeStamp by the wall clock's offset from its own monotonic one as the frame arrives. The
-            // VM's wall clock steps now and then — once by 1.8 s backwards mid-flick, and at times every
-            // half minute — and the frames after the step land that far apart: the app read -0.017 px/ms
-            // off a flick stamped at -2.3. Such a gesture measured the clock, not the sheet, so it is made
-            // again from the peek it began at: a page of its own and its rows are some twenty seconds.
-            var clockStepped = Math.Abs((releasedAt - swipeStartedAt).TotalMilliseconds - monotonic.ElapsedMilliseconds) > 100;
-            if (!clockStepped || attempt == 3)
+            // A gesture the wall clock stepped under (GestureClock) measured the clock, not the sheet: the
+            // app once read -0.017 px/ms off a flick stamped at -2.3. It is made again from the peek it
+            // began at: a page of its own and its rows are some twenty seconds.
+            if (clockStepped && attempt < 3)
+            {
+                await WaitForSheetSettledAsync(page);
+                await DrainLogAsync(page, "a gesture the clock stepped in");
+                continue;
+            }
+
+            // Read the app's own velocity the instant the drag released — do not hope, assert.
+            vy = await page.EvaluateAsync<double>("() => window.hearthSheet._vy");
+            gestureLog = await DrainLogAsync(page, $"GESTURE ({(fast ? "FLICK" : "SLOW SLIDE")}, {travel}px / {steps} steps / {gapMs}ms gap)");
+            settle = await WaitForSheetSettledAsync(page);
+
+            // A sheet still sliding when the settle's cap ran out would be aimed at while it moves on, and the
+            // row above the aimed one takes the tap: that measures the machine (once in a loaded run the
+            // flick alone took eight seconds), so the gesture is made again from the peek.
+            if (settle.Settled || attempt == 3)
             {
                 break;
             }
-
-            await WaitForSheetSettledAsync(page);
-            await DrainLogAsync(page, "a gesture the clock stepped in");
         }
 
-        // Read the app's own velocity the instant the drag released — do not hope, assert.
-        var vy = await page.EvaluateAsync<double>("() => window.hearthSheet._vy");
-        var gestureLog = await DrainLogAsync(page, $"GESTURE ({(fast ? "FLICK" : "SLOW SLIDE")}, {travel}px / {steps} steps / {gapMs}ms gap)");
-
-        var settle = await WaitForSheetSettledAsync(page);
         var detentAfterGesture = settle.SheetClass;
 
         var aim = await AimAtAnUnselectedRowAsync(page, tag);
@@ -233,11 +240,12 @@ public sealed class HearthFlickE2ETests(WebChatE2EFixture fixture, ITestOutputHe
 
     // frameMs is the interval the gesture claims between frames, which is now also the interval the
     // app sees. gapMs is still real waiting, because the sheet's own animation runs on real time.
-    internal static async Task DragAsync(
+    // Answers whether the wall clock stepped while it was made, which makes its stamps unreliable.
+    internal static async Task<bool> DragAsync(
         ICDPSession cdp, double x, double yFrom, double yTo, int steps, int gapMs, double frameMs)
     {
-        var stampedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0;
-        double frame(int i) => stampedAt + (i * frameMs / 1000.0);
+        var clock = new GestureClock();
+        double frame(int i) => clock.At(i * frameMs / 1000.0);
 
         await TouchAsync(cdp, "touchStart", frame(0), Point(x, yFrom));
 
@@ -251,6 +259,7 @@ public sealed class HearthFlickE2ETests(WebChatE2EFixture fixture, ITestOutputHe
         }
 
         await TouchAsync(cdp, "touchEnd", frame(steps + 1));
+        return clock.Stepped;
     }
 
     // ---- instrumentation ---------------------------------------------------------------------
@@ -497,4 +506,26 @@ public sealed class HearthFlickE2ETests(WebChatE2EFixture fixture, ITestOutputHe
             ?? throw new InvalidOperationException($"{selector} has no bounding box");
         return ((float)(box.X + box.Width / 2), (float)(box.Y + box.Height / 2));
     }
+}
+
+// The stamps of one gesture's events, in the gesture's own time, and whether they can be trusted. CDP takes
+// an event's time as wall-clock seconds and Chromium turns it into the event's timeStamp by the wall clock's
+// offset from its monotonic one as the event arrives. Under load this VM's wall clock steps back by about a
+// second every half minute (measured beside a dual run: -1,027 to -1,076 ms, 32 s apart), and a step between
+// a stamp and its arrival moves that event by the step: a 100 ms tap was read as a 1,110 ms hold. Each stamp
+// is how long ago its moment was on a monotonic clock, written against the wall clock as it is sent, which
+// keeps a step between two events out of their gap; one inside an event's flight is only detectable, so a
+// gesture the clock stepped under is made again.
+internal sealed class GestureClock
+{
+    private readonly Stopwatch _since = Stopwatch.StartNew();
+    private readonly double _wallAtStart = WallSeconds();
+
+    // Evaluate as the event is sent, never ahead of it.
+    public double At(double secondsIntoGesture) => WallSeconds() - (_since.Elapsed.TotalSeconds - secondsIntoGesture);
+
+    // Asked once the gesture's last event has been answered.
+    public bool Stepped => Math.Abs(WallSeconds() - _wallAtStart - _since.Elapsed.TotalSeconds) > 0.1;
+
+    private static double WallSeconds() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0;
 }

@@ -15,8 +15,12 @@ namespace Tests.E2E.WebChat;
 [Trait("Category", "E2E")]
 public partial class SeesAllWithdrawnE2ETests(WebChatE2EFixture fixture)
 {
+    // Someone who sees all reads their own list until they ask for another person's. A conversation started
+    // while the list shows another person's is the starter's own: the list moves to theirs and holds its row,
+    // rather than leave it in the other person's list. And a withdrawn grant closes the other person's topic
+    // they had open.
     [SkippableFact]
-    public async Task AWithdrawnGrant_ClosesTheOtherPersonsTopicTheMemberHadOpen()
+    public async Task ANewConversationStartedWhileListingAnotherPersons_MovesTheListToMine_AndAWithdrawnGrantClosesTheirTopicTheMemberHadOpen()
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
 
@@ -31,7 +35,7 @@ public partial class SeesAllWithdrawnE2ETests(WebChatE2EFixture fixture)
         await WebChatE2ETests.GotoWebChatAsync(writer, fixture.WebChatUrl);
         await WebChatE2ETests.SelectAgentAsync(writer);
         var words = $"Private {tag}: answer in one short sentence.";
-        await SendAsync(writer, words);
+        await ExpectOrDescribeAsync(writer, writerHeard, () => SendAsync(writer, words));
         await ExpectOrDescribeAsync(writer, writerHeard, () =>
             writer.Locator(".topic-item", new PageLocatorOptions { HasText = $"Private {tag}" })
                 .WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 }));
@@ -43,7 +47,6 @@ public partial class SeesAllWithdrawnE2ETests(WebChatE2EFixture fixture)
         await WebChatE2ETests.GotoWebChatAsync(page, fixture.WebChatUrl);
         await WebChatE2ETests.SelectAgentAsync(page);
 
-        // Someone who sees all reads their own list until they ask for another person's.
         var whose = page.GetByLabel("Whose conversations");
         await Assertions.Expect(whose).ToHaveValueAsync("mine", new LocatorAssertionsToHaveValueOptions { Timeout = 30_000 });
         var row = page.Locator(".topic-item", new PageLocatorOptions { HasText = $"Private {tag}" });
@@ -51,7 +54,16 @@ public partial class SeesAllWithdrawnE2ETests(WebChatE2EFixture fixture)
         await Assertions.Expect(whose.Locator("option", new LocatorLocatorOptions { HasText = $"Writer {tag}'s" }))
             .ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = 30_000 });
         await whose.SelectOptionAsync(new SelectOptionValue { Label = $"Writer {tag}'s" });
+        await ExpectOrDescribeAsync(page, heard, () => row.WaitForAsync(new LocatorWaitForOptions { Timeout = 60_000 }));
 
+        await ExpectOrDescribeAsync(page, heard, () => SendAsync(page, $"Mine {tag}: answer in one short sentence."));
+        await ExpectOrDescribeAsync(page, heard,
+            () => Assertions.Expect(whose).ToHaveValueAsync("mine", new LocatorAssertionsToHaveValueOptions { Timeout = 30_000 }));
+        await page.Locator(".topic-item", new PageLocatorOptions { HasText = $"Mine {tag}" })
+            .WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
+        await Assertions.Expect(row).ToHaveCountAsync(0);
+
+        await whose.SelectOptionAsync(new SelectOptionValue { Label = $"Writer {tag}'s" });
         await ExpectOrDescribeAsync(page, heard, () => row.ClickAsync(new LocatorClickOptions { Timeout = 60_000 }));
         var shown = page.Locator(".chat-message", new PageLocatorOptions { HasText = words });
         await Assertions.Expect(shown).ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = 30_000 });
@@ -62,86 +74,92 @@ public partial class SeesAllWithdrawnE2ETests(WebChatE2EFixture fixture)
         await Assertions.Expect(shown).ToHaveCountAsync(0, new LocatorAssertionsToHaveCountOptions { Timeout = 60_000 });
     }
 
-    // A conversation started while the list shows another person's is the starter's own: the list
-    // moves to theirs and holds its row, rather than leave it in the other person's list.
+    // Somebody's grant changing renews every open page of the household. A person typing meanwhile keeps
+    // what they typed: the renewal is the page's business, the draft is theirs (once in a loaded run the
+    // composer came back from a renewal empty, and the send it was about to make never happened).
     [SkippableFact]
-    public async Task ANewConversation_StartedWhileListingAnotherPersons_MovesTheListToMine()
+    public async Task ADraftBeingTyped_SurvivesTheHouseholdsAccessChanging()
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
 
         var tag = Guid.NewGuid().ToString("N")[..4];
         var reader = $"Reader {tag}";
         var owner = await fixture.CreatePageSignedInAsync((await PersonAsync($"Owner {tag}", "owner")).Session);
-        await PersonAsync($"Writer {tag}", "member");
-        await using var readerContext = await ContextOfAsync(owner, (await PersonAsync(reader, "member")).Session);
+        await using var writerContext = await ContextOfAsync(owner, (await PersonAsync($"Writer {tag}", "member")).Session);
+        await PersonAsync(reader, "member");
+        var writer = await writerContext.NewPageAsync();
+        var heard = await HeardOnAsync(writer);
+        await WebChatE2ETests.GotoWebChatAsync(writer, fixture.WebChatUrl);
+        await WebChatE2ETests.SelectAgentAsync(writer);
+        var input = writer.Locator("textarea.chat-input");
+        var draft = $"Half a thought {tag}";
+        await TypeIntoAsync(input, draft);
+        heard.Mark("typed");
+        var renewals = Renewals(heard);
+
         await SetSeesAllAsync(owner, reader, true);
 
-        var page = await readerContext.NewPageAsync();
-        var heard = await HeardOnAsync(page);
-        await WebChatE2ETests.GotoWebChatAsync(page, fixture.WebChatUrl);
-        await WebChatE2ETests.SelectAgentAsync(page);
-        var whose = page.GetByLabel("Whose conversations");
-        await Assertions.Expect(whose.Locator("option", new LocatorLocatorOptions { HasText = $"Writer {tag}'s" }))
-            .ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = 30_000 });
-        await whose.SelectOptionAsync(new SelectOptionValue { Label = $"Writer {tag}'s" });
+        // The renewal heard and over: the composer disabled while it lasted, enabled again after.
+        await Eventually.Until(() => Renewals(heard) > renewals, "the writer's page to hear the access change");
+        await Assertions.Expect(input).ToBeEnabledAsync(new LocatorAssertionsToBeEnabledOptions { Timeout = 30_000 });
+        await Eventually.Settle();
+        await ExpectOrDescribeAsync(writer, heard, () => Assertions.Expect(input).ToHaveValueAsync(draft));
+    }
 
-        // A send a renewal of the connection cut short gives its words back to the composer, and siblings
-        // renew this household's pages at any moment: it is sent again, as the person would.
-        var words = $"Mine {tag}: answer in one short sentence.";
-        for (var attempt = 1; attempt <= 3; attempt++)
+    // A draft is in the box before anything is asked of it. A fill checks the composer can take words and then
+    // types them, two trips apart, and a sibling's renewal disabling it between them leaves the words nowhere,
+    // as a keystroke into a disabled box goes nowhere (once in a loaded run, three renewals in seven seconds).
+    private static async Task TypeIntoAsync(ILocator input, string draft)
+    {
+        foreach (var attempt in Enumerable.Range(1, 3))
         {
-            heard.Mark("send");
-            await SendAsync(page, words);
-            await page.WaitForFunctionAsync(
-                "words => document.querySelector('select.hearth-filter-select')?.value === 'mine' || document.querySelector('textarea.chat-input')?.value === words",
-                words, new PageWaitForFunctionOptions { Timeout = 30_000 });
-            if (await page.Locator("textarea.chat-input").InputValueAsync() != words)
+            await Assertions.Expect(input).ToBeEnabledAsync(new LocatorAssertionsToBeEnabledOptions { Timeout = 30_000 });
+            await input.FillAsync(draft);
+            if (await input.InputValueAsync() == draft || attempt == 3)
             {
                 break;
             }
-
-            heard.Mark("given back");
         }
 
-        await ExpectOrDescribeAsync(page, heard,
-            () => Assertions.Expect(whose).ToHaveValueAsync("mine", new LocatorAssertionsToHaveValueOptions { Timeout = 30_000 }));
-        await page.Locator(".topic-item", new PageLocatorOptions { HasText = $"Mine {tag}" })
-            .WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
+        await Assertions.Expect(input).ToHaveValueAsync(draft);
     }
+
+    private static int Renewals(PageLog heard) =>
+        heard.Lines.Count(line => line.EndsWith("OnAccessChanged", StringComparison.Ordinal));
 
     // Sent the way a person sends, not pressed blind. Every page of this household renews its connection
     // whenever anybody's role or grant changes in it — siblings in other collections change them at any
     // moment — and the composer is disabled while that lasts: an Enter pressed into it then reaches
     // nothing, and the words simply stay put. Send waits for a control that can take them (through any
-    // approval a sibling's reply leaked over the page); and since a renewal can still start between that
-    // check and the click, the click is made again while the composer visibly holds the words. It never
-    // sends twice: a click that was taken emptied the composer first, and one on a render not caught up
-    // yet finds nothing to send.
+    // approval a sibling's reply leaked over the page), and is made again while the words are unsent. It
+    // never sends twice: words that left are drawn in the conversation, and words in neither the composer
+    // nor the conversation are typed again (once in a loaded run, a page renewed as it first connected
+    // came back with the composer empty and no Send to press).
     private static async Task SendAsync(IPage page, string words)
     {
         var input = page.Locator("textarea.chat-input");
         var send = page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Send", Exact = true });
-        await input.FillAsync(words);
+        var sent = page.Locator(".chat-message.user", new PageLocatorOptions { HasText = words });
         foreach (var attempt in Enumerable.Range(1, 3))
         {
-            await WebChatE2ETests.ClickThroughApprovalsAsync(page, send);
+            if (await sent.CountAsync() > 0)
+            {
+                return;
+            }
+
+            if (await input.InputValueAsync() != words)
+            {
+                await input.FillAsync(words);
+            }
+
             try
             {
+                await WebChatE2ETests.ClickThroughApprovalsAsync(page, send);
                 await Assertions.Expect(input).ToHaveValueAsync("", new LocatorAssertionsToHaveValueOptions { Timeout = 5_000 });
                 return;
             }
-            catch (PlaywrightException) when (attempt < 3)
+            catch (Exception ex) when ((ex is PlaywrightException or TimeoutException) && attempt < 3)
             {
-                var held = await input.InputValueAsync();
-                if (held == "")
-                {
-                    return;
-                }
-
-                if (held != words)
-                {
-                    throw;
-                }
             }
         }
     }
@@ -204,6 +222,36 @@ public partial class SeesAllWithdrawnE2ETests(WebChatE2EFixture fixture)
                         console.warn(`[e2e] ${now}`);
                     }
                 }).observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+
+                // And its words: every write to the composer's value, with who wrote it, and every input
+                // the page heard (once in a loaded run a draft was gone after a renewal with nothing to say
+                // how). A brand-new composer is said too, so a remount shows.
+                const said = (v) => JSON.stringify(String(v).slice(0, 24));
+                const value = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value');
+                Object.defineProperty(HTMLTextAreaElement.prototype, 'value', {
+                    configurable: true,
+                    get() { return value.get.call(this); },
+                    set(v) {
+                        if (this.classList?.contains('chat-input')) {
+                            const by = (new Error().stack ?? '').split('\n').slice(2, 6).map(l => l.trim()).join(' < ');
+                            console.warn(`[e2e] composer value set ${said(v)} over ${said(value.get.call(this))} by ${by}`);
+                        }
+                        value.set.call(this, v);
+                    }
+                });
+                document.addEventListener('input', e => {
+                    if (e.target.classList?.contains('chat-input')) {
+                        console.warn(`[e2e] composer input ${said(e.target.value)}`);
+                    }
+                }, true);
+                let composer = null;
+                new MutationObserver(() => {
+                    const input = document.querySelector('textarea.chat-input');
+                    if (input && input !== composer) {
+                        console.warn(`[e2e] composer ${composer ? 'replaced' : 'first drawn'} (${input.getAttribute('_bl_') ?? [...input.attributes].map(a => a.name).filter(n => n.startsWith('_bl_')).join()})`);
+                        composer = input;
+                    }
+                }).observe(document, { subtree: true, childList: true });
             })();
             """);
         page.WebSocket += (_, socket) => socket.FrameReceived += (_, frame) =>

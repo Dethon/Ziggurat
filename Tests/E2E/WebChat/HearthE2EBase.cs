@@ -52,9 +52,12 @@ public abstract class HearthE2EBase
     // with "<div class=\"approval-modal-overlay\">…</div> intercepts pointer events". The overlay
     // arrives via a fire-and-forget SignalR chain, so it can show up before the first tap or
     // between taps — dismiss it and retry, the same guard the sibling tests use.
+    // A tap moves the sheet one detent, so it is made again only while the sheet has not moved: a click can
+    // land and still outlast its timeout on a busy machine, and a second one would send the sheet back.
     protected static async Task TapHearthHandleAsync(IPage page)
     {
         var handle = page.Locator(".hearth-handle");
+        var before = await DetentAsync(page);
 
         for (var attempt = 0; attempt < 3; attempt++)
         {
@@ -66,8 +69,16 @@ public abstract class HearthE2EBase
             }
             catch (TimeoutException) when (attempt < 2)
             {
-                // Overlay re-armed between dismissal and the click; loop to dismiss and retry.
+                // An overlay re-armed between dismissal and the click, or the click landed late.
+                if (await DetentAsync(page) != before)
+                {
+                    return;
+                }
             }
         }
     }
+
+    protected static Task<string?> DetentAsync(IPage page) =>
+        page.EvaluateAsync<string?>(
+            "() => [...(document.querySelector('.hearth')?.classList ?? [])].find(c => c.startsWith('detent-')) ?? null");
 }

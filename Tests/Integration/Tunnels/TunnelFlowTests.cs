@@ -28,8 +28,6 @@ public class TunnelFlowTests(RedisFixture redis) : IClassFixture<RedisFixture>, 
 
     private readonly string _keyDirectory = Path.Combine(Path.GetTempPath(), "tunnel-tests", Guid.NewGuid().ToString("N"));
     private readonly TaskCompletionSource _released = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    private readonly int _lemonade = TestPort.GetAvailable();
-    private readonly int _listener = TestPort.GetAvailable();
     private readonly EchoListener _echo = new();
     private string _household = null!;
     private AccountsServer _accounts = null!;
@@ -53,8 +51,8 @@ public class TunnelFlowTests(RedisFixture redis) : IClassFixture<RedisFixture>, 
             _relay.Hub,
             (await _accounts.MintTunnelCredentialAsync(_household, ServerName)).Credential,
             ServerName,
-            backCalls: new Dictionary<string, int> { [BackCallProtocol.Lemonade] = _lemonade },
-            listeners: new Dictionary<string, int> { [Tag] = _listener },
+            backCalls: [BackCallProtocol.Lemonade],
+            listeners: [Tag],
             elsewhere: new Dictionary<string, int> { [EchoTag] = _echo.Port },
             routes: app =>
             {
@@ -82,8 +80,6 @@ public class TunnelFlowTests(RedisFixture redis) : IClassFixture<RedisFixture>, 
         await _relay.DisposeAsync();
         await _accounts.DisposeAsync();
         await _echo.DisposeAsync();
-        TestPort.Release(_lemonade);
-        TestPort.Release(_listener);
         Directory.Delete(_keyDirectory, recursive: true);
     }
 
@@ -114,7 +110,7 @@ public class TunnelFlowTests(RedisFixture redis) : IClassFixture<RedisFixture>, 
     [Fact]
     public async Task ABackCallNobodyReads_HoldsUpNoOtherStream()
     {
-        using var deployment = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{_lemonade}"), Timeout = Timeout.InfiniteTimeSpan };
+        using var deployment = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{_server.BackCall(BackCallProtocol.Lemonade)}"), Timeout = Timeout.InfiniteTimeSpan };
         using var upload = new CancellationTokenSource();
         var unread = new UploadedBody(Large);
         var uploading = deployment.PostAsync("/v1/audio/transcriptions", unread, upload.Token);

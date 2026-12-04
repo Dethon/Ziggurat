@@ -14,19 +14,47 @@ namespace Tests.E2E.WebChat;
 [Trait("Category", "E2E")]
 public class WebChatConversationE2ETests(WebChatE2EFixture fixture)
 {
+    // A message is drawn as Markdown, never as markup: whoever wrote it — another member of a shared
+    // topic, or a model talked into echoing a page — would otherwise run a script as the reader, on the
+    // origin the admin API shares (pass 18: Óscar's `<img onerror>` ran in Nuria's page). Live, and
+    // again from the history after a reload. Then, on the same page, a streaming reply is stopped.
     [SkippableFact]
-    public async Task CancelStreaming_StopsResponse()
+    public async Task AMessageCarryingMarkup_IsShownAsText_AndRunsNothing_AndAStreamingReplyIsStopped()
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
-
+        var tag = Guid.NewGuid().ToString("N")[..6];
         var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
         await GotoWebChatAsync(page, fixture.WebChatUrl);
-
         await SelectAgentAsync(page);
+
+        var chatInput = page.Locator("textarea.chat-input");
+        await chatInput.FillAsync(
+            $"markup {tag} <img src=\"x\" onerror=\"document.body.dataset.xss='ran'\"> [pulsa](javascript:document.body.dataset.xss='ran') "
+            + "Reply with one word. Do not call any tools.");
+        await chatInput.PressAsync("Enter");
+
+        var bubble = page.Locator(".message-content", new PageLocatorOptions { HasText = $"markup {tag} <img" }).First;
+        await bubble.WaitForAsync(new LocatorWaitForOptions { Timeout = 10_000 });
+        (await bubble.Locator("a").CountAsync()).ShouldBe(0);
+        (await page.EvaluateAsync<string?>("() => document.body.dataset.xss ?? null")).ShouldBeNull();
+        (await bubble.Locator("img").CountAsync()).ShouldBe(0);
+
+        // The turn's end is the proof its record was written; reloading before it races the history
+        // read against the agent's own persistence. Its end, not its text: a message this odd is
+        // sometimes answered with a tool call, and turning that down ends the turn with no text at
+        // all, which a wait for text sat out for three minutes.
+        await WaitForTurnKeptAsync(page, page.Locator(".chat-message.user", new PageLocatorOptions { HasText = $"markup {tag}" }));
+        await page.ReloadAsync(new PageReloadOptions { WaitUntil = WaitUntilState.NetworkIdle });
+        var row = page.Locator(".topic-item", new PageLocatorOptions { HasText = $"markup {tag}" }).First;
+        await row.WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
+        await ClickThroughApprovalsAsync(page, row);
+        var kept = page.Locator(".message-content", new PageLocatorOptions { HasText = $"markup {tag} <img" }).First;
+        await kept.WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
+        (await page.EvaluateAsync<string?>("() => document.body.dataset.xss ?? null")).ShouldBeNull();
+        (await kept.Locator("img").CountAsync()).ShouldBe(0);
 
         try
         {
-            var chatInput = page.Locator("textarea.chat-input");
             await chatInput.FillAsync("Write a very long and detailed story about a space adventure. Do not call any tools, just write the story.");
             await chatInput.PressAsync("Enter");
 
@@ -73,46 +101,6 @@ public class WebChatConversationE2ETests(WebChatE2EFixture fixture)
             // answered here or it re-raises on every later test's page.
             await DrainPendingApprovalsAsync(page);
         }
-    }
-
-    // A message is drawn as Markdown, never as markup: whoever wrote it — another member of a shared
-    // topic, or a model talked into echoing a page — would otherwise run a script as the reader, on the
-    // origin the admin API shares (pass 18: Óscar's `<img onerror>` ran in Nuria's page). Live, and
-    // again from the history after a reload.
-    [SkippableFact]
-    public async Task AMessageCarryingMarkup_IsShownAsText_AndRunsNothing()
-    {
-        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
-        var tag = Guid.NewGuid().ToString("N")[..6];
-        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
-        await GotoWebChatAsync(page, fixture.WebChatUrl);
-        await SelectAgentAsync(page);
-
-        var chatInput = page.Locator("textarea.chat-input");
-        await chatInput.FillAsync(
-            $"markup {tag} <img src=\"x\" onerror=\"document.body.dataset.xss='ran'\"> [pulsa](javascript:document.body.dataset.xss='ran') "
-            + "Reply with one word. Do not call any tools.");
-        await chatInput.PressAsync("Enter");
-
-        var bubble = page.Locator(".message-content", new PageLocatorOptions { HasText = $"markup {tag} <img" }).First;
-        await bubble.WaitForAsync(new LocatorWaitForOptions { Timeout = 10_000 });
-        (await bubble.Locator("a").CountAsync()).ShouldBe(0);
-        (await page.EvaluateAsync<string?>("() => document.body.dataset.xss ?? null")).ShouldBeNull();
-        (await bubble.Locator("img").CountAsync()).ShouldBe(0);
-
-        // The turn's end is the proof its record was written; reloading before it races the history
-        // read against the agent's own persistence. Its end, not its text: a message this odd is
-        // sometimes answered with a tool call, and turning that down ends the turn with no text at
-        // all, which a wait for text sat out for three minutes.
-        await WaitForTurnKeptAsync(page, page.Locator(".chat-message.user", new PageLocatorOptions { HasText = $"markup {tag}" }));
-        await page.ReloadAsync(new PageReloadOptions { WaitUntil = WaitUntilState.NetworkIdle });
-        var row = page.Locator(".topic-item", new PageLocatorOptions { HasText = $"markup {tag}" }).First;
-        await row.WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
-        await ClickThroughApprovalsAsync(page, row);
-        var kept = page.Locator(".message-content", new PageLocatorOptions { HasText = $"markup {tag} <img" }).First;
-        await kept.WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
-        (await page.EvaluateAsync<string?>("() => document.body.dataset.xss ?? null")).ShouldBeNull();
-        (await kept.Locator("img").CountAsync()).ShouldBe(0);
     }
 
     // Returns the moment text appears. An approval holds the turn until it is answered, so one is

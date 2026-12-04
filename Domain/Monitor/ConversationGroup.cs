@@ -136,6 +136,9 @@ internal sealed class ConversationGroup(
     private long? _drawnBefore;
     private string? _stoppedOn;
 
+    // Whether a stop (a /cancel) ended the group, rather than a clear, which discards the conversation whole.
+    private bool _stopped;
+
     private sealed record GroupState(
         ChannelMessage AnchorMessage,
         IReadOnlyList<DeliveryTarget> Targets,
@@ -382,6 +385,9 @@ internal sealed class ConversationGroup(
                 }
 
                 _running = null;
+                logger.LogDebug(
+                    "Turn of conversation {ConversationId} ended: cancelled {Cancelled}, stopped {Stopped}, settled by the history {Settled}",
+                    agentKey.ConversationId, _turnCt.IsCancellationRequested, _stopped, steering.IsSettled);
 
                 // Stopped before its run reached the history, which then decided nothing about it.
                 if (_turnCt.IsCancellationRequested && !steering.IsSettled)
@@ -464,7 +470,16 @@ internal sealed class ConversationGroup(
     private async Task KeepDrawnAsync(IReadOnlyList<AdmittedTurn> unstarted, IReadOnlyList<AdmittedTurn> unsettled)
     {
         var drawn = unsettled.Concat(unstarted).Where(DrawnAtStop).ToList();
+        logger.LogDebug(
+            "Group of conversation {ConversationId} ends: {Unsettled} unsettled, {Unstarted} unstarted, {Drawn} drawn at the stop, stopped {Stopped}",
+            agentKey.ConversationId, unsettled.Count, unstarted.Count, drawn.Count, _stopped);
         unstarted.Except(drawn).ToList().ForEach(t => LogDroppedTurn(logger, t.Message));
+        // A stopped turn the history decided nothing about and the page did not draw goes too, and says so:
+        // its in-flight mark is cleared as any turn's end clears it, so nothing else would tell. A clear's
+        // turn goes with the conversation it discards, which is what the clear was for.
+        unsettled.Except(drawn).Where(_ => _stopped).ToList().ForEach(t => logger.LogWarning(
+            "Group teardown dropped a stopped turn the history never kept for conversation {ConversationId} and agent {AgentId}",
+            t.Message.ConversationId, t.Message.AgentId));
         if (drawn.Count == 0)
         {
             return;
@@ -704,6 +719,7 @@ internal sealed class ConversationGroup(
                         await ClearThreadAsync();
                         break;
                     case ChatCommand.Cancel:
+                        _stopped = true;
                         // Before the cancel, which ends the turn that may be one of them.
                         foreach (var key in x.Message.ReturnedTurnKeys ?? [])
                         {

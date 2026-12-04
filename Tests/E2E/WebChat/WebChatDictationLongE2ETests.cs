@@ -117,12 +117,12 @@ public sealed class WebChatDictationLongE2ETests(WebChatE2EFixture fixture)
             "() => window.__locks.filter(l => !l.released).map(l => l.type)");
         held.ShouldBe(["screen"]);
 
-        await Task.Delay(HoldMs);
+        // Held until the recorder holds the audio, not for a span from the strip: in a loaded run a hold
+        // timed so let go before the sound arrived and the composer stayed empty.
+        await HoldUntilRecordedAsync(page, HoldMs * FakeMicrophoneAudio.TranscriptionRate / 1_000, HoldMs);
         await TouchAsync(cdp, "touchEnd");
 
-        await Assertions.Expect(page.Locator("textarea.chat-input"))
-            .ToHaveValueAsync(
-                "la pantalla sigue encendida", new LocatorAssertionsToHaveValueOptions { Timeout = 30_000 });
+        await ExpectDictatedAsync(page, "la pantalla sigue encendida");
         (await page.EvaluateAsync<bool>("() => window.__locks.every(l => l.released)"))
             .ShouldBeTrue("the screen was still being held awake after the dictation ended");
 

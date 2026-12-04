@@ -22,13 +22,23 @@ public sealed class ArmedClock(DateTimeOffset start) : FakeTimeProvider(start)
 {
     private readonly Lock _gate = new();
 
-    // Two counts, because a test asks one of two different questions. `_armed` is monotonic and
-    // answers "has this ever been armed", which suits a wait that happens once. `_live` rises and
-    // falls with the waits actually outstanding, which is what a wait that recurs needs — Task.Delay
-    // and Task.WaitAsync each dispose their timer when they end, so a second identical wait later in
-    // the same test is distinguishable from the first one having already fired.
+    // Two questions a test asks. `_armed` is monotonic and answers "has this ever been armed", which suits a
+    // wait that happens once. `_outstanding` holds the timers neither fired (once, for a one-shot) nor let go,
+    // which is what a wait that recurs needs: Task.Delay and Task.WaitAsync each let their timer go when they
+    // end, so a second identical wait later in the same test is distinguishable from the first one having fired.
     private readonly List<TimeSpan> _armed = [];
-    private readonly List<TimeSpan> _live = [];
+    private readonly HashSet<Tracked> _outstanding = [];
+
+    // Callbacks under way on any thread: an advance is over once what it set off has run, not once it began.
+    private int _running;
+
+    // Set on a thread while it runs a timer's callback, so an advance made from inside one does not wait for
+    // what only that thread, once back out of the callback, fires.
+    [ThreadStatic] private static int _inCallback;
+
+    // Who armed each wait still outstanding, kept only where a test asks: a stack apiece would cost every
+    // timer of the suite.
+    public bool KeepsCreators { get; init; }
 
     public ArmedClock() : this(DateTimeOffset.UtcNow)
     {
@@ -37,17 +47,50 @@ public sealed class ArmedClock(DateTimeOffset start) : FakeTimeProvider(start)
     public override ITimer CreateTimer(
         TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
     {
+        var tracked = new Tracked(this, dueTime, period, KeepsCreators ? Environment.StackTrace : null);
         // Registered with the provider first and counted after: a test that sees the count advances
         // at once, and an advance between the two moved time under a timer the provider did not hold
         // yet, which was then due a whole span later and never fired.
-        var inner = base.CreateTimer(callback, state, dueTime, period);
+        tracked.Inner = base.CreateTimer(tracked.Wrap(callback), state, dueTime, period);
+        tracked.Armed(dueTime, period, firedBefore: 0);
         lock (_gate)
         {
             _armed.Add(dueTime);
-            _live.Add(dueTime);
+            if (!tracked.IsSpent)
+            {
+                _outstanding.Add(tracked);
+            }
         }
 
-        return new Tracked(inner, this, dueTime);
+        return tracked;
+    }
+
+    // FakeTimeProvider wakes due timers on one thread at a time, and reading the clock or arming a timer takes
+    // that turn as an advance does: an advance made while the code under test is doing either returns at once,
+    // leaving what it made due to fire on that thread a moment later. Every advance here means "and what that
+    // made due has fired", so it waits for it: else a test saw the wait it had just ended still outstanding,
+    // took it for the next one, and read what that wait guarded before it had happened.
+    public new void Advance(TimeSpan delta)
+    {
+        base.Advance(delta);
+        if (_inCallback > 0)
+        {
+            return;
+        }
+
+        var now = base.GetUtcNow();
+        if (!SpinWait.SpinUntil(() => !DueAt(now), TimeSpan.FromSeconds(30)))
+        {
+            throw new TimeoutException("A timer an advance made due never fired, or its callback never returned");
+        }
+    }
+
+    private bool DueAt(DateTimeOffset now)
+    {
+        lock (_gate)
+        {
+            return _running > 0 || _outstanding.Any(timer => timer.WakeAt <= now);
+        }
     }
 
     // Waits for the code under test to arm the wait this advance is meant to end, then ends it.
@@ -96,36 +139,138 @@ public sealed class ArmedClock(DateTimeOffset start) : FakeTimeProvider(start)
     // Whether a wait of that length is outstanding now: what shows that one ended was let go.
     public bool IsLive(TimeSpan due) => Live(due);
 
+    // The stacks that armed the waits of that length outstanding now (KeepsCreators).
+    public IReadOnlyList<string> LiveCreators(TimeSpan due)
+    {
+        lock (_gate)
+        {
+            return [.. _outstanding.Where(timer => timer.Due == due).Select(timer => timer.By ?? "")];
+        }
+    }
+
     private bool Live(TimeSpan due)
     {
         lock (_gate)
         {
-            return _live.Contains(due);
+            return _outstanding.Any(timer => timer.Due == due);
         }
     }
 
-    private sealed class Tracked(ITimer inner, ArmedClock clock, TimeSpan due) : ITimer
+    private sealed class Tracked(ArmedClock clock, TimeSpan due, TimeSpan period, string? by) : ITimer
     {
         private int _disposed;
+        private int _fired;
+        private TimeSpan _period = period;
 
-        public bool Change(TimeSpan dueTime, TimeSpan period) => inner.Change(dueTime, period);
+        public ITimer Inner { get; set; } = null!;
+
+        public TimeSpan Due => due;
+
+        public string? By => by;
+
+        // When it fires next, as far as this clock knows; MaxValue once it never will.
+        public DateTimeOffset WakeAt { get; private set; } = DateTimeOffset.MaxValue;
+
+        public bool IsSpent => WakeAt == DateTimeOffset.MaxValue;
+
+        public TimerCallback Wrap(TimerCallback callback) => state =>
+        {
+            // Read on the thread waking timers, which no other wakes while it does, so this is the provider's time.
+            var began = clock.GetUtcNow();
+            lock (clock._gate)
+            {
+                _fired++;
+                clock._running++;
+                // A one-shot that has fired waits for nothing more, whether or not its owner has let it go yet.
+                if (!Periodic(_period))
+                {
+                    WakeAt = DateTimeOffset.MaxValue;
+                    clock._outstanding.Remove(this);
+                }
+            }
+
+            _inCallback++;
+            try
+            {
+                callback(state);
+            }
+            finally
+            {
+                _inCallback--;
+                var ended = clock.GetUtcNow();
+                lock (clock._gate)
+                {
+                    // As the provider reschedules one: a period on from when it was due, or from now where time
+                    // moved during the callback.
+                    if (Periodic(_period) && !IsSpent)
+                    {
+                        WakeAt = (ended == began ? WakeAt : ended) + _period;
+                    }
+
+                    clock._running--;
+                }
+            }
+        };
+
+        // Read after the provider holds it, so a concurrent advance can only make this later than the
+        // provider's own time, never earlier: an advance waiting on it then never waits for one not yet due.
+        // A one-shot that fired meanwhile (a zero wait does at once) is spent.
+        public void Armed(TimeSpan dueTime, TimeSpan newPeriod, int firedBefore)
+        {
+            var now = clock.GetUtcNow();
+            lock (clock._gate)
+            {
+                _period = newPeriod;
+                WakeAt = dueTime == Timeout.InfiniteTimeSpan || Volatile.Read(ref _disposed) != 0
+                         || (!Periodic(newPeriod) && _fired > firedBefore)
+                    ? DateTimeOffset.MaxValue
+                    : now + dueTime;
+            }
+        }
+
+        public int Fired
+        {
+            get
+            {
+                lock (clock._gate)
+                {
+                    return _fired;
+                }
+            }
+        }
+
+        private static bool Periodic(TimeSpan period) => period != Timeout.InfiniteTimeSpan && period > TimeSpan.Zero;
+
+        public bool Change(TimeSpan dueTime, TimeSpan newPeriod)
+        {
+            var firedBefore = Fired;
+            var changed = Inner.Change(dueTime, newPeriod);
+            Armed(dueTime, newPeriod, firedBefore);
+            lock (clock._gate)
+            {
+                if (!IsSpent && Volatile.Read(ref _disposed) == 0)
+                {
+                    clock._outstanding.Add(this);
+                }
+            }
+
+            return changed;
+        }
 
         public void Dispose()
         {
             Retire();
-            inner.Dispose();
+            Inner.Dispose();
         }
 
         public async ValueTask DisposeAsync()
         {
             Retire();
-            await inner.DisposeAsync();
+            await Inner.DisposeAsync();
         }
 
         private void Retire()
         {
-            // Disposal is not promised to happen once, and a second pass would retire a live timer
-            // belonging to whoever armed the same span next.
             if (Interlocked.Exchange(ref _disposed, 1) != 0)
             {
                 return;
@@ -133,7 +278,8 @@ public sealed class ArmedClock(DateTimeOffset start) : FakeTimeProvider(start)
 
             lock (clock._gate)
             {
-                clock._live.Remove(due);
+                WakeAt = DateTimeOffset.MaxValue;
+                clock._outstanding.Remove(this);
             }
         }
     }

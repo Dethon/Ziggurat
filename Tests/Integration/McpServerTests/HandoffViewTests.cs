@@ -165,7 +165,7 @@ public sealed class HandoffViewTests(RedisFixture redis) : IClassFixture<RedisFi
         await page.Locator("#done").ClickAsync();
 
         await Assertions.Expect(page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Back to the chat" })).ToBeVisibleAsync();
-        await page.WaitForURLAsync(chat);
+        await Assertions.Expect(page).ToHaveURLAsync(chat, new PageAssertionsToHaveURLOptions { Timeout = 30_000 });
     }
 
     [Fact]

@@ -22,7 +22,7 @@ public sealed class WebChatDictationE2ETests(WebChatE2EFixture fixture)
     // suffers it. So every open asks for echo cancellation, with no probe, no mid-run swap and no
     // remembered route: one grant per dictation, wedge-immune by default.
     [SkippableFact]
-    public async Task HoldingTheMicrophoneAndLettingGo_PutsTheWordsInTheComposerToSend()
+    public async Task HoldingTheMicrophoneAndLettingGo_PutsTheWordsInTheComposerToSend_AndASecondTracesWhatItHeard()
     {
         Skip.If(string.IsNullOrEmpty(Fixture.WebChatUrl), "WebChat stack not available");
         Fixture.TranscriptionStatus = 200;
@@ -62,8 +62,7 @@ public sealed class WebChatDictationE2ETests(WebChatE2EFixture fixture)
         // The words land in the composer, not in a message: the person is always the one who
         // presses send.
         var composer = page.Locator("textarea.chat-input");
-        await Assertions.Expect(composer)
-            .ToHaveValueAsync("hola desde el micrófono", new LocatorAssertionsToHaveValueOptions { Timeout = 30_000 });
+        await ExpectDictatedAsync(page, "hola desde el micrófono");
         (await page.EvaluateAsync<int>("() => window.__opens.length")).ShouldBe(1);
         (await page.EvaluateAsync<bool>("() => window.__opens[0].audio.echoCancellation === true")).ShouldBeTrue();
         await Assertions.Expect(page.Locator(".chat-message.user")).ToHaveCountAsync(0);
@@ -114,90 +113,18 @@ public sealed class WebChatDictationE2ETests(WebChatE2EFixture fixture)
         speech.ShouldBeGreaterThan(0.01, "the 1 kHz tone did not survive the recording");
         var decibels = 20 * Math.Log10(alias / speech);
         decibels.ShouldBeLessThan(-20, $"12 kHz folded back to 4 kHz at {decibels:F1} dB");
-    }
 
-    // A mis-tap must cost nothing: no recording, no request, and a short hint saying what to do
-    // instead — not a refusal, because nothing went wrong.
-    [SkippableFact]
-    public async Task TappingTheMicrophone_RecordsNothingAndSaysToHoldIt()
-    {
-        Skip.If(string.IsNullOrEmpty(Fixture.WebChatUrl), "WebChat stack not available");
-        Fixture.TranscriptionStatus = 200;
-        Fixture.Transcript = "no debería existir";
-
-        IPage? tapped = null;
-
-        // The press has to outlast the run starting — _onUp returns without deciding anything when
-        // there is no run yet — and end well inside the 400 ms mis-tap floor, which dictation.js
-        // measures on the page's own performance.now(). Waiting for the run makes the press as short
-        // as this gesture can be and still be one, but the release is still a round trip, and on a
-        // machine running a second suite a stalled one carried the press past the floor, where the
-        // app is right to treat the gesture as the hold it had become. So the tap is the best of a
-        // few: a page that never shows the hint on any of them has a tap that does not work.
-        var aTapLanded = await LatencyBudget.HoldsOnceAsync(async () =>
-        {
-            var page = await OpenAsync();
-            var cdp = await page.Context.NewCDPSessionAsync(page);
-            var mic = await PressableMicAsync(page);
-
-            await TouchAsync(cdp, "touchStart", Point(mic.X, mic.Y));
-            await page.WaitForFunctionAsync(
-                "() => window.dictation && window.dictation._run",
-                null,
-                new PageWaitForFunctionOptions { Timeout = 15_000 });
-            await TouchAsync(cdp, "touchEnd");
-
-            // Either the tap's hint or the hold's ending — a transcript, or a refusal when the hold
-            // was too short to have heard anything: whichever the page decided.
-            await page.WaitForFunctionAsync(
-                "() => document.querySelector('.composer-hint') !== null" +
-                " || document.querySelector('.composer-refusal') !== null" +
-                " || document.querySelector('textarea.chat-input')?.value !== ''",
-                null,
-                new PageWaitForFunctionOptions { Timeout = 15_000 });
-            if (!await page.Locator(".composer-hint").IsVisibleAsync())
-            {
-                return false;
-            }
-
-            tapped = page;
-            return true;
-        });
-
-        aTapLanded.ShouldBeTrue("no tap showed the hold hint; every press was read as a hold");
-        var page = tapped!;
-        await Task.Delay(1_500);
-        await Assertions.Expect(page.Locator("textarea.chat-input")).ToHaveValueAsync("");
-        await Assertions.Expect(page.Locator(".composer-refusal")).ToBeHiddenAsync();
-    }
-
-    // The trace is the only witness on a phone, and this is what it must be able to say for the
-    // failure that is actually reported from there: a capture that starts, goes quiet mid-run, and
-    // leaves nothing. Three lines carry that diagnosis. The script line says which build spoke, so
-    // "still broken" after a deploy is distinguishable from "the fix never arrived". The track lines
-    // timestamp the platform taking the microphone away mid-run, which is the one event a phone
-    // fires and a desktop never does. And the recorded line carries the peak and when sound was
-    // last heard, because a count of samples cannot tell zeros from speech — a silent capture and a
-    // working one both fill batches at the same rate.
-    [SkippableFact]
-    public async Task AHeldDictation_TracesTheScriptTheTracksEventsAndWhatWasHeard()
-    {
-        Skip.If(string.IsNullOrEmpty(Fixture.WebChatUrl), "WebChat stack not available");
-        Fixture.TranscriptionStatus = 200;
+        // The trace is the only witness on a phone, and this is what it must be able to say for the
+        // failure that is actually reported from there: a capture that starts, goes quiet mid-run, and
+        // leaves nothing. Three lines carry that diagnosis. The script line says which build spoke, so
+        // "still broken" after a deploy is distinguishable from "the fix never arrived". The track lines
+        // timestamp the platform taking the microphone away mid-run, which is the one event a phone
+        // fires and a desktop never does. And the recorded line carries the peak and when sound was
+        // last heard, because a count of samples cannot tell zeros from speech: a silent capture and a
+        // working one both fill batches at the same rate. Asked of a second dictation on the same page.
         Fixture.Transcript = "quedó registrado";
-
-        var page = await OpenAsync();
-
-        // The stamp is a round trip of its own, made once at registration; registered alone does
-        // not mean it has landed yet.
-        await page.WaitForFunctionAsync(
-            "() => window.dictation.diagnostics().includes('script:')",
-            null,
-            new PageWaitForFunctionOptions { Timeout = 15_000 });
-
-        var cdp = await page.Context.NewCDPSessionAsync(page);
-        var mic = await PressableMicAsync(page);
-
+        (await page.EvaluateAsync<string>("() => window.dictation.diagnostics()")).ShouldContain("script:");
+        mic = await PressableMicAsync(page);
         await TouchAsync(cdp, "touchStart", Point(mic.X, mic.Y));
         await Assertions.Expect(page.Locator("[data-testid=dictation-strip]"))
             .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 15_000 });
@@ -214,16 +141,16 @@ public sealed class WebChatDictationE2ETests(WebChatE2EFixture fixture)
             }
             """);
 
-        await Task.Delay(HoldMs);
+        await HoldUntilRecordedAsync(page, HoldMs * FakeMicrophoneAudio.TranscriptionRate / 1_000, HoldMs);
         await TouchAsync(cdp, "touchEnd");
 
-        await Assertions.Expect(page.Locator("textarea.chat-input"))
-            .ToHaveValueAsync("quedó registrado", new LocatorAssertionsToHaveValueOptions { Timeout = 30_000 });
+        await ExpectDictatedAsync(page, "quedó registrado");
 
         // The context closes after the upload, and its own statechange handler is what writes the
-        // line — the same handler that names a phone suspending the graph mid-run.
+        // line, the same handler that names a phone suspending the graph mid-run: this dictation's is
+        // the second.
         await page.WaitForFunctionAsync(
-            "() => window.dictation.diagnostics().includes('context: closed')",
+            "() => window.dictation.diagnostics().split('context: closed').length > 2",
             null,
             new PageWaitForFunctionOptions { Timeout = 15_000 });
 
@@ -232,6 +159,49 @@ public sealed class WebChatDictationE2ETests(WebChatE2EFixture fixture)
         trace.ShouldContain("track: unmute");
         trace.ShouldMatch(@"peak -?\d+ dB");
         trace.ShouldMatch(@"last sound at \d+ms");
+    }
+
+    // A mis-tap must cost nothing: no recording, no request, and a short hint saying what to do
+    // instead — not a refusal, because nothing went wrong.
+    [SkippableFact]
+    public async Task TappingTheMicrophone_RecordsNothingAndSaysToHoldIt()
+    {
+        Skip.If(string.IsNullOrEmpty(Fixture.WebChatUrl), "WebChat stack not available");
+        Fixture.TranscriptionStatus = 200;
+        Fixture.Transcript = "no debería existir";
+
+        // The press is as long as its own events say, stamped here a tenth of a second apart, and the release
+        // is sent well after the 400 ms floor has gone by in real time: a page that timed the gesture by when
+        // its handlers ran read every tap on a machine running a second suite as the hold it had become. A tap
+        // the wall clock stepped under is no tap (GestureClock), so it is made again on a page of its own.
+        IPage page;
+        for (var attempt = 1; ; attempt++)
+        {
+            page = await OpenAsync();
+            var cdp = await page.Context.NewCDPSessionAsync(page);
+            var mic = await PressableMicAsync(page);
+            var gesture = new GestureClock();
+
+            await HearthFlickE2ETests.TouchAsync(cdp, "touchStart", gesture.At(0), Point(mic.X, mic.Y));
+            await page.WaitForFunctionAsync(
+                "() => window.dictation && window.dictation._run",
+                null,
+                new PageWaitForFunctionOptions { Timeout = 15_000 });
+            await Task.Delay(600);
+            await HearthFlickE2ETests.TouchAsync(cdp, "touchEnd", gesture.At(0.1));
+            if (!gesture.Stepped || attempt == 3)
+            {
+                break;
+            }
+
+            await page.CloseAsync();
+        }
+
+        await WithTraceAsync(page, () => Assertions.Expect(page.Locator(".composer-hint"))
+            .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 15_000 }));
+        await Task.Delay(1_500);
+        await Assertions.Expect(page.Locator("textarea.chat-input")).ToHaveValueAsync("");
+        await Assertions.Expect(page.Locator(".composer-refusal")).ToBeHiddenAsync();
     }
 
 }

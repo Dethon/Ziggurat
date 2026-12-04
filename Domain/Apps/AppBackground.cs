@@ -34,11 +34,11 @@ public sealed record AppBackground(string Script, int EveryMinutes)
         problems.AddRange(given.EnumerateObject()
             .Where(p => !Fields.Contains(p.Name, StringComparer.Ordinal))
             .Select(p => $"unknown field '{Field}.{p.Name}': {Field} takes {string.Join(" and ", Fields)}."));
-        var script = Script(given, problems);
-        var minutes = Minutes(given, problems);
+        var script = readScript(given, problems);
+        var minutes = readMinutes(given, problems);
         return problems.Count == before ? new AppBackground(script!, minutes!.Value) : null;
 
-        static string? Script(JsonElement given, List<string> problems)
+        static string? readScript(JsonElement given, List<string> problems)
         {
             if (!given.TryGetProperty("script", out var value) || value.ValueKind == JsonValueKind.Null)
             {
@@ -62,7 +62,7 @@ public sealed record AppBackground(string Script, int EveryMinutes)
             return path;
         }
 
-        static int? Minutes(JsonElement given, List<string> problems)
+        static int? readMinutes(JsonElement given, List<string> problems)
         {
             if (!given.TryGetProperty("everyMinutes", out var value) || value.ValueKind == JsonValueKind.Null)
             {

@@ -4,11 +4,14 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Accounts.Sessions;
+using Accounts.Settings;
 using Domain.Apps;
 using Domain.Contracts;
 using Domain.DTOs.Channel;
 using Domain.DTOs.Household;
 using Domain.Security;
+using Domain.Security.Signing;
+using Infrastructure.Clients.Accounts;
 using Infrastructure.Clients.Channels;
 using McpServerApps.Checks;
 using McpServerApps.Modules;
@@ -19,6 +22,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using Shouldly;
@@ -100,47 +104,33 @@ public sealed class AppsServer : IAsyncDisposable
 
     // services: registrations over the shipped ones, as a test needs them (another clock, an accounts
     // service's own keys).
-    // mcpPort: the MCP listener's, for a server another was told of before this one started (the accounts
-    // service asks the listing there); a bind lost on it is retried elsewhere, as for any other.
+    public static Task<AppsServer> StartAsync(
+        Func<AppsSettings, AppsSettings>? configure = null, Action<IServiceCollection>? services = null) =>
+        TestPort.StartAsync(draw => StartAsync(draw(), draw, configure, services));
+
+    // On an MCP port another server was told of before this one started (the accounts service asks the listing
+    // there), its other ports from `draw`: a group's (TestPort.StartAsync), whose to start again when a bind is lost.
     public static async Task<AppsServer> StartAsync(
-        Func<AppsSettings, AppsSettings>? configure = null, Action<IServiceCollection>? services = null, int? mcpPort = null)
+        int mcpPort, Func<int> draw, Func<AppsSettings, AppsSettings>? configure = null,
+        Action<IServiceCollection>? services = null)
     {
         var directory = Path.Combine(Path.GetTempPath(), "apps-tests", Guid.NewGuid().ToString("N"));
         var spaces = new StandInSpaces();
         var appAsks = new StandInAppAsks();
         var feature = new StandInAppsFeature();
         Directory.CreateDirectory(directory);
-        AppsSettings? settings = null;
-        // Both listeners are taken together, and a bind lost to either is retried on two fresh ports.
-        var first = mcpPort;
-
-        int next()
+        var configured = new AppsSettings
         {
-            if (first is not { } reserved)
-            {
-                return TestPort.GetAvailable();
-            }
-
-            first = null;
-            return reserved;
-        }
-
-        var (_, app) = await TestPort.StartWebAsync(mcp =>
+            StoragePath = directory, AppsDomain = AppsDomain, Mcp = McpTestSecret.Gate, PublicBaseUrl = MainHost,
+            Cdns = ["https://cdn.jsdelivr.net", "https://unpkg.com", "https://esm.sh"],
+            // As shipped: the code takes no images until the file names their types.
+            Asks = new AppAskSettings { ImageTypes = ["image/jpeg", "image/png", "image/webp", "image/gif"] },
+            // The egress is bound only by a server whose checks' browser is given a proxy, which names this port.
+            Listeners = new AppListeners { Mcp = mcpPort, Pages = draw(), Egress = draw() }
+        };
+        var settings = configure?.Invoke(configured) ?? configured;
+        try
         {
-            if (settings is not null)
-            {
-                TestPort.Release(settings.Listeners.Pages);
-            }
-
-            var configured = new AppsSettings
-            {
-                StoragePath = directory, AppsDomain = AppsDomain, Mcp = McpTestSecret.Gate, PublicBaseUrl = MainHost,
-                Cdns = ["https://cdn.jsdelivr.net", "https://unpkg.com", "https://esm.sh"],
-                // As shipped: the code takes no images until the file names their types.
-                Asks = new AppAskSettings { ImageTypes = ["image/jpeg", "image/png", "image/webp", "image/gif"] },
-                Listeners = new AppListeners { Mcp = mcp, Pages = TestPort.GetAvailable() }
-            };
-            settings = configure?.Invoke(configured) ?? configured;
             var builder = WebApplication.CreateBuilder();
             builder.WebHost.UseKestrel(options =>
             {
@@ -159,11 +149,78 @@ public sealed class AppsServer : IAsyncDisposable
             services?.Invoke(builder.Services);
             var built = builder.Build();
             built.MapMcp("/mcp");
-            return built;
-        }, next);
+            var app = await TestPort.StartedAsync(built);
+            await EgressListeningAsync(app);
+            var client = await McpClient.CreateAsync(McpTestSecret.Transport($"http://localhost:{settings.Listeners.Mcp}/mcp"));
+            return new AppsServer(app, client, settings, spaces, appAsks, feature);
+        }
+        catch
+        {
+            Directory.Delete(directory, recursive: true);
+            throw;
+        }
+    }
 
-        var client = await McpClient.CreateAsync(McpTestSecret.Transport($"http://localhost:{settings!.Listeners.Mcp}/mcp"));
-        return new AppsServer(app, client, settings, spaces, appAsks, feature);
+    // An accounts service and an apps server each told of the other, as compose wires them: the accounts
+    // service asks the apps server's listing, so the apps server's MCP port is drawn first and the two are
+    // started again on another when the apps server loses it. The apps server reads households'
+    // configuration from it, on its clock.
+    public static Task<(AccountsServer Accounts, AppsServer Apps)> StartWithAccountsAsync(RedisFixture redis) =>
+        TestPort.StartAsync(async draw =>
+        {
+            var appsPort = draw();
+            var accounts = await AccountsServer.StartAsync(s => s with
+            {
+                AppsDomain = AppsDomain,
+                Signing = new SigningKeySettings { PrivateKey = TestSigningKeys.Accounts },
+                Callers = new Dictionary<string, string> { ["mcp-apps"] = McpTestSecret.Gate.SharedSecret },
+                Redis = new RedisSettings { ConnectionString = redis.ConnectionString },
+                AppsUrl = $"http://localhost:{appsPort}"
+            });
+            try
+            {
+                var apps = await StartAsync(
+                    appsPort, draw,
+                    s => s with
+                    {
+                        PublicBaseUrl = accounts.Address.ToString().TrimEnd('/'),
+                        Accounts = s.Accounts with { BaseUrl = accounts.Address.ToString() },
+                        RedisConnectionString = redis.ConnectionString
+                    },
+                    services =>
+                    {
+                        services.Replace(ServiceDescriptor.Singleton<TimeProvider>(accounts.Clock));
+                        services.Replace(ServiceDescriptor.Singleton<IHouseholdConfiguration>(sp =>
+                            new HouseholdConfigFromAccounts(sp.GetRequiredService<HouseholdConfigurationClient>())));
+                    });
+                return (accounts, apps);
+            }
+            catch
+            {
+                await accounts.DisposeAsync();
+                throw;
+            }
+        });
+
+    // The egress binds in the background, so its port lost between the probe and the bind fails the start only
+    // once it is waited for here.
+    private static async Task EgressListeningAsync(WebApplication app)
+    {
+        if (app.Services.GetServices<IHostedService>().OfType<CheckEgress>().SingleOrDefault() is not { } egress)
+        {
+            return;
+        }
+
+        try
+        {
+            await egress.Listening.WaitAsync(TimeSpan.FromSeconds(30));
+        }
+        catch
+        {
+            await app.StopAsync();
+            await app.DisposeAsync();
+            throw;
+        }
     }
 
     // The id a created app's note names, and the label its published origin and preview answer to.
@@ -486,6 +543,7 @@ public sealed class AppsServer : IAsyncDisposable
         await _app.DisposeAsync();
         TestPort.Release(Settings.Listeners.Mcp);
         TestPort.Release(Settings.Listeners.Pages);
+        TestPort.Release(Settings.Listeners.Egress);
         Directory.Delete(Settings.StoragePath, recursive: true);
     }
 }

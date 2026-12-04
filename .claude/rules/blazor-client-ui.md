@@ -107,7 +107,7 @@ link's enrollment (`/accounts/*`, the accounts service) and a login handoff and 
 (`/browse/*`) — and the proxy routes them past it. `otherServicesPages` in
 `service-worker.published.js` lists them so their navigations reach the network; a page added under
 another service needs its path there, or an installed app hands the person the chat instead. The
-signed-out E2E (`ASignedOutBrowser_SignsInAndComesBackAsThemselves`) waits for the worker to control
+signed-out E2E (`WebChatSignInE2ETests`, `ASignedOutBrowser_SignsInAsThemselves_…`) waits for the worker to control
 the page before signing out, which is the case that loops without it.
 
 A worker from before that list (master's) answered those pages with the app too, so once a new
@@ -127,6 +127,12 @@ test installs the old worker on a profile of its own (`OpenProfileAsync`) and op
 nothing routed. The E2E stack's Caddyfile mirrors the deployment's `@shell` route, without which a
 signed-out browser can never fetch the new worker at all.
 
+## The followed end is left only by moving up
+
+WebChat follows the conversation's end until the reader moves up from where the view last followed, by
+however little each step (`initStickyScroll` in `app.js`); a scroll that held still or went down while
+the conversation grew keeps following. Both halves are steps of `TurnRailE2ETests`.
+
 ## A message is Markdown, never markup
 
 WebChat draws a message through `ChatMarkdown` (`WebChat.Client/Helpers`) alone: Markdig with raw HTML
@@ -135,7 +141,7 @@ replaced by its own words. A message is whoever wrote it — another member of a
 model a page or a household server talked into echoing something — and the page is same-origin with
 the admin API, so markup in it ran as the reader (pass 18: a member's `<img onerror>` in a shared topic
 ran in the owner's page). Never render message text as a `MarkupString` any other way
-(`ChatMarkdownTests`, `WebChatConversationE2ETests.AMessageCarryingMarkup_IsShownAsText_AndRunsNothing`).
+(`ChatMarkdownTests`, `WebChatConversationE2ETests.AMessageCarryingMarkup_IsShownAsText_AndRunsNothing_AndAStreamingReplyIsStopped`).
 - The browser's clock is not the server's. A time the page stamps itself (a conversation it just
   started) is never compared with a time the server stamped to decide which copy is newer: the page's
   row for a new conversation, dated a second ahead by the browser, won every merge against the server's

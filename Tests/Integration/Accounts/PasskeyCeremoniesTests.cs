@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.RegularExpressions;
 using Accounts.Members;
 using Accounts.Passkeys;
 using Accounts.Sessions;
@@ -100,7 +101,7 @@ public class PasskeyCeremoniesTests : IAsyncLifetime
         await page.GotoAsync(new Uri(server.Address, "/accounts/sign-in?returnUrl=" + Uri.EscapeDataString(back)).ToString());
         (await page.Locator("input").CountAsync()).ShouldBe(0);
         await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = SignInButton }).ClickAsync();
-        await page.WaitForURLAsync(back);
+        await Assertions.Expect(page).ToHaveURLAsync(back, new PageAssertionsToHaveURLOptions { Timeout = 30_000 });
 
         var check = await server.VerifyAsync(await SessionOfAsync(context));
         check.StatusCode.ShouldBe(HttpStatusCode.OK);
@@ -123,7 +124,7 @@ public class PasskeyCeremoniesTests : IAsyncLifetime
         var back = new Uri(server.Address, "/chat?topic=7").ToString();
 
         await page.GotoAsync(new Uri(server.Address, "/accounts/sign-in?returnUrl=" + Uri.EscapeDataString(back)).ToString());
-        await page.WaitForURLAsync(back);
+        await Assertions.Expect(page).ToHaveURLAsync(back, new PageAssertionsToHaveURLOptions { Timeout = 30_000 });
 
         (await server.VerifyAsync(await SessionOfAsync(context))).StatusCode.ShouldBe(HttpStatusCode.OK);
     }
@@ -187,7 +188,7 @@ public class PasskeyCeremoniesTests : IAsyncLifetime
             "/accounts/sign-in?returnUrl=" + Uri.EscapeDataString("https://elsewhere.example/steal")).ToString());
         await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = SignInButton }).ClickAsync();
 
-        await page.WaitForURLAsync(server.Address.ToString());
+        await Assertions.Expect(page).ToHaveURLAsync(server.Address.ToString(), new PageAssertionsToHaveURLOptions { Timeout = 30_000 });
     }
 
     [Fact]
@@ -302,7 +303,7 @@ public class PasskeyCeremoniesTests : IAsyncLifetime
         page.Dialog += (_, dialog) => dialog.AcceptAsync();
         await page.Locator("li[data-passkey-id]", new PageLocatorOptions { HasText = "this device" })
             .GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Revoke passkey" }).ClickAsync();
-        await page.WaitForURLAsync(url => url.Contains("/accounts/sign-in", StringComparison.Ordinal));
+        await Assertions.Expect(page).ToHaveURLAsync(new Regex("/accounts/sign-in"), new PageAssertionsToHaveURLOptions { Timeout = 30_000 });
 
         (await server.VerifyAsync(enrolled, accept: "application/json")).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
         (await server.VerifyAsync(signedIn, accept: "application/json")).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
@@ -386,7 +387,7 @@ public class PasskeyCeremoniesTests : IAsyncLifetime
 
         await laura.GotoAsync(invite!);
         await laura.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = CreateButton }).ClickAsync();
-        await laura.WaitForURLAsync(server.Address.ToString());
+        await Assertions.Expect(laura).ToHaveURLAsync(server.Address.ToString(), new PageAssertionsToHaveURLOptions { Timeout = 30_000 });
 
         var check = await server.VerifyAsync(await SessionOfAsync(lauraContext));
         check.StatusCode.ShouldBe(HttpStatusCode.OK);
@@ -415,7 +416,7 @@ public class PasskeyCeremoniesTests : IAsyncLifetime
 
         await laura.GotoAsync(recovery!);
         await laura.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = CreateButton }).ClickAsync();
-        await laura.WaitForURLAsync(server.Address.ToString());
+        await Assertions.Expect(laura).ToHaveURLAsync(server.Address.ToString(), new PageAssertionsToHaveURLOptions { Timeout = 30_000 });
 
         (await server.VerifyAsync(await SessionOfAsync(lauraContext))).Headers.GetValues("X-Ziggurat-User")
             .ShouldBe([lauraId]);
@@ -472,14 +473,14 @@ public class PasskeyCeremoniesTests : IAsyncLifetime
     {
         await page.GotoAsync(link.Url.ToString());
         await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = CreateButton }).ClickAsync();
-        await page.WaitForURLAsync(server.Address.ToString());
+        await Assertions.Expect(page).ToHaveURLAsync(server.Address.ToString(), new PageAssertionsToHaveURLOptions { Timeout = 30_000 });
     }
 
     private static async Task SignInAsync(AccountsServer server, IPage page)
     {
         await page.GotoAsync(new Uri(server.Address, "/accounts/sign-in").ToString());
         await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = SignInButton }).ClickAsync();
-        await page.WaitForURLAsync(server.Address.ToString());
+        await Assertions.Expect(page).ToHaveURLAsync(server.Address.ToString(), new PageAssertionsToHaveURLOptions { Timeout = 30_000 });
     }
 
     private static async Task<string> SessionOfAsync(IBrowserContext context) =>

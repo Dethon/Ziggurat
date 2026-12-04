@@ -30,7 +30,8 @@ public partial class DashboardHouseholdFilterE2ETests(DashboardAdminE2EFixture f
         await PublishAsync(redis, Tokens(casa, $"ana-{tag}", 2_222));
 
         await page.GotoAsync(fixture.DashboardUrl);
-        await page.Locator(".connection-status.live").WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
+        await PageHistory.ExplainingAsync(page, () =>
+            page.Locator(".connection-status.live").WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 }));
         var picker = page.GetByLabel("Household");
         await Assertions.Expect(picker.Locator("option", new LocatorLocatorOptions { HasText = casaName }))
             .ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = 30_000 });

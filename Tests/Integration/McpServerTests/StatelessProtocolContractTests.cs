@@ -103,8 +103,7 @@ public class StatelessProtocolContractTests
     public async Task ToolServer_NegotiatesTheStatelessProtocol(
         string serverId, Action<IServiceCollection> configureServer)
     {
-        var port = TestPort.GetAvailable();
-        var app = await StartServerAsync(port, configureServer);
+        var (port, app) = await StartServerAsync(configureServer);
         try
         {
             await using var client = await McpClient.CreateAsync(
@@ -125,27 +124,26 @@ public class StatelessProtocolContractTests
     // byte-for-byte what ships. Module-registered workers (a printer spool pump, a timer fire
     // loop) reach for infrastructure that is not here and are stripped; the web host's own hosted
     // service predates the module and must survive, or Kestrel never listens.
-    private static async Task<WebApplication> StartServerAsync(
-        int port, Action<IServiceCollection> configureServer)
-    {
-        var builder = WebApplication.CreateBuilder();
-        builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, port));
-
-        var hostServices = builder.Services.Count;
-        configureServer(builder.Services);
-
-        var moduleWorkers = builder.Services
-            .Skip(hostServices)
-            .Where(descriptor => descriptor.ServiceType == typeof(IHostedService))
-            .ToArray();
-        foreach (var worker in moduleWorkers)
+    private static Task<(int Port, WebApplication App)> StartServerAsync(Action<IServiceCollection> configureServer) =>
+        TestPort.StartWebAsync(port =>
         {
-            builder.Services.Remove(worker);
-        }
+            var builder = WebApplication.CreateBuilder();
+            builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, port));
 
-        var app = builder.Build();
-        app.MapMcp("/mcp");
-        await app.StartAsync();
-        return app;
-    }
+            var hostServices = builder.Services.Count;
+            configureServer(builder.Services);
+
+            var moduleWorkers = builder.Services
+                .Skip(hostServices)
+                .Where(descriptor => descriptor.ServiceType == typeof(IHostedService))
+                .ToArray();
+            foreach (var worker in moduleWorkers)
+            {
+                builder.Services.Remove(worker);
+            }
+
+            var app = builder.Build();
+            app.MapMcp("/mcp");
+            return app;
+        });
 }

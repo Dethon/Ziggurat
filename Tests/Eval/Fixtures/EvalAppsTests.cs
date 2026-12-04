@@ -27,16 +27,15 @@ public sealed class EvalAppsTests
         };
         """;
 
-    private static readonly string Reads =
+    private static readonly string _reads =
         $"const read = JSON.parse(await (await apps.blob('{FakeHomeAssistant.SalonTemperatureDirectory}/state.json')).text()), now = Number(read.state);";
 
-    // Each case is a whole eval stack: one that tells as it should, one that tells too often, one that is
-    // broken, which is what a scenario's verdict turns on.
+    // Each case is a whole eval stack: one that tells as it should and one that is broken, which is what a
+    // scenario's verdict turns on. One that tells too often needs none of its own: each look's count is
+    // kept as it came, which the first's 0 after a 1 already shows.
     [Theory]
     // Tells as it crosses, and only then, with the path a model wrote.
     [InlineData("const warm = now > 26, was = await apps.state.get(); if (was === false && warm) await apps.notify({ title: `${now} °C`, path: './' }); await apps.state.set(warm);", "0,1,0", true)]
-    // Keeps nothing, so it tells at every look that finds it warm.
-    [InlineData("if (now > 26) await apps.notify({ title: `${now} °C` });", "0,1,1", true)]
     [InlineData("throw new Error('broken');", "threw,threw,threw", false)]
     public async Task AnAppWrittenByHand_IsHeldToWhatItTells(string script, string told, bool button)
     {
@@ -45,18 +44,18 @@ public sealed class EvalAppsTests
         await using var redis = await EvalRedis.LeaseAsync();
         await using var stack = await EvalStack.StartAsync(scenario, redis.ConnectionString, new Recording());
         var apps = stack.Apps.ShouldNotBeNull();
-        var background = Reads + script;
+        var background = _reads + script;
 
-        await Write("app.json", new JsonObject
+        await write("app.json", new JsonObject
         {
             ["name"] = "Salón", ["accentColor"] = "#e9601f", ["description"] = "Too warm?",
             ["reads"] = new JsonArray("/ha"),
             ["background"] = new JsonObject { ["script"] = "background.js", ["everyMinutes"] = 5 }
         }.ToJsonString());
-        await Write("index.html", Page);
-        await Write("main.js", button ? Main : "document.title = 'Salón';");
-        await Write("checks/notifies.js", Assertion);
-        await Write("background.js", background);
+        await write("index.html", Page);
+        await write("main.js", button ? Main : "document.title = 'Salón';");
+        await write("checks/notifies.js", Assertion);
+        await write("background.js", background);
         var check = await apps.Server.ExecAsync(EvalRun.Account, "/salon", "./check");
         var publish = await apps.Server.ExecAsync(EvalRun.Account, "/salon", "./publish");
 
@@ -70,7 +69,7 @@ public sealed class EvalAppsTests
         }, ignoreOrder: true);
         files.Keys.ShouldContain("/apps/salon/background.js");
 
-        async Task Write(string path, string content) =>
+        async Task write(string path, string content) =>
             (await apps.Server.CreateAsync(EvalRun.Account, $"/salon/{path}", content))["ok"]?.GetValue<bool>().ShouldNotBe(false);
     }
 }

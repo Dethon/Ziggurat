@@ -59,6 +59,7 @@ public sealed class SendMessageEffectTests : IDisposable
             new TopicStreams(_dispatcher, _messagesStore),
             new FakeTopicService(),
             new FakeChatMessagingService(),
+            new FakeChatLiveConnection(),
             _userIdentityStore,
             pipeline,
             new ComposerStore(_dispatcher),

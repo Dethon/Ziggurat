@@ -1,7 +1,13 @@
 namespace WebChat.Client.State;
 
+// One action at a time, each through to its last handler before the next begins: every store reads its
+// state, reduces and writes it back, and two actions reduced at once lose one of the two writes. The
+// browser runs a page on one thread, so there this costs an uncontended lock; a host that does not (the
+// client's tests, whose streams end on the pool) gets the order the browser gives. Reentrant: a handler
+// that dispatches runs its action inside the one that set it off, as it always has.
 public sealed class Dispatcher : IDispatcher
 {
+    private readonly Lock _lock = new();
     private readonly List<Registration> _catchAll = [];
     private readonly Dictionary<Type, List<Registration>> _typed = new();
     private long _nextSequence;
@@ -25,39 +31,51 @@ public sealed class Dispatcher : IDispatcher
     {
         ArgumentNullException.ThrowIfNull(action);
 
-        var actionType = action.GetType();
-        var typed = _typed.TryGetValue(actionType, out var list) ? list : [];
-
-        // Snapshot first: a handler may register or dispose a registration while it runs. Only
-        // the two buckets that can possibly match this action are touched — catch-all plus this
-        // one action type — instead of scanning every registration on every dispatch.
-        var handlers = _catchAll.Count == 0 && typed.Count == 0
-            ? []
-            : _catchAll.Concat(typed).OrderBy(r => r.Sequence).Select(r => r.Handler).ToList();
-
-        foreach (var handler in handlers)
+        lock (_lock)
         {
-            handler(action);
+            var actionType = action.GetType();
+            var typed = _typed.TryGetValue(actionType, out var list) ? list : [];
+
+            // Snapshot first: a handler may register or dispose a registration while it runs. Only
+            // the two buckets that can possibly match this action are touched — catch-all plus this
+            // one action type — instead of scanning every registration on every dispatch.
+            var handlers = _catchAll.Count == 0 && typed.Count == 0
+                ? []
+                : _catchAll.Concat(typed).OrderBy(r => r.Sequence).Select(r => r.Handler).ToList();
+
+            foreach (var handler in handlers)
+            {
+                handler(action);
+            }
         }
     }
 
     private IDisposable Register(Type? actionType, Action<IAction> handler)
     {
-        var registration = new Registration(actionType, handler, _nextSequence++);
+        lock (_lock)
+        {
+            var registration = new Registration(actionType, handler, _nextSequence++);
 
-        var bucket = actionType is null
-            ? _catchAll
-            : _typed.TryGetValue(actionType, out var list) ? list : _typed[actionType] = [];
-        bucket.Add(registration);
+            var bucket = actionType is null
+                ? _catchAll
+                : _typed.TryGetValue(actionType, out var list) ? list : _typed[actionType] = [];
+            bucket.Add(registration);
 
-        return new HandlerRegistration(bucket, registration);
+            return new HandlerRegistration(_lock, bucket, registration);
+        }
     }
 
     private sealed record Registration(Type? ActionType, Action<IAction> Handler, long Sequence);
 
-    private sealed class HandlerRegistration(List<Registration> bucket, Registration registration)
+    private sealed class HandlerRegistration(Lock gate, List<Registration> bucket, Registration registration)
         : IDisposable
     {
-        public void Dispose() => bucket.Remove(registration);
+        public void Dispose()
+        {
+            lock (gate)
+            {
+                bucket.Remove(registration);
+            }
+        }
     }
 }

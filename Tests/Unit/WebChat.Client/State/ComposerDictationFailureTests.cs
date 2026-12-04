@@ -92,19 +92,6 @@ public sealed class ComposerDictationFailureTests
         client.Dictation.Discards.ShouldBe(0);
     }
 
-    // The live connection matters when the ticket is minted and when the request is made, and
-    // nowhere else: recording through a network gap is fine, and the failure is the ordinary one.
-    [Fact]
-    public async Task WithNoLiveConnection_NoTicketIsHandedOverAndTheBrowserSaysSo()
-    {
-        await using var client = await StartAsync();
-        client.GoNotLive();
-
-        var upload = await client.Service<DictationEffect>().MintTicketAsync();
-
-        upload.ShouldBeNull();
-    }
-
     // The latched dictation's two buttons: one throws the recording away with no confirmation, the
     // other ends it and fills the composer. Neither of them sends.
     [Fact]

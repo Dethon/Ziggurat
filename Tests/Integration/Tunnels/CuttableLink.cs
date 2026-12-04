@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
 using Domain.DTOs.Tunnel;
+using Tests.Integration.Fixtures;
 
 namespace Tests.Integration.Tunnels;
 
@@ -77,39 +78,29 @@ internal sealed class CuttableLink : IAsyncDisposable
         }
     }
 
-    private async Task AcceptAsync()
-    {
-        try
-        {
-            while (true)
-            {
-                _ = PassAsync(await _listener.AcceptTcpClientAsync(_stopping.Token));
-            }
-        }
-        catch (Exception ex) when (ex is OperationCanceledException or SocketException or ObjectDisposedException)
-        {
-        }
-    }
+    private Task AcceptAsync() => AcceptLoop.RunAsync(_listener, _stopping.Token, server => _ = PassAsync(server));
 
     private async Task PassAsync(TcpClient server)
     {
         // Asked before it is counted: a test that waits for the count may put the link back up at once,
         // and this connection is one that was made while it was down.
         var down = Down;
-        Interlocked.Increment(ref _made);
         using var hub = new TcpClient();
         using var connection = new Connection(server, hub);
-        if (down)
-        {
-            connection.Reset();
-            return;
-        }
-
+        // Open before it is counted, so a cut made the moment the count is seen reaches it, however long the
+        // hub then takes to answer.
+        _open[connection] = true;
+        Interlocked.Increment(ref _made);
         try
         {
+            if (down)
+            {
+                connection.Reset();
+                return;
+            }
+
             await hub.ConnectAsync(IPAddress.Loopback, _hub, _stopping.Token);
             server.NoDelay = hub.NoDelay = true;
-            _open[connection] = true;
             await Task.WhenAny(
                 connection.PassAsync(server, hub, _stopping.Token), connection.PassAsync(hub, server, _stopping.Token));
             if (connection.HubIsGone)
@@ -118,7 +109,8 @@ internal sealed class CuttableLink : IAsyncDisposable
                 await Task.Delay(Timeout.Infinite, _stopping.Token);
             }
         }
-        catch (Exception ex) when (ex is SocketException or OperationCanceledException)
+        // A cut before the hub answered disposed of the sockets under the dial.
+        catch (Exception ex) when (ex is SocketException or OperationCanceledException or ObjectDisposedException)
         {
         }
         finally

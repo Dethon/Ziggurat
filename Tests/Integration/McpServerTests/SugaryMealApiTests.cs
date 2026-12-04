@@ -76,11 +76,11 @@ public class SugaryMealApiTests
         var from = Uri.EscapeDataString("2026-10-11T09:00:00Z");
         var to = Uri.EscapeDataString("2026-10-12T09:00:00Z");
 
-        (await CarbsAsync($"?from={from}&to={to}")).ShouldBe([12]);
-        (await CarbsAsync($"?from={from}")).ShouldBe([13, 12]);
-        (await CarbsAsync($"?from={from}&skip=1&take=1")).ShouldBe([12]);
+        (await carbsAsync($"?from={from}&to={to}")).ShouldBe([12]);
+        (await carbsAsync($"?from={from}")).ShouldBe([13, 12]);
+        (await carbsAsync($"?from={from}&skip=1&take=1")).ShouldBe([12]);
 
-        async Task<IEnumerable<double>> CarbsAsync(string query) =>
+        async Task<IEnumerable<double>> carbsAsync(string query) =>
             (await client.GetFromJsonAsync<JsonNode>($"/api/meals{query}"))!.AsArray()
                 .Select(meal => meal!["items"]![0]!["carbs"]!.GetValue<double>());
     }

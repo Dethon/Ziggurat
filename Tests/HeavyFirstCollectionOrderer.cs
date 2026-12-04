@@ -1,3 +1,4 @@
+using Tests.Integration.Fixtures;
 using Xunit.Abstractions;
 
 [assembly: TestCollectionOrderer("Tests.HeavyFirstCollectionOrderer", "Tests")]
@@ -61,6 +62,13 @@ public class HeavyFirstCollectionOrderer : ITestCollectionOrderer
         "McpWebBrowseAsMeTests",
         // A Chromium per check, and checks held open to their limits and deadline: three classes.
         "AppChecks",
+        // Classes of fifty and more quick cases, each starting servers of its own: a case waits its turn for a
+        // thread like any other, so behind the run's flood of short classes they spread to three times their
+        // sum, and offered threads at sixty seconds they ended the run at ninety-seven.
+        "AppsAsksTests",
+        "TunnelResumeTrustTests",
+        "TunnelWireTests",
+        "TunnelRelayTests",
         // A Chromium per case, ten of them: about ten seconds alone, more under the full run.
         "AppsServingInABrowserTests",
         // An apps server a case, a Chromium in some: each class ten seconds or more under the full run.
@@ -69,15 +77,17 @@ public class HeavyFirstCollectionOrderer : ITestCollectionOrderer
         // the integration loader has run — seconds on an idle machine, but it was being offered a
         // thread behind every unit test and then racing a three-minute readiness cap against a
         // daemon busy starting everything else. It boots something, so it belongs here.
-        "HomeAssistantClientTests",
+        HomeAssistantFixture.Collection,
         // The integration classes that otherwise start last and end the run.
         "HouseholdMigrationCommandTests",
         "SugaryPeopleApiTests",
         "HouseholdChannelServersTests",
         // A file copied each way while its connection keeps dropping.
         "TunnelCopyTests",
-        // A drop at each step of a session build, for each kind of server: some twenty seconds together.
+        // A drop at each step of a session build, for each kind of server, and the rest of a pause: two halves
+        // of some forty seconds under the full run.
         "TunnelPausedTests",
+        "TunnelPausedStepsTests",
         // Calls given up while a tunnel is down, each with a server, a machine or a sandbox's port of its own.
         "TunnelWithdrawnTests",
         // Pauses longer than a channel's health check is given.
@@ -99,11 +109,9 @@ public class HeavyFirstCollectionOrderer : ITestCollectionOrderer
         "McpChannelConnectionRunTests",
         "MultiAgentFactoryHouseholdTests",
         "McpSugaryServerTests",
-        "AppsAsksTests",
         "TelegramLinkingTests",
         "ThreadSessionDialPolicyTests",
         "ReadAheadTests",
-        "TunnelWireTests",
         "SugaryEstimateApiTests",
         "SugaryGlucoseLinkApiTests",
         "HouseholdMembersAdminTests",
@@ -113,7 +121,6 @@ public class HeavyFirstCollectionOrderer : ITestCollectionOrderer
         "AppsViewerSettingsCheckTests",
         "ChannelReceiveContractTests",
         "TunnelResumeTests",
-        "TunnelResumeTrustTests",
         "ChatHubTopicVisibilityTests",
         "SugaryDoseApiTests",
         "WebLoginHandoffTests",

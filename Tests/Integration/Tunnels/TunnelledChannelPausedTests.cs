@@ -97,7 +97,7 @@ public class TunnelledChannelPausedTests(RedisFixture redis) : IClassFixture<Red
     [Fact]
     public async Task ADropNoticedOnlyAfterACheckGaveUp_EndsTheApproval()
     {
-        var opening = await StartAsync(noticedWithin: _checkWithin * 5);
+        var opening = await StartAsync(noticedWithin: _checkWithin * 10);
         _asked.Hold(ChannelProtocol.RequestApprovalTool);
         var asking = _connection.AskApprovalAsync(Ask(), CancellationToken.None);
         await Eventually.Until(() => _asked.Reached, "the channel is asked");
@@ -105,9 +105,10 @@ public class TunnelledChannelPausedTests(RedisFixture redis) : IClassFixture<Red
         _link.Down = true;
         _link.Silence();
 
-        // Ended by the check, well before the relay would have noticed, and not by a wait here running out.
-        await Task.WhenAny(asking).WaitAsync(_checkWithin * 3);
-        opening.IsPaused.ShouldBeFalse();
+        // Ended by the check, before the relay noticed: whichever comes first is waited for, never a span (once
+        // in a loaded run the check took longer than three times its bound), and the relay noticing first is a pause.
+        await Eventually.Until(() => asking.IsCompleted || opening.IsPaused, "the approval to end or the tunnel to pause");
+        opening.IsPaused.ShouldBeFalse("the relay noticed the drop before the check gave up");
         asking.IsCompletedSuccessfully.ShouldBeFalse();
         _asked.Release();
         await CarryOnAsync(opening);

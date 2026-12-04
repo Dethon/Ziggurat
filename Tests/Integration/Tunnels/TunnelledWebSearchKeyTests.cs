@@ -41,50 +41,43 @@ public class TunnelledWebSearchKeyTests(RedisFixture redis) : IClassFixture<Redi
         await using var relay = await RelayHost.StartAsync(accounts, AgentCredential, redis.ConnectionString,
             TestSigningKeys.Store(TestSigningKeys.Agent), new RecordingMetricsPublisher());
         var brave = new McpWebSearchHouseholdKeyTests.RecordingBrave();
-        var backCall = TestPort.GetAvailable();
-        try
-        {
-            await using var server = await WebIdentityServerHarness.StartAsync(
-                configure: services =>
-                    services.AddHttpClient(BraveSearchClients.ClientName).ConfigurePrimaryHttpMessageHandler(() => brave),
-                settings: s => s with
+        await using var server = await WebIdentityServerHarness.StartAsync(
+            configure: services =>
+                services.AddHttpClient(BraveSearchClients.ClientName).ConfigurePrimaryHttpMessageHandler(() => brave),
+            settings: s => s with
+            {
+                Mcp = new McpGateSettings
                 {
-                    Mcp = new McpGateSettings
+                    Tunnel = TunnelledServer.Quick(relay.Hub, credential.Credential, HouseholdServerNames.WebSearch) with
                     {
-                        Tunnel = TunnelledServer.Quick(relay.Hub, credential.Credential, HouseholdServerNames.WebSearch) with
-                        {
-                            BackCalls = new() { [BackCallProtocol.Accounts] = backCall }
-                        }
-                    },
-                    Accounts = new() { BaseUrl = $"http://127.0.0.1:{backCall}" }
-                });
-            await Eventually.Until(
-                () => relay.Registry.Find(household, HouseholdServerNames.WebSearch) is not null, "web search's tunnel opens");
-            await using var agent = await McpClientManager.CreateAsync(
-                "jonas", ana, "test", [relay.OwnServers.Resolve(household, HouseholdServerNames.WebSearch)!],
-                new McpClientHandlers(), callTokens: McpTestSecret.CallTokens);
-            var person = new Account(household, ana);
-            var turn = WebIdentityServerHarness.FromChatClient(person) with
-            {
-                Identity = IdentityClaims.Person(ana, household, ChannelIds.SignalR, [])
-            };
-
-            var result = await agent.Clients.Single().CallToolAsync(new CallToolRequestParams
-            {
-                Name = "web_search",
-                Arguments = new Dictionary<string, System.Text.Json.JsonElement>
-                {
-                    ["query"] = System.Text.Json.JsonSerializer.SerializeToElement("tiempo")
+                        BackCalls = s.Mcp.Tunnel.BackCalls
+                    }
                 },
-                Meta = WebIdentityServerHarness.MetaFor(turn)
-            });
-
-            result.IsError.ShouldNotBe(true, string.Concat(result.Content.OfType<TextContentBlock>().Select(t => t.Text)));
-            brave.Tokens.ShouldBe([SavedKey]);
-        }
-        finally
+                Accounts = new() { BaseUrl = $"http://127.0.0.1:{s.Mcp.Tunnel.BackCalls[BackCallProtocol.Accounts]}" }
+            },
+            backCalls: [BackCallProtocol.Accounts]);
+        await Eventually.Until(
+            () => relay.Registry.Find(household, HouseholdServerNames.WebSearch) is not null, "web search's tunnel opens");
+        await using var agent = await McpClientManager.CreateAsync(
+            "jonas", ana, "test", [relay.OwnServers.Resolve(household, HouseholdServerNames.WebSearch)!],
+            new McpClientHandlers(), callTokens: McpTestSecret.CallTokens);
+        var person = new Account(household, ana);
+        var turn = WebIdentityServerHarness.FromChatClient(person) with
         {
-            TestPort.Release(backCall);
-        }
+            Identity = IdentityClaims.Person(ana, household, ChannelIds.SignalR, [])
+        };
+
+        var result = await agent.Clients.Single().CallToolAsync(new CallToolRequestParams
+        {
+            Name = "web_search",
+            Arguments = new Dictionary<string, System.Text.Json.JsonElement>
+            {
+                ["query"] = System.Text.Json.JsonSerializer.SerializeToElement("tiempo")
+            },
+            Meta = WebIdentityServerHarness.MetaFor(turn)
+        });
+
+        result.IsError.ShouldNotBe(true, string.Concat(result.Content.OfType<TextContentBlock>().Select(t => t.Text)));
+        brave.Tokens.ShouldBe([SavedKey]);
     }
 }

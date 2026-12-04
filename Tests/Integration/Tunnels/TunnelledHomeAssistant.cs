@@ -17,6 +17,7 @@ using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Client;
 using Shouldly;
 using Tests.Eval.Fixtures;
+using Tests.Integration.Fixtures;
 
 namespace Tests.Integration.Tunnels;
 
@@ -27,24 +28,28 @@ internal static class TunnelledHomeAssistant
 {
     public const string AnnounceToken = "secret";
 
-    public static async Task<IAsyncDisposable> StartAsync(int port, string hub, string credential)
+    // On a loopback port of its own (Port), which the home's callback posts to.
+    public static async Task<Home> StartAsync(string hub, string credential)
     {
-        var builder = WebApplication.CreateBuilder();
-        builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, port));
-        builder.Services.ConfigureMcp(new McpSettings
-        {
-            HomeAssistant = new HomeAssistantConfiguration { BaseUrl = "http://home-assistant.test", Token = FakeHomeAssistant.Token },
-            Announce = new AnnounceTokenSettings { Token = AnnounceToken },
-            Delivery = TestDelegations.Delivery,
-            Mcp = new McpGateSettings { Tunnel = TunnelledServer.Quick(hub, credential, "homeassistant") }
-        });
         var home = new FakeHomeAssistant();
-        builder.Services.AddHttpClient(nameof(IHomeAssistantClient)).ConfigurePrimaryHttpMessageHandler(() => home);
-        var app = builder.Build();
-        app.MapMcp("/mcp");
-        WatchFiredEndpoint.Map(app);
-        await app.StartAsync();
-        return new Stopping(app);
+        var (port, app) = await TestPort.StartWebAsync(port =>
+        {
+            var builder = WebApplication.CreateBuilder();
+            builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, port));
+            builder.Services.ConfigureMcp(new McpSettings
+            {
+                HomeAssistant = new HomeAssistantConfiguration { BaseUrl = "http://home-assistant.test", Token = FakeHomeAssistant.Token },
+                Announce = new AnnounceTokenSettings { Token = AnnounceToken },
+                Delivery = TestDelegations.Delivery,
+                Mcp = new McpGateSettings { Tunnel = TunnelledServer.Quick(hub, credential, "homeassistant") }
+            });
+            builder.Services.AddHttpClient(nameof(IHomeAssistantClient)).ConfigurePrimaryHttpMessageHandler(() => home);
+            var built = builder.Build();
+            built.MapMcp("/mcp");
+            WatchFiredEndpoint.Map(built);
+            return built;
+        });
+        return new Home(app, port);
     }
 
     public static string LauraWatch(IReadOnlyList<string> deliverTo) => $$"""
@@ -90,12 +95,15 @@ internal static class TunnelledHomeAssistant
             "the agent's first poll through the tunnel registers it, so the fire is accepted");
     }
 
-    private sealed class Stopping(WebApplication app) : IAsyncDisposable
+    public sealed class Home(WebApplication app, int port) : IAsyncDisposable
     {
+        public int Port => port;
+
         public async ValueTask DisposeAsync()
         {
             await app.StopAsync(CancellationToken.None);
             await app.DisposeAsync();
+            TestPort.Release(port);
         }
     }
 }

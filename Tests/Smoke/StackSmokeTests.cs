@@ -418,7 +418,7 @@ public sealed class StackSmokeTests(SmokeStack stack) : IClassFixture<SmokeStack
             // The open page is told at once, not at its next turn: it opens a fresh connection, which
             // the session check refuses, and shows the household's notice. A turn that still reached the
             // agent is refused there with the same reason (ChatMonitorDelegationTests).
-            await page.WaitForURLAsync(new Regex("/accounts/account"), new PageWaitForURLOptions { Timeout = 60_000 });
+            await Assertions.Expect(page).ToHaveURLAsync(new Regex("/accounts/account"), new PageAssertionsToHaveURLOptions { Timeout = 60_000 });
             await Assertions.Expect(page.Locator("body")).ToContainTextAsync(SessionCheck.SuspendedNotice);
 
             var refused = await SendAsync(HttpMethod.Get, stack.MainHost, "/", owner, "text/html");
@@ -431,8 +431,8 @@ public sealed class StackSmokeTests(SmokeStack stack) : IClassFixture<SmokeStack
             var resumed = await AdminAsync<AdminSaved<HouseholdSuspension>>(HttpMethod.Put, stack.DashboardHost,
                 AdminProtocol.Suspension(household), stack.OperatorSession, new HouseholdSuspension(false));
             resumed.Value.Suspended.ShouldBeFalse();
-            await page.WaitForURLAsync(url => !url.Contains("/accounts/", StringComparison.Ordinal),
-                new PageWaitForURLOptions { Timeout = 90_000 });
+            await Assertions.Expect(page).ToHaveURLAsync(new Regex("^(?!.*/accounts/)"),
+                new PageAssertionsToHaveURLOptions { Timeout = 90_000 });
             await Assertions.Expect(page.GetByPlaceholder("Type your message...")).ToBeVisibleAsync(
                 new LocatorAssertionsToBeVisibleOptions { Timeout = 60_000 });
         }, owner);

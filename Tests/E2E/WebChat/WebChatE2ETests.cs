@@ -35,41 +35,16 @@ public class WebChatE2ETests(WebChatE2EFixture fixture)
         // agent is selected. The boot is in this wait too, which in a full-suite run is the
         // container serving every other test at the same time, so it is given what the boot and
         // the connect used to be given apiece.
-        try
-        {
-            await E2ETrace.TimeAsync("page:composer-enabled", () =>
-                Assertions.Expect(chatInput).ToBeEnabledAsync(new LocatorAssertionsToBeEnabledOptions { Timeout = 60_000 }));
-        }
-        catch (TimeoutException)
-        {
-            // Input still disabled — initialization may not have auto-selected an agent;
-            // fall through to manually select the first agent in the switcher.
-            var firstAgent = page.Locator(".agent-seg:visible").First;
-            if (await firstAgent.IsVisibleAsync())
-            {
-                await firstAgent.ClickAsync();
-            }
+        await PageHistory.ExplainingAsync(page, () => E2ETrace.TimeAsync("page:composer-enabled", () =>
+            Assertions.Expect(chatInput).ToBeEnabledAsync(new LocatorAssertionsToBeEnabledOptions { Timeout = 60_000 })));
 
-            await Assertions.Expect(chatInput).ToBeEnabledAsync(new LocatorAssertionsToBeEnabledOptions { Timeout = 10_000 });
-        }
-
-        // Start a fresh topic so previous test messages don't pollute context.
-        // The approval overlay is pushed by StreamResumeService via a fire-and-forget
-        // SignalR chain (InitializationEffect → LoadTopicHistoryAsync → TryResumeStreamAsync),
-        // so it can arrive at any point — including the window between the wait above and
-        // this click. Guard the click with a dismiss-and-retry.
+        // Start a fresh topic so previous test messages don't pollute context. Through approvals: a sibling's
+        // overlay can arrive at any point. And for a minute, as every click: twice five seconds was once in a
+        // loaded run too short for the button to be found stable at all.
         var newTopicBtn = page.Locator(".hearth-new:visible");
         if (await newTopicBtn.IsVisibleAsync())
         {
-            try
-            {
-                await newTopicBtn.ClickAsync(new LocatorClickOptions { Timeout = 5_000 });
-            }
-            catch (TimeoutException)
-            {
-                await DismissApprovalOverlayAsync(page);
-                await newTopicBtn.ClickAsync(new LocatorClickOptions { Timeout = 5_000 });
-            }
+            await ClickThroughApprovalsAsync(page, newTopicBtn);
         }
     }
 
@@ -81,20 +56,64 @@ public class WebChatE2ETests(WebChatE2EFixture fixture)
     // a fire-and-forget resume chain, so it can arrive between the dismissal and the click.
     // Tried for a minute in all, not three times: a page still booting beside a second suite was
     // not ready for its click within three tries' fifteen seconds.
-    internal static async Task ClickThroughApprovalsAsync(IPage page, ILocator target)
+    //
+    // A click is acknowledged once the page has run what it set off, so on a busy machine one can land
+    // and still outlast its five seconds; when what it set off took the target away (Send hides once the
+    // composer is empty, a conversation's name turns into its editor), trying again waited out the minute
+    // for a control that was never coming back. A target there before the click and gone after it is a
+    // click that landed: the caller's next assertion is what checks it did what it was for.
+    internal static async Task ClickThroughApprovalsAsync(IPage page, ILocator target, int clickTimeoutMs = 5_000)
     {
         var giveUp = DateTime.UtcNow + TimeSpan.FromMinutes(1);
         while (true)
         {
             await DismissApprovalOverlayAsync(page);
+            var shown = await target.IsVisibleAsync();
             try
             {
-                await target.ClickAsync(new LocatorClickOptions { Timeout = 5_000 });
+                await target.ClickAsync(new LocatorClickOptions { Timeout = clickTimeoutMs });
                 return;
             }
-            catch (TimeoutException) when (DateTime.UtcNow < giveUp)
+            catch (TimeoutException failure)
             {
+                if (shown && !await target.IsVisibleAsync())
+                {
+                    return;
+                }
+
+                if (DateTime.UtcNow >= giveUp)
+                {
+                    throw new TimeoutException($"{failure.Message}\n--- the page after a minute ---\n{await PageStateAsync(page)}", failure);
+                }
             }
+        }
+    }
+
+    // What a page that would not take a click was showing: a minute of a control missing or covered is a
+    // page in some state, and the state is what the next sighting needs, not the locator's call log.
+    internal static async Task<string> PageStateAsync(IPage page)
+    {
+        try
+        {
+            return await page.EvaluateAsync<string>(
+                """
+                () => JSON.stringify({
+                    url: location.pathname,
+                    connection: document.querySelector('.connection-status')?.textContent?.trim() ?? null,
+                    composer: document.querySelector('textarea.chat-input')
+                        ? { disabled: document.querySelector('textarea.chat-input').disabled, value: document.querySelector('textarea.chat-input').value }
+                        : null,
+                    selected: document.querySelector('.topic-item.selected .topic-name')?.textContent ?? null,
+                    header: document.querySelector('.header-conversation-name')?.textContent ?? null,
+                    sheet: document.querySelector('.hearth')?.className ?? null,
+                    overlays: [...document.querySelectorAll('.approval-modal-overlay, .modal-overlay, .toast-message')].map(e => e.className + ': ' + e.textContent.trim().slice(0, 80)),
+                    rows: document.querySelectorAll('.topic-item').length
+                })
+                """);
+        }
+        catch (PlaywrightException ex)
+        {
+            return $"(unread: {ex.Message})";
         }
     }
 
@@ -306,37 +325,13 @@ public class WebChatE2ETests(WebChatE2EFixture fixture)
     // A space is its household's configuration: its name and colour on the page and in the manifest an
     // install reads, and the agent it opens on when the person picked none there. Its picker is the
     // household's agents, in its configuration's order and under the names it gives them.
-    [SkippableFact]
-    public async Task ASpace_OpensWithItsHouseholdsNameColourAndAgent()
-    {
-        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
-        var kitchen = WebChatStack.Kitchen;
-
-        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
-        await GotoWebChatAsync(page, fixture.DefaultSpaceUrl + kitchen.Slug);
-
-        await Assertions.Expect(page.Locator(".agent-seg.on:visible").First)
-            .ToContainTextAsync("Vision Agent", new LocatorAssertionsToContainTextOptions { Timeout = 60_000 });
-        await Assertions.Expect(page).ToHaveTitleAsync(new Regex($"{kitchen.Name}$"));
-        await page.WaitForFunctionAsync(
-            "color => getComputedStyle(document.documentElement).getPropertyValue('--space-accent').trim() === color",
-            kitchen.AccentColor);
-        var manifestHref = await page.Locator("link[rel=manifest]").GetAttributeAsync("href");
-        var manifest = await page.APIRequest.GetAsync(new Uri(new Uri(fixture.WebChatUrl), manifestHref).ToString());
-        var installed = JsonNode.Parse(await manifest.TextAsync())!.AsObject();
-        installed["short_name"]!.GetValue<string>().ShouldBe(kitchen.Name);
-        installed["start_url"]!.GetValue<string>().ShouldBe($"/{kitchen.Slug}");
-        installed["theme_color"]!.GetValue<string>().ShouldBe(kitchen.AccentColor);
-        await Assertions.Expect(page.Locator(".agent-seg:visible .agent-seg-name"))
-            .ToHaveTextAsync([.. WebChatStack.Agents.Agents.Select(agent => agent.Definition!.Name)]);
-    }
-
+    //
     // An installed app's browser reads the manifest a launch links, as early as the page's first, and
     // swaps the app's icon and name for whatever it says: a default-coloured one linked before the hub
     // had named the space turned the space's installed app into the default space's. A page that has
     // heard from the hub once links the space's own from the start and never another on the way.
     [SkippableFact]
-    public async Task ASpaceOpenedAgain_LinksOnlyItsOwnManifest_FromTheFirst()
+    public async Task ASpace_OpensWithItsHouseholdsNameColourAndAgent_AndOpenedAgainLinksOnlyItsOwnManifestFromTheFirst()
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
         var kitchen = WebChatStack.Kitchen;
@@ -345,7 +340,19 @@ public class WebChatE2ETests(WebChatE2EFixture fixture)
 
         var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex(), withServiceWorker: true);
         await GotoWebChatAsync(page, fixture.DefaultSpaceUrl + kitchen.Slug);
+
+        await Assertions.Expect(page.Locator(".agent-seg.on:visible").First)
+            .ToContainTextAsync("Vision Agent", new LocatorAssertionsToContainTextOptions { Timeout = 60_000 });
+        await Assertions.Expect(page).ToHaveTitleAsync(new Regex($"{kitchen.Name}$"));
         await page.WaitForFunctionAsync(accentApplied, kitchen.AccentColor);
+        var manifestHref = await page.Locator("link[rel=manifest]").GetAttributeAsync("href");
+        var manifest = await page.APIRequest.GetAsync(new Uri(new Uri(fixture.WebChatUrl), manifestHref).ToString());
+        var installed = JsonNode.Parse(await manifest.TextAsync())!.AsObject();
+        installed["short_name"]!.GetValue<string>().ShouldBe(kitchen.Name);
+        installed["start_url"]!.GetValue<string>().ShouldBe($"/{kitchen.Slug}");
+        installed["theme_color"]!.GetValue<string>().ShouldBe(kitchen.AccentColor);
+        await Assertions.Expect(page.Locator(".agent-seg:visible .agent-seg-name"))
+            .ToHaveTextAsync([.. WebChatStack.Agents.Agents.Select(agent => agent.Definition!.Name)]);
 
         await page.AddInitScriptAsync("""
             window.__manifestHrefs = [];
@@ -364,13 +371,11 @@ public class WebChatE2ETests(WebChatE2EFixture fixture)
         hrefs.ShouldNotBeEmpty();
         foreach (var href in hrefs)
         {
-            var manifest = await page.APIRequest.GetAsync(new Uri(new Uri(fixture.WebChatUrl), href).ToString());
-            var linked = JsonNode.Parse(await manifest.TextAsync())!.AsObject();
+            var linked = JsonNode.Parse(await (await page.APIRequest.GetAsync(new Uri(new Uri(fixture.WebChatUrl), href).ToString())).TextAsync())!.AsObject();
             linked["short_name"]!.GetValue<string>().ShouldBe(kitchen.Name, href);
             linked["theme_color"]!.GetValue<string>().ShouldBe(kitchen.AccentColor, href);
             linked["icons"]![0]!["src"]!.GetValue<string>()
                 .ShouldBe($"/icon.svg?color={Uri.EscapeDataString(kitchen.AccentColor)}", href);
         }
     }
-
 }

@@ -124,7 +124,7 @@ internal sealed class McpClientManager : IAsyncDisposable
 
         try
         {
-            var reaching = ReachAllAsync();
+            var reaching = reachAllAsync();
             if (await Task.WhenAny(reaching, dropped) != reaching)
             {
                 await asking.CancelAsync();
@@ -157,7 +157,7 @@ internal sealed class McpClientManager : IAsyncDisposable
             await asking.CancelAsync();
         }
 
-        async Task<Reached?> ReachAllAsync()
+        async Task<Reached?> reachAllAsync()
         {
             client = await DialAsync(name, description, endpoint, handlers, callTokens, logger, asking.Token, ct);
             if (client is null)

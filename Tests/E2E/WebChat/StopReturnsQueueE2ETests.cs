@@ -131,21 +131,47 @@ public class StopReturnsQueueE2ETests(WebChatE2EFixture fixture)
 
                     dump.AppendLine($"TOPIC {record}");
                     var chat = System.Text.RegularExpressions.Regex.Match(record, "\"ChatId\":(\\d+)").Groups[1].Value;
-                    var thread = System.Text.RegularExpressions.Regex.Match(record, "\"ThreadId\":(\\d+)").Groups[1].Value;
-                    foreach (var k in (await fixture.RedisAsync("--scan", "--pattern", $"*{chat}:{thread}*")).Split('\n', StringSplitOptions.RemoveEmptyEntries))
+                    // Every key of the chat, not only this thread's: a turn kept or marked under another thread shows there.
+                    foreach (var k in (await fixture.RedisAsync("--scan", "--pattern", $"*{chat}*")).Split('\n', StringSplitOptions.RemoveEmptyEntries))
                     {
                         var type = (await fixture.RedisAsync("TYPE", k)).Trim();
                         var v = type switch { "list" => await fixture.RedisAsync("LRANGE", k, "0", "-1"), "string" => await fixture.RedisAsync("GET", k), "hash" => await fixture.RedisAsync("HGETALL", k), _ => type };
                         dump.AppendLine($"KEY {k} ({type}) TTL {(await fixture.RedisAsync("PTTL", k)).Trim()}\n{(v.Length > 3000 ? v[..3000] : v)}");
                     }
                 }
-                // And what the agent said of it: every warning or failure, and whatever names the conversation.
-                var threadId = System.Text.RegularExpressions.Regex.Match(dump.ToString(), "\"ThreadId\":(\\d+)").Groups[1].Value;
-                var said = (await fixture.AgentLogAsync())
-                    .Where(entry => entry.StartsWith("warn", StringComparison.Ordinal) || entry.StartsWith("fail", StringComparison.Ordinal)
-                                    || (threadId.Length > 0 && entry.Contains(threadId, StringComparison.Ordinal)))
-                    .TakeLast(40);
-                var log = new[] { dump.ToString(), "AGENT:", string.Join("\n", said) };
+                // Kept under some other conversation's key (a session that fell back to a key of its own): any
+                // line whose last messages hold these words, and every turn still marked running.
+                foreach (var k in (await fixture.RedisAsync("--scan", "--pattern", "agent-key:*")).Split('\n', StringSplitOptions.RemoveEmptyEntries))
+                {
+                    if ((await fixture.RedisAsync("TYPE", k)).Trim() == "list"
+                        && await fixture.RedisAsync("LRANGE", k, "-4", "-1") is var tail && tail.Contains(words))
+                    {
+                        dump.AppendLine($"ALSO UNDER {k}");
+                    }
+                }
+
+                dump.AppendLine($"RUNNING {(await fixture.RedisAsync("--scan", "--pattern", "agent-turn:*")).Replace('\n', ' ')}");
+                var held = dump.ToString();
+                // And what the agent and the channel said of it: whatever names the conversation, its topic or a
+                // stop, and every warning or failure but the fake model's refusals of judgments, which are many.
+                var names = new[] { "\"ThreadId\":(\\d+)", "\"ChatId\":(\\d+)", "\"TopicId\":\"(\\w+)\"" }
+                    .Select(pattern => System.Text.RegularExpressions.Regex.Match(held, pattern).Groups[1].Value)
+                    .Where(name => name.Length > 0)
+                    .ToList();
+                // A turn's Debug trace counts for this conversation's alone: every turn's end says "cancelled".
+                bool telling(string entry) =>
+                    entry.StartsWith("dbug", StringComparison.Ordinal)
+                        ? names.Any(name => entry.Contains(name, StringComparison.Ordinal))
+                        : !entry.Contains("for a judgment", StringComparison.Ordinal)
+                    && (entry.StartsWith("warn", StringComparison.Ordinal) || entry.StartsWith("fail", StringComparison.Ordinal)
+                        || entry.Contains("ancel", StringComparison.Ordinal) || entry.Contains("Stop", StringComparison.Ordinal) || entry.Contains("stopp", StringComparison.Ordinal)
+                        || names.Any(name => entry.Contains(name, StringComparison.Ordinal)));
+                var log = new[]
+                {
+                    held,
+                    "AGENT:", string.Join("\n", (await fixture.AgentLogAsync()).Where(telling).TakeLast(60)),
+                    "CHANNEL:", string.Join("\n", (await fixture.ChannelLogAsync()).Where(telling).TakeLast(60))
+                };
                 throw new TimeoutException(
                     $"The stopped turn was never kept ({words}). The store holds:\n{string.Join('\n', log)}", e);
             }

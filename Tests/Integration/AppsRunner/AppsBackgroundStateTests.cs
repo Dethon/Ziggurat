@@ -6,13 +6,15 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Shouldly;
 using Tests.Integration.Fixtures;
+using Xunit.Abstractions;
 
 namespace Tests.Integration.AppsRunner;
 
 // What a background script remembers between runs: one value for each person and app, kept only when a run
 // ends normally, and gone once the app's notifications end for that person, whatever becomes of their devices.
 [Collection(AppsRunnerLanes.Turns)]
-public class AppsBackgroundStateTests(AppsRunnerContainer container) : AppsBackgroundDriver(container)
+public class AppsBackgroundStateTests(AppsRunnerContainer container, ITestOutputHelper output)
+    : AppsBackgroundDriver(container, output)
 {
     // Tells its viewer what it remembered, then remembers something else.
     private const string TellsWhatItKept =
@@ -38,12 +40,12 @@ public class AppsBackgroundStateTests(AppsRunnerContainer container) : AppsBackg
         var host = Share(server);
         await TurnOnAsync(server, host, server.SessionFor(AppsServer.Her, host), "her-phone");
 
-        await PassAsync(Interval * 2);
+        await PassAsync(_interval * 2);
         Runner.Runs.ShouldBe(2);
         Told().ShouldBeEmpty();
 
         await SaveMealAsync(AppsServer.Her, "more lentils");
-        await PassAsync(Interval * 2);
+        await PassAsync(_interval * 2);
 
         Runner.Runs.ShouldBe(4);
         Told().ShouldBe([("her-phone", "her lentils, more lentils")]);
@@ -78,13 +80,13 @@ public class AppsBackgroundStateTests(AppsRunnerContainer container) : AppsBackg
         var host = Share(server);
         await TurnOnAsync(server, host, server.SessionFor(AppsServer.Her, host), "her-phone");
 
-        await PassAsync(Interval);
+        await PassAsync(_interval);
         Told().Select(told => told.Body).ShouldBe(
         [
             "null", .. Enumerable.Repeat("true,true,invalid_argument", 6), .. Enumerable.Repeat("invalid_argument", 4), """{"n":1}"""
         ]);
 
-        await PassAsync(Interval);
+        await PassAsync(_interval);
         Told()[12].Body.ShouldBe("""{"n":1}""");
     }
 
@@ -117,12 +119,12 @@ public class AppsBackgroundStateTests(AppsRunnerContainer container) : AppsBackg
         var host = Share(server);
         await TurnOnAsync(server, host, server.SessionFor(AppsServer.Her, host), "her-phone");
 
-        await PassAsync(Interval);
+        await PassAsync(_interval);
         await SaveMealAsync(AppsServer.Her, "second");
-        await PassAsync(Interval);
+        await PassAsync(_interval);
         await SaveMealAsync(AppsServer.Her, "third");
         // The runner may still be ending the script it was cut off from, and busy for the next.
-        await PassAsync(Interval * 2);
+        await PassAsync(_interval * 2);
 
         Told().ShouldNotBeEmpty();
         Told().ShouldAllBe(told => told.Body == "first");
@@ -150,7 +152,7 @@ public class AppsBackgroundStateTests(AppsRunnerContainer container) : AppsBackg
             """);
         var host = Share(server);
         await TurnOnAsync(server, host, server.SessionFor(AppsServer.Her, host), "her-phone");
-        var passing = PassAsync(Interval);
+        var passing = PassAsync(_interval);
         await reached.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
         var poller = server.Services.GetServices<IHostedService>().OfType<BackgroundPoller>().Single();
@@ -176,9 +178,9 @@ public class AppsBackgroundStateTests(AppsRunnerContainer container) : AppsBackg
         await TurnOnAsync(server, host, server.SessionFor(AppsServer.Her, host), "her-phone");
 
         Push.Fails = _ => new HttpRequestException("the push service is down");
-        await PassAsync(Interval);
+        await PassAsync(_interval);
         Push.Fails = null;
-        await PassAsync(Interval * 2);
+        await PassAsync(_interval * 2);
 
         Runner.Runs.ShouldBe(3);
         Told().ShouldBe([("her-phone", "told")]);
@@ -200,7 +202,7 @@ public class AppsBackgroundStateTests(AppsRunnerContainer container) : AppsBackg
         var app = await AppAsync(server);
         var (size, listed) = (server.Store.SizeOf(app), await server.GlobAsync(AppsServer.Her, "**", "/freezer"));
 
-        await PassAsync(Interval);
+        await PassAsync(_interval);
 
         (await File.ReadAllTextAsync(server.Store.StateFile(app))).ShouldContain("his paella");
         server.Store.SizeOf(app).ShouldBe(size);
@@ -208,7 +210,7 @@ public class AppsBackgroundStateTests(AppsRunnerContainer container) : AppsBackg
         Directory.EnumerateFiles(server.Store.Repository(app).WorkTree, "*", SearchOption.AllDirectories)
             .Where(file => File.ReadAllText(file).Contains("paella")).ShouldBeEmpty();
 
-        await PassAsync(Interval);
+        await PassAsync(_interval);
         Told().ShouldBe([("her-phone", "her lentils"), ("his-phone", "his paella")], ignoreOrder: true);
     }
 
@@ -235,7 +237,7 @@ public class AppsBackgroundStateTests(AppsRunnerContainer container) : AppsBackg
         var host = Share(server);
         await TurnOnAsync(server, host, server.SessionFor(AppsServer.Her, host), "her-phone");
 
-        await PassAsync(Interval);
+        await PassAsync(_interval);
 
         Told().ShouldHaveSingleItem().Body.ShouldBe(
             "CallError invalid_argument | CallError invalid_argument | null | NotificationError invalid_argument | "
@@ -268,7 +270,7 @@ public class AppsBackgroundStateTests(AppsRunnerContainer container) : AppsBackg
             return Task.CompletedTask;
         };
 
-        await PassAsync(Interval);
+        await PassAsync(_interval);
 
         Runner.Runs.ShouldBe(1);
         judged.ShouldBeGreaterThan(1, "the notification was being judged");
@@ -287,7 +289,7 @@ public class AppsBackgroundStateTests(AppsRunnerContainer container) : AppsBackg
         var app = await AppAsync(server);
         var his = server.SessionFor(AppsServer.Him, host);
         await TurnOnAsync(server, host, his, "his-phone");
-        await PassAsync(Interval * 2);
+        await PassAsync(_interval * 2);
         Told().Select(told => told.Body).ShouldBe(["null", Remembered]);
 
         if (turningOff)
@@ -297,13 +299,13 @@ public class AppsBackgroundStateTests(AppsRunnerContainer container) : AppsBackg
         else
         {
             server.Spaces.Unshare(AppsServer.Her.TenantId);
-            await PassAsync(Interval);
+            await PassAsync(_interval);
             Share(server);
         }
 
         (await File.ReadAllTextAsync(server.Store.StateFile(app))).ShouldNotContain("remembered");
         await TurnOnAsync(server, host, his, "his-phone");
-        await PassAsync(Interval);
+        await PassAsync(_interval);
 
         Told().Skip(2).Select(told => told.Body).ShouldBe(["null"]);
     }
@@ -326,7 +328,7 @@ public class AppsBackgroundStateTests(AppsRunnerContainer container) : AppsBackg
         await using var server = await RunningAsync(TellsWhatItKept);
         var host = Share(server);
         await TurnOnAsync(server, host, server.SessionFor(AppsServer.Him, host, "his-session"), "his-phone");
-        await PassAsync(Interval);
+        await PassAsync(_interval);
 
         switch (how)
         {
@@ -335,20 +337,20 @@ public class AppsBackgroundStateTests(AppsRunnerContainer container) : AppsBackg
                 break;
             case LostBy.TheSessionEnding:
                 SignIns.End("his-session");
-                await PassAsync(Interval);
+                await PassAsync(_interval);
                 break;
             case LostBy.ThePushService:
                 Push.Gone.Add(Endpoint("his-phone"));
-                await PassAsync(Interval);
+                await PassAsync(_interval);
                 break;
         }
 
         Phones.Of(AppsServer.Him).ShouldBeEmpty();
         var runs = Runner.Runs;
-        await PassAsync(Interval * 2);
+        await PassAsync(_interval * 2);
         Runner.Runs.ShouldBe(runs, "there is nowhere to tell them");
         Phones.Add(AppsServer.Him, Endpoint("his-laptop"), "his-newer-session");
-        await PassAsync(Interval);
+        await PassAsync(_interval);
 
         Told().ShouldBe([("his-phone", "null"), ("his-laptop", Remembered)]);
     }
@@ -401,7 +403,7 @@ public class AppsBackgroundStateTests(AppsRunnerContainer container) : AppsBackg
             }
         };
 
-        await PassAsync(Interval);
+        await PassAsync(_interval);
 
         happened.ShouldBeTrue();
         Directory.Exists(Path.GetDirectoryName(server.Store.StateFile(app))).ShouldBe(what != Meanwhile.Deleted);
@@ -411,7 +413,7 @@ public class AppsBackgroundStateTests(AppsRunnerContainer container) : AppsBackg
                 .ShouldNotContain("brought back");
         }
 
-        await PassAsync(Interval);
+        await PassAsync(_interval);
         Told().ShouldBeEmpty();
         Runner.Runs.ShouldBe(what == Meanwhile.OffAndOnAgain ? 2 : 1);
     }

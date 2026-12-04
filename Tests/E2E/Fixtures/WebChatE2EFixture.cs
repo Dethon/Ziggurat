@@ -39,6 +39,7 @@ public class WebChatE2EFixture : E2EFixtureBase
     public Task<string> RedisAsync(params string[] command) => Stack.RedisAsync(command);
 
     public Task<IReadOnlyList<string>> AgentLogAsync() => Stack.AgentLogAsync();
+    public Task<IReadOnlyList<string>> ChannelLogAsync() => Stack.ChannelLogAsync();
 
     // Scoped to this collection's space, so a test says what the transcriber answers without
     // knowing that another collection is dictating beside it.

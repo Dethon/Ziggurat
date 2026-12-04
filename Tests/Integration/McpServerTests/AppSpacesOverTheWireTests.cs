@@ -2,15 +2,11 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using Accounts.Configuration;
-using Accounts.Settings;
 using Domain.Contracts;
 using Domain.DTOs.Admin;
 using Domain.DTOs.Channel;
 using Domain.DTOs.Household;
-using Domain.Security.Signing;
-using Infrastructure.Clients.Accounts;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using Shouldly;
 using Tests.Integration.Fixtures;
 
@@ -26,29 +22,9 @@ public class AppSpacesOverTheWireTests(RedisFixture redis) : IClassFixture<Redis
     [Fact]
     public async Task AnAppSpace_OpensForTheHousehold_UntilItIsRemoved()
     {
-        var appsPort = TestPort.GetAvailable();
-        await using var accounts = await AccountsServer.StartAsync(s => s with
-        {
-            AppsDomain = AppsServer.AppsDomain,
-            Signing = new SigningKeySettings { PrivateKey = TestSigningKeys.Accounts },
-            Callers = new Dictionary<string, string> { ["mcp-apps"] = McpTestSecret.Gate.SharedSecret },
-            Redis = new RedisSettings { ConnectionString = redis.ConnectionString },
-            AppsUrl = $"http://localhost:{appsPort}"
-        });
-        await using var apps = await AppsServer.StartAsync(
-            s => s with
-            {
-                PublicBaseUrl = accounts.Address.ToString().TrimEnd('/'),
-                Accounts = s.Accounts with { BaseUrl = accounts.Address.ToString() },
-                RedisConnectionString = redis.ConnectionString
-            },
-            services =>
-            {
-                services.Replace(ServiceDescriptor.Singleton<TimeProvider>(accounts.Clock));
-                services.Replace(ServiceDescriptor.Singleton<IHouseholdConfiguration>(sp =>
-                    new HouseholdConfigFromAccounts(sp.GetRequiredService<HouseholdConfigurationClient>())));
-            },
-            appsPort);
+        var (accountsServer, appsServer) = await AppsServer.StartWithAccountsAsync(redis);
+        await using var accounts = accountsServer;
+        await using var apps = appsServer;
         var fran = await accounts.MintOperatorAsync("Fran");
         var laura = await accounts.SeedMemberAsync("Laura");
         var dani = await accounts.SeedMemberAsync("Dani");

@@ -22,28 +22,25 @@ public sealed class CheckEgressTests : IAsyncLifetime
     private CheckEgress _egress = null!;
     private IPEndPoint _at = null!;
 
-    // A port found free can still be taken by the rest of the machine before the bind (WSL's mirrored
-    // networking shares it with Windows), so a lost bind starts again on another.
-    public async Task InitializeAsync()
-    {
-        for (var attempt = 1; ; attempt++)
+    // Started as every in-process server is (TestPort.StartAsync): on another port when its own was taken between
+    // the probe and the bind.
+    public async Task InitializeAsync() =>
+        (_egress, _at) = await TestPort.StartAsync(async draw =>
         {
-            var port = TestPort.GetAvailable();
-            var settings = new AppsSettings { AppsDomain = "apps.test", Listeners = new AppListeners { Egress = port } };
-            _egress = new CheckEgress(settings, new PublicDialler(_network), NullLogger<CheckEgress>.Instance);
-            await _egress.StartAsync(CancellationToken.None);
+            var settings = new AppsSettings { AppsDomain = "apps.test", Listeners = new AppListeners { Egress = draw() } };
+            var egress = new CheckEgress(settings, new PublicDialler(_network), NullLogger<CheckEgress>.Instance);
+            await egress.StartAsync(CancellationToken.None);
             try
             {
-                _at = await _egress.Listening.WaitAsync(TimeSpan.FromSeconds(30));
-                return;
+                return (egress, await egress.Listening.WaitAsync(TimeSpan.FromSeconds(30)));
             }
-            catch (SocketException e) when (attempt < 5 && e.SocketErrorCode == SocketError.AddressAlreadyInUse)
+            catch
             {
-                await _egress.StopAsync(CancellationToken.None);
-                _egress.Dispose();
+                await egress.StopAsync(CancellationToken.None);
+                egress.Dispose();
+                throw;
             }
-        }
-    }
+        });
 
     public async Task DisposeAsync()
     {
@@ -57,9 +54,11 @@ public sealed class CheckEgressTests : IAsyncLifetime
     [Fact]
     public async Task APortItCannotBind_FailsTheListenerAtOnce()
     {
-        var taken = TestPort.GetAvailable();
-        using var holder = new TcpListener(IPAddress.Any, taken);
+        // Bound at 0, so the port is held from the moment it is chosen: a port drawn and then bound here
+        // was taken by another test process in between.
+        using var holder = new TcpListener(IPAddress.Any, 0);
         holder.Start();
+        var taken = ((IPEndPoint)holder.LocalEndpoint).Port;
         var settings = new AppsSettings { AppsDomain = "apps.test", Listeners = new AppListeners { Egress = taken } };
         using var egress = new CheckEgress(settings, new PublicDialler(_network), NullLogger<CheckEgress>.Instance);
 
@@ -68,7 +67,6 @@ public sealed class CheckEgressTests : IAsyncLifetime
         (await Should.ThrowAsync<SocketException>(egress.Listening.WaitAsync(TimeSpan.FromSeconds(10))))
             .SocketErrorCode.ShouldBe(SocketError.AddressAlreadyInUse);
         holder.Stop();
-        TestPort.Release(taken);
     }
 
     // A public origin is tunnelled to, at the address it was judged on, and the tunnel carries both ways.

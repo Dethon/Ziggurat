@@ -345,7 +345,7 @@ public class PlaywrightWebBrowser(
         // is asked for once more, by the address the caller gave; a page that lands there again
         // reports the error it settled on.
         var settledStatus = await SettledStatusAsync(page, response);
-        if (mayAskAgain && settledStatus >= 400 && response is { Status: < 400 })
+        if (mayAskAgain && MovedItselfOntoAnError(request.Url, response, page.Url, settledStatus))
         {
             return await BrowsePageAsync(request, ctx, ct, mayAskAgain: false);
         }
@@ -392,25 +392,33 @@ public class PlaywrightWebBrowser(
     }
 
     // The status of the document on screen, which is the committed response's unless the page has
-    // since navigated itself to another. Then only the page can say what the server answered, and
-    // a page that cannot (an image document, a context torn down mid-read) keeps the commit's.
-    private static async Task<int?> SettledStatusAsync(IPage page, IResponse? response)
+    // since navigated itself to another, or the goto gave no response (a script sent the page on before
+    // it had one). Then only the page can say what the server answered, and a page that cannot (an
+    // image document, a context torn down mid-read) keeps the commit's.
+    internal static async Task<int?> SettledStatusAsync(IPage page, IResponse? response)
     {
-        if (response is null || page.Url == response.Url)
+        if (response is not null && page.Url == response.Url)
         {
-            return response?.Status;
+            return response.Status;
         }
 
         try
         {
             return await page.EvaluateAsync<int?>(
-                "() => performance.getEntriesByType('navigation')[0]?.responseStatus || null") ?? response.Status;
+                "() => performance.getEntriesByType('navigation')[0]?.responseStatus || null") ?? response?.Status;
         }
         catch (PlaywrightException)
         {
-            return response.Status;
+            return response?.Status;
         }
     }
+
+    // Whether the page's own script moved it onto an error: the document the goto committed answered
+    // fine and the one it settled on did not. A script can send the page on before the goto has a
+    // response to give, and then it gives none: a page at another address than the one asked for moved
+    // itself there (SettledDocumentTests).
+    internal static bool MovedItselfOntoAnError(string asked, IResponse? committed, string landed, int? settled) =>
+        settled >= 400 && (committed is { Status: < 400 } || committed is null && landed != asked);
 
     public async Task<BrowseResult> GetCurrentPageAsync(string sessionId, CancellationToken ct = default)
     {

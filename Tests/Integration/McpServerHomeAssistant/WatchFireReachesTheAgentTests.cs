@@ -25,22 +25,24 @@ public class WatchFireReachesTheAgentTests
     public async Task AFirePostedByTheHome_ReachesTheConnectedAgent_AsAWatchOriginatedMessage()
     {
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-        var port = TestPort.GetAvailable();
-        var builder = WebApplication.CreateBuilder();
-        builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, port));
-        builder.Services.ConfigureMcp(new McpSettings
-        {
-            HomeAssistant = new HomeAssistantConfiguration { BaseUrl = "http://home-assistant.test", Token = FakeHomeAssistant.Token },
-            Announce = new AnnounceTokenSettings { Token = "secret" },
-            Delivery = new DeliverySettings { DefaultDeliverTo = ["signalr"] },
-            Mcp = McpTestSecret.Gate
-        });
         var home = new FakeHomeAssistant();
-        builder.Services.AddHttpClient(nameof(IHomeAssistantClient)).ConfigurePrimaryHttpMessageHandler(() => home);
-        var app = builder.Build();
-        app.MapMcp("/mcp");
-        WatchFiredEndpoint.Map(app);
-        await app.StartAsync(cts.Token);
+        var (port, app) = await TestPort.StartWebAsync(port =>
+        {
+            var builder = WebApplication.CreateBuilder();
+            builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, port));
+            builder.Services.ConfigureMcp(new McpSettings
+            {
+                HomeAssistant = new HomeAssistantConfiguration { BaseUrl = "http://home-assistant.test", Token = FakeHomeAssistant.Token },
+                Announce = new AnnounceTokenSettings { Token = "secret" },
+                Delivery = new DeliverySettings { DefaultDeliverTo = ["signalr"] },
+                Mcp = McpTestSecret.Gate
+            });
+            builder.Services.AddHttpClient(nameof(IHomeAssistantClient)).ConfigurePrimaryHttpMessageHandler(() => home);
+            var built = builder.Build();
+            built.MapMcp("/mcp");
+            WatchFiredEndpoint.Map(built);
+            return built;
+        });
 
         try
         {

@@ -105,8 +105,8 @@ public sealed class SugaryProductApiTests : IDisposable
     [Fact]
     public async Task AnUnreachableProductDatabase_IsABadGateway()
     {
-        _openFoodFacts.Stop();
-        await using var server = await StartAsync();
+        // Nowhere, and never a stopped fake's port, which another test's server may take meanwhile.
+        await using var server = await SugaryServer.StartAsync(openFoodFacts: DeadEnd.Url());
         var client = await server.SignedInAsync();
 
         var response = await client.GetAsync("/api/products/8410188012092");

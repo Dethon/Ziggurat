@@ -9,19 +9,23 @@ using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 using Tests.Integration.Fixtures;
 using Tests.Unit;
+using Xunit.Abstractions;
 
 namespace Tests.Integration.AppsRunner;
 
 // A background script that fails is in the app's errors, for the agent to fix: the author's own run with
 // its words, at the lines of the file they wrote; another member's as no more than their page's error says.
-[Collection(AppsRunnerLanes.Scripts)]
-public class AppsBackgroundErrorsTests(AppsRunnerContainer container) : AppsBackgroundDriver(container)
+[Collection(AppsRunnerLanes.Protocol)]
+public class AppsBackgroundErrorsTests(AppsRunnerContainer container, ITestOutputHelper output)
+    : AppsBackgroundDriver(container, output)
 {
     private readonly RecordingMetricsPublisher _metrics = new();
 
     [Theory]
     [InlineData("await Promise.reject(new TypeError('no such thing'));", "threw", "TypeError: no such thing")]
-    [InlineData("async function main() { await apps.state.get(); throw new TypeError('late'); } setTimeout(() => {}, 300); await null; main(); await new Promise((done) => setTimeout(done, 200));", "threw", "TypeError: late")]
+    // Thrown by a function nobody awaits, once its call is answered: the body waits for the answer, not for a span
+    // of time, since a loaded machine answered past the 200 ms it once waited and the body ended with the call open.
+    [InlineData("let answered; const got = new Promise((done) => answered = done); async function main() { await apps.state.get(); answered(); throw new TypeError('late'); } setTimeout(() => {}, 300); await null; main(); await got; await new Promise((done) => setTimeout(done, 200));", "threw", "TypeError: late")]
     [InlineData("setTimeout(() => { throw new TypeError('late'); }, 20);", "threw", "TypeError: late")]
     [InlineData("console.log('half '+'\\ud83d'); throw new Error('half \\ud83d');", "threw", "Error: half \uFFFD")]
     [InlineData("const a = ;", "threw", "SyntaxError: Unexpected token ';'")]
@@ -42,7 +46,7 @@ public class AppsBackgroundErrorsTests(AppsRunnerContainer container) : AppsBack
         await using var server = await FailingAsync(script, s => s with { Background = s.Background with { Deadline = deadline } });
         var app = await OnAsync(server, "her-phone");
 
-        await PassAsync(Interval);
+        await PassAsync(_interval);
 
         var error = Errors(server, app).ShouldHaveSingleItem();
         error["kind"]!.GetValue<string>().ShouldBe("background");
@@ -50,7 +54,7 @@ public class AppsBackgroundErrorsTests(AppsRunnerContainer container) : AppsBack
         error["message"]?.GetValue<string>().ShouldBe(message);
         error["viewer"]!.GetValue<string>().ShouldBe(AppsServer.Her.UserId);
         error["origin"]!.GetValue<string>().ShouldBe("published");
-        error["time"]!.GetValue<DateTimeOffset>().ShouldBeInRange(Clock.GetUtcNow() - Interval, Clock.GetUtcNow());
+        error["time"]!.GetValue<DateTimeOffset>().ShouldBeInRange(Clock.GetUtcNow() - _interval, Clock.GetUtcNow());
         error["reduced"].ShouldBeNull();
         _metrics.Published.OfType<ErrorEvent>().ShouldHaveSingleItem()
             .Message.ShouldBe($"freezer-{app.Id}: background: {message ?? ended}");
@@ -73,7 +77,7 @@ public class AppsBackgroundErrorsTests(AppsRunnerContainer container) : AppsBack
             """);
         var app = await OnAsync(server, "her-phone");
 
-        await PassAsync(Interval);
+        await PassAsync(_interval);
 
         var stack = Errors(server, app).Single()["stack"]!.GetValue<string>();
         stack.ShouldStartWith("RangeError: too far");
@@ -89,7 +93,7 @@ public class AppsBackgroundErrorsTests(AppsRunnerContainer container) : AppsBack
         await using var server = await FailingAsync("await apps.read('/nowhere/at/all');");
         var app = await OnAsync(server, "her-phone");
 
-        await PassAsync(Interval);
+        await PassAsync(_interval);
 
         var error = Errors(server, app).Single();
         error["message"]!.GetValue<string>().ShouldStartWith("ReadError: ");
@@ -104,7 +108,7 @@ public class AppsBackgroundErrorsTests(AppsRunnerContainer container) : AppsBack
             "const error = new Error('m'.repeat(5000));\nerror.stack = 's'.repeat(50000);\nthrow error;");
         var app = await OnAsync(server, "her-phone");
 
-        await PassAsync(Interval);
+        await PassAsync(_interval);
 
         var error = Errors(server, app).Single();
         error["message"]!.GetValue<string>().Length.ShouldBe(1000);
@@ -121,7 +125,7 @@ public class AppsBackgroundErrorsTests(AppsRunnerContainer container) : AppsBack
             "const error = new Error('slow');\nerror.stack = 'eval at , '.repeat(90_000);\nthrow error;");
         var app = await OnAsync(server, "her-phone");
 
-        await PassAsync(Interval).WaitAsync(TimeSpan.FromSeconds(20));
+        await PassAsync(_interval).WaitAsync(TimeSpan.FromSeconds(20));
 
         Errors(server, app).Single()["message"]!.GetValue<string>().ShouldBe("Error: slow");
     }
@@ -151,7 +155,7 @@ public class AppsBackgroundErrorsTests(AppsRunnerContainer container) : AppsBack
         await using var server = await FailingAsync(script);
         var app = await OnAsync(server, "his-phone", AppsServer.Him);
 
-        await PassAsync(Interval);
+        await PassAsync(_interval);
 
         var error = Errors(server, app).ShouldHaveSingleItem();
         error.AsObject().Select(field => field.Key).ShouldBe(
@@ -178,7 +182,7 @@ public class AppsBackgroundErrorsTests(AppsRunnerContainer container) : AppsBack
         await using var server = await FailingAsync(script);
         var app = await OnAsync(server, "his-phone", AppsServer.Him);
 
-        await PassAsync(Interval);
+        await PassAsync(_interval);
 
         Errors(server, app).Single()["name"]?.GetValue<string>().ShouldBe(name);
         (await File.ReadAllTextAsync(server.Store.ErrorsFile(app))).ShouldNotContain("paella");
@@ -198,25 +202,25 @@ public class AppsBackgroundErrorsTests(AppsRunnerContainer container) : AppsBack
             """;
         await using var server = await FailingAsync(script);
         var app = await OnAsync(server, "her-phone");
-        await PassAsync(Interval * 3);
+        await PassAsync(_interval * 3);
         Errors(server, app).Count.ShouldBe(1);
 
         await SaveMealAsync(AppsServer.Her, "another");
-        await PassAsync(Interval * 2);
+        await PassAsync(_interval * 2);
         Errors(server, app).Select(Frame).ShouldBe(["(background.js:3:7)", "(background.js:2:24)"]);
 
         await OnAsync(server, "his-phone", AppsServer.Him);
-        await PassAsync(Interval * 2);
+        await PassAsync(_interval * 2);
         Errors(server, app).Select(error => error["viewer"]!.GetValue<string>()).ShouldBe(
             [AppsServer.Him.UserId, AppsServer.Her.UserId, AppsServer.Her.UserId]);
 
         await WriteAsync(server, script + "\n");
         await ShouldRunAsync(server, "./publish");
-        await PassAsync(Interval * 2);
+        await PassAsync(_interval * 2);
         Errors(server, app).Count.ShouldBe(5);
 
-        await Clock.AdvancePastLiveAsync(Poll, TimeSpan.FromDays(1));
-        await PassAsync(Interval);
+        await Clock.AdvancePastLiveAsync(_poll, TimeSpan.FromDays(1));
+        await PassAsync(_interval);
         Errors(server, app).Count.ShouldBe(7);
     }
 
@@ -227,14 +231,14 @@ public class AppsBackgroundErrorsTests(AppsRunnerContainer container) : AppsBack
         await using var server = await FailingAsync("throw new Error('not yet');");
         var app = await OnAsync(server, "her-phone");
         server.Feature.On = false;
-        await PassAsync(Interval);
+        await PassAsync(_interval);
         server.Feature.On = true;
         Runner.Down = true;
-        await PassAsync(Interval);
+        await PassAsync(_interval);
         await using (var other = await ScriptRun.StartAsync(Container.Address, "await call('until', {});", TimeSpan.FromSeconds(30)))
         {
             Runner.Down = false;
-            await PassAsync(Interval);
+            await PassAsync(_interval);
             Runner.Runs.ShouldBeGreaterThan(0);
             await other.EndAsync();
         }
@@ -242,7 +246,7 @@ public class AppsBackgroundErrorsTests(AppsRunnerContainer container) : AppsBack
         Errors(server, app).ShouldBeEmpty();
         await WriteAsync(server, "await apps.notify({ title: 'Whole', body: 'ended' });");
         await ShouldRunAsync(server, "./publish");
-        await PassAsync(Interval);
+        await PassAsync(_interval);
 
         Told().ShouldNotBeEmpty();
         Errors(server, app).ShouldBeEmpty();
@@ -265,7 +269,7 @@ public class AppsBackgroundErrorsTests(AppsRunnerContainer container) : AppsBack
             }
         };
 
-        await PassAsync(Interval);
+        await PassAsync(_interval);
 
         deleted.ShouldBeTrue();
         Directory.Exists(Path.GetDirectoryName(server.Store.ErrorsFile(app))).ShouldBeFalse();

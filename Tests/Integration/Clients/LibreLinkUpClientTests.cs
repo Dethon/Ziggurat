@@ -430,24 +430,32 @@ public class LibreLinkUpClientTests
     public async Task NothingListening_IsUnreachable()
     {
         var clock = new FakeTimeProvider(_now);
-        var port = TestPort.GetAvailable();
-        try
-        {
-            var client = new LibreLinkUpClient(
-                LibreLinkUpClient.CreateHttp(),
-                new LibreLinkUpRegions($"http://127.0.0.1:{port}/global/", $"http://127.0.0.1:{port}/{{region}}/"),
-                clock,
-                NullLogger<LibreLinkUpClient>.Instance);
+        var client = new LibreLinkUpClient(
+            LibreLinkUpClient.CreateHttp(),
+            new LibreLinkUpRegions(DeadEnd.Url("/global/"), DeadEnd.Url("/{region}/")),
+            clock,
+            NullLogger<LibreLinkUpClient>.Instance);
 
-            var answer = await client.ConnectionsAsync(_account, CancellationToken.None);
+        var answer = await client.ConnectionsAsync(_account, CancellationToken.None);
 
-            Failure(answer).ShouldBeOfType<LibreLinkUpFailure.Unreachable>();
-        }
-        finally
-        {
-            TestPort.Release(port);
-        }
+        Failure(answer).ShouldBeOfType<LibreLinkUpFailure.Unreachable>();
     }
+
+    // HttpClient now and then throws a reset as a bare SocketException, never wrapped (dotnet-style.md).
+    [Fact]
+    public async Task AConnectionThatFailsBare_IsUnreachable()
+    {
+        var client = new LibreLinkUpClient(
+            new HttpClient(new FailsBare()),
+            new LibreLinkUpRegions(DeadEnd.Url("/global/"), DeadEnd.Url("/{region}/")),
+            new FakeTimeProvider(_now),
+            NullLogger<LibreLinkUpClient>.Instance);
+
+        var answer = await client.ConnectionsAsync(_account, CancellationToken.None);
+
+        Failure(answer).ShouldBeOfType<LibreLinkUpFailure.Unreachable>();
+    }
+
 
     [Fact]
     public async Task ACancelledCall_IsCancelledNotUnreachable()

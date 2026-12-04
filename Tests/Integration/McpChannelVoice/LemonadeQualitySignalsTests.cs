@@ -28,8 +28,10 @@ public class LemonadeQualitySignalsTests(LemonadeFixture fixture, ITestOutputHel
         public HttpClient CreateClient(string name) => new() { Timeout = Timeout.InfiniteTimeSpan };
     }
 
+    // One phrase, synthesized once (Kokoro is the slow half) and transcribed twice: through the client the
+    // voice server uses, and as the raw body that client reads.
     [SkippableFact]
-    public async Task TranscribeAsync_RealLemonade_EmitsGibberishGateSignals()
+    public async Task ASpokenPhrase_IsTranscribedWithTheGateSignals_AndWithoutTheLanguageProbabilitiesPass()
     {
         Skip.If(fixture.SkipReason is not null, fixture.SkipReason);
         using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(10));
@@ -39,6 +41,12 @@ public class LemonadeQualitySignalsTests(LemonadeFixture fixture, ITestOutputHel
             factory,
             new OpenAiTtsConfig { BaseUrl = fixture.BaseUrl },
             NullLogger<OpenAiTextToSpeech>.Instance);
+        var chunks = new List<AudioChunk>();
+        await foreach (var chunk in tts.SynthesizeAsync("hola, ¿qué hora es?", new SynthesisOptions(), cts.Token))
+        {
+            chunks.Add(chunk);
+        }
+
         var sttConfig = new OpenAiSttConfig
         {
             BaseUrl = fixture.BaseUrl,
@@ -56,10 +64,7 @@ public class LemonadeQualitySignalsTests(LemonadeFixture fixture, ITestOutputHel
                 NullLogger<LemonadeTranscriptionClient>.Instance),
             sttConfig);
 
-        var result = await stt.TranscribeAsync(
-            tts.SynthesizeAsync("hola, ¿qué hora es?", new SynthesisOptions(), cts.Token),
-            new TranscriptionOptions(),
-            cts.Token);
+        var result = await stt.TranscribeAsync(chunks.ToAsyncEnumerable(), new TranscriptionOptions(), cts.Token);
 
         output.WriteLine(
             $"text=\"{result.Text}\" avg_logprob={result.AvgLogProb} no_speech_prob={result.NoSpeechProb}");
@@ -77,27 +82,10 @@ public class LemonadeQualitySignalsTests(LemonadeFixture fixture, ITestOutputHel
         var defaults = new OpenAiSttConfig();
         result.AvgLogProb!.Value.ShouldBeGreaterThan(defaults.AvgLogProbThreshold);
         result.NoSpeechProb!.Value.ShouldBeLessThan(defaults.NoSpeechProbThreshold);
-    }
 
-    // The entrypoint starts whisper-server with --no-language-probabilities; this is the proof that
-    // lemond accepts the flag and the server boots with it, which the config test cannot give. A
-    // rejected custom argument would take STT down for voice, dictation and the typist at once.
-    [SkippableFact]
-    public async Task Transcriptions_RealLemonade_SkipTheLanguageProbabilitiesPass()
-    {
-        Skip.If(fixture.SkipReason is not null, fixture.SkipReason);
-        using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(10));
-        var factory = new PassthroughFactory();
-        var tts = new OpenAiTextToSpeech(
-            factory,
-            new OpenAiTtsConfig { BaseUrl = fixture.BaseUrl },
-            NullLogger<OpenAiTextToSpeech>.Instance);
-        var chunks = new List<AudioChunk>();
-        await foreach (var chunk in tts.SynthesizeAsync("hola, ¿qué hora es?", new SynthesisOptions(), cts.Token))
-        {
-            chunks.Add(chunk);
-        }
-
+        // The entrypoint starts whisper-server with --no-language-probabilities; this is the proof that
+        // lemond accepts the flag and the server boots with it, which the config test cannot give. A
+        // rejected custom argument would take STT down for voice, dictation and the typist at once.
         using var http = factory.CreateClient("lemonade");
         using var content = new MultipartFormDataContent
         {
@@ -110,7 +98,6 @@ public class LemonadeQualitySignalsTests(LemonadeFixture fixture, ITestOutputHel
             $"{fixture.BaseUrl.TrimEnd('/')}/audio/transcriptions", content, cts.Token);
         response.EnsureSuccessStatusCode();
         var body = System.Text.Json.Nodes.JsonNode.Parse(await response.Content.ReadAsStringAsync(cts.Token))!;
-        output.WriteLine(body.ToJsonString()[..Math.Min(400, body.ToJsonString().Length)]);
 
         body["language_probabilities"].ShouldBeNull();
         body["segments"]![0]!["avg_logprob"].ShouldNotBeNull();

@@ -10,27 +10,11 @@ namespace Tests.E2E.WebChat;
 [Trait("Category", "E2E")]
 public sealed class HearthNavigationE2ETests(WebChatE2EFixture fixture) : HearthE2EBase
 {
-    [SkippableFact]
-    public async Task DesktopViewport_ShowsTheRail_AndKeepsTheConnectionStatusInTheHeader()
-    {
-        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
-
-        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
-        await page.SetViewportSizeAsync(1280, 900);
-        await page.GotoAsync(fixture.WebChatUrl, new PageGotoOptions { WaitUntil = WaitUntilState.NetworkIdle });
-
-        // Drawn once the app has booted: the minute every first wait gives it.
-        await page.Locator(".hearth .agent-segmented")
-            .WaitForAsync(new LocatorWaitForOptions { Timeout = 60_000, State = WaitForSelectorState.Visible });
-        await Assertions.Expect(page.Locator(".header .connection-status .status-dot.connected"))
-            .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 30_000 });
-        await Assertions.Expect(page.Locator(".header .header-conversation-name")).ToBeHiddenAsync();
-    }
-
     // One page, since each boots the whole app: what its header and drawer show before a conversation and
-    // with one, the agent menu closed by a tap outside it, and last the sheet opened by its handle.
+    // with one, the agent menu closed by a tap outside it, the sheet opened by its handle, and last, the
+    // window widened to a desktop's, the rail with the connection status back in the header.
     [SkippableFact]
-    public async Task MobileViewport_ShowsTitleAndStatus_ClosesTheAgentMenuOutsideIt_AndExpandsOnHandleTap()
+    public async Task MobileViewport_ShowsTitleAndStatus_ClosesTheAgentMenuOutsideIt_AndExpandsOnHandleTap_AndADesktopShowsTheRail()
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
 
@@ -89,6 +73,11 @@ public sealed class HearthNavigationE2ETests(WebChatE2EFixture fixture) : Hearth
         await TapHearthHandleAsync(page);
         await TapHearthHandleAsync(page);
         await Assertions.Expect(page.Locator(".hearth-search-input")).ToBeVisibleAsync();
+
+        await page.SetViewportSizeAsync(1280, 900);
+        await Assertions.Expect(page.Locator(".hearth .agent-segmented")).ToBeVisibleAsync();
+        await Assertions.Expect(page.Locator(".header .connection-status .status-dot.connected"))
+            .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 30_000 });
     }
 
     private static async Task AssertAsTallAsync(ILocator control, ILocator beside)

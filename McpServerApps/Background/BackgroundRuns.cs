@@ -27,9 +27,14 @@ public sealed class BackgroundRuns(
     public async Task<BackgroundRun> RunAsync(BuiltApp app, Account person, CancellationToken ct)
     {
         using var state = states.Open(app, person);
-        if (await StandingAsync(app, person, ct) is not { Opening: { App: var now, Served: var served }, Proof: var proof }
-            || served.Manifest.Background is not { Script: var path })
+        if (await StandingAsync(app, person, ct) is not { Opening: { App: var now, Served: var served }, Proof: var proof })
         {
+            return new BackgroundRun.None();
+        }
+
+        if (served.Manifest.Background is not { Script: var path })
+        {
+            logger.LogDebug("A background run of app {App} is none: what it serves runs nothing in the background", app.Id);
             return new BackgroundRun.None();
         }
 
@@ -77,9 +82,20 @@ public sealed class BackgroundRuns(
     // nobody can speak for now is no reason to try the next, since what stops it stops them all.
     private async Task<AppStanding.Stands?> StandingAsync(BuiltApp app, Account person, CancellationToken ct)
     {
-        if (!await choices.IsOnAsync(app, person, ct) || await devices.OfAsync(person, ct) is not { } theirs)
+        if (!await choices.IsOnAsync(app, person, ct))
+        {
+            logger.LogDebug("A background run of app {App} is none: its notifications are not on", app.Id);
+            return null;
+        }
+
+        if (await devices.OfAsync(person, ct) is not { } theirs)
         {
             return null;
+        }
+
+        if (theirs.Count == 0)
+        {
+            logger.LogDebug("A background run of app {App} is none: there is no device to tell", app.Id);
         }
 
         foreach (var onSession in theirs.GroupBy(device => device.SessionId))
@@ -95,6 +111,8 @@ public sealed class BackgroundRuns(
                     await endings.EndAsync(app, person, ct);
                     return null;
                 default:
+                    // Nothing else says so: the run counts as this turn's, and the next comes an interval on.
+                    logger.LogInformation("A background run of app {App} cannot be made now; it waits for its next turn", app.Id);
                     return null;
             }
         }

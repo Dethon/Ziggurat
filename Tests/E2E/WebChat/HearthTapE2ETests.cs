@@ -331,8 +331,12 @@ public sealed class HearthTapE2ETests(WebChatE2EFixture fixture) : HearthE2EBase
     // The detent class arrives on a Blazor render and the transform then travels to it, so a
     // measurement taken on the class alone reads a sheet still in flight. Two identical frames
     // with the class already on is the sheet at rest.
-    private static async Task WaitForSheetToSettleAsync(IPage page, string detentClass) =>
-        await page.WaitForFunctionAsync(
+    // Says, if the sheet never settles there, where it was.
+    private static async Task WaitForSheetToSettleAsync(IPage page, string detentClass)
+    {
+        try
+        {
+            await page.WaitForFunctionAsync(
             """
             detent => {
                 const sheet = document.querySelector('.hearth');
@@ -346,4 +350,12 @@ public sealed class HearthTapE2ETests(WebChatE2EFixture fixture) : HearthE2EBase
             """,
             detentClass,
             new PageWaitForFunctionOptions { Timeout = 10_000, PollingInterval = 50 });
+        }
+        catch (TimeoutException ex)
+        {
+            var sheet = await page.EvaluateAsync<string>(
+                "() => { const s = document.querySelector('.hearth'); return s ? `${s.className}; ${getComputedStyle(s).transform}` : 'no sheet'; }");
+            throw new TimeoutException($"{ex.Message} The sheet was: {sheet}", ex);
+        }
+    }
 }

@@ -9,13 +9,15 @@ using Domain.Metrics;
 using Infrastructure.Metrics;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
+using Microsoft.Extensions.Logging;
 
 namespace Infrastructure.Agents.ChatClients;
 
 public sealed class RedisChatMessageStore(
     IThreadStateStore store,
     IMetricsPublisher? metricsPublisher = null,
-    string? conversationId = null) : ChatHistoryProvider
+    string? conversationId = null,
+    ILogger? logger = null) : ChatHistoryProvider
 {
     internal const string StateKey = "ChatHistoryProviderState";
 
@@ -155,15 +157,33 @@ public sealed class RedisChatMessageStore(
             settled.Settle();
         }
 
-        // A turn the person stopped was said as far as it got: kept, marked interrupted, and read.
-        if (context.InvokeException is OperationCanceledException)
+        logger?.LogDebug("A turn of conversation {ConversationId} reached the history: {Outcome}", conversationId,
+            context.InvokeException switch
+            {
+                null => "answered",
+                OperationCanceledException => "stopped",
+                var other => $"failed ({other.GetType().Name})"
+            });
+
+        // A turn the person stopped was said as far as it got: kept, marked interrupted, and read. A stream the
+        // stop tore down may say so as a broken connection rather than a cancellation; the token says which.
+        if (context.InvokeException is OperationCanceledException
+            || context.InvokeException is not null && cancellationToken.IsCancellationRequested)
         {
             if (context.Session is null)
             {
                 return default;
             }
 
-            return KeepStoppedAsync(context, context.Session);
+            return KeepStoppedAsync(context, context.Session, reply: null);
+        }
+
+        // A stop that lands as the last word arrives finds a reply that ended: nothing threw, but the token the
+        // write would wait on is cancelled, and once in a loaded run the turn was kept nowhere. It is a whole
+        // reply, kept whole, under a stopped turn's refusals: handed back, or its conversation gone.
+        if (context.InvokeException is null && cancellationToken.IsCancellationRequested && context.Session is not null)
+        {
+            return KeepStoppedAsync(context, context.Session, reply: context.ResponseMessages ?? []);
         }
 
         if (context.InvokeException is not { } failure)
@@ -258,6 +278,8 @@ public sealed class RedisChatMessageStore(
 
             await store.AppendMessagesAsync(redisKey, newMessages);
             Wrote(context.Session, replaced, newMessages);
+            logger?.LogDebug("Conversation {ConversationId} kept {Count} message(s), {Replaced} replaced",
+                conversationId, newMessages.Length, replaced);
         }
         finally
         {
@@ -314,12 +336,21 @@ public sealed class RedisChatMessageStore(
         }
     }
 
-    private async ValueTask KeepStoppedAsync(InvokedContext context, AgentSession session)
+    // reply: the turn's own answer when it ended before the stop reached it; otherwise what streamed is kept.
+    private async ValueTask KeepStoppedAsync(
+        InvokedContext context, AgentSession session, IEnumerable<ChatMessage>? reply)
     {
-        var said = Said(session);
+        IReadOnlyList<ChatMessage> said = reply is null ? Said(session) : [.. reply];
+        _streamed.Remove(session);
+
         // A turn whose message the channel handed back to its sender is theirs to send again, not kept.
-        if ((_turns.TryGetValue(session, out var turn) && turn.IsReturned) || !await StillTheLineReadAsync(session))
+        var notKept = _turns.TryGetValue(session, out var turn) && turn.IsReturned ? "its message was handed back"
+            : !await StillTheLineReadAsync(session) ? "its conversation moved on or gone"
+            : null;
+        if (notKept is not null)
         {
+            // Said, since nothing else is: the person sees their stopped words vanish from the conversation.
+            logger?.LogInformation("A stopped turn of conversation {ConversationId} was not kept: {Why}", conversationId, notKept);
             await ClearTurnInFlightAsync(session);
             return;
         }

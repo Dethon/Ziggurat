@@ -20,6 +20,10 @@ namespace Tests.Integration.Fixtures;
 // every payload, so a test can prove a state change in the home reaches the callback.
 public class HomeAssistantFixture : IAsyncLifetime
 {
+    // One home for every class that drives one, which run one after another: a boot is seconds of a core, and
+    // the classes are seconds long.
+    public const string Collection = "Home Assistant";
+
     private IContainer _container = null!;
     private HostMountDirectory? _mount;
     private string _configDir = null!;
@@ -46,19 +50,21 @@ public class HomeAssistantFixture : IAsyncLifetime
         // Bound before the container starts, because the seed writes the url into configuration.yaml
         // and a rest_command is only read at Home Assistant's start. On all interfaces: the
         // container reaches the host through its gateway, not through loopback.
-        var port = TestPort.GetAvailable();
-        var builder = WebApplication.CreateBuilder();
-        builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Any, port));
-        var app = builder.Build();
-        app.MapPost("/api/homeassistant/watch-fired", async (HttpContext ctx) =>
+        var (port, app) = await TestPort.StartWebAsync(port =>
         {
-            var body = await JsonNode.ParseAsync(ctx.Request.Body);
-            _fires.Enqueue(new WatchCallback(
-                ctx.Request.Headers["X-Announce-Token"].FirstOrDefault(),
-                body as JsonObject ?? new JsonObject()));
-            return Results.StatusCode(CallbackStatus);
+            var builder = WebApplication.CreateBuilder();
+            builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Any, port));
+            var built = builder.Build();
+            built.MapPost("/api/homeassistant/watch-fired", async (HttpContext ctx) =>
+            {
+                var body = await JsonNode.ParseAsync(ctx.Request.Body);
+                _fires.Enqueue(new WatchCallback(
+                    ctx.Request.Headers["X-Announce-Token"].FirstOrDefault(),
+                    body as JsonObject ?? new JsonObject()));
+                return Results.StatusCode(CallbackStatus);
+            });
+            return built;
         });
-        await app.StartAsync();
         _listener = app;
 
         _mount = HostMountDirectory.Claim("ha-test");
@@ -109,3 +115,6 @@ public class HomeAssistantFixture : IAsyncLifetime
         }
     }
 }
+
+[CollectionDefinition(HomeAssistantFixture.Collection)]
+public class HomeAssistantCollection : ICollectionFixture<HomeAssistantFixture>;

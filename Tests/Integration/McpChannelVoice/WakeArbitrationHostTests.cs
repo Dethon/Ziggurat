@@ -18,6 +18,7 @@ using Shouldly;
 using Tests.Integration.Fixtures;
 using Tests.Unit.Mcp.Hosting;
 using Tests.Unit.McpChannelVoice;
+using Tests.Unit.WebChat.Client.Fixtures;
 
 namespace Tests.Integration.McpChannelVoice;
 
@@ -33,7 +34,10 @@ public class WakeArbitrationHostTests
     // closely enough that the gate's audio-domain arithmetic lands on round numbers.
     private const int ChunkBytes = 3200;
 
-    private static readonly TimeSpan _wireTimeout = TimeSpan.FromSeconds(10);
+    // A bound for a frame that comes in about a second: beside a second full suite the first one once took
+    // past ten. A wait that fails says what the hub logged (a dropped link is a warning there, and the fake
+    // satellite takes one connection, so the reconnect would go unanswered).
+    private static readonly TimeSpan _wireTimeout = TimeSpan.FromSeconds(30);
 
     [Fact]
     public async Task CoincidentWakes_OneDispatch_LoserGetsPauseSatellite()
@@ -47,8 +51,8 @@ public class WakeArbitrationHostTests
         {
             await satA.AcceptAsync();
             await satB.AcceptAsync();
-            await satA.WaitForEventAsync("run-satellite", _wireTimeout);
-            await satB.WaitForEventAsync("run-satellite", _wireTimeout);
+            await HeardAsync(hub, satA, "run-satellite");
+            await HeardAsync(hub, satB, "run-satellite");
 
             // Both hear the same utterance inside the arbitration window; A's mic is closer.
             await satA.SendAsync(RunPipeline(wakeRms: 900));
@@ -58,7 +62,7 @@ public class WakeArbitrationHostTests
 
             // The decision lands while both captures are still open — which is what happens in the
             // field, where the arbitration window closes long before anyone stops talking.
-            await satB.WaitForEventAsync("pause-satellite", _wireTimeout);
+            await HeardAsync(hub, satB, "pause-satellite");
 
             // Both satellites now finish the utterance. B keeps streaming deliberately: a suppressed
             // satellite must be unable to dispatch even if its audio keeps arriving, otherwise this
@@ -69,7 +73,7 @@ public class WakeArbitrationHostTests
             // A's turn ends on the reply-handshake timeout (nothing replies in this harness), which
             // is the last thing to happen on either connection — so B has had every chance to
             // dispatch by the time the counts below are read.
-            await satA.WaitForEventAsync("transcript", _wireTimeout);
+            await HeardAsync(hub, satA, "transcript");
 
             satB.CountOf("transcript").ShouldBe(0); // suppression is silent: no done cue on the loser
             satA.CountOf("pause-satellite").ShouldBe(0);
@@ -114,8 +118,8 @@ public class WakeArbitrationHostTests
         {
             await satA.AcceptAsync();
             await satB.AcceptAsync();
-            await satA.WaitForEventAsync("run-satellite", _wireTimeout);
-            await satB.WaitForEventAsync("run-satellite", _wireTimeout);
+            await HeardAsync(hub, satA, "run-satellite");
+            await HeardAsync(hub, satB, "run-satellite");
 
             // A wakes alone and starts talking, then holds the capture open (no trailing silence).
             await satA.SendAsync(RunPipeline(wakeRms: 600));
@@ -143,7 +147,7 @@ public class WakeArbitrationHostTests
 
             try
             {
-                await satA.WaitForEventAsync("pause-satellite", _wireTimeout);
+                await HeardAsync(hub, satA, "pause-satellite");
             }
             catch (TimeoutException)
             {
@@ -151,7 +155,7 @@ public class WakeArbitrationHostTests
             }
 
             await StreamTrailingSilenceAsync(satB);
-            await satB.WaitForEventAsync("transcript", _wireTimeout);
+            await HeardAsync(hub, satB, "transcript");
 
             satB.CountOf("pause-satellite").ShouldBe(0); // the challenger keeps its turn
             satA.CountOf("transcript").ShouldBe(0);      // the robbed holder is silenced, not done-cued
@@ -175,7 +179,20 @@ public class WakeArbitrationHostTests
 
     private sealed record Hub(
         WyomingSatelliteHost Host, ChannelInboxProbe Emitter, RecordingMetrics Metrics,
-        WakeArbiter Arbiter);
+        WakeArbiter Arbiter, RecordingLogger<WyomingSatelliteHost> Log);
+
+    private static async Task HeardAsync(Hub hub, FakeSatelliteServer satellite, string type)
+    {
+        try
+        {
+            await satellite.WaitForEventAsync(type, _wireTimeout);
+        }
+        catch (TimeoutException failure)
+        {
+            var logged = hub.Log.Entries.Select(e => $"{e.Level} {e.Message} {e.Exception?.GetType().Name} {e.Exception?.Message}");
+            throw new TimeoutException($"{failure.Message}\nThe hub logged:\n  {string.Join("\n  ", logged)}", failure);
+        }
+    }
 
     // Gate resolution and the per-satellite room-noise memory live in one place now, so a test
     // builds the same factory the process would rather than assembling a tracker of its own.
@@ -218,6 +235,7 @@ public class WakeArbitrationHostTests
             voiceSettings.Arbitration, manager, metrics, TimeProvider.System,
             NullLogger<WakeArbiter>.Instance);
 
+        var log = new RecordingLogger<WyomingSatelliteHost>();
         var host = new WyomingSatelliteHost(
             voiceSettings.WyomingClient,
             voiceSettings,
@@ -231,9 +249,9 @@ public class WakeArbitrationHostTests
             TimeProvider.System,
             arbiter,
             Gates(voiceSettings, voiceSettings.WyomingClient),
-            NullLogger<WyomingSatelliteHost>.Instance);
+            log);
 
-        return new Hub(host, emitter, metrics, arbiter);
+        return new Hub(host, emitter, metrics, arbiter, log);
     }
 
     // A silent lead-in frame then three loud ones: real captures open on the ambient gap left by
