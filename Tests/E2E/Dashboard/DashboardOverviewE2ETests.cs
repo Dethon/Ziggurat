@@ -53,7 +53,8 @@ public class DashboardOverviewE2ETests(DashboardE2EFixture fixture)
         (await timePills.AllTextContentsAsync()).Select(t => t.Trim()).ShouldBe(["24h", "7d", "30d"]);
         (await page.Locator(".health-grid").CountAsync()).ShouldBeGreaterThan(0);
 
-        await page.Locator(".connection-status.live").WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
+        await PageHistory.ExplainingAsync(page, () =>
+            page.Locator(".connection-status.live").WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 }));
         var inputTokens = page.Locator(".kpi-card").Filter(new LocatorFilterOptions { HasText = "Input Tokens" }).Locator(".kpi-value");
         var before = await inputTokens.TextContentAsync();
         var service = page.Locator(".health-grid .health-name").Filter(new LocatorFilterOptions { HasText = "e2e-test-service" });
