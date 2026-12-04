@@ -1,11 +1,15 @@
 using Accounts.Links;
+using Accounts.Sessions;
 using Accounts.Signing;
 
 namespace Accounts.Internal;
 
 public sealed record TelegramStart(long TelegramId, string Code);
 
-public sealed record TelegramStarted(string Outcome, string TenantId, string UserId, string DisplayName, string Assertion);
+// A person whose WebChat is off is linked, and named, but vouched for nowhere: no assertion, and the bot
+// starts no turn for them (WebChatAccess).
+public sealed record TelegramStarted(
+    string Outcome, string TenantId, string UserId, string DisplayName, string? Assertion, bool WebChatOff = false);
 
 public sealed record TelegramPerson(long TelegramId);
 
@@ -42,7 +46,9 @@ public static class TelegramLinking
                 { Outcome: StartOutcome.Invited or StartOutcome.Linked, Person: { } person } redeemed => Results.Ok(
                     new TelegramStarted(
                         redeemed.Outcome == StartOutcome.Invited ? "invited" : "linked",
-                        person.TenantId, person.Id, person.DisplayName, assertions.Of(person, TelegramLinks.Channel))),
+                        person.TenantId, person.Id, person.DisplayName,
+                        WebChatAccess.IsOn(person) ? assertions.Of(person, TelegramLinks.Channel) : null,
+                        !WebChatAccess.IsOn(person))),
                 { Outcome: StartOutcome.TelegramTaken } => Results.Conflict(),
                 { Outcome: StartOutcome.Suspended } => IdentityResolution.Suspended,
                 _ => Results.NotFound()
@@ -70,7 +76,8 @@ public static class TelegramLinking
                 ? Results.Ok(new TelegramGroupTenant(tenantId))
                 : Results.NotFound());
 
-        // Where an approval is offered to its asker: their private chat with the bot is their own id.
+        // Where an approval is offered to its asker: their private chat with the bot is their own id. None
+        // for a person whose WebChat is off, whose Telegram closes with it.
         telegram.MapPost("/of-account", async (TelegramAccount account, TelegramLinks links, CancellationToken ct) =>
             await links.TelegramIdOfAsync(account.TenantId, account.UserId, ct) is { } telegramId
                 ? Results.Ok(new TelegramOfAccount(telegramId))

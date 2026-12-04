@@ -274,8 +274,8 @@ internal sealed partial class WebChatStack
 
                 async Task<Seeded> makeAsync(string name, Role role)
                 {
-                    // Everyone the stack makes uses Sugary, which an owner turns on for somebody new.
-                    var person = await people.CreateAsync(name, role, ct, usesSugary: true);
+                    // Everyone the stack makes uses Sugary and WebChat, which an owner turns on for somebody new.
+                    var person = await people.CreateAsync(name, role, ct, usesSugary: true, usesWebChat: true);
                     var session = await sessions.IssueAsync(person.Id, credentialId: null, device: "mint-session", ct)
                         ?? throw new InvalidOperationException($"no session for {person.Id}");
                     return new Seeded(session.Token, new Account(person.TenantId, person.Id));
@@ -332,7 +332,7 @@ internal sealed partial class WebChatStack
                     {
                         db.Users.Add(new User
                         {
-                            Id = id, TenantId = elsewhere, DisplayName = name, Role = role, UsesSugary = true,
+                            Id = id, TenantId = elsewhere, DisplayName = name, Role = role, UsesSugary = true, UsesWebChat = true,
                             CreatedAt = clock.Time.GetUtcNow()
                         });
                         await db.SaveChangesAsync(ct);
@@ -402,7 +402,7 @@ internal sealed partial class WebChatStack
                 "the second household's pool is spent: raise PooledElsewhere, since the commands make people of the home alone");
         }
 
-        var (_, created) = await AccountsAsync("create-user", "--name", name, "--role", role, "--sugary");
+        var (_, created) = await AccountsAsync("create-user", "--name", name, "--role", role, "--sugary", "--webchat");
         var user = WhoWasMade().Match(created).Groups["user"].Value;
         var (_, session) = await AccountsAsync("mint-session", "--user", user);
         return (user, session.Trim());
@@ -587,7 +587,7 @@ internal sealed partial class WebChatStack
 
     private async Task<Seeded> SeedAsync(string name)
     {
-        var (_, created) = await AccountsAsync("create-user", "--name", name, "--sugary");
+        var (_, created) = await AccountsAsync("create-user", "--name", name, "--sugary", "--webchat");
         var made = WhoWasMade().Match(created);
         var account = new Account(made.Groups["household"].Value, made.Groups["user"].Value);
         var (_, session) = await AccountsAsync("mint-session", "--user", account.UserId);

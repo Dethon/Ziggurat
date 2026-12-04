@@ -12,7 +12,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace Accounts.Admin;
 
 // The household's people as its owners manage them, over the stores the members page already uses:
-// an invite (a passkey link, also redeemed in Telegram), a member's role, sees-all and Sugary, disabling and
+// an invite (a passkey link, also redeemed in Telegram), a member's role, sees-all, Sugary and WebChat, disabling and
 // re-enabling a member, and a recovery link for one. A link is shown in the answer that minted it and
 // nowhere else — only its hash is kept, and the change log names whom it was for, never any of it.
 //
@@ -28,6 +28,9 @@ public static class HouseholdMembersAdmin
         "The household's last owner stays an enabled owner: make someone else an owner first.", []);
 
     private static readonly AdminRefusal _disabledLink = new("A disabled member's link would open nothing: re-enable them first.", []);
+
+    private static readonly AdminRefusal _ownersChat = new(
+        "An owner's WebChat stays on: the household's admin area is in it. Make them a member first.", []);
 
     private static readonly AdminRefusal _operator = new(
         "The operator's account is the deployment's: they manage it with the accounts container's command.", []);
@@ -78,7 +81,7 @@ public static class HouseholdMembersAdmin
             if (edit is null || edit.ChangesNothing)
             {
                 return Results.BadRequest(new AdminRefusal(
-                    "Nothing was changed: send a role, sees-all, reads-Sugary-logs, uses-Sugary, or any of them.", []));
+                    "Nothing was changed: send a role, sees-all, reads-Sugary-logs, uses-Sugary, uses-WebChat, or any of them.", []));
             }
 
             var role = edit.Role is null ? null : RoleOf(edit.Role);
@@ -90,6 +93,12 @@ public static class HouseholdMembersAdmin
             if (await FindAsync(store, caller, userId, ct) is not { } before)
             {
                 return Results.NotFound(_nobody);
+            }
+
+            // Checked before anything is written: an owner, or one this save makes, keeps WebChat.
+            if (edit.UsesWebChat is false && ((role ?? before.Role) == Role.Owner || before.IsOperator))
+            {
+                return Results.BadRequest(_ownersChat);
             }
 
             if (role is { } changedRole && await store.ChangeRoleAsync(caller.HouseholdId, userId, changedRole, ct) == RoleChange.LastOwner)
@@ -112,11 +121,16 @@ public static class HouseholdMembersAdmin
                 await store.SetUsesSugaryAsync(caller.HouseholdId, userId, usesSugary, ct);
             }
 
+            if (edit.UsesWebChat is { } usesWebChat)
+            {
+                await store.SetUsesWebChatAsync(caller.HouseholdId, userId, usesWebChat, ct);
+            }
+
             var after = (await FindAsync(store, caller, userId, ct))!;
             var changed = AdminLog.Changed(
                 ("role", before.Role != after.Role), ("sees all conversations", before.SeesAllConversations != after.SeesAllConversations),
                 ("reads everyone's Sugary log", before.ReadsSugaryLogs != after.ReadsSugaryLogs),
-                ("uses Sugary", before.UsesSugary != after.UsesSugary));
+                ("uses Sugary", before.UsesSugary != after.UsesSugary), ("uses WebChat", before.UsesWebChat != after.UsesWebChat));
             if (changed.Count == 0)
             {
                 await log.RecordAsync(http, caller, $"Saved member {userId} unchanged", ct);
@@ -204,7 +218,7 @@ public static class HouseholdMembersAdmin
         new([
             .. (await store.ListAsync(caller.HouseholdId, ct)).Select(m => new AdminMember(
                 m.Id, m.DisplayName, m.Role == Role.Owner ? AdminMember.Owner : AdminMember.Member, m.IsOperator,
-                m.SeesAllConversations, m.Disabled, m.ReadsSugaryLogs, m.UsesSugary))
+                m.SeesAllConversations, m.Disabled, m.ReadsSugaryLogs, m.UsesSugary, m.UsesWebChat))
         ]);
 
     private static Role? RoleOf(string? role) => role switch

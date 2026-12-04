@@ -250,14 +250,16 @@ public sealed partial class AccountsServer : IAsyncDisposable
     }
 
     // A person the operator's command cannot make: a member of the home household, written straight
-    // into the store as an owner's invite will write them.
-    public async Task<string> SeedMemberAsync(string name)
+    // into the store as an owner's invite will write them — but with WebChat on unless asked, since most
+    // tests' members chat.
+    public async Task<string> SeedMemberAsync(string name, bool webChat = true)
     {
         await using var db = await Service<IDbContextFactory<AccountsDbContext>>().CreateDbContextAsync();
         var home = await db.Tenants.SingleAsync(t => t.IsHome);
         var member = new User
         {
-            Id = Tokens.NewId(), TenantId = home.Id, DisplayName = name, Role = Role.Member, CreatedAt = Clock.GetUtcNow()
+            Id = Tokens.NewId(), TenantId = home.Id, DisplayName = name, Role = Role.Member, UsesWebChat = webChat,
+            CreatedAt = Clock.GetUtcNow()
         };
         db.Users.Add(member);
         await db.SaveChangesAsync();
@@ -283,7 +285,8 @@ public sealed partial class AccountsServer : IAsyncDisposable
         var household = new Tenant { Id = Tokens.NewId(), Name = name, CreatedAt = Clock.GetUtcNow() };
         var user = new User
         {
-            Id = Tokens.NewId(), TenantId = household.Id, DisplayName = person, Role = Role.Owner, CreatedAt = Clock.GetUtcNow()
+            Id = Tokens.NewId(), TenantId = household.Id, DisplayName = person, Role = Role.Owner, UsesWebChat = true,
+            CreatedAt = Clock.GetUtcNow()
         };
         db.Tenants.Add(household);
         db.Users.Add(user);
@@ -292,12 +295,13 @@ public sealed partial class AccountsServer : IAsyncDisposable
     }
 
     // Somebody in a household besides the home one, as an owner's invite will write them.
-    public async Task<string> SeedPersonAsync(string tenantId, string name, Role role = Role.Member)
+    public async Task<string> SeedPersonAsync(string tenantId, string name, Role role = Role.Member, bool webChat = true)
     {
         await using var db = await Service<IDbContextFactory<AccountsDbContext>>().CreateDbContextAsync();
         var person = new User
         {
-            Id = Tokens.NewId(), TenantId = tenantId, DisplayName = name, Role = role, CreatedAt = Clock.GetUtcNow()
+            Id = Tokens.NewId(), TenantId = tenantId, DisplayName = name, Role = role, UsesWebChat = webChat,
+            CreatedAt = Clock.GetUtcNow()
         };
         db.Users.Add(person);
         await db.SaveChangesAsync();

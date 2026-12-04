@@ -61,6 +61,25 @@ public class AccountsResolverClientTests
             () => ClientFor(server, "wrong").SessionAsync(fran.UserId, phone.Id, CancellationToken.None));
     }
 
+    // Sugary asks after a session on its own channel, even holding one credential with the chat hub (a host
+    // run's): asked on the hub's, a person WebChat is off for would be nobody, and their phones forgotten.
+    [Fact]
+    public async Task AClientNamingItsSessionsChannel_IsAnsweredOnIt_ForSomebodyTheChatRefuses()
+    {
+        await using var server = await StartAsync(new() { ["mcp-sugary"] = Credential });
+        await server.MintOperatorAsync("Fran");
+        var laura = await server.SeedMemberAsync("Laura", webChat: false);
+        var phone = (await server.Service<SessionStore>().IssueAsync(laura, null, "phone", CancellationToken.None))!;
+
+        var sugarys = await new AccountsResolverClient(new HttpClient { BaseAddress = server.Address }, Credential, ChannelIds.Sugary)
+            .SessionAsync(laura, phone.Id, CancellationToken.None);
+        var hubs = await ClientFor(server, Credential).SessionAsync(laura, phone.Id, CancellationToken.None);
+
+        (await server.VerifyAssertionAsync(sugarys.ShouldNotBeNull().Assertion)).Claims.ShouldNotBeNull()
+            .ChannelId.ShouldBe(ChannelIds.Sugary);
+        hubs.ShouldBeNull();
+    }
+
     // The session lookup still answers for a suspended household (the agent words that refusal), so
     // whoever acts on the answer with no session check in front of it has to be told.
     [Fact]
@@ -127,7 +146,8 @@ public class AccountsResolverClientTests
     {
         await using var server = await StartAsync();
         var fran = await server.MintOperatorAsync("Fran");
-        var invite = await server.Service<LinkStore>().MintInviteAsync(fran.TenantId, fran.UserId, "Laura", Role.Member, CancellationToken.None);
+        // An owner's, whose chat is on from the start: a member's is AMemberWithoutWebChat_….
+        var invite = await server.Service<LinkStore>().MintInviteAsync(fran.TenantId, fran.UserId, "Laura", Role.Owner, CancellationToken.None);
         var client = ClientFor(server, Credential);
 
         var redeemed = await client.RedeemStartAsync(5_550_001, invite.Token, CancellationToken.None);
@@ -143,6 +163,22 @@ public class AccountsResolverClientTests
             .Account.ShouldBe(redeemed.Account.Account);
         (await client.RedeemStartAsync(5_550_002, invite.Token, CancellationToken.None))
             .ShouldBe(new TelegramStart(TelegramStartOutcome.CodeRefused));
+    }
+
+    // A member whose WebChat is off is linked and named, never vouched for on Telegram: neither the
+    // redemption nor a resolution is a person, and a resolution is no stranger either.
+    [Fact]
+    public async Task AMemberWithoutWebChat_IsLinkedByName_AndThenRefusedAsWebChatOff()
+    {
+        await using var server = await StartAsync();
+        var fran = await server.MintOperatorAsync("Fran");
+        var invite = await server.Service<LinkStore>().MintInviteAsync(fran.TenantId, fran.UserId, "Laura", Role.Member, CancellationToken.None);
+        var client = ClientFor(server, Credential);
+
+        var redeemed = await client.RedeemStartAsync(5_550_001, invite.Token, CancellationToken.None);
+
+        redeemed.ShouldBe(new TelegramStart(TelegramStartOutcome.Invited, WebChatOffName: "Laura"));
+        await Should.ThrowAsync<WebChatOffException>(() => client.ResolveAsync("telegram", "5550001", CancellationToken.None));
     }
 
     [Fact]
@@ -285,10 +321,10 @@ public class AccountsResolverClientTests
         await Should.ThrowAsync<HttpRequestException>(() => ClientFor(server, "wrong").RenewAsync(fran.UserId, phone.Id, CancellationToken.None));
     }
 
-    private static Task<AccountsServer> StartAsync() =>
+    private static Task<AccountsServer> StartAsync(Dictionary<string, string>? alsoCalling = null) =>
         AccountsServer.StartAsync(s => s with
         {
-            Callers = new Dictionary<string, string>
+            Callers = new Dictionary<string, string>(alsoCalling ?? [])
             {
                 ["mcp-channel-signalr"] = Credential, ["mcp-channel-telegram"] = Credential, ["mcp-channel-voice"] = Credential,
                 ["mcp-apps"] = Credential

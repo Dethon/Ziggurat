@@ -40,7 +40,9 @@ public static class SessionRefresh
                 return InternalCallers.NotYours;
             }
 
-            return await sessions.LiveAsync(query.UserId, query.SessionId, ct) is { } session
+            // Somebody the chat's channel does not admit is nobody to it, as a revoked session is: the hub
+            // ends their turn, and their page has been told to renew, which the session check refuses.
+            return await sessions.LiveAsync(query.UserId, query.SessionId, ct) is { } session && WebChatAccess.Admits(session, channel)
                 ? Results.Ok(new ResolvedIdentity(
                     session.TenantId, session.UserId, session.DisplayName, assertions.Of(session, channel),
                     session.HouseholdSuspended))

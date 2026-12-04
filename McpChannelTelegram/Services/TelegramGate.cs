@@ -31,6 +31,11 @@ public sealed partial class TelegramGate(TelegramAccess access, ITelegramAccount
     public const string SuspendedAnswer =
         "Your household is suspended, so I don't answer anyone in it until whoever runs this deployment resumes it.";
 
+    // What a person whose WebChat is off is told, whatever they send: Telegram is a chat, and closes with
+    // it (user's decision, 2026-12-04). Their /web still answers, for the web apps that stay open.
+    public const string WebChatOffAnswer =
+        "Chatting with me isn't on for you. An owner of your household can turn on WebChat and Telegram for you on its members page.";
+
     // The account of the message's sender, or null when the message is not a turn: the gate has
     // answered it already, whether it was a way in, a refusal, or the accounts service not answering.
     public async Task<ResolvedAccount?> AdmitAsync(
@@ -67,6 +72,11 @@ public sealed partial class TelegramGate(TelegramAccess access, ITelegramAccount
         catch (HouseholdSuspendedException)
         {
             await ReplyAsync(bot.Client, message, SuspendedAnswer, ct);
+            return null;
+        }
+        catch (WebChatOffException)
+        {
+            await ReplyAsync(bot.Client, message, WebChatOffAnswer, ct);
             return null;
         }
         // An outage is not a stranger: nobody is told to ask for an invite, and nothing is
@@ -107,6 +117,11 @@ public sealed partial class TelegramGate(TelegramAccess access, ITelegramAccount
 
         return redeemed switch
         {
+            { Outcome: TelegramStartOutcome.Invited, WebChatOffName: { } invited } =>
+                $"Welcome, {invited}! Your account is ready, and this Telegram is how I know you. {WebChatOffAnswer} "
+                + "Send /web here whenever you want a link to sign in to the web apps with a passkey.",
+            { Outcome: TelegramStartOutcome.Linked, WebChatOffName: { } linked } =>
+                $"Linked: this Telegram is {linked}'s now. {WebChatOffAnswer}",
             { Outcome: TelegramStartOutcome.Invited, Account: { } invited } =>
                 $"Welcome, {invited.DisplayName}! Your account is ready, and this Telegram is how I know you. "
                 + "Send /web here whenever you want a link to sign in to the web apps with a passkey.",

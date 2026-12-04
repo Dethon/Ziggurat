@@ -49,6 +49,12 @@ public sealed class User
     // (Sugary's /sugary mount). Off for somebody new; everyone there when it arrived kept it on (the
     // SugaryUsers migration). Not a role either: Sugary reads it from the household's people view.
     public bool UsesSugary { get; set; }
+
+    // An owner turned WebChat on for this person: the chat client, its hub and SexyTime let them in
+    // (WebChatAccess). Off for a member somebody new, so a household can hold somebody who uses Sugary
+    // alone; on for an owner made or promoted, whose admin area is in the chat client, and for everyone
+    // there when it arrived (the WebChatUsers migration). Not a role: the session check decides by it.
+    public bool UsesWebChat { get; set; }
     public DateTimeOffset CreatedAt { get; init; }
 
     // When an owner disabled them; none while they are enabled. A disabled person is kept with

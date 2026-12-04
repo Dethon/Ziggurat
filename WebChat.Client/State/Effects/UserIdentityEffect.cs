@@ -29,9 +29,9 @@ public sealed class UserIdentityEffect : IDisposable
 
         // The hub's session check refused the connection. A reload would not say why — an installed
         // app's service worker answers it with the cached client, and /accounts/me still names a
-        // suspended household's person — so the page goes to the accounts service: sign-in for a person
-        // signed out (a disabled one is told so there), an account page for a household no longer let
-        // in, which shows its notice before anything else.
+        // suspended household's person, or one WebChat is off for — so the page goes to the accounts
+        // service: sign-in for a person signed out (a disabled one is told so there), an account page for
+        // a household no longer let in or a person the chat no longer lets in, which says so first.
         _refusedRegistration = dispatcher.RegisterHandler<HubSessionRefused>(refused =>
         {
             if (refused.SignedOut)

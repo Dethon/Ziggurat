@@ -13,10 +13,11 @@ public sealed record SignedInDevice(
     string Id, string? Device, DateTimeOffset CreatedAt, DateTimeOffset LastSeenAt, string? PasskeyId = null);
 
 // HouseholdSuspended: the person is signed in still — nothing of a suspended household is deleted — and
-// the session check lets them in nowhere until it is resumed.
+// the session check lets them in nowhere until it is resumed. UsesWebChat: whether the chat's channels
+// let them in (WebChatAccess).
 public sealed record SessionIdentity(
     string SessionId, string UserId, string TenantId, IReadOnlyList<string> Roles, string DisplayName, string? AvatarUrl,
-    bool HouseholdSuspended = false);
+    bool HouseholdSuspended = false, bool UsesWebChat = true);
 
 // Sessions last until revoked. Issuing one is a service of its own, apart from the ceremonies, so a
 // test stack can sign a seeded person in without a passkey (the `mint-session` command). A disabled
@@ -78,7 +79,7 @@ public sealed class SessionStore(IDbContextFactory<AccountsDbContext> contexts, 
 
         return new SessionIdentity(
             found.Session.Id, found.User.Id, found.User.TenantId, Roles.Of(found.User), found.User.DisplayName,
-            found.User.AvatarUrl, found.Suspended);
+            found.User.AvatarUrl, found.Suspended, WebChatAccess.IsOn(found.User));
     }
 
     // A session by its id, while it lives, named by its owner as well (the ids are on the account
@@ -96,7 +97,7 @@ public sealed class SessionStore(IDbContextFactory<AccountsDbContext> contexts, 
         return found is null
             ? null
             : new SessionIdentity(sessionId, found.User.Id, found.User.TenantId, Roles.Of(found.User), found.User.DisplayName,
-                found.User.AvatarUrl, found.Suspended);
+                found.User.AvatarUrl, found.Suspended, WebChatAccess.IsOn(found.User));
     }
 
     public async Task<IReadOnlyList<SignedInDevice>> ListAsync(string userId, CancellationToken ct)

@@ -2,6 +2,7 @@ using Accounts.Links;
 using Accounts.Store;
 using Domain.DTOs.Channel;
 using Infrastructure.Clients.Accounts;
+using McpChannelTelegram.Services;
 using Shouldly;
 using Telegram.Bot.Types;
 using Tests.Integration.Fixtures;
@@ -22,7 +23,8 @@ public class TelegramGateTests
     {
         await using var server = await StartAsync();
         var fran = await server.MintOperatorAsync("Fran");
-        var invite = await server.Service<LinkStore>().MintInviteAsync(fran.TenantId, fran.UserId, "Carol", Role.Member, CancellationToken.None);
+        // An owner's invite, whose chat is on from the start: a member's is AMemberWithoutWebChat_….
+        var invite = await server.Service<LinkStore>().MintInviteAsync(fran.TenantId, fran.UserId, "Carol", Role.Owner, CancellationToken.None);
         using var harness = new TelegramPollingHarness(ClientFor(server));
         await harness.ReceiveAsync();
         harness.Enqueue(
@@ -36,6 +38,31 @@ public class TelegramGateTests
         var carol = (await ClientFor(server).ResolveAsync("telegram", $"{Carol}", CancellationToken.None)).ShouldNotBeNull();
         principal.ShouldBe(new Principal("telegram", "carol", carol.Account));
         carol.Account.TenantId.ShouldBe(fran.TenantId);
+    }
+
+    // Telegram closes with WebChat (user's decision, 2026-12-04): a member whose WebChat is off is
+    // welcomed and told so, gets no turn for what they send, and can still ask for a web link.
+    [Fact]
+    public async Task AMemberWithoutWebChat_IsWelcomedAndToldSo_GetsNoTurn_ButAWebLink()
+    {
+        await using var server = await StartAsync();
+        var fran = await server.MintOperatorAsync("Fran");
+        var invite = await server.Service<LinkStore>().MintInviteAsync(fran.TenantId, fran.UserId, "Carol", Role.Member, CancellationToken.None);
+        using var harness = new TelegramPollingHarness(ClientFor(server));
+        await harness.ReceiveAsync();
+        harness.Enqueue(
+            Update(TelegramPollingHarness.TextMessage($"/start {invite.Token}", username: "carol", userId: Carol)),
+            Update(TelegramPollingHarness.TextMessage("what is on today", username: "carol", userId: Carol)),
+            Update(TelegramPollingHarness.TextMessage("/web", username: "carol", userId: Carol)));
+
+        await harness.RunAsync();
+
+        harness.Sent.Count.ShouldBe(3);
+        harness.Sent[0].Text.ShouldContain("Welcome, Carol");
+        harness.Sent[0].Text.ShouldContain(TelegramGate.WebChatOffAnswer);
+        harness.Sent[1].Text.ShouldBe(TelegramGate.WebChatOffAnswer);
+        harness.Sent[2].Text.ShouldContain("adds a passkey");
+        (await harness.ReceiveAsync()).ShouldBeEmpty();
     }
 
     [Fact]

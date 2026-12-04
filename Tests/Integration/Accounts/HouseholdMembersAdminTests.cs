@@ -40,8 +40,8 @@ public sealed class HouseholdMembersAdminTests(RedisFixture redis) : IClassFixtu
 
         members.Members.ShouldBe(
         [
-            new AdminMember(fran.UserId, "Fran", AdminMember.Owner, IsOperator: true, SeesAll: false, Disabled: false),
-            new AdminMember(laura, "Laura", AdminMember.Member, IsOperator: false, SeesAll: false, Disabled: false)
+            new AdminMember(fran.UserId, "Fran", AdminMember.Owner, IsOperator: true, SeesAll: false, Disabled: false, UsesWebChat: true),
+            new AdminMember(laura, "Laura", AdminMember.Member, IsOperator: false, SeesAll: false, Disabled: false, UsesWebChat: true)
         ]);
     }
 
@@ -382,6 +382,75 @@ public sealed class HouseholdMembersAdminTests(RedisFixture redis) : IClassFixtu
 
         (await EditAsync(admin, laura, new MemberEdit(UsesSugary: false))).StatusCode.ShouldBe(HttpStatusCode.OK);
         (await MembersAsync(admin)).Members.Single(m => m.Id == laura).UsesSugary.ShouldBeFalse();
+    }
+
+    // WebChat is on for a member only once an owner says so (user's decision, 2026-12-04), so a household
+    // can hold somebody who uses Sugary alone: off for a member somebody new, on for an owner, whose
+    // admin area is in the chat client. Turned on, the change is listed, recorded by what changed and
+    // announced, since every open page of the household renews its connection on it; the chat's session
+    // check lets them in from then on.
+    [Fact]
+    public async Task UsingWebChat_StartsOffForAnInvitedMember_OnForAnInvitedOwner_AndIsSavedRecordedAndAnnounced()
+    {
+        await using var server = await StartAsync();
+        var fran = await server.MintOperatorAsync("Fran");
+        var admin = server.Admin(await server.MintSessionAsync(fran.UserId));
+        var heard = new System.Collections.Concurrent.ConcurrentBag<HouseholdConfigSaved>();
+        await redis.Connection.GetSubscriber().SubscribeAsync(
+            StackExchange.Redis.RedisChannel.Literal(HouseholdConfigProtocol.SavedChannel),
+            (_, message) => heard.Add(System.Text.Json.JsonSerializer.Deserialize<HouseholdConfigSaved>(
+                message.ToString(), System.Text.Json.JsonSerializerOptions.Web)!));
+        var lauras = await InviteAsync(admin, "Laura", AdminMember.Member);
+        var pablos = await InviteAsync(admin, "Pablo", AdminMember.Owner);
+        (await PostInternalAsync(server, "/accounts/internal/telegram/start",
+            new { telegramId = LauraTelegram, code = lauras.Segments[^1] }, TelegramCredential)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await PostInternalAsync(server, "/accounts/internal/telegram/start",
+            new { telegramId = LauraTelegram + 1, code = pablos.Segments[^1] }, TelegramCredential)).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        var members = (await MembersAsync(admin)).Members;
+        var laura = members.Single(m => m.DisplayName == "Laura");
+        laura.UsesWebChat.ShouldBeFalse();
+        members.Single(m => m.DisplayName == "Pablo").UsesWebChat.ShouldBeTrue();
+        members.Single(m => m.Id == fran.UserId).UsesWebChat.ShouldBeTrue();
+        var session = await server.MintSessionAsync(laura.Id);
+        (await server.VerifyAsync(session, channel: ChannelIds.SignalR)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+
+        var turnedOn = await EditAsync(admin, laura.Id, new MemberEdit(UsesWebChat: true));
+
+        turnedOn.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await turnedOn.Content.ReadFromJsonAsync<AdminSaved<AdminMembers>>())!.Value.Members.Single(m => m.Id == laura.Id)
+            .ShouldSatisfyAllConditions(m => m.UsesWebChat.ShouldBeTrue(), m => m.UsesSugary.ShouldBeFalse());
+        (await ChangesAsync(admin)).Select(c => c.Summary).ShouldContain($"Changed member {laura.Id}'s uses WebChat");
+        await Eventually.Until(
+            () => heard.Contains(new HouseholdConfigSaved(fran.TenantId, HouseholdConfigProtocol.PeopleChanged)),
+            "turning WebChat on to be announced as the household's people changing");
+        (await server.VerifyAsync(session, channel: ChannelIds.SignalR)).StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
+    // An owner's WebChat stays on: the household's admin area is in the chat client, and an owner with it
+    // off could not reach the page that turns it back on. Refused for the operator and any owner alike,
+    // nothing changed or recorded; made a member again, an owner keeps the WebChat they had.
+    [Fact]
+    public async Task AnOwnersWebChat_CannotBeTurnedOff_AndAnOwnerMadeAMemberAgain_KeepsIt()
+    {
+        await using var server = await StartAsync();
+        var fran = await server.MintOperatorAsync("Fran");
+        var admin = server.Admin(await server.MintSessionAsync(fran.UserId));
+        var laura = await server.SeedMemberAsync("Laura", webChat: false);
+        (await EditAsync(admin, laura, new MemberEdit(Role: AdminMember.Owner))).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        var refused = await EditAsync(admin, laura, new MemberEdit(UsesWebChat: false));
+        var operatorRefused = await EditAsync(admin, fran.UserId, new MemberEdit(UsesWebChat: false));
+
+        refused.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await refused.Content.ReadFromJsonAsync<AdminRefusal>())!.Message.ShouldContain("owner");
+        operatorRefused.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await ChangesAsync(admin)).Select(c => c.Summary).ShouldBe([$"Changed member {laura}'s role, uses WebChat"]);
+
+        (await EditAsync(admin, laura, new MemberEdit(Role: AdminMember.Member))).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await MembersAsync(admin)).Members.Single(m => m.Id == laura).UsesWebChat.ShouldBeTrue();
+        (await server.VerifyAsync(await server.MintSessionAsync(laura), channel: ChannelIds.SignalR))
+            .StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 
     private Task<AccountsServer> StartAsync() =>

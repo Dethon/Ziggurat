@@ -54,6 +54,10 @@ public partial class HouseholdImportTests
         var enroll = await server.Client().GetAsync(new Uri(ana["link"]!.GetValue<string>()).PathAndQuery);
         enroll.StatusCode.ShouldBe(HttpStatusCode.OK);
         (await enroll.Content.ReadAsStringAsync()).ShouldContain("Ana");
+
+        // The people from before chatted on the web already: the import keeps them chatting.
+        await using var db = await server.Service<IDbContextFactory<AccountsDbContext>>().CreateDbContextAsync();
+        (await db.Users.ToListAsync()).ShouldAllBe(u => u.UsesWebChat);
     }
 
     [Fact]

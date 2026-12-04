@@ -13,7 +13,7 @@ public sealed class MemberDrafts
     public MemberDraft For(AdminMember member) =>
         _drafts.TryGetValue(member.Id, out var draft) ? draft : _drafts[member.Id] = MemberDraft.Of(member);
 
-    // What this page changed and nothing else: the role, sees-all, Sugary and the Sugary log grant are saved
+    // What this page changed and nothing else: the role, sees-all, Sugary, WebChat and the Sugary log grant are saved
     // together, and a field sent as it was loaded would put back whatever another owner made it since
     // (Ana made Carlos an owner; Bea's page, still saying Member, ticked his sees-all and made him a
     // member again). Null when the page changed none of them: there is nothing to save.
@@ -24,7 +24,8 @@ public sealed class MemberDrafts
             draft.Role == member.Role ? null : draft.Role,
             draft.SeesAll == member.SeesAll ? null : draft.SeesAll,
             draft.ReadsSugaryLogs == member.ReadsSugaryLogs ? null : draft.ReadsSugaryLogs,
-            draft.UsesSugary == member.UsesSugary ? null : draft.UsesSugary);
+            draft.UsesSugary == member.UsesSugary ? null : draft.UsesSugary,
+            draft.UsesWebChat == member.UsesWebChat ? null : draft.UsesWebChat);
         return edit.ChangesNothing ? null : edit;
     }
 
@@ -45,9 +46,11 @@ public sealed class MemberDraft
     public bool SeesAll { get; set; }
     public bool ReadsSugaryLogs { get; set; }
     public bool UsesSugary { get; set; }
+    public bool UsesWebChat { get; set; }
 
     public static MemberDraft Of(AdminMember member) => new()
     {
-        Role = member.Role, SeesAll = member.SeesAll, ReadsSugaryLogs = member.ReadsSugaryLogs, UsesSugary = member.UsesSugary
+        Role = member.Role, SeesAll = member.SeesAll, ReadsSugaryLogs = member.ReadsSugaryLogs, UsesSugary = member.UsesSugary,
+        UsesWebChat = member.UsesWebChat
     };
 }

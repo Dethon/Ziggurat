@@ -222,6 +222,7 @@ public sealed class AccountPage(
             $"""
              <main class="wide">
                {Navigation(http, me)}
+               {(me.UsesWebChat ? "" : $"<p class=\"notice\" role=\"status\" data-no-webchat>{SessionCheck.NoWebChatNotice}</p>")}
                <section class="who" aria-labelledby="name">
                  <div>
                    <h1 id="name">{AccountsPages.Encode(me.DisplayName)}</h1>

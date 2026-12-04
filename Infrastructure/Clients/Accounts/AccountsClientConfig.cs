@@ -32,8 +32,10 @@ public static class AccountsClientRegistration
     // The credential is the server's own, the one its /mcp asks for: the accounts service lists
     // each caller by the credential it already holds, so no secret exists for this alone. One client
     // answers every contract; only the Telegram bot asks ITelegramAccounts, only the apps server IAppSignIns.
+    // sessionChannel: the channel ISessionAccounts asks on (AccountsResolverClient), named by a host that
+    // is not the chat hub.
     public static IServiceCollection AddAccountResolver(
-        this IServiceCollection services, AccountsClientConfig config, string credential)
+        this IServiceCollection services, AccountsClientConfig config, string credential, string? sessionChannel = null)
     {
         services.AddHttpClient(AccountsResolverClient.ClientName, http =>
         {
@@ -42,7 +44,8 @@ public static class AccountsClientRegistration
         });
         return services
             .AddSingleton(sp => new AccountsResolverClient(
-                sp.GetRequiredService<IHttpClientFactory>().CreateClient(AccountsResolverClient.ClientName), credential))
+                sp.GetRequiredService<IHttpClientFactory>().CreateClient(AccountsResolverClient.ClientName), credential,
+                sessionChannel))
             .AddSingleton<IAccountResolver>(sp => sp.GetRequiredService<AccountsResolverClient>())
             .AddSingleton<ITelegramAccounts>(sp => sp.GetRequiredService<AccountsResolverClient>())
             .AddSingleton<ISessionAccounts>(sp => sp.GetRequiredService<AccountsResolverClient>())

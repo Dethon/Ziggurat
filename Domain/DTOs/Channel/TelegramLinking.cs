@@ -20,9 +20,10 @@ public enum TelegramStartOutcome
     Suspended
 }
 
-// A start parameter redeemed: who the Telegram that sent it now is, where it worked.
+// A start parameter redeemed: who the Telegram that sent it now is, where it worked. A person whose
+// WebChat is off — and so their Telegram — is named alone (WebChatOffName), never vouched for.
 [PublicAPI]
-public record TelegramStart(TelegramStartOutcome Outcome, ResolvedAccount? Account = null);
+public record TelegramStart(TelegramStartOutcome Outcome, ResolvedAccount? Account = null, string? WebChatOffName = null);
 
 public enum TelegramWebLinkOutcome
 {

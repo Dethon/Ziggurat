@@ -1,6 +1,7 @@
 using Accounts.Pages;
 using Accounts.Settings;
 using Accounts.Signing;
+using Domain.DTOs.Channel;
 using Domain.Security;
 
 namespace Accounts.Sessions;
@@ -28,8 +29,14 @@ public static class SessionCheck
 
     // Said on every suspended refusal, which forward_auth copies back with it, so an app's script tells
     // the proxy's 403 from its own (Sugary's are JSON with a code of their own).
-    public const string RefusalHeader = "X-Ziggurat-Refusal";
+    public const string RefusalHeader = WebChatOffAnswer.Header;
     public const string SuspendedRefusal = "suspended";
+
+    // Said when WebChat is off for the person and the channel asked is the chat's (WebChatAccess).
+    public const string NoWebChatRefusal = WebChatOffAnswer.Refusal;
+
+    public const string NoWebChatNotice =
+        "WebChat and Telegram are not on for you. An owner of your household can turn them on for you on its members page.";
 
     public static void Map(IEndpointRouteBuilder routes) =>
         routes.MapGet(Path, async (
@@ -64,12 +71,36 @@ public static class SessionCheck
                 return Results.StatusCode(StatusCodes.Status403Forbidden);
             }
 
+            // Not a sign-in either: they are signed in, and somewhere else (Sugary) lets them in.
+            if (!WebChatAccess.Admits(identity, channel))
+            {
+                return NoWebChat(http, ForwardedRequest.From(http.Request).IsPage);
+            }
+
             http.Response.Headers[UserHeader] = identity.UserId;
             http.Response.Headers[TenantHeader] = identity.TenantId;
             http.Response.Headers[RolesHeader] = string.Join(',', identity.Roles);
             http.Response.Headers[AssertionHeader] = assertions.Of(identity, channel);
             return Results.Ok();
         });
+
+    // A page in words, with the way to their account (from which they sign out, or reach what else they
+    // use); a script's call as plain text, which the chat client tells from signed out by its status.
+    public static IResult NoWebChat(HttpContext http, bool page)
+    {
+        http.Response.Headers[RefusalHeader] = NoWebChatRefusal;
+        return page
+            ? AccountsPages.Page(http, "WebChat is not on for you",
+                $"""
+                 <main class="card" data-no-webchat>
+                   <h1>WebChat is not on for you</h1>
+                   <p>{NoWebChatNotice}</p>
+                   <a class="button primary" href="{AccountPage.Url}">Your account</a>
+                 </main>
+                 """,
+                StatusCodes.Status403Forbidden)
+            : Results.Text(NoWebChatNotice, statusCode: StatusCodes.Status403Forbidden);
+    }
 
     // What a suspended household's person gets wherever they are let in nowhere: here, and on the
     // account and members pages, which read their own cookie (PageGuard). A page in words a person

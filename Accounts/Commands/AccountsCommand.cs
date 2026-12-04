@@ -15,7 +15,7 @@ namespace Accounts.Commands;
 //   docker exec accounts dotnet Accounts.dll mint-link --operator --name "<display name>"
 //   docker exec accounts dotnet Accounts.dll mint-link --user <id>
 //   docker exec accounts dotnet Accounts.dll mint-session --user <id>
-//   docker exec accounts dotnet Accounts.dll create-user --name "<display name>" [--role owner|member] [--sugary]
+//   docker exec accounts dotnet Accounts.dll create-user --name "<display name>" [--role owner|member] [--sugary] [--webchat]
 //   docker exec accounts dotnet Accounts.dll rotate-signing-key
 //   docker exec accounts dotnet Accounts.dll retire-signing-keys
 //   docker exec accounts dotnet Accounts.dll mint-tunnel-credential --household <id> --server <name>
@@ -59,7 +59,7 @@ public static class AccountsCommand
 
     private const string Usage =
         $"usage: {MintLink} --operator [--name <display name>] | {MintLink} --user <id> | {MintSession} --user <id>"
-        + $" | {CreateUser} --name <display name> [--role owner|member] [--sugary] | {RotateSigningKey} | {RetireSigningKeys}"
+        + $" | {CreateUser} --name <display name> [--role owner|member] [--sugary] [--webchat] | {RotateSigningKey} | {RetireSigningKeys}"
         + $" | {MintTunnelCredential} --household <id> --server <name> | {ListTunnelCredentials}"
         + $" | {RevokeTunnelCredential} --id <id>"
         + $" | {GetHouseholdConfig} --household <id|home> --section <name> | {SetHouseholdConfig} --household <id|home> --section <name> --file <path|->"
@@ -107,14 +107,8 @@ public static class AccountsCommand
                 return await RecoveryAsync(links, userId, output, ct);
             case [MintSession, "--user", var userId]:
                 return await SessionAsync(services.GetRequiredService<SessionStore>(), userId, output, ct);
-            case [CreateUser, "--name", var name]:
-                return await PersonAsync(services.GetRequiredService<PersonStore>(), name, Role.Member, false, output, ct);
-            case [CreateUser, "--name", var name, "--sugary"]:
-                return await PersonAsync(services.GetRequiredService<PersonStore>(), name, Role.Member, true, output, ct);
-            case [CreateUser, "--name", var name, "--role", var role] when RoleNamed(role) is { } named:
-                return await PersonAsync(services.GetRequiredService<PersonStore>(), name, named, false, output, ct);
-            case [CreateUser, "--name", var name, "--role", var role, "--sugary"] when RoleNamed(role) is { } named:
-                return await PersonAsync(services.GetRequiredService<PersonStore>(), name, named, true, output, ct);
+            case [CreateUser, "--name", var name, ..] when NewPerson.Read([.. args.Skip(3)]) is { } person:
+                return await PersonAsync(services.GetRequiredService<PersonStore>(), name, person, output, ct);
             case [MintTunnelCredential, "--household", var tenantId, "--server", var serverName]:
                 return await MintTunnelAsync(services.GetRequiredService<TunnelCredentialStore>(), tenantId, serverName, output, ct);
             case [ListTunnelCredentials]:
@@ -186,16 +180,16 @@ public static class AccountsCommand
         return 0;
     }
 
-    private static async Task<int> PersonAsync(
-        PersonStore people, string name, Role role, bool usesSugary, TextWriter output, CancellationToken ct)
+    private static async Task<int> PersonAsync(PersonStore people, string name, NewPerson made, TextWriter output, CancellationToken ct)
     {
+        var role = made.Role;
         if (string.IsNullOrWhiteSpace(name))
         {
             await output.WriteLineAsync($"nobody was created: a person needs a display name. {Usage}");
             return 2;
         }
 
-        var person = await people.CreateAsync(name, role, ct, usesSugary);
+        var person = await people.CreateAsync(name, role, ct, made.UsesSugary, made.UsesWebChat);
         await output.WriteLineAsync(
             $"Created {person.DisplayName} (user {person.Id}, household {person.TenantId}) as "
             + $"{(role == Role.Owner ? "an owner" : "a member")} of the home household. "
@@ -322,6 +316,43 @@ public static class AccountsCommand
         Roles.Member => Role.Member,
         _ => null
     };
+
+    // create-user's options after its name, in any order, each at most once; anything else is no person.
+    private sealed record NewPerson(Role Role, bool UsesSugary, bool UsesWebChat)
+    {
+        public static NewPerson? Read(ReadOnlySpan<string> options)
+        {
+            var made = new NewPerson(Role.Member, false, false);
+            var seen = new HashSet<string>();
+            while (options.Length > 0)
+            {
+                if (!seen.Add(options[0]))
+                {
+                    return null;
+                }
+
+                switch (options)
+                {
+                    case ["--role", var role, ..] when RoleNamed(role) is { } named:
+                        made = made with { Role = named };
+                        options = options[2..];
+                        break;
+                    case ["--sugary", ..]:
+                        made = made with { UsesSugary = true };
+                        options = options[1..];
+                        break;
+                    case ["--webchat", ..]:
+                        made = made with { UsesWebChat = true };
+                        options = options[1..];
+                        break;
+                    default:
+                        return null;
+                }
+            }
+
+            return made;
+        }
+    }
 
     private static async Task WriteAsync(MintedLink link, TextWriter output)
     {

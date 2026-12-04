@@ -1,11 +1,13 @@
+using Accounts.Sessions;
 using Accounts.Store;
 using Microsoft.EntityFrameworkCore;
 
 namespace Accounts.Members;
 
+// UsesWebChat is what the chat's channels go by (WebChatAccess.IsOn), on for an owner whatever the row says.
 public sealed record Member(
     string Id, string DisplayName, Role Role, bool IsOperator, bool SeesAllConversations, bool Disabled = false,
-    bool ReadsSugaryLogs = false, bool UsesSugary = false);
+    bool ReadsSugaryLogs = false, bool UsesSugary = false, bool UsesWebChat = false);
 
 public enum RoleChange
 {
@@ -32,13 +34,14 @@ public sealed class MemberStore(IDbContextFactory<AccountsDbContext> contexts, A
     public async Task<IReadOnlyList<Member>> ListAsync(string tenantId, CancellationToken ct)
     {
         await using var db = await contexts.CreateDbContextAsync(ct);
-        return await db.Users
-            .Where(u => u.TenantId == tenantId)
-            .OrderBy(u => u.CreatedAt)
+        return (await db.Users
+                .Where(u => u.TenantId == tenantId)
+                .OrderBy(u => u.CreatedAt)
+                .ToListAsync(ct))
             .Select(u => new Member(
                 u.Id, u.DisplayName, u.Role, u.IsOperator, u.SeesAllConversations, u.DisabledAt != null, u.ReadsSugaryLogs,
-                u.UsesSugary))
-            .ToListAsync(ct);
+                u.UsesSugary, WebChatAccess.IsOn(u)))
+            .ToList();
     }
 
     // The members an owner disabled, for the agent's view of the household: it refuses their turns and
@@ -51,15 +54,19 @@ public sealed class MemberStore(IDbContextFactory<AccountsDbContext> contexts, A
 
     // One statement, the check inside it: two owners demoting each other at once cannot both pass a
     // count read before either wrote, which would leave a household nobody can manage. A disabled
-    // owner manages nothing, so only an enabled one counts.
+    // owner manages nothing, so only an enabled one counts. An owner made has WebChat turned on, so made
+    // a member again they keep the chat they had as an owner.
     public async Task<RoleChange> ChangeRoleAsync(string tenantId, string userId, Role role, CancellationToken ct)
     {
         await using var db = await contexts.CreateDbContextAsync(ct);
+        var owner = role == Role.Owner;
         var changed = await db.Users
             .Where(u => u.Id == userId && u.TenantId == tenantId)
-            .Where(u => role == Role.Owner
+            .Where(u => owner
                         || db.Users.Any(o => o.TenantId == tenantId && o.Role == Role.Owner && o.DisabledAt == null && o.Id != userId))
-            .ExecuteUpdateAsync(u => u.SetProperty(x => x.Role, role), ct);
+            .ExecuteUpdateAsync(u => u
+                .SetProperty(x => x.Role, role)
+                .SetProperty(x => x.UsesWebChat, x => x.UsesWebChat || owner), ct);
         if (changed > 0)
         {
             return RoleChange.Changed;
@@ -102,6 +109,15 @@ public sealed class MemberStore(IDbContextFactory<AccountsDbContext> contexts, A
         return await db.Users
             .Where(u => u.Id == userId && u.TenantId == tenantId)
             .ExecuteUpdateAsync(u => u.SetProperty(x => x.UsesSugary, on), ct) > 0;
+    }
+
+    // An owner's stays on (WebChatAccess.IsOn); the caller refuses turning it off for one.
+    public async Task<bool> SetUsesWebChatAsync(string tenantId, string userId, bool on, CancellationToken ct)
+    {
+        await using var db = await contexts.CreateDbContextAsync(ct);
+        return await db.Users
+            .Where(u => u.Id == userId && u.TenantId == tenantId)
+            .ExecuteUpdateAsync(u => u.SetProperty(x => x.UsesWebChat, on), ct) > 0;
     }
 
     // The member and every session they hold, in one transaction: nothing signed in survives the

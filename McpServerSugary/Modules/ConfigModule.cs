@@ -1,5 +1,6 @@
 using Domain.Agents;
 using Domain.Contracts;
+using Domain.DTOs.Channel;
 using Domain.Prompts;
 using Domain.Security.Sealing;
 using Domain.Tools.Sugary.Vfs;
@@ -83,7 +84,7 @@ public static class ConfigModule
             // hear a save on, so a saved zone reaches it when what it kept runs out.
             .AddHouseholdConfiguration(settings.Accounts, settings.Mcp.SharedSecret)
             // Whether the session that subscribed a phone still lives, before a pen reminder is sent.
-            .AddAccountResolver(settings.Accounts, settings.Mcp.SharedSecret)
+            .AddAccountResolver(settings.Accounts, settings.Mcp.SharedSecret, ChannelIds.Sugary)
             // A glucose alarm rings on the household's satellites through its own voice server,
             // reached through the relay as the timers server reaches it.
             .AddHouseholdVoices(settings.VoiceHub.BaseUrl, settings.Mcp.Audience, settings.Mcp.SharedSecret, announceToken: "")

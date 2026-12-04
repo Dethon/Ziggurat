@@ -27,7 +27,7 @@ public class WebChatSignInE2ETests(WebChatE2EFixture fixture)
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
 
-        var (_, created) = await fixture.AccountsAsync("create-user", "--name", $"Old-{Guid.NewGuid().ToString("N")[..4]}");
+        var (_, created) = await fixture.AccountsAsync("create-user", "--name", $"Old-{Guid.NewGuid().ToString("N")[..4]}", "--webchat");
         var userId = Regex.Match(created, "user (?<id>[0-9a-f]+),").Groups["id"].Value;
         var (_, minted) = await fixture.AccountsAsync("mint-link", "--user", userId);
         var link = minted.Split('\n').Select(l => l.Trim()).Single(l => l.StartsWith("http", StringComparison.Ordinal));
@@ -95,7 +95,7 @@ public class WebChatSignInE2ETests(WebChatE2EFixture fixture)
 
         var tag = Guid.NewGuid().ToString("N")[..4];
         var name = $"Passkey-{tag}";
-        var (_, created) = await fixture.AccountsAsync("create-user", "--name", name);
+        var (_, created) = await fixture.AccountsAsync("create-user", "--name", name, "--webchat");
         var userId = Regex.Match(created, "user (?<id>[0-9a-f]+),").Groups["id"].Value;
         var (_, minted) = await fixture.AccountsAsync("mint-link", "--user", userId);
         var link = minted.Split('\n').Select(l => l.Trim()).Single(l => l.StartsWith("http", StringComparison.Ordinal));
