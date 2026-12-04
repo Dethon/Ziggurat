@@ -165,8 +165,10 @@ public sealed class RedisChatMessageStore(
                 var other => $"failed ({other.GetType().Name})"
             });
 
-        // A turn the person stopped was said as far as it got: kept, marked interrupted, and read.
-        if (context.InvokeException is OperationCanceledException)
+        // A turn the person stopped was said as far as it got: kept, marked interrupted, and read. A stream the
+        // stop tore down may say so as a broken connection rather than a cancellation; the token says which.
+        if (context.InvokeException is OperationCanceledException
+            || context.InvokeException is not null && cancellationToken.IsCancellationRequested)
         {
             if (context.Session is null)
             {

@@ -49,6 +49,17 @@ public class RedisChatMessageStoreStoppedTests
             [("user", "hola", false), ("assistant", "Once upon a time", false)]);
     }
 
+    // A stream cut by the stop may say so as a broken connection rather than a cancellation; the turn was still
+    // stopped, and is kept as one, not lost to the write the cancelled token refuses.
+    [Fact]
+    public async Task AStopTheStreamReportsAsAFailure_KeepsWhatWasSaid_MarkedInterrupted()
+    {
+        await StopAfterAsync(new BrokenByTheStop(new TextContent("Once upon ")), updatesRead: 1);
+
+        _stored.Select(m => (m.Role.Value, m.Text, m.IsInterrupted())).ShouldBe(
+            [("user", "hola", false), ("assistant", "Once upon ", true)]);
+    }
+
     [Fact]
     public async Task AStopBeforeAnyText_KeepsThePersonsMessageAlone()
     {
@@ -250,7 +261,7 @@ public class RedisChatMessageStoreStoppedTests
                 }
             }
         }
-        catch (OperationCanceledException)
+        catch (Exception) when (cts.IsCancellationRequested)
         {
         }
     }
@@ -279,6 +290,31 @@ public class RedisChatMessageStoreStoppedTests
         var session = await agent.CreateSessionAsync();
         session.StateBag.SetValue(RedisChatMessageStore.StateKey, Key);
         await foreach (var _ in agent.RunStreamingAsync([new ChatMessage(ChatRole.User, text)], session))
+        {
+        }
+    }
+
+    // Streams its words, then fails the way a connection torn down by the stop does.
+    private sealed class BrokenByTheStop(AIContent said) : IChatClient
+    {
+        public Task<ChatResponse> GetResponseAsync(
+            IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
+            IEnumerable<ChatMessage> messages, ChatOptions? options = null,
+            [EnumeratorCancellation] CancellationToken cancellationToken = default)
+        {
+            yield return new ChatResponseUpdate(ChatRole.Assistant, [said]) { MessageId = "m1" };
+            await Task.Yield();
+            throw cancellationToken.IsCancellationRequested
+                ? new IOException("The response ended prematurely.")
+                : new InvalidOperationException("never stopped");
+        }
+
+        public object? GetService(Type serviceType, object? serviceKey = null) => null;
+
+        public void Dispose()
         {
         }
     }
