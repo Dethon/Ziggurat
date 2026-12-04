@@ -441,6 +441,27 @@ public class LibreLinkUpClientTests
         Failure(answer).ShouldBeOfType<LibreLinkUpFailure.Unreachable>();
     }
 
+    // HttpClient now and then throws a reset as a bare SocketException, never wrapped (dotnet-style.md).
+    [Fact]
+    public async Task AConnectionThatFailsBare_IsUnreachable()
+    {
+        var client = new LibreLinkUpClient(
+            new HttpClient(new FailsBare()),
+            new LibreLinkUpRegions(DeadEnd.Url("/global/"), DeadEnd.Url("/{region}/")),
+            new FakeTimeProvider(_now),
+            NullLogger<LibreLinkUpClient>.Instance);
+
+        var answer = await client.ConnectionsAsync(_account, CancellationToken.None);
+
+        Failure(answer).ShouldBeOfType<LibreLinkUpFailure.Unreachable>();
+    }
+
+    private sealed class FailsBare : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
+            throw new System.Net.Sockets.SocketException((int)System.Net.Sockets.SocketError.ConnectionReset);
+    }
+
     [Fact]
     public async Task ACancelledCall_IsCancelledNotUnreachable()
     {
