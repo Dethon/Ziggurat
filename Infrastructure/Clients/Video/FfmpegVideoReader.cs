@@ -8,8 +8,12 @@ namespace Infrastructure.Clients.Video;
 // phones and browsers record in and a local file alone (FfmpegTools), and the stretch asked for made
 // into a small clip with its sound and a few sharp stills. Scratch, time budget and the few reads at
 // once are ReadGate', shared with the recordings.
+//
+// A file holding sound and no picture — a browser records a voice as WebM — is handed to the recording's
+// reader on the same scratch copy, so it is heard rather than refused and never pulled twice.
 public sealed class FfmpegVideoReader(
-    VideoReadSettings settings, VideoWork video, ReadGate reads, ILogger<FfmpegVideoReader> logger)
+    VideoReadSettings settings, VideoWork video, ReadGate reads, ILogger<FfmpegVideoReader> logger,
+    FfmpegAudioReader? sound = null)
     : IMediaReader
 {
     // Moments measured per still wanted, so each stretch of the window has a few to choose from.
@@ -33,7 +37,9 @@ public sealed class FfmpegVideoReader(
     {
         if (await video.DurationAsync(original, ct) is not { } duration)
         {
-            return new MediaReading.Refused(Unreadable);
+            return sound is not null && await sound.ReadFileAsync(original, from, length, work, ct) is { } heard
+                ? heard is MediaReading.Made recording ? new MediaReading.Heard(recording) : heard
+                : new MediaReading.Refused(Unreadable);
         }
 
         if (from >= duration)

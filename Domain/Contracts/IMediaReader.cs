@@ -35,6 +35,10 @@ public abstract record MediaReading
         double DurationSeconds, double FromSeconds, double ToSeconds, byte[]? Clip, IReadOnlyList<MediaStill> Stills)
         : MediaReading;
 
+    // A file read as a video that holds only sound — what a browser records a voice in — read in the same
+    // pass as the recording it is, over a recording's window.
+    public sealed record Heard(Made Recording) : MediaReading;
+
     // Said to the model as it is: a file of the wrong kind, a start past its end, a reader past its time.
     public sealed record Refused(string Reason, double? DurationSeconds = null) : MediaReading;
 }

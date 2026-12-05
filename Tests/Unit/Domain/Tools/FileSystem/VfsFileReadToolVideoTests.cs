@@ -148,6 +148,35 @@ public class VfsFileReadToolVideoTests
         _store.Written.ShouldBeEmpty();
     }
 
+    // A video file holding only sound is the recording it is: answered as one, its clip stored as sound.
+    [Fact]
+    public async Task AVideoFileHoldingOnlySound_IsAnsweredAsARecording()
+    {
+        _reader.Answer = new MediaReading.Heard(new MediaReading.Made(90, 0, 90, [1, 2, 3], []));
+
+        var result = await Tool().RunAsync(VideoPath);
+
+        FsVideoReadResult.TryRead(result).ShouldBeNull();
+        var envelope = FsAudioReadResult.TryRead(result).ShouldNotBeNull();
+        envelope.Shown.ShouldBeTrue();
+        envelope.MediaType.ShouldBe("audio/mp4");
+        (envelope.FromSeconds, envelope.ToSeconds).ShouldBe((0d, 90d));
+        _store.Written.ShouldHaveSingleItem().Image.MediaType.ShouldBe("audio/mpeg");
+    }
+
+    [Fact]
+    public async Task AVideoFileHoldingOnlySound_ToAModelThatDoesNotHear_IsToldSo()
+    {
+        _reader.Answer = new MediaReading.Heard(new MediaReading.Made(90, 0, 90, [1, 2, 3], []));
+        var tool = new VfsFileReadTool(_registry.Object, Support() with { ModelAcceptsAudio = () => false });
+
+        var envelope = FsAudioReadResult.TryRead(await tool.RunAsync(VideoPath)).ShouldNotBeNull();
+
+        envelope.Shown.ShouldBeFalse();
+        envelope.Note!.ShouldContain("does not accept audio");
+        _store.Written.ShouldBeEmpty();
+    }
+
     [Fact]
     public async Task AReadersRefusal_ReachesTheModelAsItsNote()
     {

@@ -13,9 +13,10 @@ public sealed class FfmpegTools(string ffmpeg = "ffmpeg", string ffprobe = "ffpr
     public static readonly string[] InputLimits =
         ["-format_whitelist", "mov,matroska", "-protocol_whitelist", "file"];
 
-    // What recorders, phones and messengers write sound in: MP3, MP4/M4A, ADTS AAC, WAV, Ogg, FLAC.
+    // What recorders, phones, messengers and browsers write sound in: MP3, MP4/M4A, ADTS AAC, WAV, Ogg,
+    // FLAC, and WebM (Matroska), which the video list opens already.
     public static readonly string[] AudioInputLimits =
-        ["-format_whitelist", "mp3,mov,aac,wav,ogg,flac", "-protocol_whitelist", "file"];
+        ["-format_whitelist", "mp3,mov,aac,wav,ogg,flac,matroska", "-protocol_whitelist", "file"];
 
     public Task<ToolProcess.Run> ProbeAsync(IEnumerable<string> arguments, CancellationToken ct, IReadOnlyList<string>? limits = null) =>
         ToolProcess.RunAsync(ffprobe, ["-v", "error", .. limits ?? InputLimits, .. arguments], ct);

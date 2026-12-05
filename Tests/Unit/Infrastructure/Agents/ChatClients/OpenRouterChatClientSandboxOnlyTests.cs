@@ -207,6 +207,20 @@ public class OpenRouterChatClientSandboxOnlyTests
         text.ShouldNotContain("cannot read this kind of file");
     }
 
+    // A voice a browser recorded is WebM by its name and sound by its type: named as a recording to hear.
+    [Fact]
+    public async Task ALandedVoiceRecordedAsWebM_IsNamedWithHowToHearIt()
+    {
+        var voice = _photo with { Id = "7-42/voice", FileName = "voice.webm", MediaType = "audio/webm" };
+        var message = Sent(voice);
+        message.SetSandboxPaths(["/sandbox/uploads/7-42/turn/voice.webm"]);
+
+        var text = Text((await SendAsync([message]))[0]);
+
+        text.ShouldContain("The recording voice.webm");
+        text.ShouldContain("ten minutes");
+    }
+
     [Fact]
     public async Task ALandedRecording_ToAModelThatDoesNotHear_IsNamedAsOutOfItsReach()
     {

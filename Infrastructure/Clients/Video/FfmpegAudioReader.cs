@@ -26,13 +26,20 @@ public sealed class FfmpegAudioReader(
             (original, work, budget) => ReadAsync(original, fromSeconds, lengthSeconds, work, budget),
             reason => new MediaReading.Refused(reason), logger, ct);
 
-    private async Task<MediaReading> ReadAsync(string original, double from, double? length, string work, CancellationToken ct)
-    {
-        if (await tools.DurationAsync(original, "audio", FfmpegTools.AudioInputLimits, ct) is not { } duration)
-        {
-            return new MediaReading.Refused(Unreadable);
-        }
+    // Also a video file's, once the video reader has found it holds only sound: the same scratch copy, the
+    // same gate slot, the video's time budget. Null where the file holds no sound either.
+    internal async Task<MediaReading?> ReadFileAsync(
+        string original, double from, double? length, string work, CancellationToken ct) =>
+        await tools.DurationAsync(original, "audio", FfmpegTools.AudioInputLimits, ct) is { } duration
+            ? await MakeAsync(original, duration, from, length, work, ct)
+            : null;
 
+    private async Task<MediaReading> ReadAsync(string original, double from, double? length, string work, CancellationToken ct) =>
+        await ReadFileAsync(original, from, length, work, ct) ?? new MediaReading.Refused(Unreadable);
+
+    private async Task<MediaReading> MakeAsync(
+        string original, double duration, double from, double? length, string work, CancellationToken ct)
+    {
         if (from >= duration)
         {
             return new MediaReading.Refused(

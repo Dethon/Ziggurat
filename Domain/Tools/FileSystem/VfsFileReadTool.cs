@@ -20,7 +20,7 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
         A text file returns its content with line numbers, formatted as "1: first line\n2: second line\n..." with trailing metadata. Large files are truncated — use offset and limit for pagination.
         An image (png, jpg, jpeg, gif, webp) returns its path, media type and size, and the picture itself arrives inside the tool result, straight after this envelope. offset and limit do not apply to an image and are ignored.
         A video (mp4, m4v, mov, webm, mkv) returns its full length and the stretch shown, and that stretch arrives after the tool results — as a small clip with its sound, or as a few still frames to a model that only sees pictures. Here offset is the second to start at (default 0) and limit how many seconds to show; one read shows at most about a minute, so read on from where the last stretch ended to see more.
-        An audio file (mp3, m4a, aac, wav, ogg, oga, opus, flac) works the same way, its stretch arriving after the tool results as a small recording; one read plays at most about ten minutes.
+        An audio file (mp3, m4a, aac, wav, ogg, oga, opus, flac) works the same way, its stretch arriving after the tool results as a small recording; one read plays at most about ten minutes. A video file holding only sound (a voice recorded as webm) is played as a recording.
         A PDF returns its path, size and page count, and the document itself arrives after the tool results, whole; offset and limit do not apply. A PDF too long or too large to read whole is refused, saying so.
         """;
 
@@ -307,23 +307,51 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
             return new FsResult<FsVideoReadResult>.Err(ex.Error).ToNode();
         }
 
+        // A video file holding only sound is the recording it is, answered as one: its type said as sound, so
+        // the send recognises the envelope as a recording's, and refused to a model that does not hear.
+        if (reading is MediaReading.Heard heard)
+        {
+            return await HeardAsync(filePath, AsSound(mediaType), stated, heard.Recording, support, callId!, conversationId!, ct);
+        }
+
         if (reading is MediaReading.Refused no)
         {
             return refused(stated, no.Reason, no.DurationSeconds);
         }
 
+        return await StoreAsync(filePath, mediaType, stated, kind, (MediaReading.Made)reading, support, callId!, conversationId!, ct);
+    }
+
+    private static async Task<JsonNode> HeardAsync(
+        string filePath, string mediaType, long? stated, MediaReading.Made recording, ReadImageSupport support,
+        string callId, string conversationId, CancellationToken ct)
+    {
+        var sound = MediaKind.Audio(support);
+        return sound.Accepted
+            ? await StoreAsync(filePath, mediaType, stated, sound, recording, support, callId, conversationId, ct)
+            : FsResultContract.ToNode(sound.Envelope(new MediaEnvelope(
+                filePath, mediaType, stated, recording.DurationSeconds, Shown: false, sound.NoCapability + SayNotShown)));
+    }
+
+    // video/webm read as sound is audio/webm: the envelope's audio/ type is what marks a recording's.
+    private static string AsSound(string mediaType) =>
+        mediaType.StartsWith("video/", StringComparison.Ordinal) ? $"audio/{mediaType["video/".Length..]}" : mediaType;
+
+    private static async Task<JsonNode> StoreAsync(
+        string filePath, string mediaType, long? stated, MediaKind kind, MediaReading.Made made, ReadImageSupport support,
+        string callId, string conversationId, CancellationToken ct)
+    {
         // A read for stills alone has no clip: a model switched to one that watches video later is told the
         // stretch is out of view and reads it again.
-        var made = (MediaReading.Made)reading;
         if (made.Clip is { } clip)
         {
-            await support.Store!.PutAsync(conversationId!, callId!,
+            await support.Store!.PutAsync(conversationId, callId,
                 new ReadImage { VirtualPath = filePath, MediaType = kind.ClipMediaType, Bytes = clip }, ct);
         }
 
         foreach (var (still, index) in made.Stills.Select((still, index) => (still, index)))
         {
-            await support.Store!.PutAsync(conversationId!, $"{callId}#{index}",
+            await support.Store!.PutAsync(conversationId, $"{callId}#{index}",
                 new ReadImage { VirtualPath = filePath, MediaType = "image/jpeg", Bytes = still.Jpeg }, ct);
         }
 

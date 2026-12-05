@@ -67,6 +67,11 @@ public static class TestClips
         "-f", "lavfi", "-i", "sine=duration=3",
         "-c:v", "libvpx-vp9", "-b:v", "1M", "-deadline", "realtime", "-c:a", "libopus", "-shortest");
 
+    // What a browser's recorder writes for sound alone: Opus in WebM, no picture.
+    public static Task<byte[]> SoundOnlyWebM(double seconds = 3) => Make(
+        $"sound-{seconds}.webm",
+        "-f", "lavfi", "-i", $"sine=frequency=440:duration={Seconds(seconds)}", "-c:a", "libopus", "-f", "webm");
+
     // What a browser's recorder writes while it records: WebM with no length stated anywhere in it.
     public static Task<byte[]> Recorder(double seconds) => Make(
         $"recorder-{seconds}.webm",

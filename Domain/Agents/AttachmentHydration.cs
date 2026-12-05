@@ -288,7 +288,10 @@ public static class AttachmentHydration
     // rather than "cannot read".
     private static string NotShown(AttachmentReference attachment, bool landed, ModelInputs inputs)
     {
-        if (landed && (inputs.Video || inputs.Images) && VideoFileKinds.MediaTypeFor(attachment.FileName) is not null)
+        // A voice a browser recorded comes as audio/webm: a video container by its name, a recording by its
+        // type, and file_read plays it as one.
+        var sound = attachment.MediaType.StartsWith("audio/", StringComparison.OrdinalIgnoreCase);
+        if (landed && !sound && (inputs.Video || inputs.Images) && VideoFileKinds.MediaTypeFor(attachment.FileName) is not null)
         {
             return $"[The video {attachment.FileName} ({attachment.MediaType}) is not shown here as it was sent. " +
                    "To watch it, read its sandbox copy with file_read: up to about a minute at a time, offset and " +
@@ -306,7 +309,8 @@ public static class AttachmentHydration
                   "a command.]";
         }
 
-        if (landed && inputs.Audio && AudioFileKinds.MediaTypeFor(attachment.FileName) is not null)
+        if (landed && inputs.Audio && (AudioFileKinds.MediaTypeFor(attachment.FileName) is not null
+                                       || (sound && VideoFileKinds.MediaTypeFor(attachment.FileName) is not null)))
         {
             return $"[The recording {attachment.FileName} ({attachment.MediaType}) is not played here as it was " +
                    "sent. To hear it, read its sandbox copy with file_read: up to about ten minutes at a time, " +

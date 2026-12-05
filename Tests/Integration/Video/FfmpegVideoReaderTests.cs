@@ -16,7 +16,8 @@ public class FfmpegVideoReaderTests
         new VideoReadSettings(),
         new VideoWork(new FfmpegTools(), NullLogger<VideoWork>.Instance),
         new ReadGate(2),
-        NullLogger<FfmpegVideoReader>.Instance);
+        NullLogger<FfmpegVideoReader>.Instance,
+        new FfmpegAudioReader(new AudioReadSettings(), new FfmpegTools(), new ReadGate(2), NullLogger<FfmpegAudioReader>.Instance));
 
     [SkippableFact]
     public async Task ALongVideo_IsShownItsFirstMinute_WithItsSound_Shrunk()
@@ -101,6 +102,24 @@ public class FfmpegVideoReaderTests
             .ShouldBeOfType<MediaReading.Refused>();
 
         refused.Reason.ShouldContain("could not be read as a video");
+    }
+
+    // A browser records sound alone as WebM too: read in the same pass as the recording it is, a small MP3
+    // over the recording's window, rather than refused as no video.
+    [SkippableFact]
+    public async Task AWebMHoldingOnlySound_IsHeardAsARecording()
+    {
+        Skip.If(TestClips.Missing is not null, TestClips.Missing);
+
+        var heard = (await _reader.ReadAsync(Chunks(await TestClips.SoundOnlyWebM(90)), 0, null, false, default))
+            .ShouldBeOfType<MediaReading.Heard>();
+
+        heard.Recording.DurationSeconds.ShouldBe(90, tolerance: 0.5);
+        // The recording's window, not a video's minute.
+        heard.Recording.ToSeconds.ShouldBe(90, tolerance: 0.5);
+        heard.Recording.Stills.ShouldBeEmpty();
+        var probe = await TestClips.ProbeAsync(heard.Recording.Clip!);
+        probe["format"]!["format_name"]!.GetValue<string>().ShouldBe("mp3");
     }
 
     // What a browser's recorder writes states no length anywhere; it is still read.

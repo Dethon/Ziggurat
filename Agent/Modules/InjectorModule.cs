@@ -138,17 +138,22 @@ public static class InjectorModule
                 // image installs: its bytes reach no one but the store the send reads back.
                 .AddSingleton(new FfmpegTools(settings.VideoReading.Ffmpeg, settings.VideoReading.Ffprobe))
                 .AddSingleton(new ReadGate(settings.VideoReading.MaxConcurrent))
-                .AddSingleton(sp => new MediaReaders(
-                    new FfmpegVideoReader(
-                        settings.VideoReading,
-                        new VideoWork(sp.GetRequiredService<FfmpegTools>(), sp.GetRequiredService<ILogger<VideoWork>>()),
-                        sp.GetRequiredService<ReadGate>(),
-                        sp.GetRequiredService<ILogger<FfmpegVideoReader>>()),
-                    new FfmpegAudioReader(
+                .AddSingleton(sp =>
+                {
+                    var audio = new FfmpegAudioReader(
                         settings.AudioReading,
                         sp.GetRequiredService<FfmpegTools>(),
                         sp.GetRequiredService<ReadGate>(),
-                        sp.GetRequiredService<ILogger<FfmpegAudioReader>>())))
+                        sp.GetRequiredService<ILogger<FfmpegAudioReader>>());
+                    return new MediaReaders(
+                        new FfmpegVideoReader(
+                            settings.VideoReading,
+                            new VideoWork(sp.GetRequiredService<FfmpegTools>(), sp.GetRequiredService<ILogger<VideoWork>>()),
+                            sp.GetRequiredService<ReadGate>(),
+                            sp.GetRequiredService<ILogger<FfmpegVideoReader>>(),
+                            audio),
+                        audio);
+                })
                 // A PDF the model reads is counted with the qpdf the image installs, and sent as it is.
                 .AddSingleton<IDocumentReader>(sp => new QpdfDocumentReader(
                     settings.DocumentReading,

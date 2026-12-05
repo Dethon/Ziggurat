@@ -64,7 +64,8 @@ public static class AttachmentKinds
         "audio/ogg",
         "audio/opus",
         "audio/flac",
-        "audio/x-flac"
+        "audio/x-flac",
+        "audio/webm"
     };
 
     private static readonly HashSet<string> _jpegAliases = new(StringComparer.OrdinalIgnoreCase)
