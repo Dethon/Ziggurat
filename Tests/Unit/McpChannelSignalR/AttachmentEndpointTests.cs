@@ -143,6 +143,23 @@ public sealed class AttachmentEndpointTests : IAsyncLifetime
         response.Content.Headers.ContentType?.MediaType.ShouldBe("application/octet-stream");
     }
 
+    // A recording plays where it sits (an <audio> element plays only what is answered as audio), so the
+    // containers recordings come in go out as themselves; nothing of those types renders as a page.
+    [Theory]
+    [InlineData("note.mp3", "audio/mpeg")]
+    [InlineData("note.m4a", "audio/mp4")]
+    [InlineData("note.ogg", "audio/ogg")]
+    public async Task ARecording_IsServedBackAsItsType(string fileName, string mediaType)
+    {
+        var ticket = _tickets.MintUpload(TopicId, "jonas", _conversationId, "default");
+        var reference = await UploadAndReadReferenceAsync(ticket.Token, "ID3"u8.ToArray(), fileName, mediaType);
+
+        var download = _tickets.MintDownload(reference.Id, _ana.UserId);
+        var response = await DownloadAsync($"/api/attachments/{reference.Id}?ticket={download.Token}", _ana);
+
+        response.Content.Headers.ContentType?.MediaType.ShouldBe(mediaType);
+    }
+
     // A browser names no type for an extension it does not know; the reference still names one.
     [Fact]
     public async Task AFileSentWithNoType_IsKeptAsBytes()

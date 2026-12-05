@@ -12,6 +12,9 @@ public sealed class ShownMediaTests
     private static AttachmentReference Picture(string id) =>
         new() { Id = id, FileName = $"{id}.png", MediaType = "image/png", SizeBytes = 1 };
 
+    private static AttachmentReference Recording(string id) =>
+        new() { Id = id, FileName = $"{id}.mp3", MediaType = "audio/mpeg", SizeBytes = 1 };
+
     private static AttachmentReference Clip(string id) =>
         new() { Id = id, FileName = $"{id}.mp4", MediaType = "video/mp4", SizeBytes = 1 };
 
@@ -42,5 +45,25 @@ public sealed class ShownMediaTests
         ShownMedia.Count([Picture("a"), Clip("b"), Picture("c")]).ShouldBe("2 pictures and 1 video");
         ShownMedia.Section([Picture("a"), Clip("b")]).ShouldBe("Pictures and video");
         ShownMedia.Glyph([Picture("a"), Clip("b")]).ShouldBe(Icons.Image);
+    }
+
+    [Fact]
+    public void ARecordingsClip_IsCountedAsARecording()
+    {
+        ShownMedia.Count([Recording("a")]).ShouldBe("1 recording");
+        ShownMedia.Count([Recording("a"), Recording("b")]).ShouldBe("2 recordings");
+        ShownMedia.Section([Recording("a")]).ShouldBe("Recording");
+        ShownMedia.Section([Recording("a"), Recording("b")]).ShouldBe("Recordings");
+        ShownMedia.Glyph([Recording("a")]).ShouldBe(Icons.Audio);
+        ShownMedia.IsClip(Recording("a")).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void EveryKind_IsCountedAndNamed()
+    {
+        ShownMedia.Count([Picture("a"), Clip("b"), Recording("c")]).ShouldBe("1 picture, 1 video and 1 recording");
+        ShownMedia.Section([Picture("a"), Clip("b"), Recording("c")]).ShouldBe("Pictures, video and recordings");
+        ShownMedia.Section([Clip("b"), Recording("c")]).ShouldBe("Video and recordings");
+        ShownMedia.Glyph([Clip("b"), Recording("c")]).ShouldBe(Icons.Image);
     }
 }

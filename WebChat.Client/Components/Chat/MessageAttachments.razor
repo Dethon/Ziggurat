@@ -133,6 +133,16 @@
                        @onloadedmetadata="() => _previews.Loaded(attachment.Id)"
                        @onerror="() => PreviewFailed(attachment.Id)"></video>
             }
+            else if (shape == AttachmentShape.Sound && _previews.TryGetUrl(attachment.Id, out var sound))
+            {
+                <audio class="attachment-sound"
+                       src="@sound"
+                       title="@attachment.FileName"
+                       controls
+                       preload="metadata"
+                       @onloadedmetadata="() => _previews.Loaded(attachment.Id)"
+                       @onerror="() => PreviewFailed(attachment.Id)"></audio>
+            }
             else
             {
                 <button class="attachment-chip"

@@ -1,4 +1,5 @@
 using System.Globalization;
+using Domain.DTOs.Channel;
 using Microsoft.Extensions.AI;
 
 namespace Domain.Agents;
@@ -25,8 +26,7 @@ public static class ReadClips
     public static bool IsClip(AIContent content) =>
         content is DataContent { AdditionalProperties: { } properties } && properties.ContainsKey(LabelKey);
 
-    public static bool IsRecording(DataContent clip) =>
-        clip.MediaType.StartsWith("audio/", StringComparison.OrdinalIgnoreCase);
+    public static bool IsRecording(DataContent clip) => AttachmentKinds.IsRecording(clip.MediaType);
 
     // What the clip is called to the model: a recording is heard, a video watched.
     public static string NounOf(DataContent clip) => IsRecording(clip) ? "recording" : "video";

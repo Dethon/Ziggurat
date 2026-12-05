@@ -102,8 +102,10 @@ public static class AttachmentEndpoints
     }
 
     // Any file may be uploaded, under whatever type its sender claimed. Only the kinds the transcript
-    // shows go out as themselves; anything else is some bytes, so a page or an SVG uploaded here is
-    // downloaded rather than rendered from this origin.
+    // shows go out as themselves, recordings among them; anything else is some bytes, so a page or an
+    // SVG uploaded here is downloaded rather than rendered from this origin.
     private static string Served(string mediaType) =>
-        AttachmentKinds.ForMediaType(mediaType) is null ? AttachmentKinds.Bytes : mediaType;
+        AttachmentKinds.ForMediaType(mediaType) is not null || AttachmentKinds.IsRecording(mediaType)
+            ? mediaType
+            : AttachmentKinds.Bytes;
 }

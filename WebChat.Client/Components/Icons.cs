@@ -246,6 +246,10 @@ public static class Icons
     public static readonly IconGlyph Video = Stroked(
         """<polygon points="23 7 16 12 23 17 23 7" /><rect x="1" y="5" width="15" height="14" rx="2" ry="2" />""");
 
+    // A sound's waveform: bars of differing height.
+    public static readonly IconGlyph Audio = Stroked(
+        """<path d="M2 10v3" /><path d="M6 6v11" /><path d="M10 3v18" /><path d="M14 8v7" /><path d="M18 5v13" /><path d="M22 10v3" />""");
+
     public static readonly IconGlyph Download = Stroked(
         """<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" />""");
 

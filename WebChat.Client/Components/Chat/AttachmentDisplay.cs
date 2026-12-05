@@ -6,6 +6,7 @@ public enum AttachmentShape
 {
     Thumbnail,
     Clip,
+    Sound,
     Chip
 }
 
@@ -25,10 +26,12 @@ public static class AttachmentDisplay
     public static IReadOnlyList<string> Previewed(IEnumerable<ShownAttachment> shown) =>
         shown.Where(s => s.Shape != AttachmentShape.Chip).Select(s => s.Reference.Id).ToList();
 
+    // A recording is no attachment kind (no model is sent one as bytes), but it plays where it sits.
     private static AttachmentShape ShapeOf(string mediaType) => AttachmentKinds.ForMediaType(mediaType) switch
     {
         AttachmentKind.Image => AttachmentShape.Thumbnail,
         AttachmentKind.Video => AttachmentShape.Clip,
+        _ when AttachmentKinds.IsRecording(mediaType) => AttachmentShape.Sound,
         _ => AttachmentShape.Chip
     };
 }

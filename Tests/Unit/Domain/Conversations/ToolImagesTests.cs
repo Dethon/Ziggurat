@@ -75,4 +75,28 @@ public class ToolImagesTests
         (shown.Reference.FileName, shown.Reference.MediaType, shown.Reference.SizeBytes)
             .ShouldBe(("party.mp4", "video/mp4", 2_000_000));
     }
+
+    // A recording read is shown as the MP3 the model heard; one it was refused shows nothing, though its
+    // envelope's fields are all an image read's.
+    [Fact]
+    public void ARecordingRead_IsItsClip_NamedAsAnMp3_AndARefusedOneIsNothing()
+    {
+        var heard = new FunctionResultContent("call_4", Envelope(new FsAudioReadResult
+        {
+            FilePath = "/sandbox/uploads/note.m4a", MediaType = "audio/mp4", SizeBytes = 9_000_000,
+            DurationSeconds = 900, FromSeconds = 0, ToSeconds = 600, Shown = true, ClipBytes = 2_400_000
+        }));
+        var refused = new FunctionResultContent("call_5", Envelope(new FsAudioReadResult
+        {
+            FilePath = "/sandbox/uploads/note.m4a", MediaType = "audio/mp4", SizeBytes = 9_000_000, Shown = false,
+            Note = "The model running this turn does not accept audio."
+        }));
+
+        var shown = ToolImages.Of(heard, "42:7").ShouldHaveSingleItem();
+
+        shown.StoreKey.ShouldBe("call_4");
+        (shown.Reference.FileName, shown.Reference.MediaType, shown.Reference.SizeBytes)
+            .ShouldBe(("note.mp3", "audio/mpeg", 2_400_000));
+        ToolImages.Of(refused, "42:7").ShouldBeEmpty();
+    }
 }

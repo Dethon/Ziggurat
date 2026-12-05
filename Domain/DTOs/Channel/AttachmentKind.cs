@@ -28,6 +28,11 @@ public static class AttachmentKinds
 
     public static bool IsVideo(string? mediaType) => ForMediaType(mediaType) == AttachmentKind.Video;
 
+    // A recording is no kind — no model is sent one as bytes; one it reads is played to it from a read —
+    // but a chat plays it where it sits: the types recordings come in (file_read's AudioFileKinds, and
+    // the MP3 a read is made into).
+    public static bool IsRecording(string? mediaType) => mediaType is not null && _recordings.Contains(mediaType);
+
     // A kind is what a model may be sent as bytes, so a file of no kind — an archive, a spreadsheet, a
     // picture format no provider reads — is never sent, only landed in the sandbox and named. Pictures
     // are the four formats every provider takes (the same four ImageFileKinds reads off a mount): an
@@ -39,6 +44,16 @@ public static class AttachmentKinds
         _ when _pictures.Contains(mediaType) => AttachmentKind.Image,
         _ when mediaType.StartsWith("video/", StringComparison.OrdinalIgnoreCase) => AttachmentKind.Video,
         _ => null
+    };
+
+    private static readonly HashSet<string> _recordings = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "audio/mpeg",
+        "audio/mp4",
+        "audio/aac",
+        "audio/wav",
+        "audio/ogg",
+        "audio/flac"
     };
 
     private static readonly HashSet<string> _pictures = new(StringComparer.OrdinalIgnoreCase)
