@@ -19,8 +19,8 @@ namespace Domain.Agents;
 // uploaded whole on every tool round, and Anthropic refuses one over 32 MB), counted from the end,
 // a message's pictures become placeholders naming each file — as does any reference whose bytes are gone — so
 // the model says the file is gone rather than inventing what it contained. Only newer pictures are
-// ever added, so a message past the cap stays past it and costs one cache miss, once. A document is
-// no picture and is always sent to a model that reads documents.
+// ever added, so a message past the cap stays past it and costs one cache miss, once. A person's PDF
+// is never sent as it was: the model reads its sandbox copy with file_read (user's decision, 2026-12-05).
 //
 // Only what the turn's model takes goes as bytes (ModelInputs.Takes); anything else — an archive, a
 // picture for a model that sees none, a video no channel made a clip of — is named in a line, and its
@@ -155,13 +155,17 @@ public static class AttachmentHydration
             message.GetAttachments() ?? [], inputs, withinCap, refuses: own);
 
         // An answer held to a schema cannot say a file never reached it — an estimate would be numbers
-        // for a meal the model never saw — so that turn is refused rather than sent a name.
+        // for a meal the model never saw — so that turn is refused rather than sent a name. Another model
+        // is suggested only where one would be sent the file.
         if (own && message.GetResponseFormat() is not null
                 && attachments.Where(a => !inputs.Takes(a)).ToList() is { Count: > 0 } unseen)
         {
             throw new AttachmentRefusedException(
                 $"{inputs.Model} cannot read {string.Join(", ", unseen.Select(a => a.FileName))}, and an " +
-                "answer held to a schema cannot say so. Pick a different model and send it again.");
+                "answer held to a schema cannot say so. " +
+                (unseen.All(ModelInputs.Everything(inputs.Model).Takes)
+                    ? "Pick a different model and send it again."
+                    : "Send it in an ordinary message instead."));
         }
         var channelId = message.GetAttachmentChannelId();
         // Landing ran wherever there is a sandbox, and named every file as landed or failed; a message
@@ -260,6 +264,17 @@ public static class AttachmentHydration
             return $"[The video {attachment.FileName} ({attachment.MediaType}) is not shown here as it was sent. " +
                    "To watch it, read its sandbox copy with file_read: up to about a minute at a time, offset and " +
                    "limit in seconds.]";
+        }
+
+        if (landed && DocumentFileKinds.MediaTypeFor(attachment.FileName) is not null)
+        {
+            return inputs.Documents
+                ? $"[The document {attachment.FileName} ({attachment.MediaType}) is not shown here as it was sent. " +
+                  "To read it, read its sandbox copy with file_read; one too long to read whole can have its text " +
+                  "pulled out in the sandbox with a command.]"
+                : $"[The document {attachment.FileName} ({attachment.MediaType}) is not shown to you: the model " +
+                  "running this turn does not read documents. Its text can be pulled out of its sandbox copy with " +
+                  "a command.]";
         }
 
         if (landed && inputs.Audio && AudioFileKinds.MediaTypeFor(attachment.FileName) is not null)

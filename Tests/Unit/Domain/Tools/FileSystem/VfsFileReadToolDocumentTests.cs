@@ -76,7 +76,7 @@ public class VfsFileReadToolDocumentTests
 
         envelope.Shown.ShouldBeFalse();
         envelope.Note!.ShouldContain("does not read documents");
-        envelope.Note.ShouldContain("sandbox");
+        envelope.Note!.ShouldContain("sandbox");
         _pulls.ShouldBe(0);
     }
 

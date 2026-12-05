@@ -84,21 +84,44 @@ public class OpenRouterChatClientSandboxOnlyTests
         Text(captured[0]).ShouldContain("photo.png");
     }
 
+    // A PDF a person sent is read from its sandbox copy when the model needs it, as a video or a
+    // recording is (user's decision, 2026-12-05): sent as it was, it stayed in every request after.
     [Fact]
-    public async Task ADocument_ToAModelThatTakesNoDocuments_IsNamedNotSent()
+    public async Task ALandedPdf_IsNeverSent_AndIsNamedWithHowToReadIt()
     {
-        var captured = await SendAsync([Sent(_document)], acceptsDocuments: false);
+        var message = Sent(_document);
+        message.SetSandboxPaths(["/sandbox/uploads/7-42/turn/scan.pdf"]);
+
+        var captured = await SendAsync([message]);
 
         captured[0].Contents.OfType<DataContent>().ShouldBeEmpty();
-        Text(captured[0]).ShouldContain("scan.pdf");
+        _source.Fetched.ShouldBeEmpty();
+        var text = Text(captured[0]);
+        text.ShouldContain("scan.pdf");
+        text.ShouldContain("file_read");
+        text.ShouldNotContain("cannot read this kind of file");
     }
 
     [Fact]
-    public async Task ADocument_ToAModelThatTakesDocuments_IsStillSent()
+    public async Task ALandedPdf_ToAModelThatDoesNotReadDocuments_IsNamedWithTheSandboxToPullItsTextOut()
+    {
+        var message = Sent(_document);
+        message.SetSandboxPaths(["/sandbox/uploads/7-42/turn/scan.pdf"]);
+
+        var text = Text((await SendAsync([message], acceptsDocuments: false))[0]);
+
+        text.ShouldContain("does not read documents");
+        text.ShouldContain("sandbox");
+        text.ShouldNotContain("file_read");
+    }
+
+    [Fact]
+    public async Task APdf_WithNoSandbox_IsNamedAsOutOfReach()
     {
         var captured = await SendAsync([Sent(_document)]);
 
-        captured[0].Contents.OfType<DataContent>().ShouldHaveSingleItem().MediaType.ShouldBe("application/pdf");
+        captured[0].Contents.OfType<DataContent>().ShouldBeEmpty();
+        Text(captured[0]).ShouldContain("not on any filesystem you can reach");
     }
 
     // A picture format no provider reads (an SVG, a HEIC) rejects the whole request, and the message
@@ -205,6 +228,22 @@ public class OpenRouterChatClientSandboxOnlyTests
         refusal.Message.ShouldContain("test-model");
         refusal.Message.ShouldContain("photo.png");
         _source.Fetched.ShouldBeEmpty();
+    }
+
+    // No model is sent a PDF as it was, so another model would not help: the refusal says what would.
+    [Fact]
+    public async Task AStructuredTurnWithAPdf_IsRefused_WithoutSendingThePersonToAnotherModel()
+    {
+        var message = Sent(_document);
+        message.SetResponseFormat(new ResponseFormat
+        {
+            Name = "estimate", Schema = System.Text.Json.JsonDocument.Parse("""{"type":"object"}""").RootElement.Clone()
+        });
+
+        var refusal = await Should.ThrowAsync<AttachmentRefusedException>(() => SendAsync([message]));
+
+        refusal.Message.ShouldContain("scan.pdf");
+        refusal.Message.ShouldNotContain("Pick a different model");
     }
 
     private static string Text(ChatMessage message) =>

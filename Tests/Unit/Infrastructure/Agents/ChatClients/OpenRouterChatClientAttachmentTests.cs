@@ -28,11 +28,11 @@ public class OpenRouterChatClientAttachmentTests
         SizeBytes = 4
     };
 
-    private static readonly AttachmentReference _document = new()
+    private static readonly AttachmentReference _newerPhoto = new()
     {
         Id = "7-42/def",
-        FileName = "scan.pdf",
-        MediaType = "application/pdf",
+        FileName = "newer.png",
+        MediaType = "image/png",
         SizeBytes = 4
     };
 
@@ -88,7 +88,7 @@ public class OpenRouterChatClientAttachmentTests
     {
         var earlier = UserTurnWith(_photo);
         var now = new ChatMessage(ChatRole.User, "and this one?");
-        now.SetAttachments([_document]);
+        now.SetAttachments([_newerPhoto]);
         now.SetAttachmentChannelId("signalr");
         var asking = new ConversationContext("jonas", "7:42", "her", new ReplyTarget("apps", "7:42"))
         {

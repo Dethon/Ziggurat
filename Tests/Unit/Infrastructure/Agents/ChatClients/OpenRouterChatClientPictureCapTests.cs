@@ -34,14 +34,6 @@ public class OpenRouterChatClientPictureCapTests
         SizeBytes = 4
     };
 
-    private static readonly AttachmentReference _document = new()
-    {
-        Id = "7-42/def",
-        FileName = "scan.pdf",
-        MediaType = "application/pdf",
-        SizeBytes = 4
-    };
-
     [Fact]
     public async Task APicturePastTheCap_ReachesTheModelAsAPlaceholderNamingTheFile()
     {
@@ -55,16 +47,6 @@ public class OpenRouterChatClientPictureCapTests
         var text = string.Join("", captured[0].Contents.OfType<TextContent>().Select(c => c.Text));
         text.ShouldContain("photo.png");
         text.ShouldContain("no longer available");
-    }
-
-    // The cap is the providers' count of images; a document is not one, so it is always sent.
-    [Fact]
-    public async Task ADocument_IsSentWhateverTheCap()
-    {
-        var captured = await SendAsync(
-            Conversation(attachmentAt: 0, length: 5, attachment: _document), maxPictures: 0);
-
-        captured[0].Contents.OfType<DataContent>().ShouldHaveSingleItem().MediaType.ShouldBe("application/pdf");
     }
 
     // With pictures kept for the whole conversation, one sent long ago is still in every request, and
