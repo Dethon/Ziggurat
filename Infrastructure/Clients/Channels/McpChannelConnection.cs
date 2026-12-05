@@ -34,7 +34,7 @@ public sealed partial class McpChannelConnection(
     // late answer reads as a dead link.
     TimeSpan? healthCheckTimeout = null,
     TimeSpan? replyWithin = null)
-    : IChannelConnection, IAlertChannel, IMcpChannelConnection, IAsyncDisposable
+    : IChannelConnection, IAlertChannel, IMcpChannelConnection, IKeepsDelegations, IAsyncDisposable
 {
     // Longer than the relay takes to notice a silent drop (TunnelPolicyFileTests).
     public static readonly TimeSpan HealthCheckInterval = TimeSpan.FromSeconds(30);
