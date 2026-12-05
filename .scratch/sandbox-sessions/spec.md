@@ -60,7 +60,5 @@ session identifier, and the platform is the spawner and the pool.
 
 ## Open
 
-- How the private workspace and the shared folder are spelled as virtual paths, and where an
-  attachment lands (ADR 0025 has the mount declare one workspace).
 - The transport in the cloud: the agent calls a pool endpoint with the session identifier, where the
   kit's sandbox dials a tunnel as the one server name `sandbox` (one tunnel per household and name).

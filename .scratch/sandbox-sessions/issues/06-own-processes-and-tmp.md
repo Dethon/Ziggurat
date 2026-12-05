@@ -9,4 +9,5 @@ Unsettled: a pid namespace lives as long as its first process and a unit lives f
 conversation's execs overlap (parallel tools, subagents). Either a namespace per exec, or a holder
 per conversation that later execs join (`setns`, which the filter refuses today). The FUSE daemon's
 "the caller descends from the unit" check reads pids and `/proc`, which a new namespace changes.
-Needs `CLONE_NEWPID` (and `setns` if joined) in the seccomp file and a tmpfs line in AppArmor.
+Also closes what 05 leaves open: a command reaching a running sibling's workspace through
+`/proc/<pid>/cwd`. Needs `CLONE_NEWPID` (and `setns` if joined) in the seccomp file and a tmpfs line in AppArmor.
