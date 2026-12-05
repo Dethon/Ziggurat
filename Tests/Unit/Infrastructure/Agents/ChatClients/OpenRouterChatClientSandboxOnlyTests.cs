@@ -1,6 +1,7 @@
 using Domain.Agents;
 using Domain.Contracts;
 using Domain.DTOs.Channel;
+using Domain.Exceptions;
 using Domain.Extensions;
 using Infrastructure.Agents.ChatClients;
 using Microsoft.Extensions.AI;
@@ -138,6 +139,25 @@ public class OpenRouterChatClientSandboxOnlyTests
         captured[0].Contents.OfType<DataContent>().ShouldHaveSingleItem().MediaType.ShouldBe("image/png");
         _source.Fetched.ShouldBe([_photo.Id]);
         Text(captured[0]).ShouldContain("data.zip");
+    }
+
+    // An answer held to a schema cannot say the picture never reached it: an estimate would be
+    // numbers for a meal the model never saw. Such a turn is refused before anything leaves.
+    [Fact]
+    public async Task AStructuredTurnWhoseOwnPhotoTheModelCannotSee_IsRefused()
+    {
+        var message = Sent(_photo);
+        message.SetResponseFormat(new ResponseFormat
+        {
+            Name = "estimate", Schema = System.Text.Json.JsonDocument.Parse("""{"type":"object"}""").RootElement.Clone()
+        });
+
+        var refusal = await Should.ThrowAsync<AttachmentRefusedException>(
+            () => SendAsync([message], acceptsImages: false));
+
+        refusal.Message.ShouldContain("test-model");
+        refusal.Message.ShouldContain("photo.png");
+        _source.Fetched.ShouldBeEmpty();
     }
 
     private static string Text(ChatMessage message) =>

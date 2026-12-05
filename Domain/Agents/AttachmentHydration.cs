@@ -1,5 +1,6 @@
 using Domain.Contracts;
 using Domain.DTOs.Channel;
+using Domain.Exceptions;
 using Domain.Extensions;
 using Microsoft.Extensions.AI;
 
@@ -132,6 +133,16 @@ public static class AttachmentHydration
         // for and a refused turn costs the channel nothing.
         var attachments = ClipSelection.For(
             message.GetAttachments() ?? [], inputs, withinCap, refuses: own);
+
+        // An answer held to a schema cannot say a file never reached it — an estimate would be numbers
+        // for a meal the model never saw — so that turn is refused rather than sent a name.
+        if (own && message.GetResponseFormat() is not null
+                && attachments.Where(a => !inputs.Takes(a)).ToList() is { Count: > 0 } unseen)
+        {
+            throw new AttachmentRefusedException(
+                $"{inputs.Model} cannot read {string.Join(", ", unseen.Select(a => a.FileName))}, and an " +
+                "answer held to a schema cannot say so. Pick a different model and send it again.");
+        }
         var channelId = message.GetAttachmentChannelId();
         // Landing ran wherever there is a sandbox, and named every file as landed or failed; a message
         // it said nothing about is one no filesystem the model reaches holds a copy of.
