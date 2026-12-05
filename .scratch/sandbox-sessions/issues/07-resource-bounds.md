@@ -48,6 +48,14 @@ Real image: a command's `/proc/self/cgroup` is `0::/conversations/<key>`; the bo
 4294967296 and 1024; the root cgroup holds no process; the server is in `base`; a command cannot
 list `conversations`.
 
-Left: not tried under AppArmor (one new line, parsed only). Nothing drives a conversation to its
-bound in a test: the kernel enforces it, the tests show where each process is. CPU is not bounded
-per conversation.
+At its bound (real image): a filler in one conversation stops at the bound; another conversation's
+command runs; the full one's next command is answered "Everything it was running has been stopped;
+run the command again", and the one after finds no `sleep` and runs. Before that fix the next
+command started and failed at `/etc/profile: fork: retry`. A command arriving with fewer than 32
+processes of room ends the session (my default).
+
+`prepare` runs only where `/proc/self/cgroup` is `0::/`: in the host's cgroup namespace it would
+remount and move the host's.
+
+Left: not tried under AppArmor (one new line, parsed only). The memory bound is not driven in a
+test. CPU is not bounded per conversation.

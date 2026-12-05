@@ -48,6 +48,10 @@ schedule or watch names are inside its stored delegation (`Delegation.Unverified
   conversation being deleted.
 
 ## Left
+- A group's context leaves the agent only on a stop, a clear or a failed setup, so a conversation
+  spoken to since the agent started reads as running until it restarts, and so does the workspace
+  of any schedule that fired. That errs toward keeping: a deleted conversation is swept at once
+  (its deletion stops it), but one that merely expired waits for the first sweep after a restart.
 
 - A household with one conversation that deletes it keeps its workspace until another conversation
   of that household is known (the "nothing reads as known" guard cannot tell it from an emptied store).
@@ -55,4 +59,5 @@ schedule or watch names are inside its stored delegation (`Delegation.Unverified
   expires at the horizon; nothing shortens that.
 - Telegram and voice have no deletion: their workspaces go at the horizon only.
 - The ten-minute mark is checked, not locked: an append that reads it a moment before the delete still lands.
+- Through a tunnel the sweep is tested against a stand-in server (`KeptConversationsOverTunnelTests`), and against the real sandbox server only dialled directly.
 - Not run against the deployment; no eval.

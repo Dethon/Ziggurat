@@ -26,6 +26,12 @@ fn conversations() -> PathBuf {
 /// At boot, before anything is started. An error leaves the conversations bounded together by the
 /// container alone, which the caller says out loud.
 pub fn prepare() -> io::Result<()> {
+    // Only in a cgroup namespace of the container's own, where the root is the container's cgroup.
+    // Sharing the host's, this would remount the host's hierarchy and move the host's processes.
+    if fs::read_to_string("/proc/self/cgroup")?.trim() != "0::/" {
+        return Err(io::Error::other("the container does not have a cgroup namespace of its own"));
+    }
+
     let root = CString::new(ROOT).expect("no NUL");
     let flags = libc::MS_REMOUNT | libc::MS_NOSUID | libc::MS_NODEV | libc::MS_NOEXEC;
     if unsafe { libc::mount(std::ptr::null(), root.as_ptr(), std::ptr::null(), flags, std::ptr::null()) } == -1 {
@@ -51,7 +57,9 @@ pub fn prepare() -> io::Result<()> {
 /// Puts the calling process, and so everything it starts, in the conversation's cgroup, making it
 /// if the conversation has none. Where boot could not prepare, nothing is bounded and nothing fails.
 pub fn enter(conversation: &ConversationKey) -> io::Result<()> {
-    if !conversations().join("cgroup.subtree_control").exists() {
+    // Read rather than found: the file is there as soon as the directory is, prepared or not.
+    let prepared = fs::read_to_string(conversations().join("cgroup.subtree_control")).is_ok_and(|on| on.contains("pids"));
+    if !prepared {
         return Ok(());
     }
 
@@ -68,6 +76,18 @@ pub fn enter(conversation: &ConversationKey) -> io::Result<()> {
             entered => return entered,
         }
     }
+}
+
+/// A command needs a shell, the daemon and whatever it starts; with fewer processes than this left
+/// to the conversation it would start and then fail at its first fork.
+const ROOM_A_COMMAND_NEEDS: u64 = 32;
+
+/// Whether the conversation is so near its bound of processes that a command could not work.
+/// False wherever that cannot be read: an unbounded conversation is never full.
+pub fn full(conversation: &ConversationKey) -> bool {
+    let own = conversations().join(conversation.as_str());
+    let read = |file: &str| fs::read_to_string(own.join(file)).ok()?.trim().parse::<u64>().ok();
+    matches!((read("pids.max"), read("pids.current")), (Some(most), Some(now)) if most.saturating_sub(now) < ROOM_A_COMMAND_NEEDS)
 }
 
 /// Removes the conversation's cgroup once nothing is in it; one still in use stays.

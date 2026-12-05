@@ -213,6 +213,36 @@ public class SandboxSessionE2ETests(SandboxE2EFixture fixture)
         bounds.ShouldBe($"{SandboxContainer.MemoryLimit / 2}\n{SandboxContainer.PidsLimit / 2}\n2\n0\n1\n");
     }
 
+    // At its bound a conversation can start nothing, the command that would stop its jobs included:
+    // left so, it could never be used again. The next command ends what it runs and says so, the
+    // one after works, and nobody else's command noticed any of it.
+    [SkippableFact]
+    public async Task AConversationAtItsBoundOfProcesses_IsEndedByItsNextCommand_AndCostsNobodyElse()
+    {
+        Skip.IfNot(fixture.Available, "Docker is not available");
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(180));
+        await using var one = await fixture.ConnectAsync(cts.Token, _one);
+        await using var two = await fixture.ConnectAsync(cts.Token, _two);
+        const string Fill = """
+            python3 -c "
+            import subprocess
+            try:
+                while True: subprocess.Popen(['sleep', '600'], start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            except OSError: print('full')
+            "
+            """;
+
+        var filled = await ExecAsync(one, Fill, cts.Token, timeoutSeconds: 120);
+        var elsewhere = await ExecAsync(two, "sleep 0.1 & wait; echo fine", cts.Token);
+        var refused = await ExecAsync(one, "echo never", cts.Token);
+        var again = await ExecAsync(one, "pgrep -c sleep; echo room", cts.Token);
+
+        Stdout(filled).ShouldBe("full\n", filled.ToString());
+        Stdout(elsewhere).ShouldBe("fine\n", elsewhere.ToString());
+        refused.ToString().ShouldContain("Everything it was running has been stopped");
+        Stdout(again).ShouldBe("0\nroom\n", again.ToString());
+    }
+
     // A conversation that is gone leaves nothing behind: the agent's sweep asks what is kept and
     // drops it, which ends whatever still ran for it and removes its workspace and its /tmp. The
     // same conversation, were it to speak again, starts from nothing.

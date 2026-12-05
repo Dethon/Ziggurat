@@ -76,6 +76,9 @@ pub fn route(config: &UnitConfig) -> i32 {
     if let Err(e) = crate::cgroup::enter(&request.conversation) {
         return fail(&mut answer, &format!("cannot bound the conversation: {e}"));
     }
+    if crate::cgroup::full(&request.conversation) {
+        return end_full(config, &request.conversation, &mut answer);
+    }
     let entered = match crate::session::enter(Path::new(&config.sessions), &request.conversation) {
         Ok(entered) => entered,
         Err(e) => return fail(&mut answer, &format!("cannot enter the conversation's session: {e}")),
@@ -86,6 +89,7 @@ pub fn route(config: &UnitConfig) -> i32 {
     drop(entered);
     let mut inside = match inside {
         Ok(inside) => inside,
+        Err(e) if e.raw_os_error() == Some(libc::EAGAIN) => return end_full(config, &request.conversation, &mut answer),
         Err(e) => return fail(&mut answer, &format!("cannot start the command's unit: {e}")),
     };
     // Written once the unit is reading: a request can be longer than a pipe holds.
@@ -95,6 +99,23 @@ pub fn route(config: &UnitConfig) -> i32 {
         (Ok(()), Ok(status)) => exit_code(status),
         // It answered nothing it could have been asked.
         (Err(e), _) | (_, Err(e)) => fail(&mut answer, &format!("cannot run the command: {e}")),
+    }
+}
+
+// The conversation is at its bound of processes, or near enough that a command would start and
+// then fail at its first fork — the command that would stop what fills it included. Left so, the
+// conversation could not be used again: everything it runs is ended, and the next command finds room.
+fn end_full(config: &UnitConfig, conversation: &ConversationKey, answer: &mut UnixStream) -> i32 {
+    match crate::session::end(Path::new(&config.sessions), conversation, || ()) {
+        Ok(()) => fail(
+            answer,
+            "this conversation had as many processes running as it may have, so nothing more could start. \
+             Everything it was running has been stopped; run the command again.",
+        ),
+        Err(e) => fail(
+            answer,
+            &format!("this conversation has as many processes running as it may have, and they could not be stopped: {e}"),
+        ),
     }
 }
 
