@@ -101,6 +101,22 @@ public class OpenRouterChatClientReadVideoTests
         _store.Deleted.ShouldBe(["call-1", "call-1#0", "call-1#1"], ignoreOrder: true);
     }
 
+    // Clips have a budget of their own, under the pictures': a long video read a stretch at a time puts
+    // a clip in every round, and only the newest that fit the budget are sent.
+    [Fact]
+    public async Task ReadClipsPastTheirOwnBudget_AreNamedNotShown_NewestKept()
+    {
+        var turn = TurnThatRead(("call-1", Holiday));
+        turn.AddRange(TurnThatRead(("call-2", Party)).Skip(1));
+
+        var input = await SendAsync(turn, maxClipBytes: 15);
+
+        var parts = input.OfType<JsonObject>().Where(i => i["role"]?.GetValue<string>() == "user")
+            .SelectMany(i => i["content"]!.AsArray().OfType<JsonObject>()).ToList();
+        Videos(parts).ShouldBe([VideoUrl("call-2")]);
+        Items(input).First(i => Type(i) == "function_call_output").ToJsonString().ShouldContain("no longer in view");
+    }
+
     // The empty-reply retry asks after a tool result; a clip message after the results is not the person.
     [Fact]
     public async Task AnEmptyReplyAfterAVideoRead_IsStillAskedForAgain()
@@ -139,7 +155,8 @@ public class OpenRouterChatClientReadVideoTests
         bool acceptsVideo = true,
         bool acceptsImages = true,
         long maxPictureBytes = AttachmentHydration.DefaultMaxPictureBytes,
-        HttpMessageHandler? wire = null)
+        HttpMessageHandler? wire = null,
+        long maxClipBytes = AttachmentHydration.DefaultMaxReadClipBytes)
     {
         var recording = new RecordingResponsesHandler();
         var client = new OpenRouterChatClient(
@@ -147,6 +164,7 @@ public class OpenRouterChatClientReadVideoTests
             transportHandler: wire ?? recording,
             readImageStore: _store,
             maxPictureBytesPerRequest: maxPictureBytes,
+            maxReadClipBytesPerRequest: maxClipBytes,
             modelAcceptsImages: _ => acceptsImages,
             modelAcceptsVideo: _ => acceptsVideo);
         var options = new ChatOptions

@@ -34,6 +34,10 @@ public static class AttachmentHydration
     public const int DefaultMaxPictures = 100;
     public const long DefaultMaxPictureBytes = 20L * 1024 * 1024;
 
+    // Clips of videos the model read, within the pictures' bytes: a long video read a stretch at a time
+    // stacks one per round, and no provider's ceiling for that many has been measured.
+    public const long DefaultMaxReadClipBytes = 8L * 1024 * 1024;
+
     // turn: the turn this send is for, whose identity every fetch is signed as, the earlier messages'
     // files included: a follow-up's photos are fetched for the person asking now, never as whoever
     // sent them, and a channel keeping a household's files hands them to that household's turns alone.
@@ -45,7 +49,8 @@ public static class AttachmentHydration
         int maxPictures,
         long maxPictureBytes,
         CancellationToken ct,
-        ModelInputs? inputs = null)
+        ModelInputs? inputs = null,
+        long maxReadClipBytes = DefaultMaxReadClipBytes)
     {
         // Parsed once for the whole send. Recognising an image read means serializing every tool
         // result in a message, so asking twice would make every send pay it again for every tool
@@ -61,7 +66,7 @@ public static class AttachmentHydration
         }
 
         var takes = inputs ?? ModelInputs.Everything("The model");
-        var withinCap = WithinCap(messages, imageReads, takes, maxPictures, maxPictureBytes);
+        var withinCap = WithinCap(messages, imageReads, takes, maxPictures, maxPictureBytes, maxReadClipBytes);
 
         // The turn's own message is the one a model that cannot see its clip is refused over; an
         // earlier one, kept in every request for good, only names what this model is not shown.
@@ -96,7 +101,8 @@ public static class AttachmentHydration
         IReadOnlyList<IReadOnlyList<ReadImageReference>> imageReads,
         ModelInputs inputs,
         int maxPictures,
-        long maxPictureBytes)
+        long maxPictureBytes,
+        long maxReadClipBytes)
     {
         var weights = messages
             .Select((message, index) =>
@@ -104,18 +110,21 @@ public static class AttachmentHydration
                 var attached = ClipSelection.PicturesOf(message.GetAttachments() ?? [], inputs);
                 var read = imageReads[index].Select(r => ReadImageHydration.Weight(r, inputs)).ToList();
                 return (Count: attached.Count + read.Sum(r => r.Count),
-                    Bytes: attached.Sum(a => a.SizeBytes) + read.Sum(r => r.Bytes));
+                    Bytes: attached.Sum(a => a.SizeBytes) + read.Sum(r => r.Bytes),
+                    ClipBytes: imageReads[index].Sum(r => ReadImageHydration.ClipWeight(r, inputs)));
             })
             .ToList();
 
         // A running total from the end, in one pass: every send runs this over the whole history.
         var withinCap = new bool[weights.Count];
-        var (count, bytes) = (0, 0L);
+        var (count, bytes, clipBytes) = (0, 0L, 0L);
         for (var index = weights.Count - 1; index >= 0; index--)
         {
             count += weights[index].Count;
             bytes += weights[index].Bytes;
-            withinCap[index] = weights[index].Count == 0 || (count <= maxPictures && bytes <= maxPictureBytes);
+            clipBytes += weights[index].ClipBytes;
+            withinCap[index] = weights[index].Count == 0
+                               || (count <= maxPictures && bytes <= maxPictureBytes && clipBytes <= maxReadClipBytes);
         }
 
         return withinCap;

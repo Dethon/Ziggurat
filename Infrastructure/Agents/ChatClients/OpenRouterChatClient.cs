@@ -38,6 +38,7 @@ public sealed class OpenRouterChatClient : IChatClient
     private readonly Func<string, bool> _modelAcceptsDocuments;
     private readonly int _maxPicturesPerRequest;
     private readonly long _maxPictureBytesPerRequest;
+    private readonly long _maxReadClipBytesPerRequest;
     private readonly bool _asksAgainAfterEmptyReply;
 
     public OpenRouterChatClient(
@@ -59,7 +60,8 @@ public sealed class OpenRouterChatClient : IChatClient
         int? maxRetries = null,
         Func<string, bool>? modelAcceptsVideo = null,
         TimeZoneInfo? turnZone = null,
-        Func<string, bool>? modelAcceptsDocuments = null)
+        Func<string, bool>? modelAcceptsDocuments = null,
+        long maxReadClipBytesPerRequest = AttachmentHydration.DefaultMaxReadClipBytes)
     {
         _model = model;
         _contextWindowFor = contextWindowFor ?? (_ => maxContextTokens);
@@ -73,6 +75,7 @@ public sealed class OpenRouterChatClient : IChatClient
         _modelAcceptsDocuments = modelAcceptsDocuments ?? (_ => true);
         _maxPicturesPerRequest = maxPicturesPerRequest;
         _maxPictureBytesPerRequest = maxPictureBytesPerRequest;
+        _maxReadClipBytesPerRequest = maxReadClipBytesPerRequest;
         _asksAgainAfterEmptyReply = maxRetries != 0;
         _httpClient = CreateHttpClient(
             _costQueue, _cachedTokenQueue, _routeSink, sessionId, providerRouting, transportHandler);
@@ -95,7 +98,8 @@ public sealed class OpenRouterChatClient : IChatClient
         Func<string, bool>? modelAcceptsVideo = null,
         TimeZoneInfo? turnZone = null,
         int? maxRetries = null,
-        Func<string, bool>? modelAcceptsDocuments = null)
+        Func<string, bool>? modelAcceptsDocuments = null,
+        long maxReadClipBytesPerRequest = AttachmentHydration.DefaultMaxReadClipBytes)
     {
         _model = model;
         _contextWindowFor = contextWindowFor ?? (_ => maxContextTokens);
@@ -109,6 +113,7 @@ public sealed class OpenRouterChatClient : IChatClient
         _modelAcceptsDocuments = modelAcceptsDocuments ?? (_ => true);
         _maxPicturesPerRequest = maxPicturesPerRequest;
         _maxPictureBytesPerRequest = maxPictureBytesPerRequest;
+        _maxReadClipBytesPerRequest = maxReadClipBytesPerRequest;
         _asksAgainAfterEmptyReply = maxRetries != 0;
         _client = innerClient;
     }
@@ -161,7 +166,8 @@ public sealed class OpenRouterChatClient : IChatClient
             _maxPicturesPerRequest,
             _maxPictureBytesPerRequest,
             ct,
-            inputs);
+            inputs,
+            _maxReadClipBytesPerRequest);
 
         var asking = transformedMessages.LastOrDefault(m => m.Role == ChatRole.User);
         var sender = asking?.GetSenderId();

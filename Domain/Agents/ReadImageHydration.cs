@@ -136,6 +136,10 @@ internal static class ReadImageHydration
     private static IEnumerable<string> StillKeys(ReadImageReference read) =>
         Enumerable.Range(0, read.Video?.Stills ?? 0).Select(index => $"{read.CallId}#{index}");
 
+    // The bytes a read's clip adds to the clips' own budget: only a clip sent as one.
+    internal static long ClipWeight(ReadImageReference read, ModelInputs inputs) =>
+        read.Video is not null && inputs.Video ? read.SizeBytes : 0;
+
     // What a read weighs against the request's caps, as the model this send resolved to is shown it:
     // a video model the clip, a picture model the stills, a model that sees neither nothing at all.
     internal static (int Count, long Bytes) Weight(ReadImageReference read, ModelInputs inputs) =>

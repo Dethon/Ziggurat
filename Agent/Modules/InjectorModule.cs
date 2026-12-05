@@ -51,6 +51,7 @@ public static class InjectorModule
                 PatchableModelIds = settings.PatchableModels.Select(m => m.Id).ToList(),
                 MaxPicturesPerRequest = settings.Attachments.MaxPicturesPerRequest,
                 MaxPictureBytesPerRequest = settings.Attachments.MaxPictureBytesPerRequest,
+                MaxReadClipBytesPerRequest = settings.Attachments.MaxReadClipBytesPerRequest,
                 MaxInlineImageBytes = settings.ReadImages.MaxInlineBytes
             };
 

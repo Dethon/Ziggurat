@@ -11,6 +11,7 @@ paths:
   - "Infrastructure/Clients/Transcription/**"
   - "Infrastructure/Clients/OpenRouterModelCapabilities.cs"
   - "McpServerSugary/Clips/**"
+  - "Infrastructure/Clients/Video/**"
 ---
 
 # Channel attachments, clips and dictation
@@ -23,7 +24,7 @@ paths:
 - **A reference is never asked of another household's server** of the same name, and every fetch is signed as the turn it is for — hydration as the turn being sent now, never the stored message's.
 - A WebChat download ticket opens for the person the hub checked alone.
 - `SugarySettings.Agent` is pinned equal to `agentDefaults.byChannel.sugary`. An app ask's images are saved for the app's household.
-- **Clips** (ADR 0045): a video goes as `input_video` (`VideoInputParts`), since the Responses adapter drops a video `DataContent`. A review copy of a clip has its own cap (20 MiB, under Kestrel's 30 MB body). Sugary's ffmpeg reads clips through the MP4/QuickTime and Matroska/WebM demuxers alone.
+- **Clips** (ADR 0045): a video goes as `input_video` (`VideoInputParts`), since the Responses adapter drops a video `DataContent`. A review copy of a clip has its own cap (20 MiB, under Kestrel's 30 MB body). Sugary's ffmpeg reads clips through the MP4/QuickTime and Matroska/WebM demuxers alone (`FfmpegTools.InputLimits`, shared with the agent's video reads; Sugary's recipe stays its own, silent and 20 s, pinned by `SugaryClipEncodingTests`).
 - **Dictation audio is never stored or a message** — only its text.
   - **Lemonade's whisper rejects Opus in any container** (so WebChat sends WAV and Telegram decodes). The container is sniffed from the bytes, never the sender's mime type.
   - WebChat's capture constraints are a recorded mobile decision (`dictation.js` `_constraints`). **The graph must end at `ctx.destination`** (through a zero gain), no leaf nodes: Android records silence otherwise, and no desktop test catches it.

@@ -112,6 +112,10 @@ public record AttachmentConfiguration
     // And the most of their bytes: a request is uploaded whole on every tool round, and Anthropic
     // refuses one over 32 MB, which 20 MB of pictures stays under once base64 makes it 27.
     public long MaxPictureBytesPerRequest { get; [UsedImplicitly] init; } = AttachmentHydration.DefaultMaxPictureBytes;
+
+    // And the most of those bytes that are clips of videos the model read, the newest kept: a long
+    // video read a stretch at a time adds one every round.
+    public long MaxReadClipBytesPerRequest { get; [UsedImplicitly] init; } = AttachmentHydration.DefaultMaxReadClipBytes;
 }
 
 // A single-host tunable, so it lives here alone: no compose entry and no shared policy file, because

@@ -311,6 +311,7 @@ public sealed class MultiAgentFactory(
             attachmentSource: attachmentSource,
             maxPicturesPerRequest: openRouterConfig.MaxPicturesPerRequest,
             maxPictureBytesPerRequest: openRouterConfig.MaxPictureBytesPerRequest,
+            maxReadClipBytesPerRequest: openRouterConfig.MaxReadClipBytesPerRequest,
             readImageStore: readImageStore,
             modelAcceptsImages: m => Accepts(m, AttachmentKind.Image, lemonade),
             modelAcceptsVideo: m => Accepts(m, AttachmentKind.Video, lemonade),
@@ -338,6 +339,7 @@ public sealed class MultiAgentFactory(
             attachmentSource: attachmentSource,
             maxPicturesPerRequest: openRouterConfig.MaxPicturesPerRequest,
             maxPictureBytesPerRequest: openRouterConfig.MaxPictureBytesPerRequest,
+            maxReadClipBytesPerRequest: openRouterConfig.MaxReadClipBytesPerRequest,
             readImageStore: readImageStore,
             modelAcceptsImages: m => Accepts(m, AttachmentKind.Image, lemonade),
             contextWindowFor: model => LemonadeWindow(model, effectiveContext, lemonade),
@@ -358,5 +360,6 @@ public record OpenRouterConfig
     public IReadOnlyList<string>? PatchableModelIds { get; init; }
     public int MaxPicturesPerRequest { get; init; } = AttachmentHydration.DefaultMaxPictures;
     public long MaxPictureBytesPerRequest { get; init; } = AttachmentHydration.DefaultMaxPictureBytes;
+    public long MaxReadClipBytesPerRequest { get; init; } = AttachmentHydration.DefaultMaxReadClipBytes;
     public long MaxInlineImageBytes { get; init; } = ReadImageSupport.DefaultMaxBytes;
 }
