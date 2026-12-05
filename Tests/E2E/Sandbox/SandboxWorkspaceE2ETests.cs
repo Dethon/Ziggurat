@@ -72,9 +72,9 @@ public class SandboxWorkspaceE2ETests(SandboxE2EFixture fixture)
 
         Stdout(reached).ShouldBe("list 2\nread 1\nenter 1\nlink 1\n", reached.ToString());
         Stdout(reached).ShouldNotContain("theirs");
-        startedIn.ShouldAllBe(r => r.GetProperty("message").GetString()!.Contains("another conversation's workspace"));
-        byName.GetProperty("message").GetString()!.ShouldContain("another conversation's workspace");
-        byLink.GetProperty("message").GetString()!.ShouldContain("another conversation's workspace");
+        startedIn.ShouldAllBe(r => r.GetProperty("message").GetString()!.Contains("another conversation's own files"));
+        byName.GetProperty("message").GetString()!.ShouldContain("another conversation's own files");
+        byLink.GetProperty("message").GetString()!.ShouldContain("another conversation's own files");
         walked.GetProperty("entries").GetArrayLength().ShouldBe(0, walked.ToString());
     }
 

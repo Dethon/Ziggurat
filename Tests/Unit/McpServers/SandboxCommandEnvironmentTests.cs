@@ -56,6 +56,8 @@ public class SandboxCommandEnvironmentTests
         HomeDir = "/srv/jail/home/sandbox_user",
         WorkspaceDir = "/srv/jail/workspace",
         WorkspacesDir = "/srv/jail/workspaces",
+        TmpDir = "/srv/jail/tmp",
+        TmpsDir = "/srv/jail/tmps",
         DefaultTimeoutSeconds = 30,
         MaxTimeoutSeconds = 300,
         OutputCapBytes = 65536

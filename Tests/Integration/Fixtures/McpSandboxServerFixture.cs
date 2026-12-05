@@ -37,6 +37,8 @@ public class McpSandboxServerFixture : IAsyncLifetime
             HomeDir = HomeDir,
             WorkspaceDir = HomeDir + "-workspace",
             WorkspacesDir = HomeDir + "-workspaces",
+            TmpDir = HomeDir + "-tmp",
+            TmpsDir = HomeDir + "-tmps",
             DefaultTimeoutSeconds = 30,
             MaxTimeoutSeconds = 120,
             OutputCapBytes = 65536,

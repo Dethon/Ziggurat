@@ -27,7 +27,12 @@ public record McpSettings : IMcpHostSettings
     public required string WorkspaceDir { get; init; }
     public required string WorkspacesDir { get; init; }
 
-    public SandboxDirectories Directories => new(HomeDir, WorkspaceDir, WorkspacesDir);
+    // The same pairing for /tmp, which a command finds its conversation's own at: kept on the
+    // container's own disk, so it is gone when the container is made again, as a /tmp is.
+    public required string TmpDir { get; init; }
+    public required string TmpsDir { get; init; }
+
+    public SandboxDirectories Directories => new(HomeDir, WorkspaceDir, WorkspacesDir, TmpDir, TmpsDir);
     public required int DefaultTimeoutSeconds { get; init; }
     public required int MaxTimeoutSeconds { get; init; }
     public required int OutputCapBytes { get; init; }

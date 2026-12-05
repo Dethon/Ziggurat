@@ -42,6 +42,9 @@ fn main() {
                 // McpServerSandbox's WorkspacesDir and WorkspaceDir, kept in step by hand.
                 workspaces: "/workspaces".into(),
                 workspace: "/workspace".into(),
+                // McpServerSandbox's TmpsDir and TmpDir, kept in step by hand.
+                tmps: "/run/sandbox/tmp".into(),
+                tmp: "/tmp".into(),
                 sessions: "/run/sandbox/sessions".into(),
                 socket: "/run/sandbox/launcher.sock".into(),
                 server_command,

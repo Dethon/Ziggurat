@@ -34,6 +34,8 @@ pub struct UnitConfig {
     pub home: String,
     pub workspaces: String,
     pub workspace: String,
+    pub tmps: String,
+    pub tmp: String,
     pub sessions: String,
     pub groups: Vec<libc::gid_t>,
 }
@@ -106,8 +108,9 @@ pub fn run(config: &UnitConfig) -> i32 {
         return fail(&mut answer, &format!("cannot isolate the command: {e}"));
     }
 
-    // What the file tools wrote is in the home or in a workspace, and is named where it is on disk.
-    [&config.home, &config.workspaces]
+    // What the file tools wrote is in the home, a workspace or a conversation's /tmp, and is named
+    // where it is on disk.
+    [&config.home, &config.workspaces, &config.tmps]
         .iter()
         .for_each(|root| crate::home::adopt(Path::new(root), &request.adopt, config.server_uid, config.puid, config.pgid));
 
@@ -117,6 +120,14 @@ pub fn run(config: &UnitConfig) -> i32 {
         .and_then(|own| crate::workspace::mount(&own, &config.workspace));
     if let Err(e) = workspace {
         return fail(&mut answer, &format!("cannot mount the conversation's workspace: {e}"));
+    }
+    // Its own /tmp, on the same terms: the container's is every conversation's, and a command
+    // that found that one would leave what it made where any other could read it. The session's,
+    // as its processes are, so a fire has its own even in its writer's workspace.
+    let tmp = crate::workspace::open(Path::new(&config.tmps), &request.conversation, config.puid, config.pgid)
+        .and_then(|own| crate::workspace::mount(&own, &config.tmp));
+    if let Err(e) = tmp {
+        return fail(&mut answer, &format!("cannot mount the conversation's /tmp: {e}"));
     }
 
     let executed = execute(config, &request, &connection, &mut answer);
@@ -462,6 +473,8 @@ pub fn config_from_env(vars: &HashMap<String, String>) -> Option<UnitConfig> {
         home: vars.get("SANDBOX_HOME")?.clone(),
         workspaces: vars.get("SANDBOX_WORKSPACES")?.clone(),
         workspace: vars.get("SANDBOX_WORKSPACE")?.clone(),
+        tmps: vars.get("SANDBOX_TMPS")?.clone(),
+        tmp: vars.get("SANDBOX_TMP")?.clone(),
         sessions: vars.get("SANDBOX_SESSIONS")?.clone(),
         groups: vars
             .get("SANDBOX_COMMAND_GROUPS")?

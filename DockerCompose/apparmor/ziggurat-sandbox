@@ -38,6 +38,8 @@ profile ziggurat-sandbox flags=(attach_disconnected,mediate_deleted) {
   mount fstype=proc options=(rw, nosuid, nodev, noexec) proc -> /proc/,
   # The conversation's own workspace at the name every command finds it by. Not yet tried on prod.
   mount options=(rw, bind) /workspaces/*/ -> /workspace/,
+  # The conversation's own /tmp, kept and mounted as its workspace is. Not yet tried on prod.
+  mount options=(rw, bind) /run/sandbox/tmp/*/ -> /tmp/,
   # The command's own action socket directory.
   mount fstype=tmpfs options=(rw, nosuid, nodev, noexec) tmpfs -> /run/vfs/,
   # The other mounts, served by the command's FUSE daemon.

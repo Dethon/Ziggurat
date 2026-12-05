@@ -28,8 +28,9 @@ public sealed class SandboxWorkspaceTests : IDisposable
 
     public SandboxWorkspaceTests()
     {
-        var places = new SandboxDirectories(In("home"), In("workspace"), In("workspaces"));
-        new[] { places.Home, places.Workspace, places.Workspaces }.ToList().ForEach(d => Directory.CreateDirectory(d));
+        var places = new SandboxDirectories(In("home"), In("workspace"), In("workspaces"), In("tmp"), In("tmps"));
+        new[] { places.Home, places.Workspace, places.Workspaces, places.Tmp, places.Tmps }.ToList()
+            .ForEach(d => Directory.CreateDirectory(d));
         var runner = new Mock<ICommandRunner>();
         runner.Setup(r => r.Wrote(It.IsAny<string>())).Callback<string>(_wrote.Add);
         runner.Setup(r => r.RunAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int?>(), It.IsAny<CommandSession?>(),
@@ -116,7 +117,7 @@ public sealed class SandboxWorkspaceTests : IDisposable
 
             refused.ShouldNotBeNull($"{operation} reached {path}");
             refused.ErrorCode.ShouldBe(ToolError.Codes.InvalidArgument, $"{operation} at {path}: {refused.Message}");
-            refused.Message.ShouldContain("another conversation's workspace");
+            refused.Message.ShouldContain("another conversation's own files");
             refused.Message.ShouldNotContain(Key("two"));
         }
 
@@ -143,6 +144,60 @@ public sealed class SandboxWorkspaceTests : IDisposable
         orphan.ShouldBeOfType<FsResult<FsInfoResult>.Ok>().Value.Exists.ShouldBeFalse();
     }
 
+    // /tmp is where a command leaves what it made, and the file tools are how the agent picks it up:
+    // the same name for everybody, a directory of its own for each conversation. It is the session's,
+    // so a fire has its own even where it shares its writer's workspace.
+    [Fact]
+    public async Task AFileInTmp_IsItsConversationsAlone_AndAFireHasItsOwn()
+    {
+        var created = await As("one").CreateAsync("tmp/chart.md", "mine", false, true, CancellationToken.None);
+        var fire = _sandbox.For(new FileSystemCaller(
+            TestTurns.Of("sched-9-1") with { WorkspaceOf = new ConversationRef("jonas", "one") }, null));
+
+        created.TryGetValue(out var file, out _).ShouldBeTrue();
+        file!.FilePath.ShouldBe("tmp/chart.md");
+        File.ReadAllText(In("tmps", Key("one"), "chart.md")).ShouldBe("mine");
+        _wrote.ShouldContain(In("tmps", Key("one")));
+        Read(await As("one").ReadAsync(In("tmp", "chart.md"), null, null, CancellationToken.None)).ShouldContain("mine");
+        (await As("two").InfoAsync("tmp/chart.md", CancellationToken.None))
+            .ShouldBeOfType<FsResult<FsInfoResult>.Ok>().Value.Exists.ShouldBeFalse();
+        (await fire.InfoAsync("tmp/chart.md", CancellationToken.None))
+            .ShouldBeOfType<FsResult<FsInfoResult>.Ok>().Value.Exists.ShouldBeFalse();
+    }
+
+    // Another conversation's /tmp is its own as its workspace is: by the name it has on disk, and
+    // through a link left in the caller's own workspace.
+    [Fact]
+    public async Task AnothersTmp_IsRefused_ByNameAndThroughALink()
+    {
+        await As("two").CreateAsync("tmp/secret.md", "theirs", false, true, CancellationToken.None);
+        await As("one").CreateAsync("workspace/mine.md", "mine", false, true, CancellationToken.None);
+        Directory.CreateSymbolicLink(In("workspaces", Key("one"), "door"), In("tmps", Key("two")));
+
+        var byName = await As("one").ReadAsync($"tmps/{Key("two")}/secret.md", null, null, CancellationToken.None);
+        var byLink = await As("one").ReadAsync("workspace/door/secret.md", null, null, CancellationToken.None);
+
+        new[] { byName, byLink }.ShouldAllBe(r =>
+            r is FsResult<FsReadResult>.Err && ((FsResult<FsReadResult>.Err)r).Error.Message.Contains("another conversation's own files"));
+    }
+
+    // The server has a /tmp of its own at the name every caller means its conversation's by: a walk
+    // from the root shows none of it, nor any conversation's, and a walk of `tmp` shows the caller's.
+    [Fact]
+    public async Task AWalkFromTheRoot_ShowsNothingOfTheServersTmp_AndOneOfTmpShowsTheCallersOwn()
+    {
+        File.WriteAllText(In("tmp", "servers-own.md"), "the server's");
+        await As("one").CreateAsync("tmp/mine.md", "mine", false, true, CancellationToken.None);
+        await As("two").CreateAsync("tmp/theirs.md", "theirs", false, true, CancellationToken.None);
+
+        var fromRoot = await As("one").GlobAsync("", "**/*.md", CancellationToken.None);
+        var fromTmp = await As("one").GlobAsync("tmp", "**/*.md", CancellationToken.None);
+
+        fromRoot.ShouldBeOfType<FsResult<FsGlobResult>.Ok>().Value.Entries
+            .ShouldNotContain(e => e.Contains("servers-own") || e.Contains("mine.md") || e.Contains("theirs.md"));
+        fromTmp.ShouldBeOfType<FsResult<FsGlobResult>.Ok>().Value.Entries.ShouldBe(["tmp/mine.md"]);
+    }
+
     // A command's working directory is a path like any other. The launcher enters it as the
     // command's user, who cannot, so nothing is read either way; refused here it is refused by name,
     // and the caller's own workspace still goes down as the caller spelled it, for the launcher to
@@ -160,7 +215,7 @@ public sealed class SandboxWorkspaceTests : IDisposable
         await As("one").ExecAsync("workspace/sub", "ls", null, CancellationToken.None);
 
         refused.ShouldAllBe(r => r is FsResult<FsExecResult>.Err
-                                 && ((FsResult<FsExecResult>.Err)r).Error.Message.Contains("another conversation's workspace"));
+                                 && ((FsResult<FsExecResult>.Err)r).Error.Message.Contains("another conversation's own files"));
         _ran.ShouldBe(["workspace/sub"]);
     }
 

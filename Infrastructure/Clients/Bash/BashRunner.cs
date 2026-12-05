@@ -19,14 +19,16 @@ public class BashRunner(BashRunnerOptions options) : ICommandRunner
         string path, string command, int? timeoutSeconds, CommandSession? session, VfsBridgeGrant? bridge,
         CancellationToken ct)
     {
-        // No launcher, so no mount at the name everybody uses: the conversation's directory itself is
-        // where its command runs and what it calls home, as the file tools reach it.
+        // No launcher, so no mount at the names everybody uses: the conversation's own directories
+        // are where its command runs, what it calls home and where it is told to keep temporary
+        // files, as the file tools reach them.
         var own = session is not null && options.Directories is { } directories
-            ? new ConversationWorkspace(new PathJail(options.ContainerRoot), directories.Workspace, directories.Workspaces, session.Workspace)
+            ? new ConversationDirectories(new PathJail(options.ContainerRoot), directories, session)
             : null;
         if (own is not null)
         {
-            Directory.CreateDirectory(own.Directory);
+            Directory.CreateDirectory(own.Workspace.Directory);
+            Directory.CreateDirectory(own.Tmp.Directory);
         }
 
         if (!_cwd.Resolve(own?.OnDisk(path) ?? path).TryGetValue(out var cwd, out var unresolved))
@@ -56,7 +58,8 @@ public class BashRunner(BashRunnerOptions options) : ICommandRunner
 
             if (own is not null)
             {
-                psi.Environment["HOME"] = own.Directory;
+                psi.Environment["HOME"] = own.Workspace.Directory;
+                psi.Environment["TMPDIR"] = own.Tmp.Directory;
             }
         }
 

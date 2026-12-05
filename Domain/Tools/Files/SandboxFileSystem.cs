@@ -30,7 +30,12 @@ public class SandboxFileSystem(
     // the mount publishes is the name, and the view of one caller (For) is what reaches the directory.
     private readonly string _workspace = Under(root.BaseLibraryPath, directories.Workspace, nameof(directories.Workspace));
     private readonly string _shared = Under(root.BaseLibraryPath, directories.Home, nameof(directories.Home));
-    private readonly string _kept = Under(root.BaseLibraryPath, directories.Workspaces, nameof(directories.Workspaces));
+    private readonly string[] _kept =
+    [
+        Under(root.BaseLibraryPath, directories.Workspaces, nameof(directories.Workspaces)),
+        Under(root.BaseLibraryPath, directories.Tmp, nameof(directories.Tmp)),
+        Under(root.BaseLibraryPath, directories.Tmps, nameof(directories.Tmps))
+    ];
 
     public override string Workspace => _workspace;
 
@@ -98,7 +103,7 @@ public class SandboxFileSystem(
     // the agent minted one; the server's own instance has neither, and the registrar asks for a view
     // per call.
     private CommandSession? _session;
-    private ConversationWorkspace? _own;
+    private ConversationDirectories? _own;
     private VfsBridgeGrant? _bridge;
 
     // A shallow copy with the caller's own swapped in, so the view keeps every dependency the mount
@@ -110,7 +115,7 @@ public class SandboxFileSystem(
     {
         var view = (SandboxFileSystem)MemberwiseClone();
         view._session = CommandSession.TryOf(caller.Conversation) ?? throw new FileSystemOperationException(NoConversation);
-        view._own = new ConversationWorkspace(_jail, directories.Workspace, directories.Workspaces, view._session.Workspace);
+        view._own = new ConversationDirectories(_jail, directories, view._session);
         view._bridge = caller.Bridge;
         return view;
     }
@@ -122,7 +127,7 @@ public class SandboxFileSystem(
 
     private ToolErrorResult AnothersWorkspace => ToolError.Result(
         ToolError.Codes.InvalidArgument,
-        $"This path leads into another conversation's workspace. Yours is {MountPoint}/{_workspace}; what "
+        $"This path leads into another conversation's own files. Yours are in {MountPoint}/{_workspace}; what "
         + $"conversations share is in {MountPoint}/{_shared}.");
 
     private readonly PathJail _jail = new(root.BaseLibraryPath);
@@ -132,7 +137,7 @@ public class SandboxFileSystem(
     // server, which is every conversation's, so nothing but this keeps one conversation's files from
     // another's tools (SandboxWorkspaceTests holds that no operation is served past it).
     private async Task<FsResult<T>> Within<T>(
-        string[] paths, Func<string[], Task<FsResult<T>>> act, Func<ConversationWorkspace, T, T> spell) where T : class =>
+        string[] paths, Func<string[], Task<FsResult<T>>> act, Func<ConversationDirectories, T, T> spell) where T : class =>
         Reach(paths, out var onDisk) is { } refused
             ? new FsResult<T>.Err(refused)
             : await act(onDisk) switch
@@ -158,17 +163,19 @@ public class SandboxFileSystem(
 
         // The directory is made by whichever reaches it first, a file tool or a command's launcher,
         // and named to the runner like any write: the server made it, and a command must own its home.
-        if (onDisk.Any(own.Owns) && !Directory.Exists(own.Directory))
-        {
-            CreateWorkspace(own.Directory);
-            runner.Wrote(own.Directory);
-        }
+        onDisk.Select(own.Holding).OfType<ConversationDirectory>().Distinct()
+            .Where(reached => !Directory.Exists(reached.Directory)).ToList()
+            .ForEach(reached =>
+            {
+                CreateOwn(reached.Directory);
+                runner.Wrote(reached.Directory);
+            });
 
         return null;
     }
 
     // Group-writable and setgid, as the launcher keeps every directory a command and the server share.
-    private static void CreateWorkspace(string directory)
+    private static void CreateOwn(string directory)
     {
         if (OperatingSystem.IsWindows())
         {
@@ -232,10 +239,11 @@ public class SandboxFileSystem(
                 Results = [.. r.Results.Select(f => f with { File = own.Spelled(f.File) })]
             });
 
-    // What a walk from `from` may report: everything, where it began in the caller's workspace, and
-    // otherwise nothing kept among the workspaces.
+    // What a walk from `from` may report: everything, where it began in one of the caller's own
+    // directories, and otherwise nothing kept for a conversation nor anything the server itself has
+    // at a name every caller means its own by.
     private Func<string, bool> Reported(string from) =>
-        _own!.Owns(from) ? _ => true : found => !_own.IsKept(found);
+        _own!.Holding(from) is not null ? _ => true : found => !_own.IsHidden(found);
 
     public override Task<FsResult<FsMoveResult>> MoveAsync(string sourcePath, string destinationPath, CancellationToken ct) =>
         Within([sourcePath, destinationPath], async on => Wrote(await base.MoveAsync(on[0], on[1], ct), on[1]),
@@ -244,7 +252,7 @@ public class SandboxFileSystem(
     // What a conversation removes from its workspace stays in it: the home's trash is everybody's.
     public override Task<FsResult<FsRemoveResult>> DeleteAsync(string path, CancellationToken ct) =>
         Within([path],
-            on => _own!.Owns(on[0]) ? new RemoveTool(client, root, _own.Trash).Run(on[0], ct) : base.DeleteAsync(on[0], ct),
+            on => _own!.Holding(on[0]) is { } mine ? new RemoveTool(client, root, mine.Trash).Run(on[0], ct) : base.DeleteAsync(on[0], ct),
             (own, r) => r with { OriginalPath = own.Spelled(r.OriginalPath) });
 
     public override Task<FsResult<FsCopyResult>> CopyAsync(string sourcePath, string destinationPath,

@@ -40,7 +40,7 @@ public class SandboxFileSystemTests
     {
         Should.Throw<ArgumentException>(() => new SandboxFileSystem("sandbox", "a sandbox", Mock.Of<IFileSystemClient>(),
             new LibraryPathConfig("/srv/jail"), [".py"], Mock.Of<ICommandRunner>(),
-            new SandboxDirectories(home, workspace, workspaces)));
+            new SandboxDirectories(home, workspace, workspaces, "/srv/jail/tmp", "/srv/jail/tmps")));
     }
 
     // The call token rides the call's `_meta`, and the mount as that caller sees it hands it to
@@ -84,5 +84,6 @@ public class SandboxFileSystemTests
             new LibraryPathConfig(containerRoot), [".py"], runner ?? Mock.Of<ICommandRunner>(),
             new SandboxDirectories(
                 Path.Combine(containerRoot, "home/sandbox_user"), Path.Combine(containerRoot, "workspace"),
-                Path.Combine(containerRoot, "workspaces")));
+                Path.Combine(containerRoot, "workspaces"), Path.Combine(containerRoot, "tmp"),
+                Path.Combine(containerRoot, "tmps")));
 }

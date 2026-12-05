@@ -136,6 +136,45 @@ public class SandboxSessionE2ETests(SandboxE2EFixture fixture)
         Stdout(await sibling).ShouldBe("sibling-finished\n");
     }
 
+    // /tmp is where a command leaves what it made: the next command of its conversation finds it
+    // there, the conversation's file tools read it under the same name, and no other conversation's
+    // command or file tool does. The command user owns it, so anything that insists on that works.
+    [SkippableFact]
+    public async Task Tmp_CarriesBetweenOneConversationsCommandsAndFileTools_AndToNobodyElses()
+    {
+        Skip.IfNot(fixture.Available, "Docker is not available");
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+        await using var one = await fixture.ConnectAsync(cts.Token, _one);
+        await using var two = await fixture.ConnectAsync(cts.Token, _two);
+
+        var wrote = await ExecAsync(one, "echo made > /tmp/chart.md; stat -c '%u:%a' /tmp; mktemp >/dev/null && echo mktemp", cts.Token);
+        var later = await ExecAsync(one, "cat /tmp/chart.md", cts.Token);
+        var byTool = await CallAsync(one, "fs_read", new() { ["path"] = "tmp/chart.md" }, cts.Token);
+        var created = await CallAsync(one, "fs_create", new()
+        {
+            ["path"] = "tmp/from-tool.md", ["content"] = "tool\n", ["overwrite"] = false, ["createDirectories"] = true
+        }, cts.Token);
+        var seen = await ExecAsync(one, "cat /tmp/from-tool.md && rm /tmp/from-tool.md && echo removed", cts.Token);
+        var others = await ExecAsync(two, "ls -A /tmp | wc -l; ls /run/sandbox/tmp 2>&1 | grep -c denied", cts.Token);
+        var othersTool = await CallAsync(two, "fs_info", new() { ["path"] = "tmp/chart.md" }, cts.Token);
+
+        Stdout(wrote).ShouldBe($"{SandboxE2EFixture.Uid}:2770\nmktemp\n", wrote.ToString());
+        Stdout(later).ShouldBe("made\n", later.ToString());
+        byTool.GetProperty("content").GetString()!.ShouldContain("made");
+        created.GetProperty("filePath").GetString().ShouldBe("tmp/from-tool.md");
+        Stdout(seen).ShouldBe("tool\nremoved\n", seen.ToString());
+        Stdout(others).ShouldBe("0\n1\n", others.ToString());
+        othersTool.GetProperty("exists").GetBoolean().ShouldBeFalse();
+    }
+
+    private static async Task<JsonElement> CallAsync(
+        McpClient client, string tool, Dictionary<string, object?> arguments, CancellationToken ct)
+    {
+        var result = await client.CallToolAsync(tool, arguments, cancellationToken: ct);
+        return JsonDocument.Parse(string.Join("\n", result.Content.OfType<TextContentBlock>().Select(c => c.Text)))
+            .RootElement.Clone();
+    }
+
     private static string Stdout(JsonElement result) =>
         result.TryGetProperty("stdout", out var stdout) ? stdout.GetString() ?? "" : result.ToString();
 

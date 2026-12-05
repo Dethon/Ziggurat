@@ -302,7 +302,8 @@ public class BashRunnerTests
         SkipIfNotLinux();
         using var root = new TempRoot();
         var places = new SandboxDirectories(
-            Path.Combine(root.Path, "home"), Path.Combine(root.Path, "workspace"), Path.Combine(root.Path, "workspaces"));
+            Path.Combine(root.Path, "home"), Path.Combine(root.Path, "workspace"), Path.Combine(root.Path, "workspaces"),
+            Path.Combine(root.Path, "tmp"), Path.Combine(root.Path, "tmps"));
         var runner = new BashRunner(root.Options with
         {
             Directories = places,

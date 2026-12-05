@@ -1,4 +1,5 @@
-//! Each conversation's workspace: a directory of its own under the one that keeps them all, which a
+//! What each conversation has its own of — its workspace, and its /tmp, kept the same way
+//! elsewhere: a directory of its own under the one that keeps them all, which a
 //! command finds mounted at a single name, the same for everybody. The keeping directory is the
 //! server's alone to enter and nobody's to list, so a command reaches no workspace but the one
 //! mounted for it, and the server's own walks from the container's root find none.
