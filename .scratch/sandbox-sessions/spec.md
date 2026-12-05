@@ -20,6 +20,9 @@ session identifier, and the platform is the spawner and the pool.
 - **Azure Container Apps cannot host the sandbox with FUSE** (spike, 2026-12-05,
   `issues/03-azure-fuse-spike.md`): a session pool container has no `SYS_ADMIN` and no `/dev/fuse`,
   with no setting to grant either, and no storage that outlives a session.
+- **A Foundry hosted agent can** (same spike): root with every capability in its own VM, FUSE
+  mounts after `mknod /dev/fuse`, pid namespaces and cgroups work, ~2 s cold and 0.4 s warm per
+  session. The candidate for the cloud backend; the real image has not run there yet.
 
 ## What was measured (2026-12-05)
 

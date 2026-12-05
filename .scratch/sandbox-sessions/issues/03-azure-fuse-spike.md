@@ -69,7 +69,8 @@ The probe is verified on the dev box (2026-12-05): under compose's settings (`--
 
 ## Answer
 
-**Refused, in a session pool exactly as in a plain container app** (2026-12-05, West Europe, probe image
+**Container Apps refuses; a Foundry hosted agent allows it (below).** Refused in a session pool
+exactly as in a plain container app (2026-12-05, West Europe, probe image
 `fuse-probe:1`, 0.25 CPU / 0.5 Gi). A session container gets Docker's default capability set and no
 `/dev/fuse`; the Hyper-V boundary buys the container nothing it can use.
 
@@ -122,10 +123,54 @@ What else was recorded:
 - **No cgroup v2** inside either, and `unshare(CLONE_NEWPID)` is refused: issue 02's isolation could
   not run there either.
 - Egress is off by default. The Container Apps environment took over ten minutes to create.
-- **Not tried:** a Foundry hosted agent, the product the user saw FUSE work in.
 - The resource group `ziggurat-fuse-spike` was deleted.
 
-**What follows.** Container Apps, plain or session pool, cannot host the sandbox with FUSE. Left open,
-and the user's to choose: try Foundry hosted agents with the same probe; or nodes we control (AKS or
-VMs, where the image runs as compose runs it, and a spawner is ours to build); or reopen "FUSE stays"
-for the cloud only.
+### Foundry hosted agent (2026-12-05, same day)
+
+**FUSE mounts there**, once the container creates the device node itself. A hosted agent's container
+is root with every capability in a VM of its own; the platform leaves `/dev/fuse` out, the kernel has
+FUSE, and `mknod /dev/fuse c 10 229` is allowed. West Europe, 0.25 CPU / 0.5 Gi, the `invocations`
+protocol, a cold session:
+
+```
+identity: uid=0 CapEff=000001ffffffffff sys_admin=yes
+kernel: 6.12.115-adc.6 #1 SMP Thu Nov 19 15:41:36 UTC 2026
+/dev/fuse opens: FAILED No such file or directory (2)
+unshare(CLONE_NEWNS): ok
+mount / private: ok
+mount tmpfs: ok
+mount fuse: FAILED No such file or directory (2)
+drop to another uid: ok
+subreaper: ok
+unshare(CLONE_NEWPID): ok
+cgroup v2 writable: ok, controllers: cpuset cpu io memory hugetlb pids
+kernel knows fuse: ok
+mknod /dev/fuse: ok, created
+mount fuse, after mknod: ok
+```
+
+- **Everything issue 02 wants works there too:** `unshare(CLONE_NEWPID)` and a writable cgroup v2
+  with the cpu, memory and pids controllers. Compose's sandbox has neither cgroup.
+- **A new session answers in ~2.0 to 2.6 s cold, 0.4 s warm**, with no ready count to hold or run
+  out of (three sessions opened one after another; nothing was tried at once). The platform says
+  which it was in `x-ms-debug-latency-session-start-type`.
+- **The session is the conversation:** `?agent_session_id=<id>` routes to it, and the response names
+  it in `x-agent-session-id`. The device node made in one call was there in the next.
+- **The contract** a container has to meet, as far as this used it: listen on the port the platform
+  puts in `PORT` (8088; `PORT`, `FOUNDRY_*` and `AGENT_*` are reserved and refused in a definition),
+  answer `GET /readiness`, take `POST /invocations` with any body. Created with one
+  `POST {project}/agents?api-version=v1`; the project's identity needs `AcrPull` on the registry.
+- **Docs say, untested here:** `$HOME` persists for a session across idle periods (up to 30 days
+  unused), idle timeout 120 to 14400 s, amd64 only, the image's size bounded by the CPU tier — 5 GiB
+  as a disk at 1 vCPU, 20 GiB at 2, and the sandbox image is about 5.5 GB.
+- **Not proved:** a served FUSE filesystem (the probe mounts one nobody answers), the real image, the
+  launcher's seccomp filter, and how the agent's bridge is reached from inside a session. Whether
+  `mknod` staying allowed is a promise or an accident is nowhere in the docs.
+- The resource group `ziggurat-foundry-spike` was deleted; the Foundry account it held stays
+  soft-deleted under that name until purged.
+
+**What follows.** Container Apps cannot host the sandbox with FUSE; a Foundry hosted agent can, with
+one `mknod` in the launcher's start. That makes it the candidate for the cloud backend: a session per
+conversation, `$HOME` as the private workspace. Still open there: the household's shared folder
+(nothing shared between sessions was seen), the transport (the agent calls the session; today the
+sandbox dials a tunnel), and running the real image, which is the next step before any design.

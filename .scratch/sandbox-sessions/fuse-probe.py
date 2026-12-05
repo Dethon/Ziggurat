@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
 """What sandbox-launcher needs from the kernel it runs on, one line each: "ok" or the errno.
 
-Run as root inside the candidate container. Changes nothing outside its own mount namespace.
+Run as root inside the candidate container. Changes nothing outside its own mount namespace, but for
+/dev/fuse, which it creates where the platform left it out and the kernel knows FUSE.
 
     probe.py               print the report
-    probe.py --serve 8080  answer every GET with a fresh report (a session pool routes only HTTP)
+    probe.py --serve 8080  answer every GET or POST with a fresh report (a session pool or a hosted
+                           agent routes only HTTP); /readiness answers "ok" for a health check
 """
 
 import ctypes
 import os
+import stat
 import subprocess
 import sys
 from collections.abc import Callable
@@ -132,6 +135,22 @@ def write_cgroup() -> str:
     return f"ok, controllers: {controllers.read_text().strip()}"
 
 
+def kernel_knows_fuse() -> str:
+    known = any(
+        line.split()[-1] == "fuse"
+        for line in Path("/proc/filesystems").read_text().splitlines()
+    )
+    return "ok" if known else "NO, fuse is not in /proc/filesystems"
+
+
+def make_fuse_node() -> str:
+    """Create the device a platform left out: char 10:229, which a root with CAP_MKNOD may."""
+    if Path("/dev/fuse").exists():
+        return "already there"
+    os.mknod("/dev/fuse", 0o666 | stat.S_IFCHR, os.makedev(10, 229))
+    return "ok, created"
+
+
 # In the launcher's own order: each line stands on the ones before it.
 CHECKS: list[tuple[str, Callable[[], str]]] = [
     ("identity", identity),
@@ -145,6 +164,10 @@ CHECKS: list[tuple[str, Callable[[], str]]] = [
     ("subreaper", become_subreaper),
     ("unshare(CLONE_NEWPID)", lambda: unshare(CLONE_NEWPID)),
     ("cgroup v2 writable", write_cgroup),
+    # What a platform with the capabilities and no device node still allows.
+    ("kernel knows fuse", kernel_knows_fuse),
+    ("mknod /dev/fuse", make_fuse_node),
+    ("mount fuse, after mknod", mount_fuse),
 ]
 
 
@@ -163,15 +186,22 @@ class Report(BaseHTTPRequestHandler):
         """Say nothing per request: the report is the body."""
 
     def do_GET(self) -> None:
-        # A process of its own each time: unshare changes the caller for good.
-        body = subprocess.run(
-            [sys.executable, __file__], capture_output=True, check=False
-        ).stdout
+        _ = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        if self.path.startswith(("/readiness", "/liveness")):
+            body = b"ok\n"
+        else:
+            # A process of its own each time: unshare changes the caller for good.
+            body = subprocess.run(
+                [sys.executable, __file__], capture_output=True, check=False
+            ).stdout
         self.send_response(200)
         self.send_header("Content-Type", "text/plain")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         _ = self.wfile.write(body)
+
+    def do_POST(self) -> None:
+        self.do_GET()
 
 
 def main() -> None:
