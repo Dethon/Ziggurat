@@ -45,7 +45,10 @@ public static class TunnelModule
                     () => KeptServers.Connected(sp.GetRequiredService<TunnelRegistry>(), sp.GetRequiredService<CallTokens>()),
                     new KeptConversationSweep(
                         sp.GetRequiredService<IThreadStateStore>(),
-                        sp.GetRequiredService<ChatThreadResolver>().AgentKeys.Contains,
+                        // Read at each asking, and by the conversation alone: a group opened by a
+                        // message that named no agent is keyed without one.
+                        key => sp.GetRequiredService<ChatThreadResolver>().AgentKeys
+                            .Any(live => live.ConversationId == key.ConversationId),
                         sp.GetRequiredService<ILogger<KeptConversationSweep>>()),
                     // A household's agents are read the first time anything of it connects; the home's
                     // are also the deployment's own.
@@ -58,7 +61,9 @@ public static class TunnelModule
                             .Select(agent => agent.Id)
                             .ToHashSet(StringComparer.Ordinal);
                     },
-                    sp.GetRequiredService<DelegatedWorkspaces>().OfAsync,
+                    // Resolved when asked: the channel connections it reads are themselves built
+                    // with this sweeper (their deletion notice), so neither can wait for the other.
+                    (household, ct) => sp.GetRequiredService<DelegatedWorkspaces>().OfAsync(household, ct),
                     TimeProvider.System,
                     sp.GetRequiredService<ILogger<KeptConversationSweeper>>()))
                 .AddHostedService(sp => sp.GetRequiredService<KeptConversationSweeper>());

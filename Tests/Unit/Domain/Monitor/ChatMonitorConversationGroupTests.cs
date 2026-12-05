@@ -19,7 +19,7 @@ public class ChatMonitorConversationGroupTests
     public async Task Monitor_GroupOpenedByAClearCommand_ConstructsNoAgentAndStillWipesTheThread()
     {
         var stateStore = new Mock<IThreadStateStore>();
-        stateStore.Setup(s => s.DeleteAsync(It.IsAny<AgentKey>())).Returns(Task.CompletedTask);
+        stateStore.Setup(s => s.ClearAsync(It.IsAny<AgentKey>())).Returns(Task.CompletedTask);
         var threadResolver = new ChatThreadResolver(stateStore.Object);
         var agentKey = new AgentKey("conv-1");
         var channel = MonitorTestMocks.CreateChannel(
@@ -38,7 +38,7 @@ public class ChatMonitorConversationGroupTests
         await monitor.Monitor(CancellationToken.None);
 
         agentFactory.Created.ShouldBeEmpty();
-        stateStore.Verify(s => s.DeleteAsync(agentKey), Times.Once);
+        stateStore.Verify(s => s.ClearAsync(agentKey), Times.Once);
     }
 
     [Fact]
@@ -122,9 +122,9 @@ public class ChatMonitorConversationGroupTests
         var voice = new FakeChannelConnection { ChannelId = "voice" };
         var webchat = new FakeChannelConnection { ChannelId = "webchat" };
         var stateStore = new Mock<IThreadStateStore>();
-        stateStore.Setup(s => s.DeleteAsync(It.IsAny<AgentKey>())).Returns(() =>
+        stateStore.Setup(s => s.ClearAsync(It.IsAny<AgentKey>())).Returns(() =>
         {
-            // Written from inside the delete so the ordering needs no gate: by the time the
+            // Written from inside the clear so the ordering needs no gate: by the time the
             // clear reaches its persisted state, the group it ended is already complete.
             webchat.WriteMessage(MonitorTestMocks.CreateChannelMessage(
                 conversationId: "7:42", content: "and now the news", channelId: "webchat", agentId: "jonas"));
