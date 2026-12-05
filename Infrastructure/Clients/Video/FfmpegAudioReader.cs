@@ -9,7 +9,7 @@ namespace Infrastructure.Clients.Video;
 // made into mono MP3 at a voice's bitrate — the one format every model that hears takes. Only the first
 // sound is kept: a cover picture is a video stream, and is left out with everything else the file says.
 public sealed class FfmpegAudioReader(
-    AudioReadSettings settings, FfmpegTools tools, FfmpegReads reads, ILogger<FfmpegAudioReader> logger)
+    AudioReadSettings settings, FfmpegTools tools, ReadGate reads, ILogger<FfmpegAudioReader> logger)
     : IMediaReader
 {
     private const string Unreadable = "The file could not be read as audio.";
@@ -21,7 +21,8 @@ public sealed class FfmpegAudioReader(
     public Task<MediaReading> ReadAsync(
         IAsyncEnumerable<ReadOnlyMemory<byte>> source, double fromSeconds, double? lengthSeconds, CancellationToken ct) =>
         reads.RunAsync("recording", settings.TimeoutSeconds, source,
-            (original, work, budget) => ReadAsync(original, fromSeconds, lengthSeconds, work, budget), logger, ct);
+            (original, work, budget) => ReadAsync(original, fromSeconds, lengthSeconds, work, budget),
+            reason => new MediaReading.Refused(reason), logger, ct);
 
     private async Task<MediaReading> ReadAsync(string original, double from, double? length, string work, CancellationToken ct)
     {

@@ -61,7 +61,7 @@ public sealed class ClipProcessor(ClipSettings settings, VideoWork video, ILogge
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             {
-                throw new VideoToolsUnavailableException(
+                throw new ReadToolsUnavailableException(
                     $"Reading one clip took longer than {settings.TimeoutSeconds} s");
             }
             finally

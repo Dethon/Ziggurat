@@ -34,7 +34,7 @@ public sealed record VideoReadSettings
     public int StillEdge { get; init; } = 1024;
 
     // One read, every run of the tools together; and how many run at once, each taking a core — every
-    // read's, a recording's too (FfmpegReads).
+    // read's, a recording's too (ReadGate).
     public int TimeoutSeconds { get; init; } = 180;
 
     public int MaxConcurrent { get; init; } = 2;

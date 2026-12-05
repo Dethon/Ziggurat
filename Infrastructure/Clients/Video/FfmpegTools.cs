@@ -1,5 +1,3 @@
-using System.ComponentModel;
-using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
 
@@ -19,10 +17,8 @@ public sealed class FfmpegTools(string ffmpeg = "ffmpeg", string ffprobe = "ffpr
     public static readonly string[] AudioInputLimits =
         ["-format_whitelist", "mp3,mov,aac,wav,ogg,flac", "-protocol_whitelist", "file"];
 
-    public sealed record Run(int ExitCode, string Output, string Error);
-
-    public Task<Run> ProbeAsync(IEnumerable<string> arguments, CancellationToken ct, IReadOnlyList<string>? limits = null) =>
-        RunAsync(ffprobe, ["-v", "error", .. limits ?? InputLimits, .. arguments], ct);
+    public Task<ToolProcess.Run> ProbeAsync(IEnumerable<string> arguments, CancellationToken ct, IReadOnlyList<string>? limits = null) =>
+        ToolProcess.RunAsync(ffprobe, ["-v", "error", .. limits ?? InputLimits, .. arguments], ct);
 
     // Null when the file holds no `streamType` stream ("video", "audio") or is in no container `limits`
     // opens. The container's own length where it states one, and otherwise the last packet's time,
@@ -85,49 +81,6 @@ public sealed class FfmpegTools(string ffmpeg = "ffmpeg", string ffprobe = "ffpr
         }
     }
 
-    public Task<Run> FfmpegAsync(IEnumerable<string> arguments, CancellationToken ct) =>
-        RunAsync(ffmpeg, ["-v", "error", "-nostdin", "-y", .. arguments], ct);
-
-    private static async Task<Run> RunAsync(string tool, IReadOnlyList<string> arguments, CancellationToken ct)
-    {
-        var start = new ProcessStartInfo(tool)
-        {
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false
-        };
-        arguments.ToList().ForEach(start.ArgumentList.Add);
-
-        Process process;
-        try
-        {
-            process = Process.Start(start) ?? throw new VideoToolsUnavailableException($"{tool} did not start");
-        }
-        catch (Win32Exception e)
-        {
-            throw new VideoToolsUnavailableException($"{tool} could not be started: {e.Message}", e);
-        }
-
-        // The time a run may take is the whole video's, which the caller's token carries.
-        using (process)
-        {
-            var output = process.StandardOutput.ReadToEndAsync(ct);
-            var error = process.StandardError.ReadToEndAsync(ct);
-            try
-            {
-                await process.WaitForExitAsync(ct);
-                return new Run(process.ExitCode, await output, await error);
-            }
-            catch (OperationCanceledException)
-            {
-                process.Kill(entireProcessTree: true);
-                throw;
-            }
-        }
-    }
+    public Task<ToolProcess.Run> FfmpegAsync(IEnumerable<string> arguments, CancellationToken ct) =>
+        ToolProcess.RunAsync(ffmpeg, ["-v", "error", "-nostdin", "-y", .. arguments], ct);
 }
-
-// The host cannot read videos or recordings at all just now: the tools are missing from its image.
-// Not the file's fault, so not said as a refusal of it.
-public sealed class VideoToolsUnavailableException(string message, Exception? inner = null)
-    : Exception(message, inner);

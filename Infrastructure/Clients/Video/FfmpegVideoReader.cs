@@ -7,9 +7,9 @@ namespace Infrastructure.Clients.Video;
 // A video the model reads, made small in the agent's own container: read through the two demuxers
 // phones and browsers record in and a local file alone (FfmpegTools), and the stretch asked for made
 // into a small clip with its sound and a few sharp stills. Scratch, time budget and the few reads at
-// once are FfmpegReads', shared with the recordings.
+// once are ReadGate', shared with the recordings.
 public sealed class FfmpegVideoReader(
-    VideoReadSettings settings, VideoWork video, FfmpegReads reads, ILogger<FfmpegVideoReader> logger)
+    VideoReadSettings settings, VideoWork video, ReadGate reads, ILogger<FfmpegVideoReader> logger)
     : IMediaReader
 {
     // Moments measured per still wanted, so each stretch of the window has a few to choose from.
@@ -24,7 +24,8 @@ public sealed class FfmpegVideoReader(
     public Task<MediaReading> ReadAsync(
         IAsyncEnumerable<ReadOnlyMemory<byte>> source, double fromSeconds, double? lengthSeconds, CancellationToken ct) =>
         reads.RunAsync("video", settings.TimeoutSeconds, source,
-            (original, work, budget) => ReadAsync(original, fromSeconds, lengthSeconds, work, budget), logger, ct);
+            (original, work, budget) => ReadAsync(original, fromSeconds, lengthSeconds, work, budget),
+            reason => new MediaReading.Refused(reason), logger, ct);
 
     private async Task<MediaReading> ReadAsync(string original, double from, double? length, string work, CancellationToken ct)
     {

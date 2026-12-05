@@ -13,7 +13,7 @@ namespace Tests.Integration.Video;
 public class FfmpegAudioReaderTests
 {
     private readonly FfmpegAudioReader _reader = new(
-        new AudioReadSettings(), new FfmpegTools(), new FfmpegReads(2), NullLogger<FfmpegAudioReader>.Instance);
+        new AudioReadSettings(), new FfmpegTools(), new ReadGate(2), NullLogger<FfmpegAudioReader>.Instance);
 
     [SkippableTheory]
     [InlineData("mp3")]
