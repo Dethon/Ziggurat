@@ -17,6 +17,10 @@ session identifier, and the platform is the spawner and the pool.
   commands. A sandbox container answers HTTP ~1.0 s after `docker run` on the dev box and idles at
   ~60 MiB on the deployment, so a pool buys nothing there.
 
+- **Azure Container Apps cannot host the sandbox with FUSE** (spike, 2026-12-05,
+  `issues/03-azure-fuse-spike.md`): a session pool container has no `SYS_ADMIN` and no `/dev/fuse`,
+  with no setting to grant either, and no storage that outlives a session.
+
 ## What was measured (2026-12-05)
 
 - Each exec unshares **only the mount namespace** (`sandbox-runtime/src/unit.rs`, `isolate`): a

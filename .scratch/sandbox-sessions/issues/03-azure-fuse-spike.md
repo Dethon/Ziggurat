@@ -1,7 +1,7 @@
 # 03 — Spike: can an Azure session container run the sandbox launcher?
 
 Type: research
-Status: ready-for-agent
+Status: resolved
 
 Handoff for a fresh session. Read `../spec.md` first; everything else needed is here.
 
@@ -69,12 +69,63 @@ The probe is verified on the dev box (2026-12-05): under compose's settings (`--
 
 ## Answer
 
-Append it here under this heading — the reports verbatim, then the reading — set `Status: resolved`,
-and add one line to the spec's Decisions. No ADR.
+**Refused, in a session pool exactly as in a plain container app** (2026-12-05, West Europe, probe image
+`fuse-probe:1`, 0.25 CPU / 0.5 Gi). A session container gets Docker's default capability set and no
+`/dev/fuse`; the Hyper-V boundary buys the container nothing it can use.
 
-- **All launcher lines `ok` in a session pool:** the cloud backend maps a conversation to a session
-  identifier and the platform is the pool. Write that up as the next issue.
-- **Refused:** name the lines. The alternatives are VMs or Kubernetes nodes we control (and a spawner
-  of our own, which the spec rules out for the kit but not for the cloud), or the image running
-  without `/vfs` there (`McpSettings.ServesMounts` already describes that sandbox) — the second
-  contradicts the user's decision, so it is theirs to reopen, not ours to pick.
+Plain container app (the control):
+
+```
+identity: uid=0 CapEff=00000000a80425fb sys_admin=NO
+kernel: 6.6.159.1-2.azl3 #1 SMP PREEMPT_DYNAMIC Tue Oct 27 03:43:52 UTC 2026
+/dev/fuse opens: FAILED No such file or directory (2)
+unshare(CLONE_NEWNS): FAILED Operation not permitted (1)
+mount / private: FAILED Operation not permitted (1)
+mount tmpfs: FAILED Operation not permitted (1)
+mount fuse: FAILED No such file or directory (2)
+drop to another uid: ok
+subreaper: ok
+unshare(CLONE_NEWPID): FAILED Operation not permitted (1)
+cgroup v2 writable: no cgroup v2 here
+```
+
+Custom-container session pool, one session by identifier:
+
+```
+identity: uid=0 CapEff=00000000a80425fb sys_admin=NO
+kernel: 6.6.159.1-2.azl3 #1 SMP PREEMPT_DYNAMIC Tue Oct 27 03:43:52 UTC 2026
+/dev/fuse opens: FAILED No such file or directory (2)
+unshare(CLONE_NEWNS): FAILED Operation not permitted (1)
+mount / private: FAILED Operation not permitted (1)
+mount tmpfs: FAILED Operation not permitted (1)
+mount fuse: FAILED No such file or directory (2)
+drop to another uid: ok
+subreaper: ok
+unshare(CLONE_NEWPID): FAILED Operation not permitted (1)
+cgroup v2 writable: no cgroup v2 here
+```
+
+The lines the launcher cannot do without: `CAP_SYS_ADMIN`, `/dev/fuse`, `unshare(CLONE_NEWNS)`, every
+mount. Dropping to another uid and the subreaper work. Step 4 (the real image) was not run: its
+entrypoint would fail at the first exec.
+
+What else was recorded:
+
+- **Nothing to turn on.** The pool resource has no field for capabilities, devices or a security
+  context (every property listed; the CLI has no such flag either), and none for a volume: a
+  session has no storage that outlives it.
+- **A ready session answers in 0.3 to 0.9 s.** Past the ready count there is **no cold start, only a
+  429** after ~6.5 s until the pool replenishes (1 ready, identifiers three and four refused). So the
+  ready count is a hard ceiling on conversations opening at once, not a latency knob.
+- **Identifier:** 4 to 128 characters, alphanumerics and `| - & ^ % $ # ( ) { } [ ] ; < >` (docs);
+  `.` and `_` are refused with 400 (tried).
+- **No cgroup v2** inside either, and `unshare(CLONE_NEWPID)` is refused: issue 02's isolation could
+  not run there either.
+- Egress is off by default. The Container Apps environment took over ten minutes to create.
+- **Not tried:** a Foundry hosted agent, the product the user saw FUSE work in.
+- The resource group `ziggurat-fuse-spike` was deleted.
+
+**What follows.** Container Apps, plain or session pool, cannot host the sandbox with FUSE. Left open,
+and the user's to choose: try Foundry hosted agents with the same probe; or nodes we control (AKS or
+VMs, where the image runs as compose runs it, and a spawner is ours to build); or reopen "FUSE stays"
+for the cloud only.
