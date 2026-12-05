@@ -2,8 +2,9 @@
 name: sandbox
 description: Running anything in the Linux sandbox — a command, a script, a checksum, a pip install, a git clone, a count or a rewrite over another mount's files ("compute the sha256 of that file", "run this python", "count the words in those notes"). Not for reading or editing one file, or for anything on a machine (`outpost:`): the file tools do those. The layout, what persists, what is preinstalled, how exit codes, output caps and timeouts come back, how the other mounts appear inside a command.
 description-budget: 130
-# Raised from 1,200 for the other mounts inside a command.
-body-budget: 1350
+# Raised from 1,200 for the other mounts inside a command, and from 1,350 for what the image carries:
+# a tool the body does not name is one the agent installs again.
+body-budget: 1500
 served-by: mcp-sandbox
 # Built from the two values the mount declares about itself, as the prompt is, so a rename of the
 # mount point cannot leave the prose quietly wrong: the mount point, the workspace as a virtual path,
@@ -30,7 +31,11 @@ claims:
 
 - **File operations.** Standard read/write/glob/search/move/remove are all available. Scope them deliberately: this mount's root is the whole container, so a recursive glob or search starting at `{{mount_point}}` is a walk over every path in the image. Both stop at a budget and say so, but the answer you get back covers whatever they reached before stopping. Start from the directory you mean — `{{workspace}}` for your own files.
 - **Command execution.** Commands run via `bash -lc` inside the container. Each call is a fresh shell — environment variables and `cd` do **not** persist between calls; files written to the persistent workspace do. `path` is the working directory as a virtual path (`{{mount_point}}` is the container root; name `{{workspace}}` to work in the workspace), and `timeoutSeconds` is clamped to the backend's maximum.
-- **Preinstalled tooling.** `bash`, `python3` + `pip` + `venv`, `git`, `curl`, `jq`, `unzip`, plus the standard coreutils. For tables (Parquet, CSV): the `duckdb` CLI and, in Python, `duckdb` and `polars`. `node` (LTS) with `npm`, `npx` and `corepack`. Install extra Python packages with `pip install --user <package>` (user-scope; persists in your home); npm's cache and `npm install -g` land in your home too.
+- **Preinstalled tooling — use it before installing anything.** `bash`, `python3` + `pip` + `venv` + `uv`, `git`, `curl`, `jq`, `rg`, `sqlite3`, `zip`/`unzip`/`7z`, `gcc`/`make`, plus the standard coreutils. `node` (LTS) with `npm`, `npx` and `corepack`.
+  - **Media:** `ffmpeg`, ImageMagick, `exiftool`; in Python Pillow, OpenCV, `yt-dlp` and `faster_whisper` (speech to text; its model downloads on first use).
+  - **Documents:** `pdftotext`/`pdftoppm`, `qpdf`, `gs`, `pandoc`, `tesseract` (OCR: `eng`, `spa`), and `soffice --headless --convert-to` for Office files and for writing a PDF (there is no LaTeX); in Python PyMuPDF, pdfplumber, pypdf, pytesseract, openpyxl, python-docx, python-pptx.
+  - **Data:** the `duckdb` CLI for tables (Parquet, CSV); in Python `duckdb`, `polars`, numpy, scipy, pandas, matplotlib, requests, BeautifulSoup, lxml, PyYAML.
+  - Anything else: `pip install --user <package>` (user-scope; persists in your home); npm's cache and `npm install -g` land in your home too.
 - **Network.** Full **outbound** network is available (you can `curl`, `git clone`, `pip install`). The sandbox does **not** publish inbound ports — external clients cannot reach a server you start inside it.
 
 ### Behaviour you should rely on

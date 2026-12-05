@@ -1,0 +1,74 @@
+# What the sandbox image's own Python carries beside DuckDB and Polars (the Dockerfile pins those two
+# to the Sugary server's), so a command reads a PDF, an image, a spreadsheet or a recording without
+# installing anything. Every line is an exact pin and SandboxToolingE2ETests holds the image to each:
+# a bump is a decision. Wheels only, for both of the image's architectures — the build refuses a
+# source build, which would otherwise succeed slowly on one of them and fail on the other.
+
+# What is wanted.
+numpy==2.5.5
+scipy==1.18.1
+pandas==3.1.2
+matplotlib==3.11.2
+pillow==13.0.0
+opencv-python-headless==5.1.0.95
+pymupdf==2.2
+pdfplumber==0.11.11
+pypdf==7.2.0
+pytesseract==0.3.13
+requests==2.34.2
+beautifulsoup4==4.15.0
+lxml==6.2.1
+openpyxl==3.1.5
+python-docx==1.2.0
+python-pptx==1.0.2
+PyYAML==6.0.4
+yt-dlp==2026.11.23
+# Speech to text without torch (CTranslate2); a model is fetched into the home on first use.
+faster-whisper==1.2.1
+uv==0.13.13
+
+# What those resolved to (pip's own resolution on 2026-12-05), pinned so a rebuild is the same image.
+anyio==4.16.0
+# Held under 19: faster-whisper asks only for av>=11, and av 19 dropped the open() argument it passes,
+# so every decode failed while the import went through.
+av==18.1.1
+certifi==2026.11.20
+cffi==2.1.1
+charset-normalizer==3.5.3
+click==8.5.1
+contourpy==1.4.0
+cryptography==51.0.1
+ctranslate2==4.9.2
+cycler==0.12.1
+et_xmlfile==2.0.0
+filelock==4.3.3
+flatbuffers==25.12.19
+fonttools==4.69.1
+fsspec==2026.9.0
+h11==0.16.0
+hf-xet==1.8.0
+httpcore2==2.18.0
+httpx2==2.18.0
+huggingface_hub==2.6.0
+idna==3.21
+kiwisolver==1.5.1
+networkx==3.7
+onnxruntime==1.32.0
+pdfminer.six==20260107
+protobuf==7.36.2
+psutil==7.2.2
+pycparser==3.12
+pymupdf4llm==2.2
+pymupdf_layout==2.2
+pyparsing==3.3.3
+pypdfium2==5.15.2
+python-dateutil==4.0.0
+soupsieve==4.1.4
+tabulate==0.10.0
+tokenizers==0.23.3
+tqdm==4.70.1
+truststore==0.10.5
+typing_extensions==4.16.0
+tzdata==2026.6
+urllib3==2.8.0
+xlsxwriter==3.3.5
