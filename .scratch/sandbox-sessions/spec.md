@@ -14,9 +14,15 @@ session identifier, and the platform is the spawner and the pool.
   the unit is a session and not a hardened single container.
 - **A workspace dies with its conversation** (2026-12-05): at the conversation's own purge horizon
   (`Domain/retention.json`, 365 days, as attachments already do) and at once when a person deletes
-  it. The sandbox server sweeps its own disk; how it learns a conversation is gone is open (issue
-  08: age alone, as `UploadSweeper` goes by, deletes a live conversation's files). The shared folder
-  is never swept.
+  it. The shared folder is never swept.
+- **A schedule's or watch's fire sees its creator's workspace** (2026-12-05): a fire is a
+  conversation of its own, and also gets the private workspace of the conversation that wrote the
+  schedule. So that workspace lives while the schedule does.
+- **`HOME` is the private workspace; download caches are shared** (2026-12-05): pip, npm and model
+  caches point into the household's shared folder, so a model is fetched once per household.
+- **The agent tells the sandbox which conversations are gone** (2026-12-05): it lists the
+  workspaces through a sandbox tool and drops those whose conversation no longer exists. No new
+  back-call, so nothing more for a command to dial.
 - **The cloud is set aside for now** (2026-12-05). The spike's answer stands in issue 03; the kit's
   launcher is what gets built.
 - **No spawner or pool of our own in the kit.** Nothing in either compose holds the Docker socket

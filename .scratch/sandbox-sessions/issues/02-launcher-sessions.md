@@ -1,6 +1,6 @@
 # 02 — A session per conversation in the kit's sandbox (map)
 
-Status: needs-info
+Status: resolved
 
 One container per household, as now; each conversation gets its own processes, `/tmp`, resource
 bound and private workspace, beside the household's shared folder. Split into 04 to 09. What the code
@@ -29,8 +29,8 @@ says today (read 2026-12-05) and decides for every ticket:
 - One `.trash`, one adopt queue (`LauncherRunner._written`) and one hard-coded home
   (`sandbox-launcher.rs`) serve every conversation.
 
-## Waiting on the user
+## Decided since
 
-1. What a schedule's or watch's fire sees, given it is a conversation of its own.
-2. Where `HOME` points, and so where `pip install --user` and the model caches go.
-3. How the sandbox learns a conversation is gone (the sweep in 08).
+The three questions this map waited on are answered in the spec's Decisions (2026-12-05): a fire sees
+its creator's workspace; `HOME` is private with shared download caches; the agent tells the sandbox
+which conversations are gone.

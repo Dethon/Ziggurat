@@ -1,11 +1,12 @@
 # 08 — A workspace dies with its conversation
 
-Status: needs-info
+Status: needs-triage
 Blocked by: 05
 
 Decided: at the conversation's purge horizon and at once on deletion; the shared folder never.
 
-Not decided: how the sandbox knows (map, 3). By its own clock of last use it would delete the
-workspace of a conversation still alive that has not used the sandbox for a year — WebChat's
-attachment sweeper had that bug. To know, it needs to be told or to ask, and it has no back-call for
-either; one it could dial is one a command could dial.
+Decided: the agent tells it. A sandbox tool lists the workspaces by conversation and another drops
+one; a sweeper in the agent, which can ask whether a conversation exists (`IThreadStateStore`),
+drops those that are gone. A workspace a live schedule or watch names as its creator's is kept. A
+conversation the agent cannot answer for is alive, as WebChat's sweeper has it. A deletion in
+WebChat reaches the agent today only as a cancel; it has to say which conversation went.
