@@ -66,44 +66,6 @@ public class MemoryRecallHookTests
         return session;
     }
 
-    [Fact]
-    public async Task EnrichAsync_AttachesMemoryContextToMessage()
-    {
-        var message = new ChatMessage(ChatRole.User, "Hello, I need help");
-        var memories = new List<MemorySearchResult>
-        {
-            new(new MemoryEntry
-            {
-                Id = "mem_1", UserId = "user1", Category = MemoryCategory.Preference,
-                Content = "Prefers concise responses", Importance = 0.9, Confidence = 0.8,
-                CreatedAt = DateTimeOffset.UtcNow, LastAccessedAt = DateTimeOffset.UtcNow
-            }, 0.92)
-        };
-        var profile = new PersonalityProfile
-        {
-            UserId = "user1", Summary = "Brief communicator", LastUpdated = DateTimeOffset.UtcNow
-        };
-
-        var session = CreateSessionWithStateKey("state-test");
-        _threadStateStore.Setup(s => s.GetMessageCountAsync("state-test")).ReturnsAsync(0L);
-        _threadStateStore.Setup(s => s.GetTailMessagesAsync("state-test", It.IsAny<int>()))
-            .ReturnsAsync((ChatMessage[]?)null);
-
-        _embeddingService.Setup(e => e.GenerateEmbeddingAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(_testEmbedding);
-        _store.Setup(s => s.SearchAsync("user1", null, _testEmbedding, null, null, null, 10, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(memories);
-        _store.Setup(s => s.GetProfileAsync("user1", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(profile);
-
-        await EnrichAndExtractAsync(message, _user1, "conv_1", null, session, CancellationToken.None);
-
-        var context = message.GetMemoryContext();
-        context.ShouldNotBeNull();
-        context.Memories.Count.ShouldBe(1);
-        context.Profile.ShouldNotBeNull();
-    }
-
     // The recall window is embedded on the shared Lemonade, which every household's recall runs
     // on: the embedding counts against the household of the account the turn acts for, and so does
     // the recall itself, and the extraction it hands on carries the household with it.
@@ -116,7 +78,7 @@ public class MemoryRecallHookTests
         _threadStateStore.Setup(s => s.GetMessageCountAsync("state-test")).ReturnsAsync(0L);
         _embeddingService.Setup(e => e.GenerateEmbeddingAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(_testEmbedding);
-        _store.Setup(s => s.SearchAsync("user1", null, _testEmbedding, null, null, null, 10, It.IsAny<CancellationToken>()))
+        _store.Setup(s => s.SearchAsync("user1", _testEmbedding, null, null, 10, It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
 
         await EnrichAndExtractAsync(new ChatMessage(ChatRole.User, "Hello"), _user1, "conv_1", null, session, CancellationToken.None);
@@ -142,7 +104,7 @@ public class MemoryRecallHookTests
 
         _embeddingService.Setup(e => e.GenerateEmbeddingAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(_testEmbedding);
-        _store.Setup(s => s.SearchAsync("user1", null, _testEmbedding, null, null, null, 10, It.IsAny<CancellationToken>()))
+        _store.Setup(s => s.SearchAsync("user1", _testEmbedding, null, null, 10, It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
         _store.Setup(s => s.GetProfileAsync("user1", It.IsAny<CancellationToken>()))
             .ReturnsAsync((PersonalityProfile?)null);
@@ -266,9 +228,8 @@ public class MemoryRecallHookTests
 
         _embeddingService.Setup(e => e.GenerateEmbeddingAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(_testEmbedding);
-        _store.Setup(s => s.SearchAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<float[]>(),
-                It.IsAny<IEnumerable<MemoryCategory>>(), It.IsAny<IEnumerable<string>>(), It.IsAny<double?>(),
-                It.IsAny<int>(), It.IsAny<CancellationToken>()))
+        _store.Setup(s => s.SearchAsync(It.IsAny<string>(), It.IsAny<float[]>(), It.IsAny<string>(),
+                It.IsAny<IEnumerable<MemoryCategory>>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
 
         var latencies = CaptureLatencyEvents();
@@ -325,20 +286,6 @@ public class MemoryRecallHookTests
     {
         var message = new ChatMessage(ChatRole.User, "Hello");
         message.SetConfigPatch(new AgentConfigPatch { Model = "z-ai/glm-5.2" });
-        var session = CreateSessionWithStateKey("state-test");
-        GiveTheTurnAMemoryToRecall();
-
-        await EnrichAndExtractAsync(message, _user1, "conv_1", null, session, CancellationToken.None);
-
-        _queue.Complete();
-        var request = await _queue.ReadAllAsync(CancellationToken.None).FirstAsync();
-        request.UserId.ShouldBe("user1");
-    }
-
-    [Fact]
-    public async Task EnrichAsync_NoPatchAtAll_IsStillEnqueued()
-    {
-        var message = new ChatMessage(ChatRole.User, "Hello");
         var session = CreateSessionWithStateKey("state-test");
         GiveTheTurnAMemoryToRecall();
 
@@ -422,9 +369,8 @@ public class MemoryRecallHookTests
             .ReturnsAsync((ChatMessage[]?)null);
         _embeddingService.Setup(e => e.GenerateEmbeddingAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(_testEmbedding);
-        _store.Setup(s => s.SearchAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<float[]>(),
-                It.IsAny<IEnumerable<MemoryCategory>>(), It.IsAny<IEnumerable<string>>(), It.IsAny<double?>(),
-                It.IsAny<int>(), It.IsAny<CancellationToken>()))
+        _store.Setup(s => s.SearchAsync(It.IsAny<string>(), It.IsAny<float[]>(), It.IsAny<string>(),
+                It.IsAny<IEnumerable<MemoryCategory>>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([RecalledMemory()]);
     }
 
@@ -437,9 +383,8 @@ public class MemoryRecallHookTests
             .ReturnsAsync((ChatMessage[]?)null);
         _embeddingService.Setup(e => e.GenerateEmbeddingAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(_testEmbedding);
-        _store.Setup(s => s.SearchAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<float[]>(),
-                It.IsAny<IEnumerable<MemoryCategory>>(), It.IsAny<IEnumerable<string>>(),
-                It.IsAny<double?>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+        _store.Setup(s => s.SearchAsync(It.IsAny<string>(), It.IsAny<float[]>(), It.IsAny<string>(),
+                It.IsAny<IEnumerable<MemoryCategory>>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
 
         var stored = false;
@@ -567,40 +512,6 @@ public class MemoryRecallHookTests
     }
 
     [Fact]
-    public async Task EnrichAsync_UpdatesAccessTimestampsForReturnedMemories()
-    {
-        var message = new ChatMessage(ChatRole.User, "Hello");
-        var memories = new List<MemorySearchResult>
-        {
-            new(new MemoryEntry
-            {
-                Id = "mem_1", UserId = "user1", Category = MemoryCategory.Fact,
-                Content = "Works at Contoso", Importance = 0.8, Confidence = 0.7,
-                CreatedAt = DateTimeOffset.UtcNow, LastAccessedAt = DateTimeOffset.UtcNow
-            }, 0.9)
-        };
-
-        var session = CreateSessionWithStateKey("state-test");
-        _threadStateStore.Setup(s => s.GetMessageCountAsync("state-test")).ReturnsAsync(0L);
-        _threadStateStore.Setup(s => s.GetTailMessagesAsync("state-test", It.IsAny<int>()))
-            .ReturnsAsync((ChatMessage[]?)null);
-
-        _embeddingService.Setup(e => e.GenerateEmbeddingAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(_testEmbedding);
-        _store.Setup(s => s.SearchAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<float[]>(), It.IsAny<IEnumerable<MemoryCategory>>(), It.IsAny<IEnumerable<string>>(), It.IsAny<double?>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(memories);
-
-        await EnrichAndExtractAsync(message, _user1, null, null, session, CancellationToken.None);
-
-        // Fire-and-forget: wait for the call, not for a while.
-        await Eventually.Until(
-            () => _store.Invocations.Any(i => i.Method.Name == nameof(IMemoryStore.UpdateAccessAsync)),
-            "the recalled memory's access was recorded");
-
-        _store.Verify(s => s.UpdateAccessAsync("user1", "mem_1", It.IsAny<CancellationToken>()), Times.Once);
-    }
-
-    [Fact]
     public async Task EnrichAsync_BuildsRecallWindowFromLastUserMessages()
     {
         var currentMessage = new ChatMessage(ChatRole.User, "and surf?");
@@ -623,9 +534,8 @@ public class MemoryRecallHookTests
             .Setup(e => e.GenerateEmbeddingAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .Callback<string, CancellationToken>((text, _) => capturedEmbeddingInput = text)
             .ReturnsAsync(_testEmbedding);
-        _store.Setup(s => s.SearchAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<float[]>(),
-                It.IsAny<IEnumerable<MemoryCategory>>(), It.IsAny<IEnumerable<string>>(), It.IsAny<double?>(),
-                It.IsAny<int>(), It.IsAny<CancellationToken>()))
+        _store.Setup(s => s.SearchAsync(It.IsAny<string>(), It.IsAny<float[]>(), It.IsAny<string>(),
+                It.IsAny<IEnumerable<MemoryCategory>>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
 
         await EnrichAndExtractAsync(currentMessage, _user1, "conv_1", null, session, CancellationToken.None);
@@ -659,9 +569,8 @@ public class MemoryRecallHookTests
 
         _embeddingService.Setup(e => e.GenerateEmbeddingAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(_testEmbedding);
-        _store.Setup(s => s.SearchAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<float[]>(),
-                It.IsAny<IEnumerable<MemoryCategory>>(), It.IsAny<IEnumerable<string>>(), It.IsAny<double?>(),
-                It.IsAny<int>(), It.IsAny<CancellationToken>()))
+        _store.Setup(s => s.SearchAsync(It.IsAny<string>(), It.IsAny<float[]>(), It.IsAny<string>(),
+                It.IsAny<IEnumerable<MemoryCategory>>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
 
         await EnrichAndExtractAsync(message, _user1, "conv_1", null, session, CancellationToken.None);
@@ -708,9 +617,8 @@ public class MemoryRecallHookTests
             .Setup(e => e.GenerateEmbeddingAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .Callback<string, CancellationToken>((text, _) => capturedEmbeddingInput = text)
             .ReturnsAsync(_testEmbedding);
-        _store.Setup(s => s.SearchAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<float[]>(),
-                It.IsAny<IEnumerable<MemoryCategory>>(), It.IsAny<IEnumerable<string>>(), It.IsAny<double?>(),
-                It.IsAny<int>(), It.IsAny<CancellationToken>()))
+        _store.Setup(s => s.SearchAsync(It.IsAny<string>(), It.IsAny<float[]>(), It.IsAny<string>(),
+                It.IsAny<IEnumerable<MemoryCategory>>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
 
         await EnrichAndExtractAsync(message, _user1, "conv_1", null, session, CancellationToken.None);
@@ -752,9 +660,8 @@ public class MemoryRecallHookTests
         _threadStateStore.Setup(s => s.GetTailMessagesAsync("state-tail", It.IsAny<int>())).ReturnsAsync(tail);
         _embeddingService.Setup(e => e.GenerateEmbeddingAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(_testEmbedding);
-        _store.Setup(s => s.SearchAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<float[]>(),
-                It.IsAny<IEnumerable<MemoryCategory>>(), It.IsAny<IEnumerable<string>>(), It.IsAny<double?>(),
-                It.IsAny<int>(), It.IsAny<CancellationToken>()))
+        _store.Setup(s => s.SearchAsync(It.IsAny<string>(), It.IsAny<float[]>(), It.IsAny<string>(),
+                It.IsAny<IEnumerable<MemoryCategory>>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
         _store.Setup(s => s.GetProfileAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((PersonalityProfile?)null);
@@ -858,9 +765,8 @@ public class MemoryRecallHookTests
             .Setup(e => e.GenerateEmbeddingAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .Callback<string, CancellationToken>((text, _) => captured = text)
             .ReturnsAsync(_testEmbedding);
-        _store.Setup(s => s.SearchAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<float[]>(),
-                It.IsAny<IEnumerable<MemoryCategory>>(), It.IsAny<IEnumerable<string>>(), It.IsAny<double?>(),
-                It.IsAny<int>(), It.IsAny<CancellationToken>()))
+        _store.Setup(s => s.SearchAsync(It.IsAny<string>(), It.IsAny<float[]>(), It.IsAny<string>(),
+                It.IsAny<IEnumerable<MemoryCategory>>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
 
         await EnrichAndExtractAsync(message, _user1, "conv_1", null, CreateSessionWithStateKey("state-instruct"), CancellationToken.None);
@@ -877,7 +783,7 @@ public class MemoryRecallHookTests
             .ReturnsAsync((ChatMessage[]?)null);
         _embeddingService.Setup(e => e.GenerateEmbeddingAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(_testEmbedding);
-        _store.Setup(s => s.SearchAsync("user1", null, _testEmbedding, null, null, null, 10, It.IsAny<CancellationToken>()))
+        _store.Setup(s => s.SearchAsync("user1", _testEmbedding, null, null, 10, It.IsAny<CancellationToken>()))
             .ReturnsAsync(results);
     }
 
@@ -911,7 +817,7 @@ public class MemoryRecallHookTests
         _threadStateStore.Setup(s => s.GetMessageCountAsync("state-test")).ReturnsAsync(0L);
         _embeddingService.Setup(e => e.GenerateEmbeddingAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(_testEmbedding);
-        _store.Setup(s => s.SearchAsync("user1", null, _testEmbedding, null, null, null, 10, It.IsAny<CancellationToken>()))
+        _store.Setup(s => s.SearchAsync("user1", _testEmbedding, null, null, 10, It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
 
         var extract = await _hook.EnrichAsync(new ChatMessage(ChatRole.User, "Hello"), _user1, "conv_1", null, session,

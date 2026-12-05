@@ -118,15 +118,4 @@ public sealed class MessagePipeline(
             return _pendingUserMessages.ContainsKey(correlationId);
         }
     }
-
-    public PipelineSnapshot GetSnapshot(string topicId)
-    {
-        var finalizedCount = messagesStore.State.FinalizedMessageIdsByTopic
-            .GetValueOrDefault(topicId)?.Count ?? 0;
-
-        lock (_lock)
-        {
-            return new PipelineSnapshot(finalizedCount, _pendingUserMessages.Count);
-        }
-    }
 }

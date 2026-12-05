@@ -186,9 +186,8 @@ public sealed partial class AppTurnAgentTests
     {
         var store = new Mock<IMemoryStore>();
         store.Setup(s => s.HasAnyMemoriesAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
-        store.Setup(s => s.SearchAsync(It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<float[]?>(),
-                It.IsAny<IEnumerable<MemoryCategory>?>(), It.IsAny<IEnumerable<string>?>(), It.IsAny<double?>(),
-                It.IsAny<int>(), It.IsAny<CancellationToken>()))
+        store.Setup(s => s.SearchAsync(It.IsAny<string>(), It.IsAny<float[]>(), It.IsAny<string?>(),
+                It.IsAny<IEnumerable<MemoryCategory>?>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([
                 new MemorySearchResult(new MemoryEntry
                 {

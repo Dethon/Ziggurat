@@ -12,13 +12,13 @@ public interface IMemoryStore
     // user is one for which this is false.
     Task<bool> HasAnyMemoriesAsync(string userId, CancellationToken ct = default);
 
+    // Nearest to the embedding. The query is the text it was made from, for a store that matches
+    // words instead (the eval suite's); the vector store ranks by the embedding alone.
     Task<IReadOnlyList<MemorySearchResult>> SearchAsync(
         string userId,
+        float[] queryEmbedding,
         string? query = null,
-        float[]? queryEmbedding = null,
         IEnumerable<MemoryCategory>? categories = null,
-        IEnumerable<string>? tags = null,
-        double? minImportance = null,
         int limit = 10,
         CancellationToken ct = default);
 
@@ -31,8 +31,6 @@ public interface IMemoryStore
     Task<PersonalityProfile> SaveProfileAsync(PersonalityProfile profile, CancellationToken ct = default);
     Task<bool> DeleteProfileAsync(string userId, CancellationToken ct = default);
 
-    Task<MemoryStats> GetStatsAsync(string userId, CancellationToken ct = default);
-
     Task<IReadOnlyList<string>> GetAllUserIdsAsync(CancellationToken ct = default);
 }
 
@@ -43,7 +41,3 @@ public record MemorySearchResult(MemoryEntry Memory, double Relevance)
 {
     public double? Similarity { get; init; }
 }
-
-public record MemoryStats(
-    int TotalMemories,
-    IReadOnlyDictionary<MemoryCategory, int> ByCategory);

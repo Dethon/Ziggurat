@@ -178,8 +178,7 @@ public class MemoryForgetTool(
         var queryEmbedding = await embeddingService.GenerateEmbeddingAsync(query, ct);
 
         var results = await store.SearchAsync(
-            userId, query, queryEmbedding, categories: null, tags: null,
-            minImportance: null, limit: SearchLimit, ct);
+            userId, queryEmbedding, query, limit: SearchLimit, ct: ct);
 
         return [.. results];
     }

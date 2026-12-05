@@ -77,9 +77,8 @@ public sealed class EvalMemory(IReadOnlyList<RememberedFact> facts) : IMemorySto
     };
 
     public Task<IReadOnlyList<MemorySearchResult>> SearchAsync(
-        string userId, string? query = null, float[]? queryEmbedding = null,
-        IEnumerable<MemoryCategory>? categories = null, IEnumerable<string>? tags = null,
-        double? minImportance = null, int limit = 10, CancellationToken ct = default)
+        string userId, float[] queryEmbedding, string? query = null,
+        IEnumerable<MemoryCategory>? categories = null, int limit = 10, CancellationToken ct = default)
     {
         lock (_gate)
         {
@@ -152,17 +151,6 @@ public sealed class EvalMemory(IReadOnlyList<RememberedFact> facts) : IMemorySto
         {
             _entries[memory.Id] = memory;
             return Task.FromResult(memory);
-        }
-    }
-
-    public Task<MemoryStats> GetStatsAsync(string userId, CancellationToken ct = default)
-    {
-        lock (_gate)
-        {
-            var mine = _entries.Values.Where(e => e.UserId == userId).ToList();
-            return Task.FromResult(new MemoryStats(
-                mine.Count,
-                mine.GroupBy(e => e.Category).ToDictionary(g => g.Key, g => g.Count())));
         }
     }
 

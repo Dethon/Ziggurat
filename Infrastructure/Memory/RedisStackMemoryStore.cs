@@ -98,23 +98,14 @@ public class RedisStackMemoryStore : IMemoryStore
 
     public async Task<IReadOnlyList<MemorySearchResult>> SearchAsync(
         string userId,
+        float[] queryEmbedding,
         string? query = null,
-        float[]? queryEmbedding = null,
         IEnumerable<MemoryCategory>? categories = null,
-        IEnumerable<string>? tags = null,
-        double? minImportance = null,
         int limit = 10,
         CancellationToken ct = default)
     {
-        var filter = new MemoryFilter(categories, tags, minImportance);
-
-        if (queryEmbedding is { Length: > 0 })
-        {
-            await EnsureIndexCreatedAsync();
-            return await VectorSearchAsync(userId, queryEmbedding, filter, limit);
-        }
-
-        return FilteredSearch(await GetByUserIdAsync(userId, ct), filter, query, limit);
+        await EnsureIndexCreatedAsync();
+        return await VectorSearchAsync(userId, queryEmbedding, categories?.ToArray(), limit);
     }
 
     public async Task<bool> DeleteAsync(string userId, string memoryId, CancellationToken ct = default)
@@ -166,15 +157,6 @@ public class RedisStackMemoryStore : IMemoryStore
         return await _db.KeyDeleteAsync(ProfileKey(userId));
     }
 
-    public async Task<MemoryStats> GetStatsAsync(string userId, CancellationToken ct = default)
-    {
-        var memories = await GetByUserIdAsync(userId, ct);
-
-        return new MemoryStats(
-            memories.Count,
-            memories.GroupBy(m => m.Category).ToDictionary(g => g.Key, g => g.Count()));
-    }
-
     public async Task<IReadOnlyList<string>> GetAllUserIdsAsync(CancellationToken ct = default)
     {
         var userIds = new HashSet<string>();
@@ -203,10 +185,10 @@ public class RedisStackMemoryStore : IMemoryStore
     private async Task<IReadOnlyList<MemorySearchResult>> VectorSearchAsync(
         string userId,
         float[] queryEmbedding,
-        MemoryFilter filter,
+        MemoryCategory[]? categories,
         int limit)
     {
-        var filterQuery = BuildFilterQuery(userId, filter);
+        var filterQuery = BuildFilterQuery(userId, categories);
         var knnQuery = $"({filterQuery})=>[KNN {limit * 2} @embedding $BLOB AS vector_score]";
 
         var searchQuery = new Query(knnQuery)
@@ -225,47 +207,10 @@ public class RedisStackMemoryStore : IMemoryStore
             .ToList();
     }
 
-    private static IReadOnlyList<MemorySearchResult> FilteredSearch(
-        IReadOnlyList<MemoryEntry> memories,
-        MemoryFilter filter,
-        string? query,
-        int limit)
-    {
-        var filtered = memories.Where(filter.Matches);
-
-        if (!string.IsNullOrWhiteSpace(query))
-        {
-            filtered = filtered.Where(m => m.Content.Contains(query, StringComparison.OrdinalIgnoreCase));
-        }
-
-        return filtered
-            .OrderByDescending(m => m.Importance)
-            .Take(limit)
-            .Select(m => new MemorySearchResult(m, m.Importance))
-            .ToList();
-    }
-
-    private static string BuildFilterQuery(string userId, MemoryFilter filter)
-    {
-        var filters = new List<string> { $"@userId:{{{EscapeTag(userId)}}}" };
-
-        if (filter.Categories is { Length: > 0 })
-        {
-            filters.Add($"@category:{{{string.Join("|", filter.Categories)}}}");
-        }
-
-        if (filter.Tags is { Length: > 0 })
-        {
-            filters.Add($"@tags:{{{string.Join("|", filter.Tags.Select(EscapeTag))}}}");
-        }
-
-        if (filter.MinImportance.HasValue)
-        {
-            filters.Add($"@importance:[{filter.MinImportance.Value} +inf]");
-        }
-
-        return string.Join(" ", filters);
-    }
+    private static string BuildFilterQuery(string userId, MemoryCategory[]? categories) =>
+        categories is { Length: > 0 }
+            ? $"@userId:{{{EscapeTag(userId)}}} @category:{{{string.Join("|", categories)}}}"
+            : $"@userId:{{{EscapeTag(userId)}}}";
 
     private static MemorySearchResult ParseSearchDocument(Document doc)
     {
@@ -333,30 +278,6 @@ public class RedisStackMemoryStore : IMemoryStore
     private static string EscapeTag(string value)
     {
         return value.Replace("-", "\\-").Replace(":", "\\:");
-    }
-
-    private sealed record MemoryFilter(
-        MemoryCategory[]? Categories,
-        string[]? Tags,
-        double? MinImportance)
-    {
-        public MemoryFilter(
-            IEnumerable<MemoryCategory>? categories,
-            IEnumerable<string>? tags,
-            double? minImportance)
-            : this(
-                categories?.ToArray(),
-                tags?.ToArray(),
-                minImportance)
-        {
-        }
-
-        public bool Matches(MemoryEntry m)
-        {
-            return (Categories is null || Categories.Contains(m.Category)) &&
-                   (Tags is null || m.Tags.Any(t => Tags.Contains(t, StringComparer.OrdinalIgnoreCase))) &&
-                   (MinImportance is null || m.Importance >= MinImportance);
-        }
     }
 
     private static class MemorySerializer
