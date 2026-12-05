@@ -240,14 +240,27 @@ public static class AttachmentHydration
 
     // Where it went is the landing notes' to say, beside this one; with no sandbox there are none, so
     // this line has to say the file is out of reach itself.
-    // A video landed in the sandbox can still be watched, a stretch at a time, through file_read
-    // (VfsFileReadTool), by a model that takes video or pictures: said so, rather than "cannot read".
-    private static string NotShown(AttachmentReference attachment, bool landed, ModelInputs inputs) =>
-        landed && (inputs.Video || inputs.Images) && VideoFileKinds.MediaTypeFor(attachment.FileName) is not null
-            ? $"[The video {attachment.FileName} ({attachment.MediaType}) is not shown here as it was sent. To " +
-              "watch it, read its sandbox copy with file_read: up to about a minute at a time, offset and limit " +
-              "in seconds.]"
-            : NotShown(attachment, landed);
+    // A video or recording landed in the sandbox can still be watched or heard, a stretch at a time,
+    // through file_read (VfsFileReadTool), by a model that takes video or pictures, or audio: said so,
+    // rather than "cannot read".
+    private static string NotShown(AttachmentReference attachment, bool landed, ModelInputs inputs)
+    {
+        if (landed && (inputs.Video || inputs.Images) && VideoFileKinds.MediaTypeFor(attachment.FileName) is not null)
+        {
+            return $"[The video {attachment.FileName} ({attachment.MediaType}) is not shown here as it was sent. " +
+                   "To watch it, read its sandbox copy with file_read: up to about a minute at a time, offset and " +
+                   "limit in seconds.]";
+        }
+
+        if (landed && inputs.Audio && AudioFileKinds.MediaTypeFor(attachment.FileName) is not null)
+        {
+            return $"[The recording {attachment.FileName} ({attachment.MediaType}) is not played here as it was " +
+                   "sent. To hear it, read its sandbox copy with file_read: up to about ten minutes at a time, " +
+                   "offset and limit in seconds.]";
+        }
+
+        return NotShown(attachment, landed);
+    }
 
     private static string NotShown(AttachmentReference attachment, bool landed) =>
         $"[The attachment {attachment.FileName} ({attachment.MediaType}) is not shown to you: the model " +
