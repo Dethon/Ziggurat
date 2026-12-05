@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json.Nodes;
 using Domain.Channels;
+using Domain.DTOs.Channel;
 using Domain.DTOs.FileSystem;
 using Infrastructure.Clients.Bash;
 using Shouldly;
@@ -91,8 +92,37 @@ public class LauncherRunnerTests : IDisposable
         request["timeoutSeconds"]!.GetValue<int>().ShouldBe(30);
         request["outputCapBytes"]!.GetValue<int>().ShouldBe(512);
         request["env"]!["HOME"]!.GetValue<string>().ShouldBe("/home/sandbox_user");
+        request["do"]!.GetValue<string>().ShouldBe("exec");
         request["conversation"]!.GetValue<string>().ShouldBe("jonas.sched-9-1");
         request["workspace"]!.GetValue<string>().ShouldBe("jonas.7_003a42");
+    }
+
+    // What the sandbox keeps of each conversation is the launcher's to list and to drop: the names
+    // come back as keys, and one no conversation spells is nobody's to sweep.
+    [SkippableFact]
+    public async Task ListAsync_AsksTheLauncher_AndReadsOnlyWhatAConversationSpells()
+    {
+        SkipIfNotLinux();
+        var launcher = PlayLauncherAsync("""{"conversations":["jonas.7_003a42","lost+found","jonas.sched-9-1"]}""");
+
+        var kept = await Runner().ListAsync(CancellationToken.None);
+
+        JsonNode.Parse(await launcher)!.ToJsonString().ShouldBe("""{"do":"list"}""");
+        kept.Select(k => k.Conversation).ShouldBe(
+            [new ConversationRef("jonas", "7:42"), new ConversationRef("jonas", "sched-9-1")]);
+    }
+
+    [SkippableFact]
+    public async Task DropAsync_NamesTheConversation_AndALauncherThatCouldNotIsAFailure()
+    {
+        SkipIfNotLinux();
+        var launcher = PlayLauncherAsync("""{"error":"cannot drop the conversation: busy"}""");
+
+        var failed = await Should.ThrowAsync<IOException>(
+            () => Runner().DropAsync(ConversationKey.TryOf("jonas", "7:42")!, CancellationToken.None));
+
+        JsonNode.Parse(await launcher)!.ToJsonString().ShouldBe("""{"do":"drop","conversation":"jonas.7_003a42"}""");
+        failed.Message.ShouldContain("busy");
     }
 
     // The launcher keeps each conversation's commands apart, so a command of no conversation is not

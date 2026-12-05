@@ -53,6 +53,8 @@ public static class ConfigModule
             .AddToolServer(settings, ToolResponse.Create)
             .AddFileSystemTools<SandboxFileSystem>()
             .AddFileSystemResource<SandboxFileSystem>()
+            // Both runners keep each conversation's own, and each knows how to end it.
+            .AddKeptConversations(sp => (IKeptConversations)sp.GetRequiredService<ICommandRunner>())
             // The skill that teaches this server's tools ships beside them, built from the mount
             // the server publishes so the workspace it names is the one this deployment has.
             .AddSkill(SandboxSkill.Name, SandboxSkill.Description, sp =>

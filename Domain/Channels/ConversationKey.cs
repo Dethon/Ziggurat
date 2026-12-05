@@ -34,7 +34,47 @@ public sealed record ConversationKey
         return segment.Length > MaxLength ? null : new ConversationKey(segment);
     }
 
+    // A key as the sandbox handed it back, or null for a name no conversation spells. Decoded and
+    // spelled again: only a spelling this type would itself produce is a key, so nothing is read
+    // out of a directory somebody made by hand.
+    public static ConversationKey? TryRead(string? segment) =>
+        segment?.Split('.') is [var agent, var conversation]
+        && Unspell(agent) is { } agentId && Unspell(conversation) is { } conversationId
+        && TryOf(agentId, conversationId) is { } key && key.Segment == segment
+            ? key
+            : null;
+
+    // The conversation the key spells. The spelling is one-to-one, so this is the one it was made of.
+    public ConversationRef Conversation =>
+        Segment.Split('.') is [var agent, var conversation]
+            ? new ConversationRef(Unspell(agent)!, Unspell(conversation)!)
+            : throw new InvalidOperationException("A conversation key is always two spelled parts.");
+
     public override string ToString() => Segment;
+
+    private static string? Unspell(string part)
+    {
+        var read = new System.Text.StringBuilder();
+        for (var at = 0; at < part.Length; at++)
+        {
+            if (part[at] != '_')
+            {
+                read.Append(part[at]);
+                continue;
+            }
+
+            if (at + 4 >= part.Length
+                || !ushort.TryParse(part.AsSpan(at + 1, 4), System.Globalization.NumberStyles.AllowHexSpecifier, null, out var unit))
+            {
+                return null;
+            }
+
+            read.Append((char)unit);
+            at += 4;
+        }
+
+        return read.ToString();
+    }
 
     // A leading `-` is spelled out too: a key is handed to commands, which would read it as an option.
     private static string Spell(string part) =>

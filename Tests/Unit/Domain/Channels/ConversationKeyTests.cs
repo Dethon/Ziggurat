@@ -1,4 +1,5 @@
 using Domain.Channels;
+using Domain.DTOs.Channel;
 using Shouldly;
 
 namespace Tests.Unit.Domain.Channels;
@@ -40,6 +41,37 @@ public class ConversationKeyTests
     [Fact]
     public void AConversationTooLongToNameADirectory_HasNoKey() =>
         ConversationKey.TryOf("jonas", new string('x', 300)).ShouldBeNull();
+
+    // The sandbox names what it keeps by key, and the agent has to know whose conversation each is
+    // to ask whether it still exists: a key reads back as exactly the conversation it was made of.
+    [Theory]
+    [InlineData("jonas", "7:42")]
+    [InlineData("jonas", "7-42")]
+    [InlineData("-lead", "sched-9-1")]
+    [InlineData("jo.nas", "a_b.c d/é")]
+    public void AKey_ReadsBackAsTheConversationItWasMadeOf(string agentId, string conversationId)
+    {
+        var key = ConversationKey.TryOf(agentId, conversationId)!;
+
+        var read = ConversationKey.TryRead(key.Segment);
+
+        read.ShouldBe(key);
+        read!.Conversation.ShouldBe(new ConversationRef(agentId, conversationId));
+    }
+
+    // A name in the sandbox's directory that no conversation spells is not one, whatever it decodes
+    // to: a directory somebody made by hand, a path, a spelling the key never produces.
+    [Theory]
+    [InlineData("")]
+    [InlineData("jonas")]
+    [InlineData("jonas.7.42")]
+    [InlineData("../etc")]
+    [InlineData("jonas.7:42")]
+    [InlineData("jonas.7_003A42")]
+    [InlineData("jonas.7_0041")]
+    [InlineData("jonas._zzzz")]
+    public void ANameNoConversationSpells_IsNoKey(string name) =>
+        ConversationKey.TryRead(name).ShouldBeNull();
 
     [Fact]
     public void TwoKeysOfOneConversation_AreEqual() =>

@@ -23,7 +23,7 @@ use std::time::{Duration, Instant};
 use crate::output::CappedOutput;
 use crate::privilege::{become_identity, Identity};
 use crate::proctree;
-use crate::protocol::{ConversationKey, ExecFailure, ExecRequest, ExecResponse};
+use crate::protocol::{ConversationKey, Dropped, ExecFailure, ExecRequest, ExecResponse, Kept, Request};
 use crate::served::Served;
 
 pub struct UnitConfig {
@@ -60,8 +60,15 @@ pub fn route(config: &UnitConfig) -> i32 {
     if BufReader::new(&connection).read_line(&mut line).unwrap_or(0) == 0 {
         return 1;
     }
-    let request: ExecRequest = match serde_json::from_str(&line) {
-        Ok(request) => request,
+    let request = match serde_json::from_str::<Request>(&line) {
+        Ok(Request::Exec(request)) => request,
+        Ok(Request::List) => return say(&mut answer, &Kept { conversations: kept(config) }),
+        Ok(Request::Drop { conversation }) => {
+            return match drop_conversation(config, &conversation) {
+                Ok(()) => say(&mut answer, &Dropped { dropped: true }),
+                Err(e) => fail(&mut answer, &format!("cannot drop the conversation: {e}")),
+            }
+        }
         Err(e) => return fail(&mut answer, &format!("unreadable request: {e}")),
     };
 
@@ -85,6 +92,48 @@ pub fn route(config: &UnitConfig) -> i32 {
         // It answered nothing it could have been asked.
         (Err(e), _) | (_, Err(e)) => fail(&mut answer, &format!("cannot run the command: {e}")),
     }
+}
+
+fn say<T: serde::Serialize>(answer: &mut UnixStream, said: &T) -> i32 {
+    let mut json = serde_json::to_string(said).expect("an answer always serializes");
+    json.push('\n');
+    let _ = answer.write_all(json.as_bytes());
+    0
+}
+
+// Every conversation the sandbox keeps anything of: a workspace, a /tmp, or a living session.
+// The directories that keep them are closed to the server, which is why it has to ask.
+fn kept(config: &UnitConfig) -> Vec<String> {
+    let names = |store: &String| {
+        std::fs::read_dir(store)
+            .map(|entries| entries.filter_map(Result::ok).filter_map(|e| e.file_name().into_string().ok()).collect::<Vec<_>>())
+            .unwrap_or_default()
+    };
+    let mut all: Vec<String> = [names(&config.workspaces), names(&config.tmps), crate::session::living(Path::new(&config.sessions))]
+        .concat()
+        .into_iter()
+        .filter(|name| ConversationKey::try_from(name.clone()).is_ok())
+        .collect();
+    all.sort();
+    all.dedup();
+    all
+}
+
+// A conversation that is gone leaves nothing: what ran for it is killed, then its workspace and
+// its /tmp are removed, with no exec of it let in between. A link the server left under its name
+// is removed as a link: nothing here follows one.
+fn drop_conversation(config: &UnitConfig, conversation: &ConversationKey) -> io::Result<()> {
+    crate::session::end(Path::new(&config.sessions), conversation, || {
+        [&config.workspaces, &config.tmps].iter().try_for_each(|store| {
+            let own = Path::new(store).join(conversation.as_str());
+            match std::fs::symlink_metadata(&own) {
+                Ok(meta) if meta.is_dir() => std::fs::remove_dir_all(&own),
+                Ok(_) => std::fs::remove_file(&own),
+                Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+                Err(e) => Err(e),
+            }
+        })
+    })?
 }
 
 /// The unit inside the session: the request on stdin, the server's connection on stdout.

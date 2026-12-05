@@ -65,6 +65,23 @@ public class ThreadSessionToolFilterTests
         result.Select(t => t.Name).ShouldBe(["mcp__mcp-websearch__web_browse"]);
     }
 
+    // The sweep's tools end a conversation's processes and remove its files: the agent's alone to
+    // call, for conversations it knows are gone, and never a model's to name.
+    [Fact]
+    public void FilterMcpTools_TheSweepsTools_AreAlwaysRemoved()
+    {
+        AITool[] tools =
+        [
+            Tool($"mcp__mcp-sandbox__{ChannelProtocol.ListKeptConversationsTool}"),
+            Tool($"mcp__mcp-sandbox__{ChannelProtocol.DropConversationTool}"),
+            Tool("mcp__mcp-sandbox__fs_exec")
+        ];
+
+        var result = ThreadSessionBuilder.FilterMcpTools(tools, filesystemToolsActive: false);
+
+        result.Select(t => t.Name).ShouldBe(["mcp__mcp-sandbox__fs_exec"]);
+    }
+
     [Fact]
     public void FilterMcpTools_ChannelProtocolTools_AreAlwaysRemoved()
     {

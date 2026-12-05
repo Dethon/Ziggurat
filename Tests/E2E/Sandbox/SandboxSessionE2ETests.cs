@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Domain.Channels;
 using Domain.DTOs.Channel;
+using Mcp.Hosting;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using Shouldly;
@@ -188,6 +189,47 @@ public class SandboxSessionE2ETests(SandboxE2EFixture fixture)
         Stdout(others).ShouldBe("0\n1\n", others.ToString());
         othersTool.GetProperty("exists").GetBoolean().ShouldBeFalse();
     }
+
+    // A conversation that is gone leaves nothing behind: the agent's sweep asks what is kept and
+    // drops it, which ends whatever still ran for it and removes its workspace and its /tmp. The
+    // same conversation, were it to speak again, starts from nothing.
+    [SkippableFact]
+    public async Task ADroppedConversation_LeavesNoProcessNoWorkspaceAndNoTmp()
+    {
+        Skip.IfNot(fixture.Available, "Docker is not available");
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+        await using var one = await fixture.ConnectAsync(cts.Token, _one);
+        await using var two = await fixture.ConnectAsync(cts.Token, _two);
+        await ExecAsync(one, "echo kept > ~/note.md; echo made > /tmp/chart.md; nohup sleep 300 >/dev/null 2>&1 &", cts.Token);
+        await ExecAsync(two, "echo theirs > ~/note.md", cts.Token);
+        var conversation = new Dictionary<string, object?> { ["agentId"] = _one.AgentId, ["conversationId"] = _one.ConversationId };
+
+        // The sweep is the agent's own, signed for nobody and part of no conversation; the same
+        // call made as part of one, as a turn's or a built app's page's would be, is refused.
+        await using var sweep = await fixture.ConnectAsNobodyAsync(cts.Token);
+        var inAConversation = await TextAsync(two, ChannelProtocol.DropConversationTool, conversation, cts.Token);
+        var kept = await TextAsync(sweep, ChannelProtocol.ListKeptConversationsTool, [], cts.Token);
+        var dropped = await TextAsync(sweep, ChannelProtocol.DropConversationTool, conversation, cts.Token);
+        var left = await fixture.ExecAsRootAsync(
+            $"ls -d /workspaces/{Key(_one)} /run/sandbox/tmp/{Key(_one)} 2>/dev/null; pgrep -fc '[s]essions/{Key(_one)}.held'; "
+            + $"cat /workspaces/{Key(_two)}/note.md", cts.Token);
+        var keptAfter = await TextAsync(sweep, ChannelProtocol.ListKeptConversationsTool, [], cts.Token);
+        var again = await ExecAsync(one, "ls -A ~ /tmp | grep -c .", cts.Token);
+
+        kept.ShouldContain($"\"conversationId\":\"{_one.ConversationId}\"");
+        inAConversation.ShouldBe(KeptConversationsTools.NotTheSweep);
+        dropped.ShouldBe("dropped");
+        left.ShouldBe("0\ntheirs\n");
+        keptAfter.ShouldNotContain(_one.ConversationId);
+        keptAfter.ShouldContain(_two.ConversationId);
+        // Only the two directories' own headings: nothing in either.
+        Stdout(again).ShouldBe("2\n", again.ToString());
+    }
+
+    private static async Task<string> TextAsync(
+        McpClient client, string tool, Dictionary<string, object?> arguments, CancellationToken ct) =>
+        string.Join("\n", (await client.CallToolAsync(tool, arguments, cancellationToken: ct)).Content
+            .OfType<TextContentBlock>().Select(c => c.Text));
 
     private static async Task<JsonElement> CallAsync(
         McpClient client, string tool, Dictionary<string, object?> arguments, CancellationToken ct)

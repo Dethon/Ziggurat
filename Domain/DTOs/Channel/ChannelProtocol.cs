@@ -96,6 +96,12 @@ public static class ChannelProtocol
     public const string ListDelegationsTool = "delegations_list";
     public const string ReplaceDelegationTool = "delegations_replace";
 
+    // The two tools a server that keeps something of each conversation answers the agent's sweep
+    // with (IKeptConversations): which it keeps anything of, and the end of one that is gone. Never
+    // seen by a model.
+    public const string ListKeptConversationsTool = "conversations_kept_list";
+    public const string DropConversationTool = "conversations_drop";
+
     // Sender attributed to channel/message notifications the system originates on a user's
     // behalf rather than the user themselves — e.g. the /cancel command and download-completion
     // alerts. Keeps these off the initiating user's identity (memory scoping, attribution).

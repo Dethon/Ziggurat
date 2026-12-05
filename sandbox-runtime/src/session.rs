@@ -30,6 +30,9 @@ use crate::protocol::ConversationKey;
 /// idle process until the next look.
 const LOOK_EVERY: Duration = Duration::from_millis(200);
 
+/// A kill is the kernel's to carry out; this only bounds one that somehow is not.
+const ENDS_WITHIN: Duration = Duration::from_secs(10);
+
 /// At boot: nothing of the sessions a stopped container had is left but their lock files.
 pub fn keep(dir: &Path) -> io::Result<()> {
     let _ = fs::remove_dir_all(dir);
@@ -57,6 +60,49 @@ pub fn enter(dir: &Path, conversation: &ConversationKey) -> io::Result<Entered> 
         start_holder(&mut held, &held_at, &join_path(dir, conversation))?;
     }
     Ok(Entered { _join: join })
+}
+
+/// Ends the conversation's session, if it has one, and everything running in it: the holder is the
+/// namespace's first process, and the kernel kills the rest with it. `gone` runs once nothing is
+/// left, with the join lock still held, so no exec of the conversation starts while its directories
+/// are being removed. The lock files stay: one removed under a waiting exec would let two
+/// sessions be made for one conversation.
+pub fn end<T>(dir: &Path, conversation: &ConversationKey, gone: impl FnOnce() -> T) -> io::Result<T> {
+    let join = lock_file(&join_path(dir, conversation))?;
+    lock(&join, libc::LOCK_EX)?;
+    let mut held = lock_file(&dir.join(format!("{}.held", conversation.as_str())))?;
+    if let Some(holder) = living_holder(&mut held)? {
+        let sent = unsafe {
+            libc::syscall(libc::SYS_pidfd_send_signal, holder.as_raw_fd(), libc::SIGKILL, std::ptr::null::<libc::siginfo_t>(), 0)
+        };
+        // One that ended between the look and the kill is as gone as one killed.
+        if sent != 0 && io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH) {
+            return Err(io::Error::last_os_error());
+        }
+        // A killed process reads as ended on its descriptor; its lock is free by then.
+        let mut ended = libc::pollfd { fd: holder.as_raw_fd(), events: libc::POLLIN, revents: 0 };
+        if unsafe { libc::poll(&mut ended, 1, ENDS_WITHIN.as_millis() as libc::c_int) } != 1 {
+            return Err(io::Error::other("the conversation's session did not end"));
+        }
+    }
+    Ok(gone())
+}
+
+/// Every conversation whose session is alive: a lock file whose lock somebody holds. One that
+/// ended left its files behind, and is not there.
+pub fn living(dir: &Path) -> Vec<String> {
+    let held = |name: &str| {
+        lock_file(&dir.join(format!("{name}.held"))).and_then(|file| try_lock(&file)).is_ok_and(|free| !free)
+    };
+    fs::read_dir(dir)
+        .map(|entries| {
+            entries
+                .filter_map(Result::ok)
+                .filter_map(|entry| entry.file_name().to_str()?.strip_suffix(".held").map(String::from))
+                .filter(|name| held(name))
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 // Whether the caller's children are now born in the holder's namespace. A holder that was killed
@@ -248,6 +294,21 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
 
         assert!(found.is_none());
+    }
+
+    // An ended session leaves its lock files, which are not a session.
+    #[test]
+    fn only_a_held_session_is_living() {
+        let dir = dir("living");
+        let holder = lock_file(&dir.join("jonas.7.held")).unwrap();
+        lock(&holder, libc::LOCK_EX).unwrap();
+        fs::write(dir.join("jonas.8.held"), "4242").unwrap();
+        fs::write(dir.join("jonas.7.join"), "").unwrap();
+
+        let found = living(&dir);
+        let _ = fs::remove_dir_all(&dir);
+
+        assert_eq!(found, vec!["jonas.7".to_string()]);
     }
 
     #[test]

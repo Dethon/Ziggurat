@@ -6,6 +6,31 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+/// What the server asks of the launcher, named by `do`: a request that does not say which is
+/// unreadable, as one that does not say whose is.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(tag = "do", rename_all = "camelCase")]
+pub enum Request {
+    Exec(ExecRequest),
+    /// Every conversation the sandbox keeps anything of.
+    List,
+    /// A conversation that is gone: its session ended, its workspace and its /tmp removed.
+    #[serde(rename_all = "camelCase")]
+    Drop { conversation: ConversationKey },
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Kept {
+    pub conversations: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Dropped {
+    pub dropped: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ExecRequest {
@@ -117,6 +142,20 @@ mod tests {
         assert_eq!(request.env["HOME"], "/home/sandbox_user");
         assert_eq!(request.bridge, None);
         assert!(request.adopt.is_empty());
+    }
+
+    #[test]
+    fn a_request_says_what_it_asks_and_an_exec_reads_the_same_line_alone() {
+        let exec = r#"{"do":"exec","conversation":"jonas.7","workspace":"jonas.7","command":"ls","cwd":"/","timeoutSeconds":5,"outputCapBytes":10,"env":{}}"#;
+
+        assert!(matches!(serde_json::from_str::<Request>(exec).unwrap(), Request::Exec(e) if e.command == "ls"));
+        assert_eq!(serde_json::from_str::<ExecRequest>(exec).unwrap().command, "ls");
+        assert_eq!(serde_json::from_str::<Request>(r#"{"do":"list"}"#).unwrap(), Request::List);
+        assert!(matches!(
+            serde_json::from_str::<Request>(r#"{"do":"drop","conversation":"jonas.7"}"#).unwrap(),
+            Request::Drop { conversation } if conversation.as_str() == "jonas.7"));
+        assert!(serde_json::from_str::<Request>(r#"{"conversation":"jonas.7"}"#).is_err());
+        assert!(serde_json::from_str::<Request>(r#"{"do":"drop","conversation":"../etc"}"#).is_err());
     }
 
     // No default: a server that forgot to say whose command this is must not have it run as
