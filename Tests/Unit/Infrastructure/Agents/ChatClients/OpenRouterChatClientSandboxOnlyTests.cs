@@ -56,7 +56,7 @@ public class OpenRouterChatClientSandboxOnlyTests
         _source.Fetched.ShouldBeEmpty();
         var text = Text(captured[0]);
         text.ShouldContain("data.zip");
-        text.ShouldContain(AttachmentLanding.Describe([LandedArchive], shown: false));
+        text.ShouldContain(AttachmentLanding.Describe([LandedArchive], AttachmentLanding.ShownHere.None));
     }
 
     // No sandbox lands nothing and says nothing of it, so the line naming the file has to say the
@@ -127,18 +127,22 @@ public class OpenRouterChatClientSandboxOnlyTests
         Text(captured[0]).ShouldContain("holiday.mp4");
     }
 
-    // A message mixing what the model takes and what it does not sends the one and names the other.
+    // A message mixing what the model takes and what it does not sends the one and names the other —
+    // and still says some files are in front of it, or a shown photo's path reads as an errand to
+    // read it again (jonas, 2026-10-18).
     [Fact]
     public async Task AMixedMessage_SendsWhatTheModelTakesAndNamesTheRest()
     {
+        string[] paths = ["/sandbox/uploads/7-42/turn/photo.png", LandedArchive];
         var message = Sent(_photo, _archive);
-        message.SetSandboxPaths(["/sandbox/uploads/7-42/turn/photo.png", LandedArchive]);
+        message.SetSandboxPaths(paths);
 
         var captured = await SendAsync([message]);
 
         captured[0].Contents.OfType<DataContent>().ShouldHaveSingleItem().MediaType.ShouldBe("image/png");
         _source.Fetched.ShouldBe([_photo.Id]);
         Text(captured[0]).ShouldContain("data.zip");
+        Text(captured[0]).ShouldContain(AttachmentLanding.Describe(paths, AttachmentLanding.ShownHere.Some));
     }
 
     // An answer held to a schema cannot say the picture never reached it: an estimate would be

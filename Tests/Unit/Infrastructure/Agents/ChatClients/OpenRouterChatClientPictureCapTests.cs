@@ -141,7 +141,7 @@ public class OpenRouterChatClientPictureCapTests
         var contents = captured[0].Contents;
         var note = contents.OfType<TextContent>().Single(c => c.Text.Contains("/sandbox/uploads/"));
         contents.IndexOf(contents.OfType<DataContent>().Single()).ShouldBeLessThan(contents.IndexOf(note));
-        note.Text.ShouldBe(AttachmentLanding.Describe(["/sandbox/uploads/7-42/turn/photo.png"], shown: true));
+        note.Text.ShouldBe(AttachmentLanding.Describe(["/sandbox/uploads/7-42/turn/photo.png"], AttachmentLanding.ShownHere.All));
     }
 
     // Where the bytes did not go, the sandbox copy is all the model has, and nothing may tell it the
@@ -154,7 +154,7 @@ public class OpenRouterChatClientPictureCapTests
 
         var captured = await SendAsync(messages, source: new EmptyAttachmentSource());
 
-        var note = AttachmentLanding.Describe(["/sandbox/uploads/7-42/turn/photo.png"], shown: false);
+        var note = AttachmentLanding.Describe(["/sandbox/uploads/7-42/turn/photo.png"], AttachmentLanding.ShownHere.None);
         captured[0].Contents.OfType<TextContent>().Select(c => c.Text).ShouldContain(note);
     }
 

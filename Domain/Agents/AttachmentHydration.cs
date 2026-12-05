@@ -156,8 +156,12 @@ public static class AttachmentHydration
         // The files first, then where they landed: a path named ahead of a picture the model could
         // already see read as an errand to fetch it, and jonas file_read a photo it had just
         // described (2026-10-18). Named as shown only when every file went, because the sandbox
-        // copy is the only one the model has of a file that did not.
+        // copy is the only one the model has of a file that did not; where some went, it is told so.
         var contents = new List<AIContent>(shown);
+        var sent = shown.Count(c => c is DataContent);
+        var shownHere = sent == 0 ? AttachmentLanding.ShownHere.None
+            : sent == shown.Count ? AttachmentLanding.ShownHere.All
+            : AttachmentLanding.ShownHere.Some;
 
         // Where the files landed in the sandbox, named so the model can act on them without
         // being told a tool exists. It outlives a picture past the cap, because the file stays in
@@ -165,7 +169,7 @@ public static class AttachmentHydration
         if (message.GetSandboxPaths() is { Count: > 0 } paths)
         {
             contents.Add(new TextContent(AttachmentLanding.Describe(
-                paths, shown: shown.Count > 0 && shown.All(c => c is DataContent))));
+                paths, shownHere)));
         }
 
         // Which files never got there, so the model's answers account for them rather than planning

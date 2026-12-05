@@ -194,12 +194,27 @@ public static class AttachmentLanding
         }
     }
 
+    // How many of a message's files the model was sent as well as told of.
+    public enum ShownHere
+    {
+        All,
+        Some,
+        None
+    }
+
     // Shown, the files are already in front of the model and the copy exists for commands; reading
-    // it back would only send the same bytes again.
-    public static string Describe(IReadOnlyList<string> paths, bool shown) => shown
-        ? $"[The attached files are shown in this message, and a copy is in the sandbox at: {string.Join(", ", paths)}. "
-          + "Look at them here; use the sandbox copy only to run a command against a file, not to read it again.]"
-        : $"[The attached files are in the sandbox at: {string.Join(", ", paths)}]";
+    // it back would only send the same bytes again. Where only some are, saying so keeps a shown
+    // photo's path from reading as an errand to read it.
+    public static string Describe(IReadOnlyList<string> paths, ShownHere shown) => shown switch
+    {
+        ShownHere.All =>
+            $"[The attached files are shown in this message, and a copy is in the sandbox at: {string.Join(", ", paths)}. "
+            + "Look at them here; use the sandbox copy only to run a command against a file, not to read it again.]",
+        ShownHere.Some =>
+            $"[Some attached files are shown in this message; every one that landed is in the sandbox at: {string.Join(", ", paths)}. "
+            + "Look at the shown ones here; use a sandbox copy to run a command against a file, or to work with one not shown.]",
+        _ => $"[The attached files are in the sandbox at: {string.Join(", ", paths)}]"
+    };
 
     // Named rather than counted: a partly landed message is where a count would make the model
     // guess which file it lost.

@@ -234,7 +234,7 @@ public class ChatMonitorSandboxLandingTests
         request.Contents.OfType<DataContent>().ShouldBeEmpty();
         var text = string.Join("\n", request.Contents.OfType<TextContent>().Select(c => c.Text));
         text.ShouldContain("data.zip");
-        text.ShouldContain(AttachmentLanding.Describe(landed.GetSandboxPaths()!, shown: false));
+        text.ShouldContain(AttachmentLanding.Describe(landed.GetSandboxPaths()!, AttachmentLanding.ShownHere.None));
     }
 
     // Steers that go in together are one turn but each its own message: each lands under its own key, so
