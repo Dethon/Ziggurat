@@ -41,6 +41,32 @@ public class ReadGateTests
         }
     }
 
+    // A pull its caller stops (file_read's ceiling) fails the read before the reader runs: it is not
+    // the scratch disk's failure, so it is not turned into "this host cannot read".
+    [Fact]
+    public async Task APullThatFails_ReachesTheCaller_AndTheReaderNeverRuns()
+    {
+        var ran = false;
+
+        await Should.ThrowAsync<InvalidDataException>(() => new ReadGate(1).RunAsync(
+            "video", 30, Failing(),
+            (_, _, _) =>
+            {
+                ran = true;
+                return Task.FromResult("read");
+            },
+            reason => reason, NullLogger.Instance, CancellationToken.None));
+
+        ran.ShouldBeFalse();
+    }
+
+    private static async IAsyncEnumerable<ReadOnlyMemory<byte>> Failing([EnumeratorCancellation] CancellationToken ct = default)
+    {
+        await Task.Yield();
+        yield return new byte[] { 1 };
+        throw new InvalidDataException("past the ceiling");
+    }
+
     private static async IAsyncEnumerable<ReadOnlyMemory<byte>> Bytes([EnumeratorCancellation] CancellationToken ct = default)
     {
         await Task.Yield();

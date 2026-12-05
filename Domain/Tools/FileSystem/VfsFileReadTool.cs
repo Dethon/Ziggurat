@@ -280,15 +280,18 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
             return refused(stated, OverMediaCeilingNote(kind, stated.Value, exact: true, ceiling));
         }
 
-        // A mount that could not stat is pulled to the ceiling and no further; what the reader made of a
-        // cut-off file is thrown away.
-        var pulled = new PullCount();
+        // A mount that could not stat is pulled to the ceiling and no further, and the pull then fails
+        // rather than ends: a reader handed a cut-off file as whole would spend its time budget on it.
         MediaReading reading;
         try
         {
             reading = await kind.Reader.ReadAsync(
-                CappedAsync(resolution.Backend.ReadChunksAsync(resolution.RelativePath, ct), ceiling, pulled, ct),
+                CappedAsync(resolution.Backend.ReadChunksAsync(resolution.RelativePath, ct), ceiling, ct),
                 Math.Max(0, offset ?? 0), limit is > 0 ? limit : null, ct);
+        }
+        catch (PastCeilingException past)
+        {
+            return refused(past.Pulled, OverMediaCeilingNote(kind, past.Pulled, exact: false, ceiling));
         }
         catch (NotSupportedException ex)
         {
@@ -299,11 +302,6 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
         catch (FileSystemOperationException ex)
         {
             return new FsResult<FsVideoReadResult>.Err(ex.Error).ToNode();
-        }
-
-        if (pulled.Over)
-        {
-            return refused(pulled.Bytes, OverMediaCeilingNote(kind, pulled.Bytes, exact: false, ceiling));
         }
 
         if (reading is MediaReading.Refused no)
@@ -429,26 +427,25 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
         $"The {kind.Noun} is {(exact ? "" : "at least ")}{size} bytes, over this host's {ceiling}-byte limit for "
         + $"reading one. Tell the person it is too large to {kind.VerbWithObject}.";
 
-    private sealed class PullCount
+    // Not an IOException, so the reader's gate does not take it for a scratch disk that failed.
+    private sealed class PastCeilingException(long pulled) : Exception("The file passed the pull's ceiling.")
     {
-        public long Bytes { get; set; }
-
-        public bool Over { get; set; }
+        public long Pulled { get; } = pulled;
     }
 
     // The chunk that passes the ceiling is never handed on; leaving the loop stops a wire backend asking
     // for more.
     private static async IAsyncEnumerable<ReadOnlyMemory<byte>> CappedAsync(
-        IAsyncEnumerable<ReadOnlyMemory<byte>> source, long ceiling, PullCount pulled,
+        IAsyncEnumerable<ReadOnlyMemory<byte>> source, long ceiling,
         [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
     {
+        long pulled = 0;
         await foreach (var chunk in source.WithCancellation(ct))
         {
-            pulled.Bytes += chunk.Length;
-            if (pulled.Bytes > ceiling)
+            pulled += chunk.Length;
+            if (pulled > ceiling)
             {
-                pulled.Over = true;
-                yield break;
+                throw new PastCeilingException(pulled);
             }
 
             yield return chunk;

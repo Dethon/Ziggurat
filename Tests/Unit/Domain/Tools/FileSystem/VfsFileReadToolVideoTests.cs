@@ -120,7 +120,8 @@ public class VfsFileReadToolVideoTests
     }
 
     // A mount that cannot stat is pulled only to the ceiling: the reader is handed no more, and the
-    // video is refused naming the floor of its size rather than read from a cut-off file.
+    // video is refused naming the floor of its size rather than read from a cut-off file — the pull
+    // fails rather than ends, so the reader never takes the cut-off file for the whole one.
     [Fact]
     public async Task AMountThatCannotStat_IsPulledOnlyToTheCeiling()
     {
@@ -135,6 +136,7 @@ public class VfsFileReadToolVideoTests
         envelope.Shown.ShouldBeFalse();
         envelope.Note!.ShouldContain("at least 12 bytes");
         _reader.Received.ShouldBe(8);
+        _reader.ReadToTheEnd.ShouldBeFalse();
         _pulls.ShouldBe(3);
         _store.Written.ShouldBeEmpty();
     }
@@ -206,6 +208,8 @@ public class VfsFileReadToolVideoTests
 
         public long Received { get; private set; }
 
+        public bool ReadToTheEnd { get; private set; }
+
         public long MaxSourceBytes { get; set; } = 1_000;
 
         public MediaReading Answer { get; set; } =
@@ -222,6 +226,7 @@ public class VfsFileReadToolVideoTests
                 Received += chunk.Length;
             }
 
+            ReadToTheEnd = true;
             return Answer;
         }
     }
