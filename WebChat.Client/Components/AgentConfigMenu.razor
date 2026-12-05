@@ -11,10 +11,10 @@
 {
     @* A patch exists only while the selection differs from the agent's defaults, so the trigger
        always labels an override, which persists and would otherwise be invisible; with NamesDefault
-       it labels the defaults too, and only an override carries the accent. *@
+       it labels the defaults too. The label names both halves in effect; only an override carries
+       the accent. *@
     var patch = OverrideFor(agent);
-    var summary = patch is not null ? SummaryFor(agent, patch) : NamesDefault ? CurrentSummary(agent) : null;
-    var summarisedModel = patch is not null ? patch.Model : CurrentModel(agent);
+    var summary = patch is not null || NamesDefault ? AgentSettingsSelectors.Summary(_settings, agent) : null;
 
     <div class="agent-config @(_open ? "open" : "")" @ref="_root">
         <button class="agent-config-trigger @(patch is null ? "" : "overridden")"
@@ -24,7 +24,7 @@
             <Icon Glyph="Icons.Gear" Size="16" Class="agent-config-gear" />
             @if (summary is not null)
             {
-                @if (AgentSettingsSelectors.IsLemonadeModel(summarisedModel))
+                @if (AgentSettingsSelectors.IsLemonadeModel(CurrentModel(agent)))
                 {
                     <Icon Glyph="Icons.Lemon" Size="14" Class="model-lemon" />
                 }
@@ -147,14 +147,6 @@
 
     private AgentConfigPatch? OverrideFor(AgentCatalogEntry agent) =>
         AgentSettingsSelectors.GetConfigPatch(_settings, _agents, agent.Id);
-
-    private string SummaryFor(AgentCatalogEntry agent, AgentConfigPatch patch) =>
-        string.Join(" · ", new[] { ModelNameFor(agent, patch.Model), patch.ReasoningEffort }
-            .Where(value => !string.IsNullOrWhiteSpace(value)));
-
-    private string CurrentSummary(AgentCatalogEntry agent) =>
-        string.Join(" · ", new[] { ModelNameFor(agent, CurrentModel(agent)), CurrentEffort(agent) }
-            .Where(value => !string.IsNullOrWhiteSpace(value)));
 
     private string TriggerTitle(AgentCatalogEntry agent) =>
         $"Model: {ModelNameFor(agent, CurrentModel(agent)) ?? "default"} · " +

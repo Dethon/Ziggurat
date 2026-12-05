@@ -41,6 +41,24 @@ public class AgentSettingsSelectorsTests
             .ShouldBe(new AgentConfigPatch { Model = "z-ai/glm-5.2", ReasoningEffort = "max" });
     }
 
+    // The label names what the next turn runs on, both halves of it: an override of one half once
+    // showed that half alone, as though the other had been dropped.
+    [Theory]
+    [InlineData(null, null, "GPT Luna · low")]
+    [InlineData("z-ai/glm-5.2", null, "GLM 5.2 · low")]
+    [InlineData(null, "max", "GPT Luna · max")]
+    [InlineData("z-ai/glm-5.2", "max", "GLM 5.2 · max")]
+    public void Summary_NamesTheModelAndEffortInEffect_DefaultOrNot(string? model, string? effort, string expected)
+    {
+        var state = StateWith(new AgentModelSettings(model, effort));
+
+        AgentSettingsSelectors.Summary(state, _jack).ShouldBe(expected);
+    }
+
+    [Fact]
+    public void Summary_NoSettingsStored_NamesTheAgentsOwn() =>
+        AgentSettingsSelectors.Summary(AgentSettingsState.Initial, _jack).ShouldBe("GPT Luna · low");
+
     [Fact]
     public void GetConfigPatch_UnknownAgent_ReturnsNull()
     {
