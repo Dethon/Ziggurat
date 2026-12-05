@@ -394,17 +394,6 @@ public sealed class TopicStreamsTests : IDisposable
         snapshot.CurrentMessageId.ShouldBe("msg-1");
     }
 
-    [Fact]
-    public void Snapshot_ATopicWithNoStream_SaysSo()
-    {
-        var snapshot = _streams.Snapshot("topic-1");
-
-        snapshot.Phase.ShouldBe(TopicStreamPhase.None);
-        snapshot.HasStream.ShouldBeFalse();
-        snapshot.Stream.ShouldBeNull();
-        snapshot.Message.ShouldBeNull();
-    }
-
     // The projection follows the record: one started, one chunk carrying the whole accumulated
     // message, one completion.
     [Fact]

@@ -67,21 +67,6 @@ public partial class ReplySpeakerTests
     }
 
     [Fact]
-    public async Task SpeakUtteranceReply_StreamCompleteAfterDispatch_PublishesAgentRoundTrip()
-    {
-        _session.Turn.Reset();
-        _session.Turn.MarkDispatched(_clock.GetTimestamp());
-        _clock.Advance(TimeSpan.FromSeconds(4)); // the agent thinking
-
-        Say(_speaker, "listo", ReplyContentType.Text, false);
-        Say(_speaker, "", ReplyContentType.StreamComplete, true);
-
-        var roundTrip = _published.SingleOrDefault(e => e.Metric == VoiceMetric.AgentRoundTripMs);
-        roundTrip.ShouldNotBeNull();
-        roundTrip!.DurationMs.ShouldBe(4000);
-    }
-
-    [Fact]
     public async Task SpeakUtteranceReply_StreamCompleteWithoutDispatch_PublishesNoAgentRoundTrip()
     {
         // An announce or scheduled delivery was never dispatched, so it has no round trip.

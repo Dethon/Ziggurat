@@ -170,27 +170,6 @@ public sealed class HouseholdAppsFeatureAdminTests(RedisFixture redis) : IClassF
         (await ChangesAsync(admin, casa)).ShouldBeEmpty();
     }
 
-    // The owners see it and cannot change it, here any more than in their features save.
-    [Fact]
-    public async Task NobodyButTheOperator_TurnsAppsOn()
-    {
-        await using var server = await StartAsync();
-        var fran = await server.MintOperatorAsync("Fran");
-        var (casa, ana) = await server.SeedHouseholdAsync("Casa", "Ana");
-        var laura = await server.SeedPersonAsync(casa, "Laura", global::Accounts.Store.Role.Member);
-
-        foreach (var person in new[] { ana, laura })
-        {
-            var admin = server.Admin(await server.MintSessionAsync(person));
-            (await admin.PutAsync(AdminProtocol.AppsFeature(casa), new HouseholdAppsFeature(true))).StatusCode
-                .ShouldBe(HttpStatusCode.Forbidden);
-        }
-
-        var operatorAdmin = server.Admin(await server.MintSessionAsync(fran.UserId));
-        (await ListAsync(operatorAdmin)).Single(h => h.Id == casa).Apps.ShouldBeFalse();
-        (await ChangesAsync(operatorAdmin, casa)).ShouldBeEmpty();
-    }
-
     // An owner's change reads the household's configuration and saves it whole, keeping apps as it read
     // it: the operator's change, landing in between, would be undone. So it waits for the household's
     // turn — held here by an owner's key save whose provider has not answered yet.

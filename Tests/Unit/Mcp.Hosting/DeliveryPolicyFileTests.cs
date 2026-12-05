@@ -19,13 +19,6 @@ public class DeliveryPolicyFileTests
     }
 
     [Fact]
-    public void ThePolicyFile_ShipsBesideEveryAssemblyThatReferencesDomain()
-    {
-        File.Exists(DeliverySettings.FileName).ShouldBeTrue(
-            $"{DeliverySettings.FileName} should be copied to the output directory by Domain");
-    }
-
-    [Fact]
     public void AnMcpServer_ReadsTheDefaultDeliveryFromTheSharedFile()
     {
         var settings = new ConfigurationBuilder().BindSettings<HostSettings>();

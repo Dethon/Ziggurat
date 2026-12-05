@@ -9,34 +9,6 @@ namespace Tests.Unit.Infrastructure;
 public class HtmlProcessorTests
 {
     [Fact]
-    public async Task ProcessAsync_WithValidHtml_ReturnsContent()
-    {
-        // Arrange
-        var html = """
-                   <!DOCTYPE html>
-                   <html>
-                   <head><title>Test Page</title></head>
-                   <body>
-                       <article>
-                           <h1>Hello World</h1>
-                           <p>This is test content.</p>
-                       </article>
-                   </body>
-                   </html>
-                   """;
-        var request = new BrowseRequest(SessionId: "test", Url: "http://example.com/test") { Caller = JudgmentCaller.None };
-
-        // Act
-        var result = await HtmlProcessor.ProcessAsync(request, html, CancellationToken.None);
-
-        // Assert
-        result.IsPartial.ShouldBeFalse();
-        result.Title.ShouldBe("Test Page");
-        result.Content.ShouldNotBeNullOrEmpty();
-        result.Content.ShouldContain("Hello World");
-    }
-
-    [Fact]
     public async Task ProcessAsync_HtmlDeclaresLegacyCharset_PreservesUnicodeAccents()
     {
         // Playwright's page.ContentAsync() returns a correctly-decoded Unicode string even when the
@@ -310,66 +282,6 @@ public class HtmlProcessorTests
     }
 
     [Fact]
-    public async Task ProcessAsync_WithClassSelector_LinksInContentAreRendered()
-    {
-        // Arrange
-        var html = """
-                   <!DOCTYPE html>
-                   <html>
-                   <head><title>Test</title></head>
-                   <body>
-                       <div class="card">
-                           <a href="https://example.com/1">Link 1</a>
-                       </div>
-                       <div class="card">
-                           <a href="https://example.com/2">Link 2</a>
-                       </div>
-                   </body>
-                   </html>
-                   """;
-        var request = new BrowseRequest(SessionId: "test", Url: "http://example.com/test", Selector: ".card") { Caller = JudgmentCaller.None };
-
-        // Act
-        var result = await HtmlProcessor.ProcessAsync(request, html, CancellationToken.None);
-
-        // Assert
-        result.Content.ShouldNotBeNull();
-        result.Content.ShouldContain("https://example.com/1");
-        result.Content.ShouldContain("https://example.com/2");
-    }
-
-    [Fact]
-    public async Task ProcessAsync_WithOffset_ReturnsContentFromOffset()
-    {
-        // Arrange
-        var html = """
-                   <!DOCTYPE html>
-                   <html>
-                   <head><title>Test</title></head>
-                   <body>
-                       <p>First paragraph with some content.</p>
-                       <p>Second paragraph with more content.</p>
-                       <p>Third paragraph with final content.</p>
-                   </body>
-                   </html>
-                   """;
-        var request = new BrowseRequest(SessionId: "test", Url: "http://example.com/test", Offset: 0, MaxLength: 50) { Caller = JudgmentCaller.None };
-
-        // Act - First chunk
-        var result1 = await HtmlProcessor.ProcessAsync(request, html, CancellationToken.None);
-
-        // Act - Second chunk starting from offset
-        var request2 = request with { Offset = 50 };
-        var result2 = await HtmlProcessor.ProcessAsync(request2, html, CancellationToken.None);
-
-        // Assert
-        result1.Truncated.ShouldBeTrue();
-        result2.Content.ShouldNotBeNull();
-        result1.Content.ShouldNotBe(result2.Content);
-        result1.ContentLength.ShouldBe(result2.ContentLength);
-    }
-
-    [Fact]
     public async Task ProcessAsync_NextOffset_ContinuesExactlyWhereTheCutLanded()
     {
         // The truncated body carries a "[Content truncated...]" suffix and the cut backs up to a
@@ -463,42 +375,6 @@ public class HtmlProcessorTests
     }
 
     [Fact]
-    public async Task ProcessAsync_WithMultiClassSelector_ReturnsMatchedElements()
-    {
-        // Arrange
-        var html = """
-                   <!DOCTYPE html>
-                   <html>
-                   <head><title>Test</title></head>
-                   <body>
-                       <ul>
-                           <li class="item active"><strong>Item 1</strong> active</li>
-                           <li class="item">Item 2 not active</li>
-                           <li class="item active special"><em>Item 3</em> active special</li>
-                           <li class="item active">Item 4 active</li>
-                       </ul>
-                   </body>
-                   </html>
-                   """;
-        var request = new BrowseRequest(
-            SessionId: "test",
-            Url: "http://example.com/test",
-            Selector: "li.item.active")
-        { Caller = JudgmentCaller.None };
-
-        // Act
-        var result = await HtmlProcessor.ProcessAsync(request, html, CancellationToken.None);
-
-        // Assert
-        result.IsPartial.ShouldBeFalse();
-        result.Content.ShouldNotBeNull();
-        result.Content.ShouldContain("Item 1");
-        result.Content.ShouldContain("Item 3");
-        result.Content.ShouldNotContain("Item 2 not active"); // Missing 'active' class
-        result.Content.ShouldContain("Item 4 active");
-    }
-
-    [Fact]
     public async Task ProcessAsync_WithControlCharacters_StripsInvalidChars()
     {
         // Arrange - Content with control characters that break LLM APIs (422)
@@ -541,8 +417,6 @@ public class HtmlProcessorTests
     // Thin-but-correct extractions that must survive.
     [InlineData(977, 59950, false)]
     [InlineData(8116, 105496, false)]
-    [InlineData(3367, 14860, false)]
-    [InlineData(28434, 56833, false)]
     // A small page is not evidence of a bad extraction: with little text anywhere, a short
     // article is simply the whole story.
     [InlineData(200, 900, false)]

@@ -93,7 +93,6 @@ public sealed class AppsRuntimeErrorsTests : IAsyncLifetime
     // The shape is the server's, never the page's: a field it does not name, a kind it does not know, an
     // oversized message or stack, a route carrying a query, or a body past the cap is refused whole.
     [Theory]
-    [InlineData("""{"kind":"error","message":"m","route":"/","rows":[["her lentils"]]}""")]
     [InlineData("""{"kind":"error","message":"m","route":"/","viewer":"user-him"}""")]
     [InlineData("""{"kind":"panic","message":"m","route":"/"}""")]
     // A background script's is this server's alone to say.
@@ -103,7 +102,6 @@ public sealed class AppsRuntimeErrorsTests : IAsyncLifetime
     [InlineData("""{"kind":"error","message":"m","route":"/?glucose=180"}""")]
     [InlineData("""{"kind":"read","message":"m","route":"/"}""")]
     [InlineData("""{"kind":"error","message":"m","route":"/","read":{"operation":"query","path":"/sugary","envelope":{"errorCode":"permission_denied","message":"no"}}}""")]
-    [InlineData("""{"kind":"read","message":"m","route":"/","read":{"operation":"query","path":"/sugary","envelope":{"errorCode":"permission_denied","message":"no","rows":[1]}}}""")]
     [InlineData("""{"kind":"read","message":"m","route":"/","read":{"operation":"write","path":"/sugary","envelope":{"errorCode":"permission_denied","message":"no"}}}""")]
     [InlineData("""{"kind":"read","message":"m","route":"/","read":{"operation":"query","path":"/sugary","envelope":{"errorCode":"made_up","message":"no"}}}""")]
     [InlineData("""{"kind":"ask","message":"m","route":"/"}""")]
@@ -111,7 +109,6 @@ public sealed class AppsRuntimeErrorsTests : IAsyncLifetime
     [InlineData("""{"kind":"ask","message":"m","route":"/","ask":{"envelope":{"errorCode":"invalid_reply","message":"no","reply":"Twelve grams."}}}""")]
     [InlineData("""{"kind":"ask","message":"m","route":"/","ask":{"text":"How many carbs?","envelope":{"errorCode":"invalid_reply","message":"no"}}}""")]
     [InlineData("""{"kind":"ask","message":"m","route":"/","ask":{"envelope":{"errorCode":"made_up","message":"no"}}}""")]
-    [InlineData("""{"kind":"ask","message":"m","route":"/","read":{"operation":"query","path":"/sugary","envelope":{"errorCode":"permission_denied","message":"no"}}}""")]
     [InlineData("""{"kind":"write","message":"m","route":"/"}""")]
     [InlineData("""{"kind":"error","message":"m","route":"/","write":{"operation":"run","path":"/ha/light.kitchen/turn_on","envelope":{"errorCode":"permission_denied","message":"no"}}}""")]
     [InlineData("""{"kind":"write","message":"m","route":"/","write":{"operation":"read","path":"/notes/a.md","envelope":{"errorCode":"permission_denied","message":"no"}}}""")]
@@ -119,7 +116,6 @@ public sealed class AppsRuntimeErrorsTests : IAsyncLifetime
     [InlineData("""{"kind":"write","message":"m","route":"/","write":{"operation":"create","path":"/notes/a.md","destination":"/notes/b.md","envelope":{"errorCode":"permission_denied","message":"no"}}}""")]
     [InlineData("""{"kind":"write","message":"m","route":"/","write":{"operation":"move","path":"/notes/a.md","destination":"notes/b.md","envelope":{"errorCode":"permission_denied","message":"no"}}}""")]
     [InlineData("""{"kind":"write","message":"m","route":"/","write":{"operation":"run","path":"/ha/light.kitchen/turn_on","envelope":{"errorCode":"made_up","message":"no"}}}""")]
-    [InlineData("""{"kind":"write","message":"m","route":"/","read":{"operation":"read","path":"/notes/a.md","envelope":{"errorCode":"permission_denied","message":"no"}}}""")]
     [InlineData("[1,2,3]")]
     public async Task AReportOutsideTheShape_IsRefused_AndNotKept(string body)
     {

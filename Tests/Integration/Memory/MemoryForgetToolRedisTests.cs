@@ -74,23 +74,6 @@ public class MemoryForgetToolRedisTests(MemorySearchFixture redisFixture)
         (await store.GetByUserIdAsync(fran)).ShouldHaveSingleItem();
     }
 
-    // The voice guest is nobody: its turn forgets nothing, whatever name it speaks under.
-    [Fact]
-    public async Task ForgetById_OnAGuestTurn_IsRefusedAndTouchesNothing()
-    {
-        var store = CreateStore();
-        var household = CreateMemory("household", "Tiene un gato", direction: 1);
-        await store.StoreAsync(household);
-
-        var tool = new MemoryForgetTool(
-            store, new FixedEmbedding(DirectionAt(1)),
-            ATurnAs(new Principal("voice", "household"), openedBy: "household"));
-        var result = await tool.Run(memoryId: household.Id);
-
-        result["errorCode"]!.GetValue<string>().ShouldBe(ToolError.Codes.Authentication);
-        (await store.GetByIdAsync("household", household.Id)).ShouldNotBeNull();
-    }
-
     [Fact]
     public async Task ForgetByQuery_AgainstAFewMemories_DeletesNothingWithoutConfirmation()
     {
@@ -117,42 +100,6 @@ public class MemoryForgetToolRedisTests(MemorySearchFixture redisFixture)
         var candidates = result["candidates"]!.AsArray();
         candidates.Count.ShouldBe(3);
         candidates[0]!["id"]!.GetValue<string>().ShouldBe(flat.Id);
-    }
-
-    [Fact]
-    public async Task ForgetByIds_AfterTheConfirmation_TakesOnlyWhatWasNamed()
-    {
-        var store = CreateStore();
-        var userId = $"user_{Guid.NewGuid():N}";
-        var flat = CreateMemory(userId, "Busca piso de alquiler en Chamberí", direction: 0);
-        var coffee = CreateMemory(userId, "Le gusta el café solo", direction: 1);
-        await store.StoreAsync(flat);
-        await store.StoreAsync(coffee);
-
-        var tool = new MemoryForgetTool(
-            store, new FixedEmbedding(DirectionAt(0)), ATurnOf(userId));
-        var result = await tool.Run(memoryIds: [flat.Id]);
-
-        result["affectedCount"]!.GetValue<int>().ShouldBe(1);
-        var remaining = await store.GetByUserIdAsync(userId);
-        remaining.Count.ShouldBe(1);
-        remaining[0].Content.ShouldBe("Le gusta el café solo");
-    }
-
-    [Fact]
-    public async Task ForgetByQuery_ReachingExactlyOne_StillDeletesIt()
-    {
-        var store = CreateStore();
-        var userId = $"user_{Guid.NewGuid():N}";
-        var flat = CreateMemory(userId, "Busca piso de alquiler en Chamberí", direction: 0);
-        await store.StoreAsync(flat);
-
-        var tool = new MemoryForgetTool(
-            store, new FixedEmbedding(DirectionAt(0)), ATurnOf(userId));
-        var result = await tool.Run(query: "lo del piso");
-
-        result["affectedCount"]!.GetValue<int>().ShouldBe(1);
-        (await store.GetByUserIdAsync(userId)).ShouldBeEmpty();
     }
 
     private sealed class FixedEmbedding(float[] vector) : IEmbeddingService

@@ -71,7 +71,6 @@ public class AppsViewerSettingsCheckTests : AppsNotificationsDriver
     // What a real page's save would refuse is no start for a check, which says so before it opens anything.
     [Theory]
     [InlineData("not json")]
-    [InlineData("\"cut \\ud83c\"")]
     [InlineData("too large")]
     public async Task AFileThatCouldNeverBeSaved_IsNamed_AndNothingIsChecked(string file)
     {

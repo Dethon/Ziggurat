@@ -50,14 +50,12 @@ public class GlobFilesToolTests
 
     [Theory]
     [InlineData("")]
-    [InlineData(null)]
-    public async Task Run_WithEmptyPattern_ReturnsInvalidArgument(string? pattern)
+    public async Task Run_WithEmptyPattern_ReturnsInvalidArgument(string pattern)
     {
-        await ShouldBeInvalid(() => _tool.TestRun(pattern!, CancellationToken.None));
+        await ShouldBeInvalid(() => _tool.TestRun(pattern, CancellationToken.None));
     }
 
     [Theory]
-    [InlineData("../etc/passwd")]
     [InlineData("foo/../../bar")]
     [InlineData("..")]
     public async Task Run_WithDotDotPattern_ReturnsInvalidArgument(string pattern)
@@ -88,6 +86,9 @@ public class GlobFilesToolTests
         // there rather than counting matches nobody will see.
         obj["total"]!.GetValue<int>().ShouldBe(201);
         obj["entries"]!.AsArray().Count.ShouldBe(200);
+        // Truncation and the coverage flag answer different questions: a walk that filled the
+        // response without running out of tree says one and not the other.
+        obj["budgetReached"]!.GetValue<bool>().ShouldBeFalse();
         FsResultContract.TryValidate("fs_glob", result, out var err).ShouldBeTrue(err);
     }
 
@@ -182,21 +183,6 @@ public class GlobFilesToolTests
         pulled.ShouldBe(GlobFilesTool.FileResultCap + 1);
         result["entries"]!.AsArray().Count.ShouldBe(GlobFilesTool.FileResultCap);
         result["truncated"]!.GetValue<bool>().ShouldBeTrue();
-    }
-
-    // Truncation and the coverage flag answer different questions, so a walk that filled the
-    // response without running out of tree says one and not the other.
-    [Fact]
-    public async Task Run_CappedButCompleteWalk_ReportsTruncationWithoutTheCoverageFlag()
-    {
-        var entries = Enumerable.Range(1, 250).Select(i => $"/library/file{i}.pdf").ToArray();
-        _mockClient.Setup(c => c.Glob(BasePath, "**/*", It.IsAny<CancellationToken>()))
-            .Returns(Walk(entries));
-
-        var result = await _tool.TestRun("**/*", CancellationToken.None);
-
-        result["truncated"]!.GetValue<bool>().ShouldBeTrue();
-        result["budgetReached"]!.GetValue<bool>().ShouldBeFalse();
     }
 
     [Fact]

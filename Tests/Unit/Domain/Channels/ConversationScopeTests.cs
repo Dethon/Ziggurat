@@ -21,18 +21,6 @@ public class ConversationScopeTests
     };
 
     [Fact]
-    public void Parse_RoundTripsConversationContext()
-    {
-        var result = ConversationScope.Parse(MetaFor(_context)).ShouldNotBeNull();
-
-        result.AgentId.ShouldBe("agent-1");
-        result.ConversationId.ShouldBe("conv-abc");
-        result.UserId.ShouldBe("user-42");
-        result.Origin.ChannelId.ShouldBe("signalr");
-        result.Origin.ConversationId.ShouldBe("conv-abc");
-    }
-
-    [Fact]
     public void TryResolve_WithContext_ReturnsAgentAndConversationScope()
     {
         ConversationScope.TryResolve(MetaFor(_context), out var scope).ShouldBeTrue();

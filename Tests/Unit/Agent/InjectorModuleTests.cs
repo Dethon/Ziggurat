@@ -177,48 +177,6 @@ public class InjectorModuleTests
             .ShouldBeSameAs(provider.GetRequiredService<TunnelledOutposts>());
     }
 
-    // A registry read outside any conversation is built by the deployment's composition, over the same
-    // household agents, credentials, own servers and call tokens a turn's session is. The households'
-    // agents are read through Redis, which a unit test has none of.
-    [Fact]
-    public void ConfigureAgents_BuildsReadRegistries()
-    {
-        var settings = Settings(openRouterKey: "key") with { Signing = TestSigningKeys.Settings(TestSigningKeys.Agent) };
-        var services = new ServiceCollection().AddLogging();
-        services.ConfigureAgents(settings, new CommandLineParams(), new ConfigurationBuilder().Build());
-        services.RemoveAll<IMetricsPublisher>();
-        services.AddSingleton<IMetricsPublisher>(new RecordingMetricsPublisher());
-        services.RemoveAll<IAgentDefinitionProvider>();
-        services.AddSingleton(Mock.Of<IAgentDefinitionProvider>());
-        using var provider = services.BuildServiceProvider();
-
-        provider.GetRequiredService<ViewerRegistries>().ShouldBeSameAs(provider.GetRequiredService<ViewerRegistries>());
-    }
-
-    // A built app's reads are answered by the deployment's composition, over its viewer registries, kept
-    // for as long as the agent's settings say, and at the bridge's per-file ceiling.
-    [Fact]
-    public async Task ConfigureAgents_AnswersAppReads()
-    {
-        var settings = Settings(openRouterKey: "key") with
-        {
-            Signing = TestSigningKeys.Settings(TestSigningKeys.Agent),
-            AppCalls = new AppCallSettings { RegistryIdle = TimeSpan.FromMinutes(7) }
-        };
-        var services = new ServiceCollection().AddLogging();
-        services.ConfigureAgents(settings, new CommandLineParams(), new ConfigurationBuilder().Build());
-        services.RemoveAll<IMetricsPublisher>();
-        services.AddSingleton<IMetricsPublisher>(new RecordingMetricsPublisher());
-        services.RemoveAll<IAgentDefinitionProvider>();
-        services.AddSingleton(Mock.Of<IAgentDefinitionProvider>());
-        services.RemoveAll<IAccountStanding>();
-        services.AddSingleton(Mock.Of<IAccountStanding>());
-        await using var provider = services.BuildServiceProvider();
-
-        provider.GetRequiredService<AppCallRunner>().ShouldBeSameAs(provider.GetRequiredService<AppCallRunner>());
-        provider.GetRequiredService<AppCallSettings>().RegistryIdle.ShouldBe(TimeSpan.FromMinutes(7));
-    }
-
     // A built app's check asks on the agent's own call token for the apps server: the deployment's monitor is
     // composed with the verifier that believes it, so a check's ask is not refused for want of one.
     [Fact]

@@ -34,17 +34,6 @@ public class SessionBuildRequestsTests
     }
 
     [Fact]
-    public async Task AServerOfSeveralFilesystems_IsAskedForItsToolsOnce()
-    {
-        await using var server = await CountedServer.StartAsync(new FirstMount("one"), new SecondMount("two"));
-
-        await using var session = await BuildAsync(server);
-
-        Mounts(session).ShouldBe(["/one", "/two"]);
-        server.Count(RequestMethods.ToolsList).ShouldBe(1);
-    }
-
-    [Fact]
     public async Task AServerWithNoFilesystem_IsAskedForItsToolsOnce()
     {
         await using var server = await CountedServer.StartAsync();
@@ -56,8 +45,9 @@ public class SessionBuildRequestsTests
         server.Count(RequestMethods.ToolsList).ShouldBe(1);
     }
 
-    // The mounts came with the connection, so nothing is listed or read to find them. Nothing here
-    // ships a skill, whose own listing is the one request left.
+    // The mounts came with the connection, so nothing is listed or read to find them, and a server of
+    // several filesystems is asked for its tools once. Nothing here ships a skill, whose own listing is
+    // the one request left.
     [Fact]
     public async Task AServersMounts_ArriveWithTheConnection()
     {
@@ -66,6 +56,7 @@ public class SessionBuildRequestsTests
         await using var session = await BuildAsync(server);
 
         Mounts(session).ShouldBe(["/one", "/two"]);
+        server.Count(RequestMethods.ToolsList).ShouldBe(1);
         server.Count(RequestMethods.ResourcesRead).ShouldBe(0);
         server.Count(RequestMethods.ResourcesList).ShouldBe(1, "the skills' own listing and no other");
     }

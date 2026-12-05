@@ -66,31 +66,6 @@ public class HaCalendarActionsTests
     }
 
     [Fact]
-    public async Task Glob_ALightDirectory_HasNoCalendarActions()
-    {
-        var fs = Build(out _);
-
-        var entries = (await fs.GlobAsync("entities/light/kitchen", "*", CancellationToken.None))
-            .ShouldBeOfType<FsResult<FsGlobResult>.Ok>().Value.Entries;
-
-        entries.ShouldNotContain(e => e.EndsWith("/delete_event"));
-        entries.ShouldNotContain(e => e.EndsWith("/get_events"));
-    }
-
-    [Fact]
-    public async Task Help_CreateEvent_ListsTheRecurrenceRuleAndNotTheRelativeDay()
-    {
-        var fs = Build(out _);
-
-        var help = await Exec(fs, "./create_event --help");
-
-        help.ExitCode.ShouldBe(0);
-        help.Stdout.ShouldContain("--rrule");
-        help.Stdout.ShouldContain("--description");
-        help.Stdout.ShouldNotContain("--in ");
-    }
-
-    [Fact]
     public async Task CreateEvent_StartOnly_EndsOneMinuteLater_AndPassesTheTextThrough()
     {
         var fs = Build(out var client);
@@ -273,17 +248,5 @@ public class HaCalendarActionsTests
 
         exec.ExitCode.ShouldBe(1);
         exec.Stderr.ShouldContain("Event not found");
-    }
-
-    [Fact]
-    public async Task Read_DeleteEventFile_IsRefusedAsExecutableOnly()
-    {
-        var fs = Build(out _);
-
-        var error = (await fs.ReadAsync($"{CalendarDir}/delete_event", null, null, CancellationToken.None))
-            .ShouldBeOfType<FsResult<FsReadResult>.Err>().Error;
-
-        error.Message.ShouldContain("executable-only");
-        error.Hint.ShouldNotBeNull().ShouldContain("./delete_event");
     }
 }

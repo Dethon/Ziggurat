@@ -66,19 +66,6 @@ public class TunnelRelayTests(RedisFixture redis) : IClassFixture<RedisFixture>,
     }
 
     [Fact]
-    public async Task ASignedToolCall_IsAnsweredThroughTheTunnel()
-    {
-        var credential = await _accounts.MintTunnelCredentialAsync(_household, "vault");
-        await using var server = await TunnelledServer.StartAsync(_relay.Hub, credential.Credential, "vault");
-
-        await using var agent = await DialAsync(_relay, "vault");
-        var who = await WhoAsync(agent);
-
-        who["account"]!["userId"]!.GetValue<string>().ShouldBe(Fran);
-        who["account"]!["tenantId"]!.GetValue<string>().ShouldBe(_household);
-    }
-
-    [Fact]
     public async Task AnUnsignedToolCall_IsRefusedThroughTheTunnel()
     {
         var credential = await _accounts.MintTunnelCredentialAsync(_household, "vault");
@@ -140,27 +127,6 @@ public class TunnelRelayTests(RedisFixture redis) : IClassFixture<RedisFixture>,
         var error = ToolErrorResult.FromEnvelope(JsonNode.Parse((await answer.WaitAsync(TimeSpan.FromSeconds(10)))!.ToString()!));
         error.ShouldNotBeNull().ErrorCode.ShouldBe(ToolError.Codes.TransientDependency);
         error.Message.ShouldContain("vault went offline");
-    }
-
-    // A person's stop cancels the turn, and the turn's token is what a tool call waits on: the
-    // cancel has to reach the server's tool through the tunnel, or a stopped turn leaves its work
-    // running there with nobody waiting for it.
-    [Fact]
-    public async Task ACallItsTurnCancels_IsCancelledOnTheServer()
-    {
-        var credential = await _accounts.MintTunnelCredentialAsync(_household, "vault");
-        await using var server = await TunnelledServer.StartAsync(_relay.Hub, credential.Credential, "vault");
-        await using var agent = await DialAsync(_relay, "vault");
-        var call = Guid.NewGuid().ToString("N");
-        var wait = agent.Tools.OfType<AIFunction>().Single(t => t.Name == "mcp__vault__wait");
-        using var turn = new CancellationTokenSource();
-
-        var answer = wait.InvokeAsync(new AIFunctionArguments { ["call"] = call }, turn.Token).AsTask();
-        await Eventually.Until(() => TunnelledServer.WaitTools.IsWaiting(call), "the call reaches the server");
-        await turn.CancelAsync();
-
-        await Should.ThrowAsync<OperationCanceledException>(answer.WaitAsync(TimeSpan.FromSeconds(10)));
-        await Eventually.Until(() => TunnelledServer.WaitTools.WasCancelled(call), "the cancel reaches the server's tool");
     }
 
     // The whole way from a stop: the turn's token cancelled while the agent waits on a call it

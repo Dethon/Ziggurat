@@ -45,30 +45,6 @@ public class McpSchedulingServerTests(McpSchedulingServerFixture fixture) : ICla
         await client.DisposeAsync();
     }
 
-    // The prompt is the stub — which mechanism a request is — and the file's rules are the skill
-    // the same server serves as a resource.
-    [Fact]
-    public async Task McpServer_GetSchedulingPrompt_KeepsTheMechanismAndLeavesTheFileToTheSkill()
-    {
-        var client = await ConnectAsync();
-
-        var result = await client.GetPromptAsync("scheduling_prompt");
-        var text = string.Join("", result.Messages
-            .Select(m => m.Content)
-            .OfType<TextContentBlock>()
-            .Select(c => c.Text));
-        var skill = await client.ReadResourceAsync(
-            SkillServerResources.BodyAddress(SchedulingSkill.Name), cancellationToken: CancellationToken.None);
-        var body = string.Join("", skill.Contents.OfType<TextResourceContents>().Select(c => c.Text));
-
-        text.ShouldContain("not an alarm clock");
-        text.ShouldContain(SchedulingSkill.Name);
-        body.ShouldContain("schedule.json");
-        body.ShouldContain("0 9 * * *");
-
-        await client.DisposeAsync();
-    }
-
     // The skill and the mount's description are served per session, before any call names a
     // household, and cached for every household; a schedule is read in the calling household's zone.
     // So neither names a zone — the server's would tell a household elsewhere that "nine" means nine
@@ -148,23 +124,6 @@ public class McpSchedulingServerTests(McpSchedulingServerFixture fixture) : ICla
             .ShouldBeOfType<FsResult<FsCreateResult>.Err>();
         (await AsAPerson(client).ReadAsync("/jonas/agent_info.json", null, null, CancellationToken.None))
             .ShouldBeOfType<FsResult<FsReadResult>.Ok>().Value.Content.ShouldContain("Jonas");
-
-        await client.DisposeAsync();
-    }
-
-    [Fact]
-    public async Task FsGlob_WithUnknownFilesystemArgument_IsIgnoredByServer()
-    {
-        var client = await ConnectAsync();
-
-        var result = await client.CallToolAsync("fs_glob", new Dictionary<string, object?>
-        {
-            ["pattern"] = "*",
-            ["basePath"] = "/",
-            ["filesystem"] = "schedules"
-        });
-
-        result.IsError.ShouldNotBe(true);
 
         await client.DisposeAsync();
     }

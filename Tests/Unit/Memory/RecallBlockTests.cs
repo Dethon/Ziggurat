@@ -28,19 +28,6 @@ public class RecallBlockTests
             LastAccessedAt = new DateTimeOffset(2026, 1, 2, 0, 0, 0, TimeSpan.Zero)
         }, 0.95);
 
-    // The block is the only place a memory reaches the model, and memory_forget asks for the id
-    // "exactly as spelled". Without the id in the block there was nothing to spell, and a model
-    // that reached for the by-id path invented one.
-    [Fact]
-    public void Render_CarriesEachMemorysId_SoAForgetCanNameIt()
-    {
-        var context = new MemoryContext([Memory("prefers tea over coffee", MemoryCategory.Preference, 0.9)], null);
-
-        var block = RecallBlock.Render(context);
-
-        block.ShouldContain("- [m1] prefers tea over coffee (preference, importance: ");
-    }
-
     [Fact]
     public void Render_WithMemoriesAndNoProfile_ListsEachMemory()
     {

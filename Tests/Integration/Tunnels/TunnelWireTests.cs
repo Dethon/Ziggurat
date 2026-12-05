@@ -241,7 +241,6 @@ public class TunnelWireTests(RedisFixture redis) : IClassFixture<RedisFixture>, 
     [Theory]
     [InlineData(1, false, false)]
     [InlineData(2, false, false)]
-    [InlineData(2, true, false)]
     [InlineData(4, false, false)]
     [InlineData(4, true, false)]
     [InlineData(1, false, true)]

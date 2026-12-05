@@ -66,21 +66,6 @@ public sealed class AttachmentRetentionTests : IDisposable
         _store.Find(fresh.Id).ShouldNotBeNull();
     }
 
-    // The conversation's purge clock restarts on every append, so a topic in continuous use is
-    // still alive when its earliest files pass the window — and keeps them: a topic and its files
-    // die together, never the files first.
-    [Fact]
-    public async Task TheSweep_KeepsAgedFilesWhileTheirConversationLives()
-    {
-        var old = await StoreAsync("7:42", "old.png");
-        _liveness.Alive.Add("7:42");
-        _time.Advance(_retention.AttachmentRetention + TimeSpan.FromDays(1));
-
-        (await _store.SweepAsync(CancellationToken.None)).ShouldBe(0);
-
-        _store.Find(old.Id).ShouldNotBeNull();
-    }
-
     // A file names the agent whose conversation it was sent in, so the sweep asks about that one
     // history and not about whichever agents happen to be registered with the channel.
     [Fact]

@@ -1,6 +1,5 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Domain.Channels;
 using Domain.DTOs.Channel;
 using Domain.Security;
 using Domain.Tools;
@@ -10,7 +9,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
-using ModelContextProtocol.Server;
 using Shouldly;
 using Tests.Integration.McpServers;
 
@@ -21,21 +19,6 @@ namespace Tests.Integration.Channels;
 // the shared call itself; each real server's use of it is pinned by ChannelReceiveContractTests.
 public class ChannelServerExtensionsTests
 {
-    [Fact]
-    public void AddChannelServer_RegistersTheInboxTheEmitterAndTheTransportTool()
-    {
-        var services = new ServiceCollection();
-        services.AddMcpServer().AddChannelServer(DeliveryPolicy.Broadcast);
-
-        using var provider = services.BuildServiceProvider();
-
-        provider.GetService<ChannelInbox>().ShouldNotBeNull();
-        provider.GetRequiredService<ChannelNotificationEmitter>().Policy.ShouldBe(DeliveryPolicy.Broadcast);
-        provider.GetServices<McpServerTool>()
-            .Select(tool => tool.ProtocolTool.Name)
-            .ShouldContain(ChannelProtocol.ReceiveTool);
-    }
-
     // A server takes Infrastructure only when it needs one of its adapters, and says why. A
     // reference from here would make that choice for every server at once, handing each a browser
     // automation library, a cache client, a printing library, a console UI toolkit and the whole

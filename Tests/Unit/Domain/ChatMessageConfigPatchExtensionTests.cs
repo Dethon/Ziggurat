@@ -23,16 +23,6 @@ public class ChatMessageConfigPatchExtensionTests
         message.GetConfigPatch().ShouldBe(new AgentConfigPatch { Model = "z-ai/glm-5.2" });
     }
 
-    [Fact]
-    public void SetConfigPatch_Null_LeavesPropertiesUntouched()
-    {
-        var message = new ChatMessage(ChatRole.User, "hi");
-
-        message.SetConfigPatch(null);
-
-        message.AdditionalProperties.ShouldBeNull();
-    }
-
     // What a history read hands back: the persisted message's format as a JSON element.
     [Fact]
     public void GetResponseFormat_FromJsonElement_Deserializes()
@@ -52,15 +42,5 @@ public class ChatMessageConfigPatchExtensionTests
         format.ShouldNotBeNull();
         format.Name.ShouldBe("meal_estimate");
         JsonElement.DeepEquals(format.Schema, schema).ShouldBeTrue();
-    }
-
-    [Fact]
-    public void SetResponseFormat_Null_LeavesPropertiesUntouched()
-    {
-        var message = new ChatMessage(ChatRole.User, "hi");
-
-        message.SetResponseFormat(null);
-
-        message.AdditionalProperties.ShouldBeNull();
     }
 }

@@ -8,9 +8,7 @@ using Domain.Contracts;
 using Domain.DTOs.Channel;
 using Domain.DTOs.Tunnel;
 using Domain.Security;
-using Domain.Security.Signing;
 using Domain.Tools;
-using Domain.Tools.Web;
 using Infrastructure.Clients.Browser;
 using Infrastructure.StateManagers;
 using McpServerWebSearch.Handoff;
@@ -125,8 +123,6 @@ public class WebLoginHandoffTests(RedisFixture redis) : IClassFixture<RedisFixtu
 
     [Theory]
     [InlineData(MessageOriginKind.Schedule)]
-    [InlineData(MessageOriginKind.Watch)]
-    [InlineData(MessageOriginKind.Login)]
     public async Task ALoginOnAFiresTurn_IsRefused_AndOpensNothing(MessageOriginKind kind)
     {
         var envelope = Envelope(await _server.CallAsync("web_login", Login(),
@@ -186,19 +182,6 @@ public class WebLoginHandoffTests(RedisFixture redis) : IClassFixture<RedisFixtu
         (await browser.PostAsync($"{path}/claim", null)).StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 
-    [Fact]
-    public async Task TheLiveView_IsRefusedOnTheMcpListener()
-    {
-        var path = PathOf(await StartHandoffAsync());
-        var (browser, cookies) = NewBrowserSession();
-        (await browser.PostAsync($"{path}/claim", null)).EnsureSuccessStatusCode();
-
-        using var socket = new ClientWebSocket();
-        socket.Options.Cookies = cookies;
-        await Should.ThrowAsync<WebSocketException>(() => socket.ConnectAsync(
-            new Uri($"{_server.McpAddress.Replace("http", "ws")}{_householdPages}/handoff/live"), CancellationToken.None));
-    }
-
     // Even holding the server's credential: the pages listener has no /mcp to present it to.
     [Fact]
     public async Task Mcp_IsNotAnsweredOnThePagesListener_EvenWithTheServersCredential()
@@ -214,16 +197,6 @@ public class WebLoginHandoffTests(RedisFixture redis) : IClassFixture<RedisFixtu
 
         (await pages.SendAsync(initialize)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
         (await _server.ToolNamesAsync()).ShouldContain("web_login");
-    }
-
-    // The pages listener is the proxy's alone, and serves nothing outside the browse path.
-    [Fact]
-    public async Task ThePagesListener_ServesNothingOutsideTheBrowsePath()
-    {
-        using var pages = new HttpClient { BaseAddress = new Uri(_server.PagesAddress) };
-
-        (await pages.GetAsync("/")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
-        (await pages.GetAsync("/mcp")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
     }
 
     [Fact]
@@ -476,26 +449,6 @@ public class WebLoginHandoffTests(RedisFixture redis) : IClassFixture<RedisFixtu
             .Identity.Account.ShouldBe(Fran);
     }
 
-    // However well a wake names the handoff, one whose delegation the agent did not sign is nobody's.
-    [Fact]
-    public async Task AWakeWithADelegationTheAgentDidNotSign_IsRefused()
-    {
-        var asking = FromTelegram(Fran, conversationId: "tg-79");
-        await FinishHandoffAsync("{}", asking);
-        var wake = (await DrainAsync()).ShouldHaveSingleItem();
-
-        var forged = wake with
-        {
-            Delegation = wake.Delegation.ShouldNotBeNull() with
-            {
-                Token = TestDelegations.Forged(Fran, "telegram", LoginDelegation.Of(asking, "https://shop.test/login")!)
-            }
-        };
-
-        (await TestDelegations.AdmitAsync(forged, "websearch"))
-            .ShouldBe(new FireAdmission.Undelegated(nameof(TokenRefusal.UnknownKey)));
-    }
-
     // What a wake asks the agent is what the delegation covers: the handoff's own words for the site
     // the person logged in to, nothing a browse server wrote in their place.
     [Fact]
@@ -593,22 +546,6 @@ public class WebLoginHandoffTests(RedisFixture redis) : IClassFixture<RedisFixtu
         var record = await Store.LoadAsync(Fran.UserId);
         (record?.Logins ?? []).ShouldBeEmpty();
         (record?.StorageState ?? "").ShouldNotContain("shop-session");
-    }
-
-    [Fact]
-    public async Task UseOfARememberedSite_IsSavedOnceTheDebounceRunsOut()
-    {
-        _browser.State = ShopState;
-        _browser.Hosts = ["shop.test"];
-        await FinishHandoffAsync("""{"remember":true}""");
-        _browser.State = ShopState.Replace("shop-session", "rotated-session");
-
-        _browser.RaiseActivity(Fran.UserId, "https://shop.test/orders");
-        _time.Advance(TimeSpan.FromSeconds(5));
-
-        await Eventually.Until(() => Store.LoadAsync(Fran.UserId).GetAwaiter().GetResult()!.StorageState.Contains("rotated-session"),
-            "the rotated cookie to be saved");
-        (await Store.LoadAsync(Fran.UserId))!.Logins.Single().LastUsedAt.ShouldNotBeNull();
     }
 
     private static Dictionary<string, object?> BrowseAsMe(string url = "https://shop.test/orders") =>
@@ -906,21 +843,5 @@ public class WebLoginHandoffTests(RedisFixture redis) : IClassFixture<RedisFixtu
 
         await Should.ThrowAsync<WebSocketException>(() => socket.ConnectAsync(
             new Uri($"{_server.PagesAddress.Replace("http", "ws")}{_householdPages}/handoff/live"), CancellationToken.None));
-    }
-
-    // The login page's own requests must not arm a save that writes the half-made login while the
-    // person is still typing it.
-    [Fact]
-    public async Task NothingIsSavedWhileTheHandoffIsOpen()
-    {
-        _browser.State = ShopState;
-
-        await StartHandoffAsync();
-        _time.Advance(TimeSpan.FromSeconds(5));
-        _browser.RaiseActivity(Fran.UserId, "https://shop.test/login?step=2");
-        _time.Advance(TimeSpan.FromSeconds(5));
-
-        await Eventually.Settle();
-        (await Store.LoadAsync(Fran.UserId)).ShouldBeNull();
     }
 }

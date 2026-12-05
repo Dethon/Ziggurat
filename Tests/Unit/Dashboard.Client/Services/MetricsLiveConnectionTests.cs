@@ -174,18 +174,6 @@ public sealed class MetricsLiveConnectionTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task ConnectAsync_AfterAReconnect_AServerPushStillReachesTheStore()
-    {
-        await ConnectAsync();
-        await _hub.RaiseReconnectingAsync(null);
-        await _hub.RaiseReconnectedAsync();
-
-        await RaiseVoiceAsync("kitchen-01");
-
-        _voiceStore.State.Events.ShouldContain(e => e.SatelliteId == "kitchen-01");
-    }
-
-    [Fact]
     public async Task ConnectAsync_TheTransportIsReconnecting_ReportsReconnecting()
     {
         await ConnectAsync();
@@ -193,17 +181,6 @@ public sealed class MetricsLiveConnectionTests : IAsyncDisposable
         await _hub.RaiseReconnectingAsync(null);
 
         _connectionStore.State.Status.ShouldBe(ConnectionStatus.Reconnecting);
-    }
-
-    [Fact]
-    public async Task ConnectAsync_AfterAReconnect_ReportsTheDashboardLiveAgain()
-    {
-        await ConnectAsync();
-        await _hub.RaiseReconnectingAsync(null);
-
-        await _hub.RaiseReconnectedAsync();
-
-        _connectionStore.State.Status.ShouldBe(ConnectionStatus.Live);
     }
 
     // Ordinary page load fetches the same data on the first connection, so catching up there would
@@ -332,6 +309,7 @@ public sealed class MetricsLiveConnectionTests : IAsyncDisposable
 
         _catchUp.Runs.ShouldBe(1);
         _connectionStore.State.Epoch.ShouldBe(2);
+        _connectionStore.State.Status.ShouldBe(ConnectionStatus.Live);
     }
 
     // Awaited as part of becoming live rather than detached, so a completed reconnect means what is

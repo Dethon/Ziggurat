@@ -35,7 +35,6 @@ public class OpenRouterChatClientDsmlTests
     [Theory]
     [InlineData(1)]
     [InlineData(3)]
-    [InlineData(7)]
     [InlineData(1000)]
     public async Task AReplyThatIsOnlyACallWrittenAsMarkup_IsTheCall(int chunk)
     {

@@ -76,6 +76,7 @@ public class HttpHealthProbeServiceTests
             "OnHealthUpdate",
             It.Is<object[]>(args => args.Length == 1),
             It.IsAny<CancellationToken>()), Times.Once);
+        _db.Invocations.ShouldNotContain(i => i.Method.Name == "SetAddAsync");
     }
 
     [Fact]
@@ -90,17 +91,6 @@ public class HttpHealthProbeServiceTests
             .Count(i => i.Method.Name == "StringSetAsync"
                 && i.Arguments[0]?.ToString() == "metrics:health:lemonade")
             .ShouldBe(1);
-    }
-
-    [Fact]
-    public async Task ProbeAsync_LegacyRosterKey_IsNeverWritten()
-    {
-        var sut = CreateSut();
-        var http = Client(() => new HttpResponseMessage(HttpStatusCode.OK));
-
-        await sut.ProbeAsync(http, _db.Object, "lemonade", "http://lemonade:13305/api/v1/health", CancellationToken.None);
-
-        _db.Invocations.ShouldNotContain(i => i.Method.Name == "SetAddAsync");
     }
 
     // The Lemonade chat host is somebody's own box outside the stack, reached by an address that

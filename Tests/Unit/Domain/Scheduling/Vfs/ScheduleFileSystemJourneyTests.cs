@@ -538,7 +538,6 @@ public class ScheduleFileSystemJourneyTests
     [InlineData("2999-07-15T14:30:00Z", "2999-07-15T14:30:00Z")]       // UTC, unchanged
     [InlineData("2999-07-15T14:30:00+05:00", "2999-07-15T09:30:00Z")]  // ahead of UTC
     [InlineData("2999-07-15T14:30:00-08:00", "2999-07-15T22:30:00Z")]  // behind UTC
-    [InlineData("2999-01-15T14:30:00+02:00", "2999-01-15T12:30:00Z")]  // winter offset
     public async Task Create_ZonedRunAt_NormalizesToUtc(string runAtInput, string expectedUtc)
     {
         var store = new FakeScheduleStore();

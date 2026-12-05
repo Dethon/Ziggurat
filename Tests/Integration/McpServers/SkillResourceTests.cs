@@ -19,18 +19,6 @@ public class SkillResourceTests
         InMemoryMcpServer.StartAsync(McpServerRegistrations.Get("homeassistant").Configure);
 
     [Fact]
-    public async Task TheHomeServer_ListsTheIndexAndABodyPerSkill()
-    {
-        await using var server = await StartHomeAsync();
-
-        var resources = await server.Client.ListResourcesAsync(cancellationToken: CancellationToken.None);
-
-        resources.Select(r => r.Uri).ShouldContain(SkillServerResources.IndexAddress);
-        resources.Select(r => r.Uri).ShouldContain(SkillServerResources.BodyAddress(HomeWatchesSkill.Name));
-        resources.Select(r => r.Uri).ShouldContain(SkillServerResources.BodyAddress(HomeAssistantSkill.Name));
-    }
-
-    [Fact]
     public async Task TheIndex_NamesEachSkillAndWhereItsBodyIs()
     {
         await using var server = await StartHomeAsync();

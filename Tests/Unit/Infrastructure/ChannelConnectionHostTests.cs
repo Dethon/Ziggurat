@@ -198,24 +198,6 @@ public class ChannelConnectionHostTests
         error.Message.ShouldContain("ch-1");
         connection.RunCount.ShouldBe(0);
     }
-
-    [Fact]
-    public async Task ExecuteAsync_Cancelled_StopsWithoutThrowing()
-    {
-        var fake = new FakeMcpChannelConnection("ch-1");
-        var endpoints = new[] { new ChannelEndpoint { ChannelId = "ch-1", Endpoint = "http://localhost:9001" } };
-        var sut = new ChannelConnectionHost(endpoints, [fake], () => _catalog, _logger);
-
-        using var cts = new CancellationTokenSource();
-        var task = sut.StartAsync(cts.Token);
-
-        await fake.WaitForRunAsync(cts.Token);
-
-        await cts.CancelAsync();
-        await sut.StopAsync(CancellationToken.None);
-
-        await task; // should not throw
-    }
 }
 
 internal sealed class FakeMcpChannelConnection(string channelId) : IMcpChannelConnection

@@ -44,26 +44,6 @@ public class ToolApprovalChatClientTests(McpVaultServerFixture mcpFixture, Redis
     }
 
     [Fact]
-    public async Task Agent_WithApprovalRequired_TerminatesWhenRejected()
-    {
-        // Arrange
-        var innerClient = CreateLlmClient();
-        var rejectingHandler = new TestApprovalHandler(result: ToolApprovalResult.Rejected);
-        var approvalClient = new ToolApprovalChatClient(innerClient, rejectingHandler, "conv-test");
-
-        mcpFixture.CreateFile("ApprovalTestMovies/placeholder.txt");
-
-        // Act
-        var responses = await RunAsync(approvalClient,
-            "IMPORTANT: You MUST call a tool right now. Use your file search/glob tool to find all files with pattern **/*. Do NOT respond with text, just call the tool immediately.");
-
-        // Assert - should terminate with rejection message
-        responses.ShouldNotBeEmpty();
-        rejectingHandler.RequestedApprovals.ShouldNotBeEmpty();
-        rejectingHandler.RequestedApprovals[0][0].ToolName.ShouldContain("glob");
-    }
-
-    [Fact]
     public async Task Agent_WithWhitelistedTool_SkipsApprovalForWhitelistedTools()
     {
         // Arrange

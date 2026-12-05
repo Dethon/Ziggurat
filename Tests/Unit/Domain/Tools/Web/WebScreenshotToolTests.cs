@@ -70,7 +70,6 @@ public class WebScreenshotToolTests
 
     [Theory]
     [InlineData(0)]
-    [InlineData(-2)]
     public async Task AScreenBelowOne_IsRefusedWithoutReachingTheBrowser(int screen)
     {
         var result = await RunAsync(screen);

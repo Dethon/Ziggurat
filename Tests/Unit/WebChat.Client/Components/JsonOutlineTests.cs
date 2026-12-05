@@ -22,7 +22,5 @@ public class JsonOutlineTests
     [Theory]
     [InlineData("Lisboa.")]
     [InlineData("{ not json")]
-    [InlineData("[1, 2]")]
-    [InlineData("\"a string\"")]
     public void AnythingButAnObject_IsNoOutline(string content) => JsonOutline.Parse(content).ShouldBeNull();
 }

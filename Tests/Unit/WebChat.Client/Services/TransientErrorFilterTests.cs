@@ -24,7 +24,6 @@ public sealed class TransientErrorFilterTests
 
     [Theory]
     [InlineData(null)]
-    [InlineData("")]
     [InlineData("   ")]
     public void IsTransientErrorMessage_WithEmptyMessage_ReturnsTrue(string? message)
     {

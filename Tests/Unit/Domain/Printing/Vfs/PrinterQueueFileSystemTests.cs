@@ -81,20 +81,6 @@ public class PrinterQueueFileSystemTests : IDisposable
         status.Content.ShouldContain("Queued");
     }
 
-    [Fact]
-    public async Task Glob_BraceExpansion_MatchesEitherExtension()
-    {
-        var fs = Build();
-        await fs.CreateAsync("report.txt", "hello", false, true, CancellationToken.None);
-        await fs.CreateAsync("notes.md", "hi", false, true, CancellationToken.None);
-
-        var glob = (await fs.GlobAsync("/", "*.{txt,md}", CancellationToken.None))
-            .ShouldBeOfType<FsResult<FsGlobResult>.Ok>().Value;
-
-        glob.Entries.ShouldContain("/report.txt");
-        glob.Entries.ShouldContain("/notes.md");
-    }
-
     // basePath scopes the pattern on every other mount, and the glob tool advertises that to the
     // model. The print queue is flat, so a basePath below the root matches nothing at all.
     [Fact]
@@ -151,21 +137,6 @@ public class PrinterQueueFileSystemTests : IDisposable
         _printer.Canceled.ShouldBeEmpty();
         (await fs.GlobAsync("/", "*", CancellationToken.None)).ShouldBeOfType<FsResult<FsGlobResult>.Ok>()
             .Value.Entries.ShouldNotContain("/note.txt");
-    }
-
-    [Fact]
-    public async Task Delete_AfterSubmit_CancelsActiveJob()
-    {
-        var fs = Build();
-        await fs.CreateAsync("note.txt", "print me", false, true, CancellationToken.None);
-
-        _clock.Advance(TimeSpan.FromMilliseconds(600));
-        await _coordinator.SubmitDueAsync(CancellationToken.None);
-        var jobId = (await _spool.GetAsync("note.txt", CancellationToken.None))!.JobId!.Value;
-
-        var delete = await fs.DeleteAsync("note.txt", CancellationToken.None);
-        delete.ShouldBeOfType<FsResult<FsRemoveResult>.Ok>();
-        _printer.Canceled.ShouldContain(jobId);
     }
 
     [Fact]

@@ -153,25 +153,4 @@ public class ChannelProtocolTests
         parsed!.Attachments![0].Stills.ShouldBe(["still-1", "still-2"]);
         parsed.Attachments[1].Stills.ShouldBeNull();
     }
-
-    [Fact]
-    public void Serialize_WidenedAgentCatalogEntry_RoundTrips()
-    {
-        var entry = new AgentCatalogEntry(
-            "jack", "Jack", "Main agent",
-            "openai/gpt-5.6-luna", "low",
-            [new PatchableModel("z-ai/glm-5.2", "GLM 5.2")],
-            AgentConfigPatch.SupportedEfforts);
-
-        var json = JsonSerializer.Serialize(entry, ChannelProtocol.SerializerOptions);
-        var parsed = JsonSerializer.Deserialize<AgentCatalogEntry>(json, ChannelProtocol.SerializerOptions);
-
-        parsed.ShouldBe(entry with
-        {
-            PatchableModels = parsed!.PatchableModels,
-            PatchableReasoningEfforts = parsed.PatchableReasoningEfforts
-        });
-        parsed.PatchableModels.ShouldBe([new PatchableModel("z-ai/glm-5.2", "GLM 5.2")]);
-        parsed.PatchableReasoningEfforts.ShouldBe(AgentConfigPatch.SupportedEfforts);
-    }
 }

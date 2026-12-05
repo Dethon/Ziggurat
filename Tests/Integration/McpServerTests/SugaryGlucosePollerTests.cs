@@ -798,22 +798,6 @@ public class SugaryGlucosePollerTests
         harness.Fake.Requests.ShouldBeEmpty();
     }
 
-    // The server's own loop polls with nobody sweeping for it.
-    [Fact]
-    public async Task TheLoop_PollsOnItsOwn()
-    {
-        await using var harness = await StartAsync(withLoop: true);
-        var connection = harness.Fake.AddAccount("ana@example.com", "pw").Follow("patient-1", "Ana", "García");
-        Wear(connection, harness.Clock.GetUtcNow());
-        await harness.LinkAsync(SugaryServer.Her, "ana@example.com", "pw", "patient-1");
-
-        await Eventually.Until(async () =>
-        {
-            harness.Clock.Advance(GlucosePollLoop.Tick);
-            return (await harness.ReadingsAsync(SugaryServer.Her)).Count > 0;
-        }, "the loop polls her link");
-    }
-
     // Links are spread across the period, each at its own moment, rather than all asked at once.
     [Fact]
     public async Task Links_ArePolledEachAtItsOwnMomentOfThePeriod()

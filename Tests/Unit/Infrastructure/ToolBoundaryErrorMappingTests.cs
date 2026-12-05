@@ -28,6 +28,8 @@ public class ToolBoundaryErrorMappingTests
         { new HomeAssistantUnauthorizedException("token"), ToolError.Codes.Authentication },
         { new HomeAssistantException("forbidden", 403), ToolError.Codes.PermissionDenied },
         { new HomeAssistantException("slow down", 429), ToolError.Codes.RateLimited },
+        // HA's REST validator answers a wrongly shaped argument with 400; read as retryable, the agent
+        // re-tried with shuffled values instead of rethinking the call.
         { new HomeAssistantException("bad shape", 400), ToolError.Codes.InvalidArgument },
         { new HomeAssistantException("integration crashed", 500), ToolError.Codes.TransientDependency },
         { new HomeAssistantException("never arrived"), ToolError.Codes.TransientDependency },

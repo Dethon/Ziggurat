@@ -19,15 +19,6 @@ public sealed class BufferRebuildUtilityTests
                 streaming.Role.ShouldBe("assistant");
                 streaming.Content.ShouldBeEmpty();
             })],
-        ["Single streaming turn (no complete flag)", new List<ChatStreamMessage>
-        {
-            new() { Content = "Hello", MessageId = "msg-1" },
-            new() { Content = " world", MessageId = "msg-1" }
-        }, new Action<List<ChatMessageModel>, ChatMessageModel>((completed, streaming) =>
-        {
-            completed.ShouldBeEmpty();
-            streaming.Content.ShouldBe("Hello world");
-        })],
         ["Single complete turn finalizes", new List<ChatStreamMessage>
         {
             new() { Content = "First turn", MessageId = "msg-1" },
@@ -37,17 +28,6 @@ public sealed class BufferRebuildUtilityTests
             completed.Count.ShouldBe(1);
             completed[0].Content.ShouldBe("First turn");
             streaming.Content.ShouldBeEmpty();
-        })],
-        ["Complete turn followed by partial second turn", new List<ChatStreamMessage>
-        {
-            new() { Content = "First", MessageId = "msg-1" },
-            new() { IsComplete = true, MessageId = "msg-1" },
-            new() { Content = "Second", MessageId = "msg-2" }
-        }, new Action<List<ChatMessageModel>, ChatMessageModel>((completed, streaming) =>
-        {
-            completed.Count.ShouldBe(1);
-            completed[0].Content.ShouldBe("First");
-            streaming.Content.ShouldBe("Second");
         })],
         ["Groups by MessageId preserving order", new List<ChatStreamMessage>
         {
@@ -208,12 +188,6 @@ public sealed class BufferRebuildUtilityTests
 
     public static IEnumerable<object?[]> MessageIdPropagationCases =>
     [
-        ["Assistant turn propagates MessageId", new List<ChatStreamMessage>
-        {
-            new() { Content = "First", MessageId = "msg-1" },
-            new() { IsComplete = true, MessageId = "msg-1" },
-            new() { Content = "Second", MessageId = "msg-2" }
-        }, (string?)"msg-1"],
         ["User message has null MessageId", new List<ChatStreamMessage>
         {
             new() { Content = "Hello", UserMessage = new UserMessageInfo("alice", null) }

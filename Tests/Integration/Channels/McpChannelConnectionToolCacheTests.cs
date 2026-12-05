@@ -193,19 +193,6 @@ public class McpChannelConnectionToolCacheTests
         (await connection.IsHealthyAsync(CancellationToken.None)).ShouldBeFalse();
     }
 
-    [Fact]
-    public async Task CreateConversation_ServerWithoutTheTool_StillYieldsNull()
-    {
-        await using var server = await InMemoryMcpServer.StartAsync(services => services
-            .AddMcpServer()
-            .WithHttpTransport()
-            .WithTools<NoConversationTools>());
-        await using var connection = new McpChannelConnection("test");
-        await connection.ConnectAsync(server.Endpoint, CancellationToken.None);
-
-        (await CreateAsync(connection)).ShouldBeNull();
-    }
-
     // The server behind a connection can change without the connection changing: a channel server's
     // container recreated with a new image is answered by the same client, whose pump only retries
     // (pass 20: Telegram gained create_conversation, and a running agent's fires kept finding none

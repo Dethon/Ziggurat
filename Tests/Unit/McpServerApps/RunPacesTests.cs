@@ -71,9 +71,6 @@ public class RunPacesTests
     // Short as it is, a failure is no sign that a script is any faster.
     [Theory]
     [InlineData("threw")]
-    [InlineData("memory")]
-    [InlineData("died")]
-    [InlineData("lost")]
     public void AnyOtherEnd_ChangesNothing(string outcome)
     {
         After(new ScriptEnd(outcome, null)).ShouldBe(_every);

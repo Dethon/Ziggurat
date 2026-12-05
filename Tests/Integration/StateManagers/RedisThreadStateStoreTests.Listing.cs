@@ -43,23 +43,6 @@ public partial class RedisThreadStateStoreTests
     }
 
     [Fact]
-    public async Task GetTopicPageAsync_FiltersBySpaceSlug()
-    {
-        var store = NewStore();
-        var now = DateTimeOffset.UtcNow;
-
-        await store.SaveTopicAsync(new TopicMetadata("t-s1", 300, 0, "agent-slug", "Space1", now, null,
-            SpaceSlug: "space-a", TenantId: "home"));
-        await store.SaveTopicAsync(new TopicMetadata("t-s2", 301, 0, "agent-slug", "Space2", now, null,
-            SpaceSlug: "space-b", TenantId: "home"));
-
-        var filtered = (await store.GetTopicPageAsync("agent-slug", "space-a", _anyone, null, 10)).Topics;
-
-        filtered.ShouldContain(t => t.TopicId == "t-s1");
-        filtered.ShouldNotContain(t => t.TopicId == "t-s2");
-    }
-
-    [Fact]
     public async Task GetTopicPageAsync_AlsoListingAnotherSpace_PagesBothAsOneListByLastWrite()
     {
         var clock = new FakeTimeProvider(new DateTimeOffset(2026, 4, 1, 0, 0, 0, TimeSpan.Zero));

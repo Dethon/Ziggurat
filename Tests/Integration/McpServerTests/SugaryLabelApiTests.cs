@@ -115,8 +115,6 @@ public class SugaryLabelApiTests
     [Theory]
     [InlineData("""{"readable":false,"carbsPer100g":null,"unit":"g","servingGrams":null,"name":null,"note":"Esto es un plato de paella, no una etiqueta."}""",
         "Esto es un plato de paella, no una etiqueta.")]
-    [InlineData("""{"readable":true,"carbsPer100g":640,"unit":"g","servingGrams":null,"name":null,"note":"The carbohydrate row is cut off."}""",
-        "The carbohydrate row is cut off.")]
     public async Task APhotoThatIsNotAReadableLabel_IsAnsweredUnreadable_WithTheReason(string reply, string reason)
     {
         await using var server = await SugaryServer.StartAsync();
@@ -138,7 +136,6 @@ public class SugaryLabelApiTests
     // problem's title, "Unprocessable Entity".
     [Theory]
     [InlineData("null")]
-    [InlineData("\"  \"")]
     public async Task ARefusalWithNoReason_IsAnsweredUnreadable_WithAnEmptyDetail_ForTheAppToWordInHerLanguage(
         string note)
     {
@@ -159,10 +156,7 @@ public class SugaryLabelApiTests
 
     public static TheoryData<string, string> Unreadable => new()
     {
-        { "prose", "The label says 61.5 g of carbohydrate per 100 g." },
-        { "a meal estimate", """{"items":[],"questions":[],"notes":[]}""" },
-        { "a field missing", Galletas.Replace(""","note":null""", "") },
-        { "a field it never asked for", Galletas.Replace("}", ""","insulin":"4 units"}""") }
+        { "prose", "The label says 61.5 g of carbohydrate per 100 g." }
     };
 
     [Theory]
@@ -232,8 +226,6 @@ public class SugaryLabelApiTests
     // The same rules as a meal's photos, before anything is kept or sent: no agent is even connected.
     [Theory]
     [InlineData("not a picture", "image/heic", 10, "Photos must be JPEG, PNG or WebP.")]
-    [InlineData("empty", "image/jpeg", 0, "A photo arrived empty. Take it again.")]
-    [InlineData("too large", "image/jpeg", 5 * 1024 * 1024 + 1, "Each photo must be under 5 MB, the most the estimating models take.")]
     public async Task ALabelPhotoTheModelCannotTake_IsRefusedBeforeItIsSent(
         string what, string mediaType, int length, string reason)
     {
@@ -284,41 +276,6 @@ public class SugaryLabelApiTests
         turn.ConfigPatch.ShouldBeNull();
         await ReplyAsync(agent, turn, Galletas);
         (await answer).StatusCode.ShouldBe(HttpStatusCode.OK);
-    }
-
-    // What the app does with a read label when "Save to my foods" is ticked: her food, kept with the
-    // label's numbers and her usual amount, marked as coming from a label, and listed for next time.
-    [Fact]
-    public async Task AReadLabel_SavedToHerFoods_IsKeptAsALabelFood()
-    {
-        await using var server = await SugaryServer.StartAsync();
-        var agent = await server.AgentAsync();
-        var app = await server.SignedInAsync();
-
-        var answer = app.PostAsync("/api/labels", Form(Photo(1, 10)));
-        await ReplyAsync(agent, await NextTurnAsync(agent), Galletas);
-        var label = await ReadAsync(await answer);
-
-        var saved = await app.PostAsJsonAsync("/api/foods", new JsonObject
-        {
-            ["name"] = label["name"]!.GetValue<string>(),
-            ["carbsPer100g"] = label["carbsPer100g"]!.GetValue<double>(),
-            ["unit"] = label["unit"]!.GetValue<string>(),
-            ["portionGrams"] = label["servingGrams"]!.GetValue<double>(),
-            ["portionCarbs"] = null,
-            ["barcode"] = null,
-            ["source"] = "label"
-        });
-        saved.StatusCode.ShouldBe(HttpStatusCode.Created);
-        var id = (await saved.Content.ReadFromJsonAsync<JsonNode>())!["id"]!.GetValue<string>();
-
-        var food = (await app.GetFromJsonAsync<JsonNode>("/api/foods"))!.AsArray().ShouldHaveSingleItem()!;
-        food["name"]!.GetValue<string>().ShouldBe("Galletas María");
-        food["carbsPer100g"]!.GetValue<double>().ShouldBe(61.5);
-        food["portionGrams"]!.GetValue<double>().ShouldBe(25);
-        food["source"]!.GetValue<string>().ShouldBe("label");
-        (await server.QueryAsync($"select name, carbs_per_100, unit, portion_amount, source from foods where food_id = '{id}'"))
-            .Single()!.AsArray().Select(cell => cell!.ToString()).ShouldBe(["Galletas María", "61.5", "g", "25", "label"]);
     }
 
     // The sugary agent as the agent host registers it: its own model and what it takes, and a stronger

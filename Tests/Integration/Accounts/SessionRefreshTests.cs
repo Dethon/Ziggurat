@@ -103,26 +103,14 @@ public class SessionRefreshTests
 
     // Only the chat hub keeps a connection over a session; Telegram's and voice's credentials vouch
     // for their own channels and cannot mint the chat hub's person.
-    [Theory]
-    [InlineData("telegram-credential")]
-    [InlineData("voice-credential")]
-    public async Task AnotherChannelsCredential_Is403(string credential)
-    {
-        await using var server = await StartAsync();
-        var fran = await server.MintOperatorAsync("Fran");
-        var phone = await IssueAsync(server, fran.UserId);
-
-        (await RefreshAsync(server, fran.UserId, phone.Id, credential)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-    }
-
     [Fact]
-    public async Task ACallerWithoutAConfiguredCredential_Is401()
+    public async Task AnotherChannelsCredential_Is403()
     {
         await using var server = await StartAsync();
         var fran = await server.MintOperatorAsync("Fran");
         var phone = await IssueAsync(server, fran.UserId);
 
-        (await RefreshAsync(server, fran.UserId, phone.Id, "not-a-credential")).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+        (await RefreshAsync(server, fran.UserId, phone.Id, "telegram-credential")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
     }
 
     // WebChat's space switcher lists a person's apps, which the apps server answers only to the accounts

@@ -81,7 +81,6 @@ public class PageImageEntryTests
     [Theory]
     [InlineData(99, 400)]
     [InlineData(400, 99)]
-    [InlineData(1, 1)]
     public async Task AnImageUnderTheSizeFloor_GetsNoEntryAndNoRef(int width, int height)
     {
         var html = Page($"""
@@ -134,54 +133,6 @@ public class PageImageEntryTests
         var result = await HtmlProcessor.ProcessAsync(Request(), html, CancellationToken.None);
 
         result.ImageCount.ShouldBe(2);
-    }
-
-    [Fact]
-    public async Task ALabelCarryingBracketsOrNewlines_DoesNotBreakTheEntry()
-    {
-        var html = Page("""
-                        <img src="/p.jpg" alt="A [bracketed]
-                        caption" data-img-w="300" data-img-h="300" data-img-ref="i-1">
-                        """);
-
-        var content = await ContentOf(html);
-
-        content.ShouldContain("[image i-1: A (bracketed) caption]");
-    }
-
-    [Fact]
-    public async Task AThoroughLabel_ArrivesWhole()
-    {
-        // The cap is a safeguard against a pathological attribute, not an editor: a carefully
-        // written alt -- APOD's run a few hundred characters -- is exactly what the model picks
-        // a picture by, and cutting it threw that work away on every browse.
-        var html = Page($"""<img src="/p.jpg" alt="{new string('x', 400)}" data-img-w="300" data-img-h="300" data-img-ref="i-1">""");
-
-        var content = await ContentOf(html);
-
-        content.ShouldContain($"[image i-1: {new string('x', 400)}]");
-    }
-
-    [Fact]
-    public async Task APathologicalLabel_IsStillShortened()
-    {
-        var html = Page($"""<img src="/p.jpg" alt="{new string('x', 700)}" data-img-w="300" data-img-h="300" data-img-ref="i-1">""");
-
-        var content = await ContentOf(html);
-
-        content.ShouldContain($"[image i-1: {new string('x', 500)}…]");
-    }
-
-    [Fact]
-    public async Task TheFilenameRung_SpeaksThroughTheConverterToo()
-    {
-        // ImageLabelTests pins the rung on the ladder itself; this pins the extraction-side facts
-        // builder feeding it -- a src the parser mangled would show up as a picture listed by
-        // dimensions instead of by name.
-        var content = await ContentOf(Page(
-            """<img src="/gallery/harbour-at-dusk.png" data-img-w="300" data-img-h="300" data-img-ref="i-1">"""));
-
-        content.ShouldContain("[image i-1: harbour-at-dusk.png]");
     }
 
     [Fact]

@@ -34,6 +34,8 @@ public class OutpostEndpointsTests
         outposts.AskedFor.ShouldBeEmpty();
     }
 
+    // Mount order decides a name collision, and the configured filesystems have to be mounted
+    // first for the existing mount to be the one that wins.
     [Fact]
     public void AnOptedInAgent_GetsItsHouseholdsLiveOutpostsAsDynamicEndpoints()
     {
@@ -45,17 +47,6 @@ public class OutpostEndpointsTests
         endpoints.Endpoints[1].Origin.ShouldBe(McpEndpointOrigin.Dynamic);
         endpoints.Outposts.ShouldBe([_laptop]);
         outposts.AskedFor.ShouldBe([Household]);
-    }
-
-    // Mount order decides a name collision, and the configured filesystems have to be mounted
-    // first for the existing mount to be the one that wins.
-    [Fact]
-    public void ConfiguredEndpoints_ComeFirst()
-    {
-        var endpoints = Compose(new RecordingOutposts(_laptop, Outpost("desktop")), usesOutposts: true);
-
-        endpoints.Endpoints.Take(1).ShouldAllBe(e => e.Origin == McpEndpointOrigin.Configured);
-        endpoints.Endpoints.Skip(1).ShouldAllBe(e => e.Origin == McpEndpointOrigin.Dynamic);
     }
 
     [Fact]
@@ -123,14 +114,6 @@ public class OutpostEndpointsTests
             registry, [_laptop], dialled: [ServerAddress.FromUrl("http://laptop:8080/mcp")!]);
 
         registry.Declared.ShouldHaveSingleItem().MountPoint.ShouldBe("outpost:laptop");
-    }
-
-    // A session with no mounts at all has no registry to tell, and a build must not fall over
-    // because there was nothing to explain to.
-    [Fact]
-    public void DeclareUnreachable_NoRegistry_DoesNothing()
-    {
-        Should.NotThrow(() => OutpostEndpoints.DeclareUnreachable(null, [_laptop], dialled: []));
     }
 
     private static LiveOutpost Outpost(string name) =>

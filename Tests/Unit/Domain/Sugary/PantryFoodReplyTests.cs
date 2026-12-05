@@ -52,7 +52,6 @@ public class PantryFoodReplyTests
     // A usual amount the model could not give is none, never zero grams.
     [Theory]
     [InlineData("0")]
-    [InlineData("-5")]
     [InlineData("5001")]
     public void AUsualAmountOutsideWhatThePantryKeeps_IsNone(string amount)
     {

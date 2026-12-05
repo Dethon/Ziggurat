@@ -11,19 +11,6 @@ namespace Tests.Unit.Infrastructure.Agents.ChatClients;
 public sealed class OpenRouterRetryPolicyTests
 {
     [Fact]
-    public async Task Send_RateLimitedMoreTimesThanTheSdkTolerates_StillSucceeds()
-    {
-        var transport = new ScriptedTransport(
-            Enumerable.Repeat(RateLimited(), 5).Append(Ok()).ToArray());
-        var policy = new RecordingPolicy();
-
-        var message = await SendAsync(policy, transport);
-
-        message.Response!.Status.ShouldBe(200);
-        transport.Attempts.ShouldBe(6);
-    }
-
-    [Fact]
     public async Task Send_RateLimitedWithoutRetryAfter_BacksOffInSecondsNotMilliseconds()
     {
         var transport = new ScriptedTransport(

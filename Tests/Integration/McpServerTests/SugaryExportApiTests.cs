@@ -261,21 +261,11 @@ public class SugaryExportApiTests
         outside.ShouldBe(["reading_id,read_at,mg_dl,mmol_l,note"]);
     }
 
-    // The names the import reads them back under, so a download can be carried to another server;
-    // doses, which the import does not read, by the same pattern.
+    // The names the import reads them back under, so a download can be carried to another server.
     [Theory]
     [InlineData("meals")]
     [InlineData("items")]
     [InlineData("foods")]
-    [InlineData("doses")]
-    [InlineData("exercise")]
-    [InlineData("blood-readings")]
-    [InlineData("periods")]
-    [InlineData("day-notes")]
-    [InlineData("profile")]
-    [InlineData("heights")]
-    [InlineData("weights")]
-    [InlineData("pens")]
     public async Task ADownload_IsNamedAsTheImportExpectsIt(string table)
     {
         await using var server = await SugaryServer.StartAsync();

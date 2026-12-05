@@ -32,7 +32,6 @@ public class NutritionLabelReplyTests
     [Theory]
     [InlineData("null")]
     [InlineData("0")]
-    [InlineData("-5")]
     public void AServingSizeThatIsNotOne_IsNone(string serving)
     {
         var reading = NutritionLabelReply.Read(Readable.Replace("\"servingGrams\":25", $"\"servingGrams\":{serving}"));

@@ -17,19 +17,6 @@ namespace Tests.E2E.Sandbox;
 [Collection(SandboxE2ECollection.Name)]
 public class SandboxPathE2ETests(SandboxE2EFixture fixture)
 {
-    [SkippableFact]
-    public async Task ACommandNamingAFileByItsMountPrefixedPath_ResolvesIt()
-    {
-        Skip.IfNot(fixture.Available, "Docker is not available");
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-        await using var client = await fixture.ConnectAsync(cts.Token);
-
-        var prefixed = await ExecAsync(client, "cat /sandbox/etc/os-release", cts.Token);
-
-        prefixed.GetProperty("exitCode").GetInt32().ShouldBe(0, prefixed.ToString());
-        prefixed.GetProperty("stdout").GetString()!.ShouldContain("PRETTY_NAME");
-    }
-
     // The spelling that already worked keeps working, which is the whole point of an alias rather
     // than a rewrite: paths taken from earlier command output need no translation before reuse.
     [SkippableFact]

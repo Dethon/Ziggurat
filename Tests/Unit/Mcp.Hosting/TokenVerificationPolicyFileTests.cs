@@ -23,11 +23,6 @@ public class TokenVerificationPolicyFileTests
     }
 
     [Fact]
-    public void ThePolicyFile_ShipsBesideEveryAssemblyThatReferencesDomain() =>
-        File.Exists(TokenVerificationSettings.FileName).ShouldBeTrue(
-            $"{TokenVerificationSettings.FileName} should be copied to the output directory by Domain");
-
-    [Fact]
     public void AnMcpServer_ReadsItsGatesTimingFromTheSharedFile()
     {
         var configBuilder = new ConfigurationBuilder();

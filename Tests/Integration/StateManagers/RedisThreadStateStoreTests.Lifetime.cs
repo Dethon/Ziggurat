@@ -29,25 +29,6 @@ public partial class RedisThreadStateStoreTests
     }
 
     [Fact]
-    public async Task AppendMessagesAsync_ToAnArchivedTopic_ReturnsItToTheOrdinaryList()
-    {
-        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 6, 2, 0, 0, 0, TimeSpan.Zero));
-        var store = NewStore(clock, archiveHorizon: TimeSpan.FromDays(30));
-        await store.SaveTopicAsync(Topic("t-back", 620, "agent-unarchive", clock.GetUtcNow()));
-
-        clock.Advance(TimeSpan.FromDays(31));
-        (await store.GetTopicPageAsync("agent-unarchive", "default", _anyone, null, 10)).Topics.ShouldBeEmpty();
-
-        await store.AppendMessagesAsync(
-            HistoryKey("agent-unarchive", 620), [new ChatMessage(ChatRole.User, "back again")]);
-
-        (await store.GetTopicPageAsync("agent-unarchive", "default", _anyone, null, 10))
-            .Topics.Select(t => t.TopicId).ShouldBe(["t-back"]);
-        (await store.GetTopicPageAsync("agent-unarchive", "default", _anyone, null, 10, archived: true))
-            .Topics.ShouldBeEmpty();
-    }
-
-    [Fact]
     public async Task GetTopicPageAsync_TheArchivedRange_PagesLikeTheOrdinaryOne()
     {
         var clock = new FakeTimeProvider(new DateTimeOffset(2026, 6, 3, 0, 0, 0, TimeSpan.Zero));

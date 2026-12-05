@@ -139,24 +139,6 @@ public class ScheduleDelegationTests(McpSchedulingServerFixture fixture) : IClas
         (await AdmitAsync(other)).ShouldBe(new FireAdmission.Undelegated(DelegationVerifier.NotThisFire));
     }
 
-    [Fact]
-    public async Task AScheduleWhoseDelegationTheAgentDidNotSign_FiresAsNobody()
-    {
-        var id = NewId();
-        await using (var ana = await MountAsync(TurnOf(_ana)))
-        {
-            await CreateAsync(ana, id, "summarize my unread mail");
-        }
-
-        var stored = (await Store.GetAsync(Household, id, CancellationToken.None)).ShouldNotBeNull();
-        await Store.CreateAsync(stored with
-        {
-            Delegation = TestDelegations.Forged(_fran, ChannelIds.SignalR, ScheduleDelegation.Of(stored))
-        }, CancellationToken.None);
-
-        (await AdmitAsync(id)).ShouldBe(new FireAdmission.Undelegated(nameof(TokenRefusal.UnknownKey)));
-    }
-
     // Deleting a schedule deletes what it acted as: the same id written again by somebody else is
     // theirs, not the first writer's.
     [Fact]

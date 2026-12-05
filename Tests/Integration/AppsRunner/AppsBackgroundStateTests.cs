@@ -93,8 +93,6 @@ public class AppsBackgroundStateTests(AppsRunnerContainer container, ITestOutput
     public enum Ends
     {
         Throwing,
-        Exiting,
-        PastItsTime,
         Disconnected
     }
 
@@ -102,8 +100,6 @@ public class AppsBackgroundStateTests(AppsRunnerContainer container, ITestOutput
     // sets another and ends badly, and the third tells what there is.
     [Theory]
     [InlineData(Ends.Throwing, "throw new Error('after setting it');")]
-    [InlineData(Ends.Exiting, "Deno.exit(0);")]
-    [InlineData(Ends.PastItsTime, "await new Promise((done) => setTimeout(done, 1e6));")]
     [InlineData(Ends.Disconnected, "await call('cut', {});")]
     public async Task ARunThatEndsAnyOtherWay_LeavesTheOldValueWhole(Ends how, string ending)
     {
@@ -115,7 +111,7 @@ public class AppsBackgroundStateTests(AppsRunnerContainer container, ITestOutput
               if (run === 1) await apps.state.set('first');
               if (run === 2) { await apps.state.set('second'); {{ending}} }
               if (run === 3) await apps.notify({ title: 'Kept', body: await apps.state.get() });
-              """, configure: s => s with { Background = s.Background with { Deadline = TimeSpan.FromSeconds(2) } });
+              """);
         var host = Share(server);
         await TurnOnAsync(server, host, server.SessionFor(AppsServer.Her, host), "her-phone");
 

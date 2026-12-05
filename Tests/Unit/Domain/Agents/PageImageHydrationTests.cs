@@ -73,22 +73,4 @@ public class PageImageHydrationTests
         PageImageResult.TryRead(node).ShouldBeNull();
         FsImageReadResult.TryRead(node).ShouldBeNull();
     }
-
-    [Fact]
-    public void APageImageTheToolCouldNotShow_CarriesItsReason()
-    {
-        var node = FsResultContract.ToNode(new PageImageResult
-        {
-            ImageRef = "i-2",
-            Label = "A product photo",
-            MediaType = "image/jpeg",
-            Shown = false,
-            Note = "The site refused the request for this image."
-        });
-
-        var read = PageImageResult.TryRead(node);
-
-        read!.Shown.ShouldBeFalse();
-        read.Note.ShouldNotBeNullOrEmpty();
-    }
 }

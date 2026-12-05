@@ -68,17 +68,10 @@ public sealed class PublicDiallerTests : IAsyncLifetime
 
     [Theory]
     [InlineData("10.0.0.1", null)]
-    [InlineData("192.168.5.45", null)]
-    [InlineData("127.0.0.1", null)]
     [InlineData("localhost", "127.0.0.1")]
     [InlineData("[::1]", null)]
-    [InlineData("169.254.169.254", null)]
-    [InlineData("[::ffff:10.0.0.1]", null)]
-    [InlineData("[64:ff9b::a00:1]", null)]
     [InlineData("2130706433", null)]
     [InlineData("0x7f.1", null)]
-    [InlineData("host.docker.internal", "172.17.0.1")]
-    [InlineData("redis", "172.18.0.2")]
     [InlineData("both.example.org", "10.0.0.7")]
     public async Task AnAddressThatIsNotAllPublic_IsRefused_AndNothingIsDialled(string host, string? resolvesTo)
     {

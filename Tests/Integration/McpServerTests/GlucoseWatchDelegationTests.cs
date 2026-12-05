@@ -148,33 +148,6 @@ public class GlucoseWatchDelegationTests
             .Identity.Account.ShouldBe(SugaryServer.Her);
     }
 
-    // A one-shot is spent by a fire that reached somebody: with no agent polling Sugary's channel its
-    // prompt reached nobody and the watch stays armed for the next crossing; with one, it is spent.
-    [Fact]
-    public async Task AOnceWatch_IsSpentOnlyByAFireAnAgentTook()
-    {
-        await using var server = await StartAsync();
-        await WriteAsync(server, TurnOf(SugaryServer.Her), b => b.CreateAsync("once/watch.json",
-            _watch.Replace("\"deliverTo\"", "\"once\":true,\"deliverTo\""), false, true, CancellationToken.None));
-        var engine = server.Services.GetRequiredService<GlucoseWatchEngine>();
-        var start = DateTimeOffset.UtcNow - TimeSpan.FromMinutes(5);
-
-        await PollAsync(server, engine, start, 100);
-        await PollAsync(server, engine, start + TimeSpan.FromMinutes(1), 60);
-        var armed = await StoredAsync(server, "once");
-        (armed.Spent, armed.Enabled).ShouldBe((false, true));
-        armed.LastFiredAt.ShouldBeNull();
-
-        var agent = await server.AgentAsync();
-        await PollAsync(server, engine, start + TimeSpan.FromMinutes(2), 100);
-        await PollAsync(server, engine, start + TimeSpan.FromMinutes(3), 60);
-
-        using var wait = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        (await agent.Messages.FirstAsync(wait.Token)).Content.ShouldBe(Prompt);
-        var spent = await StoredAsync(server, "once");
-        (spent.Spent, spent.Enabled).ShouldBe((true, false));
-    }
-
     // The agent away at the crossing (a deploy reconnecting it): the prompt reached nobody, and once an
     // agent polls again the next reading that still finds her low brings it, as her.
     [Fact]

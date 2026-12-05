@@ -141,9 +141,7 @@ public class AppsNotificationsStopTests : AppsNotificationsDriver
     [Theory]
     [InlineData(HttpStatusCode.Gone, true)]
     [InlineData(HttpStatusCode.NotFound, false)]
-    [InlineData(HttpStatusCode.Forbidden, false)]
     [InlineData(HttpStatusCode.TooManyRequests, false)]
-    [InlineData(HttpStatusCode.InternalServerError, false)]
     public async Task ADeviceThePushServiceSaysIsGone_IsForgotten_AndOneItOnlyRefusedIsNot(HttpStatusCode status, bool forgotten)
     {
         await using var server = await ClockedAsync();

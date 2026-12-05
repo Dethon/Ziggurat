@@ -88,12 +88,4 @@ public sealed class ProviderRoutingResolverTests
 
         Logs.ShouldNotContain(m => m.Contains("sticky routing") || m.Contains("providerRouting.sort"));
     }
-
-    [Fact]
-    public void Resolve_NoLogger_StillResolves()
-    {
-        var routing = new ProviderRouting { Order = ["deepinfra"] };
-
-        ProviderRoutingResolver.Resolve(routing, null, Model, "silent", null).ShouldBe(routing);
-    }
 }

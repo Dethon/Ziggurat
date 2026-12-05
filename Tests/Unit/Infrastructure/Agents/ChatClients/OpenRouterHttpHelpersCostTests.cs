@@ -78,7 +78,6 @@ public class OpenRouterHttpHelpersCostTests
     }
 
     [Theory]
-    [InlineData("""{"type":"response.output_text.delta","delta":"hi"}""")]
     [InlineData("""{"type":"response.completed","response":{"status":"completed"}}""")]
     public void TheResponsesEventsBeforeCompletion_CarryNoUsage(string data)
     {

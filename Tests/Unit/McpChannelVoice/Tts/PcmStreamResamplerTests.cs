@@ -66,12 +66,4 @@ public class PcmStreamResamplerTests
             .Max();
         maxError.ShouldBeLessThan(240.0);
     }
-
-    [Fact]
-    public void Process_OddByteCount_Throws()
-    {
-        var resampler = new PcmStreamResampler(24000, 22050);
-
-        Should.Throw<ArgumentException>(() => resampler.Process(new byte[3]));
-    }
 }

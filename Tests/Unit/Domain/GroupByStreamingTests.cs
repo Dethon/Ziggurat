@@ -6,32 +6,8 @@ namespace Tests.Unit.Domain;
 public class GroupByStreamingTests
 {
     private static readonly int[] _sourceArray0 = [1, 2, 3];
-    private static readonly int[] _sourceArray1 = [1, 2, 3, 4, 5, 6];
     private static readonly string[] _sourceArray2 = ["a1", "b1", "a2", "c1", "b2"];
-    private static readonly int[] _sourceArray3 = [1, 2, 3];
     private static readonly int[] _sourceArray4 = [1, 2, 3, 4, 5, 6, 7, 8];
-
-    [Fact]
-    public async Task GroupByStreaming_GroupContainsCorrectElements()
-    {
-        // Arrange
-        var source = _sourceArray1.ToAsyncEnumerable();
-
-        // Act
-        var groups = await source
-            .GroupByStreaming((x, _) => ValueTask.FromResult(x % 2 == 0 ? "even" : "odd"))
-            .ToListAsync();
-
-        var oddGroup = groups.First(g => g.Key == "odd");
-        var evenGroup = groups.First(g => g.Key == "even");
-
-        // Assert
-        var oddItems = await oddGroup.ToListAsync();
-        var evenItems = await evenGroup.ToListAsync();
-
-        oddItems.ShouldBe([1, 3, 5]);
-        evenItems.ShouldBe([2, 4, 6]);
-    }
 
     [Fact]
     public async Task GroupByStreaming_YieldsGroupsAsTheyAreDiscovered()
@@ -103,28 +79,6 @@ public class GroupByStreamingTests
             }
             // ReSharper disable once IteratorNeverReturns
         }
-    }
-
-    [Fact]
-    public async Task GroupByStreaming_WithAsyncKeySelector_AwaitsCorrectly()
-    {
-        // Arrange
-        var source = _sourceArray3.ToAsyncEnumerable();
-        var keySelectorCalled = 0;
-
-        // Act
-        var groups = await source
-            .GroupByStreaming(async (x, ct) =>
-            {
-                keySelectorCalled++;
-                await Task.Delay(10, ct);
-                return x % 2;
-            })
-            .ToListAsync();
-
-        // Assert
-        keySelectorCalled.ShouldBe(3);
-        groups.Count.ShouldBe(2);
     }
 
     [Fact]

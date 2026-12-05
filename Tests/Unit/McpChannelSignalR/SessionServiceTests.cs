@@ -40,13 +40,6 @@ public class SessionServiceTests
     }
 
     [Fact]
-    public void Lookup_WithUnknownIds_ReturnsNullOrFalse()
-    {
-        _sut.TryGetSession("nonexistent", out _).ShouldBeFalse();
-        _sut.GetSessionByConversationId("999:999").ShouldBeNull();
-    }
-
-    [Fact]
     public async Task CreateConversationAsync_ReturnsConversationIdAndCreatesSession()
     {
         var conversationId = await _sut.CreateConversationAsync(
@@ -58,11 +51,5 @@ public class SessionServiceTests
         var session = _sut.GetSessionByConversationId(conversationId);
         session.ShouldNotBeNull();
         session.AgentId.ShouldBe("agent1");
-    }
-
-    [Fact]
-    public void EndSession_NonexistentTopic_DoesNotThrow()
-    {
-        Should.NotThrow(() => _sut.EndSession("nonexistent"));
     }
 }

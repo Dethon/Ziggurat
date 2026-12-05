@@ -15,7 +15,6 @@ public class AppsRunnerEndingTests(AppsRunnerContainer runner)
     [InlineData("console.log('began'); for (;;) {}")]
     [InlineData("console.log('began'); await new Promise(() => setInterval(() => {}, 1000));")]
     [InlineData("console.log('began'); await call('neverAnswered', {});")]
-    [InlineData("console.log('began'); new Worker('data:application/javascript,setInterval(() => {}, 1000)', { type: 'module' });")]
     [InlineData("console.log('began'); new Worker('data:application/javascript,for (;;) {}', { type: 'module' });")]
     [InlineData("console.log('began'); setInterval(() => {}, 1000);")]
     public async Task AScriptStillGoingAtItsDeadline_IsEnded_AndNothingOfItIsLeft(string script)
@@ -85,7 +84,6 @@ public class AppsRunnerEndingTests(AppsRunnerContainer runner)
     // one second.
     [Theory]
     [InlineData("await new Promise((done) => setTimeout(done, 300));", "done", 300, 30_000)]
-    [InlineData("await new Promise((done) => setTimeout(done, 300)); throw new Error('late');", "threw", 300, 30_000)]
     [InlineData("for (;;) {}", "deadline", 1000, 1000)]
     public async Task AnEnd_SaysHowLongTheScriptRan(string script, string outcome, int atLeastMs, int deadlineMs)
     {

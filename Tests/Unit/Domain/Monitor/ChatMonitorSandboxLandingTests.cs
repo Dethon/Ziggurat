@@ -97,20 +97,6 @@ public class ChatMonitorSandboxLandingTests
         written.Path.ShouldEndWith("/attachment");
     }
 
-    [Fact]
-    public async Task EachAttachment_IsWrittenUnderAPerConversationPerMessageDirectory()
-    {
-        var sandbox = new RecordingSandbox();
-        var agent = AgentWith(sandbox);
-
-        await RunAsync(agent, _photo);
-
-        var written = sandbox.Writes.ShouldHaveSingleItem();
-        written.Path.ShouldEndWith("/photo.png");
-        written.Path.ShouldContain("uploads/7-42/");
-        written.Bytes.ShouldBe([1, 2, 3, 4]);
-    }
-
     // The mount says where it can be written and landing puts the file there. The mount point is
     // the container root, which the image never made writable, so a target built from it lands
     // nothing at all (ADR 0025).
@@ -122,7 +108,9 @@ public class ChatMonitorSandboxLandingTests
 
         await RunAsync(agent, _photo);
 
-        sandbox.Writes.ShouldHaveSingleItem().Path.ShouldStartWith("/home/sandbox_user/uploads/");
+        var written = sandbox.Writes.ShouldHaveSingleItem();
+        written.Path.ShouldStartWith("/home/sandbox_user/uploads/7-42/");
+        written.Bytes.ShouldBe([1, 2, 3, 4]);
 
         agent.ReceivedMessages.TryDequeue(out var messages).ShouldBeTrue();
         messages!.Single().GetSandboxPaths().ShouldHaveSingleItem()
@@ -130,18 +118,21 @@ public class ChatMonitorSandboxLandingTests
     }
 
     // Falling back to the mount root is the silent failure this exists to remove, so a mount that
-    // can run something but declares nowhere to write it lands nothing.
+    // can run something but declares nowhere to write it lands nothing, and names every file it
+    // could not place.
     [Fact]
     public async Task AnExecCapableMountThatDeclaresNoWorkspace_LandsNothing()
     {
         var sandbox = new RecordingSandbox();
         var agent = AgentWith(sandbox, workspace: null);
 
-        await RunAsync(agent, _photo);
+        await RunAsync(agent, _photo, _ledger);
 
         sandbox.Writes.ShouldBeEmpty();
         agent.ReceivedMessages.TryDequeue(out var messages).ShouldBeTrue();
-        messages!.Single().GetSandboxPaths().ShouldBeNull();
+        var message = messages!.Single();
+        message.GetSandboxPaths().ShouldBeNull();
+        message.GetLandingFailures().ShouldBe(["photo.png", "ledger.csv"]);
     }
 
     // Recorded on the message rather than written into its text: hydration is what names the
@@ -224,20 +215,9 @@ public class ChatMonitorSandboxLandingTests
         var message = messages!.Single();
         message.GetAttachments().ShouldBe([_photo]);
         message.GetSandboxPaths().ShouldBeNull();
-    }
-
-    // The turn's record is complete: what landed and what did not are both on the message, so the
-    // step that tells the model where the files are can also tell it which ones are missing.
-    [Fact]
-    public async Task AFailedSandboxWrite_NamesTheFileOnTheMessage()
-    {
-        var sandbox = new RecordingSandbox { Throws = true };
-        var agent = AgentWith(sandbox);
-
-        await RunAsync(agent, _photo);
-
-        agent.ReceivedMessages.TryDequeue(out var messages).ShouldBeTrue();
-        messages!.Single().GetLandingFailures().ShouldBe(["photo.png"]);
+        // What did not land is named on the message, so the step that tells the model where the files
+        // are can also tell it which ones are missing.
+        message.GetLandingFailures().ShouldBe(["photo.png"]);
     }
 
     // A partly landed message is where a bare count would make the model guess which file it lost.
@@ -253,18 +233,6 @@ public class ChatMonitorSandboxLandingTests
         var message = messages!.Single();
         message.GetSandboxPaths().ShouldHaveSingleItem().ShouldEndWith("/photo.png");
         message.GetLandingFailures().ShouldBe(["ledger.csv"]);
-    }
-
-    [Fact]
-    public async Task AnExecCapableMountThatDeclaresNoWorkspace_NamesEveryFileItCouldNotPlace()
-    {
-        var sandbox = new RecordingSandbox();
-        var agent = AgentWith(sandbox, workspace: null);
-
-        await RunAsync(agent, _photo, _ledger);
-
-        agent.ReceivedMessages.TryDequeue(out var messages).ShouldBeTrue();
-        messages!.Single().GetLandingFailures().ShouldBe(["photo.png", "ledger.csv"]);
     }
 
     // Steers that go in together are one turn but each its own message: each lands under its own key, so

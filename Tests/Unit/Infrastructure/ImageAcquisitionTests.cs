@@ -57,8 +57,6 @@ public class ImageAcquisitionTests
     }
 
     [Theory]
-    [InlineData(" image/png ")]
-    [InlineData("image/png; charset=utf-8")]
     [InlineData(" image/png ; charset=utf-8")]
     public async Task AMediaTypeWithStrayWhitespace_IsJudgedTheSameOnTheWire(string mediaType)
     {

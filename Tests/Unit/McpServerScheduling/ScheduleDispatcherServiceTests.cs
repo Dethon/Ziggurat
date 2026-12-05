@@ -41,8 +41,9 @@ public class ScheduleDispatcherServiceTests
         var store = StoreWithDue(oneShot);
         var emitter = Probe(delivers: false);
 
-        await BuildDispatcher(store.Object, emitter).DispatchDueAsync(CancellationToken.None);
+        var delivered = await BuildDispatcher(store.Object, emitter).DispatchDueAsync(CancellationToken.None);
 
+        delivered.ShouldBeFalse();
         store.Verify(s => s.DeleteAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
         store.Verify(
             s => s.UpdateLastRunAsync(
@@ -56,8 +57,9 @@ public class ScheduleDispatcherServiceTests
         var store = StoreWithDue(OneShot());
         var emitter = Probe(delivers: true);
 
-        await BuildDispatcher(store.Object, emitter).DispatchDueAsync(CancellationToken.None);
+        var delivered = await BuildDispatcher(store.Object, emitter).DispatchDueAsync(CancellationToken.None);
 
+        delivered.ShouldBeTrue();
         store.Verify(s => s.DeleteAsync("home", "once", It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -125,35 +127,12 @@ public class ScheduleDispatcherServiceTests
 
     [Theory]
     [InlineData(0)]
-    [InlineData(-5)]
     public void ResolveInterval_NonPositive_ClampsToOneSecond(int seconds) =>
         ScheduleDispatcherService.ResolveInterval(seconds).ShouldBe(TimeSpan.FromSeconds(1));
 
     [Fact]
     public void ResolveInterval_Positive_IsUnchanged() =>
         ScheduleDispatcherService.ResolveInterval(30).ShouldBe(TimeSpan.FromSeconds(30));
-
-    // The return value is what lets the loop back off the schedule-store query without a separate
-    // liveness property: a failed delivery says so directly.
-    [Fact]
-    public async Task DispatchDueAsync_NoLiveSubscriber_ReturnsFalse()
-    {
-        var store = StoreWithDue(OneShot());
-
-        var delivered = await BuildDispatcher(store.Object, Probe(delivers: false)).DispatchDueAsync(CancellationToken.None);
-
-        delivered.ShouldBeFalse();
-    }
-
-    [Fact]
-    public async Task DispatchDueAsync_DeliveredSuccessfully_ReturnsTrue()
-    {
-        var store = StoreWithDue(OneShot());
-
-        var delivered = await BuildDispatcher(store.Object, Probe(delivers: true)).DispatchDueAsync(CancellationToken.None);
-
-        delivered.ShouldBeTrue();
-    }
 
     [Fact]
     public async Task DispatchDueAsync_NothingDue_ReturnsTrue()

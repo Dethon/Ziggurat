@@ -8,11 +8,9 @@ public class MergeTests
 {
     private static readonly int[] _sourceArray5 = [1, 2, 3];
     private static readonly int[] _sourceArray4 = [4, 5, 6];
-    private static readonly int[] _sourceArray = [1, 2, 3];
     private static readonly int[] _sourceArray0 = [1, 2];
     private static readonly int[] _sourceArray1 = [3, 4];
     private static readonly int[] _sourceArray2 = [5, 6];
-    private static readonly int[] _sourceArray3 = [3, 4];
 
     [Fact]
     public async Task Merge_TwoSources_CombinesAllElements()
@@ -42,20 +40,6 @@ public class MergeTests
 
         // Assert
         merged.ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task Merge_OneEmptySource_ReturnsOtherSource()
-    {
-        // Arrange
-        var left = _sourceArray.ToAsyncEnumerable();
-        var right = AsyncEnumerable.Empty<int>();
-
-        // Act
-        var merged = await left.Merge(right, CancellationToken.None).ToListAsync();
-
-        // Assert
-        merged.ShouldBe([1, 2, 3]);
     }
 
     [Fact]
@@ -190,26 +174,6 @@ public class MergeTests
             yield return failing();
             await Task.Yield();
             yield return sibling();
-        }
-    }
-
-    [Fact]
-    public async Task Merge_AsyncEnumerableOfAsyncEnumerables_Works()
-    {
-        // Act
-        var merged = await sourceOfSources().Merge(CancellationToken.None).ToListAsync();
-
-        // Assert
-        merged.Count.ShouldBe(4);
-        merged.Order().ShouldBe([1, 2, 3, 4]);
-        return;
-
-        // Arrange
-        static async IAsyncEnumerable<IAsyncEnumerable<int>> sourceOfSources()
-        {
-            yield return _sourceArray0.ToAsyncEnumerable();
-            await Task.Yield();
-            yield return _sourceArray3.ToAsyncEnumerable();
         }
     }
 

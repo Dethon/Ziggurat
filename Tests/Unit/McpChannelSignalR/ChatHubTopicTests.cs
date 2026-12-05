@@ -137,20 +137,6 @@ public sealed class ChatHubTopicTests : IDisposable
         _store.Verify(s => s.SaveTopicAsync(expected, true), Times.Once);
     }
 
-    [Fact]
-    public async Task GetHistory_ReadsThroughTheTopicStore()
-    {
-        IReadOnlyList<ChatHistoryMessage> stored =
-            [new ChatHistoryMessage("m-1", "user", "hello", "fran", null, null)];
-        _store.Setup(s => s.GetTopicByChatIdAndThreadIdAsync("jack", 7, 42, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Topic("topic-1"));
-        _store.Setup(s => s.GetHistoryAsync("jack", 7, 42)).ReturnsAsync(stored);
-
-        var history = await _hub.GetHistory("jack", 7, 42);
-
-        history.ShouldHaveSingleItem().Content.ShouldBe("hello");
-    }
-
     // The page size belongs to the retention policy, not to whoever is asking, so the ordinary
     // sidebar asks for nothing and gets what the operator configured.
     [Fact]
@@ -181,14 +167,6 @@ public sealed class ChatHubTopicTests : IDisposable
     private static TopicMetadata Topic(string topicId) => new(
         topicId, 7, 42, "jack", topicId, new DateTimeOffset(2026, 8, 12, 0, 0, 0, TimeSpan.Zero), null, TenantId: "home");
 
-    [Fact]
-    public async Task GetTopicPage_CarriesTheCursorThroughToTheStore()
-    {
-        await _hub.GetTopicPage("jack", "kitchen", cursor: "1700", pageSize: 5);
-
-        _store.Verify(s => s.GetTopicPageAsync("jack", "kitchen", It.IsAny<TopicViewer>(), "1700", 5, false, It.IsAny<IReadOnlyList<string>?>(), It.IsAny<TopicFilter?>()), Times.Once);
-    }
-
     // The delete used to succeed and say nothing, so a second tab kept showing a row for a
     // conversation that no longer existed. Pagination makes that worse: the row will never be
     // refetched away, because paging only ever fetches backwards.
@@ -205,23 +183,6 @@ public sealed class ChatHubTopicTests : IDisposable
             It.Is<TopicChangedNotification>(n =>
                 n.ChangeType == TopicChangeType.Deleted && n.TopicId == "topic-1"),
             It.IsAny<CancellationToken>()), Times.Once);
-    }
-
-    // Nothing is left to delete and the row may still be on another tab's screen, so the
-    // broadcast is what makes the second delete harmless rather than something to guard against.
-    [Fact]
-    public async Task DeleteTopic_ForATopicThatIsAlreadyGone_StillBroadcastsTheSameRemoval()
-    {
-        await _hub.JoinSpace("kitchen");
-
-        await _hub.DeleteTopic("jack", "topic-1", 7, 42);
-        await _hub.DeleteTopic("jack", "topic-1", 7, 42);
-
-        _hubSender.Verify(s => s.SendToGroupAsync(
-            "space:home:kitchen",
-            "OnTopicChanged",
-            It.Is<TopicChangedNotification>(n => n.TopicId == "topic-1"),
-            It.IsAny<CancellationToken>()), Times.Exactly(2));
     }
 
     public void Dispose()

@@ -121,8 +121,6 @@ public sealed partial class StreamingServiceTests : IDisposable
     public enum ExceptionKind
     {
         OperationCanceled,
-        TaskCanceled,
-        EmptyMessage,
         InvalidOperation,
         ContainsOperationCanceledText
     }
@@ -199,8 +197,6 @@ public sealed partial class StreamingServiceTests : IDisposable
     private static Exception ExceptionFor(ExceptionKind kind) => kind switch
     {
         ExceptionKind.OperationCanceled => new OperationCanceledException(),
-        ExceptionKind.TaskCanceled => new TaskCanceledException(),
-        ExceptionKind.EmptyMessage => new Exception(""),
         ExceptionKind.InvalidOperation => new InvalidOperationException("Something went wrong"),
         ExceptionKind.ContainsOperationCanceledText => new Exception("OperationCanceled"),
         _ => throw new ArgumentOutOfRangeException(nameof(kind))

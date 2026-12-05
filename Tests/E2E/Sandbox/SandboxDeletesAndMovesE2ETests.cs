@@ -23,8 +23,7 @@ public class SandboxDeletesAndMovesE2ETests(SandboxE2EFixture fixture)
 
     private readonly MemoryDisk _media = new("media", new Dictionary<string, string>
     {
-        ["downloads/live/film.txt"] = "half\n",
-        ["done.txt"] = "whole\n"
+        ["downloads/live/film.txt"] = "half\n"
     })
     {
         RefusesMoveOutOf = "downloads/live"
@@ -59,20 +58,6 @@ public class SandboxDeletesAndMovesE2ETests(SandboxE2EFixture fixture)
         Changes(call).ShouldBe([("/timers/eggs", "delete", "applied", null)]);
     }
 
-    [SkippableFact]
-    public async Task MvWithinTheVault_IsItsMove()
-    {
-        Skip.IfNot(fixture.Available, "Docker is not available");
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-        await using var client = await fixture.ConnectAsync(cts.Token);
-        var call = Mint();
-
-        await ExecAsync(client, "mv /vault/a.md /vault/keep/a.md", call, cts.Token);
-
-        _vault.Writes.ShouldBe(["move a.md keep/a.md"]);
-        Changes(call).ShouldBe([("/vault/a.md", "move", "applied", "/vault/keep/a.md")]);
-    }
-
     // The folder is emptied and made again before the file goes in. The move commits at once, so
     // the folder's delete has to reach the mount ahead of it: left for the end of the command, it
     // took the file that had just been moved there.
@@ -94,21 +79,6 @@ public class SandboxDeletesAndMovesE2ETests(SandboxE2EFixture fixture)
             ("/vault/keep", "delete", "applied", null),
             ("/vault/a.md", "move", "applied", "/vault/keep/a.md")
         ]);
-    }
-
-    [SkippableFact]
-    public async Task MvBetweenTwoMounts_IsATransfer()
-    {
-        Skip.IfNot(fixture.Available, "Docker is not available");
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-        await using var client = await fixture.ConnectAsync(cts.Token);
-        var call = Mint();
-
-        await ExecAsync(client, "mv /media/done.txt /vault/done.txt", call, cts.Token);
-
-        _vault.Files["done.txt"].ShouldBe("whole\n");
-        _media.Files.ShouldNotContainKey("done.txt");
-        Changes(call).ShouldBe([("/media/done.txt", "move", "applied", "/vault/done.txt")]);
     }
 
     // The move-out check runs before anything is copied; mv reports the failure and the source

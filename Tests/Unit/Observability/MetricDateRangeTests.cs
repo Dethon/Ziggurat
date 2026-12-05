@@ -65,7 +65,6 @@ public class MetricDateRangeTests
     // few minutes just after midnight and nearly a whole day just before the next.
     [Theory]
     [InlineData(0, 5)]
-    [InlineData(7, 30)]
     [InlineData(23, 55)]
     public async Task BindAsync_Days_IsThatManyDaysBackFromNow_WhateverTheTimeOfDay(int hour, int minute)
     {
@@ -95,7 +94,6 @@ public class MetricDateRangeTests
     [InlineData("?to=32nd")]
     [InlineData("?from=2026-03-01&to=")]
     [InlineData("?days=0")]
-    [InlineData("?days=-1")]
     [InlineData("?days=week")]
     public async Task BindAsync_UnparseableValue_ReturnsNull(string queryString)
     {

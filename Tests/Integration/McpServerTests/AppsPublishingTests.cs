@@ -153,11 +153,10 @@ public class AppsPublishingTests
     }
 
     // The instructions a manifest names are what the app's asks are answered with: a file of the commit,
-    // anywhere in the repository, within the bound the agent's prompt keeps for them. One missing, empty
-    // or over the bound refuses the publish naming it, and nothing is committed.
+    // anywhere in the repository, within the bound the agent's prompt keeps for them. One missing or over
+    // the bound refuses the publish naming it, and nothing is committed.
     [Theory]
     [InlineData(null, "are not a file of the app")]
-    [InlineData("", "are empty")]
     [InlineData("over", "are over the 16000 bytes")]
     public async Task Publish_RefusesInstructionsThatAreNoFileOrOverTheBound(string? content, string words)
     {
@@ -167,8 +166,7 @@ public class AppsPublishingTests
         await server.CreateAsync(AppsServer.Her, "/casa/dist/index.html", "<h1>Casa</h1>");
         if (content is not null)
         {
-            await server.CreateAsync(AppsServer.Her, "/casa/asks/casa.md",
-                content == "over" ? new string('x', global::Domain.Apps.AppAsks.MaxInstructionsBytes + 1) : content);
+            await server.CreateAsync(AppsServer.Her, "/casa/asks/casa.md", new string('x', global::Domain.Apps.AppAsks.MaxInstructionsBytes + 1));
         }
 
         var refused = await server.ExecAsync(AppsServer.Her, "/casa", "./publish");

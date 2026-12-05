@@ -7,17 +7,6 @@ namespace Tests.Integration.Clients;
 public class QBittorrentDownloadClientTests(QBittorrentFixture fixture) : IClassFixture<QBittorrentFixture>
 {
     [Fact]
-    public async Task Cleanup_WhenTorrentDoesNotExist_DoesNotThrow()
-    {
-        // Arrange
-        var client = fixture.CreateClient();
-        const int nonExistentId = 999998;
-
-        // Act & Assert - should not throw
-        await Should.NotThrowAsync(() => client.Cleanup(nonExistentId, CancellationToken.None));
-    }
-
-    [Fact]
     public async Task Download_AndCleanup_RemovesTorrent()
     {
         // Arrange

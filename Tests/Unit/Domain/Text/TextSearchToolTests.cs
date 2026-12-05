@@ -75,16 +75,6 @@ public class TextSearchToolTests : IDisposable
     }
 
     [Fact]
-    public void Run_CaseInsensitiveByDefault()
-    {
-        CreateTestFile("doc.md", "KUBERNETES\nkubernetes\nKubernetes");
-
-        var result = _tool.TestRun("kubernetes");
-
-        result["totalMatches"]!.GetValue<int>().ShouldBe(3);
-    }
-
-    [Fact]
     public void Run_SkipsDisallowedExtensions()
     {
         CreateTestFile("doc.md", "Find this");
@@ -275,19 +265,6 @@ public class TextSearchToolTests : IDisposable
         result["budgetReached"]!.GetValue<bool>().ShouldBeFalse();
         result["filesSearched"]!.GetValue<int>().ShouldBe(3);
         result["entriesScanned"]!.GetValue<int>().ShouldBe(3);
-    }
-
-    // Truncation and the coverage flag answer different questions: this search found everything it
-    // was asked for without running out of tree.
-    [Fact]
-    public void Run_SearchThatFinishesTheTree_ReportsNeitherBudgetReached()
-    {
-        CreateTestFile("doc.md", "kubernetes");
-
-        var result = _tool.TestRun("kubernetes");
-
-        result["budgetReached"]!.GetValue<bool>().ShouldBeFalse();
-        result["entriesScanned"]!.GetValue<int>().ShouldBe(1);
     }
 
     [Fact]

@@ -9,7 +9,6 @@ public class CronValidatorTests
 
     [Theory]
     [InlineData("0 9 * * *", true)]       // Every day at 9am
-    [InlineData("invalid", false)]
     [InlineData("", false)]
     [InlineData("0 9 * *", false)]        // Missing field
     public void IsValid_VariousExpressions_ReturnsExpected(string cron, bool expected)

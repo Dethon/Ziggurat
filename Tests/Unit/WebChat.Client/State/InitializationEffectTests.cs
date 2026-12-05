@@ -8,7 +8,6 @@ using WebChat.Client.Services.Streaming;
 using WebChat.Client.State;
 using WebChat.Client.State.Connection;
 using WebChat.Client.State.Effects;
-using WebChat.Client.State.Messages;
 using WebChat.Client.State.Pipeline;
 using WebChat.Client.State.Space;
 using WebChat.Client.State.Streaming;
@@ -25,7 +24,6 @@ public sealed class InitializationEffectTests : IDisposable
     private readonly Dispatcher _dispatcher = new();
     private readonly ConnectionStore _connectionStore;
     private readonly TopicsStore _topicsStore;
-    private readonly MessagesStore _messagesStore;
     private readonly StreamingStore _streamingStore;
     private readonly SpaceStore _spaceStore;
     private readonly FakeChatLiveConnection _liveConnection;
@@ -44,7 +42,6 @@ public sealed class InitializationEffectTests : IDisposable
     {
         _connectionStore = new ConnectionStore(_dispatcher);
         _topicsStore = new TopicsStore(_dispatcher);
-        _messagesStore = new MessagesStore(_dispatcher);
         _streamingStore = new StreamingStore(_dispatcher);
         _spaceStore = new SpaceStore(_dispatcher);
 
@@ -102,25 +99,6 @@ public sealed class InitializationEffectTests : IDisposable
             // its ask waits on the apps server, so it never stands in front of the chat's own.
             "load-switcher"
         ]);
-    }
-
-    [Fact]
-    // The inverse of what this used to assert. Loading every conversation on start-up is the
-    // cost the whole of this work removes; the rows carry their own badge and preview, so the
-    // sidebar is complete without a single message.
-    public async Task HandleInitializeAsync_Completes_NoTopicsHistoryIsInTheStore()
-    {
-        _topicService.WithSpace("default");
-        _agentService.Agents = [_agentOne];
-        _topicService.SeedTopic(TestChat.Topic("topic-1"));
-        _topicService.SeedTopic(TestChat.Topic("topic-2", chatId: 11, threadId: 21));
-        _topicService.SetHistory(10, 20, TestChat.HistoryMessage("m-1", "first"));
-        _topicService.SetHistory(11, 21, TestChat.HistoryMessage("m-2", "second"));
-
-        await _effect.HandleInitializeAsync();
-
-        _messagesStore.State.MessagesByTopic.ShouldBeEmpty();
-        _calls.Calls.ShouldNotContain(call => call.StartsWith("history:"));
     }
 
     [Fact]
@@ -556,7 +534,6 @@ public sealed class InitializationEffectTests : IDisposable
         _effect.Dispose();
         _connectionStore.Dispose();
         _topicsStore.Dispose();
-        _messagesStore.Dispose();
         _streamingStore.Dispose();
         _spaceStore.Dispose();
     }

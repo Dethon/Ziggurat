@@ -18,34 +18,6 @@ public class VoiceTurnTests
     }
 
     [Fact]
-    public async Task SingleSegment_DrainThenEndStream_SettlesSpoken()
-    {
-        var turn = Started();
-        var spoken = turn.AwaitSpoken();
-
-        turn.BeginSegment().Complete();
-        spoken.IsCompleted.ShouldBeFalse(); // the agent may still send more text
-
-        turn.EndStream();
-        spoken.IsCompleted.ShouldBeTrue();
-        (await spoken).ShouldBeTrue();
-    }
-
-    [Fact]
-    public void SingleSegment_EndStreamThenDrain_SettlesSpoken()
-    {
-        var turn = Started();
-        var spoken = turn.AwaitSpoken();
-
-        var segment = turn.BeginSegment();
-        turn.EndStream();
-        spoken.IsCompleted.ShouldBeFalse(); // audio is still playing
-
-        segment.Complete();
-        spoken.IsCompleted.ShouldBeTrue();
-    }
-
-    [Fact]
     public async Task MultipleSegments_FirstDrain_DoesNotSettleTheTurn()
     {
         // Settling on the first segment's drain ends FollowUpConversation, which plays the chime

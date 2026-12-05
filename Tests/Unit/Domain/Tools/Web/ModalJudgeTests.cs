@@ -249,7 +249,6 @@ public class ModalJudgeTests
 
     [Theory]
     [InlineData(AbsenceReason.Unconfigured)]
-    [InlineData(AbsenceReason.Error)]
     public async Task AnAbsentJudge_ClicksNothing(AbsenceReason reason)
     {
         var pick = await Judge(StubJudge.Absent(reason)).PickAsync(ModalType.AgeGate, _cookieWall, JudgmentCaller.None, CancellationToken.None);

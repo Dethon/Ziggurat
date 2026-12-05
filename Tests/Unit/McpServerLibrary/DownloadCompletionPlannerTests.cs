@@ -22,25 +22,10 @@ public class DownloadCompletionPlannerTests
 
         payload.ConversationId.ShouldBe("conv-7");
         payload.AgentId.ShouldBe("jack");
+        payload.Sender.ShouldBe(ChannelProtocol.SystemSender);
         payload.ReplyTo.ShouldBe([new ReplyTarget("signalr", "conv-7")]);
         payload.Origin.ShouldBe(new MessageOrigin(MessageOriginKind.Download, null));
         payload.Content.ShouldContain("The Lost City of Z 1080p");
         payload.Content.ShouldContain("/media/downloads/42");
-    }
-
-    [Fact]
-    public void BuildPayload_AttributesToSystemSender_NotInitiatingUser()
-    {
-        var routing = new DownloadRouting
-        {
-            DownloadId = 42,
-            Title = "The Lost City of Z 1080p",
-            Context = new ConversationContext("jack", "conv-7", "fran", new ReplyTarget("signalr", "conv-7"))
-        };
-
-        var payload = DownloadCompletionPlanner.BuildPayload(routing);
-
-        payload.Sender.ShouldBe(ChannelProtocol.SystemSender);
-        payload.Sender.ShouldNotBe(routing.Context.UserId);
     }
 }

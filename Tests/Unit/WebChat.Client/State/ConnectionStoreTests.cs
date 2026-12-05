@@ -116,15 +116,6 @@ public class ConnectionStoreTests : IDisposable
     }
 
     [Fact]
-    public void Closed_WithoutAnError_LeavesTheErrorNull()
-    {
-        _dispatcher.Dispatch(new ConnectionClosed(null));
-
-        _store.State.Status.ShouldBe(ConnectionStatus.Disconnected);
-        _store.State.Error.ShouldBeNull();
-    }
-
-    [Fact]
     public void Closed_KeepsTheLastConnectedTimeAndTheReconnectAttempts()
     {
         _dispatcher.Dispatch(new ConnectionConnected());

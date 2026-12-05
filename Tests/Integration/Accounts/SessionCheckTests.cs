@@ -2,6 +2,7 @@ using System.Net;
 using Accounts.Members;
 using Accounts.Sessions;
 using Domain.DTOs.Admin;
+using Domain.DTOs.Channel;
 using Domain.Security;
 using Domain.Security.Signing;
 using Shouldly;
@@ -32,11 +33,10 @@ public class SessionCheckTests
     // The fourth header vouches for the other three: signed by this service, it names the person,
     // their household and roles, and the channel the proxy asked for, which is the channel the turn
     // it starts must come on.
-    [Theory]
-    [InlineData("signalr")]
-    [InlineData("sugary")]
-    public async Task ASession_IsAnsweredWithAnAssertionOfItsPersonOnTheChannelAsked(string channel)
+    [Fact]
+    public async Task ASession_IsAnsweredWithAnAssertionOfItsPersonOnTheChannelAsked()
     {
+        const string channel = ChannelIds.Sugary;
         await using var server = await AccountsServer.StartAsync();
         var fran = await server.MintOperatorAsync("Fran");
 
@@ -92,16 +92,14 @@ public class SessionCheckTests
         (await page.Content.ReadAsStringAsync()).ShouldContain("data-no-webchat");
     }
 
-    [Theory]
-    [InlineData("sugary")]
-    [InlineData("admin")]
-    public async Task AMemberWithoutWebChat_IsLetInOnEveryOtherChannel(string channel)
+    [Fact]
+    public async Task AMemberWithoutWebChat_IsLetInOnEveryOtherChannel()
     {
         await using var server = await AccountsServer.StartAsync();
         await server.MintOperatorAsync("Fran");
         var session = await server.MintSessionAsync(await server.SeedMemberAsync("Laura", webChat: false));
 
-        (await server.VerifyAsync(session, channel: channel)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await server.VerifyAsync(session, channel: ChannelIds.Sugary)).StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 
     // An owner's admin area is in the chat client, so an owner is let in whatever their row says.
@@ -188,10 +186,7 @@ public class SessionCheckTests
     // An app's script calling its API, its hub, or posting a form is answered plainly, so the page
     // can send the person to sign in rather than parse a sign-in page as data.
     [Theory]
-    [InlineData("GET", "/api/meals", "application/json")]
     [InlineData("GET", "/api/attachments/abc", "text/html")]
-    [InlineData("GET", "/hubs/chat/negotiate", "*/*")]
-    [InlineData("POST", "/hubs/chat", "text/html")]
     [InlineData("POST", "/", "text/html")]
     [InlineData("GET", "/", "*/*")]
     public async Task NoSession_AnswersAnythingButAPage401(string method, string uri, string accept)

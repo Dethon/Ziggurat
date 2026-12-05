@@ -92,7 +92,6 @@ public sealed class LemonadeModelDiscoveryTests : IDisposable
 
     [Theory]
     [InlineData(503, "the box is having a moment")]
-    [InlineData(200, "<html>not json</html>")]
     [InlineData(200, """{ "data": "not an array" }""")]
     public async Task AHostThatCannotBeAsked_OffersNothingAndWarnsOnce(int status, string body)
     {

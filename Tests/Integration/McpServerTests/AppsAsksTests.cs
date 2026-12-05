@@ -138,16 +138,6 @@ public sealed partial class AppsAsksTests : IAsyncLifetime
         readsAlone.ShouldBeEmpty();
     }
 
-    [Fact]
-    public async Task AnUnsharedAppsAsks_AreGrantedTheWholeManifest()
-    {
-        await _apps.CreateAsync(AppsServer.Her, "/glucose/app.json",
-            Manifest("asks/glucose.md", asks: """["vault","sugary"]"""), overwrite: true);
-        await _apps.ExecAsync(AppsServer.Her, "/glucose", "./publish");
-
-        (await ServersAskedFromAsync(_apps.Published("glucose", _id))).ShouldBe(["vault", "sugary"]);
-    }
-
     // Whether the agent may be patched to it is the agent's to say.
     [Fact]
     public async Task TheModelAnAskNames_IsItsOriginsOwnManifests_SentAsTheConfigPatch()

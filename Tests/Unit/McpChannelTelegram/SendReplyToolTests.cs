@@ -54,19 +54,6 @@ public class SendReplyToolTests
     }
 
     [Fact]
-    public async Task McpRun_StreamComplete_FlushesAccumulatedText()
-    {
-        _accumulator.Append("100:100", "full response");
-
-        var result = await SendReplyTool.McpRun("100:100", "", ReplyContentType.StreamComplete, true, null, _services);
-
-        result.ShouldBe("ok");
-        _botClient.Verify(b => b.SendRequest(
-            It.IsAny<SendMessageRequest>(),
-            It.IsAny<CancellationToken>()), Times.Once);
-    }
-
-    [Fact]
     public async Task McpRun_TextNotComplete_AccumulatesWithoutSending()
     {
         var result = await SendReplyTool.McpRun("100:100", "chunk1", ReplyContentType.Text, false, "msg-1", _services);
@@ -88,13 +75,6 @@ public class SendReplyToolTests
         _botClient.Verify(b => b.SendRequest(
             It.IsAny<SendMessageRequest>(),
             It.IsAny<CancellationToken>()), Times.Once);
-    }
-
-    [Fact]
-    public async Task McpRun_UnknownChat_ThrowsInvalidOperation()
-    {
-        await Should.ThrowAsync<InvalidOperationException>(
-            () => SendReplyTool.McpRun("999:999", "hello", ReplyContentType.Text, true, null, _services));
     }
 
     // A Telegram tool should never receive another channel's address; when it does, the error

@@ -67,27 +67,6 @@ public class TunnelledChannelTests(RedisFixture redis) : IClassFixture<RedisFixt
     }
 
     [Fact]
-    public async Task ATunnelledChannelsNotification_ReachesTheAgent_AndItsReplyReachesTheServerThroughTheTunnel()
-    {
-        var credential = await _accounts.MintTunnelCredentialAsync(_household, "websearch");
-        await using var server = await TunnelledChannelServer.StartAsync(_relay.Hub, credential.Credential, "websearch");
-        await using var connection = Connection("websearch");
-        await using var running = await RunAsync(connection, "websearch");
-
-        var message = await DeliveredAsync(server, connection, "The login is done.");
-        await connection.SendReplyAsync(new SendReplyParams
-        {
-            ConversationId = message.ConversationId,
-            Content = "Thanks, carrying on.",
-            ContentType = ReplyContentType.Text,
-            IsComplete = true
-        }, _cts.Token);
-
-        message.ChannelId.ShouldBe("websearch");
-        server.Replies.ShouldContain("Thanks, carrying on.");
-    }
-
-    [Fact]
     public async Task AChannel_IsDroppedWhenItsTunnelCloses_AndConnectedAgainWhenItReopens()
     {
         var credential = await _accounts.MintTunnelCredentialAsync(_household, "websearch");

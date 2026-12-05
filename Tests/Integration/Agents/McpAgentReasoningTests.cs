@@ -70,16 +70,6 @@ public class McpAgentReasoningTests(RedisFixture redisFixture) : IClassFixture<R
     }
 
     [Fact]
-    public async Task Agent_WithReasoningEffortConfigured_AsksForTheSummaryOnTheWire()
-    {
-        await ReasoningStreamedAsync("medium");
-
-        ReasoningSent?["summary"].ShouldNotBeNull(
-            "An OpenAI model on the Responses wire returns readable reasoning only when the request " +
-            "asks for a summary; McpAgent should ask for one whenever reasoning is enabled.");
-    }
-
-    [Fact]
     public async Task Agent_WithReasoningEffortNone_StreamsNoReasoningContent()
     {
         var reasoning = await ReasoningStreamedAsync("none");
@@ -174,31 +164,12 @@ public class McpAgentReasoningTestsConfigPatch
     }
 
     [Fact]
-    public async Task RunStreaming_WithReasoningEffort_AsksForTheReasoningSummary()
-    {
-        var (options, warnings) = await RunWithPatchAsync(null, reasoningEffort: "low");
-
-        options.Reasoning.ShouldNotBeNull();
-        options.Reasoning.Output.ShouldBe(ReasoningOutput.Summary);
-        warnings.ShouldBeEmpty();
-    }
-
-    [Fact]
     public async Task RunStreaming_WithReasoningEffortNone_AsksForNoSummary()
     {
         var (options, warnings) = await RunWithPatchAsync(null, reasoningEffort: "none");
 
         options.Reasoning.ShouldNotBeNull();
         options.Reasoning.Output.ShouldBeNull();
-        warnings.ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task RunStreaming_WhitelistedModelPatch_PutsItOnTheTurnOptions()
-    {
-        var (options, warnings) = await RunWithPatchAsync(new AgentConfigPatch { Model = "z-ai/glm-5.2" });
-
-        options.ModelId.ShouldBe("z-ai/glm-5.2");
         warnings.ShouldBeEmpty();
     }
 

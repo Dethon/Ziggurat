@@ -59,6 +59,8 @@ public class DeliveryTargetResolverTests
         targets.Count.ShouldBe(2);
         targets[0].ConversationId.ShouldBe("minted-signalr");
         targets[1].ConversationId.ShouldBe("t-9");
+        targets[0].Minted.ShouldBeTrue();
+        targets[1].Minted.ShouldBeFalse();
     }
 
     [Fact]
@@ -299,28 +301,6 @@ public class DeliveryTargetResolverTests
 
         targets.ShouldBeEmpty();
         topics.Verify(t => t.CreateAsync(It.IsAny<CreateConversationParams>(), It.IsAny<CancellationToken>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task ResolveDeliveryTargets_MarksMintedTargetsAndPreservesPreExistingOnes()
-    {
-        var origin = Channel("scheduling");
-        var channels = new[] { origin, Channel("signalr"), Channel("telegram") };
-        var msg = new ChannelMessage
-        {
-            ConversationId = "fire-1",
-            Content = "x",
-            Sender = "s",
-            ChannelId = "scheduling",
-            AgentId = "jonas",
-            ReplyTo = [new ReplyTarget("signalr", null), new ReplyTarget("telegram", "t-9")]
-        };
-
-        var targets = await Resolver(channels).ResolveAsync(msg, origin, null, CancellationToken.None);
-
-        targets.Count.ShouldBe(2);
-        targets.Single(t => t.Channel.ChannelId == "signalr").Minted.ShouldBeTrue();
-        targets.Single(t => t.Channel.ChannelId == "telegram").Minted.ShouldBeFalse();
     }
 
     [Fact]

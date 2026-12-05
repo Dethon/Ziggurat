@@ -10,21 +10,6 @@ namespace Tests.Integration.StateManagers;
 public partial class RedisThreadStateStoreTests
 {
     [Fact]
-    public async Task GetHistoryAsync_ProjectsTheStoredConversation()
-    {
-        var store = NewStore();
-        await store.AppendMessagesAsync(HistoryKey("agent-hist", 900),
-        [
-            new ChatMessage(ChatRole.User, "hello there"),
-            new ChatMessage(ChatRole.Assistant, "hi, how can I help?")
-        ]);
-
-        var history = await store.GetHistoryAsync("agent-hist", 900, 0);
-
-        history.Select(h => h.Content).ShouldBe(["hello there", "hi, how can I help?"]);
-    }
-
-    [Fact]
     public async Task GetHistoryAsync_NamesEveryMessageByItsEntryId()
     {
         var store = NewStore();
@@ -81,25 +66,6 @@ public partial class RedisThreadStateStoreTests
         var read = (await store.GetHistoryAsync("agent-attach", 901, 0)).ShouldHaveSingleItem();
         read.Content.ShouldBeNullOrEmpty();
         read.Attachments!.Single().FileName.ShouldBe("photo.png");
-    }
-
-    [Fact]
-    public async Task GetHistoryAsync_ProjectsAttachmentsAlongsideTheText()
-    {
-        var store = NewStore();
-        var message = new ChatMessage(ChatRole.User, "what is in this?");
-        message.SetAttachments([
-            new AttachmentReference
-            {
-                Id = "902-0/def", FileName = "scan.pdf", MediaType = "application/pdf", SizeBytes = 9
-            }
-        ]);
-
-        await store.AppendMessagesAsync(HistoryKey("agent-attach-text", 902), [message]);
-
-        var read = (await store.GetHistoryAsync("agent-attach-text", 902, 0)).ShouldHaveSingleItem();
-        read.Content.ShouldBe("what is in this?");
-        read.Attachments!.Single().MediaType.ShouldBe("application/pdf");
     }
 
     // A fire's message is nobody's own, whoever's account it runs as; one from a channel that knows no

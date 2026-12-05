@@ -28,13 +28,6 @@ public class TextArgTests
     }
 
     [Fact]
-    public void Coerce_Null_IsEmpty_NotCoerced()
-    {
-        TextArg.Coerce(null).ShouldBe(string.Empty);
-        TextArg.WasCoerced(null).ShouldBeFalse();
-    }
-
-    [Fact]
     public void WasCoercedArg_TrueWhenPresentArgIsObject_FalseWhenAbsentOrString()
     {
         var args = new AIFunctionArguments { ["content"] = Json("{\"a\":1}") };

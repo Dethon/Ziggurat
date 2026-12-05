@@ -23,10 +23,4 @@ public class ConversationContextStampingTests
         };
         message.GetConversationContext().ShouldBe(_context);
     }
-
-    [Fact]
-    public void Get_WhenUnset_ReturnsNull()
-    {
-        new ChatMessage(ChatRole.User, "hi").GetConversationContext().ShouldBeNull();
-    }
 }

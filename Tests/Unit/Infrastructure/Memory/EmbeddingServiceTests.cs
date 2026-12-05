@@ -106,6 +106,8 @@ public class EmbeddingServiceTests : IDisposable
         result[0].ShouldBe([0.1f, 0.2f, 0.3f]);
         result[1].ShouldBe([0.4f, 0.5f, 0.6f]);
         result[2].ShouldBe([0.7f, 0.8f, 0.9f]);
+        _server.LogEntries.Count.ShouldBe(1);
+        _server.LogEntries[0].RequestMessage?.Body!.ShouldContain("\"input\":[\"text1\",\"text2\",\"text3\"]");
     }
 
     [Fact]
@@ -155,37 +157,6 @@ public class EmbeddingServiceTests : IDisposable
         // Act & Assert
         await Should.ThrowAsync<InvalidOperationException>(() =>
             _service.GenerateEmbeddingAsync("test"));
-    }
-
-    [Fact]
-    public async Task GenerateEmbeddingsAsync_SendsBatchRequest()
-    {
-        // Arrange
-        var response = new
-        {
-            data = new[]
-            {
-                new { index = 0, embedding = new[] { 0.1f, 0.2f, 0.3f } },
-                new { index = 1, embedding = new[] { 0.4f, 0.5f, 0.6f } }
-            },
-            model = "test-model"
-        };
-
-        _server.Given(Request.Create()
-                .WithPath("/embeddings")
-                .UsingPost())
-            .RespondWith(Response.Create()
-                .WithStatusCode(200)
-                .WithHeader("Content-Type", "application/json")
-                .WithBody(JsonSerializer.Serialize(response)));
-
-        // Act
-        await _service.GenerateEmbeddingsAsync(["text1", "text2"]);
-
-        // Assert
-        _server.LogEntries.Count.ShouldBe(1);
-        var body = _server.LogEntries[0].RequestMessage?.Body!;
-        body.ShouldContain("\"input\":[\"text1\",\"text2\"]");
     }
 
     [Fact]

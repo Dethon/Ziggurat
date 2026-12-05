@@ -130,18 +130,6 @@ public class BrowsePagesTests(RedisFixture redis) : IClassFixture<RedisFixture>,
         (await SitesAsync(page, _household)).ShouldBeEmpty();
     }
 
-    [Fact]
-    public async Task ABrowsePageWithTheWebSearchOffline_AnswersAPageSayingSo()
-    {
-        var (browser, _) = NewBrowserSession();
-
-        var answer = await browser.GetAsync($"{Pages(_household)}/handoff/anything");
-
-        answer.StatusCode.ShouldBe(HttpStatusCode.BadGateway);
-        answer.Content.Headers.ContentType!.MediaType.ShouldBe("text/html");
-        (await answer.Content.ReadAsStringAsync()).ShouldContain("offline");
-    }
-
     // Both households run a web search; Lucía's link names Casa, and its claim and live view are
     // answered by Casa's server — the home's holds no such handoff, and its tab never sees the input.
     [Fact]

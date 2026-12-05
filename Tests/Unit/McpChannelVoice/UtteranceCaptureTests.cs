@@ -42,6 +42,8 @@ public class UtteranceCaptureTests
         capture.Feed(Silent());
 
         (await capture.Completed).ShouldBe(CaptureOutcome.Ended);
+        capture.Stats.PeakRms.ShouldBe(8000, 1.0);
+        capture.Stats.SpeechMs.ShouldBe(200);
 
         var count = 0;
         await foreach (var _ in capture.Audio)
@@ -59,22 +61,6 @@ public class UtteranceCaptureTests
         capture.Feed(Silent());
 
         (await capture.Completed).ShouldBe(CaptureOutcome.NoSpeech);
-    }
-
-    [Fact]
-    public async Task Stats_AfterEndedCapture_ReportsPeakRmsAndSpeechMs()
-    {
-        var capture = new UtteranceCapture(Gate());
-
-        capture.Feed(Silent()); // pre-roll gap seeds the floor
-        capture.Feed(Loud());
-        capture.Feed(Loud());
-        capture.Feed(Silent());
-        capture.Feed(Silent());
-
-        (await capture.Completed).ShouldBe(CaptureOutcome.Ended);
-        capture.Stats.PeakRms.ShouldBe(8000, 1.0);
-        capture.Stats.SpeechMs.ShouldBe(200);
     }
 
     [Fact]

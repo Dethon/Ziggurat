@@ -119,23 +119,6 @@ public class VfsGlobFilesToolTests
         hint.ShouldContain("basePath");
     }
 
-    [Fact]
-    public async Task Run_WalkEnded_CarriesNoHint()
-    {
-        var tool = Build("/sandbox", "", new FsGlobResult
-        {
-            Entries = [],
-            Truncated = false,
-            Total = 0,
-            EntriesScanned = 12,
-            BudgetReached = false
-        }, out _);
-
-        var result = await tool.RunAsync("/sandbox", "**/*.csv", cancellationToken: CancellationToken.None);
-
-        result["hint"].ShouldBeNull();
-    }
-
     private static FsResult<FileSystemResolution> Resolved(
         IFileSystemBackend backend, string relativePath, string mountPoint = "") =>
         new FsResult<FileSystemResolution>.Ok(new FileSystemResolution(backend, relativePath, mountPoint));

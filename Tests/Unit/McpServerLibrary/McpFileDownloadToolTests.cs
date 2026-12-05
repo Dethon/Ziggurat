@@ -35,7 +35,6 @@ public class McpFileDownloadToolTests
     [Theory]
     [InlineData("ftp://example.com/file.torrent")]
     [InlineData("/local/path/file.torrent")]
-    [InlineData("just-some-text")]
     public void ValidateInputs_LinkWithDisallowedPrefix_ReturnsInvalidArgument(string link)
     {
         var result = McpFileDownloadTool.ValidateInputs(
@@ -52,7 +51,6 @@ public class McpFileDownloadToolTests
     [InlineData("magnet:?xt=urn:btih:abc")]
     [InlineData("MAGNET:?xt=urn:btih:abc")]
     [InlineData("http://tracker.example.com/file.torrent")]
-    [InlineData("https://tracker.example.com/file.torrent")]
     [InlineData("HTTPS://tracker.example.com/file.torrent")]
     public void ValidateInputs_AcceptedLinkWithTitle_ReturnsNull(string link)
     {

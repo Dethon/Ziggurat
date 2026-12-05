@@ -58,14 +58,6 @@ public class WhisperPromptBuilderTests
     }
 
     [Fact]
-    public void Build_PriorTextOnly_IsTrimmedToTheBudget()
-    {
-        var prompt = WhisperPromptBuilder.Build(null, null, null, "uno dos tres cuatro", 12);
-
-        prompt.ShouldBe("tres cuatro");
-    }
-
-    [Fact]
     public void Build_PriorTextWordLongerThanTheBudget_DropsItInsteadOfCuttingMidWord()
     {
         // Static is 6 chars; a 15-char cap leaves 8 for the prior text, and its only word is 19.
@@ -132,19 +124,5 @@ public class WhisperPromptBuilderTests
 
         WhisperPromptBuilder.OverBudgetPromptSources(settings)
             .ShouldBe(["Satellites:kitchen-01:Stt:OpenAi:Prompt"]);
-    }
-
-    [Fact]
-    public void OverBudgetPromptSources_EverythingWithinTheCap_IsEmpty()
-    {
-        var settings = new VoiceSettings
-        {
-            Stt = new SttSettings
-            {
-                OpenAi = new OpenAiSttConfig { Prompt = "corto", MaxPromptChars = 700 }
-            }
-        };
-
-        WhisperPromptBuilder.OverBudgetPromptSources(settings).ShouldBeEmpty();
     }
 }

@@ -7,19 +7,6 @@ namespace Tests.Unit.Domain.DTOs;
 // says its own reason; a request the screen had no part in gets no line at all.
 public class ExecScreenReasonsTests
 {
-    [Theory]
-    [InlineData(ExecScreenCodes.NotRequested, "This doesn't look like part of what you asked for.")]
-    [InlineData(ExecScreenCodes.Destructive, "It would delete or change something that's already there.")]
-    [InlineData(ExecScreenCodes.SendsOut, "It would send data to a remote server.")]
-    [InlineData(ExecScreenCodes.RunsDownloaded, "It would download a program and run it.")]
-    [InlineData(ExecScreenCodes.ReachesLan, "It would reach devices on your home network.")]
-    [InlineData(ExecScreenCodes.Unjudged, "It runs on your computer and couldn't be checked first.")]
-    [InlineData(ExecScreenCodes.AsPerson, "It would browse this site logged in as you.")]
-    public void EachCode_SaysItsReason(string code, string line)
-    {
-        ExecScreenReasons.English([code]).ShouldBe(line);
-    }
-
     [Fact]
     public void SeveralCodes_AreOneLine_InTheOrderGiven()
     {
@@ -46,9 +33,6 @@ public class ExecScreenReasonsTests
     // reading another person's question that the agent would act as them.
     [Theory]
     [InlineData(ExecScreenCodes.NotRequested, "This doesn't look like part of what was asked for.")]
-    [InlineData(ExecScreenCodes.Destructive, "It would delete or change something that's already there.")]
-    [InlineData(ExecScreenCodes.SendsOut, "It would send data to a remote server.")]
-    [InlineData(ExecScreenCodes.RunsDownloaded, "It would download a program and run it.")]
     [InlineData(ExecScreenCodes.ReachesLan, "It would reach devices on the household's network.")]
     [InlineData(ExecScreenCodes.Unjudged, "It runs on the asker's computer and couldn't be checked first.")]
     [InlineData(ExecScreenCodes.AsPerson, "It would browse this site logged in as the person who asked.")]

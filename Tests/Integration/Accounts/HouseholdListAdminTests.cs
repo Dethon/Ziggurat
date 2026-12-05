@@ -27,11 +27,13 @@ public class HouseholdListAdminTests(RedisFixture redis) : IClassFixture<RedisFi
 {
     private const string AgentCredential = "agent-credential";
 
+    // The link is shown once, in the answer: the change log says what was done, never the link.
     [Fact]
-    public async Task TheOperator_CreatesAHousehold_AndGetsItsOwnersLink()
+    public async Task TheOperator_CreatesAHousehold_AndGetsItsOwnersLink_WhichIsNeverRecorded()
     {
         await using var server = await AccountsServer.StartAsync();
-        var admin = server.Admin(await server.MintSessionAsync((await server.MintOperatorAsync("Fran")).UserId));
+        var fran = await server.MintOperatorAsync("Fran");
+        var admin = server.Admin(await server.MintSessionAsync(fran.UserId));
 
         var created = await admin.PostAsync(AdminProtocol.Households, new NewHousehold("Casa Pérez", "Ana"));
 
@@ -49,18 +51,6 @@ public class HouseholdListAdminTests(RedisFixture redis) : IClassFixture<RedisFi
         casa.Owners.ShouldBe([new HouseholdPerson(link.UserId, "Ana", false)]);
         casa.Members.ShouldBeEmpty();
         casa.LastSeenAt.ShouldBeNull();
-    }
-
-    // The link is shown once, in the answer: the change log says what was done, never the link.
-    [Fact]
-    public async Task CreatingAHousehold_IsRecordedOnIt_WithoutItsLink()
-    {
-        await using var server = await AccountsServer.StartAsync();
-        var fran = await server.MintOperatorAsync("Fran");
-        var admin = server.Admin(await server.MintSessionAsync(fran.UserId));
-
-        var link = await CreateAsync(admin, "Casa", "Ana");
-
         var change = (await ChangesAsync(admin, link.HouseholdId)).ShouldHaveSingleItem();
         change.ActorUserId.ShouldBe(fran.UserId);
         change.Route.ShouldBe($"POST {AdminProtocol.Households}");
@@ -229,31 +219,6 @@ public class HouseholdListAdminTests(RedisFixture redis) : IClassFixture<RedisFi
         refused.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         (await refused.Content.ReadFromJsonAsync<AdminRefusal>())!.Message.ShouldContain("disabled");
         (await ChangesAsync(admin, household: null)).ShouldBeEmpty();
-    }
-
-    // An owner manages their own household from the chat client and nothing beyond it; a member
-    // manages nothing.
-    [Fact]
-    public async Task NobodyButTheOperator_ReachesTheHouseholdList()
-    {
-        await using var server = await AccountsServer.StartAsync();
-        var fran = await server.MintOperatorAsync("Fran");
-        var (casa, ana) = await server.SeedHouseholdAsync("Casa", "Ana");
-        var laura = await server.SeedMemberAsync("Laura");
-
-        foreach (var person in new[] { ana, laura })
-        {
-            var admin = server.Admin(await server.MintSessionAsync(person));
-            (await admin.GetAsync(AdminProtocol.Households)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-            (await admin.PostAsync(AdminProtocol.Households, new NewHousehold("Mine", "Me"))).StatusCode
-                .ShouldBe(HttpStatusCode.Forbidden);
-            (await admin.PostAsync(AdminProtocol.OwnerRecovery(casa, ana))).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-        }
-
-        (await server.Admin(session: null).GetAsync(AdminProtocol.Households)).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
-        var operatorAdmin = server.Admin(await server.MintSessionAsync(fran.UserId));
-        (await ListAsync(operatorAdmin)).Count.ShouldBe(2);
-        (await ChangesAsync(operatorAdmin, household: null)).ShouldBeEmpty();
     }
 
     private static async Task<OwnerLink> CreateAsync(AccountsServer.AdminClient admin, string name, string owner)

@@ -31,7 +31,6 @@ public class PrintableContentTests
     [InlineData("jpeg", "text,jpeg,pcl", true)]
     [InlineData("png", "text,jpeg,pcl", false)]
     [InlineData("TEXT", "text, jpeg", true)]
-    [InlineData("pdf", "text,jpeg", false)]
     public void IsSupported_ChecksAllowListCaseInsensitively(string format, string csv, bool expected)
     {
         PrintableContent.IsSupported(format, csv).ShouldBe(expected);

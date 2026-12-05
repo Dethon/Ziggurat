@@ -253,24 +253,6 @@ public class SettingsBinderTests : IDisposable
         Bind(("Search:ApiKey", "from-appsettings")).Search.ApiKey.ShouldBe("from-the-environment");
     }
 
-    // Five servers ask for user secrets from a project with no UserSecretsId. The source is simply
-    // absent for them, which is exactly today's behaviour, and they must keep starting.
-    [Fact]
-    public void NoUserSecretsId_DoesNotThrow() =>
-        new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?> { ["Search:ApiKey"] = "brave-key" })
-            .BindSettings<ProbeSettings>(userSecretsId: null)
-            .Search.ApiKey.ShouldBe("brave-key");
-
-    // The shipping call reads the id off the entry assembly, which under the test runner is the
-    // test host — an assembly with no UserSecretsId, the same state five servers are in.
-    [Fact]
-    public void TheEntryAssemblysSecretsId_IsWhatTheShippingCallUses() =>
-        new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?> { ["Search:ApiKey"] = "brave-key" })
-            .BindSettings<ProbeSettings>()
-            .Search.ApiKey.ShouldBe("brave-key");
-
     // Stands in for appsettings.json, which is where the shipped empty placeholders live.
     private ProbeSettings Bind(params (string Key, string Value)[] values) =>
         new ConfigurationBuilder()

@@ -1,7 +1,5 @@
 using Domain.DTOs.Channel;
 using Domain.DTOs.Household;
-using McpChannelTelegram.McpTools;
-using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 using Telegram.Bot.Types;
 
@@ -209,28 +207,6 @@ public class TelegramBotServiceSharedBotTests : IDisposable
 
         _harness.Sent.ShouldHaveSingleItem().Text.ShouldContain("can't read your household's agents");
         (await _harness.ReceiveAsync()).ShouldHaveSingleItem().Message!.AgentId.ShouldBeNull();
-    }
-
-    // A household with no bot of its own is rung on the shared bot.
-    [Fact]
-    public async Task AnAlert_RingsOnTheSharedBot_WhenTheHouseholdHasNoBotOfItsOwn()
-    {
-        var services = new ServiceCollection()
-            .AddSingleton(_harness.BotRegistry)
-            .AddSingleton(_harness.CallbackRouter)
-            .AddSingleton(_harness.Access)
-            .BuildServiceProvider();
-
-        _ = OfferAlertTool.RunAsync(new OfferAlertParams
-        {
-            AlertId = Guid.NewGuid().ToString("N"),
-            Owner = FakeTelegramAccounts.AccountOf("alice").Account,
-            Text = "pasta is ready",
-            AgentId = "chef"
-        }, services, CancellationToken.None);
-
-        await Eventually.Until(() => _harness.Sent.Count == 1, "the alert to be sent");
-        _harness.Sent.ShouldHaveSingleItem().ChatId.ShouldNotBeNull().Identifier.ShouldBe(TelegramPollingHarness.AliceId);
     }
 
     public void Dispose() => _harness.Dispose();

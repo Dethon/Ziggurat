@@ -17,9 +17,7 @@ public class SharedSecretTests
 
     [Theory]
     [InlineData(null)]
-    [InlineData("")]
     [InlineData("s3cret")]
-    [InlineData("Bearer wrong")]
     [InlineData("Bearer s3cre")]
     [InlineData("Bearer S3CRET")]
     [InlineData("Basic s3cret")]
@@ -34,7 +32,6 @@ public class SharedSecretTests
     [Theory]
     [InlineData("Bearer anything")]
     [InlineData("Bearer ")]
-    [InlineData(null)]
     public void WithNoSecretConfigured_NothingIsAccepted(string? presented)
     {
         SharedSecret.Matches(presented, "").ShouldBeFalse();

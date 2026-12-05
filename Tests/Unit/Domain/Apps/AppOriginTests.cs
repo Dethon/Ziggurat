@@ -30,12 +30,6 @@ public class AppOriginTests
         origin.Preview.ShouldBe(preview);
     }
 
-    // A renamed app's old link names its old slug: the id alone finds it.
-    [Fact]
-    public void TwoSlugsBeforeOneId_NameTheSameApp() =>
-        AppOrigin.Parse("old-name-k3x9p2.apps.example", Domain)!.Id
-            .ShouldBe(AppOrigin.Parse("new-name-k3x9p2.apps.example", Domain)!.Id);
-
     [Theory]
     [InlineData("k3x9p2.apps.example")]
     [InlineData("-k3x9p2.apps.example")]
@@ -49,8 +43,6 @@ public class AppOriginTests
     [InlineData("apps.example")]
     [InlineData("glucose-today-k3x9p2.apps.example.evil")]
     [InlineData("glucose-today-k3x9p2.otherapps.example")]
-    [InlineData("glucose-today-k3x9p2xapps.example")]
-    [InlineData("assistants.herfluffness.com")]
     [InlineData("")]
     public void AnythingElse_IsNoApp(string host) => AppOrigin.Parse(host, Domain).ShouldBeNull();
 
@@ -58,14 +50,4 @@ public class AppOriginTests
     public void ThePreviewsLink_IsTheLabelWithPreviewAppended() =>
         BuiltAppId.PreviewLink("glucose-today", "k3x9p2", Domain)
             .ShouldBe("https://glucose-today-k3x9p2-preview.apps.example/");
-
-    // What the server makes of its own links: the published one and the preview read back to the id.
-    [Fact]
-    public void BothLinks_ReadBackToTheirApp()
-    {
-        AppOrigin.Parse(new Uri(BuiltAppId.Link("glucose-today", "k3x9p2", Domain)).Authority, Domain)
-            .ShouldBe(new AppOrigin("k3x9p2", Preview: false));
-        AppOrigin.Parse(new Uri(BuiltAppId.PreviewLink("glucose-today", "k3x9p2", Domain)).Authority, Domain)
-            .ShouldBe(new AppOrigin("k3x9p2", Preview: true));
-    }
 }

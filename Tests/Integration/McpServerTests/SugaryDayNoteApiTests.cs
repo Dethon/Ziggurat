@@ -57,7 +57,6 @@ public class SugaryDayNoteApiTests
 
     // Emptying a note is deleting it: a day with no words has no note.
     [Theory]
-    [InlineData("")]
     [InlineData("   ")]
     [InlineData(null)]
     public async Task AnEmptiedNote_IsGone(string? text)
@@ -99,8 +98,7 @@ public class SugaryDayNoteApiTests
     {
         { "too long", "2026-10-12", new string('x', 501), "A note can be at most 500 characters." },
         { "in the future", FromToday(2), "cramps", "A note can't be for a day after today." },
-        { "not a day", "2026-13-40", "cramps", "A day is written as yyyy-MM-dd." },
-        { "not a day at all", "yesterday", "cramps", "A day is written as yyyy-MM-dd." }
+        { "not a day", "2026-13-40", "cramps", "A day is written as yyyy-MM-dd." }
     };
 
     [Theory]

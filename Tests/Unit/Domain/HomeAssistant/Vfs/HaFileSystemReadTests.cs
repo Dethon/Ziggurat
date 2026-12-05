@@ -53,15 +53,6 @@ public class HaFileSystemReadTests
     }
 
     [Fact]
-    public async Task GlobAsync_Directories_ListsEntities()
-    {
-        var fs = Build(out _);
-        var result = await fs.GlobAsync("entities/light", "*/", CancellationToken.None);
-        var glob = result.ShouldBeOfType<FsResult<FsGlobResult>.Ok>().Value;
-        glob.Entries.ShouldContain("entities/light/kitchen_(kitchen)/");
-    }
-
-    [Fact]
     public async Task InfoAsync_EntityDir_Exists()
     {
         var fs = Build(out _);
@@ -337,16 +328,5 @@ public class HaFileSystemReadTests
 
         content.ShouldContain("\"media_position\": 0");
         content.ShouldNotContain("media_position_source");
-    }
-
-    [Fact]
-    public async Task ReadAsync_NonMusicAssistantEntity_NeverAsksTheQueue()
-    {
-        var music = new FakeMusicAssistantClient();
-        var fs = Build(out _);
-
-        await fs.ReadAsync("entities/light/kitchen_(kitchen)/state.json", null, null, CancellationToken.None);
-
-        music.LastQueueLookup.ShouldBeNull();
     }
 }

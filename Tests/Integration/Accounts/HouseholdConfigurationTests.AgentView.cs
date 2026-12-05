@@ -67,15 +67,6 @@ public partial class HouseholdConfigurationTests
         (await AgentViewAsync(server, other)).OwnServers.ShouldBe(["sandbox"]);
     }
 
-    [Fact]
-    public async Task TheHomeHousehold_IsSaidToBeTheHome()
-    {
-        await using var server = await StartAsync();
-        var fran = await server.MintOperatorAsync("Fran");
-
-        (await AgentViewAsync(server, fran.TenantId)).IsHome.ShouldBeTrue();
-    }
-
     // The agent's catalogue for its channels, and a turn that acts for nobody, are the home's, asked for
     // before any turn could tell it the home's id.
     [Fact]

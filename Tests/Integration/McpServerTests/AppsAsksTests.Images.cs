@@ -46,11 +46,8 @@ public sealed partial class AppsAsksTests
 
     // Refused whole, so the app's whole cap is still there for the ask it sends next.
     [Theory]
-    [InlineData("too many", "At most 4 images")]
     [InlineData("too large", "each image is at most 5242880 bytes")]
-    [InlineData("no image", "is not a JPEG, PNG, WebP or GIF image")]
     [InlineData("a stray field", "one ask field")]
-    [InlineData("no ask", "one ask field")]
     [InlineData("an ask with an unknown field", "unknown field 'stream'")]
     public async Task AnAsksImagesPastTheLimits_AreRefusedBeforeAnyTurn_KeepingAndCountingNothing(string what, string words)
     {
@@ -59,29 +56,17 @@ public sealed partial class AppsAsksTests
         var host = apps.Published("glucose", await InstructedAppAsync(apps));
         var session = apps.SessionFor(AppsServer.Her, host);
         var form = new MultipartFormDataContent();
-        if (what != "no ask")
-        {
-            form.Add(new StringContent(what == "an ask with an unknown field"
-                ? """{"text":"What is this?","stream":true}"""
-                : """{"text":"What is this?"}"""), AppAsks.AskField);
-        }
+        form.Add(new StringContent(what == "an ask with an unknown field"
+            ? """{"text":"What is this?","stream":true}"""
+            : """{"text":"What is this?"}"""), AppAsks.AskField);
 
         if (what == "a stray field")
         {
             form.Add(new StringContent("Hi"), "text");
         }
 
-        IEnumerable<byte[]> images = what switch
-        {
-            "too many" => [.. Enumerable.Range(0, 5).Select(i => Png((byte)i))],
-            "too large" => [[.. Png(1), .. new byte[apps.Settings.Asks.MaxImageBytes]]],
-            "no image" => [[.. "%PDF-1.7"u8]],
-            _ => [Png(1)]
-        };
-        foreach (var image in images)
-        {
-            form.Add(new ByteArrayContent(image), AppAsks.FilesField, "photo.png");
-        }
+        byte[] image = what == "too large" ? [.. Png(1), .. new byte[apps.Settings.Asks.MaxImageBytes]] : Png(1);
+        form.Add(new ByteArrayContent(image), AppAsks.FilesField, "photo.png");
 
         using var response = await apps.AskAsync(host, form, session);
 

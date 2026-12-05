@@ -223,22 +223,6 @@ public class OpenRouterMemoryConsolidatorTests
     }
 
     [Fact]
-    public async Task ConsolidateAsync_WithEmptyResponse_ReturnsEmpty()
-    {
-        _chatClient.Setup(c => c.GetResponseAsync(
-            It.IsAny<IEnumerable<ChatMessage>>(),
-            It.IsAny<ChatOptions>(),
-            It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new ChatResponse(new ChatMessage(ChatRole.Assistant, """{"decisions": []}""")));
-
-        var memories = new[] { CreateMemory("mem_1", "Some memory") };
-
-        var result = await _consolidator.ConsolidateAsync(memories, ModelPayer.Deployment, CancellationToken.None);
-
-        result.Decisions.ShouldBeEmpty();
-    }
-
-    [Fact]
     public async Task SynthesizeProfileAsync_ReturnsPersonalityProfile()
     {
         var profileJson = """

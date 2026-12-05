@@ -225,8 +225,9 @@ public sealed class MultiAgentFactoryHouseholdTests : IAsyncLifetime
         NamesOffline(_model.Requests[^1], server).ShouldBe(namedOffline);
     }
 
-    // The kit's servers the template names, each set up or not, connected or not: the server hosted
-    // here answers under whichever name a case gives it.
+    // The kit's servers the template names, each set up and connected or not: the server hosted here
+    // answers under whichever name a case gives it. One never set up is withheld by no rule of its name's,
+    // so the first server alone stands for every one of them there.
     public static TheoryData<string, bool, bool, bool, bool> OwnServerCases() =>
         CasesFor("vault", "sandbox", "websearch", "printer");
 
@@ -235,13 +236,15 @@ public sealed class MultiAgentFactoryHouseholdTests : IAsyncLifetime
 
     private static TheoryData<string, bool, bool, bool, bool> CasesFor(params string[] servers)
     {
-        var cases = new TheoryData<string, bool, bool, bool, bool>();
+        var cases = new TheoryData<string, bool, bool, bool, bool>
+        {
+            { servers[0], false, true, false, false },
+            { servers[0], false, false, false, false }
+        };
         foreach (var server in servers)
         {
             cases.Add(server, true, true, true, false);
             cases.Add(server, true, false, false, true);
-            cases.Add(server, false, true, false, false);
-            cases.Add(server, false, false, false, false);
         }
 
         return cases;

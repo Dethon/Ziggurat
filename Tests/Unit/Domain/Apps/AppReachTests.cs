@@ -16,12 +16,15 @@ public class AppReachTests
     };
 
     [Fact]
-    public void OfAManifest_IsWhatItReadsTalksToAndAsks() =>
+    public void OfAManifest_IsWhatItReadsTalksToAsksAndWrites() =>
         AppReach.Of(new AppManifest
         {
             Name = "Glucose", AccentColor = "#e9601f", Description = "Mine.",
-            Reads = ["/sugary"], Connect = ["https://api.example.com"], Asks = ["vault"]
-        }).ShouldBe(new AppReach { Reads = ["/sugary"], Connect = ["https://api.example.com"], Asks = ["vault"] });
+            Reads = ["/sugary"], Connect = ["https://api.example.com"], Asks = ["vault"], Writes = ["/ha/light.*/turn_*"]
+        }).ShouldBe(new AppReach
+        {
+            Reads = ["/sugary"], Connect = ["https://api.example.com"], Asks = ["vault"], Writes = ["/ha/light.*/turn_*"]
+        });
 
     [Fact]
     public void WithinAnApproval_IsWhatBothName_InTheManifestsOrder() =>
@@ -90,13 +93,6 @@ public class AppReachTests
         writing.Within(new AppReach { Reads = ["/ha"] }).ShouldBe(new AppReach { Reads = ["/ha"] });
         writing.Beyond(new AppReach { Reads = ["/ha"] }).ShouldBe(new AppReach { Writes = ["/ha/light.*/turn_*"] });
     }
-
-    [Fact]
-    public void OfAManifest_IsWhatItWritesToo() =>
-        AppReach.Of(new AppManifest
-        {
-            Name = "Lights", AccentColor = "#e9601f", Description = "Mine.", Writes = ["/ha/light.*/turn_*"]
-        }).ShouldBe(new AppReach { Writes = ["/ha/light.*/turn_*"] });
 
     [Fact]
     public void AReachAskingOnlyWrites_IsNotEmpty_AndUnequalToOneWritingNothing()

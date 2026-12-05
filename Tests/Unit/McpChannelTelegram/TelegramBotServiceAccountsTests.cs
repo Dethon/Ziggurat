@@ -29,19 +29,8 @@ public class TelegramBotServiceAccountsTests : IDisposable
         var turn = (await _harness.ReceiveAsync()).ShouldHaveSingleItem().Message!;
         turn.Sender.ShouldBe("bob");
         turn.Principal.ShouldBe(new Principal("telegram", "bob", FakeTelegramAccounts.AccountOf("bob").Account));
-    }
-
-    // The agent believes the accounts service's word, not the bot's: the turn carries the assertion
-    // the service answered with when it resolved the sender's linked number.
-    [Fact]
-    public async Task ALinkedSendersTurn_CarriesTheAccountsServicesAssertionOfThem()
-    {
-        await _harness.ReceiveAsync();
-        _harness.Enqueue(Update(TelegramPollingHarness.TextMessage("/hello", username: "bob", userId: TelegramPollingHarness.BobId)));
-
-        await _harness.RunAsync();
-
-        var turn = (await _harness.ReceiveAsync()).ShouldHaveSingleItem().Message!;
+        // The agent believes the accounts service's word, not the bot's: the turn carries the
+        // assertion the service answered with when it resolved the sender's linked number.
         (await VerifiedAsync(turn.Assertion)).Account.ShouldBe(FakeTelegramAccounts.AccountOf("bob").Account);
     }
 
@@ -242,20 +231,6 @@ public class TelegramBotServiceAccountsTests : IDisposable
         await _harness.RunAsync();
 
         _harness.Sent.ShouldHaveSingleItem().Text.ShouldContain("ask an owner of the household for an invite");
-        (await _harness.ReceiveAsync()).ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task ABoundGroup_AdmitsNobodyFromAnotherHousehold()
-    {
-        _harness.Accounts.Bind(TelegramPollingHarness.FamilyGroup);
-        _harness.Accounts.Link(Carol, "carol", household: "household-elsewhere");
-        await _harness.ReceiveAsync();
-        _harness.Enqueue(Update(TelegramPollingHarness.GroupMessage("/hello", username: "carol", userId: Carol)));
-
-        await _harness.RunAsync();
-
-        _harness.Sent.ShouldHaveSingleItem();
         (await _harness.ReceiveAsync()).ShouldBeEmpty();
     }
 

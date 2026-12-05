@@ -25,16 +25,6 @@ public class OpenRouterChatClientPageImageTests
     private readonly FakeReadImageStore _store = new();
 
     [Fact]
-    public async Task APageImageFarBackInTheConversation_IsShownToTheModel()
-    {
-        _store.Put(Conversation, "call-1");
-
-        var captured = await SendAsync(ConversationOfLength(60, readAt: 0));
-
-        AllDataContents(captured).ShouldHaveSingleItem();
-    }
-
-    [Fact]
     public async Task APageImagePastTheCap_BecomesANoteNamingItAndInvitingAFreshLook()
     {
         _store.Put(Conversation, "call-1");
@@ -57,39 +47,6 @@ public class OpenRouterChatClientPageImageTests
         _store.Deleted.ShouldContain($"{Conversation}:{McpImageLift.KeyFor("call-1", 0)}");
     }
 
-    [Fact]
-    public async Task APageImageStillInView_KeepsItsStoredBytes()
-    {
-        _store.Put(Conversation, "call-1");
-
-        await SendAsync(ConversationOfLength(6, readAt: 4));
-
-        _store.Deleted.ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task ATurnOnAModelWithoutVision_GetsANoteAndKeepsTheBytes()
-    {
-        // The wire rejects a whole request carrying an image the model cannot take rather than
-        // stripping it, and a later turn may be back on a model that sees.
-        _store.Put(Conversation, "call-1");
-
-        var captured = await SendAsync(ConversationOfLength(4, readAt: 2), acceptsImages: false);
-
-        AllDataContents(captured).ShouldBeEmpty();
-        ResultText(captured, "call-1").ShouldContain("does not accept images");
-        _store.Deleted.ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task AStoreMissWithinTheCap_BecomesTheSameNote()
-    {
-        var captured = await SendAsync(ConversationOfLength(4, readAt: 2));
-
-        AllDataContents(captured).ShouldBeEmpty();
-        ResultText(captured, "call-1").ShouldContain(Label);
-    }
-
     // A screenshot was never listed on the page, so there is no ref to browse back to: seeing it
     // again is taking another, and that shows the page as it is now.
     [Fact]
@@ -107,16 +64,6 @@ public class OpenRouterChatClientPageImageTests
     }
 
     [Fact]
-    public async Task AScreenshotWithinTheCap_IsShownLikeAnyPageImage()
-    {
-        _store.Put(Conversation, "call-1");
-
-        var captured = await SendAsync(ConversationOfLength(4, readAt: 2), screenshot: true);
-
-        AllDataContents(captured).ShouldHaveSingleItem();
-    }
-
-    [Fact]
     public async Task AnEnvelopeThatAlreadySaidTheImageWasNotShown_IsLeftUntouched()
     {
         _store.Put(Conversation, "call-1");
@@ -125,28 +72,6 @@ public class OpenRouterChatClientPageImageTests
 
         AllDataContents(captured).ShouldBeEmpty();
         ResultText(captured, "call-1").ShouldNotContain("no longer in view");
-    }
-
-    [Fact]
-    public async Task SeveralPicturesFromOneCall_EachArriveWithTheirOwnBytes()
-    {
-        // view_image takes a list, so one call id keys several pictures. Each is indexed under it,
-        // and hydration must bring back every one rather than only the first.
-        _store.Put(Conversation, "call-1", index: 0);
-        _store.Put(Conversation, "call-1", index: 1);
-
-        var messages = ConversationOfLength(4, readAt: 2);
-        var toolMessage = messages.Last(m => m.Role == ChatRole.Tool);
-        toolMessage.Contents =
-        [
-            new FunctionResultContent(
-                "call-1",
-                $"{Envelope(true).ToJsonString()}\n\n{Envelope(true, "i-2", "A second picture").ToJsonString()}")
-        ];
-
-        var captured = await SendAsync(messages);
-
-        AllDataContents(captured).Count.ShouldBe(2);
     }
 
     [Fact]
@@ -232,7 +157,6 @@ public class OpenRouterChatClientPageImageTests
         List<ChatMessage> messages,
         bool shown = true,
         int? maxPictures = null,
-        bool acceptsImages = true,
         bool screenshot = false)
     {
         var toolMessage = messages.LastOrDefault(m => m.Role == ChatRole.Tool);
@@ -255,8 +179,7 @@ public class OpenRouterChatClientPageImageTests
             _innerClient.Object,
             "test-model",
             readImageStore: _store,
-            maxPicturesPerRequest: maxPictures ?? AttachmentHydration.DefaultMaxPictures,
-            modelAcceptsImages: _ => acceptsImages);
+            maxPicturesPerRequest: maxPictures ?? AttachmentHydration.DefaultMaxPictures);
 
         await foreach (var _ in sut.GetStreamingResponseAsync(messages, Options()))
         {

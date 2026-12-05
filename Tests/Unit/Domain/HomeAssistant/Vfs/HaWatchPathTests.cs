@@ -7,11 +7,9 @@ public class HaWatchPathTests
 {
     [Theory]
     [InlineData("", HaWatchKind.Root, null)]
-    [InlineData("/", HaWatchKind.Root, null)]
     [InlineData("laura-sugar-high", HaWatchKind.WatchDir, "laura-sugar-high")]
     [InlineData("/laura-sugar-high/", HaWatchKind.WatchDir, "laura-sugar-high")]
     [InlineData("laura-sugar-high/watch.json", HaWatchKind.WatchFile, "laura-sugar-high")]
-    [InlineData("/laura-sugar-high/watch.json", HaWatchKind.WatchFile, "laura-sugar-high")]
     [InlineData("laura-sugar-high/status.json", HaWatchKind.WatchStatusFile, "laura-sugar-high")]
     [InlineData("laura-sugar-high/other.json", HaWatchKind.Unknown, null)]
     [InlineData("a/b/c", HaWatchKind.Unknown, null)]

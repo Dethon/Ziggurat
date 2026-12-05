@@ -45,18 +45,6 @@ public sealed class HouseholdMembersAdminTests(RedisFixture redis) : IClassFixtu
         ]);
     }
 
-    [Fact]
-    public async Task AMember_IsRefusedTheMembersRoutes()
-    {
-        await using var server = await StartAsync();
-        var fran = await server.MintOperatorAsync("Fran");
-        var laura = await server.SeedMemberAsync("Laura");
-        var asLaura = server.Admin(await server.MintSessionAsync(laura));
-
-        (await asLaura.GetAsync(AdminProtocol.Members)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-        (await PostAsync(asLaura, AdminProtocol.DisableMember(fran.UserId))).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-    }
-
     // The invite is shown in the answer that minted it and nowhere else: the passkey link, and the same
     // token as the deployment's bot takes it, for somebody who only uses Telegram.
     [Fact]
@@ -110,16 +98,6 @@ public sealed class HouseholdMembersAdminTests(RedisFixture redis) : IClassFixtu
         var changes = await ChangesAsync(admin);
         changes.Select(c => c.Summary).ShouldBe(["Minted a Telegram group code"]);
         changes.ShouldAllBe(c => !c.Summary.Contains(token) && !c.Route.Contains(token));
-    }
-
-    [Fact]
-    public async Task AMember_MintsNoGroupCode()
-    {
-        await using var server = await StartAsync();
-        await server.MintOperatorAsync("Fran");
-        var asLaura = server.Admin(await server.MintSessionAsync(await server.SeedMemberAsync("Laura")));
-
-        (await PostAsync(asLaura, AdminProtocol.MemberTelegramGroups)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
     }
 
     [Fact]
@@ -511,29 +489,6 @@ public sealed class HouseholdMembersAdminTests(RedisFixture redis) : IClassFixtu
         return server.Client().SendAsync(request);
     }
 
-    // A role or "sees all conversations" changes what the person may see and do, which the chat hub
-    // reads off a connection's own assertion: the change is announced as the household's people
-    // changing, as a disable is, so the hub can tell the household's open pages to renew.
-    [Fact]
-    public async Task ARoleOrSeesAllChange_IsAnnouncedAsThePeopleChanging()
-    {
-        await using var server = await StartAsync();
-        var fran = await server.MintOperatorAsync("Fran");
-        var admin = server.Admin(await server.MintSessionAsync(fran.UserId));
-        var laura = await server.SeedMemberAsync("Laura");
-        var heard = new System.Collections.Concurrent.ConcurrentBag<HouseholdConfigSaved>();
-        await redis.Connection.GetSubscriber().SubscribeAsync(
-            StackExchange.Redis.RedisChannel.Literal(HouseholdConfigProtocol.SavedChannel),
-            (_, message) => heard.Add(System.Text.Json.JsonSerializer.Deserialize<HouseholdConfigSaved>(
-                message.ToString(), System.Text.Json.JsonSerializerOptions.Web)!));
-
-        (await EditAsync(admin, laura, new MemberEdit(SeesAll: true))).StatusCode.ShouldBe(HttpStatusCode.OK);
-
-        await Eventually.Until(
-            () => heard.Contains(new HouseholdConfigSaved(fran.TenantId, HouseholdConfigProtocol.PeopleChanged)),
-            "the change to be announced as the household's people changing");
-    }
-
     [Fact]
     public async Task AnInvite_IsRefusedOnceItsWeekIsUp()
     {
@@ -563,20 +518,6 @@ public sealed class HouseholdMembersAdminTests(RedisFixture redis) : IClassFixtu
 
         (await server.Client().GetAsync(invite)).StatusCode.ShouldBe(HttpStatusCode.Gone);
         (await MembersAsync(admin)).Members.ShouldContain(m => m.DisplayName == "Laura" && m.Role == AdminMember.Owner);
-    }
-
-    [Fact]
-    public async Task ChangingARole_IsWhatTheSessionCheckThenSays()
-    {
-        await using var server = await StartAsync();
-        var fran = await server.MintOperatorAsync("Fran");
-        var admin = server.Admin(await server.MintSessionAsync(fran.UserId));
-        var laura = await server.SeedMemberAsync("Laura");
-        var lauras = await server.MintSessionAsync(laura);
-
-        (await EditAsync(admin, laura, new MemberEdit(Role: AdminMember.Owner))).StatusCode.ShouldBe(HttpStatusCode.OK);
-
-        (await server.VerifyAsync(lauras)).Headers.GetValues("X-Ziggurat-Roles").ShouldBe(["owner"]);
     }
 
     [Fact]

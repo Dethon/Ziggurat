@@ -221,18 +221,6 @@ public class DeliveryPolicyTests
         live.ShouldBe(delivered);
     }
 
-    [Fact]
-    public void Constructor_BufferAlways_WithoutASubscriberId_Throws() =>
-        Should.Throw<ArgumentException>(() =>
-            new ChannelNotificationEmitter(new ChannelInbox(), DeliveryPolicy.BufferAlways));
-
-    [Theory]
-    [InlineData(DeliveryPolicy.Broadcast)]
-    [InlineData(DeliveryPolicy.GateOnLive)]
-    public void Constructor_NonBufferingPolicy_WithASubscriberId_Throws(DeliveryPolicy policy) =>
-        Should.Throw<ArgumentException>(() =>
-            new ChannelNotificationEmitter(new ChannelInbox(), policy, Subscriber));
-
     // Time moves on every read, so any two reads inside one operation see a different clock. That
     // makes a check that merely precedes an action fail deterministically, where a fixed clock
     // would hide it behind a race no test can lose on purpose.

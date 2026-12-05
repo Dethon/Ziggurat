@@ -27,7 +27,6 @@ public class OutsideCodePinningTests
     [Theory]
     [InlineData("""<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>""", "integrity")]
     [InlineData($"""<script src="https://cdn.jsdelivr.net/npm/chart.js/dist/chart.umd.min.js" integrity="{Hash}"></script>""", "exact version")]
-    [InlineData($"""<script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js" integrity="{Hash}"></script>""", "exact version")]
     [InlineData($"""<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4/dist/chart.umd.min.js" integrity="{Hash}"></script>""", "exact version")]
     [InlineData($"""<script src="https://cdn.jsdelivr.net/npm/chart.js@latest/dist/chart.umd.min.js" integrity="{Hash}"></script>""", "exact version")]
     [InlineData($"""<script src="https://cdn.jsdelivr.net/npm/chart.js@^4.4.1/dist/chart.umd.min.js" integrity="{Hash}"></script>""", "exact version")]

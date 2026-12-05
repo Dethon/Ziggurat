@@ -65,15 +65,6 @@ public class GlucoseStatisticsTests
         figures.Highest!.MgPerDl.ShouldBe(120);
     }
 
-    [Fact]
-    public void NoReadings_HaveNoLowestOrHighest()
-    {
-        var figures = Over(10);
-
-        figures.Lowest.ShouldBeNull();
-        figures.Highest.ShouldBeNull();
-    }
-
     // The clinic's bands are cumulative: under 54 is also under 70, over 250 is also over 180.
     [Fact]
     public void TheBands_AreCumulative()
@@ -173,6 +164,8 @@ public class GlucoseStatisticsTests
         figures.InRange.ShouldBeNull();
         figures.VeryLow.ShouldBeNull();
         figures.VeryHigh.ShouldBeNull();
+        figures.Lowest.ShouldBeNull();
+        figures.Highest.ShouldBeNull();
     }
 
     [Fact]

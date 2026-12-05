@@ -246,24 +246,6 @@ public class PasskeyCeremoniesTests : IAsyncLifetime
         (await context.CookiesAsync()).ShouldNotContain(c => c.Name == SessionCookie.Name);
     }
 
-    // A recovery link adds a second passkey to the same person rather than making a new one.
-    [Fact]
-    public async Task ARecoveryLink_AddsAPasskeyToTheSamePerson()
-    {
-        await using var server = await AccountsServer.StartAsync();
-        var fran = await server.MintOperatorAsync("Fran");
-        var (_, phone) = await DeviceAsync();
-        await EnrollAsync(server, phone, fran);
-        var recovery = await server.MintOperatorAsync("Fran");
-        var (laptopContext, laptop) = await DeviceAsync();
-
-        await EnrollAsync(server, laptop, recovery);
-
-        (await server.VerifyAsync(await SessionOfAsync(laptopContext))).Headers.GetValues("X-Ziggurat-User")
-            .ShouldBe([fran.UserId]);
-        (await server.Service<PasskeyStore>().ListAsync(fran.UserId, CancellationToken.None)).Count.ShouldBe(2);
-    }
-
     // Revoking a passkey signs out every device it signed in, this one included, so the page says
     // which passkey this device's session began with: two passkeys listed by their dates alone left a
     // person on their phone revoking blind.

@@ -220,20 +220,6 @@ public class SpeakerVerifierTests
     }
 
     [Fact]
-    public async Task VerifyAsync_ShortSpeech_RelaxedThresholdAccepts()
-    {
-        // Short utterances embed unreliably (genuine speech can score ~0.5-0.6), so the accept
-        // bar ramps down with verified speech length: at 1000ms the effective bar sits near the
-        // short floor (~0.51 for 0.50→0.70 over 800→4000ms), admitting a 0.55 match that the
-        // full-speech 0.70 bar would reject.
-        var heard = Unit(0.55f, (float)Math.Sqrt(1 - (0.55 * 0.55)), 0f);
-        var result = await VerifierWith(heard, [new SpeakerProfile("fran", [_franVoice])], similarityThreshold: 0.70)
-            .VerifyAsync(Chunks(), 1000, Config(), default);
-
-        result.Decision.ShouldBe(SpeakerDecision.Accepted);
-    }
-
-    [Fact]
     public async Task VerifyAsync_LongSpeech_FullThresholdRejects()
     {
         // At/after FullThresholdSpeechMs the ramp is over: a long capture faces the full bar.

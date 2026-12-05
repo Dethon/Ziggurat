@@ -13,7 +13,6 @@ namespace Tests.Unit.Infrastructure.Printing;
 public class IppPrinterClientTests
 {
     [Theory]
-    [InlineData("fit", "fit")]
     [InlineData("auto-fit", "auto-fit")]
     [InlineData("auto", "auto")]
     [InlineData("fill", "fill")]

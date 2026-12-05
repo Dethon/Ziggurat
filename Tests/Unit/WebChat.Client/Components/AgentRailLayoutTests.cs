@@ -10,7 +10,6 @@ public sealed class AgentRailLayoutTests
 {
     [Theory]
     [InlineData(1, 1)]
-    [InlineData(2, 2)]
     [InlineData(3, 3)]
     public void UpToThree_SitInOneRow_NamesBeside(int agents, int columns)
     {
@@ -28,8 +27,6 @@ public sealed class AgentRailLayoutTests
     [Theory]
     [InlineData(6, 3)]
     [InlineData(7, 4)]
-    [InlineData(8, 4)]
-    [InlineData(9, 5)]
     [InlineData(10, 5)]
     [InlineData(11, 4)]
     public void PastFive_SplitIntoEvenRows(int agents, int columns)

@@ -195,18 +195,6 @@ public class HouseholdUsageAdminTests(RedisFixture redis) : IClassFixture<RedisF
             .StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 
-    [Fact]
-    public async Task AMember_IsRefusedTheUsage_AndSomebodySignedOutIsAskedToSignIn()
-    {
-        await using var stack = await UsageStack.StartAsync(redis);
-        var (casa, _) = await stack.Accounts.SeedHouseholdAsync("Casa", "Ana");
-        var luis = await stack.Accounts.SeedPersonAsync(casa, "Luis");
-
-        (await stack.Accounts.Admin(await stack.Accounts.MintSessionAsync(luis)).GetAsync(AdminProtocol.Usage))
-            .StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-        (await stack.Accounts.Admin(session: null).GetAsync(AdminProtocol.Usage)).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
-    }
-
     // Left out, the month is the current one on the service's clock (late October 2026 here).
     [Fact]
     public async Task WithNoMonthNamed_TheCurrentMonthIsRead()

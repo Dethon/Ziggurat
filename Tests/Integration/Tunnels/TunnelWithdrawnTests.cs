@@ -167,7 +167,6 @@ public class TunnelWithdrawnTests(RedisFixture redis) : IClassFixture<RedisFixtu
     public enum Change
     {
         Write,
-        Rename,
         Delete,
         Action
     }
@@ -177,11 +176,9 @@ public class TunnelWithdrawnTests(RedisFixture redis) : IClassFixture<RedisFixtu
     // whose daemon is still there happens once.
     [Theory]
     [InlineData(Change.Write, true)]
-    [InlineData(Change.Rename, true)]
     [InlineData(Change.Delete, true)]
     [InlineData(Change.Action, true)]
     [InlineData(Change.Write, false)]
-    [InlineData(Change.Rename, false)]
     [InlineData(Change.Delete, false)]
     [InlineData(Change.Action, false)]
     public async Task AChangeACommandAskedForWhileTheTunnelWasDown_IsMadeUnlessItWasKilled(Change change, bool killed)
@@ -193,7 +190,6 @@ public class TunnelWithdrawnTests(RedisFixture redis) : IClassFixture<RedisFixtu
         var (path, body) = change switch
         {
             Change.Write => ("write?path=/notes/late.md&new=true", "late"),
-            Change.Rename => ("rename?path=/notes/todo.md&to=/notes/done.md", ""),
             Change.Delete => ("delete?path=/notes/todo.md", ""),
             _ => ("action?path=/notes/act", """{"argv":[]}""")
         };

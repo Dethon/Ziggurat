@@ -1,5 +1,4 @@
 #pragma warning disable MAAI001 // ChatHistoryProvider.InvokingContext/InvokedContext are evaluation-only APIs
-using Domain.Agents;
 using Domain.Contracts;
 using Domain.DTOs.Metrics;
 using Domain.DTOs.Metrics.Enums;
@@ -14,26 +13,6 @@ namespace Tests.Unit.Infrastructure;
 
 public class RedisChatMessageStoreTests
 {
-    [Fact]
-    public async Task InvokingAsync_WithStringKey_UsesKeyDirectly()
-    {
-        // Arrange
-        var mockStore = new Mock<IThreadStateStore>();
-        mockStore.Setup(s => s.GetMessagesAsync(It.IsAny<string>())).ReturnsAsync((ChatMessage[]?)null);
-
-        var agentKey = new AgentKey("123:456");
-        var session = CreateSessionWithKey(agentKey.ToString());
-        var store = new RedisChatMessageStore(mockStore.Object);
-
-        // Act
-        await store.InvokingAsync(
-            new ChatHistoryProvider.InvokingContext(new Mock<AIAgent>().Object, session, []),
-            CancellationToken.None);
-
-        // Assert
-        mockStore.Verify(s => s.GetMessagesAsync(agentKey.ToString()), Times.Once);
-    }
-
     [Fact]
     public async Task InvokingAsync_WithNoState_UsesGuidKey()
     {

@@ -234,16 +234,6 @@ public class TseSpeechToTextTests
     }
 
     [Fact]
-    public async Task PublishedEventsCarrySatelliteAttribution()
-    {
-        var reply = WavCodec.Encode([new AudioChunk { Data = new byte[] { 7 }, Format = AudioFormat.WyomingStandard }]);
-        var (stt, _, _, metrics) = Build(TseMode.Auto, reply);
-        await stt.TranscribeAsync(Chunks(), Options(), CancellationToken.None);
-        metrics.Events.ShouldNotBeEmpty();
-        metrics.Events.ShouldAllBe(e => e.SatelliteId == "office-01" && e.Room == "Office");
-    }
-
-    [Fact]
     public async Task PublishedEventsNameTheSatelliteIdentity_NotTheTargetSpeaker()
     {
         // Identity means the satellite's configured identity on every other voice event (the
@@ -256,7 +246,8 @@ public class TseSpeechToTextTests
         await stt.TranscribeAsync(Chunks(), Options(), CancellationToken.None);
 
         metrics.Events.ShouldNotBeEmpty();
-        metrics.Events.ShouldAllBe(e => e.Identity == "household" && e.Speaker == "Dethon");
+        metrics.Events.ShouldAllBe(e =>
+            e.Identity == "household" && e.Speaker == "Dethon" && e.SatelliteId == "office-01" && e.Room == "Office");
     }
 
     [Fact]

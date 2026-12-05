@@ -23,15 +23,6 @@ public class ConversationIdentityTests
         ConversationIdentity.Parse(identity.ConversationId).ShouldBe(identity);
     }
 
-    [Fact]
-    public void Parse_RoundTripsTheNonForumSpelling()
-    {
-        var identity = ConversationIdentity.ForChat(100L, messageThreadId: null);
-
-        identity.ConversationId.ShouldBe("100:100");
-        ConversationIdentity.Parse("100:100").ShouldBe(identity);
-    }
-
     // An equal thread and chat is the non-forum spelling: there is no thread to address.
     [Fact]
     public void MessageThreadId_IsNothingWhereThreadEqualsChat()
@@ -51,22 +42,12 @@ public class ConversationIdentityTests
     // passing through, not a broken identity.
     [Theory]
     [InlineData("kitchen-satellite")]
-    [InlineData("0e984725c6f84e2bb7d5f9a1c8f3b2a1")]
     [InlineData("eval:301919747930893025:1133305933")]
-    [InlineData("560:7:9")]
     [InlineData("560:")]
-    [InlineData(":7")]
     [InlineData("")]
-    [InlineData("560: 7")]
     [InlineData("560:+7")]
     public void Parse_YieldsNothingForSomeOtherChannelsAddress(string value)
     {
         ConversationIdentity.Parse(value).ShouldBeNull();
-    }
-
-    [Fact]
-    public void Parse_YieldsNothingForACorrelationGuid()
-    {
-        ConversationIdentity.Parse(Guid.NewGuid().ToString()).ShouldBeNull();
     }
 }

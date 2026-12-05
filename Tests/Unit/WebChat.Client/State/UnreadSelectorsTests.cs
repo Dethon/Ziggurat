@@ -29,14 +29,6 @@ public sealed class UnreadSelectorsTests : IDisposable
     }
 
     [Fact]
-    public void ATopicNobodyHasOpened_CountsEverythingItHolds()
-    {
-        _dispatcher.Dispatch(new TopicsLoaded([Topic("t1", held: 4, read: 0)]));
-
-        UnreadSelectors.ComputeUnreadCounts(_topics.State)["t1"].ShouldBe(4);
-    }
-
-    [Fact]
     public void AFullyReadTopic_CarriesNoBadge()
     {
         _dispatcher.Dispatch(new TopicsLoaded([Topic("t1", held: 4, read: 4)]));

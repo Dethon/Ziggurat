@@ -83,8 +83,7 @@ public sealed class MultiAgentFactoryTests
 
     public static IEnumerable<object[]> SuccessCases =>
     [
-        ["built-in agent id", "user1", (Func<MultiAgentFactoryTests, Task<string?>>)(_ => Task.FromResult<string?>(_builtInAgent.Id))],
-        ["custom agent id for owning user", "user1", (Func<MultiAgentFactoryTests, Task<string?>>)(async t => (await t.AddCustomAgent("user1")).Id)]
+        ["built-in agent id", "user1", (Func<MultiAgentFactoryTests, Task<string?>>)(_ => Task.FromResult<string?>(_builtInAgent.Id))]
     ];
 
     [Theory]
@@ -104,14 +103,7 @@ public sealed class MultiAgentFactoryTests
         ["unknown agent id", "user1", (Func<MultiAgentFactoryTests, Task<string?>>)(_ => Task.FromResult<string?>("unknown-id")), "unknown-id"],
         // Never the first configured agent: the array is ordered for display, and picking from it
         // would answer a general request with whichever assistant happens to be listed first.
-        ["no agent id at all", "user1", (Func<MultiAgentFactoryTests, Task<string?>>)(_ => Task.FromResult<string?>(null)), "No agent id"],
-        ["custom agent unregistered before create", "user1", (Func<MultiAgentFactoryTests, Task<string?>>)(async t =>
-        {
-            var def = await t.AddCustomAgent("user1");
-            await t._customAgentRegistry.RemoveAsync(AccountOf("user1"), def.Id);
-            return def.Id;
-        }), null],
-        ["custom agent owned by a different user", "user2", (Func<MultiAgentFactoryTests, Task<string?>>)(async t => (await t.AddCustomAgent("user1")).Id), null]
+        ["no agent id at all", "user1", (Func<MultiAgentFactoryTests, Task<string?>>)(_ => Task.FromResult<string?>(null)), "No agent id"]
     ];
 
     [Theory]

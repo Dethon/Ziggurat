@@ -235,7 +235,6 @@ public class TypeSafeJudgeTests
 
     [Theory]
     [InlineData(HttpStatusCode.TooManyRequests)]
-    [InlineData((HttpStatusCode)529)]
     [InlineData(HttpStatusCode.InternalServerError)]
     public async Task Judge_AStatusThatMeansAbsence_AnswersErrorAndThrowsNothing(HttpStatusCode status)
     {

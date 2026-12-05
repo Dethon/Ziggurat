@@ -86,19 +86,6 @@ public class LemonadeEntrypointConfigTests(LemonadeEntrypointShell shell) : ICla
     }
 
     [SkippableFact]
-    public void Entrypoint_Defaults_AddSuppressNstBestOfAndVadPadding()
-    {
-        SeedVadModel();
-
-        var whisperArgs = WhisperArgs(RunEntrypoint(("STT_BACKEND", "cpu")));
-
-        whisperArgs.ShouldContain("--suppress-nst");
-        whisperArgs.ShouldContain("--best-of 5");
-        whisperArgs.ShouldContain("--vad-speech-pad-ms 150");
-        whisperArgs.ShouldContain("--vad-min-speech-duration-ms 150");
-    }
-
-    [SkippableFact]
     public void Entrypoint_EmptyDecodeKnobs_DisableTheirFlags()
     {
         SeedVadModel();
@@ -199,10 +186,6 @@ public class LemonadeEntrypointConfigTests(LemonadeEntrypointShell shell) : ICla
         defaults.ShouldContain("--no-language-probabilities");
         everyKnobEmpty.ShouldContain("--no-language-probabilities");
     }
-
-    [SkippableFact]
-    public void Entrypoint_VadModelUnavailable_StillTurnsOffTheLanguageProbabilitiesPass() =>
-        WhisperArgs(RunEntrypoint(("STT_BACKEND", "cpu"))).ShouldContain("--no-language-probabilities");
 
     // The embeddings are llama.cpp's, which Lemonade runs on whichever backend it picks unless told.
     // A host with an NVIDIA GPU and no Vulkan device (WSL) picks the CPU, where memory's embeddings

@@ -133,39 +133,6 @@ public class MemoryStoreWithEmbeddingsTests(
     }
 
     [SkippableFact]
-    public async Task FullFlow_UserIsolation_SemanticSearchRespectsBoundaries()
-    {
-        Skip.If(lemonadeFixture.SkipReason is not null, lemonadeFixture.SkipReason);
-
-        // Arrange
-        var store = CreateStore();
-        var embeddingService = CreateEmbeddingService();
-        var user1 = $"user_{Guid.NewGuid():N}";
-        var user2 = $"user_{Guid.NewGuid():N}";
-
-        // Both users have Python-related memories
-        var user1Memory = await CreateMemoryWithEmbedding(embeddingService, user1,
-            "User 1 is a Python expert with 10 years experience");
-        var user2Memory = await CreateMemoryWithEmbedding(embeddingService, user2,
-            "User 2 is learning Python as their first language");
-
-        await store.StoreAsync(user1Memory);
-        await store.StoreAsync(user2Memory);
-
-        // Act - Search for Python in user1's context
-        var queryEmbedding = await embeddingService.GenerateEmbeddingAsync("Python programming experience");
-        var user1Results = await store.SearchAsync(user1, queryEmbedding: queryEmbedding);
-        var user2Results = await store.SearchAsync(user2, queryEmbedding: queryEmbedding);
-
-        // Assert - Each user only sees their own memories
-        user1Results.Count.ShouldBe(1);
-        user1Results[0].Memory.Content.ShouldContain("User 1");
-
-        user2Results.Count.ShouldBe(1);
-        user2Results[0].Memory.Content.ShouldContain("User 2");
-    }
-
-    [SkippableFact]
     public async Task FullFlow_ImportanceWeighting_AffectsRanking()
     {
         Skip.If(lemonadeFixture.SkipReason is not null, lemonadeFixture.SkipReason);

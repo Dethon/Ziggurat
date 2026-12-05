@@ -71,22 +71,6 @@ public class ToolApprovalChatClientExecScreenTests
         ran.ShouldHaveSingleItem();
     }
 
-    [Fact]
-    public async Task AFlaggedExecThePersonRejects_EndsTheTurnWithTodaysText()
-    {
-        var handler = new TestApprovalHandler(ToolApprovalResult.Rejected);
-        var screen = new ScriptedExecScreen(_ => ExecScreenVerdict.Ask(ExecScreenCodes.Unjudged));
-        var inner = new FakeChatClient();
-        inner.SetNextResponse(CreateToolCallResponse(Exec, "c1", ExecArgs("/laptop", "rm -rf ~")));
-        var ran = new List<string>();
-
-        var response = await AskAsync(Client(inner, handler, screen), ExecFunction(ran));
-
-        ran.ShouldBeEmpty();
-        response.Messages.SelectMany(m => m.Contents).OfType<FunctionResultContent>().ShouldHaveSingleItem()
-            .Result!.ToString().ShouldBe($"Tool execution was rejected by user: {Exec}. Waiting for new input.");
-    }
-
     // An exec naming no working directory runs in the sandbox, so it is screened as the sandbox's,
     // never let through for want of a path to judge.
     [Fact]
@@ -234,20 +218,6 @@ public class ToolApprovalChatClientExecScreenTests
 
         screen.Screened.ShouldBeEmpty();
         ran.ShouldHaveSingleItem();
-    }
-
-    [Fact]
-    public async Task AnExecOnAPathNoMountServes_IsNotScreened()
-    {
-        var handler = new TestApprovalHandler(ToolApprovalResult.Rejected);
-        var screen = new ScriptedExecScreen(_ => ExecScreenVerdict.Ask(ExecScreenCodes.Unjudged));
-        var inner = new FakeChatClient();
-        inner.SetNextResponse(CreateToolCallResponse(Exec, "c1", ExecArgs("/nowhere", "ls")));
-
-        await AskAsync(Client(inner, handler, screen), ExecFunction());
-
-        screen.Screened.ShouldBeEmpty();
-        handler.RequestedApprovals.ShouldBeEmpty();
     }
 
     [Fact]

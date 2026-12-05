@@ -43,6 +43,7 @@ public class ChatMonitorAttachmentTests
         // The channel that took the file is what the hydration step asks for it back, so the turn
         // has to name it.
         userMessage.GetAttachmentChannelId().ShouldBe("signalr");
+        userMessage.Contents.OfType<DataContent>().ShouldBeEmpty();
     }
 
     // A household's own server keeps its files, and another household's server of the same name keeps
@@ -68,35 +69,6 @@ public class ChatMonitorAttachmentTests
         var userMessage = messages!.ShouldHaveSingleItem();
         userMessage.GetAttachmentChannelId().ShouldBe("voice");
         userMessage.GetAttachmentHouseholdId().ShouldBe("casa");
-    }
-
-    [Fact]
-    public async Task AMessageWithAttachments_PutsNoBytesOnTheUserTurn()
-    {
-        var message = MonitorTestMocks.CreateChannelMessage(
-            conversationId: "7:42", channelId: "signalr", agentId: "jonas") with
-        {
-            Attachments = [_photo]
-        };
-        var agent = MonitorTestMocks.CreateAgent();
-
-        await RunAsync(message, agent);
-
-        agent.ReceivedMessages.TryDequeue(out var messages).ShouldBeTrue();
-        messages!.ShouldHaveSingleItem().Contents.OfType<DataContent>().ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task AMessageWithNoAttachments_LeavesTheUserTurnUnmarked()
-    {
-        var message = MonitorTestMocks.CreateChannelMessage(
-            conversationId: "7:42", channelId: "signalr", agentId: "jonas");
-        var agent = MonitorTestMocks.CreateAgent();
-
-        await RunAsync(message, agent);
-
-        agent.ReceivedMessages.TryDequeue(out var messages).ShouldBeTrue();
-        messages!.ShouldHaveSingleItem().GetAttachments().ShouldBeNull();
     }
 
     private static Task RunAsync(ChannelMessage message, FakeAiAgent agent) =>

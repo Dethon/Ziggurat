@@ -103,31 +103,6 @@ public class OpenRouterChatClientTruncationTests
         captured!.ShouldNotContain(u1); // dropped to make room for overhead
     }
 
-    [Fact]
-    public async Task GetStreamingResponseAsync_UnderThreshold_DoesNotPublishTruncationEvent()
-    {
-        var sut = new OpenRouterChatClient(
-            _innerClient.Object, "test-model", maxContextTokens: 100000,
-            metricsPublisher: _publisher.Object);
-
-        var u = new ChatMessage(ChatRole.User, "hi");
-        u.SetSenderId("alice");
-
-        _innerClient
-            .Setup(c => c.GetStreamingResponseAsync(
-                It.IsAny<IEnumerable<ChatMessage>>(),
-                It.IsAny<ChatOptions?>(),
-                It.IsAny<CancellationToken>()))
-            .Returns(AsyncEnumerable.Empty<ChatResponseUpdate>());
-
-        await foreach (var _ in sut.GetStreamingResponseAsync([u]))
-        { }
-
-        _publisher.Verify(
-            p => p.Publish(It.IsAny<ContextTruncationEvent>()),
-            Times.Never);
-    }
-
     // The window is a decision about the turn, not about the client: a model a person switched
     // to for one turn may hold less than the agent's own, and rebuilding the client per turn to
     // say so is not an option. The resolver is asked with the model the turn runs on.

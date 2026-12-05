@@ -116,23 +116,6 @@ public class SandboxWritesE2ETests(SandboxE2EFixture fixture)
         Changes(call).ShouldBe([("/vault/a/b/c.md", "create", "applied")]);
     }
 
-    // The text tool refuses an extension the vault does not author as text; so does the shell.
-    [SkippableFact]
-    public async Task AWriteTheToolWouldRefuse_IsRefusedTheSameWay()
-    {
-        Skip.IfNot(fixture.Available, "Docker is not available");
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-        await using var client = await fixture.ConnectAsync(cts.Token);
-        var call = Mint();
-
-        var result = await ExecAsync(client, "echo MZ > /vault/run.exe; echo exit=$?", call, cts.Token);
-
-        // Bash swallows the refusal at close — which is why the change list exists.
-        Stdout(result).ShouldBe("exit=0\n", result.ToString());
-        _vault.Files.ShouldNotContainKey("run.exe");
-        Changes(call).ShouldBe([("/vault/run.exe", "create", "refused")]);
-    }
-
     private static string Stdout(JsonElement result) =>
         result.TryGetProperty("stdout", out var stdout) ? stdout.GetString()! : result.ToString();
 

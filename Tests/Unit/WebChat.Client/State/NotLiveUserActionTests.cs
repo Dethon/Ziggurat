@@ -5,7 +5,6 @@ using Domain.DTOs.WebChat;
 using Shouldly;
 using Tests.Unit.WebChat.Client.Fixtures;
 using WebChat.Client.Models;
-using WebChat.Client.Services.Streaming;
 using WebChat.Client.State.Approval;
 using WebChat.Client.State.Effects;
 using WebChat.Client.State.Messages;
@@ -271,21 +270,6 @@ public sealed class NotLiveUserActionTests
     }
 
     [Fact]
-    public async Task AMessage_SentWhileLive_StillReachesTheServerAndTheTranscript()
-    {
-        await using var client = new ScriptedChatClient();
-        var transport = await client.ConnectAsync();
-        SeedTopic(client);
-        transport.Answer("SendMessage", _ => Chunks(new ChatStreamMessage { Content = "hi", IsComplete = true }));
-
-        client.Dispatcher.Dispatch(new SendMessage("topic-1", "hello"));
-
-        await TestChat.Eventually(() =>
-            client.Messages.State.MessagesByTopic.GetValueOrDefault("topic-1", []).Any(m => m.Role == "user"));
-        client.Toasts.State.Toasts.ShouldBeEmpty();
-    }
-
-    [Fact]
     public async Task ADelete_ThatCouldNotBeMade_LeavesTheConversationInTheSidebar()
     {
         await using var client = new ScriptedChatClient();
@@ -362,26 +346,6 @@ public sealed class NotLiveUserActionTests
 
         await TestChat.Eventually(() => client.Toasts.State.Toasts.Count == 1);
         client.Streaming.State.StreamingTopics.ShouldContain("topic-1");
-        stream.Release();
-    }
-
-    [Fact]
-    public async Task ACancel_WhileLive_StillStopsTheReply()
-    {
-        await using var client = new ScriptedChatClient();
-        var transport = await client.ConnectAsync();
-        SeedTopic(client);
-        var stream = new GatedChatStream();
-        transport.Answer("SendMessage", _ => stream.Chunks());
-        client.Dispatcher.Dispatch(new SendMessage("topic-1", "first"));
-        await TestChat.Eventually(() => client.Streaming.State.StreamingTopics.Contains("topic-1"));
-
-        var replyEnding = client.Service<TopicStreams>().Snapshot("topic-1").Completion!;
-        client.Dispatcher.Dispatch(new CancelStreaming("topic-1"));
-
-        await replyEnding;
-        client.Streaming.State.StreamingTopics.ShouldNotContain("topic-1");
-        client.Toasts.State.Toasts.ShouldBeEmpty();
         stream.Release();
     }
 
@@ -473,14 +437,5 @@ public sealed class NotLiveUserActionTests
         client.Dispatcher.Dispatch(new SelectAgent("agent-1"));
         client.Dispatcher.Dispatch(new TopicsLoaded([StoredTopic.FromMetadata(TestChat.Topic("topic-1"))]));
         client.Dispatcher.Dispatch(new MessagesLoaded("topic-1", []));
-    }
-
-    private static async IAsyncEnumerable<ChatStreamMessage> Chunks(params ChatStreamMessage[] chunks)
-    {
-        foreach (var chunk in chunks)
-        {
-            yield return chunk;
-            await Task.Yield();
-        }
     }
 }

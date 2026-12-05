@@ -22,16 +22,6 @@ public class RetentionPolicyFileTests
         public RetentionSettings Retention { get; init; } = new();
     }
 
-    // Shipped from Domain, so it reaches the output of everything that references Domain — which
-    // is every host that writes a topic, and this test project. A Content item that stopped
-    // flowing would leave every host silently on the type's defaults.
-    [Fact]
-    public void ThePolicyFile_ShipsBesideEveryAssemblyThatReferencesDomain()
-    {
-        File.Exists(RetentionSettings.FileName).ShouldBeTrue(
-            $"{RetentionSettings.FileName} should be copied to the output directory by Domain");
-    }
-
     [Fact]
     public void AnMcpServer_ReadsItsHorizonsFromTheSharedFile()
     {

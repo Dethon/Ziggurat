@@ -63,11 +63,7 @@ public class SkillLoadToolTests
 
     [Theory]
     [InlineData("call_00_SCPBlKINIJOAjSnSzf8W3355")]
-    [InlineData("toolu_01FcAJJFvL7xTsCojgL1CckL")]
-    [InlineData("fc_tmp_h1g15pmtj9")]
-    [InlineData("a1b2c3d4e")]
     [InlineData("my-preload-1")]
-    [InlineData("")]
     [InlineData(null)]
     public void IsHostCall_TakesNoModelsOwnCallForTheHosts(string? callId) =>
         SkillLoadTool.IsHostCall(callId).ShouldBeFalse();

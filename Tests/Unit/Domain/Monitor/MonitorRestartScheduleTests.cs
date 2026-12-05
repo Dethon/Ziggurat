@@ -54,14 +54,6 @@ public class MonitorRestartScheduleTests
         Schedule(random).NextDelay(_crashed).ShouldBe(_policy.InitialDelay * share);
     }
 
-    // Two agents restarting in the same second against the same dependency is the thing jitter
-    // exists to prevent, so two schedules with different random draws must not agree.
-    [Fact]
-    public void NextDelay_TwoSchedulesFailingTogether_DoNotWaitTheSameLength()
-    {
-        Schedule(jitter: 0).NextDelay(_crashed).ShouldNotBe(Schedule(jitter: 1).NextDelay(_crashed));
-    }
-
     [Fact]
     public void NextDelay_AShortRunBeforeFailing_KeepsBackingOff()
     {

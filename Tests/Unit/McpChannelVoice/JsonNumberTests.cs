@@ -74,12 +74,6 @@ public class JsonNumberTests
     }
 
     [Fact]
-    public void ReadDouble_MissingKey_ReturnsNull()
-    {
-        JsonNumber.ReadDouble(Parse("""{"text":"hola"}"""), "score").ShouldBeNull();
-    }
-
-    [Fact]
     public void ReadDouble_NonNumericValue_ReturnsNull()
     {
         // A malformed score must never throw: it would surface as an STT failure and drop the turn.

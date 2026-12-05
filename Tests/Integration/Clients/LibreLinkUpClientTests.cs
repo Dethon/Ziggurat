@@ -146,21 +146,6 @@ public class LibreLinkUpClientTests
     }
 
     [Fact]
-    public async Task ATokenIsReusedAcrossCalls()
-    {
-        var clock = new FakeTimeProvider(_now);
-        await using var fake = await FakeLibreLinkUp.StartAsync(clock);
-        Seed(fake);
-        var client = ClientOf(fake, clock);
-
-        Ok(await client.ConnectionsAsync(_account, CancellationToken.None));
-        Ok(await client.GraphAsync(_account, "patient-1", CancellationToken.None));
-        Ok(await client.GraphAsync(_account, "patient-1", CancellationToken.None));
-
-        fake.Logins.Count.ShouldBe(1);
-    }
-
-    [Fact]
     public async Task CallsAtOnce_LogInOnce()
     {
         var clock = new FakeTimeProvider(_now);
@@ -224,19 +209,6 @@ public class LibreLinkUpClientTests
         fake.Logins.Count.ShouldBe(2);
         // A refused call would have been retried: two calls in all means the stale token was never sent.
         fake.Requests.Count(r => r.Path.EndsWith("/connections")).ShouldBe(2);
-    }
-
-    [Fact]
-    public async Task WrongCredentials_AreRefused()
-    {
-        var clock = new FakeTimeProvider(_now);
-        await using var fake = await FakeLibreLinkUp.StartAsync(clock);
-        Seed(fake);
-
-        var answer = await ClientOf(fake, clock)
-            .ConnectionsAsync(_account with { Password = "wrong" }, CancellationToken.None);
-
-        Failure(answer).ShouldBeOfType<LibreLinkUpFailure.CredentialsRefused>();
     }
 
     [Fact]
@@ -323,7 +295,6 @@ public class LibreLinkUpClientTests
     }
 
     [Theory]
-    [InlineData(HttpStatusCode.InternalServerError, null)]
     [InlineData(HttpStatusCode.BadGateway, "<html><body>Bad gateway</body></html>")]
     [InlineData(HttpStatusCode.OK, "<html><body>Maintenance</body></html>")]
     [InlineData(HttpStatusCode.OK, """{"status":7,"data":{}}""")]

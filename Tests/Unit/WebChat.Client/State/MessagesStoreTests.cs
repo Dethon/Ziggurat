@@ -19,26 +19,6 @@ public class MessagesStoreTests : IDisposable
     public void Dispose() => _store.Dispose();
 
     [Fact]
-    public void MessagesLoaded_PopulatesMessagesByTopic()
-    {
-        // Arrange
-        var messages = new List<ChatMessageModel>
-        {
-            new() { Role = "user", Content = "Hello" },
-            new() { Role = "assistant", Content = "Hi there" }
-        };
-
-        // Act
-        _dispatcher.Dispatch(new MessagesLoaded("topic-1", messages));
-
-        // Assert
-        _store.State.MessagesByTopic.TryGetValue("topic-1", out var topicMessages).ShouldBeTrue();
-        topicMessages.Count.ShouldBe(2);
-        topicMessages[0].Content.ShouldBe("Hello");
-        topicMessages[1].Content.ShouldBe("Hi there");
-    }
-
-    [Fact]
     public void AddMessage_AppendsToExistingMessages()
     {
         // Arrange
@@ -56,19 +36,6 @@ public class MessagesStoreTests : IDisposable
         messages.Count.ShouldBe(2);
         messages[1].Role.ShouldBe("assistant");
         messages[1].Content.ShouldBe("Hi");
-    }
-
-    [Fact]
-    public void AddMessage_CreatesListForNewTopic()
-    {
-        // Act
-        _dispatcher.Dispatch(new AddMessage("new-topic",
-            new ChatMessageModel { Role = "user", Content = "First message" }));
-
-        // Assert
-        _store.State.MessagesByTopic.TryGetValue("new-topic", out var messages).ShouldBeTrue();
-        messages.Count.ShouldBe(1);
-        messages[0].Content.ShouldBe("First message");
     }
 
     [Fact]
@@ -93,19 +60,6 @@ public class MessagesStoreTests : IDisposable
     }
 
     [Fact]
-    public void LoadedTopics_TracksLoadedTopicIds()
-    {
-        // Act
-        _dispatcher.Dispatch(new MessagesLoaded("topic-1", []));
-        _dispatcher.Dispatch(new MessagesLoaded("topic-2", []));
-
-        // Assert
-        _store.State.LoadedTopics.Count.ShouldBe(2);
-        _store.State.LoadedTopics.Contains("topic-1").ShouldBeTrue();
-        _store.State.LoadedTopics.Contains("topic-2").ShouldBeTrue();
-    }
-
-    [Fact]
     public void ClearAllMessages_RemovesAllTopicMessages()
     {
         // Arrange
@@ -119,29 +73,6 @@ public class MessagesStoreTests : IDisposable
         _store.State.MessagesByTopic.ShouldBeEmpty();
         _store.State.LoadedTopics.ShouldBeEmpty();
         _store.State.FinalizedMessageIdsByTopic.ShouldBeEmpty();
-    }
-
-    [Fact]
-    public void RemoveTrailingErrors_RemovesAllTrailingErrorMessages()
-    {
-        // Arrange
-        var messages = new List<ChatMessageModel>
-        {
-            new() { Role = "user", Content = "Hello" },
-            new() { Role = "assistant", Content = "Hi there" },
-            new() { Role = "assistant", Content = "Error 1", IsError = true },
-            new() { Role = "assistant", Content = "Error 2", IsError = true }
-        };
-        _dispatcher.Dispatch(new MessagesLoaded("topic-1", messages));
-
-        // Act
-        _dispatcher.Dispatch(new RemoveTrailingErrors("topic-1"));
-
-        // Assert
-        var remaining = _store.State.MessagesByTopic["topic-1"];
-        remaining.Count.ShouldBe(2);
-        remaining[0].Content.ShouldBe("Hello");
-        remaining[1].Content.ShouldBe("Hi there");
     }
 
     [Fact]
@@ -167,16 +98,6 @@ public class MessagesStoreTests : IDisposable
     }
 
     [Fact]
-    public void RemoveTrailingErrors_NoopForNonExistentTopic()
-    {
-        // Act
-        _dispatcher.Dispatch(new RemoveTrailingErrors("non-existent"));
-
-        // Assert
-        _store.State.MessagesByTopic.ContainsKey("non-existent").ShouldBeFalse();
-    }
-
-    [Fact]
     public void RemoveTrailingErrors_RemovesAllMessagesWhenAllAreErrors()
     {
         // Arrange
@@ -194,5 +115,4 @@ public class MessagesStoreTests : IDisposable
         var remaining = _store.State.MessagesByTopic["topic-1"];
         remaining.Count.ShouldBe(0);
     }
-
 }

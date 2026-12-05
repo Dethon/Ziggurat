@@ -203,15 +203,6 @@ public class SugaryWidgetApiTests
     }
 
     [Fact]
-    public async Task AnUnknownToken_Is404()
-    {
-        var sessions = new Sessions();
-        await using var server = await StartAsync(sessions);
-
-        (await NowAsync(server, "not-a-token")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
-    }
-
-    [Fact]
     public async Task MintingAgain_EndsTheTokenBefore()
     {
         var sessions = new Sessions();

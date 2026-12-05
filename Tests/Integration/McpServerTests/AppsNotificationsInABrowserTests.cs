@@ -103,12 +103,10 @@ public class AppsNotificationsInABrowserTests
         await Assertions.Expect(app.Page).ToHaveTitleAsync("WebChat");
     }
 
-    [Theory]
-    [InlineData(true, true)]
-    [InlineData(false, false)]
-    public async Task WhereThereAreNone_StatusSaysSo_AndTurningThemOnIsRefused(bool preview, bool keys)
+    [Fact]
+    public async Task WhereThereAreNone_StatusSaysSo_AndTurningThemOnIsRefused()
     {
-        await using var app = await OpenAsync("globalThis.ready = true;", preview, keys);
+        await using var app = await OpenAsync("globalThis.ready = true;", keys: false);
         await app.Page.WaitForFunctionAsync("globalThis.ready");
 
         (await app.Page.EvaluateAsync<string>("apps.notifications.status()")).ShouldBe("unavailable");
@@ -137,14 +135,12 @@ public class AppsNotificationsInABrowserTests
     // What is shown is WebChat's, so an app's own worker takes no push, live or removed.
     [Theory]
     [InlineData("live")]
-    [InlineData("preview")]
     [InlineData("removed")]
     public void AnAppsWorker_TakesNoPush(string which)
     {
         var worker = which switch
         {
             "live" => AppOriginFiles.Worker("v1"),
-            "preview" => AppOriginFiles.Worker(null),
             _ => AppOriginFiles.RemovedWorker
         };
 
@@ -158,7 +154,7 @@ public class AppsNotificationsInABrowserTests
         await Assertions.Expect(page.Locator("#said")).ToHaveTextAsync($"{button}: {answer}");
     }
 
-    private async Task<AppInABrowser> OpenAsync(string script, bool preview = false, bool keys = true)
+    private async Task<AppInABrowser> OpenAsync(string script, bool keys = true)
     {
         using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         var made = key.ExportParameters(true);
@@ -188,7 +184,7 @@ public class AppsNotificationsInABrowserTests
             """);
         await server.CreateAsync(AppsServer.Her, "/freezer/main.js", script);
         await server.ExecAsync(AppsServer.Her, "/freezer", "./publish");
-        var host = preview ? server.Preview("freezer", id) : server.Published("freezer", id);
+        var host = server.Published("freezer", id);
         return await AppInABrowser.AtAsync(server, host, Browser);
     }
 }

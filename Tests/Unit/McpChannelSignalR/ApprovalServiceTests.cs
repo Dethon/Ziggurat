@@ -224,28 +224,6 @@ public class ApprovalServiceTests : IDisposable
             Times.Once);
     }
 
-    [Fact]
-    public async Task RequestApprovalAsync_ApprovalGranted_ReturnsApproved()
-    {
-        _sessionService.StartSession("topic1", "agent1", 100, 200);
-        _streamService.GetOrCreateStream("topic1", "prompt", "user1", CancellationToken.None);
-
-        IReadOnlyList<ToolApprovalRequest> requests =
-            [new ToolApprovalRequest("msg-1", "mcp__server__tool", new Dictionary<string, object?> { ["key"] = "val" })];
-
-        var approvalTask = _sut.RequestApprovalAsync(
-            new RequestApprovalParams { ConversationId = "100:200", Mode = ApprovalMode.Request, Requests = requests });
-
-        var pending = _sut.GetPendingApprovalForTopic("topic1");
-        pending.ShouldNotBeNull();
-        _sut.IsApprovalPending(pending.ApprovalId).ShouldBeTrue();
-
-        await _sut.RespondToApprovalAsync(pending.ApprovalId, "approved");
-
-        var result = await approvalTask;
-        result.ShouldBe("approved");
-    }
-
     // The id is all a browser sends to answer an approval, so it must not be guessable: a full
     // 128-bit GUID, not the eight hex characters a caller could walk through.
     [Fact]
@@ -263,25 +241,6 @@ public class ApprovalServiceTests : IDisposable
         var pending = _sut.GetPendingApprovalForTopic("topic1").ShouldNotBeNull();
         pending.ApprovalId.Length.ShouldBe(32);
         Guid.TryParseExact(pending.ApprovalId, "N", out _).ShouldBeTrue();
-    }
-
-    [Fact]
-    public async Task RequestApprovalAsync_Rejected_ReturnsRejected()
-    {
-        _sessionService.StartSession("topic1", "agent1", 100, 200);
-        _streamService.GetOrCreateStream("topic1", "prompt", "user1", CancellationToken.None);
-
-        IReadOnlyList<ToolApprovalRequest> requests =
-            [new ToolApprovalRequest("msg-1", "tool", new Dictionary<string, object?>())];
-
-        var approvalTask = _sut.RequestApprovalAsync(
-            new RequestApprovalParams { ConversationId = "100:200", Mode = ApprovalMode.Request, Requests = requests });
-
-        var pending = _sut.GetPendingApprovalForTopic("topic1");
-        await _sut.RespondToApprovalAsync(pending!.ApprovalId, "rejected");
-
-        var result = await approvalTask;
-        result.ShouldBe("rejected");
     }
 
     // The call the card asked about streamed with the reply as the model wrote it, and its answer (or the
@@ -329,21 +288,8 @@ public class ApprovalServiceTests : IDisposable
 
         completed.ShouldBeSameAs(approvalTask);
         (await approvalTask).ShouldBe(ChannelProtocol.NoAnswer);
-    }
-
-    [Fact]
-    public async Task RequestApprovalAsync_NoLiveSession_LeavesNoPendingApprovalBehind()
-    {
-        IReadOnlyList<ToolApprovalRequest> requests =
-            [new ToolApprovalRequest("msg-1", "tool", new Dictionary<string, object?>())];
-
-        var approvalTask = _sut.RequestApprovalAsync(
-            new RequestApprovalParams { ConversationId = "100:200", Mode = ApprovalMode.Request, Requests = requests });
-        var completed = await Task.WhenAny(approvalTask, Task.Delay(TimeSpan.FromSeconds(5)));
-
         // Nothing to leak and nothing for the cancellation sweep to miss — under the old
         // coercion the request registered itself under the conversation spelling.
-        completed.ShouldBeSameAs(approvalTask);
         _sut.GetPendingApprovalForTopic("100:200").ShouldBeNull();
     }
 
@@ -367,24 +313,6 @@ public class ApprovalServiceTests : IDisposable
         _streamService.GetStreamState("100:200").ShouldBeNull();
     }
 
-    [Fact]
-    public async Task CancelPendingApprovalsForTopicAsync_RejectsAll()
-    {
-        _sessionService.StartSession("topic1", "agent1", 100, 200);
-        _streamService.GetOrCreateStream("topic1", "prompt", "user1", CancellationToken.None);
-
-        IReadOnlyList<ToolApprovalRequest> requests =
-            [new ToolApprovalRequest("msg-1", "tool", new Dictionary<string, object?>())];
-
-        var approvalTask = _sut.RequestApprovalAsync(
-            new RequestApprovalParams { ConversationId = "100:200", Mode = ApprovalMode.Request, Requests = requests });
-
-        await _sut.CancelPendingApprovalsForTopicAsync("topic1");
-
-        var result = await approvalTask;
-        result.ShouldBe("rejected");
-    }
-
     // A cancelled turn ends the prompt it raised, so the browsers showing it are told the same way
     // an answer tells them. Without the push the modal stays up over a stream that is already gone,
     // and the only way out of it is answering for a tool call nobody is waiting on any more.
@@ -403,7 +331,7 @@ public class ApprovalServiceTests : IDisposable
         var pending = _sut.GetPendingApprovalForTopic("topic1").ShouldNotBeNull();
 
         await _sut.CancelPendingApprovalsForTopicAsync("topic1");
-        await approvalTask;
+        (await approvalTask).ShouldBe("rejected");
 
         _hubSender.Verify(
             sender => sender.SendAsync(
@@ -475,12 +403,6 @@ public class ApprovalServiceTests : IDisposable
                 new ApprovalResolvedNotification("topic1", pending.ApprovalId),
                 It.IsAny<CancellationToken>()),
             Times.Once);
-    }
-
-    [Fact]
-    public void GetPendingApprovalForTopic_NoPending_ReturnsNull()
-    {
-        _sut.GetPendingApprovalForTopic("nonexistent").ShouldBeNull();
     }
 
     public void Dispose() => _streamService.Dispose();

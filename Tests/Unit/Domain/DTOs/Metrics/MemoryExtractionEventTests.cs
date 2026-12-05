@@ -22,18 +22,4 @@ public class MemoryExtractionEventTests
         evt.Outcome.ShouldBeNull();
         evt.CandidateCount.ShouldBe(2);
     }
-
-    [Fact]
-    public void TheOutcome_RoundTripsThroughTheBaseType()
-    {
-        MetricEvent evt = new MemoryExtractionEvent
-        {
-            DurationMs = 10, CandidateCount = 0, StoredCount = 0, UserId = "alice", Outcome = MemoryExtractionOutcomes.Failed
-        };
-
-        var back = JsonSerializer.Deserialize<MetricEvent>(JsonSerializer.Serialize(evt, _options), _options)
-            .ShouldBeOfType<MemoryExtractionEvent>();
-
-        back.Outcome.ShouldBe("failed");
-    }
 }

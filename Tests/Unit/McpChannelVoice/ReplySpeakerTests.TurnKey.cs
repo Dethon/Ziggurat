@@ -44,27 +44,6 @@ public partial class ReplySpeakerTests
     }
 
     [Fact]
-    public async Task SpeakUtteranceReply_KeyMatchesTheTurnInFlight_SpeaksItAndSettlesTheTurn()
-    {
-        _session.Turn.Reset();
-        _session.Turn.StampTurnKey("turn-1");
-        var turn = _session.Turn.AwaitSpoken();
-
-        SayFor("turn-1", "Veintiún grados.", ReplyContentType.Text, false);
-        SayFor("turn-1", "", ReplyContentType.StreamComplete, true);
-
-        using var run = new CancellationTokenSource();
-        var pump = _session.Playback.RunAsync(async (_, _) => await Task.Yield(), run.Token);
-
-        var spoke = await turn.WaitAsync(TimeSpan.FromSeconds(2));
-        await run.StopAsync(pump);
-
-        spoke.ShouldBeTrue();
-        _tts.Verify(t => t.SynthesizeAsync(
-            "Veintiún grados.", It.IsAny<SynthesisOptions>(), It.IsAny<CancellationToken>()), Times.Once);
-    }
-
-    [Fact]
     public async Task SpeakUtteranceReply_AnotherTurnsAgentInitiatedDelivery_IsSpokenAndLeavesTheTurnOutstanding()
     {
         // A timer landing mid-conversation interrupts and nothing more: the user keeps their follow-up window.

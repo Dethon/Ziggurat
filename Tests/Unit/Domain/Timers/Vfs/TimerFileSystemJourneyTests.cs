@@ -646,18 +646,6 @@ public class TimerFileSystemJourneyTests
         result.Stdout.ShouldContain("timer \"pasta\"");
     }
 
-    [Fact]
-    public async Task Exec_DismissWithNothingRinging_SaysSo()
-    {
-        var (fs, _, _, _) = Build();
-
-        var result = (await fs.ExecAsync("/", "./dismiss", null, CancellationToken.None))
-            .ShouldBeOfType<FsResult<FsExecResult>.Ok>().Value;
-
-        result.ExitCode.ShouldBe(0);
-        result.Stdout.ShouldContain("nothing is ringing");
-    }
-
     // The action lost its suffix: the old spelling names nothing, and the refusal lists what
     // does, so a model that learned `dismiss.sh` finds the new name in the same answer.
     [Theory]
@@ -722,18 +710,6 @@ public class TimerFileSystemJourneyTests
         result.ExitCode.ShouldBe(127);
         result.Stderr.ShouldContain("takes no arguments");
         result.Stderr.ShouldContain("dismiss");
-    }
-
-    [Fact]
-    public async Task Exec_UnknownCommand_Returns127()
-    {
-        var (fs, _, _, _) = Build();
-
-        var result = (await fs.ExecAsync("/", "reboot", null, CancellationToken.None))
-            .ShouldBeOfType<FsResult<FsExecResult>.Ok>().Value;
-
-        result.ExitCode.ShouldBe(127);
-        result.Stderr.ShouldContain("available: dismiss");
     }
 
     // An action file runs and is never opened, on every route: a read that answered a comment

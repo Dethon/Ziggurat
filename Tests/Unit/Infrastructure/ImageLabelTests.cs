@@ -80,6 +80,9 @@ public class ImageLabelTests
         Label(alt: "A [bracketed]\ncaption").ShouldBe("A (bracketed) caption");
     }
 
+    // The cap is a safeguard against a pathological attribute, not an editor: a carefully
+    // written alt -- APOD's run a few hundred characters -- is exactly what the model picks
+    // a picture by, and cutting it threw that work away on every browse.
     [Fact]
     public void AThoroughLabel_ArrivesWhole()
     {

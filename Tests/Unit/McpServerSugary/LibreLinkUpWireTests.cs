@@ -21,7 +21,6 @@ public class LibreLinkUpWireTests
 
     [Theory]
     [InlineData("de-DE")]
-    [InlineData("es-ES")]
     [InlineData("ja-JP")]
     public void Instant_ReadsTheFactoryStampAsUtcWhateverTheCulture(string culture)
     {

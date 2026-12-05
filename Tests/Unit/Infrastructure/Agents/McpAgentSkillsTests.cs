@@ -133,12 +133,13 @@ public class McpAgentSkillsTests
     }
 
     // The load rides the same pipeline as every other tool: it is observed under its own name,
-    // with the body as its result, and it never asks anybody — a handler that would reject
-    // everything is not consulted.
+    // with the body as its result, wrapped exactly as the domain writes a preload, and it never
+    // asks anybody — a handler that would reject everything is not consulted.
     [Fact]
     public async Task ALoad_IsAutoApproved_AndObservedUnderItsOwnName()
     {
-        await using var server = await StartAsync(new SkillText(Skill, "Does test things.", "# Test\n\nDo the thing."));
+        var text = new SkillText(Skill, "Does test things.", "# Test\n\nDo the thing.");
+        await using var server = await StartAsync(text);
         var fake = new StreamingFakeChatClient(
             ToolApprovalResponseFactory.CreateToolCallResponse(
                 AgentSkillsProvider.LoadSkillToolName, "call-1", new Dictionary<string, object?> { [SkillsProvider.SkillNameParameter] = Skill }),
@@ -155,7 +156,15 @@ public class McpAgentSkillsTests
         var load = observer.Invocations.ShouldHaveSingleItem();
         load.ToolName.ShouldBe(AgentSkillsProvider.LoadSkillToolName);
         load.Outcome.ShouldBe(ToolInvocationOutcome.Completed);
-        load.Result.ShouldNotBeNull().ShouldContain("Do the thing.");
+        var skill = new SkillDeclaration
+        {
+            Name = text.Name,
+            Description = text.Description,
+            DescriptionBudget = 100,
+            BodyBudget = 1000,
+            ServedBy = "test"
+        }.Bind(text.Description, text.Body);
+        load.Result.ShouldBe(SkillLoadTool.Wrapped(skill));
     }
 
     // Domain writes a preload as the framework's load would have left it, and reads "already
@@ -166,32 +175,6 @@ public class McpAgentSkillsTests
         SkillLoadTool.Name.ShouldBe(AgentSkillsProvider.LoadSkillToolName);
         SkillsProvider.LoadToolName.ShouldBe(SkillLoadTool.Name);
         SkillsProvider.SkillNameParameter.ShouldBe(SkillLoadTool.SkillNameParameter);
-    }
-
-    [Fact]
-    public async Task ALoad_ReturnsTheBodyWrappedExactlyAsTheDomainWritesAPreload()
-    {
-        var text = new SkillText(Skill, "Does test things.", "# Test\n\nDo the thing.");
-        await using var server = await StartAsync(text);
-        var fake = new StreamingFakeChatClient(
-            ToolApprovalResponseFactory.CreateToolCallResponse(
-                AgentSkillsProvider.LoadSkillToolName, "call-1", new Dictionary<string, object?> { [SkillsProvider.SkillNameParameter] = Skill }),
-            new ChatResponse([new ChatMessage(ChatRole.Assistant, "Done")]) { FinishReason = ChatFinishReason.Stop });
-        var observer = new RecordingObserver();
-        var approving = new ToolApprovalChatClient(fake, new TestApprovalHandler(ToolApprovalResult.Rejected), "conv-skills", observer: observer);
-        await using var agent = Agent(approving, server.Endpoint);
-
-        await agent.RunAsync([new ChatMessage(ChatRole.User, "hi")]);
-
-        var skill = new SkillDeclaration
-        {
-            Name = text.Name,
-            Description = text.Description,
-            DescriptionBudget = 100,
-            BodyBudget = 1000,
-            ServedBy = "test"
-        }.Bind(text.Description, text.Body);
-        observer.Invocations.ShouldHaveSingleItem().Result.ShouldBe(SkillLoadTool.Wrapped(skill));
     }
 
     private static (IChatClient Client, List<ChatOptions?> Captured) Capturing()

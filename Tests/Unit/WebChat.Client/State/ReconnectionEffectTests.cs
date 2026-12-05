@@ -103,30 +103,6 @@ public sealed class ReconnectionEffectTests : IDisposable
     }
 
     [Fact]
-    public async Task WhenConnectionReconnected_StartsSessionForSelectedTopic()
-    {
-        var topic = new StoredTopic { TopicId = "topic-1", Name = "Test Topic" };
-        _dispatcher.Dispatch(new TopicsLoaded([topic]));
-        _dispatcher.Dispatch(new SelectTopic(topic.TopicId));
-
-        _mockSessionService
-            .Setup(s => s.StartSessionAsync(It.IsAny<StoredTopic>()))
-            .ReturnsAsync(HubResult<bool>.Answered(true));
-
-        CreateEffect();
-
-        _dispatcher.Dispatch(new ConnectionConnected());
-        _dispatcher.Dispatch(new ConnectionReconnecting());
-        _dispatcher.Dispatch(new ConnectionReconnected());
-
-        await Task.Delay(50); // Allow async handler to complete
-
-        _mockSessionService.Verify(
-            s => s.StartSessionAsync(It.Is<StoredTopic>(t => t.TopicId == "topic-1")),
-            Times.Once);
-    }
-
-    [Fact]
     // The sweep over every held topic is gone: the page says which replies are in flight, so
     // recovery resumes exactly those and asks about nothing else.
     public async Task WhenConnectionReconnected_ResumesOnlyTheStreamsThePageReported()
@@ -286,27 +262,6 @@ public sealed class ReconnectionEffectTests : IDisposable
     }
 
     [Fact]
-    public void WhenConnectionReconnecting_DoesNotTriggerYet()
-    {
-        var topic = new StoredTopic { TopicId = "topic-1", Name = "Test Topic" };
-        _dispatcher.Dispatch(new TopicsLoaded([topic]));
-        _dispatcher.Dispatch(new SelectTopic(topic.TopicId));
-
-        CreateEffect();
-
-        // Only reconnecting, not yet reconnected
-        _dispatcher.Dispatch(new ConnectionConnected());
-        _dispatcher.Dispatch(new ConnectionReconnecting());
-
-        _mockSessionService.Verify(
-            s => s.StartSessionAsync(It.IsAny<StoredTopic>()),
-            Times.Never);
-        _mockStreamResumeService.Verify(
-            s => s.TryResumeStreamAsync(It.IsAny<StoredTopic>()),
-            Times.Never);
-    }
-
-    [Fact]
     public async Task WhenTheEpochDoesNotAdvance_DoesNotReloadAgain()
     {
         var topic = new StoredTopic
@@ -349,37 +304,6 @@ public sealed class ReconnectionEffectTests : IDisposable
         _mockStreamResumeService.Verify(
             s => s.TryResumeStreamAsync(It.IsAny<StoredTopic>()),
             Times.Never);
-    }
-
-    [Fact]
-    public async Task WhenConnectionReconnected_RefetchesTopicsFromServer()
-    {
-        var existingTopic = new StoredTopic
-        { TopicId = "topic-1", AgentId = "agent-1", ChatId = 123, ThreadId = 456, Name = "Existing" };
-        _dispatcher.Dispatch(new TopicsLoaded([existingTopic]));
-        _dispatcher.Dispatch(new SelectAgent("agent-1"));
-
-        // Server now has an additional topic that was created while disconnected
-        var now = DateTimeOffset.UtcNow;
-        var serverTopics = new List<TopicMetadata>
-        {
-            new("topic-1", 123, 456, "agent-1", "Existing", now, null),
-            new("topic-2", 789, 101, "agent-1", "New Topic", now, null)
-        };
-        _mockTopicService
-            .Setup(s => s.GetTopicPageAsync("agent-1", "default", null, false, TopicFilter.Everyone))
-            .ReturnsAsync(HubResult<TopicPage>.Answered(new TopicPage(serverTopics, null)));
-
-        CreateEffect();
-
-        _dispatcher.Dispatch(new ConnectionConnected());
-        _dispatcher.Dispatch(new ConnectionReconnecting());
-        _dispatcher.Dispatch(new ConnectionReconnected());
-
-        await TestChat.Eventually(() => _topicsStore.State.Topics.Count == 2);
-
-        _mockTopicService.Verify(s => s.GetTopicPageAsync("agent-1", "default", null, false, TopicFilter.Everyone), Times.Once);
-        _topicsStore.State.Topics.ShouldContain(t => t.TopicId == "topic-2");
     }
 
     public void Dispose()

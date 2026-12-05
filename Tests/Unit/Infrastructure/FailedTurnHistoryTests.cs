@@ -73,17 +73,6 @@ public class FailedTurnHistoryTests
     }
 
     [Fact]
-    public async Task TheModel_NeverReadsAFailedTurnBack()
-    {
-        var client = new RecordingClient();
-        await RunAsync(new ThrowingClient(new TurnRefusedException(Refusal)), "Hola");
-
-        await RunAsync(client, "¿Sigues ahí?");
-
-        client.Seen.Select(m => m.Text).ShouldBe(["¿Sigues ahí?"]);
-    }
-
-    [Fact]
     public async Task ARetryOfTheFailedTurn_TakesItsPlace()
     {
         await RunAsync(new ThrowingClient(new TurnRefusedException(Refusal)), "Hola");
@@ -108,18 +97,6 @@ public class FailedTurnHistoryTests
 
         client.Seen.Select(m => m.Text).ShouldBe(["Otra cosa"]);
         _dropped.ShouldBe([2]);
-        _stored.Select(m => (m.Text, m.IsFailedTurn())).ShouldBe(
-            [("Hola", true), (Refusal, true), ("Otra cosa", false), ("answer", false)]);
-    }
-
-    [Fact]
-    public async Task ADifferentMessageAfterAFailedTurn_LeavesItWhereItIs()
-    {
-        await RunAsync(new ThrowingClient(new TurnRefusedException(Refusal)), "Hola");
-
-        await RunAsync(new RecordingClient(), "Otra cosa");
-
-        _dropped.ShouldBeEmpty();
         _stored.Select(m => (m.Text, m.IsFailedTurn())).ShouldBe(
             [("Hola", true), (Refusal, true), ("Otra cosa", false), ("answer", false)]);
     }

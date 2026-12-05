@@ -57,6 +57,8 @@ public class FileDownloadToolTests
             m => m.Download(link, "/downloads/42", searchResultId, It.IsAny<CancellationToken>()),
             Times.Once);
         _routingStore.Items.ShouldBeEmpty();
+        result["message"]!.GetValue<string>().ShouldContain("alert");
+        result["message"]!.GetValue<string>().ShouldContain("/media/downloads");
     }
 
     [Fact]
@@ -223,33 +225,6 @@ public class FileDownloadToolTests
         routing.Title.ShouldBe(title);
         routing.Context.ShouldBe(context);
         routing.SubmittedAt.ShouldBe(timeProvider.GetUtcNow());
-    }
-
-    [Fact]
-    public async Task Run_WithoutContext_StoresNothing()
-    {
-        // Arrange
-        const int searchResultId = 77;
-        const string link = "magnet:?xt=urn:btih:no-ctx";
-        var searchResult = new SearchResult { Id = searchResultId, Title = "No Context Title", Link = link };
-
-        _downloadClientMock
-            .Setup(m => m.GetDownloadItem(searchResultId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync((DownloadItem?)null);
-        _searchResultsManagerMock
-            .Setup(m => m.Get("session1", searchResultId))
-            .Returns(searchResult);
-
-        var tool = CreateTool();
-
-        // Act
-        var result = await tool.TestRun("session1", searchResultId, null, CancellationToken.None);
-
-        // Assert
-        result["status"]!.GetValue<string>().ShouldBe("success");
-        _routingStore.Items.ShouldBeEmpty();
-        result["message"]!.GetValue<string>().ShouldContain("alert");
-        result["message"]!.GetValue<string>().ShouldContain("/media/downloads");
     }
 
     private class FakeDownloadRoutingStore : IDownloadRoutingStore

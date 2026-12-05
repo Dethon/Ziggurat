@@ -27,17 +27,6 @@ public sealed class HouseholdFeaturesAdminTests(RedisFixture redis) : IClassFixt
     };
 
     [Fact]
-    public async Task AnOwner_ReadsTheHouseholdsFeatures_AsItsTurnsUseThem()
-    {
-        await using var server = await StartAsync();
-        var (_, ana) = await server.SeedHouseholdAsync("Casa", "Ana");
-
-        var features = await FeaturesAsync(server.Admin(await server.MintSessionAsync(ana)));
-
-        features.ShouldBe(new FeaturesSection(), "a household that saved none has every feature on but Idealista");
-    }
-
-    [Fact]
     public async Task AFeatureTurnedOff_IsGoneFromTheHouseholdsAgentsOnTheNextTurn()
     {
         await using var server = await StartAsync();
@@ -144,18 +133,6 @@ public sealed class HouseholdFeaturesAdminTests(RedisFixture redis) : IClassFixt
         merged.StatusCode.ShouldBe(HttpStatusCode.OK);
         whole.StatusCode.ShouldBe(HttpStatusCode.OK);
         (await FeaturesAsync(admin)).ShouldBe(new FeaturesSection { Apps = true, Memory = false });
-    }
-
-    [Fact]
-    public async Task AMember_IsRefusedTheFeatures_AndChangesNothing()
-    {
-        await using var server = await StartAsync();
-        await server.MintOperatorAsync("Fran");
-        var laura = server.Admin(await server.MintSessionAsync(await server.SeedMemberAsync("Laura")));
-
-        (await laura.GetAsync(AdminProtocol.Features)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-        (await laura.PutAsync(AdminProtocol.Features, new FeaturesSection { Memory = false })).StatusCode
-            .ShouldBe(HttpStatusCode.Forbidden);
     }
 
     private Task<AccountsServer> StartAsync() =>

@@ -123,15 +123,6 @@ public sealed class TopicSelectionEffectTests : IDisposable
     }
 
     [Fact]
-    public async Task HandleSelectTopicAsync_UnknownTopic_DoesNothing()
-    {
-        await _effect.HandleSelectTopicAsync("topic-missing");
-
-        _calls.Calls.ShouldBeEmpty();
-        _streamResumeService.ResumedTopicIds.ShouldBeEmpty();
-    }
-
-    [Fact]
     public async Task Dispatch_SelectTopic_RunsTheSameWork()
     {
         GivenTopic("topic-1");

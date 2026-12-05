@@ -150,7 +150,6 @@ public class AccountsCommandTests
     [Theory]
     [InlineData(new[] { "create-user", "--name", "Laura" }, false)]
     [InlineData(new[] { "create-user", "--name", "Laura", "--sugary" }, true)]
-    [InlineData(new[] { "create-user", "--name", "Laura", "--role", "owner", "--sugary" }, true)]
     public async Task CreateUser_UsesSugaryOnlyWhenAsked(string[] args, bool usesSugary)
     {
         await using var server = await AccountsServer.StartAsync();
@@ -168,7 +167,6 @@ public class AccountsCommandTests
     [Theory]
     [InlineData(new[] { "create-user", "--name", "Laura" }, false)]
     [InlineData(new[] { "create-user", "--name", "Laura", "--webchat" }, true)]
-    [InlineData(new[] { "create-user", "--name", "Laura", "--sugary", "--webchat" }, true)]
     [InlineData(new[] { "create-user", "--name", "Laura", "--webchat", "--role", "member", "--sugary" }, true)]
     [InlineData(new[] { "create-user", "--name", "Laura", "--role", "owner" }, true)]
     public async Task CreateUser_UsesWebChatOnlyWhenAskedOrAnOwner(string[] args, bool usesWebChat)

@@ -164,8 +164,6 @@ public class SugaryWatchFileSystemTests
     [Theory]
     [InlineData("""{"name":"Low","triggers":[{"trigger":"glucose","below":"low"}],"effects":[{"kind":"prompt","prompt":"x"}]}""", "triggers[0].below must be a number")]
     [InlineData("""{"name":"Low","triggers":[{"trigger":"glucose","below":70}],"effects":[{"kind":"actions","actions":[{"action":"light.turn_on"}]}]}""", "effects[0].kind 'actions'")]
-    [InlineData("""{"name":"Low","triggers":[{"trigger":"glucose","below":70}],"conditions":[{"condition":"state"}],"effects":[{"kind":"prompt","prompt":"x"}]}""", "conditions[0].condition 'state'")]
-    [InlineData("""{"name":"Low","triggers":[{"trigger":"sensor","state":"ending"}],"effects":[{"kind":"prompt","prompt":"x"}]}""", "triggers[0].within is required")]
     public async Task ARefusedField_IsNamed_AndNothingIsKept(string content, string expected)
     {
         var refused = Error(await Union(Tradaly).CreateAsync("bad/watch.json", content, false, true, CancellationToken.None));

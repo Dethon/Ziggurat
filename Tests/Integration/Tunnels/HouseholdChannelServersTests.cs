@@ -48,22 +48,6 @@ public class HouseholdChannelServersTests(RedisFixture redis) : IClassFixture<Re
         _cts.Dispose();
     }
 
-    // The agent was running before the home's tunnel opened, so the connection the monitor reads is
-    // one it did not start with.
-    [Fact]
-    public async Task AHomeChannelServerWhoseTunnelOpensAfterTheAgentStarted_IsAnswered()
-    {
-        await using var agent = await TunnelledAgent.StartAsync(_relay, TunnelledAgent.Endpoint("websearch"));
-        var credential = await _accounts.MintTunnelCredentialAsync(_home, "websearch");
-        await using var server = await TunnelledChannelServer.StartAsync(_relay.Hub, credential.Credential, "websearch");
-
-        await AskAsync(server, new Account(_home, FranId), "websearch", "¿Qué tiempo hace?");
-
-        await Eventually.Until(
-            () => server.Replies.Contains(HouseholdAnsweringFactory.AnswerFor(_home, "jonas")),
-            "the home's agent answers through the home's tunnel");
-    }
-
     // One connection across the tunnel's openings: not connected while it is closed, and read again
     // by the same monitor when it reopens, with no restart.
     [Fact]
@@ -88,24 +72,6 @@ public class HouseholdChannelServersTests(RedisFixture redis) : IClassFixture<Re
         agent.Connections.Count(c => c.ChannelId == "websearch").ShouldBe(1);
     }
 
-    // Another household's own server is followed as the home's is, and answered by that household's
-    // agent through that household's tunnel.
-    [Fact]
-    public async Task AnotherHouseholdsChannelServer_IsAnsweredByItsOwnAgent_ThroughItsOwnTunnel()
-    {
-        var (casa, lucia) = await _accounts.SeedHouseholdAsync("Casa", "Lucía");
-        await using var agent = await TunnelledAgent.StartAsync(_relay, TunnelledAgent.Endpoint("websearch"));
-        var credential = await _accounts.MintTunnelCredentialAsync(casa, "websearch");
-        await using var server = await TunnelledChannelServer.StartAsync(_relay.Hub, credential.Credential, "websearch");
-
-        await AskAsync(server, new Account(casa, lucia), "websearch", "¿Ha terminado el login?");
-
-        await Eventually.Until(
-            () => server.Replies.Contains(HouseholdAnsweringFactory.AnswerFor(casa, "jonas")),
-            "Casa's agent answers through Casa's tunnel");
-        agent.ConnectionOf("websearch", casa).ShouldNotBeNull().Household.Home.ShouldBeFalse();
-    }
-
     [Fact]
     public async Task TwoHouseholdsWithAServerOfTheSameName_EachGetOnlyTheirOwnReplies()
     {
@@ -126,6 +92,7 @@ public class HouseholdChannelServersTests(RedisFixture redis) : IClassFixture<Re
         await Eventually.Settle();
         home.Replies.ShouldNotContain(HouseholdAnsweringFactory.AnswerFor(casa, "jonas"));
         other.Replies.ShouldNotContain(HouseholdAnsweringFactory.AnswerFor(_home, "jonas"));
+        agent.ConnectionOf("websearch", casa).ShouldNotBeNull().Household.Home.ShouldBeFalse();
     }
 
     // A household's server is believed for that household alone: a person of another household on it

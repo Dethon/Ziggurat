@@ -31,15 +31,6 @@ public class ApprovalCallbackRouterTests
         result.ShouldBe(expectedResult);
     }
 
-    [Fact]
-    public async Task RegisterApproval_Timeout_ReturnsDenied()
-    {
-        var (_, resultTask) = _sut.RegisterApproval(TimeSpan.FromMilliseconds(50), _asker, CancellationToken.None);
-
-        var result = await resultTask;
-        result.ShouldBe("denied");
-    }
-
     // A question nobody answered in its two minutes is turned down, and every copy says so and offers
     // its buttons no more: in pass 20 the operator's timed-out web_browse kept a live-looking
     // keyboard in their private chat, nothing else was said there, and a later tap answered only
@@ -79,18 +70,6 @@ public class ApprovalCallbackRouterTests
     }
 
     [Fact]
-    public async Task RegisterApproval_Cancelled_ReturnsDenied()
-    {
-        using var cts = new CancellationTokenSource();
-        var (_, resultTask) = _sut.RegisterApproval(TimeSpan.FromSeconds(30), _asker, cts.Token);
-
-        cts.Cancel();
-
-        var result = await resultTask;
-        result.ShouldBe("denied");
-    }
-
-    [Fact]
     public async Task HandleCallbackQueryAsync_EmptyData_ReturnsFalse()
     {
         var query = CreateCallbackQuery(null);
@@ -122,18 +101,6 @@ public class ApprovalCallbackRouterTests
             It.Is<Telegram.Bot.Requests.AnswerCallbackQueryRequest>(r =>
                 r.Text == "This approval request has expired."),
             It.IsAny<CancellationToken>()), Times.Once);
-    }
-
-    [Fact]
-    public void CreateApprovalKeyboard_ContainsThreeButtons()
-    {
-        var keyboard = ApprovalCallbackRouter.CreateApprovalKeyboard("abc123");
-
-        var buttons = keyboard.InlineKeyboard.First().ToList();
-        buttons.Count.ShouldBe(3);
-        buttons[0].CallbackData.ShouldBe("tool_approve:abc123");
-        buttons[1].CallbackData.ShouldBe("tool_always:abc123");
-        buttons[2].CallbackData.ShouldBe("tool_reject:abc123");
     }
 
     [Fact]

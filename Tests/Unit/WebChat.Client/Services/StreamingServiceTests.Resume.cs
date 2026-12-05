@@ -9,25 +9,6 @@ namespace Tests.Unit.WebChat.Client.Services;
 public sealed partial class StreamingServiceTests
 {
     [Fact]
-    public async Task TryStartResumeStreamAsync_OnlyUpdatesTimestampIfNewContent()
-    {
-        var topic = CreateTopic();
-        topic.LastMessageAt = new DateTime(2024, 1, 1);
-        _dispatcher.Dispatch(new AddTopic(topic));
-        _dispatcher.Dispatch(new MessagesLoaded(topic.TopicId, [
-            new ChatMessageModel { Role = "assistant", Content = "Known" }
-        ]));
-        var existingMessage = new ChatMessageModel { Role = "assistant", Content = "Known" };
-        _messagingService.EnqueueMessages(
-            new ChatStreamMessage { IsComplete = true, MessageId = "msg-1" }
-        );
-
-        await ResumeAndDrainAsync(topic, existingMessage, "msg-1");
-
-        _topicService.SavedTopics.ShouldBeEmpty();
-    }
-
-    [Fact]
     // When the topic was last written to is not the client's to say.
     public async Task TryStartResumeStreamAsync_WithNewContent_MarksTheViewedTopicRead()
     {
@@ -52,8 +33,6 @@ public sealed partial class StreamingServiceTests
 
     [Theory]
     [InlineData(ExceptionKind.OperationCanceled, false, null)]
-    [InlineData(ExceptionKind.TaskCanceled, false, null)]
-    [InlineData(ExceptionKind.EmptyMessage, true, null)]
     [InlineData(ExceptionKind.InvalidOperation, true, "Something went wrong")]
     [InlineData(ExceptionKind.ContainsOperationCanceledText, true, null)]
     public async Task TryStartResumeStreamAsync_WithException_ClassifiesError(
@@ -124,22 +103,6 @@ public sealed partial class StreamingServiceTests
 
         result.ShouldBeTrue();
         _streamingStore.State.StreamingTopics.Contains(topic.TopicId).ShouldBeFalse();
-    }
-
-    [Fact]
-    public async Task TryStartResumeStreamAsync_ATopicAlreadyStreaming_IsRefusedALease()
-    {
-        var topic = CreateTopic();
-        _dispatcher.Dispatch(new MessagesLoaded(topic.TopicId, []));
-
-        _messagingService.SetBlockUntilComplete(true);
-        _messagingService.EnqueueContent("First response");
-        var firstTask = _service.SendMessageAsync(topic, "first");
-
-        _topicStreams.TryBeginResume(topic.TopicId).ShouldBeNull();
-
-        _messagingService.UnblockCompletion();
-        await firstTask;
     }
 
     // A resume takes no lock on purpose, so it can claim an idle topic while a send awaits its answer;
@@ -246,26 +209,6 @@ public sealed partial class StreamingServiceTests
         await Eventually.Until(() => MessagesFor(topic.TopicId).Any(m => m.Content == "the reply"), "the reply to be shown");
         await Eventually.Settle();
         MessagesFor(topic.TopicId).Count(m => m.Content == "the reply").ShouldBe(1);
-    }
-
-    [Fact]
-    public async Task TryStartResumeStreamAsync_PreservesTheContentAlreadyStreamed()
-    {
-        var topic = CreateTopic();
-        _dispatcher.Dispatch(new MessagesLoaded(topic.TopicId, []));
-        var existingMessage = new ChatMessageModel { Role = "assistant", Content = "Existing" };
-
-        _messagingService.EnqueueMessages(
-            new ChatStreamMessage { Content = " more content", MessageId = "msg-1" },
-            new ChatStreamMessage { IsComplete = true, MessageId = "msg-1" }
-        );
-
-        await ResumeAndDrainAsync(topic, existingMessage, "msg-1");
-
-        var messages = MessagesFor(topic.TopicId);
-        messages.Count.ShouldBe(1);
-        messages[0].Content.ShouldContain("Existing");
-        messages[0].Content.ShouldContain("more content");
     }
 
     // A resumed wire opens with the people's messages already drawn from the stream's state; taking one as

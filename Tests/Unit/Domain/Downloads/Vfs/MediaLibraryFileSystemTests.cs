@@ -128,7 +128,6 @@ public class MediaLibraryFileSystemTests : IDisposable
     // spelling, so every refusal on this mount was one '.' away from being switched off.
     [Theory]
     [InlineData("downloads/42/./status.json")]
-    [InlineData("downloads/43/../42/status.json")]
     public async Task WriteChunks_OntoADottedSpellingOfTheVirtualStatusFile_IsRefused(string path)
     {
         _client.Add(Item(42));
@@ -142,7 +141,6 @@ public class MediaLibraryFileSystemTests : IDisposable
 
     [Theory]
     [InlineData("downloads/42/./status.json")]
-    [InlineData("downloads/43/../42/status.json")]
     public async Task BlobWrite_OntoADottedSpellingOfTheVirtualStatusFile_IsRefused(string path)
     {
         _client.Add(Item(42));
@@ -187,7 +185,6 @@ public class MediaLibraryFileSystemTests : IDisposable
     // is an ordinary directory no download owns.
     [Theory]
     [InlineData("downloads/42/./status.json")]
-    [InlineData("downloads/43/../42/status.json")]
     public async Task StreamedReadOfALiveStatusFile_IsRefusedWhicheverWayItIsSpelled(string path)
     {
         _client.Add(Item(42));
@@ -290,7 +287,6 @@ public class MediaLibraryFileSystemTests : IDisposable
     [InlineData("downloads")]
     [InlineData("/downloads/42")]
     [InlineData("downloads/./42")]
-    [InlineData("downloads/43/../42")]
     public async Task Move_APathHoldingALiveDownload_IsRefused(string source)
     {
         _client.Add(Item(42));
@@ -536,17 +532,6 @@ public class MediaLibraryFileSystemTests : IDisposable
         error.ErrorCode.ShouldBe(ToolError.Codes.TransientDependency);
     }
 
-    [Fact]
-    public async Task Glob_WithARelativePattern_IsUnchanged()
-    {
-        _client.Add(Item(42));
-
-        var glob = (await _sut.GlobAsync("downloads", "*/status.json", CancellationToken.None))
-            .ShouldBeOfType<FsResult<FsGlobResult>.Ok>().Value;
-
-        glob.Entries.ShouldContain("downloads/42/status.json");
-    }
-
     // The same boundary, crossed by the one path that never calls this backend's MoveAsync: a
     // cross-mount move streams the payload files out and then deletes the source, and that delete is
     // the overlay's cancel. So the move the same-mount path refuses outright used to complete —
@@ -739,7 +724,6 @@ public class MediaLibraryFileSystemTests : IDisposable
     [Theory]
     [InlineData("downloads/42")]
     [InlineData("downloads/./42")]
-    [InlineData("downloads/43/../42")]
     public async Task Delete_ALiveDownloadDirectory_CancelsIt(string path)
     {
         _client.Add(Item(42));

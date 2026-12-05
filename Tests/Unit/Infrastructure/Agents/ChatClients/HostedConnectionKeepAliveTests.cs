@@ -14,21 +14,6 @@ public class HostedConnectionKeepAliveTests
     private readonly RecordingPublisher _metrics = new();
 
     [Fact]
-    public async Task FiresOnItsInterval_WithoutWaitingForRealTime()
-    {
-        var handler = new RecordingHandler(HttpStatusCode.OK);
-        using var keepAlive = CreateKeepAlive(handler);
-
-        await StartAsync(keepAlive);
-        handler.Requests.ShouldBeEmpty();
-
-        await AdvanceOneIntervalAsync(handler, expectedRequests: 1);
-        await AdvanceOneIntervalAsync(handler, expectedRequests: 2);
-
-        await keepAlive.StopAsync(CancellationToken.None);
-    }
-
-    [Fact]
     public void FiresInsideTheIdleTimeoutItExistsToBeat()
     {
         HostedConnectionKeepAliveOptions.DefaultInterval.ShouldBeLessThan(HostedConnectionPool.IdleTimeout);

@@ -50,9 +50,12 @@ public class FileSystemBackendBaseTests
         { VfsQueryTool.Name, async b => ErrorOf(await b.QueryAsync("/", "select 1", 10, default)) }
     };
 
+    // A refusal that only says no sends a model looking for another wording of the same call. The
+    // mount's own overrides are what it can do instead, and a mount that implements nothing says
+    // that rather than offering an empty list.
     [Theory]
     [MemberData(nameof(Operations))]
-    public async Task Operation_NotOverridden_ReturnsUnsupportedNamingTheOperation(
+    public async Task Operation_NotOverridden_ReturnsUnsupportedNamingTheOperationAndTheMount(
         string operation, Func<FileSystemBackendBase, Task<ToolErrorResult?>> call)
     {
         var error = await call(_bare);
@@ -61,21 +64,7 @@ public class FileSystemBackendBaseTests
         error.ErrorCode.ShouldBe(ToolError.Codes.UnsupportedOperation);
         error.Message.ShouldContain(operation);
         error.Message.ShouldContain("bare");
-    }
-
-    // A refusal that only says no sends a model looking for another wording of the same call. The
-    // mount's own overrides are what it can do instead, so the two cannot drift.
-    [Theory]
-    [MemberData(nameof(Operations))]
-    public async Task Operation_NotOverridden_NamesTheMountItCannotBeCalledOn(
-        string operation, Func<FileSystemBackendBase, Task<ToolErrorResult?>> call)
-    {
-        _ = operation;
-        var bare = await call(_bare);
-
-        // A mount that implements nothing has nothing to offer instead, and says that rather than
-        // an empty list.
-        var recovery = bare!.Recovery.ShouldNotBeNull();
+        var recovery = error.Recovery.ShouldNotBeNull();
         recovery.ShouldContain("/bare");
         recovery.ShouldContain("Nothing");
     }

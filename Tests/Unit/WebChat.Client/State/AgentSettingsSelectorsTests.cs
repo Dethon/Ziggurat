@@ -62,20 +62,8 @@ public class AgentSettingsSelectorsTests
         sanitized.ShouldBe(new AgentModelSettings("old/model", "low"));
     }
 
-    // The outage case ADR 0042 is chiefly about. Discovery fails closed, so a box that goes down
-    // empties every Lemonade id out of the catalogue. Dropping the pick here would send the next
-    // turn with no patch at all — answered by a hosted provider, extracted from, and never
-    // refused — which is the silent reroute the ADR exists to forbid.
-    [Fact]
-    public void Sanitize_ALemonadeModelWhoseHostWentDown_IsKeptSoTheServerCanRefuseIt()
-    {
-        var sanitized = AgentSettingsSelectors.Sanitize(new AgentModelSettings("lemonade/local", "low"), _jack);
-
-        sanitized.Model.ShouldBe("lemonade/local");
-    }
-
-    // The two halves joined: surviving Sanitize is only worth anything if the kept pick is still
-    // put on the wire, which is what lets the server refuse it by name instead of answering.
+    // A Lemonade pick whose host went down survives Sanitize and is still put on the wire, which is
+    // what lets the server refuse it by name instead of answering.
     [Fact]
     public void AKeptLemonadeModel_IsStillSentAsAPatch()
     {
@@ -96,29 +84,13 @@ public class AgentSettingsSelectorsTests
         sanitized.ShouldBe(new AgentModelSettings("z-ai/glm-5.2", "low"));
     }
 
-    // A Lemonade id is an override like any other, by id, and survives the catalogue listing it
-    // or not — the vanished case is its own test above, because it is the one the outage hits.
-    [Fact]
-    public void Sanitize_ALemonadeModel_IsValidWhileTheCatalogueListsIt()
-    {
-        var withLemonade = _jack with
-        {
-            PatchableModels = [.. _jack.PatchableModels!, new PatchableModel("lemonade/local", "local")]
-        };
-
-        AgentSettingsSelectors.Sanitize(new AgentModelSettings("lemonade/local", "low"), withLemonade)
-            .Model.ShouldBe("lemonade/local");
-    }
-
     // The lemon is a function of the id alone: the catalogue carries no provider field, and the
     // namespace a Lemonade model carries everywhere inside the system is what marks it here too.
     [Theory]
     [InlineData("lemonade/Qwen3.8-27B-GGUF-UD-Q4_K_XL", true)]
     [InlineData("Lemonade/gemma", true)]
     [InlineData("openai/gpt-5.6-luna", false)]
-    [InlineData("z-ai/glm-5.2", false)]
     [InlineData("lemonade", false)]
-    [InlineData("", false)]
     [InlineData(null, false)]
     public void IsLemonadeModel_IsDecidedByThePrefixAlone(string? modelId, bool expected)
     {

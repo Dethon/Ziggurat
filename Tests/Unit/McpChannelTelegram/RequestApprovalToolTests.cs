@@ -108,15 +108,6 @@ public class RequestApprovalToolTests : IDisposable
         approval.IsCompleted.ShouldBeFalse();
     }
 
-    [Fact]
-    public async Task McpRun_UnknownChat_ThrowsInvalidOperation()
-    {
-        IReadOnlyList<ToolApprovalRequest> requests = [new ToolApprovalRequest(null, "tool", new Dictionary<string, object?>())];
-
-        await Should.ThrowAsync<InvalidOperationException>(
-            () => RequestApprovalTool.RunAsync("999:999", ApprovalMode.Request, requests, null, _services));
-    }
-
     // A Telegram tool should never receive another channel's address; when it does, the error
     // names the value instead of an unguarded parse throwing whatever it throws.
     [Fact]
@@ -129,21 +120,6 @@ public class RequestApprovalToolTests : IDisposable
 
         ex.Message.ShouldContain("kitchen-satellite");
         ex.Message.ShouldContain("conversation identity");
-    }
-
-    // The screen's reason is a line in the message above the keyboard; a request the screen had
-    // no part in reads exactly as before.
-    [Fact]
-    public void ApprovalMessage_WithScreenCodes_SaysWhy()
-    {
-        var request = new ToolApprovalRequest(null, "domain__filesystem__exec", new Dictionary<string, object?> { ["command"] = "rm -rf ~" })
-        {
-            Screen = [ExecScreenCodes.Destructive]
-        };
-
-        var message = ApprovalCallbackRouter.FormatApprovalMessage([request]);
-
-        message.ShouldEndWith("<i>Why you're asked: It would delete or change something that's already there.</i>");
     }
 
     // A group's copy is read by everyone in it, so its reason speaks of the person who asked: "logged
@@ -183,6 +159,7 @@ public class RequestApprovalToolTests : IDisposable
             .ShouldEndWith("<i>Why you're asked: It would browse this site logged in as you.</i>");
     }
 
+    // A request the screen had no part in carries no reason line.
     [Fact]
     public void ApprovalMessage_WithoutScreen_IsUnchanged()
     {

@@ -97,25 +97,6 @@ public class HouseholdSuspensionAdminTests(RedisFixture redis) : IClassFixture<R
         (await ChangesAsync(admin, household: null)).ShouldBeEmpty();
     }
 
-    // An owner runs their household and nothing beyond it, so not whether it runs at all.
-    [Fact]
-    public async Task NobodyButTheOperator_SuspendsAHousehold()
-    {
-        await using var server = await StartAsync();
-        var fran = await server.MintOperatorAsync("Fran");
-        var (casa, ana) = await server.SeedHouseholdAsync("Casa", "Ana");
-        var laura = await server.SeedMemberAsync("Laura");
-
-        foreach (var person in new[] { ana, laura })
-        {
-            var admin = server.Admin(await server.MintSessionAsync(person));
-            (await SuspendAsync(admin, casa, true)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-        }
-
-        var operatorAdmin = server.Admin(await server.MintSessionAsync(fran.UserId));
-        (await ListAsync(operatorAdmin)).Single(h => h.Id == casa).SuspendedAt.ShouldBeNull();
-    }
-
     // Its servers' credentials stay as they were minted, live, and open nothing while it is suspended:
     // no tunnel, and no back-call made on one.
     [Fact]

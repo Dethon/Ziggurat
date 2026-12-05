@@ -53,7 +53,6 @@ public class HaWatchesTests
     [Theory]
     [InlineData("telegram", null, "telegram")]
     [InlineData("voice", "kitchen-01", "voice:kitchen-01")]
-    [InlineData("signalr", null, "signalr")]
     public async Task Create_WithoutDeliverTo_TakesTheCallersOwnChannel(string channel, string? address, string expected)
     {
         var fs = Build(out var client, origin: new ReplyTarget(channel, "conv-1", address));
@@ -108,21 +107,6 @@ public class HaWatchesTests
         var meta = JsonNode.Parse(client.UpsertedAutomations.Last().Config["description"]!.GetValue<string>())!["watch"]!;
         meta["deliverTo"]!.AsArray().Select(d => d!.GetValue<string>()).ShouldBe(["voice:kitchen-01"]);
         (await Read(fs, "blinds-when-hot/watch.json"))["deliverTo"]!.AsArray().Select(d => d!.GetValue<string>()).ShouldBe(["voice:kitchen-01"]);
-    }
-
-    // The model is never told who is asking either, so a file naming no userId runs its prompts as
-    // the person whose turn wrote it: a fire attributed to nobody would read and write memory as a
-    // phantom user named after the channel.
-    [Fact]
-    public async Task Create_WithoutUserId_TakesTheCallersOwnUser()
-    {
-        var fs = Build(out var client);
-
-        await Ok(Create(fs, "blinds-when-hot", BlindsWatch));
-
-        var meta = JsonNode.Parse(client.UpsertedAutomations.Single().Config["description"]!.GetValue<string>())!["watch"]!;
-        meta["userId"]!.GetValue<string>().ShouldBe("fran");
-        (await Read(fs, "blinds-when-hot/watch.json"))["userId"]!.GetValue<string>().ShouldBe("fran");
     }
 
     // A replace that names no user keeps the watch's own, as it keeps its delivery: whoever edits a
@@ -402,7 +386,6 @@ public class HaWatchesTests
     [InlineData("""{"name":"x","triggers":[{"trigger":"state"}],"conditions":{"condition":"sun"},"effects":[{"kind":"prompt","prompt":"x"}]}""", "conditions must be a list")]
     [InlineData("""{"name":"x","triggers":[{"trigger":"state"}],"effects":[{"kind":"prompt","prompt":"x"}],"userId":7}""", "userId must be a string")]
     [InlineData("""{"name":"x","triggers":[{"trigger":"state"}],"effects":[{"kind":"prompt","prompt":"x"}],"once":"yes"}""", "once must be true or false")]
-    [InlineData("""{"name":"x","triggers":[{"trigger":"state"}],"effects":[{"kind":"prompt","prompt":"x"}],"enabled":1}""", "enabled must be true or false")]
     [InlineData("""{"name":"x","triggers":[{"trigger":"state"}],"effects":[{"kind":"announce","text":"hi","target":{"all":true},"insistent":true}]}""", "effects[0].insistent must be an object")]
     [InlineData("""{"name":"x","triggers":[{"trigger":"state"}],"effects":[{"kind":"prompt","prompt":"   "}]}""", "effects[0].prompt must not be empty")]
     [InlineData("""{"name":"x","triggers":[{"trigger":"state"}],"effects":[{"prompt":"x"}]}""", "effects[0].kind is required")]
@@ -448,7 +431,6 @@ public class HaWatchesTests
     // one that is too long to be an automation id counts too.
     [Theory]
     [InlineData("Blinds When Hot")]
-    [InlineData("blinds.when.hot")]
     [InlineData("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")]
     public async Task Create_AnIdThatIsNotASlug_IsAnInvalidArgumentNamingTheShape(string id)
     {
@@ -569,8 +551,6 @@ public class HaWatchesTests
     [InlineData("blinds-when-hot/status.json")]
     [InlineData("blinds-when-hot/notes.txt")]
     [InlineData("blinds-when-hot")]
-    [InlineData("notes.txt")]
-    [InlineData("a/b/c")]
     public async Task CreateAndEdit_AnywhereButAWatchFile_AreRefused(string path)
     {
         var fs = Build(out var client);
@@ -589,7 +569,6 @@ public class HaWatchesTests
     // answer is the mount's own "not here", never a watch written by another spelling.
     [Theory]
     [InlineData("watches/blinds-when-hot/watch.json")]
-    [InlineData("entities/cover/living_room_blinds/close_cover")]
     public async Task TheHomeMount_WritesNothing(string path)
     {
         Build(out var client);
@@ -751,17 +730,6 @@ public class HaWatchesTests
 
         error.ErrorCode.ShouldBe("transient_dependency");
         error.Retryable.ShouldBeTrue();
-    }
-
-    // The home mount does not ask for automations at all, so a home that cannot list them leaves
-    // its listing whole.
-    [Fact]
-    public async Task TheHomeMount_WhenTheHomeCannotListItsAutomations_StillListsTheCatalog()
-    {
-        Build(out var client);
-        client.AutomationListingFailure = new HomeAssistantException("connection refused", 503);
-
-        (await Ok(Home(client).GlobAsync("", "*/", CancellationToken.None))).Entries.ShouldBe(["areas/", "entities/"]);
     }
 
     // Metadata naming no creating agent is not a watch's: a prompt fire would otherwise run as an

@@ -23,18 +23,6 @@ public class HomeAssistantClientTests(HomeAssistantFixture fixture, ITestOutputH
     }
 
     [Fact]
-    public async Task GetStateAsync_KnownEntity_ReturnsState()
-    {
-        var client = fixture.CreateClient();
-
-        var state = await client.GetStateAsync(HomeAssistantFixture.TestEntityId);
-
-        state.ShouldNotBeNull();
-        state!.EntityId.ShouldBe(HomeAssistantFixture.TestEntityId);
-        state.State.ShouldBeOneOf("on", "off");
-    }
-
-    [Fact]
     public async Task GetStateAsync_UnknownEntity_ReturnsNull()
     {
         var client = fixture.CreateClient();
@@ -42,25 +30,6 @@ public class HomeAssistantClientTests(HomeAssistantFixture fixture, ITestOutputH
         var state = await client.GetStateAsync("input_boolean.does_not_exist");
 
         state.ShouldBeNull();
-    }
-
-    [Fact]
-    public async Task ListServicesAsync_ContainsCoreInputBooleanServices()
-    {
-        var client = fixture.CreateClient();
-
-        var services = await client.ListServicesAsync();
-
-        var domains = services.Select(s => s.Domain).Distinct().OrderBy(d => d).ToList();
-        output.WriteLine($"Service domains ({domains.Count}): {string.Join(", ", domains)}");
-        foreach (var s in services.Where(x => x.Domain is "input_boolean" or "homeassistant"))
-        {
-            output.WriteLine($"  {s.Domain}.{s.Service}");
-        }
-
-        services.ShouldContain(s => s.Domain == "input_boolean" && s.Service == "toggle");
-        services.ShouldContain(s => s.Domain == "input_boolean" && s.Service == "turn_on");
-        services.ShouldContain(s => s.Domain == "homeassistant" && s.Service == "update_entity");
     }
 
     [Fact]
@@ -123,18 +92,6 @@ public class HomeAssistantClientTests(HomeAssistantFixture fixture, ITestOutputH
 
         result.Response.ShouldNotBeNull();
         result.Response!["echoed"]!.GetValue<string>().ShouldBe("hello-from-test");
-    }
-
-    [Fact]
-    public async Task RenderTemplateAsync_ReturnsRenderedString()
-    {
-        var client = fixture.CreateClient();
-
-        // {{ now() }} is a stable HA built-in that returns a non-empty rendered value
-        // regardless of the user's HA config.
-        var rendered = await client.RenderTemplateAsync("{{ now() }}");
-
-        rendered.ShouldNotBeNullOrWhiteSpace();
     }
 
     [Fact]

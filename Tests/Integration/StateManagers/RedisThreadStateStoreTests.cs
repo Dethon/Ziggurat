@@ -35,24 +35,6 @@ public partial class RedisThreadStateStoreTests(RedisFixture redisFixture) : ICl
             time ?? TimeProvider.System);
 
     [Fact]
-    public async Task AppendMessagesAsync_ToFreshKey_StoresMessagesInOrder()
-    {
-        var key = $"thread-{Guid.NewGuid():N}";
-        var store = NewStore();
-
-        await store.AppendMessagesAsync(key,
-        [
-            new ChatMessage(ChatRole.User, "hello"),
-            new ChatMessage(ChatRole.Assistant, "hi there")
-        ]);
-
-        var messages = await store.GetMessagesAsync(key);
-        messages.ShouldNotBeNull();
-        messages.Select(m => m.Text).ShouldBe(["hello", "hi there"]);
-        messages.Select(m => m.Role).ShouldBe([ChatRole.User, ChatRole.Assistant]);
-    }
-
-    [Fact]
     public async Task AppendMessagesAsync_AppendsToExistingList_PreservesOrder()
     {
         var key = $"thread-{Guid.NewGuid():N}";

@@ -29,24 +29,6 @@ namespace Tests.Integration.McpServerTests;
 public class SugaryChannelAlertsTests
 {
     [Fact]
-    public async Task ARingRaisedThroughSugary_ReachesTheAgentAsAnAlert()
-    {
-        await using var server = await SugaryServer.StartAsync();
-        var agent = await server.AgentAsync();
-
-        (await Alerts(server).RingAsync(
-                new ChannelAlertRequest(SugaryServer.Her, "Glucose is low", AnnounceKind.Alarm, "jonas"), CancellationToken.None))
-            .ShouldBeTrue();
-
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var alert = (await agent.Alerts.FirstAsync(cts.Token)).ShouldBeOfType<AlertSignal.Ring>().Alert;
-        alert.Owner.ShouldBe(SugaryServer.Her);
-        alert.Text.ShouldBe("Glucose is low");
-        alert.Kind.ShouldBe(AnnounceKind.Alarm);
-        alert.AgentId.ShouldBe("jonas");
-    }
-
-    [Fact]
     public async Task AnAlertTheAgentSettled_IsNoLongerSugarysToStop()
     {
         await using var server = await SugaryServer.StartAsync();

@@ -48,25 +48,6 @@ public class RedelegationOverTunnelTests(RedisFixture redis) : IClassFixture<Red
     }
 
     [Fact]
-    public async Task AHomeServerNamedByItsName_IsAskedThroughTheRunningAgent_AndItsDelegationsSignedAgain()
-    {
-        var watches = Watch("washer-done", _fran.TenantId, _fran.UserId);
-        var credential = await _accounts.MintTunnelCredentialAsync(_fran.TenantId, "homeassistant");
-        await using var server = await TunnelledServer.StartAsync(
-            _relay.Hub, credential.Credential, "homeassistant", delegations: watches);
-        await Eventually.Until(() => server.IsAdmitted, "the home's Home Assistant server is admitted");
-
-        var exit = await Redelegation().RedelegateAsync(await ServersAsync(), assumeYes: true, CancellationToken.None);
-
-        _output.ToString().ShouldNotContain("not asked");
-        _output.ToString().ShouldNotContain("could not be asked");
-        _output.ToString().ShouldContain($"{Home}: asked");
-        exit.ShouldBe(0);
-        watches.Replaced.ShouldHaveSingleItem().ShouldSatisfyAllConditions(
-            r => r.Kind.ShouldBe("watch"), r => r.Id.ShouldBe("washer-done"), r => r.Token.ShouldNotBeNullOrEmpty());
-    }
-
-    [Fact]
     public async Task AHomeServerWhoseTunnelIsNotOpen_IsNotAsked_AndRetiringRefuses()
     {
         var stranded = await Redelegation().StrandedByRetiringAsync(await ServersAsync(), CancellationToken.None);
@@ -93,10 +74,13 @@ public class RedelegationOverTunnelTests(RedisFixture redis) : IClassFixture<Red
         var exit = await Redelegation().RedelegateAsync(await ServersAsync(), assumeYes: true, CancellationToken.None);
 
         exit.ShouldBe(0, _output.ToString());
+        _output.ToString().ShouldNotContain("not asked");
+        _output.ToString().ShouldNotContain("could not be asked");
         _output.ToString().ShouldContain($"homeassistant of household Casa ({casa}): asked");
         _output.ToString().ShouldContain($"{Home}: asked");
         casaWatches.Replaced.ShouldHaveSingleItem().Id.ShouldBe("door-open");
-        homeWatches.Replaced.ShouldHaveSingleItem().Id.ShouldBe("washer-done");
+        homeWatches.Replaced.ShouldHaveSingleItem().ShouldSatisfyAllConditions(
+            r => r.Kind.ShouldBe("watch"), r => r.Id.ShouldBe("washer-done"), r => r.Token.ShouldNotBeNullOrEmpty());
     }
 
     [Fact]

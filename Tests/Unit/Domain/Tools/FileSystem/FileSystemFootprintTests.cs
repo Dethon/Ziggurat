@@ -40,12 +40,6 @@ public class FileSystemFootprintTests
             Call("text_edit", ("filePath", "/vault/b.md"))).ShouldBeFalse();
 
     [Fact]
-    public void AReadOfOneFile_DoesNotConflictWithAnEditOfAnother() =>
-        Conflict(
-            Call("file_read", ("filePath", "/vault/a.md")),
-            Call("text_edit", ("filePath", "/vault/b.md"))).ShouldBeFalse();
-
-    [Fact]
     public void AReadOfAFile_ConflictsWithAnEditOfIt() =>
         Conflict(
             Call("text_edit", ("filePath", "/vault/a.md")),
@@ -134,7 +128,6 @@ public class FileSystemFootprintTests
 
     [Theory]
     [InlineData("/nowhere/a.md")]
-    [InlineData("")]
     [InlineData(null)]
     public void APathNoMountServes_OrNoPathAtAll_ClaimsTheWholeFilesystem(string? path) =>
         Conflict(

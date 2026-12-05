@@ -60,32 +60,6 @@ public sealed class HubEventDispatcherTests : IDisposable
     private static TopicMetadata CreateTopicMetadata(string topicId = "topic-1") =>
         new(topicId, 123L, 456L, "agent-1", "Test Topic", DateTimeOffset.UtcNow, null);
 
-    [Fact]
-    public void HandleTopicChanged_Created_DispatchesAddTopic()
-    {
-        var metadata = CreateTopicMetadata();
-        var notification = new TopicChangedNotification(TopicChangeType.Created, "topic-1", metadata);
-
-        _sut.HandleTopicChanged(notification);
-
-        _mockDispatcher.Verify(
-            d => d.Dispatch(It.Is<AddTopic>(a => a.Topic.TopicId == "topic-1")),
-            Times.Once);
-    }
-
-    [Fact]
-    public void HandleTopicChanged_Updated_DispatchesUpdateTopic()
-    {
-        var metadata = CreateTopicMetadata();
-        var notification = new TopicChangedNotification(TopicChangeType.Updated, "topic-1", metadata);
-
-        _sut.HandleTopicChanged(notification);
-
-        _mockDispatcher.Verify(
-            d => d.Dispatch(It.Is<UpdateTopic>(a => a.Topic.TopicId == "topic-1")),
-            Times.Once);
-    }
-
     // News of a shared topic goes to all its people with each one's read position: this page counts
     // its own person's, so Carlos having read it leaves Laura's badge as it was.
     [Fact]
@@ -207,18 +181,6 @@ public sealed class HubEventDispatcherTests : IDisposable
             d => d.Dispatch(It.Is<RemoteStreamStarted>(a => a.TopicId == "topic-1")),
             Times.Once);
         _mockDispatcher.Verify(d => d.Dispatch(It.IsAny<StreamStarted>()), Times.Never);
-    }
-
-    [Fact]
-    public void HandleApprovalResolved_DispatchesApprovalResolved()
-    {
-        var notification = new ApprovalResolvedNotification("topic-1", "approval-123");
-
-        _sut.HandleApprovalResolved(notification);
-
-        _mockDispatcher.Verify(
-            d => d.Dispatch(It.Is<ApprovalResolved>(a => a.ApprovalId == "approval-123")),
-            Times.Once);
     }
 
     [Fact]

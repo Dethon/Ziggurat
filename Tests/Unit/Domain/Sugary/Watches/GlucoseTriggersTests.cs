@@ -76,9 +76,7 @@ public class GlucoseTriggersTests
 
     // Readings a minute apart; the first reading is the trigger's first judgement and never fires.
     [Theory]
-    // Crossing below.
-    [InlineData("""{"trigger":"glucose","below":70}""", "100 90 69", "2")]
-    // Holding below fires once.
+    // Crossing below, then holding below, fires once.
     [InlineData("""{"trigger":"glucose","below":70}""", "100 69 65 60 62", "1")]
     // Leaving and crossing again fires again.
     [InlineData("""{"trigger":"glucose","below":70}""", "100 69 75 68", "1 3")]

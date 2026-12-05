@@ -50,32 +50,27 @@ internal sealed class TelegramPollingHarness : IDisposable
     public const long FamilyGroup = -100_200;
 
     // The household's own jack bot is the one polled, as its configuration says.
-    public TelegramPollingHarness(params long[] linkedUserIds) : this(null, linkedUserIds, shared: false)
+    public TelegramPollingHarness() : this(null, shared: false)
     {
     }
 
     // Against a real accounts service, through the client the deployment uses, instead of the fake:
     // nobody is linked until a test links them there, on the shared bot, which every household's people
     // link through.
-    public TelegramPollingHarness(AccountsResolverClient accountsService) : this(accountsService, [], shared: true)
+    public TelegramPollingHarness(AccountsResolverClient accountsService) : this(accountsService, shared: true)
     {
     }
 
     // The deployment's shared bot is the one polled, and no household has a bot of its own until a
     // test saves one.
-    public static TelegramPollingHarness OnTheSharedBot(params long[] linkedUserIds) => new(null, linkedUserIds, shared: true);
+    public static TelegramPollingHarness OnTheSharedBot() => new(null, shared: true);
 
-    private TelegramPollingHarness(AccountsResolverClient? accountsService, long[] linkedUserIds, bool shared)
+    private TelegramPollingHarness(AccountsResolverClient? accountsService, bool shared)
     {
         Settings = new ChannelSettings { Dictation = Dictation };
 
-        var linked = linkedUserIds.Length > 0
-            ? linkedUserIds.Select(id => (Id: id, Name: $"person-{id}"))
-            : [(AliceId, "alice"), (BobId, "bob")];
-        foreach (var (id, name) in linked)
-        {
-            Accounts.Link(id, name);
-        }
+        Accounts.Link(AliceId, "alice");
+        Accounts.Link(BobId, "bob");
 
         IAccountResolver resolver = accountsService is null ? Accounts : accountsService;
         ITelegramAccounts telegramAccounts = accountsService is null ? Accounts : accountsService;

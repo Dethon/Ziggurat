@@ -21,7 +21,6 @@ public class BuiltAppIdTests
     [InlineData("ABCDEF")]
     [InlineData("abcde")]
     [InlineData("abcdefg")]
-    [InlineData("abc-ef")]
     [InlineData("../abc")]
     public void AnythingElse_IsNoId(string id) => BuiltAppId.IsValid(id).ShouldBeFalse();
 

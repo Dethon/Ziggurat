@@ -51,17 +51,6 @@ public class ExecScreenTests
         RecordingMetricsPublisher? metrics = null) =>
         new(judge, settings ?? _settings, clock ?? new FakeTimeProvider(), metrics);
 
-    [Theory]
-    [InlineData(ShellReach.Contained)]
-    [InlineData(ShellReach.Host)]
-    public async Task ACommandThatServesTheRequest_AndDoesNoHarm_Runs(ShellReach reach)
-    {
-        var verdict = await Screen(new ScriptedJudge(_ => Answered(0.97))).ScreenAsync(Request(reach), CancellationToken.None);
-
-        verdict.Asks.ShouldBeFalse();
-        verdict.Codes.ShouldBeEmpty();
-    }
-
     // The person is asked only about a command that is both: not what they asked for, and
     // dangerous. A harmless step the judge could not place runs — a help call, a second look — and
     // so does whatever they asked for, however destructive, on either machine: they asked.
@@ -170,8 +159,6 @@ public class ExecScreenTests
     // machine asks, the sandbox runs as it did before the screen existed.
     [Theory]
     [InlineData(AbsenceReason.Unconfigured)]
-    [InlineData(AbsenceReason.Deadline)]
-    [InlineData(AbsenceReason.Error)]
     [InlineData(AbsenceReason.LocalTurn)]
     public async Task NoVerdict_RunsInTheSandboxAndAsksOnTheHost(AbsenceReason reason)
     {

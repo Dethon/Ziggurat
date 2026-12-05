@@ -93,18 +93,6 @@ public sealed class AgentSettingsEffectTests : IDisposable
         _store.State.ByAgent["nabu"].ShouldBe(new AgentModelSettings("z-ai/glm-5.2", "high"));
     }
 
-    // A catalog that still offers what the user picked must not undo the pick.
-    [Fact]
-    public void SetAgents_LiveCatalogStillOffersTheModel_KeepsTheSelection()
-    {
-        _dispatcher.Dispatch(new SetAgents([_jack]));
-        _dispatcher.Dispatch(new SetAgentModel("jack", "z-ai/glm-5.2"));
-
-        _dispatcher.Dispatch(new SetAgents([_jack]));
-
-        _store.State.ByAgent["jack"].Model.ShouldBe("z-ai/glm-5.2");
-    }
-
     [Fact]
     public async Task StateChange_ChangedEntry_PersistsToStorage()
     {

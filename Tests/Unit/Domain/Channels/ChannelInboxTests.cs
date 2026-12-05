@@ -43,21 +43,6 @@ public class ChannelInboxTests
             [ChannelInboxItemKind.Message, ChannelInboxItemKind.Cancel, ChannelInboxItemKind.Message]);
     }
 
-    [Fact]
-    public async Task Enqueue_BeyondCapacity_DropsOldest()
-    {
-        var inbox = new ChannelInbox(new FakeTimeProvider(), capacity: 2);
-        await inbox.ReceiveAsync(Subscriber, TimeSpan.Zero, CancellationToken.None);
-
-        inbox.Enqueue(Message("c1"));
-        inbox.Enqueue(Message("c2"));
-        inbox.Enqueue(Message("c3"));
-
-        var batch = await inbox.ReceiveAsync(Subscriber, TimeSpan.FromSeconds(30), CancellationToken.None);
-
-        batch.Select(i => i.Message!.ConversationId).ShouldBe(["c2", "c3"]);
-    }
-
     // Capacity is the documented survival bound — "capacity, not time" — so crossing it must
     // leave a trace: during a long enough outage user messages start vanishing at this line, and
     // without the warning nothing anywhere records that it happened.
@@ -128,21 +113,6 @@ public class ChannelInboxTests
         await inbox.ReceiveAsync(Subscriber, TimeSpan.Zero, CancellationToken.None);
 
         inbox.HasLiveSubscriber().ShouldBeTrue();
-    }
-
-    [Fact]
-    public async Task EnqueueFor_WhileAPollIsParked_WakesIt()
-    {
-        var time = new ArmedClock();
-        var inbox = new ChannelInbox(time);
-        var pending = inbox.ReceiveAsync(Subscriber, TimeSpan.FromSeconds(30), CancellationToken.None);
-        // Parking the poll ends with arming its timeout, so that timer is the signal that the
-        // waiter this enqueue has to wake is registered. Sleeping instead only made it likely.
-        await time.WaitUntilArmedAsync(TimeSpan.FromSeconds(30));
-
-        inbox.EnqueueFor(Subscriber, Message("c1"));
-
-        (await pending.WaitAsync(_deadline)).Count.ShouldBe(1);
     }
 
     [Fact]

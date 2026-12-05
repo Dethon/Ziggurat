@@ -10,24 +10,6 @@ namespace Tests.Unit.Domain.HomeAssistant.Vfs;
 
 public class HaCatalogProviderTests
 {
-    [Fact]
-    public async Task GetAsync_BuildsCatalogFromClient()
-    {
-        var client = new FakeHaClient
-        {
-            States = { Entity("light.kitchen", "off") },
-            Services = { Service("light", "turn_on", AnyEntityTarget()) },
-            AreaTemplateJson = """{"areas":[{"id":"salon","name":"Salón","entities":["light.kitchen"]}]}"""
-        };
-        var provider = new HaCatalogProvider(() => client, new FakeTimeProvider());
-
-        var catalog = await provider.GetAsync(CancellationToken.None);
-
-        catalog.Entities.Count.ShouldBe(1);
-        catalog.Services.Count.ShouldBe(1);
-        catalog.Areas.ShouldContain(a => a.Id == "salon" && a.EntityIds.Contains("light.kitchen"));
-    }
-
     // An entity hidden in Home Assistant's registry is off its own dashboards, and the states
     // endpoint still lists it. The wake button the TV's turn_on automation presses was one: listed
     // under the TV's room, the model pressed it by hand and then went looking for what else it
@@ -299,19 +281,6 @@ public class HaCatalogProviderTests
         catalog.Entities.Count.ShouldBe(1);
         catalog.HomeZone.ShouldBeNull();
         log.Messages.ShouldHaveSingleItem().ShouldContain("UTC");
-    }
-
-    [Fact]
-    public async Task GetAsync_AResolvedZone_WarnsOfNothing()
-    {
-        var client = new FakeHaClient { States = { Entity("light.kitchen", "off") }, TimeZone = "Europe/Madrid" };
-        var log = new CapturingLoggerProvider(LogLevel.Warning);
-        var provider = new HaCatalogProvider(
-            () => client, new FakeTimeProvider(), logger: new Logger<HaCatalogProvider>(new LoggerFactory([log])));
-
-        await provider.GetAsync(CancellationToken.None);
-
-        log.Messages.ShouldBeEmpty();
     }
 
     [Fact]

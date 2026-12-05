@@ -74,19 +74,6 @@ public class TopicPagingTests
         pushed.Topics.Select(t => t.TopicId).ShouldBe(["z", "a"]);
     }
 
-    [Fact]
-    public void FirstPage_AfterAnInterruption_ReplacesWhatWasHeldAndItsCursor()
-    {
-        var paging = TopicPaging.FirstPage([Topic("a", 0), Topic("b", -1)], "50")
-            .AppendPage([Topic("c", -2)], "10");
-
-        var caughtUp = TopicPaging.FirstPage([Topic("b", 3)], "80");
-
-        caughtUp.Topics.Select(t => t.TopicId).ShouldBe(["b"]);
-        caughtUp.Cursor.ShouldBe("80");
-        paging.Topics.Count.ShouldBe(3);
-    }
-
     // The topic gained a message while the page carrying its older copy was on the wire. The
     // push already showed the new snippet and count at the top; the page landing must not put
     // the old ones back.

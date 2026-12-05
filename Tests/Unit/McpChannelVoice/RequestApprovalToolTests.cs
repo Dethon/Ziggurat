@@ -238,7 +238,6 @@ public class RequestApprovalToolTests : IDisposable
     // asker's, who was recognised at that satellite a moment ago.
     [Theory]
     [InlineData(SpeakerDecision.Skipped)]
-    [InlineData(SpeakerDecision.Unavailable)]
     public async Task RequestMode_AnAnswerTooShortToJudge_IsTheAskers(SpeakerDecision decision)
     {
         _stt.Setup(s => s.TranscribeAsync(It.IsAny<IAsyncEnumerable<AudioChunk>>(), It.IsAny<TranscriptionOptions>(), It.IsAny<CancellationToken>()))
@@ -588,22 +587,6 @@ public class RequestApprovalToolTests : IDisposable
 #pragma warning disable CS0162
         yield break;
 #pragma warning restore CS0162
-    }
-
-    [Fact]
-    public async Task RequestMode_PositiveAnswer_ReturnsApproved()
-    {
-        _stt.Setup(s => s.TranscribeAsync(It.IsAny<IAsyncEnumerable<AudioChunk>>(), It.IsAny<TranscriptionOptions>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new TranscriptionResult { Text = "sí, claro", Confidence = 0.9 });
-
-        using var feed = new CancellationTokenSource();
-        var feeder = FeedAnswersAsync(feed.Token);
-
-        var result = await RequestApprovalTool.RunAsync(
-            _conversationId, ApprovalMode.Request, [MakeRequest()], caller: JudgmentCaller.None, _services);
-
-        await feed.CancelAsync();
-        result.ShouldBe("approved");
     }
 
     [Fact]

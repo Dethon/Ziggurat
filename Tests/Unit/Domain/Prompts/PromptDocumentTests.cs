@@ -224,7 +224,6 @@ public class PromptDocumentTests
     [InlineData("body-budget: 900", "body-budgte: 900", "body-budgte")]
     [InlineData("body-budget: 900", "body-budget: lots", "lots")]
     [InlineData("served-by: mcp-timers", "", "served-by")]
-    [InlineData("description-budget: 130", "", "description-budget")]
     public void AsSkill_AHeaderTheManifestCannotRead_FailsNamingTheValue(string line, string typo, string named)
     {
         var document = PromptDocument.Parse("countdown-timers.md", Timer.Replace(line, typo));

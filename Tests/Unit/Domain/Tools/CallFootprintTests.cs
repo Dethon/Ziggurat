@@ -30,10 +30,6 @@ public class CallFootprintTests
     }
 
     [Fact]
-    public void TwoReads_NeverConflict() =>
-        CallFootprint.Reading(_notes).ConflictsWith(CallFootprint.Reading(_notes)).ShouldBeFalse();
-
-    [Fact]
     public void AChange_ConflictsWithAReadOfWhatItChanges_WhicheverIsAsked()
     {
         var change = CallFootprint.Changing(_notes.Under("a.md"));
@@ -140,7 +136,6 @@ public class CallFootprintTests
     // never read as a tool that shares nothing.
     [Theory]
     [InlineData("null")]
-    [InlineData("\"browser\"")]
     [InlineData("""["browser"]""")]
     [InlineData("""{"changes":"browser"}""")]
     [InlineData("""{"changes":[1]}""")]

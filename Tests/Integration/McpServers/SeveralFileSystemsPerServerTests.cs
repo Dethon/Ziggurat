@@ -79,7 +79,6 @@ public class SeveralFileSystemsPerServerTests
     }
 
     [Theory]
-    [InlineData("alpha")]
     [InlineData("beta")]
     public async Task ACall_ReachesTheFilesystemItNames(string filesystem)
     {

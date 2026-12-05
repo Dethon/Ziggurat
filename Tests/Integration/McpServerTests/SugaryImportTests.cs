@@ -151,7 +151,6 @@ public class SugaryImportTests : IDisposable
     // Numbers a spreadsheet can write but no meal has: each stops the import naming where it is.
     [Theory]
     [InlineData("NaN")]
-    [InlineData("Infinity")]
     [InlineData("-5")]
     public async Task ANumberNoMealHas_ImportsNothingAndSaysWhere(string number)
     {

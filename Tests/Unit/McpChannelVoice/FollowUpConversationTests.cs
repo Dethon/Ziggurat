@@ -253,28 +253,6 @@ public class FollowUpConversationTests
     }
 
     [Fact]
-    public async Task Enabled_FollowUpSilence_EndsConversation()
-    {
-        var h = new Harness();
-        var sut = h.Build(new FollowUpSettings { Enabled = true, Chime = false, PlaybackTailMs = 0, WindowMs = 500 });
-        var run = sut.RunAsync(CancellationToken.None);
-
-        sut.OnWake(null);
-        h.EndUtterance();
-        await WaitForEventAsync(h, "dispatch-first");
-        h.Reply(spoke: true);            // tail is 0, so the window opens without the clock moving
-        await WaitForFollowUpWindowAsync(h);
-
-        // Second capture is the follow-up window; feeding only silence => NoSpeech => end.
-        h.FeedSilence(6);
-
-        await WaitForEventAsync(h, "end");
-        h.Events.ShouldContain("timed-out");
-
-        await StopAsync(sut, run);
-    }
-
-    [Fact]
     public async Task Enabled_FollowUpSilence_ReportsRejectedCaptureStats()
     {
         var h = new Harness();
@@ -468,6 +446,7 @@ public class FollowUpConversationTests
         await Eventually.Settle();
         h.Dispatched.ShouldBeEmpty();
         h.Events.ShouldNotContain("end"); // the arbiter sends pause-satellite; no transcript here
+        h.Events.ShouldNotContain("voice-stopped");
 
         // the coordinator must be re-armed: a later wake starts a fresh conversation
         await WakeAgainAsync(sut, h, 2);
@@ -476,41 +455,6 @@ public class FollowUpConversationTests
         // discards must not leave a second turn opened behind the one this asked for.
         h.Events.Count(e => e == "open-first").ShouldBe(2);
         h.Session.Mic.IsOpen.ShouldBeTrue();
-
-        await StopAsync(sut, run);
-    }
-
-    [Fact]
-    public async Task SpeechStopped_AcceptedCapture_FiresOnceBeforeDispatch()
-    {
-        var h = new Harness();
-        var sut = h.Build(new FollowUpSettings { Enabled = false });
-        var run = sut.RunAsync(CancellationToken.None);
-
-        sut.OnWake(null);
-        h.EndUtterance(); // utterance ended (speech)
-
-        await WaitForEventAsync(h, "dispatch-first");
-        // One snapshot, so the two positions are read off the same list rather than two.
-        var events = h.Events;
-        events.Count(e => e == "voice-stopped").ShouldBe(1);
-        events.IndexOf("voice-stopped").ShouldBeLessThan(events.IndexOf("dispatch-first"));
-
-        await StopAsync(sut, run);
-    }
-
-    [Fact]
-    public async Task SpeechStopped_AbandonedByArbitration_NeverFires()
-    {
-        var h = new Harness();
-        var sut = h.Build(new FollowUpSettings { Enabled = true });
-        var run = sut.RunAsync(CancellationToken.None);
-
-        sut.OnWake(null);
-        h.Session.Mic.TryAbort().ShouldBeTrue(); // arbiter suppressed this satellite
-
-        await Eventually.Settle();
-        h.Events.ShouldNotContain("voice-stopped");
 
         await StopAsync(sut, run);
     }

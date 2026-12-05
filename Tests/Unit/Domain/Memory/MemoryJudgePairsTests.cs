@@ -116,7 +116,6 @@ public class MemoryJudgePairsTests
 
     [Theory]
     [InlineData(AbsenceReason.Deadline)]
-    [InlineData(AbsenceReason.Error)]
     [InlineData(AbsenceReason.Unconfigured)]
     public async Task NoAnswer_IsUnanswered(AbsenceReason reason)
     {

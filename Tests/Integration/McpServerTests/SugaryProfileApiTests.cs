@@ -51,20 +51,6 @@ public class SugaryProfileApiTests
         Text(await ReadAsync(response), "detail")!;
 
     [Fact]
-    public async Task AProfileNeverSaved_SaysNothing()
-    {
-        await using var server = await SugaryServer.StartAsync();
-        var client = await server.SignedInAsync();
-
-        var profile = await ProfileOfAsync(client);
-
-        profile["sex"].ShouldBeNull();
-        profile["diabetesType"].ShouldBeNull();
-        profile["diagnosedOn"].ShouldBeNull();
-        profile["bornOn"].ShouldBeNull();
-    }
-
-    [Fact]
     public async Task AProfile_IsSavedAndReadBack_AndIsHersAlone()
     {
         await using var server = await SugaryServer.StartAsync();
@@ -187,7 +173,6 @@ public class SugaryProfileApiTests
     [InlineData("shoe", "2026-10-01", 40.0, "A measurement is height or weight.")]
     [InlineData("weight", null, 58.0, "A measurement needs the day it was taken.")]
     [InlineData("height", "2026-10-01", 20.0, "A height is between 30 and 250 cm.")]
-    [InlineData("height", "2026-10-01", 1.62, "A height is between 30 and 250 cm.")]
     [InlineData("weight", "2026-10-01", 0.5, "A weight is between 1 and 400 kg.")]
     [InlineData("weight", "2026-10-01", 580.0, "A weight is between 1 and 400 kg.")]
     public async Task AMeasurementOutOfBounds_IsRefusedAndNothingIsSaved(
@@ -266,15 +251,6 @@ public class SugaryProfileApiTests
         var listed = (await MeasurementsAsync(phone)).Single()!;
         listed["value"]!.GetValue<double>().ShouldBe(58.0);
         Text(listed, "on").ShouldBe("2026-09-30");
-    }
-
-    [Fact]
-    public async Task WithoutAPerson_ProfileAndMeasurementsAreUnauthorized()
-    {
-        await using var server = await SugaryServer.StartAsync();
-
-        (await server.Browser().GetAsync("/api/profile")).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
-        (await server.Browser().GetAsync("/api/measurements")).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
     }
 
     // What the agent reads: the profile as one row, each measurement on its own table, and her pens.

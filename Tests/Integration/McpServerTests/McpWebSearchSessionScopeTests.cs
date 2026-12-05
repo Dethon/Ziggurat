@@ -2,11 +2,9 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Domain.Channels;
 using Domain.Contracts;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
-using Infrastructure.Clients.Browser;
 using McpServerWebSearch.Modules;
 using McpServerWebSearch.Settings;
 using Microsoft.AspNetCore.Builder;
@@ -14,11 +12,8 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Time.Testing;
-using Microsoft.Playwright;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
-using Moq;
 using Shouldly;
 using Tests.Integration.Fixtures;
 using Tests.Integration.McpServers;
@@ -139,47 +134,6 @@ public class McpWebSearchSessionScopeTests : IAsyncLifetime
         _browser.BrowseSessionIds.ShouldBeEmpty();
         _browser.SnapshotSessionIds.ShouldBeEmpty();
         _browser.ActionSessionIds.ShouldBeEmpty();
-    }
-
-    // Replaces the DELETE /mcp cleanup hook the stateless protocol removed: a conversation's page
-    // survives across calls, and the idle timer -- which was always the real reclamation path --
-    // still reclaims it.
-    [Fact]
-    public async Task ConversationKeyedSessions_AreReusedAcrossCalls_AndReclaimedByPruneIdle()
-    {
-        var time = new FakeTimeProvider(DateTimeOffset.UtcNow);
-        var page = new Mock<IPage>();
-        page.SetupGet(p => p.IsClosed).Returns(false);
-        page.Setup(p => p.CloseAsync(It.IsAny<PageCloseOptions?>())).Returns(Task.CompletedTask);
-        var context = new Mock<IBrowserContext>();
-        context.Setup(c => c.NewPageAsync()).ReturnsAsync(page.Object);
-
-        await using var manager = new BrowserSessionManager(
-            timeProvider: time,
-            idleTimeout: TimeSpan.FromMinutes(30));
-
-        var scopeA = ConversationScope.Build("nabu", "conv-a");
-        IPage? firstPage = null;
-        IPage? secondPage = null;
-        (await manager.BrowseAsync(scopeA, "https://a.test/", context.Object, cx =>
-        {
-            firstPage = cx.Page;
-            return Task.FromResult(true);
-        })).ShouldBeOfType<TabOutcome<bool>.Ran>();
-        (await manager.BrowseAsync(scopeA, "https://a.test/", context.Object, cx =>
-        {
-            secondPage = cx.Page;
-            return Task.FromResult(true);
-        })).ShouldBeOfType<TabOutcome<bool>.Ran>();
-
-        secondPage.ShouldBeSameAs(firstPage);
-        context.Verify(c => c.NewPageAsync(), Times.Once);
-
-        time.Advance(TimeSpan.FromMinutes(31));
-        await manager.PruneIdleAsync();
-
-        manager.Get(scopeA).ShouldBeNull();
-        page.Verify(p => p.CloseAsync(It.IsAny<PageCloseOptions?>()), Times.Once);
     }
 
     private Task<McpClient> CreateClientAsync() => McpClient.CreateAsync(

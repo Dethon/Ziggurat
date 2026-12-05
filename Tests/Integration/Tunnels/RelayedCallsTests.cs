@@ -72,27 +72,6 @@ public class RelayedCallsTests(RedisFixture redis) : IClassFixture<RedisFixture>
         Directory.Delete(_keyDirectory, recursive: true);
     }
 
-    [Fact]
-    public async Task ATimerForTheHousehold_IsValidatedRungAndDismissedThroughTheRelay()
-    {
-        await using var voice = await StartVoiceAsync();
-        await using var timers = TimersServer();
-        var files = As(timers, _household);
-        var ringing = FireLoop(timers);
-        await ringing.StartAsync(CancellationToken.None);
-
-        var created = await files.CreateAsync("/pasta/timer.json",
-            """{"durationSeconds": 2, "text": "pasta is ready", "target": {"room": "Kitchen"}}""", false, true, CancellationToken.None);
-        created.ShouldBeOfType<FsResult<FsCreateResult>.Ok>();
-        await AdvanceUntilAsync(() => voice.Rings > 0, "the timer to ring on the kitchen's satellite");
-        var dismissed = (await files.ExecAsync("/", "./dismiss", null, CancellationToken.None))
-            .ShouldBeOfType<FsResult<FsExecResult>.Ok>().Value;
-
-        dismissed.Stdout.ShouldContain("timer \"pasta is ready\"");
-        voice.Alerts.Acknowledge("kitchen-01").ShouldBeEmpty();
-        await ringing.StopAsync(CancellationToken.None);
-    }
-
     // A target the household's satellites do not answer to is refused at create, as before: the
     // satellite roster and the resolution both come from the voice server through the relay.
     [Fact]
@@ -107,20 +86,6 @@ public class RelayedCallsTests(RedisFixture redis) : IClassFixture<RedisFixture>
         var error = created.ShouldBeOfType<FsResult<FsCreateResult>.Err>().Error;
         error.ErrorCode.ShouldBe(ToolError.Codes.NotFound);
         error.Message.ShouldContain("kitchen-01");
-    }
-
-    [Fact]
-    public async Task ATimerCreatedWhileTheVoiceServerIsOffline_FailsSayingTheHubIsUnreachable()
-    {
-        await using var timers = TimersServer();
-
-        var created = await As(timers, _household).CreateAsync("/pasta/timer.json",
-            """{"durationSeconds": 2, "target": {"room": "Kitchen"}}""", false, true, CancellationToken.None);
-
-        var error = created.ShouldBeOfType<FsResult<FsCreateResult>.Err>().Error;
-        error.ErrorCode.ShouldBe(ToolError.Codes.TransientDependency);
-        error.Message.ShouldContain("unreachable");
-        (await timers.GetRequiredService<ITimerStore>().ListAsync(_household, CancellationToken.None)).ShouldBeEmpty();
     }
 
     public static TheoryData<string, string?, string, string, bool, HttpStatusCode> Refused => new()
@@ -182,6 +147,7 @@ public class RelayedCallsTests(RedisFixture redis) : IClassFixture<RedisFixture>
             .ShouldBeOfType<FsResult<FsExecResult>.Ok>().Value;
 
         dismissed.Stdout.ShouldContain("timer \"pasta is ready\"");
+        elsewhere.Alerts.Acknowledge("kitchen-01").ShouldBeEmpty();
         home.Rings.ShouldBe(0);
         await ringing.StopAsync(CancellationToken.None);
     }
@@ -197,7 +163,10 @@ public class RelayedCallsTests(RedisFixture redis) : IClassFixture<RedisFixture>
         var created = await As(timers, _household).CreateAsync("/pasta/timer.json",
             """{"durationSeconds": 2, "target": {"room": "Kitchen"}}""", false, true, CancellationToken.None);
 
-        created.ShouldBeOfType<FsResult<FsCreateResult>.Err>().Error.ErrorCode.ShouldBe(ToolError.Codes.TransientDependency);
+        var error = created.ShouldBeOfType<FsResult<FsCreateResult>.Err>().Error;
+        error.ErrorCode.ShouldBe(ToolError.Codes.TransientDependency);
+        error.Message.ShouldContain("unreachable");
+        (await timers.GetRequiredService<ITimerStore>().ListAsync(_household, CancellationToken.None)).ShouldBeEmpty();
     }
 
     // Sugary rings a glucose alarm on the household's satellites as the timers server rings a timer:
@@ -307,8 +276,7 @@ public class RelayedCallsTests(RedisFixture redis) : IClassFixture<RedisFixture>
     public static TheoryData<string, string, string, bool, HttpStatusCode> RefusedForSugary => new()
     {
         { "the timers server's credential", TimersCredential, "api/voice/dismiss", true, HttpStatusCode.Unauthorized },
-        { "the voice server's mcp", SugaryCredential, "mcp", true, HttpStatusCode.Forbidden },
-        { "no household named", SugaryCredential, "api/voice/dismiss", false, HttpStatusCode.Forbidden }
+        { "the voice server's mcp", SugaryCredential, "mcp", true, HttpStatusCode.Forbidden }
     };
 
     [Theory]

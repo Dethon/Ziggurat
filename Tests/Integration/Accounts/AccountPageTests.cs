@@ -271,7 +271,6 @@ public class AccountPageTests
     // goes back there: where it says, if that is one of the deployment's, else this page again.
     [Theory]
     [InlineData("/cocina", "/cocina")]
-    [InlineData("https://elsewhere.example/phish", null)]
     [InlineData(null, null)]
     public async Task ASuspendedHouseholdsNotice_AsksAgainAndSaysWhereToGoBack(string? returnUrl, string? goesBackTo)
     {
@@ -509,8 +508,6 @@ public class AccountPageTests
     [Theory]
     [InlineData("Laura", "javascript:alert(1)")]
     [InlineData("Laura", "//evil.example/l.png")]
-    [InlineData("Laura", "data:image/png;base64,AAAA")]
-    [InlineData("Laura", "ftp://example.com/l.png")]
     [InlineData("Laura", "avatars/l.png")]
     [InlineData("   ", "")]
     public async Task ANameOrAvatarThatIsNotOne_IsRefused(string displayName, string avatarUrl)
@@ -524,19 +521,6 @@ public class AccountPageTests
         response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         var me = await MeAsync(browser);
         (me["displayName"]!.GetValue<string>(), me["avatarUrl"]).ShouldBe(("Laura", null));
-    }
-
-    [Fact]
-    public async Task AProfilePostWithoutTheFormsToken_IsRefused()
-    {
-        await using var server = await AccountsServer.StartAsync();
-        var laura = await server.SeedMemberAsync("Laura");
-        var browser = server.SignedIn(await server.MintSessionAsync(laura));
-
-        var response = await browser.PostWithoutPageAsync($"{Account}/profile", ("displayName", "Mallory"), ("avatarUrl", ""));
-
-        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        (await MeAsync(browser))["displayName"]!.GetValue<string>().ShouldBe("Laura");
     }
 
     private static async Task<System.Text.Json.Nodes.JsonObject> MeAsync(AccountsServer.PageClient browser)

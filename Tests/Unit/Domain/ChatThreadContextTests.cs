@@ -21,21 +21,6 @@ public class ChatThreadContextTests
     }
 
     [Fact]
-    public void GetLinkedTokenSource_CancelsWhenExternalToken_IsCancelled()
-    {
-        // Arrange
-        var context = new ChatThreadContext();
-        using var externalCts = new CancellationTokenSource();
-        using var linked = context.GetLinkedTokenSource(externalCts.Token);
-
-        // Act
-        externalCts.Cancel();
-
-        // Assert
-        linked.Token.IsCancellationRequested.ShouldBeTrue();
-    }
-
-    [Fact]
     public void Dispose_CancelsCts()
     {
         // Arrange

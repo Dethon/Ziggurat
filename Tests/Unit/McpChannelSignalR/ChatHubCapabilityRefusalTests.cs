@@ -102,22 +102,8 @@ public sealed class ChatHubCapabilityRefusalTests : IDisposable
         chunks.ShouldContain(c => !string.IsNullOrEmpty(c.Error) && c.IsComplete);
         chunks.ShouldContain(c => (c.Error ?? "").Contains("text/only"));
         (await ReceivedAsync()).ShouldBeEmpty();
-    }
-
-    // No turn was created, so no browser is shown a message that was never taken.
-    [Fact]
-    public async Task ARefusal_PutsNoUserMessageOnTheTopicsStream()
-    {
-        var chunks = await SendAsync(configPatch: null, [_photo]);
-
+        // No turn was created, so no browser is shown a message that was never taken.
         chunks.ShouldAllBe(c => c.UserMessage == null);
-    }
-
-    [Fact]
-    public async Task ARefusal_LeavesTheTopicWithNoTurnInFlight()
-    {
-        await SendAsync(configPatch: null, [_photo]);
-
         _streamService.IsStreaming(TopicId).ShouldBeFalse();
     }
 

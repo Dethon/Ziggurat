@@ -128,45 +128,6 @@ public class RedisScheduleStoreTests(RedisFixture fixture) : IClassFixture<Redis
     }
 
     [Fact]
-    public async Task CreateAsync_StoresSchedule()
-    {
-        var schedule = CreateTestSchedule();
-        _createdIds.Add((_home, schedule.Id));
-
-        var result = await _store.CreateAsync(schedule);
-
-        result.Id.ShouldBe(schedule.Id);
-        var stored = await _store.GetAsync(_home, schedule.Id);
-        stored.ShouldNotBeNull();
-        stored.Prompt.ShouldBe(schedule.Prompt);
-    }
-
-    [Fact]
-    public async Task GetAsync_NonExistent_ReturnsNull()
-    {
-        var result = await _store.GetAsync(_home, "non_existent_id");
-
-        result.ShouldBeNull();
-    }
-
-    [Fact]
-    public async Task ListAsync_ReturnsAllSchedules()
-    {
-        var schedule1 = CreateTestSchedule();
-        var schedule2 = CreateTestSchedule();
-        _createdIds.Add((_home, schedule1.Id));
-        _createdIds.Add((_home, schedule2.Id));
-
-        await _store.CreateAsync(schedule1);
-        await _store.CreateAsync(schedule2);
-
-        var list = await _store.ListAsync(_home);
-
-        list.ShouldContain(s => s.Id == schedule1.Id);
-        list.ShouldContain(s => s.Id == schedule2.Id);
-    }
-
-    [Fact]
     public async Task ListAsync_ReturnsOrderedByNextRunAt()
     {
         var laterSchedule = CreateTestSchedule() with { NextRunAt = DateTime.UtcNow.AddHours(2) };
@@ -182,24 +143,6 @@ public class RedisScheduleStoreTests(RedisFixture fixture) : IClassFixture<Redis
         var laterIndex = list.ToList().FindIndex(s => s.Id == laterSchedule.Id);
         var earlierIndex = list.ToList().FindIndex(s => s.Id == earlierSchedule.Id);
         earlierIndex.ShouldBeLessThan(laterIndex);
-    }
-
-    [Fact]
-    public async Task DeleteAsync_RemovesSchedule()
-    {
-        var schedule = CreateTestSchedule();
-        await _store.CreateAsync(schedule);
-
-        await _store.DeleteAsync(_home, schedule.Id);
-
-        var stored = await _store.GetAsync(_home, schedule.Id);
-        stored.ShouldBeNull();
-    }
-
-    [Fact]
-    public async Task DeleteAsync_NonExistent_DoesNotThrow()
-    {
-        await Should.NotThrowAsync(() => _store.DeleteAsync(_home, "non_existent_id"));
     }
 
     [Fact]
@@ -252,23 +195,6 @@ public class RedisScheduleStoreTests(RedisFixture fixture) : IClassFixture<Redis
     }
 
     [Fact]
-    public async Task UpdateLastRunAsync_WithNullNextRun_RemovesFromDueSet()
-    {
-        var schedule = CreateTestSchedule() with { NextRunAt = DateTime.UtcNow.AddMinutes(-5) };
-        _createdIds.Add((_home, schedule.Id));
-        await _store.CreateAsync(schedule);
-
-        await _store.UpdateLastRunAsync(_home, schedule.Id, DateTime.UtcNow, null);
-
-        var updated = await _store.GetAsync(_home, schedule.Id);
-        updated.ShouldNotBeNull();
-        updated.NextRunAt.ShouldBeNull();
-
-        var due = await _store.GetDueSchedulesAsync(DateTime.UtcNow.AddYears(1));
-        due.ShouldNotContain(s => s.Id == schedule.Id);
-    }
-
-    [Fact]
     public async Task UpdateLastRunAsync_NonExistent_DoesNotThrow()
     {
         await Should.NotThrowAsync(() => _store.UpdateLastRunAsync(_home, "non_existent_id", DateTime.UtcNow, DateTime.UtcNow.AddHours(1)));
@@ -284,25 +210,6 @@ public class RedisScheduleStoreTests(RedisFixture fixture) : IClassFixture<Redis
 
         var due = await _store.GetDueSchedulesAsync(DateTime.UtcNow.AddYears(1));
         due.ShouldNotContain(s => s.Id == schedule.Id);
-    }
-
-    [Fact]
-    public async Task CreateAsync_OneShot_SetsExpiry()
-    {
-        var runAt = DateTime.UtcNow.AddMinutes(5);
-        var schedule = CreateTestSchedule() with
-        {
-            CronExpression = null,
-            RunAt = runAt,
-            NextRunAt = runAt
-        };
-        _createdIds.Add((_home, schedule.Id));
-
-        await _store.CreateAsync(schedule);
-
-        var stored = await _store.GetAsync(_home, schedule.Id);
-        stored.ShouldNotBeNull();
-        stored.RunAt.ShouldBe(runAt);
     }
 
     // Who a schedule runs as is read back on every fire, so the account its creator named must

@@ -43,20 +43,8 @@ public sealed class OpenRouterModelCapabilitiesTests : IDisposable
             .ShouldBe([AttachmentKind.Image, AttachmentKind.Document], ignoreOrder: true);
         _capabilities.GetAcceptedAttachmentKinds("z-ai/glm-5.2").ShouldBeEmpty();
         _capabilities.GetAcceptedAttachmentKinds("openai/sees-only").ShouldBe([AttachmentKind.Image]);
-    }
-
-    // A model that watches a clip is told apart from one that only looks at pictures by the same
-    // list, so the send can pick the clip or its stills without anyone keeping a list of either.
-    [Fact]
-    public async Task AModelTheProviderListsAsTakingVideo_AcceptsVideo()
-    {
-        StubModels(200, Catalogue());
-
-        await _capabilities.RefreshAsync(CancellationToken.None);
-
         _capabilities.GetAcceptedAttachmentKinds("google/watches")
             .ShouldBe([AttachmentKind.Image, AttachmentKind.Video], ignoreOrder: true);
-        _capabilities.GetAcceptedAttachmentKinds("openai/sees-only").ShouldNotContain(AttachmentKind.Video);
     }
 
     [Fact]

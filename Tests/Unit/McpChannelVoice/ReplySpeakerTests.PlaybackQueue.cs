@@ -112,45 +112,6 @@ public partial class ReplySpeakerTests
     }
 
     [Fact]
-    public async Task SpeakUtteranceReply_QueuedSegmentPreemptedBeforeItStarts_ReleasesItsPrefetchedSynthesis()
-    {
-        // The loop cancels a preempted job before touching its audio, so no enumerator teardown
-        // releases it: only an explicit dispose frees the prefetch's open TTS response.
-        var disposed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var synthesisCalls = 0;
-        _tts.Setup(t => t.SynthesizeAsync(
-                It.IsAny<string>(), It.IsAny<SynthesisOptions>(), It.IsAny<CancellationToken>()))
-            .Returns<string, SynthesisOptions, CancellationToken>((_, _, _) =>
-                Interlocked.Increment(ref synthesisCalls) == 1 ? Gated() : DisposeTracking(disposed));
-
-        var speaker = Speaker(new VoiceSettings
-        {
-            Tts = new TtsSettings
-            { Streaming = new StreamingTtsConfig { FirstSegmentMinChars = 10, MinChars = 10 } }
-        });
-
-        var playing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        _session.Turn.Reset();
-        _session.Turn.MarkDispatched(_clock.GetTimestamp());
-        using var run = new CancellationTokenSource();
-        var pump = _session.Playback.RunAsync(
-            async (_, _) => { playing.TrySetResult(); await Task.Yield(); },
-            run.Token, _clock);
-
-        Say(speaker, "Primera frase completa. ", ReplyContentType.Text, false);
-        await playing.Task.WaitAsync(TimeSpan.FromSeconds(10));   // segment one is mid-drain
-        Say(speaker, "Segunda frase completa. ", ReplyContentType.Text, false);       // segment two sits queued
-
-        _session.Playback.Enqueue(new PlaybackJob(
-            Label: "alarm", Kind: PlaybackKind.Alarm, Priority: AnnouncePriority.High,
-            Audio: NoAudio()));
-
-        await disposed.Task.WaitAsync(TimeSpan.FromSeconds(5));
-
-        await run.StopAsync(pump);
-    }
-
-    [Fact]
     public async Task SpeakUtteranceReply_StreamingWithNoRoomInThePlaybackQueue_LeavesTheTextBufferedInsteadOfDroppingIt()
     {
         // TryTakeSpeakable takes text before the enqueue is accepted; a full queue must not leave a
@@ -200,28 +161,6 @@ public partial class ReplySpeakerTests
     {
         yield return new AudioChunk { Data = new byte[16], Format = AudioFormat.WyomingStandard };
         await Task.Delay(Timeout.Infinite, token);
-    }
-
-    // Parks on the prefetch's own token so DisposeAsync can unwind it.
-    private static async IAsyncEnumerable<AudioChunk> DisposeTracking(TaskCompletionSource disposed,
-        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken token = default)
-    {
-        try
-        {
-            yield return new AudioChunk { Data = new byte[16], Format = AudioFormat.WyomingStandard };
-            await Task.Delay(Timeout.Infinite, token);
-        }
-        finally
-        {
-            disposed.TrySetResult();
-        }
-    }
-
-    // Zero chunks: drains under the frozen clock without a real-time drain wait.
-    private static async IAsyncEnumerable<AudioChunk> NoAudio()
-    {
-        await Task.Yield();
-        yield break;
     }
 
     private static async IAsyncEnumerable<AudioChunk> Recording(string text, List<string> sink)

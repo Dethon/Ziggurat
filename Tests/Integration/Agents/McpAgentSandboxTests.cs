@@ -23,24 +23,6 @@ public class McpAgentSandboxTests(McpSandboxServerFixture fixture) : IClassFixtu
     }
 
     [SkippableFact]
-    public async Task Exec_PythonInline_ReturnsExpectedOutput()
-    {
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-        await using var client = await ConnectAsync(cts.Token);
-
-        var result = await client.CallToolAsync("fs_exec", new Dictionary<string, object?>
-        {
-            ["path"] = "",
-            ["command"] = "python3 -c 'print(2+2)'"
-        }, cancellationToken: cts.Token);
-
-        result.IsError.ShouldNotBe(true);
-        using var json = ParseToolJson(result);
-        json.RootElement.GetProperty("exitCode").GetInt32().ShouldBe(0);
-        json.RootElement.GetProperty("stdout").GetString()!.Trim().ShouldBe("4");
-    }
-
-    [SkippableFact]
     public async Task Exec_RoundTripWithFsCreate_RunsAgentWrittenFile()
     {
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));

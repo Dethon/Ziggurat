@@ -157,15 +157,6 @@ public partial class ReplySpeakerTests
     }
 
     [Fact]
-    public async Task SpeakUtteranceReply_Text_Complete_SynthesisesAccumulatedText()
-    {
-        Say(_speaker, "hola ", ReplyContentType.Text, false);
-        Say(_speaker, "mundo", ReplyContentType.Text, true);
-
-        _tts.Verify(t => t.SynthesizeAsync("hola mundo", It.IsAny<SynthesisOptions>(), It.IsAny<CancellationToken>()), Times.Once);
-    }
-
-    [Fact]
     public async Task SpeakUtteranceReply_StreamComplete_SynthesisesAccumulatedText()
     {
         // As ReplyDispatcher.MapResponseUpdate streams: Text chunks never complete; completion is an
@@ -175,14 +166,6 @@ public partial class ReplySpeakerTests
         Say(_speaker, "", ReplyContentType.StreamComplete, true);
 
         _tts.Verify(t => t.SynthesizeAsync("hola mundo", It.IsAny<SynthesisOptions>(), It.IsAny<CancellationToken>()), Times.Once);
-    }
-
-    [Fact]
-    public async Task SpeakUtteranceReply_Error_SpeaksErrorPrefix()
-    {
-        Say(_speaker, "boom", ReplyContentType.Error, true);
-        _tts.Verify(t => t.SynthesizeAsync(
-            It.Is<string>(s => s.Contains("boom")), It.IsAny<SynthesisOptions>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     // A refusal is English prose meant for a screen, noise in the Spanish voice; voice says each

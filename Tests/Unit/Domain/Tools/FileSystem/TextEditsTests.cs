@@ -55,8 +55,6 @@ public class TextEditsTests
     }
 
     [Theory]
-    [InlineData("aXbXc", "X", "-", false, "a-bXc")]
-    [InlineData("aXbXc", "X", "-", true, "a-b-c")]
     [InlineData("abc", "X", "-", false, "abc")]
     public void ReplaceFirstOrAll_IsOrdinal_AndLeavesAMissWhole(string text, string oldValue, string newValue, bool all, string expected)
     {

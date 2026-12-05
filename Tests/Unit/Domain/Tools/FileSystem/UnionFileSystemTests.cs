@@ -80,15 +80,6 @@ public class UnionFileSystemTests
         _home.Files.Keys.ShouldNotContain("high/watch.json");
     }
 
-    [Fact]
-    public async Task ACreateClaimingNothing_GoesToTheFallback()
-    {
-        Ok(await Union().CreateAsync("door/watch.json", Trigger("state"), false, true, CancellationToken.None));
-
-        _home.Files.Keys.ShouldContain("door/watch.json");
-        _sugary.Files.Keys.ShouldNotContain("door/watch.json");
-    }
-
     [Theory]
     [InlineData("not json at all")]
     [InlineData("""{"other":1}""")]

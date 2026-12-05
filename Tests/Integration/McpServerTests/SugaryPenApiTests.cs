@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -16,11 +15,6 @@ namespace Tests.Integration.McpServerTests;
 public class SugaryPenApiTests
 {
     private static readonly JsonSerializerOptions _json = new(JsonSerializerDefaults.Web);
-    private static readonly TimeZoneInfo _madrid = TimeZoneInfo.FindSystemTimeZoneById("Europe/Madrid");
-
-    private static string FromToday(int days) =>
-        DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, _madrid).DateTime).AddDays(days)
-            .ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
     private static JsonObject Pen(string kind = "rapid", string? insulin = "Fiasp", string? openedOn = "2026-10-01",
         int? days = 28) => new()
@@ -104,32 +98,18 @@ public class SugaryPenApiTests
         (await ListAsync(client)).Single()!["replacedOn"].ShouldBeNull();
     }
 
-    [Theory]
-    [InlineData(null, "2026-10-01", 28, PenRules.NoInsulin)]
-    [InlineData("Fiasp", null, 28, PenRules.NoOpenedOn)]
-    [InlineData("Fiasp", "2026-10-01", 0, PenRules.DaysOutOfRange)]
-    public async Task AnIncompletePen_IsRefusedWithWhy(string? insulin, string? openedOn, int? days, string problem)
-    {
-        await using var server = await SugaryServer.StartAsync();
-        var client = await server.SignedInAsync();
-
-        var refused = await client.PostAsJsonAsync("/api/pens", Pen(insulin: insulin, openedOn: openedOn, days: days));
-
-        refused.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        Text(await ReadAsync(refused), "detail").ShouldBe(problem);
-        (await ListAsync(client)).ShouldBeEmpty();
-    }
-
+    // Each of PenRules' refusals is PenRulesTests'; here, that a refused pen is answered with it.
     [Fact]
-    public async Task APenOpenedAfterTomorrow_IsRefused()
+    public async Task AnIncompletePen_IsRefusedWithWhy()
     {
         await using var server = await SugaryServer.StartAsync();
         var client = await server.SignedInAsync();
 
-        var refused = await client.PostAsJsonAsync("/api/pens", Pen(openedOn: FromToday(2)));
+        var refused = await client.PostAsJsonAsync("/api/pens", Pen(insulin: null));
 
         refused.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        Text(await ReadAsync(refused), "detail").ShouldBe(PenRules.OpenedInFuture);
+        Text(await ReadAsync(refused), "detail").ShouldBe(PenRules.NoInsulin);
+        (await ListAsync(client)).ShouldBeEmpty();
     }
 
     [Fact]
@@ -188,14 +168,6 @@ public class SugaryPenApiTests
         (await client.DeleteAsync($"/api/pens/{id}")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
     }
 
-    [Fact]
-    public async Task Pens_NeedASignedInPhone()
-    {
-        await using var server = await SugaryServer.StartAsync();
-
-        (await server.Browser().GetAsync("/api/pens")).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
-    }
-
     // One person, two phones: one corrects how many days a pen lasts while the other, open on it since
     // before, corrects its insulin. Each change stands; the same field changed on both is refused.
     [Fact]
@@ -216,5 +188,4 @@ public class SugaryPenApiTests
         (await other.PutAsJsonAsync(url, StaleSheet.Changed(opened, "days", 21))).StatusCode.ShouldBe(HttpStatusCode.Conflict);
         (await ListAsync(phone)).Single()!["days"]!.GetValue<int>().ShouldBe(30);
     }
-
 }

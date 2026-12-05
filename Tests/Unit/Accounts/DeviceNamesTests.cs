@@ -41,8 +41,6 @@ public sealed class DeviceNamesTests
     // What it cannot place it shows as it was sent, so a device is never listed as something it is not.
     [Theory]
     [InlineData("Pixel phone browser", "Pixel phone browser")]
-    [InlineData("curl/8.5.0", "curl/8.5.0")]
-    [InlineData("", "Unknown device")]
     [InlineData(null, "Unknown device")]
     [InlineData("   ", "Unknown device")]
     public void Of_AnythingElse_IsWhatWasSent(string? userAgent, string expected) =>

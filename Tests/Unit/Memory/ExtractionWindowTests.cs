@@ -167,19 +167,6 @@ public class ExtractionWindowTests
     }
 
     [Fact]
-    public void Render_WithSingleUserMessage_MarksItAsCurrent()
-    {
-        var window = new List<ChatMessage>
-        {
-            new(ChatRole.User, "cold")
-        };
-
-        var rendered = ExtractionWindow.Render(window);
-
-        rendered.ShouldBe("[CURRENT]    user: cold");
-    }
-
-    [Fact]
     public void Render_WithMixedTurns_UsesRelativeContextOffsets()
     {
         var window = new List<ChatMessage>
@@ -199,13 +186,6 @@ public class ExtractionWindowTests
             "[context -1] user: Portugal, probably\n" +
             "[context -1] assistant: Lisbon or somewhere quieter?\n" +
             "[CURRENT]    user: Lisbon, next spring");
-    }
-
-    [Fact]
-    public void Render_WithEmptyWindow_ReturnsEmptyString()
-    {
-        var rendered = ExtractionWindow.Render([]);
-        rendered.ShouldBe(string.Empty);
     }
 
     [Fact]

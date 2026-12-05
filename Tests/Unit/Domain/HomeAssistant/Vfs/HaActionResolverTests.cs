@@ -26,13 +26,6 @@ public class HaActionResolverTests
     }
 
     [Fact]
-    public void ServicesFor_ReadOnlyEntity_ReturnsEmpty()
-    {
-        // sensor has no class-domain entity-targeted services here.
-        HaActionResolver.ServicesFor(Entity("sensor.salon_temp", "off"), _services).ShouldBeEmpty();
-    }
-
-    [Fact]
     public void ServicesFor_IncludesCrossDomainService_ThatExplicitlyTargetsThisClass()
     {
         // Music Assistant augments media_player entities with `music_assistant.play_media`

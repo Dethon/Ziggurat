@@ -67,7 +67,6 @@ public class FileSystemServerToolsTests
 
     [Theory]
     [InlineData("content", VfsTextSearchOutputMode.Content)]
-    [InlineData("filesOnly", VfsTextSearchOutputMode.FilesOnly)]
     [InlineData("FILESONLY", VfsTextSearchOutputMode.FilesOnly)]
     public async Task Search_KnownOutputMode_DispatchesWithThatMode(string outputMode, VfsTextSearchOutputMode expected)
     {

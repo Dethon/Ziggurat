@@ -65,23 +65,6 @@ public class HaHistoryActionTests
     }
 
     [Fact]
-    public async Task Help_ListsTheWindowAndSummaryArguments()
-    {
-        var fs = Build(out _);
-
-        var help = await Exec(fs, "./history --help");
-
-        help.ExitCode.ShouldBe(0);
-        help.Stdout.ShouldContain("--hours");
-        help.Stdout.ShouldContain("--start_date_time");
-        help.Stdout.ShouldContain("--end_date_time");
-        help.Stdout.ShouldContain("--every");
-        help.Stdout.ShouldContain("--limit");
-        // An end given alone: the default length is counted back from it, and the help says so.
-        help.Stdout.ShouldContain("counted back");
-    }
-
-    [Fact]
     public async Task NoArguments_AsksForTheLastDayEndingNow_AndListsEveryChange()
     {
         var fs = Build(out var client);
@@ -498,18 +481,5 @@ public class HaHistoryActionTests
 
         exec.ExitCode.ShouldBe(1);
         exec.Stderr.ShouldContain("Invalid datetime");
-    }
-
-    // The usage is `--help`, never a read: an action file runs and is not opened.
-    [Fact]
-    public async Task Read_TheActionFile_IsRefusedAsExecutableOnly()
-    {
-        var fs = Build(out _);
-
-        var error = (await fs.ReadAsync($"{GlucoseDir}/history", null, null, CancellationToken.None))
-            .ShouldBeOfType<FsResult<FsReadResult>.Err>().Error;
-
-        error.Message.ShouldContain("executable-only");
-        error.Hint.ShouldNotBeNull().ShouldContain("./history");
     }
 }

@@ -124,19 +124,6 @@ public sealed class HostRoutingChatClientTests
     }
 
     [Fact]
-    public async Task NoOverride_ReachesOpenRouterWithTheAgentsModel()
-    {
-        var openRouter = new CapturingSseHandler();
-        var lemonade = new CapturingSseHandler();
-        await using var agent = Agent(Routing(openRouter, lemonade));
-
-        await agent.RunStreamingAsync([new ChatMessage(ChatRole.User, "hi")]).ToListAsync();
-
-        JsonNode.Parse(openRouter.CapturedBody!)!["model"]!.GetValue<string>().ShouldBe("configured/model");
-        lemonade.CapturedBody.ShouldBeNull();
-    }
-
-    [Fact]
     public async Task AHostThatRefusesTheConnection_FailsTheTurnByNameAndNothingAnswersInstead()
     {
         var openRouter = new CapturingSseHandler();

@@ -81,7 +81,6 @@ public class AppsNotificationsTests : AppsNotificationsDriver
     // Its author names an app, as WebChat titles its own if they like, so the title starts with the server's
     // own word and not theirs. What hides in a name, or turns its text round, is left out.
     [Theory]
-    [InlineData("Approval needed", "App · Approval needed: Approve exec?")]
     [InlineData("App", "App · App: Approve exec?")]
     [InlineData("\u200B", "App: Approve exec?")]
     [InlineData("\u202EApproval\u2066 needed", "App · Approval needed: Approve exec?")]

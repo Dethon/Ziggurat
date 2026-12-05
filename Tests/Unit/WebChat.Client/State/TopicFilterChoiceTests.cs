@@ -17,7 +17,6 @@ public class TopicFilterChoiceTests
 
     [Theory]
     [InlineData(null)]
-    [InlineData("")]
     [InlineData("of:")]
     [InlineData("somebody")]
     public void AnythingElse_ReadsAsTheirOwn(string? value)

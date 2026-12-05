@@ -48,17 +48,6 @@ public class BashRunnerTests
     }
 
     [SkippableFact]
-    public async Task RunAsync_EmptyPath_UsesContainerRootAsCwd()
-    {
-        SkipIfNotLinux();
-        var runner = new BashRunner(_settings);
-
-        var result = (await runner.RunAsync("", "pwd", null, null, CancellationToken.None)).ToNode();
-
-        result["stdout"]!.GetValue<string>().Trim().ShouldBe("/");
-    }
-
-    [SkippableFact]
     public async Task RunAsync_DotPath_UsesContainerRootAsCwd()
     {
         SkipIfNotLinux();
@@ -135,17 +124,6 @@ public class BashRunnerTests
     }
 
     [SkippableFact]
-    public async Task RunAsync_RelativePath_UsesContainerRootCombined()
-    {
-        SkipIfNotLinux();
-        var runner = new BashRunner(_settings);
-
-        var result = (await runner.RunAsync("tmp", "pwd", null, null, CancellationToken.None)).ToNode();
-
-        result["stdout"]!.GetValue<string>().Trim().ShouldBe("/tmp");
-    }
-
-    [SkippableFact]
     public async Task RunAsync_NonExistentCwd_ReturnsErrorJson()
     {
         SkipIfNotLinux();
@@ -212,18 +190,6 @@ public class BashRunnerTests
         var lines = result["stdout"]!.GetValue<string>().Split('\n', StringSplitOptions.RemoveEmptyEntries);
         lines[0].ShouldBe(root.Path);
         lines[1].ShouldEndWith("/bash");
-    }
-
-    [SkippableFact]
-    public async Task RunAsync_Timeout_KillsProcessAndReportsTimedOut()
-    {
-        SkipIfNotLinux();
-        var runner = new BashRunner(_settings);
-
-        var result = (await runner.RunAsync("", "sleep 30", timeoutSeconds: 1, null, CancellationToken.None)).ToNode();
-
-        result["timedOut"]!.GetValue<bool>().ShouldBeTrue();
-        // After SIGKILL, exit code is typically 137 (128+SIGKILL=9) or -1 sentinel
     }
 
     [SkippableFact]

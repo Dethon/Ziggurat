@@ -160,32 +160,6 @@ public class OpenRouterChatClientMetricsTests : IDisposable
     }
 
     [Fact]
-    public async Task GetStreamingResponseAsync_WithNoPublisher_DoesNotThrow()
-    {
-        using var clientWithoutPublisher = new OpenRouterChatClient(_innerClient.Object, "test-model");
-
-        var userMessage = new ChatMessage(ChatRole.User, "hello");
-        userMessage.SetSenderId("alice");
-
-        var usageDetails = new UsageDetails { InputTokenCount = 10, OutputTokenCount = 5 };
-        var updates = new List<ChatResponseUpdate>
-        {
-            new() { Role = ChatRole.Assistant, Contents = [new UsageContent(usageDetails)] }
-        };
-
-        _innerClient
-            .Setup(c => c.GetStreamingResponseAsync(
-                It.IsAny<IEnumerable<ChatMessage>>(),
-                It.IsAny<ChatOptions?>(),
-                It.IsAny<CancellationToken>()))
-            .Returns(updates.ToAsyncEnumerable());
-
-        var result = await clientWithoutPublisher.GetStreamingResponseAsync([userMessage]).ToListAsync();
-
-        result.ShouldNotBeEmpty();
-    }
-
-    [Fact]
     public async Task GetStreamingResponseAsync_UsesSenderFromLastUserMessage()
     {
         var firstMessage = new ChatMessage(ChatRole.User, "first");

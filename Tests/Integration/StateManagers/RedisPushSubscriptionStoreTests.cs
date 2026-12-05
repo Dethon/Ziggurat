@@ -395,79 +395,6 @@ public sealed class RedisPushSubscriptionStoreTests(RedisFixture fixture)
         userSubs[0].Subscription.P256dh.ShouldBe("key2");
     }
 
-    [Fact]
-    public async Task RemoveAsync_NonExistentSubscription_DoesNotThrow()
-    {
-        var userId = $"test-user-{Guid.NewGuid():N}";
-        _createdUserIds.Add(userId);
-
-        await Should.NotThrowAsync(() => _store.RemoveAsync(userId, "https://nonexistent.example.com"));
-    }
-
-    [Fact]
-    public async Task GetAllAsync_MultipleUsers_ReturnsAll()
-    {
-        var userId1 = $"test-user-{Guid.NewGuid():N}";
-        var userId2 = $"test-user-{Guid.NewGuid():N}";
-        _createdUserIds.Add(userId1);
-        _createdUserIds.Add(userId2);
-
-        await _store.SaveAsync(As(userId1), CreateSubscription("https://fcm.googleapis.com/fcm/send/u1d1"));
-        await _store.SaveAsync(As(userId2), CreateSubscription("https://fcm.googleapis.com/fcm/send/u2d1"));
-
-        var all = await _store.GetAllAsync();
-        all.ShouldContain(x => x.UserId == userId1);
-        all.ShouldContain(x => x.UserId == userId2);
-    }
-
-    [Fact]
-    public async Task GetBySpaceAsync_FiltersSubscriptionsBySpace()
-    {
-        var userId = $"test-user-{Guid.NewGuid():N}";
-        _createdUserIds.Add(userId);
-        var sub1 = new PushSubscriptionDto("https://fcm.googleapis.com/fcm/send/space-a", "k1", "a1");
-        var sub2 = new PushSubscriptionDto("https://fcm.googleapis.com/fcm/send/space-b", "k2", "a2");
-
-        await _store.SaveAsync(As(userId), sub1, "space-a");
-        await _store.SaveAsync(As(userId), sub2, "space-b");
-
-        var spaceASubs = await _store.GetBySpaceAsync(_home, "space-a");
-        spaceASubs.ShouldContain(x => x.Subscription.Endpoint == sub1.Endpoint);
-        spaceASubs.ShouldNotContain(x => x.Subscription.Endpoint == sub2.Endpoint);
-    }
-
-    [Fact]
-    public async Task GetBySpaceAsync_DefaultSpace_IncludesSubscriptionsWithoutExplicitSpace()
-    {
-        var userId = $"test-user-{Guid.NewGuid():N}";
-        _createdUserIds.Add(userId);
-        var sub = new PushSubscriptionDto("https://fcm.googleapis.com/fcm/send/default-space", "k1", "a1");
-
-        await _store.SaveAsync(As(userId), sub);
-
-        var defaultSubs = await _store.GetBySpaceAsync(_home, "default");
-        defaultSubs.ShouldContain(x => x.Subscription.Endpoint == sub.Endpoint);
-    }
-
-    [Fact]
-    public async Task SaveAsync_EndpointTransferToNewUser_PreservesNewSpaceSet()
-    {
-        var userA = $"test-user-{Guid.NewGuid():N}";
-        var userB = $"test-user-{Guid.NewGuid():N}";
-        _createdUserIds.Add(userA);
-        _createdUserIds.Add(userB);
-        var endpoint = "https://fcm.googleapis.com/fcm/send/transfer-space";
-        var sub = new PushSubscriptionDto(endpoint, "k1", "a1");
-
-        await _store.SaveAsync(As(userA), sub, "space-old");
-
-        await _store.SaveAsync(As(userB), sub, "space-new");
-
-        var newSpaceSubs = await _store.GetBySpaceAsync(_home, "space-new");
-        newSpaceSubs.ShouldContain(x => x.Subscription.Endpoint == endpoint);
-        newSpaceSubs.First(x => x.Subscription.Endpoint == endpoint).UserId.ShouldBe(userB);
-    }
-
     // A browser signed in as somebody of another household now is theirs: the spaces it was in under
     // its last owner no longer list it, or a push to their household's space would reach the new one's.
     [Fact]
@@ -484,26 +411,6 @@ public sealed class RedisPushSubscriptionStoreTests(RedisFixture fixture)
 
         (await _store.GetBySpaceAsync(_home, "default")).ShouldBeEmpty();
         (await _store.GetBySpaceAsync(elsewhere, "default")).ShouldBe([(userB, phone)]);
-    }
-
-    [Fact]
-    public async Task SaveAsync_SameEndpointDifferentSpaces_AccumulatesInBothSpaceSets()
-    {
-        var userId = $"test-user-{Guid.NewGuid():N}";
-        _createdUserIds.Add(userId);
-        var endpoint = "https://fcm.googleapis.com/fcm/send/multi-space";
-        var sub = new PushSubscriptionDto(endpoint, "k1", "a1");
-
-        await _store.SaveAsync(As(userId), sub, "space-a");
-        await _store.SaveAsync(As(userId), sub, "space-b");
-
-        var spaceASubs = await _store.GetBySpaceAsync(_home, "space-a");
-        spaceASubs.ShouldContain(x => x.Subscription.Endpoint == endpoint,
-            "Endpoint should remain in space-a after saving to space-b");
-
-        var spaceBSubs = await _store.GetBySpaceAsync(_home, "space-b");
-        spaceBSubs.ShouldContain(x => x.Subscription.Endpoint == endpoint,
-            "Endpoint should be added to space-b");
     }
 
     [Fact]

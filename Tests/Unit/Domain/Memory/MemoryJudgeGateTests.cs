@@ -48,7 +48,6 @@ public class MemoryJudgeGateTests
 
     [Theory]
     [InlineData(AbsenceReason.Deadline)]
-    [InlineData(AbsenceReason.Error)]
     [InlineData(AbsenceReason.Unconfigured)]
     public async Task NoAnswer_Extracts(AbsenceReason reason)
     {

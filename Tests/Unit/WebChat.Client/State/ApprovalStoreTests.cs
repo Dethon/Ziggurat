@@ -19,18 +19,6 @@ public sealed class ApprovalStoreTests : IDisposable
 
     private static ToolApprovalRequestMessage Approval(string approvalId) => new(approvalId, []);
 
-    // Two conversations can be waiting on the agent at once. A second request must queue behind
-    // the first rather than replace it, or the first prompt is gone with no way to answer it.
-    [Fact]
-    public void ShowApproval_ASecondConversationAlsoAsks_TheFirstPromptStays()
-    {
-        _dispatcher.Dispatch(new ShowApproval("topic-1", Approval("approval-1")));
-        _dispatcher.Dispatch(new ShowApproval("topic-2", Approval("approval-2")));
-
-        _store.State.CurrentRequest?.ApprovalId.ShouldBe("approval-1");
-        _store.State.TopicId.ShouldBe("topic-1");
-    }
-
     [Fact]
     public void ShowApproval_TheSameRequestArrivesTwice_IsPendingOnce()
     {

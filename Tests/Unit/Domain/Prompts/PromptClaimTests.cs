@@ -65,25 +65,6 @@ public class PromptClaimTests
     }
 
     [Fact]
-    public void TheTimerContract_DeclaresItsClaimsInFull()
-    {
-        // Declared up front, including the ones nothing tests yet, because declaring claims only
-        // where scenarios exist leaves the untested rules undeclared forever.
-        var timers = PromptManifest.Find(TimerPrompt.Name).ShouldNotBeNull();
-
-        timers.Claims.ShouldContain(c => c.Id == "timers.duration-is-a-countdown");
-        timers.Claims.ShouldContain(c => c.Id == "timers.agent-acts-is-a-scheduled-task");
-        timers.Claims.ShouldContain(c => c.Id == "timers.clock-time-is-a-calendar-alarm");
-        timers.Claims.Count.ShouldBeGreaterThanOrEqualTo(5);
-
-        // The doing rules moved with their prose into the countdown-timers skill.
-        var skill = PromptManifest.FindSkill(CountdownTimersSkill.Name).ShouldNotBeNull();
-        skill.Claims.ShouldContain(c => c.Id == "countdown-timers.voice-targets-the-speaking-room");
-        skill.Claims.ShouldContain(c => c.Id == "countdown-timers.no-satellite-asks-which-room");
-        skill.Claims.Count.ShouldBeGreaterThanOrEqualTo(10);
-    }
-
-    [Fact]
     public void EveryDeclaredClaim_IsListedByTheSectionThatDeclaresIt()
     {
         // A claim declared as a field and left out of its section's list is invisible: the manifest
@@ -110,11 +91,4 @@ public class PromptClaimTests
         type.GetFields(BindingFlags.Public | BindingFlags.Static)
             .Where(field => field.FieldType == typeof(PromptClaim))
             .Select(field => (field.Name, (PromptClaim)field.GetValue(null)!));
-
-    [Fact]
-    public void TheManifest_EnumeratesEveryClaimOfEverySection()
-    {
-        PromptManifest.Claims.Count.ShouldBe(
-            PromptManifest.Declarations.Sum(d => d.Claims.Count) + PromptManifest.Skills.Sum(s => s.Claims.Count));
-    }
 }

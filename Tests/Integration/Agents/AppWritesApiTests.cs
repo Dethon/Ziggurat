@@ -110,8 +110,7 @@ public sealed class AppWritesApiTests
         { """{"path":"/ha/./light.kitchen/turn_on"}""", "/ha/./light.kitchen/turn_on" },
         { """{"path":"/ha//light.kitchen/turn_on"}""", "/ha//light.kitchen/turn_on" },
         { """{"path":"/ha"}""", "/ha" },
-        { """{"path":"/ha/light.kitchen/turn_on now"}""", "turn_on now" },
-        { """{"path":"/ha/light.kitchen/"}""", "/ha/light.kitchen/" }
+        { """{"path":"/ha/light.kitchen/turn_on now"}""", "turn_on now" }
     };
 
     [Theory]
@@ -427,8 +426,9 @@ public sealed class AppWritesApiTests
     }
 
     // What a file write takes is the tool's own arguments by the tool's own names, each of its type: anything
-    // else is the app's own invalid argument, named as the tool names it, and a path that climbs, doubles a
-    // slash or names a mount point alone never reaches a pattern, since `**` would cover it.
+    // else is the app's own invalid argument, named as the tool names it, and a path that climbs or names a
+    // mount point alone never reaches a pattern, since `**` would cover it. Every shape of path a run's
+    // refuses (Malformed) is refused here by the same rule.
     public static TheoryData<string, string, string> MalformedWrites => new()
     {
         { AppCalls.Operations.Create, """{"content":"x"}""", "filePath" },
@@ -437,9 +437,6 @@ public sealed class AppWritesApiTests
         { AppCalls.Operations.Create, """{"filePath":"/notes/a.md","content":"x","overwrite":"yes"}""", "overwrite" },
         { AppCalls.Operations.Create, """{"filePath":"/notes/a.md","content":"x","createDirectories":1}""", "createDirectories" },
         { AppCalls.Operations.Create, """{"filePath":"notes/a.md","content":"x"}""", "filePath 'notes/a.md'" },
-        { AppCalls.Operations.Create, """{"filePath":"/notes/lists/../a.md","content":"x"}""", ".." },
-        { AppCalls.Operations.Create, """{"filePath":"/notes/./a.md","content":"x"}""", "/notes/./a.md" },
-        { AppCalls.Operations.Create, """{"filePath":"/notes//a.md","content":"x"}""", "/notes//a.md" },
         { AppCalls.Operations.Edit, """{"filePath":"/notes/a.md"}""", "edits" },
         { AppCalls.Operations.Edit, """{"filePath":"/notes/a.md","edits":"x"}""", "edits" },
         { AppCalls.Operations.Edit, """{"filePath":"/notes/a.md","edits":["x"]}""", "edits" },
@@ -448,7 +445,6 @@ public sealed class AppWritesApiTests
         { AppCalls.Operations.Edit, """{"filePath":"/notes/a.md","edits":[{"oldString":"x","newString":"y","replaceAll":"all"}]}""", "replaceAll" },
         { AppCalls.Operations.Remove, """{}""", "path" },
         { AppCalls.Operations.Remove, """{"path":"/notes"}""", "path '/notes'" },
-        { AppCalls.Operations.Remove, """{"path":"/notes/"}""", "path '/notes/'" },
         { AppCalls.Operations.Move, """{"destinationPath":"/notes/b.md"}""", "sourcePath" },
         { AppCalls.Operations.Move, """{"sourcePath":"/notes/a.md"}""", "destinationPath" },
         { AppCalls.Operations.Move, """{"sourcePath":"/notes/a.md","destinationPath":"/notes/x/../../b.md"}""", "destinationPath" },

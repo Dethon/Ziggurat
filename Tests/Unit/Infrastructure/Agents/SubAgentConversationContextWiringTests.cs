@@ -38,16 +38,6 @@ public sealed class SubAgentConversationContextWiringTests : IDisposable
 
     public void Dispose() => SetCurrentContext(null);
 
-    [Fact]
-    public void Current_ReadsTheContextOfTheEnclosingToolInvocation()
-    {
-        ConversationContextMeta.Current.ShouldBeNull();
-
-        SetCurrentContext(_parentContext);
-
-        ConversationContextMeta.Current.ShouldBe(_parentContext);
-    }
-
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

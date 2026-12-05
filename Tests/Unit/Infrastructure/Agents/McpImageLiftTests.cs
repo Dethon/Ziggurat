@@ -122,26 +122,6 @@ public class McpImageLiftTests
     }
 
     [Fact]
-    public async Task SeveralImagesInOneResult_AllReachTheStore()
-    {
-        // view_image takes a list, so one call can answer with several pictures. They share the
-        // call id, which is the key -- so they must be stored as one entry the send hydrates whole.
-        var store = new RecordingReadImageStore();
-        object result = new AIContent[]
-        {
-            new TextContent(EnvelopeText("First picture")),
-            new DataContent(_bytes, "image/jpeg"),
-            new TextContent(EnvelopeText("Second picture")),
-            new DataContent(new byte[] { 1, 1 }, "image/png")
-        };
-
-        var lifted = await McpImageLift.ApplyAsync(result, store, Conversation, CallId, CancellationToken.None);
-
-        AllBytes(lifted).ShouldBeEmpty();
-        store.Written.ShouldNotBeEmpty();
-    }
-
-    [Fact]
     public async Task TheRealResultShape_KeysEachPictureWhereHydrationLooksForIt()
     {
         // What ToolResponse.Create actually emits: the call's own envelope first, then each

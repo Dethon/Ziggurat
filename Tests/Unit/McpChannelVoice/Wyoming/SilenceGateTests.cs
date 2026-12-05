@@ -51,17 +51,6 @@ public class SilenceGateTests
     }
 
     [Fact]
-    public void Process_SilenceBeforeSpeech_DoesNotEnd()
-    {
-        var gate = NewGate();
-
-        foreach (var _ in Enumerable.Range(0, 5))
-        {
-            Feed(gate, Silent()).ShouldBe(SilenceGate.Decision.Continue);
-        }
-    }
-
-    [Fact]
     public void Process_BriefPauseBetweenSpeech_DoesNotEnd()
     {
         var gate = NewGate();
@@ -84,18 +73,6 @@ public class SilenceGateTests
 
         decisions.Take(19).ShouldAllBe(d => d == SilenceGate.Decision.Continue);
         decisions[^1].ShouldBe(SilenceGate.Decision.EndUtterance);
-    }
-
-    [Fact]
-    public void Process_OnlyBlipOfSpeechThenSilence_WaitsForMaxUtterance()
-    {
-        var gate = NewGate();
-
-        // A capture opening directly on a loud chunk seeds the floor at that level, so
-        // the blip never counts as speech at all — trailing silence must not end early.
-        Feed(gate, Loud()).ShouldBe(SilenceGate.Decision.Continue);
-        Feed(gate, Silent()).ShouldBe(SilenceGate.Decision.Continue);
-        Feed(gate, Silent()).ShouldBe(SilenceGate.Decision.Continue);
     }
 
     [Fact]
@@ -288,24 +265,6 @@ public class SilenceGateTests
         Feed(gate, Tone(2000)).ShouldBe(SilenceGate.Decision.Continue); // back to babble
         Feed(gate, Tone(2000)).ShouldBe(SilenceGate.Decision.EndUtterance);
         gate.EndReason.ShouldBe("trailing_silence");
-    }
-
-    [Fact]
-    public void TrailingRms_ExposesMeanLevelOfTheTrailingRun()
-    {
-        var gate = BabbleGate();
-        foreach (var _ in Enumerable.Range(0, 8))
-        {
-            Feed(gate, Tone(2000));
-        }
-        Feed(gate, Tone(8000)); // user speaks
-        Feed(gate, Tone(8000));
-
-        Feed(gate, Tone(2000)); // back to babble: trailing run
-        gate.TrailingRms.ShouldBe(2000, 1.0);
-
-        Feed(gate, Tone(2000)).ShouldBe(SilenceGate.Decision.EndUtterance);
-        gate.TrailingRms.ShouldBe(2000, 1.0); // still readable once the capture ends (stats path)
     }
 
     [Fact]

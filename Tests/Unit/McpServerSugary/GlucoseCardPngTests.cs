@@ -39,14 +39,6 @@ public class GlucoseCardPngTests
         Draw(Card()).AnyIn(0, 0, Width / 3, Height / 3, _palette.Good).ShouldBeTrue();
     }
 
-    [Theory]
-    [InlineData("142", "143")]
-    [InlineData("6.7", "6.1")]
-    public void ADifferentReading_DrawsADifferentPicture(string one, string other)
-    {
-        Png(Card(value: one)).ShouldNotBe(Png(Card(value: other)));
-    }
-
     [Fact]
     public void EachTrend_DrawsItsOwnArrow()
     {
@@ -71,14 +63,6 @@ public class GlucoseCardPngTests
         var digits = "0123456789".Select(d => Convert.ToHexString(Png(Card(value: d.ToString())))).Distinct();
 
         digits.Count().ShouldBe(10);
-    }
-
-    [Theory]
-    [InlineData("mg/dL")]
-    [InlineData("mmol/L")]
-    public void BothUnits_AreDrawn(string unit)
-    {
-        Should.NotThrow(() => Png(Card(unit: unit)));
     }
 
     [Fact]

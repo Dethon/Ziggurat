@@ -90,6 +90,7 @@ public class TranscriptDispatcherTests
         emitter.Received()[0].Content.ShouldBe("what time is it");
         emitter.Received()[0].Sender.ShouldBe("household");
         emitter.Received()[0].AgentId.ShouldBe("agent-1");
+        emitter.Received()[0].SatelliteId.ShouldBe("kitchen-01");
     }
 
     // Voice mints the key rather than leaving it to the agent, because voice is the side that has
@@ -349,18 +350,6 @@ public class TranscriptDispatcherTests
 
         emitter.Received().Count.ShouldBe(1);
         emitter.Received()[0].Location.ShouldBe("Kitchen (Madrid, Spain)");
-    }
-
-    [Fact]
-    public async Task DispatchAsync_GoodTranscript_EmitsSatelliteId()
-    {
-        var (sut, _, emitter) = Build();
-
-        await sut.DispatchAsync(
-            Session(), new TranscriptionResult { Text = "what time is it", Confidence = 0.9 }, "agent-1", null, null, null, default);
-
-        emitter.Received().Count.ShouldBe(1);
-        emitter.Received()[0].SatelliteId.ShouldBe("kitchen-01");
     }
 
     [Fact]

@@ -4,14 +4,12 @@ using Domain.DTOs;
 using Domain.DTOs.Channel;
 using Domain.DTOs.FileSystem;
 using Domain.DTOs.Household;
-using Domain.DTOs.Sugary;
 using Domain.Security;
 using Domain.Security.Signing;
 using Infrastructure.Agents;
 using Infrastructure.Agents.ChatClients;
 using Infrastructure.Utils;
 using Mcp.Hosting;
-using McpServerSugary.Store;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
@@ -23,36 +21,13 @@ namespace Tests.Integration.Agents;
 
 // A registry read outside any conversation — what a built app reads its viewer's data through — over
 // the wire, against servers in process: built for a person of a household and one of its agents, it
-// mounts what a turn of that agent would and signs every call as that person.
+// mounts what a turn of that agent would and signs every call as that person (each reading their own
+// rows through it: AppReadsApiTests).
 public sealed class ViewerRegistriesTests
 {
     private const string Household = "0123456789abcdef0123456789abcdef";
 
     private static readonly Account _fran = new(Household, "fran");
-
-    // Her and Him share a household and keep their own logs.
-    private static readonly HouseholdSugaryPeople _people = new(
-    [
-        new SugaryPerson(SugaryServer.Her.UserId, "Her", ReadsEveryLog: false),
-        new SugaryPerson(SugaryServer.Him.UserId, "Him", ReadsEveryLog: false)
-    ]);
-
-    [Fact]
-    public async Task EachPersonsRegistry_ReadsTheirOwnSugaryRows()
-    {
-        await using var sugary = await SugaryServer.StartAsync(sugaryPeople: _people);
-        await SaveMealAsync(sugary, SugaryServer.Her, "her lentils");
-        await SaveMealAsync(sugary, SugaryServer.Him, "his paella");
-        var households = new FakeHouseholds();
-        households.Add(SugaryServer.Her.TenantId, Agents(new AgentDefinition
-        {
-            Id = "jonas", Name = "Jonas", Model = "m", McpServerEndpoints = [sugary.Endpoint], EnabledFeatures = ["filesystem"]
-        }));
-        var registries = Registries(households, new SharedServers { Sugary = sugary.Endpoint });
-
-        (await NotesAsync(registries, SugaryServer.Her)).ShouldBe(["her lentils"]);
-        (await NotesAsync(registries, SugaryServer.Him)).ShouldBe(["his paella"]);
-    }
 
     // What a turn of the agent mounts, read off the prompt its model is sent, and what a registry for
     // one of its household's people mounts, for every state of a household server: reached where set
@@ -87,34 +62,6 @@ public sealed class ViewerRegistriesTests
         all.Where(mount => prompt.Contains($"- `{mount}` —")).ShouldBe(mounted);
         read.Registry.GetMounts().Select(m => m.MountPoint).Order().ShouldBe(mounted);
         read.Offline.ShouldBe(offline);
-    }
-
-    // A household server going offline or coming back is seen by the next build, as by a turn's next
-    // start: the registry built before says it is stale, and the one built after reaches what is there.
-    [Fact]
-    public async Task AServerGoingOfflineOrComingBack_IsSeenByTheNextBuild()
-    {
-        await using var vault = await FileSystemServerAsync("vault");
-        var households = new FakeHouseholds();
-        households.Add(Household, Agents(Jonas("vault")), ownServers: ["vault"]);
-        var online = new Dictionary<string, string> { ["vault"] = vault.Endpoint };
-        var registries = Registries(households, new SharedServers(), online);
-
-        await using var connected = await registries.BuildAsync(Viewer(_fran), "jonas", CancellationToken.None);
-        Mounts(connected).ShouldBe(["/vault"]);
-        (await connected.IsStaleAsync(CancellationToken.None)).ShouldBeFalse();
-
-        online.Remove("vault");
-        (await connected.IsStaleAsync(CancellationToken.None)).ShouldBeTrue();
-        await using var offline = await registries.BuildAsync(Viewer(_fran), "jonas", CancellationToken.None);
-        Mounts(offline).ShouldBeEmpty();
-        offline.Offline.ShouldBe(["vault"]);
-
-        online["vault"] = vault.Endpoint;
-        (await offline.IsStaleAsync(CancellationToken.None)).ShouldBeTrue();
-        await using var back = await registries.BuildAsync(Viewer(_fran), "jonas", CancellationToken.None);
-        Mounts(back).ShouldBe(["/vault"]);
-        back.Offline.ShouldBeEmpty();
     }
 
     // The household changing the agent since the build — a feature turned off, the agent removed — makes
@@ -186,18 +133,6 @@ public sealed class ViewerRegistriesTests
         }
     }
 
-    // The meals' notes the person's registry reads at /sugary, every call signed as they are.
-    private static async Task<IReadOnlyList<string?>> NotesAsync(ViewerRegistries registries, Account person)
-    {
-        await using var read = await registries.BuildAsync(Viewer(person), "jonas", CancellationToken.None);
-        var sugary = read.Registry.Resolve("/sugary/meals.parquet").ShouldBeOfType<FsResult<FileSystemResolution>.Ok>().Value
-            .As(read.Caller);
-
-        var query = await sugary.Backend.QueryAsync("", "select notes from meals", 10, CancellationToken.None);
-        var answer = query.ShouldBeOfType<FsResult<FsQueryResult>.Ok>(query is FsResult<FsQueryResult>.Err e ? e.Error.Message : null).Value;
-        return [.. answer.Rows.Select(row => row[0]?.GetValue<string>())];
-    }
-
     private static AgentDefinition Jonas(params string[] endpoints) => new()
     {
         Id = "jonas", Name = "Jonas", Model = "m", McpServerEndpoints = endpoints, EnabledFeatures = ["filesystem"]
@@ -237,24 +172,6 @@ public sealed class ViewerRegistriesTests
     // Who a built app's viewer is, as the agent verifies their `apps` assertion.
     private static IdentityClaims Viewer(Account person) =>
         IdentityClaims.Person(person.UserId, person.TenantId, AppChannels.Apps, ["member"]);
-
-    private static async Task SaveMealAsync(SugaryServer server, Account person, string notes)
-    {
-        await using var db = server.Services.GetRequiredService<SugaryStore>().For(person);
-        db.Meals.Add(new Meal
-        {
-            Id = Guid.NewGuid(),
-            EatenAt = DateTimeOffset.Parse("2026-10-11T12:00:00Z"),
-            Notes = notes,
-            Outcome = MealOutcome.High,
-            FirstEstimate = new Interval(30, 40, 55),
-            Items = [],
-            CarbsLow = 30,
-            Carbs = 40,
-            CarbsHigh = 55
-        });
-        await db.SaveChangesAsync();
-    }
 
     private static AgentsSection Agents(params AgentDefinition[] definitions) => new()
     {

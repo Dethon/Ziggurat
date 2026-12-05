@@ -60,7 +60,6 @@ public class HaPodcastEpisodesActionTests
     // with the reason before it reaches a 500 that cannot carry one.
     [Theory]
     [InlineData("spotify:episode:4Fk1sWv0xKvJ6teiCpTAJN")]
-    [InlineData("spotify:track:1a2b3c")]
     public async Task Exec_PlayMediaWithAProviderNativeUri_IsRefusedWithTheReason(string mediaId)
     {
         var exec = await Exec(
@@ -72,7 +71,6 @@ public class HaPodcastEpisodesActionTests
 
     [Theory]
     [InlineData(PalantirUri)]
-    [InlineData("miles davis")]
     public async Task Exec_PlayMediaWithAUriTheListingGaveOrAPlainName_IsNotRefused(string mediaId)
     {
         var exec = await Exec(
@@ -213,16 +211,5 @@ public class HaPodcastEpisodesActionTests
         exec.ExitCode.ShouldBe(127);
         exec.Stderr[exec.Stderr.IndexOf("Available actions:", StringComparison.Ordinal)..]
             .ShouldNotContain("podcast_episodes");
-    }
-
-    [Fact]
-    public async Task Glob_ListsThePodcastEpisodesAction_InThePlayerDirectory()
-    {
-        var fs = Build(out _);
-
-        var result = await fs.GlobAsync(PlayerDir, "*", CancellationToken.None);
-
-        result.ShouldBeOfType<FsResult<FsGlobResult>.Ok>().Value.Entries
-            .ShouldContain(e => e.EndsWith("music_assistant.podcast_episodes", StringComparison.Ordinal));
     }
 }

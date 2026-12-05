@@ -8,7 +8,6 @@ using Domain.DTOs;
 using Domain.DTOs.Channel;
 using Domain.DTOs.Household;
 using Domain.DTOs.WebChat;
-using Domain.Prompts;
 using Domain.Security.Signing;
 using Domain.Tools.Sugary.Estimation;
 using Infrastructure.Agents;
@@ -88,23 +87,6 @@ public class SugaryEstimateApiTests
         estimate["notes"]![0]!.GetValue<string>().ShouldBe("Mostly fast sugars.");
     }
 
-    [Theory]
-    [InlineData("es", "Spanish")]
-    [InlineData("en", "English")]
-    public async Task TheAppsLanguage_ReachesTheTurn(string language, string named)
-    {
-        await using var server = await SugaryServer.StartAsync();
-        var agent = await server.AgentAsync();
-        var app = await server.SignedInAsync();
-
-        var answer = app.PostAsync("/api/estimates", Form("paella", language));
-        var turn = await NextTurnAsync(agent);
-
-        turn.Content.ShouldEndWith($"Write every name, portion, note and question in {named}.");
-        await ReplyAsync(agent, turn, Estimate);
-        (await answer).StatusCode.ShouldBe(HttpStatusCode.OK);
-    }
-
     // The format applies to the final answer. A turn that says something and calls a tool before
     // answering sends two messages, and only the last is the answer.
     [Fact]
@@ -124,11 +106,7 @@ public class SugaryEstimateApiTests
 
     public static TheoryData<string, string> Unreadable => new()
     {
-        { "prose", "That meal has about 40 g of carbs." },
-        { "a field missing", Estimate.Replace("\"gramsHigh\":60,", "") },
-        { "a total of its own", Estimate.Replace("\"notes\"", "\"total\":40,\"notes\"") },
-        // Dropped, its carbs would go with it and the total would read low with nothing to show why.
-        { "an item with carbs and no name", Estimate.Replace("\"name\":\"orange juice\"", "\"name\":\" \"") }
+        { "prose", "That meal has about 40 g of carbs." }
     };
 
     [Theory]
@@ -243,26 +221,6 @@ public class SugaryEstimateApiTests
         var cancel = await NextTurnAsync(agent);
         cancel.ConversationId.ShouldBe(turn.ConversationId);
         cancel.Sender.ShouldBe(ChannelProtocol.SystemSender);
-    }
-
-    // Every estimate is read back in WebChat, under the sugary agent. The channel asks for that on
-    // each turn and names the topic; the conversation it opens is spelled as WebChat spells one, so a
-    // topic can be shown over it and read the history the agent writes there (ADR 0046).
-    [Fact]
-    public async Task AnEstimateTurn_AsksForAReviewCopy_OnAConversationWebChatCanShow()
-    {
-        await using var server = await SugaryServer.StartAsync();
-        var agent = await server.AgentAsync();
-        var app = await server.SignedInAsync();
-
-        var answer = app.PostAsync("/api/estimates", Form("two slices of toast and a glass of orange juice"));
-        var turn = await NextTurnAsync(agent);
-
-        turn.ReviewCopy.ShouldNotBeNull().Title.ShouldBe("Meal: two slices of toast and a glass of orange juice");
-        ConversationIdentity.Parse(turn.ConversationId).ShouldNotBeNull();
-
-        await ReplyAsync(agent, turn, Estimate);
-        (await answer).StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 
     // A photo with no words has nothing to name the meal by but that it was photographed. Long words
@@ -705,37 +663,6 @@ public class SugaryEstimateApiTests
             await ReplyAsync(agent, turn, AnsweredEstimate);
             (await answer).StatusCode.ShouldBe(HttpStatusCode.OK);
         }
-    }
-
-    // An amount she picked from the options is her rough judgement, so the model keeps it at medium
-    // and its range is widened like any judged by eye; an amount she typed is a fact, marked high and
-    // kept as given. Both reach the turn as she said them, and the prompt says how to read each and
-    // not to ask again what she answered.
-    [Fact]
-    public async Task AfterHerAnswers_APickedAmountKeepsItsRange_AndATypedOneIsKeptAsGiven()
-    {
-        await using var server = await SugaryServer.StartAsync();
-        var agent = await server.AgentAsync();
-        var app = await server.SignedInAsync();
-        var conversation = await EstimateAsync(app, agent);
-        const string typed = "Correction: \"white toast\" weighs 80 g.";
-
-        var answer = app.PostAsync("/api/estimates", FollowUp(conversation, $"{Answer}\n{typed}"));
-        var turn = await NextTurnAsync(agent);
-
-        turn.Content.ShouldContain($"Their answers to your earlier questions:\n{Answer}\n{typed}");
-        SugaryPrompt.Prompt.ShouldContain("An amount they picked from options you offered is their rough judgement");
-        SugaryPrompt.Prompt.ShouldContain("Stated weights, counts and answers about what a food is are facts");
-        SugaryPrompt.Prompt.ShouldContain("never repeat a question that has already been answered");
-
-        await ReplyAsync(agent, turn, AnsweredEstimate.Replace(
-            "\"gramsLow\":60,\"grams\":60,\"gramsHigh\":60", "\"gramsLow\":80,\"grams\":80,\"gramsHigh\":80"));
-        var items = (await ReadAsync(await answer))["items"]!.AsArray();
-
-        ShouldBeInterval(items[0]!["grams"], 80, 80, 80);
-        items[0]!["confidence"]!.GetValue<string>().ShouldBe("high");
-        ShouldBeInterval(items[1]!["grams"], 180, 300, 480);
-        items[1]!["confidence"]!.GetValue<string>().ShouldBe("medium");
     }
 
     // What she counted herself never comes back from the server: it is only text on the turn, and

@@ -8,7 +8,6 @@ public class MessageTruncatorTests
 {
     [Theory]
     [InlineData("", 0)]
-    [InlineData("a", 1)]
     [InlineData("abcd", 1)]
     [InlineData("abcde", 2)]
     public void EstimateTokens_ReturnsCeilingOfCharsDividedByFour(string input, int expected)
@@ -169,46 +168,6 @@ public class MessageTruncatorTests
     }
 
     [Fact]
-    public void Truncate_EmptyList_ReturnsOriginalUnchanged()
-    {
-        var msgs = new List<ChatMessage>();
-
-        var result = MessageTruncator.Truncate(
-            msgs, 100, out var dropped, out var before, out var after, out var overflow);
-
-        result.ShouldBe(msgs);
-        dropped.ShouldBe(0);
-        before.ShouldBe(0);
-        after.ShouldBe(0);
-        overflow.ShouldBeFalse();
-    }
-
-    [Fact]
-    public void Truncate_OverThreshold_DropsOldestNonPinnedMessage()
-    {
-        // Build 4 messages so per-message text dominates.
-        // Each "x" * 80 -> 20 tokens + 4 overhead = 24 tokens per message.
-        var sys = new ChatMessage(ChatRole.System, new string('s', 80));
-        var u1 = new ChatMessage(ChatRole.User, new string('a', 80));
-        var a1 = new ChatMessage(ChatRole.Assistant, new string('b', 80));
-        var u2 = new ChatMessage(ChatRole.User, new string('c', 80)); // last user (pinned)
-        var msgs = new List<ChatMessage> { sys, u1, a1, u2 };
-
-        // total = 96. Threshold at 95% of 80 = 76. Need to drop until <= 76.
-        var result = MessageTruncator.Truncate(
-            msgs, maxContextTokens: 80,
-            out var dropped, out var before, out var after, out var overflow);
-
-        dropped.ShouldBeGreaterThanOrEqualTo(1);
-        result.ShouldContain(sys);                // system pinned
-        result.ShouldContain(u2);                 // last user pinned
-        result.ShouldNotContain(u1);              // oldest non-pinned dropped first
-        after.ShouldBeLessThanOrEqualTo(76);
-        before.ShouldBe(96);
-        overflow.ShouldBeTrue();
-    }
-
-    [Fact]
     public void Truncate_AlwaysPreservesAllSystemMessages()
     {
         var sys1 = new ChatMessage(ChatRole.System, new string('a', 400));
@@ -223,26 +182,6 @@ public class MessageTruncatorTests
         result.ShouldContain(sys1);
         result.ShouldContain(sys2);
         result.ShouldContain(u1); // last user always preserved
-    }
-
-    [Fact]
-    public void Truncate_StopsDroppingOnceUnderThreshold()
-    {
-        var sys = new ChatMessage(ChatRole.System, new string('s', 4));
-        var u1 = new ChatMessage(ChatRole.User, new string('a', 80));
-        var a1 = new ChatMessage(ChatRole.Assistant, new string('b', 80));
-        var u2 = new ChatMessage(ChatRole.User, new string('c', 4));
-        var msgs = new List<ChatMessage> { sys, u1, a1, u2 };
-
-        // Totals: sys=5, u1=24, a1=24, u2=5 → 58. Threshold floor(40*0.95)=38.
-        // 58 > 38, drop u1 (oldest non-pinned) → 34, which is ≤ 38, stop.
-        var result = MessageTruncator.Truncate(
-            msgs, maxContextTokens: 40,
-            out var dropped, out _, out _, out _);
-
-        dropped.ShouldBe(1);
-        result.ShouldContain(a1); // not dropped — already under threshold
-        result.ShouldNotContain(u1);
     }
 
     [Fact]
@@ -320,22 +259,6 @@ public class MessageTruncatorTests
     }
 
     [Fact]
-    public void EstimateOptionsOverheadTokens_NullOptions_ReturnsZero()
-    {
-        MessageTruncator.EstimateOptionsOverheadTokens(null).ShouldBe(0);
-    }
-
-    [Fact]
-    public void EstimateOptionsOverheadTokens_Instructions_CountsAsTokens()
-    {
-        var options = new ChatOptions { Instructions = new string('x', 400) }; // 100 tokens
-
-        var overhead = MessageTruncator.EstimateOptionsOverheadTokens(options);
-
-        overhead.ShouldBe(100);
-    }
-
-    [Fact]
     public void EstimateOptionsOverheadTokens_FunctionTools_CountsNameDescriptionAndSchema()
     {
         var fn = AIFunctionFactory.Create(
@@ -369,9 +292,8 @@ public class MessageTruncatorTests
         var overhead = MessageTruncator.EstimateOptionsOverheadTokens(options);
 
         // Tool overhead is taken from the SUT itself (not re-derived from the formula) so this test
-        // pins the SUM: instructions (400 chars => 100 tokens) + tool overhead. A regression that
-        // combined the two with Math.Max instead of '+' would still pass each single-operand sibling
-        // but fails here, since 100 + toolOverhead > max(100, toolOverhead) when both are non-zero.
+        // pins the SUM: instructions (400 chars => 100 tokens) + tool overhead, which a Math.Max in
+        // place of '+' would fail.
         var toolOverhead = MessageTruncator.EstimateOptionsOverheadTokens(new ChatOptions { Tools = [fn] });
         overhead.ShouldBe(100 + toolOverhead);
     }

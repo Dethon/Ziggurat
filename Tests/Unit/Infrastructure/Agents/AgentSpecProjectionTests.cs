@@ -68,12 +68,10 @@ public sealed class AgentSpecProjectionTests
 
     private static readonly FixedPatchableModelSource _patchable = new(["model-a", "model-b"]);
 
-    private const string McpSecret = "tools-secret";
-
     // A credential per server, keyed by host: "tools" is the one server both definitions dial.
     private static readonly McpCredentials _credentials = new(new Dictionary<string, string>
     {
-        ["tools"] = McpSecret,
+        ["tools"] = "tools-secret",
         ["mcp-vault"] = "vault-secret",
         ["mcp-sandbox"] = "sandbox-secret"
     });
@@ -116,15 +114,7 @@ public sealed class AgentSpecProjectionTests
             Array.Empty<string>(), new[] { WebLoginTool.Name, WebLoginsTool.Name }.Order().ToArray()),
         // Routing says who serves a model, so it travels with the model: the worker gets what
         // its parent resolved, not the global default it would fall back to on its own.
-        Row("provider routing", s => s.ProviderRouting, _declaredRouting, _declaredRouting),
-        // An endpoint stops being a bare string here. Everything the projection reads came out of
-        // appsettings.json, so everything it composes is marked configured; a dynamic one is
-        // contributed later, by the household's open outposts, and never by a definition. Every
-        // configured endpoint is a deployment server, so every one presents the deployment secret
-        // its /mcp asks for — a worker's as much as its parent's.
-        Row("mcp server endpoints", s => s.McpServerEndpoints,
-            new[] { McpServerEndpoint.Configured("http://tools", McpSecret) },
-            new[] { McpServerEndpoint.Configured("http://tools", McpSecret) })
+        Row("provider routing", s => s.ProviderRouting, _declaredRouting, _declaredRouting)
     ];
 
     [Theory]

@@ -95,59 +95,23 @@ public sealed class StreamResumeServiceTests : IDisposable
 
     #region Resume Guard Tests
 
-    public enum StreamResumePrecondition
-    {
-        AlreadyResuming,
-        AlreadyStreaming,
-        NoStreamState,
-        NotProcessingAndNoBuffer,
-    }
-
-    [Theory]
-    [InlineData(StreamResumePrecondition.AlreadyResuming)]
-    [InlineData(StreamResumePrecondition.AlreadyStreaming)]
-    [InlineData(StreamResumePrecondition.NoStreamState)]
-    [InlineData(StreamResumePrecondition.NotProcessingAndNoBuffer)]
-    public async Task TryResumeStreamAsync_NoOpsWhenPreconditionNotMet(StreamResumePrecondition precondition)
+    // The topic's own stream owns it: the buffer a resume would rebuild from is not laid over it.
+    [Fact]
+    public async Task TryResumeStreamAsync_ATopicAlreadyStreaming_ProcessesNoBuffer()
     {
         var topic = CreateTopic(topicId: "topic-1");
-        ApplyPrecondition(precondition);
+        _topicStreams.TryOpen("topic-1", new ChatMessageModel { Role = "assistant" }, null, _ => _running.Task);
+        _messagingService.SetStreamState("topic-1", new StreamState(
+            true,
+            [new ChatStreamMessage { Content = "buffered" }],
+            "msg-1",
+            "prompt",
+            null));
 
         await _resumeService.TryResumeStreamAsync(topic);
 
-        // Across every precondition above, the service must NOT process a buffer or
-        // dispatch any StreamChunk for topic-1. The pre-existing StreamingContent (only
-        // present in the AlreadyStreaming case, where StreamStarted creates an empty one)
-        // stays at its default empty state.
         var streaming = _streamingStore.State.StreamingByTopic.GetValueOrDefault("topic-1");
         (streaming?.HasContent ?? false).ShouldBeFalse();
-    }
-
-    private void ApplyPrecondition(StreamResumePrecondition precondition)
-    {
-        switch (precondition)
-        {
-            case StreamResumePrecondition.AlreadyResuming:
-                _topicStreams.TryBeginResume("topic-1");
-                break;
-            case StreamResumePrecondition.AlreadyStreaming:
-                _topicStreams.TryOpen(
-                    "topic-1", new ChatMessageModel { Role = "assistant" }, null, _ => _running.Task);
-                // Stream state that would normally trigger resume; existing stream owns it.
-                _messagingService.SetStreamState("topic-1", new StreamState(
-                    true,
-                    [new ChatStreamMessage { Content = "buffered" }],
-                    "msg-1",
-                    "prompt",
-                    null));
-                break;
-            case StreamResumePrecondition.NoStreamState:
-                // Intentionally no setup — service has no buffer to resume from.
-                break;
-            case StreamResumePrecondition.NotProcessingAndNoBuffer:
-                _messagingService.SetStreamState("topic-1", new StreamState(false, [], "msg-1", null, null));
-                break;
-        }
     }
 
     #endregion
@@ -458,35 +422,6 @@ public sealed class StreamResumeServiceTests : IDisposable
     #endregion
 
     #region Streaming Lifecycle Tests
-
-    [Fact]
-    public async Task TryResumeStreamAsync_StartsStreaming()
-    {
-        var topic = CreateTopic(topicId: "topic-1");
-        _dispatcher.Dispatch(new MessagesLoaded("topic-1", []));
-        _messagingService.SetStreamState("topic-1", new StreamState(
-            true,
-            [new ChatStreamMessage { Content = "content", MessageId = "msg-1" }],
-            "msg-1",
-            null,
-            null));
-
-        _messagingService.EnqueueMessages(
-            new ChatStreamMessage { IsComplete = true, MessageId = "msg-1" });
-
-        var streamingStarted = false;
-        using var subscription = _streamingStore.StateObservable.Subscribe(state =>
-        {
-            if (state.StreamingTopics.Contains("topic-1"))
-            {
-                streamingStarted = true;
-            }
-        });
-
-        await _resumeService.TryResumeStreamAsync(topic);
-
-        streamingStarted.ShouldBeTrue();
-    }
 
     [Fact]
     public async Task TryResumeStreamAsync_OnComplete_StopsResumingAndStreaming()

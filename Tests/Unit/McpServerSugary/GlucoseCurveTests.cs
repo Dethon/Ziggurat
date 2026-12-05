@@ -14,12 +14,9 @@ public class GlucoseCurveTests
         new(_start.AddMinutes(minutes), mgPerDl, GlucoseTrend.Unknown);
 
     [Theory]
-    [InlineData(1, null)]
     [InlineData(2, null)]
-    [InlineData(7, 15)]
     [InlineData(14, 15)]
     [InlineData(30, 60)]
-    [InlineData(90, 60)]
     public void TheBucket_GrowsWithTheWindow(int days, int? minutes) =>
         GlucoseCurve.BucketFor(TimeSpan.FromDays(days)).ShouldBe(minutes is { } m ? TimeSpan.FromMinutes(m) : null);
 

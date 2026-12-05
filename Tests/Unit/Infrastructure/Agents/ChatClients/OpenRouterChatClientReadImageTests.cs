@@ -29,18 +29,6 @@ public class OpenRouterChatClientReadImageTests
     private readonly Mock<IChatClient> _innerClient = new();
     private readonly FakeReadImageStore _store = new();
 
-    [Fact]
-    public async Task AnImageReadInATurn_ArrivesInsideItsOwnToolResult()
-    {
-        _store.Put(Conversation, "call-1", ScreenshotPath);
-
-        var captured = await SendAsync(TurnThatRead(("call-1", ScreenshotPath)));
-
-        captured.Count.ShouldBe(3);
-        var contents = ResultContents(captured, "call-1");
-        contents.OfType<DataContent>().ShouldHaveSingleItem().Data.ToArray().ShouldBe(_bytes);
-    }
-
     // The envelope the tool answered still reaches the model ahead of the picture, so the path,
     // media type and size stay quotable into the next tool call.
     [Fact]

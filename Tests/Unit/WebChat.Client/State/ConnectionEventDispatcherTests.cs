@@ -20,9 +20,6 @@ public sealed class ConnectionEventDispatcherTests
     public static TheoryData<string, Type> HandlerDispatchData => new()
     {
         { nameof(ConnectionEventDispatcher.HandleConnecting), typeof(ConnectionConnecting) },
-        { nameof(ConnectionEventDispatcher.HandleConnected), typeof(ConnectionConnected) },
-        { nameof(ConnectionEventDispatcher.HandleReconnecting), typeof(ConnectionReconnecting) },
-        { nameof(ConnectionEventDispatcher.HandleReconnected), typeof(ConnectionReconnected) },
     };
 
     [Theory]

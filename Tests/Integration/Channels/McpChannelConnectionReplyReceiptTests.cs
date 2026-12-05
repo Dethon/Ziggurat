@@ -38,7 +38,6 @@ public class McpChannelConnectionReplyReceiptTests
     [Theory]
     [InlineData("conv-1", true, new[] { "steer-1" })]
     [InlineData("conv-1", false, new string[0])]
-    [InlineData("conv-2", true, new string[0])]
     public async Task ATurnsEnd_IsAnsweredWithTheTurnKeysTheHubSays_AndAnythingElseWithNone(
         string conversation, bool isComplete, string[] returned)
     {

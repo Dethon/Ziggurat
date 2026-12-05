@@ -71,21 +71,6 @@ public class HomeAssistantSetupSummaryTests
         idxB.ShouldBeGreaterThan(idxA);
     }
 
-    [Fact]
-    public async Task GetAsync_EntityWithoutFriendlyName_OmitsSlugSuffix()
-    {
-        var client = new FakeHaClient
-        {
-            States = { Entity("switch.bare", "off") },
-            AreaTemplateJson = """{"areas":[]}"""
-        };
-
-        var text = await Build(client).GetAsync(CancellationToken.None);
-
-        text.ShouldContain("### unassigned\nswitch.bare\n");
-        text.ShouldNotContain("switch.bare_(");
-    }
-
     // "Turn on the TV and put Crunchyroll" took ten model turns: the index named the remote and its
     // actions, but not that `./turn_on --activity <app>` is how an app opens nor which apps exist,
     // so the model read state.json three times and `--help` five before it found `activity_list`.

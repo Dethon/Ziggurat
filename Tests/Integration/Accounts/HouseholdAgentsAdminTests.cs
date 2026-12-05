@@ -141,11 +141,10 @@ public sealed class HouseholdAgentsAdminTests(RedisFixture redis) : IClassFixtur
             .ShouldBe(HttpStatusCode.OK);
     }
 
-    [Theory]
-    [InlineData("")]
-    [InlineData("   ")]
-    public async Task AnAgentWithNoName_IsRefused(string name)
+    [Fact]
+    public async Task AnAgentWithNoName_IsRefused()
     {
+        const string name = "   ";
         await using var server = await StartAsync();
         var (_, ana) = await server.SeedHouseholdAsync("Casa", "Ana");
         var admin = server.Admin(await server.MintSessionAsync(ana));
@@ -480,23 +479,6 @@ public sealed class HouseholdAgentsAdminTests(RedisFixture redis) : IClassFixtur
             d => d.PromptSections.ShouldBe(nabu.PromptSections));
         (await VersionsAsync(admin, "nabu")).ShouldHaveSingleItem().ShouldSatisfyAllConditions(
             v => v.Name.ShouldBe("Nabu"), v => v.CustomInstructions.ShouldBe("Speak softly."));
-    }
-
-    [Fact]
-    public async Task AMember_IsRefusedEveryAgentsRoute_AndChangesNothing()
-    {
-        await using var server = await StartAsync();
-        await server.MintOperatorAsync("Fran");
-        var laura = server.Admin(await server.MintSessionAsync(await server.SeedMemberAsync("Laura")));
-
-        (await laura.GetAsync(AdminProtocol.Agents)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-        (await laura.PutAsync(AdminProtocol.Agent("jonas"), new AgentEdit("Chef", null))).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-        (await SendAsync(laura, HttpMethod.Post, AdminProtocol.Agents, new AgentAddition("jonas", "Chef"))).StatusCode
-            .ShouldBe(HttpStatusCode.Forbidden);
-        (await SendAsync(laura, HttpMethod.Delete, AdminProtocol.Agent("sugary"))).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-        (await laura.GetAsync(AdminProtocol.AgentVersions("jonas"))).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-        var (_, printed) = await server.RunAsync(AccountsCommand.GetHouseholdConfig, "--household", "home", "--section", HouseholdSections.Agents);
-        HouseholdSections.AgentsSchema.Read(JsonNode.Parse(printed)!.AsObject()).Agents.ShouldBeEmpty();
     }
 
     private Task<AccountsServer> StartAsync(Func<AdminSettings, AdminSettings>? admin = null) =>

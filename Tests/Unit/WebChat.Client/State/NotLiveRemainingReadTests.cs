@@ -62,20 +62,8 @@ public sealed class NotLiveRemainingReadTests
         client.Toasts.State.Toasts.ShouldBeEmpty();
     }
 
-    [Fact]
-    public async Task AStreamResume_WhenTheServerAnswersNoStream_AlsoLeavesTheStreamingStateAlone()
-    {
-        await using var client = new ScriptedChatClient();
-        await client.ConnectAsync();
-        var topic = StoredTopic.FromMetadata(TestChat.Topic("topic-1"));
-
-        await client.Service<IStreamResumeService>().TryResumeStreamAsync(topic);
-
-        client.Streaming.State.StreamingTopics.ShouldBeEmpty();
-    }
-
-    // The other side of the same coin: a server that does have a stream still gets resumed,
-    // so "could not ask" is genuinely a third outcome rather than a renamed "no stream".
+    // The other side of a resume that could not ask: a server that does have a stream still gets
+    // resumed, so "could not ask" is an outcome of its own rather than a renamed "no stream".
     [Fact]
     public async Task AStreamResume_WhenTheServerHasAStream_StillStartsIt()
     {

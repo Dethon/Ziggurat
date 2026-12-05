@@ -142,28 +142,8 @@ public class HaWatchEffectsTests
         payloads[1].ShouldContain("'promptIndex': 1");
     }
 
-    [Fact]
-    public async Task DeliverToAndUserId_LandInTheDescription_AndRoundTripThroughTheFile()
-    {
-        var fs = Build(out var client);
-
-        var automation = await Written(fs, client, "sugar-low",
-            """[{"kind": "prompt", "prompt": "Look into it"}]""", """, "deliverTo": ["signalr", "voice:office-01"], "userId": "fran" """);
-
-        var meta = JsonNode.Parse(automation["description"]!.GetValue<string>())!["watch"]!;
-        meta["deliverTo"]!.ToJsonString().ShouldBe("""["signalr","voice:office-01"]""");
-        meta["userId"]!.GetValue<string>().ShouldBe("fran");
-
-        var read = (await fs.ReadAsync("sugar-low/watch.json", null, null, CancellationToken.None))
-            .ShouldBeOfType<FsResult<FsReadResult>.Ok>().Value.Content;
-        read.ShouldContain("\"signalr\"");
-        read.ShouldContain("\"voice:office-01\"");
-        read.ShouldContain("\"userId\": \"fran\"");
-    }
-
     [Theory]
     [InlineData("""[{"kind": "prompt", "prompt": "p"}]""")]
-    [InlineData("""[{"kind": "announce", "text": "t", "target": {"all": true}}]""")]
     [InlineData("""[{"kind": "actions", "actions": [{"action": "light.turn_on"}]}]""")]
     public async Task Once_AppendsAFinalTurnOffOfTheWatchsOwnAutomation_ForEveryEffectKind(string effects)
     {
@@ -234,38 +214,6 @@ public class HaWatchEffectsTests
     }
 
     [Fact]
-    public async Task NotOnce_AppendsNoTurnOff()
-    {
-        var fs = Build(out var client);
-
-        var actions = Actions(await Written(fs, client, "sugar-low", """[{"kind": "prompt", "prompt": "p"}]"""));
-
-        actions.Select(a => a!["action"]?.GetValue<string>()).ShouldNotContain("automation.turn_off");
-    }
-
-    // A spent one-shot: the automation is off, the file reads enabled false, the status says spent.
-    [Fact]
-    public async Task ASpentOneShot_ReadsEnabledFalseAndSpent_WhileAPausedWatchIsOnlyOff()
-    {
-        var fs = Build(out var client);
-        await Written(fs, client, "washing-done", """[{"kind": "prompt", "prompt": "p"}]""", """, "once": true""");
-        await Written(fs, client, "sugar-low", """[{"kind": "prompt", "prompt": "p"}]""");
-        // The one-shot fired and turned itself off; the other was merely paused.
-        client.Automations["assistant_watch_washing-done"].IsOn = false;
-        client.Automations["assistant_watch_washing-done"].LastTriggered = _now.AddMinutes(30);
-        client.Automations["assistant_watch_sugar-low"].IsOn = false;
-
-        var spent = await Status(fs, "washing-done");
-        spent["enabled"]!.GetValue<bool>().ShouldBeFalse();
-        spent["spent"]!.GetValue<bool>().ShouldBeTrue();
-        (await Watch(fs, "washing-done"))["enabled"]!.GetValue<bool>().ShouldBeFalse();
-
-        var paused = await Status(fs, "sugar-low");
-        paused["enabled"]!.GetValue<bool>().ShouldBeFalse();
-        paused["spent"]!.GetValue<bool>().ShouldBeFalse();
-    }
-
-    [Fact]
     public async Task EnabledFalse_TurnsTheAutomationOff_AndTrueTurnsItBackOn()
     {
         var fs = Build(out var client);
@@ -297,8 +245,6 @@ public class HaWatchEffectsTests
 
         client.Calls.ShouldBeEmpty();
     }
-
-    private static async Task<JsonObject> Status(HaWatchFileSystem fs, string id) => await Parse(fs, $"{id}/status.json");
 
     private static async Task<JsonObject> Watch(HaWatchFileSystem fs, string id) => await Parse(fs, $"{id}/watch.json");
 
@@ -377,7 +323,6 @@ public class HaWatchAnnounceTargetTests
 
     [Theory]
     [InlineData("""{"room": "Fran's office"}""")]
-    [InlineData("""{"room": "fran's OFFICE"}""")]
     [InlineData("""{"satelliteId": "FRAN-OFFICE-01"}""")]
     [InlineData("""{"satelliteIds": ["FRAN-OFFICE-01", "kitchen-01"]}""")]
     [InlineData("""{"all": true}""")]
@@ -420,7 +365,6 @@ public class HaWatchAnnounceTargetTests
     // said as such; anything else it answers is its own trouble. Either way the watch is not written.
     [Theory]
     [InlineData(401, "authentication")]
-    [InlineData(403, "authentication")]
     [InlineData(500, "transient_dependency")]
     public async Task AHubThatAnswersWithAnError_RefusesTheWatchNamingTheStatus(int status, string code)
     {

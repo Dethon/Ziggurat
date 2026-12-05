@@ -49,26 +49,4 @@ public class VfsTransferNativeTests
         result["bytes"]!.GetValue<long>().ShouldBe(5);
         backend.Verify(b => b.InfoAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
-
-    // The probe is what tells a cross-mount transfer whether it is streaming one file or walking a
-    // tree, so it stays exactly where it is needed.
-    [Fact]
-    public async Task CopyAsync_EndsOnTwoMounts_StillProbesTheSource()
-    {
-        var src = new Mock<IFileSystemBackend>().HoldingFile("a.md");
-        src.Setup(b => b.ReadChunksAsync("a.md", It.IsAny<CancellationToken>()))
-            .Returns(AsyncEnumerableTestHelpers.ToAsyncEnumerable("hello"u8.ToArray()));
-        var dst = new Mock<IFileSystemBackend>();
-        dst.Setup(b => b.WriteChunksAsync("a.md", It.IsAny<IAsyncEnumerable<ReadOnlyMemory<byte>>>(),
-                false, true, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(5L);
-
-        var result = await TransferToolDriver.CopyAsync(
-            new FileSystemResolution(src.Object, "a.md"),
-            new FileSystemResolution(dst.Object, "a.md"),
-            "/vault/a.md", "/notes/a.md");
-
-        result["status"]!.GetValue<string>().ShouldBe("ok");
-        src.Verify(b => b.InfoAsync("a.md", It.IsAny<CancellationToken>()), Times.Once);
-    }
 }

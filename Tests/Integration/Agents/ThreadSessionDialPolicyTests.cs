@@ -16,13 +16,20 @@ public class ThreadSessionDialPolicyTests(McpVaultServerFixture vault) : IClassF
     // its registration has not yet lapsed.
     private static McpServerEndpoint Dead(McpEndpointOrigin origin) => new(DeadEnd.Url("/mcp"), origin);
 
+    // A dynamic endpoint is dialled once. The retry around a configured dial sleeps two, four and
+    // eight seconds before giving up, and a laptop with its lid shut would charge that to every
+    // session build — on the path a person is waiting on. Nothing retries a dynamic endpoint
+    // inside a session; the next session build asks the registry again.
     [Fact]
-    public async Task ADeadDynamicEndpoint_LeavesTheSessionBuiltFromTheRest()
+    public async Task ADeadDynamicEndpoint_LeavesTheSessionBuiltFromTheRest_WithoutTheRetryBackoff()
     {
+        var dialing = Stopwatch.StartNew();
+
         await using var session = await BuildAsync(
             McpServerEndpoint.Configured(vault.McpEndpoint, McpTestSecret.Value),
             Dead(McpEndpointOrigin.Dynamic));
 
+        dialing.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(10));
         session.ClientManager.Clients.Count.ShouldBe(1);
         session.ClientManager.Tools.ShouldNotBeEmpty();
         session.FileSystemRegistry.ShouldNotBeNull()
@@ -37,23 +44,6 @@ public class ThreadSessionDialPolicyTests(McpVaultServerFixture vault) : IClassF
         await Should.ThrowAsync<Exception>(() => BuildAsync(
             McpServerEndpoint.Configured(vault.McpEndpoint, McpTestSecret.Value),
             Dead(McpEndpointOrigin.Configured)));
-    }
-
-    // A dynamic endpoint is dialled once. The retry around a configured dial sleeps two, four and
-    // eight seconds before giving up, and a laptop with its lid shut would charge that to every
-    // session build — on the path a person is waiting on. Nothing retries a dynamic endpoint
-    // inside a session; the next session build asks the registry again.
-    [Fact]
-    public async Task ADeadDynamicEndpoint_DoesNotChargeTheSessionTheRetryBackoff()
-    {
-        var dialing = Stopwatch.StartNew();
-
-        await using var session = await BuildAsync(
-            McpServerEndpoint.Configured(vault.McpEndpoint, McpTestSecret.Value),
-            Dead(McpEndpointOrigin.Dynamic));
-
-        dialing.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(10));
-        session.ClientManager.Clients.Count.ShouldBe(1);
     }
 
     // Every endpoint dynamic and every one dead is still a session, with no filesystem and no

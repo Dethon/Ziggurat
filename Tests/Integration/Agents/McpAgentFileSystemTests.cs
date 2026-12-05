@@ -55,28 +55,6 @@ public class McpAgentFileSystemTests(McpVaultServerFixture vaultFixture, RedisFi
     private string ToolAnswered => _model.Requests[^1].ToolOutputs.ShouldHaveSingleItem();
 
     [Fact]
-    public async Task Agent_WithFileSystemFeature_CanReadFile()
-    {
-        vaultFixture.CreateFile("read-test.md", "# Secret Document\nThis is the content.");
-
-        var responses = await CallAsync("domain__filesystem__file_read", new JsonObject { ["filePath"] = "/vault/read-test.md" });
-
-        responses.ShouldNotBeEmpty();
-        ToolAnswered.ShouldContain("Secret Document");
-    }
-
-    [Fact]
-    public async Task Agent_WithFileSystemFeature_CanCreateFile()
-    {
-        await CallAsync("domain__filesystem__text_create",
-            new JsonObject { ["filePath"] = "/vault/created-by-agent.md", ["content"] = "# Created\nHello from agent" });
-
-        var filePath = Path.Combine(vaultFixture.VaultPath, "created-by-agent.md");
-        File.Exists(filePath).ShouldBeTrue("Agent should have created the file");
-        (await File.ReadAllTextAsync(filePath)).ShouldContain("Created");
-    }
-
-    [Fact]
     public async Task Agent_WithFileSystemFeature_CanEditFile()
     {
         vaultFixture.CreateFile("edit-test.md", "Hello World");

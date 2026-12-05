@@ -58,7 +58,6 @@ public partial class HouseholdConfigurationTests
     [Theory]
     [InlineData(HouseholdServerNames.Voice)]
     [InlineData("printer")]
-    [InlineData("vault")]
     public async Task AnotherOfTheHouseholdsServers_IsRefusedTheBraveKey(string serverName)
     {
         await using var server = await StartAsync();

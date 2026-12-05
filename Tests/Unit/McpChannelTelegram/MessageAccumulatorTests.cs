@@ -7,21 +7,16 @@ public class MessageAccumulatorTests
 {
     private readonly MessageAccumulator _sut = new();
 
-    [Theory]
-    [InlineData("hello", null, "hello")]
-    [InlineData("hello ", "world", "hello world")]
-    public void Flush_AppendedChunks_ConcatenatesCorrectly(string first, string? second, string expected)
+    [Fact]
+    public void Flush_AppendedChunks_ConcatenatesCorrectly()
     {
-        _sut.Append("conv-1", first);
-        if (second is not null)
-        {
-            _sut.Append("conv-1", second);
-        }
+        _sut.Append("conv-1", "hello ");
+        _sut.Append("conv-1", "world");
 
         var result = _sut.Flush("conv-1");
 
         result.Count.ShouldBe(1);
-        result[0].ShouldBe(expected);
+        result[0].ShouldBe("hello world");
     }
 
     [Fact]

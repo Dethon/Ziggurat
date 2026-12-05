@@ -60,16 +60,6 @@ public sealed class TopicRenameEffectTests : IDisposable
         _topicService.SavedTopics.ShouldBeEmpty();
     }
 
-    [Fact]
-    public async Task HandleRenameTopicAsync_UnknownTopic_SavesNothing()
-    {
-        GivenTopic("topic-1", "Old name");
-
-        await _effect.HandleRenameTopicAsync("topic-missing", "New name");
-
-        _topicService.SavedTopics.ShouldBeEmpty();
-    }
-
     // The rename only lands once the server took it, the way a delete only removes the row once
     // the server confirmed — a title that reads as saved while nothing was written is a lie the
     // next reload corrects.

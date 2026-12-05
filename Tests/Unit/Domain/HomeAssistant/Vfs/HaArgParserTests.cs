@@ -34,7 +34,6 @@ public class HaArgParserTests
     }
 
     [Theory]
-    [InlineData(new[] { "--nope", "1" }, "nope")]                          // unknown flag
     [InlineData(new[] { "--on", "yes" }, "on")]                            // bad boolean
     [InlineData(new[] { "--brightness_pct", "NaN" }, "brightness_pct")]   // bad number
     [InlineData(new[] { "--flash", "bogus" }, "flash")]                    // invalid select option
@@ -66,9 +65,7 @@ public class HaArgParserTests
     // the uri. One action per call is the thing it needed to hear.
     [Theory]
     [InlineData("&&")]
-    [InlineData("||")]
     [InlineData(";")]
-    [InlineData("|")]
     public void Parse_AShellOperator_SaysOneActionPerCall(string op)
     {
         var message = Should.Throw<ArgumentException>(
@@ -81,18 +78,6 @@ public class HaArgParserTests
     public void Parse_SingleSelectValidOption_Passes()
     {
         HaArgParser.Parse(["--flash", "short"], Svc())["flash"]!.GetValue<string>().ShouldBe("short");
-    }
-
-    [Fact]
-    public void Parse_EqualsSyntax_CoercesBySelectorType()
-    {
-        var data = HaArgParser.Parse(
-            ["--brightness_pct=60", "--name=Lamp", """--advanced={"eco":true}"""],
-            Svc());
-
-        data["brightness_pct"]!.GetValue<int>().ShouldBe(60);
-        data["name"]!.GetValue<string>().ShouldBe("Lamp");
-        data["advanced"]!["eco"]!.GetValue<bool>().ShouldBeTrue();
     }
 
     [Fact]

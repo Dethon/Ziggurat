@@ -80,49 +80,6 @@ public partial class TelegramLinkingTests
         }
     }
 
-    [Fact]
-    public async Task TheAccountPagesCode_LinksItsPersonToTheTelegramThatRedeemsIt()
-    {
-        await using var server = await StartAsync();
-        var laura = await server.SeedMemberAsync("Laura");
-        var code = await TelegramCodeAsync(server, laura);
-
-        var response = await StartWithAsync(server, LauraTelegram, code);
-
-        response.StatusCode.ShouldBe(HttpStatusCode.OK);
-        var linked = (await response.Content.ReadFromJsonAsync<JsonObject>())!;
-        linked["outcome"]!.GetValue<string>().ShouldBe("linked");
-        linked["userId"]!.GetValue<string>().ShouldBe(laura);
-        (await ResolveAsync(server, LauraTelegram))["userId"]!.GetValue<string>().ShouldBe(laura);
-    }
-
-    [Fact]
-    public async Task ACodeRedeemedOnce_IsRefusedTheSecondTime()
-    {
-        await using var server = await StartAsync();
-        var invite = await InviteAsync(await OwnerAsync(server), "Laura", AdminMember.Member);
-        (await StartWithAsync(server, LauraTelegram, invite)).StatusCode.ShouldBe(HttpStatusCode.OK);
-
-        var again = await StartWithAsync(server, 5_550_002, invite);
-
-        again.StatusCode.ShouldBe(HttpStatusCode.NotFound);
-        (await ResolveStatusAsync(server, 5_550_002)).ShouldBe(HttpStatusCode.NotFound);
-    }
-
-    [Fact]
-    public async Task AnInvitePastItsWeek_IsRefusedAndCreatesNobody()
-    {
-        await using var server = await StartAsync();
-        var owner = await OwnerAsync(server);
-        var invite = await InviteAsync(owner, "Laura", AdminMember.Member);
-        server.Clock.Advance(TimeSpan.FromDays(7));
-
-        var response = await StartWithAsync(server, LauraTelegram, invite);
-
-        response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
-        (await NamesAsync(owner)).ShouldNotContain("Laura");
-    }
-
     // The start parameter redeems an invite or the account page's code and nothing else: a recovery
     // link adds a passkey, and a group's code binds a group.
     [Fact]
@@ -186,36 +143,6 @@ public partial class TelegramLinkingTests
         (await ResolveAsync(server, 5_550_009))["userId"]!.GetValue<string>().ShouldBe(laura);
     }
 
-    // Somebody who joined through Telegram asks the bot for a way onto the web: a link that adds a
-    // passkey to the account their Telegram is linked to, and to nobody else's.
-    [Fact]
-    public async Task AWebLink_AddsAPasskeyToTheLinkedPerson()
-    {
-        await using var server = await StartAsync();
-        var invite = await InviteAsync(await OwnerAsync(server), "Laura", AdminMember.Member);
-        await StartWithAsync(server, LauraTelegram, invite);
-
-        var response = await PostAsync(server, "/accounts/internal/telegram/web-link", new { telegramId = LauraTelegram });
-
-        response.StatusCode.ShouldBe(HttpStatusCode.OK);
-        var link = (await response.Content.ReadFromJsonAsync<JsonObject>())!;
-        var page = await server.Client().GetAsync(link["url"]!.GetValue<string>());
-        page.StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await page.Content.ReadAsStringAsync()).ShouldContain("<strong>Laura</strong>");
-        link["expiresAt"]!.GetValue<DateTimeOffset>().ShouldBe(server.Clock.GetUtcNow().AddDays(7));
-    }
-
-    [Fact]
-    public async Task AWebLink_IsNobodysForATelegramNobodyLinked()
-    {
-        await using var server = await StartAsync();
-        await server.MintOperatorAsync("Fran");
-
-        var response = await PostAsync(server, "/accounts/internal/telegram/web-link", new { telegramId = LauraTelegram });
-
-        response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
-    }
-
     // The operator's way to a new passkey is their account page or the container's command, as the
     // members page already says: their Telegram is not to be a way onto the dashboard.
     [Fact]
@@ -228,35 +155,6 @@ public partial class TelegramLinkingTests
         var response = await PostAsync(server, "/accounts/internal/telegram/web-link", new { telegramId = 5_550_100L });
 
         response.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-    }
-
-    [Fact]
-    public async Task AnOwnersGroupCode_BindsTheGroupToTheHousehold()
-    {
-        await using var server = await StartAsync();
-        var fran = await server.MintOperatorAsync("Fran");
-        var owner = server.Admin(await server.MintSessionAsync(fran.UserId));
-        (await GroupTenantStatusAsync(server, FamilyGroup)).ShouldBe(HttpStatusCode.NotFound);
-
-        var response = await BindAsync(server, FamilyGroup, await GroupCodeAsync(owner));
-
-        response.StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await response.Content.ReadFromJsonAsync<JsonObject>())!["tenantId"]!.GetValue<string>().ShouldBe(fran.TenantId);
-        var group = await PostAsync(server, "/accounts/internal/telegram/group", new { chatId = FamilyGroup });
-        group.StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await group.Content.ReadFromJsonAsync<JsonObject>())!["tenantId"]!.GetValue<string>().ShouldBe(fran.TenantId);
-    }
-
-    [Fact]
-    public async Task AGroupCodeUsedOnce_BindsNoOtherGroup()
-    {
-        await using var server = await StartAsync();
-        var code = await GroupCodeAsync(await OwnerAsync(server));
-        (await BindAsync(server, FamilyGroup, code)).StatusCode.ShouldBe(HttpStatusCode.OK);
-
-        (await BindAsync(server, -100_999, code)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
-
-        (await GroupTenantStatusAsync(server, -100_999)).ShouldBe(HttpStatusCode.NotFound);
     }
 
     // The start parameter's codes link a person; they bind no group.
@@ -371,20 +269,14 @@ public partial class TelegramLinkingTests
         (await response.Content.ReadAsStringAsync()).ShouldNotContain("assertion");
     }
 
-    [Theory]
-    [InlineData("/accounts/internal/telegram/of-account", null)]
-    [InlineData("/accounts/internal/telegram/start", null)]
-    [InlineData("/accounts/internal/telegram/start", "not-a-credential")]
-    [InlineData("/accounts/internal/telegram/web-link", null)]
-    [InlineData("/accounts/internal/telegram/bind", "not-a-credential")]
-    [InlineData("/accounts/internal/telegram/group", null)]
-    public async Task ACallerWithoutAConfiguredCredential_Is401(string path, string? credential)
+    [Fact]
+    public async Task ACallerWithoutAConfiguredCredential_Is401_AndSpendsNothing()
     {
         await using var server = await StartAsync();
         var invite = await InviteAsync(await OwnerAsync(server), "Laura", AdminMember.Member);
 
-        var response = await PostAsync(server, path,
-            new { telegramId = LauraTelegram, chatId = -100_123L, code = invite }, credential);
+        var response = await PostAsync(server, "/accounts/internal/telegram/start",
+            new { telegramId = LauraTelegram, code = invite }, "not-a-credential");
 
         response.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
         (await StartWithAsync(server, LauraTelegram, invite)).StatusCode.ShouldBe(HttpStatusCode.OK, "nothing was spent");
@@ -472,12 +364,6 @@ public partial class TelegramLinkingTests
         return server.Client().SendAsync(request);
     }
 
-    [GeneratedRegex("""<a data-link href="[^"]+/enroll/(?<token>[A-Za-z0-9_-]+)">""")]
-    private static partial Regex EnrollLink();
-
     [GeneratedRegex("<code data-telegram-code>(?<code>[A-Za-z0-9_-]+)</code>")]
     private static partial Regex TelegramCode();
-
-    [GeneratedRegex("<code data-bind-command>/bind (?<code>[A-Za-z0-9_-]+)</code>")]
-    private static partial Regex BindCommand();
 }

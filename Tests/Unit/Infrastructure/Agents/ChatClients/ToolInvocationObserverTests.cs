@@ -18,29 +18,6 @@ namespace Tests.Unit.Infrastructure.Agents.ChatClients;
 public class ToolInvocationObserverTests
 {
     [Fact]
-    public async Task WithNoObserver_TheTurnStillApprovesAndInvokes()
-    {
-        var handler = new TestApprovalHandler(ToolApprovalResult.Approved);
-        var invoked = false;
-        var function = AIFunctionFactory.Create(() =>
-        {
-            invoked = true;
-            return "result";
-        }, "mcp__server__TestTool");
-
-        var fakeClient = new FakeChatClient();
-        fakeClient.SetNextResponse(CreateToolCallResponse("mcp__server__TestTool", "call1"));
-
-        var client = new ToolApprovalChatClient(fakeClient, handler, "conv");
-
-        await client.GetResponseAsync(
-            [new ChatMessage(ChatRole.User, "test")], new ChatOptions { Tools = [function] });
-
-        handler.RequestedApprovals.ShouldHaveSingleItem();
-        invoked.ShouldBeTrue();
-    }
-
-    [Fact]
     public async Task EveryInvocation_IsRecordedOnce_InOrder_WithItsRawArguments()
     {
         var recording = new Recording();

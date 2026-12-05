@@ -281,17 +281,6 @@ public class AdaptiveLevelTrackerTests
     }
 
     [Fact]
-    public void FloorDb_SpeechAfterTheFloorSeeded_DoesNotRaiseIt()
-    {
-        var tracker = Tracker(floorWindowMs: 1000);
-        FeedAll(tracker, 0, 5);
-
-        FeedAll(tracker, 8000, 25);
-
-        tracker.FloorDb.ShouldBe(0, 0.01); // still the quiet room, not the speaker
-    }
-
-    [Fact]
     public void IsSpeech_BurstyTvWithSubSecondLulls_StaysSilence()
     {
         // Field failure 2026-07-20: real TV dialog pauses for 100-400 ms between

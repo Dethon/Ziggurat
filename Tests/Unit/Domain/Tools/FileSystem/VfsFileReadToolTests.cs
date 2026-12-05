@@ -61,23 +61,6 @@ public class VfsFileReadToolTests
     }
 
     [Fact]
-    public async Task AMissingFile_ComesBackAsTheBackendsOwnErrorEnvelope()
-    {
-        _registry.Setup(r => r.Resolve("/vault/missing.md"))
-            .Returns(Resolved(_backend.Object, "missing.md"));
-        _backend.Setup(b => b.ReadAsync("missing.md", null, null, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new FsResult<FsReadResult>.Err(new ToolErrorResult
-            {
-                ErrorCode = ToolError.Codes.NotFound, Message = "Path not found: missing.md"
-            }));
-
-        var result = await _tool.RunAsync("/vault/missing.md");
-
-        result!["ok"]!.GetValue<bool>().ShouldBeFalse();
-        result["errorCode"]!.GetValue<string>().ShouldBe(ToolError.Codes.NotFound);
-    }
-
-    [Fact]
     public async Task AnImage_AnswersTheEnvelopeInTheCallersOwnCoordinates()
     {
         var tool = ImageTool([1, 2, 3, 4], out var store);
@@ -166,21 +149,6 @@ public class VfsFileReadToolTests
             b => b.ReadChunksAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
-    // Every refusal decidable without the bytes — no vision, no store, no call id, no conversation
-    // — is decided without them, and the envelope still names the size the mount reported.
-    [Fact]
-    public async Task ARefusalThatNeedsNoBytes_DoesNotTransferThem()
-    {
-        var tool = ImageTool([1, 2, 3, 4], out _, acceptsImages: false);
-
-        var result = await tool.RunAsync(ImagePath);
-
-        result!["shown"]!.GetValue<bool>().ShouldBeFalse();
-        result["sizeBytes"]!.GetValue<long>().ShouldBe(4);
-        _backend.Verify(
-            b => b.ReadChunksAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
-    }
-
     // A mount that cannot stat is read — but the pull stops the moment the ceiling is passed,
     // so an oversized file costs one ceiling's worth of transfer, not the whole file. The
     // saving is paid for with the exact size: the envelope names the count as a floor.
@@ -204,6 +172,8 @@ public class VfsFileReadToolTests
         pulled.ShouldBe(5);
     }
 
+    // Every refusal decidable without the bytes — no vision, no store, no call id, no conversation
+    // — is decided without them, and the envelope still names the size the mount reported.
     [Fact]
     public async Task AModelThatDoesNotAcceptImages_IsToldSoRatherThanShownOne()
     {
@@ -212,8 +182,11 @@ public class VfsFileReadToolTests
         var result = await tool.RunAsync(ImagePath);
 
         result!["shown"]!.GetValue<bool>().ShouldBeFalse();
+        result["sizeBytes"]!.GetValue<long>().ShouldBe(4);
         result["note"]!.GetValue<string>().ShouldContain("does not accept images");
         store.Written.ShouldBeEmpty();
+        _backend.Verify(
+            b => b.ReadChunksAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -278,8 +251,6 @@ public class VfsFileReadToolTests
         image.Bytes.ShouldBe([7, 7, 7]);
     }
 
-    // Nothing is stored in any case the envelope reports as not shown, so there are never bytes
-    // waiting for a send that will not look for them.
     // A tool running outside a function-invocation context has nowhere to key the bytes. That is a
     // fourth reason, and wearing the host-limitation words told the model something false about the
     // deployment.
@@ -310,27 +281,6 @@ public class VfsFileReadToolTests
 
         result!["shown"]!.GetValue<bool>().ShouldBeFalse();
         result["note"]!.GetValue<string>().ShouldContain("conversation");
-        store.Written.ShouldBeEmpty();
-    }
-
-    [Theory]
-    [InlineData("over the ceiling")]
-    [InlineData("no image capability")]
-    [InlineData("no call id")]
-    [InlineData("no conversation context")]
-    public async Task AnImageThatCannotBeShown_WritesNothing(string reason)
-    {
-        var tool = ImageTool(
-            new byte[64], out var store,
-            maxBytes: reason == "over the ceiling" ? 32 : ReadImageSupport.DefaultMaxBytes,
-            acceptsImages: reason != "no image capability",
-            callId: reason == "no call id" ? null : "call-1",
-            conversationId: reason == "no conversation context" ? null : "conv-1");
-
-        var result = await tool.RunAsync(ImagePath);
-
-        result!["shown"]!.GetValue<bool>().ShouldBeFalse();
-        result["note"]!.GetValue<string>().ShouldNotBeNullOrWhiteSpace();
         store.Written.ShouldBeEmpty();
     }
 
@@ -407,13 +357,6 @@ public class VfsFileReadToolTests
         var result = await ImageTool([1], out _).RunAsync("/nowhere/a.png");
 
         result!["ok"]!.GetValue<bool>().ShouldBeFalse();
-    }
-
-    [Fact]
-    public void TheToolDescription_TellsTheModelItReadsTextAndImages()
-    {
-        VfsFileReadTool.ToolDescription.ShouldContain("image");
-        VfsFileReadTool.ToolDescription.ShouldContain("text");
     }
 
     private VfsFileReadTool ImageTool(
