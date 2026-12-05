@@ -2,15 +2,18 @@
 name: sandbox
 description: Running anything in the Linux sandbox — a command, a script, a checksum, a pip install, a git clone, a count or a rewrite over another mount's files ("compute the sha256 of that file", "run this python", "count the words in those notes"). Not for reading or editing one file, or for anything on a machine (`outpost:`): the file tools do those. The layout, what persists, what is preinstalled, how exit codes, output caps and timeouts come back, how the other mounts appear inside a command.
 description-budget: 130
-# Raised from 1,200 for the other mounts inside a command.
-body-budget: 1350
+# Raised from 1,200 for the other mounts inside a command, and from 1,350 for what the image carries:
+# a tool the body does not name is one the agent installs again. From 1,500 for the shared home
+# beside a workspace that is now one conversation's own.
+body-budget: 1560
 served-by: mcp-sandbox
-# Built from the two values the mount declares about itself, as the prompt is, so a rename of the
-# mount point cannot leave the prose quietly wrong: the mount point, the workspace as a virtual path,
-# and the same directory as the container spells it, which is what command output shows. Where the
+# Built from the values the mount declares about itself, as the prompt is, so a rename of the
+# mount point cannot leave the prose quietly wrong: the mount point, the workspace and the shared
+# home as virtual paths, and the workspace as the container spells it, which is what command output
+# shows. Where the
 # 'other-mounts' part lands, taught only where a command will find them (the sandbox serves the
 # session's other mounts); the part runs straight into the next heading, as it always has.
-placeholders: mount_point, workspace, native, other_mounts
+placeholders: mount_point, workspace, shared, native, other_mounts
 claims:
 # The trigger claim: a request of this kind loads the skill. Cited by the scenario that runs a
 # command, so a skill nobody loads shows as a red description rather than a red body.
@@ -23,14 +26,19 @@ claims:
 ### Layout
 
 - `{{mount_point}}` — the container root (`/`), for every tool including command execution. The container knows this name too, so `{{mount_point}}/etc/os-release` and `/etc/os-release` are the same file whether you write one as a path argument or inside a command.
-- `{{workspace}}` — the **persistent workspace** (a Docker named volume). Files here survive container restarts. Nothing puts you here by default: name it as the working directory when you want to work in it.
+- `{{workspace}}` — **this conversation's workspace**, and a command's `~`. No other conversation sees it, and it is deleted with the conversation. It survives container restarts. Nothing puts you here by default: name it as the working directory to work in it.
+- `{{shared}}` — the **shared home**: every conversation reads and writes it, and nothing deletes it. What a later conversation must find — a project, a tool, anything the person asks you to keep — goes here.
 - `{{mount_point}}/etc`, `{{mount_point}}/usr`, `{{mount_point}}/tmp`, etc. — system directories. They reset whenever the container is recreated and you typically cannot write to them (you run as an unprivileged user) — the container root included, so a command that writes a relative file needs a working directory you own.
 
 ### Capabilities
 
 - **File operations.** Standard read/write/glob/search/move/remove are all available. Scope them deliberately: this mount's root is the whole container, so a recursive glob or search starting at `{{mount_point}}` is a walk over every path in the image. Both stop at a budget and say so, but the answer you get back covers whatever they reached before stopping. Start from the directory you mean — `{{workspace}}` for your own files.
-- **Command execution.** Commands run via `bash -lc` inside the container. Each call is a fresh shell — environment variables and `cd` do **not** persist between calls; files written to the persistent workspace do. `path` is the working directory as a virtual path (`{{mount_point}}` is the container root; name `{{workspace}}` to work in the workspace), and `timeoutSeconds` is clamped to the backend's maximum.
-- **Preinstalled tooling.** `bash`, `python3` + `pip` + `venv`, `git`, `curl`, `jq`, `unzip`, plus the standard coreutils. For tables (Parquet, CSV): the `duckdb` CLI and, in Python, `duckdb` and `polars`. `node` (LTS) with `npm`, `npx` and `corepack`. Install extra Python packages with `pip install --user <package>` (user-scope; persists in your home); npm's cache and `npm install -g` land in your home too.
+- **Command execution.** Commands run via `bash -lc` inside the container. Each call is a fresh shell — environment variables and `cd` do **not** persist between calls; files written to the workspace or the shared home do. `path` is the working directory as a virtual path (`{{mount_point}}` is the container root; name `{{workspace}}` to work in the workspace), and `timeoutSeconds` is clamped to the backend's maximum.
+- **Preinstalled tooling — use it before installing anything.** `bash`, `python3` + `pip` + `venv` + `uv`, `git`, `curl`, `jq`, `rg`, `sqlite3`, `zip`/`unzip`/`7z`, `gcc`/`make`, plus the standard coreutils. `node` (LTS) with `npm`, `npx` and `corepack`.
+  - **Media:** `ffmpeg`, ImageMagick, `exiftool`; in Python Pillow, OpenCV, `yt-dlp` and `faster_whisper` (speech to text; its model downloads on first use).
+  - **Documents:** `pdftotext`/`pdftoppm`, `qpdf`, `gs`, `pandoc`, `tesseract` (OCR: `eng`, `spa`), and `soffice --headless --convert-to` for Office files and for writing a PDF (there is no LaTeX); in Python PyMuPDF, pdfplumber, pypdf, pytesseract, openpyxl, python-docx, python-pptx.
+  - **Data:** the `duckdb` CLI for tables (Parquet, CSV); in Python `duckdb`, `polars`, numpy, scipy, pandas, matplotlib, requests, BeautifulSoup, lxml, PyYAML.
+  - Anything else: `pip install --user <package>` and `npm install -g` install into your workspace, for this conversation; their downloads are cached in the shared home.
 - **Network.** Full **outbound** network is available (you can `curl`, `git clone`, `pip install`). The sandbox does **not** publish inbound ports — external clients cannot reach a server you start inside it.
 
 ### Behaviour you should rely on
@@ -38,14 +46,14 @@ claims:
 - **Exit codes** are returned as data, not raised as errors — branch on them.
 - **Output is capped** per stream and the result flags truncation; for long output, redirect to a file and read it back with the file tools.
 - **Timeouts** kill the entire process tree and surface a timeout flag; raise the limit only when you genuinely need a longer-running command.
-- **The persistent workspace is the only place that is both writable and durable.** Most paths outside it refuse writes with permission denied, because you run as an unprivileged user — but world-writable locations like `{{mount_point}}/tmp` accept them and are wiped when the container is recreated. Keep working files under `{{workspace}}/...` and set that as the working directory when a command writes relative files.
+- **The workspace and the shared home are the only places both writable and durable.** Most paths outside them refuse writes with permission denied, because you run as an unprivileged user — but `{{mount_point}}/tmp` accepts them: it is this conversation's alone and is wiped when the container restarts. Keep working files under `{{workspace}}/...` and set that as the working directory when a command writes relative files.
 - **Paths in command output are container-native.** `pwd`, `find`, `which` and the rest answer in the container's own spelling (`{{native}}/x`, without the mount point). Put `{{mount_point}}` in front of one before handing it to a filesystem tool as a path — inside another command it works as it stands. The `cwd` the exec tool reports is the exception: it already comes back as a virtual path.
 
 {{other_mounts}}### Working here
 
-Edit files under `{{workspace}}/...` with the filesystem write tools, then run them with the exec tool. Both operate on the same volume.
+Edit files under `{{workspace}}/...` with the filesystem write tools, then run them with the exec tool. Both reach the same directory.
 
-- **Persist results, not steps.** Keep working files in the persistent workspace. When the user wants the *result* somewhere durable, write a clean summary onto the mount that holds it — don't dump raw command output there.
+- **Persist results, not steps.** Keep working files in the workspace. When the user wants the *result* somewhere durable, write a clean summary onto the mount that holds it — don't dump raw command output there.
 - **Be honest about what you ran.** Never claim you ran a command you didn't, and say so when one failed.
 
 <!-- part: other-mounts -->

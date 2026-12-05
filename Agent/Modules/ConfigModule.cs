@@ -35,6 +35,7 @@ public static class ConfigModule
             .AddChatMonitoring(settings, cmdParams)
             .AddAlertRinging()
             .AddTunnelRelay(settings.Mcp.Tunnel, settings.Accounts, settings.AgentApi.SharedSecret, settings.BackCalls)
+            .AddKeptConversationSweep(settings)
             // The registration API's person is the accounts service's assertion SexyTime forwards.
             .AddAssertionVerifier(settings.Accounts.JwksUrl, settings.Mcp.TokenVerification);
     }

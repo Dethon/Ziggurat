@@ -85,6 +85,7 @@ internal sealed partial class ConversationGroup
                 attachments,
                 // Fetched as the turn's calls are signed, for the person it acts for.
                 (id, ct) => channel.FetchAttachmentAsync(id, userMessage.GetConversationContext(), ct),
+                userMessage.GetConversationContext(),
                 state.DeliveryKey.ConversationId,
                 // Each message's own key: steers in one turn may each send a file of the same name.
                 message.TurnKey ?? turn.TurnKey),

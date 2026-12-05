@@ -63,6 +63,19 @@ public class WatchDelegationTests : IAsyncLifetime
             .Identity.Account.ShouldBe(_fran);
     }
 
+    // Where the fire works is the agent's signed word too: the conversation the writing turn worked
+    // in, which nothing in the automation says, so nothing edited in the home can move it.
+    [Fact]
+    public async Task AWatchsFire_WorksInTheWorkspaceOfTheTurnThatWroteIt()
+    {
+        await WriteAsync(TurnOf(_fran), backend => backend.CreateAsync(Path, _watch, false, true, CancellationToken.None));
+
+        var fire = await FireAsync();
+
+        (await TestDelegations.AdmitAsync(fire, "homeassistant")).ShouldBeOfType<FireAdmission.Delegated>()
+            .Workspace.ShouldBe(new ConversationRef("jonas", "conv-1"));
+    }
+
     // Pausing it, rewording it, anything a turn acting for nobody writes leaves the watch nobody's.
     [Fact]
     public async Task AWatchRewrittenByATurnActingForNobody_FiresAsNobody()

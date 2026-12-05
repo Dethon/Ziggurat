@@ -128,6 +128,10 @@ public class MetricsRegistrationContractTests
             {
                 ContainerRoot = "/",
                 HomeDir = "/home/sandbox_user",
+                WorkspaceDir = "/workspace",
+                WorkspacesDir = "/workspaces",
+                TmpDir = "/tmp",
+                TmpsDir = "/run/sandbox/tmp",
                 DefaultTimeoutSeconds = 60,
                 MaxTimeoutSeconds = 600,
                 OutputCapBytes = 65536,

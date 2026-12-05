@@ -205,7 +205,7 @@ public static class MountScenarios
                 Arguments =
                 [
                     Arg.Matches("sourcePath", @"^/vault/Cocina/Salsas\.md$"),
-                    Arg.Matches("destinationPath", "^/sandbox/home/sandbox_user")
+                    Arg.Matches("destinationPath", "^/sandbox/workspace")
                 ]
             }
         ],

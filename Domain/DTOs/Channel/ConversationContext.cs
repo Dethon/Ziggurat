@@ -31,6 +31,10 @@ namespace Domain.DTOs.Channel;
 // later turn acts on, which an app turn's call may not (DelegatedWrites.MayBeLeftBy), and a watch it
 // writes naming no delivery names none, so its fire goes where the delivery default says (AnswersAt).
 // Optional and false when missing, so a sender from before it reads as a turn.
+//
+// WorkspaceOf is the conversation whose sandbox workspace this one works in, where that is not its
+// own: a fire is a conversation minted for it, and works where the turn that wrote its schedule or
+// watch did, as its verified delegation says (Delegation.Workspace). Null everywhere else. Read through Workspace, never alone.
 [PublicAPI]
 public record ConversationContext(
     string AgentId,
@@ -42,8 +46,16 @@ public record ConversationContext(
     Principal? Principal = null,
     IdentityClaims? Identity = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    bool OutsideATurn = false)
+    bool OutsideATurn = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    ConversationRef? WorkspaceOf = null)
 {
+    // The conversation whose workspace this one's files and commands are in: its own, or the one a
+    // fire was written in. What a delegation signed from here names, so a schedule or watch a fire
+    // rewrites keeps the workspace it had rather than moving to that fire's own conversation.
+    [JsonIgnore]
+    public ConversationRef Workspace => WorkspaceOf ?? new ConversationRef(AgentId, ConversationId);
+
     // What a call outside a turn names as its conversation: a server scoping state by conversation
     // keeps such a call's apart from every turn's. Never what says the call is outside one.
     public const string NoConversation = "outside-a-conversation";

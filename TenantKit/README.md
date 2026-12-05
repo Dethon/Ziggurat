@@ -61,7 +61,7 @@ it is offline; nothing fails.
 
 2. **The rest of `.env`**: `DEPLOYMENT_HOST` (the deployment's main host — the hub, and where a login
    handoff's link points), `KIT_REDIS_PASSWORD`, `LOGINS__STATEKEY`, `Announce__Token`, the API keys
-   and tokens, and `PUID`/`PGID`/`RENDER_GID`/`LAN_BIND_ADDRESS`, and `PRINTER_URI` (the printer's IPP address on the LAN; the home's is `ipp://192.168.4.59:631/ipp/print`). Every line says what it is.
+   and tokens, and `PUID`/`PGID`/`RENDER_GID`/`LAN_BIND_ADDRESS`, the sandbox's bounds (`SANDBOX_MEMORY`/`SANDBOX_PIDS`/`SANDBOX_CPUS`, empty for the defaults), and `PRINTER_URI` (the printer's IPP address on the LAN; the home's is `ipp://192.168.4.59:631/ipp/print`). Every line says what it is.
    `STT_MODEL` must be the deployment's: voice asks the deployment's Lemonade for that model.
    `VOICE_LOCALITY` is the town the satellites are in, which the agent is told beside each room.
 
@@ -161,6 +161,7 @@ Music Assistant would fight over their ports.
    | the media | `DATA_PATH` | `DATA_PATH` (the deployment's `.env` no longer names it) |
    | vault | `VAULT_PATH` | `VAULT_PATH` |
    | sandbox home | `SANDBOX_HOME_PATH` | `SANDBOX_HOME_PATH` |
+   | sandbox workspaces | none: one home served every conversation | `SANDBOX_WORKSPACES_PATH`, empty to start |
 
    Two are named volumes, the browser's identity and the printer's spool; they are carried once the
    kit has made its own (step 5).

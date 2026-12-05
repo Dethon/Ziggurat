@@ -303,6 +303,12 @@ public sealed record ComposeService(
 
     public long PidsLimit { get; init; }
 
+    // Its own plain settings exactly as written, variables and all: what says a bound is the
+    // deployment's to set (`${NAME:-default}`), which the parsed numbers above cannot.
+    public IReadOnlyDictionary<string, string> Scalars { get; init; } = new Dictionary<string, string>();
+
+    public string Raw(string key) => Scalars.GetValueOrDefault(key, "");
+
     // How much it may keep in memory for good (`ulimits.memlock`), in bytes; 0 is Docker's own default.
     public long LockedMemoryLimit { get; init; }
 
@@ -345,14 +351,23 @@ public sealed record ComposeService(
         ReadOnly = Child(node, "read_only") is YamlScalarNode { Value: "true" },
         Tmpfs = Sequence(node, "tmpfs"),
         Init = Child(node, "init") is YamlScalarNode { Value: "true" },
-        MemoryLimit = BytesOf(Value(node, "mem_limit")),
-        MemoryAndSwapLimit = BytesOf(Value(node, "memswap_limit")),
-        PidsLimit = Value(node, "pids_limit") is { Length: > 0 } pids ? long.Parse(pids) : 0,
+        MemoryLimit = BytesOf(Unset(Value(node, "mem_limit"))),
+        MemoryAndSwapLimit = BytesOf(Unset(Value(node, "memswap_limit"))),
+        PidsLimit = Unset(Value(node, "pids_limit")) is { Length: > 0 } pids ? long.Parse(pids) : 0,
+        Scalars = node.Children
+            .Where(child => child.Value is YamlScalarNode)
+            .ToDictionary(child => ((YamlScalarNode)child.Key).Value!, child => ((YamlScalarNode)child.Value).Value ?? ""),
         LockedMemoryLimit = Child(node, "ulimits") is YamlMappingNode ulimits && Value(ulimits, "memlock") is { Length: > 0 } locked
             ? long.Parse(locked)
             : 0,
         OomScoreAdjustment = Value(node, "oom_score_adj") is { Length: > 0 } score ? long.Parse(score) : 0
     };
+
+    // A value as it is with its variable unset: `${NAME:-default}` is its default, anything else itself.
+    private static string Unset(string value) =>
+        System.Text.RegularExpressions.Regex.Match(value, @"^\$\{[A-Za-z_][A-Za-z0-9_]*:-(.*)\}$") is { Success: true } match
+            ? match.Groups[1].Value
+            : value;
 
     // Compose's sizes as the deployment writes them: a whole number of `m` or `g`.
     private static long BytesOf(string size) => size.Length == 0

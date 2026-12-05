@@ -1,9 +1,14 @@
-//! One exec, start to finish, in a process of its own. The launcher hands it the server's
-//! connection as stdin and stdout and goes back to accepting: the request is read from it, the
-//! answer written to it, and the server hanging up on it is the cancellation.
+//! One exec, start to finish, in two processes of its own. The launcher hands the first the server's
+//! connection as stdin and stdout and goes back to accepting. That one (`route`) reads the request,
+//! enters the conversation's session and starts the second inside it; the second (`run`) does the
+//! work: the answer is written to the connection, and the server hanging up on it is the
+//! cancellation.
 //!
-//! A process of its own because the mount namespace has to be: `unshare(CLONE_NEWNS)` changes the
-//! caller, and the launcher's accept loop must stay in the container's namespace.
+//! Processes of their own because namespaces change the caller: the launcher's accept loop must
+//! stay in the container's, and a process that entered a pid namespace is not itself in it, only
+//! its children are. So the one that does the work — a subreaper that kills by what `/proc` shows
+//! it, with a daemon that checks its callers the same way — is born inside, where every pid it
+//! reads is one it can act on.
 
 use std::collections::HashMap;
 use std::ffi::CString;
@@ -18,7 +23,7 @@ use std::time::{Duration, Instant};
 use crate::output::CappedOutput;
 use crate::privilege::{become_identity, Identity};
 use crate::proctree;
-use crate::protocol::{ExecFailure, ExecRequest, ExecResponse};
+use crate::protocol::{ConversationKey, Dropped, ExecFailure, ExecRequest, ExecResponse, Kept, Request};
 use crate::served::Served;
 
 pub struct UnitConfig {
@@ -27,6 +32,11 @@ pub struct UnitConfig {
     pub server_uid: u32,
     pub daemon_uid: u32,
     pub home: String,
+    pub workspaces: String,
+    pub workspace: String,
+    pub tmps: String,
+    pub tmp: String,
+    pub sessions: String,
     pub groups: Vec<libc::gid_t>,
 }
 
@@ -39,13 +49,130 @@ enum Ending {
     Cancelled,
 }
 
-pub fn run(config: &UnitConfig) -> i32 {
+/// The launcher's child: reads the request for whose it is, and hands it on to a unit started
+/// inside that conversation's session. It starts no thread, before or after entering.
+pub fn route(config: &UnitConfig) -> i32 {
     // fd 0 and fd 1 are the same socket; one handle reads, the other writes.
     let connection = unsafe { UnixStream::from_raw_fd(0) };
     let mut answer = unsafe { UnixStream::from_raw_fd(1) };
 
     let mut line = String::new();
     if BufReader::new(&connection).read_line(&mut line).unwrap_or(0) == 0 {
+        return 1;
+    }
+    let request = match serde_json::from_str::<Request>(&line) {
+        Ok(Request::Exec(request)) => request,
+        Ok(Request::List) => return say(&mut answer, &Kept { conversations: kept(config) }),
+        Ok(Request::Drop { conversation }) => {
+            return match drop_conversation(config, &conversation) {
+                Ok(()) => say(&mut answer, &Dropped { dropped: true }),
+                Err(e) => fail(&mut answer, &format!("cannot drop the conversation: {e}")),
+            }
+        }
+        Err(e) => return fail(&mut answer, &format!("unreadable request: {e}")),
+    };
+
+    // Before the session, so a session this makes is born in the conversation's cgroup.
+    if let Err(e) = crate::cgroup::enter(&request.conversation) {
+        return fail(&mut answer, &format!("cannot bound the conversation: {e}"));
+    }
+    if crate::cgroup::full(&request.conversation) {
+        return end_full(config, &request.conversation, &mut answer);
+    }
+    let entered = match crate::session::enter(Path::new(&config.sessions), &request.conversation) {
+        Ok(entered) => entered,
+        Err(e) => return fail(&mut answer, &format!("cannot enter the conversation's session: {e}")),
+    };
+    // The request goes down a pipe, never the command line: it carries the bridge token, and a
+    // command line is readable by every process that can see this one.
+    let inside = std::env::current_exe().and_then(|exe| Command::new(exe).arg("exec").stdin(Stdio::piped()).spawn());
+    drop(entered);
+    let mut inside = match inside {
+        Ok(inside) => inside,
+        Err(e) if e.raw_os_error() == Some(libc::EAGAIN) => return end_full(config, &request.conversation, &mut answer),
+        Err(e) => return fail(&mut answer, &format!("cannot start the command's unit: {e}")),
+    };
+    // Written once the unit is reading: a request can be longer than a pipe holds.
+    let handed = inside.stdin.take().expect("piped").write_all(line.as_bytes());
+    let ended = inside.wait();
+    match (handed, ended) {
+        (Ok(()), Ok(status)) => exit_code(status),
+        // It answered nothing it could have been asked.
+        (Err(e), _) | (_, Err(e)) => fail(&mut answer, &format!("cannot run the command: {e}")),
+    }
+}
+
+// The conversation is at its bound of processes, or near enough that a command would start and
+// then fail at its first fork — the command that would stop what fills it included. Left so, the
+// conversation could not be used again: everything it runs is ended, and the next command finds room.
+fn end_full(config: &UnitConfig, conversation: &ConversationKey, answer: &mut UnixStream) -> i32 {
+    match crate::session::end(Path::new(&config.sessions), conversation, || ()) {
+        Ok(()) => fail(
+            answer,
+            "this conversation had as many processes running as it may have, so nothing more could start. \
+             Everything it was running has been stopped; run the command again.",
+        ),
+        Err(e) => fail(
+            answer,
+            &format!("this conversation has as many processes running as it may have, and they could not be stopped: {e}"),
+        ),
+    }
+}
+
+fn say<T: serde::Serialize>(answer: &mut UnixStream, said: &T) -> i32 {
+    let mut json = serde_json::to_string(said).expect("an answer always serializes");
+    json.push('\n');
+    let _ = answer.write_all(json.as_bytes());
+    0
+}
+
+// Every conversation the sandbox keeps anything of: a workspace, a /tmp, or a living session.
+// The directories that keep them are closed to the server, which is why it has to ask.
+fn kept(config: &UnitConfig) -> Vec<String> {
+    let names = |store: &String| {
+        std::fs::read_dir(store)
+            .map(|entries| entries.filter_map(Result::ok).filter_map(|e| e.file_name().into_string().ok()).collect::<Vec<_>>())
+            .unwrap_or_default()
+    };
+    let mut all: Vec<String> = [names(&config.workspaces), names(&config.tmps), crate::session::living(Path::new(&config.sessions))]
+        .concat()
+        .into_iter()
+        .filter(|name| ConversationKey::try_from(name.clone()).is_ok())
+        .collect();
+    all.sort();
+    all.dedup();
+    all
+}
+
+// A conversation that is gone leaves nothing: what ran for it is killed, then its workspace and
+// its /tmp are removed, with no exec of it let in between. A link the server left under its name
+// is removed as a link: nothing here follows one.
+fn drop_conversation(config: &UnitConfig, conversation: &ConversationKey) -> io::Result<()> {
+    crate::session::end(Path::new(&config.sessions), conversation, || {
+        [&config.workspaces, &config.tmps].iter().try_for_each(|store| {
+            let own = Path::new(store).join(conversation.as_str());
+            match std::fs::symlink_metadata(&own) {
+                Ok(meta) if meta.is_dir() => std::fs::remove_dir_all(&own),
+                Ok(_) => std::fs::remove_file(&own),
+                Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+                Err(e) => Err(e),
+            }
+        })
+    })??;
+    crate::cgroup::leave(conversation);
+    Ok(())
+}
+
+/// The unit inside the session: the request on stdin, the server's connection on stdout.
+pub fn run(config: &UnitConfig) -> i32 {
+    let connection = unsafe { UnixStream::from_raw_fd(1) };
+    let mut answer = match connection.try_clone() {
+        Ok(answer) => answer,
+        Err(_) => return 1,
+    };
+
+    let mut line = String::new();
+    if io::stdin().lock().read_line(&mut line).unwrap_or(0) == 0 {
         return 1;
     }
     let request: ExecRequest = match serde_json::from_str(&line) {
@@ -57,9 +184,31 @@ pub fn run(config: &UnitConfig) -> i32 {
         return fail(&mut answer, &format!("cannot isolate the command: {e}"));
     }
 
-    crate::home::adopt(Path::new(&config.home), &request.adopt, config.server_uid, config.puid, config.pgid);
+    // What the file tools wrote is in the home, a workspace or a conversation's /tmp, and is named
+    // where it is on disk.
+    [&config.home, &config.workspaces, &config.tmps]
+        .iter()
+        .for_each(|root| crate::home::adopt(Path::new(root), &request.adopt, config.server_uid, config.puid, config.pgid));
 
-    match execute(config, &request, &connection, &mut answer) {
+    // The conversation's own workspace at the name everybody uses, or no command: without it the
+    // name is the image's empty directory, and a command would take that for its home.
+    let workspace = crate::workspace::open(Path::new(&config.workspaces), &request.workspace, config.puid, config.pgid)
+        .and_then(|own| crate::workspace::mount(&own, &config.workspace));
+    if let Err(e) = workspace {
+        return fail(&mut answer, &format!("cannot mount the conversation's workspace: {e}"));
+    }
+    // Its own /tmp, on the same terms: the container's is every conversation's, and a command
+    // that found that one would leave what it made where any other could read it. The session's,
+    // as its processes are, so a fire has its own even in its writer's workspace.
+    let tmp = crate::workspace::open(Path::new(&config.tmps), &request.conversation, config.puid, config.pgid)
+        .and_then(|own| crate::workspace::mount(&own, &config.tmp));
+    if let Err(e) = tmp {
+        return fail(&mut answer, &format!("cannot mount the conversation's /tmp: {e}"));
+    }
+
+    let executed = execute(config, &request, &connection, &mut answer);
+    eprintln!("{}", record(&request.conversation, &executed));
+    match executed {
         Ok(Some(response)) => {
             let mut json = serde_json::to_string(&response).expect("a response always serializes");
             json.push('\n');
@@ -71,6 +220,20 @@ pub fn run(config: &UnitConfig) -> i32 {
         Ok(None) => 0,
         Err(e) => fail(&mut answer, &format!("cannot run the command: {e}")),
     }
+}
+
+/// One line per exec on the unit's stderr, which is the container's log: whose command it was and
+/// how it ended. Never the command or its output, which may carry what its conversation would not
+/// want kept.
+fn record(conversation: &ConversationKey, executed: &io::Result<Option<ExecResponse>>) -> String {
+    let ending = match executed {
+        Ok(Some(response)) if response.timed_out => format!("timed-out ms={}", response.duration_ms),
+        Ok(Some(response)) => format!("exit={} ms={}", response.exit_code, response.duration_ms),
+        // Cancelled, or its working directory was missing: either way the command gave no result.
+        Ok(None) => "no-result".to_string(),
+        Err(e) => format!("failed: {e}"),
+    };
+    format!("sandbox-launcher: exec conversation={} {ending}", conversation.as_str())
 }
 
 fn deadline(started: Instant, timeout_seconds: u64) -> io::Result<Instant> {
@@ -90,8 +253,9 @@ fn fail_with(answer: &mut UnixStream, error: &str, code: Option<&str>) -> i32 {
     1
 }
 
-// A private mount namespace, so what this exec mounts nobody else sees, and the unit a subreaper,
-// so every process the command leaves behind is still the unit's to kill.
+// A private mount namespace, so what this exec mounts nobody else sees; a `/proc` of the session's
+// own in it, since the container's shows another namespace's pids and every process there is; and
+// the unit a subreaper, so every process the command leaves behind is still the unit's to kill.
 fn isolate() -> io::Result<()> {
     unsafe {
         if libc::unshare(libc::CLONE_NEWNS) == -1 {
@@ -99,6 +263,11 @@ fn isolate() -> io::Result<()> {
         }
         let root = CString::new("/").unwrap();
         if libc::mount(std::ptr::null(), root.as_ptr(), std::ptr::null(), libc::MS_REC | libc::MS_PRIVATE, std::ptr::null()) == -1 {
+            return Err(io::Error::last_os_error());
+        }
+        let (proc_fs, at) = (c"proc", c"/proc");
+        let flags = libc::MS_NOSUID | libc::MS_NODEV | libc::MS_NOEXEC;
+        if libc::mount(proc_fs.as_ptr(), at.as_ptr(), proc_fs.as_ptr(), flags, std::ptr::null()) == -1 {
             return Err(io::Error::last_os_error());
         }
         if libc::prctl(libc::PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) == -1 {
@@ -378,6 +547,11 @@ pub fn config_from_env(vars: &HashMap<String, String>) -> Option<UnitConfig> {
         server_uid: number("SANDBOX_SERVER_UID")?,
         daemon_uid: number("SANDBOX_DAEMON_UID")?,
         home: vars.get("SANDBOX_HOME")?.clone(),
+        workspaces: vars.get("SANDBOX_WORKSPACES")?.clone(),
+        workspace: vars.get("SANDBOX_WORKSPACE")?.clone(),
+        tmps: vars.get("SANDBOX_TMPS")?.clone(),
+        tmp: vars.get("SANDBOX_TMP")?.clone(),
+        sessions: vars.get("SANDBOX_SESSIONS")?.clone(),
         groups: vars
             .get("SANDBOX_COMMAND_GROUPS")?
             .split(',')
@@ -389,6 +563,28 @@ pub fn config_from_env(vars: &HashMap<String, String>) -> Option<UnitConfig> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn conversation() -> ConversationKey {
+        ConversationKey::try_from("jonas.7_003a42".to_string()).unwrap()
+    }
+
+    fn ended(exit_code: i32, timed_out: bool) -> io::Result<Option<ExecResponse>> {
+        Ok(Some(ExecResponse {
+            stdout: "what the command said".into(),
+            stderr: String::new(),
+            exit_code,
+            timed_out,
+            truncated: false,
+            duration_ms: 12,
+        }))
+    }
+
+    #[test]
+    fn an_exec_is_recorded_by_its_conversation_and_how_it_ended() {
+        assert_eq!(record(&conversation(), &ended(3, false)), "sandbox-launcher: exec conversation=jonas.7_003a42 exit=3 ms=12");
+        assert_eq!(record(&conversation(), &ended(-1, true)), "sandbox-launcher: exec conversation=jonas.7_003a42 timed-out ms=12");
+        assert_eq!(record(&conversation(), &Ok(None)), "sandbox-launcher: exec conversation=jonas.7_003a42 no-result");
+    }
 
     // The timeout is a number off the socket. One no clock can hold is refused before anything is
     // started, rather than panicking with a command already running and nothing left to end it.

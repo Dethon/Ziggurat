@@ -141,6 +141,9 @@ public sealed class Redelegation(
         return everyServerAsked ? stranded : null;
     }
 
+    // A delegation signed again keeps the workspace the old one named, an unverifiable one's too: the
+    // operator confirming it is confirming the object as its server keeps it. One made from nothing
+    // names none, and its fires work in a workspace of their own.
     private async Task<bool> RedelegateAsync(
         Dialled server, StoredDelegation stored, Account? owner, bool assumeYes, CancellationToken ct)
     {
@@ -151,20 +154,20 @@ public sealed class Redelegation(
                 return true;
             case Standing.EarlierKey { Claims: var claims }:
                 await output.WriteLineAsync($"{server.Name}: {Name(stored)} re-signed for {DescribePerson(claims)} with the current key.");
-                return await ReplaceAsync(server, stored, tokens.Delegate(PersonOf(claims), what), ct);
+                return await ReplaceAsync(server, stored, tokens.Delegate(PersonOf(claims), what, claims.Workspace), ct);
             case Standing.NotBelieved { Why: var why, Claims: { } claims } when claims.Account is not null:
                 return !await ConfirmAsync(server, stored, $"its delegation {why}; it claims to act for {DescribePerson(claims)}", assumeYes)
-                       || await ReplaceAsync(server, stored, tokens.Delegate(PersonOf(claims), what), ct);
+                       || await ReplaceAsync(server, stored, tokens.Delegate(PersonOf(claims), what, claims.Workspace), ct);
             case Standing.None when stored.Writer is { Account: { } account } writer:
                 var person = IdentityClaims.Person(account.UserId, account.TenantId, writer.ChannelId, []);
                 return !await ConfirmAsync(server, stored, $"it has no delegation; it was written by {DescribePerson(person)}", assumeYes)
-                       || await ReplaceAsync(server, stored, tokens.Delegate(person, what), ct);
+                       || await ReplaceAsync(server, stored, tokens.Delegate(person, what, null), ct);
             case Standing.None when owner is not null:
                 var asOwner = IdentityClaims.Person(owner.UserId, owner.TenantId, stored.Writer?.ChannelId ?? ChannelIds.SignalR, []);
                 var written = stored.Writer is { UserId: { Length: > 0 } name } ? $"written as '{name}', whom no account answers to" : "written by nobody it can name";
                 return !await ConfirmAsync(server, stored,
                            $"it acts for nobody ({written}); offered as the household's owner, {DescribePerson(asOwner)}", assumeYes)
-                       || await ReplaceAsync(server, stored, tokens.Delegate(asOwner, what), ct);
+                       || await ReplaceAsync(server, stored, tokens.Delegate(asOwner, what, null), ct);
             default:
                 await output.WriteLineAsync($"{server.Name}: {Name(stored)} acts for nobody, and nothing says for whom it could.");
                 return true;

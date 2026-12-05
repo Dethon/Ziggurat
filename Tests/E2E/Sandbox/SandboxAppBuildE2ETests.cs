@@ -245,7 +245,8 @@ public class SandboxAppBuildE2ETests(SandboxE2EFixture fixture) : IAsyncLifetime
     }
 
     // npm's defaults put its global prefix in /usr/local, which a command's user cannot write: the image
-    // moves it to the home, where its cache already is, and puts its bin on a login shell's PATH, so a
+    // moves it to the command's home, its conversation's workspace (the cache stays in the home every
+    // conversation shares), and puts its bin on a login shell's PATH, so a
     // tool installed globally runs by name in a later command.
     [SkippableFact]
     public async Task InstallingAToolGlobally_LandsInTheHomeAndRunsByNameInTheNextCommand()
@@ -265,7 +266,7 @@ public class SandboxAppBuildE2ETests(SandboxE2EFixture fixture) : IAsyncLifetime
         var ran = await ExecAsync("greet", call, cts.Token);
 
         Stdout(installed).ShouldBe(
-            $"{SandboxE2EFixture.ContainerWorkspace}/.npm-global\n{SandboxE2EFixture.ContainerWorkspace}/.npm\ninstalled\n",
+            $"/workspace/.npm-global\n{SandboxE2EFixture.ContainerWorkspace}/.npm\ninstalled\n",
             installed.ToString());
         Stdout(ran).ShouldBe("hello from greet\n", ran.ToString());
     }

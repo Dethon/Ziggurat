@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using System.Runtime.Versioning;
 using Infrastructure.Clients.Video;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
@@ -9,6 +10,7 @@ public class ReadGateTests
 {
     // A scratch directory left undeletable (a read-only folder in it) costs a warning, never the read's answer.
     [SkippableFact]
+    [UnsupportedOSPlatform("windows")]
     public async Task AScratchDirectoryThatCannotBeDeleted_LeavesTheReadsAnswer()
     {
         Skip.If(OperatingSystem.IsWindows(), "Unix permissions");

@@ -286,14 +286,28 @@ services:
     group_add:
       - "${RENDER_GID:-993}"
     volumes:
+      # The home every conversation shares, and each conversation's own workspace: kept in the
+      # second volume, one directory each, and mounted for a command at /workspace by the launcher.
       - ${SANDBOX_HOME_PATH:-./volumes/sandbox}:/home/sandbox_user
+      - ${SANDBOX_WORKSPACES_PATH:-./volumes/sandbox-workspaces}:/workspaces
     restart: unless-stopped
+    # What a command may use is what the sandbox may: one that eats memory, forks without end or
+    # spins every core costs the sandbox, never the kit's other servers or the host. No swap, so the
+    # memory bound is the bound. Sized in .env for the machine. CPUs are bounded only where .env says
+    # how many (0 is no bound): Docker refuses a count above the host's own at `up`, so a default
+    # would stop the kit on a machine smaller than it.
+    mem_limit: ${SANDBOX_MEMORY:-8g}
+    memswap_limit: ${SANDBOX_MEMORY:-8g}
+    pids_limit: ${SANDBOX_PIDS:-2048}
+    cpus: ${SANDBOX_CPUS:-0}
     # Its tunnel credential and nothing else: commands get none of it either way — the launcher gives
     # them a minimal environment, and the server runs as a uid they cannot inspect.
     environment:
       <<: [*timezone, *hub]
       HOME: /home/sandbox_user
-      PATH: /home/sandbox_user/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+      # A command's own installs first (its HOME is /workspace; npm's are added by the image's
+      # profile), then what the household keeps in the home, pip's and npm's.
+      PATH: /workspace/.local/bin:/home/sandbox_user/.local/bin:/home/sandbox_user/.npm-global/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
       PUID: ${PUID:-1654}
       PGID: ${PGID:-1654}
       MCP__TUNNEL__SERVERNAME: sandbox

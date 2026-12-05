@@ -14,5 +14,5 @@ public class McpSystemPrompt(SandboxFileSystem sandbox, McpSettings settings)
     [McpServerPrompt(Name = SandboxPrompt.Name)]
     [Description("Explains the sandbox filesystem layout, capabilities, and limits")]
     public string GetSandboxPrompt() =>
-        SandboxPrompt.Build(sandbox.MountPoint, sandbox.Workspace, settings.ServesMounts);
+        SandboxPrompt.Build(sandbox.MountPoint, sandbox.Workspace, sandbox.Shared, settings.ServesMounts);
 }

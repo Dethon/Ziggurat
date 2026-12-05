@@ -252,6 +252,12 @@ public sealed partial class McpChannelConnection
             return;
         }
 
+        if (notification.ConversationGone)
+        {
+            ConversationGone?.Invoke(notification.ConversationId);
+            return;
+        }
+
         var message = new ChannelMessage
         {
             ConversationId = notification.ConversationId,

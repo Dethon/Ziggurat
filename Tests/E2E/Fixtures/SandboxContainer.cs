@@ -13,6 +13,13 @@ namespace Tests.E2E.Fixtures;
 // Compose's syscall filter goes in as its content, which is what the Docker CLI sends for a path.
 public static class SandboxContainer
 {
+    // Compose's own bounds with the kit's .env unset (TenantKitConformanceTests holds the two
+    // together), so a default the image cannot work within fails the suites, not a household. The
+    // CPU bound stays compose's alone: Docker refuses one above the machine's count, and a suite's
+    // machine is whatever it is.
+    public const long MemoryLimit = 8L << 30;
+    public const long PidsLimit = 2048;
+
     private static readonly Lazy<string> _seccomp = new(() => File.ReadAllText(
         Path.Combine(TestHelpers.FindSolutionRoot(), "DockerCompose", "seccomp", "ziggurat-sandbox.json")));
 
@@ -26,6 +33,9 @@ public static class SandboxContainer
                 parameters.HostConfig.CapAdd = [.. parameters.HostConfig.CapAdd ?? [], "SYS_ADMIN"];
                 parameters.HostConfig.SecurityOpt =
                     [.. parameters.HostConfig.SecurityOpt ?? [], "apparmor=ziggurat-sandbox", "seccomp=" + _seccomp.Value];
+                parameters.HostConfig.Memory = MemoryLimit;
+                parameters.HostConfig.MemorySwap = MemoryLimit;
+                parameters.HostConfig.PidsLimit = PidsLimit;
                 parameters.HostConfig.Devices =
                 [
                     .. parameters.HostConfig.Devices ?? [],

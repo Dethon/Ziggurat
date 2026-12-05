@@ -72,6 +72,45 @@ pub unsafe fn become_identity(identity: &Identity) -> io::Result<()> {
     Ok(())
 }
 
+// capset's two arguments, as the kernel reads them (version 3: two 32-bit halves of each set).
+#[repr(C)]
+struct CapabilityHeader {
+    version: u32,
+    pid: libc::c_int,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct CapabilitySet {
+    effective: u32,
+    permitted: u32,
+    inheritable: u32,
+}
+
+const CAPABILITY_VERSION_3: u32 = 0x2008_0522;
+
+/// Root in name only, for good: no group but its own, no capability held or regainable, the same
+/// syscall filter as a command. For a process that must stay one root may enter — a session's
+/// holder, whose namespace later execs join, which the kernel allows only to somebody who could
+/// trace it — and has nothing to do that needs a capability.
+///
+/// # Safety
+/// As `become_identity`: call only in a process with exactly one thread.
+pub unsafe fn keep_only_the_name_of_root() -> io::Result<()> {
+    unsafe {
+        check(libc::setgroups(0, std::ptr::null()))?;
+        drop_bounding_set()?;
+        check(libc::prctl(libc::PR_CAP_AMBIENT, libc::PR_CAP_AMBIENT_CLEAR_ALL as libc::c_ulong, 0, 0, 0))?;
+        let header = CapabilityHeader { version: CAPABILITY_VERSION_3, pid: 0 };
+        let none = [CapabilitySet { effective: 0, permitted: 0, inheritable: 0 }; 2];
+        check(libc::syscall(libc::SYS_capset, &header as *const CapabilityHeader, none.as_ptr()) as libc::c_int)?;
+        check(libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0))?;
+        crate::seccomp::refuse_user_namespaces()?;
+        libc::umask(0o077);
+    }
+    Ok(())
+}
+
 /// The supplementary groups a command keeps: whatever the container was started with (compose's
 /// `group_add`, which is how `render` reaches the GPU), minus root's own group, plus PGID.
 pub fn kept_groups(pgid: libc::gid_t) -> io::Result<Vec<libc::gid_t>> {

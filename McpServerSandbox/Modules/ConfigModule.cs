@@ -28,7 +28,9 @@ public static class ConfigModule
                 MaxTimeoutSeconds = settings.MaxTimeoutSeconds,
                 OutputCapBytes = settings.OutputCapBytes,
                 // The server's environment holds the deployment's MCP secret; a command gets none of it.
-                Environment = CommandEnvironment.Minimal(settings.HomeDir, System.Environment.GetEnvironmentVariable)
+                Directories = settings.Directories,
+                Environment = CommandEnvironment.Minimal(
+                    settings.WorkspaceDir, settings.HomeDir, System.Environment.GetEnvironmentVariable)
             })
             .AddSingleton<ICommandRunner>(sp => settings.LauncherSocket is { Length: > 0 } socket
                 ? new LauncherRunner(sp.GetRequiredService<BashRunnerOptions>(), socket, settings.VfsBridgeUrl)
@@ -37,7 +39,7 @@ public static class ConfigModule
                 "sandbox",
                 // The reusable disk root takes the mount's prose the same way it takes its name.
                 "Linux sandbox container — supports command execution via fs_exec (bash, python3, "
-                + "pip, git, curl, jq, node and npm, and duckdb and polars for tables). Persistent /home/sandbox_user (named volume), ephemeral "
+                + "pip, git, curl, jq, node and npm, and duckdb and polars for tables). A workspace of this conversation's own, a home every conversation shares, ephemeral "
                 + "system dirs, full outbound network, no inbound ports. Inside a command, the "
                 + "session's other mounts are directories too. See the Sandbox Filesystem prompt "
                 + "for limits.",
@@ -47,16 +49,18 @@ public static class ConfigModule
                 // machine agree on what is text.
                 TextFileExtensions.Default,
                 sp.GetRequiredService<ICommandRunner>(),
-                settings.HomeDir))
+                settings.Directories))
             .AddToolServer(settings, ToolResponse.Create)
             .AddFileSystemTools<SandboxFileSystem>()
             .AddFileSystemResource<SandboxFileSystem>()
+            // Both runners keep each conversation's own, and each knows how to end it.
+            .AddKeptConversations(sp => (IKeptConversations)sp.GetRequiredService<ICommandRunner>())
             // The skill that teaches this server's tools ships beside them, built from the mount
             // the server publishes so the workspace it names is the one this deployment has.
             .AddSkill(SandboxSkill.Name, SandboxSkill.Description, sp =>
             {
                 var sandbox = sp.GetRequiredService<SandboxFileSystem>();
-                return SandboxSkill.Body(sandbox.MountPoint, sandbox.Workspace, settings.ServesMounts);
+                return SandboxSkill.Body(sandbox.MountPoint, sandbox.Workspace, sandbox.Shared, settings.ServesMounts);
             })
             .WithPrompts<McpSystemPrompt>();
 

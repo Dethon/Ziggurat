@@ -34,7 +34,7 @@ public sealed partial class McpChannelConnection(
     // late answer reads as a dead link.
     TimeSpan? healthCheckTimeout = null,
     TimeSpan? replyWithin = null)
-    : IChannelConnection, IAlertChannel, IMcpChannelConnection, IAsyncDisposable
+    : IChannelConnection, IAlertChannel, IMcpChannelConnection, IKeepsDelegations, IAsyncDisposable
 {
     // Longer than the relay takes to notice a silent drop (TunnelPolicyFileTests).
     public static readonly TimeSpan HealthCheckInterval = TimeSpan.FromSeconds(30);
@@ -79,6 +79,10 @@ public sealed partial class McpChannelConnection(
 
     // A household's own server's connection serves that household alone; a dialled one, every one.
     public ChannelHousehold Household { get; init; } = ChannelHousehold.Every;
+
+    // What a channel saying a conversation was deleted sets going: the agent's look at what its
+    // servers keep of gone conversations (KeptConversationSweeper.SaidGone). None looks at nothing.
+    public Action<string>? ConversationGone { get; init; }
 
     public bool HostsReviewCopies { get; init; }
 

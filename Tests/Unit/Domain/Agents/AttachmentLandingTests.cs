@@ -23,6 +23,8 @@ public class AttachmentLandingTests
         SizeBytes = 4
     };
 
+    private static readonly ConversationContext _turn = TestTurns.Of("7:42");
+
     [Fact]
     public async Task ASandboxBesideAnExecCapableOutpost_LandsInTheSandbox()
     {
@@ -95,10 +97,26 @@ public class AttachmentLandingTests
                 registry,
                 [_photo],
                 (_, _) => Task.FromResult<byte[]?>([1, 2, 3, 4]),
+                _turn,
                 "7:42",
                 "m1"),
             NullLogger.Instance,
             CancellationToken.None);
+
+    // The sandbox keeps each conversation's files apart and refuses a write that names none, so the
+    // write is made as the turn's conversation: the backend as that caller sees it, never the mount
+    // as it was discovered, which acts for nobody.
+    [Fact]
+    public async Task AFile_IsWrittenAsTheTurnsConversation()
+    {
+        var sandbox = new RecordingBackend("sandbox");
+        var registry = new StubRegistry(
+            (Mount("sandbox", ["exec"], "home/sandbox_user", landingTarget: true), sandbox));
+
+        await LandAsync(registry);
+
+        sandbox.Writes.ShouldHaveSingleItem().Caller.ShouldBe(_turn);
+    }
 
     private static FileSystemMount Mount(
         string name, IReadOnlyList<string> capabilities, string? workspace, bool landingTarget) =>
@@ -126,9 +144,19 @@ public class AttachmentLandingTests
         public IReadOnlyList<FileSystemMount> GetMounts() => [.. mounts.Select(m => m.Mount)];
     }
 
-    private sealed class RecordingBackend(string name) : FileSystemBackendBase
+    private sealed class RecordingBackend(string name) : FileSystemBackendBase, ICallerBoundBackend
     {
-        public List<string> Writes { get; } = [];
+        private ConversationContext? _caller;
+
+        public List<(string Path, ConversationContext? Caller)> Writes { get; private init; } = [];
+
+        // The view shares the mount's record, as a real view shares its server.
+        public IFileSystemBackend As(ConversationContext? caller)
+        {
+            var view = (RecordingBackend)MemberwiseClone();
+            view._caller = caller;
+            return view;
+        }
 
         public override string FilesystemName => name;
 
@@ -144,7 +172,7 @@ public class AttachmentLandingTests
                 written += chunk.Length;
             }
 
-            Writes.Add(path);
+            Writes.Add((path, _caller));
             return written;
         }
     }

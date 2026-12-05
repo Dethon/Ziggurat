@@ -114,7 +114,10 @@ internal sealed class ThreadSessionBuilder(
         ChannelProtocol.StoreAttachmentTool,
         // Not the channel's, but the operator commands' on the same /mcp, and as far from a model.
         ChannelProtocol.ListDelegationsTool,
-        ChannelProtocol.ReplaceDelegationTool
+        ChannelProtocol.ReplaceDelegationTool,
+        // The sweep's, as far from a model again: one ends a conversation's processes and files.
+        ChannelProtocol.ListKeptConversationsTool,
+        ChannelProtocol.DropConversationTool
     ];
 
     public async Task<ThreadSessionData> BuildAsync(CancellationToken ct)

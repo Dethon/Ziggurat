@@ -67,6 +67,29 @@ public class McpChannelConnectionTests
         }
     }
 
+    // A deleted conversation's second notice stops nothing — the stop came before it — and only
+    // has the agent look at what its servers still keep.
+    [Fact]
+    public async Task HandleCancelNotification_ThatSaysTheConversationIsGone_StartsALookAndNoCancel()
+    {
+        var looks = new List<string>();
+        var sut = new McpChannelConnection("ch-3") { ConversationGone = looks.Add };
+
+        sut.HandleChannelCancelNotification(JsonSerializer.SerializeToElement(
+            new ChannelCancelNotification { ConversationId = "conv-77", ConversationGone = true },
+            ChannelProtocol.SerializerOptions));
+
+        sut.HandleChannelCancelNotification(JsonSerializer.SerializeToElement(new { conversationId = "conv-78" }));
+
+        looks.ShouldBe(["conv-77"]);
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        await foreach (var first in sut.Messages.WithCancellation(cts.Token))
+        {
+            first.ConversationId.ShouldBe("conv-78");
+            break;
+        }
+    }
+
     [Fact]
     public async Task HandleCancelNotification_WritesSyntheticCancelMessage()
     {

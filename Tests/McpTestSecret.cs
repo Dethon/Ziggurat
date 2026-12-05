@@ -58,9 +58,19 @@ internal static class McpTestSecret
     // Signed as the agent signs: every tool call carries a call token for this endpoint's host — or,
     // for a server a test reaches through a published port, for the name the stack's agent dials it
     // at, which is the name the server answers to.
-    public static IClientTransport Transport(string endpoint, string secret = Value, string? audience = null) =>
-        new Vouching(new SigningClientTransport(
-            UnsignedTransport(endpoint, secret), CallTokens, audience ?? TokenAudiences.CallTo(ServerAddress.FromUrl(endpoint)!)));
+    //
+    // `conversation` is the one a call naming none serves: a server that keeps each conversation's
+    // things apart (the sandbox) refuses a call that names none, and a test of what a command does is
+    // not a test of who asked. A call that names its own is sent as it names it.
+    public static IClientTransport Transport(
+        string endpoint, string secret = Value, string? audience = null, ConversationContext? conversation = null)
+    {
+        var signing = new Rewriting(
+            new SigningClientTransport(
+                UnsignedTransport(endpoint, secret), CallTokens, audience ?? TokenAudiences.CallTo(ServerAddress.FromUrl(endpoint)!)),
+            Vouch);
+        return conversation is null ? signing : new Rewriting(signing, call => Serve(call, conversation));
+    }
 
     // The credential alone, for a test that presents a token of its own making, or none.
     public static HttpClientTransport UnsignedTransport(string endpoint, string secret = Value) =>
@@ -79,14 +89,56 @@ internal static class McpTestSecret
     // The agent's conversation group, as far as a test's call needs one: a context naming a person's
     // account with no verified identity is given that person's, as the group would have given it on
     // the turn's assertion, before the signing transport reads it.
-    private sealed class Vouching(IClientTransport inner) : IClientTransport
+    private static void Vouch(JsonObject call)
+    {
+        if (call["_meta"] is JsonObject meta
+            && TurnOf(meta) is { Identity: null, Principal: { Account: { } account } principal } context)
+        {
+            meta[ChannelProtocol.ConversationContextMetaKey] = JsonSerializer.SerializeToNode(
+                context with { Identity = IdentityClaims.Person(account.UserId, account.TenantId, principal.ChannelId, []) },
+                ChannelProtocol.SerializerOptions);
+        }
+    }
+
+    private static void Serve(JsonObject call, ConversationContext conversation)
+    {
+        var meta = call["_meta"] as JsonObject;
+        if (meta is null)
+        {
+            call["_meta"] = meta = new JsonObject();
+        }
+
+        if (!meta.ContainsKey(ChannelProtocol.ConversationContextMetaKey))
+        {
+            meta[ChannelProtocol.ConversationContextMetaKey] =
+                JsonSerializer.SerializeToNode(conversation, ChannelProtocol.SerializerOptions);
+        }
+    }
+
+    // A context that does not read as one is a test of what the server says about it, and is
+    // sent as written.
+    private static ConversationContext? TurnOf(JsonObject meta)
+    {
+        try
+        {
+            return meta[ChannelProtocol.ConversationContextMetaKey]?.Deserialize<ConversationContext>(
+                ChannelProtocol.SerializerOptions);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    // A transport whose every tool call passes through `rewrite` on its way out.
+    private sealed class Rewriting(IClientTransport inner, Action<JsonObject> rewrite) : IClientTransport
     {
         public string Name => inner.Name;
 
         public async Task<ITransport> ConnectAsync(CancellationToken cancellationToken = default) =>
-            new Connected(await inner.ConnectAsync(cancellationToken));
+            new Connected(await inner.ConnectAsync(cancellationToken), rewrite);
 
-        private sealed class Connected(ITransport inner) : ITransport
+        private sealed class Connected(ITransport inner, Action<JsonObject> rewrite) : ITransport
         {
             public string? SessionId => inner.SessionId;
 
@@ -94,31 +146,12 @@ internal static class McpTestSecret
 
             public Task SendMessageAsync(JsonRpcMessage message, CancellationToken cancellationToken = default)
             {
-                if (message is JsonRpcRequest { Method: RequestMethods.ToolsCall, Params: JsonObject parameters }
-                    && parameters["_meta"] is JsonObject meta
-                    && TurnOf(meta) is { Identity: null, Principal: { Account: { } account } principal } context)
+                if (message is JsonRpcRequest { Method: RequestMethods.ToolsCall, Params: JsonObject call })
                 {
-                    meta[ChannelProtocol.ConversationContextMetaKey] = JsonSerializer.SerializeToNode(
-                        context with { Identity = IdentityClaims.Person(account.UserId, account.TenantId, principal.ChannelId, []) },
-                        ChannelProtocol.SerializerOptions);
+                    rewrite(call);
                 }
 
                 return inner.SendMessageAsync(message, cancellationToken);
-            }
-
-            // A context that does not read as one is a test of what the server says about it, and is
-            // sent as written.
-            private static ConversationContext? TurnOf(JsonObject meta)
-            {
-                try
-                {
-                    return meta[ChannelProtocol.ConversationContextMetaKey]?.Deserialize<ConversationContext>(
-                        ChannelProtocol.SerializerOptions);
-                }
-                catch (JsonException)
-                {
-                    return null;
-                }
             }
 
             public ValueTask DisposeAsync() => inner.DisposeAsync();

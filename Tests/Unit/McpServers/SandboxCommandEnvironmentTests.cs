@@ -10,7 +10,7 @@ namespace Tests.Unit.McpServers;
 
 // The sandbox container is started with the deployment's whole secrets file, so the server's own
 // environment is not something a command may inherit. The shipped module hands its runner the
-// minimal environment, with the home the mount publishes as its workspace.
+// minimal environment, with the workspace the mount publishes as its home.
 public class SandboxCommandEnvironmentTests
 {
     [Fact]
@@ -24,7 +24,8 @@ public class SandboxCommandEnvironmentTests
 
         environment.ShouldNotBeNull();
         environment.Keys.ShouldBeSubsetOf(CommandEnvironment.Names);
-        environment["HOME"].ShouldBe("/srv/jail/home/sandbox_user");
+        environment["HOME"].ShouldBe("/srv/jail/workspace");
+        environment["XDG_CACHE_HOME"].ShouldBe("/srv/jail/home/sandbox_user/.cache");
     }
 
     // The container's launcher announces its socket to the server it starts; a host with no
@@ -53,6 +54,10 @@ public class SandboxCommandEnvironmentTests
     {
         ContainerRoot = "/srv/jail",
         HomeDir = "/srv/jail/home/sandbox_user",
+        WorkspaceDir = "/srv/jail/workspace",
+        WorkspacesDir = "/srv/jail/workspaces",
+        TmpDir = "/srv/jail/tmp",
+        TmpsDir = "/srv/jail/tmps",
         DefaultTimeoutSeconds = 30,
         MaxTimeoutSeconds = 300,
         OutputCapBytes = 65536

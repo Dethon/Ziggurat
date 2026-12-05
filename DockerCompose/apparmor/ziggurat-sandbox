@@ -2,7 +2,8 @@
 # mounts sandbox-runtime's launcher makes in each command's private namespace — docker-default
 # denies every mount, which on an AppArmor host fails every exec with "cannot isolate the command".
 # A new mount in the launcher needs its line here. Verified on prod (Ubuntu 26.04, kernel 7.0,
-# AppArmor 5.0) on 2026-10-01: the three below pass, a tmpfs elsewhere or a bind mount is refused.
+# AppArmor 5.0) on 2026-10-01: the three it had then pass, a tmpfs elsewhere or any other bind mount
+# is refused.
 #
 # Docker loads no profile itself; an AppArmor host needs it in the kernel before the stack starts:
 #   sudo install -m 644 DockerCompose/apparmor/ziggurat-sandbox /etc/apparmor.d/
@@ -33,6 +34,15 @@ profile ziggurat-sandbox flags=(attach_disconnected,mediate_deleted) {
 
   # Every command's namespace stops propagating to the container's.
   mount options=(rprivate) -> /,
+  # The container's own cgroup made writable at boot, for a cgroup per conversation (cgroup.rs).
+  # Refused, the conversations are bounded only together. Not yet tried on prod.
+  mount options=(rw, remount, nosuid, nodev, noexec) -> /sys/fs/cgroup/,
+  # The session's own /proc: the container's shows every conversation's processes. Not yet tried on prod.
+  mount fstype=proc options=(rw, nosuid, nodev, noexec) proc -> /proc/,
+  # The conversation's own workspace at the name every command finds it by. Not yet tried on prod.
+  mount options=(rw, bind) /workspaces/*/ -> /workspace/,
+  # The conversation's own /tmp, kept and mounted as its workspace is. Not yet tried on prod.
+  mount options=(rw, bind) /run/sandbox/tmp/*/ -> /tmp/,
   # The command's own action socket directory.
   mount fstype=tmpfs options=(rw, nosuid, nodev, noexec) tmpfs -> /run/vfs/,
   # The other mounts, served by the command's FUSE daemon.

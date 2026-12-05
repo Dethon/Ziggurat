@@ -237,6 +237,7 @@ public class DeliveryTargetResolver(
             new ReplyTarget(channelId, conversationId, address),
             message.ConfigPatch?.Model,
             message.Origin?.Kind,
-            principalOf(message));
+            principalOf(message),
+            WorkspaceOf: message.WorkspaceOf);
     }
 }

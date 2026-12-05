@@ -1,7 +1,12 @@
+using Agent.App;
+using Agent.Settings;
+using Domain.Agents;
+using Domain.Channels;
 using Domain.Contracts;
 using Domain.DTOs.Tunnel;
 using Domain.Security.Signing;
 using Infrastructure.Agents;
+using Infrastructure.Agents.Mcp;
 using Infrastructure.Clients.Accounts;
 using Infrastructure.Tunnels;
 
@@ -20,6 +25,54 @@ public static class TunnelModule
         // A household server's back-calls are answered by a gateway of the relay's own, which lets
         // them through to the accounts service it already knows, the shared Lemonade and the agent's
         // own routes, and nowhere else.
+        // What a household's servers keep of each conversation goes when the conversation does, and
+        // only the agent knows when that is (KeptConversationSweeper).
+        public IServiceCollection AddKeptConversationSweep(AgentSettings settings) =>
+            services
+                .AddSingleton(sp => new DelegatedWorkspaces(
+                    sp.GetRequiredService<IConnectionSet<IChannelConnection>>(),
+                    [
+                        .. settings.ChannelEndpoints
+                            .Select(e => (e.ChannelId, Target: McpServerEndpoint.Of(e.Endpoint, _ => null)))
+                            .Where(e => e.Target.NamesOwnServer)
+                            .Select(e => new OwnChannelServer(e.ChannelId, e.Target.Address))
+                    ],
+                    async (serverName, ct) =>
+                    [
+                        .. (await sp.GetRequiredService<TunnelCredentialClient>().HoldersAsync(serverName, ct)).Select(h => h.TenantId)
+                    ]))
+                .AddSingleton(sp =>
+                {
+                    var sweeper = Sweeper(sp);
+                    sp.GetRequiredService<ChatThreadResolver>().Ended += sweeper.Ended;
+                    return sweeper;
+                })
+                .AddHostedService(sp => sp.GetRequiredService<KeptConversationSweeper>());
+
+        private static KeptConversationSweeper Sweeper(IServiceProvider sp) =>
+            new(
+                    () => KeptServers.Connected(sp.GetRequiredService<TunnelRegistry>(), sp.GetRequiredService<CallTokens>()),
+                    new KeptConversationSweep(
+                        sp.GetRequiredService<IThreadStateStore>(),
+                        sp.GetRequiredService<ChatThreadResolver>().IsLive,
+                        sp.GetRequiredService<ILogger<KeptConversationSweep>>()),
+                    // A household's agents are read the first time anything of it connects; the home's
+                    // are also the deployment's own.
+                    async (server, ct) =>
+                    {
+                        var catalogs = sp.GetRequiredService<ChannelAgentCatalogs>();
+                        await catalogs.ReadAsync(server.Household, ct);
+                        return catalogs.Current(server.Household)
+                            .Concat(server.Home ? catalogs.Current() : [])
+                            .Select(agent => agent.Id)
+                            .ToHashSet(StringComparer.Ordinal);
+                    },
+                    // Resolved when asked: the channel connections it reads are themselves built
+                    // with this sweeper (their deletion notice), so neither can wait for the other.
+                    (household, ct) => sp.GetRequiredService<DelegatedWorkspaces>().OfAsync(household, ct),
+                    TimeProvider.System,
+                    sp.GetRequiredService<ILogger<KeptConversationSweeper>>());
+
         public IServiceCollection AddTunnelRelay(
             TunnelSettings tunnel, AccountsClientConfig accounts, string credential, BackCallSettings backCalls)
         {

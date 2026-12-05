@@ -32,6 +32,45 @@ RUN apt-get update \
         tini \
  && rm -rf /var/lib/apt/lists/*
 
+# What only the image can carry: a command is unprivileged, so nothing here can be installed by one,
+# and an agent works around each absence with a pip package of its own (an OCR engine with a model
+# to download, for want of tesseract). Documents (LibreOffice headless for Office files
+# and for writing a PDF — there is no LaTeX — poppler, qpdf, Ghostscript, pandoc), OCR with the
+# household's languages, images, archives, a compiler for the wheel that has none, and fonts enough
+# that a rendered page is not boxes, CJK included.
+# A layer of its own, after the one every command needs, so a change here rebuilds only what follows.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+        libreoffice-writer \
+        libreoffice-calc \
+        libreoffice-impress \
+        poppler-utils \
+        qpdf \
+        ghostscript \
+        pandoc \
+        tesseract-ocr \
+        tesseract-ocr-eng \
+        tesseract-ocr-spa \
+        imagemagick \
+        libimage-exiftool-perl \
+        fonts-liberation \
+        fonts-dejavu-core \
+        fonts-noto-cjk \
+        build-essential \
+        python3-dev \
+        pkg-config \
+        sqlite3 \
+        ripgrep \
+        zip \
+        7zip \
+        xz-utils \
+        file \
+        less \
+        tree \
+        rsync \
+        wget \
+ && rm -rf /var/lib/apt/lists/*
+
 # Her log at /sugary is Parquet, and a command analyses it with Polars or DuckDB without installing
 # anything. DuckDB — the Python package and the CLI — is pinned to the version the Sugary server
 # queries with (DuckDB.NET.Data.Full in McpServerSugary.csproj), so a statement means the same to the
@@ -52,6 +91,28 @@ RUN pip install --no-cache-dir --break-system-packages "duckdb==${DUCKDB_VERSION
  && unzip -q /tmp/duckdb.zip -d /usr/local/bin \
  && rm /tmp/duckdb.zip \
  && chmod 0755 /usr/local/bin/duckdb
+
+# LibreOffice locks the profile it keeps in the home, and the home is every conversation's: of three
+# conversions started together two ended 1 having written nothing. So soffice here is a run with a
+# profile of its own, gone when it ends, ahead of the real one on a command's PATH.
+RUN printf '%s\n' \
+      '#!/bin/sh' \
+      '# A profile per run: the home is shared, and LibreOffice locks the one it keeps there.' \
+      'profile="$(mktemp -d /tmp/soffice.XXXXXX)" || exit 1' \
+      'trap '"'"'rm -rf "$profile"'"'"' EXIT' \
+      '/usr/bin/soffice "-env:UserInstallation=file://$profile" "$@"' \
+      > /usr/local/bin/soffice \
+ && chmod 0755 /usr/local/bin/soffice \
+ && ln -s soffice /usr/local/bin/libreoffice
+
+# The Python a command would otherwise pip-install into the home, one venv per conversation: its
+# pins and the reason for each are the file's. Into the system's own Python, as DuckDB and Polars are.
+# --no-deps because the file is already the whole resolution, so pip installs what it says or fails.
+COPY ["McpServerSandbox/python-requirements.txt", "/tmp/python-requirements.txt"]
+RUN pip install --no-cache-dir --break-system-packages --only-binary=:all: --no-deps \
+        -r /tmp/python-requirements.txt \
+ && pip check \
+ && rm /tmp/python-requirements.txt
 
 # A built app (McpServerApps) is an npm project with a bundler where the household has a sandbox, so
 # a command runs npm here and copies the build's dist/ into /apps. Node's official build, pinned to an
@@ -96,6 +157,11 @@ RUN chmod u-s /usr/bin/fusermount3
 # an empty system directory would lose its link to it, so those go: the media library's mount is
 # `media`. rmdir, not rm -r: a directory the image ever fills is a collision to decide, not delete.
 RUN mkdir /vfs && rmdir /media
+
+# The one name every command finds its conversation's workspace at, and where the workspaces are
+# kept (the kit gives that a volume). Empty here: the launcher mounts the one from the other for each
+# command, and closes the other to everybody but the server (sandbox-runtime/src/workspace.rs).
+RUN mkdir /workspace /workspaces
 
 # Those links are what `find /vault` starts from, and find (like du) does not follow a link it is
 # given unless asked: without -H it would answer nothing, silently. A login shell — every exec is

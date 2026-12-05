@@ -47,7 +47,7 @@ pub struct Entry {
 }
 
 impl Entry {
-    fn hold(dir: RawFd, name: &OsStr, path: PathBuf) -> io::Result<Entry> {
+    pub(crate) fn hold(dir: RawFd, name: &OsStr, path: PathBuf) -> io::Result<Entry> {
         let name = CString::new(name.as_bytes())?;
         let fd = unsafe { libc::openat(dir, name.as_ptr(), libc::O_PATH | libc::O_NOFOLLOW | libc::O_CLOEXEC) };
         if fd == -1 {
@@ -60,7 +60,7 @@ impl Entry {
 
     /// The held entry as a path, for what only takes one: the kernel resolves it to the inode the
     /// descriptor holds, not to a name in the tree.
-    fn by_descriptor(&self) -> String {
+    pub(crate) fn by_descriptor(&self) -> String {
         format!("/proc/self/fd/{}", self.held.as_raw_fd())
     }
 
@@ -92,7 +92,7 @@ impl Entry {
     }
 
     /// The names inside a held directory, listed through the descriptor.
-    fn names(&self) -> Vec<std::ffi::OsString> {
+    pub(crate) fn names(&self) -> Vec<std::ffi::OsString> {
         fs::read_dir(self.by_descriptor())
             .map(|entries| entries.filter_map(Result::ok).map(|e| e.file_name()).collect())
             .unwrap_or_default()

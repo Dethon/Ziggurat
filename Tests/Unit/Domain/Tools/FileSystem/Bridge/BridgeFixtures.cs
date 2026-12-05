@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using System.Text;
 using Domain.Contracts;
 using Domain.DTOs;
+using Domain.DTOs.Channel;
 using Domain.DTOs.FileSystem;
 using Domain.Tools.FileSystem;
 using Domain.Tools.FileSystem.Bridge;
@@ -276,6 +277,11 @@ internal static class BridgeFixtures
     // Every file tool runs unasked: an agent whose whitelist covers the filesystem feature.
     public static AIFunctionArgumentsWithPermission Whitelisted => new(Everything);
 
+    // The same, for the conversation the approval client would have put beside the permission: what
+    // a mount that answers by who is calling (the sandbox) is told.
+    public static AIFunctionArgumentsWithPermission WhitelistedIn(ConversationContext conversation) =>
+        new(Everything, conversation);
+
     public static ToolPermission Everything => new(_ => true);
 
     public static AIFunctionArgumentsWithPermission Allowing(params string[] toolNames) =>
@@ -285,8 +291,12 @@ internal static class BridgeFixtures
 // The arguments a call arrives with once the approval client has put its view on them.
 internal sealed class AIFunctionArgumentsWithPermission : Microsoft.Extensions.AI.AIFunctionArguments
 {
-    public AIFunctionArgumentsWithPermission(ToolPermission permission)
+    public AIFunctionArgumentsWithPermission(ToolPermission permission, ConversationContext? conversation = null)
     {
         Context = new Dictionary<object, object?> { [ToolPermission.ContextKey] = permission };
+        if (conversation is not null)
+        {
+            Context[ConversationContext.ContextKey] = conversation;
+        }
     }
 }

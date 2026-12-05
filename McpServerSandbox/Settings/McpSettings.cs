@@ -1,4 +1,5 @@
 using Domain.Security;
+using Domain.Tools.Files;
 using Infrastructure.Metrics;
 using Mcp.Hosting;
 
@@ -15,10 +16,23 @@ public record McpSettings : IMcpHostSettings
 
     public required string ContainerRoot { get; init; }
 
-    // The persistent workspace: the HOME a command gets (CommandEnvironment.Minimal), and — ADR-0025
-    // — the workspace the sandbox mount declares, which decides where an attachment lands. Not a
-    // working directory: exec means the container root by the mount point, as every other tool does.
+    // The household's volume, which every conversation reads and writes.
     public required string HomeDir { get; init; }
+
+    // The one name each conversation finds its own workspace at — ADR-0025's workspace, which the
+    // mount declares and an attachment lands in — and the volume the workspaces are kept in, one
+    // directory per conversation. The launcher mounts the one over the other for a command and names
+    // both itself (sandbox-launcher.rs), kept in step by hand. Not a working directory: exec means
+    // the container root by the mount point, as every other tool does.
+    public required string WorkspaceDir { get; init; }
+    public required string WorkspacesDir { get; init; }
+
+    // The same pairing for /tmp, which a command finds its conversation's own at: kept on the
+    // container's own disk, so it is gone when the container is made again, as a /tmp is.
+    public required string TmpDir { get; init; }
+    public required string TmpsDir { get; init; }
+
+    public SandboxDirectories Directories => new(HomeDir, WorkspaceDir, WorkspacesDir, TmpDir, TmpsDir);
     public required int DefaultTimeoutSeconds { get; init; }
     public required int MaxTimeoutSeconds { get; init; }
     public required int OutputCapBytes { get; init; }

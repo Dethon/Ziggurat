@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using Domain.DTOs.Tunnel;
 using Shouldly;
+using Tests.E2E.Fixtures;
 
 namespace Tests.Unit.Deployment;
 
@@ -320,6 +321,27 @@ public class TenantKitConformanceTests
             .Where(s => s.Name != "mcp-sandbox" && s.Networks.Intersect(sandbox).Any())
             .Select(s => s.Name)
             .ShouldBeEmpty();
+    }
+
+    // It runs whatever the model writes, so what it may use is bounded: a command that eats memory,
+    // forks without end or spins every core costs the sandbox, never the household's other servers or
+    // the host. No swap, so the memory bound is the bound. Each is the household's to size for its own
+    // machine (the kit's .env), over a default that fits a small one — and the suites start the image
+    // under the same defaults (SandboxContainer), so a default the image cannot work within fails here.
+    // CPUs alone default to no bound: Docker refuses a count above the host's, which would stop the kit.
+    [Fact]
+    public void TheSandbox_IsBoundedInMemoryProcessesAndCpu()
+    {
+        var sandbox = Kit.Service("mcp-sandbox");
+
+        sandbox.Raw("mem_limit").ShouldBe("${SANDBOX_MEMORY:-8g}");
+        sandbox.Raw("memswap_limit").ShouldBe(sandbox.Raw("mem_limit"), "no swap");
+        sandbox.Raw("pids_limit").ShouldBe("${SANDBOX_PIDS:-2048}");
+        sandbox.Raw("cpus").ShouldBe("${SANDBOX_CPUS:-0}");
+        sandbox.MemoryLimit.ShouldBe(SandboxContainer.MemoryLimit);
+        sandbox.PidsLimit.ShouldBe(SandboxContainer.PidsLimit);
+        File.ReadAllText(Path.Combine(TestHelpers.FindSolutionRoot(), "TenantKit", ".env"))
+            .ShouldContain("SANDBOX_MEMORY=\nSANDBOX_PIDS=\nSANDBOX_CPUS=\n");
     }
 
     // It is handed its own tunnel credential and what it runs as, and no other secret of the kit's.

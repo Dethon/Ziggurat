@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text;
+using Domain.Channels;
 using Domain.Contracts;
 using Domain.DTOs.FileSystem;
 using Domain.Tools;
@@ -10,14 +11,27 @@ namespace Infrastructure.Clients.Bash;
 // The in-process runner: a child of the server, as the server's own user. The container runs the
 // launcher-backed one instead (LauncherRunner); this stays for in-process hosts — the integration
 // fixtures and the outpost — and both resolve and report the working directory the same way.
-public class BashRunner(BashRunnerOptions options) : ICommandRunner
+public class BashRunner(BashRunnerOptions options) : ICommandRunner, IKeptConversations
 {
     private readonly CommandCwd _cwd = new(options.ContainerRoot);
 
     public async Task<FsResult<FsExecResult>> RunAsync(
-        string path, string command, int? timeoutSeconds, VfsBridgeGrant? bridge, CancellationToken ct)
+        string path, string command, int? timeoutSeconds, CommandSession? session, VfsBridgeGrant? bridge,
+        CancellationToken ct)
     {
-        if (!_cwd.Resolve(path).TryGetValue(out var cwd, out var unresolved))
+        // No launcher, so no mount at the names everybody uses: the conversation's own directories
+        // are where its command runs, what it calls home and where it is told to keep temporary
+        // files, as the file tools reach them.
+        var own = session is not null && options.Directories is { } directories
+            ? new ConversationDirectories(new PathJail(options.ContainerRoot), directories, session)
+            : null;
+        if (own is not null)
+        {
+            Directory.CreateDirectory(own.Workspace.Directory);
+            Directory.CreateDirectory(own.Tmp.Directory);
+        }
+
+        if (!_cwd.Resolve(own?.OnDisk(path) ?? path).TryGetValue(out var cwd, out var unresolved))
         {
             return new FsResult<FsExecResult>.Err(unresolved);
         }
@@ -40,6 +54,12 @@ public class BashRunner(BashRunnerOptions options) : ICommandRunner
             foreach (var (name, value) in environment)
             {
                 psi.Environment[name] = value;
+            }
+
+            if (own is not null)
+            {
+                psi.Environment["HOME"] = own.Workspace.Directory;
+                psi.Environment["TMPDIR"] = own.Tmp.Directory;
             }
         }
 
@@ -94,7 +114,7 @@ public class BashRunner(BashRunnerOptions options) : ICommandRunner
             TimedOut = timedOut,
             Truncated = stdoutResult.Truncated || stderrResult.Truncated,
             DurationMs = sw.ElapsedMilliseconds,
-            Cwd = _cwd.ToRootRelative(cwd)
+            Cwd = own?.Spelled(_cwd.ToRootRelative(cwd)) ?? _cwd.ToRootRelative(cwd)
         });
     }
 
@@ -157,6 +177,24 @@ public class BashRunner(BashRunnerOptions options) : ICommandRunner
 
         return (sb.ToString(), truncated);
     }
+
+    // With no launcher there is no session to end: what a conversation has is its two directories,
+    // and they are the server's own user's to list and remove.
+    public Task<IReadOnlyList<ConversationKey>> ListAsync(CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<ConversationKey>>(
+        [
+            .. Kept().Where(Directory.Exists).SelectMany(Directory.EnumerateDirectories)
+                .Select(directory => ConversationKey.TryRead(Path.GetFileName(directory))).OfType<ConversationKey>().Distinct()
+        ]);
+
+    public Task DropAsync(ConversationKey conversation, CancellationToken ct)
+    {
+        Kept().Select(store => Path.Combine(store, conversation.Segment)).Where(Directory.Exists).ToList()
+            .ForEach(own => Directory.Delete(own, recursive: true));
+        return Task.CompletedTask;
+    }
+
+    private string[] Kept() => options.Directories is { } directories ? [directories.Workspaces, directories.Tmps] : [];
 
     // Commands run as the server's own user, so whatever the file tools wrote is already theirs.
     public void Wrote(string fullPath)

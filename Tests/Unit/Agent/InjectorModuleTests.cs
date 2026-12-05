@@ -10,6 +10,7 @@ using Domain.Monitor;
 using Domain.Security;
 using Infrastructure.Agents;
 using Infrastructure.Agents.ChatClients;
+using Infrastructure.Agents.Mcp;
 using Infrastructure.Tunnels;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -173,6 +174,31 @@ public class InjectorModuleTests
         await using var provider = services.BuildServiceProvider();
 
         provider.GetRequiredService<ChatMonitor>().BelievesChecks.ShouldBeTrue();
+    }
+
+    // A channel connection is built with the sweep it sets going, and the sweep reads the channel
+    // connections for the delegations they keep: composed so that neither waits for the other, or
+    // the host does not start.
+    [Fact]
+    public async Task ConfigureAgents_WithADialledChannel_ComposesItsConnectionsAndTheSweepThatReadsThem()
+    {
+        var settings = Settings(openRouterKey: "key") with
+        {
+            Signing = TestSigningKeys.Settings(TestSigningKeys.Agent),
+            ChannelEndpoints = [new ChannelEndpoint { ChannelId = "signalr", Endpoint = "http://mcp-channel-signalr:8080/mcp" }],
+            Mcp = new McpGateSettings { Secrets = new() { ["mcp-channel-signalr"] = "signalr-secret" } }
+        };
+        var services = new ServiceCollection().AddLogging();
+        services.ConfigureAgents(settings, new CommandLineParams(), new ConfigurationBuilder().Build());
+        services.RemoveAll<IMetricsPublisher>();
+        services.AddSingleton<IMetricsPublisher>(new RecordingMetricsPublisher());
+        services.RemoveAll<IConnectionMultiplexer>();
+        services.AddSingleton(Mock.Of<IConnectionMultiplexer>());
+        await using var provider = services.BuildServiceProvider();
+
+        provider.GetRequiredService<IConnectionSet<IChannelConnection>>().Count.ShouldBe(1);
+        provider.GetRequiredService<KeptConversationSweeper>().ShouldNotBeNull();
+        (await provider.GetRequiredService<DelegatedWorkspaces>().OfAsync("t-home", CancellationToken.None)).ShouldBeNull();
     }
 
     // One set of credentials for the host: the one startup checked is the one every agent, worker

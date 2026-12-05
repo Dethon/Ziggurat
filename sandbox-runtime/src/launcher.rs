@@ -22,11 +22,21 @@ pub struct LauncherConfig {
     /// What each exec's vfs daemon becomes once it has mounted: neither root nor PUID.
     pub daemon_uid: u32,
     pub home: String,
+    /// Where every conversation's workspace is kept, and the one name each is mounted at.
+    pub workspaces: String,
+    pub workspace: String,
+    /// Where every conversation's /tmp is kept, and the one name each is mounted at.
+    pub tmps: String,
+    pub tmp: String,
+    /// Where each conversation's session keeps its locks: root's alone.
+    pub sessions: String,
     pub socket: String,
     pub server_command: Vec<String>,
 }
 
 static SERVER_PID: AtomicI32 = AtomicI32::new(0);
+
+const SWEEP_CGROUPS_EVERY: std::time::Duration = std::time::Duration::from_secs(60);
 
 extern "C" fn forward(signal: libc::c_int) {
     let pid = SERVER_PID.load(Ordering::SeqCst);
@@ -43,6 +53,22 @@ pub fn serve(config: LauncherConfig) -> io::Result<i32> {
     }
 
     crate::home::share(Path::new(&config.home), config.server_uid, config.puid, config.pgid);
+    crate::workspace::keep(Path::new(&config.workspaces), config.server_uid, config.puid, config.pgid)?;
+    fs::create_dir_all(&config.workspace)?;
+    // A /tmp does not outlive a boot, and a container that was only restarted kept its disk.
+    let _ = fs::remove_dir_all(&config.tmps);
+    crate::workspace::keep(Path::new(&config.tmps), config.server_uid, config.puid, config.pgid)?;
+    crate::session::keep(Path::new(&config.sessions))?;
+    // Before the server is started, so it is born where it stays.
+    match crate::cgroup::prepare() {
+        Ok(()) => {
+            std::thread::spawn(|| loop {
+                std::thread::sleep(SWEEP_CGROUPS_EVERY);
+                crate::cgroup::sweep();
+            });
+        }
+        Err(e) => eprintln!("sandbox-launcher: conversations are bounded only together, by the container: {e}"),
+    }
     let groups = kept_groups(config.pgid)?;
     let listener = open_socket(&config)?;
 
@@ -71,6 +97,11 @@ pub fn serve(config: LauncherConfig) -> io::Result<i32> {
         ("SANDBOX_SERVER_UID", config.server_uid.to_string()),
         ("SANDBOX_DAEMON_UID", config.daemon_uid.to_string()),
         ("SANDBOX_HOME", config.home.clone()),
+        ("SANDBOX_WORKSPACES", config.workspaces.clone()),
+        ("SANDBOX_WORKSPACE", config.workspace.clone()),
+        ("SANDBOX_TMPS", config.tmps.clone()),
+        ("SANDBOX_TMP", config.tmp.clone()),
+        ("SANDBOX_SESSIONS", config.sessions.clone()),
         (
             "SANDBOX_COMMAND_GROUPS",
             groups.iter().map(|g| g.to_string()).collect::<Vec<_>>().join(","),

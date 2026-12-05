@@ -14,6 +14,11 @@ public sealed class NullThreadStateStore : IThreadStateStore
     public Task<RewriteOutcome> RewriteAsync(string key, HistoryRewrite rewrite) =>
         Task.FromResult<RewriteOutcome>(new RewriteRefused(RewriteRefusal.NotFound));
 
+    public Task ClearAsync(AgentKey key) => Task.CompletedTask;
+
+    // A store that keeps nothing cannot say a conversation is gone.
+    public Task<bool> IsKnownAsync(AgentKey key, CancellationToken ct = default) => Task.FromResult(true);
+
     public Task MarkTurnInFlightAsync(string key, TimeSpan expiry) => Task.CompletedTask;
 
     public Task ClearTurnInFlightAsync(string key) => Task.CompletedTask;

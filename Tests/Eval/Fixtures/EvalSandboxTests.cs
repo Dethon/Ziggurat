@@ -24,7 +24,7 @@ public class EvalSandboxTests
         await using var sandbox = await EvalSandbox.StartAsync();
 
         await using var client = await McpClient.CreateAsync(
-            McpTestSecret.Transport(sandbox.Endpoint));
+            McpTestSecret.Transport(sandbox.Endpoint, conversation: TestTurns.Of("eval-sandbox")));
         var tools = await client.ListToolsAsync();
 
         tools.Select(t => t.Name).ShouldContain("fs_exec");
@@ -43,7 +43,7 @@ public class EvalSandboxTests
         try
         {
             await using var sandbox = await EvalSandbox.StartAsync(url);
-            await using var client = await McpClient.CreateAsync(McpTestSecret.Transport(sandbox.Endpoint));
+            await using var client = await McpClient.CreateAsync(McpTestSecret.Transport(sandbox.Endpoint, conversation: TestTurns.Of("eval-sandbox")));
             var call = bridge.Mint(Unit.Domain.Tools.FileSystem.Bridge.BridgeFixtures.Registry(
                 (new Unit.Domain.Tools.FileSystem.Bridge.MemoryDisk(
                     "vault", new Dictionary<string, string> { ["hello.md"] = "served\n" }), "/vault", null)), Unit.Domain.Tools.FileSystem.Bridge.BridgeFixtures.Everything, null, null);

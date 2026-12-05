@@ -21,6 +21,9 @@ public sealed partial class RedisThreadStateStore
             ConversationKey(topic.AgentId, topic.ChatId, topic.ThreadId), Holder(household, topic.TopicId),
             expiry: keepTtl ? null : _expiration, keepTtl: keepTtl);
 
+        // Made, or made again: whatever was deleted under this id before, this one is kept.
+        await _db.KeyDeleteAsync(DeletedKey(new AgentKey($"{topic.ChatId}:{topic.ThreadId}", topic.AgentId).ToString()));
+
         await IndexAsync(topic);
         await _searchDocuments.WriteAsync(topic, keepTtl: keepTtl);
     }

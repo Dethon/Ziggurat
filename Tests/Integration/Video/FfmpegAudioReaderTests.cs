@@ -32,7 +32,7 @@ public class FfmpegAudioReaderTests
 
         made.DurationSeconds.ShouldBe(3, tolerance: 0.2);
         made.Stills.ShouldBeEmpty();
-        var probe = await TestClips.ProbeAsync(made.Clip);
+        var probe = await TestClips.ProbeAsync(made.Clip.ShouldNotBeNull());
         probe["format"]!["format_name"]!.GetValue<string>().ShouldBe("mp3");
         probe["streams"]!.AsArray().ShouldHaveSingleItem()!["codec_name"]!.GetValue<string>().ShouldBe("mp3");
     }
@@ -47,7 +47,7 @@ public class FfmpegAudioReaderTests
 
         made.DurationSeconds.ShouldBe(660, tolerance: 1);
         (made.FromSeconds, made.ToSeconds).ShouldBe((0d, 600d));
-        double.Parse((await TestClips.ProbeAsync(made.Clip))["format"]!["duration"]!.GetValue<string>(),
+        double.Parse((await TestClips.ProbeAsync(made.Clip.ShouldNotBeNull()))["format"]!["duration"]!.GetValue<string>(),
             CultureInfo.InvariantCulture).ShouldBe(600, tolerance: 1);
         // 32 kbps: about 2.4 MB for the ten minutes.
         made.Clip.Length.ShouldBeLessThan(2_600_000);
@@ -62,7 +62,7 @@ public class FfmpegAudioReaderTests
             .ShouldBeOfType<MediaReading.Made>();
 
         (made.FromSeconds, made.ToSeconds).ShouldBe((10d, 15d));
-        double.Parse((await TestClips.ProbeAsync(made.Clip))["format"]!["duration"]!.GetValue<string>(),
+        double.Parse((await TestClips.ProbeAsync(made.Clip.ShouldNotBeNull()))["format"]!["duration"]!.GetValue<string>(),
             CultureInfo.InvariantCulture).ShouldBe(5, tolerance: 0.3);
     }
 
@@ -75,7 +75,7 @@ public class FfmpegAudioReaderTests
         var made = (await _reader.ReadAsync(Chunks(await TestClips.RecordingWithCover()), 0, null, false, default))
             .ShouldBeOfType<MediaReading.Made>();
 
-        (await TestClips.ProbeAsync(made.Clip))["streams"]!.AsArray().ShouldHaveSingleItem()!["codec_type"]!
+        (await TestClips.ProbeAsync(made.Clip.ShouldNotBeNull()))["streams"]!.AsArray().ShouldHaveSingleItem()!["codec_type"]!
             .GetValue<string>().ShouldBe("audio");
     }
 

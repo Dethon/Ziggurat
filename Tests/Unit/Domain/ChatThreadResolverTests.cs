@@ -1,5 +1,6 @@
 using Domain.Agents;
 using Domain.Contracts;
+using Domain.DTOs.Channel;
 using Moq;
 using Shouldly;
 
@@ -7,6 +8,50 @@ namespace Tests.Unit.Domain;
 
 public class ChatThreadResolverTests
 {
+    // What a sandbox keeps of a conversation is in use while anything of it runs here, and a group
+    // that was stopped is still running until it has ended: its command is being killed, not gone.
+    [Fact]
+    public async Task IsLive_FromTheGroupsStart_UntilAStoppedGroupHasEnded_AndSaysSoThen()
+    {
+        var resolver = new ChatThreadResolver();
+        var key = new AgentKey("7:42");
+        var conversation = new ConversationRef("jonas", "7:42");
+        var ended = new TaskCompletionSource<AgentKey>(TaskCreationOptions.RunContinuationsAsynchronously);
+        resolver.Ended += ended.SetResult;
+        var before = resolver.IsLive(conversation);
+        var context = resolver.Resolve(key);
+
+        var running = resolver.IsLive(conversation);
+        resolver.Cancel(key, context);
+        var ending = resolver.IsLive(conversation);
+        context.End();
+
+        (await ended.Task.WaitAsync(TimeSpan.FromSeconds(30))).ShouldBe(key);
+        (before, running, ending, resolver.IsLive(conversation)).ShouldBe((false, true, true, false));
+    }
+
+    // A fire works in the workspace its schedule was written in, which is another conversation's:
+    // that one is in use for as long as the fire's group lives, whatever became of it meanwhile.
+    [Fact]
+    public async Task IsLive_ForTheWorkspaceAFireWorksIn_UntilTheFiresGroupHasEnded()
+    {
+        var resolver = new ChatThreadResolver();
+        var fire = new AgentKey("sched-9-1", "jonas");
+        var writers = new ConversationRef("jonas", "7:42");
+        var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        resolver.Ended += _ => ended.SetResult();
+        var context = resolver.Resolve(fire);
+
+        resolver.WorkingIn(fire, writers);
+        var atWork = resolver.IsLive(writers);
+        resolver.Cancel(fire, context);
+        var stopping = resolver.IsLive(writers);
+        context.End();
+        await ended.Task.WaitAsync(TimeSpan.FromSeconds(30));
+
+        (atWork, stopping, resolver.IsLive(writers)).ShouldBe((true, true, false));
+    }
+
     [Fact]
     public void Resolve_HandlesKeyIdentityCorrectly()
     {
@@ -60,18 +105,18 @@ public class ChatThreadResolverTests
     }
 
     [Fact]
-    public async Task ClearAsync_WithNoLiveContext_StillDeletesPersistedState()
+    public async Task ClearAsync_WithNoLiveContext_StillClearsPersistedState()
     {
         // A /clear on a conversation with no live group — routine after a restart — wipes the
         // persisted thread too; the delete is a single idempotent key delete.
         var stateStore = new Mock<IThreadStateStore>();
-        stateStore.Setup(s => s.DeleteAsync(It.IsAny<AgentKey>())).Returns(Task.CompletedTask);
+        stateStore.Setup(s => s.ClearAsync(It.IsAny<AgentKey>())).Returns(Task.CompletedTask);
         var resolver = new ChatThreadResolver(stateStore.Object);
         var key = new AgentKey("1:1");
 
         await resolver.ClearAsync(key);
 
-        stateStore.Verify(s => s.DeleteAsync(key), Times.Once);
+        stateStore.Verify(s => s.ClearAsync(key), Times.Once);
     }
 
     // A context let go of by a stop or a clear may still have its group tearing down; the next one resolved

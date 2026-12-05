@@ -54,6 +54,23 @@ public class ChatMonitorConversationContextTests
         context.Origin.ShouldBe(new ReplyTarget("telegram", "t-9"));
     }
 
+    // A fire is a conversation of its own that works in the workspace of the one its schedule or
+    // watch was written in; a person's message, and a fire nobody recorded the writer of, in its own.
+    [Fact]
+    public void BuildConversationContext_OfAFire_WorksWhereItWasWritten()
+    {
+        var written = new ConversationRef("jonas", "7:42");
+        var fire = MonitorTestMocks.CreateChannelMessage(conversationId: "sched-n-1", agentId: "jonas") with
+        {
+            Origin = new MessageOrigin(MessageOriginKind.Schedule, "n"),
+            WorkspaceOf = written
+        };
+
+        DeliveryTargetResolver.BuildConversationContext(fire, []).Workspace.ShouldBe(written);
+        DeliveryTargetResolver.BuildConversationContext(fire with { WorkspaceOf = null }, [])
+            .Workspace.ShouldBe(new ConversationRef("jonas", "sched-n-1"));
+    }
+
     // What the turn asked for rides to every server the turn calls, so a host that would ask a
     // hosted judge can see the turn was addressed to the local box.
     [Fact]

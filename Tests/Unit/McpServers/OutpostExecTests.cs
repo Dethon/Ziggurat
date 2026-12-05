@@ -145,6 +145,7 @@ public sealed class OutpostExecTests : IDisposable
                 registry,
                 [new AttachmentReference { Id = "7-42/a", FileName = "photo.png", MediaType = "image/png", SizeBytes = 4 }],
                 (_, _) => Task.FromResult<byte[]?>([1, 2, 3, 4]),
+                TestTurns.Of("7:42"),
                 "7:42",
                 "m1"),
             NullLogger.Instance,

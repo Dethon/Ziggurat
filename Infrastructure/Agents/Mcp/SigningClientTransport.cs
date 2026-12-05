@@ -69,7 +69,8 @@ public sealed class SigningClientTransport(IClientTransport inner, CallTokens to
             meta.Remove(ChannelProtocol.DelegationMetaKey);
             if (delegated is not null && identity.Account is not null && DelegatedWrites.MayBeLeftBy(turn))
             {
-                meta[ChannelProtocol.DelegationMetaKey] = tokens.Delegate(identity, delegated);
+                meta[ChannelProtocol.DelegationMetaKey] = tokens.Delegate(
+                    identity, delegated, delegated.Kind == DelegatedObject.Login ? null : turn?.Workspace);
             }
 
             request.Params = parameters;

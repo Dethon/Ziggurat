@@ -22,6 +22,7 @@ public class McpSandboxServerFixture : IAsyncLifetime
     public string McpEndpoint { get; private set; } = null!;
     public string SandboxRoot { get; private set; } = null!;
     public string HomeDir { get; private set; } = null!;
+    public string WorkspacesDir { get; private set; } = null!;
 
     public async Task InitializeAsync()
     {
@@ -35,6 +36,10 @@ public class McpSandboxServerFixture : IAsyncLifetime
         {
             ContainerRoot = SandboxRoot,
             HomeDir = HomeDir,
+            WorkspaceDir = HomeDir + "-workspace",
+            WorkspacesDir = HomeDir + "-workspaces",
+            TmpDir = HomeDir + "-tmp",
+            TmpsDir = HomeDir + "-tmps",
             DefaultTimeoutSeconds = 30,
             MaxTimeoutSeconds = 120,
             OutputCapBytes = 65536,
@@ -55,7 +60,8 @@ public class McpSandboxServerFixture : IAsyncLifetime
                     DefaultTimeoutSeconds = settings.DefaultTimeoutSeconds,
                     MaxTimeoutSeconds = settings.MaxTimeoutSeconds,
                     OutputCapBytes = settings.OutputCapBytes,
-                    Environment = CommandEnvironment.Minimal(settings.HomeDir, System.Environment.GetEnvironmentVariable)
+                    Directories = settings.Directories,
+                    Environment = CommandEnvironment.Minimal(settings.WorkspaceDir, settings.HomeDir, System.Environment.GetEnvironmentVariable)
                 })
                 .AddSingleton<ICommandRunner, BashRunner>()
                 .AddSingleton(sp => new SandboxFileSystem(
@@ -65,10 +71,11 @@ public class McpSandboxServerFixture : IAsyncLifetime
                     new LibraryPathConfig(settings.ContainerRoot),
                     TextFileExtensions.Default,
                     sp.GetRequiredService<ICommandRunner>(),
-                    settings.HomeDir))
+                    settings.Directories))
                 .AddToolServer(settings, ToolResponse.Create)
                 .AddFileSystemTools<SandboxFileSystem>()
-                .AddFileSystemResource<SandboxFileSystem>();
+                .AddFileSystemResource<SandboxFileSystem>()
+                .AddKeptConversations(sp => (IKeptConversations)sp.GetRequiredService<ICommandRunner>());
 
             var built = builder.Build();
             built.MapMcp("/mcp");
@@ -76,6 +83,7 @@ public class McpSandboxServerFixture : IAsyncLifetime
         });
         _host = app;
 
+        WorkspacesDir = settings.WorkspacesDir;
         McpEndpoint = $"http://localhost:{port}/mcp";
     }
 

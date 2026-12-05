@@ -44,6 +44,28 @@ public class ScheduleDelegationTests(McpSchedulingServerFixture fixture) : IClas
 
     // A schedule is kept under its household, and a turn acting for nobody names none: it cannot
     // reach a person's schedule to rewrite it, nor write one of its own.
+    // Its fires work where the writing turn did, and a fire is itself a turn that works somewhere
+    // else than its own conversation: a schedule a fire writes keeps that workspace, or the next fire
+    // would open an empty one.
+    [Fact]
+    public async Task ASchedulesFire_WorksWhereItsWritingTurnDid_AndOneAFireWroteKeepsThatFiresWorkspace()
+    {
+        var (byTurn, byFire) = (NewId(), NewId());
+        var written = new ConversationRef("jonas", "conv-1");
+        await using (var turn = await MountAsync(TurnOf(_fran)))
+        {
+            await CreateAsync(turn, byTurn, "summarize my unread mail");
+        }
+
+        await using (var fire = await MountAsync(TurnOf(_fran) with { ConversationId = "sched-9-1", WorkspaceOf = written }))
+        {
+            await CreateAsync(fire, byFire, "summarize my unread mail");
+        }
+
+        (await AdmitAsync(byTurn)).ShouldBeOfType<FireAdmission.Delegated>().Workspace.ShouldBe(written);
+        (await AdmitAsync(byFire)).ShouldBeOfType<FireAdmission.Delegated>().Workspace.ShouldBe(written);
+    }
+
     [Fact]
     public async Task ATurnActingForNobody_CannotRewriteAPersonsSchedule_NorWriteOne()
     {

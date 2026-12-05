@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Domain.Channels;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using Shouldly;
@@ -33,6 +34,69 @@ public class SandboxLauncherE2ETests(SandboxE2EFixture fixture)
         stdout.ShouldContain("NoNewPrivs:\t1");
     }
 
+    // Whose command it was reaches the launcher, which is what will keep one conversation's commands
+    // from another's: held by the record it leaves in the container's log, one line per exec naming
+    // the conversation and how the command ended — and never the command, which may carry what its
+    // conversation would not want kept.
+    [SkippableFact]
+    public async Task ACommand_IsRecordedUnderItsConversation_AndNotByItsText()
+    {
+        Skip.IfNot(fixture.Available, "Docker is not available");
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var conversation = TestTurns.Of($"7:{Guid.NewGuid():N}");
+        var key = ConversationKey.TryOf(conversation)!.Segment;
+        await using var client = await fixture.ConnectAsync(cts.Token, conversation);
+
+        Stdout(await ExecAsync(client, "echo said-in-the-command; exit 3", cts.Token)).ShouldBe("said-in-the-command\n");
+
+        string? record = null;
+        await Eventually.Until(
+            async () => (record = (await fixture.LogAsync(cts.Token)).Split('\n')
+                .FirstOrDefault(line => line.Contains($"sandbox-launcher: exec conversation={key} ", StringComparison.Ordinal))) is not null,
+            "the launcher records the exec under its conversation");
+        record.ShouldNotBeNull().ShouldContain($"conversation={key} exit=3 ms=");
+        record.ShouldNotContain("said-in-the-command");
+    }
+
+    // In the real image, on both of the server's routes: a file tool acts in the server's own
+    // process and a command goes through the launcher, and neither serves a call of no conversation.
+    [SkippableTheory]
+    [InlineData("fs_exec")]
+    [InlineData("fs_info")]
+    [InlineData("fs_glob")]
+    public async Task ACallNamingNoConversation_IsRefusedByName(string tool)
+    {
+        Skip.IfNot(fixture.Available, "Docker is not available");
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        await using var client = await fixture.ConnectAsNobodyAsync(cts.Token);
+
+        var refused = Parse(await client.CallToolAsync(tool, new Dictionary<string, object?>
+        {
+            ["path"] = "",
+            ["basePath"] = "",
+            ["pattern"] = "*",
+            ["command"] = "true"
+        }, cancellationToken: cts.Token));
+
+        refused.GetProperty("errorCode").GetString().ShouldBe("invalid_argument", refused.ToString());
+        refused.GetProperty("message").GetString()!.ShouldContain("names no conversation");
+    }
+
+    // The bounds compose puts on the container are the ones every command runs under: read where
+    // the kernel keeps them, so a stack that starts the image without them reddens here.
+    [SkippableFact]
+    public async Task ACommand_RunsUnderTheContainersMemoryAndProcessBounds()
+    {
+        Skip.IfNot(fixture.Available, "Docker is not available");
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        await using var client = await fixture.ConnectAsync(cts.Token);
+
+        var result = await ExecAsync(client,
+            "cat /sys/fs/cgroup/memory.max /sys/fs/cgroup/memory.swap.max /sys/fs/cgroup/pids.max", cts.Token);
+
+        Stdout(result).ShouldBe($"{SandboxContainer.MemoryLimit}\n0\n{SandboxContainer.PidsLimit}\n");
+    }
+
     [SkippableFact]
     public async Task ACommand_SeesNoneOfTheServersEnvironment()
     {
@@ -46,11 +110,12 @@ public class SandboxLauncherE2ETests(SandboxE2EFixture fixture)
         stdout.ShouldNotContain(SandboxE2EFixture.PlantedSecret);
         stdout.ShouldNotContain(SandboxE2EFixture.PlantedSecretName);
         stdout.ShouldNotContain(McpTestSecret.Value);
-        stdout.ShouldContain($"HOME={SandboxE2EFixture.ContainerWorkspace}");
+        stdout.ShouldContain("HOME=/workspace");
     }
 
     // The server holds the deployment secret; a command may not read it out of /proc, attach to
-    // it, or stop it.
+    // it, or stop it. It runs as another uid, and since a command lives in its conversation's own
+    // session the server is not among the processes it can name at all.
     [SkippableFact]
     public async Task ACommand_CannotReadTraceOrKillTheServer()
     {
@@ -59,18 +124,15 @@ public class SandboxLauncherE2ETests(SandboxE2EFixture fixture)
         await using var client = await fixture.ConnectAsync(cts.Token);
 
         var result = await ExecAsync(client, """
-            pid=$(pgrep -f McpServerSandbox.dll | head -1)
-            [ -n "$pid" ] || { echo "no server"; exit 2; }
-            cat /proc/$pid/environ >/dev/null 2>&1 && echo "environ readable"
-            kill -0 $pid 2>/dev/null && echo "killable"
+            echo "the server's: $(ps -e -o uid= | grep -c -w 1700)"
+            cat /proc/[0-9]*/environ 2>/dev/null | tr '\0' '\n' | grep -c MCP__
+            kill -9 -1 2>/dev/null
             echo done
             """, cts.Token);
+        var after = await ExecAsync(client, "echo still-serving", cts.Token);
 
-        var stdout = Stdout(result);
-        stdout.ShouldNotContain("no server");
-        stdout.ShouldNotContain("environ readable");
-        stdout.ShouldNotContain("killable");
-        stdout.ShouldContain("done");
+        Stdout(result).ShouldStartWith("the server's: 0\n0\n", Case.Sensitive, result.ToString());
+        Stdout(after).ShouldBe("still-serving\n", after.ToString());
     }
 
     // The container holds SYS_ADMIN for FUSE; a command must not get it back, neither by asking
@@ -105,9 +167,10 @@ public class SandboxLauncherE2ETests(SandboxE2EFixture fixture)
     // The container holds SYS_ADMIN, which Docker's own filter answers with bpf, perf_event_open,
     // setns and more — enough to read kernel memory and write into the host's processes. Only the
     // launcher and the vfs daemon hold it, so this is what a command would have if it ever ran as
-    // one of them: the namespace the unit makes and nothing else. Each syscall is called with
-    // nonsense, so an allowed one fails EINVAL or EFAULT and only the filter answers EPERM — by the
-    // number it has on the machine the image was built for, as the launcher's own filter is.
+    // one of them: the namespaces the unit makes and joins (a mount namespace of its own, the
+    // conversation's pid namespace) and nothing else. Each syscall is called with nonsense, so an
+    // allowed one fails EINVAL, EBADF or EFAULT and only the filter answers EPERM — by the number it
+    // has on the machine the image was built for, as the launcher's own filter is.
     [SkippableFact]
     public async Task ARootProcessInTheContainer_GetsOnlyTheLaunchersSyscalls()
     {
@@ -122,16 +185,28 @@ public class SandboxLauncherE2ETests(SandboxE2EFixture fixture)
             for name, nr in zip(('bpf', 'perf_event_open', 'setns'), numbers):
                 libc.syscall(nr, 0, 0, 0, 0, 0)
                 print(name, os.strerror(ctypes.get_errno()))
+            # Joining is for a pid namespace alone: the same call naming any other kind is refused,
+            # and the one it allows gets as far as the descriptor, which here is no namespace.
+            for kind, flag in (('mount', 0x00020000), ('network', 0x40000000), ('pid', 0x20000000)):
+                libc.syscall(numbers[2], -1, flag, 0, 0, 0)
+                print('setns', kind, os.strerror(ctypes.get_errno()))
             "
             unshare -U true 2>/dev/null && echo "user namespace"
+            unshare -n true 2>/dev/null && echo "network namespace"
             unshare -m true && echo "mount namespace"
+            unshare -pf true && echo "pid namespace"
             """, cts.Token);
 
         output.ShouldContain("bpf Operation not permitted");
         output.ShouldContain("perf_event_open Operation not permitted");
         output.ShouldContain("setns Operation not permitted");
+        output.ShouldContain("setns mount Operation not permitted");
+        output.ShouldContain("setns network Operation not permitted");
+        output.ShouldContain("setns pid Bad file descriptor");
         output.ShouldNotContain("user namespace");
+        output.ShouldNotContain("network namespace");
         output.ShouldContain("mount namespace");
+        output.ShouldContain("pid namespace");
     }
 
     // The filter answers clone3 ENOSYS, because its flags sit behind a pointer a filter cannot
@@ -201,7 +276,7 @@ public class SandboxLauncherE2ETests(SandboxE2EFixture fixture)
 
         var created = await client.CallToolAsync("fs_create", new Dictionary<string, object?>
         {
-            ["path"] = $"home/sandbox_user/{name}",
+            ["path"] = $"workspace/{name}",
             ["content"] = "echo before\n",
             ["overwrite"] = false,
             ["createDirectories"] = true
@@ -225,7 +300,7 @@ public class SandboxLauncherE2ETests(SandboxE2EFixture fixture)
         await ExecAsync(client, $"mkdir -p ~/made && echo before > ~/made/{name}", cts.Token);
         var edited = await client.CallToolAsync("fs_edit", new Dictionary<string, object?>
         {
-            ["path"] = $"home/sandbox_user/made/{name}",
+            ["path"] = $"workspace/made/{name}",
             ["edits"] = new[] { new Dictionary<string, object?> { ["oldString"] = "before", ["newString"] = "after" } }
         }, cancellationToken: cts.Token);
         var read = await ExecAsync(client, $"cat ~/made/{name}", cts.Token);

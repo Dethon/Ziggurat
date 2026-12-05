@@ -52,6 +52,10 @@ public class StatelessProtocolContractTests
             {
                 ContainerRoot = "/tmp",
                 HomeDir = "/tmp/home",
+                WorkspaceDir = "/tmp/workspace",
+                WorkspacesDir = "/tmp/workspaces",
+                TmpDir = "/tmp/tmp",
+                TmpsDir = "/tmp/tmps",
                 DefaultTimeoutSeconds = 5,
                 MaxTimeoutSeconds = 10,
                 OutputCapBytes = 1024,

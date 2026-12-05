@@ -64,6 +64,19 @@ public class ChatMonitorSandboxLandingTests
         written.Path.ShouldEndWith("/.profile");
     }
 
+    // The sandbox refuses a write that names no conversation, so the monitor lands a message's files as
+    // the turn it is starting: the context it stamped on the message, handed to the mount.
+    [Fact]
+    public async Task AFile_IsLandedAsTheTurnsOwnConversation()
+    {
+        var sandbox = new RecordingSandbox();
+
+        await RunAsync(AgentWith(sandbox), _photo);
+
+        var caller = sandbox.Callers.ShouldHaveSingleItem().ShouldNotBeNull();
+        (caller.AgentId, caller.ConversationId).ShouldBe(("jonas", "7:42"));
+    }
+
     // A separator inside a filename would silently create subdirectories under the landing
     // directory — or escape it, spelled with backslashes — so only the last segment is a name.
     [Theory]
@@ -340,8 +353,17 @@ public class ChatMonitorSandboxLandingTests
         }
     }
 
-    private sealed class RecordingSandbox : FileSystemBackendBase
+    private sealed class RecordingSandbox : FileSystemBackendBase, ICallerBoundBackend
     {
+        // Who each write was made as: the mount is asked for its view once per file.
+        public List<ConversationContext?> Callers { get; } = [];
+
+        public IFileSystemBackend As(ConversationContext? caller)
+        {
+            Callers.Add(caller);
+            return this;
+        }
+
         public bool Throws { get; init; }
 
         // One file of several failing, which is what makes a message partly landed.

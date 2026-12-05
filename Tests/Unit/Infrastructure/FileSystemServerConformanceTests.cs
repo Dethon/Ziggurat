@@ -137,7 +137,7 @@ public class FileSystemServerConformanceTests
             ["ha-watches"] = null,
             ["media"] = null,
             ["vault"] = null,
-            ["sandbox"] = "home/sandbox_user",
+            ["sandbox"] = "workspace",
             // The working directory it was started with: where files land and commands run.
             ["outpost"] = "home/someone/project",
             ["sugary"] = null,
@@ -349,7 +349,8 @@ public class FileSystemServerConformanceTests
             ["sandbox"] = new SandboxFileSystem(
                 "sandbox", "A sandbox container.", Mock.Of<IFileSystemClient>(),
                 new LibraryPathConfig("/sandbox"), [".py"], Mock.Of<ICommandRunner>(),
-                "/sandbox/home/sandbox_user"),
+                new SandboxDirectories(
+                    "/sandbox/home/sandbox_user", "/sandbox/workspace", "/sandbox/workspaces", "/sandbox/tmp", "/sandbox/tmps")),
             ["outpost"] = new OutpostFileSystem(
                 "outpost", Mock.Of<IFileSystemClient>(), "/home/someone/project", [".py"]),
             ["sugary"] = new SugaryFileSystem(Mock.Of<ISugaryLog>(), TimeZoneInfo.Utc, Mock.Of<ITableEngine>(), new ReadSnapshots(TimeProvider.System)),
@@ -418,9 +419,10 @@ public class FileSystemServerConformanceTests
     [Fact]
     public void TheSandboxPrompt_NamesTheMountPointAndWorkspaceItWasGiven()
     {
-        var built = SandboxPrompt.Build("/box", "home/someone");
+        var built = SandboxPrompt.Build("/box", "work", "home/someone");
 
-        built.ShouldContain("/box/home/someone");
+        built.ShouldContain("`/box/work`");
+        built.ShouldContain("`/box/home/someone`");
         built.ShouldNotContain("/sandbox");
         built.ShouldNotContain("sandbox_user");
     }
@@ -430,9 +432,11 @@ public class FileSystemServerConformanceTests
     [Fact]
     public void TheSandboxSkill_NamesTheMountPointAndWorkspaceItWasGiven()
     {
-        var built = SandboxSkill.Body("/box", "home/someone");
+        var built = SandboxSkill.Body("/box", "work", "home/someone");
 
-        built.ShouldContain("/box/home/someone");
+        built.ShouldContain("`/box/work`");
+        built.ShouldContain("`/box/home/someone`");
+        built.ShouldContain("`/work/x`");
         built.ShouldContain("/box/etc");
         built.ShouldNotContain("/sandbox");
         built.ShouldNotContain("sandbox_user");
@@ -448,6 +452,7 @@ public class FileSystemServerConformanceTests
             backend, provider.GetRequiredService<McpServerSandbox.Settings.McpSettings>()).GetSandboxPrompt();
 
         prompt.ShouldContain($"{backend.MountPoint}/{backend.Workspace}");
+        prompt.ShouldContain($"{backend.MountPoint}/{backend.Shared}");
     }
 
     // The prompt and the skill promise the other mounts only where a command will find them: a
@@ -455,10 +460,10 @@ public class FileSystemServerConformanceTests
     [Fact]
     public void TheSandboxsProse_SpeaksOfTheOtherMountsOnlyWhereItServesThem()
     {
-        SandboxPrompt.Build("/box", "home/someone", servesMounts: true).ShouldContain("other mounts as directories");
-        SandboxPrompt.Build("/box", "home/someone").ShouldNotContain("other mounts");
-        SandboxSkill.Body("/box", "home/someone", servesMounts: true).ShouldContain("vfsChanges");
-        SandboxSkill.Body("/box", "home/someone").ShouldNotContain("vfsChanges");
+        SandboxPrompt.Build("/box", "work", "home/someone", servesMounts: true).ShouldContain("other mounts as directories");
+        SandboxPrompt.Build("/box", "work", "home/someone").ShouldNotContain("other mounts");
+        SandboxSkill.Body("/box", "work", "home/someone", servesMounts: true).ShouldContain("vfsChanges");
+        SandboxSkill.Body("/box", "work", "home/someone").ShouldNotContain("vfsChanges");
     }
 
     // That the resource the registrar really builds carries the same three, so nothing between the

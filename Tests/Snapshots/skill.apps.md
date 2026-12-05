@@ -1,4 +1,4 @@
-# apps — description 130 / 130 tokens, body 4976 / 4980 tokens, served by mcp-apps
+# apps — description 130 / 130 tokens, body 4983 / 4985 tokens, served by mcp-apps
 
 ================================================================================================
 
@@ -125,7 +125,7 @@ What the viewer picks (a level, hours) is `await apps.settings.get()`, as their 
 
 ### An npm build (a household with a sandbox)
 
-Keep the project in the sandbox home (`~/apps/<slug>`) and install and build there: `node_modules` is refused under `/apps`. Copy the source and the build in by name, replacing the last copy, whose old bundles would publish too (`rm -rf /apps/<slug>/src /apps/<slug>/dist && cp -r package.json package-lock.json src dist /apps/<slug>/`), read `vfsChanges`, and set `"root": "dist"`. Publishing commits everything written, whatever a `.gitignore` says. Without a sandbox, write static files.
+Keep the project in the sandbox's shared home (`apps/<slug>`), not your workspace, and install and build there: `node_modules` is refused under `/apps`. Copy the source and the build in by name, replacing the last copy, whose old bundles would publish too (`rm -rf /apps/<slug>/src /apps/<slug>/dist && cp -r package.json package-lock.json src dist /apps/<slug>/`), read `vfsChanges`, and set `"root": "dist"`. Publishing commits everything written, whatever a `.gitignore` says. Without a sandbox, write static files.
 
 ### Checking
 

@@ -89,7 +89,8 @@ public class RedelegationTests(McpSchedulingServerFixture fixture) : IClassFixtu
         var schedule = await SeedAsync(s => s with
         {
             Delegation = new TokenSigner(TestSigningKeys.Store(earlier)).Sign((Delegation)new Delegation(
-                    IdentityClaims.Person(_fran.UserId, _fran.TenantId, ChannelIds.SignalR, ["member"]), ScheduleDelegation.Of(s))
+                    IdentityClaims.Person(_fran.UserId, _fran.TenantId, ChannelIds.SignalR, ["member"]), ScheduleDelegation.Of(s),
+                    new ConversationRef("jonas", "7:42"))
                 .Stamped(TokenIssuers.Agent, TokenAudiences.Delegation, DateTimeOffset.UtcNow, Delegation.ObjectLifetime))
         });
 
@@ -100,7 +101,30 @@ public class RedelegationTests(McpSchedulingServerFixture fixture) : IClassFixtu
 
         (await Redelegation(keys, "").StrandedByRetiringAsync(Servers(), CancellationToken.None)).ShouldBe(0);
         keys.Retire();
-        (await AdmitAsync(schedule.Id, keys)).ShouldBeOfType<FireAdmission.Delegated>().Identity.Account.ShouldBe(_fran);
+        // Signed again for the same person, working where it did.
+        var admitted = (await AdmitAsync(schedule.Id, keys)).ShouldBeOfType<FireAdmission.Delegated>();
+        admitted.Identity.Account.ShouldBe(_fran);
+        admitted.Workspace.ShouldBe(new ConversationRef("jonas", "7:42"));
+    }
+
+    // The agent's sweep keeps a workspace a schedule still names: read off the same list, whoever
+    // signed it and whether or not it still verifies, since a name read here only ever keeps.
+    [Fact]
+    public async Task TheWorkspacesAServersDelegationsName_AreReadOffItsList()
+    {
+        var workspace = new ConversationRef("jonas", $"7:{Random.Shared.Next()}");
+        await SeedAsync(s => s with
+        {
+            Delegation = new TokenSigner(TestSigningKeys.Store(TestSigningKeys.Agent)).Sign((Delegation)new Delegation(
+                    IdentityClaims.Person(_fran.UserId, _fran.TenantId, ChannelIds.SignalR, ["member"]), ScheduleDelegation.Of(s), workspace)
+                .Stamped(TokenIssuers.Agent, TokenAudiences.Delegation, DateTimeOffset.UtcNow, Delegation.ObjectLifetime))
+        });
+        await SeedAsync(s => s);
+        await using var client = await McpClient.CreateAsync(McpTestSecret.Transport(fixture.McpEndpoint));
+
+        var named = await DelegatedWorkspaces.NamedByAsync(client, offersTheList: true, CancellationToken.None);
+
+        named.ShouldNotBeNull().ShouldContain(workspace);
     }
 
     private async Task<Schedule> SeedAsync(Func<Schedule, Schedule> stored)

@@ -13,6 +13,14 @@ namespace Domain.Contracts;
 public interface IThreadStateStore
 {
     Task DeleteAsync(AgentKey key);
+
+    // The history gone and the conversation still there: what /clear asks, as against a deletion.
+    Task ClearAsync(AgentKey key);
+
+    // Whether the conversation exists at all, asked before anything kept of it elsewhere is removed:
+    // a history, a turn that has not written its first message yet, a topic nobody has written to,
+    // or one cleared and not spoken to since. False only for one deleted, purged or never had.
+    Task<bool> IsKnownAsync(AgentKey key, CancellationToken ct = default);
     Task<ChatMessage[]?> GetMessagesAsync(string key);
     Task<long> GetMessageCountAsync(string key);
     Task<ChatMessage[]?> GetTailMessagesAsync(string key, int maxCount);
