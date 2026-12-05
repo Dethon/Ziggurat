@@ -272,7 +272,7 @@ public sealed class InitializationEffectTests : IDisposable
 
         _agentService.NotLive = false;
         _agentService.Agents = [_agentOne];
-        _dispatcher.Dispatch(new ConnectionClosed(null));
+        _dispatcher.Dispatch(new ConnectionClosed());
         _dispatcher.Dispatch(new ConnectionConnected());
 
         await TestChat.Eventually(() => _topicsStore.State.SelectedAgentId == "agent-1");
@@ -309,13 +309,13 @@ public sealed class InitializationEffectTests : IDisposable
         _agentService.NotLive = true;
         await _effect.HandleInitializeAsync();
         _dispatcher.Dispatch(new ConnectionConnected());
-        _dispatcher.Dispatch(new ConnectionClosed(null));
+        _dispatcher.Dispatch(new ConnectionClosed());
         _dispatcher.Dispatch(new ConnectionConnected());
         _topicsStore.State.SelectedAgentId.ShouldBeNull();
 
         _agentService.NotLive = false;
         _agentService.Agents = [_agentOne];
-        _dispatcher.Dispatch(new ConnectionClosed(null));
+        _dispatcher.Dispatch(new ConnectionClosed());
         _dispatcher.Dispatch(new ConnectionConnected());
 
         await TestChat.Eventually(() => _topicsStore.State.SelectedAgentId == "agent-1");
@@ -337,7 +337,7 @@ public sealed class InitializationEffectTests : IDisposable
         _agentService.NotLive = false;
         _agentService.Agents = [_agentOne];
         _agentService.Gate = new TaskCompletionSource();
-        _dispatcher.Dispatch(new ConnectionClosed(null));
+        _dispatcher.Dispatch(new ConnectionClosed());
         _dispatcher.Dispatch(new ConnectionConnected());
 
         _dispatcher.Dispatch(new SetAgents([_agentOne]));

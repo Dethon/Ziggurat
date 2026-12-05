@@ -75,7 +75,6 @@ public sealed record TopicsState
     public string? RemovedAgentName { get; init; }
 
     public bool IsLoading { get; init; }
-    public string? Error { get; init; }
 
     public static TopicsState Initial => new();
 }

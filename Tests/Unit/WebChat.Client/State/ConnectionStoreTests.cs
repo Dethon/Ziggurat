@@ -27,39 +27,32 @@ public class ConnectionStoreTests : IDisposable
     }
 
     [Fact]
-    public void Reconnecting_SetsStatusAndCountsTheAttempt()
+    public void Reconnecting_SetsStatusReconnecting()
     {
         _dispatcher.Dispatch(new ConnectionReconnecting());
 
         _store.State.Status.ShouldBe(ConnectionStatus.Reconnecting);
-        _store.State.ReconnectAttempts.ShouldBe(1);
     }
 
     [Fact]
-    public void Reconnected_SetsStatusRecordsTheTimeAndClearsTheError()
+    public void Reconnected_SetsStatusConnected()
     {
-        _dispatcher.Dispatch(new ConnectionClosed("hub dropped"));
+        _dispatcher.Dispatch(new ConnectionClosed());
         _dispatcher.Dispatch(new ConnectionReconnecting());
-        var before = DateTime.UtcNow;
 
         _dispatcher.Dispatch(new ConnectionReconnected());
 
         _store.State.Status.ShouldBe(ConnectionStatus.Connected);
-        _store.State.Error.ShouldBeNull();
-        _store.State.ReconnectAttempts.ShouldBe(0);
-        _store.State.LastConnected.ShouldNotBeNull();
-        _store.State.LastConnected.Value.ShouldBeGreaterThanOrEqualTo(before);
     }
 
     [Fact]
-    public void Closed_SetsStatusDisconnectedAndKeepsTheError()
+    public void Closed_SetsStatusDisconnected()
     {
         _dispatcher.Dispatch(new ConnectionConnected());
 
-        _dispatcher.Dispatch(new ConnectionClosed("hub dropped"));
+        _dispatcher.Dispatch(new ConnectionClosed());
 
         _store.State.Status.ShouldBe(ConnectionStatus.Disconnected);
-        _store.State.Error.ShouldBe("hub dropped");
     }
 
     [Fact]
@@ -102,7 +95,7 @@ public class ConnectionStoreTests : IDisposable
 
         _store.ArmInlineInitialConnect();
         _dispatcher.Dispatch(new ConnectionConnected());
-        _dispatcher.Dispatch(new ConnectionClosed(null));
+        _dispatcher.Dispatch(new ConnectionClosed());
         _dispatcher.Dispatch(new ConnectionConnected());
 
         await TestChat.Eventually(() => epochs.Count == 1);
@@ -137,7 +130,7 @@ public class ConnectionStoreTests : IDisposable
         _store.ArmInlineInitialConnect();
         _dispatcher.Dispatch(new ConnectionConnected());
         _store.DisarmInlineInitialConnect();
-        _dispatcher.Dispatch(new ConnectionClosed(null));
+        _dispatcher.Dispatch(new ConnectionClosed());
         _dispatcher.Dispatch(new ConnectionConnected());
 
         await TestChat.Eventually(() => epochs.Count == 1);

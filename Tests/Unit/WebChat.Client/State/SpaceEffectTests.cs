@@ -109,7 +109,7 @@ public sealed class SpaceEffectTests : IDisposable
     public async Task HandleSelectSpaceAsync_KnownSpaceWhileDisconnected_LeavesInitialisationToDoItSilently()
     {
         _topicService.WithSpace("other", name: "Other");
-        _dispatcher.Dispatch(new ConnectionClosed(null));
+        _dispatcher.Dispatch(new ConnectionClosed());
 
         await _effect.HandleSelectSpaceAsync("other");
 
@@ -181,7 +181,7 @@ public sealed class SpaceEffectTests : IDisposable
     public async Task TheSelectionTheCorrectedAddressMakes_IsNotASwitch()
     {
         _topicService.WithSpace("kitchen", name: "Kitchen");
-        _dispatcher.Dispatch(new ConnectionClosed(null));
+        _dispatcher.Dispatch(new ConnectionClosed());
         await _effect.HandleSelectSpaceAsync("cocina");
         _dispatcher.Dispatch(new ConnectionConnected());
         _dispatcher.Dispatch(new SpaceValidated("kitchen", "Kitchen", "#112233"));

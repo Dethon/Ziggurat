@@ -6,8 +6,6 @@ using WebChat.Client.State.UserIdentity;
 
 namespace WebChat.Client.State.Topics;
 
-public record LoadTopics : IAction;
-
 // The first page of a list being started over: a first load, an agent change, or catch-up after
 // an interruption. Everything held is replaced, cursor included.
 public record TopicsLoaded(IReadOnlyList<StoredTopic> Topics, string? NextCursor = null) : IAction;
@@ -81,8 +79,6 @@ public record ReloadTopics : IAction;
 // list reloaded (AccessChangedEffect).
 public record AccessChanged : IAction;
 
-public record TopicsError(string Message) : IAction;
-
 public record CreateNewTopic : IAction;
 
 public record Initialize : IAction;
@@ -106,24 +102,16 @@ public sealed class TopicsStore : IDisposable
 
     private static TopicsState Reduce(TopicsState state, IAction action) => action switch
     {
-        LoadTopics => state with
-        {
-            IsLoading = true,
-            Error = null
-        },
-
         TopicsLoaded a => state with
         {
             Paging = TopicPaging.FirstPage(a.Topics, a.NextCursor),
-            IsLoading = false,
-            Error = null
+            IsLoading = false
         },
 
         TopicsPageAppended a => state with
         {
             Paging = state.Paging.AppendPage(a.Topics, a.NextCursor),
-            IsLoading = false,
-            Error = null
+            IsLoading = false
         },
 
         // The model is picked up here, while the row is still loaded, and kept even when a later
@@ -165,8 +153,7 @@ public sealed class TopicsStore : IDisposable
 
         AddTopic a => state with
         {
-            Paging = state.Lists(a.Topic) ? state.Paging.Insert(a.Topic) : state.Paging,
-            Error = null
+            Paging = state.Lists(a.Topic) ? state.Paging.Insert(a.Topic) : state.Paging
         },
 
         // A row's mark that its name is still the file's is the client's alone, so news of the topic
@@ -182,8 +169,7 @@ public sealed class TopicsStore : IDisposable
         {
             Paging = state.Paging.Remove(a.TopicId),
             SelectedTopicId = state.SelectedTopicId == a.TopicId ? null : state.SelectedTopicId,
-            SelectedTopic = state.SelectedTopicId == a.TopicId ? null : state.SelectedTopic,
-            Error = null
+            SelectedTopic = state.SelectedTopicId == a.TopicId ? null : state.SelectedTopic
         },
 
         // A live catalog refresh may drop the selected agent; fall back to the first available
@@ -200,14 +186,12 @@ public sealed class TopicsStore : IDisposable
                 SelectedTopicId = null,
                 SelectedTopic = null,
                 SearchQuery = "",
-                ShowingArchived = false,
-                Error = null
+                ShowingArchived = false
             },
 
         SetAgents a => state with
         {
-            Agents = a.Agents,
-            Error = null
+            Agents = a.Agents
         },
 
         // The query and the archive toggle belonged to the list being read on the previous
@@ -221,12 +205,6 @@ public sealed class TopicsStore : IDisposable
             SelectedTopic = null,
             SearchQuery = "",
             ShowingArchived = false
-        },
-
-        TopicsError a => state with
-        {
-            Error = a.Message,
-            IsLoading = false
         },
 
         CreateNewTopic => state with
@@ -248,8 +226,7 @@ public sealed class TopicsStore : IDisposable
             // The row's copy where there is one: the fresher of the two, which news need not be.
             SelectedTopic = state.SelectedTopicId == topic.TopicId
                 ? paging.Topics.FirstOrDefault(t => t.TopicId == topic.TopicId) ?? topic
-                : state.SelectedTopic,
-            Error = null
+                : state.SelectedTopic
         };
     }
 

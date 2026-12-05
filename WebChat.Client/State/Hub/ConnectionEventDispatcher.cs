@@ -24,9 +24,9 @@ public sealed class ConnectionEventDispatcher(IDispatcher dispatcher)
         dispatcher.Dispatch(new ConnectionReconnected());
     }
 
-    public void HandleClosed(Exception? exception)
+    public void HandleClosed()
     {
-        dispatcher.Dispatch(new ConnectionClosed(exception?.Message));
+        dispatcher.Dispatch(new ConnectionClosed());
     }
 
     public void HandleSessionRefused(bool signedOut)

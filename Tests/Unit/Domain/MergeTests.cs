@@ -22,7 +22,7 @@ public class MergeTests
         };
 
         // Act
-        var merged = await sources.Merge(CancellationToken.None).ToListAsync();
+        var merged = await sources.ToAsyncEnumerable().Merge(CancellationToken.None).ToListAsync();
 
         // Assert
         merged.Count.ShouldBe(6);
@@ -39,7 +39,7 @@ public class MergeTests
         var mergeTask = Task.Run(async () =>
         {
             var items = new List<int>();
-            await foreach (var item in slowSource().Merge(AsyncEnumerable.Empty<int>(), cts.Token))
+            await foreach (var item in new[] { slowSource(), AsyncEnumerable.Empty<int>() }.ToAsyncEnumerable().Merge(cts.Token))
             {
                 items.Add(item);
                 if (items.Count >= 3)

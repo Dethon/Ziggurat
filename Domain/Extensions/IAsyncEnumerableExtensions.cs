@@ -197,11 +197,6 @@ public static class IAsyncEnumerableExtensions
             }
         }
 
-        public IAsyncEnumerable<TSource> Merge(IAsyncEnumerable<TSource> right, CancellationToken ct)
-        {
-            return new[] { source, right }.ToAsyncEnumerable().Merge(ct);
-        }
-
         public async IAsyncEnumerable<TSource> OnCompletion<TState>(
             TState seed,
             Func<TState, TSource, TState> fold,
@@ -266,11 +261,6 @@ public static class IAsyncEnumerableExtensions
                 await enumerator.DisposeAsync();
             }
         }
-    }
-
-    public static IAsyncEnumerable<T> Merge<T>(this IEnumerable<IAsyncEnumerable<T>> sources, CancellationToken ct)
-    {
-        return sources.ToAsyncEnumerable().Merge(ct);
     }
 
     public static async IAsyncEnumerable<T> Merge<T>(
