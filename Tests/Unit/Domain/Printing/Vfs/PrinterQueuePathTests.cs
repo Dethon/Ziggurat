@@ -12,7 +12,6 @@ public class PrinterQueuePathTests
     [InlineData("status.json", PrinterNodeKind.StatusFile, null)]
     [InlineData("/status.json", PrinterNodeKind.StatusFile, null)]
     [InlineData("report.pdf", PrinterNodeKind.DocumentFile, "report.pdf")]
-    [InlineData("/report.pdf", PrinterNodeKind.DocumentFile, "report.pdf")]
     public void Parse_ClassifiesNodes(string path, PrinterNodeKind kind, string? fileName)
     {
         var node = PrinterQueuePath.Parse(path);

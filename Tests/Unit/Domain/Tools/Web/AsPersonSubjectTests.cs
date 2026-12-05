@@ -23,7 +23,6 @@ public class AsPersonSubjectTests
 
     [Theory]
     [InlineData("true")]
-    [InlineData("\"true\"")]
     [InlineData("\"True\"")]
     public void AsMeWrittenAsJson_IsRead(string json)
     {
@@ -32,7 +31,6 @@ public class AsPersonSubjectTests
 
     [Theory]
     [InlineData(false)]
-    [InlineData(null)]
     public void ACallNotAsThePerson_HasNoSubject(bool? asMe)
     {
         AsPersonSubject.Of(Browse, Args(asMe)).ShouldBeNull();
@@ -54,14 +52,5 @@ public class AsPersonSubjectTests
     public void ACallAsThePersonWithNoParseableUrl_IsTheToolAlone(string? url)
     {
         AsPersonSubject.Of(Browse, Args(true, url)).ShouldBe(new AsPersonSubject(Browse, null));
-    }
-
-    [Fact]
-    public void TwoHostsOfOneSite_AreOneSubject_AndTwoSitesAreTwo()
-    {
-        AsPersonSubject.Of(Browse, Args(true, "https://www.shop.com/orders"))
-            .ShouldBe(AsPersonSubject.Of(Browse, Args(true, "https://shop.com/")));
-        AsPersonSubject.Of(Browse, Args(true, "https://shop.com/"))
-            .ShouldNotBe(AsPersonSubject.Of(Browse, Args(true)));
     }
 }

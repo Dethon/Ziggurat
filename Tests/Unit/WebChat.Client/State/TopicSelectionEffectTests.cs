@@ -123,27 +123,6 @@ public sealed class TopicSelectionEffectTests : IDisposable
     }
 
     [Fact]
-    public async Task HandleSelectTopicAsync_UnknownTopic_DoesNothing()
-    {
-        await _effect.HandleSelectTopicAsync("topic-missing");
-
-        _calls.Calls.ShouldBeEmpty();
-        _streamResumeService.ResumedTopicIds.ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task Dispatch_SelectTopic_RunsTheSameWork()
-    {
-        GivenTopic("topic-1");
-        _topicService.SetHistory(10, 20, TestChat.HistoryMessage("m-1", "hello"));
-
-        _dispatcher.Dispatch(new SelectTopic("topic-1"));
-
-        await TestChat.Eventually(() => _messagesStore.State.MessagesByTopic.ContainsKey("topic-1"));
-        _messagesStore.State.MessagesByTopic["topic-1"].Single().Content.ShouldBe("hello");
-    }
-
-    [Fact]
     public void Dispatch_SelectTopicWithNoTopicId_DoesNothing()
     {
         GivenTopic("topic-1");

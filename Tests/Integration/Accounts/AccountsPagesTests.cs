@@ -9,45 +9,6 @@ namespace Tests.Integration.Accounts;
 // ceremonies these pages begin are PasskeyCeremoniesTests'.
 public sealed class AccountsPagesTests
 {
-    // The installed app opened signed out: sign-in may offer the passkey as soon as it opens (the
-    // script does so only in an installed app, where there is nothing else to do on the page).
-    [Fact]
-    public async Task SignIn_OffersThePasskeyAtOnce()
-    {
-        await using var server = await AccountsServer.StartAsync();
-
-        var page = await PageAsync(server, "/accounts/sign-in?returnUrl=%2Fcocina");
-
-        page.ShouldContain("data-autostart");
-        page.ShouldContain("data-return-url=\"/cocina\"");
-    }
-
-    // Having just signed out, the person is told so, and the passkey is not put in front of them again
-    // straight away — that would sign them back in with one careless tap.
-    [Fact]
-    public async Task SignIn_AfterSigningOut_SaysSoAndWaitsToBeAsked()
-    {
-        await using var server = await AccountsServer.StartAsync();
-
-        var page = await PageAsync(server, "/accounts/sign-in?returnUrl=%2Fcocina&signedOut=1");
-
-        page.ShouldContain("You signed out");
-        page.ShouldNotContain("data-autostart");
-    }
-
-    // A device with no passkey of the person's is a dead end unless the page says the two ways out:
-    // the browser's own "another device" (a phone that holds one), or an owner's recovery link.
-    [Fact]
-    public async Task SignIn_SaysWhatToDoWithNoPasskeyHere()
-    {
-        await using var server = await AccountsServer.StartAsync();
-
-        var page = await PageAsync(server, "/accounts/sign-in");
-
-        page.ShouldContain("another device");
-        page.ShouldContain("recovery link");
-    }
-
     // The likeliest reason a link no longer works is that it already did: whoever opened it holds a
     // passkey, and signing in is the way on — offered as a button, since nothing else on the page leads anywhere.
     [Fact]

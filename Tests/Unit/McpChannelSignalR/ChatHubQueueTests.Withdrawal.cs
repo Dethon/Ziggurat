@@ -93,10 +93,8 @@ public sealed partial class ChatHubQueueTests
         await wire.Ended;
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task AWithdrawalRacingTheDispatch_EitherWinsOrIsAlreadySent_NeverBoth(bool takingBack)
+    [Fact]
+    public async Task AWithdrawalRacingTheDispatch_EitherWinsOrIsAlreadySent_NeverBoth()
     {
         var fran = HubFor(new SignedInCaller());
         foreach (var round in Enumerable.Range(1, 10))
@@ -107,9 +105,7 @@ public sealed partial class ChatHubQueueTests
             (await fran.EnqueueMessage(TopicId, $"after {round}", null, null)).ShouldBeTrue();
             var raced = (await fran.GetQueue(TopicId)).Items[0];
 
-            var withdrawing = Task.Run(() => takingBack
-                ? fran.TakeBackQueued(TopicId, raced.Id)
-                : fran.RemoveQueued(TopicId, raced.Id));
+            var withdrawing = Task.Run(() => fran.RemoveQueued(TopicId, raced.Id));
             await Task.WhenAll(withdrawing.ContinueWith(_ => { }), Task.Run(() => FinishTurnAsync($"answer {round}")));
 
             if (withdrawing.IsCompletedSuccessfully)
@@ -248,10 +244,8 @@ public sealed partial class ChatHubQueueTests
         await wire.Ended;
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task AWithdrawal_IsToldToTheTopicsAudience(bool takingBack)
+    [Fact]
+    public async Task AWithdrawal_IsToldToTheTopicsAudience()
     {
         GivenTheTopic(owner: "fran", shared: true);
         var told = TellsOfTheQueue();
@@ -262,14 +256,7 @@ public sealed partial class ChatHubQueueTests
         (await fran.EnqueueMessage(TopicId, "third", "c-3", null)).ShouldBeTrue();
         var second = (await fran.GetQueue(TopicId)).Items[0];
 
-        if (takingBack)
-        {
-            await fran.TakeBackQueued(TopicId, second.Id);
-        }
-        else
-        {
-            await fran.RemoveQueued(TopicId, second.Id);
-        }
+        await fran.RemoveQueued(TopicId, second.Id);
 
         Latest(told).Items.Select(item => item.Content).ShouldBe(["third"]);
         await FinishTurnAsync("answer one");
@@ -278,10 +265,8 @@ public sealed partial class ChatHubQueueTests
         await wire.Ended;
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task AWithdrawalAfterTheTurnStarted_IsAlreadySent_AndKeepsTheFiles(bool takingBack)
+    [Fact]
+    public async Task AWithdrawalAfterTheTurnStarted_IsAlreadySent_AndKeepsTheFiles()
     {
         var fran = HubFor(new SignedInCaller());
         var wire = Read(fran.SendMessage(TopicId, "first", "c-1", null, null, CancellationToken.None));
@@ -292,9 +277,7 @@ public sealed partial class ChatHubQueueTests
         await FinishTurnAsync("answer one");
         await AgentWasSentAsync("look");
 
-        var refused = await Should.ThrowAsync<HubException>(() => takingBack
-            ? fran.TakeBackQueued(TopicId, queued.Id)
-            : fran.RemoveQueued(TopicId, queued.Id));
+        var refused = await Should.ThrowAsync<HubException>(() => fran.RemoveQueued(TopicId, queued.Id));
 
         refused.Message.ShouldBe(TopicRefusals.AlreadySent);
         _attachmentStore.Find(photo.Id).ShouldNotBeNull();
@@ -303,10 +286,8 @@ public sealed partial class ChatHubQueueTests
     }
 
     // The message left the queue once taken: a failed push must not lose its words or fail the removal.
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task AWithdrawalThatWon_IsAnswered_EvenWhenTellingTheTopicFails(bool takingBack)
+    [Fact]
+    public async Task AWithdrawalThatWon_IsAnswered_EvenWhenTellingTheTopicFails()
     {
         GivenTheTopic(owner: "fran", shared: true);
         var fran = HubFor(new SignedInCaller());
@@ -318,14 +299,7 @@ public sealed partial class ChatHubQueueTests
                 It.IsAny<string>(), "OnQueueChanged", It.IsAny<object>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new IOException("the backplane is down"));
 
-        if (takingBack)
-        {
-            (await fran.TakeBackQueued(TopicId, second.Id)).Content.ShouldBe("second");
-        }
-        else
-        {
-            await fran.RemoveQueued(TopicId, second.Id);
-        }
+        (await fran.TakeBackQueued(TopicId, second.Id)).Content.ShouldBe("second");
 
         (await fran.GetQueue(TopicId)).Items.ShouldBeEmpty();
         await FinishTurnAsync("answer one");

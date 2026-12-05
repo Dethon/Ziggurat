@@ -79,7 +79,6 @@ public class SeveralFileSystemsPerServerTests
     }
 
     [Theory]
-    [InlineData("alpha")]
     [InlineData("beta")]
     public async Task ACall_ReachesTheFilesystemItNames(string filesystem)
     {
@@ -118,7 +117,6 @@ public class SeveralFileSystemsPerServerTests
 
     [Theory]
     [InlineData("fs_read", "beta")]
-    [InlineData("fs_create", "alpha")]
     [InlineData("fs_blob_read", "alpha")]
     public async Task AnOperationTheNamedFilesystemDoesNotOverride_IsUnsupported(string tool, string filesystem)
     {

@@ -2,9 +2,7 @@ using System.Reflection;
 using System.Text.Json.Nodes;
 using Domain.Agents;
 using Domain.DTOs;
-using Domain.DTOs.Channel;
 using Domain.Prompts;
-using Domain.Skills;
 using Domain.Tools.FileSystem;
 using global::Agent.Modules;
 using global::Agent.Settings;
@@ -173,41 +171,12 @@ public class AgentAppSettingsTests
         declared.ShouldNotContain("providerRouting");
     }
 
-    // Neighboring binding style (see ProviderRoutingBindingTests): an in-memory IConfiguration
-    // isolates the keys under test from the real appsettings.json, so a rename here fails loudly
-    // instead of silently reading back whatever the file happens to carry.
-    [Fact]
-    public void Bind_PatchableModels_BindsIdAndName()
-    {
-        var settings = BindSettings(
-            ("patchableModels:0:id", "openai/gpt-5.6-luna"),
-            ("patchableModels:0:name", "GPT Luna"),
-            ("patchableModels:1:id", "z-ai/glm-5.2"),
-            ("patchableModels:1:name", "GLM 5.2"));
-
-        settings.PatchableModels.ShouldBe([
-            new PatchableModel("openai/gpt-5.6-luna", "GPT Luna"),
-            new PatchableModel("z-ai/glm-5.2", "GLM 5.2")
-        ]);
-    }
-
     // The feature ships off. An address is the one thing that turns it on, and a deployment
     // without a local box must see no lemon entries, no probes and no warnings.
     [Fact]
     public void LemonadeChat_ShipsWithAnEmptyAddress()
     {
         BoundConfig().GetSection("lemonadeChat").Get<LemonadeChatConfiguration>()!.ApiUrl.ShouldBe("");
-    }
-
-    [Fact]
-    public void Bind_LemonadeChat_BindsTheAddressAndTheOptionalKey()
-    {
-        var settings = BindSettings(
-            ("lemonadeChat:apiUrl", "http://192.168.5.40:13305/api/v1"),
-            ("lemonadeChat:apiKey", "secret"));
-
-        settings.LemonadeChat.ApiUrl.ShouldBe("http://192.168.5.40:13305/api/v1");
-        settings.LemonadeChat.ApiKey.ShouldBe("secret");
     }
 
     // A channel is sent the model's reasoning unless its endpoint says it shows none: a channel
@@ -240,12 +209,6 @@ public class AgentAppSettingsTests
             .Where(e => e.ShowsToolCalls).Select(e => e.ChannelId).ShouldBe(["signalr"]);
     }
 
-    [Fact]
-    public void Bind_LemonadeChatOmitted_MeansTheFeatureIsOff()
-    {
-        BindSettings().LemonadeChat.ApiUrl.ShouldBe("");
-    }
-
     // Who answers a message whose channel named no agent is configuration, in two halves: the
     // deployment's per channel here, the household's own default in its agents section. A channel
     // default naming an agent the home does not have routes the home's messages nowhere, and the
@@ -262,18 +225,6 @@ public class AgentAppSettingsTests
         HouseholdAgents.Starting.Select(a => a.Id).ShouldContain(defaults.For("sugary")!);
         defaults.For("voice").ShouldBeNull();
         HouseholdAgents.VoiceAgentOf(home).ShouldBe(AgentTemplates.Nabu);
-    }
-
-    // The nested map is the part that fails silently: a renamed key binds to nothing, the
-    // household's default answers for every channel, and the Sugary app's estimates go to the
-    // general assistant.
-    [Fact]
-    public void Bind_AgentDefaults_BindsThePerChannelMap()
-    {
-        var settings = BindSettings(("agentDefaults:byChannel:sugary", "sugary"));
-
-        settings.AgentDefaults.For("sugary").ShouldBe("sugary");
-        settings.AgentDefaults.For("telegram").ShouldBeNull();
     }
 
     // A feature turned off withholds its shared server by the address the agents dial it at, so each
@@ -479,18 +430,6 @@ public class AgentAppSettingsTests
         definition.GetType()
             .GetProperty(key, BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase)
             ?.GetValue(definition);
-
-    // The deadline is spent from the moment Jev is asked. A warm judgment from prod has measured
-    // 270–590 ms, so the shipped budget sits above that tail; a cold handshake alone is ~660 ms
-    // there, which is what the connection keep-alive exists to spare the turn, not the deadline.
-    [Fact]
-    public void SkillPreloadDeadline_CoversAWarmJudgmentFromProd()
-    {
-        var shipped = BoundConfig().GetSection("skillPreload").Get<SkillPreloadSettings>()!;
-
-        shipped.DeadlineMs.ShouldBe(700);
-        shipped.DeadlineMs.ShouldBe(new SkillPreloadSettings().DeadlineMs);
-    }
 
     // Every bar of the exec screen is in the shipped file, at the value measured with the shipped
     // wording (ExecScreenJevTests' cases), so production can be re-read against

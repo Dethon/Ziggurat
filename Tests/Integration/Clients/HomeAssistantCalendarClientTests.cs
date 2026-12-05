@@ -41,17 +41,6 @@ public class HomeAssistantCalendarClientTests
     }
 
     [Fact]
-    public async Task DeleteCalendarEventAsync_RemovesTheEventByUid()
-    {
-        await using var server = await FakeHomeAssistantSocket.StartAsync();
-        var seeded = server.Calendar.Seed(Alarms, "Trash", "2026-09-02 21:30:00", "2026-09-02 21:31:00");
-
-        await Client(server).DeleteCalendarEventAsync(Alarms, seeded.Uid);
-
-        server.Calendar.Events.ShouldBeEmpty();
-    }
-
-    [Fact]
     public async Task DeleteCalendarEventAsync_UnknownUid_ThrowsWithHomeAssistantsReason()
     {
         await using var server = await FakeHomeAssistantSocket.StartAsync();

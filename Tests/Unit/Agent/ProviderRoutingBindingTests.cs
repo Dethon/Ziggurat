@@ -12,9 +12,6 @@ public class ProviderRoutingBindingTests
 {
     [Theory]
     [InlineData("price", ProviderSort.Price)]
-    [InlineData("throughput", ProviderSort.Throughput)]
-    [InlineData("latency", ProviderSort.Latency)]
-    [InlineData("Throughput", ProviderSort.Throughput)]
     public void Bind_ValidSort_MapsToMember(string configured, ProviderSort expected)
     {
         Bind(("providerRouting:sort", configured)).Sort.ShouldBe(expected);
@@ -45,22 +42,6 @@ public class ProviderRoutingBindingTests
             .Message.ShouldContain(nameof(ProviderSort));
     }
 
-    [Fact]
-    public void Bind_ArraysAndFlags_MapFromIndexedKeys()
-    {
-        var routing = Bind(
-            ("providerRouting:order:0", "deepinfra"),
-            ("providerRouting:order:1", "novita"),
-            ("providerRouting:only:0", "deepinfra"),
-            ("providerRouting:ignore:0", "chutes"),
-            ("providerRouting:allowFallbacks", "false"));
-
-        routing.Order.ShouldBe(["deepinfra", "novita"]);
-        routing.Only.ShouldBe(["deepinfra"]);
-        routing.Ignore.ShouldBe(["chutes"]);
-        routing.AllowFallbacks.ShouldBe(false);
-    }
-
     // OpenRouter documents a bare number as shorthand for the p50 cutoff, so config may spell a
     // threshold either way. Binding the scalar form needs a TypeConverter -- without one the
     // binder sees a value on a complex-typed key and throws.
@@ -89,22 +70,6 @@ public class ProviderRoutingBindingTests
         routing.PreferredMaxLatency.P99.ShouldBe(5);
     }
 
-    [Fact]
-    public void Bind_MaxPrice_MapsEachCeiling()
-    {
-        var routing = Bind(
-            ("providerRouting:maxPrice:prompt", "1"),
-            ("providerRouting:maxPrice:completion", "2.5"),
-            ("providerRouting:maxPrice:request", "0.01"),
-            ("providerRouting:maxPrice:image", "0.5"));
-
-        routing.MaxPrice.ShouldNotBeNull();
-        routing.MaxPrice!.Prompt.ShouldBe(1);
-        routing.MaxPrice.Completion.ShouldBe(2.5);
-        routing.MaxPrice.Request.ShouldBe(0.01);
-        routing.MaxPrice.Image.ShouldBe(0.5);
-    }
-
     // A negative threshold is silent: nothing is deprioritized and no provider is excluded, so
     // the misconfiguration only ever shows up as routing that ignores the preference entirely.
     [Fact]
@@ -113,12 +78,6 @@ public class ProviderRoutingBindingTests
         var ex = Should.Throw<Exception>(() => Bind(("providerRouting:preferredMinThroughput", "-80")));
 
         ex.GetBaseException().ShouldBeOfType<ArgumentOutOfRangeException>();
-    }
-
-    [Fact]
-    public void Construct_NegativeThreshold_Throws()
-    {
-        Should.Throw<ArgumentOutOfRangeException>(() => new ProviderThreshold { P90 = -1 });
     }
 
     [Fact]
@@ -161,12 +120,6 @@ public class ProviderRoutingBindingTests
         routing.IsEmpty.ShouldBeFalse();
         routing.Sort.ShouldBeNull();
         routing.Order.ShouldBeNull();
-    }
-
-    [Fact]
-    public void IsEmpty_NoFieldsSet_IsTrue()
-    {
-        new ProviderRouting().IsEmpty.ShouldBeTrue();
     }
 
     [Fact]

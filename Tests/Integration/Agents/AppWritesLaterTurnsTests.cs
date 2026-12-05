@@ -17,8 +17,9 @@ namespace Tests.Integration.Agents;
 
 // What a built app's page writes may leave a later turn (user's decision, 2026-11-28): a schedule or a home
 // watch it creates through the building agent, against the real scheduling and Home Assistant servers, is
-// signed a delegation as its viewer, and fires as them. A page's write answers on no channel, so a fire it
-// left naming no delivery goes where every unprompted fire's default goes, never to the apps channel.
+// signed a delegation as its viewer, and fires as them (a schedule's fire through to its turn in
+// AppScheduleAgentFireTests). A page's write answers on no channel, so a fire it left naming no delivery goes
+// where every unprompted fire's default goes, never to the apps channel.
 public sealed class AppWritesLaterTurnsTests(McpSchedulingServerFixture scheduling) : IClassFixture<McpSchedulingServerFixture>
 {
     private static readonly Account _viewer = new(SugaryServer.Her.TenantId, SugaryServer.Her.UserId);
@@ -27,31 +28,7 @@ public sealed class AppWritesLaterTurnsTests(McpSchedulingServerFixture scheduli
 
     private static readonly IReadOnlyList<ReplyTarget> _defaultDelivery = [new(ChannelIds.SignalR, null)];
 
-    // A chores app sets up the viewer's weekly reminder as the schedules mount takes one: created at the
-    // schedule's own directory, under the pattern the apps skill teaches.
-    [Fact]
-    public async Task APagesSchedule_FiresAsItsViewer_DeliveredWhereTheDefaultSays()
-    {
-        var id = $"water-{Guid.NewGuid():N}"[..14];
-        await using var agent = await AgentOverAsync(scheduling.McpEndpoint);
-        var chores = new AppCallScope { Id = "abc123", Agent = "jonas", Writes = ["/schedules/jonas/**"] };
-
-        await OkAsync(agent.CallAsync(AppCalls.Operations.Create, chores, new JsonObject
-        {
-            ["filePath"] = $"/schedules/jonas/{id}",
-            ["content"] = """{"prompt":"Remind me to water the plants","cron":"0 8 * * 1"}"""
-        }, _her));
-
-        var stored = (await scheduling.Services.GetRequiredService<IScheduleStore>().GetAsync(_viewer.TenantId, id, CancellationToken.None))
-            .ShouldNotBeNull();
-        stored.Delegation.ShouldNotBeNull();
-        var fire = ScheduleFirePlanner.Plan(stored, TestDelegations.Delivery.DefaultDeliverTo, null, DateTimeOffset.UtcNow).Payload;
-        fire.ReplyTo.ShouldBe(_defaultDelivery);
-        (await TestDelegations.AdmitAsync(fire, "scheduling")).ShouldBeOfType<FireAdmission.Delegated>()
-            .Identity.Account.ShouldBe(_viewer);
-    }
-
-    // A check presses the chores app's buttons too: its schedule is judged as a create (the schedule's own
+    // A check presses the chores app's buttons: its schedule is judged as a create (the schedule's own
     // directory free) and answered mocked, and nothing is stored, so nothing is signed or ever fires; its edit
     // of a schedule there is laid over the file as the mount renders it, mocked where it fits and refused as
     // the edit tool refuses where it does not, and the schedule stays as it was.

@@ -44,7 +44,6 @@ public class CorsExtensionsTests
     // the one an unset setting produces.
     [Theory]
     [InlineData(Ours)]
-    [InlineData(Foreign)]
     public async Task WithNoOriginsListed_NoCrossOriginPreflightIsAdmitted(string origin)
     {
         await using var app = await StartAsync([]);

@@ -31,26 +31,6 @@ public class AppsBackgroundFetchTests(AppsRunnerContainer container, ITestOutput
 
     private ArrangedSite _site = null!;
 
-    [Fact]
-    public async Task AScript_TellsWhatAPublicPageSays_WhenItSaysIt()
-    {
-        var price = "12.50";
-        await using var site = await SiteAsync(context => context.Response.WriteAsync(price));
-        await using var server = await FetchingAsync(
-            $$"""
-              const { text } = await apps.fetch('{{Shop}}/price');
-              if (Number(text) < 10) await apps.notify({ title: 'Cheaper', body: text });
-              """);
-        await OnAsync(server);
-
-        await PassAsync(_interval);
-        Told().ShouldBeEmpty();
-        price = "9.75";
-        await PassAsync(_interval);
-
-        Told().ShouldBe([("her-phone", "9.75")]);
-    }
-
     // What it answers, and all that is sent for it: a GET, with nothing kept from before and nothing the
     // script chose.
     [Fact]

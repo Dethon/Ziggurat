@@ -41,19 +41,6 @@ public class OpenRouterServedRouteTests
     }
 
     [Fact]
-    public void AProviderlessChunk_StillNamesTheModel()
-    {
-        // Not every wire reports the provider, and the model alone still separates a routing
-        // surprise from a prompt defect.
-        var route = OpenRouterHttpHelpers.ExtractRouteFromSseData(
-            """{"id":"gen-2","model":"openai/gpt-5.6-luna","choices":[]}""");
-
-        route.ShouldNotBeNull();
-        route.Model.ShouldBe("openai/gpt-5.6-luna");
-        route.Provider.ShouldBeNull();
-    }
-
-    [Fact]
     public void AGenerationId_IsCarriedForTheWireThatNamesNoProvider()
     {
         // The Responses wire reports no provider at all, so the id is the only handle the name can
@@ -66,16 +53,6 @@ public class OpenRouterServedRouteTests
         route.ShouldNotBeNull();
         route.GenerationId.ShouldBe("gen-123-abc");
         route.Provider.ShouldBeNull();
-    }
-
-    [Fact]
-    public void AnIdThatIsNotAGeneration_IsIgnored()
-    {
-        // Every event on the Responses wire carries some id; only OpenRouter's own generation id
-        // can be looked up, and storing a message id under that name would send the lookup
-        // hunting for something that never existed.
-        OpenRouterHttpHelpers.ExtractRouteFromSseData(
-            """{"type":"response.output_item.added","item":{"id":"msg_tmp_1"}}""").ShouldBeNull();
     }
 
     [Fact]

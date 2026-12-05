@@ -163,18 +163,6 @@ public sealed class ChatHubHistoryEditTests : IDisposable
         _hubSender.Verify(s => s.SendToGroupAsync(It.IsAny<string>(), "OnHistoryChanged", It.IsAny<HistoryChangedNotification>()));
     }
 
-    // Switching is rewriting what everyone on the topic reads, so it is held to the same rule.
-    [Fact]
-    public async Task SwitchVersion_AMirroredTopic_IsRefused()
-    {
-        Holds(Topic() with { Mirrored = true });
-
-        var refused = await Should.ThrowAsync<HubException>(
-            () => _hub.SwitchVersion("jonas", TopicId, _identity.ChatId, "u1", 0, "a2"));
-
-        refused.Message.ShouldBe(TopicRefusals.Mirrored);
-    }
-
     // An edit's re-run: the message and what followed it are put aside before the page sends the
     // edited words, and every page on the topic is told before that turn is.
     [Fact]

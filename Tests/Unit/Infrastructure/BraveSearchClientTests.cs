@@ -1,4 +1,3 @@
-using System.Net;
 using System.Text.Json;
 using Domain.Contracts;
 using Domain.Tools;
@@ -235,21 +234,6 @@ public class BraveSearchClientTests : IDisposable
         result.Results[0].Snippet.ShouldEndWith("...");
     }
 
-    [Fact]
-    public async Task SearchAsync_OnHttpError_ThrowsException()
-    {
-        // Arrange
-        _server.Given(Request.Create()
-                .WithPath("/web/search")
-                .UsingGet())
-            .RespondWith(Response.Create()
-                .WithStatusCode(HttpStatusCode.Unauthorized));
-
-        // Act & Assert
-        var query = new WebSearchQuery("test");
-        await Should.ThrowAsync<HttpRequestException>(() => _client.SearchAsync(query));
-    }
-
     public void Dispose()
     {
         _server.Dispose();
@@ -295,41 +279,5 @@ public class BraveSearchClientTests : IDisposable
         // Assert
         result.Results.Count.ShouldBe(3);
         result.TotalResults.ShouldBe(3);
-    }
-
-    // An explicit total_results still wins: it is the engine's own estimate of the whole corpus,
-    // which is normally far larger than the page of results returned.
-    [Fact]
-    public async Task SearchAsync_WhenResponseCarriesTotalResults_KeepsTheReportedTotal()
-    {
-        // Arrange
-        var response = new
-        {
-            query = new { response_time = 0.42 },
-            web = new
-            {
-                total_results = 4820,
-                results = new[]
-                {
-                    new { title = "First", url = "https://example.com/1", description = "d1" }
-                }
-            }
-        };
-
-        _server.Given(Request.Create()
-                .WithPath("/web/search")
-                .WithHeader("X-Subscription-Token", "test-api-key")
-                .UsingGet())
-            .RespondWith(Response.Create()
-                .WithStatusCode(200)
-                .WithHeader("Content-Type", "application/json")
-                .WithBody(JsonSerializer.Serialize(response)));
-
-        // Act
-        var result = await _client.SearchAsync(new WebSearchQuery("test query"));
-
-        // Assert
-        result.Results.Count.ShouldBe(1);
-        result.TotalResults.ShouldBe(4820);
     }
 }

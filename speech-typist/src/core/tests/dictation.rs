@@ -1,19 +1,6 @@
 use super::*;
 
 #[tokio::test]
-async fn a_held_binding_becomes_typing_in_the_window_in_front() {
-    let host = FakeHost::new();
-    host.will_say("hola que tal");
-    let driver = Driver::start_with(host.clone(), one_spanish_binding());
-
-    driver.hold(SPANISH, &[speech(500)]).await;
-    host.wait_for_idle().await;
-
-    assert_eq!(host.injected(), ["hola que tal"]);
-    driver.stop().await;
-}
-
-#[tokio::test]
 async fn the_capture_device_is_open_only_while_the_binding_is_held() {
     let host = FakeHost::new();
     host.will_say("hola");

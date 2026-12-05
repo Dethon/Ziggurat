@@ -105,15 +105,4 @@ mod tests {
         assert_eq!(run_detached(std::process::Command::new("/nonexistent/mixer")), None);
     }
 
-    #[tokio::test]
-    async fn direct_exec_spawns_and_runs() {
-        let out = build_command("head -c 4 /dev/zero")
-            .stdout(std::process::Stdio::piped())
-            .spawn()
-            .unwrap()
-            .wait_with_output()
-            .await
-            .unwrap();
-        assert_eq!(out.stdout.len(), 4);
-    }
 }

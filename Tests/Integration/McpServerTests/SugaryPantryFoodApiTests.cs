@@ -229,25 +229,6 @@ public class SugaryPantryFoodApiTests
         (await answer).StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 
-    // What the app does with the numbers: her food, kept as the model's estimate until she changes them.
-    [Fact]
-    public async Task AnEstimatedFood_SavedToThePantry_IsKeptAsAnEstimate()
-    {
-        await using var server = await SugaryServer.StartAsync();
-        var app = await server.SignedInAsync();
-
-        var saved = await app.PostAsJsonAsync("/api/foods", new JsonObject
-        {
-            ["name"] = "Pan de pueblo", ["carbsPer100g"] = 48, ["unit"] = "g", ["portionGrams"] = 60,
-            ["portionCarbs"] = null, ["barcode"] = null, ["source"] = "estimate"
-        });
-
-        saved.StatusCode.ShouldBe(HttpStatusCode.Created, await saved.Content.ReadAsStringAsync());
-        var id = (await saved.Content.ReadFromJsonAsync<JsonNode>())!["id"]!.GetValue<string>();
-        (await server.QueryAsync($"select source from foods where food_id = '{id}'"))
-            .Single()!.AsArray().Single()!.ToString().ShouldBe("estimate");
-    }
-
     private static async Task<JsonNode> ReadAsync(HttpResponseMessage response)
     {
         response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());

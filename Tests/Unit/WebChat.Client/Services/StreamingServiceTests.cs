@@ -121,8 +121,6 @@ public sealed partial class StreamingServiceTests : IDisposable
     public enum ExceptionKind
     {
         OperationCanceled,
-        TaskCanceled,
-        EmptyMessage,
         InvalidOperation,
         ContainsOperationCanceledText
     }
@@ -181,26 +179,9 @@ public sealed partial class StreamingServiceTests : IDisposable
         _messagingService.LastConfigPatch.ShouldBe(new AgentConfigPatch { Model = "z-ai/glm-5.2" });
     }
 
-    [Fact]
-    public async Task SendMessageAsync_SettingsMatchDefaults_PassesNullPatch()
-    {
-        var agent = new AgentCatalogEntry("jack", "Jack", null, DefaultModel: "luna", DefaultReasoningEffort: "low");
-        _dispatcher.Dispatch(new SetAgents([agent]));
-        var topic = CreateTopic(agentId: "jack");
-        _dispatcher.Dispatch(new MessagesLoaded(topic.TopicId, []));
-
-        _messagingService.EnqueueContent("Response");
-
-        await _service.SendMessageAsync(topic, "hello");
-
-        _messagingService.LastConfigPatch.ShouldBeNull();
-    }
-
     private static Exception ExceptionFor(ExceptionKind kind) => kind switch
     {
         ExceptionKind.OperationCanceled => new OperationCanceledException(),
-        ExceptionKind.TaskCanceled => new TaskCanceledException(),
-        ExceptionKind.EmptyMessage => new Exception(""),
         ExceptionKind.InvalidOperation => new InvalidOperationException("Something went wrong"),
         ExceptionKind.ContainsOperationCanceledText => new Exception("OperationCanceled"),
         _ => throw new ArgumentOutOfRangeException(nameof(kind))

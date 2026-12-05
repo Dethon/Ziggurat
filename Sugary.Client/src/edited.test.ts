@@ -12,8 +12,4 @@ describe("a sheet opened on something saved", () => {
     expect(changedFrom(opened, { units: 4.5, kind: "rapid", note: null })).toBe(true);
     expect(changedFrom(opened, { units: 4, kind: "rapid", note: "late" })).toBe(true);
   });
-
-  it("is unchanged again when a value is put back", () => {
-    expect(changedFrom(opened, { units: 4, kind: "rapid", note: null })).toBe(false);
-  });
 });

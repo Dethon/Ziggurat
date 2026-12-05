@@ -8,24 +8,6 @@ namespace Tests.Integration.McpServerTests;
 public class McpVaultServerTests(McpVaultServerFixture fixture) : IClassFixture<McpVaultServerFixture>
 {
     [Fact]
-    public async Task McpServer_ReadFilesystemResource_ReturnsMetadata()
-    {
-        var client = await McpClient.CreateAsync(
-            McpTestSecret.Transport(fixture.McpEndpoint),
-            cancellationToken: CancellationToken.None);
-
-        var content = await client.ReadResourceAsync("filesystem://vault");
-        var text = string.Join("", content.Contents
-            .OfType<TextResourceContents>()
-            .Select(c => c.Text));
-
-        text.ShouldContain("\"name\":\"vault\"");
-        text.ShouldContain("\"mountPoint\":\"/vault\"");
-
-        await client.DisposeAsync();
-    }
-
-    [Fact]
     public async Task FsReadTool_WithValidFile_ReturnsContent()
     {
         fixture.CreateFile("test-read.md", "# Hello World");

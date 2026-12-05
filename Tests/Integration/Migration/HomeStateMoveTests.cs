@@ -80,6 +80,8 @@ public class HomeStateMoveTests(HomeStateRedisFixture redis) : IClassFixture<Hom
         exit.ShouldBe(0, output);
         (await RememberedAsync(redis.Kit, "user-fran")).ShouldBe(Remembered(_franRemembers));
         (await new RedisDownloadRoutingStore(redis.Kit).ListAsync()).Select(r => r.DownloadId).ShouldBe([42]);
+        // A copy: the deployment keeps what it had, which nothing there reads any more.
+        (await new RedisDownloadRoutingStore(redis.Deployment).ListAsync()).Select(r => r.DownloadId).ShouldBe([42]);
         // Against the deployment's copy, read back to back: Redis expires by the wall clock, and the
         // VM the containers run in steps it backwards, so a reading against the ten minutes it was
         // minted with came back at 10:01.
@@ -91,17 +93,6 @@ public class HomeStateMoveTests(HomeStateRedisFixture redis) : IClassFixture<Hom
         output.ShouldContain("remembered logins: 1 copied");
         output.ShouldContain("one-time links: 1 copied");
         output.ShouldContain("download routing: 1 copied");
-    }
-
-    // A copy: the deployment keeps what it had, which nothing there reads any more.
-    [Fact]
-    public async Task TheDeploymentsCopy_IsLeftWhereItWas()
-    {
-        await new RedisDownloadRoutingStore(redis.Deployment).SetAsync(Routing(7));
-
-        await RunAsync();
-
-        (await new RedisDownloadRoutingStore(redis.Deployment).ListAsync()).Select(r => r.DownloadId).ShouldBe([7]);
     }
 
     // Only the home's own servers' state moves: the deployment's memories, schedules and topics stay.

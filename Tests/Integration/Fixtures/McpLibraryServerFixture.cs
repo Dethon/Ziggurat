@@ -90,12 +90,6 @@ public class McpLibraryServerFixture : IAsyncLifetime
         McpEndpoint = $"http://localhost:{_port}/mcp";
     }
 
-    public void CreateLibraryStructure(string relativePath)
-    {
-        var fullPath = Path.Combine(LibraryPath, relativePath);
-        Directory.CreateDirectory(fullPath);
-    }
-
     public void CreateLibraryFile(string relativePath, string content = "test content")
     {
         var fullPath = Path.Combine(LibraryPath, relativePath);
@@ -118,11 +112,6 @@ public class McpLibraryServerFixture : IAsyncLifetime
         }
 
         File.WriteAllText(fullPath, content);
-    }
-
-    public bool FileExistsInLibrary(string relativePath)
-    {
-        return File.Exists(Path.Combine(LibraryPath, relativePath));
     }
 
     public bool FileExistsInDownloads(string relativePath)

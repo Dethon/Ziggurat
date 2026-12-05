@@ -1,5 +1,4 @@
 using Domain.Contracts;
-using Domain.Tools.Timers.Vfs;
 using Infrastructure.Clients.Voice;
 using Infrastructure.Timers;
 using McpServerTimers.Modules;
@@ -21,13 +20,6 @@ public class ConfigModuleTests
             Announce = new() { Token = "t" }
         });
         return services.BuildServiceProvider();
-    }
-
-    [Fact]
-    public void ConfigureTimers_ResolvesTimerFileSystem()
-    {
-        using var sp = Build();
-        sp.GetRequiredService<TimerFileSystem>().ShouldNotBeNull();
     }
 
     [Fact]

@@ -62,30 +62,10 @@ public sealed partial class ChatHubQueueTests
         }
     }
 
-    // The agent drops a sent steer not yet started in the cancel's teardown.
+    // The agent drops a sent steer not yet started in the cancel's teardown; the stop's cancel names the
+    // turn keys it handed back, the steer's among them.
     [Fact]
-    public async Task AStopWithASteerPending_ReturnsTheSteerToItsSender_AheadOfTheRest()
-    {
-        var fran = HubFor(new SignedInCaller());
-        var wire = Read(fran.SendMessage(TopicId, "first", "c-1", null, null, CancellationToken.None));
-        await AgentWasSentAsync("first");
-        (await fran.EnqueueMessage(TopicId, "older", "c-2", null)).ShouldBeTrue();
-        (await fran.EnqueueMessage(TopicId, "steer me", "c-3", null)).ShouldBeTrue();
-        await fran.SteerQueued(TopicId, IdOf(await fran.GetQueue(TopicId), "steer me"));
-        await AgentWasSentAsync("steer me");
-
-        await fran.CancelTopic(TopicId);
-        await wire.Ended;
-        await FinishTurnAsync("answer one, too late");
-        await Eventually.Settle();
-
-        (await ArrivedSoFarAsync()).ShouldBe(["first", "steer me", "cancel"]);
-        wire.Said().ShouldBe(["user: first"]);
-        (await fran.TakeReturned(TopicId)).Select(m => m.Content).ShouldBe(["steer me", "older"]);
-    }
-
-    [Fact]
-    public async Task AStopsCancel_NamesTheTurnKeysItHandedBack_TheSteersAmongThem()
+    public async Task AStopWithASteerPending_ReturnsTheSteerToItsSender_AheadOfTheRest_AndItsCancelNamesThem()
     {
         var fran = HubFor(new SignedInCaller());
         var wire = Read(fran.SendMessage(TopicId, "first", "c-1", null, null, CancellationToken.None));
@@ -98,33 +78,20 @@ public sealed partial class ChatHubQueueTests
 
         await fran.CancelTopic(TopicId);
         await wire.Ended;
-        await DrainInboxAsync();
+        await FinishTurnAsync("answer one, too late");
+        await Eventually.Settle();
 
+        (await ArrivedSoFarAsync()).ShouldBe(["first", "steer me", "cancel"]);
+        wire.Said().ShouldBe(["user: first"]);
+        (await fran.TakeReturned(TopicId)).Select(m => m.Content).ShouldBe(["steer me", "older"]);
+        var steer = TurnKeyOf("steer me");
         ChannelCancelNotification cancel;
         lock (_receivedLock)
         {
             cancel = _cancels.ShouldHaveSingleItem();
         }
 
-        cancel.ReturnedTurnKeys.ShouldBe([TurnKeyOf("steer me"), older]);
-    }
-
-    [Fact]
-    public async Task ATurnsEndHeardAfterAStop_IsAnsweredWithTheTurnKeysTheStopHandedBack()
-    {
-        var fran = HubFor(new SignedInCaller());
-        var wire = Read(fran.SendMessage(TopicId, "first", "c-1", null, null, CancellationToken.None));
-        await AgentWasSentAsync("first");
-        (await fran.EnqueueMessage(TopicId, "steer me", "c-2", null)).ShouldBeTrue();
-        await fran.SteerQueued(TopicId, IdOf(await fran.GetQueue(TopicId), "steer me"));
-        await AgentWasSentAsync("steer me");
-        var steer = TurnKeyOf("steer me");
-        ReplyReceipt.Parse(await SendReplyAsync("still going", isComplete: false)).ReturnedTurnKeys.ShouldBeEmpty();
-
-        await fran.CancelTopic(TopicId);
-        await wire.Ended;
-
-        ReplyReceipt.Parse(await SendReplyAsync("", isComplete: true)).ReturnedTurnKeys.ShouldBe([steer]);
+        cancel.ReturnedTurnKeys.ShouldBe([steer, older]);
     }
 
     [Fact]

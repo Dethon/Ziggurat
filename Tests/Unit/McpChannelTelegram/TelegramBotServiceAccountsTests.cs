@@ -29,36 +29,9 @@ public class TelegramBotServiceAccountsTests : IDisposable
         var turn = (await _harness.ReceiveAsync()).ShouldHaveSingleItem().Message!;
         turn.Sender.ShouldBe("bob");
         turn.Principal.ShouldBe(new Principal("telegram", "bob", FakeTelegramAccounts.AccountOf("bob").Account));
-    }
-
-    // The agent believes the accounts service's word, not the bot's: the turn carries the assertion
-    // the service answered with when it resolved the sender's linked number.
-    [Fact]
-    public async Task ALinkedSendersTurn_CarriesTheAccountsServicesAssertionOfThem()
-    {
-        await _harness.ReceiveAsync();
-        _harness.Enqueue(Update(TelegramPollingHarness.TextMessage("/hello", username: "bob", userId: TelegramPollingHarness.BobId)));
-
-        await _harness.RunAsync();
-
-        var turn = (await _harness.ReceiveAsync()).ShouldHaveSingleItem().Message!;
+        // The agent believes the accounts service's word, not the bot's: the turn carries the
+        // assertion the service answered with when it resolved the sender's linked number.
         (await VerifiedAsync(turn.Assertion)).Account.ShouldBe(FakeTelegramAccounts.AccountOf("bob").Account);
-    }
-
-    // The person an invite made is let in on the very next message, on the redemption's own answer.
-    [Fact]
-    public async Task AnInvitedPersonsFirstTurn_CarriesAnAssertionOfThem()
-    {
-        var invite = _harness.Accounts.Invite("Carol");
-        await _harness.ReceiveAsync();
-        _harness.Enqueue(
-            Update(TelegramPollingHarness.TextMessage($"/start {invite}", username: "carol", userId: Carol)),
-            Update(TelegramPollingHarness.TextMessage("/what time is it", username: "carol", userId: Carol)));
-
-        await _harness.RunAsync();
-
-        var turn = (await _harness.ReceiveAsync()).ShouldHaveSingleItem().Message!;
-        (await VerifiedAsync(turn.Assertion)).Account.ShouldBe(FakeTelegramAccounts.AccountOf("Carol").Account);
     }
 
     private static async Task<IdentityClaims> VerifiedAsync(string? assertion) =>
@@ -95,6 +68,8 @@ public class TelegramBotServiceAccountsTests : IDisposable
         var turn = (await _harness.ReceiveAsync()).ShouldHaveSingleItem().Message!;
         turn.Content.ShouldBe("/what time is it");
         turn.Principal!.Account.ShouldBe(FakeTelegramAccounts.AccountOf("Carol").Account);
+        // Let in on the redemption's own answer, which carries the service's assertion of them.
+        (await VerifiedAsync(turn.Assertion)).Account.ShouldBe(FakeTelegramAccounts.AccountOf("Carol").Account);
     }
 
     [Fact]

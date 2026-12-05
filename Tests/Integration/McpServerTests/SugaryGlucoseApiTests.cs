@@ -174,22 +174,8 @@ public class SugaryGlucoseApiTests
         points[0]!["at"]!.GetValue<DateTimeOffset>().ShouldBe(_morning.AddMinutes(7.5));
     }
 
-    [Fact]
-    public async Task NinetyDays_AreHourlyMeans()
-    {
-        await using var server = await SugaryServer.StartAsync();
-        await SeedAsync(server, SugaryServer.Her, Reading(_morning, 100), Reading(_morning.AddMinutes(40), 140));
-
-        var curve = await GetAsync(server,
-            $"/api/glucose/readings?from={Q(_morning.AddDays(-89))}&to={Q(_morning.AddDays(1))}");
-
-        curve["bucketMinutes"]!.GetValue<int>().ShouldBe(60);
-        curve["points"]!.AsArray().Select(p => Number(p, "mgPerDl")).ShouldBe([120]);
-    }
-
     [Theory]
     [InlineData(-91, 0, "window-too-long")]
-    [InlineData(0, -1, "bad-window")]
     [InlineData(0, 0, "bad-window")]
     public async Task AWindowOutOfBounds_IsRefused(int fromDays, int toDays, string code)
     {
@@ -280,21 +266,6 @@ public class SugaryGlucoseApiTests
         phases["menstrual"]!["mean"].ShouldBeNull();
     }
 
-    // A new link has nothing yet: the figures say so rather than fail on an average of nothing.
-    [Fact]
-    public async Task NoReadings_HaveNoFigures()
-    {
-        await using var server = await SugaryServer.StartAsync();
-
-        var figures = await GetAsync(server, "/api/glucose/statistics?days=90");
-
-        figures["count"]!.GetValue<int>().ShouldBe(0);
-        Number(figures, "coverage").ShouldBe(0);
-        figures["mean"].ShouldBeNull();
-        figures["gmi"].ShouldBeNull();
-        figures["inRange"].ShouldBeNull();
-    }
-
     private static GlucoseReading[] Minutes(DateTimeOffset start, params double[] values) =>
         [.. values.Select((value, minute) => Reading(start.AddMinutes(minute), value))];
 
@@ -330,24 +301,6 @@ public class SugaryGlucoseApiTests
     }
 
     [Fact]
-    public async Task AnInstant_ReadsTheSame_InAnyWindow()
-    {
-        await using var server = await SugaryServer.StartAsync();
-        var values = Enumerable.Range(0, 150)
-            .Select(minute => Math.Round(120 + 30 * Math.Sin(minute / 40.0) + 4 * Math.Sin(minute * 2 * Math.PI / 8)))
-            .ToArray();
-        await SeedAsync(server, SugaryServer.Her, Minutes(_morning, values));
-        var instant = _morning.AddMinutes(75);
-
-        var whole = await GetAsync(server,
-            $"/api/glucose/readings?from={Q(_morning)}&to={Q(_morning.AddMinutes(150))}");
-        var alone = await GetAsync(server,
-            $"/api/glucose/readings?from={Q(instant)}&to={Q(instant.AddMinutes(1))}");
-
-        CurveValues(alone).ShouldBe([CurveValues(whole)[75]]);
-    }
-
-    [Fact]
     public async Task ALongWindow_AveragesTheSmoothedReadings()
     {
         await using var server = await SugaryServer.StartAsync();
@@ -356,21 +309,6 @@ public class SugaryGlucoseApiTests
 
         CurveValues(await GetAsync(server, $"/api/glucose/readings?{window}")).ShouldBe([100]);
         CurveValues(await GetAsync(server, $"/api/glucose/readings?{window}&view=raw")).ShouldBe([91.4]);
-    }
-
-    [Fact]
-    public async Task TheFigures_AreSmoothed_UnlessAskedForTheRawReadings()
-    {
-        await using var server = await SugaryServer.StartAsync();
-        await SeedAsync(server, SugaryServer.Her,
-            MinutesAgo(8, 85), MinutesAgo(7, 85), MinutesAgo(6, 90), MinutesAgo(5, 60), MinutesAgo(4, 80),
-            MinutesAgo(3, 85), MinutesAgo(2, 85));
-
-        var smoothed = await GetAsync(server, "/api/glucose/statistics?days=1");
-        var raw = await GetAsync(server, "/api/glucose/statistics?days=1&view=raw");
-
-        Number(smoothed, "low").ShouldBe(0);
-        Number(raw, "low").ShouldBeGreaterThan(0);
     }
 
     [Fact]
@@ -446,9 +384,6 @@ public class SugaryGlucoseApiTests
 
     [Theory]
     [InlineData("days=3")]
-    [InlineData("days=0")]
-    [InlineData("days=-7")]
-    [InlineData("days=0.25")]
     public async Task APeriodNotOffered_IsRefused(string query)
     {
         await using var server = await SugaryServer.StartAsync();

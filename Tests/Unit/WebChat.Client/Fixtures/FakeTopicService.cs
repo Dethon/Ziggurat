@@ -118,9 +118,6 @@ public sealed class FakeTopicService(CallRecorder? recorder = null) : ITopicServ
 
     public Exception? ThrowOnSaveTopic { get; set; }
 
-    // Holds the delete open so a test can interleave user actions with the round trip.
-    public TaskCompletionSource? DeleteGate { get; set; }
-
     // Holds every page fetch open so a test can change the list underneath the round trip.
     public TaskCompletionSource? PageGate { get; set; }
 
@@ -394,27 +391,22 @@ public sealed class FakeTopicService(CallRecorder? recorder = null) : ITopicServ
         return Task.FromResult(NotLive ? HubResult<Nothing>.NotLive : HubResult<Nothing>.Answered(default));
     }
 
-    public async Task<HubResult<Nothing>> DeleteTopicAsync(string agentId, string topicId, long chatId, long threadId)
+    public Task<HubResult<Nothing>> DeleteTopicAsync(string agentId, string topicId, long chatId, long threadId)
     {
         recorder?.Record($"delete:{topicId}");
 
-        if (DeleteGate is not null)
-        {
-            await DeleteGate.Task;
-        }
-
         if (ThrowOnDeleteTopic is not null)
         {
-            throw ThrowOnDeleteTopic;
+            return Task.FromException<HubResult<Nothing>>(ThrowOnDeleteTopic);
         }
 
         if (NotLive)
         {
-            return HubResult<Nothing>.NotLive;
+            return Task.FromResult(HubResult<Nothing>.NotLive);
         }
 
         _deletedTopicIds.Add(topicId);
-        return HubResult<Nothing>.Answered(default);
+        return Task.FromResult(HubResult<Nothing>.Answered(default));
     }
 
     public Task<HubResult<IReadOnlyList<ChatHistoryMessage>>> GetHistoryAsync(

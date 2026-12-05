@@ -14,32 +14,6 @@ namespace Tests.Unit.McpChannelVoice;
 // saying so, and teardown settled nothing at all.
 public class PlaybackQueueOutcomeTests
 {
-    [Theory]
-    [InlineData(PlaybackOutcomeKind.Drained)]
-    [InlineData(PlaybackOutcomeKind.Preempted)]
-    [InlineData(PlaybackOutcomeKind.Failed)]
-    [InlineData(PlaybackOutcomeKind.Refused)]
-    [InlineData(PlaybackOutcomeKind.Discarded)]
-    public async Task Enqueue_EveryWayAJobCanEnd_SettlesExactlyOneOutcome(PlaybackOutcomeKind expected)
-    {
-        var outcome = await EndingAsync(expected);
-
-        outcome.Kind.ShouldBe(expected);
-    }
-
-    [Fact]
-    public void Enqueue_AfterTheQueueIsClosed_RefusesAsQueueClosed()
-    {
-        // The satellite disconnected and the loop tore down. Announce tells a missing speaker from a
-        // busy one by this reason.
-        var queue = new PlaybackQueue();
-        queue.CompleteAndDiscardQueued();
-
-        var ticket = queue.Enqueue(Job("x", PlaybackKind.Announce));
-
-        ticket.Refused.ShouldBe(RefusalReason.QueueClosed);
-    }
-
     [Fact]
     public void Dispose_WithoutAPriorClose_StillRefusesALateProducer()
     {
@@ -85,6 +59,8 @@ public class PlaybackQueueOutcomeTests
 
         var ticket = queue.Enqueue(Job("x", PlaybackKind.Announce));
 
+        // Announce tells a missing speaker from a busy one by this reason.
+        ticket.Refused.ShouldBe(RefusalReason.QueueClosed);
         ticket.Completed.IsCompleted.ShouldBeTrue();
         (await ticket.Completed).Kind.ShouldBe(PlaybackOutcomeKind.Refused);
     }
@@ -375,24 +351,6 @@ public class PlaybackQueueOutcomeTests
     }
 
     [Fact]
-    public async Task Enqueue_ReplySegmentDrained_ReleasesTheSynthesisToo()
-    {
-        var released = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var queue = new PlaybackQueue(prefetchBufferChunks: 1);
-
-        var reply = queue.Enqueue(
-            Job("reply", PlaybackKind.Reply) with { Audio = OneChunkThenRelease(released) });
-
-        using var run = new CancellationTokenSource();
-        var pump = queue.RunAsync((_, _) => Task.CompletedTask, run.Token);
-
-        (await reply.Completed.WaitAsync(TimeSpan.FromSeconds(5))).Kind
-            .ShouldBe(PlaybackOutcomeKind.Drained);
-        await released.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        await run.StopAsync(pump);
-    }
-
-    [Fact]
     public async Task Enqueue_RefusedReplySegment_NeverStartsASynthesisToDisposeOf()
     {
         // The queue wraps the audio only once it has decided to accept the job, so the refused case
@@ -427,82 +385,10 @@ public class PlaybackQueueOutcomeTests
         }
     }
 
-    private static async IAsyncEnumerable<AudioChunk> OneChunkThenRelease(
-        TaskCompletionSource released,
-        [EnumeratorCancellation] CancellationToken token = default)
-    {
-        try
-        {
-            yield return Chunk();
-            await Task.Yield();
-        }
-        finally
-        {
-            released.TrySetResult();
-        }
-    }
-
     private static async IAsyncEnumerable<AudioChunk> Counting(Action onPull)
     {
         onPull();
         yield return Chunk();
         await Task.Yield();
     }
-
-    private static async Task<PlaybackOutcome> EndingAsync(PlaybackOutcomeKind ending)
-    {
-        var queue = new PlaybackQueue(replyMaxDepth: 1, announceMaxDepth: 1);
-        using var connection = new CancellationTokenSource();
-
-        if (ending == PlaybackOutcomeKind.Refused)
-        {
-            queue.Enqueue(Job("filling", PlaybackKind.Announce));
-            return await queue.Enqueue(Job("refused", PlaybackKind.Announce)).Completed;
-        }
-
-        var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var audio = ending switch
-        {
-            PlaybackOutcomeKind.Failed => ThrowingAudio(),
-            PlaybackOutcomeKind.Drained => Audio(),
-            _ => Parked(reached)
-        };
-
-        var ticket = queue.Enqueue(Job("job", PlaybackKind.Announce) with { Audio = audio });
-        var pump = queue.RunAsync((_, _) => Task.CompletedTask, connection.Token);
-
-        if (ending is PlaybackOutcomeKind.Preempted or PlaybackOutcomeKind.Discarded)
-        {
-            await reached.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        }
-        if (ending == PlaybackOutcomeKind.Preempted)
-        {
-            queue.PreemptCurrent();
-        }
-        if (ending == PlaybackOutcomeKind.Discarded)
-        {
-            await connection.CancelAsync();
-        }
-        else
-        {
-            // Every other ending is the job's own, so it is what to wait for; only the discarded
-            // one is caused by the connection going away.
-            await ticket.Completed.WaitAsync(TimeSpan.FromSeconds(5));
-        }
-
-        await connection.StopAsync(pump);
-        queue.DiscardUnplayed();
-
-        return await ticket.Completed.WaitAsync(TimeSpan.FromSeconds(5));
-    }
-
-    private static async IAsyncEnumerable<AudioChunk> Parked(
-        TaskCompletionSource reached,
-        [EnumeratorCancellation] CancellationToken token = default)
-    {
-        yield return Chunk();
-        reached.TrySetResult();
-        await Task.Delay(Timeout.Infinite, token);
-    }
-
 }

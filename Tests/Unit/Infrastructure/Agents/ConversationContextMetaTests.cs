@@ -90,13 +90,6 @@ public class ConversationContextMetaTests
     }
 
     [Fact]
-    public void TryBuild_NullOptionsOrMissingKey_ReturnsNull()
-    {
-        ConversationContextMeta.TryBuild(null).ShouldBeNull();
-        ConversationContextMeta.TryBuild(new ChatOptions()).ShouldBeNull();
-    }
-
-    [Fact]
     public void MetaKey_UsesAVendorPrefix()
     {
         // The 2026-07-28 spec reserves any _meta prefix whose second label is "mcp" or

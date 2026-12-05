@@ -30,32 +30,6 @@ public class TelegramBotServiceApprovalTests : IDisposable
             .BuildServiceProvider();
     }
 
-    [Fact]
-    public async Task AnotherPersonsTap_LeavesTheApprovalPending_AndTheAskersTapResolvesIt()
-    {
-        await _harness.ReceiveAsync();
-        _harness.Enqueue(new Update
-        {
-            Id = 1,
-            Message = TelegramPollingHarness.TextMessage(
-                "/delete it", username: "alice", userId: TelegramPollingHarness.AliceId)
-        });
-        await _harness.RunAsync();
-
-        var approval = RequestApprovalTool.RunAsync(
-            "100:100", ApprovalMode.Request, _aRequest, PersonsTurn("alice"), _services);
-
-        await _harness.TapAsync(TelegramPollingHarness.BobId, "tool_approve");
-        await Eventually.Settle();
-        approval.IsCompleted.ShouldBeFalse();
-        _harness.BotClient.Verify(b => b.SendRequest(
-            It.Is<AnswerCallbackQueryRequest>(r => r.Text == "This approval isn't yours"),
-            It.IsAny<CancellationToken>()), Times.Once);
-
-        await _harness.TapAsync(TelegramPollingHarness.AliceId, "tool_approve");
-        (await approval.WaitAsync(TimeSpan.FromSeconds(5))).ShouldBe("approved");
-    }
-
     // A tap from somebody whose household is suspended answers nothing — they are told why, and the
     // approval waits on for the person it was put to.
     [Fact]

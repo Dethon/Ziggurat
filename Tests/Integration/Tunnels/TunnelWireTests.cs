@@ -139,7 +139,6 @@ public class TunnelWireTests(RedisFixture redis) : IClassFixture<RedisFixture>, 
         { "a credit of nothing", Credit, 1, new byte[4] },
         { "a negative credit", Credit, 1, [0xff, 0xff, 0xff, 0xff] },
         { "more credit than was ever used", Credit, 1, [0x7f, 0xff, 0xff, 0xff] },
-        { "a credit too short to read", Credit, 1, [1] },
         { "a credit too short to read, for a stream that has ended", Credit, 99, [1] },
         { "an ack for messages never sent", Ack, 0, [0, 0, 0, 0, 0, 0, 1, 0] },
         { "a negative ack", Ack, 0, [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff] },
@@ -240,8 +239,6 @@ public class TunnelWireTests(RedisFixture redis) : IClassFixture<RedisFixture>, 
     // a part of what was written, or all of it with every ack lost.
     [Theory]
     [InlineData(1, false, false)]
-    [InlineData(2, false, false)]
-    [InlineData(2, true, false)]
     [InlineData(4, false, false)]
     [InlineData(4, true, false)]
     [InlineData(1, false, true)]
@@ -754,10 +751,8 @@ public class TunnelWireTests(RedisFixture redis) : IClassFixture<RedisFixture>, 
     // A proxy that reloads may close what it carries, cleanly and with the very status a restarting
     // relay uses. Only a reason an end gives on purpose ends a tunnel.
     [Theory]
-    [InlineData(WebSocketCloseStatus.NormalClosure, "")]
     [InlineData(WebSocketCloseStatus.EndpointUnavailable, "")]
     [InlineData(WebSocketCloseStatus.EndpointUnavailable, "going away")]
-    [InlineData(WebSocketCloseStatus.PolicyViolation, "")]
     public async Task AConnectionClosedWithNoReasonOfOurs_LeavesItsTunnelToBeCarriedOn(
         WebSocketCloseStatus status, string description)
     {

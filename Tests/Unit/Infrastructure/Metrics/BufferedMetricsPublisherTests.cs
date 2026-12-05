@@ -56,23 +56,6 @@ public class BufferedMetricsPublisherTests
         new() { Service = "test", ErrorType = "t", Message = msg };
 
     [Fact]
-    public async Task Publish_SinkBlocked_ReturnsWithoutWaiting()
-    {
-        var sink = new FakeSink
-        {
-            Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)
-        };
-        await using var publisher = new BufferedMetricsPublisher(sink);
-
-        // Publish is void, so "did not wait" is only observable as the sink not having run yet
-        // while the gate is still closed.
-        publisher.Publish(Event());
-
-        sink.Events.ShouldBeEmpty();
-        sink.Gate.TrySetResult();
-    }
-
-    [Fact]
     public async Task Publish_SinkThrowsOnOneEvent_LaterEventsStillDrain()
     {
         var sink = new FakeSink

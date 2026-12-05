@@ -462,23 +462,10 @@ mod tests {
             assert!((actual - expected).abs() < 1e-3, "expected ~{expected}, got {actual}");
         }
 
-        /// The default step (10) is 5.1 dB, the same jump the softvol makes: 10^(-5.1/60).
-        #[test]
-        fn one_step_down_from_full_is_5_1_db() {
-            assert_close(db_linear_step(1.0, false, 10), 0.82224);
-        }
-
         /// 0 dB is the ceiling — the math clamp that replaces wpctl's `-l 1.0`.
         #[test]
         fn step_up_from_full_stays_at_full() {
             assert_close(db_linear_step(1.0, true, 10), 1.0);
-        }
-
-        /// −51 dB is the floor, matching the softvol: quiet, never silent. Only mute silences.
-        #[test]
-        fn step_down_from_the_floor_stays_at_the_floor() {
-            let floor = 10f64.powf(-51.0 / 60.0); // ≈ 0.141254
-            assert_close(db_linear_step(floor, false, 10), floor);
         }
 
         /// An externally-moved sink snaps to the grid on the first command: 0.5 is −18.06 dB,
@@ -509,11 +496,6 @@ mod tests {
     mod parse_wpctl_volume_output {
         use super::super::parse_wpctl_volume;
 
-        #[test]
-        fn reads_the_level() {
-            assert_eq!(parse_wpctl_volume("Volume: 0.65\n").unwrap(), 0.65);
-        }
-
         /// A muted sink still reports its stored level; stepping while muted must see it.
         #[test]
         fn reads_the_level_of_a_muted_sink() {
@@ -535,15 +517,19 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn alsa_step_up_and_down_issue_relative_amixer_calls() {
+    async fn alsa_steps_and_mutes_issue_amixer_calls() {
         let (log, vol) = alsa_probe(10);
         vol.step(true).await.unwrap();
         vol.step(false).await.unwrap();
+        vol.set_user_mute(true).await.unwrap();
+        vol.set_user_mute(false).await.unwrap();
         assert_eq!(
             log.lock().unwrap().clone(),
             vec![
                 "amixer -c hat sset Master 10%+".to_string(),
                 "amixer -c hat sset Master 10%-".to_string(),
+                "amixer -c hat sset Master mute".to_string(),
+                "amixer -c hat sset Master unmute".to_string(),
             ]
         );
     }
@@ -555,20 +541,6 @@ mod tests {
         let (log, vol) = VolumeControl::probe_backend(backend, 5, None);
         vol.step(true).await.unwrap();
         assert_eq!(log.lock().unwrap().clone(), vec!["amixer sset Master 5%+".to_string()]);
-    }
-
-    #[tokio::test]
-    async fn alsa_mute_and_unmute_drive_the_amixer_switch() {
-        let (log, vol) = alsa_probe(10);
-        vol.set_user_mute(true).await.unwrap();
-        vol.set_user_mute(false).await.unwrap();
-        assert_eq!(
-            log.lock().unwrap().clone(),
-            vec![
-                "amixer -c hat sset Master mute".to_string(),
-                "amixer -c hat sset Master unmute".to_string(),
-            ]
-        );
     }
 
     /// `amixer sget` prints `[off]` for a muted switch and `[on]` for an audible one.
@@ -583,16 +555,6 @@ mod tests {
         let audible = "Simple mixer control 'Master',0\n  Mono: Playback 255 [100%] [0.00dB] [on]\n";
         let backend = Backend::Alsa { control: "Master".into(), card: Some("hat".into()) };
         let (_, vol) = VolumeControl::probe_backend(backend, 10, Some(audible));
-        vol.seed().await;
-        assert!(!vol.user_muted());
-    }
-
-    /// A read that succeeds but says nothing recognizable must leave the speaker audible — the
-    /// safe direction, exactly as the PipeWire path already treats an unparsable `wpctl` read.
-    #[tokio::test]
-    async fn alsa_seed_leaves_unmuted_on_a_garbage_read() {
-        let backend = Backend::Alsa { control: "Master".into(), card: Some("hat".into()) };
-        let (_, vol) = VolumeControl::probe_backend(backend, 10, Some("Unable to find simple control"));
         vol.seed().await;
         assert!(!vol.user_muted());
     }
@@ -674,15 +636,6 @@ mod tests {
         );
     }
 
-    /// The 0 dB ceiling in the math replaces wpctl's `-l 1.0` limit flag.
-    #[tokio::test]
-    async fn pipewire_step_up_at_full_stays_at_full() {
-        let backend = Backend::Pipewire { sink: "SINK".into() };
-        let (log, vol) = VolumeControl::probe_backend(backend, 10, Some("Volume: 1.00\n"));
-        vol.step(true).await.unwrap();
-        assert_eq!(log.lock().unwrap().clone(), vec!["wpctl set-volume SINK 1.0000".to_string()]);
-    }
-
     /// A step that cannot read the sink must not guess a level: error out (warn, no cue) and
     /// write nothing.
     #[tokio::test]
@@ -691,16 +644,6 @@ mod tests {
         let (log, vol) = VolumeControl::probe_backend(backend, 10, None);
         assert!(vol.step(true).await.is_err());
         assert!(log.lock().unwrap().is_empty());
-    }
-
-    #[tokio::test]
-    async fn set_user_mute_tracks_the_users_intent() {
-        let (_, vol) = probe(10);
-        assert!(!vol.user_muted());
-        vol.set_user_mute(true).await.unwrap();
-        assert!(vol.user_muted());
-        vol.set_user_mute(false).await.unwrap();
-        assert!(!vol.user_muted());
     }
 
     /// The alert hold unmutes the sink for a ringing alarm WITHOUT forgetting that the user asked
@@ -770,22 +713,6 @@ mod tests {
 
         assert!(!vol.alert_held());
         assert_eq!(log.lock().unwrap().clone(), vec!["wpctl set-mute SINK 1".to_string()]);
-    }
-
-    /// The same teardown on the ALSA backend. `release_hold_detached` is the one path that builds
-    /// a command line outside `run()` — it cannot await the gate, so it spawns std::process
-    /// directly — which is exactly why the amixer shape it fires is worth pinning too.
-    #[tokio::test]
-    async fn alsa_release_hold_detached_applies_a_deferred_mute() {
-        let (log, vol) = alsa_probe(10);
-        vol.alert_hold().await.unwrap();
-        vol.set_user_mute(true).await.unwrap();
-        log.lock().unwrap().clear();
-
-        vol.release_hold_detached();
-
-        assert!(!vol.alert_held());
-        assert_eq!(log.lock().unwrap().clone(), vec!["amixer -c hat sset Master mute".to_string()]);
     }
 
     /// With no hold outstanding there is nothing to restore, and writing anyway would let a

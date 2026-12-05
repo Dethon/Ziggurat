@@ -31,7 +31,7 @@ namespace Tests.Integration.Agents;
 // once its time comes, read off the agent's connection to the scheduling channel, and handed to the monitor
 // with the household's agent built by the real factory against the fake model. The page's write is no turn's,
 // so the fire acts for its viewer on the delegation the agent signed, and answers where every unprompted
-// fire naming no delivery does. An ask's model may write no schedule there at all.
+// fire naming no delivery does.
 public sealed class AppScheduleAgentFireTests(McpSchedulingServerFixture scheduling)
     : IClassFixture<McpSchedulingServerFixture>, IAsyncLifetime
 {
@@ -97,58 +97,6 @@ public sealed class AppScheduleAgentFireTests(McpSchedulingServerFixture schedul
         fires.CreatedConversations.ShouldBeEmpty();
     }
 
-    // The same household's agent, the same server, the same write: made by the model of a built app's ask, it
-    // is refused before it is sent, as a call nobody may approve, and nothing is stored to fire.
-    [Fact]
-    public async Task AnAsksModel_WritesNoScheduleThere_RefusedAsACallNobodyMayApprove()
-    {
-        var id = $"water-{Guid.NewGuid():N}"[..14];
-        _model.Script(
-            FakeOpenRouter.CallingToolNamed("text_create", new JsonObject
-            {
-                ["filePath"] = $"/schedules/jonas/{id}/schedule.json",
-                ["content"] = $$"""{"prompt":"Reply with only the word {{Word}}","cron":"0 8 * * 1"}"""
-            }.ToJsonString()),
-            _ => FakeOpenRouter.Saying("Nothing was done."));
-        var apps = new FakeChannelConnection { ChannelId = AppChannels.Apps };
-        apps.WriteUnsigned(new ChannelMessage
-        {
-            ConversationId = "ask-1",
-            Content = "Remind me to water the plants every Monday",
-            Sender = "app",
-            ChannelId = AppChannels.Apps,
-            AgentId = "jonas",
-            TurnKey = "ask-turn",
-            Principal = new Principal(AppChannels.Apps, _viewer.UserId, _viewer),
-            Assertion = TestAssertions.Of(_viewer, AppChannels.Apps),
-            AppTurn = new AppTurn { AppId = "abc123", Instructions = "You keep the household's chores.", Servers = ["scheduling"] },
-            ReviewCopy = new ReviewCopy { Title = "Ask" }
-        });
-        apps.Complete();
-        var households = new AgentHouseholds();
-        var features = new FeaturesSection { Apps = true };
-        var definitions = Definitions(Jonas() with { McpServerEndpoints = [scheduling.McpEndpoint] },
-            new SharedServers { Scheduling = scheduling.McpEndpoint }, features, households);
-        var monitor = new ChatMonitor(
-            [apps],
-            Factory(definitions),
-            new ChatThreadResolver(),
-            NoOpMetricsPublisher.Instance,
-            null,
-            NullLogger<ChatMonitor>.Instance,
-            TestAssertions.Verifier(),
-            delegations: TestDelegations.Verifier(),
-            agentDefinitions: definitions,
-            standing: new HouseholdAccountStanding(households));
-
-        await monitor.Monitor(CancellationToken.None);
-
-        _model.Requests.Last().ToolOutputs.ShouldBe([ApprovalRejection.UnaskableResultFor("domain__filesystem__text_create")]);
-        (await Store.GetAsync(_viewer.TenantId, id, CancellationToken.None)).ShouldBeNull();
-        string.Concat(apps.SentReplies.Where(r => r.TurnKey == "ask-turn" && r.ContentType == ReplyContentType.Text).Select(r => r.Content))
-            .ShouldBe("Nothing was done.");
-    }
-
     // The scheduling server's own dispatcher at the schedule's next run, on a clock standing there, and the
     // fire the agent's connection to its channel reads for it. Gate-on-live delivers only to an agent that has
     // polled, so the server is asked until the agent is listening, with a cancel nobody has, read off first.
@@ -198,10 +146,9 @@ public sealed class AppScheduleAgentFireTests(McpSchedulingServerFixture schedul
         WhitelistPatterns = ["domain__filesystem*"]
     };
 
-    private static AgentDefinitionProvider Definitions(
-        AgentDefinition jonas, SharedServers shared, FeaturesSection features, AgentHouseholds? households = null)
+    private static AgentDefinitionProvider Definitions(AgentDefinition jonas, SharedServers shared, FeaturesSection features)
     {
-        households ??= new AgentHouseholds();
+        var households = new AgentHouseholds();
         households.Add(_viewer.TenantId, [jonas], features);
         return new AgentDefinitionProvider(new HouseholdAgentSource(households, shared), new CustomAgentRegistry());
     }

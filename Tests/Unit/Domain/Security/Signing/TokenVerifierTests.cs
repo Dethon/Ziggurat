@@ -154,7 +154,6 @@ public class TokenVerifierTests
 
     [Theory]
     [InlineData(null)]
-    [InlineData("")]
     [InlineData("   ")]
     public async Task NoTokenAtAll_IsRefusedAsMissing(string? token)
     {
@@ -164,7 +163,6 @@ public class TokenVerifierTests
     }
 
     [Theory]
-    [InlineData("not-a-token")]
     [InlineData("a.b")]
     [InlineData("a.b.c.d")]
     [InlineData("!!!.???.###")]

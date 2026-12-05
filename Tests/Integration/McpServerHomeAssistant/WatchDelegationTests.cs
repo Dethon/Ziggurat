@@ -48,17 +48,6 @@ public class WatchDelegationTests : IAsyncLifetime
         _cts.Dispose();
     }
 
-    [Fact]
-    public async Task AWatchAPersonSet_FiresAsThem()
-    {
-        await WriteAsync(TurnOf(_fran), backend => backend.CreateAsync(Path, _watch, false, true, CancellationToken.None));
-
-        var fire = await FireAsync();
-
-        (await TestDelegations.AdmitAsync(fire, "homeassistant")).ShouldBeOfType<FireAdmission.Delegated>()
-            .Identity.Account.ShouldBe(_fran);
-    }
-
     // An edit is signed over the watch as the agent read it just before, with the edit laid on top: that
     // read comes back with its lines numbered for the model, which is not a watch until they are taken off.
     [Fact]

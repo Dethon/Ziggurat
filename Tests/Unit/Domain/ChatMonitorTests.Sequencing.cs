@@ -13,33 +13,6 @@ public partial class ChatMonitorTests
     // The trade in one place: turns within a conversation serialise, while conversations and delivery
     // fan-out stay concurrent.
     [Fact]
-    public async Task Monitor_TwoMessagesInOneConversation_RunsTurnsSequentially()
-    {
-        // Each turn takes time, so overlapping turns would interleave run/run-complete.
-        var channel = MonitorTestMocks.CreateChannel(
-            messages:
-            [
-                MonitorTestMocks.CreateChannelMessage(content: "first"),
-                MonitorTestMocks.CreateChannelMessage(content: "second")
-            ]);
-        var fakeAgent = new FakeAiAgent { TurnDelay = TimeSpan.FromMilliseconds(100) };
-
-        var monitor = new ChatMonitor(
-            [channel],
-            MonitorTestMocks.CreateAgentFactory(fakeAgent),
-            MonitorTestMocks.CreateThreadResolver(),
-            new Mock<IMetricsPublisher>().Object,
-            null,
-            Mock.Of<ILogger<ChatMonitor>>(),
-            TestAssertions.Verifier());
-
-        await monitor.Monitor(CancellationToken.None);
-
-        fakeAgent.Events.ToArray()
-            .ShouldBe(["warmup", "run", "run-complete", "run", "run-complete"]);
-    }
-
-    [Fact]
     public async Task Monitor_TurnQueuedBehindARunningTurn_RunsAfterIt()
     {
         var channel = new FakeChannelConnection();

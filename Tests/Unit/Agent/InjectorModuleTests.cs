@@ -129,9 +129,11 @@ public class InjectorModuleTests
 
     // The deployment's own composition: the relay a household's server opens its tunnel to, the
     // revocations that close one, and the agent reaching household servers through it rather than
-    // through whatever a test stack hosts.
+    // through whatever a test stack hosts. A timer with no satellite is rung on its person's channels
+    // by the agent, which alone holds them, so one alert relay runs over its channel connections; and
+    // an outpost is one of the household's tunnels, so the deployment's outposts are the relay's.
     [Fact]
-    public void ConfigureAgents_ComposesTheRelay_AndReachesHouseholdServersThroughIt()
+    public void ConfigureAgents_ComposesTheRelay_RingsAlertsOverItsChannels_AndOffersOutpostsFromItsTunnels()
     {
         var settings = Settings(openRouterKey: "key") with { Signing = TestSigningKeys.Settings(TestSigningKeys.Agent) };
         var services = new ServiceCollection().AddLogging();
@@ -144,79 +146,12 @@ public class InjectorModuleTests
         provider.GetRequiredService<IOwnServers>().ShouldBeOfType<RelayedOwnServers>();
         provider.GetRequiredService<IOwnChannelServers>().ShouldBeOfType<RelayedOwnServers>();
         services.ShouldContain(d => d.ServiceType == typeof(IHostedService) && d.ImplementationType == typeof(TunnelRevocationListener));
-    }
-
-    // A timer with no satellite is rung on its person's channels by the agent, which alone holds
-    // them: the deployment's composition runs one alert relay over its channel connections.
-    [Fact]
-    public void ConfigureAgents_RingsAlertsOverItsChannelConnections()
-    {
-        var settings = Settings(openRouterKey: "key") with { Signing = TestSigningKeys.Settings(TestSigningKeys.Agent) };
-        var services = new ServiceCollection().AddLogging();
-        services.ConfigureAgents(settings, new CommandLineParams(), new ConfigurationBuilder().Build());
-        services.RemoveAll<IMetricsPublisher>();
-        services.AddSingleton<IMetricsPublisher>(new RecordingMetricsPublisher());
-        using var provider = services.BuildServiceProvider();
 
         provider.GetRequiredService<AlertRelay>().ShouldNotBeNull();
         services.ShouldContain(d => d.ServiceType == typeof(IHostedService) && d.ImplementationType == typeof(AlertRinging));
-    }
-
-    // An outpost is one of the household's tunnels, so the deployment's outposts are the relay's.
-    [Fact]
-    public void ConfigureAgents_OffersOutpostsFromTheRelaysTunnels()
-    {
-        var settings = Settings(openRouterKey: "key") with { Signing = TestSigningKeys.Settings(TestSigningKeys.Agent) };
-        var services = new ServiceCollection().AddLogging();
-        services.ConfigureAgents(settings, new CommandLineParams(), new ConfigurationBuilder().Build());
-        services.RemoveAll<IMetricsPublisher>();
-        services.AddSingleton<IMetricsPublisher>(new RecordingMetricsPublisher());
-        using var provider = services.BuildServiceProvider();
 
         provider.GetRequiredService<IOutposts>().ShouldBeOfType<TunnelledOutposts>()
             .ShouldBeSameAs(provider.GetRequiredService<TunnelledOutposts>());
-    }
-
-    // A registry read outside any conversation is built by the deployment's composition, over the same
-    // household agents, credentials, own servers and call tokens a turn's session is. The households'
-    // agents are read through Redis, which a unit test has none of.
-    [Fact]
-    public void ConfigureAgents_BuildsReadRegistries()
-    {
-        var settings = Settings(openRouterKey: "key") with { Signing = TestSigningKeys.Settings(TestSigningKeys.Agent) };
-        var services = new ServiceCollection().AddLogging();
-        services.ConfigureAgents(settings, new CommandLineParams(), new ConfigurationBuilder().Build());
-        services.RemoveAll<IMetricsPublisher>();
-        services.AddSingleton<IMetricsPublisher>(new RecordingMetricsPublisher());
-        services.RemoveAll<IAgentDefinitionProvider>();
-        services.AddSingleton(Mock.Of<IAgentDefinitionProvider>());
-        using var provider = services.BuildServiceProvider();
-
-        provider.GetRequiredService<ViewerRegistries>().ShouldBeSameAs(provider.GetRequiredService<ViewerRegistries>());
-    }
-
-    // A built app's reads are answered by the deployment's composition, over its viewer registries, kept
-    // for as long as the agent's settings say, and at the bridge's per-file ceiling.
-    [Fact]
-    public async Task ConfigureAgents_AnswersAppReads()
-    {
-        var settings = Settings(openRouterKey: "key") with
-        {
-            Signing = TestSigningKeys.Settings(TestSigningKeys.Agent),
-            AppCalls = new AppCallSettings { RegistryIdle = TimeSpan.FromMinutes(7) }
-        };
-        var services = new ServiceCollection().AddLogging();
-        services.ConfigureAgents(settings, new CommandLineParams(), new ConfigurationBuilder().Build());
-        services.RemoveAll<IMetricsPublisher>();
-        services.AddSingleton<IMetricsPublisher>(new RecordingMetricsPublisher());
-        services.RemoveAll<IAgentDefinitionProvider>();
-        services.AddSingleton(Mock.Of<IAgentDefinitionProvider>());
-        services.RemoveAll<IAccountStanding>();
-        services.AddSingleton(Mock.Of<IAccountStanding>());
-        await using var provider = services.BuildServiceProvider();
-
-        provider.GetRequiredService<AppCallRunner>().ShouldBeSameAs(provider.GetRequiredService<AppCallRunner>());
-        provider.GetRequiredService<AppCallSettings>().RegistryIdle.ShouldBe(TimeSpan.FromMinutes(7));
     }
 
     // A built app's check asks on the agent's own call token for the apps server: the deployment's monitor is

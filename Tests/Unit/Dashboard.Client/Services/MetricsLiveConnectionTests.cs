@@ -145,9 +145,13 @@ public sealed class MetricsLiveConnectionTests : IAsyncDisposable
     }
 
     // A dashboard opened while the agent is still starting: nobody up the stack retries, and the
-    // module connects on its own once the hub answers.
+    // module connects on its own once the hub answers. Handlers are bound once, before the first
+    // start attempt: rebinding per attempt would leave every handler registered as many times as the
+    // start was retried. The event arriving at all also covers the old latch defect: the started
+    // latch was set before the work, so a failed first start left the module believing it was
+    // running and every later call did nothing.
     [Fact]
-    public async Task ConnectAsync_TheHubIsUnavailableAtFirst_ConnectsOnItsOwnWithNoCallerRetrying()
+    public async Task ConnectAsync_TheHubIsUnavailableAtFirst_ConnectsOnItsOwnAndBindsEachHandlerOnce()
     {
         _hub.FailedStartsRemaining = 3;
 
@@ -155,34 +159,9 @@ public sealed class MetricsLiveConnectionTests : IAsyncDisposable
 
         _hub.StartAttempts.ShouldBe(4);
         _connectionStore.State.Status.ShouldBe(ConnectionStatus.Live);
-    }
-
-    // Handlers are bound once, before the first start attempt. Rebinding per attempt would leave
-    // every handler registered as many times as the start was retried. The event arriving at all
-    // also covers the old latch defect: the started latch was set before the work, so a failed
-    // first start left the module believing it was running and every later call did nothing.
-    [Fact]
-    public async Task ConnectAsync_AfterRetriedStarts_BindsEachHandlerOnce()
-    {
-        _hub.FailedStartsRemaining = 3;
-
-        await ConnectAsync();
-
         await RaiseVoiceAsync("kitchen-01");
 
         _voiceStore.State.Events.Count(e => e.SatelliteId == "kitchen-01").ShouldBe(1);
-    }
-
-    [Fact]
-    public async Task ConnectAsync_AfterAReconnect_AServerPushStillReachesTheStore()
-    {
-        await ConnectAsync();
-        await _hub.RaiseReconnectingAsync(null);
-        await _hub.RaiseReconnectedAsync();
-
-        await RaiseVoiceAsync("kitchen-01");
-
-        _voiceStore.State.Events.ShouldContain(e => e.SatelliteId == "kitchen-01");
     }
 
     [Fact]
@@ -193,17 +172,6 @@ public sealed class MetricsLiveConnectionTests : IAsyncDisposable
         await _hub.RaiseReconnectingAsync(null);
 
         _connectionStore.State.Status.ShouldBe(ConnectionStatus.Reconnecting);
-    }
-
-    [Fact]
-    public async Task ConnectAsync_AfterAReconnect_ReportsTheDashboardLiveAgain()
-    {
-        await ConnectAsync();
-        await _hub.RaiseReconnectingAsync(null);
-
-        await _hub.RaiseReconnectedAsync();
-
-        _connectionStore.State.Status.ShouldBe(ConnectionStatus.Live);
     }
 
     // Ordinary page load fetches the same data on the first connection, so catching up there would
@@ -332,6 +300,7 @@ public sealed class MetricsLiveConnectionTests : IAsyncDisposable
 
         _catchUp.Runs.ShouldBe(1);
         _connectionStore.State.Epoch.ShouldBe(2);
+        _connectionStore.State.Status.ShouldBe(ConnectionStatus.Live);
     }
 
     // Awaited as part of becoming live rather than detached, so a completed reconnect means what is

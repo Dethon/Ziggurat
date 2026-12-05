@@ -28,49 +28,25 @@ public class VoiceEnumsTests
     [InlineData(VoiceMetric.AlarmUnacknowledged, 16)]
     [InlineData(VoiceMetric.AlarmOffline, 17)]
     [InlineData(VoiceMetric.UtteranceRejected, 18)]
-    public void VoiceMetric_HasPinnedWireValues(VoiceMetric metric, int expected) =>
-        ((int)metric).ShouldBe(expected);
-
-    [Theory]
     [InlineData(VoiceMetric.TseInvoked, 19)]
     [InlineData(VoiceMetric.TseSkipped, 20)]
     [InlineData(VoiceMetric.TseFailed, 21)]
     [InlineData(VoiceMetric.TseLatencyMs, 22)]
-    public void VoiceMetric_TseValues_ArePinned(VoiceMetric metric, int expected)
-    {
-        // Values persist as ints in Redis; a renumber silently re-labels historical data.
-        ((int)metric).ShouldBe(expected);
-    }
-
-    [Theory]
+    // 23-28 decompose wake→first-audio. SpeakerVerifyEarlyMs is the odd one out: the early
+    // mid-capture pass runs WHILE the user is still speaking, so it overlaps the utterance and is
+    // deliberately not part of the additive decomposition — it has its own member precisely so it
+    // can never be blended into SpeakerVerifyMs by a grouping that isn't keyed on Outcome.
     [InlineData(VoiceMetric.EndpointTailMs, 23)]
     [InlineData(VoiceMetric.SpeakerVerifyMs, 24)]
     [InlineData(VoiceMetric.AgentRoundTripMs, 25)]
     [InlineData(VoiceMetric.ReplyQueueWaitMs, 26)]
     [InlineData(VoiceMetric.SpeechEndToFirstAudioMs, 27)]
     [InlineData(VoiceMetric.SpeakerVerifyEarlyMs, 28)]
-    public void VoiceMetric_TurnDecompositionValues_ArePinned(VoiceMetric metric, int expected)
-    {
-        // These decompose wake→first-audio. Values persist as ints in Redis; a renumber silently
-        // re-labels historical data. SpeakerVerifyEarlyMs is the odd one out: the early mid-capture
-        // pass runs WHILE the user is still speaking, so it overlaps the utterance and is deliberately
-        // not part of the additive decomposition — it has its own member precisely so it can never be
-        // blended into SpeakerVerifyMs by a grouping that isn't keyed on Outcome.
-        ((int)metric).ShouldBe(expected);
-    }
-
-    [Theory]
     [InlineData(VoiceMetric.WakeSuppressed, 29)]
     [InlineData(VoiceMetric.WakeHandoff, 30)]
-    public void VoiceMetric_ArbitrationValues_ArePinned(VoiceMetric metric, int expected)
-    {
-        // Values persist as ints in Redis; a renumber silently re-labels historical data.
+    [InlineData(VoiceMetric.SpeculativeSttMs, 31)]
+    public void VoiceMetric_HasPinnedWireValues(VoiceMetric metric, int expected) =>
         ((int)metric).ShouldBe(expected);
-    }
-
-    [Fact]
-    public void VoiceMetric_SpeculativeStt_IsPinned() =>
-        ((int)VoiceMetric.SpeculativeSttMs).ShouldBe(31);
 
     [Theory]
     [InlineData(VoiceDimension.SatelliteId, 0)]

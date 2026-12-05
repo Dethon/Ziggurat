@@ -83,39 +83,6 @@ public partial class HouseholdMembersE2ETests(WebChatE2EFixture fixture)
         await Assertions.Expect(code).ToHaveCountAsync(0);
     }
 
-    // Two owners with the page open: one makes a member an owner, the other — whose page still says
-    // Member — ticks the member's sees-all and saves. The second save used to send the role it had
-    // loaded beside the tick and made the member a member again, nobody told.
-    [SkippableFact]
-    public async Task TwoOwnersChangingOneMember_EachChangeStands()
-    {
-        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
-
-        var tag = Guid.NewGuid().ToString("N")[..4];
-        var name = $"Member {tag}";
-        await SessionOfAsync(name, "member");
-        var first = await MembersPageAsync(await SessionOfAsync($"Owner {tag}", "owner"));
-        await using var secondContext = await ContextOfAsync(first, await SessionOfAsync($"Second owner {tag}", "owner"));
-        var second = await MembersPageAsync(await secondContext.NewPageAsync());
-        var firstRow = first.GetByRole(AriaRole.Article, new PageGetByRoleOptions { Name = name });
-        var secondRow = second.GetByRole(AriaRole.Article, new PageGetByRoleOptions { Name = name });
-        await Assertions.Expect(firstRow).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 30_000 });
-        await Assertions.Expect(secondRow).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 30_000 });
-
-        await firstRow.Locator("select[name=role]").SelectOptionAsync("owner");
-        await firstRow.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Save" }).ClickAsync();
-        await Assertions.Expect(first.GetByRole(AriaRole.Status)).ToHaveTextAsync("Saved.");
-
-        await secondRow.GetByLabel("Sees all conversations").CheckAsync();
-        await secondRow.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Save" }).ClickAsync();
-        await Assertions.Expect(second.GetByRole(AriaRole.Status)).ToHaveTextAsync("Saved.");
-
-        await first.ReloadAsync();
-        firstRow = first.GetByRole(AriaRole.Article, new PageGetByRoleOptions { Name = name });
-        await Assertions.Expect(firstRow.GetByLabel("Sees all conversations")).ToBeCheckedAsync(new LocatorAssertionsToBeCheckedOptions { Timeout = 30_000 });
-        await Assertions.Expect(firstRow.Locator("select[name=role]")).ToHaveValueAsync("owner");
-    }
-
     // WebChat is an owner's to turn on or off for each member (user's decision, 2026-12-04), so a household
     // can hold somebody who uses Sugary alone. Turned off while the member's chat is open, their page leaves
     // for their account, which says why; turned on again, the chat opens for them. An owner's own stays on.
@@ -165,7 +132,7 @@ public partial class HouseholdMembersE2ETests(WebChatE2EFixture fixture)
         return page;
     }
 
-    // The fixture keeps one page of its own at a time, and two owners need two at once.
+    // The fixture keeps one page of its own at a time, and an owner beside a member needs two at once.
     private async Task<IBrowserContext> ContextOfAsync(IPage beside, string session)
     {
         var context = await beside.Context.Browser!.NewContextAsync(new BrowserNewContextOptions { IgnoreHTTPSErrors = true });

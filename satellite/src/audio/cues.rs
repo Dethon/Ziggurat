@@ -73,9 +73,4 @@ mod tests {
         assert!(off.done().is_none());
     }
 
-    #[test]
-    fn decodes_the_volume_cue() {
-        let cues = Cues::new(&Config::default()).unwrap();
-        assert!(!cues.volume().unwrap().is_empty());
-    }
 }

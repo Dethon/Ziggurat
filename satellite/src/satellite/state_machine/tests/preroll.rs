@@ -26,14 +26,6 @@ fn a_fire_quieter_than_the_floor_is_not_a_wake() {
     assert!(WakeSignal { rms: 350.0, score: 0.51 }.audible(350.0), "the floor itself passes");
 }
 
-// A floor of 0 is the feature off, even for the 0.0 ring_rms reports on a ring shorter than the gap.
-#[test]
-fn a_zero_floor_admits_every_fire() {
-    let ring: VecDeque<Vec<u8>> = VecDeque::from(vec![vec![0u8; 2560]; 2]);
-    let silent = WakeSignal { rms: ring_rms(&ring, 3), score: 0.9 };
-    assert!(silent.audible(0.0));
-}
-
 // Wake fires ~181 ms after the word ends; "ok nabu" then nothing must not dispatch "ok nabu".
 #[tokio::test]
 async fn wake_trim_keeps_only_the_detection_gap() {

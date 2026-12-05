@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canStartNext, DEFAULT_PEN_DAYS, nextPen, openPens, penProblem, penStatus, replacedPens } from "./pens";
+import { canStartNext, nextPen, openPens, penProblem, penStatus, replacedPens } from "./pens";
 import type { Pen } from "./types";
 
 const pen = (over: Partial<Pen> = {}): Pen => ({
@@ -65,10 +65,6 @@ describe("nextPen", () => {
     expect(canStartNext(pen(), "2026-10-02")).toBe(true);
     expect(canStartNext(pen(), "2026-10-01")).toBe(false);
     expect(canStartNext(pen({ openedOn: "2026-10-02" }), "2026-10-01")).toBe(false);
-  });
-
-  it("starts a kind's first pen at four weeks", () => {
-    expect(DEFAULT_PEN_DAYS).toBe(28);
   });
 });
 

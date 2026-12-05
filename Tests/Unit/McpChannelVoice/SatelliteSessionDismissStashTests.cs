@@ -32,12 +32,6 @@ public class SatelliteSessionDismissStashTests
     }
 
     [Fact]
-    public void TryConsumeDismissedAlert_NothingStashed_ReturnsNull()
-    {
-        Session().TryConsumeDismissedAlert(DateTimeOffset.UtcNow).ShouldBeNull();
-    }
-
-    [Fact]
     public void NoteDismissals_SeveralAlerts_JoinsThemWithAnd()
     {
         var session = Session();

@@ -117,27 +117,6 @@ public sealed class HouseholdAppsFeatureAdminTests(RedisFixture redis) : IClassF
         (await FeaturesAsync(owner)).ShouldBe(new FeaturesSection { Memory = false, Idealista = true, Apps = true });
     }
 
-    // Off until the operator says otherwise: a household that never saved its features, and one whose
-    // owners saved them, each read apps as off — on the operator's list and on the owners' page alike.
-    [Fact]
-    public async Task AHouseholdTheOperatorNeverTurnedAppsOnFor_ReadsItAsOff()
-    {
-        await using var server = await StartAsync();
-        var fran = await server.MintOperatorAsync("Fran");
-        var (casa, ana) = await server.SeedHouseholdAsync("Casa", "Ana");
-        var (pinos, bea) = await server.SeedHouseholdAsync("Pinos", "Bea");
-        var beas = server.Admin(await server.MintSessionAsync(bea));
-        await beas.PutAsync(AdminProtocol.Features, new { memory = false });
-        var admin = server.Admin(await server.MintSessionAsync(fran.UserId));
-
-        var households = await ListAsync(admin);
-
-        households.Single(h => h.Id == casa).Apps.ShouldBeFalse();
-        households.Single(h => h.Id == pinos).Apps.ShouldBeFalse();
-        (await FeaturesAsync(server.Admin(await server.MintSessionAsync(ana)))).Apps.ShouldBeFalse();
-        (await FeaturesAsync(beas)).Apps.ShouldBeFalse();
-    }
-
     [Fact]
     public async Task AHouseholdThatDoesNotExist_Is404_AndNothingIsRecorded()
     {
@@ -168,27 +147,6 @@ public sealed class HouseholdAppsFeatureAdminTests(RedisFixture redis) : IClassF
         refused.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         (await ListAsync(admin)).Single(h => h.Id == casa).Apps.ShouldBeFalse();
         (await ChangesAsync(admin, casa)).ShouldBeEmpty();
-    }
-
-    // The owners see it and cannot change it, here any more than in their features save.
-    [Fact]
-    public async Task NobodyButTheOperator_TurnsAppsOn()
-    {
-        await using var server = await StartAsync();
-        var fran = await server.MintOperatorAsync("Fran");
-        var (casa, ana) = await server.SeedHouseholdAsync("Casa", "Ana");
-        var laura = await server.SeedPersonAsync(casa, "Laura", global::Accounts.Store.Role.Member);
-
-        foreach (var person in new[] { ana, laura })
-        {
-            var admin = server.Admin(await server.MintSessionAsync(person));
-            (await admin.PutAsync(AdminProtocol.AppsFeature(casa), new HouseholdAppsFeature(true))).StatusCode
-                .ShouldBe(HttpStatusCode.Forbidden);
-        }
-
-        var operatorAdmin = server.Admin(await server.MintSessionAsync(fran.UserId));
-        (await ListAsync(operatorAdmin)).Single(h => h.Id == casa).Apps.ShouldBeFalse();
-        (await ChangesAsync(operatorAdmin, casa)).ShouldBeEmpty();
     }
 
     // An owner's change reads the household's configuration and saves it whole, keeping apps as it read

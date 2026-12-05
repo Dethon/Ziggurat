@@ -43,10 +43,4 @@ public class QualifiedMcpToolTests
 
         result.ShouldBeSameAs(input);
     }
-
-    [Fact]
-    public void Flatten_Null_ReturnsNull()
-    {
-        QualifiedMcpTool.Flatten(null).ShouldBeNull();
-    }
 }

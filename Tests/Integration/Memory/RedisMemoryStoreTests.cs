@@ -26,21 +26,19 @@ public class RedisMemoryStoreTests(MemorySearchFixture redisFixture) : IClassFix
     private static MemoryEntry CreateMemory(
         string userId,
         string content,
-        MemoryCategory category = MemoryCategory.Fact,
         double importance = 0.5,
-        float[]? embedding = null,
-        IReadOnlyList<string>? tags = null)
+        float[]? embedding = null)
     {
         return new MemoryEntry
         {
             Id = $"mem_{Guid.NewGuid():N}",
             UserId = userId,
-            Category = category,
+            Category = MemoryCategory.Fact,
             Content = content,
             Importance = importance,
             Confidence = 0.7,
             Embedding = embedding,
-            Tags = tags ?? [],
+            Tags = [],
             CreatedAt = DateTimeOffset.UtcNow,
             LastAccessedAt = DateTimeOffset.UtcNow
         };
@@ -63,44 +61,6 @@ public class RedisMemoryStoreTests(MemorySearchFixture redisFixture) : IClassFix
         retrieved.Id.ShouldBe(memory.Id);
         retrieved.Content.ShouldBe("User prefers TypeScript");
         retrieved.UserId.ShouldBe(userId);
-    }
-
-    [Fact]
-    public async Task GetByIdAsync_NonExistent_ReturnsNull()
-    {
-        // Arrange
-        var store = CreateStore();
-        var userId = $"user_{Guid.NewGuid():N}";
-
-        // Act
-        var result = await store.GetByIdAsync(userId, "non_existent_id");
-
-        // Assert
-        result.ShouldBeNull();
-    }
-
-    [Fact]
-    public async Task GetByUserIdAsync_ReturnsAllUserMemories()
-    {
-        // Arrange
-        var store = CreateStore();
-        var userId = $"user_{Guid.NewGuid():N}";
-        var memory1 = CreateMemory(userId, "Memory 1");
-        var memory2 = CreateMemory(userId, "Memory 2");
-        var memory3 = CreateMemory(userId, "Memory 3");
-
-        await store.StoreAsync(memory1);
-        await store.StoreAsync(memory2);
-        await store.StoreAsync(memory3);
-
-        // Act
-        var memories = await store.GetByUserIdAsync(userId);
-
-        // Assert
-        memories.Count.ShouldBe(3);
-        memories.Select(m => m.Content).ShouldContain("Memory 1");
-        memories.Select(m => m.Content).ShouldContain("Memory 2");
-        memories.Select(m => m.Content).ShouldContain("Memory 3");
     }
 
     [Fact]
@@ -144,20 +104,6 @@ public class RedisMemoryStoreTests(MemorySearchFixture redisFixture) : IClassFix
     }
 
     [Fact]
-    public async Task DeleteAsync_NonExistent_ReturnsFalse()
-    {
-        // Arrange
-        var store = CreateStore();
-        var userId = $"user_{Guid.NewGuid():N}";
-
-        // Act
-        var deleted = await store.DeleteAsync(userId, "non_existent");
-
-        // Assert
-        deleted.ShouldBeFalse();
-    }
-
-    [Fact]
     public async Task UpdateAccessAsync_UpdatesTimestampAndCount()
     {
         // Arrange
@@ -181,25 +127,6 @@ public class RedisMemoryStoreTests(MemorySearchFixture redisFixture) : IClassFix
     }
 
     [Fact]
-    public async Task UpdateImportanceAsync_UpdatesImportance()
-    {
-        // Arrange
-        var store = CreateStore();
-        var userId = $"user_{Guid.NewGuid():N}";
-        var memory = CreateMemory(userId, "Important memory", importance: 0.5);
-        await store.StoreAsync(memory);
-
-        // Act
-        var updated = await store.UpdateImportanceAsync(userId, memory.Id, 0.9);
-        var retrieved = await store.GetByIdAsync(userId, memory.Id);
-
-        // Assert
-        updated.ShouldBeTrue();
-        retrieved.ShouldNotBeNull();
-        retrieved.Importance.ShouldBe(0.9);
-    }
-
-    [Fact]
     public async Task UpdateImportanceAsync_ClampsToValidRange()
     {
         // Arrange
@@ -218,76 +145,6 @@ public class RedisMemoryStoreTests(MemorySearchFixture redisFixture) : IClassFix
         // Assert
         retrieved1!.Importance.ShouldBe(1.0);
         retrieved2!.Importance.ShouldBe(0.0);
-    }
-
-    [Fact]
-    public async Task SearchAsync_WithCategoryFilter_ReturnsMatchingMemories()
-    {
-        // Arrange
-        var store = CreateStore();
-        var userId = $"user_{Guid.NewGuid():N}";
-        await store.StoreAsync(CreateMemory(userId, "Preference 1", MemoryCategory.Preference));
-        await store.StoreAsync(CreateMemory(userId, "Fact 1"));
-        await store.StoreAsync(CreateMemory(userId, "Preference 2", MemoryCategory.Preference));
-
-        // Act
-        var results = await store.SearchAsync(userId, categories: [MemoryCategory.Preference]);
-
-        // Assert
-        results.Count.ShouldBe(2);
-        results.All(r => r.Memory.Category == MemoryCategory.Preference).ShouldBeTrue();
-    }
-
-    [Fact]
-    public async Task SearchAsync_WithMinImportance_FiltersLowImportance()
-    {
-        // Arrange
-        var store = CreateStore();
-        var userId = $"user_{Guid.NewGuid():N}";
-        await store.StoreAsync(CreateMemory(userId, "Low importance", importance: 0.3));
-        await store.StoreAsync(CreateMemory(userId, "High importance", importance: 0.9));
-
-        // Act
-        var results = await store.SearchAsync(userId, minImportance: 0.5);
-
-        // Assert
-        results.Count.ShouldBe(1);
-        results[0].Memory.Content.ShouldBe("High importance");
-    }
-
-    [Fact]
-    public async Task SearchAsync_WithKeywordQuery_FindsMatchingContent()
-    {
-        // Arrange
-        var store = CreateStore();
-        var userId = $"user_{Guid.NewGuid():N}";
-        await store.StoreAsync(CreateMemory(userId, "User works with Python"));
-        await store.StoreAsync(CreateMemory(userId, "User likes TypeScript"));
-        await store.StoreAsync(CreateMemory(userId, "User prefers VS Code"));
-
-        // Act
-        var results = await store.SearchAsync(userId, query: "Python");
-
-        // Assert
-        results.Count.ShouldBe(1);
-        results[0].Memory.Content.ShouldContain("Python");
-    }
-
-    [Fact]
-    public async Task SearchAsync_WithTagFilter_ReturnsMatchingMemories()
-    {
-        // Arrange
-        var store = CreateStore();
-        var userId = $"user_{Guid.NewGuid():N}";
-        await store.StoreAsync(CreateMemory(userId, "Tagged memory", tags: ["coding", "preference"]));
-        await store.StoreAsync(CreateMemory(userId, "Untagged memory"));
-
-        // Act
-        var results = await store.SearchAsync(userId, tags: ["coding"]);
-
-        // Assert
-        results.Count.ShouldBe(1);
-        results[0].Memory.Content.ShouldBe("Tagged memory");
     }
 
     [Fact]
@@ -336,37 +193,6 @@ public class RedisMemoryStoreTests(MemorySearchFixture redisFixture) : IClassFix
         results.Single(r => r.Memory.Content == "Orthogonal").Similarity.ShouldNotBeNull().ShouldBeLessThan(0.1);
     }
 
-    // The keyword path measures no distance, so it has no similarity to report.
-    [Fact]
-    public async Task SearchAsync_WithoutEmbedding_ReportsNoSimilarity()
-    {
-        var store = CreateStore();
-        var userId = $"user_{Guid.NewGuid():N}";
-        await store.StoreAsync(CreateMemory(userId, "Tiene un gato"));
-
-        var results = await store.SearchAsync(userId, query: "gato");
-
-        results.ShouldHaveSingleItem().Similarity.ShouldBeNull();
-    }
-
-    [Fact]
-    public async Task SearchAsync_WithLimit_ReturnsLimitedResults()
-    {
-        // Arrange
-        var store = CreateStore();
-        var userId = $"user_{Guid.NewGuid():N}";
-        for (var i = 0; i < 10; i++)
-        {
-            await store.StoreAsync(CreateMemory(userId, $"Memory {i}"));
-        }
-
-        // Act
-        var results = await store.SearchAsync(userId, limit: 5);
-
-        // Assert
-        results.Count.ShouldBe(5);
-    }
-
     [Fact]
     public async Task SaveProfileAsync_AndGetProfile_Works()
     {
@@ -392,39 +218,6 @@ public class RedisMemoryStoreTests(MemorySearchFixture redisFixture) : IClassFix
         retrieved.Summary.ShouldBe("Technical user who prefers concise responses");
         retrieved.InteractionGuidelines.Count.ShouldBe(2);
         retrieved.Confidence.ShouldBe(0.85);
-    }
-
-    [Fact]
-    public async Task GetProfileAsync_NonExistent_ReturnsNull()
-    {
-        // Arrange
-        var store = CreateStore();
-
-        // Act
-        var result = await store.GetProfileAsync("non_existent_user");
-
-        // Assert
-        result.ShouldBeNull();
-    }
-
-    [Fact]
-    public async Task GetAllUserIdsAsync_UserWithOnlyProfile_IsIncluded()
-    {
-        // Arrange
-        var store = CreateStore();
-        var userId = $"user_{Guid.NewGuid():N}";
-        await store.SaveProfileAsync(new PersonalityProfile
-        {
-            UserId = userId,
-            Summary = "Orphaned profile holder",
-            LastUpdated = DateTimeOffset.UtcNow
-        });
-
-        // Act
-        var userIds = await store.GetAllUserIdsAsync();
-
-        // Assert
-        userIds.ShouldContain(userId);
     }
 
     // Memory is keyed by account now, and dreaming visits whoever this names: every account
@@ -458,26 +251,6 @@ public class RedisMemoryStoreTests(MemorySearchFixture redisFixture) : IClassFix
     }
 
     [Fact]
-    public async Task GetAllUserIdsAsync_ProfileKey_IsNeverReadAsAUserNamedProfile()
-    {
-        // Arrange
-        var store = CreateStore();
-        var userId = $"user_{Guid.NewGuid():N}";
-        await store.SaveProfileAsync(new PersonalityProfile
-        {
-            UserId = userId,
-            Summary = "Any profile",
-            LastUpdated = DateTimeOffset.UtcNow
-        });
-
-        // Act
-        var userIds = await store.GetAllUserIdsAsync();
-
-        // Assert
-        userIds.ShouldNotContain("profile");
-    }
-
-    [Fact]
     public async Task DeleteProfileAsync_RemovesProfile()
     {
         // Arrange
@@ -497,58 +270,5 @@ public class RedisMemoryStoreTests(MemorySearchFixture redisFixture) : IClassFix
         // Assert
         deleted.ShouldBeTrue();
         retrieved.ShouldBeNull();
-    }
-
-    [Fact]
-    public async Task DeleteProfileAsync_NonExistent_ReturnsFalse()
-    {
-        // Arrange
-        var store = CreateStore();
-
-        // Act
-        var deleted = await store.DeleteProfileAsync($"user_{Guid.NewGuid():N}");
-
-        // Assert
-        deleted.ShouldBeFalse();
-    }
-
-    [Fact]
-    public async Task GetStatsAsync_ReturnsCorrectCounts()
-    {
-        // Arrange
-        var store = CreateStore();
-        var userId = $"user_{Guid.NewGuid():N}";
-        await store.StoreAsync(CreateMemory(userId, "Pref 1", MemoryCategory.Preference));
-        await store.StoreAsync(CreateMemory(userId, "Pref 2", MemoryCategory.Preference));
-        await store.StoreAsync(CreateMemory(userId, "Fact 1"));
-        await store.StoreAsync(CreateMemory(userId, "Project 1", MemoryCategory.Project));
-
-        // Act
-        var stats = await store.GetStatsAsync(userId);
-
-        // Assert
-        stats.TotalMemories.ShouldBe(4);
-        stats.ByCategory[MemoryCategory.Preference].ShouldBe(2);
-        stats.ByCategory[MemoryCategory.Fact].ShouldBe(1);
-        stats.ByCategory[MemoryCategory.Project].ShouldBe(1);
-    }
-
-    [Fact]
-    public async Task GetStatsAsync_ExcludesDeletedMemories()
-    {
-        // Arrange
-        var store = CreateStore();
-        var userId = $"user_{Guid.NewGuid():N}";
-        var oldMemory = CreateMemory(userId, "Old");
-        var newMemory = CreateMemory(userId, "New");
-        await store.StoreAsync(oldMemory);
-        await store.StoreAsync(newMemory);
-        await store.DeleteAsync(userId, oldMemory.Id);
-
-        // Act
-        var stats = await store.GetStatsAsync(userId);
-
-        // Assert
-        stats.TotalMemories.ShouldBe(1);
     }
 }

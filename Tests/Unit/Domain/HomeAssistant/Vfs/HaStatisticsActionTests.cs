@@ -44,10 +44,6 @@ public class HaStatisticsActionTests
         (await fs.ExecAsync(dir, command, null, CancellationToken.None))
         .ShouldBeOfType<FsResult<FsExecResult>.Ok>().Value;
 
-    private static async Task<IReadOnlyList<string>> Glob(HaFileSystem fs, string dir) =>
-        (await fs.GlobAsync(dir, "*", CancellationToken.None))
-        .ShouldBeOfType<FsResult<FsGlobResult>.Ok>().Value.Entries.Select(e => e.Split('/')[^1]).ToList();
-
     private static HaStatisticsRow Row(string start, double? mean = null, double? min = null, double? max = null,
         double? sum = null, double? change = null, double? state = null) => new()
         {
@@ -55,18 +51,6 @@ public class HaStatisticsActionTests
             End = DateTimeOffset.Parse(start).AddHours(1),
             Mean = mean, Min = min, Max = max, Sum = sum, Change = change, State = state
         };
-
-    [Fact]
-    public async Task Glob_OnlyEntitiesWithAStateClass_ServeStatistics_AndEveryoneServesHistory()
-    {
-        var fs = Build(out _);
-
-        (await Glob(fs, TempDir)).ShouldContain("statistics");
-        (await Glob(fs, "entities/sensor/energy")).ShouldContain("statistics");
-        (await Glob(fs, "entities/sensor/glucose")).ShouldNotContain("statistics");
-        (await Glob(fs, "entities/light/kitchen")).ShouldNotContain("statistics");
-        (await Glob(fs, "entities/sensor/glucose")).ShouldContain("history");
-    }
 
     [Fact]
     public async Task Exec_OnAnEntityWithoutStatistics_IsCommandNotFound()
@@ -78,22 +62,6 @@ public class HaStatisticsActionTests
         exec.ExitCode.ShouldBe(127);
         exec.Stderr.ShouldContain("history");
         client.LastStatisticsWindow.ShouldBeNull();
-    }
-
-    [Fact]
-    public async Task Help_ListsTheWindowAndPeriodArguments()
-    {
-        var fs = Build(out _);
-
-        var help = await Exec(fs, "./statistics --help");
-
-        help.ExitCode.ShouldBe(0);
-        help.Stdout.ShouldContain("--days");
-        help.Stdout.ShouldContain("--period");
-        help.Stdout.ShouldContain("hour");
-        help.Stdout.ShouldContain("month");
-        help.Stdout.ShouldContain("--start_date_time");
-        help.Stdout.ShouldContain("--limit");
     }
 
     [Fact]

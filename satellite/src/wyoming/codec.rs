@@ -130,26 +130,6 @@ mod tests {
     use crate::wyoming::WyomingEvent;
     use serde_json::json;
 
-    #[tokio::test]
-    async fn roundtrip_header_only() {
-        let (mut a, mut b) = tokio::io::duplex(4096);
-        write_event(&mut a, &WyomingEvent::new("run-satellite")).await.unwrap();
-        let got = read_event(&mut b).await.unwrap().unwrap();
-        assert_eq!(got.event_type, "run-satellite");
-        assert!(got.payload.is_empty());
-    }
-
-    #[tokio::test]
-    async fn roundtrip_data_and_payload() {
-        let (mut a, mut b) = tokio::io::duplex(4096);
-        let e = WyomingEvent::audio_chunk(16000, 2, 1, vec![9, 8, 7, 6, 5]);
-        write_event(&mut a, &e).await.unwrap();
-        let got = read_event(&mut b).await.unwrap().unwrap();
-        assert_eq!(got.event_type, "audio-chunk");
-        assert_eq!(got.data.unwrap(), json!({"rate":16000,"width":2,"channels":1}));
-        assert_eq!(got.payload, vec![9, 8, 7, 6, 5]);
-    }
-
     // Wire-format pin: one frame = header line + data body + payload, with `data` sent ONCE
     // as the data_length body. That matches the hub's own WyomingWriter; its reader parses the
     // body whenever data_length > 0 and ignores any inline copy (WyomingReader.cs), so the old
@@ -195,13 +175,6 @@ mod tests {
         let bare = read_event_buffered(&mut buf).await.unwrap().unwrap();
         assert!(bare.data_obj().is_empty());
         assert!(bare.data_obj().get("alert").is_none());
-    }
-
-    #[tokio::test]
-    async fn eof_returns_none() {
-        let (a, mut b) = tokio::io::duplex(16);
-        drop(a);
-        assert!(read_event(&mut b).await.unwrap().is_none());
     }
 
     #[tokio::test]

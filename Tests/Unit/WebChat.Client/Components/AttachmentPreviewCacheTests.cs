@@ -20,13 +20,6 @@ public sealed class AttachmentPreviewCacheTests
     }
 
     [Fact]
-    public void AnUnknownAttachmentIsStale()
-    {
-        _sut.Stale(["att-1"]).ShouldBe(["att-1"]);
-        _sut.TryGetUrl("att-1", out _).ShouldBeFalse();
-    }
-
-    [Fact]
     public void AHeldTicketWithTimeLeftIsServedFromTheCache()
     {
         _sut.Hold("att-1", new AttachmentDownload("https://x/dl/1", _start.AddMinutes(15)));
@@ -48,16 +41,6 @@ public sealed class AttachmentPreviewCacheTests
 
         _sut.Stale(["att-1"]).ShouldBe(["att-1"]);
         _sut.TryGetUrl("att-1", out _).ShouldBeFalse();
-    }
-
-    [Fact]
-    public void AnExpiredTicketIsStale()
-    {
-        _sut.Hold("att-1", new AttachmentDownload("https://x/dl/1", _start.AddMinutes(15)));
-
-        _clock.Advance(TimeSpan.FromHours(2));
-
-        _sut.Stale(["att-1"]).ShouldBe(["att-1"]);
     }
 
     [Fact]

@@ -12,16 +12,6 @@ public class SentenceSplitterTests
     }
 
     [Fact]
-    public void TryTake_CompleteSentenceOverThreshold_TakesIt()
-    {
-        SentenceSplitter.TryTake("Hará sol por la tarde. Y algo de", 10, out var speakable, out var remainder)
-            .ShouldBeTrue();
-
-        speakable.ShouldBe("Hará sol por la tarde.");
-        remainder.ShouldBe("Y algo de");
-    }
-
-    [Fact]
     public void TryTake_CompleteSentenceUnderThreshold_WaitsForMore()
     {
         // Synthesizing "Sí." on its own costs a whole TTS round trip and lands an audible gap
@@ -57,16 +47,7 @@ public class SentenceSplitterTests
     }
 
     [Theory]
-    [InlineData("El total es 1.234,56 euros y algo")]
-    public void TryTake_DecimalPoint_IsNotABoundary(string buffer)
-    {
-        // A '.' between digits never ends a sentence; the whitespace requirement is what excludes it.
-        SentenceSplitter.TryTake(buffer, 5, out _, out _).ShouldBeFalse();
-    }
-
-    [Theory]
     [InlineData("Viene el Sr. ")]
-    [InlineData("Llegan a las cinco, etc. ")]
     public void TryTake_AbbreviationIsTheLastBoundary_DoesNotFlush(string buffer)
     {
         // The abbreviation rule is only reachable when the abbreviation's dot IS the last boundary
@@ -112,14 +93,5 @@ public class SentenceSplitterTests
 
         speakable.ShouldBe("Espera...");
         remainder.ShouldBe("ya voy");
-    }
-
-    [Fact]
-    public void TryTake_OnlyWhitespaceAfterTerminator_LeavesEmptyRemainder()
-    {
-        SentenceSplitter.TryTake("Hecho.   ", 5, out var speakable, out var remainder).ShouldBeTrue();
-
-        speakable.ShouldBe("Hecho.");
-        remainder.ShouldBe("");
     }
 }

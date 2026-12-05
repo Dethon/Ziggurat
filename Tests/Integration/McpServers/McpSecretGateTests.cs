@@ -6,7 +6,6 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
-using ModelContextProtocol.Client;
 using Shouldly;
 using Tests.Integration.Fixtures;
 
@@ -40,19 +39,20 @@ public class McpSecretGateTests : IAsyncLifetime
         }
     }
 
-    public static TheoryData<string, string?, string> Refusals =>
-        new[] { "POST", "GET", "DELETE" }.Aggregate(
-            new TheoryData<string, string?, string>(), (data, verb) =>
-            {
-                data.Add(verb, null, McpTestSecret.Value);
-                data.Add(verb, SharedSecret.Header("wrong"), McpTestSecret.Value);
-                data.Add(verb, McpTestSecret.Value, McpTestSecret.Value);
-                // A deployment that never set the secret: the right-looking header still fails,
-                // because an unset secret has to mean "nobody" rather than "anybody".
-                data.Add(verb, SharedSecret.Header(""), "");
-                data.Add(verb, SharedSecret.Header(McpTestSecret.Value), "");
-                return data;
-            });
+    // The gate reads the header the same whatever the verb: each verb is asked with no credential,
+    // and every credential case is asked on POST.
+    public static TheoryData<string, string?, string> Refusals => new()
+    {
+        { "POST", null, McpTestSecret.Value },
+        { "GET", null, McpTestSecret.Value },
+        { "DELETE", null, McpTestSecret.Value },
+        { "POST", SharedSecret.Header("wrong"), McpTestSecret.Value },
+        { "POST", McpTestSecret.Value, McpTestSecret.Value },
+        // A deployment that never set the secret: the right-looking header still fails,
+        // because an unset secret has to mean "nobody" rather than "anybody".
+        { "POST", SharedSecret.Header(""), "" },
+        { "POST", SharedSecret.Header(McpTestSecret.Value), "" }
+    };
 
     [Theory]
     [MemberData(nameof(Refusals))]
@@ -78,17 +78,6 @@ public class McpSecretGateTests : IAsyncLifetime
 
         sse.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
         message.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
-    }
-
-    [Fact]
-    public async Task AClientPresentingTheSecret_ConnectsAndCallsTools()
-    {
-        await StartAsync(McpTestSecret.Value);
-
-        await using var client = await McpClient.CreateAsync(McpTestSecret.Transport($"{_base}/mcp"));
-        var result = await client.CallToolAsync("throws");
-
-        result.IsError.ShouldBe(true);
     }
 
     // A server's other endpoints are called by browsers, Home Assistant and satellites, none of

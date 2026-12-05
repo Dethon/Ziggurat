@@ -11,7 +11,7 @@ public class TelegramBotServiceVoiceNoteTests : IDisposable
     private readonly TelegramPollingHarness _harness = new();
 
     [Fact]
-    public async Task AVoiceNote_BecomesATurnWhoseContentIsTheTranscript()
+    public async Task AVoiceNote_BecomesAnOrdinaryTurnWhoseContentIsTheTranscript()
     {
         _harness.Transcriber.Result = new() { Text = "pon el temporizador de diez minutos" };
 
@@ -19,30 +19,11 @@ public class TelegramBotServiceVoiceNoteTests : IDisposable
 
         var notification = (await _harness.ReceiveAsync()).ShouldHaveSingleItem().Message.ShouldNotBeNull();
         notification.Content.ShouldBe("pon el temporizador de diez minutos");
-        _harness.Sent.ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task AVoiceNote_ProducesNoAttachmentReference()
-    {
-        _harness.Transcriber.Result = new() { Text = "hola" };
-
-        await DriveAsync();
-
-        (await _harness.ReceiveAsync()).ShouldHaveSingleItem().Message!.Attachments.ShouldBeNull();
-    }
-
-    [Fact]
-    public async Task ADictatedTurn_CarriesTheSenderAndConversationATypedOneWould()
-    {
-        _harness.Transcriber.Result = new() { Text = "hola" };
-
-        await DriveAsync();
-
-        var notification = (await _harness.ReceiveAsync()).ShouldHaveSingleItem().Message.ShouldNotBeNull();
+        notification.Attachments.ShouldBeNull();
         notification.Sender.ShouldBe("alice");
         notification.AgentId.ShouldBe(TelegramPollingHarness.AgentId);
         notification.ConversationId.ShouldBe("100:42");
+        _harness.Sent.ShouldBeEmpty();
     }
 
     // Ogg/Opus is what Telegram sends and what whisper refuses, so what leaves this channel is

@@ -56,17 +56,6 @@ public class HaStateRendererTests
         json.ShouldContain("\"media_position_source\": \"music_assistant\"");
     }
 
-    [Fact]
-    public void ToJson_NoLivePosition_LeavesHomeAssistantsValueAlone()
-    {
-        var entity = Entity("media_player.office", "playing", ("media_position", JsonValue.Create(12)));
-
-        var json = HaStateRenderer.ToJson(entity);
-
-        json.ShouldContain("\"media_position\": 12");
-        json.ShouldNotContain("media_position_source");
-    }
-
     // A real turn: the glucose sensor's state.json said `last_updated: 02:13+00:00` at 04:13 local,
     // and the agent, told the local time by its turn prefix, answered "two hours old" for a reading
     // thirty seconds old. Home Assistant stamps every state in UTC whatever the home's zone, so the

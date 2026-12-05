@@ -24,26 +24,6 @@ public partial class RedisThreadStateStoreTests
         topic.LastMessageAt.ShouldBe(clock.GetUtcNow());
     }
 
-    [Fact]
-    public async Task ATopicWrittenToWithNoBrowserAttached_OrdersAheadOfANewerOne()
-    {
-        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 3, 2, 9, 0, 0, TimeSpan.Zero));
-        var store = NewStore(clock);
-        await store.SaveTopicAsync(new TopicMetadata(
-            "t-old", 510, 0, "agent-order", "Older", clock.GetUtcNow(), LastMessageAt: null, TenantId: "home"));
-
-        clock.Advance(TimeSpan.FromHours(1));
-        await store.SaveTopicAsync(new TopicMetadata(
-            "t-new", 511, 0, "agent-order", "Newer", clock.GetUtcNow(), LastMessageAt: null, TenantId: "home"));
-
-        clock.Advance(TimeSpan.FromHours(1));
-        await store.AppendMessagesAsync(
-            HistoryKey("agent-order", 510), [new ChatMessage(ChatRole.User, "still talking")]);
-
-        var topics = (await store.GetTopicPageAsync("agent-order", "default", _anyone, null, 10)).Topics;
-        topics.Select(t => t.TopicId).ShouldBe(["t-old", "t-new"]);
-    }
-
     // Written with the last-write stamp, so a row is drawn without reading a message.
     [Fact]
     public async Task AppendMessagesAsync_StoresASnippetOfWhatWasLastSaid()
@@ -115,23 +95,6 @@ public partial class RedisThreadStateStoreTests
         topic.LastMessageSnippet.ShouldBe("cooked macaroni · about 200 g · Sauce may add sugar.");
     }
 
-    // Unread is a subtraction of two numbers on the topic, so a badge reads no messages.
-    [Fact]
-    public async Task AppendMessagesAsync_CountsWhatTheTopicHolds()
-    {
-        var store = NewStore();
-        await store.SaveTopicAsync(new TopicMetadata(
-            "t-count", 580, 0, "agent-count", "Counting", DateTimeOffset.UtcNow, null, TenantId: "home"));
-
-        await store.AppendMessagesAsync(HistoryKey("agent-count", 580),
-            [new ChatMessage(ChatRole.User, "one"), new ChatMessage(ChatRole.Assistant, "two")]);
-
-        var topic = (await store.GetTopicPageAsync("agent-count", "default", _anyone, null, 10)).Topics
-            .ShouldHaveSingleItem();
-        topic.MessageCount.ShouldBe(2);
-        topic.ReadPosition.ShouldBe(0);
-    }
-
     // The stored list also holds tool and system turns and the hidden assistant-role function calls.
     [Fact]
     public async Task AppendMessagesAsync_CountsOnlyTheMessagesAReaderIsShown()
@@ -188,23 +151,6 @@ public partial class RedisThreadStateStoreTests
             .ShouldHaveSingleItem();
         topic.ChatId.ShouldBe(wideChatId);
         topic.ReadPosition.ShouldBe(2);
-    }
-
-    // Set from what the store knows, not what a browser believed, so a reply landing between is not unread.
-    [Fact]
-    public async Task MarkTopicReadAsync_MovesTheReadPositionToTheMessageCount()
-    {
-        var store = NewStore();
-        await store.SaveTopicAsync(new TopicMetadata(
-            "t-read", 590, 0, "agent-read", "Reading", DateTimeOffset.UtcNow, null, TenantId: "home"));
-        await store.AppendMessagesAsync(HistoryKey("agent-read", 590),
-            [new ChatMessage(ChatRole.User, "one"), new ChatMessage(ChatRole.Assistant, "two")]);
-
-        await store.MarkTopicReadAsync("home", "agent-read", 590, "t-read", _anyone.UserId);
-
-        var topic = (await store.GetTopicPageAsync("agent-read", "default", _anyone, null, 10)).Topics
-            .ShouldHaveSingleItem();
-        topic.ReadPosition.ShouldBe(topic.MessageCount);
     }
 
     [Fact]

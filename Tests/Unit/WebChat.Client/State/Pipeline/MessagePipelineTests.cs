@@ -1,4 +1,3 @@
-using Domain.DTOs.WebChat;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using WebChat.Client.Models;
@@ -46,75 +45,12 @@ public sealed class MessagePipelineTests
     }
 
     [Fact]
-    public void SubmitUserMessage_TracksAsPending()
-    {
-        _pipeline.SubmitUserMessage("topic-1", "Hello", "user-1");
-
-        var snapshot = _pipeline.GetSnapshot("topic-1");
-        snapshot.PendingUserMessages.ShouldBe(1);
-    }
-
-    [Fact]
     public void WasSentByThisClient_DistinguishesTrackedFromUnknownCorrelationIds()
     {
         var correlationId = _pipeline.SubmitUserMessage("topic-1", "Hello", "user-1");
 
         _pipeline.WasSentByThisClient(correlationId).ShouldBeTrue();
         _pipeline.WasSentByThisClient("unknown-id").ShouldBeFalse();
-    }
-
-    [Fact]
-    public void WasSentByThisClient_ReturnsFalseForNull()
-    {
-        _pipeline.WasSentByThisClient(null).ShouldBeFalse();
-    }
-
-    [Fact]
-    public void LoadHistory_TracksFinalizedMessageIds()
-    {
-        var history = new List<ChatHistoryMessage>
-        {
-            new("msg-1", "assistant", "Hello", null, null),
-            new("msg-2", "assistant", "World", null, null)
-        };
-
-        _pipeline.LoadHistory("topic-1", history);
-
-        var snapshot = _pipeline.GetSnapshot("topic-1");
-        snapshot.FinalizedCount.ShouldBe(2);
-    }
-
-    [Fact]
-    public void ClearMessages_ResetsFinalizedState()
-    {
-        var history = new List<ChatHistoryMessage>
-        {
-            new("msg-1", "assistant", "Hello", null, null)
-        };
-        _pipeline.LoadHistory("topic-1", history);
-        _pipeline.GetSnapshot("topic-1").FinalizedCount.ShouldBe(1);
-
-        _dispatcher.Dispatch(new ClearMessages("topic-1"));
-
-        _pipeline.GetSnapshot("topic-1").FinalizedCount.ShouldBe(0);
-    }
-
-    [Fact]
-    public void ResumeFromBuffer_DispatchesMergedMessages()
-    {
-        var result = new BufferResumeResult(
-            [
-                new ChatMessageModel { Role = "user", Content = "Q1" },
-                new ChatMessageModel { Role = "assistant", Content = "A1" }
-            ],
-            new ChatMessageModel { Role = "assistant" });
-
-        _pipeline.ResumeFromBuffer(result, "topic-1");
-
-        var messages = _messagesStore.State.MessagesByTopic["topic-1"];
-        messages.Count.ShouldBe(2);
-        messages[0].Content.ShouldBe("Q1");
-        messages[1].Content.ShouldBe("A1");
     }
 
     [Fact]

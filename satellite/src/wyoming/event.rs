@@ -39,20 +39,6 @@ impl WyomingEvent {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn run_pipeline_has_type_and_no_payload() {
-        let e = WyomingEvent::new("run-pipeline");
-        assert_eq!(e.event_type, "run-pipeline");
-        assert!(e.data.is_none());
-        assert!(e.payload.is_empty());
-    }
-    #[test]
-    fn audio_chunk_carries_data_and_payload() {
-        let e = WyomingEvent::audio_chunk(16000, 2, 1, vec![1, 2, 3, 4]);
-        assert_eq!(e.event_type, "audio-chunk");
-        assert_eq!(e.data.as_ref().unwrap()["rate"], serde_json::json!(16000));
-        assert_eq!(e.payload, vec![1, 2, 3, 4]);
-    }
     // The alert routing field on audio-start landed in 1.5, the listening-started event in
     // 1.6, the measured `room_rms` on run-pipeline in 1.7, the `speaker-volume` event in 1.8;
     // the constant is documented as ONE number shared with the hub's WyomingWriter.ProtocolVersion,

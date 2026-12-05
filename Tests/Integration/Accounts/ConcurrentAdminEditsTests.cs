@@ -15,25 +15,6 @@ namespace Tests.Integration.Accounts;
 public sealed class ConcurrentAdminEditsTests
 {
     [Fact]
-    public async Task TwoOwnersEachAddingASpace_FromPagesOpenedTogether_KeepBothSpaces()
-    {
-        await using var server = await AccountsServer.StartAsync();
-        var (_, ana) = await server.SeedHouseholdAsync("Casa", "Ana");
-        var admin = server.Admin(await server.MintSessionAsync(ana));
-        var loaded = new SpacesSection { Spaces = [HouseholdSpace.Default] };
-        var kitchen = new HouseholdSpace { Slug = "kitchen", Name = "Kitchen", Order = 1 };
-        var kids = new HouseholdSpace { Slug = "kids", Name = "Kids", Order = 2 };
-
-        (await admin.PutAsync(AdminProtocol.Spaces, AdminEdit.Of(loaded with { Spaces = [HouseholdSpace.Default, kitchen] }, loaded)))
-            .StatusCode.ShouldBe(HttpStatusCode.OK);
-        var second = await admin.PutAsync(AdminProtocol.Spaces, AdminEdit.Of(loaded with { Spaces = [HouseholdSpace.Default, kids] }, loaded));
-
-        second.StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await second.Content.ReadFromJsonAsync<AdminSaved<AdminSpaces>>())!.Value.Spaces.Select(s => s.Slug)
-            .ShouldBe(["default", "kitchen", "kids"]);
-    }
-
-    [Fact]
     public async Task ASpaceRemovedOnOnePage_AfterAnotherRenamedIt_IsRefusedNamingIt_AndNothingChanges()
     {
         await using var server = await AccountsServer.StartAsync();

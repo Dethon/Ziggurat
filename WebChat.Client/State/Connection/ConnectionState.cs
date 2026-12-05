@@ -11,9 +11,6 @@ public enum ConnectionStatus
 public sealed record ConnectionState
 {
     public ConnectionStatus Status { get; init; } = ConnectionStatus.Disconnected;
-    public DateTime? LastConnected { get; init; }
-    public int ReconnectAttempts { get; init; }
-    public string? Error { get; init; }
 
     // How many times the client has become live. Interruption is counted rather than
     // observed because a rebuild can start and finish without anyone seeing a disconnected

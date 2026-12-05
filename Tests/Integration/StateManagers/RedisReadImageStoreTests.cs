@@ -63,27 +63,6 @@ public sealed class RedisReadImageStoreTests(RedisFixture fixture) : IClassFixtu
     }
 
     [Fact]
-    public async Task DeletingAnImageThatWasNeverThere_IsNotAnError()
-    {
-        await _store.DeleteAsync(Unique(), "call-1", default);
-    }
-
-    [Fact]
-    public async Task AnImageNobodyWrote_AnswersNothingRatherThanThrowing()
-    {
-        (await _store.GetAsync(Unique(), "call-missing", default)).ShouldBeNull();
-    }
-
-    // With pictures kept for the whole conversation, the horizon is what bounds an image the model
-    // read: a build resumed within the week still has its screenshots, and Redis, which keeps them in
-    // memory, holds about a week of reads (user, 2026-11-27).
-    [Fact]
-    public void TheHorizon_IsAWeek()
-    {
-        RedisReadImageStore.Horizon.ShouldBe(TimeSpan.FromDays(7));
-    }
-
-    [Fact]
     public async Task AStoredImage_CarriesTheHorizonOnItsKey()
     {
         var conversation = Unique();

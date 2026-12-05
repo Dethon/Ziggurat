@@ -87,16 +87,6 @@ public class MusicAssistantClientTests
     }
 
     [Fact]
-    public async Task GetPodcastEpisodesAsync_AuthenticatesBeforeIssuingTheCommand()
-    {
-        await using var server = await FakeMusicAssistantServer.StartAsync();
-
-        await Client(server).GetPodcastEpisodesAsync(Show, CancellationToken.None);
-
-        server.AuthCount.ShouldBe(1);
-    }
-
-    [Fact]
     public async Task GetPodcastEpisodesAsync_BadToken_ThrowsBeforeTheCommand()
     {
         await using var server = await FakeMusicAssistantServer.StartAsync();

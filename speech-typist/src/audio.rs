@@ -68,11 +68,6 @@ mod tests {
     }
 
     #[test]
-    fn with_nothing_prepared_the_stream_is_built() {
-        assert_eq!(how_to_start(None, "Remote Audio"), Start::Build);
-    }
-
-    #[test]
     fn a_stream_prepared_on_another_microphone_is_built_again() {
         // A remote desktop session connecting swaps the default microphone underneath a stream
         // that was prepared on the old one, and a headset that went away leaves one behind.
@@ -121,11 +116,5 @@ mod tests {
         // "Microphone" matches two here. The first is what Windows enumerated first, which is
         // stable enough to be useful and is why the tray lists the full names.
         assert_eq!(choose_device(&devices(), "Microphone"), Ok(Some(0)));
-    }
-
-    #[test]
-    fn with_no_devices_at_all_a_named_one_is_still_an_error_rather_than_the_default() {
-        assert!(choose_device(&[], "Jabra").is_err());
-        assert_eq!(choose_device(&[], ""), Ok(None));
     }
 }

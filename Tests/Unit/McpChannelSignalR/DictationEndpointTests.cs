@@ -129,14 +129,6 @@ public sealed class DictationEndpointTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task ARecordingWithAnUnknownTicket_IsRefused()
-    {
-        var response = await PostAsync("not-a-ticket", Space, Wav(64));
-
-        response.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
-    }
-
-    [Fact]
     public async Task ARecordingWithAnExpiredTicket_IsRefused()
     {
         var ticket = _tickets.MintDictation(Space);

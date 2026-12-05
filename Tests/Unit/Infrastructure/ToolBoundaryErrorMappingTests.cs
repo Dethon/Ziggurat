@@ -28,6 +28,8 @@ public class ToolBoundaryErrorMappingTests
         { new HomeAssistantUnauthorizedException("token"), ToolError.Codes.Authentication },
         { new HomeAssistantException("forbidden", 403), ToolError.Codes.PermissionDenied },
         { new HomeAssistantException("slow down", 429), ToolError.Codes.RateLimited },
+        // HA's REST validator answers a wrongly shaped argument with 400; read as retryable, the agent
+        // re-tried with shuffled values instead of rethinking the call.
         { new HomeAssistantException("bad shape", 400), ToolError.Codes.InvalidArgument },
         { new HomeAssistantException("integration crashed", 500), ToolError.Codes.TransientDependency },
         { new HomeAssistantException("never arrived"), ToolError.Codes.TransientDependency },
@@ -48,16 +50,6 @@ public class ToolBoundaryErrorMappingTests
     public void Create_AThrownFailure_AnswersTheCodeACallerWouldActOn(Exception thrown, string code)
     {
         Envelope(ToolResponse.Create(thrown))["errorCode"]!.GetValue<string>().ShouldBe(code);
-    }
-
-    // The mapping picks the code and nothing else: whether that code is worth retrying is the
-    // taxonomy's answer, so this boundary and every tool raising the same code cannot disagree.
-    [Theory]
-    [MemberData(nameof(Mappings))]
-    public void Create_Retryability_ComesFromTheCodeRatherThanFromTheException(Exception thrown, string code)
-    {
-        Envelope(ToolResponse.Create(thrown))["retryable"]!.GetValue<bool>()
-            .ShouldBe(ToolError.IsRetryable(code));
     }
 
     [Fact]

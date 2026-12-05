@@ -96,18 +96,6 @@ public class ChatMonitorConversationContextTests
         context.UserId.ShouldBe("fran");
     }
 
-    [Fact]
-    public void BuildConversationContext_WithoutAUserId_TheSenderIsTheUser()
-    {
-        var message = MonitorTestMocks.CreateChannelMessage(
-            conversationId: "conv-1", channelId: "signalr", agentId: "jonas") with
-        { Sender = "test", UserId = null };
-
-        var context = DeliveryTargetResolver.BuildConversationContext(message, []);
-
-        context.UserId.ShouldBe("test");
-    }
-
     // A person's own message is vouched for by the channel it arrived on, whatever reply target the
     // turn resolves to.
     [Fact]
@@ -160,24 +148,13 @@ public class ChatMonitorConversationContextTests
 
     // A server answering one of the turn's calls can tell a fire from a person: the handoff tool
     // refuses to mint a login link on a turn nobody is present for.
-    [Theory]
-    [InlineData(MessageOriginKind.Schedule)]
-    [InlineData(MessageOriginKind.Watch)]
-    public void BuildConversationContext_AFire_CarriesItsOriginKind(MessageOriginKind kind)
+    [Fact]
+    public void BuildConversationContext_AFire_CarriesItsOriginKind()
     {
         var message = MonitorTestMocks.CreateChannelMessage(
             conversationId: "fire-1", channelId: "scheduling", agentId: "jonas") with
-        { Origin = new MessageOrigin(kind, "s-1") };
+        { Origin = new MessageOrigin(MessageOriginKind.Schedule, "s-1") };
 
-        DeliveryTargetResolver.BuildConversationContext(message, []).OriginKind.ShouldBe(kind);
-    }
-
-    [Fact]
-    public void BuildConversationContext_APersonsMessage_CarriesNoOriginKind()
-    {
-        var message = MonitorTestMocks.CreateChannelMessage(
-            conversationId: "conv-1", channelId: "signalr", agentId: "jonas");
-
-        DeliveryTargetResolver.BuildConversationContext(message, []).OriginKind.ShouldBeNull();
+        DeliveryTargetResolver.BuildConversationContext(message, []).OriginKind.ShouldBe(MessageOriginKind.Schedule);
     }
 }

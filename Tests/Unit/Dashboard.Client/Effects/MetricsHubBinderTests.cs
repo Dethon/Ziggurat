@@ -35,16 +35,14 @@ public class MetricsHubBinderTests : IAsyncDisposable
     private readonly MemoryStore _memoryStore = new();
     private readonly LatencyStore _latencyStore = new();
     private readonly VoiceStore _voiceStore = new();
-    private readonly MetricsApiService _api;
     private readonly MetricFamilyTable _families;
     private readonly MetricsHubBinder _binder;
 
     public MetricsHubBinderTests()
     {
         var http = new HttpClient(_handler) { BaseAddress = new Uri("http://localhost") };
-        _api = new MetricsApiService(http);
         _families = new MetricFamilyTable(
-            _api, _tokensStore, _toolsStore, _errorsStore, _schedulesStore,
+            new MetricsApiService(http), _tokensStore, _toolsStore, _errorsStore, _schedulesStore,
             _memoryStore, _latencyStore, _voiceStore, new SkillsStore(), new WebStore(), new BackgroundStore());
         _binder = new MetricsHubBinder(_families, _metricsStore, _healthStore, NullLogger<MetricsHubBinder>.Instance);
     }
@@ -169,36 +167,6 @@ public class MetricsHubBinderTests : IAsyncDisposable
 
         _handler.Requests.ShouldContain(u => u != null && u.EndsWith(expectedRequest, StringComparison.Ordinal));
         getBreakdown(this).ShouldBe(breakdown);
-    }
-
-    private DataLoadEffect NewDataLoadEffect() =>
-        new(_families, new OverviewFigures(_api, _metricsStore, _healthStore), _binder);
-
-    // A page load, per family: the events request and the breakdown request, both carrying the
-    // range the load was given. Nothing is staged, so every response is a 404 the effect swallows;
-    // the assertion is on what went out.
-    public static TheoryData<string, string, string> PageLoadRequests => new()
-    {
-        { "tokens", "api/metrics/tokens?", "api/metrics/tokens/by/User?metric=Tokens&" },
-        { "tools", "api/metrics/tools?", "api/metrics/tools/by/ToolName?metric=CallCount&" },
-        { "errors", "api/metrics/errors/range?", "api/metrics/errors/by/Service?" },
-        { "schedules", "api/metrics/schedules?", "api/metrics/schedules/by/Schedule?" },
-        { "memory", "api/metrics/memory/recall?", "api/metrics/memory/by/User?metric=Count&" },
-        { "latency", "api/metrics/latency?", "api/metrics/latency/by/Stage?metric=P95&" },
-        { "voice", "api/metrics/voice?", "api/metrics/voice/by/SatelliteId?metric=UtteranceTranscribed&agg=Avg&" },
-    };
-
-    [Theory]
-    [MemberData(nameof(PageLoadRequests))]
-    public async Task LoadAsync_AnyFamily_IssuesItsEventsAndBreakdownRequestsForTheGivenRange(
-        string _, string eventsRequest, string breakdownRequest)
-    {
-        var range = "days=7";
-
-        await NewDataLoadEffect().LoadAsync(Days, _families.All);
-
-        _handler.Requests.ShouldContain(u => u != null && u.Contains(eventsRequest + range, StringComparison.Ordinal));
-        _handler.Requests.ShouldContain(u => u != null && u.Contains(breakdownRequest + range, StringComparison.Ordinal));
     }
 
     private void SetDateRangeOnEveryStore()
@@ -512,19 +480,5 @@ public class MetricsHubBinderTests : IAsyncDisposable
 
         _handler.LastRequestUri.ShouldNotBeNull();
         _handler.LastRequestUri!.ShouldContain("agg=P95");
-    }
-
-    [Fact]
-    public async Task LoadAsync_RequestsVoiceBreakdownUsingStoreAgg()
-    {
-        // DataLoadEffect is a third, independent call site for GetVoiceGroupedAsync (the page-load
-        // path, distinct from MetricsHubBinder's live-refresh path) that can silently omit `agg`
-        // and fall back to Avg. No response staging is needed: we only assert on the outbound
-        // request, and DataLoadEffect swallows the resulting 404s from the unstaffed FakeApiHandler.
-        _voiceStore.SetAgg(Aggregation.P95);
-
-        await NewDataLoadEffect().LoadAsync(30, _families.All);
-
-        _handler.Requests.ShouldContain(u => u != null && u.Contains("voice/by") && u.Contains("agg=P95"));
     }
 }

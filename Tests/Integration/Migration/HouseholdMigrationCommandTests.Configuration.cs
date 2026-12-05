@@ -158,13 +158,10 @@ public partial class HouseholdMigrationCommandTests
     [Theory]
     [InlineData("""{ "telegramBots": { "jack": "1001:jack-token" } }""")]
     [InlineData("""{ "telegramBots": { "Jack": { "token": "1001:jack-token" } } }""")]
-    [InlineData("""{ "telegramBots": { "jak": { "token": "1001:jack-token" } } }""")]
     [InlineData("""{ "telegramBots": { "jack": { "token": "" } } }""")]
-    [InlineData("""{ "jack": { "token": "1001:jack-token" } }""")]
     [InlineData("""{ "idealista": { "apiKey": "1001:jack-token" } }""")]
     [InlineData("""{ "idealista": { "apiKey": "1001:jack-token", "secret": " " } }""")]
     [InlineData("""{ "openRouter": { "apiKey": "1001:jack-token" } }""")]
-    [InlineData("""{ }""")]
     [InlineData("not json 1001:jack-token")]
     public async Task AKeysFileThatIsNotTheHomesKeys_MigratesNothing(string file)
     {

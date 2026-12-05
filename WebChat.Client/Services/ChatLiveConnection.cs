@@ -328,7 +328,7 @@ public sealed class ChatLiveConnection(
 
     private async Task OnConnectionClosed(Exception? exception)
     {
-        _connectionEventDispatcher.HandleClosed(exception);
+        _connectionEventDispatcher.HandleClosed();
 
         // Refused by the hub's session check, which no rebuild gets past: the page goes to the
         // proxy instead (HubSessionRefused).
@@ -360,7 +360,7 @@ public sealed class ChatLiveConnection(
             if (attempt is Attempt.SignedOut or Attempt.NotLetIn)
             {
                 _refused = true;
-                _connectionEventDispatcher.HandleClosed(null);
+                _connectionEventDispatcher.HandleClosed();
                 _connectionEventDispatcher.HandleSessionRefused(attempt == Attempt.SignedOut);
                 return;
             }
@@ -378,7 +378,7 @@ public sealed class ChatLiveConnection(
         // met a hub slow to let it in has neither happen to it: it keeps trying by itself, as a
         // first connect does.
         await TearDownAsync();
-        _connectionEventDispatcher.HandleClosed(null);
+        _connectionEventDispatcher.HandleClosed();
         _ = KeepTryingAsync();
     }
 

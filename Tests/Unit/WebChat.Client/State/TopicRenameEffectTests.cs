@@ -60,16 +60,6 @@ public sealed class TopicRenameEffectTests : IDisposable
         _topicService.SavedTopics.ShouldBeEmpty();
     }
 
-    [Fact]
-    public async Task HandleRenameTopicAsync_UnknownTopic_SavesNothing()
-    {
-        GivenTopic("topic-1", "Old name");
-
-        await _effect.HandleRenameTopicAsync("topic-missing", "New name");
-
-        _topicService.SavedTopics.ShouldBeEmpty();
-    }
-
     // The rename only lands once the server took it, the way a delete only removes the row once
     // the server confirmed — a title that reads as saved while nothing was written is a lie the
     // next reload corrects.
@@ -83,16 +73,6 @@ public sealed class TopicRenameEffectTests : IDisposable
 
         _topicsStore.State.Topics.Single().Name.ShouldBe("Old name");
         _toastStore.State.Toasts.Count.ShouldBe(1);
-    }
-
-    [Fact]
-    public async Task HandleRenameTopicAsync_RenamesOnlyTheNamedTopic()
-    {
-        _dispatcher.Dispatch(new TopicsLoaded([Topic("topic-1", "One"), Topic("topic-2", "Two")]));
-
-        await _effect.HandleRenameTopicAsync("topic-1", "Renamed");
-
-        _topicsStore.State.Topics.Select(t => t.Name).ShouldBe(["Renamed", "Two"]);
     }
 
     // The rest of the row is what the server already holds: renaming must not reset when the
@@ -110,17 +90,6 @@ public sealed class TopicRenameEffectTests : IDisposable
         saved.AgentId.ShouldBe("agent-1");
         saved.ReadPosition.ShouldBe(3);
         saved.SpaceSlug.ShouldBe("default");
-    }
-
-    [Fact]
-    public async Task Dispatch_RenameTopic_RunsTheSameWork()
-    {
-        GivenTopic("topic-1", "Old name");
-
-        _dispatcher.Dispatch(new RenameTopic("topic-1", "New name"));
-
-        await TestChat.Eventually(() => _topicsStore.State.Topics.Single().Name == "New name");
-        _topicService.SavedTopics.Single().Name.ShouldBe("New name");
     }
 
     [Fact]

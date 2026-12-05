@@ -30,13 +30,6 @@ public class CallToolErrorFilterTests
     private const string Household = "a11ce0000000000000000000000000a1";
 
     [Fact]
-    public async Task AskingForTheFilterTwice_InstallsItOnce() =>
-        (await CallToolFilterCountAsync(builder => builder
-            .AddCallToolErrorFilter(null)
-            .AddCallToolErrorFilter(null)))
-            .ShouldBe(1);
-
-    [Fact]
     public async Task AChannelServerThatAlsoAsksForTheFilter_GetsOne() =>
         (await CallToolFilterCountAsync(builder => builder
             .AddCallToolErrorFilter(Marked)

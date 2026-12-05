@@ -19,14 +19,6 @@ public class StreamingStoreTests : IDisposable
     public void Dispose() => _store.Dispose();
 
     [Fact]
-    public void StreamStarted_AddsTopicToStreamingTopics()
-    {
-        _dispatcher.Dispatch(new StreamStarted("topic-1"));
-
-        _store.State.StreamingTopics.ShouldContain("topic-1");
-    }
-
-    [Fact]
     public void StreamChunk_ReplacesAllContentTypes()
     {
         // The service accumulates and sends full values in each chunk

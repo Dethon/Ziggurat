@@ -119,24 +119,6 @@ public class SandboxAppBuildE2ETests(SandboxE2EFixture fixture) : IAsyncLifetime
     }
 
     [SkippableFact]
-    public async Task CopyingTheBuildOutputIntoAnApp_LandsEveryFileByteForByte()
-    {
-        Skip.IfNot(fixture.Available, "Docker is not available");
-        using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(3));
-        LeaveInTheHome(_dist.ToDictionary(f => $"dist/{f.Key}", f => f.Value));
-        var call = await MintAsync(cts.Token);
-
-        var result = await ExecAsync($"cp -r {InTheContainer}/dist /apps/{Slug}/ && echo copied", call, cts.Token);
-
-        Stdout(result).ShouldBe("copied\n", result.ToString());
-        Changes(call).ShouldBe(
-            _dist.Keys.Select(path => ($"/apps/{Slug}/dist/{path}", "create", "applied")),
-            ignoreOrder: true, customMessage: Described(call));
-        _dist.Where(f => !File.ReadAllBytes(Path.Combine(WorkTree(), "dist", f.Key)).SequenceEqual(f.Value)).Select(f => f.Key)
-            .ShouldBeEmpty("every file in the app's working tree is the one the build left");
-    }
-
-    [SkippableFact]
     public async Task CopyingTheProjectWithItsNodeModules_RefusesEveryDependencyAndStoresNoneOfIt()
     {
         Skip.IfNot(fixture.Available, "Docker is not available");

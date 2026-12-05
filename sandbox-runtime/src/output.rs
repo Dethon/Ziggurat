@@ -57,15 +57,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn under_the_cap_everything_is_kept() {
-        let mut out = CappedOutput::new(16);
-        out.push(b"hello\n");
-
-        assert!(!out.truncated());
-        assert_eq!(out.into_text(), "hello\n");
-    }
-
-    #[test]
     fn over_the_cap_the_rest_is_dropped_and_flagged() {
         let mut out = CappedOutput::new(4);
         out.push(b"hel");

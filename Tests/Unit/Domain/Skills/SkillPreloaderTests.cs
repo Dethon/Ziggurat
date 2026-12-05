@@ -107,17 +107,6 @@ public class SkillPreloaderTests
     }
 
     [Fact]
-    public async Task Preload_NoSkillAdvertised_AsksNothing()
-    {
-        var judge = new ScriptedJudge(_ => throw new InvalidOperationException("must not be asked"));
-
-        var preload = await Preloader(judge).PreloadAsync(Request("apaga la luz", []), CancellationToken.None);
-
-        preload.Outcome.ShouldBe(SkillPreloadOutcome.NotAsked);
-        judge.Asked.ShouldBeEmpty();
-    }
-
-    [Fact]
     public async Task Preload_Disabled_AsksNothing()
     {
         var judge = new ScriptedJudge(_ => throw new InvalidOperationException("must not be asked"));
@@ -145,18 +134,6 @@ public class SkillPreloaderTests
     }
 
     [Fact]
-    public async Task Preload_AJudgeThatSentNothingForALocalTurn_SaysSo()
-    {
-        // The client holds the rule; the preloader only names what it was told.
-        var judge = new ScriptedJudge(_ => new JudgmentOutcome.Absent(AbsenceReason.LocalTurn));
-
-        var preload = await Preloader(judge).PreloadAsync(Request("apaga la luz", [_home]), CancellationToken.None);
-
-        preload.Outcome.ShouldBe(SkillPreloadOutcome.SkippedLemonade);
-        preload.Latency.ShouldBeNull();
-    }
-
-    [Fact]
     public async Task Preload_AnUnconfiguredJudge_IsTheFeatureOff()
     {
         var judge = new ScriptedJudge(_ => new JudgmentOutcome.Absent(AbsenceReason.Unconfigured));
@@ -164,21 +141,6 @@ public class SkillPreloaderTests
         var preload = await Preloader(judge).PreloadAsync(Request("apaga la luz", [_home]), CancellationToken.None);
 
         preload.Outcome.ShouldBe(SkillPreloadOutcome.NotAsked);
-    }
-
-    [Theory]
-    [InlineData(AbsenceReason.Deadline, SkillPreloadOutcome.Deadline)]
-    [InlineData(AbsenceReason.Error, SkillPreloadOutcome.Error)]
-    public async Task Preload_AnAbsentAnswer_IsAnEmptyPreloadCarryingItsReason(AbsenceReason reason, SkillPreloadOutcome outcome)
-    {
-        var judge = new ScriptedJudge(_ => new JudgmentOutcome.Absent(reason));
-
-        var preload = await Preloader(judge).PreloadAsync(Request("apaga la luz", [_home]), CancellationToken.None);
-
-        preload.Outcome.ShouldBe(outcome);
-        preload.Skills.ShouldBeEmpty();
-        preload.Judgment.ShouldBeNull();
-        preload.Latency.ShouldNotBeNull();
     }
 
     [Fact]

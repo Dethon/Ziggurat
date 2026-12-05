@@ -16,18 +16,6 @@ public class TelegramBotServiceHouseholdBotsTests
     private const string ChefToken = "2001:casa-chef";
     private const long Carol = 3;
 
-    [Fact]
-    public async Task AHouseholdsBot_AnswersWithItsAgent()
-    {
-        using var harness = new TelegramPollingHarness();
-        await harness.ReceiveAsync();
-        harness.Enqueue(Update(TelegramPollingHarness.TextMessage("/hello")));
-
-        await harness.RunAsync();
-
-        (await harness.ReceiveAsync()).ShouldHaveSingleItem().Message!.AgentId.ShouldBe(TelegramPollingHarness.AgentId);
-    }
-
     // The home's jack bot is the home's: somebody of another household is told so and gets no turn.
     [Fact]
     public async Task AHouseholdsBot_AnswersNobodyOfAnotherHousehold()

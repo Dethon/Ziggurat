@@ -8,7 +8,6 @@ using Infrastructure.Agents.ChatClients;
 using Infrastructure.Metrics;
 using Infrastructure.StateManagers;
 using Microsoft.Extensions.AI;
-using Microsoft.Extensions.Options;
 using Shouldly;
 using Tests.Integration.Fixtures;
 
@@ -145,11 +144,4 @@ file sealed class AutoApproveHandler : IToolApprovalHandler
     public Task NotifyAutoApprovedAsync(
         string conversationId, IReadOnlyList<ToolApprovalRequest> requests, CancellationToken cancellationToken)
         => Task.CompletedTask;
-}
-
-file sealed class OptionsMonitorStub<T>(T value) : IOptionsMonitor<T>
-{
-    public T CurrentValue => value;
-    public T Get(string? name) => value;
-    public IDisposable? OnChange(Action<T, string?> listener) => null;
 }

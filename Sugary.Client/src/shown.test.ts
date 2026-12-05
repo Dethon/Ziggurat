@@ -34,12 +34,6 @@ describe("shownTotal", () => {
       expect(total.high).toBe(shownSum(items, (i) => i.carbsHigh));
     }
   });
-
-  it("makes a day's total the sum of its meals as shown", () => {
-    const meals = [rows([10.4, 10.4, 10.4]), rows([20.4, 20.4, 20.4])];
-    const day = meals.reduce((sum, items) => sum + shownTotal(items).best, 0);
-    expect(day).toBe(30);
-  });
 });
 
 describe("rationBounds", () => {

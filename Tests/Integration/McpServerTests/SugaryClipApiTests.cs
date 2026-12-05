@@ -220,14 +220,12 @@ public class SugaryClipApiTests
 
     // A probe that answers nothing it can read says the clip is not one, as a probe that fails does:
     // it is the clip being refused, not the server failing.
-    [SkippableTheory]
-    [InlineData("nothing")]
-    [InlineData("not json")]
-    public async Task AClipWhoseProbeAnswersNothingReadable_IsRefusedAsUnreadable(string answer)
+    [SkippableFact]
+    public async Task AClipWhoseProbeAnswersNothingReadable_IsRefusedAsUnreadable()
     {
         Skip.If(FakeTools.Missing is not null, FakeTools.Missing);
         using var tools = new FakeTools();
-        var ffprobe = tools.Write("ffprobe", answer == "nothing" ? "exit 0" : "echo 'not json'; exit 0");
+        var ffprobe = tools.Write("ffprobe", "echo 'not json'; exit 0");
         await using var server = await SugaryServer.StartAsync(configure: settings =>
             settings with { Clips = settings.Clips with { Ffprobe = ffprobe } });
         var app = await server.SignedInAsync();

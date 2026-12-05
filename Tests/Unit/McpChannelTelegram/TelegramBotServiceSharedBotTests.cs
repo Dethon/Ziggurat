@@ -1,7 +1,4 @@
-using Domain.DTOs.Channel;
 using Domain.DTOs.Household;
-using McpChannelTelegram.McpTools;
-using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 using Telegram.Bot.Types;
 
@@ -30,20 +27,6 @@ public class TelegramBotServiceSharedBotTests : IDisposable
     public TelegramBotServiceSharedBotTests() => _harness.Households.Agents[FakeTelegramAccounts.Household] = _homeAgents;
 
     [Fact]
-    public async Task ALinkedPersonsMessage_NamesNoAgent_SoTheirHouseholdsDefaultAnswers()
-    {
-        await _harness.ReceiveAsync();
-        _harness.Enqueue(Update(TelegramPollingHarness.TextMessage("/what is for dinner")));
-
-        await _harness.RunAsync();
-
-        _harness.Sent.ShouldBeEmpty();
-        var turn = (await _harness.ReceiveAsync()).ShouldHaveSingleItem().Message!;
-        turn.AgentId.ShouldBeNull();
-        turn.Principal.ShouldBe(new Principal("telegram", "alice", FakeTelegramAccounts.AccountOf("alice").Account));
-    }
-
-    [Fact]
     public async Task AgentAlone_ListsTheHouseholdsAgents_AndWhoAnswersHere()
     {
         await _harness.ReceiveAsync();
@@ -69,20 +52,6 @@ public class TelegramBotServiceSharedBotTests : IDisposable
         var listed = _harness.Sent.ShouldHaveSingleItem().Text;
         listed.ShouldContain("/agent jonas (answering here)");
         listed.ShouldContain("/agent sugary");
-    }
-
-    [Fact]
-    public async Task AgentWithAnId_SwitchesTheChat_AndItsNextMessagesNameThatAgent()
-    {
-        await _harness.ReceiveAsync();
-        _harness.Enqueue(
-            Update(TelegramPollingHarness.TextMessage("/agent sweet")),
-            Update(TelegramPollingHarness.TextMessage("/how many carbs in a banana")));
-
-        await _harness.RunAsync();
-
-        _harness.Sent.ShouldHaveSingleItem().Text.ShouldBe("Dulce answers here now.");
-        (await _harness.ReceiveAsync()).ShouldHaveSingleItem().Message!.AgentId.ShouldBe("sweet");
     }
 
     [Fact]
@@ -209,28 +178,6 @@ public class TelegramBotServiceSharedBotTests : IDisposable
 
         _harness.Sent.ShouldHaveSingleItem().Text.ShouldContain("can't read your household's agents");
         (await _harness.ReceiveAsync()).ShouldHaveSingleItem().Message!.AgentId.ShouldBeNull();
-    }
-
-    // A household with no bot of its own is rung on the shared bot.
-    [Fact]
-    public async Task AnAlert_RingsOnTheSharedBot_WhenTheHouseholdHasNoBotOfItsOwn()
-    {
-        var services = new ServiceCollection()
-            .AddSingleton(_harness.BotRegistry)
-            .AddSingleton(_harness.CallbackRouter)
-            .AddSingleton(_harness.Access)
-            .BuildServiceProvider();
-
-        _ = OfferAlertTool.RunAsync(new OfferAlertParams
-        {
-            AlertId = Guid.NewGuid().ToString("N"),
-            Owner = FakeTelegramAccounts.AccountOf("alice").Account,
-            Text = "pasta is ready",
-            AgentId = "chef"
-        }, services, CancellationToken.None);
-
-        await Eventually.Until(() => _harness.Sent.Count == 1, "the alert to be sent");
-        _harness.Sent.ShouldHaveSingleItem().ChatId.ShouldNotBeNull().Identifier.ShouldBe(TelegramPollingHarness.AliceId);
     }
 
     public void Dispose() => _harness.Dispose();

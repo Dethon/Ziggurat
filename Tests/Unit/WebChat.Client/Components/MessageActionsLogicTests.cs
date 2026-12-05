@@ -13,9 +13,13 @@ public class MessageActionsLogicTests
     private static readonly ChatMessageModel _reply = new() { Role = "assistant", Content = "buenas", EntryId = "e2" };
 
     [Fact]
-    public void AStoredMessage_InATopicThePersonMayRewrite_OffersDelete() =>
-        MessageActionsLogic.For(_stored, new MessageActionContext(Streaming: false, MayRewrite: true))
-            .ShouldContain(MessageActionKind.Delete);
+    public void AStoredMessage_InATopicThePersonMayRewrite_OffersEditAndDelete()
+    {
+        var actions = MessageActionsLogic.For(_stored, new MessageActionContext(Streaming: false, MayRewrite: true));
+
+        actions.ShouldContain(MessageActionKind.Delete);
+        actions.ShouldContain(MessageActionKind.Edit);
+    }
 
     [Fact]
     public void WhileAReplyStreams_NothingIsOffered() =>
@@ -24,17 +28,6 @@ public class MessageActionsLogicTests
     [Fact]
     public void AMessageNotStoredYet_OffersNothing() =>
         MessageActionsLogic.For(_stored with { EntryId = null }, new MessageActionContext(false, true)).ShouldBeEmpty();
-
-    // A topic read but not written in (another person's, seen through sees-all) or one another channel
-    // goes on showing is not rewritten from here.
-    [Fact]
-    public void ATopicThePersonMayNotRewrite_OffersNoDelete() =>
-        MessageActionsLogic.For(_stored, new MessageActionContext(false, MayRewrite: false))
-            .ShouldNotContain(MessageActionKind.Delete);
-
-    [Fact]
-    public void APersonsMessage_OffersEdit() =>
-        MessageActionsLogic.For(_stored, new MessageActionContext(false, true)).ShouldContain(MessageActionKind.Edit);
 
     [Fact]
     public void AReply_OffersEdit() =>
@@ -82,8 +75,9 @@ public class MessageActionsLogicTests
         MessageActionsLogic.For(_reply with { IsError = true }, new MessageActionContext(false, true, IsLastReply: true))
             .ShouldNotContain(MessageActionKind.Reroll);
 
-    // Forking reads a conversation and writes nothing of it: anyone who sees it may, another channel's
-    // mirrored one and another person's seen through sees-all included.
+    // A topic read but not written in (another person's, seen through sees-all) or one another channel
+    // goes on showing is not rewritten from here. Forking reads a conversation and writes nothing of it:
+    // anyone who sees it may.
     [Fact]
     public void ATopicThePersonMayOnlyRead_OffersFork() =>
         MessageActionsLogic.For(_stored, new MessageActionContext(false, MayRewrite: false))

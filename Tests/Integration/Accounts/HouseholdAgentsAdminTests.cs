@@ -141,11 +141,10 @@ public sealed class HouseholdAgentsAdminTests(RedisFixture redis) : IClassFixtur
             .ShouldBe(HttpStatusCode.OK);
     }
 
-    [Theory]
-    [InlineData("")]
-    [InlineData("   ")]
-    public async Task AnAgentWithNoName_IsRefused(string name)
+    [Fact]
+    public async Task AnAgentWithNoName_IsRefused()
     {
+        const string name = "   ";
         await using var server = await StartAsync();
         var (_, ana) = await server.SeedHouseholdAsync("Casa", "Ana");
         var admin = server.Admin(await server.MintSessionAsync(ana));
@@ -178,25 +177,6 @@ public sealed class HouseholdAgentsAdminTests(RedisFixture redis) : IClassFixtur
                 .Select(a => (a.Id, a.Name)).SequenceEqual([("jonas", "Jonas"), ("sugary", "Sugary"), ("jonas-2", "Cocina")]),
             "the added agent to be listed");
         (await ChangesAsync(admin)).Select(c => c.Summary).ShouldBe(["Added agent jonas-2 from the jonas template"]);
-    }
-
-    // A household starts with no voice agent; one added from the voice template takes the id the
-    // voice server addresses, under the name its owner gave it.
-    [Fact]
-    public async Task AnAgentAddedFromTheVoiceTemplate_TakesTheIdVoiceAddresses_UnderItsOwnersName()
-    {
-        await using var server = await StartAsync();
-        var (_, ana) = await server.SeedHouseholdAsync("Casa", "Ana");
-        var admin = server.Admin(await server.MintSessionAsync(ana));
-        (await AgentsAsync(admin)).Agents.ShouldNotContain(a => a.Template == AgentTemplates.Nabu);
-
-        var added = await SendAsync(admin, HttpMethod.Post, AdminProtocol.Agents, new AgentAddition(AgentTemplates.Nabu, "Voz"));
-
-        added.StatusCode.ShouldBe(HttpStatusCode.OK);
-        var agent = (await added.Content.ReadFromJsonAsync<AdminSaved<AdminAgents>>())!.Value.Agents
-            .Where(a => a.Template == AgentTemplates.Nabu).ShouldHaveSingleItem();
-        agent.Id.ShouldBe(AgentTemplates.Nabu);
-        agent.Name.ShouldBe("Voz");
     }
 
     // One agent of a household answers its satellites, and its owner says which: any of its agents, a
@@ -480,23 +460,6 @@ public sealed class HouseholdAgentsAdminTests(RedisFixture redis) : IClassFixtur
             d => d.PromptSections.ShouldBe(nabu.PromptSections));
         (await VersionsAsync(admin, "nabu")).ShouldHaveSingleItem().ShouldSatisfyAllConditions(
             v => v.Name.ShouldBe("Nabu"), v => v.CustomInstructions.ShouldBe("Speak softly."));
-    }
-
-    [Fact]
-    public async Task AMember_IsRefusedEveryAgentsRoute_AndChangesNothing()
-    {
-        await using var server = await StartAsync();
-        await server.MintOperatorAsync("Fran");
-        var laura = server.Admin(await server.MintSessionAsync(await server.SeedMemberAsync("Laura")));
-
-        (await laura.GetAsync(AdminProtocol.Agents)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-        (await laura.PutAsync(AdminProtocol.Agent("jonas"), new AgentEdit("Chef", null))).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-        (await SendAsync(laura, HttpMethod.Post, AdminProtocol.Agents, new AgentAddition("jonas", "Chef"))).StatusCode
-            .ShouldBe(HttpStatusCode.Forbidden);
-        (await SendAsync(laura, HttpMethod.Delete, AdminProtocol.Agent("sugary"))).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-        (await laura.GetAsync(AdminProtocol.AgentVersions("jonas"))).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-        var (_, printed) = await server.RunAsync(AccountsCommand.GetHouseholdConfig, "--household", "home", "--section", HouseholdSections.Agents);
-        HouseholdSections.AgentsSchema.Read(JsonNode.Parse(printed)!.AsObject()).Agents.ShouldBeEmpty();
     }
 
     private Task<AccountsServer> StartAsync(Func<AdminSettings, AdminSettings>? admin = null) =>

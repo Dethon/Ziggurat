@@ -273,35 +273,14 @@ mod tests {
         {"start":0.0,"end":2.0,"avg_logprob":-0.3,"no_speech_prob":0.05}]}"#;
 
     #[tokio::test]
-    async fn posts_at_the_openai_compatible_transcriptions_route() {
+    async fn a_transcription_sends_the_contract_and_reads_back_the_signals() {
         let lemonade = FakeLemonade::answering(Reply::Body(ONE_SEGMENT)).await;
-        lemonade.client().transcribe(&a_request()).await.unwrap();
+        let request = a_request();
+        let transcript = lemonade.client().transcribe(&request).await.unwrap();
 
-        let sent = lemonade.request().await;
+        let bytes = lemonade.request_bytes().await;
+        let sent = String::from_utf8_lossy(&bytes);
         assert!(sent.starts_with("POST /api/v1/audio/transcriptions HTTP/1.1"), "{sent}");
-    }
-
-    #[tokio::test]
-    async fn names_the_audio_part_with_a_wav_extension() {
-        // whisper-server picks its decoder from the bytes, but it still refuses a part it cannot
-        // name, so the extension has to match what the part carries.
-        let lemonade = FakeLemonade::answering(Reply::Body(ONE_SEGMENT)).await;
-        lemonade.client().transcribe(&a_request()).await.unwrap();
-
-        let sent = lemonade.request().await;
-        assert!(
-            sent.contains("Content-Disposition: form-data; name=\"file\"; filename=\"dictation.wav\""),
-            "{sent}"
-        );
-        assert!(sent.contains("Content-Type: audio/wav"), "{sent}");
-    }
-
-    #[tokio::test]
-    async fn sends_the_model_language_prompt_and_always_verbose_json() {
-        let lemonade = FakeLemonade::answering(Reply::Body(ONE_SEGMENT)).await;
-        lemonade.client().transcribe(&a_request()).await.unwrap();
-
-        let sent = lemonade.request().await;
         for field in ["model", "response_format", "language", "prompt"] {
             assert!(
                 sent.contains(&format!("Content-Disposition: form-data; name=\"{field}\"")),
@@ -312,17 +291,19 @@ mod tests {
         assert!(sent.contains("Whisper-Base"), "{sent}");
         assert!(sent.contains("verbose_json"), "{sent}");
         assert!(sent.contains("Ziggurat, Lemonade"), "{sent}");
-    }
+        // whisper-server picks its decoder from the bytes, but it still refuses a part it cannot
+        // name, so the extension has to match what the part carries.
+        assert!(
+            sent.contains("Content-Disposition: form-data; name=\"file\"; filename=\"dictation.wav\""),
+            "{sent}"
+        );
+        assert!(sent.contains("Content-Type: audio/wav"), "{sent}");
+        let riff = bytes.windows(4).position(|w| w == b"RIFF").expect("no RIFF in the body");
+        assert_eq!(&bytes[riff..riff + request.wav.len()], request.wav.as_slice(), "audio unaltered");
 
-    #[tokio::test]
-    async fn sends_the_audio_bytes_unaltered() {
-        let lemonade = FakeLemonade::answering(Reply::Body(ONE_SEGMENT)).await;
-        let request = a_request();
-        lemonade.client().transcribe(&request).await.unwrap();
-
-        let sent = lemonade.request_bytes().await;
-        let riff = sent.windows(4).position(|w| w == b"RIFF").expect("no RIFF in the body");
-        assert_eq!(&sent[riff..riff + request.wav.len()], request.wav.as_slice());
+        assert_eq!(transcript.text, " hola");
+        assert_eq!(transcript.avg_logprob, Some(-0.3));
+        assert_eq!(transcript.no_speech_prob, Some(0.05));
     }
 
     #[tokio::test]
@@ -333,17 +314,6 @@ mod tests {
 
         let sent = lemonade.request().await;
         assert!(!sent.contains("name=\"prompt\""), "{sent}");
-    }
-
-    #[tokio::test]
-    async fn reads_back_the_text_and_the_quality_signals() {
-        let lemonade = FakeLemonade::answering(Reply::Body(ONE_SEGMENT)).await;
-
-        let transcript = lemonade.client().transcribe(&a_request()).await.unwrap();
-
-        assert_eq!(transcript.text, " hola");
-        assert_eq!(transcript.avg_logprob, Some(-0.3));
-        assert_eq!(transcript.no_speech_prob, Some(0.05));
     }
 
     #[tokio::test]

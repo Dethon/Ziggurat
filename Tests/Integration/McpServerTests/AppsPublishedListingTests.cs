@@ -39,47 +39,28 @@ public class AppsPublishedListingTests
         app.Writes.ShouldBeEmpty();
     }
 
-    // The servers its asks may use are listed beside what it reads, as its served commit names them, so an
-    // owner sees them before approving them.
+    // The servers its asks may use and the paths it writes are listed beside what it reads, as its served
+    // commit names them, so an owner sees them before approving them.
     [Fact]
-    public async Task AnAppsListing_NamesTheServersItsAsksMayUse_AsItsServedCommitDoes()
-    {
-        await using var server = await AppsServer.StartAsync();
-        var glucose = await PublishedAsync(server, AppsServer.Her, "glucose", "Glucose today");
-        await server.CreateAsync(AppsServer.Her, "/glucose/app.json",
-            """{"name":"Glucose today","accentColor":"#e9601f","description":"My glucose today.","asks":["sugary","vault"]}""", overwrite: true);
-        await server.ExecAsync(AppsServer.Her, "/glucose", "./publish");
-        await server.CreateAsync(AppsServer.Her, "/glucose/app.json",
-            """{"name":"Glucose today","accentColor":"#e9601f","description":"My glucose today.","asks":["homeassistant"]}""", overwrite: true);
-
-        var listing = await ListAsync(server, TestAssertions.Of(AppsServer.Her, AppChannels.PublishedApps, ["owner"]));
-
-        var app = (await listing.Content.ReadFromJsonAsync<PublishedAppList>())!.Apps.ShouldHaveSingleItem();
-        app.Id.ShouldBe(glucose);
-        app.Asks.ShouldBe(["sugary", "vault"]);
-        app.Reach.ShouldBe(new AppReach { Asks = ["sugary", "vault"] });
-    }
-
-    // The paths it writes are listed beside what it reads, as its served commit names them, so an owner sees
-    // them before approving them.
-    [Fact]
-    public async Task AnAppsListing_NamesThePathsItWrites_AsItsServedCommitDoes()
+    public async Task AnAppsListing_NamesTheServersItsAsksMayUseAndThePathsItWrites_AsItsServedCommitDoes()
     {
         await using var server = await AppsServer.StartAsync();
         var lights = await PublishedAsync(server, AppsServer.Her, "lights", "Lights");
         await server.CreateAsync(AppsServer.Her, "/lights/app.json",
-            """{"name":"Lights","accentColor":"#e9601f","description":"The kitchen's lights.","writes":["/ha/light.*/turn_*","/timers"]}""",
+            """{"name":"Lights","accentColor":"#e9601f","description":"The kitchen's lights.","asks":["sugary","vault"],"writes":["/ha/light.*/turn_*","/timers"]}""",
             overwrite: true);
         await server.ExecAsync(AppsServer.Her, "/lights", "./publish");
         await server.CreateAsync(AppsServer.Her, "/lights/app.json",
-            """{"name":"Lights","accentColor":"#e9601f","description":"The kitchen's lights.","writes":["/ha/lock.*/unlock"]}""", overwrite: true);
+            """{"name":"Lights","accentColor":"#e9601f","description":"The kitchen's lights.","asks":["homeassistant"],"writes":["/ha/lock.*/unlock"]}""",
+            overwrite: true);
 
         var listing = await ListAsync(server, TestAssertions.Of(AppsServer.Her, AppChannels.PublishedApps, ["owner"]));
 
         var app = (await listing.Content.ReadFromJsonAsync<PublishedAppList>())!.Apps.ShouldHaveSingleItem();
         app.Id.ShouldBe(lights);
+        app.Asks.ShouldBe(["sugary", "vault"]);
         app.Writes.ShouldBe(["/ha/light.*/turn_*", "/timers"]);
-        app.Reach.ShouldBe(new AppReach { Writes = ["/ha/light.*/turn_*", "/timers"] });
+        app.Reach.ShouldBe(new AppReach { Asks = ["sugary", "vault"], Writes = ["/ha/light.*/turn_*", "/timers"] });
     }
 
     // Only the accounts service's own word for an owner opens it: a member, an assertion for another

@@ -124,38 +124,25 @@ public sealed class AppsReadsTests : IAsyncLifetime
             .Select(row => row![0]!.GetValue<string>()).ShouldBe(["his paella"]);
     }
 
-    // Nobody signed in, and a signed-in person who may not open the app, are answered the one 404 a page
-    // gets: nothing is forwarded for them.
+    // Nobody signed in, a signed-in person who may not open the app, and another origin's page are each
+    // answered the one 404 a page gets: nothing is forwarded for them. Sibling apps share the apps domain,
+    // so another app's page could make the viewer's browser post a read here with this origin's cookie.
     [Fact]
-    public async Task AReadByNobodyOrByAViewerWhoMayNotOpenTheApp_IsTheOne404()
+    public async Task AReadByNobodyByAViewerWhoMayNotOpenTheAppOrFromAnotherOrigin_IsTheOne404()
     {
         var host = _apps.Published("glucose", _id);
         var page = await _apps.GetAsync(host, "/missing.css", _apps.SessionFor(AppsServer.Him, host));
 
         using var signedOut = await _apps.ReadAsync(host, AppCalls.Operations.Query, _notes, session: null);
         using var stranger = await _apps.ReadAsync(host, AppCalls.Operations.Query, _notes, _apps.SessionFor(AppsServer.Him, host));
+        using var foreign = await _apps.ReadAsync(host, AppCalls.Operations.Query, _notes, _apps.SessionFor(AppsServer.Her, host),
+            origin: $"https://other-abc123.{AppsServer.AppsDomain}");
 
-        foreach (var answer in new[] { signedOut, stranger })
+        foreach (var answer in new[] { signedOut, stranger, foreign })
         {
             answer.StatusCode.ShouldBe(HttpStatusCode.NotFound);
             (await answer.Content.ReadAsStringAsync()).ShouldBe(await page.Content.ReadAsStringAsync());
         }
-    }
-
-    // Sibling apps share the apps domain, so another app's page could make the viewer's browser post a read
-    // here with this origin's cookie: a read is taken only from a page of this very origin, and nothing is
-    // forwarded for another's.
-    [Fact]
-    public async Task AReadFromAnotherOriginsPage_IsTheOne404()
-    {
-        var host = _apps.Published("glucose", _id);
-        var page = await _apps.GetAsync(host, "/missing.css", _apps.SessionFor(AppsServer.Him, host));
-
-        using var foreign = await _apps.ReadAsync(host, AppCalls.Operations.Query, _notes, _apps.SessionFor(AppsServer.Her, host),
-            origin: $"https://other-abc123.{AppsServer.AppsDomain}");
-
-        foreign.StatusCode.ShouldBe(HttpStatusCode.NotFound);
-        (await foreign.Content.ReadAsStringAsync()).ShouldBe(await page.Content.ReadAsStringAsync());
     }
 
     // An agent that cannot be reached answers the unavailable envelope, which the client library hands the

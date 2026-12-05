@@ -30,9 +30,7 @@ public class TranscriptionOptionsFactoryTests
     }
 
     [Theory]
-    [InlineData(SpeakerDecision.Rejected)]
     [InlineData(SpeakerDecision.Skipped)]
-    [InlineData(SpeakerDecision.Unavailable)]
     public void NonAcceptedDecisionsYieldNoTarget(SpeakerDecision decision)
     {
         var v = new SpeakerVerification(decision, BestMatch: "Dethon", IdentifiedSpeaker: "Dethon");

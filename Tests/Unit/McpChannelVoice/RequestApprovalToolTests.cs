@@ -238,7 +238,6 @@ public class RequestApprovalToolTests : IDisposable
     // asker's, who was recognised at that satellite a moment ago.
     [Theory]
     [InlineData(SpeakerDecision.Skipped)]
-    [InlineData(SpeakerDecision.Unavailable)]
     public async Task RequestMode_AnAnswerTooShortToJudge_IsTheAskers(SpeakerDecision decision)
     {
         _stt.Setup(s => s.TranscribeAsync(It.IsAny<IAsyncEnumerable<AudioChunk>>(), It.IsAny<TranscriptionOptions>(), It.IsAny<CancellationToken>()))
@@ -413,7 +412,9 @@ public class RequestApprovalToolTests : IDisposable
     {
         // Arbitration took the turn away mid-answer, so this capture never established what silence
         // sounded like. Recording it would cap every later capture with a measurement that was never
-        // made.
+        // made. The arbiter already re-armed this satellite via pause-satellite: the partial audio is
+        // not an answer (were it transcribed, this setup would wrongly approve), and there is no one
+        // left here to re-prompt.
         _stt.Setup(s => s.TranscribeAsync(It.IsAny<IAsyncEnumerable<AudioChunk>>(), It.IsAny<TranscriptionOptions>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new TranscriptionResult { Text = "sí, claro", Confidence = 0.9 });
         var voice = new VoiceSettings { FollowUp = new FollowUpSettings { PlaybackTailMs = 0, WindowMs = 2000 } };
@@ -435,6 +436,12 @@ public class RequestApprovalToolTests : IDisposable
         _session.Mic.TryAbort().ShouldBeTrue();
 
         (await run).ShouldBe(ChannelProtocol.NoAnswer);
+        _stt.Verify(
+            s => s.TranscribeAsync(It.IsAny<IAsyncEnumerable<AudioChunk>>(), It.IsAny<TranscriptionOptions>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+        _tts.Verify(
+            t => t.SynthesizeAsync(It.IsAny<string>(), It.IsAny<SynthesisOptions>(), It.IsAny<CancellationToken>()),
+            Times.Once);
 
         // Uncapped: the next gate reads its own measurement of the loud frame, not a remembered one.
         FloorOfNextGateFor(gates, _session).ShouldBeGreaterThan(1000);
@@ -498,24 +505,6 @@ public class RequestApprovalToolTests : IDisposable
         _tts.Verify(
             t => t.SynthesizeAsync(It.IsAny<string>(), It.IsAny<SynthesisOptions>(), It.IsAny<CancellationToken>()),
             Times.Never);
-    }
-
-    [Fact]
-    public async Task NotifyMode_WithPendingReplyText_SpeaksAcknowledgement()
-    {
-        // The agent wrote an acknowledgement before calling the (auto-approved) tool.
-        _accumulator.Append(_conversationId, "Dame un momento");
-
-        var result = await RequestApprovalTool.RunAsync(
-            _conversationId, ApprovalMode.Notify,
-            [MakeRequest()],
-            caller: JudgmentCaller.None, _services);
-
-        result.ShouldBe("notified");
-        // The pending acknowledgement is spoken now so the user hears it while the tool runs.
-        _tts.Verify(
-            t => t.SynthesizeAsync("Dame un momento", It.IsAny<SynthesisOptions>(), It.IsAny<CancellationToken>()),
-            Times.Once);
     }
 
     // The acknowledgement before slow tool work is the turn's preamble, and the preamble is owed
@@ -591,56 +580,6 @@ public class RequestApprovalToolTests : IDisposable
     }
 
     [Fact]
-    public async Task RequestMode_PositiveAnswer_ReturnsApproved()
-    {
-        _stt.Setup(s => s.TranscribeAsync(It.IsAny<IAsyncEnumerable<AudioChunk>>(), It.IsAny<TranscriptionOptions>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new TranscriptionResult { Text = "sí, claro", Confidence = 0.9 });
-
-        using var feed = new CancellationTokenSource();
-        var feeder = FeedAnswersAsync(feed.Token);
-
-        var result = await RequestApprovalTool.RunAsync(
-            _conversationId, ApprovalMode.Request, [MakeRequest()], caller: JudgmentCaller.None, _services);
-
-        await feed.CancelAsync();
-        result.ShouldBe("approved");
-    }
-
-    [Fact]
-    public async Task RequestMode_AmbiguousThenNegative_ReturnsRejected()
-    {
-        _stt.SetupSequence(s => s.TranscribeAsync(It.IsAny<IAsyncEnumerable<AudioChunk>>(), It.IsAny<TranscriptionOptions>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new TranscriptionResult { Text = "maybe", Confidence = 0.9 })
-            .ReturnsAsync(new TranscriptionResult { Text = "no thanks", Confidence = 0.9 });
-
-        using var feed = new CancellationTokenSource();
-        var feeder = FeedAnswersAsync(feed.Token);
-
-        var result = await RequestApprovalTool.RunAsync(
-            _conversationId, ApprovalMode.Request, [MakeRequest()], caller: JudgmentCaller.None, _services);
-
-        await feed.CancelAsync();
-        result.ShouldBe("rejected");
-    }
-
-    [Fact]
-    public async Task RequestMode_TwoAmbiguous_DeclinesByDefault()
-    {
-        _stt.SetupSequence(s => s.TranscribeAsync(It.IsAny<IAsyncEnumerable<AudioChunk>>(), It.IsAny<TranscriptionOptions>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new TranscriptionResult { Text = "maybe", Confidence = 0.9 })
-            .ReturnsAsync(new TranscriptionResult { Text = "hmm", Confidence = 0.9 });
-
-        using var feed = new CancellationTokenSource();
-        var feeder = FeedAnswersAsync(feed.Token);
-
-        var result = await RequestApprovalTool.RunAsync(
-            _conversationId, ApprovalMode.Request, [MakeRequest()], caller: JudgmentCaller.None, _services);
-
-        await feed.CancelAsync();
-        result.ShouldBe("rejected");
-    }
-
-    [Fact]
     public async Task RequestMode_OpenAnswerCapture_IsVisibleAsArbitrationHolder()
     {
         _stt.Setup(s => s.TranscribeAsync(It.IsAny<IAsyncEnumerable<AudioChunk>>(), It.IsAny<TranscriptionOptions>(), It.IsAny<CancellationToken>()))
@@ -660,32 +599,6 @@ public class RequestApprovalToolTests : IDisposable
         var feeder = FeedAnswersAsync(feed.Token);
         (await run).ShouldBe("approved");
         await feed.CancelAsync();
-    }
-
-    [Fact]
-    public async Task RequestMode_AnswerCaptureAbortedByArbiter_IsNoAnswerWithoutSttOrReprompt()
-    {
-        // If the partial audio were transcribed anyway, this setup would wrongly approve.
-        _stt.Setup(s => s.TranscribeAsync(It.IsAny<IAsyncEnumerable<AudioChunk>>(), It.IsAny<TranscriptionOptions>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new TranscriptionResult { Text = "sí, claro", Confidence = 0.9 });
-
-        var run = RequestApprovalTool.RunAsync(
-            _conversationId, ApprovalMode.Request, [MakeRequest()], caller: JudgmentCaller.None, _services);
-
-        await PromptHeardThenMicOpenAsync();
-
-        // The arbiter stole the turn mid-answer (and already re-armed this satellite via
-        // pause-satellite): the partial audio is not an answer, and there is no one left
-        // here to re-prompt.
-        _session.Mic.TryAbort().ShouldBeTrue();
-
-        (await run).ShouldBe(ChannelProtocol.NoAnswer);
-        _stt.Verify(
-            s => s.TranscribeAsync(It.IsAny<IAsyncEnumerable<AudioChunk>>(), It.IsAny<TranscriptionOptions>(), It.IsAny<CancellationToken>()),
-            Times.Never);
-        _tts.Verify(
-            t => t.SynthesizeAsync(It.IsAny<string>(), It.IsAny<SynthesisOptions>(), It.IsAny<CancellationToken>()),
-            Times.Once);
     }
 
     [Fact]

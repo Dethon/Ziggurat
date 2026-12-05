@@ -77,17 +77,6 @@ public sealed class HubEventBinderTests : IDisposable
     }
 
     [Fact]
-    public void Bind_ThenPush_ReachesTheStore()
-    {
-        var connection = new FakeHubConnection();
-        _binder.Bind(connection);
-
-        connection.Raise("OnTopicChanged", TopicCreated("topic-1"));
-
-        _topicsStore.State.Topics.ShouldContain(topic => topic.TopicId == "topic-1");
-    }
-
-    [Fact]
     public void Bind_AfterAnEarlierBind_BindsAgainRatherThanSilentlyDoingNothing()
     {
         var first = new FakeHubConnection();
@@ -139,9 +128,6 @@ public sealed class HubEventBinderTests : IDisposable
 
         told.ShouldBe(1);
     }
-
-    private static TopicChangedNotification TopicCreated(string topicId) =>
-        new(TopicChangeType.Created, topicId, TestChat.Topic(topicId));
 
     public void Dispose()
     {

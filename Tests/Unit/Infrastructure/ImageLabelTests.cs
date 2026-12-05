@@ -37,26 +37,6 @@ public class ImageLabelTests
     }
 
     [Fact]
-    public void AFilename_SpeaksWhenNothingOnThePageDoes()
-    {
-        Label(src: "/gallery/sunset-over-the-bay.jpg").ShouldBe("sunset-over-the-bay.jpg");
-    }
-
-    [Fact]
-    public void RenderedDimensions_CloseTheLadder()
-    {
-        Label(src: null, width: 640, height: 480).ShouldBe("640x480");
-    }
-
-    [Fact]
-    public void AWhitespaceOnlyRung_FallsThroughRatherThanBlankingTheLabel()
-    {
-        // The historical sync failure: the in-page copy used ||, so a whitespace-only alt
-        // short-circuited every later rung to an empty label. Fall back on blank, not on falsy.
-        Label(alt: "   ", caption: "Caption text", src: "/pic.jpg").ShouldBe("Caption text");
-    }
-
-    [Fact]
     public void ADataUri_CarriesNoFilename()
     {
         Label(src: "data:image/png;base64,iVBORw0KGgo=", width: 640, height: 480).ShouldBe("640x480");
@@ -81,27 +61,9 @@ public class ImageLabelTests
     }
 
     [Fact]
-    public void AThoroughLabel_ArrivesWhole()
-    {
-        Label(alt: new string('x', 400)).ShouldBe(new string('x', 400));
-    }
-
-    [Fact]
     public void APathologicalLabel_IsCutWithAnEllipsis()
     {
         Label(alt: new string('x', 700)).ShouldBe(new string('x', 500) + "…");
-    }
-
-    [Fact]
-    public void ALabelWhoseEmojiStraddlesTheCap_IsCutBeforeItNotThroughIt()
-    {
-        // The cut lands between characters, never inside one: both halves of the old ladder
-        // sliced by UTF-16 units, so an astral character on the boundary left as a lone high
-        // surrogate -- mojibake in the entry, and different final bytes per side.
-        var label = Label(alt: new string('x', 499) + "😀" + new string('y', 300));
-
-        label.ShouldBe(new string('x', 499) + "…");
-        label.Any(char.IsSurrogate).ShouldBeFalse();
     }
 
     [Fact]

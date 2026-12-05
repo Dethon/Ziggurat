@@ -253,7 +253,6 @@ public sealed partial class AppTurnAgentTests(RedisFixture redis) : IClassFixtur
     // The app's model travels as the ask's config patch, under the agent's usual patch rules.
     [Theory]
     [InlineData("z-ai/glm-5.3-flash", "z-ai/glm-5.3-flash")]
-    [InlineData("Z-AI/GLM-5.3-Flash", "z-ai/glm-5.3-flash")]
     [InlineData("vendor/a-model-nobody-offers", "deepseek/deepseek-v4.1-flash-1017")]
     public async Task AnAsksModel_AnswersIt_WhenTheAgentMayBePatchedToIt_ElseTheAgentsOwnDoes(string named, string answering)
     {

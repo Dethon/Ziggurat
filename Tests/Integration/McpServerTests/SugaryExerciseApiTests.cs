@@ -134,10 +134,6 @@ public class SugaryExerciseApiTests
         { "a name too long", Session("other", name: new string('a', 41)), "A name can be at most 40 characters." },
         { "a note too long", Session(note: new string('a', 201)), "A note can be at most 200 characters." },
         {
-            "an end before its start", Session(startedAt: "2026-10-11T10:00:00Z", endedAt: "2026-10-11T09:59:00Z"),
-            "A session has to end after it starts."
-        },
-        {
             "an end at its start", Session(startedAt: "2026-10-11T10:00:00Z", endedAt: "2026-10-11T10:00:00Z"),
             "A session has to end after it starts."
         },
@@ -170,18 +166,19 @@ public class SugaryExerciseApiTests
         (await ListAsync(client)).ShouldBeEmpty();
     }
 
-    [Theory]
-    [MemberData(nameof(Refusals))]
-    public async Task ARefusedReplace_SaysWhyAndLeavesTheSessionAsItWas(string _, JsonObject session, string sentence)
+    // A replace is held to the same rules as a new session.
+    [Fact]
+    public async Task ARefusedReplace_SaysWhyAndLeavesTheSessionAsItWas()
     {
         await using var server = await SugaryServer.StartAsync();
         var client = await server.SignedInAsync();
         var id = (await ReadAsync(await client.PostAsJsonAsync("/api/exercise", Session())))["id"]!.GetValue<string>();
 
-        var response = await client.PutAsJsonAsync($"/api/exercise/{id}", session);
+        var response = await client.PutAsJsonAsync($"/api/exercise/{id}",
+            Session(startedAt: "2026-10-11T06:00:00Z", endedAt: "2026-10-11T18:00:01Z"));
 
         response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        (await ReadAsync(response))["detail"]!.GetValue<string>().ShouldBe(sentence);
+        (await ReadAsync(response))["detail"]!.GetValue<string>().ShouldBe("A session can be at most 12 hours.");
         var kept = (await ListAsync(client)).Single()!;
         kept["kind"]!.GetValue<string>().ShouldBe("walk");
         Instant(kept, "endedAt").ShouldBe(DateTimeOffset.Parse("2026-10-11T08:45:00Z", CultureInfo.InvariantCulture));

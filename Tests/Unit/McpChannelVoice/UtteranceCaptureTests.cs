@@ -42,11 +42,17 @@ public class UtteranceCaptureTests
         capture.Feed(Silent());
 
         (await capture.Completed).ShouldBe(CaptureOutcome.Ended);
+        capture.Stats.PeakRms.ShouldBe(8000, 1.0);
+        capture.Stats.SpeechMs.ShouldBe(200);
 
         var count = 0;
         await foreach (var _ in capture.Audio)
         { count++; }
         count.ShouldBe(5);
+        // The verifier embeds continuous, enrollment-matching audio: every fed chunk, not the
+        // silence-cut speech-only subset (embedding glued fragments collapses CAM++ similarity).
+        capture.BufferedAudio.Count.ShouldBe(5);
+        capture.BufferedAudio.ShouldAllBe(c => c.Data.Length == 3200);
     }
 
     [Fact]
@@ -59,22 +65,6 @@ public class UtteranceCaptureTests
         capture.Feed(Silent());
 
         (await capture.Completed).ShouldBe(CaptureOutcome.NoSpeech);
-    }
-
-    [Fact]
-    public async Task Stats_AfterEndedCapture_ReportsPeakRmsAndSpeechMs()
-    {
-        var capture = new UtteranceCapture(Gate());
-
-        capture.Feed(Silent()); // pre-roll gap seeds the floor
-        capture.Feed(Loud());
-        capture.Feed(Loud());
-        capture.Feed(Silent());
-        capture.Feed(Silent());
-
-        (await capture.Completed).ShouldBe(CaptureOutcome.Ended);
-        capture.Stats.PeakRms.ShouldBe(8000, 1.0);
-        capture.Stats.SpeechMs.ShouldBe(200);
     }
 
     [Fact]
@@ -104,24 +94,6 @@ public class UtteranceCaptureTests
 
         (await capture.Completed).ShouldBe(CaptureOutcome.Ended);
         capture.Stats.EndReason.ShouldBe("trailing_silence");
-    }
-
-    [Fact]
-    public async Task BufferedAudio_ContainsEveryChunkContinuous()
-    {
-        var capture = new UtteranceCapture(Gate());
-
-        capture.Feed(Silent()); // pre-roll gap seeds the floor
-        capture.Feed(Loud());
-        capture.Feed(Loud());
-        capture.Feed(Silent());
-        capture.Feed(Silent()); // trailing silence ends the capture
-
-        (await capture.Completed).ShouldBe(CaptureOutcome.Ended);
-        // The verifier embeds continuous, enrollment-matching audio: every fed chunk, not the
-        // silence-cut speech-only subset (embedding glued fragments collapses CAM++ similarity).
-        capture.BufferedAudio.Count.ShouldBe(5);
-        capture.BufferedAudio.ShouldAllBe(c => c.Data.Length == 3200);
     }
 
     [Fact]

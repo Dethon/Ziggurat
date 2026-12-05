@@ -6,7 +6,6 @@ using Domain.Security;
 using Domain.Security.Signing;
 using Domain.Tools.FileSystem;
 using Domain.Tools.HomeAssistant.Vfs;
-using Domain.Tools.Scheduling.Vfs;
 using Domain.Tools.Sugary.Watches;
 using Shouldly;
 
@@ -174,8 +173,4 @@ public class DelegatedWritesTests
 
         DelegatedWrites.FileText(filesystem, "1: {\n2:   \"name\": \"Low\"\n3: }").ShouldBe(file);
     }
-
-    [Fact]
-    public void AScheduleRead_IsTheFileAsAnswered() =>
-        DelegatedWrites.FileText(ScheduleFileSystem.Name, "{\"prompt\":\"p\"}").ShouldBe("{\"prompt\":\"p\"}");
 }

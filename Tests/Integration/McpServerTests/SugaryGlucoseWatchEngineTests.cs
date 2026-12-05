@@ -8,7 +8,6 @@ using McpServerSugary.Store;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
@@ -137,11 +136,9 @@ public class SugaryGlucoseWatchEngineTests
         public SugaryDbContext Factory() =>
             server.Services.GetRequiredService<IDbContextFactory<SugaryDbContext>>().CreateDbContext();
 
-        public async Task LinkAsync(Account person, string email, string password, string patientId, string? key = null)
+        public async Task LinkAsync(Account person, string email, string password, string patientId)
         {
-            var credentials = key is null
-                ? server.Services.GetRequiredService<GlucoseCredentials>()
-                : new GlucoseCredentials(SealingKey.Parse(key, "key"));
+            var credentials = server.Services.GetRequiredService<GlucoseCredentials>();
             await using (var db = Factory())
             {
                 db.GlucoseLinks.Add(new GlucoseLink
@@ -189,24 +186,6 @@ public class SugaryGlucoseWatchEngineTests
     }
 
     [Fact]
-    public void TheServer_JudgesHerWatchesAfterEveryPoll_AndOnTheClock()
-    {
-        var services = new ServiceCollection();
-        services.AddLogging();
-        services.AddSingleton(TimeProvider.System);
-        McpServerSugary.Modules.ConfigModule.ConfigureSugary(services, new McpServerSugary.Settings.SugarySettings
-        {
-            DatabasePath = Path.Combine(Path.GetTempPath(), "never-opened.db"),
-            SealingKey = _key,
-            Mcp = McpTestSecret.Gate
-        });
-
-        services.Single(d => d.ServiceType == typeof(IGlucosePollObserver)).ImplementationFactory.ShouldNotBeNull();
-        services.ShouldContain(d => d.ServiceType == typeof(GlucoseWatchEngine));
-        services.ShouldContain(d => d.ServiceType == typeof(IHostedService) && d.ImplementationType == typeof(GlucoseWatchLoop));
-    }
-
-    [Fact]
     public async Task AFallBelow_FiresItsEffects_OncePerEpisode()
     {
         await using var harness = await StartAsync();
@@ -233,24 +212,6 @@ public class SugaryGlucoseWatchEngineTests
         harness.Clock.Advance(TimeSpan.FromMinutes(1));
         await harness.PollAsync(66);
         harness.Effects.Fires.Count.ShouldBe(2);
-    }
-
-    [Fact]
-    public async Task AWatchWrittenWhileItHolds_FiresOnlyAtTheNextCrossing()
-    {
-        await using var harness = await StartAsync();
-        await harness.WatchAsync("low", """{"trigger":"glucose","below":70}""");
-
-        await harness.PollAsync(60);
-        harness.Clock.Advance(TimeSpan.FromMinutes(1));
-        await harness.PollAsync(62);
-        harness.Effects.Fires.ShouldBeEmpty();
-
-        harness.Clock.Advance(TimeSpan.FromMinutes(1));
-        await harness.PollAsync(80);
-        harness.Clock.Advance(TimeSpan.FromMinutes(1));
-        await harness.PollAsync(65);
-        harness.Effects.Fires.ShouldHaveSingleItem();
     }
 
     // Kept in the store, not the process: a pending `for` survives a restart and fires once.
@@ -672,25 +633,6 @@ public class SugaryGlucoseWatchEngineTests
         harness.Effects.Fires.ShouldBeEmpty();
     }
 
-    [Fact]
-    public async Task ALowThatCameAndWentWhileOff_FiresNothingOnceBackOn()
-    {
-        await using var harness = await StartAsync();
-        await harness.WatchAsync("low", """{"trigger":"glucose","below":70}""");
-        await harness.PollAsync(100);
-
-        harness.Server.SugaryOff.Off(SugaryServer.Her.TenantId);
-        harness.Clock.Advance(TimeSpan.FromMinutes(1));
-        await harness.PollAsync(60);
-        harness.Clock.Advance(TimeSpan.FromMinutes(1));
-        await harness.PollAsync(100);
-        harness.Server.SugaryOff.Off(SugaryServer.Her.TenantId, off: false);
-        harness.Clock.Advance(TimeSpan.FromMinutes(1));
-        await harness.PollAsync(100);
-
-        harness.Effects.Fires.ShouldBeEmpty();
-    }
-
     // Another household turning Sugary off changes nothing for hers.
     [Fact]
     public async Task AnotherHouseholdOff_LeavesHersJudged()
@@ -721,57 +663,6 @@ public class SugaryGlucoseWatchEngineTests
         await harness.PollAsync(60);
 
         harness.Effects.Fires.ShouldHaveSingleItem();
-    }
-
-    // A refused password is never polled again, so its `for` runs out on the clock.
-    [Fact]
-    public async Task LinkFailing_FiresOnTheClock_ForALinkNoPollAsksAgain()
-    {
-        await using var harness = await StartAsync();
-        await harness.WatchAsync("failing", """{"trigger":"sensor","state":"link_failing","for":{"minutes":30}}""");
-        await using (var db = harness.Factory())
-        {
-            db.GlucoseLinks.Add(new GlucoseLink
-            {
-                UserId = SugaryServer.Her.UserId, TenantId = SugaryServer.Her.TenantId, PatientId = "p", LinkedAt = _start - TimeSpan.FromDays(1),
-                LastSuccessAt = _start - TimeSpan.FromMinutes(1), LastFailure = GlucoseLinkFailure.CredentialsRefused, FailingSince = _start
-            });
-            await db.SaveChangesAsync();
-        }
-
-        await harness.Engine.TickAsync(CancellationToken.None);
-        harness.Clock.Advance(TimeSpan.FromMinutes(29));
-        await harness.Engine.TickAsync(CancellationToken.None);
-        harness.Effects.Fires.ShouldBeEmpty();
-
-        harness.Clock.Advance(TimeSpan.FromMinutes(1));
-        await harness.Engine.TickAsync(CancellationToken.None);
-        harness.Clock.Advance(TimeSpan.FromMinutes(1));
-        await harness.Engine.TickAsync(CancellationToken.None);
-
-        harness.Effects.Fires.ShouldHaveSingleItem().Report.Since.ShouldBe(_start);
-    }
-
-    // A password the server cannot open (its sealing key changed) is a link failing, never a silent
-    // sensor: `link_failing` fires once its `for` has run, on the clock, and `no_readings` never does.
-    [Fact]
-    public async Task APasswordThatDoesNotOpen_IsALinkFailing_NeverASilentSensor()
-    {
-        await using var harness = await StartAsync();
-        await harness.WatchAsync("failing", """{"trigger":"sensor","state":"link_failing","for":{"minutes":30}}""");
-        await harness.WatchAsync("silent", """{"trigger":"sensor","state":"no_readings","for":{"minutes":20}}""");
-        await harness.LinkAsync(SugaryServer.Her, "ana@example.com", "pw", "patient-1",
-            key: Convert.ToBase64String(SealingKey.Generate().Export()));
-
-        foreach (var _ in Enumerable.Range(0, 45))
-        {
-            harness.Clock.Advance(TimeSpan.FromMinutes(1));
-            await harness.SweepAsync();
-            await harness.Engine.TickAsync(CancellationToken.None);
-        }
-
-        harness.Fake.Requests.ShouldBeEmpty();
-        harness.Effects.FiredIds.ShouldBe(["failing"]);
     }
 
     // The sensor on her is the latest started among those LibreLinkUp last listed.

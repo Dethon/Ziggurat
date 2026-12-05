@@ -181,6 +181,8 @@ public class ChatMonitorDeliveryIdentityTests
         var keys = webchat.SentReplies.Select(r => r.TurnKey).ToList();
         keys.ShouldAllBe(key => key != null);
         keys.Distinct().ShouldHaveSingleItem();
+        // A person's own turn says it was not agent-initiated, the opposite of a fire's.
+        webchat.SentReplies.ShouldAllBe(r => r.AgentInitiated == false);
     }
 
     [Fact]
@@ -241,19 +243,6 @@ public class ChatMonitorDeliveryIdentityTests
 
         webchat.SentReplies.ShouldNotBeEmpty();
         webchat.SentReplies.ShouldAllBe(r => r.AgentInitiated == true);
-    }
-
-    [Fact]
-    public async Task Monitor_AUserTurn_SaysItWasNotAgentInitiated()
-    {
-        var message = MonitorTestMocks.CreateChannelMessage(
-            conversationId: "42:13", channelId: "webchat", agentId: "jonas");
-        var webchat = MonitorTestMocks.CreateChannel("webchat", message);
-
-        await RunAsync([webchat]);
-
-        webchat.SentReplies.ShouldNotBeEmpty();
-        webchat.SentReplies.ShouldAllBe(r => r.AgentInitiated == false);
     }
 
     private static Task RunAsync(IReadOnlyList<IChannelConnection> channels) =>

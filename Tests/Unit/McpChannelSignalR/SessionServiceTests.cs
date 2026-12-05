@@ -9,7 +9,7 @@ public class SessionServiceTests
     private readonly SessionService _sut = new();
 
     [Fact]
-    public void StartSession_StoresAndRetrievesSession()
+    public void StartSession_StoresTheSessionAndMapsItsChatAndConversation()
     {
         _sut.StartSession("topic1", "agent1", 100, 200);
 
@@ -17,6 +17,8 @@ public class SessionServiceTests
         session!.AgentId.ShouldBe("agent1");
         session.ChatId.ShouldBe(100);
         session.ThreadId.ShouldBe(200);
+        _sut.GetTopicIdByChatId(100).ShouldBe("topic1");
+        _sut.GetTopicIdByConversationId("100:200").ShouldBe("topic1");
     }
 
     [Fact]
@@ -31,22 +33,6 @@ public class SessionServiceTests
     }
 
     [Fact]
-    public void GetTopicId_ReturnsCorrectMapping()
-    {
-        _sut.StartSession("topic1", "agent1", 100, 200);
-
-        _sut.GetTopicIdByChatId(100).ShouldBe("topic1");
-        _sut.GetTopicIdByConversationId("100:200").ShouldBe("topic1");
-    }
-
-    [Fact]
-    public void Lookup_WithUnknownIds_ReturnsNullOrFalse()
-    {
-        _sut.TryGetSession("nonexistent", out _).ShouldBeFalse();
-        _sut.GetSessionByConversationId("999:999").ShouldBeNull();
-    }
-
-    [Fact]
     public async Task CreateConversationAsync_ReturnsConversationIdAndCreatesSession()
     {
         var conversationId = await _sut.CreateConversationAsync(
@@ -58,11 +44,5 @@ public class SessionServiceTests
         var session = _sut.GetSessionByConversationId(conversationId);
         session.ShouldNotBeNull();
         session.AgentId.ShouldBe("agent1");
-    }
-
-    [Fact]
-    public void EndSession_NonexistentTopic_DoesNotThrow()
-    {
-        Should.NotThrow(() => _sut.EndSession("nonexistent"));
     }
 }

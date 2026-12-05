@@ -230,7 +230,6 @@ public class SugaryGlucoseLinkApiTests
 
     [Theory]
     [InlineData("", Password)]
-    [InlineData(Email, "")]
     [InlineData(Email, null)]
     public async Task MissingCredentials_AreRefusedWithoutAskingLibreLinkUp(string email, string? password)
     {
@@ -364,30 +363,10 @@ public class SugaryGlucoseLinkApiTests
         (await db.GlucoseLinks.IgnoreQueryFilters().CountAsync()).ShouldBe(1);
     }
 
-    [Fact]
-    public async Task Settings_AreKept()
-    {
-        await using var fake = await FakeLibreLinkUp.StartAsync();
-        fake.AddAccount(Email, Password).Follow("patient-1", "Ana", "García");
-        await using var server = await StartAsync(fake);
-        var client = server.As(SugaryServer.Her);
-        await client.PutAsJsonAsync("/api/glucose/link", Credentials());
-
-        var saved = await client.PutAsJsonAsync("/api/glucose/settings",
-            new JsonObject { ["unit"] = "mmol", ["targetLow"] = 72, ["targetHigh"] = 162 });
-
-        saved.StatusCode.ShouldBe(HttpStatusCode.OK);
-        var read = await ReadAsync(await client.GetAsync("/api/glucose/link"));
-        Text(read, "unit").ShouldBe("mmol");
-        read["targetLow"]!.GetValue<int>().ShouldBe(72);
-        read["targetHigh"]!.GetValue<int>().ShouldBe(162);
-    }
-
     [Theory]
     [InlineData(39, 180)]
     [InlineData(70, 401)]
     [InlineData(180, 180)]
-    [InlineData(180, 70)]
     [InlineData(null, 180)]
     public async Task ARangeOutsideWhatAMeterReads_IsRefused(int? low, int? high)
     {

@@ -67,19 +67,6 @@ public class JsonNumberTests
     }
 
     [Fact]
-    public void ReadDouble_IntegerValue_ReturnsIt()
-    {
-        // Whisper stats are floats, but a peer may serialize a whole number as an int.
-        JsonNumber.ReadDouble(Parse("""{"score":1}"""), "score").ShouldBe(1.0);
-    }
-
-    [Fact]
-    public void ReadDouble_MissingKey_ReturnsNull()
-    {
-        JsonNumber.ReadDouble(Parse("""{"text":"hola"}"""), "score").ShouldBeNull();
-    }
-
-    [Fact]
     public void ReadDouble_NonNumericValue_ReturnsNull()
     {
         // A malformed score must never throw: it would surface as an STT failure and drop the turn.

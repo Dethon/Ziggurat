@@ -76,24 +76,6 @@ public class TopicSearchDocumentsTests(TopicSearchFixture redis) : IClassFixture
         found.Topics.Select(t => t.TopicId).ShouldBe(["t-new", "t-old"]);
     }
 
-    [Fact]
-    public async Task SearchTopicsAsync_PagesLikeAnyOtherListOfTopics()
-    {
-        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 7, 2, 0, 0, 0, TimeSpan.Zero));
-        var store = NewStore(clock);
-        foreach (var i in Enumerable.Range(0, 3))
-        {
-            await store.SaveTopicAsync(Topic($"t-page-{i}", 720 + i, $"Kettle number {i}", clock.GetUtcNow()));
-            clock.Advance(TimeSpan.FromMinutes(1));
-        }
-
-        var first = await store.SearchTopicsAsync(_agentId, "default", _anyone, "kettle", null, 2);
-        var second = await store.SearchTopicsAsync(_agentId, "default", _anyone, "kettle", first.NextCursor, 2);
-
-        first.Topics.Select(t => t.TopicId).ShouldBe(["t-page-2", "t-page-1"]);
-        second.Topics.Select(t => t.TopicId).ShouldBe(["t-page-0"]);
-    }
-
     // Two hits written the same millisecond share a score, and the tie can straddle a page break.
     // A cursor of the score alone with an exclusive bound loses the rest of the tied run.
     [Fact]

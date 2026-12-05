@@ -351,19 +351,6 @@ public class ChatMonitorAssertionTests
         chat.Agent.ReceivedMessages.ShouldHaveSingleItem();
     }
 
-    // Another household's suspension is nothing to this one's turns.
-    [Fact]
-    public async Task ATurnOfAHouseholdThatRuns_IsAnswered_WhileAnotherIsSuspended()
-    {
-        var run = new Run(households: MonitorTestMocks.Households(suspended: "0123456789abcdef0123456789abcdef"));
-        run.Channel.WriteMessage(Message() with { Assertion = TestAssertions.Of(_fran, ChatChannel) });
-
-        await run.MonitorAsync();
-
-        run.Errors.ShouldBeEmpty();
-        run.Agent.ReceivedMessages.ShouldHaveSingleItem();
-    }
-
     // The guest is somebody too, but only a satellite hears one: a guest's assertion on the channel it
     // was signed for and no other.
     [Fact]

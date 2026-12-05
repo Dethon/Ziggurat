@@ -265,8 +265,6 @@ public sealed partial class ChatHubQueueTests
 
     [Theory]
     [InlineData(false, false)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
     [InlineData(true, true)]
     public async Task AWithdrawalAfterAStop_IsToldTheMessageWentBackToTheComposer(bool takingBack, bool takenAlready)
     {

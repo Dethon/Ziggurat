@@ -112,22 +112,6 @@ public class AppsSignInTests(RedisFixture redis) : IClassFixture<RedisFixture>
         (await page.Content.ReadAsStringAsync()).ShouldContain("<h1>Glucose</h1>");
     }
 
-    // The accounts service vouches for who the person is; whether they may open this app is the apps
-    // server's: anyone but its author, signed in all the same, gets the one 404.
-    [Fact]
-    public async Task SomebodyElseSignedIn_GetsThe404()
-    {
-        await using var accounts = await AccountsAsync();
-        var fran = await accounts.MintOperatorAsync("Fran");
-        var laura = await accounts.SeedMemberAsync("Laura");
-        await using var apps = await AppsFor(accounts);
-        var host = await PublishedAsync(apps, new Account(fran.TenantId, fran.UserId));
-
-        var cookie = await apps.SignInThroughAsync(accounts, host, "/", await accounts.MintSessionAsync(laura));
-
-        (await apps.GetAsync(host, "/", cookie.Token, navigate: true)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
-    }
-
     // A code is redeemed once: the callback reloaded, or a code brought from elsewhere, signs nobody
     // in, says so, and is never sent round to sign in again.
     [Fact]

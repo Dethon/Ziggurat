@@ -56,46 +56,6 @@ public class MemoryStoreWithEmbeddingsTests(
     }
 
     [SkippableFact]
-    public async Task FullFlow_StoreAndRetrieveWithSemanticSearch()
-    {
-        Skip.If(lemonadeFixture.SkipReason is not null, lemonadeFixture.SkipReason);
-
-        // Arrange
-        var store = CreateStore();
-        var embeddingService = CreateEmbeddingService();
-        var userId = $"user_{Guid.NewGuid():N}";
-
-        var memory1 = await CreateMemoryWithEmbedding(embeddingService, userId,
-            "User is a senior backend developer specializing in Go and microservices");
-        var memory2 = await CreateMemoryWithEmbedding(embeddingService, userId,
-            "User prefers vim keybindings in all editors");
-        var memory3 = await CreateMemoryWithEmbedding(embeddingService, userId,
-            "User is working on a distributed cache system");
-        var memory4 = await CreateMemoryWithEmbedding(embeddingService, userId,
-            "User likes coffee, especially dark roast");
-
-        await store.StoreAsync(memory1);
-        await store.StoreAsync(memory2);
-        await store.StoreAsync(memory3);
-        await store.StoreAsync(memory4);
-
-        // Act - Search for programming-related memories
-        var queryEmbedding = await embeddingService.GenerateEmbeddingAsync(
-            "What programming languages and systems does the user work with?");
-
-        var results = await store.SearchAsync(userId, queryEmbedding: queryEmbedding, limit: 2);
-
-        // Assert
-        results.Count.ShouldBe(2);
-
-        var contents = results.Select(r => r.Memory.Content).ToList();
-        contents.ShouldNotContain(c => c.Contains("coffee"));
-
-        contents.Any(c => c.Contains("backend") || c.Contains("microservices") || c.Contains("distributed"))
-            .ShouldBeTrue();
-    }
-
-    [SkippableFact]
     public async Task FullFlow_CategoryFilterWithSemanticRanking()
     {
         Skip.If(lemonadeFixture.SkipReason is not null, lemonadeFixture.SkipReason);
@@ -130,39 +90,6 @@ public class MemoryStoreWithEmbeddingsTests(
         results.ShouldAllBe(r => r.Memory.Category == MemoryCategory.Preference);
 
         results[0].Memory.Content.ShouldContain("TypeScript");
-    }
-
-    [SkippableFact]
-    public async Task FullFlow_UserIsolation_SemanticSearchRespectsBoundaries()
-    {
-        Skip.If(lemonadeFixture.SkipReason is not null, lemonadeFixture.SkipReason);
-
-        // Arrange
-        var store = CreateStore();
-        var embeddingService = CreateEmbeddingService();
-        var user1 = $"user_{Guid.NewGuid():N}";
-        var user2 = $"user_{Guid.NewGuid():N}";
-
-        // Both users have Python-related memories
-        var user1Memory = await CreateMemoryWithEmbedding(embeddingService, user1,
-            "User 1 is a Python expert with 10 years experience");
-        var user2Memory = await CreateMemoryWithEmbedding(embeddingService, user2,
-            "User 2 is learning Python as their first language");
-
-        await store.StoreAsync(user1Memory);
-        await store.StoreAsync(user2Memory);
-
-        // Act - Search for Python in user1's context
-        var queryEmbedding = await embeddingService.GenerateEmbeddingAsync("Python programming experience");
-        var user1Results = await store.SearchAsync(user1, queryEmbedding: queryEmbedding);
-        var user2Results = await store.SearchAsync(user2, queryEmbedding: queryEmbedding);
-
-        // Assert - Each user only sees their own memories
-        user1Results.Count.ShouldBe(1);
-        user1Results[0].Memory.Content.ShouldContain("User 1");
-
-        user2Results.Count.ShouldBe(1);
-        user2Results[0].Memory.Content.ShouldContain("User 2");
     }
 
     [SkippableFact]

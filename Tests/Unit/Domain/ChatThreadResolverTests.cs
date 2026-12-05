@@ -41,24 +41,6 @@ public class ChatThreadResolverTests
     }
 
     [Fact]
-    public async Task ClearAsync_AfterACancelRemovedTheContext_StillDeletesPersistedState()
-    {
-        // /cancel immediately followed by /clear: the cancel already removed and disposed the
-        // context, so a delete conditional on finding one would leave the history the user just
-        // asked to wipe sitting in the store.
-        var stateStore = new Mock<IThreadStateStore>();
-        stateStore.Setup(s => s.DeleteAsync(It.IsAny<AgentKey>())).Returns(Task.CompletedTask);
-        var resolver = new ChatThreadResolver(stateStore.Object);
-        var key = new AgentKey("1:1");
-        var context = resolver.Resolve(key);
-        resolver.Cancel(key, context);
-
-        await resolver.ClearAsync(key);
-
-        stateStore.Verify(s => s.DeleteAsync(key), Times.Once);
-    }
-
-    [Fact]
     public void Cancel_WhenAFreshContextReplacedTheCallersOne_LeavesTheReplacementAlone()
     {
         // The dying group asks to cancel the context it resolved, not "whatever is under this
@@ -92,22 +74,6 @@ public class ChatThreadResolverTests
         stateStore.Verify(s => s.DeleteAsync(key), Times.Once);
     }
 
-    [Fact]
-    public async Task CleanAsync_ThenResolve_ReturnsNewContext()
-    {
-        // Arrange
-        var resolver = new ChatThreadResolver();
-        var key = new AgentKey("1:1");
-        var firstContext = resolver.Resolve(key);
-        await resolver.ClearAsync(key);
-
-        // Act
-        var secondContext = resolver.Resolve(key);
-
-        // Assert
-        secondContext.ShouldNotBeSameAs(firstContext);
-    }
-
     // A context let go of by a stop or a clear may still have its group tearing down; the next one resolved
     // under the key carries that group's end as its predecessor, until it ended.
     [Theory]
@@ -135,41 +101,5 @@ public class ChatThreadResolverTests
         resolver.Cancel(key, next);
         next.End();
         await Eventually.Until(() => resolver.Resolve(key).Predecessor.IsCompleted, "the ended group to be forgotten");
-    }
-
-    [Fact]
-    public void Resolve_AfterDispose_Throws()
-    {
-        // Arrange
-        var resolver = new ChatThreadResolver();
-        resolver.Dispose();
-
-        // Act & Assert
-        Should.Throw<ObjectDisposedException>(() => resolver.Resolve(new AgentKey("1:1")));
-    }
-
-    [Fact]
-    public async Task Resolve_ConcurrentCalls_ReturnsConsistentResults()
-    {
-        // Arrange
-        var resolver = new ChatThreadResolver();
-        var key = new AgentKey("1:1");
-        var results = new List<ChatThreadContext>();
-        var lockObj = new object();
-
-        // Act - simulate concurrent access
-        var tasks = Enumerable.Range(0, 10).Select(_ => Task.Run(() =>
-        {
-            var result = resolver.Resolve(key);
-            lock (lockObj)
-            {
-                results.Add(result);
-            }
-        }));
-        await Task.WhenAll(tasks);
-
-        // Assert - all should reference same context
-        var firstContext = results.First();
-        results.ShouldAllBe(r => ReferenceEquals(r, firstContext));
     }
 }

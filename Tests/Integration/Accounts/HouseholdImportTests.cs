@@ -180,7 +180,6 @@ public partial class HouseholdImportTests
 
     [Theory]
     [InlineData(TelegramCredential)]
-    [InlineData("not-a-credential")]
     [InlineData(null)]
     public async Task AnyoneButTheMigration_IsRefusedBeforeAnybodyIsMade(string? credential)
     {

@@ -17,8 +17,4 @@ public class JudgmentCallerTests
 
         JudgmentCaller.For(conversation).ShouldBe(new JudgmentCaller("lemonade/qwen3", "fran", "jonas", "conv-7"));
     }
-
-    [Fact]
-    public void For_NoConversation_IsNobody() =>
-        JudgmentCaller.For(null).ShouldBe(JudgmentCaller.None);
 }

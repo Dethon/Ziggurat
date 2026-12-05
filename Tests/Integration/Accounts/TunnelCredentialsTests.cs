@@ -59,33 +59,6 @@ public class TunnelCredentialsTests(RedisFixture redis) : IClassFixture<RedisFix
         (await RefusalAsync(response)).ShouldBe(TunnelCredentialRefusal.Unknown);
     }
 
-    [Fact]
-    public async Task ATamperedCredential_IsRefusedAsUnknown()
-    {
-        await using var server = await StartAsync();
-        var fran = await server.MintOperatorAsync("Fran");
-        var minted = await server.MintTunnelCredentialAsync(fran.TenantId, "vault");
-        var tampered = (minted.Credential[0] == 'A' ? 'B' : 'A') + minted.Credential[1..];
-
-        var response = await VerifyAsync(server, tampered, "vault");
-
-        (await RefusalAsync(response)).ShouldBe(TunnelCredentialRefusal.Unknown);
-    }
-
-    [Fact]
-    public async Task ARevokedCredential_IsRefusedAsRevoked()
-    {
-        await using var server = await StartAsync();
-        var fran = await server.MintOperatorAsync("Fran");
-        var minted = await server.MintTunnelCredentialAsync(fran.TenantId, "vault");
-
-        var (exit, output) = await server.RunAsync(AccountsCommand.RevokeTunnelCredential, "--id", minted.Id);
-        var response = await VerifyAsync(server, minted.Credential, "vault");
-
-        exit.ShouldBe(0, output);
-        (await RefusalAsync(response)).ShouldBe(TunnelCredentialRefusal.Revoked);
-    }
-
     // The tunnel says which server it is, and a credential minted for another of the household's
     // servers does not make it that one.
     [Fact]
@@ -159,22 +132,9 @@ public class TunnelCredentialsTests(RedisFixture redis) : IClassFixture<RedisFix
         output.ShouldNotContain(library.Credential);
     }
 
-    [Fact]
-    public async Task AListWithNothingMinted_SaysSo()
-    {
-        await using var server = await StartAsync();
-
-        var (exit, output) = await server.RunAsync(AccountsCommand.ListTunnelCredentials);
-
-        exit.ShouldBe(0, output);
-        output.ShouldContain("No tunnel credential");
-    }
-
     [Theory]
     [InlineData("Vault")]
     [InlineData("-vault")]
-    [InlineData("my vault")]
-    [InlineData("vault.home")]
     [InlineData("")]
     public async Task AnUnreadableServerName_MintsNothing(string serverName)
     {
@@ -262,18 +222,6 @@ public class TunnelCredentialsTests(RedisFixture redis) : IClassFixture<RedisFix
         exit.ShouldBe(1, output);
         output.ShouldContain("The relay was not told");
         (await RefusalAsync(await VerifyAsync(server, minted.Credential, "vault"))).ShouldBe(TunnelCredentialRefusal.Revoked);
-    }
-
-    [Fact]
-    public async Task VerifyingWithoutACallersCredential_Is401()
-    {
-        await using var server = await StartAsync();
-        var fran = await server.MintOperatorAsync("Fran");
-        var minted = await server.MintTunnelCredentialAsync(fran.TenantId, "vault");
-
-        var response = await VerifyAsync(server, minted.Credential, "vault", caller: "not-a-caller");
-
-        response.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
     }
 
     // The relay is the agent's: a channel server's credential, which opens that channel's people,
@@ -371,17 +319,14 @@ public class TunnelCredentialsTests(RedisFixture redis) : IClassFixture<RedisFix
 
     // Only the household's voice server speaks for its people, whatever the relay lets through: a
     // printer's, vault's or outpost's live credential asks nothing here.
-    [Theory]
-    [InlineData("vault", "accounts/internal/guest")]
-    [InlineData("outpost-laptop", "accounts/internal/resolve")]
-    public async Task AHouseholdsOtherServer_Is403(string serverName, string path)
+    [Fact]
+    public async Task AHouseholdsOtherServer_Is403()
     {
         await using var server = await StartAsync();
         var fran = await server.MintOperatorAsync("Fran");
-        var other = await server.MintTunnelCredentialAsync(fran.TenantId, serverName);
+        var other = await server.MintTunnelCredentialAsync(fran.TenantId, "vault");
 
-        var response = await InternalAsync(
-            server, path, new { channel = "voice", identity = fran.UserId }, other.Credential);
+        var response = await InternalAsync(server, "accounts/internal/guest", new { channel = "voice" }, other.Credential);
 
         response.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
     }

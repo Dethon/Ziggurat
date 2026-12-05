@@ -67,20 +67,6 @@ public sealed class McpChannelConnectionCreateConversationTests
         (topic.OwnerId, topic.Shared).ShouldBe(((string?)null, true));
     }
 
-    [Fact]
-    public async Task AReviewCopyOfAPrivateTelegramChat_IsMintedAsItsPersonsTopic()
-    {
-        await using var server = await StartWebChatAsync();
-        await using var connection = await ConnectAsync(server.Endpoint);
-
-        await connection.CreateConversationAsync(
-            "jack", "Telegram: Fran", "fran", "what's on today", null, "42:42",
-            new Principal("telegram", "fran", _fran.Account), group: false, CancellationToken.None);
-
-        var topic = _saved.ShouldHaveSingleItem();
-        (topic.OwnerId, topic.TenantId, topic.Shared).ShouldBe(("u-fran", "t-home", false));
-    }
-
     // A group's conversation is everyone's in it, whoever's turn opened it: the copy is the
     // household's, though the turn still acts for its sender.
     [Fact]

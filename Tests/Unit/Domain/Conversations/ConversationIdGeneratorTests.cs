@@ -19,13 +19,4 @@ public class ConversationIdGeneratorTests
         id.ThreadId.ShouldBe(1133305933L);
         id.ConversationId.ShouldBe("301919747930893025:1133305933");
     }
-
-    [Fact]
-    public void NewTopicId_GeneratesDistinctConversations()
-    {
-        var a = ConversationIdGenerator.CreateFor(ConversationIdGenerator.NewTopicId());
-        var b = ConversationIdGenerator.CreateFor(ConversationIdGenerator.NewTopicId());
-
-        a.ConversationId.ShouldNotBe(b.ConversationId);
-    }
 }

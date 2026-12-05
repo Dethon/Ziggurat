@@ -68,6 +68,8 @@ public sealed class DataLoadEffectTests : IDisposable
     // One page load is around nineteen requests. Only the two the Overview KPI row and the Service
     // Health grid are drawn from are staged here; every breakdown endpoint answers 404. Loading them
     // as one all-or-nothing batch is what used to blank both panels because a breakdown failed.
+    // Isolating the failures does not hide them: the recorded failure is what makes the live
+    // connection catch up on its first epoch instead of trusting the load.
     [Fact]
     public async Task LoadAsync_SomeRequestsFail_TheOnesThatAnsweredStillReachTheirStores()
     {
@@ -78,17 +80,6 @@ public sealed class DataLoadEffectTests : IDisposable
         _metricsStore.State.InputTokens.ShouldBe(120);
         _metricsStore.State.Cost.ShouldBe(1.5m);
         _healthStore.State.Services.ShouldContain(s => s.Service == "agent" && s.IsHealthy);
-    }
-
-    // Isolating the failures does not hide them: the recorded failure is what makes the live
-    // connection catch up on its first epoch instead of trusting the load.
-    [Fact]
-    public async Task LoadAsync_SomeRequestsFail_StillRecordsTheFailure()
-    {
-        StageSummaryAndHealth();
-
-        await _dataLoad.LoadAsync(Days, _families.All);
-
         _dataLoad.LastLoadFailed.ShouldBeTrue();
     }
 

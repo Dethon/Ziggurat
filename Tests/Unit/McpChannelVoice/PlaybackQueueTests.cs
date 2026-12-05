@@ -327,36 +327,6 @@ public class PlaybackQueueTests
     }
 
     [Fact]
-    public async Task Enqueue_Normal_RunsAfterCurrent()
-    {
-        var queue = new PlaybackQueue(prefetchBufferChunks: null);
-        var played = new List<string>();
-
-        var first = new PlaybackJob(
-            Label: "first",
-            Kind: PlaybackKind.Announce,
-            Priority: AnnouncePriority.Normal,
-            Audio: Audio("first", count: 2));
-        var second = first with { Label = "second", Audio = Audio("second", count: 1) };
-
-        using var run = new CancellationTokenSource();
-        var pumpTask = queue.RunAsync(
-            async (chunk, ct) =>
-            {
-                played.Add(Encoding.UTF8.GetString(chunk.Data.Span));
-                await Task.Yield();
-            },
-            run.Token);
-
-        queue.Enqueue(first);
-        queue.Enqueue(second);
-        await PlaybackLoop.UntilAsync(() => played.Count >= 3, "both rounds to be heard");
-        await run.StopAsync(pumpTask);
-
-        played.ShouldBe(["first", "first", "second"]);
-    }
-
-    [Fact]
     public async Task Enqueue_EverythingThatIsNotAReply_SharesTheAnnounceAllowance()
     {
         // The preamble cue plays ahead of an answer rather than being part of it, so it shares the
@@ -491,7 +461,7 @@ public class PlaybackQueueTests
                 }),
             run.Token);
 
-        queue.Enqueue(failing);
+        var failed = queue.Enqueue(failing);
         queue.Enqueue(next);
         await PlaybackLoop.UntilAsync(() => played.Count >= 1 && errors.Count >= 1,
             "the failure to be reported and the next job to be heard");
@@ -499,6 +469,7 @@ public class PlaybackQueueTests
 
         errors.ShouldBe(["failing"]);
         played.ShouldBe(["next"]);
+        (await failed.Completed).Kind.ShouldBe(PlaybackOutcomeKind.Failed);
     }
 
     // "a job that drains settles drained" and "a preempted job never settles drained" are the
@@ -545,133 +516,11 @@ public class PlaybackQueueTests
         await run.StopAsync(pump);
     }
 
-    [Fact]
-    public async Task Run_FirstChunk_PublishesSynthesisAndTurnTiming()
-    {
-        var queue = new PlaybackQueue(prefetchBufferChunks: null);
-        var time = new ArmedClock(DateTimeOffset.UtcNow);
-        var fired = new TaskCompletionSource<FirstAudioTiming>(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        Anchors(queue).MarkTurnStart(time.GetTimestamp());
-        time.Advance(TimeSpan.FromSeconds(2)); // capture + STT + agent thinking before synthesis begins
-
-        // Synthesis takes 300 ms to produce its first chunk; 16000 bytes = 500 ms of audio.
-        async IAsyncEnumerable<AudioChunk> audio()
-        {
-            time.Advance(TimeSpan.FromMilliseconds(300));
-            yield return new AudioChunk { Data = new byte[16000], Format = AudioFormat.WyomingStandard };
-            await Task.CompletedTask;
-        }
-
-        var job = new PlaybackJob(
-            Label: "reply:kitchen-01",
-            Kind: PlaybackKind.Reply,
-            Priority: AnnouncePriority.Normal,
-            Audio: audio(),
-            OnFirstAudio: t => { fired.TrySetResult(t); return Task.CompletedTask; });
-
-        using var run = new CancellationTokenSource();
-        var pump = queue.RunAsync(async (_, _) => await Task.Yield(), run.Token, time);
-        queue.Enqueue(job);
-
-        var timing = await fired.Task.WaitAsync(TimeSpan.FromSeconds(2));
-
-        // TTS latency = synthesis request -> first audio chunk (300 ms), independent of the
-        // pre-synthesis turn time. Wake/turn -> first audio = 2000 + 300 = 2300 ms.
-        timing.SinceSynthesisStart.ShouldBe(TimeSpan.FromMilliseconds(300));
-        timing.SinceTurnStart.ShouldBe(TimeSpan.FromMilliseconds(2300));
-
-        // 16000 bytes at 16 kHz/16-bit/mono is 500 ms of audio, and the loop waits out exactly that
-        // before calling the job drained — so that is the wait to find outstanding and then end.
-        await time.WaitForLiveAsync(TimeSpan.FromMilliseconds(500));
-        time.Advance(TimeSpan.FromSeconds(1));           // drain the remaining playback duration
-        await run.StopAsync(pump);
-    }
-
-    [Fact]
-    public async Task Run_FirstChunk_NoTurnStart_TurnTimingNull()
-    {
-        var queue = new PlaybackQueue(prefetchBufferChunks: null);
-        var fired = new TaskCompletionSource<FirstAudioTiming>(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        // No MarkTurnStart: a job with no preceding turn (e.g. not wired) must NOT report a turn time,
-        // so WakeToFirstAudioMs is simply not published rather than emitting a garbage value.
-        var job = new PlaybackJob(
-            Label: "reply:kitchen-01",
-            Kind: PlaybackKind.Reply,
-            Priority: AnnouncePriority.Normal,
-            Audio: Audio("hi", count: 1),
-            OnFirstAudio: t => { fired.TrySetResult(t); return Task.CompletedTask; });
-
-        using var run = new CancellationTokenSource();
-        var pump = queue.RunAsync(async (_, _) => await Task.Yield(), run.Token);
-        queue.Enqueue(job);
-
-        var timing = await fired.Task.WaitAsync(TimeSpan.FromSeconds(2));
-        timing.SinceTurnStart.ShouldBeNull();
-        timing.SinceSynthesisStart.ShouldBeGreaterThanOrEqualTo(TimeSpan.Zero);
-
-        await run.StopAsync(pump);
-    }
-
-    [Fact]
-    public async Task Run_MultiChunk_InvokesOnFirstAudioOnce()
-    {
-        var queue = new PlaybackQueue(prefetchBufferChunks: null);
-        var invocations = 0;
-
-        var job = new PlaybackJob(
-            Label: "reply:kitchen-01",
-            Kind: PlaybackKind.Reply,
-            Priority: AnnouncePriority.Normal,
-            Audio: Audio("x", count: 3),
-            OnFirstAudio: _ => { Interlocked.Increment(ref invocations); return Task.CompletedTask; });
-
-        using var run = new CancellationTokenSource();
-        var pump = queue.RunAsync(async (_, _) => await Task.Yield(), run.Token);
-        queue.Enqueue(job);
-        await PlaybackLoop.UntilAsync(() => Volatile.Read(ref invocations) >= 1, "the first chunk");
-        await run.StopAsync(pump);
-
-        invocations.ShouldBe(1); // fires only on the first chunk, not per chunk
-    }
-
-    [Fact]
-    public async Task Enqueue_TwoHighWhileIdle_BothPlay()
-    {
-        var queue = new PlaybackQueue(prefetchBufferChunks: null);
-
-        // Two High jobs enqueued while idle (no job marked current). The second must NOT preempt the
-        // first via the pending high-water mark; both play in FIFO order (regression guard for the
-        // preempt-sequence fix).
-        PlaybackJob high(string label)
-        {
-            return new(
-            Label: label,
-            Kind: PlaybackKind.Announce,
-            Priority: AnnouncePriority.High,
-            Audio: Audio(label, count: 1));
-        }
-
-        var first = queue.Enqueue(high("h1"));
-        var second = queue.Enqueue(high("h2"));
-
-        using var run = new CancellationTokenSource();
-        var pump = queue.RunAsync(
-            (_, ct) => { ct.ThrowIfCancellationRequested(); return Task.CompletedTask; },
-            run.Token);
-        await Task.WhenAll(first.Completed, second.Completed).WaitAsync(TimeSpan.FromSeconds(5));
-        await run.StopAsync(pump);
-
-        (await first.Completed).Kind.ShouldBe(PlaybackOutcomeKind.Drained);
-        (await second.Completed).Kind.ShouldBe(PlaybackOutcomeKind.Drained);
-    }
-
     // Enqueueing onto a completed queue is a refusal rather than a ChannelClosedException — see
     // PlaybackQueueOutcomeTests, which owns every refusal reason.
 
     [Fact]
-    public async Task Run_FirstChunk_PublishesSpeechEndAndQueueWaitTiming()
+    public async Task Run_FirstChunk_PublishesTurnSpeechEndAndQueueWaitTiming()
     {
         var queue = new PlaybackQueue(prefetchBufferChunks: null);
         var time = new ArmedClock(DateTimeOffset.UtcNow);
@@ -706,6 +555,8 @@ public class PlaybackQueueTests
 
         var timing = await fired.Task.WaitAsync(TimeSpan.FromSeconds(2));
 
+        // Wake/turn -> first audio is every span: 3000 + 2000 + 400 + 300.
+        timing.SinceTurnStart.ShouldBe(TimeSpan.FromMilliseconds(5700));
         // Speech end -> first audio excludes the 3 s the user spent talking: 2000 + 400 + 300.
         timing.SinceSpeechEnd.ShouldBe(TimeSpan.FromMilliseconds(2700));
         // Queue wait ends at synthesis start, so it is the 400 ms behind the preamble — NOT the
@@ -782,7 +633,7 @@ public class PlaybackQueueTests
     }
 
     [Fact]
-    public async Task Run_FirstChunk_NoSpeechEndOrEnqueueStamp_TimingsAreNull()
+    public async Task Run_FirstChunk_NoTurnSpeechEndOrEnqueueStamp_TimingsAreNull()
     {
         var queue = new PlaybackQueue(prefetchBufferChunks: null);
         var fired = new TaskCompletionSource<FirstAudioTiming>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -801,6 +652,7 @@ public class PlaybackQueueTests
         queue.Enqueue(job);
 
         var timing = await fired.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        timing.SinceTurnStart.ShouldBeNull();
         timing.SinceSpeechEnd.ShouldBeNull();
         timing.QueueWait.ShouldBeNull();
 

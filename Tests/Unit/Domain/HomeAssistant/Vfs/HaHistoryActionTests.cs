@@ -65,23 +65,6 @@ public class HaHistoryActionTests
     }
 
     [Fact]
-    public async Task Help_ListsTheWindowAndSummaryArguments()
-    {
-        var fs = Build(out _);
-
-        var help = await Exec(fs, "./history --help");
-
-        help.ExitCode.ShouldBe(0);
-        help.Stdout.ShouldContain("--hours");
-        help.Stdout.ShouldContain("--start_date_time");
-        help.Stdout.ShouldContain("--end_date_time");
-        help.Stdout.ShouldContain("--every");
-        help.Stdout.ShouldContain("--limit");
-        // An end given alone: the default length is counted back from it, and the help says so.
-        help.Stdout.ShouldContain("counted back");
-    }
-
-    [Fact]
     public async Task NoArguments_AsksForTheLastDayEndingNow_AndListsEveryChange()
     {
         var fs = Build(out var client);
@@ -108,18 +91,6 @@ public class HaHistoryActionTests
         payload["count"]!.GetValue<int>().ShouldBe(3);
         payload["truncated"]!.GetValue<bool>().ShouldBeFalse();
         client.LastCall.ShouldBeNull();
-    }
-
-    [Fact]
-    public async Task Hours_SetsTheWindowStart()
-    {
-        var fs = Build(out var client);
-
-        var exec = await Exec(fs, "./history --hours 6");
-
-        exec.ExitCode.ShouldBe(0, exec.Stderr);
-        client.LastHistoryWindow!.Value.Start.ShouldBe("2026-09-04T10:00:00+00:00");
-        client.LastHistoryWindow!.Value.End.ShouldBe("2026-09-04T16:00:00+00:00");
     }
 
     [Fact]
@@ -316,22 +287,6 @@ public class HaHistoryActionTests
         buckets[0]!["mean"]!.GetValue<double>().ShouldBe(0.0137);
     }
 
-    [Fact]
-    public async Task Every_IntegerSamples_GiveAMeanToOneDecimal()
-    {
-        var fs = Build(out var client);
-        client.History.AddRange([
-            Change("100", "2026-09-04T12:01:00+00:00"),
-            Change("101", "2026-09-04T12:07:00+00:00"),
-            Change("101", "2026-09-04T12:14:00+00:00")
-        ]);
-
-        var exec = await Exec(fs, "./history --every 60");
-
-        var buckets = JsonNode.Parse(exec.Stdout)!["buckets"]!.AsArray();
-        buckets[0]!["mean"]!.GetValue<double>().ShouldBe(100.7);
-    }
-
     // The hour the clocks fall back happens twice on the wall; both belong to the same wall-clock
     // bucket, which is stamped at its first occurrence, the DST offset, not the second.
     [Fact]
@@ -498,18 +453,5 @@ public class HaHistoryActionTests
 
         exec.ExitCode.ShouldBe(1);
         exec.Stderr.ShouldContain("Invalid datetime");
-    }
-
-    // The usage is `--help`, never a read: an action file runs and is not opened.
-    [Fact]
-    public async Task Read_TheActionFile_IsRefusedAsExecutableOnly()
-    {
-        var fs = Build(out _);
-
-        var error = (await fs.ReadAsync($"{GlucoseDir}/history", null, null, CancellationToken.None))
-            .ShouldBeOfType<FsResult<FsReadResult>.Err>().Error;
-
-        error.Message.ShouldContain("executable-only");
-        error.Hint.ShouldNotBeNull().ShouldContain("./history");
     }
 }

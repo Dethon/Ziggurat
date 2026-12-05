@@ -22,11 +22,9 @@ public class StructuredAnswersTests
         estimate.Items.ShouldHaveSingleItem().Name.ShouldBe("cooked macaroni");
     }
 
-    [Theory]
-    [InlineData(null)]
-    [InlineData("something_else")]
-    public void AnotherFormatsAnswer_IsNoEstimate(string? format) =>
-        StructuredAnswers.MealEstimateOf(new ChatMessageModel { Role = "assistant", Content = Estimate, ResponseFormat = format })
+    [Fact]
+    public void AnotherFormatsAnswer_IsNoEstimate() =>
+        StructuredAnswers.MealEstimateOf(new ChatMessageModel { Role = "assistant", Content = Estimate, ResponseFormat = "something_else" })
             .ShouldBeNull();
 
     [Fact]

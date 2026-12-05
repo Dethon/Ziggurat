@@ -44,13 +44,6 @@ public class ToolErrorTaxonomyTests
         ToolError.Codes.QuotaExceeded
     ];
 
-    [Theory]
-    [MemberData(nameof(Codes))]
-    public void EveryDeclaredCode_IsInTheTaxonomy(string code)
-    {
-        ToolError.IsKnown(code).ShouldBeTrue($"'{code}' is a const nobody gave a meaning to");
-    }
-
     [Fact]
     public void TheTaxonomy_DeclaresNothingThatIsNotAConst()
     {

@@ -53,16 +53,6 @@ public sealed class ChatLiveConnectionTests : IDisposable
     }
 
     [Fact]
-    public async Task ConnectAsync_FirstConnect_AServerPushReachesTheStore()
-    {
-        await _liveConnection.ConnectAsync();
-
-        _factory.Created.Single().Raise("OnTopicChanged", TopicCreated("topic-1"));
-
-        _topicsStore.State.Topics.ShouldContain(topic => topic.TopicId == "topic-1");
-    }
-
-    [Fact]
     public async Task ReconnectIfNeededAsync_AfterRebuild_AServerPushStillReachesTheStore()
     {
         await _liveConnection.ConnectAsync();
@@ -83,18 +73,6 @@ public sealed class ChatLiveConnectionTests : IDisposable
 
         await _liveConnection.ReconnectIfNeededAsync();
         tornDown.Raise("OnTopicChanged", TopicCreated("topic-1"));
-
-        _topicsStore.State.Topics.ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task DisposeAsync_APushOnTheDisposedConnectionChangesNothing()
-    {
-        await _liveConnection.ConnectAsync();
-        var connection = _factory.Created.Single();
-
-        await _liveConnection.DisposeAsync();
-        connection.Raise("OnTopicChanged", TopicCreated("topic-1"));
 
         _topicsStore.State.Topics.ShouldBeEmpty();
     }
@@ -147,10 +125,12 @@ public sealed class ChatLiveConnectionTests : IDisposable
     }
 
     [Fact]
-    public async Task ReconnectIfNeededAsync_StuckReconnectingConnection_ReplacesItWithFreshConnection()
+    public async Task ReconnectIfNeededAsync_StuckReconnectingConnection_IsReplacedAdvancingTheEpochWithoutADisconnectedStatus()
     {
         await _liveConnection.ConnectAsync();
         var stuck = _factory.Created.Single();
+        var statuses = new List<ConnectionStatus>();
+        using var subscription = _connectionStore.StateObservable.Subscribe(state => statuses.Add(state.Status));
         stuck.State = HubConnectionState.Reconnecting;
 
         await _liveConnection.ReconnectIfNeededAsync();
@@ -158,18 +138,6 @@ public sealed class ChatLiveConnectionTests : IDisposable
         stuck.Disposed.ShouldBeTrue();
         _factory.Created.Count.ShouldBe(2);
         _connectionStore.State.Status.ShouldBe(ConnectionStatus.Connected);
-    }
-
-    [Fact]
-    public async Task ReconnectIfNeededAsync_AfterRebuild_AdvancesTheEpochWithoutADisconnectedStatus()
-    {
-        await _liveConnection.ConnectAsync();
-        var statuses = new List<ConnectionStatus>();
-        using var subscription = _connectionStore.StateObservable.Subscribe(state => statuses.Add(state.Status));
-        _factory.Created.Single().State = HubConnectionState.Reconnecting;
-
-        await _liveConnection.ReconnectIfNeededAsync();
-
         _connectionStore.State.Epoch.ShouldBe(2);
         statuses.ShouldNotContain(ConnectionStatus.Disconnected);
     }
@@ -197,35 +165,20 @@ public sealed class ChatLiveConnectionTests : IDisposable
         _connectionStore.State.Status.ShouldBe(ConnectionStatus.Connected);
     }
 
-    [Fact]
-    public async Task ReconnectIfNeededAsync_ServerUnreachable_GivesUpDisconnectedAfterFourAttempts()
-    {
-        await _liveConnection.ConnectAsync();
-        _factory.Created.Single().State = HubConnectionState.Reconnecting;
-        _factory.CreateBehavior = () => new FakeHubConnection
-        {
-            StartBehavior = _ => Task.FromException(new IOException("connection refused"))
-        };
-
-        var reconnect = _liveConnection.ReconnectIfNeededAsync();
-        await AdvanceUntilCompleteAsync(reconnect);
-
-        _factory.Created.Count.ShouldBe(5); // the original connection + 4 rebuild attempts
-        _connectionStore.State.Status.ShouldBe(ConnectionStatus.Disconnected);
-    }
-
     // A first connect that never reaches Connected used to leave the failed connection in
     // place, bound and with its handlers attached, and the next trigger found it non-null and
     // returned. Nothing then retried until the tab was re-foregrounded into a rebuild.
     [Fact]
     public async Task ConnectAsync_FirstConnectFails_TheNextTriggerConnectsFromScratch()
     {
-        _factory.Enqueue(new FakeHubConnection
+        var failed = new FakeHubConnection
         {
             StartBehavior = _ => Task.FromException(new IOException("connection refused"))
-        });
+        };
+        _factory.Enqueue(failed);
 
         await Should.ThrowAsync<IOException>(() => _liveConnection.ConnectAsync());
+        failed.Disposed.ShouldBeTrue();
         await _liveConnection.ConnectAsync();
 
         _factory.Created.Count.ShouldBe(2);
@@ -289,16 +242,21 @@ public sealed class ChatLiveConnectionTests : IDisposable
         _factory.Created.Count.ShouldBe(8);
     }
 
-    // A refusal is the session check's answer, which no retry gets past.
+    // A refusal is the session check's answer, which no retry gets past. An installed app opens on
+    // its cached client whatever the proxy would now say, so the first connect is where a suspended
+    // household's page learns it: refused there, it is announced too.
     [Fact]
-    public async Task ConnectAsync_FirstConnectRefused_DoesNotTryAgain()
+    public async Task ConnectAsync_FirstConnectRefused_IsAnnouncedAndNotTriedAgain()
     {
+        var refused = new List<HubSessionRefused>();
+        using var registration = _dispatcher.RegisterHandler<HubSessionRefused>(refused.Add);
         _factory.Enqueue(new FakeHubConnection
         {
             StartBehavior = _ => Task.FromException(Refusal(HttpStatusCode.Forbidden))
         });
 
         await Should.ThrowAsync<HttpRequestException>(() => _liveConnection.ConnectAsync());
+        refused.ShouldBe([new HubSessionRefused(SignedOut: false)]);
         foreach (var _ in Enumerable.Range(0, 120))
         {
             _timeProvider.Advance(TimeSpan.FromSeconds(1));
@@ -306,35 +264,6 @@ public sealed class ChatLiveConnectionTests : IDisposable
         }
 
         _factory.Created.Count.ShouldBe(1);
-    }
-
-    [Fact]
-    public async Task ConnectAsync_FirstConnectFails_DropsTheFailedConnectionThere()
-    {
-        var failed = new FakeHubConnection
-        {
-            StartBehavior = _ => Task.FromException(new IOException("connection refused"))
-        };
-        _factory.Enqueue(failed);
-
-        await Should.ThrowAsync<IOException>(() => _liveConnection.ConnectAsync());
-
-        failed.Disposed.ShouldBeTrue();
-    }
-
-    [Fact]
-    public async Task ReconnectIfNeededAsync_AfterAFailedFirstConnect_Recovers()
-    {
-        _factory.Enqueue(new FakeHubConnection
-        {
-            StartBehavior = _ => Task.FromException(new IOException("connection refused"))
-        });
-        await Should.ThrowAsync<IOException>(() => _liveConnection.ConnectAsync());
-
-        await AdvanceUntilCompleteAsync(_liveConnection.ReconnectIfNeededAsync());
-
-        _factory.Created.Count.ShouldBe(2);
-        _connectionStore.State.Status.ShouldBe(ConnectionStatus.Connected);
     }
 
     [Fact]
@@ -401,23 +330,6 @@ public sealed class ChatLiveConnectionTests : IDisposable
 
         _factory.Created.Count.ShouldBe(2);
         refused.ShouldBe([new HubSessionRefused(SignedOut: true)]);
-    }
-
-    // An installed app opens on its cached client whatever the proxy would now say, so the first
-    // connect is where a suspended household's page learns it: refused there, it is announced too.
-    [Fact]
-    public async Task TheFirstConnectRefused_IsAnnounced()
-    {
-        var refused = new List<HubSessionRefused>();
-        using var _ = _dispatcher.RegisterHandler<HubSessionRefused>(refused.Add);
-        _factory.Enqueue(new FakeHubConnection
-        {
-            StartBehavior = _ => Task.FromException(Refusal(HttpStatusCode.Forbidden))
-        });
-
-        await Should.ThrowAsync<HttpRequestException>(() => _liveConnection.ConnectAsync());
-
-        refused.ShouldBe([new HubSessionRefused(SignedOut: false)]);
     }
 
     [Theory]

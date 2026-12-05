@@ -9,15 +9,22 @@ namespace Tests.Unit.McpChannelVoice.Wyoming;
 // non-conforming or pre-arbitration satellite can send has to come back as a value, never a throw.
 public class WakeAnnouncementTests
 {
+    // Protocol 1.7: the satellite listens to the room the whole time it is idle, so it can measure
+    // the background from audio that contains neither the user's voice nor the capture. The hub
+    // cannot — its first frame is already the turn. A satellite that doesn't send it reads as null
+    // and the hub falls back to what its own captures have learned.
     [Fact]
-    public void Read_WakeFrame_ReturnsReportedSignalAndSource()
+    public void Read_WakeFrame_ReturnsReportedSignalSourceAndRoomLevel()
     {
-        var wake = WakeAnnouncement.Read(
-            new JsonObject { ["source"] = "wake", ["wake_rms"] = 1234.5, ["wake_score"] = 0.87 });
+        var wake = WakeAnnouncement.Read(new JsonObject
+        {
+            ["source"] = "wake", ["wake_rms"] = 1234.5, ["wake_score"] = 0.87, ["room_rms"] = 68.25
+        });
 
         wake.Rms.ShouldBe(1234.5);
         wake.Score.ShouldBe(0.87);
         wake.Source.ShouldBe("wake");
+        wake.RoomRms.ShouldBe(68.25);
     }
 
     [Fact]
@@ -41,19 +48,6 @@ public class WakeAnnouncementTests
         wake.Score.ShouldBeNull();
         wake.RoomRms.ShouldBeNull();
         wake.Source.ShouldBe("wake");
-    }
-
-    // Protocol 1.7: the satellite listens to the room the whole time it is idle, so it can measure
-    // the background from audio that contains neither the user's voice nor the capture. The hub
-    // cannot — its first frame is already the turn. A satellite that doesn't send it reads as null
-    // and the hub falls back to what its own captures have learned.
-    [Fact]
-    public void Read_WakeFrameWithRoomLevel_ReturnsTheMeasuredRoom()
-    {
-        var wake = WakeAnnouncement.Read(
-            new JsonObject { ["source"] = "wake", ["wake_rms"] = 1234.5, ["room_rms"] = 68.25 });
-
-        wake.RoomRms.ShouldBe(68.25);
     }
 
     [Fact]

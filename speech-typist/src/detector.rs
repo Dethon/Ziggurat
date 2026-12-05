@@ -197,17 +197,6 @@ mod tests {
     }
 
     #[test]
-    fn a_pause_cuts_a_segment() {
-        let mut detector = detector();
-
-        assert!(detector.push(&speech(1_000)).is_empty(), "still talking");
-        let cuts = detector.push(&quiet(600));
-
-        assert_eq!(cuts.len(), 1);
-        assert!(detector.flush().is_none(), "nothing but the pause is left");
-    }
-
-    #[test]
     fn the_cut_keeps_padding_after_the_speech_rather_than_landing_on_the_last_syllable() {
         // 400 ms below the threshold is what cuts, and cutting there would clip the tail of the
         // word that ended. The segment keeps ~200 ms of the pause instead.

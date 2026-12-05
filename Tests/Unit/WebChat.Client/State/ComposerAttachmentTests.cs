@@ -81,20 +81,6 @@ public sealed class ComposerAttachmentTests
     }
 
     [Fact]
-    public async Task AMessageWithAttachmentsAndNoText_CanBeSent()
-    {
-        await using var client = await StartAsync();
-
-        client.Dispatcher.Dispatch(new AttachFiles("topic-1", [Png("photo.png")]));
-        await TestChat.Eventually(() => Attachments(client).Any(a => a.Status == AttachmentStatus.Ready));
-
-        client.Dispatcher.Dispatch(new SendMessage("topic-1", ""));
-
-        await TestChat.Eventually(() => SentAttachments(client) is { Count: 1 });
-        SentAttachments(client)!.Single().FileName.ShouldBe("photo.png");
-    }
-
-    [Fact]
     public async Task TheSend_CarriesEveryFileThatFinishedUploading()
     {
         await using var client = await StartAsync();

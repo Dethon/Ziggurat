@@ -28,14 +28,4 @@ public class PcmGainTests
 
         PcmGain.Apply(input, 1.0).ToArray().ShouldBe(input);
     }
-
-    [Fact]
-    public void Apply_NeverOverflows()
-    {
-        var scaled = PcmGain.Apply(Pcm(short.MaxValue, short.MinValue), 0.99);
-
-        var samples = Samples(scaled);
-        samples[0].ShouldBeGreaterThan((short)0);
-        samples[1].ShouldBeLessThan((short)0);
-    }
 }

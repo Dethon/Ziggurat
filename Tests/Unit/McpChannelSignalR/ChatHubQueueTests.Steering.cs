@@ -88,11 +88,9 @@ public sealed partial class ChatHubQueueTests
         SentAsSteers().ShouldBeEmpty();
     }
 
-    // fromTheLaptop: steered from another device, which would send what the signed-out one left behind.
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task ASteerOfAMessageFromASessionSignedOutSince_IsRefused_AndTheMessageKeepsItsPlace(bool fromTheLaptop)
+    // Steered from another device, which would send what the signed-out one left behind.
+    [Fact]
+    public async Task ASteerOfAMessageFromASessionSignedOutSince_IsRefused_AndTheMessageKeepsItsPlace()
     {
         var fran = HubFor(new SignedInCaller());
         var franOnThePhone = HubFor(CallerAs("fran", "session-phone"));
@@ -103,7 +101,7 @@ public sealed partial class ChatHubQueueTests
         var queued = IdOf(await fran.GetQueue(TopicId), "steer me");
 
         _accounts.SignOut("session-phone");
-        var refused = await Should.ThrowAsync<HubException>(() => (fromTheLaptop ? fran : franOnThePhone).SteerQueued(TopicId, queued));
+        var refused = await Should.ThrowAsync<HubException>(() => fran.SteerQueued(TopicId, queued));
 
         refused.Message.ShouldContain("signed out");
         (await fran.GetQueue(TopicId)).Items.Select(i => i.Content).ShouldBe(["steer me"]);

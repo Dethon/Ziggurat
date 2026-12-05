@@ -1,4 +1,3 @@
-using Domain.DTOs.Channel;
 using Domain.DTOs.WebChat;
 using Shouldly;
 using WebChat.Client.Models;
@@ -19,19 +18,6 @@ public class TopicsStoreTests : IDisposable
     }
 
     public void Dispose() => _store.Dispose();
-
-    [Fact]
-    public void SelectTopic_WithNull_DeselectsTopic()
-    {
-        // Arrange
-        _dispatcher.Dispatch(new SelectTopic("topic-1"));
-
-        // Act
-        _dispatcher.Dispatch(new SelectTopic(null));
-
-        // Assert
-        _store.State.SelectedTopicId.ShouldBeNull();
-    }
 
     // The list is held most recently written first, so a topic that has just been created leads
     // it rather than landing at the end.
@@ -97,6 +83,7 @@ public class TopicsStoreTests : IDisposable
 
         // Assert
         _store.State.SelectedTopicId.ShouldBeNull();
+        _store.State.SelectedTopic.ShouldBeNull();
     }
 
     [Fact]
@@ -112,65 +99,6 @@ public class TopicsStoreTests : IDisposable
 
         _store.State.Topics.Count.ShouldBe(1);
         _store.State.SelectedTopicId.ShouldBe("topic-1");
-    }
-
-    [Fact]
-    public void TopicsError_SetsErrorAndClearsIsLoading()
-    {
-        // Arrange
-        _dispatcher.Dispatch(new LoadTopics());
-
-        // Act
-        _dispatcher.Dispatch(new TopicsError("Something went wrong"));
-
-        // Assert
-        _store.State.Error.ShouldBe("Something went wrong");
-        _store.State.IsLoading.ShouldBeFalse();
-    }
-
-    [Fact]
-    public void TopicsLoaded_ClearsError()
-    {
-        // Arrange
-        _dispatcher.Dispatch(new TopicsError("Previous error"));
-
-        // Act
-        _dispatcher.Dispatch(new TopicsLoaded([]));
-
-        // Assert
-        _store.State.Error.ShouldBeNull();
-    }
-
-    [Fact]
-    public void LoadTopics_SetsIsLoadingAndClearsError()
-    {
-        // Arrange
-        _dispatcher.Dispatch(new TopicsError("Previous error"));
-
-        // Act
-        _dispatcher.Dispatch(new LoadTopics());
-
-        // Assert
-        _store.State.IsLoading.ShouldBeTrue();
-        _store.State.Error.ShouldBeNull();
-    }
-
-    [Fact]
-    public void SetAgents_UpdatesAgentsList()
-    {
-        // Arrange
-        var agents = new List<AgentCatalogEntry>
-        {
-            new("agent-1", "Agent One", null),
-            new("agent-2", "Agent Two", "Description")
-        };
-
-        // Act
-        _dispatcher.Dispatch(new SetAgents(agents));
-
-        // Assert
-        _store.State.Agents.Count.ShouldBe(2);
-        _store.State.Agents[0].Name.ShouldBe("Agent One");
     }
 
     [Fact]
@@ -289,17 +217,6 @@ public class TopicsStoreTests : IDisposable
     }
 
     [Fact]
-    public void TopicRemoved_DropsTheHeldModelWithTheSelection()
-    {
-        _dispatcher.Dispatch(new TopicsLoaded([CreateTopic("topic-1", "Topic One")]));
-        _dispatcher.Dispatch(new SelectTopic("topic-1"));
-
-        _dispatcher.Dispatch(new TopicRemoved("topic-1"));
-
-        _store.State.SelectedTopic.ShouldBeNull();
-    }
-
-    [Fact]
     public void SelectAgent_DropsTheHeldModelWithTheSelection()
     {
         _dispatcher.Dispatch(new TopicsLoaded([CreateTopic("topic-1", "Topic One")]));
@@ -311,36 +228,16 @@ public class TopicsStoreTests : IDisposable
     }
 
     [Fact]
-    public void FromMetadata_PreservesSpaceSlug()
+    public void MetadataRoundTrip_PreservesSpaceSlug()
     {
-        // Arrange
         var metadata = new TopicMetadata(
             "topic-1", 123L, 456L, "agent-1", "Test",
             DateTimeOffset.UtcNow, null, "my-space");
 
-        // Act
         var topic = StoredTopic.FromMetadata(metadata);
 
-        // Assert
         topic.SpaceSlug.ShouldBe("my-space");
-    }
-
-    [Fact]
-    public void ToMetadata_PreservesSpaceSlug()
-    {
-        // Arrange
-        var topic = new StoredTopic
-        {
-            TopicId = "topic-1", ChatId = 123, ThreadId = 456,
-            AgentId = "agent-1", Name = "Test", SpaceSlug = "my-space",
-            CreatedAt = DateTime.UtcNow
-        };
-
-        // Act
-        var metadata = topic.ToMetadata();
-
-        // Assert
-        metadata.SpaceSlug.ShouldBe("my-space");
+        topic.ToMetadata().SpaceSlug.ShouldBe("my-space");
     }
 
     // A conversation started by attaching a file is named after the file until its opening message

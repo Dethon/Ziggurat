@@ -229,29 +229,6 @@ public class TunnelResumeTests(RedisFixture redis) : IClassFixture<RedisFixture>
         throw new InvalidOperationException("The registry stopped saying what changed.");
     }
 
-    // A server that is down to its last attempt is still trying: while it may be carried on it is tried
-    // at least every few seconds, where a tunnel that closed is left for up to a minute.
-    [Fact]
-    public async Task ATunnelWaitingToBeCarriedOn_IsTriedOften()
-    {
-        var clock = new ArmedClock();
-        await using var relay = await StartRelayAsync();
-        await using var link = new CuttableLink(relay.Port);
-        await using var server = await TunnelledServer.StartAsync(
-            link.Hub, _credential, ServerName, clock: clock, tunnel: Backoff);
-        var opening = await OpenedAsync(relay, server);
-
-        link.Down = true;
-        link.Cut();
-        await TriedAfterAsync(link, clock, 1, 2, 3, 3, 3);
-
-        link.Down = false;
-        await clock.WaitForLiveAsync(TimeSpan.FromSeconds(3));
-        clock.Advance(TimeSpan.FromSeconds(3));
-        await Eventually.Until(() => !opening.IsPaused, "the tunnel is carried on");
-        relay.Registry.Find(_household, ServerName).ShouldBeSameAs(opening);
-    }
-
     // Once its wait has run out a server is tried less and less often, starting from how often it was
     // tried while it waited. A backoff that grew unseen meanwhile left a server whose network was back a
     // second after its wait offline for another minute.

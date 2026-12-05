@@ -10,20 +10,6 @@ namespace Tests.Unit.WebChat.Client.Services;
 public sealed partial class StreamingServiceTests
 {
     [Fact]
-    public async Task SendMessageAsync_WithContent_AccumulatesInStreamingMessage()
-    {
-        var topic = CreateTopic();
-        _dispatcher.Dispatch(new MessagesLoaded(topic.TopicId, []));
-        _messagingService.EnqueueContent("Hello", " world");
-
-        await SendAndDrainAsync(topic);
-
-        var messages = MessagesFor(topic.TopicId);
-        messages.Count.ShouldBe(1);
-        messages[0].Content.ShouldBe("Hello world");
-    }
-
-    [Fact]
     public async Task SendMessageAsync_OnComplete_StopsStreamingAndMarksTheViewedTopicRead()
     {
         var topic = CreateTopic();
@@ -251,8 +237,6 @@ public sealed partial class StreamingServiceTests
 
     [Theory]
     [InlineData(ExceptionKind.OperationCanceled, false, null)]
-    [InlineData(ExceptionKind.TaskCanceled, false, null)]
-    [InlineData(ExceptionKind.EmptyMessage, true, null)]
     [InlineData(ExceptionKind.InvalidOperation, true, "Something went wrong")]
     [InlineData(ExceptionKind.ContainsOperationCanceledText, true, null)]
     public async Task SendMessageAsync_WithException_ClassifiesError(

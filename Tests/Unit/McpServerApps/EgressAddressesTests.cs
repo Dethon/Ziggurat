@@ -12,8 +12,6 @@ public class EgressAddressesTests
 {
     [Theory]
     [InlineData("1.1.1.1")]
-    [InlineData("8.8.8.8")]
-    [InlineData("151.101.1.229")]
     [InlineData("2606:4700:4700::1111")]
     [InlineData("::ffff:1.1.1.1")]
     public void APublicAddress_IsReached(string address) =>

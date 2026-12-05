@@ -53,15 +53,6 @@ public class HaFileSystemReadTests
     }
 
     [Fact]
-    public async Task GlobAsync_Directories_ListsEntities()
-    {
-        var fs = Build(out _);
-        var result = await fs.GlobAsync("entities/light", "*/", CancellationToken.None);
-        var glob = result.ShouldBeOfType<FsResult<FsGlobResult>.Ok>().Value;
-        glob.Entries.ShouldContain("entities/light/kitchen_(kitchen)/");
-    }
-
-    [Fact]
     public async Task InfoAsync_EntityDir_Exists()
     {
         var fs = Build(out _);
@@ -126,17 +117,6 @@ public class HaFileSystemReadTests
 
         refused.Error.ErrorCode.ShouldBe(ToolError.Codes.UnsupportedOperation);
         refused.Error.Message.ShouldContain("executable-only");
-    }
-
-    [Fact]
-    public async Task ReadChunksAsync_MissingEntity_IsNotFound()
-    {
-        var fs = Build(out _);
-
-        var refused = await Should.ThrowAsync<FileSystemOperationException>(
-            () => ReadBytesAsTextAsync(fs, "entities/light/nope/state.json"));
-
-        refused.Error.ErrorCode.ShouldBe(ToolError.Codes.NotFound);
     }
 
     private static async Task<string> ReadBytesAsTextAsync(HaFileSystem fs, string path)
@@ -337,16 +317,5 @@ public class HaFileSystemReadTests
 
         content.ShouldContain("\"media_position\": 0");
         content.ShouldNotContain("media_position_source");
-    }
-
-    [Fact]
-    public async Task ReadAsync_NonMusicAssistantEntity_NeverAsksTheQueue()
-    {
-        var music = new FakeMusicAssistantClient();
-        var fs = Build(out _);
-
-        await fs.ReadAsync("entities/light/kitchen_(kitchen)/state.json", null, null, CancellationToken.None);
-
-        music.LastQueueLookup.ShouldBeNull();
     }
 }

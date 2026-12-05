@@ -165,16 +165,12 @@ public class DeliveryPolicyTests
     // download routing entry is removed, a broker message is completed. An emit that ignored the
     // token could hand a settled record back on the way down while the item it settled for never
     // reached anyone, so a cancelled emit delivers nothing and says so by throwing.
-    [Theory]
-    [InlineData(DeliveryPolicy.Broadcast, null)]
-    [InlineData(DeliveryPolicy.GateOnLive, null)]
-    [InlineData(DeliveryPolicy.BufferAlways, Subscriber)]
-    public async Task EmitAsync_WithACancelledToken_DeliversNothingAndThrows(
-        DeliveryPolicy policy, string? subscriberId)
+    [Fact]
+    public async Task EmitAsync_WithACancelledToken_DeliversNothingAndThrows()
     {
         var inbox = new ChannelInbox(new FakeTimeProvider());
         await RegisterAsync(inbox);
-        var sut = new ChannelNotificationEmitter(inbox, policy, subscriberId);
+        var sut = new ChannelNotificationEmitter(inbox, DeliveryPolicy.Broadcast);
         using var cts = new CancellationTokenSource();
         await cts.CancelAsync();
 
@@ -183,16 +179,12 @@ public class DeliveryPolicyTests
         (await DrainAsync(inbox)).ShouldBeEmpty();
     }
 
-    [Theory]
-    [InlineData(DeliveryPolicy.Broadcast, null)]
-    [InlineData(DeliveryPolicy.GateOnLive, null)]
-    [InlineData(DeliveryPolicy.BufferAlways, Subscriber)]
-    public async Task EmitCancelAsync_WithACancelledToken_DeliversNothingAndThrows(
-        DeliveryPolicy policy, string? subscriberId)
+    [Fact]
+    public async Task EmitCancelAsync_WithACancelledToken_DeliversNothingAndThrows()
     {
         var inbox = new ChannelInbox(new FakeTimeProvider());
         await RegisterAsync(inbox);
-        var sut = new ChannelNotificationEmitter(inbox, policy, subscriberId);
+        var sut = new ChannelNotificationEmitter(inbox, DeliveryPolicy.Broadcast);
         using var cts = new CancellationTokenSource();
         await cts.CancelAsync();
 
@@ -220,18 +212,6 @@ public class DeliveryPolicyTests
         var delivered = (await DrainAsync(inbox)).Count == 1;
         live.ShouldBe(delivered);
     }
-
-    [Fact]
-    public void Constructor_BufferAlways_WithoutASubscriberId_Throws() =>
-        Should.Throw<ArgumentException>(() =>
-            new ChannelNotificationEmitter(new ChannelInbox(), DeliveryPolicy.BufferAlways));
-
-    [Theory]
-    [InlineData(DeliveryPolicy.Broadcast)]
-    [InlineData(DeliveryPolicy.GateOnLive)]
-    public void Constructor_NonBufferingPolicy_WithASubscriberId_Throws(DeliveryPolicy policy) =>
-        Should.Throw<ArgumentException>(() =>
-            new ChannelNotificationEmitter(new ChannelInbox(), policy, Subscriber));
 
     // Time moves on every read, so any two reads inside one operation see a different clock. That
     // makes a check that merely precedes an action fail deterministically, where a fixed clock

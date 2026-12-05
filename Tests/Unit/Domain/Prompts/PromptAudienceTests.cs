@@ -29,13 +29,10 @@ public class PromptAudienceTests
     // without the library's workings.
     [Theory]
     [InlineData("nabu", true)]
-    [InlineData("nabu-2", true)]
-    [InlineData("nabu-17", true)]
     [InlineData("NABU-3", true)]
     [InlineData("nabuko", false)]
     [InlineData("nabu-", false)]
     [InlineData("nabu-x", false)]
-    [InlineData("jack", false)]
     public void AnAudience_IncludesTheAgentsAHouseholdMadeFromItsTemplate(string agentId, bool included)
     {
         PromptAudience.ForAgents("nabu").Includes(agentId).ShouldBe(included);

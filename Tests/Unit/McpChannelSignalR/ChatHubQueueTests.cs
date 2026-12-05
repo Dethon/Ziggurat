@@ -357,23 +357,4 @@ public sealed partial class ChatHubQueueTests : IAsyncLifetime
             "user: third", "agent: answer three"
         ]);
     }
-
-    [Fact]
-    public async Task ATurnEndedByAnErrorThenAStreamEnd_KeepsTheStreamOpen_UntilTheQueuedMessagesTurnEnds()
-    {
-        var fran = HubFor(new SignedInCaller());
-        var wire = Read(fran.SendMessage(TopicId, "first", "c-1", null, null, CancellationToken.None));
-        await AgentWasSentAsync("first");
-        (await fran.EnqueueMessage(TopicId, "second", "c-2", null)).ShouldBeTrue();
-
-        await RefuseTurnAsync("refused");
-        await AgentWasSentAsync("second");
-        await Eventually.Settle();
-
-        _streamService.IsStreaming(TopicId).ShouldBeTrue();
-        wire.Ended.IsCompleted.ShouldBeFalse();
-        await FinishTurnAsync("answer two");
-        await wire.Ended;
-        wire.Said().ShouldBe(["user: first", "error: refused", "user: second", "agent: answer two"]);
-    }
 }

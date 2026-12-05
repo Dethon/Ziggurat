@@ -10,7 +10,7 @@ public record ConnectionReconnecting : IAction;
 
 public record ConnectionReconnected : IAction;
 
-public record ConnectionClosed(string? Error) : IAction;
+public record ConnectionClosed : IAction;
 
 // The hub's session check answered the connection itself — signed out, or a household no longer let
 // in — which no reconnect gets past.
@@ -90,31 +90,23 @@ public sealed class ConnectionStore : IDisposable
         ConnectionConnected => state with
         {
             Status = ConnectionStatus.Connected,
-            LastConnected = DateTime.UtcNow,
-            ReconnectAttempts = 0,
-            Error = null,
             Epoch = state.Epoch + 1
         },
 
         ConnectionReconnecting => state with
         {
-            Status = ConnectionStatus.Reconnecting,
-            ReconnectAttempts = state.ReconnectAttempts + 1
+            Status = ConnectionStatus.Reconnecting
         },
 
         ConnectionReconnected => state with
         {
             Status = ConnectionStatus.Connected,
-            LastConnected = DateTime.UtcNow,
-            ReconnectAttempts = 0,
-            Error = null,
             Epoch = state.Epoch + 1
         },
 
-        ConnectionClosed a => state with
+        ConnectionClosed => state with
         {
-            Status = ConnectionStatus.Disconnected,
-            Error = a.Error
+            Status = ConnectionStatus.Disconnected
         },
 
         _ => state

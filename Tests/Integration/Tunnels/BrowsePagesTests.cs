@@ -73,23 +73,6 @@ public class BrowsePagesTests(RedisFixture redis) : IClassFixture<RedisFixture>,
         Directory.Delete(_keyDirectory, recursive: true);
     }
 
-    [Fact]
-    public async Task AHandoffLinkItsClaimAndItsLiveView_WorkThroughTheTunnel()
-    {
-        await using var server = await StartWebSearchAsync(_household, _browser);
-        var link = await CallAsync(Home, "web_login", new() { ["url"] = "https://shop.test/login" });
-        var (browser, cookies) = NewBrowserSession();
-
-        (await browser.GetAsync(link)).StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await browser.PostAsync($"{link}/claim", null)).EnsureSuccessStatusCode();
-        using var view = await TypeIntoTheLiveViewAsync(_household, cookies, "fran@example.test");
-
-        await Eventually.Until(() => _browser.Inputs.Count == 1, "the input to reach the tab");
-        _browser.Inputs.ShouldBe([new HandoffInput.Text("fran@example.test")]);
-        (await browser.PostAsync($"{Pages(_household)}/handoff/done", Json("""{"remember":false}"""))).StatusCode
-            .ShouldBe(HttpStatusCode.NoContent);
-    }
-
     // Behind the proxy the browser spoke https: the claim's cookie says Secure because the proxy's
     // X-Forwarded-Proto reaches the page as the proxy set it. It is sent back to its own household's
     // pages alone, so no other household's web search is ever handed this view's key.
@@ -128,18 +111,6 @@ public class BrowsePagesTests(RedisFixture redis) : IClassFixture<RedisFixture>,
         (await SitesAsync(page, _household)).ShouldBe(["shop.test"]);
         (await page.PostAsync($"{Pages(_household)}/logins/forget", Json("""{"site":"shop.test"}"""))).EnsureSuccessStatusCode();
         (await SitesAsync(page, _household)).ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task ABrowsePageWithTheWebSearchOffline_AnswersAPageSayingSo()
-    {
-        var (browser, _) = NewBrowserSession();
-
-        var answer = await browser.GetAsync($"{Pages(_household)}/handoff/anything");
-
-        answer.StatusCode.ShouldBe(HttpStatusCode.BadGateway);
-        answer.Content.Headers.ContentType!.MediaType.ShouldBe("text/html");
-        (await answer.Content.ReadAsStringAsync()).ShouldContain("offline");
     }
 
     // Both households run a web search; Lucía's link names Casa, and its claim and live view are

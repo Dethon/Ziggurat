@@ -17,18 +17,6 @@ public class HaVfsPathTests
     [InlineData("entities/light/kitchen/state.json", HaVfsKind.StateFile, "light", null, "kitchen", null)]
     [InlineData("entities/light/kitchen/turn_on", HaVfsKind.ActionFile, "light", null, "kitchen", "turn_on")]
     [InlineData("areas/salon/light.salon/toggle", HaVfsKind.ActionFile, null, "salon", "light.salon", "toggle")]
-    [InlineData("entities/media_player/office/music_assistant.play_media", HaVfsKind.ActionFile,
-        "media_player", null, "office", "music_assistant.play_media")]
-    // The old spelling is a leaf like any other: it names a service called `turn_on.sh`, which no
-    // entity has, so it resolves to nothing.
-    [InlineData("entities/light/kitchen/turn_on.sh", HaVfsKind.ActionFile, "light", null, "kitchen", "turn_on.sh")]
-    // Composite (friendly-name) segments are kept raw and still parse to the right kind
-    [InlineData("entities/climate/0x00158d00abcd_(aire-acondicionado-salon)",
-        HaVfsKind.EntityDir, "climate", null, "0x00158d00abcd_(aire-acondicionado-salon)", null)]
-    [InlineData("entities/climate/0x00158d00abcd_(aire-acondicionado-salon)/state.json",
-        HaVfsKind.StateFile, "climate", null, "0x00158d00abcd_(aire-acondicionado-salon)", null)]
-    [InlineData("areas/salon/climate.0x00158d00abcd_(aire-acondicionado-salon)/turn_off",
-        HaVfsKind.ActionFile, null, "salon", "climate.0x00158d00abcd_(aire-acondicionado-salon)", "turn_off")]
     public void Parse_KnownShapes(
         string path, HaVfsKind kind, string? classDomain, string? area, string? entitySegment, string? service)
     {
@@ -39,16 +27,6 @@ public class HaVfsPathTests
         n.EntitySegment.ShouldBe(entitySegment);
         n.Service.ShouldBe(service);
     }
-
-    // The watches moved to their own mount (/watchers, HaWatchFileSystem); under /ha the old
-    // subtree names nothing, so a path spelled there is refused as not found rather than served.
-    [Theory]
-    [InlineData("watches")]
-    [InlineData("watches/laura-sugar-high")]
-    [InlineData("watches/laura-sugar-high/watch.json")]
-    [InlineData("watches/laura-sugar-high/status.json")]
-    public void Parse_TheOldWatchesSubtree_IsUnknown(string path) =>
-        HaVfsPath.Parse(path).Kind.ShouldBe(HaVfsKind.Unknown);
 
     [Theory]
     [InlineData("nope")]

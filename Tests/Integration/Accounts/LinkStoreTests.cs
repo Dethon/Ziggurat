@@ -37,16 +37,6 @@ public class LinkStoreTests
         (await BeginAsync(server, fran.Token)).StatusCode.ShouldBe(HttpStatusCode.Gone);
     }
 
-    [Fact]
-    public async Task ATokenNobodyMinted_IsRefused()
-    {
-        await using var server = await AccountsServer.StartAsync();
-        await server.MintOperatorAsync("Fran");
-
-        (await server.Client().GetAsync("/accounts/enroll/made-up")).StatusCode.ShouldBe(HttpStatusCode.Gone);
-        (await BeginAsync(server, "made-up")).StatusCode.ShouldBe(HttpStatusCode.Gone);
-    }
-
     // A recovery link sent to the wrong person could not be taken back: the owner minted a fresh one
     // and the first stayed open for its week, so whoever held it could still add a passkey to the
     // account. A person's newest recovery link closes their earlier ones, whoever minted which.

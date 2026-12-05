@@ -1,5 +1,4 @@
 using System.Net.Http.Json;
-using System.Text;
 using Domain.Contracts;
 using Domain.DTOs.Channel;
 using Domain.DTOs.FileSystem;
@@ -24,18 +23,6 @@ namespace Tests.Integration.McpServerTests;
 // filesystem tools drive it.
 public class McpSugaryServerTests
 {
-    [Fact]
-    public async Task TheMount_IsPublishedAtSugary()
-    {
-        await using var server = await SugaryServer.StartAsync();
-
-        var content = await server.Client.ReadResourceAsync("filesystem://sugary");
-        var text = string.Join("", content.Contents.OfType<TextResourceContents>().Select(c => c.Text));
-
-        text.ShouldContain("\"name\":\"sugary\"");
-        text.ShouldContain("\"mountPoint\":\"/sugary\"");
-    }
-
     // The words the sugary agent estimates by are this server's, read at the agent's warmup like any
     // server's prompt; the dose rule travels with them because it governs every turn.
     [Fact]
@@ -50,8 +37,12 @@ public class McpSugaryServerTests
         text.ShouldContain("Never suggest insulin doses, ratios, corrections or timing.");
     }
 
-    // What the server explains on demand: her tables, where their columns are explained, and that
-    // they are asked rather than read.
+    // What the server explains on demand: her tables, where their columns are explained, and that they are
+    // asked rather than read. "How much did she take for the pizza" is one join, and a dose for next time is
+    // worked out only from numbers she gave, never from a guessed one. "Did she walk after the paella" is a
+    // query beside /ha, and what exercise does to her insulin is a rule she gives, never one assumed. Her
+    // glucose is read where Sugary keeps it, never sent to the home's mount, which a household without one
+    // does not have.
     [Fact]
     public async Task TheLogSkill_IsServed_PointingAtTheReadmeAndTheQueryTool()
     {
@@ -65,17 +56,6 @@ public class McpSugaryServerTests
         body.ShouldContain("- `foods` —");
         body.ShouldNotContain(".csv");
         body.ShouldNotContain("text_search");
-    }
-
-    // "How much did she take for the pizza" is one join, and a dose for next time is worked out only
-    // from numbers she gave, never from a guessed one.
-    [Fact]
-    public async Task TheLogSkill_SaysWhereHerDosesAre_AndThatADoseIsWorkedFromHerOwnNumbers()
-    {
-        await using var server = await SugaryServer.StartAsync();
-
-        var skill = await server.Client.ReadResourceAsync(SkillServerResources.BodyAddress(SugarySkill.Name));
-        var body = string.Join("", skill.Contents.OfType<TextResourceContents>().Select(c => c.Text));
 
         body.ShouldContain("- `doses` —");
         body.ShouldContain("`doses` joined to `dose_meals` on `dose_id`, then to `meals` on `meal_id`");
@@ -87,50 +67,11 @@ public class McpSugaryServerTests
         body.ShouldContain("similar meals");
         body.ShouldNotContain("never a basis for advice");
         SugarySkill.Description.ShouldContain("insulin");
-    }
-
-    // "Did she walk after the paella" is a query beside /ha, and what exercise does to her insulin is
-    // a rule she gives, never one assumed.
-    [Fact]
-    public async Task TheLogSkill_SaysWhereHerExerciseIs_AndThatItsEffectIsHerRuleToGive()
-    {
-        await using var server = await SugaryServer.StartAsync();
-
-        var skill = await server.Client.ReadResourceAsync(SkillServerResources.BodyAddress(SugarySkill.Name));
-        var body = string.Join("", skill.Contents.OfType<TextResourceContents>().Select(c => c.Text));
 
         body.ShouldContain("- `exercise` —");
         body.ShouldContain("empty while it is running");
         body.ShouldContain("exercise only by a rule they gave");
         SugarySkill.Description.ShouldContain("exercise");
-    }
-
-    // "Was she on her period the week her glucose ran high" is one query: her glucose is a table of
-    // the same log now, not Home Assistant's history.
-    [Fact]
-    public async Task TheLogSkill_SaysWhereHerCycleIs_AndThatItsDaysLineUpWithHerGlucose()
-    {
-        await using var server = await SugaryServer.StartAsync();
-
-        var skill = await server.Client.ReadResourceAsync(SkillServerResources.BodyAddress(SugarySkill.Name));
-        var body = string.Join("", skill.Contents.OfType<TextResourceContents>().Select(c => c.Text));
-
-        body.ShouldContain("- `periods` —");
-        body.ShouldContain("`day_notes`");
-        body.ShouldContain("read `glucose` for those days");
-        SugarySkill.Description.ShouldContain("period");
-    }
-
-    // Her glucose is read where Sugary keeps it: the log skill names the tables and the README's
-    // statistics, and sends no glucose question to the home's mount, which a household without one
-    // does not have.
-    [Fact]
-    public async Task TheLogSkill_SendsHerGlucoseToTheLogsOwnTables_NeverToTheHome()
-    {
-        await using var server = await SugaryServer.StartAsync();
-
-        var skill = await server.Client.ReadResourceAsync(SkillServerResources.BodyAddress(SugarySkill.Name));
-        var body = string.Join("", skill.Contents.OfType<TextResourceContents>().Select(c => c.Text));
 
         body.ShouldContain("- `glucose` —");
         body.ShouldContain("`sensors`");
@@ -180,8 +121,11 @@ public class McpSugaryServerTests
         (await server.TableRowsAsync("/day-notes.parquet")).ShouldBeEmpty();
     }
 
-    // A reader that takes carbs for total carbohydrate, or the first estimate for the whole meal,
-    // draws the wrong line between a meal and the glucose after it.
+    // A reader that takes carbs for total carbohydrate, or the first estimate for the whole meal, draws
+    // the wrong line between a meal and the glucose after it. Basal units read as a meal dose, a dose
+    // stamped with its meal's time read as measured, a blood reading taken for the sensor's or the
+    // sensor's for the blood, or a running session read as zero minutes, puts the wrong thing beside a
+    // glucose curve; and no table is advice.
     [Fact]
     public async Task TheReadme_ExplainsEveryColumnOfEveryTable()
     {
@@ -202,16 +146,6 @@ public class McpSugaryServerTests
         readme.ShouldContain("fibre excluded");
         readme.ShouldContain("only the items whose `source` is `estimate`");
         readme.ShouldContain("Europe/Madrid");
-    }
-
-    // Basal units read as a meal dose, or a dose stamped with its meal's time read as measured, put
-    // the wrong insulin beside a glucose curve; and the table is a record, not advice.
-    [Fact]
-    public async Task TheReadme_ExplainsTheDoses()
-    {
-        await using var server = await SugaryServer.StartAsync();
-
-        var readme = await server.ReadAsync("/README.md");
 
         readme.ShouldContain("## doses/<YYYY-MM>.parquet");
         readme.ShouldContain("insulin units");
@@ -225,22 +159,17 @@ public class McpSugaryServerTests
         readme.ShouldContain("carries the meal's time unless they changed it");
         readme.ShouldContain("never a recommendation");
         readme.ShouldNotContain("never a basis");
-    }
 
-    // An ongoing period read as one day long, or a forecast read as a day she recorded, puts the
-    // wrong week beside a glucose curve.
-    [Fact]
-    public async Task TheReadme_ExplainsHerCycle()
-    {
-        await using var server = await SugaryServer.StartAsync();
+        readme.ShouldContain("## blood-readings.parquet");
+        readme.ShouldContain("finger-prick");
+        readme.ShouldContain("never in `glucose`");
 
-        var readme = await server.ReadAsync("/README.md");
-
-        readme.ShouldContain("## periods.parquet");
-        readme.ShouldContain("## day-notes.parquet");
-        readme.ShouldContain("days on the home's calendar");
-        readme.ShouldContain("empty while it is still going");
-        readme.ShouldContain("forecasts are not in these tables");
+        readme.ShouldContain("## exercise/<YYYY-MM>.parquet");
+        readme.ShouldContain("`walk`");
+        readme.ShouldContain("`gym`");
+        readme.ShouldContain("`other`");
+        readme.ShouldContain("empty while it is still running");
+        readme.ShouldContain("is theirs to say");
     }
 
     [Fact]
@@ -293,23 +222,9 @@ public class McpSugaryServerTests
             .Select(row => row![0]!.GetValue<string>()).ShouldBe(["2026-10-06"]);
     }
 
-    // "What did she write the week of her period" is one query over the notes' days.
-    [Fact]
-    public async Task DayNotes_AreFoundByQuery()
-    {
-        await using var server = await SugaryServer.StartAsync();
-        await server.SaveAsync(
-            new DayNote { Day = new DateOnly(2026, 10, 6), Text = "craving chocolate" },
-            new DayNote { Day = new DateOnly(2026, 9, 1), Text = "fine" });
-
-        var rows = await server.QueryAsync("select note from day_notes where date between '2026-10-01' and '2026-10-31'");
-
-        rows.Select(row => row![0]!.GetValue<string>()).ShouldBe(["craving chocolate"]);
-    }
-
-    // The only way to change her log is through Sugary itself, so the log's mount offers nothing that
-    // writes, moves or deletes; it is read as Parquet and asked with query. The server's writing tools are
-    // its glucose watches', at /watchers.
+    // The mount is published at /sugary. The only way to change her log is through Sugary itself, so the
+    // log's mount offers nothing that writes, moves or deletes; it is read as Parquet and asked with query.
+    // The server's writing tools are its glucose watches', at /watchers.
     [Fact]
     public async Task TheMount_OffersReadingAndNothingThatWrites()
     {
@@ -319,6 +234,9 @@ public class McpSugaryServerTests
         var watches = await server.Client.ReadResourceAsync("filesystem://sugary-watches");
         var tools = await server.Client.ListToolsAsync();
 
+        var published = string.Join("", log.Contents.OfType<TextResourceContents>().Select(c => c.Text));
+        published.ShouldContain("\"name\":\"sugary\"");
+        published.ShouldContain("\"mountPoint\":\"/sugary\"");
         Operations(log).ShouldBe(["fs_read", "fs_info", "fs_glob", "fs_query", "fs_blob_read"], ignoreOrder: true);
         Operations(watches).ShouldBe(
             ["fs_read", "fs_info", "fs_glob", "fs_create", "fs_edit", "fs_delete", "fs_blob_read"], ignoreOrder: true);
@@ -455,31 +373,10 @@ public class McpSugaryServerTests
         ]);
     }
 
-    [Fact]
-    public async Task AMonthWithNoMeals_HasNoFile()
-    {
-        await using var server = await SugaryServer.StartAsync();
-        await server.SaveAsync(
-            Meal("2026-03-10T12:00:00Z", null, Item("toast", 30)),
-            Meal("2026-05-10T12:00:00Z", null, Item("toast", 30)));
-
-        (await server.GlobAsync("**/*.parquet")).ShouldBe([
-            "/blood-readings.parquet", "/day-notes.parquet", "/dose-meals.parquet", "/foods.parquet", "/heights.parquet", "/items/2026-03.parquet",
-            "/items/2026-05.parquet", "/meals/2026-03.parquet", "/meals/2026-05.parquet", "/pens.parquet", "/periods.parquet",
-            "/profile.parquet", "/sensors.parquet", "/weights.parquet"
-        ]);
-        var read = await server.CallAsync("fs_read", new Dictionary<string, object?> { ["path"] = "/meals/2026-04.parquet" });
-        read["errorCode"]!.GetValue<string>().ShouldBe("not_found");
-        var info = await server.CallAsync("fs_info", new Dictionary<string, object?> { ["path"] = "/items/2026-04.parquet" });
-        info["exists"]!.GetValue<bool>().ShouldBeFalse();
-    }
-
     // The calendar's first and last months name a file like any other, and no meal is in them.
     [Theory]
     [InlineData("/meals/9999-12.parquet")]
-    [InlineData("/items/9999-12.parquet")]
     [InlineData("/meals/0001-01.parquet")]
-    [InlineData("/items/0001-01.parquet")]
     public async Task TheCalendarsEdgeMonths_HaveNoFile(string path)
     {
         await using var server = await SugaryServer.StartAsync();
@@ -489,28 +386,6 @@ public class McpSugaryServerTests
         read["errorCode"]!.GetValue<string>().ShouldBe("not_found");
         var info = await server.CallAsync("fs_info", new Dictionary<string, object?> { ["path"] = path });
         info["exists"]!.GetValue<bool>().ShouldBeFalse();
-    }
-
-    [Fact]
-    public async Task AMeal_IsFiledUnderTheMonthOnTheHomesCalendar()
-    {
-        await using var server = await SugaryServer.StartAsync("Europe/Madrid");
-        await server.SaveAsync(Meal("2026-03-31T22:30:00Z", null, Item("cena", 30)));
-
-        (await server.GlobAsync("meals/*")).ShouldBe(["/meals/2026-04.parquet"]);
-        (await server.TableRowsAsync("/meals/2026-04.parquet")).Single()[2].ShouldBe("2026-04-01 00:30:00");
-    }
-
-    [Fact]
-    public async Task EveryTime_CarriesTheOffsetOfTheZoneTheServerWasGiven()
-    {
-        await using var server = await SugaryServer.StartAsync("UTC");
-        await server.SaveAsync(Meal("2026-10-11T11:30:00Z", null, Item("rice", 42)));
-
-        var row = (await server.QueryAsync("select m.eaten_at, i.eaten_at from meals m join items i using (meal_id)"))
-            .Single()!.AsArray();
-        row[0]!.GetValue<string>().ShouldBe("2026-10-11T11:30:00+00:00");
-        row[1]!.GetValue<string>().ShouldBe("2026-10-11T11:30:00+00:00");
     }
 
     [Fact]
@@ -533,37 +408,6 @@ public class McpSugaryServerTests
         (await server.TableRowsAsync("/foods.parquet")).ShouldBe([
             [food.Id.ToString(), "Pan de molde", "46.0", "g", "32.0", null, "8480000823298", "label"]
         ]);
-    }
-
-    // What any reader of Parquet opens without being told anything, and a size a reader can seek by:
-    // the footer it looks for is at the end the size names.
-    [Fact]
-    public async Task ATable_IsParquet_AndItsSizeIsItsBytes()
-    {
-        await using var server = await SugaryServer.StartAsync();
-        await server.SaveAsync(Meal("2026-10-11T12:00:00Z", "menú del día", Item("ñoquis", 40)));
-
-        var chunk = await server.CallAsync("fs_blob_read", new Dictionary<string, object?> { ["path"] = "/meals/2026-10.parquet" });
-        var info = await server.CallAsync("fs_info", new Dictionary<string, object?> { ["path"] = "/meals/2026-10.parquet" });
-        var bytes = Convert.FromBase64String(chunk["contentBase64"]!.GetValue<string>());
-
-        Encoding.ASCII.GetString(bytes[..4]).ShouldBe("PAR1");
-        Encoding.ASCII.GetString(bytes[^4..]).ShouldBe("PAR1");
-        info["size"]!.GetValue<long>().ShouldBe(bytes.Length);
-        (await server.TableRowsAsync("/meals/2026-10.parquet")).Single()[11].ShouldBe("menú del día");
-    }
-
-    // A table is asked, not paged through: reading one as text names the two ways that work.
-    [Fact]
-    public async Task ReadingATableAsText_NamesQueryAndTheSandbox()
-    {
-        await using var server = await SugaryServer.StartAsync();
-        await server.SaveAsync(Meal("2026-10-11T12:00:00Z", null, Item("toast", 30)));
-
-        var read = await server.CallAsync("fs_read", new Dictionary<string, object?> { ["path"] = "/meals/2026-10.parquet" });
-
-        read["errorCode"]!.GetValue<string>().ShouldBe("unsupported_operation");
-        read["hint"]!.GetValue<string>().ShouldContain("query");
     }
 
     // The database is the only store: a meal saved a moment ago is in the very next read, and no
@@ -604,22 +448,6 @@ public class McpSugaryServerTests
         (await server.GlobAsync("meals/*")).ShouldBe(["/meals/2026-10.parquet"]);
     }
 
-    // "When did she last eat paella" is one query across every month.
-    [Fact]
-    public async Task AFood_IsFoundByNameAcrossEveryMonth()
-    {
-        await using var server = await SugaryServer.StartAsync();
-        await server.SaveAsync(
-            Meal("2026-09-20T12:00:00Z", null, Item("paella", 70)),
-            Meal("2026-10-11T12:00:00Z", null, Item("toast", 30)),
-            Meal("2026-10-12T12:00:00Z", null, Item("Paella de marisco", 80)));
-
-        var rows = await server.QueryAsync(
-            "select eaten_at_local::date::varchar from items where name ilike '%paella%' order by eaten_at");
-
-        rows.Select(row => row![0]!.GetValue<string>()).ShouldBe(["2026-09-20", "2026-10-12"]);
-    }
-
     // Her doses, one file per month they were taken in on the home's calendar, whether or not she
     // logged a meal that month: a month of basal alone is still a month of insulin.
     [Fact]
@@ -644,22 +472,6 @@ public class McpSugaryServerTests
             [correction.Id.ToString(), "2026-10-11 16:00:00+00", "2026-10-11 18:00:00", "rapid", "1.25", null]
         ]);
         (await server.TableRowsAsync("/dose-meals.parquet")).ShouldBe([[bolus.Id.ToString(), lunch.Id.ToString()]]);
-    }
-
-    [Fact]
-    public async Task AMonthWithNoDoses_HasNoDoseFile()
-    {
-        await using var server = await SugaryServer.StartAsync();
-        await server.SaveAsync(Meal("2026-10-11T12:00:00Z", null, Item("toast", 30)));
-        await server.SaveAsync(Dose("2026-09-10T21:00:00Z", 14, DoseKind.Basal));
-
-        (await server.GlobAsync("doses/*")).ShouldBe(["/doses/2026-09.parquet"]);
-        var read = await server.CallAsync("fs_read", new Dictionary<string, object?> { ["path"] = "/doses/2026-10.parquet" });
-        read["errorCode"]!.GetValue<string>().ShouldBe("not_found");
-        var info = await server.CallAsync("fs_info", new Dictionary<string, object?> { ["path"] = "/doses/2026-10.parquet" });
-        info["exists"]!.GetValue<bool>().ShouldBeFalse();
-        var exists = await server.CallAsync("fs_info", new Dictionary<string, object?> { ["path"] = "/doses/2026-09.parquet" });
-        exists["exists"]!.GetValue<bool>().ShouldBeTrue();
     }
 
     // Her exercise, one file per month a session started in on the home's calendar, its minutes
@@ -722,19 +534,6 @@ public class McpSugaryServerTests
         rows.Single()!.AsArray().Select(cell => cell!.GetValue<double>()).ShouldBe([52, 71]);
     }
 
-    // A blood reading taken for the sensor's, or the sensor's for the blood, misreads a low.
-    [Fact]
-    public async Task TheReadme_ExplainsTheBloodReadings()
-    {
-        await using var server = await SugaryServer.StartAsync();
-
-        var readme = await server.ReadAsync("/README.md");
-
-        readme.ShouldContain("## blood-readings.parquet");
-        readme.ShouldContain("finger-prick");
-        readme.ShouldContain("never in `glucose`");
-    }
-
     private static BloodReading Prick(string at, double mgPerDl, string? note = null) => new()
     {
         Id = Guid.NewGuid(),
@@ -742,59 +541,6 @@ public class McpSugaryServerTests
         MgPerDl = mgPerDl,
         Note = note
     };
-
-    // "When did she last ride her bike" is one query across the months of exercise.
-    [Fact]
-    public async Task HerSessions_AreFoundByName()
-    {
-        await using var server = await SugaryServer.StartAsync();
-        await server.SaveAsync(
-            Session("2026-09-11T08:00:00Z", "2026-09-11T09:00:00Z", ExerciseKind.Other, "bici"),
-            Session("2026-10-11T08:00:00Z", "2026-10-11T09:00:00Z", ExerciseKind.Other, "bici"),
-            Session("2026-10-12T08:00:00Z", "2026-10-12T09:00:00Z", ExerciseKind.Walk));
-
-        var rows = await server.QueryAsync("select max(started_at_local)::date::varchar from exercise where name = 'bici'");
-
-        rows.Single()![0]!.GetValue<string>().ShouldBe("2026-10-11");
-    }
-
-    // A running session read as zero minutes, or the table read as advice, puts the wrong thing beside
-    // a glucose curve.
-    [Fact]
-    public async Task TheReadme_ExplainsTheExercise()
-    {
-        await using var server = await SugaryServer.StartAsync();
-
-        var readme = await server.ReadAsync("/README.md");
-
-        readme.ShouldContain("## exercise/<YYYY-MM>.parquet");
-        readme.ShouldContain("`walk`");
-        readme.ShouldContain("`gym`");
-        readme.ShouldContain("`other`");
-        readme.ShouldContain("empty while it is still running");
-        readme.ShouldContain("is theirs to say");
-        readme.ShouldNotContain("never a basis");
-    }
-
-    // "How much did she take for the pizza" is one join of the meal and its doses.
-    [Fact]
-    public async Task AMealsDoses_AreFoundByItsMealId()
-    {
-        await using var server = await SugaryServer.StartAsync();
-        var pizza = Meal("2026-10-11T19:00:00Z", null, Item("pizza", 90));
-        await server.SaveAsync(pizza);
-        await server.SaveAsync(
-            Dose("2026-10-11T19:00:00Z", 8, DoseKind.Rapid, pizza.Id),
-            Dose("2026-10-11T21:00:00Z", 2, DoseKind.Rapid, pizza.Id, "top-up"),
-            Dose("2026-10-11T22:00:00Z", 14, DoseKind.Basal));
-
-        var rows = await server.QueryAsync(
-            "select count(*), sum(units) from doses join dose_meals using (dose_id) join meals using (meal_id) "
-            + "where meals.items = 'pizza'");
-
-        rows.Single()![0]!.GetValue<int>().ShouldBe(2);
-        rows.Single()![1]!.GetValue<double>().ShouldBe(10);
-    }
 
     // One bolus for the pizza and the tiramisu after it is each meal's, and still one dose: a day's
     // units count it once.

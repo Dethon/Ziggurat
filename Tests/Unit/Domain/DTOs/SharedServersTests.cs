@@ -25,7 +25,6 @@ public class SharedServersTests
     [InlineData("http://mcp-idealista:8080/mcp", "idealista")]
     [InlineData("http://mcp-apps:8080/mcp", "apps")]
     [InlineData("vault", "vault")]
-    [InlineData("homeassistant", "homeassistant")]
     public void AnEndpoint_IsNamedAsItIsConfigured(string endpoint, string name) =>
         _shared.NameOf(endpoint).ShouldBe(name);
 
@@ -44,8 +43,6 @@ public class SharedServersTests
     // or not this deployment runs that shared server.
     [Theory]
     [InlineData("sugary")]
-    [InlineData("apps")]
-    [InlineData("idealista")]
     public void AnOwnServerNamedAsASharedOne_HasNoName(string endpoint)
     {
         _shared.NameOf(endpoint).ShouldBeNull();

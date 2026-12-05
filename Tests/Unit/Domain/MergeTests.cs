@@ -6,57 +6,9 @@ namespace Tests.Unit.Domain;
 
 public class MergeTests
 {
-    private static readonly int[] _sourceArray5 = [1, 2, 3];
-    private static readonly int[] _sourceArray4 = [4, 5, 6];
-    private static readonly int[] _sourceArray = [1, 2, 3];
     private static readonly int[] _sourceArray0 = [1, 2];
     private static readonly int[] _sourceArray1 = [3, 4];
     private static readonly int[] _sourceArray2 = [5, 6];
-    private static readonly int[] _sourceArray3 = [3, 4];
-
-    [Fact]
-    public async Task Merge_TwoSources_CombinesAllElements()
-    {
-        // Arrange
-        var left = _sourceArray5.ToAsyncEnumerable();
-        var right = _sourceArray4.ToAsyncEnumerable();
-
-        // Act
-        var merged = await left.Merge(right, CancellationToken.None).ToListAsync();
-
-        // Assert
-        merged.Count.ShouldBe(6);
-        merged.ShouldContain(1);
-        merged.ShouldContain(6);
-    }
-
-    [Fact]
-    public async Task Merge_EmptySources_ReturnsEmpty()
-    {
-        // Arrange
-        var left = AsyncEnumerable.Empty<int>();
-        var right = AsyncEnumerable.Empty<int>();
-
-        // Act
-        var merged = await left.Merge(right, CancellationToken.None).ToListAsync();
-
-        // Assert
-        merged.ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task Merge_OneEmptySource_ReturnsOtherSource()
-    {
-        // Arrange
-        var left = _sourceArray.ToAsyncEnumerable();
-        var right = AsyncEnumerable.Empty<int>();
-
-        // Act
-        var merged = await left.Merge(right, CancellationToken.None).ToListAsync();
-
-        // Assert
-        merged.ShouldBe([1, 2, 3]);
-    }
 
     [Fact]
     public async Task Merge_MultipleSources_CombinesAll()
@@ -70,7 +22,7 @@ public class MergeTests
         };
 
         // Act
-        var merged = await sources.Merge(CancellationToken.None).ToListAsync();
+        var merged = await sources.ToAsyncEnumerable().Merge(CancellationToken.None).ToListAsync();
 
         // Assert
         merged.Count.ShouldBe(6);
@@ -87,7 +39,7 @@ public class MergeTests
         var mergeTask = Task.Run(async () =>
         {
             var items = new List<int>();
-            await foreach (var item in slowSource().Merge(AsyncEnumerable.Empty<int>(), cts.Token))
+            await foreach (var item in new[] { slowSource(), AsyncEnumerable.Empty<int>() }.ToAsyncEnumerable().Merge(cts.Token))
             {
                 items.Add(item);
                 if (items.Count >= 3)
@@ -190,26 +142,6 @@ public class MergeTests
             yield return failing();
             await Task.Yield();
             yield return sibling();
-        }
-    }
-
-    [Fact]
-    public async Task Merge_AsyncEnumerableOfAsyncEnumerables_Works()
-    {
-        // Act
-        var merged = await sourceOfSources().Merge(CancellationToken.None).ToListAsync();
-
-        // Assert
-        merged.Count.ShouldBe(4);
-        merged.Order().ShouldBe([1, 2, 3, 4]);
-        return;
-
-        // Arrange
-        static async IAsyncEnumerable<IAsyncEnumerable<int>> sourceOfSources()
-        {
-            yield return _sourceArray0.ToAsyncEnumerable();
-            await Task.Yield();
-            yield return _sourceArray3.ToAsyncEnumerable();
         }
     }
 

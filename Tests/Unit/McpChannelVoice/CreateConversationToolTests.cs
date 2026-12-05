@@ -94,18 +94,6 @@ public class CreateConversationToolTests
     }
 
     [Fact]
-    public void McpRun_WithExistingConversationId_Attaches()
-    {
-        // When a scheduled delivery targets both a WebChat channel and voice, the WebChat
-        // channel mints the conversation and the voice channel ATTACHES to that same id
-        // for TTS routing.
-        var convId = CreateConversationTool.McpRun(_services, "office-01", "shared-123");
-
-        convId.ShouldBe("shared-123");
-        _delivery.Resolve("shared-123")!.SatelliteId.ShouldBe("office-01");
-    }
-
-    [Fact]
     public async Task McpRun_AttachWithLiveSatelliteSession_DoesNotBind()
     {
         // A turn-start announce for a conversation a satellite is actively holding needs

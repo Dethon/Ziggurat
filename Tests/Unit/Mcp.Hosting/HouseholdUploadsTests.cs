@@ -32,14 +32,6 @@ public sealed class HouseholdUploadsTests : IDisposable
     }
 
     [Fact]
-    public async Task AFileStoredForAHousehold_IsReadForThatHousehold()
-    {
-        var stored = await _store.SaveForHouseholdAsync("household-a", "conversation", "photo.jpg", "image/jpeg", [1, 2, 3], CancellationToken.None);
-
-        (await _store.ReadBytesAsync(stored.Id, "household-a", "conversation", CancellationToken.None)).ShouldBe([1, 2, 3]);
-    }
-
-    [Fact]
     public async Task AFileStoredForAHousehold_IsNeverReadForAnotherOrForNone()
     {
         var stored = await _store.SaveForHouseholdAsync("household-a", "conversation", "photo.jpg", "image/jpeg", [1, 2, 3], CancellationToken.None);

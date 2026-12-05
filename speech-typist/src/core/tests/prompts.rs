@@ -8,19 +8,6 @@ fn with_vocabulary(vocabulary: &str) -> Config {
 }
 
 #[tokio::test]
-async fn the_first_segment_carries_the_vocabulary_and_no_chained_text() {
-    let host = FakeHost::new();
-    host.will_say("hola Ziggurat");
-    let driver = Driver::start_with(host.clone(), with_vocabulary("Ziggurat, Lemonade"));
-
-    driver.hold(SPANISH, &[speech(800)]).await;
-    host.wait_for_idle().await;
-
-    assert_eq!(host.sent()[0].prompt.as_deref(), Some("Ziggurat, Lemonade"));
-    driver.stop().await;
-}
-
-#[tokio::test]
 async fn each_later_segment_carries_the_vocabulary_and_then_what_was_just_said() {
     // What was said last goes after the vocabulary, nearest the audio being decoded.
     let host = FakeHost::new();

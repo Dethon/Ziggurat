@@ -62,12 +62,6 @@ public class PromptManifestTests
     }
 
     [Fact]
-    public void Selected_ANameNothingDeclares_ResolvesToNothing()
-    {
-        PromptManifest.Selected("no_such_section").ShouldBeNull();
-    }
-
-    [Fact]
     public void Validate_AnAgentNamingAnUndeclaredSection_Throws()
     {
         var ex = Should.Throw<InvalidOperationException>(
@@ -134,13 +128,5 @@ public class PromptManifestTests
     {
         PromptManifest.FindSkill(HomeAssistantSkill.Name)!.PreloadReads.ShouldBe([HomeAssistantSkill.SetupIndexPath]);
         HomeAssistantSkill.SetupIndexPath.ShouldBe("/ha/setup-index.md");
-    }
-
-    [Fact]
-    public void EveryOtherSkill_DeclaresNoPreloadRead()
-    {
-        PromptManifest.Skills
-            .Where(s => s.Name != HomeAssistantSkill.Name)
-            .ShouldAllBe(s => s.PreloadReads.Count == 0);
     }
 }

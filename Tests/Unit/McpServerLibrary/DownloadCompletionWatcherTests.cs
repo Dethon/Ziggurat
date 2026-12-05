@@ -21,8 +21,9 @@ public class DownloadCompletionWatcherTests
         client.Add(DownloadFakes.Item(42, DownloadState.Completed));
         routing.Entries.Add(Routing(42));
 
-        await Watcher(client, routing, emitter).SweepAsync(CancellationToken.None);
+        var delivered = await Watcher(client, routing, emitter).SweepAsync(CancellationToken.None);
 
+        delivered.ShouldBeTrue();
         var items = emitter.Received();
         items.Count.ShouldBe(1);
         items[0].ConversationId.ShouldBe("conv-42");
@@ -51,8 +52,9 @@ public class DownloadCompletionWatcherTests
         client.Add(DownloadFakes.Item(42, DownloadState.Completed));
         routing.Entries.Add(Routing(42));
 
-        await Watcher(client, routing, emitter).SweepAsync(CancellationToken.None);
+        var delivered = await Watcher(client, routing, emitter).SweepAsync(CancellationToken.None);
 
+        delivered.ShouldBeFalse();
         emitter.Received().ShouldBeEmpty();
         routing.Entries.Count.ShouldBe(1);
     }
@@ -132,32 +134,6 @@ public class DownloadCompletionWatcherTests
 
         emitter.Received().ShouldBeEmpty();
         routing.Entries.ShouldBeEmpty();
-    }
-
-    // The return value is what lets the loop back off the qBittorrent and routing-store queries
-    // without a separate liveness property: a failed delivery says so directly.
-    [Fact]
-    public async Task Sweep_NoLiveSubscriber_ReturnsFalse()
-    {
-        var (client, routing, emitter) = Build(live: false);
-        client.Add(DownloadFakes.Item(42, DownloadState.Completed));
-        routing.Entries.Add(Routing(42));
-
-        var delivered = await Watcher(client, routing, emitter).SweepAsync(CancellationToken.None);
-
-        delivered.ShouldBeFalse();
-    }
-
-    [Fact]
-    public async Task Sweep_DeliveredSuccessfully_ReturnsTrue()
-    {
-        var (client, routing, emitter) = Build();
-        client.Add(DownloadFakes.Item(42, DownloadState.Completed));
-        routing.Entries.Add(Routing(42));
-
-        var delivered = await Watcher(client, routing, emitter).SweepAsync(CancellationToken.None);
-
-        delivered.ShouldBeTrue();
     }
 
     [Fact]

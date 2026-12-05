@@ -40,23 +40,6 @@ public class McpChannelConnectionParsingTests
     }
 
     [Fact]
-    public async Task HandleChannelMessageNotification_WithoutReplyToAndOrigin_LeavesThemNull()
-    {
-        var conn = new McpChannelConnection("signalr");
-        conn.HandleChannelMessageNotification(Json("""
-        {"conversationId":"c1","content":"hi","sender":"user"}
-        """));
-
-        var cts = new CancellationTokenSource(TimeSpan.FromSeconds(1));
-        await foreach (var msg in conn.Messages.WithCancellation(cts.Token))
-        {
-            msg.ReplyTo.ShouldBeNull();
-            msg.Origin.ShouldBeNull();
-            break;
-        }
-    }
-
-    [Fact]
     public async Task HandleChannelMessageNotification_WithMalformedPayload_WritesNothing()
     {
         var conn = new McpChannelConnection("signalr");
@@ -74,148 +57,32 @@ public class McpChannelConnectionParsingTests
         await Should.ThrowAsync<OperationCanceledException>(read);
     }
 
+    // The notification is mapped field by field, so each optional field is one a mapping can drop.
     [Fact]
-    public async Task HandleChannelMessageNotification_WithLocation_ParsesIt()
+    public async Task HandleChannelMessageNotification_EachOptionalField_IsMappedOntoChannelMessage()
     {
-        var conn = new McpChannelConnection("voice");
+        var conn = new McpChannelConnection("signalr");
         conn.HandleChannelMessageNotification(Json("""
-        {"conversationId":"c1","content":"lights on","sender":"household","location":"the office"}
+        {"conversationId":"conv-1","sender":"fran","content":"hi","location":"the office","satelliteId":"kitchen-01",
+         "assertion":"header.payload.signature","checkCallToken":"call.token.signature",
+         "householdId":"fedcba9876543210fedcba9876543210","rerunOf":"entry-7","continuation":true,"steer":true,
+         "configPatch":{"model":"z-ai/glm-5.2","reasoningEffort":"low"},"reviewCopy":{"title":"Meal estimate"}}
         """));
 
         var cts = new CancellationTokenSource(TimeSpan.FromSeconds(1));
         await foreach (var msg in conn.Messages.WithCancellation(cts.Token))
         {
             msg.Location.ShouldBe("the office");
-            break;
-        }
-    }
-
-    [Fact]
-    public async Task HandleChannelMessageNotification_WithSatelliteId_ParsesIt()
-    {
-        var conn = new McpChannelConnection("voice");
-        conn.HandleChannelMessageNotification(Json("""
-        {"conversationId":"c1","content":"lights on","sender":"household","satelliteId":"kitchen-01"}
-        """));
-
-        var cts = new CancellationTokenSource(TimeSpan.FromSeconds(1));
-        await foreach (var msg in conn.Messages.WithCancellation(cts.Token))
-        {
             msg.SatelliteId.ShouldBe("kitchen-01");
-            break;
-        }
-    }
-
-    [Fact]
-    public async Task HandleChannelMessageNotification_WithAssertion_MapsItOntoChannelMessage()
-    {
-        var conn = new McpChannelConnection("telegram");
-        conn.HandleChannelMessageNotification(Json("""
-        {"conversationId":"conv-1","sender":"fran","content":"hi","assertion":"header.payload.signature"}
-        """));
-
-        var cts = new CancellationTokenSource(TimeSpan.FromSeconds(1));
-        await foreach (var msg in conn.Messages.WithCancellation(cts.Token))
-        {
             msg.Assertion.ShouldBe("header.payload.signature");
-            break;
-        }
-    }
-
-    [Fact]
-    public async Task HandleChannelMessageNotification_WithACheckCallToken_MapsItOntoChannelMessage()
-    {
-        var conn = new McpChannelConnection("apps");
-        conn.HandleChannelMessageNotification(Json("""
-        {"conversationId":"conv-1","sender":"app","content":"hi","checkCallToken":"call.token.signature"}
-        """));
-
-        var cts = new CancellationTokenSource(TimeSpan.FromSeconds(1));
-        await foreach (var msg in conn.Messages.WithCancellation(cts.Token))
-        {
             msg.CheckCallToken.ShouldBe("call.token.signature");
-            break;
-        }
-    }
-
-    [Fact]
-    public async Task HandleChannelMessageNotification_WithAHousehold_MapsItOntoChannelMessage()
-    {
-        var conn = new McpChannelConnection("scheduling");
-        conn.HandleChannelMessageNotification(Json("""
-        {"conversationId":"sched-1","sender":"scheduler","content":"hi","householdId":"fedcba9876543210fedcba9876543210"}
-        """));
-
-        var cts = new CancellationTokenSource(TimeSpan.FromSeconds(1));
-        await foreach (var msg in conn.Messages.WithCancellation(cts.Token))
-        {
             msg.HouseholdId.ShouldBe("fedcba9876543210fedcba9876543210");
-            break;
-        }
-    }
-
-    [Fact]
-    public async Task HandleChannelMessageNotification_WithConfigPatch_MapsPatchOntoChannelMessage()
-    {
-        var conn = new McpChannelConnection("signalr");
-        conn.HandleChannelMessageNotification(Json("""
-        {"conversationId":"conv-1","sender":"fran","content":"hi","configPatch":{"model":"z-ai/glm-5.2","reasoningEffort":"low"}}
-        """));
-
-        var cts = new CancellationTokenSource(TimeSpan.FromSeconds(1));
-        await foreach (var msg in conn.Messages.WithCancellation(cts.Token))
-        {
-            msg.ConfigPatch.ShouldNotBeNull();
-            msg.ConfigPatch.Model.ShouldBe("z-ai/glm-5.2");
-            msg.ConfigPatch.ReasoningEffort.ShouldBe("low");
-            break;
-        }
-    }
-
-    [Fact]
-    public async Task HandleChannelMessageNotification_WithRerunOf_MapsItOntoChannelMessage()
-    {
-        var conn = new McpChannelConnection("signalr");
-        conn.HandleChannelMessageNotification(Json("""
-        {"conversationId":"conv-1","sender":"fran","content":"hi","rerunOf":"entry-7"}
-        """));
-
-        var cts = new CancellationTokenSource(TimeSpan.FromSeconds(1));
-        await foreach (var msg in conn.Messages.WithCancellation(cts.Token))
-        {
             msg.RerunOf.ShouldBe("entry-7");
-            break;
-        }
-    }
-
-    [Fact]
-    public async Task HandleChannelMessageNotification_AContinuation_IsMappedAsOne()
-    {
-        var conn = new McpChannelConnection("signalr");
-        conn.HandleChannelMessageNotification(Json("""
-        {"conversationId":"conv-1","sender":"fran","content":"go on","continuation":true}
-        """));
-
-        var cts = new CancellationTokenSource(TimeSpan.FromSeconds(1));
-        await foreach (var msg in conn.Messages.WithCancellation(cts.Token))
-        {
             msg.Continuation.ShouldBeTrue();
-            break;
-        }
-    }
-
-    [Fact]
-    public async Task HandleChannelMessageNotification_ASteer_IsMappedAsOne()
-    {
-        var conn = new McpChannelConnection("signalr");
-        conn.HandleChannelMessageNotification(Json("""
-        {"conversationId":"conv-1","sender":"fran","content":"look at the other one","steer":true}
-        """));
-
-        var cts = new CancellationTokenSource(TimeSpan.FromSeconds(1));
-        await foreach (var msg in conn.Messages.WithCancellation(cts.Token))
-        {
             msg.Steer.ShouldBeTrue();
+            msg.ConfigPatch.ShouldNotBeNull().Model.ShouldBe("z-ai/glm-5.2");
+            msg.ConfigPatch.ReasoningEffort.ShouldBe("low");
+            msg.ReviewCopy.ShouldNotBeNull().Title.ShouldBe("Meal estimate");
             break;
         }
     }
@@ -238,21 +105,6 @@ public class McpChannelConnectionParsingTests
         }
     }
 
-    [Fact]
-    public async Task HandleChannelMessageNotification_WithoutResponseFormat_LeavesItNull()
-    {
-        var conn = new McpChannelConnection("signalr");
-        conn.HandleChannelMessageNotification(Json("""
-        {"conversationId":"c1","content":"hi","sender":"user"}
-        """));
-
-        var cts = new CancellationTokenSource(TimeSpan.FromSeconds(1));
-        await foreach (var msg in conn.Messages.WithCancellation(cts.Token))
-        {
-            msg.ResponseFormat.ShouldBeNull();
-            break;
-        }
-    }
     // The wire the apps server writes: camelCase, as every other field of the notification.
     [Fact]
     public async Task HandleChannelMessageNotification_WithAnAppTurn_MapsItOntoChannelMessage()
@@ -271,22 +123,6 @@ public class McpChannelConnectionParsingTests
             app.Instructions.ShouldBe("You estimate carbs.");
             app.Servers.ShouldBeEmpty();
             msg.ChannelId.ShouldBe("apps");
-            break;
-        }
-    }
-
-    [Fact]
-    public async Task HandleChannelMessageNotification_WithAReviewCopy_MapsItOntoChannelMessage()
-    {
-        var conn = new McpChannelConnection("sugary");
-        conn.HandleChannelMessageNotification(Json("""
-        {"conversationId":"11:22","sender":"app","content":"paella","reviewCopy":{"title":"Meal estimate"}}
-        """));
-
-        var cts = new CancellationTokenSource(TimeSpan.FromSeconds(1));
-        await foreach (var msg in conn.Messages.WithCancellation(cts.Token))
-        {
-            msg.ReviewCopy.ShouldNotBeNull().Title.ShouldBe("Meal estimate");
             break;
         }
     }

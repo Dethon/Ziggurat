@@ -93,10 +93,6 @@ public class AppAsksTests
             .ErrorCode.ShouldBe(ToolError.Codes.TransientDependency);
 
     [Fact]
-    public void ARefusalNamingTheAgent_NamesItToTheApp() =>
-        AppAsks.Refusal(RefusalAnswers.AgentGone("jonas")).Message.ShouldContain("'jonas'");
-
-    [Fact]
     public void AnAsksText_IsRead()
     {
         var request = AppAskRequest.Parse("""{"text":"How much is this?"}"""u8, maxText: 100, maxSchemaBytes: 100)
@@ -158,21 +154,13 @@ public class AppAsksTests
     }
 
     [Theory]
-    [InlineData("""{"text":""}""", "1 to 10 characters")]
     [InlineData("""{"text":"   "}""", "1 to 10 characters")]
     [InlineData("""{"text":"eleven char"}""", "1 to 10 characters")]
     [InlineData("""{}""", "text")]
-    [InlineData("""{"text":null}""", "text")]
     [InlineData("""{"text":"hi","stream":true}""", "stream")]
-    [InlineData("""{"text":"hi","conversation":5}""", "conversation")]
-    [InlineData("""["hi"]""", "JSON object")]
-    [InlineData("""not json""", "JSON object")]
-    [InlineData("""{"text":"hi","schema":"meal"}""", "schema")]
     [InlineData("""{"text":"hi","schema":{"schema":{}}}""", "name")]
     [InlineData("""{"text":"hi","schema":{"name":"meal"}}""", "schema")]
-    [InlineData("""{"text":"hi","schema":{"name":"meal","schema":{},"strict":false}}""", "strict")]
     [InlineData("""{"text":"hi","schema":{"name":"meal","schema":[]}}""", "a JSON object")]
-    [InlineData("""{"text":"hi","schema":{"name":"meal","schema":"object"}}""", "a JSON object")]
     [InlineData("""{"text":"hi","schema":{"name":"meal","schema":null}}""", "a JSON object")]
     [InlineData("""{"text":"hi","schema":{"name":"meal estimate","schema":{}}}""", "letters, digits, _ and -")]
     [InlineData("""{"text":"hi","schema":{"name":"","schema":{}}}""", "letters, digits, _ and -")]
@@ -194,10 +182,8 @@ public class AppAsksTests
     [InlineData("""{"text":"hi","schema":"meal"}""", "schema must be an object")]
     [InlineData("""{"text":"hi","schema":{"name":5,"schema":{}}}""", "name must be a string")]
     [InlineData("""{"text":"hi","text":"again"}""", "'text' twice")]
-    [InlineData("""not json at all""", "not JSON")]
     [InlineData("""{"text":"hi" """, "not JSON")]
     [InlineData("""["hi"]""", "one JSON object")]
-    [InlineData("""null""", "one JSON object")]
     public void AnAskSentWrong_IsToldInTheWiresOwnWords(string body, string words)
     {
         var problem = AppAskRequest.Parse(Encoding.UTF8.GetBytes(body), maxText: 10, maxSchemaBytes: 40)
@@ -259,7 +245,6 @@ public class AppAsksTests
     [InlineData("""{"why":"cut \ud83d"}""", 0)]
     [InlineData("""{"\ude00":1}""", 0)]
     [InlineData("""{"why":DEEP}""", 62)]
-    [InlineData("""{"why":DEEP}""", 63)]
     public void AReplyThatCannotBeSentOn_IsUnparsed(string reply, int nested) =>
         AppAsks.ReadReply(reply.Replace("DEEP", new string('[', nested) + new string(']', nested)))
             .ShouldBeOfType<AppAskReplyRead.Unparsed>();

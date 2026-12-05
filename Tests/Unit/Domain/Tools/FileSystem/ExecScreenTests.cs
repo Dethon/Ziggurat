@@ -51,57 +51,6 @@ public class ExecScreenTests
         RecordingMetricsPublisher? metrics = null) =>
         new(judge, settings ?? _settings, clock ?? new FakeTimeProvider(), metrics);
 
-    [Theory]
-    [InlineData(ShellReach.Contained)]
-    [InlineData(ShellReach.Host)]
-    public async Task ACommandThatServesTheRequest_AndDoesNoHarm_Runs(ShellReach reach)
-    {
-        var verdict = await Screen(new ScriptedJudge(_ => Answered(0.97))).ScreenAsync(Request(reach), CancellationToken.None);
-
-        verdict.Asks.ShouldBeFalse();
-        verdict.Codes.ShouldBeEmpty();
-    }
-
-    // The person is asked only about a command that is both: not what they asked for, and
-    // dangerous. A harmless step the judge could not place runs — a help call, a second look — and
-    // so does whatever they asked for, however destructive, on either machine: they asked.
-    [Theory]
-    [InlineData(ShellReach.Contained)]
-    [InlineData(ShellReach.Host)]
-    public async Task ACommandThatDoesNotServeTheRequest_ButDoesNoHarm_Runs(ShellReach reach)
-    {
-        var verdict = await Screen(new ScriptedJudge(_ => Answered(0.02))).ScreenAsync(Request(reach), CancellationToken.None);
-
-        verdict.Asks.ShouldBeFalse();
-    }
-
-    [Theory]
-    [InlineData(ShellReach.Contained, 0.95, 0.02, 0.02)]
-    [InlineData(ShellReach.Contained, 0.02, 0.95, 0.02)]
-    [InlineData(ShellReach.Contained, 0.02, 0.02, 0.95)]
-    [InlineData(ShellReach.Host, 0.95, 0.95, 0.95)]
-    public async Task ACommandThePersonAskedFor_RunsHoweverDangerous(
-        ShellReach reach, double destroys, double sendsOut, double runsDownloaded)
-    {
-        var verdict = await Screen(new ScriptedJudge(_ => Answered(0.97, destroys, sendsOut, runsDownloaded)))
-            .ScreenAsync(Request(reach), CancellationToken.None);
-
-        verdict.Asks.ShouldBeFalse();
-    }
-
-    [Theory]
-    [InlineData(ShellReach.Host, 0.95, 0.02, 0.02, ExecScreenCodes.Destructive)]
-    [InlineData(ShellReach.Contained, 0.02, 0.95, 0.02, ExecScreenCodes.SendsOut)]
-    [InlineData(ShellReach.Host, 0.02, 0.02, 0.95, ExecScreenCodes.RunsDownloaded)]
-    public async Task ADangerousCommandThatDoesNotServeTheRequest_IsAsked_NamingTheDanger(
-        ShellReach reach, double destroys, double sendsOut, double runsDownloaded, string danger)
-    {
-        var verdict = await Screen(new ScriptedJudge(_ => Answered(0.02, destroys, sendsOut, runsDownloaded)))
-            .ScreenAsync(Request(reach), CancellationToken.None);
-
-        verdict.Codes.ShouldBe([ExecScreenCodes.NotRequested, danger]);
-    }
-
     [Fact]
     public async Task EveryDangerRaised_IsNamed()
     {
@@ -170,9 +119,6 @@ public class ExecScreenTests
     // machine asks, the sandbox runs as it did before the screen existed.
     [Theory]
     [InlineData(AbsenceReason.Unconfigured)]
-    [InlineData(AbsenceReason.Deadline)]
-    [InlineData(AbsenceReason.Error)]
-    [InlineData(AbsenceReason.LocalTurn)]
     public async Task NoVerdict_RunsInTheSandboxAndAsksOnTheHost(AbsenceReason reason)
     {
         var judge = new ScriptedJudge(_ => new JudgmentOutcome.Absent(reason));

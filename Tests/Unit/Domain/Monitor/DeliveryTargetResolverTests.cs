@@ -26,20 +26,6 @@ public class DeliveryTargetResolverTests
     }
 
     [Fact]
-    public async Task ResolveDeliveryTargets_WithoutReplyTo_DeliversToOrigin()
-    {
-        var origin = Channel("signalr");
-        var channels = new[] { origin, Channel("telegram") };
-        var msg = new ChannelMessage { ConversationId = "c1", Content = "x", Sender = "u", ChannelId = "signalr" };
-
-        var targets = await Resolver(channels).ResolveAsync(msg, origin, null, CancellationToken.None);
-
-        var t = targets.ShouldHaveSingleItem();
-        t.Channel.ChannelId.ShouldBe("signalr");
-        t.ConversationId.ShouldBe("c1");
-    }
-
-    [Fact]
     public async Task ResolveDeliveryTargets_WithReplyTo_FansOutAndMintsMissingConversations()
     {
         var origin = Channel("scheduling");
@@ -59,6 +45,8 @@ public class DeliveryTargetResolverTests
         targets.Count.ShouldBe(2);
         targets[0].ConversationId.ShouldBe("minted-signalr");
         targets[1].ConversationId.ShouldBe("t-9");
+        targets[0].Minted.ShouldBeTrue();
+        targets[1].Minted.ShouldBeFalse();
     }
 
     [Fact]
@@ -77,65 +65,12 @@ public class DeliveryTargetResolverTests
         targets.ShouldBeEmpty();
     }
 
-    [Fact]
-    public async Task ResolveDeliveryTargets_DownloadCompletion_UsesConcreteConversationWithoutMinting()
-    {
-        var origin = Channel("library");
-        var signalr = new FakeChannelConnection { ChannelId = "signalr" };
-        var msg = new ChannelMessage
-        {
-            ConversationId = "conv-7", Content = "[download-complete] ...", Sender = "fran",
-            ChannelId = "library", AgentId = "jack",
-            Origin = new MessageOrigin(MessageOriginKind.Download, null),
-            ReplyTo = [new ReplyTarget("signalr", "conv-7")]
-        };
-
-        var targets = await Resolver(origin, signalr).ResolveAsync(msg, origin, null, CancellationToken.None);
-
-        var target = targets.ShouldHaveSingleItem();
-        target.ConversationId.ShouldBe("conv-7");
-        target.Channel.ChannelId.ShouldBe("signalr");
-        signalr.CreatedConversations.ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task ResolveDeliveryTargets_WhenMintingConversation_PassesMessageContentAsInitialPrompt()
-    {
-        // A scheduled fire delivers to WebChat with a null ReplyTo conversationId,
-        // so a new conversation is minted. The minted channel must receive the
-        // schedule's actual prompt text as `initialPrompt`, otherwise WebChat
-        // displays the topic name ("Scheduled task") in place of the user bubble.
-        var origin = Channel("scheduling");
-        var captor = new Mock<IChannelConnection>();
-        captor.SetupGet(c => c.ChannelId).Returns("signalr");
-        string? capturedPrompt = null;
-        captor.Setup(c => c.CreateConversationAsync(
-                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<Principal?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .Callback((string _, string _, string _, string? p, string? _, string? _, Principal? _, bool _, CancellationToken _) => capturedPrompt = p)
-            .ReturnsAsync("minted-signalr");
-        var channels = new[] { origin, captor.Object };
-        var msg = new ChannelMessage
-        {
-            ConversationId = "fire-1",
-            Content = "Check qBittorrent for stalled torrents",
-            Sender = "scheduler",
-            ChannelId = "scheduling",
-            AgentId = "jonas",
-            ReplyTo = [new ReplyTarget("signalr", null)]
-        };
-
-        await Resolver(channels).ResolveAsync(msg, origin, null, CancellationToken.None);
-
-        capturedPrompt.ShouldBe("Check qBittorrent for stalled torrents");
-    }
-
     // A minted conversation is named after what raised it. A schedule has no name of its own and
-    // keeps the label it always had; a watch carries its name on the origin, so the sidebar says
-    // "Laura's sugar" rather than "Scheduled task" for a fire that was never a schedule.
-    [Theory]
-    [InlineData(null, "Scheduled task")]
-    [InlineData("Laura's sugar", "Laura's sugar")]
-    public async Task ResolveDeliveryTargets_WhenMintingConversation_TitlesItAfterTheOrigin(string? title, string expected)
+    // keeps the label it always had (AnAttachOnlyChannelAlone…); a watch carries its name on the
+    // origin, so the sidebar says "Laura's sugar" rather than "Scheduled task" for a fire that was
+    // never a schedule.
+    [Fact]
+    public async Task ResolveDeliveryTargets_WhenMintingConversation_TitlesItAfterTheOrigin()
     {
         var origin = Channel("homeassistant");
         var captor = new Mock<IChannelConnection>();
@@ -153,12 +88,12 @@ public class DeliveryTargetResolverTests
             ChannelId = "homeassistant",
             AgentId = "jonas",
             ReplyTo = [new ReplyTarget("signalr", null)],
-            Origin = new MessageOrigin(MessageOriginKind.Watch, null, WatchId: "laura-sugar-high", Title: title)
+            Origin = new MessageOrigin(MessageOriginKind.Watch, null, WatchId: "laura-sugar-high", Title: "Laura's sugar")
         };
 
         await Resolver(origin, captor.Object).ResolveAsync(msg, origin, null, CancellationToken.None);
 
-        topic.ShouldBe(expected);
+        topic.ShouldBe("Laura's sugar");
     }
 
     [Fact]
@@ -180,33 +115,6 @@ public class DeliveryTargetResolverTests
         var targets = await Resolver(channels).ResolveAsync(msg, origin, null, CancellationToken.None);
 
         targets.ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task ResolveDeliveryTargets_ThreadsReplyTargetAddressIntoCreateConversation()
-    {
-        var origin = Channel("scheduling");
-        var captor = new Mock<IChannelConnection>();
-        captor.SetupGet(c => c.ChannelId).Returns("voice");
-        string? capturedAddress = null;
-        captor.Setup(c => c.CreateConversationAsync(
-                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<Principal?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .Callback((string _, string _, string _, string? _, string? a, string? _, Principal? _, bool _, CancellationToken _) => capturedAddress = a)
-            .ReturnsAsync("minted-voice");
-        var channels = new[] { origin, captor.Object };
-        var msg = new ChannelMessage
-        {
-            ConversationId = "fire-1",
-            Content = "The AC is on",
-            Sender = "scheduler",
-            ChannelId = "scheduling",
-            AgentId = "mycroft",
-            ReplyTo = [new ReplyTarget("voice", null, "fran-office-01")]
-        };
-
-        await Resolver(channels).ResolveAsync(msg, origin, null, CancellationToken.None);
-
-        capturedAddress.ShouldBe("fran-office-01");
     }
 
     [Fact]
@@ -302,28 +210,6 @@ public class DeliveryTargetResolverTests
     }
 
     [Fact]
-    public async Task ResolveDeliveryTargets_MarksMintedTargetsAndPreservesPreExistingOnes()
-    {
-        var origin = Channel("scheduling");
-        var channels = new[] { origin, Channel("signalr"), Channel("telegram") };
-        var msg = new ChannelMessage
-        {
-            ConversationId = "fire-1",
-            Content = "x",
-            Sender = "s",
-            ChannelId = "scheduling",
-            AgentId = "jonas",
-            ReplyTo = [new ReplyTarget("signalr", null), new ReplyTarget("telegram", "t-9")]
-        };
-
-        var targets = await Resolver(channels).ResolveAsync(msg, origin, null, CancellationToken.None);
-
-        targets.Count.ShouldBe(2);
-        targets.Single(t => t.Channel.ChannelId == "signalr").Minted.ShouldBeTrue();
-        targets.Single(t => t.Channel.ChannelId == "telegram").Minted.ShouldBeFalse();
-    }
-
-    [Fact]
     public async Task ResolveDeliveryTargets_CarriesReplyTargetAddressOnDeliveryTargets()
     {
         // The address must survive resolution so the per-message turn-start announce can
@@ -356,25 +242,6 @@ public class DeliveryTargetResolverTests
 
         targets.ShouldHaveSingleItem().ConversationId.ShouldBe("11:22");
         webchat.CreatedConversations.ShouldBeEmpty();
-    }
-
-    // Whose the review copy's topic is, the host decides from the turn it shows: the turn's principal
-    // goes with the request to show it, so the asking channel never names the owner (ADR 0046).
-    [Fact]
-    public async Task ResolveDeliveryTargets_AReviewCopy_HandsTheReviewHostTheTurnsPrincipal()
-    {
-        var sugary = Channel("sugary");
-        var webchat = new FakeChannelConnection { ChannelId = "signalr", HostsReviewCopies = true, ConversationIdToReturn = "11:22" };
-        var fran = new Principal("sugary", "u-fran", new Account("t-home", "u-fran"));
-        var msg = new ChannelMessage
-        {
-            ConversationId = "11:22", Content = "x", Sender = "Fran", ChannelId = "sugary", Principal = fran,
-            ReviewCopy = new ReviewCopy { Title = "t" }
-        };
-
-        await Resolver(sugary, webchat).ResolveAsync(msg, sugary, null, CancellationToken.None);
-
-        webchat.CreatedFor.ShouldBe([fran]);
     }
 
     // A group's conversation is shown to the household, not to whoever's turn showed it first; the

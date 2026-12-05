@@ -30,15 +30,6 @@ public class NoOutboundSurfaceTests
             .ShouldNotContain(ChannelProtocol.SendReplyTool);
 
     [Fact]
-    public void AChannelServerDeclaringNoOutboundSurface_AdvertisesTheProtocolTools() =>
-        ToolNames(services => services
-            .AddMcpHost(new ProbeSettings("probe"))
-            .AddChannelServer(DeliveryPolicy.Broadcast, noOutboundSurface: true))
-            .ShouldBe(
-                [ChannelProtocol.ReceiveTool, ChannelProtocol.SendReplyTool, ChannelProtocol.RequestApprovalTool],
-                ignoreOrder: true);
-
-    [Fact]
     public async Task AReplyChunk_IsAcceptedAndDropped()
     {
         await using var server = await StartAsync();

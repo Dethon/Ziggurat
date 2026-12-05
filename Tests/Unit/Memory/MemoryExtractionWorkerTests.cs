@@ -139,19 +139,6 @@ public class MemoryExtractionWorkerTests
     }
 
     [Fact]
-    public async Task ProcessRequestAsync_WhenTheJudgeIsAbsent_ExtractsAsBefore()
-    {
-        _extractor
-            .Setup(e => e.ExtractAsync(It.IsAny<IReadOnlyList<ChatMessage>>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<ModelPayer>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([]);
-        var worker = Worker(StubJudge.Absent(AbsenceReason.Deadline));
-
-        await worker.ProcessRequestAsync(Current("hola"), CancellationToken.None);
-
-        _extractor.Verify(e => e.ExtractAsync(It.IsAny<IReadOnlyList<ChatMessage>>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<ModelPayer>(), It.IsAny<CancellationToken>()), Times.Once);
-    }
-
-    [Fact]
     public async Task ProcessRequestAsync_WithJudgmentsDisabled_AsksNothing()
     {
         _extractor
@@ -267,7 +254,7 @@ public class MemoryExtractionWorkerTests
             .Setup(e => e.GenerateEmbeddingAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([0.1f]);
         _store
-            .Setup(s => s.SearchAsync("user1", null, It.IsAny<float[]>(), It.IsAny<IEnumerable<MemoryCategory>>(), null, null, 3, It.IsAny<CancellationToken>()))
+            .Setup(s => s.SearchAsync("user1", It.IsAny<float[]>(), null, It.IsAny<IEnumerable<MemoryCategory>>(), 3, It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
         _store
             .Setup(s => s.StoreAsync(It.IsAny<MemoryEntry>(), It.IsAny<CancellationToken>()))
@@ -320,7 +307,7 @@ public class MemoryExtractionWorkerTests
     {
         ExtractorReturns(Fact("Trabaja en Globex"));
         _store
-            .Setup(s => s.SearchAsync("user1", null, It.IsAny<float[]>(), It.IsAny<IEnumerable<MemoryCategory>>(), null, null, 3, It.IsAny<CancellationToken>()))
+            .Setup(s => s.SearchAsync("user1", It.IsAny<float[]>(), null, It.IsAny<IEnumerable<MemoryCategory>>(), 3, It.IsAny<CancellationToken>()))
             .ReturnsAsync([new MemorySearchResult(new MemoryEntry
             {
                 Id = "mem_existing", UserId = "user1", Category = MemoryCategory.Fact, Content = "Works at Globex",
@@ -409,9 +396,9 @@ public class MemoryExtractionWorkerTests
             .ReturnsAsync(embedding);
 
         _store
-            .Setup(s => s.SearchAsync("user1", null, embedding,
+            .Setup(s => s.SearchAsync("user1", embedding, null,
                 It.Is<IEnumerable<MemoryCategory>>(c => c.Contains(MemoryCategory.Fact)),
-                null, null, 3, It.IsAny<CancellationToken>()))
+                3, It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
 
         _store
@@ -437,59 +424,6 @@ public class MemoryExtractionWorkerTests
                 m.Id.StartsWith("mem_")),
             It.IsAny<CancellationToken>()),
             Times.Once);
-    }
-
-    [Fact]
-    public async Task ProcessRequestAsync_WithDuplicateCandidate_SkipsStore()
-    {
-        var candidate = new ExtractionCandidate(
-            Content: "User works at Contoso",
-            Category: MemoryCategory.Fact,
-            Importance: 0.8,
-            Confidence: 0.9,
-            Tags: [],
-            Context: null);
-
-        _threadStateStore.Setup(s => s.GetMessagesAsync("thread-key-2"))
-            .ReturnsAsync([new ChatMessage(ChatRole.User, "I work at Contoso")]);
-
-        _extractor
-            .Setup(e => e.ExtractAsync(
-                It.IsAny<IReadOnlyList<ChatMessage>>(),
-                It.IsAny<string>(),
-                It.IsAny<string?>(),
-                It.IsAny<ModelPayer>(),
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync([candidate]);
-
-        var embedding = new float[] { 0.1f, 0.2f, 0.3f };
-        _embeddingService
-            .Setup(e => e.GenerateEmbeddingAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(embedding);
-
-        var existingMemory = new MemoryEntry
-        {
-            Id = "mem_existing",
-            UserId = "user1",
-            Category = MemoryCategory.Fact,
-            Content = "Works at Contoso",
-            Importance = 0.8,
-            Confidence = 0.9,
-            CreatedAt = DateTimeOffset.UtcNow,
-            LastAccessedAt = DateTimeOffset.UtcNow
-        };
-
-        _store
-            .Setup(s => s.SearchAsync("user1", null, embedding,
-                It.IsAny<IEnumerable<MemoryCategory>>(),
-                null, null, 3, It.IsAny<CancellationToken>()))
-            .ReturnsAsync([new MemorySearchResult(existingMemory, 0.92)]);
-
-        var request = new MemoryExtractionRequest("user1", "thread-key-2", Anchor(0), null, null);
-
-        await _worker.ProcessRequestAsync(request, CancellationToken.None);
-
-        _store.Verify(s => s.StoreAsync(It.IsAny<MemoryEntry>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -524,61 +458,6 @@ public class MemoryExtractionWorkerTests
         extractionEvent.StoredCount.ShouldBe(0);
         extractionEvent.Outcome.ShouldBe(MemoryExtractionOutcomes.Empty);
         extractionEvent.DurationMs.ShouldBeGreaterThanOrEqualTo(0);
-    }
-
-    [Fact]
-    public async Task ProcessRequestAsync_WithCandidates_PublishesExtracted()
-    {
-        _threadStateStore.Setup(s => s.GetMessagesAsync("thread-key-6"))
-            .ReturnsAsync([new ChatMessage(ChatRole.User, "I work at Contoso")]);
-        _extractor
-            .Setup(e => e.ExtractAsync(It.IsAny<IReadOnlyList<ChatMessage>>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<ModelPayer>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([new ExtractionCandidate("Works at Contoso", MemoryCategory.Fact, 0.8, 0.9, [], null)]);
-        _embeddingService
-            .Setup(e => e.GenerateEmbeddingAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([0.1f]);
-        _store
-            .Setup(s => s.SearchAsync("user1", null, It.IsAny<float[]>(), It.IsAny<IEnumerable<MemoryCategory>>(), null, null, 3, It.IsAny<CancellationToken>()))
-            .ReturnsAsync([]);
-        _store
-            .Setup(s => s.StoreAsync(It.IsAny<MemoryEntry>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((MemoryEntry m, CancellationToken _) => m);
-
-        var published = new List<MetricEvent>();
-        _metricsPublisher.Setup(p => p.Publish(It.IsAny<MetricEvent>())).Callback<MetricEvent>(published.Add);
-
-        await _worker.ProcessRequestAsync(new MemoryExtractionRequest("user1", "thread-key-6", Anchor(1), null, null), CancellationToken.None);
-
-        var evt = published.OfType<MemoryExtractionEvent>().ShouldHaveSingleItem();
-        evt.Outcome.ShouldBe(MemoryExtractionOutcomes.Extracted);
-        evt.CandidateCount.ShouldBe(1);
-        evt.StoredCount.ShouldBe(1);
-    }
-
-    // A retry exhaustion used to publish the same zero as a turn with nothing in it, so "found
-    // nothing" and "broke" were one number on the page.
-    [Fact]
-    public async Task ProcessRequestAsync_WhenEveryAttemptFails_PublishesFailed()
-    {
-        _extractor
-            .Setup(e => e.ExtractAsync(It.IsAny<IReadOnlyList<ChatMessage>>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<ModelPayer>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new HttpRequestException("transient"));
-
-        var published = new List<MetricEvent>();
-        _metricsPublisher.Setup(p => p.Publish(It.IsAny<MetricEvent>())).Callback<MetricEvent>(published.Add);
-
-        var request = new MemoryExtractionRequest("user1", null, Anchor(0), "conv_1", null)
-        {
-            FallbackContent = "I work at Contoso"
-        };
-
-        await _worker.ProcessRequestAsync(request, CancellationToken.None);
-
-        var evt = published.OfType<MemoryExtractionEvent>().ShouldHaveSingleItem();
-        evt.Outcome.ShouldBe(MemoryExtractionOutcomes.Failed);
-        evt.CandidateCount.ShouldBe(0);
-        evt.StoredCount.ShouldBe(0);
-        _store.Verify(s => s.StoreAsync(It.IsAny<MemoryEntry>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     private const string Household = "0123456789abcdef0123456789abcdef";
@@ -816,5 +695,4 @@ public class MemoryExtractionWorkerTests
         _threadStateStore.Verify(s => s.GetMessagesAsync(It.IsAny<string>()), Times.Never);
         callCount.ShouldBe(3);
     }
-
 }

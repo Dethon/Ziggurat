@@ -17,17 +17,6 @@ public class BotRegistryTests
         new(sharedToken, token => _connected[token] = new Mock<ITelegramBotClient>().Object);
 
     [Fact]
-    public void Lookup_WithUnknownIds_ReturnsNull()
-    {
-        var registry = Registry();
-        registry.Replace([new HouseholdTelegramBot(Home, "jack", "1001:jack")]);
-
-        registry.GetBotForChat(999).ShouldBeNull();
-        registry.ForReference("household-home.nabu").ShouldBeNull();
-        registry.Of(Casa, "jack").ShouldBeNull();
-    }
-
-    [Fact]
     public void RegisterChat_OverwritesPreviousMapping()
     {
         var registry = Registry();

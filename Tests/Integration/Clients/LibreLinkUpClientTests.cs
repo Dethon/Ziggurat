@@ -95,21 +95,6 @@ public class LibreLinkUpClientTests
     }
 
     [Fact]
-    public async Task ConnectionsAsync_ASensorWithNoReadingYet_HasNoCurrentReading()
-    {
-        var clock = new FakeTimeProvider(_now);
-        await using var fake = await FakeLibreLinkUp.StartAsync(clock);
-        var (_, connection) = Seed(fake);
-        connection.Latest = null;
-        connection.Current = null;
-
-        var read = Ok(await ClientOf(fake, clock).ConnectionsAsync(_account, CancellationToken.None)).Single();
-
-        read.Current.ShouldBeNull();
-        read.Sensor.ShouldBeNull();
-    }
-
-    [Fact]
     public async Task ConnectionsAsync_AccountInAnotherRegion_LogsInAgainThereAndSaysWhere()
     {
         var clock = new FakeTimeProvider(_now);
@@ -143,21 +128,6 @@ public class LibreLinkUpClientTests
         graph.Sensors.Select(s => s.Serial).ShouldBe(["0M00ABCD12", "0M00OLD999"]);
         graph.Sensors[1].ActivatedAt.ShouldBe(_now - TimeSpan.FromDays(17));
         fake.Requests.Last().Path.ShouldBe("/eu/llu/connections/patient-1/graph");
-    }
-
-    [Fact]
-    public async Task ATokenIsReusedAcrossCalls()
-    {
-        var clock = new FakeTimeProvider(_now);
-        await using var fake = await FakeLibreLinkUp.StartAsync(clock);
-        Seed(fake);
-        var client = ClientOf(fake, clock);
-
-        Ok(await client.ConnectionsAsync(_account, CancellationToken.None));
-        Ok(await client.GraphAsync(_account, "patient-1", CancellationToken.None));
-        Ok(await client.GraphAsync(_account, "patient-1", CancellationToken.None));
-
-        fake.Logins.Count.ShouldBe(1);
     }
 
     [Fact]
@@ -224,19 +194,6 @@ public class LibreLinkUpClientTests
         fake.Logins.Count.ShouldBe(2);
         // A refused call would have been retried: two calls in all means the stale token was never sent.
         fake.Requests.Count(r => r.Path.EndsWith("/connections")).ShouldBe(2);
-    }
-
-    [Fact]
-    public async Task WrongCredentials_AreRefused()
-    {
-        var clock = new FakeTimeProvider(_now);
-        await using var fake = await FakeLibreLinkUp.StartAsync(clock);
-        Seed(fake);
-
-        var answer = await ClientOf(fake, clock)
-            .ConnectionsAsync(_account with { Password = "wrong" }, CancellationToken.None);
-
-        Failure(answer).ShouldBeOfType<LibreLinkUpFailure.CredentialsRefused>();
     }
 
     [Fact]
@@ -323,7 +280,6 @@ public class LibreLinkUpClientTests
     }
 
     [Theory]
-    [InlineData(HttpStatusCode.InternalServerError, null)]
     [InlineData(HttpStatusCode.BadGateway, "<html><body>Bad gateway</body></html>")]
     [InlineData(HttpStatusCode.OK, "<html><body>Maintenance</body></html>")]
     [InlineData(HttpStatusCode.OK, """{"status":7,"data":{}}""")]

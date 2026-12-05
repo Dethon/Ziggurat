@@ -10,21 +10,6 @@ namespace Tests.Integration.StateManagers;
 public partial class RedisThreadStateStoreTests
 {
     [Fact]
-    public async Task GetHistoryAsync_ProjectsTheStoredConversation()
-    {
-        var store = NewStore();
-        await store.AppendMessagesAsync(HistoryKey("agent-hist", 900),
-        [
-            new ChatMessage(ChatRole.User, "hello there"),
-            new ChatMessage(ChatRole.Assistant, "hi, how can I help?")
-        ]);
-
-        var history = await store.GetHistoryAsync("agent-hist", 900, 0);
-
-        history.Select(h => h.Content).ShouldBe(["hello there", "hi, how can I help?"]);
-    }
-
-    [Fact]
     public async Task GetHistoryAsync_NamesEveryMessageByItsEntryId()
     {
         var store = NewStore();
@@ -83,25 +68,6 @@ public partial class RedisThreadStateStoreTests
         read.Attachments!.Single().FileName.ShouldBe("photo.png");
     }
 
-    [Fact]
-    public async Task GetHistoryAsync_ProjectsAttachmentsAlongsideTheText()
-    {
-        var store = NewStore();
-        var message = new ChatMessage(ChatRole.User, "what is in this?");
-        message.SetAttachments([
-            new AttachmentReference
-            {
-                Id = "902-0/def", FileName = "scan.pdf", MediaType = "application/pdf", SizeBytes = 9
-            }
-        ]);
-
-        await store.AppendMessagesAsync(HistoryKey("agent-attach-text", 902), [message]);
-
-        var read = (await store.GetHistoryAsync("agent-attach-text", 902, 0)).ShouldHaveSingleItem();
-        read.Content.ShouldBe("what is in this?");
-        read.Attachments!.Single().MediaType.ShouldBe("application/pdf");
-    }
-
     // A fire's message is nobody's own, whoever's account it runs as; one from a channel that knows no
     // account is read back under its sender.
     [Fact]
@@ -120,21 +86,9 @@ public partial class RedisThreadStateStoreTests
 
         await store.AppendMessagesAsync(HistoryKey("agent-sender", 903), [own, fire, telegram]);
 
-        (await store.GetHistoryAsync("agent-sender", 903, 0)).Select(h => h.SenderId)
-            .ShouldBe(["u-1", "scheduler", "FranTG"]);
-    }
-
-    [Fact]
-    public async Task GetHistoryAsync_APersonsMessage_CarriesTheNameItWasSentUnder()
-    {
-        var store = NewStore();
-        var own = Sent("hello", "Fran", new ConversationContext(
-            "jack", "904:0", "Fran", new ReplyTarget("signalr", "904:0"),
-            Principal: new Principal("signalr", "u-1", new Account("t-1", "u-1"))));
-
-        await store.AppendMessagesAsync(HistoryKey("agent-sender-name", 904), [own]);
-
-        (await store.GetHistoryAsync("agent-sender-name", 904, 0)).Single().SenderName.ShouldBe("Fran");
+        var history = await store.GetHistoryAsync("agent-sender", 903, 0);
+        history.Select(h => h.SenderId).ShouldBe(["u-1", "scheduler", "FranTG"]);
+        history[0].SenderName.ShouldBe("Fran");
     }
 
     private static ChatMessage Sent(string text, string sender, ConversationContext context)

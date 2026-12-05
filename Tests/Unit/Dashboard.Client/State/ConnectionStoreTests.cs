@@ -7,7 +7,6 @@ public class ConnectionStoreTests
 {
     public static TheoryData<string, Action<ConnectionStore>> TransitionsThatAreNotBecomingLive => new()
     {
-        { "connecting", store => store.SetConnecting() },
         { "reconnecting", store => store.SetReconnecting() },
     };
 

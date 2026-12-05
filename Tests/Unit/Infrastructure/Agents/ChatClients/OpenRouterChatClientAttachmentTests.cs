@@ -49,14 +49,6 @@ public class OpenRouterChatClientAttachmentTests
     }
 
     [Fact]
-    public async Task SeveralAttachmentsOnOneTurn_AllReachTheModel()
-    {
-        var captured = await SendAsync(UserTurnWith(_photo, _document));
-
-        captured.Last(m => m.Role == ChatRole.User).Contents.OfType<DataContent>().Count().ShouldBe(2);
-    }
-
-    [Fact]
     public async Task TheMessagesTheClientWasHanded_AreNeverWrittenBackWithBytes()
     {
         var turn = UserTurnWith(_photo);

@@ -24,22 +24,6 @@ public class RenderCoordinatorTests : IDisposable
     }
 
     [Fact]
-    public async Task CreateStreamingObservable_EmitsNull_WhenTopicNotStreaming()
-    {
-        StreamingContent? received = null;
-        var observable = _coordinator.CreateStreamingObservable("topic-1");
-
-        using var subscription = observable.Subscribe(value => received = value);
-
-        // Nothing is expected, so there is no state to wait for — only time in which the wrong
-        // value could show up. Sleeping the thread rather than the task took a pool thread out of
-        // a suite that runs twenty-four at once for as long as it lasted.
-        await Eventually.Settle();
-
-        received.ShouldBeNull();
-    }
-
-    [Fact]
     public async Task CreateStreamingObservable_DoesNotEmitDuplicates()
     {
         var received = new List<StreamingContent?>();

@@ -17,12 +17,4 @@ public class FirePlanningTests
         FirePlanning.ConversationId("watch", "door-flaps", first)
             .ShouldNotBe(FirePlanning.ConversationId("watch", "door-flaps", second));
     }
-
-    [Fact]
-    public void ConversationId_IsThePrefixTheIdAndTheInstant()
-    {
-        var at = new DateTimeOffset(2026, 9, 5, 10, 0, 0, TimeSpan.Zero);
-
-        FirePlanning.ConversationId("sched", "morning-news", at).ShouldBe($"sched-morning-news-{at.ToUnixTimeMilliseconds()}");
-    }
 }

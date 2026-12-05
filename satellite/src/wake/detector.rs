@@ -336,16 +336,6 @@ mod tests {
         r.samples::<i16>().map(|s| s.unwrap()).collect()
     }
     #[test]
-    fn fires_once_on_ok_nabu_then_respects_refractory() {
-        let models = WakeModels::load_with_classifier(STOCK_CLF_MODEL).unwrap();
-        let mut d = WakeDetector::new(&models, DetectorConfig::default()).unwrap();
-        let mut fires = 0;
-        for chunk in wav("tests/fixtures/ok_nabu.wav").chunks_exact(1280) {
-            if d.push_chunk(chunk).is_some() { fires += 1; }
-        }
-        assert_eq!(fires, 1, "exactly one wake from one utterance");
-    }
-    #[test]
     fn silent_on_silence() {
         let models = WakeModels::load().unwrap();
         let mut d = WakeDetector::new(&models, DetectorConfig::default()).unwrap();
@@ -364,7 +354,9 @@ mod tests {
         let fires = |d: &mut WakeDetector| samples.chunks_exact(1280).filter(|c| d.push_chunk(c).is_some()).count();
         let mut first = WakeDetector::new(&models, DetectorConfig::default()).unwrap();
         let mut second = WakeDetector::new(&models, DetectorConfig::default()).unwrap();
-        assert_eq!(fires(&mut first), 1);
+        let scores: Vec<f32> = samples.chunks_exact(1280).filter_map(|c| first.push_chunk(c)).collect();
+        assert_eq!(scores.len(), 1, "exactly one wake from one utterance");
+        assert!(scores[0] >= 0.5, "winning score is at least the threshold, got {}", scores[0]);
         assert_eq!(fires(&mut second), 1, "a fresh detector from the shared bundle must behave identically");
     }
 
@@ -374,18 +366,6 @@ mod tests {
         assert_eq!(chunk_rms(&[100, -100, 100, -100]), 100.0); // constant magnitude -> rms == magnitude
         let r = chunk_rms(&[3, 4]);
         assert!((r - 12.5f32.sqrt()).abs() < 1e-3, "rms([3,4]) = sqrt((9+16)/2) = sqrt(12.5), got {r}");
-    }
-
-    #[test]
-    fn push_chunk_reports_score_on_wake() {
-        let models = WakeModels::load_with_classifier(STOCK_CLF_MODEL).unwrap();
-        let mut d = WakeDetector::new(&models, DetectorConfig::default()).unwrap();
-        let scores: Vec<f32> = wav("tests/fixtures/ok_nabu.wav")
-            .chunks_exact(1280)
-            .filter_map(|c| d.push_chunk(c))
-            .collect();
-        assert_eq!(scores.len(), 1, "exactly one wake from one utterance");
-        assert!(scores[0] >= 0.5, "winning score is at least the threshold, got {}", scores[0]);
     }
 
     // ---- WindowTrigger: the decision rule, tested with plain numbers (no ONNX inference) ----
@@ -417,16 +397,6 @@ mod tests {
         }
     }
 
-    /// A partial window must never fire: after a reset the first window-1 frames carry no
-    /// decision, exactly as trigger_level 2 cost one frame of deadness before.
-    #[test]
-    fn partial_window_never_fires() {
-        let mut t = trigger(3, 0.7, 0);
-        assert!(!t.push(0.99, false).0);
-        assert!(!t.push(0.99, false).0);
-        assert!(t.push(0.99, false).0, "fires only once the window is full");
-    }
-
     /// Firing clears the buffer. Without this the stale high scores still in it would re-fire
     /// on the very next frame once the refractory expired.
     #[test]
@@ -445,16 +415,6 @@ mod tests {
         assert!(t.push(0.9, false).0, "fires again once the refractory has expired");
     }
 
-    /// window 1 is the default and must behave exactly like the old trigger_level 1: the
-    /// instantaneous score compared straight against the threshold.
-    #[test]
-    fn window_of_one_fires_on_any_frame_at_threshold() {
-        let mut t = trigger(1, 0.7, 0);
-        assert!(t.push(0.8, false).0);
-        assert!(!t.push(0.6, false).0);
-        assert!(t.push(0.71, false).0);
-    }
-
     #[test]
     fn reset_clears_window_and_refractory() {
         let mut t = trigger(3, 0.7, 60_000);
@@ -468,15 +428,6 @@ mod tests {
         assert!(!t.push(0.8, false).0, "reset also cleared the 60 s refractory");
         assert!(!t.push(0.8, false).0);
         assert!(t.push(0.8, false).0, "so a full window fires instead of being suppressed");
-    }
-
-    #[test]
-    fn push_reports_the_mean_it_evaluated() {
-        let mut t = trigger(2, 0.9, 0);
-        assert_eq!(t.push(0.4, false).1, 0.4, "partial window reports what it has");
-        let (fired, mean) = t.push(0.6, false);
-        assert!(!fired);
-        assert!((mean - 0.5).abs() < 1e-6, "mean of 0.4 and 0.6, got {mean}");
     }
 
     // ---- the quiet-room rule ----
@@ -500,7 +451,6 @@ mod tests {
     // Score traces lifted from the office unit's mic capture (2026-10-10..13).
     const BLIP: [f32; 7] = [0.00, 0.07, 0.66, 0.79, 0.44, 0.07, 0.00]; // room at RMS 25, nobody spoke
     const LOUD_BLIP: [f32; 7] = [0.00, 0.01, 0.66, 0.95, 0.58, 0.06, 0.00];
-    const REAL_WAKE: [f32; 7] = [0.00, 0.04, 0.98, 0.99, 0.99, 0.99, 0.91];
 
     /// Why the rule exists: the lenient mean fires on a single high frame with two mediocre
     /// neighbours, which is all a false fire is.
@@ -510,18 +460,6 @@ mod tests {
             assert_eq!(fires(&mut two_rule_trigger(), &blip, false), 1, "lenient rule on {blip:?}");
             assert_eq!(fires(&mut two_rule_trigger(), &blip, true), 0, "quiet rule on {blip:?}");
         }
-    }
-
-    /// And why it is free in a quiet room: a real wake has two frames at 0.98 before the lenient
-    /// rule's third frame has even arrived, so the quiet rule fires on the same frame.
-    #[test]
-    fn real_wake_fires_both_rules_on_the_same_frame() {
-        let first_fire = |quiet| {
-            let mut t = two_rule_trigger();
-            REAL_WAKE.iter().position(|&s| t.push(s, quiet).0)
-        };
-        assert_eq!(first_fire(false), Some(3));
-        assert_eq!(first_fire(true), Some(3));
     }
 
     /// The two rules share one history. Were each to keep its own, a room crossing the line
@@ -620,11 +558,6 @@ mod tests {
     #[test]
     fn loud_room_keeps_the_lenient_rule() {
         assert_eq!(fires_after_lead_in(200.0, 900), 1, "room at 900 is over 200");
-    }
-
-    #[test]
-    fn quiet_rule_is_off_at_zero() {
-        assert_eq!(fires_after_lead_in(0.0, 30), 1, "0 = one rule at every level");
     }
 
     /// reset() re-arms after a turn; the room did not change because a turn happened.

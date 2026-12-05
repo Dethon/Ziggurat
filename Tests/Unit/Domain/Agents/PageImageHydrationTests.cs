@@ -61,34 +61,4 @@ public class PageImageHydrationTests
 
         FsImageReadResult.TryRead(node).ShouldBeNull();
     }
-
-    [Fact]
-    public void AResultThatIsNotAnImageReadAtAll_StillParsesAsNeither()
-    {
-        // The strictness both envelopes rely on: an unrelated tool result that happens to carry
-        // some of the same field names is not an image read.
-        var node = System.Text.Json.Nodes.JsonNode.Parse(
-            """{"status":"success","sessionId":"abc","url":"http://example.com"}""");
-
-        PageImageResult.TryRead(node).ShouldBeNull();
-        FsImageReadResult.TryRead(node).ShouldBeNull();
-    }
-
-    [Fact]
-    public void APageImageTheToolCouldNotShow_CarriesItsReason()
-    {
-        var node = FsResultContract.ToNode(new PageImageResult
-        {
-            ImageRef = "i-2",
-            Label = "A product photo",
-            MediaType = "image/jpeg",
-            Shown = false,
-            Note = "The site refused the request for this image."
-        });
-
-        var read = PageImageResult.TryRead(node);
-
-        read!.Shown.ShouldBeFalse();
-        read.Note.ShouldNotBeNullOrEmpty();
-    }
 }

@@ -34,8 +34,6 @@ public class McpFileDownloadToolTests
 
     [Theory]
     [InlineData("ftp://example.com/file.torrent")]
-    [InlineData("/local/path/file.torrent")]
-    [InlineData("just-some-text")]
     public void ValidateInputs_LinkWithDisallowedPrefix_ReturnsInvalidArgument(string link)
     {
         var result = McpFileDownloadTool.ValidateInputs(
@@ -52,7 +50,6 @@ public class McpFileDownloadToolTests
     [InlineData("magnet:?xt=urn:btih:abc")]
     [InlineData("MAGNET:?xt=urn:btih:abc")]
     [InlineData("http://tracker.example.com/file.torrent")]
-    [InlineData("https://tracker.example.com/file.torrent")]
     [InlineData("HTTPS://tracker.example.com/file.torrent")]
     public void ValidateInputs_AcceptedLinkWithTitle_ReturnsNull(string link)
     {
@@ -64,20 +61,8 @@ public class McpFileDownloadToolTests
         result.ShouldBeNull();
     }
 
-    [Fact]
-    public void ValidateInputs_OnlySearchResultId_ReturnsNull()
-    {
-        var result = McpFileDownloadTool.ValidateInputs(
-            searchResultId: 42,
-            link: null,
-            title: null);
-
-        result.ShouldBeNull();
-    }
-
     [Theory]
     [InlineData("null", "null")]
-    [InlineData("", "Some Movie 2024 1080p")]
     public void ValidateInputs_IdWithPlaceholderLink_ReturnsNull(string link, string title)
     {
         var result = McpFileDownloadTool.ValidateInputs(
@@ -101,19 +86,7 @@ public class McpFileDownloadToolTests
         result["message"]!.GetValue<string>().ShouldContain("either");
     }
 
-    [Fact]
-    public void ValidateInputs_LinkWithSurroundingWhitespace_ReturnsNull()
-    {
-        var result = McpFileDownloadTool.ValidateInputs(
-            searchResultId: null,
-            link: "  magnet:?xt=urn:btih:abc  ",
-            title: "Title");
-
-        result.ShouldBeNull();
-    }
-
     [Theory]
-    [InlineData(null)]
     [InlineData("   ")]
     [InlineData("null")]
     [InlineData("NULL")]

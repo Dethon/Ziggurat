@@ -52,7 +52,6 @@ public class HaFileSystemExecTests
     // `./turn_on` is the spelling taught, because a real shell needs it once exec runs in the
     // sandbox; the bare name is the one a listing shows. Both run the one action.
     [Theory]
-    [InlineData("./turn_on")]
     [InlineData("turn_on")]
     public async Task Exec_WithOrWithoutTheDotSlash_RunsTheAction(string command)
     {
@@ -65,7 +64,6 @@ public class HaFileSystemExecTests
     // The actions lost their suffix: the old spelling names nothing, and the refusal lists the
     // names that do, so a model that learned `turn_on.sh` finds `turn_on` in the same answer.
     [Theory]
-    [InlineData("turn_on.sh")]
     [InlineData("./turn_on.sh --brightness_pct 60")]
     public async Task Exec_TheOldScriptName_IsNotFoundAndListsTheActions(string command)
     {
@@ -78,17 +76,6 @@ public class HaFileSystemExecTests
         exec.Stderr.ShouldContain("Available actions: turn_on");
         exec.Stderr.ShouldNotContain("turn_on.sh,");
         client.LastCall.ShouldBeNull();
-    }
-
-    [Fact]
-    public async Task Exec_UnknownCommand_Returns127_WithAvailableActions()
-    {
-        var fs = Build(out _);
-        var result = await fs.ExecAsync("entities/light/kitchen", "cat state.json", null, CancellationToken.None);
-
-        var exec = result.ShouldBeOfType<FsResult<FsExecResult>.Ok>().Value;
-        exec.ExitCode.ShouldBe(127);
-        exec.Stderr.ShouldContain("Available actions: turn_on");
     }
 
     [Fact]

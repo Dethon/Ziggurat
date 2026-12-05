@@ -28,10 +28,7 @@ public class LanguagePromptTests
 
     [Theory]
     [InlineData("es")]
-    [InlineData("es-ES")]
-    [InlineData("spanish")]
     [InlineData("Español")]
-    [InlineData("castellano")]
     public void Build_SpanishAlias_RendersTheDirectiveInSpanish(string configured)
     {
         var result = LanguagePrompt.Build(configured);

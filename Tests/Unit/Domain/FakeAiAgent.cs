@@ -20,7 +20,6 @@ internal sealed class FakeAiAgent : DisposableAgent
     public int WarmupCalls;
     public TaskCompletionSource WarmupSignaled { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     public TimeSpan WarmupDelay { get; init; }
-    public TimeSpan TurnDelay { get; init; }
     public Func<CancellationToken, Task>? TurnGate { get; init; }
     public Func<Task>? WarmupGate { get; init; }
     public ConcurrentQueue<string> Events { get; } = new();
@@ -153,11 +152,6 @@ internal sealed class FakeAiAgent : DisposableAgent
         if (TurnGate is not null)
         {
             await TurnGate(cancellationToken);
-        }
-
-        if (TurnDelay > TimeSpan.Zero)
-        {
-            await Task.Delay(TurnDelay, cancellationToken);
         }
 
         foreach (var update in UpdatesToYield)

@@ -12,22 +12,6 @@ public class VoiceOverridesFormattingTests
     private static PromptAssembly Nabu => AgentPromptFixture.Assemble("nabu");
 
     [Fact]
-    public void Nabu_ReadsTheVoiceRules()
-    {
-        Nabu.Sections.Select(s => s.Name).ShouldContain(VoicePrompt.Name);
-    }
-
-    // The conflict is real rather than theoretical: one section shapes a written answer, the other
-    // forbids the shapes. If either of these stops being true the override has nothing left to do
-    // and should be reconsidered rather than quietly kept.
-    [Fact]
-    public void TheSectionsInConflict_ReallyDoLegislateTheSameThing()
-    {
-        SubAgentPrompt.SystemPrompt.ShouldContain("In a written reply");
-        VoicePrompt.Instructions.ShouldContain("No emojis, markdown, bullet points");
-    }
-
-    [Fact]
     public void TheVoiceRules_AreReadAfterEverySectionTheyOverride()
     {
         var order = Nabu.Sections.Select(s => s.Name).ToList();

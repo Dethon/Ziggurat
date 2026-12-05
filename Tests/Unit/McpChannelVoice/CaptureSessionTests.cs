@@ -83,17 +83,6 @@ public class CaptureSessionTests
         capture.Stats.FloorRms.ShouldBe(800, tolerance: 20);
     }
 
-    [Fact]
-    public void OpenWakeTurn_PassesTheAnnouncementStraightToTheHook()
-    {
-        var h = new Harness();
-        var announcement = new WakeAnnouncement(1234.5, 0.87, "wake", RoomRms: 68.25);
-
-        h.Sut.OpenWakeTurn(announcement);
-
-        h.Opened.ShouldHaveSingleItem().ShouldBe(announcement);
-    }
-
     // The hook is where WakeTriggered is published. A follow-up has no wake, so reaching it here
     // would report the wake turn's loudness against a turn that never had one — the exact
     // misattribution the stash used to make possible.

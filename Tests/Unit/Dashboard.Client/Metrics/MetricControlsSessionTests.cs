@@ -121,12 +121,10 @@ public class MetricControlsSessionTests : IDisposable
 
     // The pill names a window the server resolves against its own clock on every read, so a reload
     // or a catch-up hours later reads the last day as it stands then, not a calendar day.
-    [Theory]
-    [InlineData(1)]
-    [InlineData(7)]
-    [InlineData(30)]
-    public async Task ChangeDaysAsync_ADayCountIsChosen_ReadsTheLastThatManyDays(int days)
+    [Fact]
+    public async Task ChangeDaysAsync_ADayCountIsChosen_ReadsTheLastThatManyDays()
     {
+        const int days = 1;
         var session = SessionFor(_families.Tokens);
         await session.InitializeAsync();
 

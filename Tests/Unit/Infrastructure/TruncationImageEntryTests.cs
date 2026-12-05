@@ -65,17 +65,6 @@ public class TruncationImageEntryTests
     }
 
     [Fact]
-    public void ACutLandingOnOrdinaryText_StillBacksUpToTheLineBoundaryAsBefore()
-    {
-        var text = string.Join("\n", Enumerable.Range(1, 200).Select(i => $"line {i} of the page"));
-
-        var truncated = HtmlConverter.Truncate(text, 500);
-
-        truncated.ShouldContain("[Content truncated...]");
-        truncated.ShouldNotContain("[image");
-    }
-
-    [Fact]
     public void ProseCarryingTheWordsOfAnEntry_IsNotTrimmedForThem()
     {
         // "[image " in ordinary page text is page text. Only the entry's real shape counts.
@@ -119,18 +108,6 @@ public class TruncationImageEntryTests
 
         window.ImageCount.ShouldBe(9);
         window.ImagesBeyondWindow.ShouldBe(0);
-    }
-
-    [Fact]
-    public async Task APageWhoseImagesAllFit_ReportsNoneBeyondTheWindow()
-    {
-        var html = Page("""<img src="/p.jpg" alt="Only picture" data-img-w="300" data-img-h="300" data-img-ref="i-1">""");
-        var request = new BrowseRequest(SessionId: "test", Url: "http://example.com/test", MaxLength: 100000) { Caller = JudgmentCaller.None };
-
-        var result = await HtmlProcessor.ProcessAsync(request, html, CancellationToken.None);
-
-        result.ImageCount.ShouldBe(1);
-        result.ImagesBeyondWindow.ShouldBe(0);
     }
 
     [Fact]

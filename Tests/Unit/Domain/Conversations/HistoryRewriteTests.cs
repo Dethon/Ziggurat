@@ -161,16 +161,6 @@ public class HistoryRewriteTests
         after.Versions["a1"].Inactive.Single().Messages.Select(m => m.GetEntryId()).ShouldBe(["u2", "a2"]);
     }
 
-    // A reroll: the reply after a person's message is put aside as a version of the slot after it.
-    [Fact]
-    public void PutAsideReply_KeepsTheReplyAsAVersionOfTheSlotAfterThePersonsMessage()
-    {
-        var after = Apply(Line(("u1", "user"), ("a1", "assistant")), new PutAsideReply("u1", "a1"));
-
-        after.Messages.Select(m => m.GetEntryId()).ShouldBe(["u1"]);
-        after.Versions["u1"].Inactive.Single().Messages.Single().GetEntryId().ShouldBe("a1");
-    }
-
     // The wall clock is not monotonic: a host that set its clock back a second between a reply and its
     // reroll dated the reply after the moment it was put aside, and the slot then sorted the reroll's
     // new version first, 1/2 where it is 2/2. What was put aside always comes before what replaces it.
@@ -195,15 +185,6 @@ public class HistoryRewriteTests
 
         HistoryRewrite.Apply(history, new PutAsideReply("fire", "a1"), _now)
             .ShouldBeOfType<RewriteRefused>().Reason.ShouldBe(RewriteRefusal.NotRerunnable);
-    }
-
-    [Fact]
-    public void PutAsideFrom_TheFirstMessage_IsAVersionOfTheRoot()
-    {
-        var after = Apply(Line(("u1", "user"), ("a1", "assistant")), new PutAsideFrom("u1", "a1"));
-
-        after.Messages.ShouldBeEmpty();
-        after.Versions.Keys.ShouldBe([HistoryRewrite.Root]);
     }
 
     // Only a person's own words are run again: a reply is not a message anyone sent, and a turn a

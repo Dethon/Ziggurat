@@ -102,22 +102,8 @@ public sealed class ChatHubCapabilityRefusalTests : IDisposable
         chunks.ShouldContain(c => !string.IsNullOrEmpty(c.Error) && c.IsComplete);
         chunks.ShouldContain(c => (c.Error ?? "").Contains("text/only"));
         (await ReceivedAsync()).ShouldBeEmpty();
-    }
-
-    // No turn was created, so no browser is shown a message that was never taken.
-    [Fact]
-    public async Task ARefusal_PutsNoUserMessageOnTheTopicsStream()
-    {
-        var chunks = await SendAsync(configPatch: null, [_photo]);
-
+        // No turn was created, so no browser is shown a message that was never taken.
         chunks.ShouldAllBe(c => c.UserMessage == null);
-    }
-
-    [Fact]
-    public async Task ARefusal_LeavesTheTopicWithNoTurnInFlight()
-    {
-        await SendAsync(configPatch: null, [_photo]);
-
         _streamService.IsStreaming(TopicId).ShouldBeFalse();
     }
 
@@ -125,14 +111,6 @@ public sealed class ChatHubCapabilityRefusalTests : IDisposable
     public async Task ACapableModelChosenForTheMessage_IsNotRefused()
     {
         var chunks = await SendAsync(new AgentConfigPatch { Model = "sees/pictures" }, [_photo]);
-
-        chunks.ShouldNotContain(c => (c.Error ?? "").Contains("cannot read"));
-    }
-
-    [Fact]
-    public async Task AMessageWithNoAttachments_IsNeverRefused()
-    {
-        var chunks = await SendAsync(configPatch: null, attachments: null);
 
         chunks.ShouldNotContain(c => (c.Error ?? "").Contains("cannot read"));
     }

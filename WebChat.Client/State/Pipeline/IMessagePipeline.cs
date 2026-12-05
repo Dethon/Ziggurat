@@ -24,6 +24,4 @@ public interface IMessagePipeline
     string QueueUserMessage();
 
     bool WasQueuedByThisClient(string? correlationId);
-
-    PipelineSnapshot GetSnapshot(string topicId);
 }

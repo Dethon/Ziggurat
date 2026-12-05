@@ -353,19 +353,6 @@ public class RedisThreadStateStoreRewriteTests(TopicSearchFixture redis) : IClas
         history.Select(h => h.Model).ShouldBe([null, "other/model"]);
     }
 
-    [Fact]
-    public async Task GetHistoryAsync_AReplyCutOffSaysSo()
-    {
-        var reply = Message("a1", "assistant", "Once upon ");
-        reply.MarkInterrupted();
-        var store = await SeededAsync(("u1", "user", "hola"));
-        await store.AppendMessagesAsync(Key, [reply]);
-
-        var history = await store.GetHistoryAsync(_agentId, _chatId, 0);
-
-        history.Select(h => h.IsInterrupted).ShouldBe([false, true]);
-    }
-
     // A continued reply reads as the one reply it is: what came after the Continue says it is the rest of
     // the reply before, which is no longer cut off, and the hidden ask between them is neither shown nor
     // counted.

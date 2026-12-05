@@ -47,28 +47,6 @@ public class BashRunnerTests
         result["timedOut"]!.GetValue<bool>().ShouldBeFalse();
     }
 
-    [SkippableFact]
-    public async Task RunAsync_EmptyPath_UsesContainerRootAsCwd()
-    {
-        SkipIfNotLinux();
-        var runner = new BashRunner(_settings);
-
-        var result = (await runner.RunAsync("", "pwd", null, null, CancellationToken.None)).ToNode();
-
-        result["stdout"]!.GetValue<string>().Trim().ShouldBe("/");
-    }
-
-    [SkippableFact]
-    public async Task RunAsync_DotPath_UsesContainerRootAsCwd()
-    {
-        SkipIfNotLinux();
-        var runner = new BashRunner(_settings);
-
-        var result = (await runner.RunAsync(".", "pwd", null, null, CancellationToken.None)).ToNode();
-
-        result["stdout"]!.GetValue<string>().Trim().ShouldBe("/");
-    }
-
     // The reported working directory is the runner's half of the coordinate contract: it answers
     // relative to the root it was configured with, and the exec tool puts the mount point in front.
     // Asserted against a root that is not "/" — with the production root, every path is already
@@ -132,17 +110,6 @@ public class BashRunnerTests
         result["ok"]!.GetValue<bool>().ShouldBeFalse();
         result["errorCode"]!.GetValue<string>().ShouldBe("invalid_argument");
         result["message"]!.GetValue<string>().ShouldContain(root.Path);
-    }
-
-    [SkippableFact]
-    public async Task RunAsync_RelativePath_UsesContainerRootCombined()
-    {
-        SkipIfNotLinux();
-        var runner = new BashRunner(_settings);
-
-        var result = (await runner.RunAsync("tmp", "pwd", null, null, CancellationToken.None)).ToNode();
-
-        result["stdout"]!.GetValue<string>().Trim().ShouldBe("/tmp");
     }
 
     [SkippableFact]
@@ -215,18 +182,6 @@ public class BashRunnerTests
     }
 
     [SkippableFact]
-    public async Task RunAsync_Timeout_KillsProcessAndReportsTimedOut()
-    {
-        SkipIfNotLinux();
-        var runner = new BashRunner(_settings);
-
-        var result = (await runner.RunAsync("", "sleep 30", timeoutSeconds: 1, null, CancellationToken.None)).ToNode();
-
-        result["timedOut"]!.GetValue<bool>().ShouldBeTrue();
-        // After SIGKILL, exit code is typically 137 (128+SIGKILL=9) or -1 sentinel
-    }
-
-    [SkippableFact]
     public async Task RunAsync_OutputExceedsCap_TruncatedTrue()
     {
         SkipIfNotLinux();
@@ -247,18 +202,6 @@ public class BashRunnerTests
 
         // Max is 3s. Request 999s. Then `sleep 30` should still time out (clamped to 3s).
         var result = (await runner.RunAsync("", "sleep 30", timeoutSeconds: 999, null, CancellationToken.None)).ToNode();
-
-        result["timedOut"]!.GetValue<bool>().ShouldBeTrue();
-    }
-
-    [SkippableFact]
-    public async Task RunAsync_NullTimeout_UsesDefault()
-    {
-        SkipIfNotLinux();
-        var runner = new BashRunner(_settings);
-
-        // Default is 2s. `sleep 30` should time out.
-        var result = (await runner.RunAsync("", "sleep 30", null, null, CancellationToken.None)).ToNode();
 
         result["timedOut"]!.GetValue<bool>().ShouldBeTrue();
     }

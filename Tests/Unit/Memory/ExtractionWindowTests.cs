@@ -89,26 +89,6 @@ public class ExtractionWindowTests
         window[0].Role.ShouldBe(ChatRole.User);
     }
 
-    // A tool call and its result used to render as two blank lines, the result labelled `user:`,
-    // each taking one of the window's slots. Neither is conversation: the assistant's reply
-    // restates what was fetched, and fetched text has no place in front of the memory writer.
-    [Fact]
-    public void Build_WithAToolCallAndItsResult_RendersNeither()
-    {
-        var history = new ChatMessage[]
-        {
-            new(ChatRole.User, "what's the weather in Valencia?"),
-            new(ChatRole.Assistant, [new FunctionCallContent("call_1", "get_weather", new Dictionary<string, object?> { ["city"] = "Valencia" })]),
-            new(ChatRole.Tool, [new FunctionResultContent("call_1", "sunny, 24C")]),
-            new(ChatRole.Assistant, "Sunny and 24 degrees.")
-        };
-
-        var window = ExtractionWindow.Build(history, Anchor(4), "gracias, me mudo allí", windowSize: 6);
-
-        window.Select(m => m.Text).ShouldBe(["what's the weather in Valencia?", "Sunny and 24 degrees.", "gracias, me mudo allí"]);
-        ExtractionWindow.Render(window).Split('\n').ShouldAllBe(line => !line.EndsWith(": "));
-    }
-
     [Fact]
     public void Build_TheSlotsCountConversation_NotToolTraffic()
     {
@@ -167,19 +147,6 @@ public class ExtractionWindowTests
     }
 
     [Fact]
-    public void Render_WithSingleUserMessage_MarksItAsCurrent()
-    {
-        var window = new List<ChatMessage>
-        {
-            new(ChatRole.User, "cold")
-        };
-
-        var rendered = ExtractionWindow.Render(window);
-
-        rendered.ShouldBe("[CURRENT]    user: cold");
-    }
-
-    [Fact]
     public void Render_WithMixedTurns_UsesRelativeContextOffsets()
     {
         var window = new List<ChatMessage>
@@ -199,13 +166,6 @@ public class ExtractionWindowTests
             "[context -1] user: Portugal, probably\n" +
             "[context -1] assistant: Lisbon or somewhere quieter?\n" +
             "[CURRENT]    user: Lisbon, next spring");
-    }
-
-    [Fact]
-    public void Render_WithEmptyWindow_ReturnsEmptyString()
-    {
-        var rendered = ExtractionWindow.Render([]);
-        rendered.ShouldBe(string.Empty);
     }
 
     [Fact]

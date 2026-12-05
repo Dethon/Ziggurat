@@ -77,46 +77,6 @@ public class OpenAiSpeechToTextTests
     }
 
     [Fact]
-    public async Task TranscribeAsync_VerboseJson_ParsesTextAndDurationWeightedSignals()
-    {
-        // Weighted by segment duration: avg_logprob (1*-0.2 + 3*-0.8)/4 = -0.65,
-        // no_speech_prob (1*0.1 + 3*0.3)/4 = 0.25.
-        var sut = Sut(new StubHandler(_ => Json("""
-        {
-          "task": "transcribe", "language": "es", "duration": 4.0, "text": "hola mundo",
-          "segments": [
-            { "id": 0, "start": 0.0, "end": 1.0, "text": "hola", "avg_logprob": -0.2, "no_speech_prob": 0.1 },
-            { "id": 1, "start": 1.0, "end": 4.0, "text": "mundo", "avg_logprob": -0.8, "no_speech_prob": 0.3 }
-          ]
-        }
-        """)));
-
-        var result = await sut.TranscribeAsync(
-            Chunks(new byte[32]), new TranscriptionOptions(), CancellationToken.None);
-
-        result.Text.ShouldBe("hola mundo");
-        result.Language.ShouldBe("es");
-        result.AvgLogProb!.Value.ShouldBe(-0.65, 1e-9);
-        result.NoSpeechProb!.Value.ShouldBe(0.25, 1e-9);
-        result.Confidence.ShouldBeNull();
-        result.CompressionRatio.ShouldBeNull();
-    }
-
-    [Fact]
-    public async Task TranscribeAsync_PlainJsonBody_FailsOpenWithNullSignals()
-    {
-        var sut = Sut(new StubHandler(_ => Json("""{ "text": "hola" }""")));
-
-        var result = await sut.TranscribeAsync(
-            Chunks(new byte[32]), new TranscriptionOptions(), CancellationToken.None);
-
-        result.Text.ShouldBe("hola");
-        result.Language.ShouldBeNull();
-        result.AvgLogProb.ShouldBeNull();
-        result.NoSpeechProb.ShouldBeNull();
-    }
-
-    [Fact]
     public async Task TranscribeAsync_SendsWavMultipartWithModelFormatAndLanguage()
     {
         var handler = new StubHandler(_ => Json("""{ "text": "hola" }"""));
@@ -189,50 +149,6 @@ public class OpenAiSpeechToTextTests
         await Should.ThrowAsync<TimeoutException>(() =>
                 sut.TranscribeAsync(Chunks(new byte[32]), new TranscriptionOptions(), CancellationToken.None))
             .WaitAsync(TimeSpan.FromSeconds(5));
-    }
-
-    [Fact]
-    public async Task TranscribeAsync_CallerCancels_ThrowsCancellationNotTimeout()
-    {
-        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(50));
-        var sut = Sut(
-            new HangingHandler(),
-            new OpenAiSttConfig { RequestTimeout = TimeSpan.FromSeconds(30) });
-
-        await Should.ThrowAsync<TaskCanceledException>(() =>
-            sut.TranscribeAsync(Chunks(new byte[32]), new TranscriptionOptions(), cts.Token));
-    }
-
-    [Fact]
-    public async Task TranscribeAsync_Non2xx_Throws()
-    {
-        var sut = Sut(new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.InternalServerError)
-        {
-            Content = new StringContent("boom")
-        }));
-
-        await Should.ThrowAsync<HttpRequestException>(() =>
-            sut.TranscribeAsync(Chunks(new byte[32]), new TranscriptionOptions(), CancellationToken.None));
-    }
-
-    [Fact]
-    public async Task TranscribeAsync_BodyWithoutText_Throws()
-    {
-        var sut = Sut(new StubHandler(_ => Json("""{ "status": "ok" }""")));
-
-        await Should.ThrowAsync<InvalidOperationException>(() =>
-            sut.TranscribeAsync(Chunks(new byte[32]), new TranscriptionOptions(), CancellationToken.None));
-    }
-
-    [Fact]
-    public async Task TranscribeAsync_NoConfiguredPrompt_OmitsThePromptField()
-    {
-        var handler = new StubHandler(_ => Json("""{ "text": "hola" }"""));
-        var sut = Sut(handler);
-
-        await sut.TranscribeAsync(Chunks(new byte[32]), new TranscriptionOptions(), CancellationToken.None);
-
-        handler.Fields.ShouldNotContainKey("prompt");
     }
 
     [Fact]

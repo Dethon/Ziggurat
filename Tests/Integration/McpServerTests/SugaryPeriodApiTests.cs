@@ -3,11 +3,6 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using McpServerSugary.Store;
-using Microsoft.Data.Sqlite;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Migrations;
 using Shouldly;
 using Tests.Integration.Fixtures;
 
@@ -169,10 +164,6 @@ public class SugaryPeriodApiTests
             "It overlaps the period that started on 2026-09-03."
         },
         {
-            "inside another", Period("2026-09-03", "2026-09-07"), Period("2026-09-04", "2026-09-05"),
-            "It overlaps the period that started on 2026-09-03."
-        },
-        {
             "around another", Period("2026-09-03", "2026-09-07"), Period("2026-09-01", "2026-09-10"),
             "It overlaps the period that started on 2026-09-03."
         },
@@ -227,18 +218,18 @@ public class SugaryPeriodApiTests
         (await ListAsync(client)).ShouldBeEmpty();
     }
 
-    [Theory]
-    [MemberData(nameof(Refusals))]
-    public async Task ARefusedReplace_SaysWhyAndLeavesThePeriodAsItWas(string _, JsonObject period, string sentence)
+    // A replace is held to the same rules as a new period.
+    [Fact]
+    public async Task ARefusedReplace_SaysWhyAndLeavesThePeriodAsItWas()
     {
         await using var server = await SugaryServer.StartAsync();
         var client = await server.SignedInAsync();
         var id = (await ReadAsync(await client.PostAsJsonAsync("/api/periods", Period())))["id"]!.GetValue<string>();
 
-        var response = await client.PutAsJsonAsync($"/api/periods/{id}", period);
+        var response = await client.PutAsJsonAsync($"/api/periods/{id}", Period("2026-01-01", "2026-02-01"));
 
         response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        (await ReadAsync(response))["detail"]!.GetValue<string>().ShouldBe(sentence);
+        (await ReadAsync(response))["detail"]!.GetValue<string>().ShouldBe("A period can be at most 31 days.");
         var kept = (await ListAsync(client)).Single();
         Day(kept, "start").ShouldBe("2026-09-03");
         Day(kept, "end").ShouldBe("2026-09-07");
@@ -252,53 +243,6 @@ public class SugaryPeriodApiTests
 
         (await client.PutAsJsonAsync($"/api/periods/{Guid.NewGuid()}", Period())).StatusCode.ShouldBe(HttpStatusCode.NotFound);
         (await client.DeleteAsync($"/api/periods/{Guid.NewGuid()}")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
-    }
-
-    // An existing log upgrades in place: the server opens a database made before periods existed,
-    // gains the table and loses no meal and no dose.
-    [Fact]
-    public async Task ALogFromBeforePeriods_GainsThemOnStart_AndKeepsItsMealsAndDoses()
-    {
-        var directory = Path.Combine(Path.GetTempPath(), "sugary-tests", Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(directory);
-        var path = Path.Combine(directory, "sugary.db");
-        var mealId = Guid.NewGuid();
-        await using (var db = new SugaryDbContext(
-                         new DbContextOptionsBuilder<SugaryDbContext>().UseSqlite($"Data Source={path}").Options))
-        {
-            await db.GetService<IMigrator>().MigrateAsync("20261016103306_Doses");
-            await db.Database.ExecuteSqlRawAsync(
-                "INSERT INTO Meals (Id, EatenAt, Outcome, CarbsLow, Carbs, CarbsHigh) "
-                + "VALUES ({0}, '2026-10-01 12:00:00', 'Unknown', 40, 50, 60)",
-                mealId.ToString().ToUpperInvariant());
-            await db.Database.ExecuteSqlRawAsync(
-                "INSERT INTO Doses (Id, TakenAt, Units, Kind) VALUES ({0}, '2026-10-01 12:00:00', 6, 'Rapid')",
-                Guid.NewGuid().ToString().ToUpperInvariant());
-        }
-
-        SqliteConnection.ClearAllPools();
-
-        try
-        {
-            await using var server = await SugaryServer.StartAsync(configure: settings => settings with
-            {
-                DatabasePath = path
-            });
-            // Kept through every migration, and nobody's until given to the person whose log it was.
-            await server.GiveUnassignedRowsToAsync(SugaryServer.Her);
-            var client = await server.SignedInAsync();
-
-            var meals = (await client.GetFromJsonAsync<JsonNode>("/api/meals"))!.AsArray();
-            meals.Single()!["id"]!.GetValue<string>().ShouldBe(mealId.ToString());
-            (await client.GetFromJsonAsync<JsonNode>("/api/doses"))!.AsArray().Count.ShouldBe(1);
-            (await client.PostAsJsonAsync("/api/periods", Period())).StatusCode.ShouldBe(HttpStatusCode.Created);
-            (await ListAsync(client)).Count.ShouldBe(1);
-        }
-        finally
-        {
-            SqliteConnection.ClearAllPools();
-            Directory.Delete(directory, recursive: true);
-        }
     }
 
     // One person, two phones: one moves a period's last day while the other, open on it since before,

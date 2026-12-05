@@ -17,9 +17,7 @@ public class TopicFilterChoiceTests
 
     [Theory]
     [InlineData(null)]
-    [InlineData("")]
     [InlineData("of:")]
-    [InlineData("somebody")]
     public void AnythingElse_ReadsAsTheirOwn(string? value)
     {
         TopicFilterChoice.Parse(value).ShouldBe(TopicFilter.Mine);

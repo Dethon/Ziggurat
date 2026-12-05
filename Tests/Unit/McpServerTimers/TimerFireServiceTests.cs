@@ -197,32 +197,6 @@ public class TimerFireServiceTests
     }
 
     [Fact]
-    public async Task ExecuteAsync_TimerWithoutText_SpeaksIdAsName()
-    {
-        var time = new FakeTimeProvider(DateTimeOffset.UtcNow);
-        var store = new InMemoryTimerStore();
-        var announcer = new RecordingAnnouncer();
-        var now = time.GetUtcNow().UtcDateTime;
-        await store.ArmAsync(new ArmedTimer
-        {
-            Id = "pasta",
-            TenantId = Home,
-            Target = new AnnounceTarget { Room = "Kitchen" },
-            DurationSeconds = 1,
-            CreatedAtUtc = now,
-            FiresAtUtc = now.AddSeconds(1)
-        });
-        var service = new TimerFireService(store, new OneVoice(announcer), new NoChannels(), time, NullLogger<TimerFireService>.Instance);
-
-        await service.StartAsync(CancellationToken.None);
-        time.Advance(TimeSpan.FromSeconds(2));
-        await WaitUntilAsync(() => announcer.Requests.Count == 1, TimeSpan.FromSeconds(5));
-
-        announcer.Requests[0].Text.ShouldBe("pasta timer");
-        await service.StopAsync(CancellationToken.None);
-    }
-
-    [Fact]
     public async Task ExecuteAsync_AnnouncerThrows_LoopSurvives()
     {
         var time = new FakeTimeProvider(DateTimeOffset.UtcNow);

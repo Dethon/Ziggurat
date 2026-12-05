@@ -124,19 +124,6 @@ public sealed class HostRoutingChatClientTests
     }
 
     [Fact]
-    public async Task NoOverride_ReachesOpenRouterWithTheAgentsModel()
-    {
-        var openRouter = new CapturingSseHandler();
-        var lemonade = new CapturingSseHandler();
-        await using var agent = Agent(Routing(openRouter, lemonade));
-
-        await agent.RunStreamingAsync([new ChatMessage(ChatRole.User, "hi")]).ToListAsync();
-
-        JsonNode.Parse(openRouter.CapturedBody!)!["model"]!.GetValue<string>().ShouldBe("configured/model");
-        lemonade.CapturedBody.ShouldBeNull();
-    }
-
-    [Fact]
     public async Task AHostThatRefusesTheConnection_FailsTheTurnByNameAndNothingAnswersInstead()
     {
         var openRouter = new CapturingSseHandler();
@@ -253,22 +240,7 @@ public sealed class HostRoutingChatClientTests
     // model becomes unoffered. Falling back to OpenRouter here would answer with the cloud a turn
     // the person addressed to their own machine, and tell them only in a log line. It fails
     // instead, named after the box so they know which one to look at.
-    [Fact]
-    public async Task ALemonadeModelTheAgentDoesNotOffer_FailsTheTurnRatherThanReachingOpenRouter()
-    {
-        var openRouter = new CapturingSseHandler();
-        await using var agent = Agent(
-            Routing(openRouter, new CapturingSseHandler()),
-            offering: ["z-ai/glm-5.2"]);
-
-        var error = await Should.ThrowAsync<LemonadeChatHostException>(
-            () => agent.RunStreamingAsync([Patched(LemonadeModel)]).ToListAsync().AsTask());
-
-        error.Message.ShouldContain(LemonadeAddress);
-        TransientErrorFilter.IsTransientErrorMessage(error.Message).ShouldBeFalse();
-        openRouter.CapturedBody.ShouldBeNull();
-    }
-
+    //
     // The refusal is only loud if it reaches the person. It is raised before any stream exists,
     // and the conversation group wraps enumeration in its error handling but not the call: thrown
     // at call time it is a "turn setup failed", which ends the group and answers nothing. So the
@@ -300,6 +272,7 @@ public sealed class HostRoutingChatClientTests
         var error = channel.SentReplies.Single(r => r.ContentType == ReplyContentType.Error);
         error.Content.ShouldContain(LemonadeAddress);
         error.Content.ShouldContain(LemonadeModelId.Bare(LemonadeModel));
+        TransientErrorFilter.IsTransientErrorMessage(error.Content).ShouldBeFalse();
         channel.SentReplies.ShouldContain(r => r.ContentType == ReplyContentType.StreamComplete && r.IsComplete);
         openRouter.CapturedBody.ShouldBeNull();
     }

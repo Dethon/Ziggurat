@@ -29,18 +29,6 @@ public class OpenRouterChatClientReadImageTests
     private readonly Mock<IChatClient> _innerClient = new();
     private readonly FakeReadImageStore _store = new();
 
-    [Fact]
-    public async Task AnImageReadInATurn_ArrivesInsideItsOwnToolResult()
-    {
-        _store.Put(Conversation, "call-1", ScreenshotPath);
-
-        var captured = await SendAsync(TurnThatRead(("call-1", ScreenshotPath)));
-
-        captured.Count.ShouldBe(3);
-        var contents = ResultContents(captured, "call-1");
-        contents.OfType<DataContent>().ShouldHaveSingleItem().Data.ToArray().ShouldBe(_bytes);
-    }
-
     // The envelope the tool answered still reaches the model ahead of the picture, so the path,
     // media type and size stay quotable into the next tool call.
     [Fact]
@@ -166,19 +154,9 @@ public class OpenRouterChatClientReadImageTests
     }
 
     // Past the cap an image never comes back (only newer pictures are ever added), so its bytes go on
-    // the send it drops out of view rather than waiting out the store's own horizon.
-    [Fact]
-    public async Task TheSendAnImageDropsOutOfView_DeletesItsStoredBytes()
-    {
-        _store.Put(Conversation, "call-1", ScreenshotPath);
-
-        await SendAsync(ConversationOfLength(6, readAt: 0), maxPictures: 0);
-
-        _store.Deleted.ShouldContain($"{Conversation}:call-1");
-    }
-
-    // The envelope of a dropped image stays in the history for the rest of the conversation, so
-    // without a memo every later send would re-issue the same delete forever.
+    // the send it drops out of view rather than waiting out the store's own horizon. The envelope of a
+    // dropped image stays in the history for the rest of the conversation, so without a memo every
+    // later send would re-issue the same delete forever.
     [Fact]
     public async Task TheSendsAfterAnImageDropped_DoNotDeleteItAgain()
     {

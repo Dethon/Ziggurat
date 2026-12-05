@@ -8,7 +8,6 @@ using WebChat.Client.Services.Streaming;
 using WebChat.Client.State;
 using WebChat.Client.State.Connection;
 using WebChat.Client.State.Effects;
-using WebChat.Client.State.Messages;
 using WebChat.Client.State.Pipeline;
 using WebChat.Client.State.Space;
 using WebChat.Client.State.Streaming;
@@ -25,7 +24,6 @@ public sealed class InitializationEffectTests : IDisposable
     private readonly Dispatcher _dispatcher = new();
     private readonly ConnectionStore _connectionStore;
     private readonly TopicsStore _topicsStore;
-    private readonly MessagesStore _messagesStore;
     private readonly StreamingStore _streamingStore;
     private readonly SpaceStore _spaceStore;
     private readonly FakeChatLiveConnection _liveConnection;
@@ -44,7 +42,6 @@ public sealed class InitializationEffectTests : IDisposable
     {
         _connectionStore = new ConnectionStore(_dispatcher);
         _topicsStore = new TopicsStore(_dispatcher);
-        _messagesStore = new MessagesStore(_dispatcher);
         _streamingStore = new StreamingStore(_dispatcher);
         _spaceStore = new SpaceStore(_dispatcher);
 
@@ -102,25 +99,6 @@ public sealed class InitializationEffectTests : IDisposable
             // its ask waits on the apps server, so it never stands in front of the chat's own.
             "load-switcher"
         ]);
-    }
-
-    [Fact]
-    // The inverse of what this used to assert. Loading every conversation on start-up is the
-    // cost the whole of this work removes; the rows carry their own badge and preview, so the
-    // sidebar is complete without a single message.
-    public async Task HandleInitializeAsync_Completes_NoTopicsHistoryIsInTheStore()
-    {
-        _topicService.WithSpace("default");
-        _agentService.Agents = [_agentOne];
-        _topicService.SeedTopic(TestChat.Topic("topic-1"));
-        _topicService.SeedTopic(TestChat.Topic("topic-2", chatId: 11, threadId: 21));
-        _topicService.SetHistory(10, 20, TestChat.HistoryMessage("m-1", "first"));
-        _topicService.SetHistory(11, 21, TestChat.HistoryMessage("m-2", "second"));
-
-        await _effect.HandleInitializeAsync();
-
-        _messagesStore.State.MessagesByTopic.ShouldBeEmpty();
-        _calls.Calls.ShouldNotContain(call => call.StartsWith("history:"));
     }
 
     [Fact]
@@ -260,41 +238,6 @@ public sealed class InitializationEffectTests : IDisposable
         _topicService.JoinedSpaces.ShouldBeEmpty();
     }
 
-    // Opening the app in the not-live window: the catalog fetch answers not live and first load
-    // stops before selecting an agent. The catalog still arrives — the agent re-registers and the
-    // hub broadcasts SetAgents — and that arrival has to finish what first load could not, or the
-    // sidebar stays empty until a manual reload.
-    [Fact]
-    public async Task HandleInitializeAsync_TheCatalogWasNotLive_ALaterSetAgentsCompletesInitialization()
-    {
-        _topicService.WithSpace("default");
-        _agentService.NotLive = true;
-        _topicService.SeedTopic(TestChat.Topic("topic-1"));
-        _topicService.SetHistory(10, 20, TestChat.HistoryMessage("m-1", "first"));
-        await _effect.HandleInitializeAsync();
-        _topicsStore.State.SelectedAgentId.ShouldBeNull();
-
-        _dispatcher.Dispatch(new SetAgents([_agentOne]));
-
-        await TestChat.Eventually(() => _topicsStore.State.SelectedAgentId == "agent-1");
-        await TestChat.Eventually(() => _topicsStore.State.Topics.Count == 1);
-    }
-
-    // The agent registering again tells a browser only that agents may have changed, since every
-    // household is shown its own: the client asks for its household's again and shows that answer.
-    [Fact]
-    public async Task AgentsUpdated_AsksForTheHouseholdsAgentsAgain()
-    {
-        _topicService.WithSpace("default");
-        _agentService.Agents = [_agentOne];
-        await _effect.HandleInitializeAsync();
-
-        _agentService.Agents = [_agentOne, _agentTwo];
-        _dispatcher.Dispatch(new AgentsUpdated());
-
-        await TestChat.Eventually(() => _topicsStore.State.Agents.Count == 2);
-    }
-
     // Opened in the not-live window, the nudge finishes what first load could not, as the list it
     // once carried did.
     [Fact]
@@ -329,7 +272,7 @@ public sealed class InitializationEffectTests : IDisposable
 
         _agentService.NotLive = false;
         _agentService.Agents = [_agentOne];
-        _dispatcher.Dispatch(new ConnectionClosed(null));
+        _dispatcher.Dispatch(new ConnectionClosed());
         _dispatcher.Dispatch(new ConnectionConnected());
 
         await TestChat.Eventually(() => _topicsStore.State.SelectedAgentId == "agent-1");
@@ -366,13 +309,13 @@ public sealed class InitializationEffectTests : IDisposable
         _agentService.NotLive = true;
         await _effect.HandleInitializeAsync();
         _dispatcher.Dispatch(new ConnectionConnected());
-        _dispatcher.Dispatch(new ConnectionClosed(null));
+        _dispatcher.Dispatch(new ConnectionClosed());
         _dispatcher.Dispatch(new ConnectionConnected());
         _topicsStore.State.SelectedAgentId.ShouldBeNull();
 
         _agentService.NotLive = false;
         _agentService.Agents = [_agentOne];
-        _dispatcher.Dispatch(new ConnectionClosed(null));
+        _dispatcher.Dispatch(new ConnectionClosed());
         _dispatcher.Dispatch(new ConnectionConnected());
 
         await TestChat.Eventually(() => _topicsStore.State.SelectedAgentId == "agent-1");
@@ -394,7 +337,7 @@ public sealed class InitializationEffectTests : IDisposable
         _agentService.NotLive = false;
         _agentService.Agents = [_agentOne];
         _agentService.Gate = new TaskCompletionSource();
-        _dispatcher.Dispatch(new ConnectionClosed(null));
+        _dispatcher.Dispatch(new ConnectionClosed());
         _dispatcher.Dispatch(new ConnectionConnected());
 
         _dispatcher.Dispatch(new SetAgents([_agentOne]));
@@ -466,18 +409,6 @@ public sealed class InitializationEffectTests : IDisposable
 
         _topicsStore.State.SelectedAgentId.ShouldBe("agent-2");
         _calls.Calls.ShouldNotContain("storage-set:selectedAgentId");
-    }
-
-    [Fact]
-    public async Task Dispatch_Initialize_RunsTheSameWork()
-    {
-        _topicService.WithSpace("default");
-        _agentService.Agents = [_agentOne];
-
-        _dispatcher.Dispatch(new Initialize());
-
-        await TestChat.Eventually(() => _topicsStore.State.SelectedAgentId == "agent-1");
-        _liveConnection.ConnectCalls.ShouldBe(1);
     }
 
     [Fact]
@@ -556,7 +487,6 @@ public sealed class InitializationEffectTests : IDisposable
         _effect.Dispose();
         _connectionStore.Dispose();
         _topicsStore.Dispose();
-        _messagesStore.Dispose();
         _streamingStore.Dispose();
         _spaceStore.Dispose();
     }

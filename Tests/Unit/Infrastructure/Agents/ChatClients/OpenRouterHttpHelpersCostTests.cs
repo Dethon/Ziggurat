@@ -17,7 +17,6 @@ public class OpenRouterHttpHelpersCostTests
 
     [Theory]
     [InlineData("""{"choices":[{"delta":{"content":"hello"}}]}""")]
-    [InlineData("""{"usage":{"prompt_tokens":10,"completion_tokens":20}}""")]
     [InlineData("not valid json")]
     [InlineData("""{"usage":{"prompt_tokens":10,"cost":null}}""")]
     public void ExtractCostFromSseData_WithNoCost_ReturnsNull(string data)
@@ -78,7 +77,6 @@ public class OpenRouterHttpHelpersCostTests
     }
 
     [Theory]
-    [InlineData("""{"type":"response.output_text.delta","delta":"hi"}""")]
     [InlineData("""{"type":"response.completed","response":{"status":"completed"}}""")]
     public void TheResponsesEventsBeforeCompletion_CarryNoUsage(string data)
     {

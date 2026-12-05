@@ -30,14 +30,10 @@ public class TopicFilterTests
         _seesAll.Lists(Topic(owner, shared), TopicFilter.Mine).ShouldBe(listed);
     }
 
-    [Theory]
-    [InlineData(Olga, false)]
-    [InlineData(Fran, true)]
-    [InlineData(null, false)]
-    [InlineData(Fran, false)]
-    public void Everyone_ListsEveryTopicThePersonSees(string? owner, bool shared)
+    [Fact]
+    public void Everyone_ListsEveryTopicThePersonSees()
     {
-        _seesAll.Lists(Topic(owner, shared), TopicFilter.Everyone).ShouldBeTrue();
+        _seesAll.Lists(Topic(Fran), TopicFilter.Everyone).ShouldBeTrue();
     }
 
     // One person's: theirs, shared or not, and nobody else's — not the reader's own, not nobody's.

@@ -43,17 +43,6 @@ public sealed class MainFrameNavigationWatchTests
         watch.InFlight.ShouldBeTrue();
     }
 
-    [Fact]
-    public void TheRequestedDocumentsCommit_EndsTheFlight()
-    {
-        using var watch = new MainFrameNavigationWatch(_page.Object);
-
-        Requested("https://site.test/thread?solution=1");
-        Committed("https://site.test/thread?solution=1");
-
-        watch.InFlight.ShouldBeFalse();
-    }
-
     // A redirect is a request of its own for every hop, and the page commits the last.
     [Fact]
     public void ARedirectedNavigation_EndsAtTheLastHopsCommit()

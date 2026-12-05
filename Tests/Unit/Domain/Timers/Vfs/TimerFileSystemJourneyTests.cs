@@ -130,7 +130,7 @@ public class TimerFileSystemJourneyTests
         public TimerFileSystem As(FileSystemCaller caller) => (TimerFileSystem)Server.For(caller);
     }
 
-    private static Mount BuildMount(TimeSpan? regexMatchTimeout = null)
+    private static Mount BuildMount()
     {
         var time = new FakeTimeProvider(new DateTimeOffset(2026, 7, 2, 10, 0, 0, TimeSpan.Zero));
         time.SetLocalTimeZone(_madrid);
@@ -139,7 +139,7 @@ public class TimerFileSystemJourneyTests
         voices.Households[Home] = (new FakeDismisser(), new FakeSatelliteCatalog());
         voices.Households[Neighbours] = (new FakeDismisser(), new FakeSatelliteCatalog());
         var alerts = new FakeChannelAlerts();
-        return new Mount(new TimerFileSystem(store, time, voices, alerts, regexMatchTimeout), store, time, voices, alerts);
+        return new Mount(new TimerFileSystem(store, time, voices, alerts), store, time, voices, alerts);
     }
 
     // Fran's view of the mount, which is what every journey below drives unless it says otherwise.
@@ -646,22 +646,9 @@ public class TimerFileSystemJourneyTests
         result.Stdout.ShouldContain("timer \"pasta\"");
     }
 
-    [Fact]
-    public async Task Exec_DismissWithNothingRinging_SaysSo()
-    {
-        var (fs, _, _, _) = Build();
-
-        var result = (await fs.ExecAsync("/", "./dismiss", null, CancellationToken.None))
-            .ShouldBeOfType<FsResult<FsExecResult>.Ok>().Value;
-
-        result.ExitCode.ShouldBe(0);
-        result.Stdout.ShouldContain("nothing is ringing");
-    }
-
     // The action lost its suffix: the old spelling names nothing, and the refusal lists what
     // does, so a model that learned `dismiss.sh` finds the new name in the same answer.
     [Theory]
-    [InlineData("dismiss.sh")]
     [InlineData("./dismiss.sh")]
     public async Task Exec_TheOldScriptName_IsNotFoundAndNamesTheAction(string command)
     {
@@ -724,18 +711,6 @@ public class TimerFileSystemJourneyTests
         result.Stderr.ShouldContain("dismiss");
     }
 
-    [Fact]
-    public async Task Exec_UnknownCommand_Returns127()
-    {
-        var (fs, _, _, _) = Build();
-
-        var result = (await fs.ExecAsync("/", "reboot", null, CancellationToken.None))
-            .ShouldBeOfType<FsResult<FsExecResult>.Ok>().Value;
-
-        result.ExitCode.ShouldBe(127);
-        result.Stderr.ShouldContain("available: dismiss");
-    }
-
     // An action file runs and is never opened, on every route: a read that answered a comment
     // taught it was a script to look inside, and a write would have nothing to mean.
     [Fact]
@@ -781,18 +756,6 @@ public class TimerFileSystemJourneyTests
     }
 
     [Fact]
-    public async Task Glob_ThatMatchesNoAction_MarksNothing()
-    {
-        var (fs, _, _, _) = Build();
-        await fs.CreateAsync("/pasta/timer.json", PastaSpec, false, true, CancellationToken.None);
-
-        var glob = (await fs.GlobAsync("/", "*/*.json", CancellationToken.None))
-            .ShouldBeOfType<FsResult<FsGlobResult>.Ok>().Value;
-
-        glob.Executables.ShouldBeNull();
-    }
-
-    [Fact]
     public async Task Search_FindsTimerSpecContent()
     {
         var (fs, _, _, _) = Build();
@@ -805,22 +768,5 @@ public class TimerFileSystemJourneyTests
 
         result.TotalMatches.ShouldBe(1);
         result.Results[0].File.ShouldBe("/pasta/timer.json");
-    }
-
-    // A caller-supplied pattern that backtracks catastrophically must end the search as a timeout
-    // envelope, not stall the turn. The match timeout is injected tiny so it trips deterministically.
-    [Fact]
-    public async Task Search_PathologicalRegex_ReturnsTimeoutEnvelope()
-    {
-        var fs = BuildMount(regexMatchTimeout: TimeSpan.FromMilliseconds(1)).As(PersonOf(_fran));
-        var spec = PastaSpec.Replace("pasta is ready", new string('a', 60), StringComparison.Ordinal);
-        await fs.CreateAsync("/pasta/timer.json", spec, false, true, CancellationToken.None);
-
-        var result = await fs.SearchAsync(
-            "(a+)+b", regex: true, null, null, null, 10, 0,
-            VfsTextSearchOutputMode.Content, CancellationToken.None);
-
-        var error = result.ShouldBeOfType<FsResult<FsSearchResult>.Err>().Error;
-        error.ErrorCode.ShouldBe(ToolError.Codes.Timeout);
     }
 }

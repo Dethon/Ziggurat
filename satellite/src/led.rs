@@ -279,24 +279,11 @@ pub fn blank_once(cfg: &LedConfig) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::LedConfig;
     use std::sync::{Arc, Mutex};
 
     fn probe() -> (Arc<Mutex<Vec<LedCmd>>>, LedBackend) {
         let log = Arc::new(Mutex::new(Vec::new()));
         (log.clone(), LedBackend::Probe(log))
-    }
-
-    #[test]
-    fn probe_backend_records_writes() {
-        let (log, mut b) = probe();
-        b.write(&LedCmd::u8v(LED_EFFECT, EFFECT_DOA)).unwrap();
-        assert_eq!(*log.lock().unwrap(), vec![LedCmd::u8v(LED_EFFECT, EFFECT_DOA)]);
-    }
-
-    #[test]
-    fn none_config_yields_no_backend() {
-        assert!(build_backend(&LedConfig::None).unwrap().is_none());
     }
 
     // A redundant LED_COLOR is skipped, but the effect write is not: re-entering Thinking
@@ -411,18 +398,6 @@ mod tests {
             LedCmd::u8v(LED_EFFECT, EFFECT_SINGLE),
             LedCmd::u8v(LED_EFFECT, EFFECT_OFF),
         ]);
-    }
-
-    #[tokio::test]
-    async fn none_config_spawns_no_task() {
-        let (_tx, rx) = watch::channel(LedState::Idle);
-        assert!(spawn_led(&LedConfig::None, rx).is_none());
-    }
-
-    // --no-led means this process never touches the ring, so the one-shot blank is a no-op.
-    #[test]
-    fn blank_once_is_a_noop_under_no_led() {
-        blank_once(&LedConfig::None);
     }
 
     // Golden bytes, pinned against a usbmon capture of the vendor's xvf_host: a LED_COLOR

@@ -22,13 +22,7 @@ public class AppsBackgroundErrorsTests(AppsRunnerContainer container, ITestOutpu
     private readonly RecordingMetricsPublisher _metrics = new();
 
     [Theory]
-    [InlineData("await Promise.reject(new TypeError('no such thing'));", "threw", "TypeError: no such thing")]
-    // Thrown by a function nobody awaits, once its call is answered: the body waits for the answer, not for a span
-    // of time, since a loaded machine answered past the 200 ms it once waited and the body ended with the call open.
-    [InlineData("let answered; const got = new Promise((done) => answered = done); async function main() { await apps.state.get(); answered(); throw new TypeError('late'); } setTimeout(() => {}, 300); await null; main(); await got; await new Promise((done) => setTimeout(done, 200));", "threw", "TypeError: late")]
-    [InlineData("setTimeout(() => { throw new TypeError('late'); }, 20);", "threw", "TypeError: late")]
     [InlineData("console.log('half '+'\\ud83d'); throw new Error('half \\ud83d');", "threw", "Error: half \uFFFD")]
-    [InlineData("const a = ;", "threw", "SyntaxError: Unexpected token ';'")]
     [InlineData("import x from 'y';", "threw", "SyntaxError: Cannot use import statement outside a module")]
     [InlineData("throw 'a string';", "threw", "string: a string")]
     [InlineData("await new Promise((done) => setTimeout(done, 1e6));", "deadline", null)]

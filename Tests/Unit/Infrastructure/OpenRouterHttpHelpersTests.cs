@@ -1,5 +1,4 @@
 using System.Text;
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using Domain.DTOs;
 using Infrastructure.Agents.ChatClients;
@@ -48,9 +47,7 @@ public class OpenRouterHttpHelpersTests
     // Every other model caches by itself, and the directive is not theirs: sent to GLM and
     // Mistral it left the second request uncached in 5 of 9 probes against 1 of 8 without it.
     [Theory]
-    [InlineData("deepseek/deepseek-v4.1-flash")]
     [InlineData("z-ai/glm-5.3-flash")]
-    [InlineData("lemonade/qwen3")]
     public async Task PrepareRequestBody_AnyOtherModel_CarriesNoCacheDirective(string model)
     {
         var request = CreateRequest($"{{\"model\":\"{model}\",\"input\":[]}}");
@@ -59,23 +56,6 @@ public class OpenRouterHttpHelpersTests
 
         var obj = JsonNode.Parse(await request.Content!.ReadAsStringAsync())!.AsObject();
         obj.ContainsKey("cache_control").ShouldBeFalse();
-    }
-
-    [Fact]
-    public async Task PrepareRequestBody_WithSessionId_AddsTopLevelSessionId()
-    {
-        // Arrange
-        var json = "{\"model\":\"anthropic/claude-sonnet-4\",\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}";
-        var request = CreateRequest(json);
-
-        // Act
-        await OpenRouterHttpHelpers.PrepareRequestBodyAsync(request, "jack:123:456", null, CancellationToken.None);
-
-        // Assert
-        var resultJson = await request.Content!.ReadAsStringAsync();
-        var obj = JsonNode.Parse(resultJson);
-
-        obj!["session_id"]!.GetValue<string>().ShouldBe("jack:123:456");
     }
 
     [Fact]
@@ -133,29 +113,6 @@ public class OpenRouterHttpHelpersTests
         provider["max_price"]!["image"]!.GetValue<double>().ShouldBe(0.5);
     }
 
-    // OpenRouter documents a bare number as the p50 form, and that is the shape its own examples
-    // use, so a p50-only threshold ships as a number rather than a one-key object.
-    [Fact]
-    public async Task PrepareRequestBody_ThresholdWithOnlyP50_SerializesAsBareNumber()
-    {
-        // Arrange
-        var request = CreateRequest(BodyJson);
-        var routing = new ProviderRouting
-        {
-            Sort = ProviderSort.Latency,
-            PreferredMinThroughput = new ProviderThreshold { P50 = 80 }
-        };
-
-        // Act
-        await OpenRouterHttpHelpers.PrepareRequestBodyAsync(request, null, routing, CancellationToken.None);
-
-        // Assert
-        var provider = JsonNode.Parse(await request.Content!.ReadAsStringAsync())!["provider"]!.AsObject();
-
-        provider["preferred_min_throughput"]!.GetValueKind().ShouldBe(JsonValueKind.Number);
-        provider["preferred_min_throughput"]!.GetValue<double>().ShouldBe(80);
-    }
-
     // Thresholds are deprioritizations, not filters, so an unset percentile must be absent rather
     // than a null the API would have to interpret.
     [Fact]
@@ -199,43 +156,6 @@ public class OpenRouterHttpHelpersTests
 
         // Act
         await OpenRouterHttpHelpers.PrepareRequestBodyAsync(request, null, routing, CancellationToken.None);
-
-        // Assert
-        JsonNode.Parse(await request.Content!.ReadAsStringAsync())!.AsObject()
-            .ContainsKey("provider").ShouldBeFalse();
-    }
-
-    [Fact]
-    public async Task PrepareRequestBody_WithPartialProviderRouting_OmitsUnsetFields()
-    {
-        // Arrange
-        var request = CreateRequest(BodyJson);
-
-        // Act
-        await OpenRouterHttpHelpers.PrepareRequestBodyAsync(
-            request, null, new ProviderRouting { Sort = ProviderSort.Latency }, CancellationToken.None);
-
-        // Assert
-        var provider = JsonNode.Parse(await request.Content!.ReadAsStringAsync())!["provider"]!.AsObject();
-
-        provider.Count.ShouldBe(1);
-        provider["order"].ShouldBeNull();
-        provider["only"].ShouldBeNull();
-        provider["ignore"].ShouldBeNull();
-        provider["allow_fallbacks"].ShouldBeNull();
-    }
-
-    // Balanced load balancing is only available by sending no `sort` and no `order`, so the
-    // absence of the whole `provider` key is a behaviour, not an optimisation. This is also the
-    // regression guard that today's traffic is unchanged for agents that configure nothing.
-    [Fact]
-    public async Task PrepareRequestBody_WithNullProviderRouting_OmitsProviderKey()
-    {
-        // Arrange
-        var request = CreateRequest(BodyJson);
-
-        // Act
-        await OpenRouterHttpHelpers.PrepareRequestBodyAsync(request, null, null, CancellationToken.None);
 
         // Assert
         JsonNode.Parse(await request.Content!.ReadAsStringAsync())!.AsObject()

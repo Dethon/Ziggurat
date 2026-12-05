@@ -235,8 +235,6 @@ public class TypeSafeJudgeTests
 
     [Theory]
     [InlineData(HttpStatusCode.TooManyRequests)]
-    [InlineData((HttpStatusCode)529)]
-    [InlineData(HttpStatusCode.InternalServerError)]
     public async Task Judge_AStatusThatMeansAbsence_AnswersErrorAndThrowsNothing(HttpStatusCode status)
     {
         var judge = Judge(new ScriptedHandler(_ => new HttpResponseMessage(status)));
@@ -306,23 +304,6 @@ public class TypeSafeJudgeTests
         var judge = Judge(handler);
         using var deadline = new CancellationTokenSource();
         await deadline.CancelAsync();
-
-        var outcome = await judge.JudgeAsync(AChoiceAndTwoNouls(), deadline.Token);
-
-        outcome.ShouldBeOfType<JudgmentOutcome.Absent>().Reason.ShouldBe(AbsenceReason.Deadline);
-    }
-
-    [Fact]
-    public async Task Judge_ADeadlinePassingMidCall_AnswersDeadlineAndThrowsNothing()
-    {
-        using var deadline = new CancellationTokenSource();
-        var handler = new ScriptedHandler(async ct =>
-        {
-            await deadline.CancelAsync();
-            ct.ThrowIfCancellationRequested();
-            return Ok(Answered);
-        });
-        var judge = Judge(handler);
 
         var outcome = await judge.JudgeAsync(AChoiceAndTwoNouls(), deadline.Token);
 

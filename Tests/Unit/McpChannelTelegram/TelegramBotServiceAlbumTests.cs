@@ -11,24 +11,6 @@ public class TelegramBotServiceAlbumTests : IDisposable
 
     private readonly TelegramPollingHarness _harness = new();
 
-    [Fact]
-    public async Task PhotosSharingAMediaGroupId_ProduceOneNotificationCarryingEveryReference()
-    {
-        await _harness.ReceiveAsync();
-        _harness.Enqueue(
-            PhotoUpdate(1, messageId: 10, fileId: "one", caption: "/ask compare these", groupId: "g1"),
-            PhotoUpdate(2, messageId: 11, fileId: "two", groupId: "g1"),
-            PhotoUpdate(3, messageId: 12, fileId: "three", groupId: "g1"));
-
-        await _harness.RunAsync();
-        await _harness.QuietForAsync(_debounce);
-
-        var notification = (await _harness.ReceiveAsync()).ShouldHaveSingleItem().Message.ShouldNotBeNull();
-        notification.Content.ShouldBe("/ask compare these");
-        notification.Attachments.ShouldNotBeNull().Select(a => a.Id)
-            .ShouldBe(["100-100/household-home.jack.one", "100-100/household-home.jack.two", "100-100/household-home.jack.three"]);
-    }
-
     // Telegram attaches the caption to whichever item of the album it feels like; the question is
     // the album's, not that one photo's.
     [Fact]

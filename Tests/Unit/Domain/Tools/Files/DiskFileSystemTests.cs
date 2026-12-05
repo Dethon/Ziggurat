@@ -42,6 +42,9 @@ public class DiskFileSystemTests : IDisposable
         (await fs.EditAsync("note.md", [], CancellationToken.None))
             .ShouldBeOfType<FsResult<FsEditResult>.Err>().Error.ErrorCode
             .ShouldBe(ToolError.Codes.UnsupportedOperation);
+        (await fs.ReadAsync("note.md", null, null, CancellationToken.None))
+            .ShouldBeOfType<FsResult<FsReadResult>.Err>().Error.ErrorCode
+            .ShouldBe(ToolError.Codes.UnsupportedOperation);
         (await fs.SearchAsync("q", false, null, null, null, 50, 1,
                 global::Domain.DTOs.VfsTextSearchOutputMode.Content, CancellationToken.None))
             .ShouldBeOfType<FsResult<FsSearchResult>.Err>().Error.ErrorCode
@@ -151,18 +154,6 @@ public class DiskFileSystemTests : IDisposable
 
         write.ShouldBeOfType<FsResult<FsBlobWriteResult>.Ok>();
         File.Exists(Path.Combine(_root, "photo.png")).ShouldBeTrue();
-    }
-
-    // Reading bytes as text needs a rule about which files are text, and that rule is what the text
-    // shape adds. A plain disk root has none, so it does not read — and does not advertise fs_read.
-    [Fact]
-    public async Task PlainRoot_DoesNotRead()
-    {
-        File.WriteAllText(Path.Combine(_root, "a.txt"), "abc");
-
-        (await PlainRoot().ReadAsync("a.txt", null, null, CancellationToken.None))
-            .ShouldBeOfType<FsResult<FsReadResult>.Err>().Error.ErrorCode
-            .ShouldBe(ToolError.Codes.UnsupportedOperation);
     }
 
     private static async IAsyncEnumerable<ReadOnlyMemory<byte>> Chunks(byte[] bytes)

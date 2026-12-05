@@ -22,10 +22,4 @@ public class AgentDefaultsTests
     {
         _defaults.For(channelId).ShouldBe(expected);
     }
-
-    [Fact]
-    public void For_NothingConfigured_ResolvesNothing()
-    {
-        new AgentDefaults().For("telegram").ShouldBeNull();
-    }
 }

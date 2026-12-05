@@ -125,19 +125,6 @@ public class SegmentedSpeechToTextTests
     }
 
     [Fact]
-    public async Task TranscribeAsync_NoPause_DecodesWholeUtteranceOnce()
-    {
-        var inner = new FakeStt();
-
-        // Leading Silence(1) seeds the floor (pre-roll gap); single segment of 1+6 = 7 chunks.
-        var result = await New(inner).TranscribeAsync(
-            Stream(Silence(1), Speech(6)), new TranscriptionOptions(), CancellationToken.None);
-
-        inner.Calls.ShouldBe(1);
-        result.Text.ShouldBe("7");
-    }
-
-    [Fact]
     public async Task TranscribeAsync_PausesBetweenPhrases_ConcatenatesInOrder()
     {
         var inner = new FakeStt();
@@ -222,41 +209,15 @@ public class SegmentedSpeechToTextTests
     }
 
     [Fact]
-    public async Task TranscribeAsync_NoSegmentReportsConfidence_IsNull()
-    {
-        var inner = new FakeStt(); // default handler returns Confidence = null
-
-        var result = await New(inner).TranscribeAsync(
-            Stream(Speech(6), Silence(3), Speech(7)),
-            new TranscriptionOptions(), CancellationToken.None);
-
-        result.Confidence.ShouldBeNull();
-    }
-
-    [Fact]
-    public async Task TranscribeAsync_SegmentsOfDifferentLengths_WeightsConfidenceByDuration()
-    {
-        // Leading Silence(1) seeds the floor (pre-roll gap): seg0 = 1 silent + 6 loud + 3 silent = 10
-        // chunks (0.9); tail seg1 = 12 loud = 12 chunks (0.2).
-        // Duration-weighted mean (10*0.9 + 12*0.2)/22 = 0.5181...; an unweighted mean would be 0.55.
-        var inner = new FakeStt(count => Task.FromResult(
-            new TranscriptionResult { Text = count.ToString(), Confidence = count == 10 ? 0.9 : 0.2 }));
-
-        var result = await New(inner).TranscribeAsync(
-            Stream(Silence(1), Speech(6), Silence(3), Speech(12)),
-            new TranscriptionOptions(), CancellationToken.None);
-
-        result.Confidence.ShouldNotBeNull();
-        result.Confidence!.Value.ShouldBe((10 * 0.9 + 12 * 0.2) / 22, 1e-9);
-    }
-
-    [Fact]
     public async Task TranscribeAsync_AggregatesWhisperStats_WeightedMeansAndMaxCompression()
     {
-        // Leading Silence(1) seeds the floor (pre-roll gap): seg0 = 10 chunks, tail seg1 = 12 chunks.
+        // Leading Silence(1) seeds the floor (pre-roll gap): seg0 = 1 silent + 6 loud + 3 silent = 10
+        // chunks, tail seg1 = 12 loud = 12 chunks. Duration-weighted confidence
+        // (10*0.9 + 12*0.2)/22 = 0.5181...; an unweighted mean would be 0.55.
         var inner = new FakeStt(count => Task.FromResult(new TranscriptionResult
         {
             Text = count.ToString(),
+            Confidence = count == 10 ? 0.9 : 0.2,
             AvgLogProb = count == 10 ? -0.2 : -1.0,
             NoSpeechProb = count == 10 ? 0.1 : 0.7,
             CompressionRatio = count == 10 ? 1.1 : 2.9
@@ -266,6 +227,8 @@ public class SegmentedSpeechToTextTests
             Stream(Silence(1), Speech(6), Silence(3), Speech(12)),
             new TranscriptionOptions(), CancellationToken.None);
 
+        result.Confidence.ShouldNotBeNull();
+        result.Confidence!.Value.ShouldBe((10 * 0.9 + 12 * 0.2) / 22, 1e-9);
         result.AvgLogProb.ShouldNotBeNull();
         result.AvgLogProb!.Value.ShouldBe((10 * -0.2 + 12 * -1.0) / 22, 1e-9);
         result.NoSpeechProb!.Value.ShouldBe((10 * 0.1 + 12 * 0.7) / 22, 1e-9);

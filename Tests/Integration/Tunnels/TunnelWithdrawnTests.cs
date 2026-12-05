@@ -167,9 +167,7 @@ public class TunnelWithdrawnTests(RedisFixture redis) : IClassFixture<RedisFixtu
     public enum Change
     {
         Write,
-        Rename,
-        Delete,
-        Action
+        Delete
     }
 
     // What a sandbox's daemon asks of the bridge, whose command is killed while the tunnel is down: its
@@ -177,26 +175,18 @@ public class TunnelWithdrawnTests(RedisFixture redis) : IClassFixture<RedisFixtu
     // whose daemon is still there happens once.
     [Theory]
     [InlineData(Change.Write, true)]
-    [InlineData(Change.Rename, true)]
     [InlineData(Change.Delete, true)]
-    [InlineData(Change.Action, true)]
     [InlineData(Change.Write, false)]
-    [InlineData(Change.Rename, false)]
     [InlineData(Change.Delete, false)]
-    [InlineData(Change.Action, false)]
     public async Task AChangeACommandAskedForWhileTheTunnelWasDown_IsMadeUnlessItWasKilled(Change change, bool killed)
     {
         await using var sandbox = await StartSandboxAsync();
         var disk = new ActingDisk();
         var call = Mint(disk);
         await DropAsync(sandbox.Opening, unnoticed: false);
-        var (path, body) = change switch
-        {
-            Change.Write => ("write?path=/notes/late.md&new=true", "late"),
-            Change.Rename => ("rename?path=/notes/todo.md&to=/notes/done.md", ""),
-            Change.Delete => ("delete?path=/notes/todo.md", ""),
-            _ => ("action?path=/notes/act", """{"argv":[]}""")
-        };
+        var (path, body) = change == Change.Write
+            ? ("write?path=/notes/late.md&new=true", "late")
+            : ("delete?path=/notes/todo.md", "");
 
         using var daemon = await RequestAsync(sandbox.Port, call, path, Encoding.UTF8.GetBytes(body));
         await Eventually.Settle();

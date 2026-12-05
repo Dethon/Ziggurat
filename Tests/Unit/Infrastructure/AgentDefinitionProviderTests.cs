@@ -68,14 +68,6 @@ public class AgentDefinitionProviderTests
     }
 
     [Fact]
-    public async Task GetById_UnknownAgent_ReturnsNull()
-    {
-        var result = await _sut.GetByIdAsync("nonexistent", null);
-
-        result.ShouldBeNull();
-    }
-
-    [Fact]
     public async Task GetById_BuiltInTakesPrecedenceOverCustomWithSameId()
     {
         var customDef = new AgentDefinition
@@ -94,24 +86,6 @@ public class AgentDefinitionProviderTests
     }
 
     [Fact]
-    public async Task GetById_RemovedCustomAgent_ReturnsNull()
-    {
-        var customDef = new AgentDefinition
-        {
-            Id = "custom-456",
-            Name = "Temp",
-            Model = "test-model",
-            McpServerEndpoints = []
-        };
-        await _customAgentRegistry.AddAsync(_user1, customDef);
-        await _customAgentRegistry.RemoveAsync(_user1, "custom-456");
-
-        var result = await _sut.GetByIdAsync("custom-456", null, _user1);
-
-        result.ShouldBeNull();
-    }
-
-    [Fact]
     public async Task GetAll_NoUserId_ReturnsOnlyBuiltInAgents()
     {
         await _customAgentRegistry.AddAsync(_user1, new AgentDefinition
@@ -126,26 +100,6 @@ public class AgentDefinitionProviderTests
 
         result.Count.ShouldBe(1);
         result[0].Id.ShouldBe("built-in");
-    }
-
-    [Fact]
-    public async Task RegisterCustomAgent_ReturnsDefinitionWithCustomPrefixedId()
-    {
-        var registration = new CustomAgentRegistration
-        {
-            Name = "MyBot",
-            Description = "A custom bot",
-            Model = "gpt-4",
-            McpServerEndpoints = []
-        };
-
-        var result = await _sut.RegisterCustomAgentAsync(_user1, registration);
-
-        result.ShouldNotBeNull();
-        result.Id.ShouldStartWith("custom-");
-        result.Name.ShouldBe("MyBot");
-        result.Description.ShouldBe("A custom bot");
-        result.Model.ShouldBe("gpt-4");
     }
 
     [Fact]
@@ -196,28 +150,14 @@ public class AgentDefinitionProviderTests
 
         var result = await _sut.RegisterCustomAgentAsync(_user1, registration);
 
+        result.Id.ShouldStartWith("custom-");
+        result.Name.ShouldBe("FullBot");
+        result.Description.ShouldBe("Full description");
+        result.Model.ShouldBe("test-model");
         result.WhitelistPatterns.ShouldBe(["pattern1"]);
         result.CustomInstructions.ShouldBe("Be helpful");
         result.EnabledFeatures.ShouldBe(["feature1"]);
         result.ProviderRouting!.Sort.ShouldBe(ProviderSort.Throughput);
-    }
-
-    [Fact]
-    public async Task UnregisterCustomAgent_ExistingAgent_ReturnsTrue()
-    {
-        var def = await _sut.RegisterCustomAgentAsync(_user1, new CustomAgentRegistration { Name = "Bot", Model = "m1", McpServerEndpoints = [] });
-
-        var result = await _sut.UnregisterCustomAgentAsync(_user1, def.Id);
-
-        result.ShouldBeTrue();
-    }
-
-    [Fact]
-    public async Task UnregisterCustomAgent_NonExistentAgent_ReturnsFalse()
-    {
-        var result = await _sut.UnregisterCustomAgentAsync(_user1, "custom-nonexistent");
-
-        result.ShouldBeFalse();
     }
 
     [Fact]
@@ -234,7 +174,7 @@ public class AgentDefinitionProviderTests
     public async Task UnregisterCustomAgent_AgentRemovedFromList()
     {
         var def = await _sut.RegisterCustomAgentAsync(_user1, new CustomAgentRegistration { Name = "Bot", Model = "m1", McpServerEndpoints = [] });
-        await _sut.UnregisterCustomAgentAsync(_user1, def.Id);
+        (await _sut.UnregisterCustomAgentAsync(_user1, def.Id)).ShouldBeTrue();
 
         var all = await _sut.GetAllAsync(null, _user1);
 

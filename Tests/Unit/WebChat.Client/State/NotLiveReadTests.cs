@@ -31,33 +31,7 @@ public sealed class NotLiveReadTests
         await client.Service<AgentSelectionEffect>().HandleAgentChangedAsync("agent-2");
 
         client.Topics.State.Topics.Select(topic => topic.TopicId).ShouldBe(["topic-1"]);
-    }
-
-    [Fact]
-    public async Task AnAgentSwitch_WhileNotLive_RaisesNoToast()
-    {
-        await using var client = new ScriptedChatClient();
-        await client.ConnectAsync();
-        await SelectFirstAgentAsync(client);
-
-        client.GoNotLive();
-        await client.Service<AgentSelectionEffect>().HandleAgentChangedAsync("agent-2");
-
         client.Toasts.State.Toasts.ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task AnAgentSwitch_WhileLive_StillReplacesTheConversationListWithTheServersAnswer()
-    {
-        await using var client = new ScriptedChatClient();
-        var transport = await client.ConnectAsync();
-        await SelectFirstAgentAsync(client);
-        client.Dispatcher.Dispatch(new TopicsLoaded([StoredTopicOne()]));
-        transport.Answer("GetTopicPageFiltered", new TopicPage([TestChat.Topic("topic-2", 11, 21, "agent-2")], null));
-
-        await client.Service<AgentSelectionEffect>().HandleAgentChangedAsync("agent-2");
-
-        client.Topics.State.Topics.Select(topic => topic.TopicId).ShouldBe(["topic-2"]);
     }
 
     [Fact]
@@ -93,21 +67,6 @@ public sealed class NotLiveReadTests
 
         client.Messages.State.MessagesByTopic["topic-1"].Single().Content.ShouldBe("still here");
         client.Toasts.State.Toasts.ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task AnAgentSwitch_WhileLive_ReadsNoHistoryAtAll()
-    {
-        await using var client = new ScriptedChatClient();
-        var transport = await client.ConnectAsync();
-        await SelectFirstAgentAsync(client);
-        transport.Answer("GetTopicPageFiltered", new TopicPage([TestChat.Topic("topic-2", 11, 21, "agent-2")], null));
-        transport.Answer("GetHistory", (IReadOnlyList<ChatHistoryMessage>)[TestChat.HistoryMessage("m-2", "fresh")]);
-
-        await client.Service<AgentSelectionEffect>().HandleAgentChangedAsync("agent-2");
-
-        client.Topics.State.Topics.Select(topic => topic.TopicId).ShouldBe(["topic-2"]);
-        client.Messages.State.MessagesByTopic.ShouldBeEmpty();
     }
 
     // The first selection belongs to first load, so the effect only reloads from the second

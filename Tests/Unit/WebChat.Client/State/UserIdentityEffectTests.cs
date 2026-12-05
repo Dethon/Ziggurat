@@ -81,17 +81,6 @@ public sealed class UserIdentityEffectTests : IDisposable
     }
 
     [Fact]
-    public async Task Dispatch_Initialize_RunsTheSameWork()
-    {
-        _accounts.SignedIn = _laura;
-
-        _dispatcher.Dispatch(new Initialize());
-
-        await TestChat.Eventually(() => _userIdentityStore.State.SignedIn is not null);
-        _userIdentityStore.State.SignedIn.ShouldBe(_laura);
-    }
-
-    [Fact]
     public async Task Dispatch_Initialize_FaultIsLoggedRatherThanDiscarded()
     {
         _accounts.ThrowOnGetSignedIn = new InvalidOperationException("accounts unavailable");

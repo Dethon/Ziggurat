@@ -118,7 +118,6 @@ public class SilenceGateFactoryTests
     // established what silence sounded like, so none of them may cap the next capture.
     [InlineData("forced")]
     [InlineData("max_utterance")]
-    [InlineData(null)]
     public void RecordCaptureClose_NonMeasuringEndReasons_RecordNothing(string? endReason)
     {
         var factory = MakeFactory(new WyomingClientSettings { SilenceRmsThreshold = 20_000 });

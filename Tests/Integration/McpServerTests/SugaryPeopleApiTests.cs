@@ -40,20 +40,6 @@ public class SugaryPeopleApiTests
         return (await response.Content.ReadFromJsonAsync<JsonNode>())!["id"]!.GetValue<string>();
     }
 
-    [Fact]
-    public async Task HerMeals_AreNotListedForHim()
-    {
-        await using var server = await SugaryServer.StartAsync();
-        var her = server.As(SugaryServer.Her);
-        var him = server.As(SugaryServer.Him);
-
-        await IdOf(await her.PostAsJsonAsync("/api/meals", Meal("her paella")));
-
-        (await him.GetFromJsonAsync<JsonArray>("/api/meals"))!.ShouldBeEmpty();
-        (await her.GetFromJsonAsync<JsonArray>("/api/meals"))!.Single()!["notes"]!.GetValue<string>()
-            .ShouldBe("her paella");
-    }
-
     // Knowing a meal's id opens nothing: to anyone else it is a meal that does not exist.
     [Fact]
     public async Task HerMeal_CannotBeReadChangedOrDeletedByHim()

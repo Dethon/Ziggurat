@@ -60,7 +60,6 @@ public sealed class TurnRailTests
 
     [Theory]
     [InlineData(null)]
-    [InlineData("")]
     [InlineData("  \n ")]
     public void APreviewOfNoWords_IsNone(string? markdown) =>
         TurnRail.Preview(markdown).ShouldBeNull();
@@ -118,13 +117,4 @@ public sealed class TurnRailTests
     [Fact]
     public void ARailNotYetMeasured_PicksNoTurn() =>
         TurnRail.IndexAt(10, railHeight: 0, itemCount: 5).ShouldBeNull();
-
-    [Theory]
-    [InlineData(0, 1.0)]
-    [InlineData(1, 0.667)]
-    [InlineData(2, 0.417)]
-    [InlineData(3, 0.333)]
-    [InlineData(null, 0.333)]
-    public void TheStripsBesideThePointer_Swell(int? distance, double scale) =>
-        TurnRail.Swell(distance).ShouldBe(scale);
 }

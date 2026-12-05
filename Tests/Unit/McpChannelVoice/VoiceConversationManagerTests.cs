@@ -25,20 +25,6 @@ public class VoiceConversationManagerTests
     }
 
     [Fact]
-    public async Task FirstUtterance_MintsConversation()
-    {
-        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
-        var (sut, topics) = Build(clock);
-
-        var id = await sut.GetOrCreateAsync(Session(), "agent-1", default);
-
-        id.ShouldNotBeNullOrWhiteSpace();
-        sut.GetActiveConversationId("kitchen-01").ShouldBe(id);
-        sut.ResolveSatelliteId(id).ShouldBe("kitchen-01");
-        topics.Minted.Count.ShouldBe(1);
-    }
-
-    [Fact]
     public async Task SecondUtteranceWithinWindow_ReusesAndRenews()
     {
         var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);

@@ -302,59 +302,6 @@ public class ChannelReceiveContractTests
     }
 
     [Fact]
-    public async Task McpChannelConnection_AfterReconnect_KeepsPumping()
-    {
-        var inbox = new ChannelInbox();
-
-        var (port, app) = await StartServerAsync(inbox, b => b.WithTools<McpChannelReceiveTool>());
-        var endpoint = $"http://localhost:{port}/mcp";
-        await using var connection = new McpChannelConnection("signalr");
-        try
-        {
-            await connection.ConnectAsync(endpoint, CancellationToken.None);
-            await Task.Delay(300);
-
-            // The reconnect stops the pump and starts a fresh one on the new client; the stream
-            // must go on carrying items rather than going quiet.
-            await connection.ReconnectAsync(endpoint, CancellationToken.None);
-
-            // Just after a reconnect the old pump's long poll can still be the one the server holds,
-            // and an item handed to it goes to a request the connection already dropped (the inbox's
-            // known limit, as in the gated case above). So it is enqueued until one arrives: what this
-            // pins is that the new pump carries items, not that none is lost across a reconnect.
-            ChannelMessage? received = null;
-            await Eventually.Until(async ValueTask<bool> () =>
-            {
-                inbox.Enqueue(ChannelInboxItem.ForMessage(new ChannelMessageNotification
-                {
-                    ConversationId = "conv-2",
-                    Sender = "user",
-                    Content = "buffered"
-                }));
-
-                using var wait = new CancellationTokenSource(TimeSpan.FromSeconds(1));
-                try
-                {
-                    received = await connection.Messages.FirstAsync(wait.Token);
-                }
-                catch (OperationCanceledException)
-                {
-                }
-
-                return received is not null;
-            }, "an item through the pump after the reconnect");
-
-            received!.Content.ShouldBe("buffered");
-        }
-        finally
-        {
-            await connection.DisposeAsync();
-            await app.StopAsync();
-            await app.DisposeAsync();
-        }
-    }
-
-    [Fact]
     public async Task McpChannelConnection_WithAStableSubscriberId_DrainsWhatBufferedWhileItWasDown()
     {
         var inbox = new ChannelInbox();

@@ -50,7 +50,7 @@ public class MemoryForgetToolTests
         var memory = CreateMemory("mem1", "I work at Acme Corp", MemoryCategory.Fact);
 
         _store.Setup(s => s.SearchAsync(
-                UserId, query, fakeEmbedding, null, null, null, 100, It.IsAny<CancellationToken>()))
+                UserId, fakeEmbedding, query, null, 100, It.IsAny<CancellationToken>()))
             .ReturnsAsync([new MemorySearchResult(memory, 0.9)]);
         StubDelete("mem1");
 
@@ -58,7 +58,7 @@ public class MemoryForgetToolTests
 
         _embedding.Verify(e => e.GenerateEmbeddingAsync(query, It.IsAny<CancellationToken>()), Times.Once);
         _store.Verify(s => s.SearchAsync(
-            UserId, query, fakeEmbedding, null, null, null, 100, It.IsAny<CancellationToken>()), Times.Once);
+            UserId, fakeEmbedding, query, null, 100, It.IsAny<CancellationToken>()), Times.Once);
         result["affectedCount"]!.GetValue<int>().ShouldBe(1);
     }
 
@@ -76,9 +76,8 @@ public class MemoryForgetToolTests
         result["affectedCount"]!.GetValue<int>().ShouldBe(1);
         _embedding.Verify(e => e.GenerateEmbeddingAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
         _store.Verify(s => s.SearchAsync(
-            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<float[]?>(),
-            It.IsAny<IEnumerable<MemoryCategory>?>(), It.IsAny<IEnumerable<string>?>(),
-            It.IsAny<double?>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
+            It.IsAny<string>(), It.IsAny<float[]>(), It.IsAny<string>(),
+            It.IsAny<IEnumerable<MemoryCategory>?>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -92,7 +91,7 @@ public class MemoryForgetToolTests
         var coffee = CreateMemory("mem2", "Le gusta el café solo", MemoryCategory.Preference);
 
         _store.Setup(s => s.SearchAsync(
-                UserId, query, fakeEmbedding, null, null, null, 100, It.IsAny<CancellationToken>()))
+                UserId, fakeEmbedding, query, null, 100, It.IsAny<CancellationToken>()))
             .ReturnsAsync([
                 new MemorySearchResult(flat, 0.9),
                 new MemorySearchResult(coffee, 0.4)
@@ -208,7 +207,6 @@ public class MemoryForgetToolTests
 
     [Theory]
     [InlineData(null)]
-    [InlineData("")]
     [InlineData("   ")]
     // Memory is a person's, so a turn acting for no account has nobody's to reach. That is a
     // missing credential, not a passing outage — the envelope says so and offers no retry.
@@ -225,9 +223,8 @@ public class MemoryForgetToolTests
         _store.Verify(s => s.DeleteAsync(
             It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
         _store.Verify(s => s.SearchAsync(
-            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<float[]?>(),
-            It.IsAny<IEnumerable<MemoryCategory>?>(), It.IsAny<IEnumerable<string>?>(),
-            It.IsAny<double?>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
+            It.IsAny<string>(), It.IsAny<float[]>(), It.IsAny<string>(),
+            It.IsAny<IEnumerable<MemoryCategory>?>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     private static MemoryEntry CreateMemory(

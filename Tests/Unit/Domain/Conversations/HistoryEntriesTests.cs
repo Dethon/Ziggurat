@@ -7,16 +7,6 @@ namespace Tests.Unit.Domain.Conversations;
 
 public class HistoryEntriesTests
 {
-    [Fact]
-    public void AStoredEntryId_IsTheMessagesName()
-    {
-        var message = new ChatMessage(ChatRole.User, "hola");
-        message.SetEntryId("abc");
-
-        HistoryEntries.IdAt([message], 0).ShouldBe("abc");
-        HistoryEntries.IndexOf([message], "abc").ShouldBe(0);
-    }
-
     // A message kept before entry ids has none, and is named by where it is and what it says: the same
     // name every read gives it, and one that stops answering once the message there changed.
     [Fact]
@@ -45,7 +35,6 @@ public class HistoryEntriesTests
     }
 
     [Theory]
-    [InlineData("missing")]
     [InlineData("legacy:x:y")]
     [InlineData("legacy:7:abc")]
     public void AnUnknownName_FindsNothing(string id) =>

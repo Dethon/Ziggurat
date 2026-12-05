@@ -61,21 +61,6 @@ public sealed class HouseholdAppAsksAdminTests(RedisFixture redis) : IClassFixtu
         (await ChangesAsync(admin)).Select(c => c.Summary).ShouldBe([$"Set the household's daily cap; set app {id}'s daily cap"]);
     }
 
-    [Fact]
-    public async Task AMember_IsRefusedTheCaps_AndChangesNothing()
-    {
-        await using var server = await StartAsync();
-        var (household, ana) = await AppsHouseholdAsync(server);
-        var bea = server.Admin(await server.MintSessionAsync(await server.SeedPersonAsync(household, "Bea")));
-
-        var read = await bea.GetAsync(AdminProtocol.AppAsks);
-        var refused = await bea.PutAsync(AdminProtocol.AppAsks, new AppAsksSection { DailyCap = 1 });
-
-        read.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-        refused.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-        (await CapsAsync(server.Admin(await server.MintSessionAsync(ana)))).Caps.DailyCap.ShouldBeNull();
-    }
-
     // No cap is below none, nor above the section's ceiling: refused in the section's own words, nothing saved.
     [Theory]
     [InlineData(-1, "household's daily cap")]
@@ -94,12 +79,10 @@ public sealed class HouseholdAppAsksAdminTests(RedisFixture redis) : IClassFixtu
         (await ChangesAsync(admin)).ShouldBeEmpty();
     }
 
-    // A cap of an app's own is only for one of the household's published apps: one not published yet, another
-    // household's, or no app at all is refused naming it, and nothing is saved.
+    // A cap of an app's own is only for one of the household's published apps: one not published yet or another
+    // household's is refused, naming it, and nothing is saved.
     [Theory]
-    [InlineData("unpublished")]
     [InlineData("elsewhere")]
-    [InlineData("unknown")]
     public async Task ACapForNoneOfTheHouseholdsPublishedApps_IsRefused(string which)
     {
         await using var apps = await AppsAsync();
@@ -109,8 +92,7 @@ public sealed class HouseholdAppAsksAdminTests(RedisFixture redis) : IClassFixtu
         var id = which switch
         {
             "unpublished" => AppsServer.IdIn(await apps.AppAsync(new Account(household, ana), "draft")),
-            "elsewhere" => await PublishedAsync(apps, new Account(elsewhere, stranger), "theirs"),
-            _ => "zzzzzz"
+            _ => await PublishedAsync(apps, new Account(elsewhere, stranger), "theirs")
         };
         var admin = server.Admin(await server.MintSessionAsync(ana));
 

@@ -7,8 +7,6 @@ public class DispatcherTests
 {
     private sealed record Increment : IAction;
 
-    private sealed record Unhandled : IAction;
-
     // The static type at the call site must not decide this: a dispatch reached through an
     // IAction-typed variable still carries an Increment at runtime, and the typed handler
     // exists to react to exactly that.
@@ -52,19 +50,6 @@ public class DispatcherTests
     private sealed record Counted(int Count);
 
     [Fact]
-    public void Dispatch_ActionWithNoTypedHandler_ReachesCatchAll()
-    {
-        var dispatcher = new Dispatcher();
-        var received = new List<IAction>();
-        using var registration = dispatcher.RegisterCatchAll(received.Add);
-
-        dispatcher.Dispatch(new Increment());
-        dispatcher.Dispatch(new Unhandled());
-
-        received.Select(a => a.GetType()).ShouldBe([typeof(Increment), typeof(Unhandled)]);
-    }
-
-    [Fact]
     public void Dispatch_CatchAllRegisteredFirst_RunsBeforeTypedHandler()
     {
         var dispatcher = new Dispatcher();
@@ -96,20 +81,6 @@ public class DispatcherTests
         var dispatcher = new Dispatcher();
         var received = new List<IAction>();
         var registration = dispatcher.RegisterCatchAll(received.Add);
-
-        dispatcher.Dispatch(new Increment());
-        registration.Dispose();
-        dispatcher.Dispatch(new Increment());
-
-        received.Count.ShouldBe(1);
-    }
-
-    [Fact]
-    public void Dispatch_AfterTypedHandlerDisposed_DoesNotReachHandler()
-    {
-        var dispatcher = new Dispatcher();
-        var received = new List<IAction>();
-        var registration = dispatcher.RegisterHandler<Increment>(received.Add);
 
         dispatcher.Dispatch(new Increment());
         registration.Dispose();

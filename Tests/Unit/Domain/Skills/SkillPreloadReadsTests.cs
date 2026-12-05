@@ -29,10 +29,4 @@ public class SkillPreloadReadsTests
         result!["filePath"]!.GetValue<string>().ShouldBe("/ha/setup-index.md");
         result["content"]!.GetValue<string>().ShouldBe("1: ## Current Home Assistant setup");
     }
-
-    [Fact]
-    public void ReaderOverNoRegistry_IsNoReader()
-    {
-        SkillPreloadReads.ReaderOver(null).ShouldBeNull();
-    }
 }

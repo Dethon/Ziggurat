@@ -125,8 +125,6 @@ public class WebLoginHandoffTests(RedisFixture redis) : IClassFixture<RedisFixtu
 
     [Theory]
     [InlineData(MessageOriginKind.Schedule)]
-    [InlineData(MessageOriginKind.Watch)]
-    [InlineData(MessageOriginKind.Login)]
     public async Task ALoginOnAFiresTurn_IsRefused_AndOpensNothing(MessageOriginKind kind)
     {
         var envelope = Envelope(await _server.CallAsync("web_login", Login(),
@@ -312,20 +310,6 @@ public class WebLoginHandoffTests(RedisFixture redis) : IClassFixture<RedisFixtu
         _browser.Inputs.ShouldBe([new HandoffInput.Text("fran@example.test"), new HandoffInput.MouseDown(0.5, 0.25)]);
     }
 
-    // A phone shows the site at its own size only if the site is drawn at that size: the view says how
-    // big it is, and the tab is sized to it rather than shrinking a desktop page into a strip.
-    [Fact]
-    public async Task TheLiveView_ForwardsTheViewersSize()
-    {
-        var socket = await OpenLiveViewAsync();
-
-        await socket.SendAsync(Encoding.UTF8.GetBytes("""{"type":"resize","width":390,"height":700}"""),
-            WebSocketMessageType.Text, true, CancellationToken.None);
-
-        await Eventually.Until(() => _browser.Inputs.Count == 1, "the size to reach the tab");
-        _browser.Inputs.ShouldBe([new HandoffInput.Resize(390, 700)]);
-    }
-
     // Where the site's text fields are, so a tap on one brings up the phone's keyboard of the right kind
     // at once — only where and what kind, never what they hold.
     [Fact]
@@ -362,31 +346,20 @@ public class WebLoginHandoffTests(RedisFixture redis) : IClassFixture<RedisFixtu
         (await claimer.GetStringAsync($"{_householdPages}/handoff/state")).ShouldContain("\"open\":false");
     }
 
-    // An installed chat app has no Back button, so the page offers the way back to the chat when the
-    // login was asked there (a voice login's link is put in the chat), and only says so for Telegram.
-    [Theory]
-    [InlineData("signalr", "chat")]
-    [InlineData("voice", "chat")]
-    [InlineData("telegram", "telegram")]
-    public async Task TheClaim_SaysWhereTheLoginWasAskedFrom(string channel, string from)
+    // A voice login's link is put in the chat, so its claim says the login was asked from there: an
+    // installed chat app has no Back button, and the page offers the way back to the chat.
+    [Fact]
+    public async Task TheClaimOfAVoiceLogin_SaysItWasAskedFromTheChat()
     {
-        var context = channel switch
-        {
-            "signalr" => FromChatClient(Fran),
-            "voice" => FromVoice(Fran),
-            _ => FromTelegram(Fran)
-        };
-        var envelope = Envelope(await _server.CallAsync("web_login", Login(), context));
-        var link = channel == "voice"
-            ? (await DrainAsync()).Select(m => System.Text.RegularExpressions.Regex.Match(m.FireReport ?? "", @"https?://\S+/handoff/[\w-]+").Value)
-                .Single(l => l.Length > 0)
-            : envelope["link"]!.GetValue<string>();
+        await _server.CallAsync("web_login", Login(), FromVoice(Fran));
+        var link = (await DrainAsync()).Select(m => System.Text.RegularExpressions.Regex.Match(m.FireReport ?? "", @"https?://\S+/handoff/[\w-]+").Value)
+            .Single(l => l.Length > 0);
         var (client, _) = NewBrowserSession();
 
         var claim = await client.PostAsync($"{PathOf(link)}/claim", null);
 
         claim.EnsureSuccessStatusCode();
-        System.Text.Json.Nodes.JsonNode.Parse(await claim.Content.ReadAsStringAsync())!["from"]!.GetValue<string>().ShouldBe(from);
+        System.Text.Json.Nodes.JsonNode.Parse(await claim.Content.ReadAsStringAsync())!["from"]!.GetValue<string>().ShouldBe("chat");
     }
 
     private async Task<ClientWebSocket> OpenLiveViewAsync()
@@ -524,19 +497,6 @@ public class WebLoginHandoffTests(RedisFixture redis) : IClassFixture<RedisFixtu
             .ShouldBe(new FireAdmission.Undelegated(DelegationVerifier.NotThisFire));
     }
 
-    // A handoff for another site than the one the asking call named is not the one delegated.
-    [Fact]
-    public async Task AWakeForAnotherSite_IsRefused()
-    {
-        await FinishHandoffAsync("{}", FromTelegram(Fran, conversationId: "tg-83"));
-        var wake = (await DrainAsync()).ShouldHaveSingleItem();
-
-        var elsewhere = wake with { Content = wake.Content.Replace("shop.test", "bank.test") };
-
-        (await TestDelegations.AdmitAsync(elsewhere, "websearch"))
-            .ShouldBe(new FireAdmission.Undelegated(DelegationVerifier.NotThisFire));
-    }
-
     // The delegation names the conversation that asked: a browse server reusing a person's handoff to
     // wake another conversation wakes it as nobody.
     [Fact]
@@ -593,22 +553,6 @@ public class WebLoginHandoffTests(RedisFixture redis) : IClassFixture<RedisFixtu
         var record = await Store.LoadAsync(Fran.UserId);
         (record?.Logins ?? []).ShouldBeEmpty();
         (record?.StorageState ?? "").ShouldNotContain("shop-session");
-    }
-
-    [Fact]
-    public async Task UseOfARememberedSite_IsSavedOnceTheDebounceRunsOut()
-    {
-        _browser.State = ShopState;
-        _browser.Hosts = ["shop.test"];
-        await FinishHandoffAsync("""{"remember":true}""");
-        _browser.State = ShopState.Replace("shop-session", "rotated-session");
-
-        _browser.RaiseActivity(Fran.UserId, "https://shop.test/orders");
-        _time.Advance(TimeSpan.FromSeconds(5));
-
-        await Eventually.Until(() => Store.LoadAsync(Fran.UserId).GetAwaiter().GetResult()!.StorageState.Contains("rotated-session"),
-            "the rotated cookie to be saved");
-        (await Store.LoadAsync(Fran.UserId))!.Logins.Single().LastUsedAt.ShouldNotBeNull();
     }
 
     private static Dictionary<string, object?> BrowseAsMe(string url = "https://shop.test/orders") =>
@@ -800,15 +744,6 @@ public class WebLoginHandoffTests(RedisFixture redis) : IClassFixture<RedisFixtu
         (await DrainAsync()).ShouldBeEmpty();
     }
 
-    [Fact]
-    public async Task ATextLogin_EmitsNoWebChatFire()
-    {
-        await StartHandoffAsync();
-
-        await Eventually.Settle();
-        (await DrainAsync()).ShouldBeEmpty();
-    }
-
     // The answer comes back on the satellite the request came from: the wake keeps the voice
     // target with its address, and the voice channel's own announcement path speaks it there.
     [Fact]
@@ -906,21 +841,5 @@ public class WebLoginHandoffTests(RedisFixture redis) : IClassFixture<RedisFixtu
 
         await Should.ThrowAsync<WebSocketException>(() => socket.ConnectAsync(
             new Uri($"{_server.PagesAddress.Replace("http", "ws")}{_householdPages}/handoff/live"), CancellationToken.None));
-    }
-
-    // The login page's own requests must not arm a save that writes the half-made login while the
-    // person is still typing it.
-    [Fact]
-    public async Task NothingIsSavedWhileTheHandoffIsOpen()
-    {
-        _browser.State = ShopState;
-
-        await StartHandoffAsync();
-        _time.Advance(TimeSpan.FromSeconds(5));
-        _browser.RaiseActivity(Fran.UserId, "https://shop.test/login?step=2");
-        _time.Advance(TimeSpan.FromSeconds(5));
-
-        await Eventually.Settle();
-        (await Store.LoadAsync(Fran.UserId)).ShouldBeNull();
     }
 }

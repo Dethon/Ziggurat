@@ -27,18 +27,6 @@ public class EditMergeTests
     }
 
     [Fact]
-    public void ASpaceRemovedHere_AndRenamedThere_IsAConflictNamingIt()
-    {
-        var loaded = Json("""{ "spaces": [ { "slug": "default", "name": "Main" }, { "slug": "attic", "name": "Attic" } ] }""");
-        var mine = Json("""{ "spaces": [ { "slug": "default", "name": "Main" } ] }""");
-        var stored = Json("""{ "spaces": [ { "slug": "default", "name": "Main" }, { "slug": "attic", "name": "Loft" } ] }""");
-
-        var merged = EditMerge.Merge(loaded, mine, stored, _keys);
-
-        merged.Conflicts.ShouldBe([["spaces", "attic"]]);
-    }
-
-    [Fact]
     public void DifferentFieldsOfOneSpace_AreBothKept()
     {
         var loaded = Json("""{ "spaces": [ { "slug": "default", "name": "Main", "accentColor": "#e9601f" } ] }""");

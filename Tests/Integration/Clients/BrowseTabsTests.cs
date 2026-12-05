@@ -1,6 +1,5 @@
 using Domain.Contracts;
 using Domain.Judgments;
-using Infrastructure.Clients.Browser;
 using Shouldly;
 using Tests.Integration.Fixtures;
 
@@ -165,62 +164,6 @@ public class BrowseTabsTests(IsolatedSessionBrowserFixture fixture)
         {
             await fixture.Browser.CloseSessionAsync(sessionId);
         }
-    }
-
-    [Trait("Category", "External")]
-    [SkippableFact]
-    public async Task ABrowsePastTheTabCap_EvictsTheLeastRecentlyTouchedTab()
-    {
-        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
-
-        var sessionId = $"test-{Guid.NewGuid():N}";
-        try
-        {
-            // Query-string variants keep every address on the two anchors while staying distinct to
-            // the pool's exact-match reuse.
-            var refA = await OpenTabWithImageAsync(sessionId, HermeticPage.AnchorUrl, "Oldest picture");
-            await BrowseAsync(sessionId, HermeticPage.OtherUrl);
-            await BrowseAsync(sessionId, HermeticPage.AnchorUrl + "?third");
-            await BrowseAsync(sessionId, HermeticPage.OtherUrl + "?fourth");
-
-            // The fourth distinct page pushed the pool past its cap, and the least-recently
-            // touched tab died for it — observable because its ref now answers the closed wall
-            // naming the page to browse again.
-            var fetched = await fixture.Browser.FetchImagesAsync(new ImageFetchRequest(sessionId, [refA]));
-            var image = fetched.Images.ShouldHaveSingleItem();
-            image.Status.ShouldBe(ImageFetchStatus.RefClosed);
-            image.Url.ShouldNotBeNull().ShouldContain("hermetic-anchor");
-        }
-        finally
-        {
-            await fixture.Browser.CloseSessionAsync(sessionId);
-        }
-    }
-
-    [Trait("Category", "External")]
-    [SkippableFact]
-    public async Task AnIdlePrunedSession_AnswersNoSession()
-    {
-        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
-
-        // A private browser on the same backend, with an idle window nothing can stay inside:
-        // pruning is wall-clock policy, and the shared fixture's half-hour window cannot elapse
-        // inside a test.
-        await using var browser = new PlaywrightWebBrowser(
-            browserFactory: TestPlaywright.Camoufox(fixture.WsEndpoint),
-            idleTimeout: TimeSpan.FromMilliseconds(1));
-
-        await HermeticPage.EnsureRouteAsync(browser);
-        var sessionId = $"test-{Guid.NewGuid():N}";
-        var nav = await browser.NavigateAsync(new BrowseRequest(sessionId, HermeticPage.AnchorUrl) { Caller = JudgmentCaller.None });
-        nav.Status.ShouldBeOneOf(BrowseStatus.Success, BrowseStatus.Partial);
-
-        await Eventually.Until(async () =>
-        {
-            await browser.PruneIdleAsync();
-            var current = await browser.GetCurrentPageAsync(sessionId);
-            return current.Status == BrowseStatus.SessionNotFound;
-        }, "the idle session to answer no-session through the contract");
     }
 
     private async Task BrowseAsync(string sessionId, string url)

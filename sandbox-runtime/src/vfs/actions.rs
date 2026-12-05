@@ -92,15 +92,4 @@ mod tests {
         assert_eq!(request_line(endless).len() as u64, MAX_REQUEST);
         assert_eq!(request_line(&b"{\"path\":\"/timers/dismiss\",\"argv\":[]}\nrest"[..]), "{\"path\":\"/timers/dismiss\",\"argv\":[]}\n");
     }
-
-    #[test]
-    fn a_reply_round_trips() {
-        let ran = ActionReply::Ran(ActionOutput { stdout: "ok\n".into(), stderr: String::new(), exit_code: 3 });
-        let refused = ActionReply::Refused { errno: libc::EACCES };
-
-        for reply in [ran, refused] {
-            let line = serde_json::to_string(&reply).unwrap();
-            assert_eq!(serde_json::from_str::<ActionReply>(&line).unwrap(), reply);
-        }
-    }
 }

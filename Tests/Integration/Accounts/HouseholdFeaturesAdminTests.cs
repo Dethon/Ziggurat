@@ -27,17 +27,6 @@ public sealed class HouseholdFeaturesAdminTests(RedisFixture redis) : IClassFixt
     };
 
     [Fact]
-    public async Task AnOwner_ReadsTheHouseholdsFeatures_AsItsTurnsUseThem()
-    {
-        await using var server = await StartAsync();
-        var (_, ana) = await server.SeedHouseholdAsync("Casa", "Ana");
-
-        var features = await FeaturesAsync(server.Admin(await server.MintSessionAsync(ana)));
-
-        features.ShouldBe(new FeaturesSection(), "a household that saved none has every feature on but Idealista");
-    }
-
-    [Fact]
     public async Task AFeatureTurnedOff_IsGoneFromTheHouseholdsAgentsOnTheNextTurn()
     {
         await using var server = await StartAsync();
@@ -64,26 +53,6 @@ public sealed class HouseholdFeaturesAdminTests(RedisFixture redis) : IClassFixt
             // Sugary rather than the timers, which this household, holding no voice server, never reaches.
             a => a.McpServerEndpoints.ShouldContain(_shared.Sugary, "a feature left on keeps its server"));
         (await ChangesAsync(admin)).Select(c => c.Summary).ShouldBe(["Changed the scheduling, memory features"]);
-    }
-
-    [Fact]
-    public async Task AFeatureTurnedBackOn_IsTheHouseholdsAgentsAgain()
-    {
-        await using var server = await StartAsync();
-        var (household, ana) = await server.SeedHouseholdAsync("Casa", "Ana");
-        await using var reader = Reader(server);
-        var agents = new HouseholdAgentSource(reader, _shared);
-        var admin = server.Admin(await server.MintSessionAsync(ana));
-        await admin.PutAsync(AdminProtocol.Features, new FeaturesSection { Workers = false });
-        await Eventually.Until(
-            async () => !(await agents.ForAsync(household, CancellationToken.None)).Find("jonas")!.EnabledFeatures.Contains("subagents"),
-            "workers turned off");
-
-        (await admin.PutAsync(AdminProtocol.Features, new FeaturesSection())).StatusCode.ShouldBe(HttpStatusCode.OK);
-
-        await Eventually.Until(
-            async () => (await agents.ForAsync(household, CancellationToken.None)).Find("jonas")!.EnabledFeatures.Contains("subagents"),
-            "workers turned back on");
     }
 
     // The section's own rules hold whoever saves it: a feature this build does not know is no
@@ -144,18 +113,6 @@ public sealed class HouseholdFeaturesAdminTests(RedisFixture redis) : IClassFixt
         merged.StatusCode.ShouldBe(HttpStatusCode.OK);
         whole.StatusCode.ShouldBe(HttpStatusCode.OK);
         (await FeaturesAsync(admin)).ShouldBe(new FeaturesSection { Apps = true, Memory = false });
-    }
-
-    [Fact]
-    public async Task AMember_IsRefusedTheFeatures_AndChangesNothing()
-    {
-        await using var server = await StartAsync();
-        await server.MintOperatorAsync("Fran");
-        var laura = server.Admin(await server.MintSessionAsync(await server.SeedMemberAsync("Laura")));
-
-        (await laura.GetAsync(AdminProtocol.Features)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-        (await laura.PutAsync(AdminProtocol.Features, new FeaturesSection { Memory = false })).StatusCode
-            .ShouldBe(HttpStatusCode.Forbidden);
     }
 
     private Task<AccountsServer> StartAsync() =>

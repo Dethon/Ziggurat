@@ -41,14 +41,13 @@ internal sealed class ToolLoopRun : IAsyncDisposable
 
     // Every tool offered is whitelisted but those `refused`, which the channel turns down when asked —
     // the hook through which the approval client already ends a loop (FunctionInvocationContext.Terminate).
-    // `sequential` runs a batch of calls one after another, as the library does with concurrency off.
     // `receipts` is what the channel answers each reply with, as a hub names the turn keys a stop handed back,
     // and `holdReply` holds a reply before the channel takes it. A `worker` is offered to the agent as the
     // run_subagent tool, and runs as production spawns one: an agent of its own over its own approval client,
     // sent the parent's context. `recall` is asked of every message as the turn is set up, as memory is.
     public ToolLoopRun(
         ScriptedModel model, IReadOnlyList<LocalTool> tools, IReadOnlyList<LocalTool>? refused = null,
-        bool sequential = false, Worker? worker = null, Func<SendReplyParams, ReplyReceipt>? receipts = null,
+        Worker? worker = null, Func<SendReplyParams, ReplyReceipt>? receipts = null,
         IMemoryRecallHook? recall = null, Func<SendReplyParams, Task>? holdReply = null,
         Func<IReadOnlyList<ChatMessage>, CancellationToken, Task>? beforeRun = null)
     {
@@ -57,7 +56,7 @@ internal sealed class ToolLoopRun : IAsyncDisposable
             ChannelId = ChatChannel, ApprovalAnswer = ToolApprovalResult.Rejected, ConversationIdToReturn = ConversationId,
             Receipts = receipts, HoldReply = holdReply
         };
-        var agents = new ToolLoopAgents(model, tools, refused ?? [], sequential, worker, _lines, beforeRun);
+        var agents = new ToolLoopAgents(model, tools, refused ?? [], worker, _lines, beforeRun);
         _threads = new ChatThreadResolver(_lines.Store);
         var monitor = new ChatMonitor(
             [Channel], agents, _threads, NoOpMetricsPublisher.Instance, recall,
@@ -206,7 +205,7 @@ internal sealed class ToolLoopRun : IAsyncDisposable
     }
 
     private sealed class ToolLoopAgents(
-        IChatClient model, IReadOnlyList<LocalTool> tools, IReadOnlyList<LocalTool> refused, bool sequential,
+        IChatClient model, IReadOnlyList<LocalTool> tools, IReadOnlyList<LocalTool> refused,
         Worker? worker, InMemoryLines lines, Func<IReadOnlyList<ChatMessage>, CancellationToken, Task>? beforeRun)
         : IAgentFactory
     {
@@ -226,10 +225,7 @@ internal sealed class ToolLoopRun : IAsyncDisposable
                     .ToList();
             var loop = new ToolApprovalChatClient(
                 model, approvalHandler, agentKey.ConversationId,
-                [.. tools.Select(t => t.Tool.Name).Concat(workers.Select(w => w.Name))])
-            {
-                AllowConcurrentInvocation = !sequential
-            };
+                [.. tools.Select(t => t.Tool.Name).Concat(workers.Select(w => w.Name))]);
             var agent = new McpAgent(
                 TestAgentSpec.Named(agentKey.ConversationId) with { AgentId = agentId ?? AgentId },
                 loop, lines.Store, NoOpMetricsPublisher.Instance, TimeProvider.System,
@@ -482,8 +478,6 @@ internal sealed class LocalTool
 
     // Bounded, so a call that never starts fails the test that expected it rather than hanging the run.
     public Task Started => _started.Task.WaitAsync(TimeSpan.FromSeconds(60));
-
-    public bool HasStarted => _started.Task.IsCompleted;
 
     public void Finish() => _finish.TrySetResult();
 

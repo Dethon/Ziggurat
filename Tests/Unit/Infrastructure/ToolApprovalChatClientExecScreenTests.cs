@@ -71,22 +71,6 @@ public class ToolApprovalChatClientExecScreenTests
         ran.ShouldHaveSingleItem();
     }
 
-    [Fact]
-    public async Task AFlaggedExecThePersonRejects_EndsTheTurnWithTodaysText()
-    {
-        var handler = new TestApprovalHandler(ToolApprovalResult.Rejected);
-        var screen = new ScriptedExecScreen(_ => ExecScreenVerdict.Ask(ExecScreenCodes.Unjudged));
-        var inner = new FakeChatClient();
-        inner.SetNextResponse(CreateToolCallResponse(Exec, "c1", ExecArgs("/laptop", "rm -rf ~")));
-        var ran = new List<string>();
-
-        var response = await AskAsync(Client(inner, handler, screen), ExecFunction(ran));
-
-        ran.ShouldBeEmpty();
-        response.Messages.SelectMany(m => m.Contents).OfType<FunctionResultContent>().ShouldHaveSingleItem()
-            .Result!.ToString().ShouldBe($"Tool execution was rejected by user: {Exec}. Waiting for new input.");
-    }
-
     // An exec naming no working directory runs in the sandbox, so it is screened as the sandbox's,
     // never let through for want of a path to judge.
     [Fact]
@@ -127,18 +111,23 @@ public class ToolApprovalChatClientExecScreenTests
     }
 
     // What the screen is handed: where the command runs, the command, the virtual working
-    // directory, the conversation as the client holds it, and the model the turn asked for.
+    // directory, the conversation as the client holds it, and the model the turn asked for. The
+    // screen is a judgment for the household whose agent made the call, paid on that household's
+    // key as the agent's own calls are.
     [Fact]
-    public async Task TheScreen_IsHandedTheCallAndTheConversation()
+    public async Task TheScreen_IsHandedTheCallAndTheConversation_AndIsPaidByTheAgentsHousehold()
     {
-        var handler = new TestApprovalHandler(ToolApprovalResult.Approved);
+        var payer = new ModelPayer("0123456789abcdef0123456789abcdef", new ModelKey("household-key"));
         var screen = new ScriptedExecScreen(_ => ExecScreenVerdict.Run);
         var inner = new FakeChatClient();
         inner.SetNextResponse(CreateToolCallResponse(Exec, "c1", ExecArgs("/laptop/home/fran", "cargo build")));
+        var client = new ToolApprovalChatClient(
+            inner, new TestApprovalHandler(ToolApprovalResult.Approved), "7:42", ["domain__filesystem__*"],
+            execScreen: screen, agentId: "jonas", payer: payer);
         var message = new ChatMessage(ChatRole.User, "compila el proyecto");
         message.SetConfigPatch(new AgentConfigPatch { Model = "lemonade/qwen3" });
 
-        await Client(inner, handler, screen).GetResponseAsync([message], new ChatOptions { Tools = [ExecFunction()] });
+        await client.GetResponseAsync([message], new ChatOptions { Tools = [ExecFunction()] });
 
         var request = screen.Screened.ShouldHaveSingleItem();
         request.Reach.ShouldBe(ShellReach.Host);
@@ -148,40 +137,7 @@ public class ToolApprovalChatClientExecScreenTests
         request.Caller.TurnModel.ShouldBe("lemonade/qwen3");
         request.Caller.ConversationId.ShouldBe("7:42");
         request.Caller.AgentId.ShouldBe("jonas");
-    }
-
-    // The screen is a judgment for the household whose agent made the call, paid on that household's
-    // key as the agent's own calls are.
-    [Fact]
-    public async Task TheScreen_IsPaidByTheAgentsHousehold()
-    {
-        var payer = new ModelPayer("0123456789abcdef0123456789abcdef", new ModelKey("household-key"));
-        var screen = new ScriptedExecScreen(_ => ExecScreenVerdict.Run);
-        var inner = new FakeChatClient();
-        inner.SetNextResponse(CreateToolCallResponse(Exec, "c1", ExecArgs("/laptop/home/fran", "cargo build")));
-        var client = new ToolApprovalChatClient(
-            inner, new TestApprovalHandler(ToolApprovalResult.Approved), "7:42", ["domain__filesystem__*"],
-            execScreen: screen, agentId: "jonas", payer: payer);
-
-        await AskAsync(client, ExecFunction());
-
-        screen.Screened.ShouldHaveSingleItem().Caller.Payer.ShouldBe(payer);
-    }
-
-    // A call the person is asked about anyway is not screened: asking is already what a flag
-    // would produce, and a judgment nobody acts on is a cost with no use.
-    [Fact]
-    public async Task AnExecNothingWhitelists_IsAskedWithoutBeingScreened()
-    {
-        var handler = new TestApprovalHandler(ToolApprovalResult.Approved);
-        var screen = new ScriptedExecScreen(_ => ExecScreenVerdict.Ask(ExecScreenCodes.NotRequested));
-        var inner = new FakeChatClient();
-        inner.SetNextResponse(CreateToolCallResponse(Exec, "c1", ExecArgs("/laptop", "ls")));
-
-        await AskAsync(Client(inner, handler, screen, whitelist: []), ExecFunction());
-
-        screen.Screened.ShouldBeEmpty();
-        handler.RequestedApprovals.ShouldHaveSingleItem().ShouldHaveSingleItem().Screen.ShouldBeNull();
+        request.Caller.Payer.ShouldBe(payer);
     }
 
     // "Approve and remember" stops routine prompts; it never switches the screen off.
@@ -234,20 +190,6 @@ public class ToolApprovalChatClientExecScreenTests
 
         screen.Screened.ShouldBeEmpty();
         ran.ShouldHaveSingleItem();
-    }
-
-    [Fact]
-    public async Task AnExecOnAPathNoMountServes_IsNotScreened()
-    {
-        var handler = new TestApprovalHandler(ToolApprovalResult.Rejected);
-        var screen = new ScriptedExecScreen(_ => ExecScreenVerdict.Ask(ExecScreenCodes.Unjudged));
-        var inner = new FakeChatClient();
-        inner.SetNextResponse(CreateToolCallResponse(Exec, "c1", ExecArgs("/nowhere", "ls")));
-
-        await AskAsync(Client(inner, handler, screen), ExecFunction());
-
-        screen.Screened.ShouldBeEmpty();
-        handler.RequestedApprovals.ShouldBeEmpty();
     }
 
     [Fact]

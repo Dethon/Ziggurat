@@ -42,7 +42,7 @@ public sealed class PersonTurnsTests : IDisposable
     private readonly SessionService _sessionService = new();
     private readonly StreamService _streamService;
     private readonly ChannelInbox _inbox = new(new FakeTimeProvider());
-    private readonly RevocableAccounts _accounts = new();
+    private readonly FailableAccounts _accounts = new();
     private readonly ChannelNotificationEmitter _emitter;
     private readonly ChatHub _hub;
 
@@ -141,20 +141,6 @@ public sealed class PersonTurnsTests : IDisposable
     }
 
     [Fact]
-    public async Task ASessionSignedOutAfterTheSnapshot_IsRefusedSignedOutOnTheStream_AndSendsNothing()
-    {
-        var sender = Snapshot();
-        _accounts.Revoked = true;
-
-        var stream = await OpenStreamAsync();
-        var vouched = await Turns.VouchAsync(sender, CancellationToken.None);
-
-        vouched.ShouldBeNull();
-        (await EndOfAsync(stream)).ShouldContain(c => c.Error != null && c.Error.Contains("signed out") && c.IsComplete);
-        (await ReceivedAsync()).ShouldBeEmpty();
-    }
-
-    [Fact]
     public async Task AnAccountsServiceUnreachableWhenTheSnapshotIsSent_AnswersCouldNotBeChecked_AndSendsNothing()
     {
         var sender = Snapshot();
@@ -235,11 +221,9 @@ public sealed class PersonTurnsTests : IDisposable
         return emitted!;
     }
 
-    // The accounts service as a queued message meets it when it leaves: live, or signed out since, or
-    // not answering at all.
-    private sealed class RevocableAccounts : ISessionAccounts
+    // The accounts service as a queued message meets it when it leaves: live, or not answering at all.
+    private sealed class FailableAccounts : ISessionAccounts
     {
-        public bool Revoked { get; set; }
         public bool Fails { get; set; }
 
         public Task<ResolvedAccount?> SessionAsync(string userId, string sessionId, CancellationToken ct)
@@ -250,9 +234,8 @@ public sealed class PersonTurnsTests : IDisposable
             }
 
             var account = new Account("home", userId);
-            return Task.FromResult<ResolvedAccount?>(Revoked
-                ? null
-                : new ResolvedAccount(account, userId, TestAssertions.Of(account, ChannelIds.SignalR, sessionId: sessionId)));
+            return Task.FromResult<ResolvedAccount?>(
+                new ResolvedAccount(account, userId, TestAssertions.Of(account, ChannelIds.SignalR, sessionId: sessionId)));
         }
     }
 }

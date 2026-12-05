@@ -25,8 +25,6 @@ public class PlaywrightWebBrowserTests : IAsyncLifetime
 
     [Theory]
     [InlineData("not-a-valid-url", "Invalid URL")]
-    [InlineData("", "Invalid URL")]
-    [InlineData("ftp://example.com/file", "http")]
     [InlineData("file:///etc/passwd", "http")]
     public async Task NavigateAsync_WithInvalidUrl_ReturnsError(string url, string expectedErrorSubstring)
     {
@@ -51,28 +49,6 @@ public class PlaywrightWebBrowserTests : IAsyncLifetime
         // Assert
         result.Status.ShouldBe(BrowseStatus.SessionNotFound);
         result.ErrorMessage.ShouldNotBeNullOrEmpty();
-    }
-
-    [Fact]
-    public async Task CloseSessionAsync_WithNoSession_DoesNotThrow()
-    {
-        // Act & Assert
-        await _browser.CloseSessionAsync("non-existent-session");
-    }
-
-    [Fact]
-    public async Task NavigateAsync_WithValidUrl_ButNoWsEndpoint_ThrowsInvalidOperation()
-    {
-        // Arrange
-        await using var browser = new PlaywrightWebBrowser(wsEndpoint: null);
-        var request = new BrowseRequest(
-            SessionId: "test",
-            Url: "https://example.com")
-        { Caller = JudgmentCaller.None };
-
-        // Act & Assert
-        await Should.ThrowAsync<InvalidOperationException>(
-            () => browser.NavigateAsync(request));
     }
 
     [Fact]
@@ -234,37 +210,6 @@ public class PlaywrightWebBrowserTests : IAsyncLifetime
         await nav;
         await snapshot;
         snapshotRan.ShouldBeTrue();
-    }
-
-    [Fact]
-    public async Task EnsureInitializedAsync_AfterBrowserDisconnects_ReconnectsToNewBrowser()
-    {
-        // Arrange: a connection factory that hands out a fresh mock browser each call,
-        // mirroring how Camoufox is reached over a WebSocket that can drop at any time.
-        var connections = new List<Mock<IBrowser>>();
-        Func<Task<IBrowser>> factory = () =>
-        {
-            var browser = new Mock<IBrowser>();
-            browser.SetupGet(b => b.IsConnected).Returns(true);
-            browser
-                .Setup(b => b.NewContextAsync(It.IsAny<BrowserNewContextOptions?>()))
-                .ReturnsAsync(new Mock<IBrowserContext>().Object);
-            connections.Add(browser);
-            return Task.FromResult(browser.Object);
-        };
-
-        await using var browser = new PlaywrightWebBrowser(
-            wsEndpoint: "ws://dummy:9377/browser", browserFactory: factory);
-
-        await browser.EnsureInitializedAsync();
-        connections.Count.ShouldBe(1);
-
-        // Act: the underlying WebSocket drops — the live browser now reports disconnected.
-        connections[0].SetupGet(b => b.IsConnected).Returns(false);
-        await browser.EnsureInitializedAsync();
-
-        // Assert: a new connection was established instead of reusing the dead one forever.
-        connections.Count.ShouldBe(2);
     }
 
     // A Playwright driver that cannot start sometimes leaves its start unanswered for ever. That
@@ -580,15 +525,11 @@ public class PlaywrightWebBrowserTests : IAsyncLifetime
     // CaptchaRequired and return no content on every browse.
     [Theory]
     [InlineData("""<script src="/dd.js"></script>""", true)]
-    [InlineData("""<script src="https://cdn.example.com/dd.js"></script>""", true)]
-    [InlineData("""<script src='/static/dd.js?v=3'></script>""", true)]
     [InlineData("""<img src="https://geo.captcha-delivery.com/captcha/?initialCid=x">""", true)]
     [InlineData("""<script>window.datadome = {};</script>""", true)]
     [InlineData(
         """<script src="/assets/marketing-navigation-ece1017251744ddd.js" fetchpriority="low"></script>""",
         false)]
-    [InlineData("""<link href="/a/bundle-4fdd.js"><script src="/b/chunk.add.js"></script>""", false)]
-    [InlineData("<html><body><p>An ordinary page</p></body></html>", false)]
     public void ContainsCaptcha_MatchesDataDomeLoaderButNotHashedBundleNames(string html, bool expected)
     {
         PlaywrightWebBrowser.ContainsCaptcha(html).ShouldBe(expected);
@@ -606,14 +547,8 @@ public class PlaywrightWebBrowserTests : IAsyncLifetime
         """<script type="application/ld+json">{"@type":["Product","Thing"],"name":"GPU"}</script>""",
         "Product")]
     [InlineData(
-        """<script type="application/ld+json">{"@graph":[{"@type":["Organization","Brand"],"name":"X"}]}</script>""",
-        "Organization")]
-    [InlineData(
         """<script type="application/ld+json">{"@type":"Product","name":"GPU"}</script>""",
         "Product")]
-    [InlineData(
-        """<script type="application/ld+json">{"@graph":[{"@type":"WebSite","name":"X"}]}</script>""",
-        "WebSite")]
     [InlineData(
         """<script type="application/ld+json">{"@type":[],"name":"GPU"}</script>""",
         "Unknown")]

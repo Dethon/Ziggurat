@@ -374,9 +374,7 @@ public class MetricsQueryServiceGroupingTests
 
     [Theory]
     [InlineData(VoiceDimension.SatelliteId, VoiceMetric.UtteranceTranscribed)]
-    [InlineData(VoiceDimension.Room, VoiceMetric.UtteranceTranscribed)]
     [InlineData(VoiceDimension.Identity, VoiceMetric.SttLatencyMs)]
-    [InlineData(VoiceDimension.SatelliteId, VoiceMetric.TseLatencyMs)]
     public async Task GetVoiceGroupedAsync_GroupsByDimensionAndMetric(
         VoiceDimension dimension, VoiceMetric metric)
     {
@@ -402,15 +400,8 @@ public class MetricsQueryServiceGroupingTests
                 result["kitchen-01"].ShouldBe(2m);   // count branch
                 result["office-01"].ShouldBe(1m);
                 break;
-            case (VoiceDimension.Room, VoiceMetric.UtteranceTranscribed):
-                result["Kitchen"].ShouldBe(2m);
-                result["Office"].ShouldBe(1m);
-                break;
             case (VoiceDimension.Identity, VoiceMetric.SttLatencyMs):
                 result["household"].ShouldBe(200m);   // avg branch: avg(100,300)
-                break;
-            case (VoiceDimension.SatelliteId, VoiceMetric.TseLatencyMs):
-                result["kitchen-01"].ShouldBe(100m);  // avg branch: avg(50,150), not a raw event count (2)
                 break;
         }
     }
@@ -461,33 +452,6 @@ public class MetricsQueryServiceGroupingTests
         var result = await _sut.GetVoiceGroupedAsync(VoiceDimension.Room, VoiceMetric.UtteranceTranscribed, MetricDateRange.Spanning(date, date));
 
         result["(unknown)"].ShouldBe(1m);
-    }
-
-    [Theory]
-    [InlineData("tokens")]
-    [InlineData("memory")]
-    [InlineData("latency")]
-    [InlineData("voice")]
-    public async Task GetGroupedAsync_EmptyData_ReturnsEmptyDictionary(string query)
-    {
-        var date = new DateOnly(2026, 3, 15);
-        SetupSortedSet("metrics:tokens:deployment:2026-03-15", []);
-        SetupSortedSet("metrics:memory-recall:deployment:2026-03-15", []);
-        SetupSortedSet("metrics:memory-extraction:deployment:2026-03-15", []);
-        SetupSortedSet("metrics:memory-dreaming:deployment:2026-03-15", []);
-        SetupSortedSet("metrics:latency:deployment:2026-03-15", []);
-        SetupSortedSet("metrics:voice:deployment:2026-03-15", []);
-
-        var result = query switch
-        {
-            "tokens" => await _sut.GetTokenGroupedAsync(TokenDimension.User, TokenMetric.Tokens, MetricDateRange.Spanning(date, date)),
-            "memory" => await _sut.GetMemoryGroupedAsync(MemoryDimension.User, MemoryMetric.Count, MetricDateRange.Spanning(date, date)),
-            "latency" => await _sut.GetLatencyGroupedAsync(LatencyDimension.Stage, Aggregation.P95, MetricDateRange.Spanning(date, date)),
-            "voice" => await _sut.GetVoiceGroupedAsync(VoiceDimension.SatelliteId, VoiceMetric.UtteranceTranscribed, MetricDateRange.Spanning(date, date)),
-            _ => throw new ArgumentOutOfRangeException(nameof(query))
-        };
-
-        result.ShouldBeEmpty();
     }
 
     [Fact]

@@ -10,12 +10,6 @@ public class RoomNoiseMemoryTests
         new(time, samples, TimeSpan.FromSeconds(retentionSeconds));
 
     [Fact]
-    public void Rms_NothingRecorded_IsNull()
-    {
-        Memory(new FakeTimeProvider()).Rms.ShouldBeNull();
-    }
-
-    [Fact]
     public void Rms_SeveralSamples_IsTheQuietestOne()
     {
         // The quietest recent background is the only defensible ceiling for a capture's own

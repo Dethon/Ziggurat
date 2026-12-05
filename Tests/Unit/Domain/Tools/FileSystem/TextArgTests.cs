@@ -28,13 +28,6 @@ public class TextArgTests
     }
 
     [Fact]
-    public void Coerce_Null_IsEmpty_NotCoerced()
-    {
-        TextArg.Coerce(null).ShouldBe(string.Empty);
-        TextArg.WasCoerced(null).ShouldBeFalse();
-    }
-
-    [Fact]
     public void WasCoercedArg_TrueWhenPresentArgIsObject_FalseWhenAbsentOrString()
     {
         var args = new AIFunctionArguments { ["content"] = Json("{\"a\":1}") };
@@ -60,13 +53,6 @@ public class TextArgTests
         edits[1].OldString.ShouldBe("b");
         edits[1].NewString.ShouldBe("c");
         edits[1].ReplaceAll.ShouldBeTrue();
-    }
-
-    [Fact]
-    public void CoerceEdits_NonArray_ReturnsEmpty()
-    {
-        TextArg.CoerceEdits(Json("{\"not\":\"an array\"}")).ShouldBeEmpty();
-        TextArg.CoerceEdits(null).ShouldBeEmpty();
     }
 
     [Fact]

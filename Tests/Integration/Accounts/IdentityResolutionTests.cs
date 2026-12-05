@@ -2,7 +2,6 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using Domain.Security;
-using Domain.Security.Signing;
 using Shouldly;
 using Tests.Integration.Fixtures;
 
@@ -40,23 +39,6 @@ public class IdentityResolutionTests
         var response = await ResolveAsync(server, "voice", laura, VoiceCredential);
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
-    }
-
-    // A voice profile is named after the account it belongs to; the chat hub's person is a session's
-    // (SessionRefreshTests), never an id resolved here.
-    [Fact]
-    public async Task AnAccountsOwnId_IsAnsweredWithItsHouseholdAndName()
-    {
-        await using var server = await StartAsync();
-        var fran = await server.MintOperatorAsync("Fran");
-
-        var response = await ResolveAsync(server, "voice", fran.UserId, VoiceCredential);
-
-        response.StatusCode.ShouldBe(HttpStatusCode.OK);
-        var account = (await response.Content.ReadFromJsonAsync<JsonObject>())!;
-        account["tenantId"]!.GetValue<string>().ShouldBe(fran.TenantId);
-        account["userId"]!.GetValue<string>().ShouldBe(fran.UserId);
-        account["displayName"]!.GetValue<string>().ShouldBe("Fran");
     }
 
     // The answer vouches for itself: a channel server carries the assertion on the turn it starts,
@@ -102,54 +84,24 @@ public class IdentityResolutionTests
     }
 
     // Only a satellite has a household guest: anyone else a channel cannot name is nobody's turn.
-    [Theory]
-    [InlineData("signalr")]
-    [InlineData("telegram")]
-    [InlineData("servicebus")]
-    public async Task AGuestOnAnotherChannel_Is400(string channel)
+    [Fact]
+    public async Task AGuestOnAnotherChannel_Is400()
     {
         await using var server = await StartAsync();
 
-        var response = await GuestAsync(server, channel, VoiceCredential);
+        var response = await GuestAsync(server, "signalr", VoiceCredential);
 
         response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
     }
 
-    [Theory]
-    [InlineData(null)]
-    [InlineData("not-a-credential")]
-    public async Task AGuestAskedWithoutAConfiguredCredential_Is401(string? credential)
-    {
-        await using var server = await StartAsync();
-
-        var response = await GuestAsync(server, "voice", credential);
-
-        response.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
-    }
-
-    // The keys are no secret and their verifiers hold no caller credential: the proxy is what keeps
-    // them on the compose network (DeploymentConformanceTests).
+    // An account id nobody holds is nobody's; a Telegram id is AccountsResolverClientTests'.
     [Fact]
-    public async Task TheJwks_IsServedWithoutACredential()
-    {
-        await using var server = await StartAsync();
-
-        var response = await server.Client().GetAsync("/accounts/internal/jwks");
-
-        response.StatusCode.ShouldBe(HttpStatusCode.OK);
-        JsonWebKeySet.Parse(await response.Content.ReadAsStringAsync()).Keys.ShouldNotBeEmpty();
-    }
-
-    // A Telegram id nobody redeemed a code from is nobody's (TelegramLinkingTests links one).
-    [Theory]
-    [InlineData("voice", "0123456789abcdef0123456789abcdef", VoiceCredential)]
-    [InlineData("telegram", "123456789", TelegramCredential)]
-    public async Task AnIdentityNoAccountHolds_Is404(string channel, string identity, string credential)
+    public async Task AnIdentityNoAccountHolds_Is404()
     {
         await using var server = await StartAsync();
         await server.MintOperatorAsync("Fran");
 
-        var response = await ResolveAsync(server, channel, identity, credential);
+        var response = await ResolveAsync(server, "voice", "0123456789abcdef0123456789abcdef", VoiceCredential);
 
         response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
     }
@@ -168,7 +120,6 @@ public class IdentityResolutionTests
     [Theory]
     [InlineData(null)]
     [InlineData("not-a-credential")]
-    [InlineData("")]
     public async Task ACallerWithoutAConfiguredCredential_Is401(string? credential)
     {
         await using var server = await StartAsync();

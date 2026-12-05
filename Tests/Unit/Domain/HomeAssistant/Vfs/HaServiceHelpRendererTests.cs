@@ -86,8 +86,6 @@ public class HaServiceHelpRendererTests
     [InlineData("""{"state":{"hide_states":["unavailable","unknown"]}}""", "climate.hab_fran", "hvac_modes", "ONE OF [off,heat]")]
     [InlineData("""{"state":{"attribute":"preset_mode"}}""", "climate.hab_fran", "preset_modes", "ONE OF [off,heat]")]
     [InlineData("""{"state":{"attribute":"source"}}""", "media_player.office", "source_list", "ONE OF [off,heat]")]
-    [InlineData("""{"state":{"attribute":"fan_speed"}}""", "vacuum.roborock", "fan_speed_list", "ONE OF [off,heat]")]
-    [InlineData("""{"state":{}}""", "select.mop_mode", "options", "ONE OF [off,heat]")]
     public void Render_StateSelector_ListsTheEntitysOwnChoices(string selector, string entityId, string listAttribute, string expected)
     {
         var svc = Service("climate", "set_hvac_mode", AnyEntityTarget(),

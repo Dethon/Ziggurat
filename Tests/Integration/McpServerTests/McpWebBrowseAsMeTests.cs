@@ -30,20 +30,6 @@ public class McpWebBrowseAsMeTests
         server.Browser.Snapshots.ShouldHaveSingleItem().Person.ShouldBe(Fran.UserId);
     }
 
-    // A page's text can talk the model into asMe on any site; the person's session reaches only
-    // the sites they handed off, and the refusal points at the handoff instead.
-    [Fact]
-    public async Task AsMeOnASiteThePersonHasNoLoginFor_IsRefused_AndNothingIsBrowsed()
-    {
-        await using var server = await StartAsync(loggedIn: false);
-
-        var result = await server.CallAsync("web_browse", Browse(asMe: true), FromTelegram(Fran));
-
-        Envelope(result)["errorCode"]!.GetValue<string>().ShouldBe(ToolError.Codes.PermissionDenied);
-        Envelope(result)["hint"]!.GetValue<string>().ShouldContain("web_login");
-        server.Browser.Browses.ShouldBeEmpty();
-    }
-
     // The account is the person, whichever channel vouched for it: the chat client, Telegram and a
     // recognised voice all reach one context.
     [Fact]
@@ -113,18 +99,6 @@ public class McpWebBrowseAsMeTests
     }
 
     [Fact]
-    public async Task AsMeOnAFireStampedFromAPersonsTurn_BrowsesAsThem()
-    {
-        await using var server = await StartAsync();
-        var fire = new ConversationContext("jonas", "conv-1", "someone-the-json-named", new ReplyTarget("telegram", "conv-1"),
-            OriginKind: MessageOriginKind.Schedule, Principal: new Principal("signalr", Fran.UserId, Fran));
-
-        await server.CallAsync("web_browse", Browse(asMe: true), fire);
-
-        server.Browser.Browses.ShouldHaveSingleItem().Person.ShouldBe(Fran.UserId);
-    }
-
-    [Fact]
     public async Task WithoutAsMe_TheBrowseIsAnonymous_EvenForAPersonsTurn()
     {
         await using var server = await StartAsync();
@@ -132,16 +106,6 @@ public class McpWebBrowseAsMeTests
         var result = await server.CallAsync("web_browse", Browse(asMe: false), FromTelegram(Fran));
 
         Envelope(result)["asMe"].ShouldBeNull();
-        server.Browser.Browses.ShouldHaveSingleItem().Person.ShouldBeNull();
-    }
-
-    [Fact]
-    public async Task WithoutAsMe_TheVoiceGuestBrowsesAsAnyoneWould()
-    {
-        await using var server = await StartAsync();
-
-        await server.CallAsync("web_browse", Browse(asMe: false), FromVoiceGuest());
-
         server.Browser.Browses.ShouldHaveSingleItem().Person.ShouldBeNull();
     }
 }

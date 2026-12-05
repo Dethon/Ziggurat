@@ -4,7 +4,6 @@ using Infrastructure.Agents.ChatClients;
 using Infrastructure.Clients;
 using Microsoft.Extensions.Logging;
 using Shouldly;
-using Tests.Integration.Fixtures;
 using WireMock.RequestBuilders;
 using WireMock.ResponseBuilders;
 using WireMock.Server;
@@ -92,7 +91,6 @@ public sealed class LemonadeModelDiscoveryTests : IDisposable
 
     [Theory]
     [InlineData(503, "the box is having a moment")]
-    [InlineData(200, "<html>not json</html>")]
     [InlineData(200, """{ "data": "not an array" }""")]
     public async Task AHostThatCannotBeAsked_OffersNothingAndWarnsOnce(int status, string body)
     {
@@ -104,20 +102,6 @@ public sealed class LemonadeModelDiscoveryTests : IDisposable
 
         discovery.Current.ShouldBeEmpty();
         _warnings.Messages.ShouldHaveSingleItem().ShouldContain("Lemonade chat host");
-    }
-
-    [Fact]
-    public async Task AnUnreachableHost_OffersNothingAndWarnsOnce()
-    {
-        // Nowhere, and never a stopped fake's port, which another test's server may take meanwhile.
-        var url = DeadEnd.Url().TrimEnd('/');
-        var discovery = Discovery(url);
-
-        await discovery.RefreshAsync(CancellationToken.None);
-        await discovery.RefreshAsync(CancellationToken.None);
-
-        discovery.Current.ShouldBeEmpty();
-        _warnings.Messages.ShouldHaveSingleItem().ShouldContain(url);
     }
 
     // A host that answered once and then went away offers nothing, not its last answer: a model

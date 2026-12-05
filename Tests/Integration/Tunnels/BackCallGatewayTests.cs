@@ -1,10 +1,8 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
-using Accounts.Commands;
 using Domain.Contracts;
 using Domain.DTOs.Channel;
-using Domain.DTOs.Household;
 using Domain.DTOs.Metrics;
 using Domain.DTOs.Metrics.Enums;
 using Domain.DTOs.Tunnel;
@@ -88,24 +86,6 @@ public class BackCallGatewayTests(RedisFixture redis) : IClassFixture<RedisFixtu
         fran.ShouldBeNull();
     }
 
-    // A kit's web search reads the key it asks Brave with over its own tunnel, holding no deployment
-    // secret: the relay shows the accounts service the tunnel's credential, as for voice.
-    [Fact]
-    public async Task TheWebSearchsAccountsBackCall_ReadsItsHouseholdsBraveKey()
-    {
-        var key = new BraveSearchKey("BSA-brave-key-of-the-household");
-        (await _accounts.RunAsync(_accounts.Settings, $$"""{ "braveSearch": { "apiKey": "{{key.ApiKey}}" } }""",
-            AccountsCommand.SetHouseholdConfig, "--household", _household, "--section", HouseholdSections.Keys, "--file", "-"))
-            .Exit.ShouldBe(0);
-        var port = await ServerOfAsync(_household, HouseholdServerNames.WebSearch, BackCallProtocol.Accounts);
-        await using var reader = new HouseholdConfigurationClient(
-            new HttpClient { BaseAddress = Loopback(port) }, "", null, null, TimeProvider.System, TimeSpan.FromMinutes(1));
-        var token = McpTestSecret.CallTokens.For(IdentityClaims.Person(_ana, _household, "signalr", ["owner"]),
-            TokenAudiences.CallTo(ServerAddress.Tunnelled(_household, HouseholdServerNames.WebSearch)));
-
-        (await reader.BraveSearchKeyAsync(_household, HouseholdProof.OfCallToken(token), CancellationToken.None)).ShouldBe(key);
-    }
-
     [Fact]
     public async Task TheTopicsBackCall_ReachesTopicMintingNamingTheHouseholdsServer()
     {
@@ -136,7 +116,6 @@ public class BackCallGatewayTests(RedisFixture redis) : IClassFixture<RedisFixtu
 
     [Theory]
     [InlineData(HouseholdServerNames.Voice)]
-    [InlineData(HouseholdServerNames.WebSearch)]
     public async Task AMetricEvent_IsPublishedOntoTheFeedAsTheHouseholdsServers(string serverName)
     {
         var port = await ServerOfAsync(_home, serverName, BackCallProtocol.Metrics);

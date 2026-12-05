@@ -75,22 +75,6 @@ public class McpAppsServerTests
         server.StoredDirectories(AppsServer.Her).ShouldBeEmpty();
     }
 
-    [Fact]
-    public async Task AnEditBreakingTheManifest_IsRefused_AndTheManifestKept()
-    {
-        await using var server = await AppsServer.StartAsync();
-        await server.AppAsync(AppsServer.Her, "glucose");
-
-        var refused = await server.CallAsync("fs_edit", new Dictionary<string, object?>
-        {
-            ["path"] = "/glucose/app.json",
-            ["edits"] = new[] { new { oldString = "\"/sugary\"", newString = "\"sugary\"" } }
-        }, AppsServer.TurnOf(AppsServer.Her));
-
-        refused["message"]!.GetValue<string>().ShouldContain("'sugary' is no mount point");
-        (await server.ReadAsync(AppsServer.Her, "/glucose/app.json")).ShouldContain("\"/sugary\"");
-    }
-
     // A write pattern is judged as every field is, on each way in: a create, an overwrite and an edit naming
     // the apps themselves are each refused in the rule's words, and the kept manifest writes nothing.
     [Fact]

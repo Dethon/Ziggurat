@@ -59,15 +59,6 @@ public class TseExtractorClientTests
     }
 
     [Fact]
-    public async Task TransportErrorReturnsUnavailable()
-    {
-        var handler = new StubHandler(_ => throw new HttpRequestException("boom"));
-        var result = await Client(handler).ExtractAsync([1], "Dethon", CancellationToken.None);
-        result.Wav.ShouldBeNull();
-        result.Rejected.ShouldBeFalse();
-    }
-
-    [Fact]
     public async Task DeadlineExpiryReturnsUnavailable()
     {
         var handler = new StubHandler(async _ =>

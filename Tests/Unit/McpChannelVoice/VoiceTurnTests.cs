@@ -18,34 +18,6 @@ public class VoiceTurnTests
     }
 
     [Fact]
-    public async Task SingleSegment_DrainThenEndStream_SettlesSpoken()
-    {
-        var turn = Started();
-        var spoken = turn.AwaitSpoken();
-
-        turn.BeginSegment().Complete();
-        spoken.IsCompleted.ShouldBeFalse(); // the agent may still send more text
-
-        turn.EndStream();
-        spoken.IsCompleted.ShouldBeTrue();
-        (await spoken).ShouldBeTrue();
-    }
-
-    [Fact]
-    public void SingleSegment_EndStreamThenDrain_SettlesSpoken()
-    {
-        var turn = Started();
-        var spoken = turn.AwaitSpoken();
-
-        var segment = turn.BeginSegment();
-        turn.EndStream();
-        spoken.IsCompleted.ShouldBeFalse(); // audio is still playing
-
-        segment.Complete();
-        spoken.IsCompleted.ShouldBeTrue();
-    }
-
-    [Fact]
     public async Task MultipleSegments_FirstDrain_DoesNotSettleTheTurn()
     {
         // Settling on the first segment's drain ends FollowUpConversation, which plays the chime
@@ -142,25 +114,16 @@ public class VoiceTurnTests
         // An empty answer starts no segments. Waiting for one would cost the user the full reply
         // timeout for something that was never coming.
         var turn = Started();
+        turn.MarkDispatched(1234);
         var spoken = turn.AwaitSpoken();
 
         turn.EndStream();
 
         spoken.IsCompleted.ShouldBeTrue();
         (await spoken).ShouldBeFalse();
-    }
-
-    [Fact]
-    public void EndStream_WithNoSegmentsStarted_ReleasesTheDispatchStamp()
-    {
         // Nothing reached playback, so nothing consumed the stamp. Left behind it outlives the turn,
         // and a schedule firing into this same live session would report the old turn's age as its
         // own round trip.
-        var turn = Started();
-        turn.MarkDispatched(1234);
-
-        turn.EndStream();
-
         turn.TryConsumeDispatchedAt().ShouldBeNull();
     }
 

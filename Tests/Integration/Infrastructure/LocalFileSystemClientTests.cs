@@ -76,18 +76,6 @@ public class LocalFileSystemClientTests : IDisposable
         new object[]
         {
             new GlobScenario(
-                "FileWildcard",
-                ["movie.mkv", "movie.mp4", "readme.txt"],
-                "*.mkv",
-                (hits, _) =>
-                {
-                    hits.Length.ShouldBe(1);
-                    hits[0].ShouldEndWith("movie.mkv");
-                })
-        },
-        new object[]
-        {
-            new GlobScenario(
                 "NoTrailingSlash_FilesAndDirsWithDirsMarked",
                 ["movies/", "todo.md"],
                 "*",
@@ -115,35 +103,12 @@ public class LocalFileSystemClientTests : IDisposable
                 "RecursiveDirsOnly_NestedDirsMarked",
                 ["movies/action/film.mkv"],
                 "**/",
-                (hits, _) =>
+                (hits, testDir) =>
                 {
                     hits.ShouldContain(h => h.EndsWith("movies/"));
                     hits.ShouldContain(h => h.EndsWith("action/"));
                     hits.ShouldAllBe(h => h.EndsWith("/"));
-                })
-        },
-        new object[]
-        {
-            new GlobScenario(
-                "ExcludesRootDirectory",
-                ["sub/"],
-                "**/",
-                (hits, testDir) =>
-                {
                     hits.ShouldNotContain(h => h.TrimEnd('/') == testDir);
-                })
-        },
-        new object[]
-        {
-            new GlobScenario(
-                "RecursiveFilePattern_NestedFiles",
-                ["sub/deep/", "root.txt", "sub/deep/nested.txt"],
-                "**/*.txt",
-                (hits, _) =>
-                {
-                    hits.Length.ShouldBe(2);
-                    hits.ShouldContain(h => h.EndsWith("root.txt"));
-                    hits.ShouldContain(h => h.EndsWith("nested.txt"));
                 })
         },
         new object[]
@@ -160,14 +125,6 @@ public class LocalFileSystemClientTests : IDisposable
                     hits.ShouldContain(h => h.EndsWith("poster.png"));
                     hits.ShouldNotContain(h => h.EndsWith("readme.txt"));
                 })
-        },
-        new object[]
-        {
-            new GlobScenario(
-                "NoMatches_EmptyArray",
-                ["file.txt"],
-                "*.pdf",
-                (hits, _) => hits.ShouldBeEmpty())
         },
         // The edges below are the ones most at risk when the matcher underneath changes, so they
         // pin what ships rather than what the descriptions promise.
@@ -211,18 +168,6 @@ public class LocalFileSystemClientTests : IDisposable
         new object[]
         {
             new GlobScenario(
-                "RecursiveSegment_MatchesManySegments",
-                ["a/b/c/deep.txt"],
-                "**/deep.txt",
-                (hits, _) =>
-                {
-                    hits.Length.ShouldBe(1);
-                    hits[0].ShouldEndWith("deep.txt");
-                })
-        },
-        new object[]
-        {
-            new GlobScenario(
                 "BareRecursiveWildcard_MatchesEveryDepth",
                 ["root.txt", "sub/nested.txt"],
                 "**",
@@ -260,31 +205,6 @@ public class LocalFileSystemClientTests : IDisposable
                 {
                     hits.Length.ShouldBe(1);
                     hits[0].ShouldEndWith("movie.MKV");
-                })
-        },
-        new object[]
-        {
-            new GlobScenario(
-                "TrailingSlashOnARecursivePattern_MatchesNestedDirsOnly",
-                ["movies/action/film.mkv", "todo.md"],
-                "movies/**/",
-                (hits, _) =>
-                {
-                    hits.ShouldAllBe(h => h.EndsWith("/"));
-                    hits.ShouldContain(h => h.EndsWith("action/"));
-                })
-        },
-        new object[]
-        {
-            new GlobScenario(
-                "BraceAlternationOverDirectories_MatchesEachAlternative",
-                ["books/a.epub", "movies/b.mkv", "music/c.flac"],
-                "{books,movies}/*",
-                (hits, _) =>
-                {
-                    hits.Length.ShouldBe(2);
-                    hits.ShouldContain(h => h.EndsWith("a.epub"));
-                    hits.ShouldContain(h => h.EndsWith("b.mkv"));
                 })
         },
         new object[]
@@ -398,23 +318,12 @@ public class LocalFileSystemClientTests : IDisposable
         scenario.AssertResult(absoluteInputs, trashPaths.ToArray());
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Remove_NonExistentTargetDoesNotThrow(bool isDirectory)
+    [Fact]
+    public async Task RemoveDirectory_NonExistentTarget_DoesNotThrow()
     {
-        var nonExistentPath = Path.Combine(
-            _testDir,
-            isDirectory ? "does-not-exist" : "does-not-exist.txt");
+        var nonExistentPath = Path.Combine(_testDir, "does-not-exist");
 
-        if (isDirectory)
-        {
-            await Should.NotThrowAsync(async () => await _client.RemoveDirectory(nonExistentPath));
-        }
-        else
-        {
-            await Should.NotThrowAsync(async () => await _client.RemoveFile(nonExistentPath));
-        }
+        await Should.NotThrowAsync(async () => await _client.RemoveDirectory(nonExistentPath));
     }
 
     [Fact]
@@ -450,38 +359,6 @@ public class LocalFileSystemClientTests : IDisposable
     }
 
     [Fact]
-    public async Task DescribeDirectory_WithFiles_ReturnsFilesByDirectory()
-    {
-        // Arrange
-        var subDir = Path.Combine(_testDir, "subdir");
-        Directory.CreateDirectory(subDir);
-        await File.WriteAllTextAsync(Path.Combine(_testDir, "root.txt"), "content");
-        await File.WriteAllTextAsync(Path.Combine(subDir, "sub1.txt"), "content");
-        await File.WriteAllTextAsync(Path.Combine(subDir, "sub2.txt"), "content");
-
-        // Act
-        var result = await _client.DescribeDirectory(_testDir);
-
-        // Assert
-        result.ShouldContainKey(_testDir);
-        result[_testDir].ShouldContain("root.txt");
-        result.ShouldContainKey(subDir);
-        result[subDir].ShouldContain("sub1.txt");
-        result[subDir].ShouldContain("sub2.txt");
-    }
-
-    [Fact]
-    public async Task DescribeDirectory_WithNonExistentPath_ThrowsDirectoryNotFoundException()
-    {
-        // Arrange
-        var nonExistentPath = Path.Combine(_testDir, "does-not-exist");
-
-        // Act & Assert
-        await Should.ThrowAsync<DirectoryNotFoundException>(async () =>
-            await _client.DescribeDirectory(nonExistentPath));
-    }
-
-    [Fact]
     public async Task Move_WithNonExistentSource_ThrowsIOException()
     {
         // Arrange
@@ -508,20 +385,6 @@ public class LocalFileSystemClientTests : IDisposable
         Directory.Exists(destDir).ShouldBeTrue();
         Directory.Exists(sourceDir).ShouldBeFalse();
         File.Exists(Path.Combine(destDir, "file.txt")).ShouldBeTrue();
-    }
-
-    [Fact]
-    public async Task RemoveFile_WithExistingFile_RemovesFile()
-    {
-        // Arrange
-        var filePath = Path.Combine(_testDir, "to-delete.txt");
-        await File.WriteAllTextAsync(filePath, "content");
-
-        // Act
-        await _client.RemoveFile(filePath);
-
-        // Assert
-        File.Exists(filePath).ShouldBeFalse();
     }
 
     [Fact]

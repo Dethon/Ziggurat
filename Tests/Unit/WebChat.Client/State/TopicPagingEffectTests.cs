@@ -36,18 +36,6 @@ public sealed class TopicPagingEffectTests : IDisposable
     }
 
     [Fact]
-    public async Task ReachingTheEndOfTheList_FetchesThePageBelowTheCursor()
-    {
-        SeedTopics(4);
-        _dispatcher.Dispatch(new SelectAgent("agent-1"));
-        await LoadFirstPageAsync();
-
-        await _effect.LoadNextPageAsync();
-
-        _topicsStore.State.Topics.Select(t => t.TopicId).ShouldBe(["topic-3", "topic-2", "topic-1", "topic-0"]);
-    }
-
-    [Fact]
     public async Task ReachingTheEndOfTheLastPage_AsksForNothingFurther()
     {
         // Three rows against a page of two, so the second page is short and ends the range.

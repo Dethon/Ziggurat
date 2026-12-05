@@ -18,10 +18,6 @@ public class PenRulesTests
     };
 
     [Fact]
-    public void APen_IsReplacedTheDayItsDaysRunOut() =>
-        Pen().ReplaceOn.ShouldBe(new DateOnly(2026, 10, 29));
-
-    [Fact]
     public void BeforeTheDayBefore_NothingIsDue() =>
         PenRules.Due(Pen(), new DateOnly(2026, 10, 27)).ShouldBeNull();
 

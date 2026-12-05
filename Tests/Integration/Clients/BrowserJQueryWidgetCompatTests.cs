@@ -75,32 +75,6 @@ public class BrowserJQueryWidgetCompatTests(
 
     [Trait("Category", "External")]
     [SkippableFact]
-    public async Task Click_OpensRealJQueryFocusWidget()
-    {
-        Skip.IfNot(fixture.IsAvailable, $"Playwright not available: {fixture.InitializationError}");
-        var sessionId = $"jq-focus-{Guid.NewGuid():N}";
-        try
-        {
-            await PrepareWidgetAsync(sessionId, FocusWidgetJs);
-            var inputRef = await FindRefAsync(sessionId, l => l.Contains("textbox"));
-
-            var click = await fixture.Browser.ActionAsync(
-                new WebActionRequest(sessionId, inputRef, WebActionType.Click));
-
-            click.Status.ShouldBe(WebActionStatus.Success);
-            output.WriteLine(click.Snapshot);
-            // The dropdown options become visible only if our click fired the real jQuery focus handler.
-            click.Snapshot.ShouldNotBeNull();
-            click.Snapshot.ShouldContain("option");
-        }
-        finally
-        {
-            await fixture.Browser.CloseSessionAsync(sessionId);
-        }
-    }
-
-    [Trait("Category", "External")]
-    [SkippableFact]
     public async Task ClickOption_ClosesRealJQueryDropdown()
     {
         Skip.IfNot(fixture.IsAvailable, $"Playwright not available: {fixture.InitializationError}");

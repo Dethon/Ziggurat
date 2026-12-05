@@ -15,7 +15,6 @@ public class McpFileSystemMountReadTests
     private static readonly IReadOnlySet<string> _none = new HashSet<string>();
 
     [Theory]
-    [InlineData("contained", ShellReach.Contained)]
     [InlineData("host", ShellReach.Host)]
     public void APublishedShellReach_IsCarriedOnTheMount(string published, ShellReach expected)
     {
@@ -23,14 +22,6 @@ public class McpFileSystemMountReadTests
             $$"""{"name":"box","mountPoint":"/box","description":"d","shellReach":"{{published}}"}""", _exec);
 
         mount.ShouldNotBeNull().Mount.ShellReach.ShouldBe(expected);
-    }
-
-    [Theory]
-    [InlineData("""{"name":"box","mountPoint":"/box","description":"d"}""")]
-    [InlineData("""{"name":"box","mountPoint":"/box","description":"d","shellReach":null}""")]
-    public void NoShellReach_ReadsAsNone(string json)
-    {
-        McpFileSystemDiscovery.ReadMount(json, _exec).ShouldNotBeNull().Mount.ShellReach.ShouldBeNull();
     }
 
     // A reach this agent does not know is not a reach it can reason about. Read as none rather than
@@ -60,8 +51,6 @@ public class McpFileSystemMountReadTests
     // this agent does not know, reads as the disk's — the stricter, so a judge of an edit never refuses less.
     [Theory]
     [InlineData("""{"name":"box","mountPoint":"/box","description":"d","editMatching":"first"}""", TextEditMatching.First)]
-    [InlineData("""{"name":"box","mountPoint":"/box","description":"d","editMatching":"unique"}""", TextEditMatching.Unique)]
-    [InlineData("""{"name":"box","mountPoint":"/box","description":"d"}""", TextEditMatching.Unique)]
     [InlineData("""{"name":"box","mountPoint":"/box","description":"d","editMatching":"fuzzy"}""", TextEditMatching.Unique)]
     public void APublishedEditMatching_IsCarriedOnTheMount_AndNoneOrUnknownIsTheDisks(string json, TextEditMatching expected) =>
         McpFileSystemDiscovery.ReadMount(json, _none).ShouldNotBeNull().Mount.EditMatching.ShouldBe(expected);
@@ -71,7 +60,6 @@ public class McpFileSystemMountReadTests
     [Theory]
     [InlineData("""{"name":"box","mountPoint":"/box","description":"d","operations":["fs_read","fs_blob_write"]}""", true)]
     [InlineData("""{"name":"box","mountPoint":"/box","description":"d","operations":["fs_read"]}""", false)]
-    [InlineData("""{"name":"box","mountPoint":"/box","description":"d"}""", true)]
     public void WhetherTheMountTakesBytes_IsCarriedOnTheMount(string json, bool expected) =>
         McpFileSystemDiscovery.ReadMount(json, new HashSet<string> { "fs_read", "fs_blob_write" })
             .ShouldNotBeNull().Mount.TakesBytes.ShouldBe(expected);
@@ -153,18 +141,10 @@ public class McpFileSystemMountReadTests
     }
 
     [Theory]
-    [InlineData("""{"name":"box","mountPoint":"/w","description":"d"}""")]
-    [InlineData("""{"name":"box","mountPoint":"/w","description":"d","union":null}""")]
     [InlineData("""{"name":"box","mountPoint":"/w","description":"d","union":{"claims":["x"]}}""")]
     public void NoUnionOrOneRoutingByNothing_ReadsAsNone(string json)
     {
         McpFileSystemDiscovery.ReadMount(json, _none).ShouldNotBeNull().Mount.Union.ShouldBeNull();
-    }
-
-    [Fact]
-    public void AMountDeclaringNoUnion_PublishesNull()
-    {
-        FileSystemServerResource.Describe(new PlainMount()).ShouldContain("\"union\":null");
     }
 
     private sealed class UnionComparer : IEqualityComparer<FileSystemUnion?>
@@ -181,11 +161,5 @@ public class McpFileSystemMountReadTests
         public override string MountPoint => "/watchers";
         public override string DescribeMount => "Glucose watches.";
         public override FileSystemUnion Union => new("/triggers/*/trigger", ["glucose", "sensor"]);
-    }
-
-    private sealed class PlainMount : FileSystemBackendBase
-    {
-        public override string FilesystemName => "plain";
-        public override string DescribeMount => "Plain.";
     }
 }

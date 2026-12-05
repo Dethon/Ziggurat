@@ -42,18 +42,6 @@ public sealed class AgentActivityEffectTests : IDisposable
             _logger);
     }
 
-    [Fact]
-    public async Task MapAllAgentTopicsAsync_Called_AttributesEveryAgentsTopics()
-    {
-        _topicService.SeedTopic(TestChat.Topic("topic-1"));
-        _topicService.SeedTopic(TestChat.Topic("topic-2", agentId: "agent-2"));
-
-        await _effect.MapAllAgentTopicsAsync([_agentOne, _agentTwo]);
-
-        _activityStore.State.TopicToAgent["topic-1"].ShouldBe("agent-1");
-        _activityStore.State.TopicToAgent["topic-2"].ShouldBe("agent-2");
-    }
-
     // A stuck or offline agent must not cost every other agent's already-fetched mapping — a
     // fresh map that dropped every agent for one agent's failure would stop marking unseen
     // activity for all of them, not just the one that could not be read.

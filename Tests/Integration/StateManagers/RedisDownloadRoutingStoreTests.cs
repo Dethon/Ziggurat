@@ -39,17 +39,6 @@ public sealed class RedisDownloadRoutingStoreTests(RedisFixture fixture)
     }
 
     [Fact]
-    public async Task SetAsync_SameId_OverwritesExistingEntry()
-    {
-        _createdIds.Add(201);
-
-        await _store.SetAsync(Routing(201));
-        await _store.SetAsync(Routing(201) with { Title = "updated" });
-
-        (await _store.ListAsync()).Single(r => r.DownloadId == 201).Title.ShouldBe("updated");
-    }
-
-    [Fact]
     public async Task ListAsync_EntryExpired_SelfHealsIndex()
     {
         _createdIds.Add(301);

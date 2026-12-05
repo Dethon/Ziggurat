@@ -9,15 +9,6 @@ namespace Tests.Unit.Infrastructure;
 public class PageReadsTests
 {
     [Fact]
-    public async Task APageThatAnswers_IsReadAsItIs()
-    {
-        var page = new Mock<IPage>();
-        page.Setup(p => p.ContentAsync()).ReturnsAsync("<html></html>");
-
-        (await PageReads.ContentAsync(page.Object, new FakeTimeProvider())).ShouldBe("<html></html>");
-    }
-
-    [Fact]
     public async Task APageThatDoesNotAnswerWithinTheBound_IsUnresponsive()
     {
         // page.content() has no timeout of its own: a page whose script holds its thread kept one

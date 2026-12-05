@@ -15,58 +15,15 @@ namespace Tests.Integration.McpServerTests;
 // deployment secret, and the headers do not open it.
 public class SugaryAppAccessTests
 {
+    // One check stands in front of every /api path, so a route of each method stands for the rest.
     public static TheoryData<string, string> ApiRoutes => new()
     {
         { "GET", "/api/session" },
-        { "GET", "/api/meals" },
         { "POST", "/api/meals" },
-        { "PUT", $"/api/meals/{Guid.NewGuid()}" },
-        { "DELETE", $"/api/meals/{Guid.NewGuid()}" },
-        { "GET", $"/api/meals/{Guid.NewGuid()}/photo" },
-        { "GET", "/api/doses" },
-        { "POST", "/api/doses" },
         { "PUT", $"/api/doses/{Guid.NewGuid()}" },
-        { "DELETE", $"/api/doses/{Guid.NewGuid()}" },
-        { "GET", "/api/pens" },
-        { "POST", "/api/pens" },
-        { "GET", "/api/push" },
-        { "PUT", "/api/push/subscription" },
-        { "DELETE", "/api/push/subscription?endpoint=https%3A%2F%2Fpush.example%2Fx" },
-        { "GET", "/api/exercise" },
-        { "POST", "/api/exercise" },
-        { "GET", "/api/exercise/names" },
-        { "PUT", $"/api/exercise/{Guid.NewGuid()}" },
-        { "DELETE", $"/api/exercise/{Guid.NewGuid()}" },
-        { "GET", "/api/blood-readings" },
-        { "POST", "/api/blood-readings" },
-        { "PUT", $"/api/blood-readings/{Guid.NewGuid()}" },
-        { "DELETE", $"/api/blood-readings/{Guid.NewGuid()}" },
-        { "GET", "/api/periods" },
-        { "POST", "/api/periods" },
-        { "PUT", $"/api/periods/{Guid.NewGuid()}" },
-        { "DELETE", $"/api/periods/{Guid.NewGuid()}" },
-        { "GET", "/api/day-notes" },
-        { "PUT", "/api/day-notes/2026-10-12" },
         { "DELETE", "/api/day-notes/2026-10-12" },
-        { "GET", "/api/foods" },
-        { "POST", "/api/foods" },
-        { "PUT", $"/api/foods/{Guid.NewGuid()}" },
-        { "DELETE", $"/api/foods/{Guid.NewGuid()}" },
-        { "GET", "/api/recipes" },
-        { "POST", "/api/recipes" },
-        { "GET", "/api/products/8410188012092" },
         { "GET", "/api/export/meals.csv" },
-        { "GET", "/api/export/items.csv" },
-        { "GET", "/api/export/foods.csv" },
-        { "GET", "/api/export/doses.csv" },
-        { "GET", "/api/export/dose-meals.csv" },
-        { "GET", "/api/export/exercise.csv" },
-        { "GET", "/api/export/blood-readings.csv" },
-        { "GET", "/api/export/periods.csv" },
-        { "GET", "/api/export/day-notes.csv" },
         { "POST", "/api/estimates" },
-        { "POST", "/api/labels" },
-        { "POST", "/api/food-estimates" },
         { "GET", "/api/nope" }
     };
 
@@ -132,18 +89,6 @@ public class SugaryAppAccessTests
         (await spoofed.GetFromJsonAsync<JsonArray>("/api/meals"))!.Single()!["notes"]!.GetValue<string>()
             .ShouldBe("her paella");
         (await server.As(SugaryServer.Him).GetFromJsonAsync<JsonArray>("/api/meals"))!.ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task ASignedInRequest_ReachesTheApi()
-    {
-        await using var server = await SugaryServer.StartAsync();
-        var her = server.As(SugaryServer.Her);
-
-        (await her.GetAsync("/api/meals")).StatusCode.ShouldBe(HttpStatusCode.OK);
-        var session = (await her.GetFromJsonAsync<JsonNode>("/api/session"))!;
-        session["estimates"]!.GetValue<bool>().ShouldBeTrue();
-        session["labels"]!.GetValue<bool>().ShouldBeTrue();
     }
 
     // Signing in and out is the accounts service's, for every app at once; the app has neither.

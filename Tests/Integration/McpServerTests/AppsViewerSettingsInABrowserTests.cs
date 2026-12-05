@@ -32,7 +32,6 @@ public class AppsViewerSettingsInABrowserTests
     [Theory]
     [InlineData("undefined")]
     [InlineData("(() => { const circle = {}; circle.self = circle; return circle; })()")]
-    [InlineData("10n")]
     [InlineData("'secret-level'.repeat(2000)")]
     [InlineData("'secret-level 🎉'.slice(0, -1)")]
     public async Task ARefusedSave_IsACallError_ReportedWithNothingOfWhatWasPicked(string value)

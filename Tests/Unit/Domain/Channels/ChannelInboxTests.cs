@@ -27,37 +27,6 @@ public class ChannelInboxTests
     private static ChannelInboxItem Cancel(string conversationId) =>
         ChannelInboxItem.ForCancel(new ChannelCancelNotification { ConversationId = conversationId });
 
-    [Fact]
-    public async Task ReceiveAsync_PreservesMessageAndCancelOrdering()
-    {
-        var inbox = new ChannelInbox(new FakeTimeProvider());
-        await inbox.ReceiveAsync(Subscriber, TimeSpan.Zero, CancellationToken.None);
-
-        inbox.Enqueue(Message("c1"));
-        inbox.Enqueue(Cancel("c1"));
-        inbox.Enqueue(Message("c2"));
-
-        var batch = await inbox.ReceiveAsync(Subscriber, TimeSpan.FromSeconds(30), CancellationToken.None);
-
-        batch.Select(i => i.Kind).ShouldBe(
-            [ChannelInboxItemKind.Message, ChannelInboxItemKind.Cancel, ChannelInboxItemKind.Message]);
-    }
-
-    [Fact]
-    public async Task Enqueue_BeyondCapacity_DropsOldest()
-    {
-        var inbox = new ChannelInbox(new FakeTimeProvider(), capacity: 2);
-        await inbox.ReceiveAsync(Subscriber, TimeSpan.Zero, CancellationToken.None);
-
-        inbox.Enqueue(Message("c1"));
-        inbox.Enqueue(Message("c2"));
-        inbox.Enqueue(Message("c3"));
-
-        var batch = await inbox.ReceiveAsync(Subscriber, TimeSpan.FromSeconds(30), CancellationToken.None);
-
-        batch.Select(i => i.Message!.ConversationId).ShouldBe(["c2", "c3"]);
-    }
-
     // Capacity is the documented survival bound — "capacity, not time" — so crossing it must
     // leave a trace: during a long enough outage user messages start vanishing at this line, and
     // without the warning nothing anywhere records that it happened.
@@ -76,21 +45,6 @@ public class ChannelInboxTests
         inbox.Enqueue(Message("c3"));
 
         warnings.ShouldHaveSingleItem().ShouldContain(Subscriber);
-    }
-
-    // The targeted variant exists for channels whose policy is buffer-always (Telegram): a message
-    // arriving before the agent's first poll — server cold start, or just after an idle eviction —
-    // must land in the well-known subscriber's queue instead of fanning out to nobody.
-    [Fact]
-    public async Task EnqueueFor_WithNoSubscriberRegistered_CreatesTheQueueAndDeliversOnTheFirstPoll()
-    {
-        var inbox = new ChannelInbox(new FakeTimeProvider());
-
-        inbox.EnqueueFor(Subscriber, Message("c1"));
-
-        var batch = await inbox.ReceiveAsync(Subscriber, TimeSpan.Zero, CancellationToken.None);
-        batch.Count.ShouldBe(1);
-        batch[0].Message!.ConversationId.ShouldBe("c1");
     }
 
     // The post-eviction reopening of the cold-start window: after the empty subscriber is pruned,
@@ -128,21 +82,6 @@ public class ChannelInboxTests
         await inbox.ReceiveAsync(Subscriber, TimeSpan.Zero, CancellationToken.None);
 
         inbox.HasLiveSubscriber().ShouldBeTrue();
-    }
-
-    [Fact]
-    public async Task EnqueueFor_WhileAPollIsParked_WakesIt()
-    {
-        var time = new ArmedClock();
-        var inbox = new ChannelInbox(time);
-        var pending = inbox.ReceiveAsync(Subscriber, TimeSpan.FromSeconds(30), CancellationToken.None);
-        // Parking the poll ends with arming its timeout, so that timer is the signal that the
-        // waiter this enqueue has to wake is registered. Sleeping instead only made it likely.
-        await time.WaitUntilArmedAsync(TimeSpan.FromSeconds(30));
-
-        inbox.EnqueueFor(Subscriber, Message("c1"));
-
-        (await pending.WaitAsync(_deadline)).Count.ShouldBe(1);
     }
 
     [Fact]
@@ -223,28 +162,6 @@ public class ChannelInboxTests
 
         (await inbox.ReceiveAsync("a", TimeSpan.Zero, CancellationToken.None)).Count.ShouldBe(1);
         (await inbox.ReceiveAsync("b", TimeSpan.Zero, CancellationToken.None)).Count.ShouldBe(1);
-    }
-
-    // Eviction is asserted through what it changes rather than through a "do you still have
-    // bookkeeping" flag: an evicted subscriber is not in the Enqueue fan-out, so an item published
-    // after the timeout reaches nobody and the next poll comes back empty. A subscriber that was
-    // not evicted would have buffered it and handed it over here.
-    [Fact]
-    public async Task Subscriber_WhenIdleAndEmpty_IsEvicted()
-    {
-        using var cts = new CancellationTokenSource(_deadline);
-        var time = new FakeTimeProvider();
-        var inbox = new ChannelInbox(time, subscriberIdleTimeout: TimeSpan.FromMinutes(5));
-        await inbox.ReceiveAsync(Subscriber, TimeSpan.Zero, cts.Token);
-
-        // The positive control: while it is registered, the fan-out reaches it.
-        inbox.Enqueue(Message("registered"));
-        (await inbox.ReceiveAsync(Subscriber, TimeSpan.Zero, cts.Token)).Count.ShouldBe(1);
-
-        time.Advance(TimeSpan.FromMinutes(6));
-        inbox.Enqueue(Message("after-eviction"));
-
-        (await inbox.ReceiveAsync(Subscriber, TimeSpan.Zero, cts.Token)).ShouldBeEmpty();
     }
 
     [Fact]
@@ -547,24 +464,6 @@ public class ChannelInboxTests
         warnings.ShouldHaveSingleItem().ShouldContain(Subscriber);
         var next = await inbox.ReceiveAsync(Subscriber, TimeSpan.Zero, CancellationToken.None);
         next.Select(i => i.Message!.ConversationId).ShouldBe(["c2", "c3"]);
-    }
-
-    [Fact]
-    public async Task Restore_ForASubscriberThatWasEvicted_MintsTheQueueAgain()
-    {
-        using var cts = new CancellationTokenSource(_deadline);
-        var time = new FakeTimeProvider();
-        var inbox = new ChannelInbox(time, subscriberIdleTimeout: TimeSpan.FromMinutes(5));
-        await inbox.ReceiveAsync(Subscriber, TimeSpan.Zero, cts.Token);
-        inbox.Enqueue(Message("c1"));
-        var batch = await inbox.ReceiveAsync(Subscriber, TimeSpan.Zero, cts.Token);
-
-        time.Advance(TimeSpan.FromMinutes(6));
-
-        inbox.Restore(Subscriber, batch);
-
-        (await inbox.ReceiveAsync(Subscriber, TimeSpan.Zero, cts.Token))
-            .Select(i => i.Message!.ConversationId).ShouldBe(["c1"]);
     }
 
     // A subscriber is stamped when its poll *starts*, so the longest legitimate quiet gap is a

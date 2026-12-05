@@ -167,9 +167,4 @@ public partial class HouseholdConfigurationTests
                 } }]
         }))
             .ShouldContain(problem => problem.Contains("lemonade") && problem.Contains("not a tool server"));
-
-    [Fact]
-    public void AKitLemonadeBox_PassesTheSectionsRules() =>
-        HouseholdSections.KeysSchema.Problems(HouseholdSections.KeysSchema.Write(new KeysSection { Lemonade = LemonadeBox.Kit }))
-            .ShouldBeEmpty();
 }

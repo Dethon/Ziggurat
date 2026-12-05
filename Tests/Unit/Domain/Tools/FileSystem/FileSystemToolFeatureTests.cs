@@ -111,12 +111,16 @@ public class FileSystemToolFeatureTests
         _feature.Prompt.ShouldContain("not reachable in this session");
     }
 
+    // The default _registry mount is on the tree and carries no capabilities.
     [Fact]
-    public void Prompt_ContainsMountPoints()
+    public void Prompt_ListsTheMount_WithNoOperationsLineAndNoMachines()
     {
         _feature.Prompt.ShouldNotBeNull();
         _feature.Prompt.ShouldContain("/library");
         _feature.Prompt.ShouldContain("Personal document library");
+        _feature.Prompt.ShouldNotContain("operations:");
+        _feature.Prompt.ShouldNotContain("outpost");
+        _feature.Prompt.ShouldNotContain("Other machines");
     }
 
     [Fact]
@@ -127,27 +131,6 @@ public class FileSystemToolFeatureTests
         var feature = new FileSystemToolFeature(emptyRegistry.Object);
 
         feature.Prompt.ShouldBeNull();
-    }
-
-    [Fact]
-    public void Prompt_ListsPerMountSupportedOperations()
-    {
-        var registry = new Mock<IVirtualFileSystemRegistry>();
-        registry.Setup(r => r.GetMounts()).Returns([
-            new FileSystemMount("ha", "/ha", "Home Assistant")
-            {
-                Capabilities = ["file_read", "glob", "text_search", "file_info", "exec"]
-            }
-        ]);
-        var feature = new FileSystemToolFeature(registry.Object);
-
-        feature.Prompt.ShouldNotBeNull();
-        // Spelled as the model calls them. Listed bare, the line taught a tool named `file_read`,
-        // and glm-5.3-flash called exactly that — eleven times in one day's dumps — before the
-        // not-found reply sent it to the real name; a call that exists is one fewer to correct.
-        feature.Prompt.ShouldContain(
-            "operations: domain__filesystem__file_read, domain__filesystem__glob, "
-            + "domain__filesystem__text_search, domain__filesystem__file_info, domain__filesystem__exec");
     }
 
     // This is the one prompt built per agent from its actual mount set, so its fixed text must
@@ -191,20 +174,6 @@ public class FileSystemToolFeatureTests
         prompt.ShouldContain("separate computer");
         prompt.ShouldContain("`outpost:<NAME>/");
         prompt.ShouldContain("operations: domain__filesystem__file_read, domain__filesystem__exec");
-    }
-
-    [Fact]
-    public void Prompt_WithNoOutposts_SaysNothingAboutMachines()
-    {
-        _feature.Prompt!.ShouldNotContain("outpost");
-        _feature.Prompt!.ShouldNotContain("Other machines");
-    }
-
-    [Fact]
-    public void Prompt_MountWithoutCapabilities_OmitsOperationsLine()
-    {
-        // The default _registry mount carries no capabilities.
-        _feature.Prompt!.ShouldNotContain("operations:");
     }
 
     // The prompt promises the model that errors arrive as data, and warns it specifically about

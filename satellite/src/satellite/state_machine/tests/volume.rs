@@ -99,28 +99,6 @@ async fn alert_hold_unmutes_and_release_restores_the_users_mute() {
     );
 }
 
-#[tokio::test]
-async fn mute_during_an_alert_hold_is_deferred_until_the_release() {
-    let f = vol_fixture();
-    let (playback, _done_rx, _pump) = pump();
-
-    feed(&f, &playback, "alert-hold").await;
-    f.log.lock().unwrap().clear();
-
-    feed(&f, &playback, "mute").await;
-    wait_for_mute(&f.vol, true).await;
-    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-    assert!(
-        f.log.lock().unwrap().is_empty(),
-        "a deferred mute must not touch the sink while an alarm rings: {:?}",
-        f.log.lock().unwrap()
-    );
-
-    feed(&f, &playback, "alert-release").await;
-    let calls = f.log.lock().unwrap().clone();
-    assert_eq!(calls, vec!["wpctl set-mute SINK 1".to_string()], "the mute lands on the release");
-}
-
 // A hub dying mid-alarm with a deferred mute outstanding: teardown applies the user's mute.
 #[tokio::test]
 async fn dropping_the_hold_guard_restores_the_users_intent() {

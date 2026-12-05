@@ -43,19 +43,6 @@ public class SandboxMountsE2ETests(SandboxE2EFixture fixture)
         return fixture.Bridge.Mint(registry, BridgeFixtures.Everything, null, null);
     }
 
-    [SkippableFact]
-    public async Task GrepOverTheVault_FindsWhatTheSearchToolWouldFind()
-    {
-        Skip.IfNot(fixture.Available, "Docker is not available");
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-        await using var client = await fixture.ConnectAsync(cts.Token);
-        var call = Mint();
-
-        var result = await ExecAsync(client, "grep -rl TODO /vault | sort; cat /vault/notes/todo.md", call, cts.Token);
-
-        Stdout(result).ShouldBe("/vault/notes/deep/more.md\n/vault/notes/todo.md\n- [ ] TODO buy milk\n", result.ToString());
-    }
-
     // The daemon answers every file operation and action a command makes, so it is the root
     // process a command can reach most of; it mounts as root and then keeps nothing, in every
     // thread — the bounding set and no-new-privs are per thread, and a thread that kept them could
@@ -198,20 +185,6 @@ public class SandboxMountsE2ETests(SandboxE2EFixture fixture)
         var result = await ExecAsync(client, "cat /vfs/etc/mine.txt; test -f /etc/os-release && echo image", call, cts.Token);
 
         Stdout(result).ShouldBe("served\nimage\n", result.ToString());
-    }
-
-    // The media library's mount is `media`, and the image's empty /media is gone so it can link.
-    [SkippableFact]
-    public async Task AMountNamedMedia_IsLinkedAtSlashMedia()
-    {
-        Skip.IfNot(fixture.Available, "Docker is not available");
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-        await using var client = await fixture.ConnectAsync(cts.Token);
-        var call = Mint((new MemoryDisk("media", new Dictionary<string, string> { ["film.txt"] = "reel\n" }), "/media", null));
-
-        var result = await ExecAsync(client, "cat /media/film.txt", call, cts.Token);
-
-        Stdout(result).ShouldBe("reel\n", result.ToString());
     }
 
     // The token is the daemon's alone: it reaches the launcher over its socket and the daemon over

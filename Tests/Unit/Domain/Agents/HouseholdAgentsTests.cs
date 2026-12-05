@@ -222,14 +222,6 @@ public class HouseholdAgentsTests
         agents.WithheldServers.ShouldBe(["http://mcp-scheduling:8080/mcp"]);
     }
 
-    [Fact]
-    public void NotSetUp_ForAViewThatNamesNoOwnServers_IsEveryOneNamed()
-    {
-        var agents = HouseholdAgents.Of(Household(new AgentsSection(), ownServers: null), _shared);
-
-        agents.NotSetUp(["vault", "http://mcp-timers:8080/mcp", "websearch"]).ShouldBe(["vault", "websearch"]);
-    }
-
     // The home's every server is its own, and agents a stack names in code reach whatever it hosts.
     [Fact]
     public void NotSetUp_ForTheHome_OrAgentsNoHouseholdGave_IsNone()

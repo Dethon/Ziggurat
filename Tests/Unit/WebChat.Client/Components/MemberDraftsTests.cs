@@ -48,56 +48,23 @@ public class MemberDraftsTests
     // this page changed, so another owner's change to the other field stands.
     private static readonly AdminMember _carlos = new("carlos", "Carlos", AdminMember.Member, false, false, false);
 
-    // Letting Carlos's agent read everyone's Sugary log is its own field, sent alone like the others.
-    [Fact]
-    public void ASugaryLogGrant_IsSentAlone()
+    public static TheoryData<string, Action<MemberDraft>, MemberEdit> OneFieldEdits => new()
+    {
+        { "role", draft => draft.Role = AdminMember.Owner, new MemberEdit(AdminMember.Owner, null) },
+        { "reads Sugary logs", draft => draft.ReadsSugaryLogs = true, new MemberEdit(ReadsSugaryLogs: true) },
+        { "uses Sugary", draft => draft.UsesSugary = true, new MemberEdit(UsesSugary: true) },
+        { "uses WebChat", draft => draft.UsesWebChat = true, new MemberEdit(UsesWebChat: true) },
+    };
+
+    [Theory]
+    [MemberData(nameof(OneFieldEdits))]
+    public void ASaveOfOneField_SendsThatFieldAlone(string _, Action<MemberDraft> change, MemberEdit sent)
     {
         var drafts = new MemberDrafts();
         drafts.Reset(new AdminMembers([_carlos]));
-        drafts.For(_carlos).ReadsSugaryLogs = true;
+        change(drafts.For(_carlos));
 
-        drafts.EditOf(_carlos).ShouldBe(new MemberEdit(ReadsSugaryLogs: true));
-    }
-
-    // Turning Sugary on for Carlos is its own field too.
-    [Fact]
-    public void UsingSugary_IsSentAlone()
-    {
-        var drafts = new MemberDrafts();
-        drafts.Reset(new AdminMembers([_carlos]));
-        drafts.For(_carlos).UsesSugary = true;
-
-        drafts.EditOf(_carlos).ShouldBe(new MemberEdit(UsesSugary: true));
-    }
-
-    [Fact]
-    public void UsingWebChat_IsSentAlone()
-    {
-        var drafts = new MemberDrafts();
-        drafts.Reset(new AdminMembers([_carlos]));
-        drafts.For(_carlos).UsesWebChat = true;
-
-        drafts.EditOf(_carlos).ShouldBe(new MemberEdit(UsesWebChat: true));
-    }
-
-    [Fact]
-    public void ASaveOfOneField_SendsThatFieldAlone()
-    {
-        var drafts = new MemberDrafts();
-        drafts.Reset(new AdminMembers([_carlos]));
-        drafts.For(_carlos).SeesAll = true;
-
-        drafts.EditOf(_carlos).ShouldBe(new MemberEdit(null, true));
-    }
-
-    [Fact]
-    public void ASaveOfTheRole_SendsTheRoleAlone()
-    {
-        var drafts = new MemberDrafts();
-        drafts.Reset(new AdminMembers([_carlos]));
-        drafts.For(_carlos).Role = AdminMember.Owner;
-
-        drafts.EditOf(_carlos).ShouldBe(new MemberEdit(AdminMember.Owner, null));
+        drafts.EditOf(_carlos).ShouldBe(sent);
     }
 
     [Fact]

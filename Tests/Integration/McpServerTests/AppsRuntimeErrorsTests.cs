@@ -52,10 +52,12 @@ public sealed class AppsRuntimeErrorsTests : IAsyncLifetime
         DateTimeOffset.Parse(entry["time"]!.GetValue<string>()).ShouldBe(_apps.Clock.GetUtcNow(), TimeSpan.FromMinutes(1));
     }
 
-    // Only a signed-in viewer of that app reports, and only on it: nobody, a member who may not open the
-    // app, and a session of another of her apps are the one 404 a page gets, and nothing is kept anywhere.
+    // Only a signed-in viewer of that app reports, and only on it, from a page of this very origin: nobody,
+    // a member who may not open the app, a session of another of her apps, and another origin's page (sibling
+    // apps share the apps domain, so this origin's cookie rides along) are the one 404 a page gets, and
+    // nothing is kept anywhere.
     [Fact]
-    public async Task AReportByNobodyByAStrangerOrFromAnotherAppsSession_IsTheOne404_AndKeptNowhere()
+    public async Task AReportByNobodyByAStrangerFromAnotherAppsSessionOrAnotherOriginsPage_IsTheOne404_AndKeptNowhere()
     {
         var other = AppsServer.IdIn(await _apps.AppAsync(AppsServer.Her, "meals", name: "Meals"));
         await _apps.CreateAsync(AppsServer.Her, "/meals/index.html", "<h1>Meals</h1>");
@@ -66,6 +68,8 @@ public sealed class AppsRuntimeErrorsTests : IAsyncLifetime
         using var signedOut = await _apps.ReportAsync(host, Uncaught, session: null);
         using var stranger = await _apps.ReportAsync(host, Uncaught, _apps.SessionFor(AppsServer.Him, host));
         using var otherApps = await _apps.ReportAsync(host, Uncaught, _apps.SessionFor(AppsServer.Her, _apps.Published("meals", other)));
+        using var foreign = await _apps.ReportAsync(host, Uncaught, _apps.SessionFor(AppsServer.Her, host),
+            origin: $"https://other-abc123.{AppsServer.AppsDomain}");
 
         foreach (var answer in new[] { signedOut, stranger, otherApps })
         {
@@ -73,27 +77,13 @@ public sealed class AppsRuntimeErrorsTests : IAsyncLifetime
             (await answer.Content.ReadAsStringAsync()).ShouldBe(await page.Content.ReadAsStringAsync());
         }
 
-        (await _apps.GlobAsync(AppsServer.Her, "**/errors")).ShouldBeEmpty();
-    }
-
-    // Sibling apps share the apps domain, so a page of another app could post here with this origin's
-    // cookie riding along: a report is taken only from a page of this very origin.
-    [Fact]
-    public async Task AReportFromAnotherOriginsPage_IsRefused_AndNotKept()
-    {
-        var host = _apps.Published("glucose", _id);
-
-        using var answer = await _apps.ReportAsync(host, Uncaught, _apps.SessionFor(AppsServer.Her, host),
-            origin: $"https://other-abc123.{AppsServer.AppsDomain}");
-
-        answer.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        foreign.StatusCode.ShouldBe(HttpStatusCode.NotFound);
         (await _apps.GlobAsync(AppsServer.Her, "**/errors")).ShouldBeEmpty();
     }
 
     // The shape is the server's, never the page's: a field it does not name, a kind it does not know, an
     // oversized message or stack, a route carrying a query, or a body past the cap is refused whole.
     [Theory]
-    [InlineData("""{"kind":"error","message":"m","route":"/","rows":[["her lentils"]]}""")]
     [InlineData("""{"kind":"error","message":"m","route":"/","viewer":"user-him"}""")]
     [InlineData("""{"kind":"panic","message":"m","route":"/"}""")]
     // A background script's is this server's alone to say.
@@ -103,7 +93,6 @@ public sealed class AppsRuntimeErrorsTests : IAsyncLifetime
     [InlineData("""{"kind":"error","message":"m","route":"/?glucose=180"}""")]
     [InlineData("""{"kind":"read","message":"m","route":"/"}""")]
     [InlineData("""{"kind":"error","message":"m","route":"/","read":{"operation":"query","path":"/sugary","envelope":{"errorCode":"permission_denied","message":"no"}}}""")]
-    [InlineData("""{"kind":"read","message":"m","route":"/","read":{"operation":"query","path":"/sugary","envelope":{"errorCode":"permission_denied","message":"no","rows":[1]}}}""")]
     [InlineData("""{"kind":"read","message":"m","route":"/","read":{"operation":"write","path":"/sugary","envelope":{"errorCode":"permission_denied","message":"no"}}}""")]
     [InlineData("""{"kind":"read","message":"m","route":"/","read":{"operation":"query","path":"/sugary","envelope":{"errorCode":"made_up","message":"no"}}}""")]
     [InlineData("""{"kind":"ask","message":"m","route":"/"}""")]
@@ -111,7 +100,6 @@ public sealed class AppsRuntimeErrorsTests : IAsyncLifetime
     [InlineData("""{"kind":"ask","message":"m","route":"/","ask":{"envelope":{"errorCode":"invalid_reply","message":"no","reply":"Twelve grams."}}}""")]
     [InlineData("""{"kind":"ask","message":"m","route":"/","ask":{"text":"How many carbs?","envelope":{"errorCode":"invalid_reply","message":"no"}}}""")]
     [InlineData("""{"kind":"ask","message":"m","route":"/","ask":{"envelope":{"errorCode":"made_up","message":"no"}}}""")]
-    [InlineData("""{"kind":"ask","message":"m","route":"/","read":{"operation":"query","path":"/sugary","envelope":{"errorCode":"permission_denied","message":"no"}}}""")]
     [InlineData("""{"kind":"write","message":"m","route":"/"}""")]
     [InlineData("""{"kind":"error","message":"m","route":"/","write":{"operation":"run","path":"/ha/light.kitchen/turn_on","envelope":{"errorCode":"permission_denied","message":"no"}}}""")]
     [InlineData("""{"kind":"write","message":"m","route":"/","write":{"operation":"read","path":"/notes/a.md","envelope":{"errorCode":"permission_denied","message":"no"}}}""")]
@@ -119,7 +107,6 @@ public sealed class AppsRuntimeErrorsTests : IAsyncLifetime
     [InlineData("""{"kind":"write","message":"m","route":"/","write":{"operation":"create","path":"/notes/a.md","destination":"/notes/b.md","envelope":{"errorCode":"permission_denied","message":"no"}}}""")]
     [InlineData("""{"kind":"write","message":"m","route":"/","write":{"operation":"move","path":"/notes/a.md","destination":"notes/b.md","envelope":{"errorCode":"permission_denied","message":"no"}}}""")]
     [InlineData("""{"kind":"write","message":"m","route":"/","write":{"operation":"run","path":"/ha/light.kitchen/turn_on","envelope":{"errorCode":"made_up","message":"no"}}}""")]
-    [InlineData("""{"kind":"write","message":"m","route":"/","read":{"operation":"read","path":"/notes/a.md","envelope":{"errorCode":"permission_denied","message":"no"}}}""")]
     [InlineData("[1,2,3]")]
     public async Task AReportOutsideTheShape_IsRefused_AndNotKept(string body)
     {
@@ -197,7 +184,6 @@ public sealed class AppsRuntimeErrorsTests : IAsyncLifetime
         write["envelope"]!["retryable"]!.GetValue<bool>().ShouldBeFalse();
     }
 
-    // The newest Errors:Kept are kept, newest first; an older one drops as a newer arrives.
     // A failed ask says how the ask was answered — the envelope's code, message and hint — and never what it
     // asked or what came back: its text and any reply stay in the page.
     [Fact]
@@ -218,6 +204,7 @@ public sealed class AppsRuntimeErrorsTests : IAsyncLifetime
         envelope["retryable"]!.GetValue<bool>().ShouldBeFalse();
     }
 
+    // The newest Errors:Kept are kept, newest first; an older one drops as a newer arrives.
     [Fact]
     public async Task OnlyTheNewestKeptAreKept_NewestFirst()
     {

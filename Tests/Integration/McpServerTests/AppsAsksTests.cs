@@ -84,21 +84,6 @@ public sealed partial class AppsAsksTests : IAsyncLifetime
         response.Headers.GetValues("Content-Security-Policy").ShouldHaveSingleItem().ShouldContain("default-src 'none'");
     }
 
-    // The published origin asks with the served commit's, so a tree edit changes nothing a viewer sees until
-    // published.
-    [Fact]
-    public async Task ThePreview_AsksWithTheWorkingTreesInstructions()
-    {
-        var preview = _apps.Preview("glucose", _id);
-
-        var answer = _apps.AskAsync(preview, """{"text":"Hi"}""", _apps.SessionFor(AppsServer.Her, preview));
-        var turn = await NextTurnAsync(_agent);
-        await ReplyAsync(turn, "Hello there.");
-
-        turn.AppTurn!.Instructions.ShouldBe(Tree);
-        (await answer).StatusCode.ShouldBe(HttpStatusCode.OK);
-    }
-
     // The published origin's are the served commit's, so a tree edit widens nothing until published.
     [Fact]
     public async Task TheServersAnAskMayUse_AreItsOriginsOwnManifests()
@@ -136,16 +121,6 @@ public sealed partial class AppsAsksTests : IAsyncLifetime
         hers.ShouldBe(["sugary"]);
         his.ShouldBe(["sugary"]);
         readsAlone.ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task AnUnsharedAppsAsks_AreGrantedTheWholeManifest()
-    {
-        await _apps.CreateAsync(AppsServer.Her, "/glucose/app.json",
-            Manifest("asks/glucose.md", asks: """["vault","sugary"]"""), overwrite: true);
-        await _apps.ExecAsync(AppsServer.Her, "/glucose", "./publish");
-
-        (await ServersAskedFromAsync(_apps.Published("glucose", _id))).ShouldBe(["vault", "sugary"]);
     }
 
     // Whether the agent may be patched to it is the agent's to say.

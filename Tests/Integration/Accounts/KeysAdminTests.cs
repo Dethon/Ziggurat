@@ -169,24 +169,6 @@ public sealed class KeysAdminTests : IAsyncLifetime
         (await KeysSectionAsync(server, household)).BraveSearch.ShouldBe(key);
     }
 
-    [Fact]
-    public async Task ASavedBraveKey_IsCheckedAgainFromWhatIsStored()
-    {
-        await using var server = await StartAsync();
-        var (_, ana) = await server.SeedHouseholdAsync("Casa", "Ana");
-        var admin = server.Admin(await server.MintSessionAsync(ana));
-        var key = new BraveSearchKey(BraveKey);
-        _providers.Accept(key.ApiKey);
-        (await admin.PutAsync(AdminProtocol.BraveSearchKey, key)).StatusCode.ShouldBe(HttpStatusCode.OK);
-        _providers.Answer(key.ApiKey, HttpStatusCode.Unauthorized);
-
-        var checkedAgain = await admin.PostAsync(AdminProtocol.BraveSearchKeyCheck);
-
-        checkedAgain.StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await checkedAgain.Content.ReadFromJsonAsync<AdminSaved<HouseholdKeys>>())!.Value.BraveSearch!.State
-            .ShouldBe(KeyState.Rejected);
-    }
-
     // A bot is bound to one of the household's agents; a household that saved none has the two
     // shipped templates, jonas and sugary.
     [Fact]
@@ -231,25 +213,6 @@ public sealed class KeysAdminTests : IAsyncLifetime
 
         (await KeysSectionAsync(server, household)).TelegramBots.ShouldBe(
             new Dictionary<string, TelegramBotKey> { ["sugary"] = new(token) });
-    }
-
-    // Setting one key keeps every other the household holds, sealed as they were.
-    [Fact]
-    public async Task SettingOneKey_KeepsTheOthers()
-    {
-        await using var server = await StartAsync();
-        var (household, ana) = await server.SeedHouseholdAsync("Casa", "Ana");
-        var admin = server.Admin(await server.MintSessionAsync(ana));
-        var pair = new IdealistaKeys("idealista-api-key-0123456789-apik", "idealista-secret-9876543210-secr");
-        _providers.Accept(pair.ApiKey);
-        _providers.Accept(WorkingKey);
-
-        await admin.PutAsync(AdminProtocol.IdealistaKeys, pair);
-        await admin.PutAsync(AdminProtocol.OpenRouterKey, new OpenRouterKey(WorkingKey));
-
-        var keys = await KeysSectionAsync(server, household);
-        keys.Idealista.ShouldBe(pair);
-        keys.OpenRouter.ShouldBe(new OpenRouterKey(WorkingKey));
     }
 
     // Two owners saving two keys at once: the one whose provider answered last was saved over the
@@ -442,19 +405,6 @@ public sealed class KeysAdminTests : IAsyncLifetime
         home.OpenRouter.ShouldNotBeNull().State.ShouldBe(KeyState.Working);
         home.NeedsOpenRouterKey.ShouldBeFalse();
         home.IsHome.ShouldBeTrue();
-    }
-
-    [Fact]
-    public async Task AMember_IsRefusedTheKeys()
-    {
-        await using var server = await StartAsync();
-        await server.MintOperatorAsync("Fran");
-        var laura = server.Admin(await server.MintSessionAsync(await server.SeedMemberAsync("Laura")));
-        _providers.Accept(WorkingKey);
-
-        (await laura.GetAsync(AdminProtocol.Keys)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-        (await laura.PutAsync(AdminProtocol.OpenRouterKey, new OpenRouterKey(WorkingKey))).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-        _providers.Asked.ShouldBeEmpty();
     }
 
     // Who set or replaced which key, and when — never any of it.

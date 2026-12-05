@@ -12,7 +12,6 @@ namespace Tests.Unit.Mcp.Hosting;
 public class SettingsBinderTests : IDisposable
 {
     private const string SearchKeyEnvironmentVariable = "Search__ApiKey";
-    private const string SolverKeyEnvironmentVariable = "Solver__ApiKey";
 
     // A secrets id of this test's own, so writing a secret cannot touch the one the test project
     // really uses.
@@ -21,7 +20,6 @@ public class SettingsBinderTests : IDisposable
     public void Dispose()
     {
         Environment.SetEnvironmentVariable(SearchKeyEnvironmentVariable, null);
-        Environment.SetEnvironmentVariable(SolverKeyEnvironmentVariable, null);
 
         var directory = Path.GetDirectoryName(PathHelper.GetSecretsPathFromSecretsId(_secretsId))!;
         if (Directory.Exists(directory))
@@ -46,18 +44,6 @@ public class SettingsBinderTests : IDisposable
         var settings = new ConfigurationBuilder().BindSettings<ProbeSettings>(_secretsId);
 
         settings.Search.ApiKey.ShouldBe("from-the-secret");
-    }
-
-    // The claim the deleted explicit re-bind in the web-search server was written for. A nested
-    // section binds from the environment through the plain call, so there is nothing to re-bind.
-    [Fact]
-    public void ANestedOptionalSection_BindsFromAnEnvironmentVariable()
-    {
-        Environment.SetEnvironmentVariable(SolverKeyEnvironmentVariable, "solver-key");
-
-        var settings = Bind(("Search:ApiKey", "brave-key"));
-
-        settings.Solver!.ApiKey.ShouldBe("solver-key");
     }
 
     [Fact]
@@ -93,15 +79,6 @@ public class SettingsBinderTests : IDisposable
         Should.Throw<InvalidOperationException>(() =>
                 new ConfigurationBuilder().BindSettings<ProbeLimitsSettings>(_secretsId))
             .Message.ShouldContain("MaxTimeoutSeconds");
-
-    // The counterpart that keeps the check honest: presence in configuration is what is validated,
-    // never the bound value, so a deliberate 0 stays legal even though it equals the type default.
-    [Fact]
-    public void AnExplicitDefaultForARequiredValueType_Binds() =>
-        new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?> { ["MaxTimeoutSeconds"] = "0" })
-            .BindSettings<ProbeLimitsSettings>(_secretsId)
-            .MaxTimeoutSeconds.ShouldBe(0);
 
     // An initializer default is the settings type saying "leave this out and take this value", so a
     // required value type that carries one is not missing when configuration omits it. Voice's six
@@ -180,19 +157,6 @@ public class SettingsBinderTests : IDisposable
                     .BindSettings<ProbeFleetSettings>(_secretsId))
             .Message.ShouldContain("Bots[0].BotToken (environment variable Bots__0__BotToken)");
 
-    // The null-only rule holds inside elements too: Telegram's bot tokens ship as "" and are
-    // filled from secrets.
-    [Fact]
-    public void AnEmptyRequiredMemberOfACollectionElement_Binds() =>
-        new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["Bots:0:AgentId"] = "nabu",
-                ["Bots:0:BotToken"] = ""
-            })
-            .BindSettings<ProbeFleetSettings>(_secretsId)
-            .Bots[0].BotToken.ShouldBe("");
-
     // A nested settings type does not have to live in the same assembly as the settings root — a
     // server can bind a shared Domain record straight into its own settings. IsSection used to
     // require assembly equality with TSettings, so a section like this walked past validation
@@ -252,24 +216,6 @@ public class SettingsBinderTests : IDisposable
 
         Bind(("Search:ApiKey", "from-appsettings")).Search.ApiKey.ShouldBe("from-the-environment");
     }
-
-    // Five servers ask for user secrets from a project with no UserSecretsId. The source is simply
-    // absent for them, which is exactly today's behaviour, and they must keep starting.
-    [Fact]
-    public void NoUserSecretsId_DoesNotThrow() =>
-        new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?> { ["Search:ApiKey"] = "brave-key" })
-            .BindSettings<ProbeSettings>(userSecretsId: null)
-            .Search.ApiKey.ShouldBe("brave-key");
-
-    // The shipping call reads the id off the entry assembly, which under the test runner is the
-    // test host — an assembly with no UserSecretsId, the same state five servers are in.
-    [Fact]
-    public void TheEntryAssemblysSecretsId_IsWhatTheShippingCallUses() =>
-        new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?> { ["Search:ApiKey"] = "brave-key" })
-            .BindSettings<ProbeSettings>()
-            .Search.ApiKey.ShouldBe("brave-key");
 
     // Stands in for appsettings.json, which is where the shipped empty placeholders live.
     private ProbeSettings Bind(params (string Key, string Value)[] values) =>

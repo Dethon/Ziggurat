@@ -36,15 +36,4 @@ public class HomeAssistantRegistryClientTests
         tv.ConfigEntryId.ShouldBe("entry-tv");
         tv.Capabilities.ShouldBeNull();
     }
-
-    [Fact]
-    public async Task ListRegistryEntriesAsync_NoIds_AsksNothing()
-    {
-        await using var server = await FakeHomeAssistantSocket.StartAsync();
-
-        var entries = await Client(server).ListRegistryEntriesAsync([]);
-
-        entries.ShouldBeEmpty();
-        server.AuthCount.ShouldBe(0);
-    }
 }

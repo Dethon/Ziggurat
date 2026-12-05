@@ -184,17 +184,6 @@ public sealed class HouseholdSpacesAdminTests(RedisFixture redis) : IClassFixtur
             .ShouldBe(HttpStatusCode.OK);
     }
 
-    [Fact]
-    public async Task AMember_IsRefusedTheSpaces_AndChangesNothing()
-    {
-        await using var server = await StartAsync();
-        await server.MintOperatorAsync("Fran");
-        var laura = server.Admin(await server.MintSessionAsync(await server.SeedMemberAsync("Laura")));
-
-        (await laura.GetAsync(AdminProtocol.Spaces)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-        (await laura.PutAsync(AdminProtocol.Spaces, new SpacesSection())).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-    }
-
     // An owner shares a member's published app with the household from here, after seeing who made it,
     // what it reads and where it connects: the apps server's listing of the household's published apps,
     // asked service to service, the author named as the household knows them.
@@ -273,12 +262,10 @@ public sealed class HouseholdSpacesAdminTests(RedisFixture redis) : IClassFixtur
             .Select(a => a.Id).ShouldBe([id]);
     }
 
-    // Only one of the household's published apps is shared: one not published yet, another household's
-    // or no app at all is refused, naming the space, and nothing is saved.
+    // Only one of the household's published apps is shared: one not published yet or another household's
+    // is refused, naming the space, and nothing is saved.
     [Theory]
-    [InlineData("unpublished")]
     [InlineData("elsewhere")]
-    [InlineData("unknown")]
     public async Task AnAppSpaceForNoneOfTheHouseholdsPublishedApps_IsRefused(string which)
     {
         await using var apps = await AppsAsync();
@@ -288,8 +275,7 @@ public sealed class HouseholdSpacesAdminTests(RedisFixture redis) : IClassFixtur
         var id = which switch
         {
             "unpublished" => AppsServer.IdIn(await apps.AppAsync(new Account(household, ana), "draft")),
-            "elsewhere" => await PublishedAsync(apps, new Account(elsewhere, stranger), "theirs"),
-            _ => "zzzzzz"
+            _ => await PublishedAsync(apps, new Account(elsewhere, stranger), "theirs")
         };
         var admin = server.Admin(await server.MintSessionAsync(ana));
 

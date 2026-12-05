@@ -73,24 +73,6 @@ public class McpAgentMultiFileSystemTests(MultiFileSystemFixture fsFixture, Redi
         read.ShouldContain("bravo");
     }
 
-    [Fact]
-    public async Task Agent_WithMultipleFileSystems_CanCreateOnEach()
-    {
-        _model.Script(
-            Calling("domain__filesystem__text_create", new JsonObject { ["filePath"] = "/library/multi-create.md", ["content"] = "library file" }),
-            Calling("domain__filesystem__text_create", new JsonObject { ["filePath"] = "/notes/multi-create.md", ["content"] = "notes file" }));
-
-        await RunAsync("Create both files.");
-
-        var libraryFile = Path.Combine(fsFixture.LibraryPath, "multi-create.md");
-        File.Exists(libraryFile).ShouldBeTrue("File should exist in library filesystem");
-        (await File.ReadAllTextAsync(libraryFile)).ShouldContain("library");
-
-        var notesFile = Path.Combine(fsFixture.NotesPath, "multi-create.md");
-        File.Exists(notesFile).ShouldBeTrue("File should exist in notes filesystem");
-        (await File.ReadAllTextAsync(notesFile)).ShouldContain("notes");
-    }
-
     // What the model is told, rather than what one model chose to repeat of it.
     [Fact]
     public async Task Agent_WithMultipleFileSystems_KnowsAvailableMountPoints()

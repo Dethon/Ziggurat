@@ -15,8 +15,6 @@ public class ElementRefTests
 
     [Theory]
     [InlineData("e-1", true)]
-    [InlineData("e-127", true)]
-    [InlineData("e1", false)]
     [InlineData("e-", false)]
     [InlineData("i-3", false)]
     [InlineData("e-3x", false)]

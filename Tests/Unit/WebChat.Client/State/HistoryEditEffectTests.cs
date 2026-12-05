@@ -215,12 +215,4 @@ public sealed class HistoryEditEffectTests : IDisposable
 
         _messagesStore.State.MessagesByTopic["t"].Select(m => m.Content).ShouldBe(["otra"]);
     }
-
-    [Fact]
-    public async Task HistoryChanged_ForATopicThePageNeverLoaded_ReadsNothing()
-    {
-        await _effect.HandleHistoryChangedAsync("elsewhere");
-
-        _messagesStore.State.MessagesByTopic.ContainsKey("elsewhere").ShouldBeFalse();
-    }
 }

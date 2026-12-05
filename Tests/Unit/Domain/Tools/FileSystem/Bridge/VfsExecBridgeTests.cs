@@ -41,21 +41,6 @@ public class VfsExecBridgeTests
         return (new VfsExecTool(registry, _bridge), sandbox);
     }
 
-    [Fact]
-    public async Task ACommandOnTheSandbox_ReadsTheVaultThroughTheTokenTheToolMinted()
-    {
-        byte[]? read = null;
-        var (tool, _) = Build(async (call, ct) =>
-        {
-            read = (await call.ReadAsync("/vault/notes/todo.md", ct)).ShouldBeOfType<BridgeAnswer<byte[]>.Ok>().Value;
-            return BridgeFixtures.Ran("");
-        });
-
-        await tool.RunAsync("/sandbox", "cat /vault/notes/todo.md", arguments: BridgeFixtures.Whitelisted);
-
-        Encoding.UTF8.GetString(read!).ShouldBe("- [ ] TODO buy milk\n");
-    }
-
     // The grant names the mounts the call serves, so the daemon builds its root from it rather
     // than asking the bridge for a listing before the command may start — a round trip out through
     // the home's tunnel and back, on prod.
@@ -192,7 +177,6 @@ public class VfsExecBridgeTests
 
     [Theory]
     [InlineData(0)]
-    [InlineData(3)]
     public async Task TheToken_StopsAnsweringWhenExecReturns(int exitCode)
     {
         var (tool, sandbox) = Build((call, _) =>

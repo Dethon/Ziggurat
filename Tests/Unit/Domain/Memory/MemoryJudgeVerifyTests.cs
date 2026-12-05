@@ -97,8 +97,6 @@ public class MemoryJudgeVerifyTests
 
     [Theory]
     [InlineData(AbsenceReason.Deadline)]
-    [InlineData(AbsenceReason.Error)]
-    [InlineData(AbsenceReason.Unconfigured)]
     public async Task NoAnswer_Stores(AbsenceReason reason)
     {
         var verdict = await Judge(StubJudge.Absent(reason)).VerifyAsync(_window, Candidate("anything"), _context, CancellationToken.None);

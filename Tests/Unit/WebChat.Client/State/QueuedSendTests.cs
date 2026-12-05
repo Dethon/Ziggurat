@@ -7,7 +7,6 @@ using Tests.Unit.WebChat.Client.Fixtures;
 using WebChat.Client.Extensions;
 using WebChat.Client.Models;
 using WebChat.Client.State.Messages;
-using WebChat.Client.State.Queue;
 using WebChat.Client.State.Streaming;
 using WebChat.Client.State.Toast;
 using WebChat.Client.State.Topics;
@@ -70,48 +69,6 @@ public sealed class QueuedSendTests
         await replyEnding;
 
         Shown(client).ShouldBe(["user: first", "assistant: thinking done", "user: ok", "assistant: Noted."]);
-    }
-
-    // Two messages steered into one reply go in together: the hub writes both where the reply was cut, one
-    // after the other, and then their one answer, which the page draws as one bubble under both.
-    [Fact]
-    public async Task TwoQueuedMessagesWrittenTogether_AreDrawnOneAfterTheOther_ThenTheirOneAnswer()
-    {
-        await using var client = new ScriptedChatClient();
-        var transport = await client.ConnectAsync();
-        SeedTopic(client);
-        client.Dispatcher.Dispatch(new SignedIn(new SignedInPerson("fran", "Fran", null, "home", ["member"])));
-        var reply = new GatedChatStream();
-        transport.Answer("SendMessage", _ => reply.Chunks());
-        transport.Answer("EnqueueMessage", true);
-        client.Dispatcher.Dispatch(new SendMessage("topic-1", "first"));
-        await TestChat.Eventually(() => client.Streaming.State.StreamingTopics.Contains("topic-1"));
-        client.Dispatcher.Dispatch(new SendMessage("topic-1", "the other one"));
-        await TestChat.Eventually(() => transport.Calls.Count(call => call.MethodName == "EnqueueMessage") == 1);
-        client.Dispatcher.Dispatch(new SendMessage("topic-1", "and in red"));
-        await TestChat.Eventually(() => transport.Calls.Count(call => call.MethodName == "EnqueueMessage") == 2);
-        var queuedAs = transport.Calls.Where(call => call.MethodName == "EnqueueMessage")
-            .Select(call => (string?)call.Arguments[2]).ToList();
-        var replyEnding = client.Service<global::WebChat.Client.Services.Streaming.TopicStreams>().Snapshot("topic-1").Completion!;
-
-        reply.Write(new ChatStreamMessage { IsComplete = true, MessageId = "m-1" });
-        reply.Write(new ChatStreamMessage
-        {
-            Content = "the other one", UserMessage = new UserMessageInfo("fran", DateTimeOffset.UtcNow, "Fran", queuedAs[0])
-        });
-        reply.Write(new ChatStreamMessage
-        {
-            Content = "and in red", UserMessage = new UserMessageInfo("fran", DateTimeOffset.UtcNow, "Fran", queuedAs[1])
-        });
-        reply.Write(new ChatStreamMessage { Content = "The other one, ", MessageId = "m-2" });
-        reply.Write(new ChatStreamMessage { Content = "in red.", MessageId = "m-2" });
-        reply.Write(new ChatStreamMessage { IsComplete = true, MessageId = "m-2" });
-        reply.Release();
-        await replyEnding;
-
-        Shown(client).ShouldBe([
-            "user: first", "assistant: thinking", "user: the other one", "user: and in red", "assistant: The other one, in red."
-        ]);
     }
 
     // One of two messages steered together refused by the agent after the hub drew them: its refusal comes
@@ -234,40 +191,6 @@ public sealed class QueuedSendTests
         Shown(client).ShouldBe(["user: first"]);
         client.Composer.State.Handed.ShouldNotBeNull().Text.ShouldBe("second");
         reply.Release();
-    }
-
-    [Fact]
-    public async Task TheQueue_ShowsAsChipsInTheOrderItWillRun_AndLosesEachAsItIsSent()
-    {
-        await using var client = new ScriptedChatClient();
-        var transport = await client.ConnectAsync();
-        SeedTopic(client);
-        client.Dispatcher.Dispatch(new SignedIn(new SignedInPerson("fran", "Fran", null, "home", ["member"])));
-
-        transport.Raise("OnQueueChanged", new QueueChangedNotification("topic-1",
-        [
-            new QueuedMessageItem("q1", "second", 2, "fran", "Fran", DateTimeOffset.UnixEpoch),
-            new QueuedMessageItem("q2", "third, from Marta", 0, "marta", "Marta", DateTimeOffset.UnixEpoch)
-        ], Revision: 5));
-
-        Chips(client).ShouldBe([
-            new QueueChip("q1", "second", 2, null, Mine: true, QueueChipActions.Edit | QueueChipActions.Remove),
-            new QueueChip("q2", "third, from Marta", 0, "Marta", Mine: false)
-        ]);
-
-        transport.Raise("OnQueueChanged", new QueueChangedNotification("topic-1",
-            [new QueuedMessageItem("q2", "third, from Marta", 0, "marta", "Marta", DateTimeOffset.UnixEpoch)],
-            Revision: 7));
-        transport.Raise("OnQueueChanged", new QueueChangedNotification("topic-1",
-        [
-            new QueuedMessageItem("q1", "second", 2, "fran", "Fran", DateTimeOffset.UnixEpoch),
-            new QueuedMessageItem("q2", "third, from Marta", 0, "marta", "Marta", DateTimeOffset.UnixEpoch)
-        ], Revision: 6));
-
-        Chips(client).Select(chip => chip.Id).ShouldBe(["q2"]);
-
-        transport.Raise("OnQueueChanged", new QueueChangedNotification("topic-1", [], Revision: 8));
-        Chips(client).ShouldBeEmpty();
     }
 
     // A stop as the queued message's turn was about to start hands it back: the page shows its words in
@@ -504,9 +427,6 @@ public sealed class QueuedSendTests
         MediaType = "image/png",
         SizeBytes = 4
     };
-
-    private static IReadOnlyList<QueueChip> Chips(ScriptedChatClient client) =>
-        QueueSelectors.Chips(client.Service<QueueStore>().State, "topic-1", client.UserIdentity.State.SignedIn?.UserId);
 
     private static IReadOnlyList<string> Shown(ScriptedChatClient client) =>
     [

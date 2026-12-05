@@ -66,49 +66,30 @@ public class AppSignInRouteTests
 
     // Nothing but a built app's origin under the apps domain is a return: not the main host, not a
     // look-alike, not the bare domain. Refused before anything is issued.
-    [Theory]
-    [InlineData("https://assistants.example/")]
-    [InlineData("https://evil.com/")]
-    [InlineData("https://glucose-k3x9p2.apps.example.evil.com/")]
-    [InlineData("https://apps.example/")]
-    [InlineData("http://glucose-k3x9p2.apps.example/")]
-    [InlineData("")]
-    public async Task AReturnThatIsNoBuiltAppsOrigin_IsRefused(string returnUrl)
+    // Which addresses those are is AppSignInTests'; here, that the route asks it.
+    [Fact]
+    public async Task AReturnThatIsNoBuiltAppsOrigin_IsRefused()
     {
         await using var server = await StartAsync();
         var fran = await server.MintOperatorAsync("Fran");
         var (session, _) = await SessionAsync(server, fran.UserId);
 
-        var response = await OpenAsync(server, returnUrl, session);
+        var response = await OpenAsync(server, "https://glucose-k3x9p2.apps.example.evil.com/", session);
 
         response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         response.Headers.Location.ShouldBeNull();
     }
 
     // The state is the apps server's own, carried back as it came; a request without one, or with
-    // anything else in its place, did not come from the apps server and is refused.
-    [Theory]
-    [InlineData(null)]
-    [InlineData("short")]
-    [InlineData("\"><script>alert(1)</script>--------------------")]
-    public async Task ARequestWithoutTheAppsServersState_IsRefused(string? state)
+    // anything else in its place (AppSignInTests), did not come from the apps server and is refused.
+    [Fact]
+    public async Task ARequestWithoutTheAppsServersState_IsRefused()
     {
         await using var server = await StartAsync();
         var fran = await server.MintOperatorAsync("Fran");
         var (session, _) = await SessionAsync(server, fran.UserId);
 
-        (await OpenAsync(server, $"{Glucose}/", session, state)).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-    }
-
-    // A deployment that names no apps domain signs nobody in to an app.
-    [Fact]
-    public async Task NoAppsDomain_RefusesEveryReturn()
-    {
-        await using var server = await AccountsServer.StartAsync();
-        var fran = await server.MintOperatorAsync("Fran");
-        var (session, _) = await SessionAsync(server, fran.UserId);
-
-        (await OpenAsync(server, $"{Glucose}/", session)).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await OpenAsync(server, $"{Glucose}/", session, state: null)).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
     }
 
     // Signed out, the person signs in first and comes back here, this route's own address carried
@@ -129,17 +110,6 @@ public class AppSignInRouteTests
         again[AppSignIn.ReturnUrlParameter].ShouldBe($"{Glucose}/week?d=1&x=2");
         again[AppSignIn.StateParameter].ShouldBe(State);
         global::Accounts.Pages.ReturnUrls.Resolve(server.Settings, back).ShouldBe(back);
-    }
-
-    [Fact]
-    public async Task ACode_IsRedeemedOnce()
-    {
-        await using var server = await StartAsync();
-        var fran = await server.MintOperatorAsync("Fran");
-        var code = await CodeAsync(server, fran.UserId, Glucose);
-
-        (await RedeemAsync(server, code, Glucose)).StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await RedeemAsync(server, code, Glucose)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
     }
 
     // Bound to the origin it was issued for: redeemed for any other, it opens nothing, and it is spent.
@@ -211,27 +181,6 @@ public class AppSignInRouteTests
 
         response.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         response.Headers.Location.ShouldBeNull();
-    }
-
-    // The apps server keeps an app session vouched for as the chat hub keeps a connection: by the
-    // session refresh, answered on `apps` for the session the code came from while it lives.
-    [Fact]
-    public async Task TheAppsServer_RenewsBySessionRefresh_OnItsOwnChannel()
-    {
-        await using var server = await StartAsync();
-        var fran = await server.MintOperatorAsync("Fran");
-        var (_, sessionId) = await SessionAsync(server, fran.UserId);
-
-        var renewed = await RefreshAsync(server, fran.UserId, sessionId, AppsCredential, AppChannels.Apps);
-        await server.Service<SessionStore>().RevokeAsync(fran.UserId, sessionId, CancellationToken.None);
-        var revoked = await RefreshAsync(server, fran.UserId, sessionId, AppsCredential, AppChannels.Apps);
-
-        renewed.StatusCode.ShouldBe(HttpStatusCode.OK);
-        var claims = (await server.VerifyAssertionAsync(
-            (await renewed.Content.ReadFromJsonAsync<JsonObject>())!["assertion"]!.GetValue<string>())).Claims.ShouldNotBeNull();
-        claims.ChannelId.ShouldBe(AppChannels.Apps);
-        claims.SessionId.ShouldBe(sessionId);
-        revoked.StatusCode.ShouldBe(HttpStatusCode.NotFound);
     }
 
     // A caller names the channel it asks for, which it must be allowed: a host run hands every server

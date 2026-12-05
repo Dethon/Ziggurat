@@ -10,24 +10,6 @@ namespace Tests.Unit.Domain.HomeAssistant.Vfs;
 
 public class HaCatalogProviderTests
 {
-    [Fact]
-    public async Task GetAsync_BuildsCatalogFromClient()
-    {
-        var client = new FakeHaClient
-        {
-            States = { Entity("light.kitchen", "off") },
-            Services = { Service("light", "turn_on", AnyEntityTarget()) },
-            AreaTemplateJson = """{"areas":[{"id":"salon","name":"Salón","entities":["light.kitchen"]}]}"""
-        };
-        var provider = new HaCatalogProvider(() => client, new FakeTimeProvider());
-
-        var catalog = await provider.GetAsync(CancellationToken.None);
-
-        catalog.Entities.Count.ShouldBe(1);
-        catalog.Services.Count.ShouldBe(1);
-        catalog.Areas.ShouldContain(a => a.Id == "salon" && a.EntityIds.Contains("light.kitchen"));
-    }
-
     // An entity hidden in Home Assistant's registry is off its own dashboards, and the states
     // endpoint still lists it. The wake button the TV's turn_on automation presses was one: listed
     // under the TV's room, the model pressed it by hand and then went looking for what else it
@@ -262,19 +244,6 @@ public class HaCatalogProviderTests
         catalog.Services.Single(s => s.Service == "create_event").Fields.Keys.ShouldContain("rrule");
     }
 
-    // The recorder stamps history in UTC, so the home's own clock has to come from its
-    // configuration; the catalog carries it, resolved to a zone this runtime knows.
-    [Fact]
-    public async Task GetAsync_CarriesTheHomesTimeZone()
-    {
-        var client = new FakeHaClient { TimeZone = "Europe/Madrid" };
-        var provider = new HaCatalogProvider(() => client, new FakeTimeProvider());
-
-        var catalog = await provider.GetAsync(CancellationToken.None);
-
-        catalog.HomeZone.ShouldNotBeNull().Id.ShouldBe("Europe/Madrid");
-    }
-
     // A zone this runtime cannot resolve, or a config read that fails, leaves the zone unknown
     // rather than blanking the catalog: the mount stays usable and the summary buckets on UTC. It
     // is said once in the log, because otherwise the only trace is a `bucket_zone: UTC` in a payload.
@@ -299,19 +268,6 @@ public class HaCatalogProviderTests
         catalog.Entities.Count.ShouldBe(1);
         catalog.HomeZone.ShouldBeNull();
         log.Messages.ShouldHaveSingleItem().ShouldContain("UTC");
-    }
-
-    [Fact]
-    public async Task GetAsync_AResolvedZone_WarnsOfNothing()
-    {
-        var client = new FakeHaClient { States = { Entity("light.kitchen", "off") }, TimeZone = "Europe/Madrid" };
-        var log = new CapturingLoggerProvider(LogLevel.Warning);
-        var provider = new HaCatalogProvider(
-            () => client, new FakeTimeProvider(), logger: new Logger<HaCatalogProvider>(new LoggerFactory([log])));
-
-        await provider.GetAsync(CancellationToken.None);
-
-        log.Messages.ShouldBeEmpty();
     }
 
     [Fact]

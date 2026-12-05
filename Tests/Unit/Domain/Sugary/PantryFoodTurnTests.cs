@@ -9,13 +9,6 @@ namespace Tests.Unit.Domain.Sugary;
 public class PantryFoodTurnTests
 {
     [Fact]
-    public void APantryTurn_SaysItIsOneFoodToKeep_NotAMealToEstimate()
-    {
-        PantryFoodTurn.Text(new PantryFoodInput(1, null, "en")).ShouldStartWith(
-            "This turn is not a meal to estimate: it is one food to keep in the person's pantry.");
-    }
-
-    [Fact]
     public void APantryTurn_AsksForANutritionTableToBeTranscribed_AndThePieceForAFoodCountedByIt()
     {
         var text = PantryFoodTurn.Text(new PantryFoodInput(1, null, "en"));
@@ -44,7 +37,6 @@ public class PantryFoodTurnTests
 
     [Theory]
     [InlineData("es", "Spanish")]
-    [InlineData(null, "English")]
     public void APantryTurn_EndsInTheAppsLanguage(string? language, string named)
     {
         PantryFoodTurn.Text(new PantryFoodInput(1, "pan", language)).ShouldEndWith($"Write name and note in {named}.");

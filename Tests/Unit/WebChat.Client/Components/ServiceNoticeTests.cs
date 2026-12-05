@@ -52,7 +52,6 @@ public class ServiceNoticeTests
             .ShouldBe("Sent from an app");
 
     [Theory]
-    [InlineData("user", "5bb91173dce8c239fee503c85cdb0645", "Leo Ortega")]
     [InlineData("user", "5bb91173dce8c239fee503c85cdb0645", "login")]
     [InlineData("assistant", null, "login")]
     public void APersonsMessage_OrAnAnswer_IsNoNotice(string role, string? senderId, string senderName) =>

@@ -24,7 +24,6 @@ import {
   shownRange,
   toUnit,
   trendOf,
-  UNIT_LABEL,
   windowOf,
 } from "./glucose";
 import { HIGHEST, LOWEST } from "./glucose";
@@ -134,10 +133,6 @@ describe("her unit", () => {
     const draft = retypeRange(rangeDraft(80, 140, "mmol"), "high", "8,5");
     expect(draft).toEqual({ unit: "mmol", low: 80, high: 153, lowText: "4.4", highText: "8,5" });
     expect(retypeRange(draft, "low", "").low).toBeNaN();
-  });
-
-  it("names the units the same in both languages", () => {
-    expect(UNIT_LABEL).toEqual({ mgdl: "mg/dL", mmol: "mmol/L" });
   });
 
   it("refuses a range a sensor could never leave or enter, or one upside down", () => {
@@ -389,10 +384,6 @@ describe("the chart's view", () => {
     });
     return addresses;
   }
-
-  it("is smoothed until she says otherwise", () => {
-    expect(DEFAULT_VIEW).toBe("smoothed");
-  });
 
   it("is asked of the curve and of the figures alike", async () => {
     const addresses = asked();

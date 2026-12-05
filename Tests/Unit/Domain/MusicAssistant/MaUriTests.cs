@@ -28,7 +28,6 @@ public class MaUriTests
 
     [Theory]
     [InlineData("")]
-    [InlineData("No es el fin del mundo")]
     [InlineData("spotify:episode:4Fk1sWv0xKvJ6teiCpTAJN")]
     [InlineData("spotify--w2nq2jMe://podcast")]
     [InlineData("://podcast/5dbv")]

@@ -20,23 +20,6 @@ public class AppsSpacesTests
         return (server, id);
     }
 
-    [Fact]
-    public async Task ASharedApp_OpensForAnotherMember_PagesAndReportsAlike()
-    {
-        var (server, id) = await PublishedAsync();
-        await using var _ = server;
-        var host = server.Published("glucose", id);
-        server.Spaces.Share(AppsServer.Her.TenantId, id);
-        var his = server.SessionFor(AppsServer.Him, host);
-
-        var page = await server.GetAsync(host, "/", his, navigate: true);
-        var report = await server.ReportAsync(host, """{"kind":"error","message":"TypeError: x is undefined","route":"/"}""", his);
-
-        page.StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await page.Content.ReadAsStringAsync()).ShouldContain("<h1>Published</h1>");
-        report.StatusCode.ShouldBe(HttpStatusCode.NoContent);
-    }
-
     // The working tree is what its author is still writing: shared or not, nobody else sees it.
     [Fact]
     public async Task ASharedAppsPreview_StaysItsAuthorsAlone()

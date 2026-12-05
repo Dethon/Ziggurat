@@ -103,21 +103,6 @@ public class AppsNotificationsInABrowserTests
         await Assertions.Expect(app.Page).ToHaveTitleAsync("WebChat");
     }
 
-    [Theory]
-    [InlineData(true, true)]
-    [InlineData(false, false)]
-    public async Task WhereThereAreNone_StatusSaysSo_AndTurningThemOnIsRefused(bool preview, bool keys)
-    {
-        await using var app = await OpenAsync("globalThis.ready = true;", preview, keys);
-        await app.Page.WaitForFunctionAsync("globalThis.ready");
-
-        (await app.Page.EvaluateAsync<string>("apps.notifications.status()")).ShouldBe("unavailable");
-        (await app.Page.EvaluateAsync<string>("apps.notifications.enable().catch(error => error.errorCode)"))
-            .ShouldBe("unsupported_operation");
-
-        (await app.StepsAsync()).ShouldBe(["status {}", "enable {}"]);
-    }
-
     // A refused notification is in the app's errors as what it was, with nothing of what it would have said.
     [Fact]
     public async Task ARefusedNotification_IsReportedAsOne_WithNothingOfWhatItSaid()
@@ -137,14 +122,12 @@ public class AppsNotificationsInABrowserTests
     // What is shown is WebChat's, so an app's own worker takes no push, live or removed.
     [Theory]
     [InlineData("live")]
-    [InlineData("preview")]
     [InlineData("removed")]
     public void AnAppsWorker_TakesNoPush(string which)
     {
         var worker = which switch
         {
             "live" => AppOriginFiles.Worker("v1"),
-            "preview" => AppOriginFiles.Worker(null),
             _ => AppOriginFiles.RemovedWorker
         };
 
@@ -158,7 +141,7 @@ public class AppsNotificationsInABrowserTests
         await Assertions.Expect(page.Locator("#said")).ToHaveTextAsync($"{button}: {answer}");
     }
 
-    private async Task<AppInABrowser> OpenAsync(string script, bool preview = false, bool keys = true)
+    private async Task<AppInABrowser> OpenAsync(string script)
     {
         using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         var made = key.ExportParameters(true);
@@ -167,12 +150,10 @@ public class AppsNotificationsInABrowserTests
             s => s with
             {
                 AppsDomain = LocalAppsDomain,
-                WebPush = keys
-                    ? new WebPushConfig
-                    {
-                        PublicKey = point, PrivateKey = System.Buffers.Text.Base64Url.EncodeToString(made.D!), Subject = "mailto:test@example.org"
-                    }
-                    : new WebPushConfig()
+                WebPush = new WebPushConfig
+                {
+                    PublicKey = point, PrivateKey = System.Buffers.Text.Base64Url.EncodeToString(made.D!), Subject = "mailto:test@example.org"
+                }
             },
             services =>
             {
@@ -188,7 +169,7 @@ public class AppsNotificationsInABrowserTests
             """);
         await server.CreateAsync(AppsServer.Her, "/freezer/main.js", script);
         await server.ExecAsync(AppsServer.Her, "/freezer", "./publish");
-        var host = preview ? server.Preview("freezer", id) : server.Published("freezer", id);
+        var host = server.Published("freezer", id);
         return await AppInABrowser.AtAsync(server, host, Browser);
     }
 }

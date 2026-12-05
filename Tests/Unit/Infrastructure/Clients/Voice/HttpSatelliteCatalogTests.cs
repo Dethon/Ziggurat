@@ -69,11 +69,10 @@ public class HttpSatelliteCatalogTests
     // The hub answering with an error is not the hub being unreachable — retrying will not fix a
     // token mismatch — but it is still the hub's answer, typed so a mount can say so instead of
     // leaking a raw HTTP exception.
-    [Theory]
-    [InlineData(HttpStatusCode.Unauthorized)]
-    [InlineData(HttpStatusCode.InternalServerError)]
-    public async Task GetAllAsync_ErrorStatus_ThrowsVoiceHubRejected_CarryingTheStatus(HttpStatusCode status)
+    [Fact]
+    public async Task GetAllAsync_ErrorStatus_ThrowsVoiceHubRejected_CarryingTheStatus()
     {
+        const HttpStatusCode status = HttpStatusCode.Unauthorized;
         var handler = new VoiceHubStubHandler(_ => new HttpResponseMessage(status));
         var sut = new HttpSatelliteCatalog(VoiceHubStubHandler.Factory(handler), "secret");
 

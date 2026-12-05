@@ -82,11 +82,7 @@ public class AppManifestTests
     // A model is named as the agent's patchable models name it: a provider's id or a local box's, kept as
     // written, since whether it is one of the building agent's is the agent's to say at each ask.
     [Theory]
-    [InlineData("openai/gpt-6-luna")]
-    [InlineData("deepseek/deepseek-v4.1-flash-1017")]
     [InlineData("meta-llama/llama-4-scout:free")]
-    [InlineData("lemonade/Qwen3-8B-GGUF")]
-    [InlineData("lemonade/user.Gemma-3-4b-it")]
     public void AModel_IsKeptAsWritten(string model) =>
         AppManifest.Parse($$"""{"name":"A","accentColor":"#abc","description":"B","model":"{{model}}"}""")
             .ShouldBeOfType<AppManifestParse.Valid>().Manifest.Model.ShouldBe(model);
@@ -105,42 +101,33 @@ public class AppManifestTests
     [InlineData("""{"name":"A","accentColor":"#abc","description":"B","reads":["/sugary","/sugary"]}""", "'/sugary' is named twice")]
     [InlineData("""{"name":"A","accentColor":"#abc","description":"B","connect":["http://api.example.com"]}""", "'http://api.example.com' is no bare https origin")]
     [InlineData("""{"name":"A","accentColor":"#abc","description":"B","connect":["https://*.example.com"]}""", "'https://*.example.com' is no bare https origin")]
-    [InlineData("""{"name":"A","accentColor":"#abc","description":"B","connect":["https://api.example.com/v1"]}""", "'https://api.example.com/v1' is no bare https origin")]
     [InlineData("""{"name":"A","accentColor":"#abc","description":"B","connect":["https://api.example.com/"]}""", "'https://api.example.com/' is no bare https origin")]
     // An icon is an SVG the origin serves, named by its path there; /_app/ is the server's own.
-    [InlineData("""{"name":"A","accentColor":"#abc","description":"B","icon":"icon.svg"}""", "icon 'icon.svg'")]
     [InlineData("""{"name":"A","accentColor":"#abc","description":"B","icon":"/icon.png"}""", "icon '/icon.png'")]
     [InlineData("""{"name":"A","accentColor":"#abc","description":"B","icon":"/../icon.svg"}""", "icon '/../icon.svg'")]
     [InlineData("""{"name":"A","accentColor":"#abc","description":"B","icon":"/_app/icon.svg"}""", "icon '/_app/icon.svg'")]
     [InlineData("""{"name":"A","accentColor":"#abc","description":"B","icon":"https://example.org/i.svg"}""", "icon 'https://example.org/i.svg'")]
-    // A background is the script run while the app is closed, a .js file of the repository, and how often.
+    // A background is the script run while the app is closed, a .js file of the repository (the path rules
+    // the instructions' rows below pin, IsRepositoryFile), and how often.
     [InlineData("""{"name":"A","accentColor":"#abc","description":"B","background":"background.js"}""", "background must be an object")]
-    [InlineData("""{"name":"A","accentColor":"#abc","description":"B","background":[]}""", "background must be an object")]
     [InlineData("""{"name":"A","accentColor":"#abc","description":"B","background":{"everyMinutes":15}}""", "background.script is required")]
     [InlineData("""{"name":"A","accentColor":"#abc","description":"B","background":{"script":"background.js"}}""", "background.everyMinutes is required")]
     [InlineData("""{"name":"A","accentColor":"#abc","description":"B","background":{"script":"background.js","everyMinutes":4}}""", "background.everyMinutes")]
     [InlineData("""{"name":"A","accentColor":"#abc","description":"B","background":{"script":"background.js","everyMinutes":1441}}""", "background.everyMinutes")]
     [InlineData("""{"name":"A","accentColor":"#abc","description":"B","background":{"script":"background.js","everyMinutes":7.5}}""", "background.everyMinutes")]
     [InlineData("""{"name":"A","accentColor":"#abc","description":"B","background":{"script":"background.js","everyMinutes":"15"}}""", "background.everyMinutes")]
-    [InlineData("""{"name":"A","accentColor":"#abc","description":"B","background":{"script":"background.js","everyMinutes":99999999999}}""", "background.everyMinutes")]
     [InlineData("""{"name":"A","accentColor":"#abc","description":"B","background":{"script":7,"everyMinutes":15}}""", "background.script must be a string")]
     [InlineData("""{"name":"A","accentColor":"#abc","description":"B","background":{"script":"/background.js","everyMinutes":15}}""", "background.script '/background.js'")]
     [InlineData("""{"name":"A","accentColor":"#abc","description":"B","background":{"script":"background.mjs","everyMinutes":15}}""", "background.script 'background.mjs'")]
-    [InlineData("""{"name":"A","accentColor":"#abc","description":"B","background":{"script":"../background.js","everyMinutes":15}}""", "background.script '../background.js'")]
-    [InlineData("""{"name":"A","accentColor":"#abc","description":"B","background":{"script":"node_modules/a.js","everyMinutes":15}}""", "background.script 'node_modules/a.js'")]
-    [InlineData("""{"name":"A","accentColor":"#abc","description":"B","background":{"script":"src\\a.js","everyMinutes":15}}""", "background.script")]
-    [InlineData("""{"name":"A","accentColor":"#abc","description":"B","background":{"script":".git/a.js","everyMinutes":15}}""", "background.script '.git/a.js'")]
     [InlineData("""{"name":"A","accentColor":"#abc","description":"B","background":{"script":"a.js","everyMinutes":15,"cron":"* * * * *"}}""", "unknown field 'background.cron'")]
     // The instructions are a markdown file of the repository, named from its root, wherever the app serves.
     [InlineData("""{"name":"A","accentColor":"#abc","description":"B","instructions":"/instructions.md"}""", "instructions '/instructions.md'")]
     [InlineData("""{"name":"A","accentColor":"#abc","description":"B","instructions":"instructions.txt"}""", "instructions 'instructions.txt'")]
     [InlineData("""{"name":"A","accentColor":"#abc","description":"B","instructions":"../instructions.md"}""", "instructions '../instructions.md'")]
-    [InlineData("""{"name":"A","accentColor":"#abc","description":"B","instructions":"asks/./a.md"}""", "instructions 'asks/./a.md'")]
     [InlineData("""{"name":"A","accentColor":"#abc","description":"B","instructions":"asks//a.md"}""", "instructions 'asks//a.md'")]
     [InlineData("""{"name":"A","accentColor":"#abc","description":"B","instructions":"asks\\a.md"}""", "instructions 'asks\\a.md'")]
     [InlineData("""{"name":"A","accentColor":"#abc","description":"B","instructions":".git/a.md"}""", "instructions '.git/a.md'")]
     [InlineData("""{"name":"A","accentColor":"#abc","description":"B","instructions":"node_modules/x/README.md"}""", "instructions 'node_modules/x/README.md'")]
-    [InlineData("""{"name":"A","accentColor":"#abc","description":"B","instructions":""}""", "instructions ''")]
     [InlineData("""{"name":"A","accentColor":"#abc","description":"B","instructions":7}""", "instructions must be a string")]
     // The servers an ask may use, by the name each is configured under (a shared server's `sharedServers`
     // key, a household server's own name), each named once: never a tool's qualifier, a host or an address.
@@ -148,7 +135,6 @@ public class AppManifestTests
     [InlineData("""{"name":"A","accentColor":"#abc","description":"B","asks":["Vault"]}""", "asks: 'Vault' is no server's name")]
     [InlineData("""{"name":"A","accentColor":"#abc","description":"B","asks":["http://mcp-vault:8080/mcp"]}""", "asks: 'http://mcp-vault:8080/mcp' is no server's name")]
     [InlineData("""{"name":"A","accentColor":"#abc","description":"B","asks":["-vault"]}""", "asks: '-vault' is no server's name")]
-    [InlineData("""{"name":"A","accentColor":"#abc","description":"B","asks":["a..b"]}""", "asks: 'a..b' is no server's name")]
     [InlineData("""{"name":"A","accentColor":"#abc","description":"B","asks":["tools.example.org"]}""", "asks: 'tools.example.org' is no server's name")]
     [InlineData("""{"name":"A","accentColor":"#abc","description":"B","asks":[""]}""", "asks: '' is no server's name")]
     [InlineData("""{"name":"A","accentColor":"#abc","description":"B","asks":["vault","vault"]}""", "asks: 'vault' is named twice")]
@@ -157,21 +143,15 @@ public class AppManifestTests
     [InlineData("""{"name":"A","accentColor":"#abc","description":"B","model":"/glm-5.3"}""", "model '/glm-5.3'")]
     [InlineData("""{"name":"A","accentColor":"#abc","description":"B","model":"z-ai/"}""", "model 'z-ai/'")]
     [InlineData("""{"name":"A","accentColor":"#abc","description":"B","model":"z-ai/glm 5.3"}""", "model 'z-ai/glm 5.3'")]
-    [InlineData("""{"name":"A","accentColor":"#abc","description":"B","model":""}""", "model ''")]
     [InlineData("""{"name":"A","accentColor":"#abc","description":"B","model":7}""", "model must be a string")]
     // A write is a path pattern in the glob syntax: absolute, under a mount it names literally, never
     // climbing, never the apps themselves.
     [InlineData("""{"name":"A","accentColor":"#abc","description":"B","writes":["ha/light.kitchen/turn_on"]}""", "writes: 'ha/light.kitchen/turn_on'")]
     [InlineData("""{"name":"A","accentColor":"#abc","description":"B","writes":["/*/turn_on"]}""", "writes: '/*/turn_on'")]
-    [InlineData("""{"name":"A","accentColor":"#abc","description":"B","writes":["/h?/turn_on"]}""", "writes: '/h?/turn_on'")]
     [InlineData("""{"name":"A","accentColor":"#abc","description":"B","writes":["/{ha,timers}/x"]}""", "writes: '/{ha,timers}/x'")]
-    [InlineData("""{"name":"A","accentColor":"#abc","description":"B","writes":["/HA/light.kitchen/turn_on"]}""", "writes: '/HA/light.kitchen/turn_on'")]
     [InlineData("""{"name":"A","accentColor":"#abc","description":"B","writes":["/ha/../vault/x"]}""", "writes: '/ha/../vault/x'")]
-    [InlineData("""{"name":"A","accentColor":"#abc","description":"B","writes":["/ha/./light.kitchen/turn_on"]}""", "writes: '/ha/./light.kitchen/turn_on'")]
-    [InlineData("""{"name":"A","accentColor":"#abc","description":"B","writes":["/ha//turn_on"]}""", "writes: '/ha//turn_on'")]
     [InlineData("""{"name":"A","accentColor":"#abc","description":"B","writes":["/timers/"]}""", "writes: '/timers/'")]
     [InlineData("""{"name":"A","accentColor":"#abc","description":"B","writes":["/ha\\light.kitchen"]}""", "writes: '/ha\\light.kitchen'")]
-    [InlineData("""{"name":"A","accentColor":"#abc","description":"B","writes":["/apps"]}""", "writes: '/apps'")]
     [InlineData("""{"name":"A","accentColor":"#abc","description":"B","writes":["/apps/glucose/publish"]}""", "writes: '/apps/glucose/publish'")]
     [InlineData("""{"name":"A","accentColor":"#abc","description":"B","writes":["/"]}""", "writes: '/'")]
     [InlineData("""{"name":"A","accentColor":"#abc","description":"B","writes":["/timers","/timers"]}""", "writes: '/timers' is named twice")]

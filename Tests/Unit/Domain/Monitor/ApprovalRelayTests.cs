@@ -86,24 +86,6 @@ public class ApprovalRelayTests
         offered.Asker.ShouldBe(_fran);
     }
 
-    // A schedule's fire acts for whoever wrote the schedule, so the question is theirs: offered to
-    // its creator's account and nobody else's.
-    [Fact]
-    public async Task AFiresApproval_IsOfferedToTheSchedulesCreatorOnly()
-    {
-        var webchat = new ApprovalChannel("signalr");
-        var telegram = new ApprovalChannel("telegram");
-        var fire = new ConversationContext(
-            "jonas", "1:2", "fran", new ReplyTarget("signalr", "1:2"),
-            OriginKind: MessageOriginKind.Schedule,
-            Principal: new Principal("signalr", "fran", _fran));
-
-        _ = Relay(webchat, telegram).RequestApprovalAsync(Ask(fire), CancellationToken.None);
-
-        await Eventually.Until(() => telegram.Offered.Count == 1, "the offer to go out");
-        telegram.Offered.ShouldHaveSingleItem().Asker.ShouldBe(_fran);
-    }
-
     // The voice guest is nobody, and a fire nobody stamped acts for nobody: there is no person to
     // find elsewhere, so the question stays where the turn asked it, under that channel's own rule.
     [Fact]

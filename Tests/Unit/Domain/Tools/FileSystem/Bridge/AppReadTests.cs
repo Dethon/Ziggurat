@@ -12,17 +12,6 @@ namespace Tests.Unit.Domain.Tools.FileSystem.Bridge;
 // What an app read makes of what it was sent and of what went wrong past it.
 public class AppReadTests
 {
-    // A read the app spelled wrong is its own invalid argument.
-    [Fact]
-    public async Task ArgumentsOfTheWrongShape_AreTheCallersInvalidArgument()
-    {
-        var read = Read(new Throwing());
-
-        var answer = await read.RunAsync(AppCalls.Operations.Read, new JsonObject { ["filePath"] = 3 }, CancellationToken.None);
-
-        answer.ShouldBeOfType<AppCallAnswer.Json>().Node["errorCode"]!.GetValue<string>().ShouldBe(ToolError.Codes.InvalidArgument);
-    }
-
     // Missing, of the wrong type or naming no value the tool knows: each is the app's own invalid argument,
     // never a fault worth retrying.
     [Theory]

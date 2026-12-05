@@ -154,8 +154,6 @@ public sealed class MetricsCatchUpTests : IDisposable
         _healthStore.State.Services.ShouldContain(s => s.Service == "agent" && s.IsHealthy);
     }
 
-    private sealed record VoiceEventPayload(int Metric, string SatelliteId);
-
     private sealed record TokenUsagePayload(
         string Sender, string Model, int InputTokens, int OutputTokens, decimal Cost);
 }

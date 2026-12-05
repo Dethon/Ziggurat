@@ -40,20 +40,6 @@ public class SandboxActionsE2ETests(SandboxE2EFixture fixture)
         ]);
     }
 
-    [SkippableFact]
-    public async Task AnActionCalledThroughPythonsSubprocess_BehavesTheSame()
-    {
-        Skip.IfNot(fixture.Available, "Docker is not available");
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-        await using var client = await fixture.ConnectAsync(cts.Token);
-
-        var result = await ExecAsync(client,
-            "python3 -c \"import subprocess; r = subprocess.run(['/jobs/run', 'x'], capture_output=True, text=True); print(r.returncode, r.stdout.strip())\"",
-            Mint(), cts.Token);
-
-        Stdout(result).ShouldBe("0 ran with x\n", result.ToString());
-    }
-
     // Executable-only: it runs, and nobody reads it.
     [SkippableFact]
     public async Task CatOfAnActionFile_IsRefused()

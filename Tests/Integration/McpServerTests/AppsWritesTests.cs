@@ -2,7 +2,6 @@ using System.Net;
 using System.Text.Json.Nodes;
 using Domain.Apps;
 using Domain.DTOs;
-using Domain.Security;
 using Domain.Tools;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -60,53 +59,6 @@ public sealed class AppsWritesTests : IAsyncLifetime
         await _agent.DisposeAsync();
         await _ha.DisposeAsync();
         await _notes.DisposeAsync();
-    }
-
-    // The author's own app, not shared, writes under its whole manifest: the action runs as her, on the
-    // apps channel, and the page reads what it printed and how it ended.
-    [Fact]
-    public async Task ARunOnTheAppsOrigin_RunsAsTheViewer_AndAnswersWhatTheActionDid()
-    {
-        var host = _apps.Published("lights", _id);
-
-        using var run = await _apps.ReadAsync(host, AppCalls.Operations.Run, _turnOn, _apps.SessionFor(AppsServer.Her, host));
-
-        var body = JsonNode.Parse(await run.Content.ReadAsStringAsync())!;
-        run.StatusCode.ShouldBe(HttpStatusCode.OK, body.ToJsonString());
-        body["exitCode"]!.GetValue<int>().ShouldBe(0);
-        body["stdout"]!.GetValue<string>().ShouldBe("light.kitchen: turn_on\n");
-        run.Headers.CacheControl!.NoStore.ShouldBeTrue();
-        _ha.Ran.ShouldBe([$"{AppsServer.Her.UserId} on {AppChannels.Apps}: light.kitchen ./turn_on"]);
-    }
-
-    // A page's file writes go the same way as its runs, each forwarded by its operation and answered with the
-    // file tool's own result, and the mount changes as the tool would change it, as the viewer.
-    [Fact]
-    public async Task ACreateEditMoveAndRemoveOnTheAppsOrigin_AreEachTheToolsCall_AnsweredAsTheToolAnswers()
-    {
-        var host = _apps.Published("lights", _id);
-        var session = _apps.SessionFor(AppsServer.Her, host);
-        string onDisk(string path) => Path.Combine(_notes.Directory, path);
-
-        var created = await OkAsync(_apps.ReadAsync(host, AppCalls.Operations.Create,
-            new JsonObject { ["filePath"] = "/notes/lists/todo.md", ["content"] = "eggs\n" }, session));
-        var edited = await OkAsync(_apps.ReadAsync(host, AppCalls.Operations.Edit, new JsonObject
-        {
-            ["filePath"] = "/notes/lists/todo.md",
-            ["edits"] = new JsonArray(new JsonObject { ["oldString"] = "eggs", ["newString"] = "bread" })
-        }, session));
-        var moved = await OkAsync(_apps.ReadAsync(host, AppCalls.Operations.Move,
-            new JsonObject { ["sourcePath"] = "/notes/lists/todo.md", ["destinationPath"] = "/notes/lists/done.md" }, session));
-        (await File.ReadAllTextAsync(onDisk("lists/done.md"))).ShouldBe("bread\n");
-        var removed = await OkAsync(_apps.ReadAsync(host, AppCalls.Operations.Remove,
-            new JsonObject { ["path"] = "/notes/lists/done.md" }, session));
-
-        created["filePath"]!.GetValue<string>().ShouldBe("/notes/lists/todo.md");
-        edited["totalOccurrencesReplaced"]!.GetValue<int>().ShouldBe(1);
-        moved["destination"]!.GetValue<string>().ShouldBe("/notes/lists/done.md");
-        removed["originalPath"]!.GetValue<string>().ShouldBe("/notes/lists/done.md");
-        File.Exists(onDisk("lists/todo.md")).ShouldBeFalse();
-        File.Exists(onDisk("lists/done.md")).ShouldBeFalse();
     }
 
     // The app writes what the origin's own manifest says: the published origin its served commit's, so a

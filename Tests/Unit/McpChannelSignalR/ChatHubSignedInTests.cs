@@ -157,17 +157,6 @@ public sealed class ChatHubSignedInTests : IAsyncLifetime
         _pushStore.VerifyNoOtherCalls();
     }
 
-    [Fact]
-    public async Task AConnectionCarryingTheSessionChecksHeaders_IsAnswered()
-    {
-        _store.Setup(s => s.GetHistoryAsync("jack", 7, 42)).ReturnsAsync([]);
-        var connection = await ConnectAsync(SignedIn(), out _);
-
-        var history = await connection.InvokeAsync<IReadOnlyList<ChatHistoryMessage>>("GetHistory", "jack", 7L, 42L);
-
-        history.ShouldBeEmpty();
-    }
-
     // Who the connection is was settled when it arrived, so there is nothing left for the browser
     // to say about it: the call that used to take a name is gone.
     [Fact]
@@ -176,18 +165,6 @@ public sealed class ChatHubSignedInTests : IAsyncLifetime
         var connection = await ConnectAsync(SignedIn(), out _);
 
         await Should.ThrowAsync<HubException>(() => connection.InvokeAsync("RegisterUser", "someone-else"));
-    }
-
-    [Fact]
-    public async Task AMessage_IsSentAsTheSignedInPerson()
-    {
-        _sessionService.StartSession("topic-1", "jack", 7, 42, null);
-        var connection = await ConnectAsync(SignedIn(), out _);
-
-        var chunks = await ReadAllAsync(connection.StreamAsync<ChatStreamMessage>(
-            "SendMessage", "topic-1", "hello", null, null, null));
-
-        chunks.ShouldContain(c => c.UserMessage != null && c.UserMessage.SenderId == Fran);
     }
 
     // The turn is the person's account, named by the proxy's session check: the principal carries

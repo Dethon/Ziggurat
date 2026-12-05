@@ -26,7 +26,6 @@ public sealed class FakeMusicAssistantServer : IAsyncDisposable
 
     // Split the episode result across this many frames (1 = single frame, as MA does for 294 items).
     public int Chunks { get; set; } = 1;
-    public int AuthCount { get; private set; }
 
     private FakeMusicAssistantServer(IHost host, string baseUrl, int port)
     {
@@ -90,7 +89,6 @@ public sealed class FakeMusicAssistantServer : IAsyncDisposable
 
             if (command == "auth")
             {
-                AuthCount++;
                 authenticated = args["token"]?.GetValue<string>() == ValidToken;
                 await SendAsync(socket, authenticated
                     ? Result(id, new JsonObject { ["authenticated"] = true })

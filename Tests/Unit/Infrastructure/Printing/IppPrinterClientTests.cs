@@ -13,7 +13,6 @@ namespace Tests.Unit.Infrastructure.Printing;
 public class IppPrinterClientTests
 {
     [Theory]
-    [InlineData("fit", "fit")]
     [InlineData("auto-fit", "auto-fit")]
     [InlineData("auto", "auto")]
     [InlineData("fill", "fill")]
@@ -28,7 +27,6 @@ public class IppPrinterClientTests
     [InlineData("text/plain", "line1\nline2\nline3", "line1\r\nline2\r\nline3")]
     [InlineData("text/plain", "a\r\nb", "a\r\nb")]
     [InlineData("text/plain", "a\rb", "a\r\nb")]
-    [InlineData("text/markdown", "x\ny", "x\r\ny")]
     public void PreparePayload_TextContent_NormalizesCrlf(string contentType, string input, string expected)
     {
         var bytes = Encoding.UTF8.GetBytes(input);

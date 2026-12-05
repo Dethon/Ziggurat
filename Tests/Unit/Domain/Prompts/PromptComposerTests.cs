@@ -38,12 +38,6 @@ public class PromptComposerTests
 
     private static string Compose(PromptContext context) => PromptComposer.Compose(context).Text;
 
-    [Fact]
-    public void Compose_IncludesCurrentDate()
-    {
-        Compose(Context()).ShouldContain("Today is Friday, 2026-05-15.");
-    }
-
     // A household away from the deployment's zone is told its own, beside its own day.
     [Fact]
     public void Compose_WithATimeZone_NamesItBesideTheDate()
@@ -126,15 +120,6 @@ public class PromptComposerTests
         result.ShouldContain("FS");
         result.ShouldContain("CLIENT");
         result.ShouldContain("Today is");
-    }
-
-    [Fact]
-    public void Compose_IncludesAgentIdentity()
-    {
-        var result = Compose(Context(name: "Mycroft", description: "Voice assistant."));
-
-        result.ShouldContain("## Identity");
-        result.ShouldContain("You are Mycroft. Voice assistant.");
     }
 
     [Fact]

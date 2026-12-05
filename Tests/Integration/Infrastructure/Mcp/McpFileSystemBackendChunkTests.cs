@@ -10,20 +10,6 @@ namespace Tests.Integration.Infrastructure.Mcp;
 public class McpFileSystemBackendChunkTests(MultiFileSystemFixture fx)
 {
     [Fact]
-    public async Task WriteChunksAsync_LargeFile_WritesAllBytes()
-    {
-        var bytes = Enumerable.Range(0, 600 * 1024).Select(i => (byte)(i % 256)).ToArray();
-        await using var client = await CreateClient(fx.NotesEndpoint);
-        var backend = new McpFileSystemBackend(client, "notes", advertisedOperations: null);
-
-        var written = await backend.WriteChunksAsync("written.bin", SingleChunk(bytes),
-            overwrite: false, createDirectories: true, CancellationToken.None);
-
-        written.ShouldBe(bytes.Length);
-        File.ReadAllBytes(Path.Combine(fx.NotesPath, "written.bin")).ShouldBe(bytes);
-    }
-
-    [Fact]
     public async Task WriteChunksAsync_EmptyEnumerable_CreatesEmptyFile()
     {
         await using var client = await CreateClient(fx.NotesEndpoint);
@@ -56,12 +42,6 @@ public class McpFileSystemBackendChunkTests(MultiFileSystemFixture fx)
 
         written.ShouldBe(bytes.Length);
         File.ReadAllBytes(Path.Combine(fx.NotesPath, "huge.bin")).ShouldBe(bytes);
-    }
-
-    private static async IAsyncEnumerable<ReadOnlyMemory<byte>> SingleChunk(byte[] bytes)
-    {
-        await Task.Yield();
-        yield return bytes;
     }
 
     private static async IAsyncEnumerable<ReadOnlyMemory<byte>> Empty()

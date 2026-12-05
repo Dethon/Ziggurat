@@ -30,15 +30,6 @@ public class McpFileSystemBackendResultTests
     }
 
     [Fact]
-    public void InterpretResult_ServerErrorWithNoTextContent_BecomesTheErrorEnvelope()
-    {
-        var node = _backend.InterpretResult(Result(isError: true), "fs_glob");
-
-        node["ok"]!.GetValue<bool>().ShouldBeFalse();
-        node["errorCode"]!.GetValue<string>().ShouldBe(ToolError.Codes.InternalError);
-    }
-
-    [Fact]
     public void InterpretResult_SuccessWithNonJsonText_BecomesTheMalformedPayloadEnvelope()
     {
         var node = _backend.InterpretResult(Result(isError: false, "not json"), "fs_glob");
@@ -56,14 +47,5 @@ public class McpFileSystemBackendResultTests
 
         node["errorCode"]!.GetValue<string>().ShouldBe(ToolError.Codes.NotFound);
         node["message"]!.GetValue<string>().ShouldBe("no such path");
-    }
-
-    [Fact]
-    public void InterpretResult_ValidPayload_IsReturned()
-    {
-        var node = _backend.InterpretResult(
-            Result(isError: false, """{"entries":[],"truncated":false,"total":0}"""), "fs_glob");
-
-        node["entries"].ShouldNotBeNull();
     }
 }

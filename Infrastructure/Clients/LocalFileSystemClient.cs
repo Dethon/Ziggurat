@@ -18,14 +18,6 @@ public class LocalFileSystemClient : IFileSystemClient
         AttributesToSkip = FileAttributes.ReparsePoint
     };
 
-    public Task<Dictionary<string, string[]>> DescribeDirectory(string path,
-        CancellationToken cancellationToken = default)
-    {
-        return !Directory.Exists(path)
-            ? throw new DirectoryNotFoundException($"Library directory not found: {path}")
-            : Task.FromResult(GetLibraryPaths(path));
-    }
-
     // Overridable for the same reason the search's match timeout is: a test has to reach the bound
     // without building a tree the size of the shipped one.
     protected virtual int ScanBudget => DiskWalk.MaxEntriesScanned;
@@ -118,16 +110,6 @@ public class LocalFileSystemClient : IFileSystemClient
         return Task.CompletedTask;
     }
 
-    public Task RemoveFile(string path, CancellationToken cancellationToken = default)
-    {
-        if (File.Exists(path))
-        {
-            File.Delete(path);
-        }
-
-        return Task.CompletedTask;
-    }
-
     public Task<string> MoveToTrash(string path, CancellationToken cancellationToken = default)
     {
         var isFile = File.Exists(path);
@@ -156,20 +138,6 @@ public class LocalFileSystemClient : IFileSystemClient
         }
 
         return Task.FromResult(trashPath);
-    }
-
-    private static Dictionary<string, string[]> GetLibraryPaths(string basePath)
-    {
-        // ReSharper disable once ConvertClosureToMethodGroup | It messes with the nullability checks somehow
-        return Directory
-            .EnumerateFiles(basePath, "*", SearchOption.AllDirectories)
-            .GroupBy(
-                x => Path.GetDirectoryName(x) ?? string.Empty,
-                x => Path.GetFileName(x))
-            .Where(x => !string.IsNullOrEmpty(x.Key))
-            .ToDictionary(
-                x => x.Key,
-                x => x.Where(y => !string.IsNullOrEmpty(y)).ToArray());
     }
 
     private static void MoveDirectory(string sourcePath, string destinationPath)

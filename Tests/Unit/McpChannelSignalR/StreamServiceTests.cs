@@ -38,21 +38,6 @@ public class StreamServiceTests : IDisposable
         channel1.ShouldBeSameAs(channel2);
     }
 
-    [Fact]
-    public async Task WriteReplyAsync_TextContent_CreatesCorrectMessage()
-    {
-        _sessionService.StartSession("topic1", "agent1", 100, 200);
-        var (channel, _) = _sut.GetOrCreateStream("topic1", "prompt", "user1", CancellationToken.None);
-        var reader = channel.Subscribe();
-
-        await _sut.WriteReplyAsync(new SendReplyParams
-        { ConversationId = "100:200", Content = "hello", ContentType = ReplyContentType.Text, IsComplete = false, MessageId = "msg-1" });
-
-        var msg = await reader.ReadAsync();
-        msg.Content.ShouldBe("hello");
-        msg.MessageId.ShouldBe("msg-1");
-    }
-
     // A tool call and its answer reach the page as steps of the message they were sent under.
     [Theory]
     [InlineData(ReplyContentType.ToolCall)]
@@ -151,32 +136,6 @@ public class StreamServiceTests : IDisposable
         state.ShouldNotBeNull();
         state.IsProcessing.ShouldBeTrue();
         state.CurrentPrompt.ShouldBe("my prompt");
-    }
-
-    [Fact]
-    public void GetStreamState_NoStream_ReturnsNull()
-    {
-        _sut.GetStreamState("nonexistent").ShouldBeNull();
-    }
-
-    [Fact]
-    public async Task WriteReplyAsync_StreamComplete_SendsPushNotificationWithTopicName()
-    {
-        _sessionService.StartSession("topic1", "agent1", 100, 200, spaceSlug: "myspace", topicName: "Apartment search");
-        HoldsASharedTopic();
-        _sut.GetOrCreateStream("topic1", "prompt", "user1", CancellationToken.None);
-
-        await _sut.WriteReplyAsync(new SendReplyParams
-        { ConversationId = "100:200", Content = "", ContentType = ReplyContentType.StreamComplete, IsComplete = true });
-
-        // Allow fire-and-forget to complete
-        await Task.Delay(100);
-
-        _pushNotification.Verify(p => p.SendToSpaceAsync(
-            "home",
-            "myspace",
-            new PushNotice("Apartment search", "The agent has finished responding", "/myspace", new PushTopic("agent1", "topic1")),
-            It.IsAny<CancellationToken>()), Times.Once);
     }
 
     // A finished reply is news for whoever may see the topic, and its name with it: a private

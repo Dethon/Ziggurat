@@ -1,6 +1,5 @@
 using Domain.Contracts;
 using Domain.DTOs.FileSystem;
-using Domain.Tools;
 using Domain.Tools.FileSystem;
 using Moq;
 using Shouldly;
@@ -38,23 +37,6 @@ public class VfsRemoveToolTests
 
         result!["originalPath"]!.GetValue<string>().ShouldBe("/library/old.pdf");
         result["trashPath"]!.GetValue<string>().ShouldBe("");
-    }
-
-    [Fact]
-    public async Task RunAsync_MissingPath_ReturnsTheBackendsErrorEnvelope()
-    {
-        _registry.Setup(r => r.Resolve("/library/missing.pdf"))
-            .Returns(Resolved(_backend.Object, "missing.pdf"));
-        _backend.Setup(b => b.DeleteAsync("missing.pdf", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new FsResult<FsRemoveResult>.Err(new ToolErrorResult
-            {
-                ErrorCode = ToolError.Codes.NotFound, Message = "Path not found: missing.pdf"
-            }));
-
-        var result = await _tool.RunAsync("/library/missing.pdf");
-
-        result!["ok"]!.GetValue<bool>().ShouldBeFalse();
-        result["errorCode"]!.GetValue<string>().ShouldBe(ToolError.Codes.NotFound);
     }
 
     private static FsResult<FileSystemResolution> Resolved(

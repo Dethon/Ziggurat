@@ -590,48 +590,6 @@ public sealed class ChatHubTopicVisibilityTests(TopicSearchFixture redis)
         (await fran.InvokeAsync<bool>("DismissAlert", alertId)).ShouldBeFalse();
     }
 
-    // Answered on Telegram, the card in the chat client says so rather than vanishing.
-    [Fact]
-    public async Task AnApprovalAnsweredElsewhere_TellsEveryCardShowingItSo()
-    {
-        var fran = await ConnectAsync(Fran);
-        var resolved = new List<ApprovalResolvedNotification>();
-        fran.On<ApprovalResolvedNotification>("OnApprovalResolved", n =>
-        {
-            lock (resolved)
-            {
-                resolved.Add(n);
-            }
-        });
-        var topic = await StartTopicAsync(fran, "Fran's plum jam");
-        var approvalId = Guid.NewGuid().ToString("N");
-        var asked = Approvals.RequestApprovalAsync(
-            new RequestApprovalParams
-            {
-                ConversationId = new ConversationIdentity(topic.ChatId, topic.ThreadId).ConversationId,
-                Mode = ApprovalMode.Request,
-                Requests = _buy,
-                ApprovalId = approvalId
-            },
-            new Account(Home, Fran));
-        await Eventually.Until(() => Approvals.IsApprovalPending(approvalId), "the question to be asked");
-
-        await Approvals.SettleApprovalAsync(approvalId, ToolApprovalResult.Approved);
-
-        (await asked.WaitAsync(TimeSpan.FromSeconds(10))).ShouldBe("approved");
-        await Eventually.Until(() =>
-        {
-            lock (resolved)
-            {
-                return resolved.Any(n => n.ApprovalId == approvalId);
-            }
-        }, "the card to be told");
-        lock (resolved)
-        {
-            resolved.ShouldHaveSingleItem().AnsweredElsewhere.ShouldBeTrue();
-        }
-    }
-
     // A private topic's news reaches its owner and whoever sees every topic, and nobody else in the
     // space: not even the fact that it went.
     [Fact]

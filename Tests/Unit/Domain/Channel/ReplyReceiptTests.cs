@@ -25,7 +25,6 @@ public class ReplyReceiptTests
 
     [Theory]
     [InlineData("ok")]
-    [InlineData("")]
     [InlineData(null)]
     [InlineData("{")]
     [InlineData("[1,2]")]

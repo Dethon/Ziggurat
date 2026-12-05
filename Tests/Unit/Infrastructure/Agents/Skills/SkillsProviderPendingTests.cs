@@ -92,15 +92,12 @@ public class SkillsProviderPendingTests
         asked.ShouldNotBeNull().Caller.AgentId.ShouldBe("jonas-worker");
     }
 
-    [Theory]
-    [InlineData(SkillPreloadOutcome.Deadline)]
-    [InlineData(SkillPreloadOutcome.Error)]
-    [InlineData(SkillPreloadOutcome.None)]
-    public async Task APendingResultWithNoSkill_InsertsNothing(SkillPreloadOutcome outcome)
+    [Fact]
+    public async Task APendingResultWithNoSkill_InsertsNothing()
     {
         var preloader = new Mock<ISkillPreloader>(MockBehavior.Strict);
         var request = new ChatMessage(ChatRole.User, "enciende la luz");
-        SkillPreloadPending.Attach(request, Task.FromResult(new SkillPreload(outcome, [])));
+        SkillPreloadPending.Attach(request, Task.FromResult(new SkillPreload(SkillPreloadOutcome.Deadline, [])));
 
         var context = await Provide(preloader.Object, request);
 

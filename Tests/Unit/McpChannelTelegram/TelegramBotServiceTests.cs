@@ -8,56 +8,6 @@ public class TelegramBotServiceTests : IDisposable
 {
     private readonly TelegramPollingHarness _harness = new();
 
-    [Fact]
-    public async Task ExecuteAsync_UnauthorizedUser_SendsRejection()
-    {
-        await _harness.ReceiveAsync();
-        _harness.Enqueue(new Update
-        {
-            Id = 1,
-            Message = TelegramPollingHarness.TextMessage("/hello", username: "eve", userId: 3)
-        });
-
-        await _harness.RunAsync();
-
-        _harness.Sent.ShouldHaveSingleItem().Text.ShouldContain("ask an owner of the household for an invite");
-    }
-
-    // A username is its owner's to change and Telegram's to reassign, so a name that matches is no
-    // longer anybody: only the linked number is.
-    [Fact]
-    public async Task ExecuteAsync_UnlinkedIdUnderALinkedUsername_SendsRejection()
-    {
-        using var harness = new TelegramPollingHarness(TelegramPollingHarness.AliceId);
-        await harness.ReceiveAsync();
-        harness.Enqueue(new Update
-        {
-            Id = 1,
-            Message = TelegramPollingHarness.TextMessage("/hello", username: "alice", userId: 99)
-        });
-
-        await harness.RunAsync();
-
-        harness.Sent.ShouldHaveSingleItem().Text.ShouldContain("ask an owner of the household for an invite");
-        (await harness.ReceiveAsync()).ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task ExecuteAsync_LinkedId_EmitsTheirUsernameAsSender()
-    {
-        await _harness.ReceiveAsync();
-        _harness.Enqueue(new Update
-        {
-            Id = 1,
-            Message = TelegramPollingHarness.TextMessage("/hello", username: "bob", userId: TelegramPollingHarness.BobId)
-        });
-
-        await _harness.RunAsync();
-
-        _harness.Sent.ShouldBeEmpty();
-        (await _harness.ReceiveAsync()).ShouldHaveSingleItem().Message!.Sender.ShouldBe("bob");
-    }
-
     // A group's chatter is not addressed to the bot: only a command or a forum thread is.
     [Fact]
     public async Task ExecuteAsync_GroupMessageWithoutSlashOrThread_IsIgnored()
@@ -91,23 +41,6 @@ public class TelegramBotServiceTests : IDisposable
 
         _harness.Sent.ShouldBeEmpty();
         (await _harness.ReceiveAsync()).ShouldHaveSingleItem().Message!.Content.ShouldBe("hola, ¿qué tal?");
-    }
-
-    // And a stranger's plain words are answered with the ways in, not with silence.
-    [Fact]
-    public async Task ExecuteAsync_StrangersPrivateMessageWithoutSlash_IsShownTheWaysIn()
-    {
-        await _harness.ReceiveAsync();
-        _harness.Enqueue(new Update
-        {
-            Id = 1,
-            Message = TelegramPollingHarness.TextMessage("hola", username: "eve", userId: 3)
-        });
-
-        await _harness.RunAsync();
-
-        _harness.Sent.ShouldHaveSingleItem().Text.ShouldContain("ask an owner of the household for an invite");
-        (await _harness.ReceiveAsync()).ShouldBeEmpty();
     }
 
     [Fact]

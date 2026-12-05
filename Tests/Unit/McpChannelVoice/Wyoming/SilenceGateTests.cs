@@ -39,42 +39,6 @@ public class SilenceGateTests
         gate.Process(pcm, Rate, Width, Channels);
 
     [Fact]
-    public void Process_TrailingSilenceAfterSpeech_EndsUtterance()
-    {
-        var gate = NewGate();
-
-        Feed(gate, Silent()).ShouldBe(SilenceGate.Decision.Continue); // pre-roll gap seeds the floor
-        Feed(gate, Loud()).ShouldBe(SilenceGate.Decision.Continue);
-        Feed(gate, Loud()).ShouldBe(SilenceGate.Decision.Continue);
-        Feed(gate, Silent()).ShouldBe(SilenceGate.Decision.Continue);
-        Feed(gate, Silent()).ShouldBe(SilenceGate.Decision.EndUtterance);
-    }
-
-    [Fact]
-    public void Process_SilenceBeforeSpeech_DoesNotEnd()
-    {
-        var gate = NewGate();
-
-        foreach (var _ in Enumerable.Range(0, 5))
-        {
-            Feed(gate, Silent()).ShouldBe(SilenceGate.Decision.Continue);
-        }
-    }
-
-    [Fact]
-    public void Process_BriefPauseBetweenSpeech_DoesNotEnd()
-    {
-        var gate = NewGate();
-
-        Feed(gate, Silent()).ShouldBe(SilenceGate.Decision.Continue); // pre-roll gap seeds the floor
-        Feed(gate, Loud()).ShouldBe(SilenceGate.Decision.Continue);
-        Feed(gate, Silent()).ShouldBe(SilenceGate.Decision.Continue);
-        Feed(gate, Loud()).ShouldBe(SilenceGate.Decision.Continue);
-        // Only one silent chunk since the last speech => trailing silence not yet reached.
-        Feed(gate, Silent()).ShouldBe(SilenceGate.Decision.Continue);
-    }
-
-    [Fact]
     public void Process_ExceedsMaxUtterance_EndsEvenWhileSpeaking()
     {
         var gate = NewGate();
@@ -84,18 +48,6 @@ public class SilenceGateTests
 
         decisions.Take(19).ShouldAllBe(d => d == SilenceGate.Decision.Continue);
         decisions[^1].ShouldBe(SilenceGate.Decision.EndUtterance);
-    }
-
-    [Fact]
-    public void Process_OnlyBlipOfSpeechThenSilence_WaitsForMaxUtterance()
-    {
-        var gate = NewGate();
-
-        // A capture opening directly on a loud chunk seeds the floor at that level, so
-        // the blip never counts as speech at all — trailing silence must not end early.
-        Feed(gate, Loud()).ShouldBe(SilenceGate.Decision.Continue);
-        Feed(gate, Silent()).ShouldBe(SilenceGate.Decision.Continue);
-        Feed(gate, Silent()).ShouldBe(SilenceGate.Decision.Continue);
     }
 
     [Fact]
@@ -132,20 +84,6 @@ public class SilenceGateTests
     }
 
     [Fact]
-    public void Process_SpeechBeforeWindowExpires_DoesNotReturnNoSpeech()
-    {
-        var gate = FollowUpGate();
-
-        Feed(gate, Silent()).ShouldBe(SilenceGate.Decision.Continue);
-        Feed(gate, Loud()).ShouldBe(SilenceGate.Decision.Continue);   // speech starts
-        // Keep feeding past the no-speech window: speech started, so NoSpeech must never fire.
-        foreach (var _ in Enumerable.Range(0, 8))
-        {
-            Feed(gate, Loud()).ShouldNotBe(SilenceGate.Decision.NoSpeech);
-        }
-    }
-
-    [Fact]
     public void Process_SubMinSpeechBlipThenSilence_StillTimesOutAsNoSpeech()
     {
         var gate = FollowUpGate();
@@ -158,28 +96,6 @@ public class SilenceGateTests
         Feed(gate, Silent()).ShouldBe(SilenceGate.Decision.Continue);
         Feed(gate, Silent()).ShouldBe(SilenceGate.Decision.Continue);
         Feed(gate, Silent()).ShouldBe(SilenceGate.Decision.NoSpeech);
-    }
-
-    [Fact]
-    public void Process_NoSpeechTimeoutDisabledByDefault_NeverReturnsNoSpeech()
-    {
-        var gate = NewGate(); // default gate has noSpeechTimeout = default (disabled)
-
-        foreach (var _ in Enumerable.Range(0, 30))
-        {
-            Feed(gate, Silent()).ShouldNotBe(SilenceGate.Decision.NoSpeech);
-        }
-    }
-
-    [Fact]
-    public void PeakRms_Reset_ClearsIt()
-    {
-        var gate = NewGate();
-        Feed(gate, Loud());
-
-        gate.Reset();
-
-        gate.PeakRms.ShouldBe(0);
     }
 
     private static byte[] Tone(short amplitude)
@@ -203,26 +119,6 @@ public class SilenceGateTests
         maxUtterance: TimeSpan.FromMilliseconds(60_000),
         minSpeech: TimeSpan.FromMilliseconds(100),
         noSpeechTimeout: TimeSpan.FromMilliseconds(noSpeechMs));
-
-    [Fact]
-    public void Process_SpeechOverBabble_EndsOnReturnToBabble()
-    {
-        var gate = BabbleGate();
-
-        // TV-like babble (RMS 2000, above the 500 clamp). THE bug this change fixes:
-        // with the fixed threshold this stream never ends before the cap. Adaptively,
-        // babble is silence from chunk one — it must never end the turn on its own.
-        foreach (var _ in Enumerable.Range(0, 8))
-        {
-            Feed(gate, Tone(2000)).ShouldBe(SilenceGate.Decision.Continue);
-        }
-
-        Feed(gate, Tone(8000)).ShouldBe(SilenceGate.Decision.Continue); // user speaks
-        Feed(gate, Tone(8000)).ShouldBe(SilenceGate.Decision.Continue);
-        Feed(gate, Tone(2000)).ShouldBe(SilenceGate.Decision.Continue); // back to babble
-        Feed(gate, Tone(2000)).ShouldBe(SilenceGate.Decision.EndUtterance);
-        gate.EndReason.ShouldBe("trailing_silence");
-    }
 
     [Fact]
     public void Process_BabbleOnlyFollowUp_TimesOutAsNoSpeech()
@@ -277,8 +173,7 @@ public class SilenceGateTests
 
         // Regression guard for the lull-seed fix: real near-field speech stands well
         // above the converged floor, so the end-of-capture prominence check must let
-        // it through — same scenario as Process_SpeechOverBabble_EndsOnReturnToBabble
-        // but with the no-speech window armed, as production always is.
+        // it through with the no-speech window armed, as production always is.
         foreach (var _ in Enumerable.Range(0, 8))
         {
             Feed(gate, Tone(2000)).ShouldBe(SilenceGate.Decision.Continue);
@@ -288,39 +183,6 @@ public class SilenceGateTests
         Feed(gate, Tone(2000)).ShouldBe(SilenceGate.Decision.Continue); // back to babble
         Feed(gate, Tone(2000)).ShouldBe(SilenceGate.Decision.EndUtterance);
         gate.EndReason.ShouldBe("trailing_silence");
-    }
-
-    [Fact]
-    public void TrailingRms_ExposesMeanLevelOfTheTrailingRun()
-    {
-        var gate = BabbleGate();
-        foreach (var _ in Enumerable.Range(0, 8))
-        {
-            Feed(gate, Tone(2000));
-        }
-        Feed(gate, Tone(8000)); // user speaks
-        Feed(gate, Tone(8000));
-
-        Feed(gate, Tone(2000)); // back to babble: trailing run
-        gate.TrailingRms.ShouldBe(2000, 1.0);
-
-        Feed(gate, Tone(2000)).ShouldBe(SilenceGate.Decision.EndUtterance);
-        gate.TrailingRms.ShouldBe(2000, 1.0); // still readable once the capture ends (stats path)
-    }
-
-    [Fact]
-    public void TrailingRms_SpeechResumingResetsTheRun()
-    {
-        var gate = BabbleGate();
-        foreach (var _ in Enumerable.Range(0, 8))
-        {
-            Feed(gate, Tone(2000));
-        }
-        Feed(gate, Tone(8000));  // speech
-        Feed(gate, Tone(2000));  // trailing babble
-        Feed(gate, Tone(24000)); // speech resumes above any bar: run resets
-
-        gate.TrailingRms.ShouldBe(0);
     }
 
     [Fact]

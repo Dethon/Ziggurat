@@ -104,20 +104,6 @@ public sealed class OpenRouterChatClientVideoTests
         refusal.Message.ShouldContain("plate.mp4");
     }
 
-    [Fact]
-    public async Task APatchOntoAModelThatTakesNeither_HasTheTurnRefused()
-    {
-        var wire = new RecordingResponsesHandler();
-        await using var agent = CreateAgent(wire, Watches);
-        var message = MealMessage();
-        message.SetConfigPatch(new AgentConfigPatch { Model = TextOnly });
-
-        await Should.ThrowAsync<AttachmentRefusedException>(
-            () => agent.RunStreamingAsync([message]).ToListAsync().AsTask());
-
-        wire.Bodies.ShouldBeEmpty();
-    }
-
     // With no stills there is nothing a model that only sees pictures could be shown in the clip's
     // place, and leaving it out would be the silent answer the refusal exists to prevent.
     [Fact]

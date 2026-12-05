@@ -141,7 +141,6 @@ public class VfsTransferDeleteSourceTests
     // A cross-mount move of a directory with nothing to stream used to answer "ok" while doing
     // nothing: no destination was created, and the skipped delete left the source in place.
     [Theory]
-    [InlineData(false)]
     [InlineData(true)]
     public async Task MoveAsync_DirectoryWithNothingToStream_ReportsTheRefusalNotOk(bool onlyDirMarkers)
     {

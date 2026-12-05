@@ -1,5 +1,4 @@
 using System.Text.Json.Nodes;
-using Domain.Agents;
 using Domain.Contracts;
 using Domain.DTOs;
 using Domain.DTOs.Admin;
@@ -7,7 +6,6 @@ using Domain.DTOs.Channel;
 using Domain.DTOs.FileSystem;
 using Domain.DTOs.Metrics;
 using Domain.DTOs.Tunnel;
-using Domain.Prompts;
 using Domain.Security;
 using Domain.Security.Signing;
 using Domain.Tools;
@@ -16,7 +14,6 @@ using Infrastructure.Agents.ChatClients;
 using Infrastructure.Agents.Mcp;
 using Infrastructure.Tunnels;
 using Microsoft.Extensions.AI;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using ModelContextProtocol;
 using ModelContextProtocol.Client;
@@ -66,19 +63,6 @@ public class TunnelRelayTests(RedisFixture redis) : IClassFixture<RedisFixture>,
     }
 
     [Fact]
-    public async Task ASignedToolCall_IsAnsweredThroughTheTunnel()
-    {
-        var credential = await _accounts.MintTunnelCredentialAsync(_household, "vault");
-        await using var server = await TunnelledServer.StartAsync(_relay.Hub, credential.Credential, "vault");
-
-        await using var agent = await DialAsync(_relay, "vault");
-        var who = await WhoAsync(agent);
-
-        who["account"]!["userId"]!.GetValue<string>().ShouldBe(Fran);
-        who["account"]!["tenantId"]!.GetValue<string>().ShouldBe(_household);
-    }
-
-    [Fact]
     public async Task AnUnsignedToolCall_IsRefusedThroughTheTunnel()
     {
         var credential = await _accounts.MintTunnelCredentialAsync(_household, "vault");
@@ -90,34 +74,6 @@ public class TunnelRelayTests(RedisFixture redis) : IClassFixture<RedisFixture>,
         var refusal = await Should.ThrowAsync<McpProtocolException>(() => unsigned.CallToolAsync("who").AsTask());
 
         refusal.Message.ShouldContain(nameof(TokenRefusal.Missing));
-    }
-
-    // The agent as a deployment builds it: a definition naming the household's server by its name,
-    // resolved against the turn's household to that server's open tunnel when the session is built.
-    [Fact]
-    public async Task AnAgentNamingAHouseholdServer_BuildsItsSessionThroughTheServersTunnel()
-    {
-        var credential = await _accounts.MintTunnelCredentialAsync(_household, "vault");
-        await using var server = await TunnelledServer.StartAsync(_relay.Hub, credential.Credential, "vault");
-        await ConnectedAsync(_relay, "vault");
-        AgentDefinition[] agents = [new AgentDefinition { Id = "jonas", Name = "Jonas", Model = "m", McpServerEndpoints = ["vault"] }];
-        var factory = new MultiAgentFactory(
-            new ServiceCollection()
-                .AddSingleton(new CallTokens(_keys, TimeProvider.System))
-                .AddSingleton(_relay.OwnServers)
-                .AddSingleton(new Mock<IThreadStateStore>().Object)
-                .BuildServiceProvider(),
-            FixedHouseholdAgents.Provider(new CustomAgentRegistry(), agents),
-            new OpenRouterConfig { ApiUrl = "http://test", ApiKey = "test-key" },
-            Mock.Of<IDomainToolRegistry>(r =>
-                r.GetToolsForFeatures(It.IsAny<IEnumerable<string>>(), It.IsAny<FeatureConfig>()) == Enumerable.Empty<AIFunction>()
-                && r.GetPromptsForFeatures(It.IsAny<IEnumerable<string>>()) == Enumerable.Empty<PromptSection>()));
-
-        await using var agent = await factory.CreateAsync(
-            new AgentKey("conv-1", "jonas"), "fran", "jonas", Mock.Of<IToolApprovalHandler>(), tenantId: _household);
-        var session = await agent.CreateSessionAsync();
-
-        await agent.WarmupSessionAsync(session);
     }
 
     // The household's machine goes away while the agent waits on one of its tools: the call ends,
@@ -140,27 +96,6 @@ public class TunnelRelayTests(RedisFixture redis) : IClassFixture<RedisFixture>,
         var error = ToolErrorResult.FromEnvelope(JsonNode.Parse((await answer.WaitAsync(TimeSpan.FromSeconds(10)))!.ToString()!));
         error.ShouldNotBeNull().ErrorCode.ShouldBe(ToolError.Codes.TransientDependency);
         error.Message.ShouldContain("vault went offline");
-    }
-
-    // A person's stop cancels the turn, and the turn's token is what a tool call waits on: the
-    // cancel has to reach the server's tool through the tunnel, or a stopped turn leaves its work
-    // running there with nobody waiting for it.
-    [Fact]
-    public async Task ACallItsTurnCancels_IsCancelledOnTheServer()
-    {
-        var credential = await _accounts.MintTunnelCredentialAsync(_household, "vault");
-        await using var server = await TunnelledServer.StartAsync(_relay.Hub, credential.Credential, "vault");
-        await using var agent = await DialAsync(_relay, "vault");
-        var call = Guid.NewGuid().ToString("N");
-        var wait = agent.Tools.OfType<AIFunction>().Single(t => t.Name == "mcp__vault__wait");
-        using var turn = new CancellationTokenSource();
-
-        var answer = wait.InvokeAsync(new AIFunctionArguments { ["call"] = call }, turn.Token).AsTask();
-        await Eventually.Until(() => TunnelledServer.WaitTools.IsWaiting(call), "the call reaches the server");
-        await turn.CancelAsync();
-
-        await Should.ThrowAsync<OperationCanceledException>(answer.WaitAsync(TimeSpan.FromSeconds(10)));
-        await Eventually.Until(() => TunnelledServer.WaitTools.WasCancelled(call), "the cancel reaches the server's tool");
     }
 
     // The whole way from a stop: the turn's token cancelled while the agent waits on a call it

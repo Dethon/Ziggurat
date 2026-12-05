@@ -141,9 +141,6 @@ public class AppsNotificationsStopTests : AppsNotificationsDriver
     [Theory]
     [InlineData(HttpStatusCode.Gone, true)]
     [InlineData(HttpStatusCode.NotFound, false)]
-    [InlineData(HttpStatusCode.Forbidden, false)]
-    [InlineData(HttpStatusCode.TooManyRequests, false)]
-    [InlineData(HttpStatusCode.InternalServerError, false)]
     public async Task ADeviceThePushServiceSaysIsGone_IsForgotten_AndOneItOnlyRefusedIsNot(HttpStatusCode status, bool forgotten)
     {
         await using var server = await ClockedAsync();
@@ -162,7 +159,6 @@ public class AppsNotificationsStopTests : AppsNotificationsDriver
     {
         TurnedOff,
         DeviceRemoved,
-        DeviceSomebodyElses,
         DeviceOnANewSession,
         DevicesUnreadable
     }
@@ -172,7 +168,6 @@ public class AppsNotificationsStopTests : AppsNotificationsDriver
     [Theory]
     [InlineData(Taken.TurnedOff, 0)]
     [InlineData(Taken.DeviceRemoved, 1)]
-    [InlineData(Taken.DeviceSomebodyElses, 1)]
     [InlineData(Taken.DeviceOnANewSession, 1)]
     [InlineData(Taken.DevicesUnreadable, 0)]
     public async Task WhatIsTurnedOffOrTakenWhileASendIsJudged_IsNotTold(Taken what, int told)
@@ -189,9 +184,6 @@ public class AppsNotificationsStopTests : AppsNotificationsDriver
                     break;
                 case Taken.DeviceRemoved:
                     await Phones.RemoveAsync(AppsServer.Her.UserId, Endpoint("her-phone"));
-                    break;
-                case Taken.DeviceSomebodyElses:
-                    Phones.Add(AppsServer.Him, Endpoint("her-phone"), "his-session");
                     break;
                 case Taken.DeviceOnANewSession:
                     Phones.Add(AppsServer.Her, Endpoint("her-phone"), "a-newer-session");

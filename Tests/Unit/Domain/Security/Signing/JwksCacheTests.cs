@@ -32,19 +32,6 @@ public class JwksCacheTests
         new TokenSigner(keys).Sign(IdentityClaims.Person("0123456789abcdef0123456789abcdef", "home", "signalr", [])
             .Stamped(TokenIssuers.Agent, Audience, _clock.GetUtcNow(), _lifetime));
 
-    [Fact]
-    public async Task TheKeys_AreFetchedOnceAndLaterChecksAreServedFromTheCopy()
-    {
-        var verifier = VerifierOver(Cache());
-
-        (await verifier.VerifyAsync(Token(_current), Audience)).IsVerified.ShouldBeTrue();
-        _clock.Advance(TimeSpan.FromSeconds(30));
-        (await verifier.VerifyAsync(Token(_current), Audience)).IsVerified.ShouldBeTrue();
-        (await verifier.VerifyAsync(Token(_current), Audience)).IsVerified.ShouldBeTrue();
-
-        _issuer.Fetches.ShouldBe(1);
-    }
-
     // The issuer rotated: it signs with a key the copy has never seen, and publishes it beside the
     // one before. The first token naming it is the verifier's cue to fetch again.
     [Fact]

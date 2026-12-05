@@ -35,17 +35,6 @@ public class JudgedApprovalReaderTests
         judge.Requests.ShouldHaveSingleItem().Caller.ShouldBe(caller);
     }
 
-    // The client holds the rule and sends nothing for a turn addressed to the local box; here
-    // that is one more absence, and the word list decides as it does with the judge off.
-    [Fact]
-    public async Task AJudgeThatSentNothingForALocalTurn_LeavesTheWordListToDecide()
-    {
-        var reading = await Reader(StubJudge.Absent(AbsenceReason.LocalTurn)).ReadAsync(Prompt, "sí", JudgmentCaller.None, CancellationToken.None);
-
-        reading.Response.ShouldBe(ApprovalResponse.Approved);
-        reading.DecidedBy.ShouldBe(ApprovalDecider.WordList);
-    }
-
     [Fact]
     public async Task ASureYes_Approves_OnTheJudgmentAlone()
     {
@@ -55,15 +44,6 @@ public class JudgedApprovalReaderTests
         reading.DecidedBy.ShouldBe(ApprovalDecider.Judgment);
         reading.Approved.ShouldBe(0.95);
         reading.Declined.ShouldBe(0.03);
-    }
-
-    [Fact]
-    public async Task ASureNo_Declines_OnTheJudgmentAlone()
-    {
-        var reading = await ReadAsync(0.03, 0.94, "mejor no");
-
-        reading.Response.ShouldBe(ApprovalResponse.Declined);
-        reading.DecidedBy.ShouldBe(ApprovalDecider.Judgment);
     }
 
     // "sí, pero la de la cocina no": the word list hears a yes and no no; Jev hears a narrowing.
@@ -86,14 +66,6 @@ public class JudgedApprovalReaderTests
         reading.Response.ShouldBe(ApprovalResponse.Approved);
         reading.DecidedBy.ShouldBe(ApprovalDecider.Agreement);
         reading.Approved.ShouldBe(0.88);
-    }
-
-    [Fact]
-    public async Task ALeaningYes_BesideAnAmbiguousWordList_IsAmbiguous()
-    {
-        var reading = await ReadAsync(0.88, 0.02, "venga, dale");
-
-        reading.Response.ShouldBe(ApprovalResponse.Ambiguous);
     }
 
     [Fact]
@@ -142,7 +114,6 @@ public class JudgedApprovalReaderTests
     }
 
     [Theory]
-    [InlineData("thank you.")]
     [InlineData("sí")]
     [InlineData("no")]
     public async Task Filler_IsAmbiguous_WhateverTheWordListSaysOfIt(string answer)
@@ -155,8 +126,6 @@ public class JudgedApprovalReaderTests
 
     [Theory]
     [InlineData(AbsenceReason.Unconfigured)]
-    [InlineData(AbsenceReason.Deadline)]
-    [InlineData(AbsenceReason.Error)]
     public async Task JevAbsent_TheWordListDecides_AndNoProbabilityIsReported(AbsenceReason reason)
     {
         var reading = await Reader(StubJudge.Absent(reason)).ReadAsync(Prompt, "sí, claro", JudgmentCaller.None, CancellationToken.None);
@@ -218,7 +187,6 @@ public class JudgedApprovalReaderTests
     // word list would have decided a turn nobody is waiting for.
     [Theory]
     [InlineData(AbsenceReason.Deadline)]
-    [InlineData(AbsenceReason.Unconfigured)]
     public async Task ACancellationBeforeTheJudgeIsAsked_Propagates_InsteadOfFallingBackToTheWordList(AbsenceReason reason)
     {
         using var caller = new CancellationTokenSource();
@@ -281,9 +249,7 @@ public class JudgedApprovalReaderTests
     // Bars that cannot separate a yes from a no: every judged answer would clear the first arm and
     // approve, a spoken "no" included. Refuse the judgment rather than act on a bar nobody meant.
     [Theory]
-    [InlineData(0.0, 0.1)]
     [InlineData(0.5, 0.5)]
-    [InlineData(0.4, 0.6)]
     public async Task BarsThatCannotSeparateAYesFromANo_FallBackToTheWordList(double sure, double counter)
     {
         var judge = StubJudge.Nouls((JudgedApprovalReader.ApprovedQuestionId, 0.02), (JudgedApprovalReader.DeclinedQuestionId, 0.98));

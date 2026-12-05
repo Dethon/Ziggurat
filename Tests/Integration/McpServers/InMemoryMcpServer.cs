@@ -90,10 +90,6 @@ public sealed class FailingTools
     [Description("Test tool that always throws.")]
     public static string Throws() => throw new InvalidOperationException("boom");
 
-    [McpServerTool(Name = "cancels")]
-    [Description("Test tool that always cancels, like an aborted long poll.")]
-    public static string Cancels() => throw new OperationCanceledException();
-
     // An HttpClient timeout throws TaskCanceledException (an OperationCanceledException subclass)
     // with no caller cancellation behind it. The tool's own token is never touched.
     [McpServerTool(Name = "times_out")]

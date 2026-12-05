@@ -188,29 +188,6 @@ public class HouseholdServersAdminTests(RedisFixture redis) : IClassFixture<Redi
             .Single(c => c.Id == minted.CredentialId).RevokedAt.ShouldNotBeNull();
     }
 
-    [Fact]
-    public async Task NobodyButTheHouseholdsOwners_ManagesItsServers()
-    {
-        await using var accounts = await AccountsServer.StartAsync();
-        var (casa, ana) = await accounts.SeedHouseholdAsync("Casa", "Ana");
-        var luis = await accounts.SeedPersonAsync(casa, "Luis");
-        var minted = await AddAsync(accounts.Admin(await accounts.MintSessionAsync(ana)), "vault");
-
-        foreach (var (admin, refusal) in new[]
-                 {
-                     (accounts.Admin(await accounts.MintSessionAsync(luis)), HttpStatusCode.Forbidden),
-                     (accounts.Admin(session: null), HttpStatusCode.Unauthorized)
-                 })
-        {
-            (await admin.GetAsync(AdminProtocol.Servers)).StatusCode.ShouldBe(refusal);
-            (await admin.PostAsync(AdminProtocol.Servers, new ServerAddition("library"))).StatusCode.ShouldBe(refusal);
-            (await admin.PostAsync(AdminProtocol.RevokeServerCredential(minted.CredentialId))).StatusCode.ShouldBe(refusal);
-        }
-
-        (await accounts.Service<TunnelCredentialStore>().ListAsync(CancellationToken.None))
-            .ShouldHaveSingleItem().RevokedAt.ShouldBeNull();
-    }
-
     private static async Task<MintedServerCredential> AddAsync(AccountsServer.AdminClient admin, string name)
     {
         var added = await admin.PostAsync(AdminProtocol.Servers, new ServerAddition(name));

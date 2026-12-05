@@ -154,25 +154,6 @@ public class ChatMonitorReviewCopyTests
         sugary.FetchedAttachments.ShouldBe([photo.Id, clip.Id]);
     }
 
-    [Fact]
-    public async Task ATurnWithPhotosNotAskingForAReviewCopy_CopiesNothing()
-    {
-        var photo = new AttachmentReference
-        {
-            Id = "11-22/aaa", FileName = "meal-1.jpg", MediaType = "image/jpeg", SizeBytes = 3
-        };
-        var sugary = new FakeChannelConnection { ChannelId = "sugary" };
-        sugary.Attachments[photo.Id] = [1, 2, 3];
-        sugary.WriteMessage(Turn("a plate of paella") with { Attachments = [photo] });
-        sugary.Complete();
-        var webchat = ReviewHost();
-
-        await RunAsync([sugary, webchat], MonitorTestMocks.CreateAgentFactory(ReplyingAgent()));
-        await Eventually.Settle();
-
-        webchat.StoredAttachments.ShouldBeEmpty();
-    }
-
     private static ChannelMessage Turn(string content) => new()
     {
         ConversationId = Conversation,

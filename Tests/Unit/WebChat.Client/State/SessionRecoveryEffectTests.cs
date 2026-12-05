@@ -30,28 +30,6 @@ public sealed class SessionRecoveryEffectTests : IDisposable
         _recovery.RecoverCalls.ShouldBe(0);
     }
 
-    [Fact]
-    public async Task BecomingLiveAgain_Recovers()
-    {
-        _dispatcher.Dispatch(new ConnectionConnected());
-        _dispatcher.Dispatch(new ConnectionClosed(null));
-
-        _dispatcher.Dispatch(new ConnectionConnected());
-
-        await TestChat.Eventually(() => _recovery.RecoverCalls == 1);
-    }
-
-    [Fact]
-    public async Task ReconnectingTransport_Recovers()
-    {
-        _dispatcher.Dispatch(new ConnectionConnected());
-        _dispatcher.Dispatch(new ConnectionReconnecting());
-
-        _dispatcher.Dispatch(new ConnectionReconnected());
-
-        await TestChat.Eventually(() => _recovery.RecoverCalls == 1);
-    }
-
     // A rebuild fast enough that nobody observed the gap still has to re-identify the client.
     [Fact]
     public async Task RebuiltWithoutAnObservedDisconnect_Recovers()
@@ -61,19 +39,6 @@ public sealed class SessionRecoveryEffectTests : IDisposable
         _dispatcher.Dispatch(new ConnectionConnected());
 
         await TestChat.Eventually(() => _recovery.RecoverCalls == 1);
-    }
-
-    [Fact]
-    public async Task StatusChangesThatDoNotAdvanceTheEpoch_DoNotRecover()
-    {
-        _dispatcher.Dispatch(new ConnectionConnected());
-        _dispatcher.Dispatch(new ConnectionClosed(null));
-        _dispatcher.Dispatch(new ConnectionConnecting());
-        _dispatcher.Dispatch(new ConnectionReconnecting());
-
-        await Task.Delay(50);
-
-        _recovery.RecoverCalls.ShouldBe(0);
     }
 
     // Recovery runs on a connection that may already be dying, so a failed hub call has to

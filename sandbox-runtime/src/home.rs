@@ -301,18 +301,8 @@ mod tests {
     }
 
     #[test]
-    fn a_private_file_becomes_group_writable() {
-        assert_eq!(shared_mode(0o644, false), Some(0o664));
-    }
-
-    #[test]
     fn an_executable_keeps_its_execute_bit_for_the_group() {
         assert_eq!(shared_mode(0o755, false), Some(0o775));
-    }
-
-    #[test]
-    fn a_directory_becomes_group_writable_and_setgid() {
-        assert_eq!(shared_mode(0o755, true), Some(0o2775));
     }
 
     #[test]

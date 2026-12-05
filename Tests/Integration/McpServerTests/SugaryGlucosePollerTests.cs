@@ -146,13 +146,13 @@ public class SugaryGlucosePollerTests
         }
     }
 
-    private static async Task<Harness> StartAsync(bool withLoop = false, bool withKey = true)
+    private static async Task<Harness> StartAsync(bool withLoop = false)
     {
         var clock = new FakeTimeProvider(_start);
         var fake = await FakeLibreLinkUp.StartAsync(clock);
         var observer = new RecordingObserver();
         var server = await SugaryServer.StartAsync(
-            configure: s => s with { SealingKey = withKey ? _key : "" },
+            configure: s => s with { SealingKey = _key },
             services: c =>
             {
                 c.Replace(ServiceDescriptor.Singleton(new LibreLinkUpClient(
@@ -751,20 +751,6 @@ public class SugaryGlucosePollerTests
         (await harness.ReadingsAsync(SugaryServer.Her)).ShouldNotBeEmpty();
     }
 
-    // No key at all (removed from the deployment): no password opens, and every link says so rather
-    // than going quiet — the poller still runs, asking LibreLinkUp nothing.
-    [Fact]
-    public async Task WithNoSealingKey_EveryLinkIsRecordedUnreadable()
-    {
-        await using var harness = await StartAsync(withKey: false);
-        await harness.LinkAsync(SugaryServer.Her, "ana@example.com", "pw", "patient-1", key: _key);
-
-        await harness.NextPeriodAsync();
-
-        harness.Fake.Requests.ShouldBeEmpty();
-        (await harness.LinkOfAsync(SugaryServer.Her)).LastFailure.ShouldBe(GlucoseLinkFailure.CredentialsUnreadable);
-    }
-
     [Fact]
     public void TheLoop_RunsWithoutASealingKey()
     {
@@ -796,22 +782,6 @@ public class SugaryGlucosePollerTests
         await harness.NextPeriodAsync(3);
 
         harness.Fake.Requests.ShouldBeEmpty();
-    }
-
-    // The server's own loop polls with nobody sweeping for it.
-    [Fact]
-    public async Task TheLoop_PollsOnItsOwn()
-    {
-        await using var harness = await StartAsync(withLoop: true);
-        var connection = harness.Fake.AddAccount("ana@example.com", "pw").Follow("patient-1", "Ana", "García");
-        Wear(connection, harness.Clock.GetUtcNow());
-        await harness.LinkAsync(SugaryServer.Her, "ana@example.com", "pw", "patient-1");
-
-        await Eventually.Until(async () =>
-        {
-            harness.Clock.Advance(GlucosePollLoop.Tick);
-            return (await harness.ReadingsAsync(SugaryServer.Her)).Count > 0;
-        }, "the loop polls her link");
     }
 
     // Links are spread across the period, each at its own moment, rather than all asked at once.

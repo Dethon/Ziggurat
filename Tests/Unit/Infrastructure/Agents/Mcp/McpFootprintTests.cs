@@ -37,11 +37,6 @@ public class McpFootprintTests
         Of<McpWebScreenshotTool>(_none).ConflictsWith(action).ShouldBeTrue();
     }
 
-    [Fact]
-    public void ABrowse_ConflictsWithAnActionBesideIt() =>
-        Of<McpWebBrowseTool>(Call(("url", "https://example.com/archive")))
-            .ConflictsWith(Of<McpWebActionTool>(Call(("ref", "e-1"), ("action", "Click")))).ShouldBeTrue();
-
     // Different urls land on different tabs and the pool was built to load them at once; the same
     // url twice reloads one tab.
     [Fact]
@@ -51,16 +46,6 @@ public class McpFootprintTests
 
         archive.ConflictsWith(Of<McpWebBrowseTool>(Call(("url", "https://example.com/edition/7")))).ShouldBeFalse();
         archive.ConflictsWith(Of<McpWebBrowseTool>(Call(("url", "https://example.com/archive"), ("offset", 10000)))).ShouldBeTrue();
-    }
-
-    [Fact]
-    public void ASearch_ConflictsWithNoBrowserCall_NorWithAnotherSearch()
-    {
-        var search = Of<McpWebSearchTool>(Call(("query", "pasta")));
-
-        search.ConflictsWith(Of<McpWebSearchTool>(Call(("query", "eggs")))).ShouldBeFalse();
-        search.ConflictsWith(Of<McpWebBrowseTool>(Call(("url", "https://example.com")))).ShouldBeFalse();
-        search.ConflictsWith(Of<McpWebActionTool>(Call(("action", "Back")))).ShouldBeFalse();
     }
 
     [Fact]

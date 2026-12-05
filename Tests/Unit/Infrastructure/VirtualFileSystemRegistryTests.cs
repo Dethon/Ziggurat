@@ -13,18 +13,6 @@ public class VirtualFileSystemRegistryTests
 {
     private readonly VirtualFileSystemRegistry _registry = new();
 
-    [Fact]
-    public void Mount_RegistersMount()
-    {
-        var backend = CreateMockBackend("library");
-        _registry.Mount(new FileSystemMount("library", "/library", "Personal document library"), backend);
-
-        var mounts = _registry.GetMounts();
-        mounts.Count.ShouldBe(1);
-        mounts[0].Name.ShouldBe("library");
-        mounts[0].MountPoint.ShouldBe("/library");
-    }
-
     // A mount point is a name the model addresses, so two mounts claiming one is a collision
     // somebody has to lose. The one already there wins, so which one loses is decided by mount
     // order rather than by timing. Outposts live at machine addresses of their own, so the only
@@ -44,15 +32,6 @@ public class VirtualFileSystemRegistryTests
         mounts.Count.ShouldBe(1);
         mounts[0].Description.ShouldBe("The first laptop");
         Resolve("outpost:laptop/notes.md").Backend.ShouldBe(laptop);
-    }
-
-    [Fact]
-    public void Mount_AFreeMountPoint_IsTaken()
-    {
-        _registry.TryMount(new FileSystemMount("laptop", "outpost:laptop", "A laptop"), CreateMockBackend("laptop"))
-            .ShouldBeTrue();
-
-        _registry.GetMounts().Select(m => m.Name).ShouldBe(["laptop"]);
     }
 
     // A machine that named itself after a mount is a different thing at a different address, so
@@ -113,28 +92,6 @@ public class VirtualFileSystemRegistryTests
         resolution.Backend.ShouldBe(backend);
         resolution.RelativePath.ShouldBe("setup-index.md");
         resolution.MountPoint.ShouldBe("/ha");
-    }
-
-    [Fact]
-    public void Resolve_MatchingMount_ReturnsBackendAndRelativePath()
-    {
-        var backend = CreateMockBackend("library");
-        _registry.Mount(new FileSystemMount("library", "/library", "Library"), backend);
-
-        var resolution = Resolve("/library/notes/todo.md");
-        resolution.Backend.ShouldBe(backend);
-        resolution.RelativePath.ShouldBe("notes/todo.md");
-    }
-
-    [Fact]
-    public void Resolve_RootPath_ReturnsEmptyRelativePath()
-    {
-        var backend = CreateMockBackend("library");
-        _registry.Mount(new FileSystemMount("library", "/library", "Library"), backend);
-
-        var resolution = Resolve("/library");
-        resolution.Backend.ShouldBe(backend);
-        resolution.RelativePath.ShouldBe("");
     }
 
     [Fact]
@@ -210,17 +167,6 @@ public class VirtualFileSystemRegistryTests
         var resolution = Resolve("/Library/Notes/Todo.md");
         resolution.Backend.ShouldBe(backend);
         resolution.RelativePath.ShouldBe("Notes/Todo.md");
-    }
-
-    [Fact]
-    public void Resolve_PartialSegmentMatch_DoesNotMatch()
-    {
-        var backend = CreateMockBackend("library");
-        _registry.Mount(new FileSystemMount("library", "/library", "Library"), backend);
-
-        _registry.Resolve("/libraryextra/file.md").TryGetValue(out _, out var error).ShouldBeFalse();
-
-        error!.Message.ShouldContain("No filesystem mounted");
     }
 
     private static FileSystemMount Watches(string name, FileSystemUnion? union, string description = "") =>

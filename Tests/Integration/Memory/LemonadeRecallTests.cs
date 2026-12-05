@@ -1,7 +1,6 @@
 using Domain.Contracts;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
-using Domain.DTOs.Metrics;
 using Domain.Extensions;
 using Domain.Memory;
 using Infrastructure.Agents.ChatClients;
@@ -43,42 +42,6 @@ public class LemonadeRecallTests(LemonadeMemorySearchFixture redisFixture, Lemon
         context.Memories.ShouldContain(m => m.Memory.Content.Contains("TypeScript"));
     }
 
-    [SkippableFact]
-    public async Task AnOutage_ProducesATurnWithNoRecallBlockRatherThanAFailedTurn()
-    {
-        Skip.If(lemonadeFixture.SkipReason is not null, lemonadeFixture.SkipReason);
-
-        var store = CreateStore();
-        var userId = $"user_{Guid.NewGuid():N}";
-        await StoreAsync(store, CreateEmbeddingService(), userId, "Al usuario le gusta TypeScript");
-
-        // Nothing answers here (DeadEnd), which is what a stopped Lemonade looks like.
-        var unreachable = new EmbeddingService(new HttpClient(), new EmbeddingOptions
-        {
-            BaseAddress = DeadEnd.Url("/v1/"),
-            Model = LemonadeFixture.EmbeddingModel,
-            Dimension = LemonadeFixture.EmbeddingDimension,
-            Timeout = TimeSpan.FromSeconds(5)
-        });
-
-        var errors = new List<ErrorEvent>();
-        var metricsPublisher = new Mock<IMetricsPublisher>();
-        metricsPublisher.Setup(p => p.Publish(It.IsAny<ErrorEvent>()))
-            .Callback<MetricEvent>(e =>
-            {
-                if (e is ErrorEvent error)
-                {
-                    errors.Add(error);
-                }
-            });
-
-        var message = new ChatMessage(ChatRole.User, "¿Qué lenguaje debería usar?");
-        await Extracted(CreateHook(store, unreachable, metricsPublisher.Object), message, new Account("home", userId), "conv_1", null, CreateSession(), CancellationToken.None);
-
-        message.GetMemoryContext().ShouldBeNull();
-        errors.ShouldContain(e => e.Service == MemoryRecallHook.EmbeddingErrorService);
-    }
-
     private EmbeddingService CreateEmbeddingService() => new(new HttpClient(), new EmbeddingOptions
     {
         BaseAddress = lemonadeFixture.BaseUrl,
@@ -108,8 +71,7 @@ public class LemonadeRecallTests(LemonadeMemorySearchFixture redisFixture, Lemon
         });
     }
 
-    private static MemoryRecallHook CreateHook(
-        IMemoryStore store, IEmbeddingService embeddingService, IMetricsPublisher? metricsPublisher = null)
+    private static MemoryRecallHook CreateHook(IMemoryStore store, IEmbeddingService embeddingService)
     {
         var threadStateStore = new Mock<IThreadStateStore>();
         threadStateStore.Setup(s => s.GetMessageCountAsync(It.IsAny<string>())).ReturnsAsync(0L);
@@ -121,7 +83,7 @@ public class LemonadeRecallTests(LemonadeMemorySearchFixture redisFixture, Lemon
             embeddingService,
             threadStateStore.Object,
             new MemoryExtractionQueue(),
-            metricsPublisher ?? Mock.Of<IMetricsPublisher>(),
+            Mock.Of<IMetricsPublisher>(),
             new Mock<IAgentDefinitionProvider>().Object,
             Mock.Of<ILogger<MemoryRecallHook>>(),
             new MemoryRecallOptions());

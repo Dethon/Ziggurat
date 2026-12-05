@@ -80,26 +80,31 @@ public sealed class ChatLiveConnectionHubCallTests : IDisposable
     }
 
     [Fact]
-    public async Task InvokeAsync_NoConnection_AnswersNotLive()
+    public async Task EveryVerb_NoConnection_AnswersNotLive()
     {
-        var result = await _liveConnection.InvokeAsync<int>("GetCount");
+        var invoke = await _liveConnection.InvokeAsync<int>("GetCount");
+        var voidInvoke = await _liveConnection.InvokeAsync("SaveTopic", "topic-1", true);
+        var stream = await _liveConnection.StreamAsync<int>("Count");
 
-        result.IsLive.ShouldBeFalse();
+        (invoke.IsLive, voidInvoke.IsLive, stream.IsLive).ShouldBe((false, false, false));
     }
 
     [Theory]
     [InlineData(HubConnectionState.Connecting)]
     [InlineData(HubConnectionState.Reconnecting)]
     [InlineData(HubConnectionState.Disconnected)]
-    public async Task InvokeAsync_ConnectionNotUp_AnswersNotLive(HubConnectionState state)
+    public async Task EveryVerb_ConnectionNotUp_AnswersNotLiveBeforeAnyCall(HubConnectionState state)
     {
         var connection = await ConnectAsync();
         connection.Answer("GetCount", 7);
+        connection.Answer("Count", Numbers(1, 2, 3));
         connection.State = state;
 
-        var result = await _liveConnection.InvokeAsync<int>("GetCount");
+        var invoke = await _liveConnection.InvokeAsync<int>("GetCount");
+        var voidInvoke = await _liveConnection.InvokeAsync("SaveTopic", "topic-1", true);
+        var stream = await _liveConnection.StreamAsync<int>("Count");
 
-        result.IsLive.ShouldBeFalse();
+        (invoke.IsLive, voidInvoke.IsLive, stream.IsLive).ShouldBe((false, false, false));
         connection.Calls.ShouldBeEmpty();
     }
 
@@ -135,74 +140,32 @@ public sealed class ChatLiveConnectionHubCallTests : IDisposable
 
     [Theory]
     [MemberData(nameof(ProgrammingFaults))]
-    public async Task InvokeAsync_AClientSideBugFaultsTheCall_PropagatesInsteadOfAnsweringNotLive(Exception fault)
+    public async Task EveryVerb_AClientSideBugFaultsTheCall_PropagatesInsteadOfAnsweringNotLive(Exception fault)
     {
         var connection = await ConnectAsync();
         connection.Answer("GetCount", _ => throw fault);
-
-        var thrown = await Should.ThrowAsync<Exception>(() => _liveConnection.InvokeAsync<int>("GetCount"));
-
-        thrown.ShouldBe(fault);
-    }
-
-    [Theory]
-    [MemberData(nameof(ProgrammingFaults))]
-    public async Task VoidInvokeAsync_AClientSideBugFaultsTheCall_PropagatesInsteadOfAnsweringNotLive(Exception fault)
-    {
-        var connection = await ConnectAsync();
         connection.Answer("SaveTopic", _ => throw fault);
-
-        var thrown = await Should.ThrowAsync<Exception>(() => _liveConnection.InvokeAsync("SaveTopic", "topic-1"));
-
-        thrown.ShouldBe(fault);
-    }
-
-    [Theory]
-    [MemberData(nameof(ProgrammingFaults))]
-    public async Task StreamAsync_AClientSideBugFaultsTheCall_PropagatesInsteadOfAnsweringNotLive(Exception fault)
-    {
-        var connection = await ConnectAsync();
         connection.Answer("Count", _ => throw fault);
 
-        var thrown = await Should.ThrowAsync<Exception>(() => _liveConnection.StreamAsync<int>("Count"));
-
-        thrown.ShouldBe(fault);
+        (await Should.ThrowAsync<Exception>(() => _liveConnection.InvokeAsync<int>("GetCount"))).ShouldBe(fault);
+        (await Should.ThrowAsync<Exception>(() => _liveConnection.InvokeAsync("SaveTopic", "topic-1"))).ShouldBe(fault);
+        (await Should.ThrowAsync<Exception>(() => _liveConnection.StreamAsync<int>("Count"))).ShouldBe(fault);
     }
 
     [Theory]
     [MemberData(nameof(TransportFaults))]
-    public async Task InvokeAsync_TransportDiesMidCall_AnswersNotLive(Exception fault)
+    public async Task EveryVerb_TransportDiesMidCall_AnswersNotLive(Exception fault)
     {
         var connection = await ConnectAsync();
         connection.Answer("GetCount", _ => throw fault);
-
-        var result = await _liveConnection.InvokeAsync<int>("GetCount");
-
-        result.IsLive.ShouldBeFalse();
-    }
-
-    [Theory]
-    [MemberData(nameof(TransportFaults))]
-    public async Task VoidInvokeAsync_TransportDiesMidCall_AnswersNotLive(Exception fault)
-    {
-        var connection = await ConnectAsync();
         connection.Answer("SaveTopic", _ => throw fault);
-
-        var result = await _liveConnection.InvokeAsync("SaveTopic", "topic-1", true);
-
-        result.IsLive.ShouldBeFalse();
-    }
-
-    [Theory]
-    [MemberData(nameof(TransportFaults))]
-    public async Task StreamAsync_TransportDiesMidCall_AnswersNotLive(Exception fault)
-    {
-        var connection = await ConnectAsync();
         connection.Answer("Count", _ => throw fault);
 
-        var result = await _liveConnection.StreamAsync<int>("Count");
+        var invoke = await _liveConnection.InvokeAsync<int>("GetCount");
+        var voidInvoke = await _liveConnection.InvokeAsync("SaveTopic", "topic-1", true);
+        var stream = await _liveConnection.StreamAsync<int>("Count");
 
-        result.IsLive.ShouldBeFalse();
+        (invoke.IsLive, voidInvoke.IsLive, stream.IsLive).ShouldBe((false, false, false));
     }
 
     // A hub stream is lazy: asking for it touches nothing, and the first pull is what reaches
@@ -242,29 +205,6 @@ public sealed class ChatLiveConnectionHubCallTests : IDisposable
         connection.Calls.Single().MethodName.ShouldBe("SaveTopic");
     }
 
-    [Theory]
-    [InlineData(HubConnectionState.Connecting)]
-    [InlineData(HubConnectionState.Reconnecting)]
-    [InlineData(HubConnectionState.Disconnected)]
-    public async Task VoidInvokeAsync_ConnectionNotUp_AnswersNotLive(HubConnectionState state)
-    {
-        var connection = await ConnectAsync();
-        connection.State = state;
-
-        var result = await _liveConnection.InvokeAsync("SaveTopic", "topic-1", true);
-
-        result.IsLive.ShouldBeFalse();
-        connection.Calls.ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task VoidInvokeAsync_NoConnection_AnswersNotLive()
-    {
-        var result = await _liveConnection.InvokeAsync("SaveTopic", "topic-1", true);
-
-        result.IsLive.ShouldBeFalse();
-    }
-
     [Fact]
     public async Task StreamAsync_Live_AnswersTheServersStream()
     {
@@ -281,30 +221,6 @@ public sealed class ChatLiveConnectionHubCallTests : IDisposable
         }
 
         seen.ShouldBe([1, 2, 3]);
-    }
-
-    [Theory]
-    [InlineData(HubConnectionState.Connecting)]
-    [InlineData(HubConnectionState.Reconnecting)]
-    [InlineData(HubConnectionState.Disconnected)]
-    public async Task StreamAsync_ConnectionNotUp_AnswersNotLiveBeforeAnyIteration(HubConnectionState state)
-    {
-        var connection = await ConnectAsync();
-        connection.Answer("Count", Numbers(1, 2, 3));
-        connection.State = state;
-
-        var result = await _liveConnection.StreamAsync<int>("Count");
-
-        result.IsLive.ShouldBeFalse();
-        connection.Calls.ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task StreamAsync_NoConnection_AnswersNotLive()
-    {
-        var result = await _liveConnection.StreamAsync<int>("Count");
-
-        result.IsLive.ShouldBeFalse();
     }
 
     private async Task<FakeHubConnection> ConnectAsync()

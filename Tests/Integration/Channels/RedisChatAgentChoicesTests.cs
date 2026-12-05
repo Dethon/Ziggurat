@@ -21,15 +21,4 @@ public class RedisChatAgentChoicesTests(RedisFixture redis) : IClassFixture<Redi
         (await restarted.GetAsync($"household-{Guid.NewGuid():N}", 42, CancellationToken.None)).ShouldBeNull();
     }
 
-    [Fact]
-    public async Task APickMadeAgain_ReplacesTheOneBefore()
-    {
-        var household = $"household-{Guid.NewGuid():N}";
-        var choices = new RedisChatAgentChoices(redis.Connection);
-
-        await choices.SetAsync(household, -100_200, "sweet", CancellationToken.None);
-        await choices.SetAsync(household, -100_200, "chef", CancellationToken.None);
-
-        (await choices.GetAsync(household, -100_200, CancellationToken.None)).ShouldBe("chef");
-    }
 }

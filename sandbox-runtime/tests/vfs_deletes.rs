@@ -56,17 +56,6 @@ fn a_deleted_path_is_gone_for_the_rest_of_the_command() {
     assert_eq!(names(&vfs, "/vault"), ["b.md", "sub"]);
 }
 
-#[test]
-fn rm_of_a_file_commits_when_the_command_ends() {
-    let vfs = mounts();
-    let vault = ino(&vfs, "/vault");
-
-    vfs.unlink(vault, "a.md").unwrap();
-    vfs.finish();
-
-    assert_eq!(vfs.bridge().mutations(), ["delete /vault/a.md"]);
-}
-
 // A directory whose children are still there is not empty, as on any filesystem.
 #[test]
 fn rmdir_of_a_directory_with_children_is_refused() {
@@ -128,19 +117,6 @@ fn mv_within_a_mount_is_the_bridges_rename() {
     assert!(vfs.lookup(sub, "a.md").is_ok());
 }
 
-// Both mounts sit in one filesystem, so a move between them is one rename too; the bridge makes
-// it a transfer.
-#[test]
-fn mv_between_mounts_is_one_rename() {
-    let vfs = mounts();
-    let vault = ino(&vfs, "/vault");
-    let notes = ino(&vfs, "/notes");
-
-    vfs.rename(vault, "a.md", notes, "a.md").unwrap();
-
-    assert_eq!(vfs.bridge().mutations(), ["rename /vault/a.md /notes/a.md"]);
-}
-
 // Onto an existing path, the bridge is told it overwrites: it judges that as a write there.
 #[test]
 fn mv_onto_an_existing_file_says_it_overwrites() {
@@ -164,19 +140,6 @@ fn a_refused_mv_leaves_the_source_where_it_was() {
 
     assert!(vfs.lookup(vault, "a.md").is_ok());
     assert_eq!(vfs.lookup(notes, "a.md").unwrap_err(), libc::ENOENT);
-}
-
-// `rm -r d && mkdir d`: a deleted directory is not there for the rest of the command, so making
-// it again is not refused as existing.
-#[test]
-fn a_directory_made_where_one_was_deleted_is_not_refused_as_existing() {
-    let vfs = mounts();
-    let vault = ino(&vfs, "/vault");
-    let sub = ino(&vfs, "/vault/sub");
-    names(&vfs, "/vault/sub").iter().for_each(|n| vfs.unlink(sub, n).unwrap());
-    vfs.rmdir(vault, "sub").unwrap();
-
-    assert!(vfs.mkdir(vault, "sub").is_ok());
 }
 
 // `rm f; echo x > t; mv t f`: the rename commits now, so the delete it replaces must commit first

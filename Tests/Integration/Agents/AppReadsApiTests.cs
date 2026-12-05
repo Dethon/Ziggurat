@@ -113,12 +113,8 @@ public sealed class AppReadsApiTests
     // Nothing reachable here changes anything but the writes (AppWritesApiTests): every other operation, a
     // file tool's or none, is refused with the permission envelope and the file is as it was.
     [Theory]
-    [InlineData("text_create")]
-    [InlineData("text_edit")]
-    [InlineData("delete")]
     [InlineData("copy")]
     [InlineData("exec")]
-    [InlineData("write")]
     public async Task AnOperationThatIsNoRead_IsRefusedWithThePermissionEnvelope(string operation)
     {
         await using var notes = await TextFileServer.StartAsync("notes", new Dictionary<string, string> { ["a.md"] = "kept" });

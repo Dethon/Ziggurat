@@ -60,27 +60,6 @@ public partial class TabProtocolTests
     }
 
     [Fact]
-    public async Task ARef_RunsItsWorkOnTheTabThatStampedIt_NotTheCurrentOne()
-    {
-        var (ctx, pages) = TabPoolFakes.CreateContext();
-        await using var manager = new BrowserSessionManager();
-
-        await manager.BrowseAsync("s1", "https://a.test/", ctx.Object, _ => Task.FromResult(true));
-        await StampElementsAsync(manager, "s1", 2);
-        await manager.BrowseAsync("s1", "https://b.test/", ctx.Object, _ => Task.FromResult(true));
-
-        IPage? ranOn = null;
-        var outcome = await manager.OnRefAsync("s1", "e-1", StampPolicy.None, cx =>
-        {
-            ranOn = cx.Page;
-            return Task.FromResult(true);
-        });
-
-        outcome.ShouldBeOfType<TabOutcome<bool>.Ran>();
-        ranOn.ShouldBeSameAs(pages[0].Mock.Object);
-    }
-
-    [Fact]
     public async Task ASupersededRef_AnswersItsWall_WithoutRunningTheWork()
     {
         var (ctx, _) = TabPoolFakes.CreateContext();

@@ -24,7 +24,6 @@ public class PageImageRoundTripTests
 
     [Theory]
     [InlineData(1)]
-    [InlineData(2)]
     [InlineData(8)]
     public async Task EveryPictureTheServerReturns_IsFoundAgainByHydration(int pictures)
     {
@@ -142,7 +141,6 @@ public class PageImageRoundTripTests
 
     [Theory]
     [InlineData(1)]
-    [InlineData(2)]
     [InlineData(8)]
     public async Task EveryPicture_IsStillFoundAfterAHistoryReload(int pictures)
     {

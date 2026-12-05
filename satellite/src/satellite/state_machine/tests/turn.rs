@@ -22,6 +22,7 @@ async fn wake_turn_sends_run_pipeline_with_wake_metadata() {
     assert_eq!(data["source"], serde_json::json!("wake"));
     assert!((data["wake_rms"].as_f64().unwrap() - 123.5).abs() < 0.01);
     assert!((data["wake_score"].as_f64().unwrap() - 0.87).abs() < 0.001);
+    assert!(!data.contains_key("room_rms"), "no room measurement yet: absent, never null");
 }
 
 #[tokio::test]
@@ -43,26 +44,6 @@ async fn turn_reports_the_room_level_measured_while_idle() {
     let e = read_event_buffered(&mut buf).await.unwrap().unwrap();
     let data = e.data_obj();
     assert!((data["room_rms"].as_f64().unwrap() - 64.5).abs() < 0.01);
-}
-
-#[tokio::test]
-async fn turn_without_a_room_measurement_omits_the_field() {
-    let (mut a, b) = tokio::io::duplex(1 << 16);
-    let c = cues();
-    let (led_tx, _led_rx) = watch::channel(LedState::Idle);
-    let vol = crate::volume::VolumeControl::new(None, None, None, 10);
-    let (playback, _done_rx, _pump) = pump();
-    let ctx = Ctx { cues: &c, led: &led_tx, volume: &vol, playback: &playback };
-    let mut mode = Mode::Idle;
-    let mut phase = LedState::Listening;
-    let mut preroll: VecDeque<Vec<u8>> = VecDeque::new();
-
-    start_turn(&mut a, &mut mode, &mut phase, &ctx, &mut preroll,
-        Some(WakeSignal { rms: 123.5, score: 0.87 }), None).await.unwrap();
-
-    let mut buf = BufReader::new(b);
-    let e = read_event_buffered(&mut buf).await.unwrap().unwrap();
-    assert!(!e.data_obj().contains_key("room_rms"));
 }
 
 #[tokio::test]

@@ -13,22 +13,6 @@ namespace Tests.Integration.Domain.Tools.FileSystem;
 public class VfsCopyToolIntegrationTests(MultiFileSystemFixture fx)
 {
     [Fact]
-    public async Task RunAsync_CrossFsTextFile_CopiesAndPreservesSource()
-    {
-        fx.CreateLibraryFile("hello.md", "from library");
-        await using var libClient = await Connect(fx.LibraryEndpoint);
-        await using var notesClient = await Connect(fx.NotesEndpoint);
-        var registry = BuildRegistry(libClient, notesClient);
-        var tool = new VfsCopyTool(registry);
-
-        var result = await tool.RunAsync("/library/hello.md", "/notes/hello.md");
-
-        result["status"]!.GetValue<string>().ShouldBe("ok");
-        File.Exists(Path.Combine(fx.LibraryPath, "hello.md")).ShouldBeTrue();
-        File.ReadAllText(Path.Combine(fx.NotesPath, "hello.md")).ShouldBe("from library");
-    }
-
-    [Fact]
     public async Task RunAsync_CrossFsBinaryFile_RoundtripsAllBytes()
     {
         var bytes = Enumerable.Range(0, 600 * 1024).Select(i => (byte)(i % 256)).ToArray();
@@ -41,6 +25,7 @@ public class VfsCopyToolIntegrationTests(MultiFileSystemFixture fx)
         var result = await tool.RunAsync("/library/blob.bin", "/notes/blob.bin");
 
         result["status"]!.GetValue<string>().ShouldBe("ok");
+        File.Exists(Path.Combine(fx.LibraryPath, "blob.bin")).ShouldBeTrue();
         File.ReadAllBytes(Path.Combine(fx.NotesPath, "blob.bin")).ShouldBe(bytes);
     }
 

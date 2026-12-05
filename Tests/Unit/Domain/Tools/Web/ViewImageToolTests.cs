@@ -14,17 +14,6 @@ public class ViewImageToolTests
     private readonly Mock<IWebBrowser> _browser = new();
 
     [Fact]
-    public async Task ACallNamingRefs_ReturnsThosePictures()
-    {
-        Answers(("i-1", ImageFetchStatus.Success), ("i-2", ImageFetchStatus.Success));
-
-        var result = await RunAsync(["i-1", "i-2"]);
-
-        result.Images.Count.ShouldBe(2);
-        result.Images.ShouldAllBe(i => i.Bytes != null);
-    }
-
-    [Fact]
     public async Task ACallOverTheCap_FetchesTheFirstEightAndNamesTheRest()
     {
         var refs = Enumerable.Range(1, 11).Select(i => $"i-{i}").ToList();

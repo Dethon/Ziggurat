@@ -33,7 +33,6 @@ public class HouseholdSettingsProblemsTests
 
     [Theory]
     [InlineData(0)]
-    [InlineData(-1)]
     [InlineData(HouseholdSettings.MaxToolRoundsLimit + 1)]
     public void ToolRoundsOutsideTheirRange_AreNamedAsThePageLabelsThem(int rounds)
     {

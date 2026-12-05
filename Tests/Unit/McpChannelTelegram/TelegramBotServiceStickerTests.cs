@@ -57,22 +57,6 @@ public class TelegramBotServiceStickerTests : IDisposable
     }
 
     [Fact]
-    public async Task AnAnimation_IsDroppedWithNoReply()
-    {
-        await DriveAsync(message => message.Animation = new Animation
-        {
-            FileId = "anim-1",
-            FileUniqueId = "u-anim",
-            Width = 320,
-            Height = 240,
-            Duration = 3,
-            MimeType = "video/mp4"
-        });
-
-        await ShouldBeSilentlyDroppedAsync();
-    }
-
-    [Fact]
     public async Task AMessageWhoseOnlyMediaIsDroppedExpressiveMedia_StillRunsAsATextTurnWithItsCaption()
     {
         var message = TelegramPollingHarness.MediaMessage(caption: "/ask what do you make of this");

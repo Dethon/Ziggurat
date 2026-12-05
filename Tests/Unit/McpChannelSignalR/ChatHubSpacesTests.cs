@@ -123,17 +123,6 @@ public sealed class ChatHubSpacesTests : IAsyncLifetime
         spaces.ShouldBe([Space("default", 1), Space("kitchen", 2, "jonas")]);
     }
 
-    [Fact]
-    public async Task ASpaceOfTheConnectionsHousehold_IsJoined()
-    {
-        _households.Saved[Home] = new SpacesSection { Spaces = [Space("default", 0), Space("kitchen", 1)] };
-        var connection = await ConnectAsync();
-
-        await connection.InvokeAsync("JoinSpace", "kitchen");
-
-        (await connection.InvokeAsync<DictationTicket>("CreateDictationTicket")).ShouldNotBeNull();
-    }
-
     // Another household's space is no space of this one: refused in the words for a space that does
     // not exist, so naming it tells the namer nothing of it.
     [Fact]
@@ -226,19 +215,7 @@ public sealed class ChatHubSpacesTests : IAsyncLifetime
     }
 
     // An app space is a household space whose page is a built app: it holds no topics and is no chat
-    // space, so an installed client from before, which knows nothing of apps, is told the chat spaces
-    // alone and never shown a space it cannot open.
-    [Fact]
-    public async Task AnAppSpace_IsNotAmongTheSpacesAConnectionIsTold()
-    {
-        _households.Saved[Home] = new SpacesSection { Spaces = [Space("default", 0), AppSpace("glucose", 1), Space("kitchen", 2)] };
-        var connection = await ConnectAsync();
-
-        var spaces = await connection.InvokeAsync<IReadOnlyList<HouseholdSpace>>("GetSpaces");
-
-        spaces.ShouldBe([Space("default", 0), Space("kitchen", 2)]);
-    }
-
+    // space, so it cannot be joined.
     [Fact]
     public async Task JoiningAnAppSpace_IsRefusedAsNoSuchSpace()
     {
@@ -324,7 +301,7 @@ public sealed class ChatHubSpacesTests : IAsyncLifetime
     }
 
     // An installed client from before asks GetSpaces and binds its answer: what the switcher is told
-    // changes nothing of it.
+    // changes nothing of it, and an app space, which it cannot open, is never among them.
     [Fact]
     public async Task GetSpaces_AnswersTheChatSpacesAsBefore_WhateverTheSwitcherIsTold()
     {

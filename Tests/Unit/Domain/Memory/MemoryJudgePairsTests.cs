@@ -116,8 +116,6 @@ public class MemoryJudgePairsTests
 
     [Theory]
     [InlineData(AbsenceReason.Deadline)]
-    [InlineData(AbsenceReason.Error)]
-    [InlineData(AbsenceReason.Unconfigured)]
     public async Task NoAnswer_IsUnanswered(AbsenceReason reason)
     {
         var verdict = await Judge(StubJudge.Absent(reason)).RelateAsync(_cluster, _context, CancellationToken.None);

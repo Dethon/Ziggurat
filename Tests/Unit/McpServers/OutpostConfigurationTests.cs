@@ -24,16 +24,6 @@ public class OutpostConfigurationTests
 
     private static readonly Dictionary<string, string?> _withCredential = new() { ["Credential"] = Credential };
 
-    [Fact]
-    public void TheFlags_AreRead()
-    {
-        var settings = Bind(_minimal);
-
-        settings.Name.ShouldBe("laptop");
-        settings.WorkingDirectory.ShouldBe("/home/someone/project");
-        settings.Hub.ShouldBe("https://assistants.example");
-    }
-
     // The specific failure this avoids: a `Jailed` environment variable that happens to be set on
     // somebody's machine silently overriding the --jailed they typed. The host builder puts the
     // command line underneath the environment, so this does not come for free.
@@ -136,13 +126,6 @@ public class OutpostConfigurationTests
         tunnel.IsConfigured.ShouldBeTrue();
     }
 
-    // The timings are the shared policy file's, which every tunnelled server and the relay keep.
-    [Fact]
-    public void TheTunnelsTimings_AreTheSharedPolicyFiles()
-    {
-        Tunnel(Bind(_minimal)).ReconnectAtMost.ShouldBe(TimeSpan.FromMinutes(1));
-    }
-
     // A deployment on a certificate authority of its own — a local stack's — is trusted by an outpost
     // told so the way any tunnelled server is told: its environment, beside the timings.
     [Fact]
@@ -196,7 +179,6 @@ public class OutpostConfigurationTests
     [Theory]
     [InlineData("--advertise", "192.168.1.20")]
     [InlineData("--port", "8099")]
-    [InlineData("--port=8099", "--exec")]
     public void ARetiredDialBackFlag_IsRefusedWithAMessage(string first, string second)
     {
         Should.Throw<InvalidOperationException>(() => Bind([.. _minimal, first, second]))

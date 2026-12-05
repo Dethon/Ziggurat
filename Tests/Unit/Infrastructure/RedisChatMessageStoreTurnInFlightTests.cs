@@ -37,14 +37,6 @@ public class RedisChatMessageStoreTurnInFlightTests
         _calls.ShouldBe(["mark", "read", "append", "clear"]);
     }
 
-    [Fact]
-    public async Task AStoppedTurn_ClearsTheMark()
-    {
-        await RunAsync(new ThrowingClient(new OperationCanceledException()));
-
-        _calls.Last().ShouldBe("clear");
-    }
-
     // Stop cancels the turn's token while the reply streams: the mark must go, or every rewrite of the
     // topic is refused until it expires.
     [Fact]

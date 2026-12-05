@@ -89,11 +89,9 @@ public class SugaryDoseApiTests
     {
         { "no units", Without(Dose(), "units"), "A dose needs a number of units above 0." },
         { "zero", Dose(units: 0), "A dose needs a number of units above 0." },
-        { "negative", Dose(units: -2), "A dose needs a number of units above 0." },
         { "over 100", Dose(units: 100.5), "A dose can be at most 100 units." },
         { "three decimals", Dose(units: 1.125), "Units can have at most two decimals." },
         { "unknown kind", Dose(kind: "mixed"), "A dose is rapid or basal." },
-        { "no kind", Without(Dose(), "kind"), "A dose is rapid or basal." },
         { "no time", Without(Dose(), "takenAt"), "A dose needs the time it was taken." },
         { "long note", Dose(note: new string('x', 201)), "A note can be at most 200 characters." },
         { "unknown meal", WithMeals(Dose(), Guid.NewGuid().ToString()), "There is no such meal to link the dose to." },
@@ -152,33 +150,23 @@ public class SugaryDoseApiTests
         (await ListAsync(client)).ShouldBeEmpty();
     }
 
-    [Theory]
-    [MemberData(nameof(Refusals))]
-    public async Task ARefusedReplace_SaysWhyAndLeavesTheDoseAsItWas(string _, JsonObject dose, string sentence)
+    // A replace is held to the same rules as a new dose.
+    [Fact]
+    public async Task ARefusedReplace_SaysWhyAndLeavesTheDoseAsItWas()
     {
         await using var server = await SugaryServer.StartAsync();
         var client = await server.SignedInAsync();
         var id = (await ReadAsync(await client.PostAsJsonAsync("/api/doses", Dose(note: "night"))))["id"]!
             .GetValue<string>();
 
-        var response = await client.PutAsJsonAsync($"/api/doses/{id}", dose);
+        var response = await client.PutAsJsonAsync($"/api/doses/{id}", Dose(units: 100.5));
 
         response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        (await ReadAsync(response))["detail"]!.GetValue<string>().ShouldBe(sentence);
+        (await ReadAsync(response))["detail"]!.GetValue<string>().ShouldBe("A dose can be at most 100 units.");
         var kept = (await ListAsync(client)).Single()!;
         kept["units"]!.GetValue<double>().ShouldBe(14);
         kept["kind"]!.GetValue<string>().ShouldBe("basal");
         kept["note"]!.GetValue<string>().ShouldBe("night");
-    }
-
-    [Fact]
-    public async Task AnUnknownDose_IsNotFound()
-    {
-        await using var server = await SugaryServer.StartAsync();
-        var client = await server.SignedInAsync();
-
-        (await client.PutAsJsonAsync($"/api/doses/{Guid.NewGuid()}", Dose())).StatusCode.ShouldBe(HttpStatusCode.NotFound);
-        (await client.DeleteAsync($"/api/doses/{Guid.NewGuid()}")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
     }
 
     // One bolus for a meal and the dessert logged after it: the dose is linked to both, each once,

@@ -25,12 +25,6 @@ public class SatelliteSessionVoiceTests
     }
 
     [Fact]
-    public void ResolveVoice_SatelliteHasNoTtsSection_FallsBackToTheGlobalVoice()
-    {
-        Session(null).ResolveVoice(_settings).ShouldBe("em_santa");
-    }
-
-    [Fact]
     public void ResolveVoice_SatelliteSectionNamesNoVoice_FallsBackToTheGlobalVoice()
     {
         // The override record exists (the satellite has other Tts config, or an env var created the

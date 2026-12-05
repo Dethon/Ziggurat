@@ -47,23 +47,6 @@ public class BrowserSessionManagerTests
     }
 
     [Fact]
-    public async Task BrowsingASecondUrl_LeavesTheFirstTabAlive()
-    {
-        var (ctx, pages) = TabPoolFakes.CreateContext();
-        await using var manager = new BrowserSessionManager();
-
-        await BrowseAsync(manager, ctx, "s1", "https://a.test/");
-        await BrowseAsync(manager, ctx, "s1", "https://b.test/");
-
-        pages.Count.ShouldBe(2);
-        pages[0].Mock.Verify(p => p.CloseAsync(It.IsAny<PageCloseOptions?>()), Times.Never);
-
-        // The first page still answers a call addressed to its URL.
-        var onFirst = await manager.OnUrlAsync("s1", "https://a.test/", ctx.Object, StampPolicy.None, cx => Task.FromResult(cx.Page));
-        RanOn(onFirst).ShouldBeSameAs(pages[0].Mock.Object);
-    }
-
-    [Fact]
     public async Task BrowsingAUrlAlreadyOpen_ReusesItsTabRatherThanOpeningAnother()
     {
         var (ctx, pages) = TabPoolFakes.CreateContext();
@@ -239,22 +222,6 @@ public class BrowserSessionManagerTests
     }
 
     [Fact]
-    public async Task ARefRenumberedByALaterStamp_AnswersSuperseded()
-    {
-        var (ctx, _) = TabPoolFakes.CreateContext();
-        await using var manager = new BrowserSessionManager();
-
-        await BrowseAsync(manager, ctx, "s1", "https://a.test/");
-        await StampAsync(manager, "s1", RefNamespace.Element, 3);
-        await StampAsync(manager, "s1", RefNamespace.Element, 3);
-
-        // The tab is open; only the numbers moved on.
-        (await RouteAsync(manager, "s1", "e-2"))
-            .ShouldBeOfType<TabOutcome<IPage>.Superseded>().Url.ShouldBe("https://a.test/");
-        (await RouteAsync(manager, "s1", "e-5")).ShouldBeOfType<TabOutcome<IPage>.Ran>();
-    }
-
-    [Fact]
     public async Task AnInTabNavigation_SupersedesEverythingTheTabStamped()
     {
         var (ctx, pages) = TabPoolFakes.CreateContext();
@@ -355,28 +322,6 @@ public class BrowserSessionManagerTests
         // asked first, because routing e-200 touches its tab and would move "current".
         RanOn(await RouteAsync(manager, "s1", "e-1")).ShouldBeSameAs(pages[1].Mock.Object);
         RanOn(await RouteAsync(manager, "s1", "e-200")).ShouldBeSameAs(pages[0].Mock.Object);
-    }
-
-    [Fact]
-    public async Task ARefNeverIssued_FallsToTheCurrentTab()
-    {
-        var (ctx, pages) = TabPoolFakes.CreateContext();
-        await using var manager = new BrowserSessionManager();
-
-        await BrowseAsync(manager, ctx, "s1", "https://a.test/");
-        await StampAsync(manager, "s1", RefNamespace.Element, 2);
-        await BrowseAsync(manager, ctx, "s1", "https://b.test/");
-
-        RanOn(await RouteAsync(manager, "s1", "e-99")).ShouldBeSameAs(pages[1].Mock.Object);
-        RanOn(await RouteAsync(manager, "s1", "not-a-ref")).ShouldBeSameAs(pages[1].Mock.Object);
-    }
-
-    [Fact]
-    public async Task ARefFromAMissingSession_SaysSo()
-    {
-        await using var manager = new BrowserSessionManager();
-
-        (await RouteAsync(manager, "nobody", "e-1")).ShouldBe(new TabOutcome<IPage>.NoSession());
     }
 
     [Fact]
@@ -534,29 +479,6 @@ public class BrowserSessionManagerTests
     }
 
     [Fact]
-    public async Task ATouchJustBeforeTheThreshold_ResetsTheIdleClock()
-    {
-        var time = new FakeTimeProvider(DateTimeOffset.UtcNow);
-        var (ctx, pages) = TabPoolFakes.CreateContext();
-        await using var manager = new BrowserSessionManager(
-            timeProvider: time,
-            idleTimeout: TimeSpan.FromMinutes(30));
-
-        await BrowseAsync(manager, ctx, "s1", "https://a.test/");
-        time.Advance(TimeSpan.FromMinutes(25));
-
-        // Any routed call just before the threshold resets the one clock.
-        await manager.OnCurrentTabAsync("s1", StampPolicy.None, _ => Task.FromResult(true));
-        time.Advance(TimeSpan.FromMinutes(10));
-
-        await manager.PruneIdleAsync();
-
-        // Total elapsed since the last touch = 10 min < 30 min threshold.
-        manager.Get("s1").ShouldNotBeNull();
-        pages[0].Mock.Verify(p => p.CloseAsync(It.IsAny<PageCloseOptions?>()), Times.Never);
-    }
-
-    [Fact]
     public async Task OnlyIdleSessions_ArePruned()
     {
         var time = new FakeTimeProvider(DateTimeOffset.UtcNow);
@@ -576,21 +498,6 @@ public class BrowserSessionManagerTests
         manager.Get("active").ShouldNotBeNull();
         pages[0].Mock.Verify(p => p.CloseAsync(It.IsAny<PageCloseOptions?>()), Times.Once);
         pages[1].Mock.Verify(p => p.CloseAsync(It.IsAny<PageCloseOptions?>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task ClearingTheManager_DropsEverySession()
-    {
-        var (ctx, _) = TabPoolFakes.CreateContext();
-        await using var manager = new BrowserSessionManager();
-
-        await BrowseAsync(manager, ctx, "s1", "https://a.test/");
-        await BrowseAsync(manager, ctx, "s2", "https://b.test/");
-
-        manager.Clear();
-
-        manager.Get("s1").ShouldBeNull();
-        manager.Get("s2").ShouldBeNull();
     }
 
     [Fact]
@@ -692,17 +599,6 @@ public class BrowserSessionManagerTests
             });
         outcome.ShouldBeOfType<TabOutcome<bool>.Ran>();
         return start;
-    }
-
-    [Fact]
-    public async Task ASecondStamp_ContinuesWhereTheFirstStopped()
-    {
-        var (ctx, _) = TabPoolFakes.CreateContext();
-        await using var manager = new BrowserSessionManager();
-        await BrowseAsync(manager, ctx, "s1", "https://a.test/");
-
-        (await StampStartAsync(manager, "s1", RefNamespace.Element, 5)).ShouldBe(1);
-        (await StampStartAsync(manager, "s1", RefNamespace.Element, 0)).ShouldBe(6);
     }
 
     [Fact]

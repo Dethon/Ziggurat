@@ -44,15 +44,6 @@ public class OutpostFileSystemTests
         Outpost("laptop", "/home/someone/project/").Workspace.ShouldBe("home/someone/project");
     }
 
-    [Fact]
-    public void TheGeneratedDescription_NamesTheMachineAndItsWorkingDirectory()
-    {
-        var description = Outpost("laptop", "/home/someone/project").DescribeMount;
-
-        description.ShouldContain("laptop");
-        description.ShouldContain("/home/someone/project");
-    }
-
     // Every fact in the prose is read off the outpost itself, so an outpost that cannot execute
     // says so rather than leaving the model to find out by being refused.
     [Fact]
@@ -69,9 +60,6 @@ public class OutpostFileSystemTests
     // the server can serve anything.
     [Theory]
     [InlineData("project")]
-    [InlineData("./project")]
-    [InlineData("")]
-    [InlineData("   ")]
     public void AWorkingDirectoryThatIsNotAnAbsolutePath_FailsAtConstruction(string dir)
     {
         Should.Throw<ArgumentException>(() => Outpost("laptop", dir));

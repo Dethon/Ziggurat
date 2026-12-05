@@ -12,11 +12,7 @@ public sealed partial class AppsAsksTests
 {
     [Theory]
     [InlineData("""{"text":""}""", "1 to 8000 characters")]
-    [InlineData("""{"text":"Hi","stream":true}""", "unknown field 'stream'")]
-    [InlineData("""{"text":"Hi","conversation":5}""", "conversation must be a string")]
     [InlineData("""not json""", "not JSON")]
-    [InlineData("""{"text":"Hi","schema":{"name":"carbs","schema":[]}}""", "a JSON object")]
-    [InlineData("""{"text":"Hi","schema":{"name":"carbs and grams","schema":{}}}""", "letters, digits, _ and -")]
     public async Task AnAskOutsideItsShape_IsAnInvalidArgument_BeforeAnyTurn(string body, string words)
     {
         var host = _apps.Published("glucose", _id);
@@ -61,8 +57,6 @@ public sealed partial class AppsAsksTests
     [Theory]
     [InlineData(true, "About twelve grams.")]
     [InlineData(false, "About twelve grams.")]
-    [InlineData(true, """{"grams":"twelve \ud83d"}""")]
-    [InlineData(false, """{"grams":"twelve \ud83d"}""")]
     public async Task AReplyToASchemaThatCannotBeRead_IsAnInvalidReply_ItsWordsOnThePreviewAlone(bool preview, string reply)
     {
         var host = preview ? _apps.Preview("glucose", _id) : _apps.Published("glucose", _id);

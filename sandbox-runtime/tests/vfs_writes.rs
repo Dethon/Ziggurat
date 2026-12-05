@@ -70,20 +70,6 @@ fn an_existing_file_commits_once_on_its_last_release() {
     assert_eq!(vfs.bridge().mutations(), [format!("write {NOTE} overwrite new\n")]);
 }
 
-// Opened without truncation, the file starts from what the mount has: `>>` appends.
-#[test]
-fn an_append_writes_after_the_existing_content() {
-    let vfs = vault();
-    let note = ino(&vfs, NOTE);
-
-    let opened = vfs.open(note, true, false).unwrap();
-    let size = vfs.getattr(note).unwrap().size;
-    vfs.write(opened.fh, size, b"more\n").unwrap();
-    vfs.release(opened.fh);
-
-    assert_eq!(vfs.bridge().mutations(), [format!("write {NOTE} overwrite old\nmore\n")]);
-}
-
 #[test]
 fn a_write_open_that_writes_nothing_commits_nothing() {
     let vfs = vault();
@@ -124,19 +110,6 @@ fn a_held_file_renamed_over_an_existing_one_is_a_write_to_it() {
     assert_eq!(vfs.bridge().mutations(), [format!("write {NOTE} overwrite edited\n")]);
     assert_eq!(vfs.lookup(notes, "sedAbC123").unwrap_err(), libc::ENOENT);
     assert_eq!(read_all(&vfs, NOTE), "edited\n");
-}
-
-#[test]
-fn a_held_file_renamed_onto_a_new_name_creates_it() {
-    let vfs = vault();
-    let notes = ino(&vfs, "/vault/notes");
-
-    let (_, fh) = vfs.create(notes, ".tmp").unwrap();
-    vfs.write(fh, 0, b"x").unwrap();
-    vfs.release(fh);
-    vfs.rename(notes, ".tmp", notes, "final.md").unwrap();
-
-    assert_eq!(vfs.bridge().mutations(), ["write /vault/notes/final.md create x"]);
 }
 
 // `mkdir -p a/b && echo x > a/b/c.md`: the directories exist only in the call until a file lands

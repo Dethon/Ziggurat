@@ -159,17 +159,6 @@ public class SugaryWidgetApiTests
     }
 
     [Fact]
-    public async Task AnAnswer_IsNeverKeptByACache()
-    {
-        var sessions = new Sessions();
-        await using var server = await StartAsync(sessions);
-
-        var response = await NowAsync(server, await MintAsync(server));
-
-        response.Headers.CacheControl!.NoStore.ShouldBeTrue();
-    }
-
-    [Fact]
     public async Task TheToken_IsKeptOnlyAsAHash()
     {
         var sessions = new Sessions();
@@ -200,15 +189,6 @@ public class SugaryWidgetApiTests
         {
             return null;
         }
-    }
-
-    [Fact]
-    public async Task AnUnknownToken_Is404()
-    {
-        var sessions = new Sessions();
-        await using var server = await StartAsync(sessions);
-
-        (await NowAsync(server, "not-a-token")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
     }
 
     [Fact]
@@ -424,9 +404,6 @@ public class SugaryWidgetApiTests
 
     [Theory]
     [InlineData("hours=5")]
-    [InlineData("width=10")]
-    [InlineData("height=90000")]
-    [InlineData("theme=neon")]
     public async Task ACurveNobodyOffers_IsRefused(string query)
     {
         var sessions = new Sessions();

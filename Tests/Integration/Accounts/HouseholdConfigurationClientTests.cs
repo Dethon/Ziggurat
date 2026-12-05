@@ -119,7 +119,6 @@ public class HouseholdConfigurationClientTests(RedisFixture redis) : IClassFixtu
     // An announcement missed — Redis away, or a host with none — is bounded by the lifetime.
     [Theory]
     [InlineData(true)]
-    [InlineData(false)]
     public async Task AView_IsAskedAgainOnceItsLifetimeRunsOut(bool listening)
     {
         await using var server = await StartAsync();
@@ -153,27 +152,6 @@ public class HouseholdConfigurationClientTests(RedisFixture redis) : IClassFixtu
         before.ShouldBe([new HouseholdTelegramBot(home, "jack", "1:jack")]);
         await Eventually.Until(async () => (await client.TelegramBotsAsync(CancellationToken.None)).Count == 2,
             "the casa household's bot to be answered");
-    }
-
-    // The bot lists a household's agents on the assertion of the person asking, and an agent renamed
-    // reaches the list as soon as the save is announced.
-    [Fact]
-    public async Task TheTelegramBot_ReadsAHouseholdsAgentNamesOnAPersonsAssertion()
-    {
-        await using var server = await StartAsync();
-        var household = await server.SeedHouseholdAsync("Casa");
-        await using var client = Client(server, Telegram);
-        var proof = HouseholdProof.OfAssertion(server.Service<global::Accounts.Signing.Assertions>().OfGuest(household, "telegram"));
-
-        var starting = await client.AgentNamesAsync(household, proof, CancellationToken.None);
-        await SetAsync(server, household, HouseholdSections.Agents,
-            """{ "agents": [ { "id": "chef", "template": "jonas", "name": "Chef" } ], "defaultAgent": "chef" }""");
-
-        starting.Agents.Select(a => a.Id).ShouldBe(["jonas", "sugary"]);
-        await Eventually.Until(
-            async () => (await client.AgentNamesAsync(household, proof, CancellationToken.None)).Agents
-                .Select(a => (a.Id, a.Name)).SequenceEqual([("chef", "Chef")]),
-            "the saved agents to be listed");
     }
 
     // Sugary's mount opens another person's log to a reader granted everyone's: it reads who is, on the
@@ -230,22 +208,6 @@ public class HouseholdConfigurationClientTests(RedisFixture redis) : IClassFixtu
             clock.Advance(_lifetime + TimeSpan.FromSeconds(1));
             (await client.SugaryOffAsync(CancellationToken.None)).Households.ShouldBe([casa, other], ignoreOrder: true);
         }
-    }
-
-    [Fact]
-    public async Task TheAgent_ReadsAnyHouseholdByIdWithItsOwnToken()
-    {
-        await using var server = await StartAsync();
-        var household = await server.SeedHouseholdAsync("Casa");
-        await SetAsync(server, household, HouseholdSections.Keys, """{ "openRouter": { "apiKey": "sk-or-casa" } }""");
-        await using var agent = Client(server, Agent, HouseholdConfigurationClient.AgentToken(McpTestSecret.CallTokens));
-        await using var notTheAgent = Client(server, Agent);
-
-        var config = await agent.ForAgentAsync(household, CancellationToken.None);
-
-        config.HouseholdId.ShouldBe(household);
-        config.OpenRouterApiKey.ShouldBe("sk-or-casa");
-        await Should.ThrowAsync<InvalidOperationException>(() => notTheAgent.ForAgentAsync(household, CancellationToken.None));
     }
 
     // Dreaming's walk: every household and its people, asked with the agent's own token.

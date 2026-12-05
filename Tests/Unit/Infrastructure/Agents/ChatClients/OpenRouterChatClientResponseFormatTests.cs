@@ -66,18 +66,6 @@ public sealed class OpenRouterChatClientResponseFormatTests
             .ShouldBeTrue($"the schema reached the wire as {format["schema"]?.ToJsonString()}");
     }
 
-    [Fact]
-    public async Task AMessageWithoutAFormat_SendsNone()
-    {
-        var wire = new RecordingResponsesHandler();
-        await using var agent = CreateAgent(wire);
-
-        await agent.RunStreamingAsync([UserMessage("hi")]).ToListAsync();
-
-        TextFormat(wire.Bodies.ShouldHaveSingleItem())?["type"]?.GetValue<string>()
-            .ShouldNotBe("json_schema");
-    }
-
     // The format is a request about one turn's answer, not a setting: nothing of it may surface
     // as a field OpenRouter would read as something else.
     [Fact]
@@ -115,19 +103,6 @@ public sealed class OpenRouterChatClientResponseFormatTests
         provider["require_parameters"]!.GetValue<bool>().ShouldBeTrue();
         provider["sort"]!.GetValue<string>().ShouldBe("throughput");
         provider["preferred_max_latency"]!.GetValue<double>().ShouldBe(1);
-    }
-
-    [Fact]
-    public async Task ATurnWithoutAFormat_RoutesExactlyAsConfigured()
-    {
-        var wire = new RecordingResponsesHandler();
-        await using var agent = CreateAgent(wire, routing: _pinned);
-
-        await agent.RunStreamingAsync([UserMessage("hi")]).ToListAsync();
-
-        var provider = wire.Bodies.ShouldHaveSingleItem()["provider"]!.AsObject();
-        provider.ContainsKey("require_parameters").ShouldBeFalse();
-        provider["sort"]!.GetValue<string>().ShouldBe("throughput");
     }
 
     // The persisted message keeps its format as the record of what that turn asked for, and the

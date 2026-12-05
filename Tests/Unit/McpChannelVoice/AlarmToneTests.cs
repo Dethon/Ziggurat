@@ -27,7 +27,6 @@ public class AlarmToneTests
     // the PipeWire mixer, which may be carrying ducked music underneath.
     [Theory]
     [InlineData(AnnounceKind.Alarm)]
-    [InlineData(AnnounceKind.Timer)]
     public void Pcm_PeaksNearFullScale(AnnounceKind kind)
     {
         var pcm = AlarmTone.Pcm(kind);

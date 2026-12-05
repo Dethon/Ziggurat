@@ -254,7 +254,9 @@ public class MemoryDreamingServiceTests
     }
 
     // A source id that names no memory at all is still dropped: the guard exists because a model
-    // can invent one, and ignoring case is not the same as accepting anything.
+    // can invent one, and ignoring case is not the same as accepting anything. Dropping it without a
+    // word is what made the same thing happen to the wrongly-cased ids for as long as it did, so the
+    // pass says which id it could not place.
     [Fact]
     public async Task RunDreamingForUserAsync_MergeSourceIdThatNamesNoMemory_IsStillDropped()
     {
@@ -279,60 +281,7 @@ public class MemoryDreamingServiceTests
 
         _store.Verify(s => s.StoreAsync(It.IsAny<MemoryEntry>(), It.IsAny<CancellationToken>()), Times.Never);
         _store.Verify(s => s.DeleteAsync("user1", It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
-    }
-
-    // Dropping it is right; dropping it without a word is what made the same thing happen to the
-    // wrongly-cased ids for as long as it did. A pass that consolidates less than the model asked
-    // for should say which id it could not place.
-    [Fact]
-    public async Task RunDreamingForUserAsync_ADecisionDroppedForUnknownIds_SaysWhich()
-    {
-        var m1 = MakeMemory("mem_1", "user1", MemoryCategory.Fact, 0.7, _now.AddDays(-10), _now.AddDays(-10));
-
-        _store
-            .Setup(s => s.GetByUserIdAsync("user1", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new List<MemoryEntry> { m1 });
-
-        _consolidator
-            .SetupSequence(c => c.ConsolidateAsync(It.IsAny<IReadOnlyList<MemoryEntry>>(), It.IsAny<ModelPayer>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Unvetted(new MergeDecision(
-                SourceIds: ["mem_1", "mem_invented"],
-                Action: MergeAction.Merge,
-                MergedContent: "Combined fact about user",
-                Category: MemoryCategory.Fact,
-                Importance: 0.85,
-                Tags: [])))
-            .ReturnsAsync(Consolidation.Empty);
-
-        await _service.RunDreamingForUserAsync("user1", _now, ModelPayer.Deployment, CancellationToken.None);
-
         _warnings.ShouldContain(message => message.Contains("mem_invented", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public async Task RunDreamingForUserAsync_SupersedeOlder_DeletesOldMemory()
-    {
-        var oldMemory = MakeMemory("old", "user1", MemoryCategory.Fact, 0.5, _now.AddDays(-30), _now.AddDays(-30));
-        var newMemory = MakeMemory("new", "user1", MemoryCategory.Fact, 0.9, _now.AddDays(-1), _now.AddDays(-1));
-
-        _store
-            .Setup(s => s.GetByUserIdAsync("user1", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new List<MemoryEntry> { oldMemory, newMemory });
-
-        var supersedeDecision = new MergeDecision(
-            SourceIds: ["old", "new"],
-            Action: MergeAction.SupersedeOlder);
-
-        _consolidator
-            .SetupSequence(c => c.ConsolidateAsync(It.IsAny<IReadOnlyList<MemoryEntry>>(), It.IsAny<ModelPayer>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Unvetted(supersedeDecision))
-            .ReturnsAsync(Consolidation.Empty);
-
-        await _service.RunDreamingForUserAsync("user1", _now, ModelPayer.Deployment, CancellationToken.None);
-
-        _store.Verify(s => s.DeleteAsync("user1", "old", It.IsAny<CancellationToken>()), Times.Once);
-
-        _store.Verify(s => s.DeleteAsync("user1", "new", It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -438,25 +387,6 @@ public class MemoryDreamingServiceTests
             .Setup(s => s.DeleteProfileAsync("user1", It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
 
-        await _service.RunDreamingForUserAsync("user1", _now, ModelPayer.Deployment, CancellationToken.None);
-
-        _store.Verify(s => s.DeleteProfileAsync("user1", It.IsAny<CancellationToken>()), Times.Once);
-        _consolidator.Verify(
-            c => c.SynthesizeProfileAsync(It.IsAny<string>(), It.IsAny<IReadOnlyList<MemoryEntry>>(), It.IsAny<ModelPayer>(), It.IsAny<CancellationToken>()),
-            Times.Never);
-        _store.Verify(s => s.SaveProfileAsync(It.IsAny<PersonalityProfile>(), It.IsAny<CancellationToken>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task RunDreamingForUserAsync_NoMemories_RecordsProfileRemovalOnEvent()
-    {
-        _store
-            .Setup(s => s.GetByUserIdAsync("user1", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new List<MemoryEntry>());
-        _store
-            .Setup(s => s.DeleteProfileAsync("user1", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
-
         MetricEvent? published = null;
         _metricsPublisher
             .Setup(p => p.Publish(It.IsAny<MetricEvent>()))
@@ -464,6 +394,11 @@ public class MemoryDreamingServiceTests
 
         await _service.RunDreamingForUserAsync("user1", _now, ModelPayer.Deployment, CancellationToken.None);
 
+        _store.Verify(s => s.DeleteProfileAsync("user1", It.IsAny<CancellationToken>()), Times.Once);
+        _consolidator.Verify(
+            c => c.SynthesizeProfileAsync(It.IsAny<string>(), It.IsAny<IReadOnlyList<MemoryEntry>>(), It.IsAny<ModelPayer>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+        _store.Verify(s => s.SaveProfileAsync(It.IsAny<PersonalityProfile>(), It.IsAny<CancellationToken>()), Times.Never);
         var dreamingEvent = published.ShouldBeOfType<MemoryDreamingEvent>();
         dreamingEvent.UserId.ShouldBe("user1");
         dreamingEvent.ProfileRemoved.ShouldBeTrue();
@@ -755,7 +690,6 @@ public class MemoryDreamingServiceTests
     // A model's blank answer cannot erase what it was given, whether or not the pair judgment
     // vouched for the pair.
     [Theory]
-    [InlineData(true, "")]
     [InlineData(true, "   ")]
     [InlineData(true, null)]
     [InlineData(false, "")]

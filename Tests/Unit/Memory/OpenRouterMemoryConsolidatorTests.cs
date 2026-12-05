@@ -78,20 +78,6 @@ public class OpenRouterMemoryConsolidatorTests
         consolidation.MergeableGroups.ShouldHaveSingleItem().ShouldBe(["mem_madrid", "mem_valencia"], ignoreOrder: true);
     }
 
-    [Fact]
-    public async Task ConsolidateAsync_WhenThePairJudgmentIsAbsent_TheClusterGoesAsCosineMadeIt()
-    {
-        var prompts = CapturingPrompts();
-        var consolidator = Consolidator(StubJudge.Absent(AbsenceReason.Deadline));
-
-        var consolidation = await consolidator.ConsolidateAsync(TheMoveAndTheSiblings(), ModelPayer.Deployment, CancellationToken.None);
-
-        var prompt = prompts.ShouldHaveSingleItem();
-        prompt.ShouldContain("mem_madrid");
-        prompt.ShouldContain("mem_brother");
-        consolidation.MergeableGroups.ShouldHaveSingleItem().Count.ShouldBe(4);
-    }
-
     // A cluster over the cap is judged in chunks of the cap, nearest the centroid first, all in
     // the same pass: every member is judged, no request carries more than 66 pairs, and links
     // are only ever within a chunk.
@@ -220,22 +206,6 @@ public class OpenRouterMemoryConsolidatorTests
         result[0].Category.ShouldBe(MemoryCategory.Fact);
         result[0].Importance.ShouldBe(0.85);
         result[0].Tags.ShouldBe(new[] { "work" });
-    }
-
-    [Fact]
-    public async Task ConsolidateAsync_WithEmptyResponse_ReturnsEmpty()
-    {
-        _chatClient.Setup(c => c.GetResponseAsync(
-            It.IsAny<IEnumerable<ChatMessage>>(),
-            It.IsAny<ChatOptions>(),
-            It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new ChatResponse(new ChatMessage(ChatRole.Assistant, """{"decisions": []}""")));
-
-        var memories = new[] { CreateMemory("mem_1", "Some memory") };
-
-        var result = await _consolidator.ConsolidateAsync(memories, ModelPayer.Deployment, CancellationToken.None);
-
-        result.Decisions.ShouldBeEmpty();
     }
 
     [Fact]

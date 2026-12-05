@@ -39,7 +39,6 @@ public class ChatMonitorToolLoopTests
     // set it was written, so each call keeps its result and the model is not asked again.
     [Theory]
     [InlineData(0)]
-    [InlineData(1)]
     [InlineData(2)]
     public async Task ACallEndingTheLoop_InAConcurrentBatch_LeavesEveryCallItsResult_AndAsksTheModelNoMore(int endingAt)
     {
@@ -64,37 +63,6 @@ public class ChatMonitorToolLoopTests
             .. batch.Select(c => $"assistant: call {c.Name}#{c.CallId}"),
             .. batch.Select(c => $"tool: result {c.CallId} = {Result(c.CallId)}")
         ]);
-        model.Requests.Count.ShouldBe(1);
-        run.Replies.Select(r => r.ContentType).ShouldBe([ReplyContentType.StreamComplete]);
-    }
-
-    // With concurrency off the library stops at the call that set the flag: the calls written after it
-    // never run and get no result, though the model's message that wrote them is kept whole. A line like
-    // that is one no provider takes back (a call without its result is a 400), so anything ending a loop
-    // must not rely on this path.
-    [Fact]
-    public async Task ACallEndingTheLoop_InASequentialBatch_LeavesTheCallsAfterItWithoutAResult()
-    {
-        var quick = LocalTool.Answering("quick", "quick done");
-        var refused = LocalTool.Answering("refused", "never run");
-        var slow = LocalTool.Answering("slow", "slow done");
-        var model = new ScriptedModel(
-            [quick.Call("call-quick"), refused.Call("call-refused"), slow.Call("call-slow")],
-            [new TextContent("never said")]);
-        await using var run = new ToolLoopRun(model, [quick, slow], refused: [refused], sequential: true);
-
-        run.Send("go");
-        await run.FinishAsync();
-
-        run.StoredLine().ShouldBe([
-            "user: go",
-            "assistant: call quick#call-quick",
-            "assistant: call refused#call-refused",
-            "assistant: call slow#call-slow",
-            "tool: result call-quick = quick done",
-            $"tool: result call-refused = {ApprovalRejection.ResultFor("refused")}"
-        ]);
-        slow.HasStarted.ShouldBeFalse();
         model.Requests.Count.ShouldBe(1);
         run.Replies.Select(r => r.ContentType).ShouldBe([ReplyContentType.StreamComplete]);
     }

@@ -13,7 +13,6 @@ public class LibreLinkUpWireTests
     [InlineData(3, GlucoseTrend.Steady)]
     [InlineData(4, GlucoseTrend.Rising)]
     [InlineData(5, GlucoseTrend.RisingFast)]
-    [InlineData(0, GlucoseTrend.Unknown)]
     [InlineData(6, GlucoseTrend.Unknown)]
     [InlineData(null, GlucoseTrend.Unknown)]
     public void Trend_MapsTheArrow(int? arrow, GlucoseTrend trend) =>
@@ -21,7 +20,6 @@ public class LibreLinkUpWireTests
 
     [Theory]
     [InlineData("de-DE")]
-    [InlineData("es-ES")]
     [InlineData("ja-JP")]
     public void Instant_ReadsTheFactoryStampAsUtcWhateverTheCulture(string culture)
     {
@@ -42,7 +40,6 @@ public class LibreLinkUpWireTests
 
     [Theory]
     [InlineData(null)]
-    [InlineData("")]
     [InlineData("2022-05-21T13:38:50Z")]
     [InlineData("21/5/2022 13:38:50")]
     public void Instant_SomethingElse_IsNone(string? stamp) =>

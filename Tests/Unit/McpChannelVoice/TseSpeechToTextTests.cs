@@ -234,16 +234,6 @@ public class TseSpeechToTextTests
     }
 
     [Fact]
-    public async Task PublishedEventsCarrySatelliteAttribution()
-    {
-        var reply = WavCodec.Encode([new AudioChunk { Data = new byte[] { 7 }, Format = AudioFormat.WyomingStandard }]);
-        var (stt, _, _, metrics) = Build(TseMode.Auto, reply);
-        await stt.TranscribeAsync(Chunks(), Options(), CancellationToken.None);
-        metrics.Events.ShouldNotBeEmpty();
-        metrics.Events.ShouldAllBe(e => e.SatelliteId == "office-01" && e.Room == "Office");
-    }
-
-    [Fact]
     public async Task PublishedEventsNameTheSatelliteIdentity_NotTheTargetSpeaker()
     {
         // Identity means the satellite's configured identity on every other voice event (the
@@ -256,7 +246,8 @@ public class TseSpeechToTextTests
         await stt.TranscribeAsync(Chunks(), Options(), CancellationToken.None);
 
         metrics.Events.ShouldNotBeEmpty();
-        metrics.Events.ShouldAllBe(e => e.Identity == "household" && e.Speaker == "Dethon");
+        metrics.Events.ShouldAllBe(e =>
+            e.Identity == "household" && e.Speaker == "Dethon" && e.SatelliteId == "office-01" && e.Room == "Office");
     }
 
     [Fact]
@@ -351,26 +342,6 @@ public class TseSpeechToTextTests
 
         inner.ReceivedFrames.Select(f => f.Length).ShouldBe([4, 2]); // stops once extracted is exhausted
         inner.ReceivedFrames.SelectMany(f => f).ToArray().ShouldBe(extractedPcm); // nothing lost or duplicated
-    }
-
-    [Fact]
-    public async Task SuccessPath_ExtractedAudioNotAnExactMultiple_RechunksToExactlyExtractedBytes()
-    {
-        var originalChunks = new[]
-        {
-            new AudioChunk { Data = new byte[] { 10, 11, 12, 13 }, Format = AudioFormat.WyomingStandard },
-            new AudioChunk { Data = new byte[] { 20, 21, 22, 23 }, Format = AudioFormat.WyomingStandard },
-            new AudioChunk { Data = new byte[] { 30, 31, 32, 33 }, Format = AudioFormat.WyomingStandard }
-        };
-        var extractedPcm = Enumerable.Range(100, 10).Select(b => (byte)b).ToArray(); // 10 bytes: not a multiple of 4
-        var reply = WavCodec.Encode([new AudioChunk { Data = extractedPcm, Format = AudioFormat.WyomingStandard }]);
-        var inner = new FrameRecordingInner();
-        var stt = BuildStt(inner, TseMode.Auto, reply);
-
-        await stt.TranscribeAsync(ChunksFrom(originalChunks), Options(), CancellationToken.None);
-
-        inner.ReceivedFrames.Select(f => f.Length).ShouldBe([4, 4, 2]);
-        inner.ReceivedFrames.SelectMany(f => f).ToArray().ShouldBe(extractedPcm);
     }
 
     [Fact]

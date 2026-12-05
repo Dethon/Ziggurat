@@ -9,33 +9,6 @@ namespace Tests.Unit.Domain.Tools.FileSystem;
 public class VfsCopyToolCrossFsUnsupportedTests
 {
     [Fact]
-    public async Task CopyAsync_CrossFsDestinationDoesNotStream_ReturnsUnsupportedOperationEnvelope()
-    {
-        // A non-disk backend (e.g. /schedules, /ha) throws NotSupportedException from WriteChunksAsync.
-        // The cross-mount transfer must surface that as the standard structured envelope, not let the
-        // raw exception escape the tool.
-        var src = new Mock<IFileSystemBackend>().HoldingFile("a.md");
-        src.Setup(b => b.ReadChunksAsync("a.md", It.IsAny<CancellationToken>()))
-            .Returns(AsyncEnumerableTestHelpers.ToAsyncEnumerable(Encoding.UTF8.GetBytes("hello")));
-
-        var dst = new Mock<IFileSystemBackend>();
-        dst.Setup(b => b.WriteChunksAsync(
-                It.IsAny<string>(), It.IsAny<IAsyncEnumerable<ReadOnlyMemory<byte>>>(),
-                It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .Throws(new NotSupportedException("The schedules filesystem does not support raw byte streaming."));
-
-        var srcRes = new FileSystemResolution(src.Object, "a.md");
-        var dstRes = new FileSystemResolution(dst.Object, "a.md");
-
-        var result = await TransferToolDriver.CopyAsync(
-            srcRes, dstRes, "/vault/a.md", "/schedules/a.md",
-            overwrite: false, createDirectories: true, ct: CancellationToken.None);
-
-        result["ok"]!.GetValue<bool>().ShouldBeFalse();
-        result["errorCode"]!.GetValue<string>().ShouldBe("unsupported_operation");
-    }
-
-    [Fact]
     public async Task MoveAsync_CrossFsSourceDoesNotStream_ReturnsUnsupportedAndDoesNotDeleteSource()
     {
         // When the source backend can't stream, a move must not delete the source: nothing was transferred.

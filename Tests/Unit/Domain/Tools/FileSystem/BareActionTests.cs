@@ -16,7 +16,6 @@ public class BareActionTests
     [InlineData("./dismiss", "dismiss")]
     [InlineData("  ./turn_on  ", "turn_on")]
     [InlineData("\t./run_now", "run_now")]
-    [InlineData("./get_forecasts --type daily", "get_forecasts", "--type", "daily")]
     [InlineData("./music_assistant.play_media --media_id x", "music_assistant.play_media", "--media_id", "x")]
     [InlineData("./notify --message 'la cena está lista' --title \"Casa\"", "notify", "--message", "la cena está lista", "--title", "Casa")]
     [InlineData("./set_temperature --data '{\"temperature\": 22}'", "set_temperature", "--data", "{\"temperature\": 22}")]

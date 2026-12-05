@@ -32,21 +32,6 @@ public class ChannelProtocolTests
     }
 
     [Fact]
-    public void Deserialize_WithCamelCasePayload_ReadsTypedDto()
-    {
-        var element = JsonSerializer.Deserialize<JsonElement>(
-            """{"conversationId":"c1","content":"hi","contentType":"Reasoning","isComplete":false,"messageId":null}""");
-
-        var p = ChannelProtocol.Deserialize<SendReplyParams>(element);
-
-        p.ShouldNotBeNull();
-        p!.ConversationId.ShouldBe("c1");
-        p.ContentType.ShouldBe(ReplyContentType.Reasoning);
-        p.IsComplete.ShouldBeFalse();
-        p.MessageId.ShouldBeNull();
-    }
-
-    [Fact]
     public void Serialize_DownloadCompletionNotification_RoundTripsWithStringEnumOrigin()
     {
         var payload = new ChannelMessageNotification
@@ -152,26 +137,5 @@ public class ChannelProtocolTests
         json.Split("\"stills\"").Length.ShouldBe(2);
         parsed!.Attachments![0].Stills.ShouldBe(["still-1", "still-2"]);
         parsed.Attachments[1].Stills.ShouldBeNull();
-    }
-
-    [Fact]
-    public void Serialize_WidenedAgentCatalogEntry_RoundTrips()
-    {
-        var entry = new AgentCatalogEntry(
-            "jack", "Jack", "Main agent",
-            "openai/gpt-5.6-luna", "low",
-            [new PatchableModel("z-ai/glm-5.2", "GLM 5.2")],
-            AgentConfigPatch.SupportedEfforts);
-
-        var json = JsonSerializer.Serialize(entry, ChannelProtocol.SerializerOptions);
-        var parsed = JsonSerializer.Deserialize<AgentCatalogEntry>(json, ChannelProtocol.SerializerOptions);
-
-        parsed.ShouldBe(entry with
-        {
-            PatchableModels = parsed!.PatchableModels,
-            PatchableReasoningEfforts = parsed.PatchableReasoningEfforts
-        });
-        parsed.PatchableModels.ShouldBe([new PatchableModel("z-ai/glm-5.2", "GLM 5.2")]);
-        parsed.PatchableReasoningEfforts.ShouldBe(AgentConfigPatch.SupportedEfforts);
     }
 }

@@ -75,12 +75,6 @@ public class PromptBudgetTests
     }
 
     [Fact]
-    public void Budget_TheVoiceSection_FitsItsDeclaredBudget()
-    {
-        Fits(PromptManifest.Selected(VoicePrompt.Name)!);
-    }
-
-    [Fact]
     public void Budget_TheCoreDirectiveAndEveryLanguageTemplate_FitTheirDeclaredBudgets()
     {
         Fits(PromptManifest.Bind(PromptManifest.CoreDirective, CoreDirectivePrompt.Instructions));

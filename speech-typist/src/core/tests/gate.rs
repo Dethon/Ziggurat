@@ -20,6 +20,8 @@ async fn a_transcript_whisper_itself_calls_silence_is_dropped_rather_than_typed(
     host.wait_for_idle().await;
 
     assert!(host.injected().is_empty(), "typed: {:?}", host.injected());
+    assert!(host.notifications().is_empty(), "a drop is the gate working, not a failure");
+    assert!(!host.tray_states().contains(&TrayState::Error));
     driver.stop().await;
 }
 
@@ -67,20 +69,6 @@ async fn only_the_signal_that_is_there_is_read() {
     host.wait_for_idle().await;
 
     assert!(host.injected().is_empty(), "one damning signal is enough");
-    driver.stop().await;
-}
-
-#[tokio::test]
-async fn a_dropped_segment_is_the_gate_working_and_reports_nothing() {
-    let host = FakeHost::new();
-    host.will_answer(Ok(hallucination(" Thank you.")));
-    let driver = Driver::start_with(host.clone(), one_spanish_binding());
-
-    driver.hold(SPANISH, &[speech(800)]).await;
-    host.wait_for_idle().await;
-
-    assert!(host.notifications().is_empty());
-    assert!(!host.tray_states().contains(&TrayState::Error));
     driver.stop().await;
 }
 
