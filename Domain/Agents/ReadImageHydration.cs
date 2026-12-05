@@ -186,7 +186,7 @@ internal static class ReadImageHydration
         ChatMessage message,
         IReadOnlyList<ReadImageReference> reads,
         ReadImageContext context,
-        bool withinCap,
+        Func<string, bool> withinCap,
         CancellationToken ct)
     {
         // Grouped rather than keyed one-to-one: a single view_image call can promise several
@@ -204,7 +204,7 @@ internal static class ReadImageHydration
             }
 
             contents.Add(new FunctionResultContent(
-                result.CallId, await RewriteAsync(result.Result, group, context, withinCap, ct)));
+                result.CallId, await RewriteAsync(result.Result, group, context, withinCap(result.CallId), ct)));
         }
 
         var copy = message.Clone();

@@ -71,7 +71,7 @@ public static class AttachmentHydration
         }
 
         var takes = inputs ?? ModelInputs.Everything("The model");
-        var withinCap = WithinCap(
+        var pastCap = PastCap(
             messages, imageReads, takes, maxPictures, maxPictureBytes, maxReadClipBytes, maxReadDocumentPages);
 
         // The turn's own message is the one a model that cannot see its clip is refused over; an
@@ -88,10 +88,10 @@ public static class AttachmentHydration
             hydrated.Add(message switch
             {
                 _ when source is not null && NeedsHydrating(message) =>
-                    await HydrateAsync(message, source, turn, takes, withinCap[index], index == own, ct),
+                    await HydrateAsync(message, source, turn, takes, !pastCap.Contains((index, null)), index == own, ct),
                 _ when imageReads[index].Count > 0 =>
                     await ReadImageHydration.ExpandAsync(
-                        message, imageReads[index], readImages, withinCap[index], ct),
+                        message, imageReads[index], readImages, callId => !pastCap.Contains((index, callId)), ct),
                 _ => message
             });
         }
@@ -99,10 +99,12 @@ public static class AttachmentHydration
         return hydrated;
     }
 
-    // Whether each message's pictures fit under both caps, counting from the newest message back. A
-    // message goes whole, never split, so a turn's photos are shown or named together; one with no
-    // pictures always fits.
-    private static bool[] WithinCap(
+    // What falls past the caps, counting from the newest back: a person's message whole, so a turn's
+    // photos are shown or named together, and each call's answer on its own — a round's reads are
+    // separate answers, and judged together two that fit only apart would both leave view before the
+    // model saw either. What weighs nothing always fits. Only newer files are ever added, so what is
+    // past the cap stays past it.
+    private static HashSet<(int Message, string? CallId)> PastCap(
         IReadOnlyList<ChatMessage> messages,
         IReadOnlyList<IReadOnlyList<ReadImageReference>> imageReads,
         ModelInputs inputs,
@@ -111,33 +113,43 @@ public static class AttachmentHydration
         long maxReadClipBytes,
         int maxReadDocumentPages)
     {
-        var weights = messages
-            .Select((message, index) =>
-            {
-                var attached = ClipSelection.PicturesOf(message.GetAttachments() ?? [], inputs);
-                var read = imageReads[index].Select(r => ReadImageHydration.Weight(r, inputs)).ToList();
-                return (Count: attached.Count + read.Sum(r => r.Count),
-                    Bytes: attached.Sum(a => a.SizeBytes) + read.Sum(r => r.Bytes),
-                    ClipBytes: imageReads[index].Sum(r => ReadImageHydration.ClipWeight(r, inputs)),
-                    Pages: imageReads[index].Sum(r => ReadImageHydration.PageWeight(r, inputs)));
-            })
-            .ToList();
+        var units = messages.SelectMany((message, index) => UnitsOf(message, index, imageReads[index], inputs)).ToList();
 
         // A running total from the end, in one pass: every send runs this over the whole history.
-        var withinCap = new bool[weights.Count];
+        var past = new HashSet<(int Message, string? CallId)>();
         var (count, bytes, clipBytes, pages) = (0, 0L, 0L, 0);
-        for (var index = weights.Count - 1; index >= 0; index--)
+        for (var index = units.Count - 1; index >= 0; index--)
         {
-            count += weights[index].Count;
-            bytes += weights[index].Bytes;
-            clipBytes += weights[index].ClipBytes;
-            pages += weights[index].Pages;
-            withinCap[index] = weights[index].Count == 0
-                               || (count <= maxPictures && bytes <= maxPictureBytes && clipBytes <= maxReadClipBytes
-                                   && pages <= maxReadDocumentPages);
+            var unit = units[index];
+            count += unit.Count;
+            bytes += unit.Bytes;
+            clipBytes += unit.ClipBytes;
+            pages += unit.Pages;
+            if (unit.Count > 0 && (count > maxPictures || bytes > maxPictureBytes || clipBytes > maxReadClipBytes
+                                   || pages > maxReadDocumentPages))
+            {
+                past.Add((unit.Message, unit.CallId));
+            }
         }
 
-        return withinCap;
+        return past;
+    }
+
+    // What one thing the caps judge whole weighs: a message's attachments (CallId null), or one call's reads.
+    private sealed record CapUnit(int Message, string? CallId, int Count, long Bytes, long ClipBytes, int Pages);
+
+    private static IEnumerable<CapUnit> UnitsOf(
+        ChatMessage message, int index, IReadOnlyList<ReadImageReference> reads, ModelInputs inputs)
+    {
+        var attached = ClipSelection.PicturesOf(message.GetAttachments() ?? [], inputs);
+        return reads
+            .GroupBy(read => read.CallId)
+            .Select(call => new CapUnit(index, call.Key,
+                call.Sum(read => ReadImageHydration.Weight(read, inputs).Count),
+                call.Sum(read => ReadImageHydration.Weight(read, inputs).Bytes),
+                call.Sum(read => ReadImageHydration.ClipWeight(read, inputs)),
+                call.Sum(read => ReadImageHydration.PageWeight(read, inputs))))
+            .Prepend(new CapUnit(index, null, attached.Count, attached.Sum(a => a.SizeBytes), 0, 0));
     }
 
     private static bool NeedsHydrating(ChatMessage message) =>

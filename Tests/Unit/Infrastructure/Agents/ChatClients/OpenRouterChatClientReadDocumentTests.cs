@@ -90,6 +90,23 @@ public class OpenRouterChatClientReadDocumentTests
         _store.Deleted.ShouldBe(["call-1"]);
     }
 
+    // Reads answered in one round are each their own call: judged together, two that fit only apart would
+    // both leave view before the model saw either. The newest that fit are kept, as across rounds.
+    [Fact]
+    public async Task TwoPdfsReadInOneRound_PastThePageBudgetTogether_KeepTheNewer()
+    {
+        var input = await SendAsync(
+            TurnThatRead(("call-1", DocumentEnvelope(Scan, pages: 60)), ("call-2", DocumentEnvelope(Lease, pages: 60))),
+            maxDocumentPages: 100);
+
+        var outputs = Items(input).Where(i => Type(i) == "function_call_output").Select(o => o.ToJsonString()).ToList();
+        outputs[0].ShouldContain("no longer in view");
+        outputs[1].ShouldNotContain("no longer in view");
+        Items(input).SelectMany(i => i["content"] is JsonArray parts ? parts.OfType<JsonObject>() : [])
+            .Where(p => Type(p) == "input_file").ShouldHaveSingleItem()["filename"]!.GetValue<string>().ShouldBe("lease.pdf");
+        _store.Deleted.ShouldBe(["call-1"]);
+    }
+
     private static List<ChatMessage> TurnThatRead(params (string CallId, JsonNode Envelope)[] reads) =>
     [
         new(ChatRole.User, "what do these say?"),
