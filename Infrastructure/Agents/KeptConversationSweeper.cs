@@ -10,7 +10,8 @@ using ModelContextProtocol.Protocol;
 namespace Infrastructure.Agents;
 
 // A household's server the sweep may ask, dialled as the agent dials it and signed for nobody.
-public sealed record KeptServer(string Household, string Name, Func<CancellationToken, Task<McpClient>> ConnectAsync);
+public sealed record KeptServer(
+    string Household, string Name, Func<CancellationToken, Task<McpClient>> ConnectAsync, bool Home = false);
 
 // Removes what a household's servers keep of conversations that are gone: asks each server that
 // offers the sweep's tools which conversations it keeps anything of, has KeptConversationSweep say
@@ -23,7 +24,7 @@ public sealed record KeptServer(string Household, string Name, Func<Cancellation
 public sealed class KeptConversationSweeper(
     Func<IReadOnlyList<KeptServer>> servers,
     KeptConversationSweep sweep,
-    Func<string, IReadOnlySet<string>> agentsOf,
+    Func<KeptServer, CancellationToken, Task<IReadOnlySet<string>>> agentsOf,
     Func<string, CancellationToken, Task<IReadOnlyList<ConversationRef>?>> namedByDelegations,
     TimeProvider time,
     ILogger<KeptConversationSweeper> logger) : BackgroundService
@@ -74,7 +75,7 @@ public sealed class KeptConversationSweeper(
                 Said(await client.CallToolAsync(ChannelProtocol.ListKeptConversationsTool, cancellationToken: ct)), _json) ?? [];
             var gone = await sweep.GoneAsync(
                 [.. kept.Select(k => new ConversationRef(k.AgentId, k.ConversationId))],
-                agentsOf(server.Household),
+                await agentsOf(server, ct),
                 asked => namedByDelegations(server.Household, asked),
                 ct);
             foreach (var conversation in gone)

@@ -25,7 +25,7 @@ public class KeptConversationSweeperTests(McpSandboxServerFixture fixture) : ICl
         new(
             () => [new KeptServer(Household, "sandbox", ct => McpClient.CreateAsync(McpTestSecret.Transport(fixture.McpEndpoint), cancellationToken: ct))],
             new KeptConversationSweep(_store.Object, _ => false, NullLogger.Instance),
-            _ => new HashSet<string> { "jonas" },
+            (_, _) => Task.FromResult<IReadOnlySet<string>>(new HashSet<string> { "jonas" }),
             (_, _) => Task.FromResult(named),
             TimeProvider.System,
             NullLogger<KeptConversationSweeper>.Instance);
