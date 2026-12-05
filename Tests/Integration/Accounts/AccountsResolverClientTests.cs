@@ -146,7 +146,7 @@ public class AccountsResolverClientTests
     {
         await using var server = await StartAsync();
         var fran = await server.MintOperatorAsync("Fran");
-        // An owner's, whose chat is on from the start: a member's is AMemberWithoutWebChat_….
+        // An owner's, whose chat is on from the start: a member's is TelegramGateTests.AMemberWithoutWebChat_….
         var invite = await server.Service<LinkStore>().MintInviteAsync(fran.TenantId, fran.UserId, "Laura", Role.Owner, CancellationToken.None);
         var client = ClientFor(server, Credential);
 
@@ -163,22 +163,6 @@ public class AccountsResolverClientTests
             .Account.ShouldBe(redeemed.Account.Account);
         (await client.RedeemStartAsync(5_550_002, invite.Token, CancellationToken.None))
             .ShouldBe(new TelegramStart(TelegramStartOutcome.CodeRefused));
-    }
-
-    // A member whose WebChat is off is linked and named, never vouched for on Telegram: neither the
-    // redemption nor a resolution is a person, and a resolution is no stranger either.
-    [Fact]
-    public async Task AMemberWithoutWebChat_IsLinkedByName_AndThenRefusedAsWebChatOff()
-    {
-        await using var server = await StartAsync();
-        var fran = await server.MintOperatorAsync("Fran");
-        var invite = await server.Service<LinkStore>().MintInviteAsync(fran.TenantId, fran.UserId, "Laura", Role.Member, CancellationToken.None);
-        var client = ClientFor(server, Credential);
-
-        var redeemed = await client.RedeemStartAsync(5_550_001, invite.Token, CancellationToken.None);
-
-        redeemed.ShouldBe(new TelegramStart(TelegramStartOutcome.Invited, WebChatOffName: "Laura"));
-        await Should.ThrowAsync<WebChatOffException>(() => client.ResolveAsync("telegram", "5550001", CancellationToken.None));
     }
 
     [Fact]

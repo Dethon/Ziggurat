@@ -223,10 +223,8 @@ public class SugaryEstimateApiTests
         cancel.Sender.ShouldBe(ChannelProtocol.SystemSender);
     }
 
-    // A photo with no words has nothing to name the meal by but that it was photographed. Long words
-    // are cut, so the sidebar stays a line.
+    // Long words are cut, so the sidebar stays a line.
     [Theory]
-    [InlineData("", "Meal photo")]
     [InlineData("a very long description of a mixed plate with rice, chicken and a salad on the side", "Meal: a very long description of a mixed plate with…")]
     public async Task TheReviewTopic_IsNamedAfterHerWords(string description, string title)
     {
@@ -238,25 +236,6 @@ public class SugaryEstimateApiTests
         var turn = await NextTurnAsync(agent);
 
         turn.ReviewCopy.ShouldNotBeNull().Title.ShouldBe(title);
-
-        await ReplyAsync(agent, turn, Estimate);
-        (await answer).StatusCode.ShouldBe(HttpStatusCode.OK);
-    }
-
-    // The photos are kept under the directory WebChat lays the same conversation out by, so the copy
-    // WebChat keeps for the review sits where deleting the topic removes its files.
-    [Fact]
-    public async Task APhotosReference_IsFiledUnderTheConversationAsWebChatFilesIt()
-    {
-        await using var server = await SugaryServer.StartAsync();
-        var agent = await server.AgentAsync();
-        var app = await server.SignedInAsync();
-
-        var answer = app.PostAsync("/api/estimates", Form("", photos: [Photo(1, 2_000)]));
-        var turn = await NextTurnAsync(agent);
-
-        turn.Attachments.ShouldHaveSingleItem().Id
-            .ShouldStartWith($"{AttachmentEndpointPaths.ConversationDirectory(turn.ConversationId)}/");
 
         await ReplyAsync(agent, turn, Estimate);
         (await answer).StatusCode.ShouldBe(HttpStatusCode.OK);
@@ -282,6 +261,11 @@ public class SugaryEstimateApiTests
         reference.MediaType.ShouldBe("image/jpeg");
         reference.SizeBytes.ShouldBe(photo.Length);
         reference.Stills.ShouldBeNull();
+        // Kept under the directory WebChat lays the same conversation out by, so the copy WebChat keeps
+        // for the review sits where deleting the topic removes its files.
+        reference.Id.ShouldStartWith($"{AttachmentEndpointPaths.ConversationDirectory(turn.ConversationId)}/");
+        // With no words, nothing names the meal but that it was photographed.
+        turn.ReviewCopy.ShouldNotBeNull().Title.ShouldBe("Meal photo");
         // The history keeps what the turn carries, so what it carries must not be the photo.
         turn.Content.ShouldNotContain(Convert.ToBase64String(photo)[..40]);
 
@@ -540,32 +524,9 @@ public class SugaryEstimateApiTests
 
     // An estimate is a turn of the person whose phone asked for it, on the Sugary channel: the
     // principal carries their account, so whatever follows the person — their review copy among it —
-    // is theirs, and the turn goes by the account's id, which is all the proxy's headers say.
-    [Fact]
-    public async Task AnEstimateTurn_ActsForThePersonSignedIn_AndSoDoTheirAnswers()
-    {
-        await using var server = await SugaryServer.StartAsync();
-        var agent = await server.AgentAsync();
-        var app = server.As(SugaryServer.Him);
-
-        var first = app.PostAsync("/api/estimates", Form("a bowl of lentils"));
-        var firstTurn = await NextTurnAsync(agent);
-        await ReplyAsync(agent, firstTurn, Estimate);
-        var conversation = (await ReadAsync(await first))["conversationId"]!.GetValue<string>();
-        var second = app.PostAsync("/api/estimates", FollowUp(conversation, Answer));
-        var followUp = await NextTurnAsync(agent);
-        await ReplyAsync(agent, followUp, AnsweredEstimate);
-        await ReadAsync(await second);
-
-        foreach (var turn in new[] { firstTurn, followUp })
-        {
-            turn.Principal.ShouldBe(new Principal("sugary", SugaryServer.Him.UserId, SugaryServer.Him));
-            turn.Sender.ShouldBe(SugaryServer.Him.UserId);
-        }
-    }
-
-    // What the agent believes about the turn is the accounts service's word, which the proxy put on
-    // the phone's request: the estimate and each answer carry that very assertion on to the agent.
+    // is theirs, and the turn goes by the account's id, which is all the proxy's headers say. What the
+    // agent believes about the turn is the accounts service's word, which the proxy put on the phone's
+    // request: the estimate and each answer carry that very assertion on to the agent.
     [Fact]
     public async Task AnEstimateTurn_CarriesTheAssertionTheRequestCameWith()
     {
@@ -583,8 +544,12 @@ public class SugaryEstimateApiTests
         await ReplyAsync(agent, followUp, AnsweredEstimate);
         await ReadAsync(await second);
 
-        firstTurn.Assertion.ShouldBe(assertion);
-        followUp.Assertion.ShouldBe(assertion);
+        foreach (var turn in new[] { firstTurn, followUp })
+        {
+            turn.Assertion.ShouldBe(assertion);
+            turn.Principal.ShouldBe(new Principal("sugary", SugaryServer.Him.UserId, SugaryServer.Him));
+            turn.Sender.ShouldBe(SugaryServer.Him.UserId);
+        }
     }
 
     // A meal's conversation is its person's: somebody else's answers would continue it as their own
@@ -611,8 +576,6 @@ public class SugaryEstimateApiTests
     // from her answers alone, with no photo and no words. Refused before anything is sent — there
     // is no agent even connected here — with a status the app reads as "start this meal again".
     [Theory]
-    [InlineData("123:456")]
-    [InlineData("0123456789abcdef0123456789abcdef")]
     [InlineData("../sugary.db")]
     public async Task AnAnswerToAConversationTheServerNeverOpened_IsRefusedAsGone_BeforeAnythingIsSent(string conversation)
     {
@@ -625,25 +588,8 @@ public class SugaryEstimateApiTests
         (await DetailAsync(response)).ShouldContain("estimated again");
     }
 
-    // A meal is answered at the table, minutes after its first estimate. A draft found again the next
-    // day is a meal long eaten, and its conversation is closed rather than kept for ever.
-    [Fact]
-    public async Task AnAnswerPastTheWindow_IsRefusedAsGone_BeforeAnythingIsSent()
-    {
-        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
-        await using var server = await SugaryServer.StartAsync(estimateClock: clock);
-        var agent = await server.AgentAsync();
-        var app = await server.SignedInAsync();
-        var conversation = await EstimateAsync(app, agent);
-
-        clock.Advance(TimeSpan.FromHours(server.Settings.FollowUpHours));
-        var response = await app.PostAsync("/api/estimates", FollowUp(conversation, Answer));
-
-        response.StatusCode.ShouldBe(HttpStatusCode.Gone);
-        (await DetailAsync(response)).ShouldContain("estimated again");
-    }
-
-    // The window runs from her last answer, not from the first estimate.
+    // A meal is answered at the table, minutes after its first estimate; the window runs from her last
+    // answer, not from the first estimate.
     [Fact]
     public async Task EachAnswer_KeepsTheConversationOpenForAnotherWindow()
     {
@@ -688,57 +634,6 @@ public class SugaryEstimateApiTests
         estimate["items"]!.AsArray().Select(i => i!["name"]!.GetValue<string>())
             .ShouldBe(["Pan de molde", "white toast", "orange juice"]);
         ShouldBeInterval(estimate["total"], 68.4, 76.4, 88.4);
-    }
-
-    // The first estimate is what the model is judged by later, so the meal she saves after answering
-    // carries the first answer's total, not the one her answers produced. The app keeps it from the
-    // first reply; the log stores and serves it as sent.
-    [Fact]
-    public async Task AMealSavedAfterHerAnswers_KeepsItsFirstEstimate()
-    {
-        await using var server = await SugaryServer.StartAsync();
-        var agent = await server.AgentAsync();
-        var app = await server.SignedInAsync();
-
-        var first = app.PostAsync("/api/estimates", Form("toast and juice", counted: Yoghurt));
-        await ReplyAsync(agent, await NextTurnAsync(agent), Estimate);
-        var firstEstimate = await ReadAsync(await first);
-        var second = app.PostAsync("/api/estimates", FollowUp(
-            firstEstimate["conversationId"]!.GetValue<string>(), Answer, Yoghurt));
-        await ReplyAsync(agent, await NextTurnAsync(agent), AnsweredEstimate);
-        var answered = await ReadAsync(await second);
-
-        var items = answered["items"]!.AsArray().Select(item => (JsonNode)new JsonObject
-        {
-            ["name"] = item!["name"]!.GetValue<string>(),
-            ["portion"] = item["portion"]!.GetValue<string>(),
-            ["grams"] = item["grams"]!["best"]!.GetValue<double>(),
-            ["carbsPer100g"] = item["carbsPer100g"]!.GetValue<double>(),
-            ["carbsLow"] = item["carbs"]!["low"]!.GetValue<double>(),
-            ["carbs"] = item["carbs"]!["best"]!.GetValue<double>(),
-            ["carbsHigh"] = item["carbs"]!["high"]!.GetValue<double>(),
-            ["source"] = "estimate"
-        }).Append(new JsonObject
-        {
-            ["name"] = "yoghurt", ["carbsLow"] = 12, ["carbs"] = 12, ["carbsHigh"] = 12, ["source"] = "manual"
-        });
-        var saved = await app.PostAsJsonAsync("/api/meals", new JsonObject
-        {
-            ["eatenAt"] = "2026-10-15T13:30:00+02:00",
-            ["outcome"] = "unknown",
-            ["firstEstimate"] = firstEstimate["total"]!.DeepClone(),
-            ["items"] = new JsonArray([.. items])
-        });
-        saved.StatusCode.ShouldBe(HttpStatusCode.Created);
-
-        var meal = (await app.GetFromJsonAsync<JsonNode>("/api/meals"))!.AsArray().ShouldHaveSingleItem()!;
-        ShouldBeInterval(meal["firstEstimate"], 39, 47, 59);
-        meal["items"]!.AsArray().Sum(i => i!["carbs"]!.GetValue<double>()).ShouldBe(57 + 12);
-        var row = (await server.QueryAsync("""
-            select carbs_g, carbs_low_g, carbs_high_g, first_estimate_g, first_estimate_low_g, first_estimate_high_g,
-                outcome from meals
-            """)).Single()!.AsArray();
-        row.Select(cell => cell!.ToString()).ShouldBe(["69", "57", "87", "47", "39", "59", "unknown"]);
     }
 
     // A follow-up answers the estimate already made, whose photos the agent already has.

@@ -23,18 +23,6 @@ namespace Tests.Integration.McpServerTests;
 // filesystem tools drive it.
 public class McpSugaryServerTests
 {
-    [Fact]
-    public async Task TheMount_IsPublishedAtSugary()
-    {
-        await using var server = await SugaryServer.StartAsync();
-
-        var content = await server.Client.ReadResourceAsync("filesystem://sugary");
-        var text = string.Join("", content.Contents.OfType<TextResourceContents>().Select(c => c.Text));
-
-        text.ShouldContain("\"name\":\"sugary\"");
-        text.ShouldContain("\"mountPoint\":\"/sugary\"");
-    }
-
     // The words the sugary agent estimates by are this server's, read at the agent's warmup like any
     // server's prompt; the dose rule travels with them because it governs every turn.
     [Fact]
@@ -49,8 +37,12 @@ public class McpSugaryServerTests
         text.ShouldContain("Never suggest insulin doses, ratios, corrections or timing.");
     }
 
-    // What the server explains on demand: her tables, where their columns are explained, and that
-    // they are asked rather than read.
+    // What the server explains on demand: her tables, where their columns are explained, and that they are
+    // asked rather than read. "How much did she take for the pizza" is one join, and a dose for next time is
+    // worked out only from numbers she gave, never from a guessed one. "Did she walk after the paella" is a
+    // query beside /ha, and what exercise does to her insulin is a rule she gives, never one assumed. Her
+    // glucose is read where Sugary keeps it, never sent to the home's mount, which a household without one
+    // does not have.
     [Fact]
     public async Task TheLogSkill_IsServed_PointingAtTheReadmeAndTheQueryTool()
     {
@@ -64,17 +56,6 @@ public class McpSugaryServerTests
         body.ShouldContain("- `foods` —");
         body.ShouldNotContain(".csv");
         body.ShouldNotContain("text_search");
-    }
-
-    // "How much did she take for the pizza" is one join, and a dose for next time is worked out only
-    // from numbers she gave, never from a guessed one.
-    [Fact]
-    public async Task TheLogSkill_SaysWhereHerDosesAre_AndThatADoseIsWorkedFromHerOwnNumbers()
-    {
-        await using var server = await SugaryServer.StartAsync();
-
-        var skill = await server.Client.ReadResourceAsync(SkillServerResources.BodyAddress(SugarySkill.Name));
-        var body = string.Join("", skill.Contents.OfType<TextResourceContents>().Select(c => c.Text));
 
         body.ShouldContain("- `doses` —");
         body.ShouldContain("`doses` joined to `dose_meals` on `dose_id`, then to `meals` on `meal_id`");
@@ -86,34 +67,11 @@ public class McpSugaryServerTests
         body.ShouldContain("similar meals");
         body.ShouldNotContain("never a basis for advice");
         SugarySkill.Description.ShouldContain("insulin");
-    }
-
-    // "Did she walk after the paella" is a query beside /ha, and what exercise does to her insulin is
-    // a rule she gives, never one assumed.
-    [Fact]
-    public async Task TheLogSkill_SaysWhereHerExerciseIs_AndThatItsEffectIsHerRuleToGive()
-    {
-        await using var server = await SugaryServer.StartAsync();
-
-        var skill = await server.Client.ReadResourceAsync(SkillServerResources.BodyAddress(SugarySkill.Name));
-        var body = string.Join("", skill.Contents.OfType<TextResourceContents>().Select(c => c.Text));
 
         body.ShouldContain("- `exercise` —");
         body.ShouldContain("empty while it is running");
         body.ShouldContain("exercise only by a rule they gave");
         SugarySkill.Description.ShouldContain("exercise");
-    }
-
-    // Her glucose is read where Sugary keeps it: the log skill names the tables and the README's
-    // statistics, and sends no glucose question to the home's mount, which a household without one
-    // does not have.
-    [Fact]
-    public async Task TheLogSkill_SendsHerGlucoseToTheLogsOwnTables_NeverToTheHome()
-    {
-        await using var server = await SugaryServer.StartAsync();
-
-        var skill = await server.Client.ReadResourceAsync(SkillServerResources.BodyAddress(SugarySkill.Name));
-        var body = string.Join("", skill.Contents.OfType<TextResourceContents>().Select(c => c.Text));
 
         body.ShouldContain("- `glucose` —");
         body.ShouldContain("`sensors`");
@@ -163,8 +121,11 @@ public class McpSugaryServerTests
         (await server.TableRowsAsync("/day-notes.parquet")).ShouldBeEmpty();
     }
 
-    // A reader that takes carbs for total carbohydrate, or the first estimate for the whole meal,
-    // draws the wrong line between a meal and the glucose after it.
+    // A reader that takes carbs for total carbohydrate, or the first estimate for the whole meal, draws
+    // the wrong line between a meal and the glucose after it. Basal units read as a meal dose, a dose
+    // stamped with its meal's time read as measured, a blood reading taken for the sensor's or the
+    // sensor's for the blood, or a running session read as zero minutes, puts the wrong thing beside a
+    // glucose curve; and no table is advice.
     [Fact]
     public async Task TheReadme_ExplainsEveryColumnOfEveryTable()
     {
@@ -185,16 +146,6 @@ public class McpSugaryServerTests
         readme.ShouldContain("fibre excluded");
         readme.ShouldContain("only the items whose `source` is `estimate`");
         readme.ShouldContain("Europe/Madrid");
-    }
-
-    // Basal units read as a meal dose, or a dose stamped with its meal's time read as measured, put
-    // the wrong insulin beside a glucose curve; and the table is a record, not advice.
-    [Fact]
-    public async Task TheReadme_ExplainsTheDoses()
-    {
-        await using var server = await SugaryServer.StartAsync();
-
-        var readme = await server.ReadAsync("/README.md");
 
         readme.ShouldContain("## doses/<YYYY-MM>.parquet");
         readme.ShouldContain("insulin units");
@@ -208,6 +159,17 @@ public class McpSugaryServerTests
         readme.ShouldContain("carries the meal's time unless they changed it");
         readme.ShouldContain("never a recommendation");
         readme.ShouldNotContain("never a basis");
+
+        readme.ShouldContain("## blood-readings.parquet");
+        readme.ShouldContain("finger-prick");
+        readme.ShouldContain("never in `glucose`");
+
+        readme.ShouldContain("## exercise/<YYYY-MM>.parquet");
+        readme.ShouldContain("`walk`");
+        readme.ShouldContain("`gym`");
+        readme.ShouldContain("`other`");
+        readme.ShouldContain("empty while it is still running");
+        readme.ShouldContain("is theirs to say");
     }
 
     [Fact]
@@ -260,9 +222,9 @@ public class McpSugaryServerTests
             .Select(row => row![0]!.GetValue<string>()).ShouldBe(["2026-10-06"]);
     }
 
-    // The only way to change her log is through Sugary itself, so the log's mount offers nothing that
-    // writes, moves or deletes; it is read as Parquet and asked with query. The server's writing tools are
-    // its glucose watches', at /watchers.
+    // The mount is published at /sugary. The only way to change her log is through Sugary itself, so the
+    // log's mount offers nothing that writes, moves or deletes; it is read as Parquet and asked with query.
+    // The server's writing tools are its glucose watches', at /watchers.
     [Fact]
     public async Task TheMount_OffersReadingAndNothingThatWrites()
     {
@@ -272,6 +234,9 @@ public class McpSugaryServerTests
         var watches = await server.Client.ReadResourceAsync("filesystem://sugary-watches");
         var tools = await server.Client.ListToolsAsync();
 
+        var published = string.Join("", log.Contents.OfType<TextResourceContents>().Select(c => c.Text));
+        published.ShouldContain("\"name\":\"sugary\"");
+        published.ShouldContain("\"mountPoint\":\"/sugary\"");
         Operations(log).ShouldBe(["fs_read", "fs_info", "fs_glob", "fs_query", "fs_blob_read"], ignoreOrder: true);
         Operations(watches).ShouldBe(
             ["fs_read", "fs_info", "fs_glob", "fs_create", "fs_edit", "fs_delete", "fs_blob_read"], ignoreOrder: true);
@@ -569,19 +534,6 @@ public class McpSugaryServerTests
         rows.Single()!.AsArray().Select(cell => cell!.GetValue<double>()).ShouldBe([52, 71]);
     }
 
-    // A blood reading taken for the sensor's, or the sensor's for the blood, misreads a low.
-    [Fact]
-    public async Task TheReadme_ExplainsTheBloodReadings()
-    {
-        await using var server = await SugaryServer.StartAsync();
-
-        var readme = await server.ReadAsync("/README.md");
-
-        readme.ShouldContain("## blood-readings.parquet");
-        readme.ShouldContain("finger-prick");
-        readme.ShouldContain("never in `glucose`");
-    }
-
     private static BloodReading Prick(string at, double mgPerDl, string? note = null) => new()
     {
         Id = Guid.NewGuid(),
@@ -589,24 +541,6 @@ public class McpSugaryServerTests
         MgPerDl = mgPerDl,
         Note = note
     };
-
-    // A running session read as zero minutes, or the table read as advice, puts the wrong thing beside
-    // a glucose curve.
-    [Fact]
-    public async Task TheReadme_ExplainsTheExercise()
-    {
-        await using var server = await SugaryServer.StartAsync();
-
-        var readme = await server.ReadAsync("/README.md");
-
-        readme.ShouldContain("## exercise/<YYYY-MM>.parquet");
-        readme.ShouldContain("`walk`");
-        readme.ShouldContain("`gym`");
-        readme.ShouldContain("`other`");
-        readme.ShouldContain("empty while it is still running");
-        readme.ShouldContain("is theirs to say");
-        readme.ShouldNotContain("never a basis");
-    }
 
     // One bolus for the pizza and the tiramisu after it is each meal's, and still one dose: a day's
     // units count it once.

@@ -265,7 +265,6 @@ public sealed class HouseholdSpacesAdminTests(RedisFixture redis) : IClassFixtur
     // Only one of the household's published apps is shared: one not published yet or another household's
     // is refused, naming the space, and nothing is saved.
     [Theory]
-    [InlineData("unpublished")]
     [InlineData("elsewhere")]
     public async Task AnAppSpaceForNoneOfTheHouseholdsPublishedApps_IsRefused(string which)
     {

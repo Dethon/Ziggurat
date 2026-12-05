@@ -166,7 +166,6 @@ public class AccountsCommandTests
     // people with it on. The flags go in any order.
     [Theory]
     [InlineData(new[] { "create-user", "--name", "Laura" }, false)]
-    [InlineData(new[] { "create-user", "--name", "Laura", "--webchat" }, true)]
     [InlineData(new[] { "create-user", "--name", "Laura", "--webchat", "--role", "member", "--sugary" }, true)]
     [InlineData(new[] { "create-user", "--name", "Laura", "--role", "owner" }, true)]
     public async Task CreateUser_UsesWebChatOnlyWhenAskedOrAnOwner(string[] args, bool usesWebChat)

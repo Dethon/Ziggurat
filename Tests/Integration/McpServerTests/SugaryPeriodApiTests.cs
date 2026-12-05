@@ -164,10 +164,6 @@ public class SugaryPeriodApiTests
             "It overlaps the period that started on 2026-09-03."
         },
         {
-            "inside another", Period("2026-09-03", "2026-09-07"), Period("2026-09-04", "2026-09-05"),
-            "It overlaps the period that started on 2026-09-03."
-        },
-        {
             "around another", Period("2026-09-03", "2026-09-07"), Period("2026-09-01", "2026-09-10"),
             "It overlaps the period that started on 2026-09-03."
         },

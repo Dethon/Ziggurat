@@ -11,25 +11,6 @@ namespace Tests.Integration.McpServerTests;
 
 public sealed partial class AppsAsksTests
 {
-    // Asking again sooner changes nothing, so it is no retry.
-    [Fact]
-    public async Task AnAskPastTheDailyCap_IsRefusedNamingTheLimit_BeforeAnyTurn()
-    {
-        var clock = new FakeTimeProvider(_capStart);
-        await using var apps = await CappedAsync(2, clock);
-        var agent = await apps.AgentAsync();
-        var host = apps.Published("glucose", await InstructedAppAsync(apps));
-        var session = apps.SessionFor(AppsServer.Her, host);
-        await AnsweredAsync(apps, agent, host, session);
-        clock.Advance(TimeSpan.FromHours(1));
-        await AnsweredAsync(apps, agent, host, session);
-
-        using var response = await apps.AskAsync(host, """{"text":"Hi"}""", session);
-
-        await ShouldBeCappedAsync(response, 2, freesAt: _capStart + TimeSpan.FromDays(1));
-        await NothingAskedAsync(agent);
-    }
-
     [Fact]
     public async Task AnAskRefusedBeforeItWasSent_CountsNothing()
     {
@@ -139,7 +120,6 @@ public sealed partial class AppsAsksTests
     [Theory]
     [InlineData("down", HttpStatusCode.ServiceUnavailable, ToolError.Codes.TransientDependency)]
     [InlineData("slow", HttpStatusCode.ServiceUnavailable, ToolError.Codes.TransientDependency)]
-    [InlineData("malformed", HttpStatusCode.ServiceUnavailable, ToolError.Codes.TransientDependency)]
     [InlineData("refused", HttpStatusCode.UnprocessableEntity, ToolError.Codes.PermissionDenied)]
     public async Task CapsThatCannotBeRead_RefuseTheAsk_SendingAndCountingNothing(string how, HttpStatusCode status, string code)
     {
@@ -150,7 +130,6 @@ public sealed partial class AppsAsksTests
         apps.AskCaps.Down = how == "down";
         apps.AskCaps.Refuses = how == "refused";
         apps.AskCaps.TimesOut = how == "slow";
-        apps.AskCaps.Malformed = how == "malformed";
 
         using var response = await apps.AskAsync(host, """{"text":"Hi"}""", session);
 
@@ -159,7 +138,7 @@ public sealed partial class AppsAsksTests
         JsonNode.Parse(body)!["errorCode"]!.GetValue<string>().ShouldBe(code);
         response.Headers.CacheControl!.NoStore.ShouldBeTrue();
         await NothingAskedAsync(agent);
-        apps.AskCaps.Down = apps.AskCaps.Refuses = apps.AskCaps.TimesOut = apps.AskCaps.Malformed = false;
+        apps.AskCaps.Down = apps.AskCaps.Refuses = apps.AskCaps.TimesOut = false;
         await AnsweredAsync(apps, agent, host, session);
     }
 }

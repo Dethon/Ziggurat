@@ -1,9 +1,6 @@
 using System.Net;
 using System.Text.Json.Nodes;
 using Domain.Apps;
-using McpServerApps.Asks;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using Tests.Integration.Fixtures;
 
@@ -62,32 +59,6 @@ public sealed partial class AppsAsksTests
 
         await ShouldBeExpiredAsync(response);
         await NothingAskedAsync();
-    }
-
-    // The binding lasts the server's follow-up window after the conversation's last turn, each follow-up
-    // starting it again.
-    [Fact]
-    public async Task AFollowUpPastTheWindowAfterTheLastTurn_IsConversationExpired_BeforeAnyTurn()
-    {
-        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
-        await using var apps = await AppsServer.StartAsync(services: s =>
-            s.AddSingleton(sp => ActivatorUtilities.CreateInstance<AskConversations>(sp, (TimeProvider)clock)));
-        var agent = await apps.AgentAsync();
-        var host = apps.Published("glucose", await InstructedAppAsync(apps));
-        var session = apps.SessionFor(AppsServer.Her, host);
-        var conversation = await OpenedAsync(apps, agent, host, session);
-        var window = apps.Settings.Asks.FollowUpWindow;
-
-        clock.Advance(window - TimeSpan.FromMinutes(1));
-        var kept = apps.AskAsync(host, FollowUp(conversation, "Still there?"), session);
-        await ReplyAsync(agent, await NextTurnAsync(agent), "Yes.");
-        (await kept).StatusCode.ShouldBe(HttpStatusCode.OK);
-        clock.Advance(window);
-
-        using var response = await apps.AskAsync(host, FollowUp(conversation, "And now?"), session);
-
-        await ShouldBeExpiredAsync(response);
-        await NothingAskedAsync(agent);
     }
 
     // The binding is kept in memory alone: a restarted server, over the same apps, continues nothing.

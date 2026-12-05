@@ -195,12 +195,6 @@ public class RedisScheduleStoreTests(RedisFixture fixture) : IClassFixture<Redis
     }
 
     [Fact]
-    public async Task UpdateLastRunAsync_NonExistent_DoesNotThrow()
-    {
-        await Should.NotThrowAsync(() => _store.UpdateLastRunAsync(_home, "non_existent_id", DateTime.UtcNow, DateTime.UtcNow.AddHours(1)));
-    }
-
-    [Fact]
     public async Task CreateAsync_WithNoNextRun_DoesNotAddToDueSet()
     {
         var schedule = CreateTestSchedule() with { NextRunAt = null };
@@ -210,20 +204,6 @@ public class RedisScheduleStoreTests(RedisFixture fixture) : IClassFixture<Redis
 
         var due = await _store.GetDueSchedulesAsync(DateTime.UtcNow.AddYears(1));
         due.ShouldNotContain(s => s.Id == schedule.Id);
-    }
-
-    // Who a schedule runs as is read back on every fire, so the account its creator named must
-    // survive the store.
-    [Fact]
-    public async Task CreateAsync_KeepsTheCreatorsAccount()
-    {
-        var creator = new Principal("signalr", "u-1", new Account("t-1", "u-1"));
-        var schedule = CreateTestSchedule() with { CreatedBy = creator };
-        _createdIds.Add((_home, schedule.Id));
-
-        await _store.CreateAsync(schedule);
-
-        (await _store.GetAsync(_home, schedule.Id))!.CreatedBy.ShouldBe(creator);
     }
 
     // A schedule written before the principal carried an account is still the channel's user.

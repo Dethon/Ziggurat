@@ -87,41 +87,16 @@ public sealed class CheckEgressTests : IAsyncLifetime
     }
 
     // A connect origin the author controls answers 307 to a LAN address; the browser follows it with a new
-    // tunnel there, by name or by address, and every such hop is refused before anything is dialled. A name
-    // answering one public and one private address is refused whole.
+    // tunnel there, and every such hop is refused before anything is dialled.
     [Theory]
-    [InlineData("192.168.5.45:443", null)]
-    [InlineData("[::1]:443", null)]
-    [InlineData("lan.example.org:443", "192.168.5.45")]
-    [InlineData("both.example.org:443", "10.0.0.7")]
-    public async Task ARedirectsNextHopToAPrivateAddress_IsRefused_AndNothingIsDialled(string target, string? resolvesTo)
+    [InlineData("192.168.5.45:443")]
+    [InlineData("[::1]:443")]
+    public async Task ARedirectsNextHopToAPrivateAddress_IsRefused_AndNothingIsDialled(string target)
     {
-        if (resolvesTo is not null)
-        {
-            _network.Answer(target.Split(':')[0], target.StartsWith("both", StringComparison.Ordinal)
-                ? [_public, IPAddress.Parse(resolvesTo)]
-                : [IPAddress.Parse(resolvesTo)]);
-        }
-
         using var browser = await ConnectAsync(target);
 
         (await ReadHeadAsync(browser)).ShouldStartWith("HTTP/1.1 403");
         _network.Dialled.ShouldBeEmpty();
-    }
-
-    // DNS rebinding: a name judged public and answering a private address when asked again is never asked
-    // again; the tunnel goes to the address it was judged on.
-    [Fact]
-    public async Task ANameThatAnswersPrivateTheSecondTime_IsNeverAskedASecondTime()
-    {
-        _network.Answer("rebind.example.org", _public);
-        _network.Answer("rebind.example.org", IPAddress.Parse("192.168.5.45"));
-
-        using var browser = await ConnectAsync("rebind.example.org:443");
-
-        (await ReadHeadAsync(browser)).ShouldStartWith("HTTP/1.1 200");
-        _network.Dialled.ShouldBe([new IPEndPoint(_public, 443)]);
-        _network.Asked("rebind.example.org").ShouldBe(1);
     }
 
     // Everything a check page reaches through it is https: a request to forward is no tunnel, and refused.

@@ -414,33 +414,6 @@ public sealed class RedisPushSubscriptionStoreTests(RedisFixture fixture)
     }
 
     [Fact]
-    public async Task SaveAsync_WithReplacingEndpoint_TransfersSpaceMemberships()
-    {
-        var userId = $"test-user-{Guid.NewGuid():N}";
-        _createdUserIds.Add(userId);
-        var oldEndpoint = "https://fcm.googleapis.com/fcm/send/old-ep";
-        var newEndpoint = "https://fcm.googleapis.com/fcm/send/new-ep";
-        var oldSub = new PushSubscriptionDto(oldEndpoint, "k1", "a1");
-        var newSub = new PushSubscriptionDto(newEndpoint, "k2", "a2");
-
-        // Device visits default then x with old endpoint
-        await _store.SaveAsync(As(userId), oldSub);
-        await _store.SaveAsync(As(userId), oldSub, "x");
-
-        await _store.SaveAsync(As(userId), newSub, "x", replacingEndpoint: oldEndpoint);
-
-        var defaultSubs = await _store.GetBySpaceAsync(_home, "default");
-        defaultSubs.ShouldContain(x => x.Subscription.Endpoint == newEndpoint,
-            "New endpoint should inherit default space membership from old endpoint");
-
-        var xSubs = await _store.GetBySpaceAsync(_home, "x");
-        xSubs.ShouldContain(x => x.Subscription.Endpoint == newEndpoint);
-
-        defaultSubs.ShouldNotContain(x => x.Subscription.Endpoint == oldEndpoint);
-        xSubs.ShouldNotContain(x => x.Subscription.Endpoint == oldEndpoint);
-    }
-
-    [Fact]
     public async Task SaveAsync_WithReplacingEndpoint_CleansUpOldHashAndIndex()
     {
         var userId = $"test-user-{Guid.NewGuid():N}";

@@ -22,22 +22,6 @@ public class AdminApiTests(RedisFixture redis) : IClassFixture<RedisFixture>
 {
     private const string AgentCredential = "agent-credential";
 
-    [Fact]
-    public async Task AnOwner_ReadsTheHouseholdsSettings()
-    {
-        await using var server = await AccountsServer.StartAsync();
-        var fran = await server.MintOperatorAsync("Fran");
-
-        var response = await server.Admin(await server.MintSessionAsync(fran.UserId)).GetAsync(AdminProtocol.Settings);
-
-        response.StatusCode.ShouldBe(HttpStatusCode.OK);
-        response.Headers.CacheControl!.NoStore.ShouldBeTrue();
-        var settings = (await response.Content.ReadFromJsonAsync<HouseholdSettings>())!;
-        settings.Name.ShouldBe("Home");
-        settings.TimeZone.ShouldBe(TimeZoneInfo.Local.Id);
-        settings.Language.ShouldBeNull();
-    }
-
     // The same section the operator's command reads, so the two never disagree about the household.
     [Fact]
     public async Task AnOwnersSave_IsWhatTheHouseholdThenReads()

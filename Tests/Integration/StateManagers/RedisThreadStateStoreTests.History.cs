@@ -86,21 +86,9 @@ public partial class RedisThreadStateStoreTests
 
         await store.AppendMessagesAsync(HistoryKey("agent-sender", 903), [own, fire, telegram]);
 
-        (await store.GetHistoryAsync("agent-sender", 903, 0)).Select(h => h.SenderId)
-            .ShouldBe(["u-1", "scheduler", "FranTG"]);
-    }
-
-    [Fact]
-    public async Task GetHistoryAsync_APersonsMessage_CarriesTheNameItWasSentUnder()
-    {
-        var store = NewStore();
-        var own = Sent("hello", "Fran", new ConversationContext(
-            "jack", "904:0", "Fran", new ReplyTarget("signalr", "904:0"),
-            Principal: new Principal("signalr", "u-1", new Account("t-1", "u-1"))));
-
-        await store.AppendMessagesAsync(HistoryKey("agent-sender-name", 904), [own]);
-
-        (await store.GetHistoryAsync("agent-sender-name", 904, 0)).Single().SenderName.ShouldBe("Fran");
+        var history = await store.GetHistoryAsync("agent-sender", 903, 0);
+        history.Select(h => h.SenderId).ShouldBe(["u-1", "scheduler", "FranTG"]);
+        history[0].SenderName.ShouldBe("Fran");
     }
 
     private static ChatMessage Sent(string text, string sender, ConversationContext context)

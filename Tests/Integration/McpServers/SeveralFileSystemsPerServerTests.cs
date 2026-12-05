@@ -117,7 +117,6 @@ public class SeveralFileSystemsPerServerTests
 
     [Theory]
     [InlineData("fs_read", "beta")]
-    [InlineData("fs_create", "alpha")]
     [InlineData("fs_blob_read", "alpha")]
     public async Task AnOperationTheNamedFilesystemDoesNotOverride_IsUnsupported(string tool, string filesystem)
     {

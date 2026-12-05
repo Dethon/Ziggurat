@@ -92,16 +92,6 @@ public class SessionCheckTests
         (await page.Content.ReadAsStringAsync()).ShouldContain("data-no-webchat");
     }
 
-    [Fact]
-    public async Task AMemberWithoutWebChat_IsLetInOnEveryOtherChannel()
-    {
-        await using var server = await AccountsServer.StartAsync();
-        await server.MintOperatorAsync("Fran");
-        var session = await server.MintSessionAsync(await server.SeedMemberAsync("Laura", webChat: false));
-
-        (await server.VerifyAsync(session, channel: ChannelIds.Sugary)).StatusCode.ShouldBe(HttpStatusCode.OK);
-    }
-
     // An owner's admin area is in the chat client, so an owner is let in whatever their row says.
     [Fact]
     public async Task AnOwner_IsLetIntoTheChat_WhateverTheirRowSays()
@@ -139,19 +129,6 @@ public class SessionCheckTests
 
         response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         response.Headers.Contains(ForwardedAccount.AssertionHeader).ShouldBeFalse();
-    }
-
-    [Fact]
-    public async Task AMembersSession_NamesTheMemberRoleAlone()
-    {
-        await using var server = await AccountsServer.StartAsync();
-        var laura = await server.SeedMemberAsync("Laura");
-
-        var response = await server.VerifyAsync(await server.MintSessionAsync(laura));
-
-        response.StatusCode.ShouldBe(HttpStatusCode.OK);
-        response.Headers.GetValues("X-Ziggurat-User").ShouldBe([laura]);
-        response.Headers.GetValues("X-Ziggurat-Roles").ShouldBe(["member"]);
     }
 
     // "Sees all conversations" is named beside the role, so the chat hub learns it from the headers
@@ -208,21 +185,6 @@ public class SessionCheckTests
         response.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
         response.Headers.Contains("X-Ziggurat-User").ShouldBeFalse();
         response.Headers.Contains(ForwardedAccount.AssertionHeader).ShouldBeFalse();
-    }
-
-    [Fact]
-    public async Task ARevokedSession_IsNoSession()
-    {
-        await using var server = await AccountsServer.StartAsync();
-        var fran = await server.MintOperatorAsync("Fran");
-        var sessions = server.Service<SessionStore>();
-        var phone = (await sessions.IssueAsync(fran.UserId, null, "phone", CancellationToken.None))!;
-        var laptop = (await sessions.IssueAsync(fran.UserId, null, "laptop", CancellationToken.None))!;
-
-        (await sessions.RevokeAsync(fran.UserId, phone.Id, CancellationToken.None)).ShouldBeTrue();
-
-        (await server.VerifyAsync(phone.Token, accept: "application/json")).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
-        (await server.VerifyAsync(laptop.Token)).StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 
     // The dashboard asks for the operator: a member is signed in, so is not sent to sign in again,

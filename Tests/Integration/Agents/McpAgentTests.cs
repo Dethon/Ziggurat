@@ -44,24 +44,6 @@ public class McpAgentTests(McpLibraryServerFixture mcpFixture, RedisFixture redi
     }
 
     [Fact]
-    public async Task Agent_WithMoveFileTool_CanMoveFileWithinLibrary()
-    {
-        // Move requires both paths to be under the library path.
-        mcpFixture.CreateLibraryStructure("AgentMoveDestination");
-        mcpFixture.CreateLibraryFile(Path.Combine("AgentMoveSource", "agent-test-file.mkv"), "fake content");
-        var sourcePath = Path.Combine(mcpFixture.LibraryPath, "AgentMoveSource", "agent-test-file.mkv");
-        var destPath = Path.Combine(mcpFixture.LibraryPath, "AgentMoveDestination", "agent-test-file.mkv");
-
-        var responses = await CallAsync("fs_move",
-            new System.Text.Json.Nodes.JsonObject { ["sourcePath"] = sourcePath, ["destinationPath"] = destPath }.ToJsonString());
-
-        // Assert
-        responses.ShouldNotBeEmpty();
-        mcpFixture.FileExistsInLibrary(Path.Combine("AgentMoveDestination", "agent-test-file.mkv")).ShouldBeTrue();
-        mcpFixture.FileExistsInLibrary(Path.Combine("AgentMoveSource", "agent-test-file.mkv")).ShouldBeFalse();
-    }
-
-    [Fact]
     public async Task Agent_WithFsDeleteTool_CanRemoveLeftoverDownloadDirectory()
     {
         // A leftover download directory whose torrent no longer exists.

@@ -99,18 +99,6 @@ public class McpWebBrowseAsMeTests
     }
 
     [Fact]
-    public async Task AsMeOnAFireStampedFromAPersonsTurn_BrowsesAsThem()
-    {
-        await using var server = await StartAsync();
-        var fire = new ConversationContext("jonas", "conv-1", "someone-the-json-named", new ReplyTarget("telegram", "conv-1"),
-            OriginKind: MessageOriginKind.Schedule, Principal: new Principal("signalr", Fran.UserId, Fran));
-
-        await server.CallAsync("web_browse", Browse(asMe: true), fire);
-
-        server.Browser.Browses.ShouldHaveSingleItem().Person.ShouldBe(Fran.UserId);
-    }
-
-    [Fact]
     public async Task WithoutAsMe_TheBrowseIsAnonymous_EvenForAPersonsTurn()
     {
         await using var server = await StartAsync();

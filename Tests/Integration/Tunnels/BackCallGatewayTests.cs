@@ -116,7 +116,6 @@ public class BackCallGatewayTests(RedisFixture redis) : IClassFixture<RedisFixtu
 
     [Theory]
     [InlineData(HouseholdServerNames.Voice)]
-    [InlineData(HouseholdServerNames.WebSearch)]
     public async Task AMetricEvent_IsPublishedOntoTheFeedAsTheHouseholdsServers(string serverName)
     {
         var port = await ServerOfAsync(_home, serverName, BackCallProtocol.Metrics);

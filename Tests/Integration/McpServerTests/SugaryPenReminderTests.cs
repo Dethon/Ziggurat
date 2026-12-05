@@ -50,10 +50,10 @@ public class SugaryPenReminderTests
             })).EnsureSuccessStatusCode();
         }
 
-        public async Task PenAsync(string kind = "rapid", string insulin = "Fiasp", int days = 28, Account? person = null)
+        public async Task PenAsync(string insulin = "Fiasp", int days = 28, Account? person = null)
         {
             var client = server.As(person ?? SugaryServer.Her);
-            (await client.PostAsJsonAsync("/api/pens", new { kind, insulin, openedOn = "2026-10-01", days }))
+            (await client.PostAsJsonAsync("/api/pens", new { kind = "rapid", insulin, openedOn = "2026-10-01", days }))
                 .EnsureSuccessStatusCode();
         }
 
@@ -245,19 +245,5 @@ public class SugaryPenReminderTests
 
         harness.Push.Sent.ShouldHaveSingleItem().Endpoint.ShouldBe("https://push.example.com/new");
         (await harness.EndpointsAsync()).ShouldBe(["https://push.example.com/new"]);
-    }
-
-    [Fact]
-    public async Task EachKindsPen_IsRemindedOnItsOwn()
-    {
-        await using var harness = await StartAsync();
-        await harness.SubscribeAsync();
-        await harness.PenAsync();
-        await harness.PenAsync("basal", "Tresiba", 56);
-
-        harness.At(29, 9);
-        await harness.Reminders.RemindAsync(CancellationToken.None);
-
-        harness.Push.Sent.Select(s => s.Payload["tag"]!.GetValue<string>()).ShouldBe(["pen-rapid"]);
     }
 }

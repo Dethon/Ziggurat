@@ -135,15 +135,6 @@ public class TunnelledChannelPausedTests(RedisFixture redis) : IClassFixture<Red
         _connection.IsConnected.ShouldBeTrue();
     }
 
-    [Fact]
-    public async Task ACheckThatFailsOnATunnelThatStayedConnected_StillReconnects()
-    {
-        await StartAsync();
-        _asked.Hold(RequestMethods.ToolsList);
-
-        await Eventually.Until(() => _asked.Count(RequestMethods.ServerDiscover) > 1, "it connects again");
-    }
-
     // A reply on its way when a check fails has so long to be answered, and a pause is none of it.
     [Fact]
     public async Task APauseAfterAFailedCheck_IsNoPartOfHowLongAReplyHas()

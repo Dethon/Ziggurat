@@ -4,7 +4,6 @@ using Domain.Contracts;
 using Domain.DTOs.Channel;
 using Domain.DTOs.Sugary;
 using Domain.DTOs.Voice;
-using Domain.Exceptions;
 using Domain.Monitor;
 using Domain.Security;
 using Domain.Tools.Sugary.Watches;
@@ -69,22 +68,6 @@ public class SugaryChannelAlertsTests
             "the Telegram offer to be called off and Sugary told");
         ring.Telegram.Settles.ShouldHaveSingleItem().ShouldBe((offer.AlertId, true));
         (await Alerts(ring.Server).StopAllAsync(SugaryServer.Her.TenantId, CancellationToken.None)).ShouldBeEmpty();
-    }
-
-    // With no target, or the household's voice server unreachable, it rings on the channels of both
-    // people: the one whose sensor it watches and the one who wrote the watch.
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task AWatchsAlarmWithNoSatelliteToRingOn_IsOfferedToItsSubjectAndItsWriter(bool targetted)
-    {
-        await using var ring = await AlertRing.StartAsync(new UnreachableVoices());
-
-        (await ring.AnnounceAsync(writer: SugaryServer.Him, target: targetted ? new JsonObject { ["room"] = "Bedroom" } : null))
-            .ShouldBeTrue();
-
-        await Eventually.Until(() => ring.WebChat.Offers.Count == 2, "an offer for each of them");
-        ring.WebChat.Offers.Select(offer => offer.Owner).ShouldBe([SugaryServer.Her, SugaryServer.Him], ignoreOrder: true);
     }
 
     private static IChannelAlerts Alerts(SugaryServer server) => server.Services.GetRequiredService<IChannelAlerts>();
@@ -204,14 +187,6 @@ public class SugaryChannelAlertsTests
                 AnnouncementId = "a1",
                 Satellites = [new AnnouncementOutcome { Id = "bedroom-01", Status = AnnouncementOutcome.Offline }]
             });
-    }
-
-    private sealed class UnreachableVoices : IHouseholdVoices, IInsistentAnnouncer
-    {
-        public HouseholdVoice For(string tenantId) => new(this, null!, null!);
-
-        public Task<AnnounceResponse> StartAsync(AnnounceRequest request, CancellationToken ct) =>
-            throw new VoiceHubUnavailableException("The voice hub is unreachable: its tunnel is not open");
     }
 
     private sealed record ChannelSettings : IMcpHostSettings

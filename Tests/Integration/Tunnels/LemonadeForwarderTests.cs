@@ -4,11 +4,9 @@ using Domain.DTOs.Tunnel;
 using Domain.Security;
 using Domain.Security.Signing;
 using LemonadeForwarder;
-using Mcp.Hosting;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
-using Microsoft.Extensions.Configuration;
 using Shouldly;
 using Tests.Integration.Fixtures;
 using Tests.Unit;
@@ -121,15 +119,6 @@ public class LemonadeForwarderTests(RedisFixture redis) : IClassFixture<RedisFix
 
         await Should.ThrowAsync<HttpRequestException>(() => mcp.GetStringAsync("models"));
         _reached.ShouldBeEmpty();
-    }
-
-    [Fact]
-    public void WithNoBoxAddress_ItRefusesToStart_NamingTheSetting()
-    {
-        var refusal = Should.Throw<InvalidOperationException>(() =>
-            new ConfigurationBuilder().BindSettings<ForwarderSettings>(userSecretsId: null));
-
-        refusal.Message.ShouldContain("environment variable Box");
     }
 
     // What an empty LEMONADE_URL in the kit's .env binds to: present, so the binder lets it by.

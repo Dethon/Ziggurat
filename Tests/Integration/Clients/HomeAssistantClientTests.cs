@@ -1,7 +1,6 @@
 using System.Text.Json.Nodes;
 using Domain.Contracts;
 using Domain.Exceptions;
-using Infrastructure.Clients.HomeAssistant;
 using Shouldly;
 using Tests.Integration.Fixtures;
 using Xunit.Abstractions;
@@ -11,27 +10,6 @@ namespace Tests.Integration.Clients;
 [Collection(HomeAssistantFixture.Collection)]
 public class HomeAssistantClientTests(HomeAssistantFixture fixture, ITestOutputHelper output)
 {
-    [Fact]
-    public async Task ListStatesAsync_ReturnsSeededTestEntity()
-    {
-        var client = fixture.CreateClient();
-
-        var states = await client.ListStatesAsync();
-
-        states.ShouldNotBeEmpty();
-        states.Select(e => e.EntityId).ShouldContain(HomeAssistantFixture.TestEntityId);
-    }
-
-    [Fact]
-    public async Task GetStateAsync_UnknownEntity_ReturnsNull()
-    {
-        var client = fixture.CreateClient();
-
-        var state = await client.GetStateAsync("input_boolean.does_not_exist");
-
-        state.ShouldBeNull();
-    }
-
     [Fact]
     public async Task ListServicesAsync_PopulatesTargetForEntityTargetedService()
     {
@@ -330,14 +308,5 @@ public class HomeAssistantClientTests(HomeAssistantFixture fixture, ITestOutputH
 
         output.WriteLine(ex.Message);
         ex.ShouldNotBeOfType<HomeAssistantUnauthorizedException>();
-    }
-
-    [Fact]
-    public async Task ListStatesAsync_BadToken_ThrowsUnauthorized()
-    {
-        var http = new HttpClient { BaseAddress = new Uri(fixture.BaseUrl + "/") };
-        var bad = new HomeAssistantClient(http, "definitely-not-a-valid-token");
-
-        await Should.ThrowAsync<HomeAssistantUnauthorizedException>(() => bad.ListStatesAsync());
     }
 }

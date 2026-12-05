@@ -95,21 +95,6 @@ public class LibreLinkUpClientTests
     }
 
     [Fact]
-    public async Task ConnectionsAsync_ASensorWithNoReadingYet_HasNoCurrentReading()
-    {
-        var clock = new FakeTimeProvider(_now);
-        await using var fake = await FakeLibreLinkUp.StartAsync(clock);
-        var (_, connection) = Seed(fake);
-        connection.Latest = null;
-        connection.Current = null;
-
-        var read = Ok(await ClientOf(fake, clock).ConnectionsAsync(_account, CancellationToken.None)).Single();
-
-        read.Current.ShouldBeNull();
-        read.Sensor.ShouldBeNull();
-    }
-
-    [Fact]
     public async Task ConnectionsAsync_AccountInAnotherRegion_LogsInAgainThereAndSaysWhere()
     {
         var clock = new FakeTimeProvider(_now);

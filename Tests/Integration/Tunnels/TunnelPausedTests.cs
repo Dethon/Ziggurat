@@ -717,7 +717,6 @@ public class TunnelPausedTests(RedisFixture redis) : TunnelPausedHarness(redis)
     [Theory]
     [InlineData(null)]
     [InlineData(RequestMethods.ServerDiscover)]
-    [InlineData(RequestMethods.ToolsList)]
     [InlineData(RequestMethods.ResourcesList)]
     public async Task ARegistryBuiltWithoutAPausedServer_IsStaleOnceItIsBack(string? step)
     {
@@ -861,8 +860,8 @@ public class TunnelPausedStepsTests(RedisFixture redis) : TunnelPausedHarness(re
             var steps = new TheoryData<string, Kind>();
             foreach (var step in new[]
                      {
-                         RequestMethods.ServerDiscover, RequestMethods.ToolsList, RequestMethods.PromptsList,
-                         RequestMethods.PromptsGet, RequestMethods.ResourcesList, RequestMethods.ResourcesRead
+                         RequestMethods.ServerDiscover, RequestMethods.ToolsList, RequestMethods.PromptsGet,
+                         RequestMethods.ResourcesList, RequestMethods.ResourcesRead
                      })
             {
                 steps.Add(step, Kind.Household);

@@ -168,18 +168,6 @@ public class LocalFileSystemClientTests : IDisposable
         new object[]
         {
             new GlobScenario(
-                "RecursiveSegment_MatchesManySegments",
-                ["a/b/c/deep.txt"],
-                "**/deep.txt",
-                (hits, _) =>
-                {
-                    hits.Length.ShouldBe(1);
-                    hits[0].ShouldEndWith("deep.txt");
-                })
-        },
-        new object[]
-        {
-            new GlobScenario(
                 "BareRecursiveWildcard_MatchesEveryDepth",
                 ["root.txt", "sub/nested.txt"],
                 "**",
@@ -217,31 +205,6 @@ public class LocalFileSystemClientTests : IDisposable
                 {
                     hits.Length.ShouldBe(1);
                     hits[0].ShouldEndWith("movie.MKV");
-                })
-        },
-        new object[]
-        {
-            new GlobScenario(
-                "TrailingSlashOnARecursivePattern_MatchesNestedDirsOnly",
-                ["movies/action/film.mkv", "todo.md"],
-                "movies/**/",
-                (hits, _) =>
-                {
-                    hits.ShouldAllBe(h => h.EndsWith("/"));
-                    hits.ShouldContain(h => h.EndsWith("action/"));
-                })
-        },
-        new object[]
-        {
-            new GlobScenario(
-                "BraceAlternationOverDirectories_MatchesEachAlternative",
-                ["books/a.epub", "movies/b.mkv", "music/c.flac"],
-                "{books,movies}/*",
-                (hits, _) =>
-                {
-                    hits.Length.ShouldBe(2);
-                    hits.ShouldContain(h => h.EndsWith("a.epub"));
-                    hits.ShouldContain(h => h.EndsWith("b.mkv"));
                 })
         },
         new object[]

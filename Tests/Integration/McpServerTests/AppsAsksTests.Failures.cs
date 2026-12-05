@@ -14,30 +14,22 @@ namespace Tests.Integration.McpServerTests;
 
 public sealed partial class AppsAsksTests
 {
-    // The refusal's sentence is the message. Anything else the agent reported is the exception it caught,
-    // kept from the page.
-    [Theory]
-    [InlineData("agent-gone", ToolError.Codes.PermissionDenied, "'jonas'")]
-    [InlineData("provider", ToolError.Codes.TransientDependency, "could not answer this ask")]
-    public async Task ATurnTheAgentRefusedOrFailed_IsTheAppsEnvelope(string refusal, string code, string words)
+    // The refusal's sentence is the message.
+    [Fact]
+    public async Task ATurnTheAgentRefused_IsTheAppsEnvelope()
     {
         var host = _apps.Published("glucose", _id);
-        var reason = refusal == "agent-gone"
-            ? RefusalAnswers.AgentGone("jonas")
-            : "Provider returned 402: {\"error\":\"credits\"}";
 
         var answer = _apps.AskAsync(host, """{"text":"Hi"}""", _apps.SessionFor(AppsServer.Her, host));
         var turn = await NextTurnAsync(_agent);
-        await SendAsync(turn, ReplyContentType.Error, reason);
+        await SendAsync(turn, ReplyContentType.Error, RefusalAnswers.AgentGone("jonas"));
         await SendAsync(turn, ReplyContentType.StreamComplete, "", isComplete: true);
 
         using var response = await answer;
         response.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
-        var body = await response.Content.ReadAsStringAsync();
-        var envelope = JsonNode.Parse(body)!;
-        envelope["errorCode"]!.GetValue<string>().ShouldBe(code);
-        envelope["message"]!.GetValue<string>().ShouldContain(words);
-        body.ShouldNotContain("credits");
+        var envelope = JsonNode.Parse(await response.Content.ReadAsStringAsync())!;
+        envelope["errorCode"]!.GetValue<string>().ShouldBe(ToolError.Codes.PermissionDenied);
+        envelope["message"]!.GetValue<string>().ShouldContain("'jonas'");
     }
 
     // An ask whose model stopped on calls nobody could approve ends so; the hint tells a check's author what

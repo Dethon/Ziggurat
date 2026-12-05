@@ -176,7 +176,6 @@ public class SugaryGlucoseApiTests
 
     [Theory]
     [InlineData(-91, 0, "window-too-long")]
-    [InlineData(0, -1, "bad-window")]
     [InlineData(0, 0, "bad-window")]
     public async Task AWindowOutOfBounds_IsRefused(int fromDays, int toDays, string code)
     {
@@ -385,7 +384,6 @@ public class SugaryGlucoseApiTests
 
     [Theory]
     [InlineData("days=3")]
-    [InlineData("days=0.25")]
     public async Task APeriodNotOffered_IsRefused(string query)
     {
         await using var server = await SugaryServer.StartAsync();

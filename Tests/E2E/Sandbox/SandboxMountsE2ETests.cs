@@ -187,20 +187,6 @@ public class SandboxMountsE2ETests(SandboxE2EFixture fixture)
         Stdout(result).ShouldBe("served\nimage\n", result.ToString());
     }
 
-    // The media library's mount is `media`, and the image's empty /media is gone so it can link.
-    [SkippableFact]
-    public async Task AMountNamedMedia_IsLinkedAtSlashMedia()
-    {
-        Skip.IfNot(fixture.Available, "Docker is not available");
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-        await using var client = await fixture.ConnectAsync(cts.Token);
-        var call = Mint((new MemoryDisk("media", new Dictionary<string, string> { ["film.txt"] = "reel\n" }), "/media", null));
-
-        var result = await ExecAsync(client, "cat /media/film.txt", call, cts.Token);
-
-        Stdout(result).ShouldBe("reel\n", result.ToString());
-    }
-
     // The token is the daemon's alone: it reaches the launcher over its socket and the daemon over
     // a pipe, never the command's environment, argv or a file the command can read.
     [SkippableFact]

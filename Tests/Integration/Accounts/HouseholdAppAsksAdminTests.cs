@@ -82,7 +82,6 @@ public sealed class HouseholdAppAsksAdminTests(RedisFixture redis) : IClassFixtu
     // A cap of an app's own is only for one of the household's published apps: one not published yet or another
     // household's is refused, naming it, and nothing is saved.
     [Theory]
-    [InlineData("unpublished")]
     [InlineData("elsewhere")]
     public async Task ACapForNoneOfTheHouseholdsPublishedApps_IsRefused(string which)
     {

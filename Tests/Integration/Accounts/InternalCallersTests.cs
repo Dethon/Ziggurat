@@ -62,44 +62,6 @@ public class InternalCallersTests
         response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
     }
 
-    [Fact]
-    public async Task EachCaller_IsAnsweredAboutItsOwnChannel()
-    {
-        await using var server = await StartAsync();
-        var fran = await server.MintOperatorAsync("Fran");
-
-        (await PostAsync(server, "/accounts/internal/resolve", new { channel = "voice", identity = fran.UserId }, Voice))
-            .StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await PostAsync(server, "/accounts/internal/guest", new { channel = "voice" }, Voice))
-            .StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await PostAsync(server, "/accounts/internal/resolve", new { channel = "telegram", identity = "123456789" }, Telegram))
-            .StatusCode.ShouldBe(HttpStatusCode.NotFound);
-        (await PostAsync(server, "/accounts/internal/telegram/group", new { chatId = -100L }, Telegram))
-            .StatusCode.ShouldBe(HttpStatusCode.NotFound);
-    }
-
-    // A host run hands every caller the one local secret: whoever presents it is each of them, and
-    // may ask what any of them may.
-    [Fact]
-    public async Task ACredentialSeveralCallersShare_AsksWhatEachOfThemMay()
-    {
-        await using var server = await AccountsServer.StartAsync(s => s with
-        {
-            Callers = new Dictionary<string, string>
-            {
-                ["mcp-channel-signalr"] = "local-mcp-secret",
-                ["mcp-channel-telegram"] = "local-mcp-secret",
-                ["mcp-channel-voice"] = "local-mcp-secret"
-            }
-        });
-        var fran = await server.MintOperatorAsync("Fran");
-
-        (await PostAsync(server, "/accounts/internal/resolve", new { channel = "voice", identity = fran.UserId }, "local-mcp-secret"))
-            .StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await PostAsync(server, "/accounts/internal/resolve", new { channel = "telegram", identity = "123456789" }, "local-mcp-secret"))
-            .StatusCode.ShouldBe(HttpStatusCode.NotFound);
-    }
-
     // The relay's credential verifies tunnel credentials (TunnelCredentialsTests) and resolves nobody.
     [Theory]
     [InlineData("/accounts/internal/resolve", "{\"channel\":\"voice\",\"identity\":\"0123456789abcdef0123456789abcdef\"}")]

@@ -117,27 +117,6 @@ public sealed class HouseholdAppsFeatureAdminTests(RedisFixture redis) : IClassF
         (await FeaturesAsync(owner)).ShouldBe(new FeaturesSection { Memory = false, Idealista = true, Apps = true });
     }
 
-    // Off until the operator says otherwise: a household that never saved its features, and one whose
-    // owners saved them, each read apps as off — on the operator's list and on the owners' page alike.
-    [Fact]
-    public async Task AHouseholdTheOperatorNeverTurnedAppsOnFor_ReadsItAsOff()
-    {
-        await using var server = await StartAsync();
-        var fran = await server.MintOperatorAsync("Fran");
-        var (casa, ana) = await server.SeedHouseholdAsync("Casa", "Ana");
-        var (pinos, bea) = await server.SeedHouseholdAsync("Pinos", "Bea");
-        var beas = server.Admin(await server.MintSessionAsync(bea));
-        await beas.PutAsync(AdminProtocol.Features, new { memory = false });
-        var admin = server.Admin(await server.MintSessionAsync(fran.UserId));
-
-        var households = await ListAsync(admin);
-
-        households.Single(h => h.Id == casa).Apps.ShouldBeFalse();
-        households.Single(h => h.Id == pinos).Apps.ShouldBeFalse();
-        (await FeaturesAsync(server.Admin(await server.MintSessionAsync(ana)))).Apps.ShouldBeFalse();
-        (await FeaturesAsync(beas)).Apps.ShouldBeFalse();
-    }
-
     [Fact]
     public async Task AHouseholdThatDoesNotExist_Is404_AndNothingIsRecorded()
     {

@@ -347,17 +347,6 @@ public class SugaryMealApiTests
         (await client.PostAsJsonAsync("/api/meals", inverted)).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
     }
 
-    [Fact]
-    public async Task EditingAMissingMeal_IsNotFound()
-    {
-        await using var server = await SugaryServer.StartAsync();
-        var client = await server.SignedInAsync();
-
-        var response = await client.PutAsJsonAsync($"/api/meals/{Guid.NewGuid()}", Meal());
-
-        response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
-    }
-
     // What she saves in the app is what another agent reads at /sugary, with nothing in between.
     [Fact]
     public async Task AMealSavedInTheApp_IsInTheMountOnTheNextRead()

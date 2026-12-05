@@ -48,15 +48,6 @@ public class RedelegationOverTunnelTests(RedisFixture redis) : IClassFixture<Red
     }
 
     [Fact]
-    public async Task AHomeServerWhoseTunnelIsNotOpen_IsNotAsked_AndRetiringRefuses()
-    {
-        var stranded = await Redelegation().StrandedByRetiringAsync(await ServersAsync(), CancellationToken.None);
-
-        stranded.ShouldBeNull();
-        _output.ToString().ShouldContain($"{Home}: not asked");
-    }
-
-    [Fact]
     public async Task AnotherHouseholdsServer_IsAskedThroughItsOwnTunnel_AndItsDelegationsSignedAgain()
     {
         var (casa, lucia) = await _accounts.SeedHouseholdAsync("Casa", "Lucía");

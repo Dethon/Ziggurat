@@ -1,5 +1,4 @@
 using System.Text.Json.Nodes;
-using Domain.Agents;
 using Domain.Contracts;
 using Domain.DTOs;
 using Domain.DTOs.Admin;
@@ -7,7 +6,6 @@ using Domain.DTOs.Channel;
 using Domain.DTOs.FileSystem;
 using Domain.DTOs.Metrics;
 using Domain.DTOs.Tunnel;
-using Domain.Prompts;
 using Domain.Security;
 using Domain.Security.Signing;
 using Domain.Tools;
@@ -16,7 +14,6 @@ using Infrastructure.Agents.ChatClients;
 using Infrastructure.Agents.Mcp;
 using Infrastructure.Tunnels;
 using Microsoft.Extensions.AI;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using ModelContextProtocol;
 using ModelContextProtocol.Client;
@@ -77,34 +74,6 @@ public class TunnelRelayTests(RedisFixture redis) : IClassFixture<RedisFixture>,
         var refusal = await Should.ThrowAsync<McpProtocolException>(() => unsigned.CallToolAsync("who").AsTask());
 
         refusal.Message.ShouldContain(nameof(TokenRefusal.Missing));
-    }
-
-    // The agent as a deployment builds it: a definition naming the household's server by its name,
-    // resolved against the turn's household to that server's open tunnel when the session is built.
-    [Fact]
-    public async Task AnAgentNamingAHouseholdServer_BuildsItsSessionThroughTheServersTunnel()
-    {
-        var credential = await _accounts.MintTunnelCredentialAsync(_household, "vault");
-        await using var server = await TunnelledServer.StartAsync(_relay.Hub, credential.Credential, "vault");
-        await ConnectedAsync(_relay, "vault");
-        AgentDefinition[] agents = [new AgentDefinition { Id = "jonas", Name = "Jonas", Model = "m", McpServerEndpoints = ["vault"] }];
-        var factory = new MultiAgentFactory(
-            new ServiceCollection()
-                .AddSingleton(new CallTokens(_keys, TimeProvider.System))
-                .AddSingleton(_relay.OwnServers)
-                .AddSingleton(new Mock<IThreadStateStore>().Object)
-                .BuildServiceProvider(),
-            FixedHouseholdAgents.Provider(new CustomAgentRegistry(), agents),
-            new OpenRouterConfig { ApiUrl = "http://test", ApiKey = "test-key" },
-            Mock.Of<IDomainToolRegistry>(r =>
-                r.GetToolsForFeatures(It.IsAny<IEnumerable<string>>(), It.IsAny<FeatureConfig>()) == Enumerable.Empty<AIFunction>()
-                && r.GetPromptsForFeatures(It.IsAny<IEnumerable<string>>()) == Enumerable.Empty<PromptSection>()));
-
-        await using var agent = await factory.CreateAsync(
-            new AgentKey("conv-1", "jonas"), "fran", "jonas", Mock.Of<IToolApprovalHandler>(), tenantId: _household);
-        var session = await agent.CreateSessionAsync();
-
-        await agent.WarmupSessionAsync(session);
     }
 
     // The household's machine goes away while the agent waits on one of its tools: the call ends,

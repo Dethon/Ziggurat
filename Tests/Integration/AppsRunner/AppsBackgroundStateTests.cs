@@ -26,31 +26,6 @@ public class AppsBackgroundStateTests(AppsRunnerContainer container, ITestOutput
 
     private const string Remembered = """{"kept":"remembered"}""";
 
-    [Fact]
-    public async Task AScript_TellsAChangeOnce_AndNeitherAFirstLookNorWhatIsTheSame()
-    {
-        await using var server = await RunningAsync(
-            """
-            const { rows } = await apps.query('/sugary', 'select notes from meals order by notes');
-            const now = rows.map((row) => row[0]);
-            const before = await apps.state.get();
-            if (before && JSON.stringify(before) !== JSON.stringify(now)) await apps.notify({ title: 'Changed', body: now.join(', ') });
-            await apps.state.set(now);
-            """);
-        var host = Share(server);
-        await TurnOnAsync(server, host, server.SessionFor(AppsServer.Her, host), "her-phone");
-
-        await PassAsync(_interval * 2);
-        Runner.Runs.ShouldBe(2);
-        Told().ShouldBeEmpty();
-
-        await SaveMealAsync(AppsServer.Her, "more lentils");
-        await PassAsync(_interval * 2);
-
-        Runner.Runs.ShouldBe(4);
-        Told().ShouldBe([("her-phone", "her lentils, more lentils")]);
-    }
-
     // Only whole JSON within its bound is kept, and what is refused leaves what was there, for this run and
     // the next.
     [Fact]

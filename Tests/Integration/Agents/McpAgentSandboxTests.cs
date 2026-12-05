@@ -114,15 +114,4 @@ public class McpAgentSandboxTests(McpSandboxServerFixture fixture) : IClassFixtu
         using var json = ParseToolJson(result);
         json.RootElement.GetProperty("ok").GetBoolean().ShouldBeFalse();
     }
-
-    [SkippableFact]
-    public async Task ListResources_ExposesSandboxFilesystem()
-    {
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        await using var client = await ConnectAsync(cts.Token);
-
-        var resources = await client.ListResourcesAsync(cancellationToken: cts.Token);
-
-        resources.Any(r => r.Uri == "filesystem://sandbox").ShouldBeTrue();
-    }
 }

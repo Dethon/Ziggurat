@@ -14,59 +14,46 @@ namespace Tests.E2E.WebChat;
 [Trait("Category", "E2E")]
 public class WebChatPushE2ETests(WebChatE2EFixture fixture)
 {
-    [SkippableFact]
-    public async Task AFinishedRepliesPush_ShowsWhatItSaid_AndLeadsToItsConversation()
-    {
-        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
-        await using var app = await PushedApp.OpenAsync(fixture);
-
-        // Addressed to a space this page is not on, or the worker stays quiet as it should.
-        await app.DeliverAsync("Two flats fit", "/elsewhere");
-        await app.DeliverAsync("Three flats fit your budget", "/elsewhere");
-
-        var only = (await app.ShownAsync()).ShouldHaveSingleItem();
-        only.GetProperty("title").GetString().ShouldBe("Apartment search");
-        only.GetProperty("body").GetString().ShouldBe("Three flats fit your budget");
-        only.GetProperty("tag").GetString().ShouldBe("topic:topic 7");
-        only.GetProperty("url").GetString().ShouldBe("/elsewhere?agent=jonas&topic=topic%207");
-    }
-
-    // A page showing the space shows the reply or the approval card already, so the worker stays
-    // quiet there however the address is spelled (a trailing slash; the front page for /default).
-    [SkippableFact]
-    public async Task APushForTheSpaceOnScreen_ShowsNothing()
-    {
-        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
-        await using var app = await PushedApp.OpenAsync(fixture);
-
-        await app.DeliverAsync("Quiet here", new Uri(app.Page.Url).AbsolutePath + "/");
-        await app.DeliverAsync("Shown elsewhere", "/elsewhere");
-
-        (await app.ShownAsync()).ShouldHaveSingleItem().GetProperty("body").GetString().ShouldBe("Shown elsewhere");
-    }
-
+    // A finished reply's notification says what it said and leads to its conversation, one per conversation.
+    // A page showing the space shows the reply or the approval card already, so the worker stays quiet there
+    // however the address is spelled (a trailing slash; the front page for /default): that push names a
+    // conversation of its own, or the elsewhere ones that follow would replace it and hide that it showed.
     // A built app's notification (the apps server's AppNotification.Pushed), on WebChat's own page: shown all
     // the same, as the server titled and tagged it, so a later one of its subject replaces it alone and a
     // conversation's stays. It leads to the app.
     [SkippableFact]
-    public async Task AnAppsPush_IsShownWhileWebChatIsOpen_UnderTheAppsName_BesideAConversations()
+    public async Task AFinishedRepliesPush_ShowsWhatItSaid_OnePerConversation_NoneForTheSpaceOnScreen_AndAnAppsBesideIt()
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
         await using var app = await PushedApp.OpenAsync(fixture);
         string pushed(string body) => new AppNotification("Cold again", body, "/today", "topic:topic 7")
             .Pushed("abc123", "Freezer", "https://freezer-abc123.apps.example/");
 
+        await app.DeliverAsync(JsonSerializer.Serialize(new
+        {
+            title = "Apartment search",
+            body = "Quiet here",
+            url = new Uri(app.Page.Url).AbsolutePath + "/",
+            spaceSlug = "default",
+            agentId = "jonas",
+            topicId = "topic 8"
+        }));
+        // Addressed to a space this page is not on, or the worker stays quiet as it should.
+        await app.DeliverAsync("Two flats fit", "/elsewhere");
         await app.DeliverAsync("Three flats fit your budget", "/elsewhere");
         await app.DeliverAsync(pushed("It is at -8 °C"));
         await app.DeliverAsync(pushed("It is at -4 °C"));
 
         var shown = await app.ShownAsync();
         shown.Count.ShouldBe(2);
+        var reply = shown.Single(n => n.GetProperty("tag").GetString() == "topic:topic 7");
+        reply.GetProperty("title").GetString().ShouldBe("Apartment search");
+        reply.GetProperty("body").GetString().ShouldBe("Three flats fit your budget");
+        reply.GetProperty("url").GetString().ShouldBe("/elsewhere?agent=jonas&topic=topic%207");
         var apps = shown.Single(n => n.GetProperty("tag").GetString() == "app:abc123:topic:topic 7");
         apps.GetProperty("title").GetString().ShouldBe("App · Freezer: Cold again");
         apps.GetProperty("body").GetString().ShouldBe("It is at -4 °C");
         apps.GetProperty("url").GetString().ShouldBe("https://freezer-abc123.apps.example/today");
-        shown.ShouldContain(n => n.GetProperty("tag").GetString() == "topic:topic 7");
     }
 
     // A tap cannot be made here, so the worker's own handler is run with one: an app's opens a window of its

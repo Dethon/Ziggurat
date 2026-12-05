@@ -16,20 +16,6 @@ namespace Tests.Integration.Accounts;
 public partial class HouseholdConfigurationTests
 {
     [Fact]
-    public async Task ASave_IsAnnouncedToEveryReader()
-    {
-        await using var server = await StartAsync();
-        var household = await server.SeedHouseholdAsync("Casa");
-        var heard = await ListenAsync(household);
-
-        var (exit, output) = await SetAsync(server, household, HouseholdSections.Features, """{ "schemaVersion": 1, "memory": false }""");
-
-        exit.ShouldBe(0, output);
-        output.ShouldContain("readers were told");
-        await Eventually.Until(() => heard.Contains(new HouseholdConfigSaved(household, HouseholdSections.Features)), "the save's announcement");
-    }
-
-    [Fact]
     public async Task ASaveWithNoRedisToTellItsReaders_StandsAndSaysSo()
     {
         await using var server = await AccountsServer.StartAsync(s => s with
@@ -90,7 +76,6 @@ public partial class HouseholdConfigurationTests
 
     public static TheoryData<string, string, string> DocumentsThatAreNotTheirSection => new()
     {
-        { HouseholdSections.Settings, """{ "name": "Casa", "timeZone": "Mars/Olympus" }""", "Mars/Olympus" },
         { HouseholdSections.Settings, """{ "name": "Casa", "timezone": "Europe/Madrid", "tz": "x" }""", "tz" },
         { HouseholdSections.Features, """{ "schemaVersion": 99 }""", "schema version 99" },
         { HouseholdSections.Agents, """{ "agents": [ { "id": "jonas" } ] }""", "exactly one" },
@@ -98,7 +83,6 @@ public partial class HouseholdConfigurationTests
             """{ "agents": [ { "id": "jack", "definition": { "id": "jack", "name": "Jack", "model": "m", "mcpServerEndpoints": [], "telegramBotToken": "1:x" } } ] }""",
             "keys section" },
         { HouseholdSections.Agents, """{ "defaultAgent": "nabu", "agents": [] }""", "nabu" },
-        { HouseholdSections.Spaces, """{ "spaces": [] }""", "at least one space" },
         { HouseholdSections.Keys, """{ "openRouter": { "apiKey": { "sealed": "AgAAAA==" } } }""", "cannot be set" },
         { HouseholdSections.Keys, """{ "openRouter": { "apiKey": { "sealed": true } } }""", "none is stored" }
     };

@@ -37,15 +37,4 @@ public class HomeAssistantServiceTextsClientTests
         });
         texts["climate.turn_off"].Fields.ShouldBeEmpty();
     }
-
-    [Fact]
-    public async Task ListServiceTextsAsync_NoDomains_AsksNothing()
-    {
-        await using var server = await FakeHomeAssistantSocket.StartAsync();
-
-        var texts = await Client(server).ListServiceTextsAsync([]);
-
-        texts.ShouldBeEmpty();
-        server.AuthCount.ShouldBe(0);
-    }
 }

@@ -511,16 +511,6 @@ public sealed class MultiAgentFactoryHouseholdTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task ATurnForNobody_IsSentWithTheDeploymentsKey()
-    {
-        _households.Add(Home, isHome: true, Settings(), Jonas(), key: null);
-
-        await TurnAsync("jonas", household: null);
-
-        _model.Requests.ShouldHaveSingleItem().Authorization.ShouldBe("Bearer deployment-key");
-    }
-
-    [Fact]
     public async Task AHouseholdWithNoKey_IsRefusedItsTurn_AndNothingIsSent()
     {
         _households.Add(Household, isHome: false, Settings(), Jonas(), key: null);

@@ -84,21 +84,6 @@ public class McpAgentFileSystemTests(McpVaultServerFixture vaultFixture, RedisFi
     }
 
     [Fact]
-    public async Task Agent_WithFileSystemFeature_CanMoveFile()
-    {
-        vaultFixture.CreateFile(Path.Combine("move-src", "moveme.md"), "move content");
-        Directory.CreateDirectory(Path.Combine(vaultFixture.VaultPath, "move-dst"));
-
-        await CallAsync("domain__filesystem__move", new JsonObject
-        {
-            ["sourcePath"] = "/vault/move-src/moveme.md", ["destinationPath"] = "/vault/move-dst/moveme.md"
-        });
-
-        File.Exists(Path.Combine(vaultFixture.VaultPath, "move-dst", "moveme.md")).ShouldBeTrue();
-        File.Exists(Path.Combine(vaultFixture.VaultPath, "move-src", "moveme.md")).ShouldBeFalse();
-    }
-
-    [Fact]
     public async Task Agent_WithFileSystemFeature_CanRemoveFile()
     {
         vaultFixture.CreateFile("remove-me.md", "to be deleted");

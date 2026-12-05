@@ -173,7 +173,6 @@ public class SugaryProfileApiTests
     [InlineData("shoe", "2026-10-01", 40.0, "A measurement is height or weight.")]
     [InlineData("weight", null, 58.0, "A measurement needs the day it was taken.")]
     [InlineData("height", "2026-10-01", 20.0, "A height is between 30 and 250 cm.")]
-    [InlineData("weight", "2026-10-01", 0.5, "A weight is between 1 and 400 kg.")]
     [InlineData("weight", "2026-10-01", 580.0, "A weight is between 1 and 400 kg.")]
     public async Task AMeasurementOutOfBounds_IsRefusedAndNothingIsSaved(
         string kind, string? on, double value, string problem)

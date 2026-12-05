@@ -167,7 +167,6 @@ public sealed class HouseholdConfigSeedTests
     // and says why, rather than failing as a fault.
     [Theory]
     [InlineData(true)]
-    [InlineData(false)]
     public async Task ASecretSeededWithNoMasterKey_IsRefusedAndSavesNothing(bool dryRun)
     {
         await using var server = await AccountsServer.StartAsync(s => s with

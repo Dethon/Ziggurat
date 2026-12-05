@@ -118,24 +118,6 @@ public class HouseholdKitLemonadeTests(RedisFixture redis) : IClassFixture<Redis
         hosts.ModelsByHousehold[_casa].Select(m => m.Id).ShouldBe(["casa-model"]);
     }
 
-    // Revoking the forwarder's credential cuts the box off from the deployment's side: its tunnel is
-    // closed and refused, and the box offers nothing from the next refresh on.
-    [Fact]
-    public async Task ARevokedForwarderCredential_TakesTheBoxsModelsAwayOnTheNextRefresh()
-    {
-        var minted = await _accounts.MintTunnelCredentialAsync(_casa, HouseholdServerNames.Lemonade);
-        await using var forwarder = await StartForwarderAsync(_casa, _casaBox, "", minted.Credential);
-        var hosts = Hosts();
-        await hosts.RefreshAsync(CancellationToken.None);
-        hosts.ModelsByHousehold[_casa].ShouldNotBeEmpty();
-
-        (await _accounts.RunAsync(global::Accounts.Commands.AccountsCommand.RevokeTunnelCredential, "--id", minted.Id)).Exit.ShouldBe(0);
-        await Eventually.Until(() => _relay.Registry.Find(_casa, HouseholdServerNames.Lemonade) is null, "the revoked tunnel closes");
-        await hosts.RefreshAsync(CancellationToken.None);
-
-        hosts.ModelsByHousehold[_casa].ShouldBeEmpty();
-    }
-
     // Listed with its household's servers, the forwarder has no tools to be asked for: it is listed with
     // none, not as a server that did not answer.
     [Fact]

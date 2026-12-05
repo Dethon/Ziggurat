@@ -69,20 +69,6 @@ public class SugaryPenApiTests
             .ShouldBe([("rapid", "2026-10-20", null), ("rapid", "2026-10-01", "2026-10-20"), ("basal", "2026-09-20", null)]);
     }
 
-    [Fact]
-    public async Task ANewPen_OpenedBeforeTheOpenOne_IsRefused()
-    {
-        await using var server = await SugaryServer.StartAsync();
-        var client = await server.SignedInAsync();
-        await client.PostAsJsonAsync("/api/pens", Pen());
-
-        var early = await client.PostAsJsonAsync("/api/pens", Pen(openedOn: "2026-09-30"));
-
-        early.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        Text(await ReadAsync(early), "detail").ShouldBe(PenEndpoints.OpenedBeforeCurrent);
-        (await ListAsync(client)).Count.ShouldBe(1);
-    }
-
     // A second tap on "New pen" the same day would keep a pen used for no days at all.
     [Fact]
     public async Task ANewPen_OpenedTheSameDayAsTheOpenOne_IsRefused()

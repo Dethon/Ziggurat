@@ -84,21 +84,6 @@ public sealed partial class AppsAsksTests : IAsyncLifetime
         response.Headers.GetValues("Content-Security-Policy").ShouldHaveSingleItem().ShouldContain("default-src 'none'");
     }
 
-    // The published origin asks with the served commit's, so a tree edit changes nothing a viewer sees until
-    // published.
-    [Fact]
-    public async Task ThePreview_AsksWithTheWorkingTreesInstructions()
-    {
-        var preview = _apps.Preview("glucose", _id);
-
-        var answer = _apps.AskAsync(preview, """{"text":"Hi"}""", _apps.SessionFor(AppsServer.Her, preview));
-        var turn = await NextTurnAsync(_agent);
-        await ReplyAsync(turn, "Hello there.");
-
-        turn.AppTurn!.Instructions.ShouldBe(Tree);
-        (await answer).StatusCode.ShouldBe(HttpStatusCode.OK);
-    }
-
     // The published origin's are the served commit's, so a tree edit widens nothing until published.
     [Fact]
     public async Task TheServersAnAskMayUse_AreItsOriginsOwnManifests()

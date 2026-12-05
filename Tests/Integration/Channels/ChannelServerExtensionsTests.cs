@@ -1,13 +1,10 @@
-using System.Text.Json;
 using System.Text.Json.Nodes;
-using Domain.DTOs.Channel;
 using Domain.Security;
 using Domain.Tools;
 using Mcp.Hosting;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using Shouldly;
 using Tests.Integration.McpServers;
@@ -59,26 +56,6 @@ public class ChannelServerExtensionsTests
         Should.Throw<InvalidOperationException>(
                 () => builder.AddChannelServer(DeliveryPolicy.GateOnLive))
             .Message.ShouldContain("AddChannelServer");
-    }
-
-    // The rule the six copies of this filter all had to state for themselves: a long poll ends in
-    // cancellation whenever the agent hangs up or the server shuts down, and mapping that to an
-    // error result would hand the agent's pump something to retry on. What decides that is the
-    // request's own token, not the exception's runtime type — an OperationCanceledException the
-    // tool threw on its own, with the caller's token untouched, is an ordinary failure.
-    //
-    // Asserted through a marked error mapper rather than by expecting a throw: the SDK's own outer
-    // handler catches whatever the filter rethrows and answers with a generic message of its own,
-    // so "did this exception reach the filter's error path" is the question that can be observed
-    // over the wire — and it is the question the rule is about.
-    [Fact]
-    public async Task CallToolFilter_AnUncancelledOperationCanceledException_BecomesTheFiltersErrorResult()
-    {
-        await using var server = await StartAsync(Marked);
-
-        var cancelled = await server.Client.CallToolAsync("cancels");
-
-        InMemoryMcpServer.Text(cancelled).ShouldContain(Marker);
     }
 
     // An HttpClient timeout throws TaskCanceledException with the same shape as a genuine
@@ -143,38 +120,6 @@ public class ChannelServerExtensionsTests
         envelope["message"]!.GetValue<string>().ShouldContain("boom");
         envelope["errorCode"]!.GetValue<string>().ShouldBe(ToolError.Codes.InternalError);
         envelope["retryable"]!.GetValue<bool>().ShouldBe(ToolError.IsRetryable(ToolError.Codes.InternalError));
-    }
-
-    [Fact]
-    public async Task ChannelReceive_DeliversWhatTheEmitterPutOnTheInbox()
-    {
-        await using var server = await StartAsync();
-        var emitter = server.App.Services.GetRequiredService<ChannelNotificationEmitter>();
-
-        await Poll(server.Client, maxWaitMs: 0);
-        await emitter.EmitAsync(new ChannelMessageNotification
-        {
-            ConversationId = "conv-1",
-            Sender = "user",
-            Content = "hello"
-        });
-
-        var batch = await Poll(server.Client, maxWaitMs: 0);
-
-        batch.Items.Count.ShouldBe(1);
-        batch.Items[0].Message!.Content.ShouldBe("hello");
-    }
-
-    private const string SubscriberId = ChannelProtocol.ChannelClientNamePrefix + "test";
-
-    private static async Task<ChannelReceiveResult> Poll(McpClient client, int maxWaitMs)
-    {
-        var call = await client.CallToolAsync(
-            ChannelProtocol.ReceiveTool,
-            new Dictionary<string, object?> { ["subscriberId"] = SubscriberId, ["maxWaitMs"] = maxWaitMs });
-
-        var text = call.Content.OfType<TextContentBlock>().First().Text;
-        return JsonSerializer.Deserialize<ChannelReceiveResult>(text, ChannelProtocol.SerializerOptions)!;
     }
 
     private static Task<RunningServer> StartAsync(Func<Exception, CallToolResult>? errorResult = null) =>

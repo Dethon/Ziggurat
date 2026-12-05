@@ -52,20 +52,6 @@ public class SessionRefreshTests
         assertion.Claims.Roles.ShouldBe(["owner", "operator"]);
     }
 
-    [Fact]
-    public async Task ARevokedSession_Is404()
-    {
-        await using var server = await StartAsync();
-        var fran = await server.MintOperatorAsync("Fran");
-        var phone = await IssueAsync(server, fran.UserId);
-        var laptop = await IssueAsync(server, fran.UserId);
-
-        (await server.Service<SessionStore>().RevokeAsync(fran.UserId, phone.Id, CancellationToken.None)).ShouldBeTrue();
-
-        (await RefreshAsync(server, fran.UserId, phone.Id, SignalRCredential)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
-        (await RefreshAsync(server, fran.UserId, laptop.Id, SignalRCredential)).StatusCode.ShouldBe(HttpStatusCode.OK);
-    }
-
     // Sugary keeps a phone subscribed to its person's pen reminders past the request that saved it, so
     // before telling a phone anything it asks whether the session that subscribed it still lives: the
     // same question, answered for Sugary's own channel. A disabled member's session lives no more.

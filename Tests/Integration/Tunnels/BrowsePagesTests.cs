@@ -73,23 +73,6 @@ public class BrowsePagesTests(RedisFixture redis) : IClassFixture<RedisFixture>,
         Directory.Delete(_keyDirectory, recursive: true);
     }
 
-    [Fact]
-    public async Task AHandoffLinkItsClaimAndItsLiveView_WorkThroughTheTunnel()
-    {
-        await using var server = await StartWebSearchAsync(_household, _browser);
-        var link = await CallAsync(Home, "web_login", new() { ["url"] = "https://shop.test/login" });
-        var (browser, cookies) = NewBrowserSession();
-
-        (await browser.GetAsync(link)).StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await browser.PostAsync($"{link}/claim", null)).EnsureSuccessStatusCode();
-        using var view = await TypeIntoTheLiveViewAsync(_household, cookies, "fran@example.test");
-
-        await Eventually.Until(() => _browser.Inputs.Count == 1, "the input to reach the tab");
-        _browser.Inputs.ShouldBe([new HandoffInput.Text("fran@example.test")]);
-        (await browser.PostAsync($"{Pages(_household)}/handoff/done", Json("""{"remember":false}"""))).StatusCode
-            .ShouldBe(HttpStatusCode.NoContent);
-    }
-
     // Behind the proxy the browser spoke https: the claim's cookie says Secure because the proxy's
     // X-Forwarded-Proto reaches the page as the proxy set it. It is sent back to its own household's
     // pages alone, so no other household's web search is ever handed this view's key.

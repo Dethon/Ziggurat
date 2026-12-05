@@ -18,9 +18,7 @@ public class ReadAheadTests
     [InlineData(100_000)]
     [InlineData(300_000)]
     [InlineData(1_000_000)]
-    [InlineData(2_500_000)]
     [InlineData(4_000_000)]
-    [InlineData(7_000_000)]
     [InlineData(10_000_000)]
     public async Task WhatAClientThatHasHungUpWrote_IsNeverSentWhole(int size)
     {

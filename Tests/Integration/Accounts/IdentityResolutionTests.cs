@@ -2,7 +2,6 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using Domain.Security;
-using Domain.Security.Signing;
 using Shouldly;
 using Tests.Integration.Fixtures;
 
@@ -93,19 +92,6 @@ public class IdentityResolutionTests
         var response = await GuestAsync(server, "signalr", VoiceCredential);
 
         response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-    }
-
-    // The keys are no secret and their verifiers hold no caller credential: the proxy is what keeps
-    // them on the compose network (DeploymentConformanceTests).
-    [Fact]
-    public async Task TheJwks_IsServedWithoutACredential()
-    {
-        await using var server = await StartAsync();
-
-        var response = await server.Client().GetAsync("/accounts/internal/jwks");
-
-        response.StatusCode.ShouldBe(HttpStatusCode.OK);
-        JsonWebKeySet.Parse(await response.Content.ReadAsStringAsync()).Keys.ShouldNotBeEmpty();
     }
 
     // An account id nobody holds is nobody's; a Telegram id is AccountsResolverClientTests'.

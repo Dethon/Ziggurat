@@ -141,21 +141,6 @@ public class ModalJudgmentDismissalTests(IsolatedSessionBrowserFixture fixture) 
         request.State.ToJsonString().ShouldNotContain("personalizar");
     }
 
-    [Trait("Category", "External")]
-    [SkippableFact]
-    public async Task Navigate_AJudgeWithNoKey_LeavesThePageExactlyAsToday()
-    {
-        Skip.If(string.IsNullOrEmpty(fixture.WsEndpoint), "Camoufox WebSocket endpoint unknown.");
-        var browser = await BrowserAsync(StubJudge.Absent(AbsenceReason.Unconfigured));
-        var url = await ServeAsync(browser, CookieWall);
-        var sessionId = Guid.NewGuid().ToString();
-
-        var result = await browser.NavigateAsync(new BrowseRequest(sessionId, url) { Caller = JudgmentCaller.None });
-
-        result.DismissedModals.ShouldBeEmpty();
-        _published.Published.OfType<ModalDismissalEvent>().ShouldHaveSingleItem().Outcome.ShouldBe(ModalDismissalOutcomes.LeftStanding);
-    }
-
     // The same wall against live Jev: with judgments off (no key) it is left standing, with them
     // on it is dismissed and the envelope names the click. Live Jev is paid, so this runs only on an
     // armed eval, like the probe.

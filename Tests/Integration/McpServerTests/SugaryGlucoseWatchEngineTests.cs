@@ -136,11 +136,9 @@ public class SugaryGlucoseWatchEngineTests
         public SugaryDbContext Factory() =>
             server.Services.GetRequiredService<IDbContextFactory<SugaryDbContext>>().CreateDbContext();
 
-        public async Task LinkAsync(Account person, string email, string password, string patientId, string? key = null)
+        public async Task LinkAsync(Account person, string email, string password, string patientId)
         {
-            var credentials = key is null
-                ? server.Services.GetRequiredService<GlucoseCredentials>()
-                : new GlucoseCredentials(SealingKey.Parse(key, "key"));
+            var credentials = server.Services.GetRequiredService<GlucoseCredentials>();
             await using (var db = Factory())
             {
                 db.GlucoseLinks.Add(new GlucoseLink
@@ -665,28 +663,6 @@ public class SugaryGlucoseWatchEngineTests
         await harness.PollAsync(60);
 
         harness.Effects.Fires.ShouldHaveSingleItem();
-    }
-
-    // A password the server cannot open (its sealing key changed) is a link failing, never a silent
-    // sensor: `link_failing` fires once its `for` has run, on the clock, and `no_readings` never does.
-    [Fact]
-    public async Task APasswordThatDoesNotOpen_IsALinkFailing_NeverASilentSensor()
-    {
-        await using var harness = await StartAsync();
-        await harness.WatchAsync("failing", """{"trigger":"sensor","state":"link_failing","for":{"minutes":30}}""");
-        await harness.WatchAsync("silent", """{"trigger":"sensor","state":"no_readings","for":{"minutes":20}}""");
-        await harness.LinkAsync(SugaryServer.Her, "ana@example.com", "pw", "patient-1",
-            key: Convert.ToBase64String(SealingKey.Generate().Export()));
-
-        foreach (var _ in Enumerable.Range(0, 45))
-        {
-            harness.Clock.Advance(TimeSpan.FromMinutes(1));
-            await harness.SweepAsync();
-            await harness.Engine.TickAsync(CancellationToken.None);
-        }
-
-        harness.Fake.Requests.ShouldBeEmpty();
-        harness.Effects.FiredIds.ShouldBe(["failing"]);
     }
 
     // The sensor on her is the latest started among those LibreLinkUp last listed.

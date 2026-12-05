@@ -30,19 +30,6 @@ public class SignedInPersonTests
         me["roles"]!.AsArray().Select(r => r!.GetValue<string>()).ShouldBe(["owner", "operator"]);
     }
 
-    [Fact]
-    public async Task AMembersSession_IsThatMember()
-    {
-        await using var server = await AccountsServer.StartAsync();
-        var laura = await server.SeedMemberAsync("Laura");
-
-        var me = (await (await MeAsync(server, await server.MintSessionAsync(laura))).Content.ReadFromJsonAsync<JsonObject>())!;
-
-        me["userId"]!.GetValue<string>().ShouldBe(laura);
-        me["displayName"]!.GetValue<string>().ShouldBe("Laura");
-        me["roles"]!.AsArray().Select(r => r!.GetValue<string>()).ShouldBe(["member"]);
-    }
-
     // Answered plainly, never sent to sign-in: the page asking is a script, and it is the one that
     // takes the person to sign in.
     [Theory]

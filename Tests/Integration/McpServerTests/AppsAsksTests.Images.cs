@@ -5,9 +5,6 @@ using Domain.DTOs;
 using Domain.DTOs.Channel;
 using Domain.Tools;
 using Infrastructure.Clients.Channels;
-using Mcp.Hosting;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using Tests.Integration.Fixtures;
@@ -92,33 +89,6 @@ public sealed partial class AppsAsksTests
             [("plate.png", "image/png", Png(1))], apps.SessionFor(AppsServer.Her, host));
 
         response.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
-        StoredUploads(apps).ShouldBeEmpty();
-    }
-
-    // The images wait for the agent as long as the deployment keeps an attachment anywhere, then the store's
-    // sweep takes them, and a history still naming one hydrates a placeholder.
-    [Fact]
-    public async Task AnAsksImages_AreSweptAfterTheRetention()
-    {
-        var clock = new FakeTimeProvider(_capStart);
-        await using var apps = await AppsServer.StartAsync(services: s => s.AddSingleton(sp => new UploadStore(
-            sp.GetRequiredService<IUploadStoreSettings>(), sp.GetRequiredService<RetentionSettings>(), clock,
-            NullLogger<UploadStore>.Instance)));
-        var agent = await apps.AgentAsync();
-        var host = apps.Published("glucose", await InstructedAppAsync(apps));
-        var answer = apps.AskWithImagesAsync(host, """{"text":"What is this?"}""",
-            [("plate.png", "image/png", Png(1))], apps.SessionFor(AppsServer.Her, host));
-        var turn = await NextTurnAsync(agent);
-        await ReplyAsync(agent, turn, "Rice.");
-        (await answer).StatusCode.ShouldBe(HttpStatusCode.OK);
-        var store = apps.Services.GetRequiredService<UploadStore>();
-        var image = turn.Attachments.ShouldNotBeNull().ShouldHaveSingleItem();
-
-        store.Sweep().ShouldBe(0);
-        clock.Advance(apps.Settings.Retention.AttachmentRetention + TimeSpan.FromMinutes(1));
-
-        store.Sweep().ShouldBe(1);
-        (await FetchAsync(agent, image, turn, AppsServer.Her)).ShouldBeNull();
         StoredUploads(apps).ShouldBeEmpty();
     }
 

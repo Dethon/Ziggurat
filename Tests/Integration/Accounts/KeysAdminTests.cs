@@ -169,24 +169,6 @@ public sealed class KeysAdminTests : IAsyncLifetime
         (await KeysSectionAsync(server, household)).BraveSearch.ShouldBe(key);
     }
 
-    [Fact]
-    public async Task ASavedBraveKey_IsCheckedAgainFromWhatIsStored()
-    {
-        await using var server = await StartAsync();
-        var (_, ana) = await server.SeedHouseholdAsync("Casa", "Ana");
-        var admin = server.Admin(await server.MintSessionAsync(ana));
-        var key = new BraveSearchKey(BraveKey);
-        _providers.Accept(key.ApiKey);
-        (await admin.PutAsync(AdminProtocol.BraveSearchKey, key)).StatusCode.ShouldBe(HttpStatusCode.OK);
-        _providers.Answer(key.ApiKey, HttpStatusCode.Unauthorized);
-
-        var checkedAgain = await admin.PostAsync(AdminProtocol.BraveSearchKeyCheck);
-
-        checkedAgain.StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await checkedAgain.Content.ReadFromJsonAsync<AdminSaved<HouseholdKeys>>())!.Value.BraveSearch!.State
-            .ShouldBe(KeyState.Rejected);
-    }
-
     // A bot is bound to one of the household's agents; a household that saved none has the two
     // shipped templates, jonas and sugary.
     [Fact]

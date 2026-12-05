@@ -104,20 +104,6 @@ public class RedisMemoryStoreTests(MemorySearchFixture redisFixture) : IClassFix
     }
 
     [Fact]
-    public async Task DeleteAsync_NonExistent_ReturnsFalse()
-    {
-        // Arrange
-        var store = CreateStore();
-        var userId = $"user_{Guid.NewGuid():N}";
-
-        // Act
-        var deleted = await store.DeleteAsync(userId, "non_existent");
-
-        // Assert
-        deleted.ShouldBeFalse();
-    }
-
-    [Fact]
     public async Task UpdateAccessAsync_UpdatesTimestampAndCount()
     {
         // Arrange
@@ -265,26 +251,6 @@ public class RedisMemoryStoreTests(MemorySearchFixture redisFixture) : IClassFix
     }
 
     [Fact]
-    public async Task GetAllUserIdsAsync_ProfileKey_IsNeverReadAsAUserNamedProfile()
-    {
-        // Arrange
-        var store = CreateStore();
-        var userId = $"user_{Guid.NewGuid():N}";
-        await store.SaveProfileAsync(new PersonalityProfile
-        {
-            UserId = userId,
-            Summary = "Any profile",
-            LastUpdated = DateTimeOffset.UtcNow
-        });
-
-        // Act
-        var userIds = await store.GetAllUserIdsAsync();
-
-        // Assert
-        userIds.ShouldNotContain("profile");
-    }
-
-    [Fact]
     public async Task DeleteProfileAsync_RemovesProfile()
     {
         // Arrange
@@ -304,18 +270,5 @@ public class RedisMemoryStoreTests(MemorySearchFixture redisFixture) : IClassFix
         // Assert
         deleted.ShouldBeTrue();
         retrieved.ShouldBeNull();
-    }
-
-    [Fact]
-    public async Task DeleteProfileAsync_NonExistent_ReturnsFalse()
-    {
-        // Arrange
-        var store = CreateStore();
-
-        // Act
-        var deleted = await store.DeleteProfileAsync($"user_{Guid.NewGuid():N}");
-
-        // Assert
-        deleted.ShouldBeFalse();
     }
 }

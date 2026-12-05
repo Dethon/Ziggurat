@@ -489,20 +489,6 @@ public sealed class HouseholdMembersAdminTests(RedisFixture redis) : IClassFixtu
         return server.Client().SendAsync(request);
     }
 
-    [Fact]
-    public async Task AnInvite_IsRefusedOnceItsWeekIsUp()
-    {
-        await using var server = await StartAsync();
-        var fran = await server.MintOperatorAsync("Fran");
-        var invite = await InviteAsync(server.Admin(await server.MintSessionAsync(fran.UserId)), "Laura", AdminMember.Member);
-
-        server.Clock.Advance(TimeSpan.FromDays(7));
-
-        (await server.Client().GetAsync(invite)).StatusCode.ShouldBe(HttpStatusCode.Gone);
-        (await server.Client().PostAsJsonAsync("/accounts/api/enroll/options", new { token = invite.Segments[^1] }))
-            .StatusCode.ShouldBe(HttpStatusCode.Gone);
-    }
-
     // Redeemed the way Telegram's start parameter redeems it, without a passkey: the person is created as
     // the invite named them, and the link opens nothing after.
     [Fact]

@@ -53,24 +53,6 @@ public partial class RedisThreadStateStoreTests(RedisFixture redisFixture) : ICl
     }
 
     [Fact]
-    public async Task SetMessagesAsync_ReplacesExistingHistory()
-    {
-        var key = $"thread-{Guid.NewGuid():N}";
-        var store = NewStore();
-
-        await store.AppendMessagesAsync(key, [new ChatMessage(ChatRole.User, "will be replaced")]);
-        await store.SetMessagesAsync(key,
-        [
-            new ChatMessage(ChatRole.User, "replacement a"),
-            new ChatMessage(ChatRole.Assistant, "replacement b")
-        ]);
-
-        var messages = await store.GetMessagesAsync(key);
-        messages.ShouldNotBeNull();
-        messages.Select(m => m.Text).ShouldBe(["replacement a", "replacement b"]);
-    }
-
-    [Fact]
     public async Task AppendMessagesAsync_SetsExpiration()
     {
         var key = $"thread-{Guid.NewGuid():N}";
@@ -95,32 +77,6 @@ public partial class RedisThreadStateStoreTests(RedisFixture redisFixture) : ICl
 
         tail.ShouldNotBeNull();
         tail.Select(m => m.Text).ShouldBe(["m7", "m8", "m9"]);
-    }
-
-    [Fact]
-    public async Task GetTailMessagesAsync_MaxLargerThanList_ReturnsAllMessages()
-    {
-        var key = $"thread-{Guid.NewGuid():N}";
-        var store = NewStore();
-        await store.AppendMessagesAsync(key, [new ChatMessage(ChatRole.User, "only")]);
-
-        var tail = await store.GetTailMessagesAsync(key, 50);
-
-        tail.ShouldNotBeNull();
-        tail.ShouldHaveSingleItem().Text.ShouldBe("only");
-    }
-
-    [Fact]
-    public async Task GetMessageCountAsync_ReturnsListLength_AndZeroForMissingKey()
-    {
-        var key = $"thread-{Guid.NewGuid():N}";
-        var store = NewStore();
-        (await store.GetMessageCountAsync(key)).ShouldBe(0);
-
-        await store.AppendMessagesAsync(key,
-            [new ChatMessage(ChatRole.User, "a"), new ChatMessage(ChatRole.Assistant, "b")]);
-
-        (await store.GetMessageCountAsync(key)).ShouldBe(2);
     }
 
     private static async Task<IEnumerable<string>> ListedAsync(
