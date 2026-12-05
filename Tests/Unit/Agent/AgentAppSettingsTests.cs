@@ -405,6 +405,24 @@ public class AgentAppSettingsTests
             .Get<AgentSettings>()!;
     }
 
+    // A section whose property is renamed binds to nothing and the defaults run silently: the agent's
+    // video reading once lost its settings to a rename. Every key the file holds must land somewhere,
+    // except the sections read elsewhere: the host's own, and memory's (MemoryModule).
+    [Fact]
+    public void EveryKeyTheFileHolds_BindsToTheSettings()
+    {
+        var config = new ConfigurationBuilder()
+            .AddInMemoryCollection(BoundConfig().AsEnumerable()
+                .Where(entry => !SectionsReadElsewhere.Any(section =>
+                    entry.Key.Equals(section, StringComparison.OrdinalIgnoreCase)
+                    || entry.Key.StartsWith(section + ":", StringComparison.OrdinalIgnoreCase))))
+            .Build();
+
+        Should.NotThrow(() => config.Get<AgentSettings>(options => options.ErrorOnUnknownConfiguration = true));
+    }
+
+    private static readonly string[] SectionsReadElsewhere = ["Logging", "AllowedHosts", "Kestrel", "Memory"];
+
     private static SubAgentDefinition[] BoundSubAgents() =>
         BoundConfig().GetSection("subAgents").Get<SubAgentDefinition[]>()!;
 

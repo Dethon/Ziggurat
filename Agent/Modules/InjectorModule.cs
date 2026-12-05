@@ -135,9 +135,9 @@ public static class InjectorModule
                 // A video the model reads is made small in this container, with the ffmpeg its image
                 // installs: its bytes reach no one but the store the send reads back.
                 .AddSingleton<IMediaReader>(sp => new FfmpegVideoReader(
-                    settings.MediaReading,
+                    settings.VideoReading,
                     new VideoWork(
-                        new FfmpegTools(settings.MediaReading.Ffmpeg, settings.MediaReading.Ffprobe),
+                        new FfmpegTools(settings.VideoReading.Ffmpeg, settings.VideoReading.Ffprobe),
                         sp.GetRequiredService<ILogger<VideoWork>>()),
                     sp.GetRequiredService<ILogger<FfmpegVideoReader>>()))
                 .AddMetricsPublishing("agent")
