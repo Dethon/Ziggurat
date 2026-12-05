@@ -30,6 +30,7 @@ public sealed class ChatHubDeleteTopicTests : IClassFixture<RedisFixture>, IDisp
 
     private readonly string _root = Path.Combine(Path.GetTempPath(), $"attachments-{Guid.NewGuid():N}");
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 8, 9, 12, 0, 0, TimeSpan.Zero));
+    private readonly ChannelInbox _inbox;
     private readonly SessionService _sessionService = new();
     private readonly StreamService _streamService;
     private readonly AttachmentStore _store;
@@ -62,12 +63,13 @@ public sealed class ChatHubDeleteTopicTests : IClassFixture<RedisFixture>, IDisp
             new AccountConnections(),
             NullLogger<ApprovalService>.Instance);
 
+        _inbox = new ChannelInbox(_time);
         _threads = new RedisThreadStateStore(redis.Connection, new RetentionSettings(), _time);
         _hub = new ChatHub(
             _sessionService,
             _streamService,
             approvals,
-            new ChannelNotificationEmitter(new ChannelInbox(_time), DeliveryPolicy.Broadcast),
+            new ChannelNotificationEmitter(_inbox, DeliveryPolicy.Broadcast),
             new Mock<IAgentCatalog>().Object,
             _threads,
             new Mock<IPushSubscriptionStore>().Object,
@@ -107,6 +109,23 @@ public sealed class ChatHubDeleteTopicTests : IClassFixture<RedisFixture>, IDisp
 
         _store.Find(mine.Id).ShouldBeNull();
         _store.Find(elsewhere.Id).ShouldNotBeNull();
+    }
+
+    // What the agent's servers keep of the conversation goes with it, and only the agent can have
+    // them drop it: it is told the conversation is gone once it is, after the stop that ends its turn.
+    [Fact]
+    public async Task DeleteTopic_TellsTheAgentTheConversationIsGone_OnceItIs()
+    {
+        await _threads.SaveTopicAsync(new TopicMetadata(
+            TopicId, 771, 42, "jack", "Chat", _time.GetUtcNow(), null, OwnerId: "fran", TenantId: "home"));
+        await _inbox.ReceiveAsync("agent", TimeSpan.Zero, CancellationToken.None);
+
+        await _hub.DeleteTopic("jack", TopicId, 771, 42);
+
+        var told = await _inbox.ReceiveAsync("agent", TimeSpan.Zero, CancellationToken.None);
+        told.Select(item => item.Cancel?.ConversationGone).ShouldBe([false, true]);
+        told[^1].Cancel!.ConversationId.ShouldBe("771:42");
+        (await _threads.IsKnownAsync(new AgentKey("771:42", "jack"))).ShouldBeFalse();
     }
 
     private async Task<AttachmentReference> StoreAsync(string conversationId, string fileName)

@@ -80,6 +80,10 @@ public sealed partial class McpChannelConnection(
     // A household's own server's connection serves that household alone; a dialled one, every one.
     public ChannelHousehold Household { get; init; } = ChannelHousehold.Every;
 
+    // What a channel saying a conversation was deleted sets going: the agent's look at what its
+    // servers keep of gone conversations (KeptConversationSweeper.SweepSoon). None looks at nothing.
+    public Action? ConversationGone { get; init; }
+
     public bool HostsReviewCopies { get; init; }
 
     public bool ShowsReasoning { get; init; } = true;

@@ -204,6 +204,15 @@ public sealed partial class ChatHub
 
         attachmentService.DeleteConversation(identity.ConversationId);
 
+        // After the store no longer knows it, so the agent's look finds it gone.
+        await notificationEmitter.EmitCancelAsync(new ChannelCancelNotification
+        {
+            ConversationId = identity.ConversationId,
+            AgentId = agentId,
+            Timestamp = DateTimeOffset.UtcNow,
+            ConversationGone = true
+        });
+
         // To every page that may hold the row: paging only fetches backwards, so nothing else takes it
         // away. Repeating it for a gone topic makes delete idempotent.
         await (stored is null
