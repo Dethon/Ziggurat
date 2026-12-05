@@ -67,6 +67,14 @@ public class ReadVideoE2ETests(WebChatE2EFixture fixture)
     {
         var group = page.Locator(".turn-activity").Last;
         await Assertions.Expect(group.Locator(".activity-pictures")).ToHaveAttributeAsync("title", "1 video");
+        // Anchored right, beside the chevron, whatever the header says to its left: never adrift in
+        // the middle of a live preview's line.
+        var gap = await group.Locator(".activity-header").EvaluateAsync<double>(
+            """
+            header => header.querySelector('.toggle-icon').getBoundingClientRect().left
+                - header.querySelector('.activity-pictures').getBoundingClientRect().right
+            """);
+        gap.ShouldBeLessThan(40);
         await group.Locator(".activity-header").ClickAsync();
         var call = group.Locator(".tool-call");
         await Assertions.Expect(call).ToHaveClassAsync(new Regex(@"\bdone\b"));
