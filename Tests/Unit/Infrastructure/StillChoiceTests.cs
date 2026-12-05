@@ -1,7 +1,7 @@
-using McpServerSugary.Clips;
+using Infrastructure.Clients.Video;
 using Shouldly;
 
-namespace Tests.Unit.McpServerSugary;
+namespace Tests.Unit.Infrastructure;
 
 // Which moments of a clip become its stills: spread over the clip, the sharpest of each stretch,
 // and none from a stretch where nothing is sharp.

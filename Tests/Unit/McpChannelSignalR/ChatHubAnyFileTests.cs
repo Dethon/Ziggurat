@@ -17,10 +17,9 @@ using Tests.Unit.McpChannelSignalR.Fixtures;
 
 namespace Tests.Unit.McpChannelSignalR;
 
-// Two of the three models on offer today are text-only, so a message with a file that the model
-// cannot read is the common path rather than the corner. The composer blocks it; this is the
-// server's own guard, for the race where the model changed between picking and sending.
-public sealed class ChatHubCapabilityRefusalTests : IDisposable
+// A file the model cannot read is no reason to refuse a message: the agent puts it in the sandbox
+// and names it to the model, so the hub takes it whatever model the turn runs on.
+public sealed class ChatHubAnyFileTests : IDisposable
 {
     private const string TopicId = "topic-1";
 
@@ -38,7 +37,7 @@ public sealed class ChatHubCapabilityRefusalTests : IDisposable
     private readonly MutableAgentCatalog _catalog = new();
     private readonly ChatHub _hub;
 
-    public ChatHubCapabilityRefusalTests()
+    public ChatHubAnyFileTests()
     {
         _streamService = new StreamService(
             _sessionService,
@@ -91,49 +90,27 @@ public sealed class ChatHubCapabilityRefusalTests : IDisposable
     public void Dispose() => _streamService.Dispose();
 
     [Fact]
-    public async Task AnIncapableModel_IsRefusedBeforeAnythingIsEmitted()
+    public async Task AFileTheModelCannotRead_IsEmitted()
     {
-        // Registered first: Broadcast discards an item with no subscriber, so without this the
-        // empty batch below would be empty whether or not anything was emitted.
         await ReceivedAsync();
 
         var chunks = await SendAsync(configPatch: null, [_photo]);
 
-        chunks.ShouldContain(c => !string.IsNullOrEmpty(c.Error) && c.IsComplete);
-        chunks.ShouldContain(c => (c.Error ?? "").Contains("text/only"));
-        (await ReceivedAsync()).ShouldBeEmpty();
-        // No turn was created, so no browser is shown a message that was never taken.
-        chunks.ShouldAllBe(c => c.UserMessage == null);
-        _streamService.IsStreaming(TopicId).ShouldBeFalse();
+        chunks.ShouldNotContain(c => !string.IsNullOrEmpty(c.Error));
+        (await ReceivedAsync()).ShouldHaveSingleItem().Message!.Attachments.ShouldNotBeNull().ShouldHaveSingleItem();
     }
 
     [Fact]
-    public async Task ACapableModelChosenForTheMessage_IsNotRefused()
+    public async Task AnEnqueuedFileTheModelCannotRead_IsQueued()
     {
-        var chunks = await SendAsync(new AgentConfigPatch { Model = "sees/pictures" }, [_photo]);
-
-        chunks.ShouldNotContain(c => (c.Error ?? "").Contains("cannot read"));
-    }
-
-    [Fact]
-    public async Task AnEnqueuedMessageWithAnIncapableModel_IsRefusedTheSameWay()
-    {
-        await ReceivedAsync();
         _streamService.GetOrCreateStream(TopicId, "hola", "fran", CancellationToken.None);
         _streamService.TryIncrementPending(TopicId);
 
-        // Told to its sender alone: the stream belongs to the turn running, which this is no part of.
-        var refused = await Should.ThrowAsync<Microsoft.AspNetCore.SignalR.HubException>(
-            () => _hub.EnqueueMessage(TopicId, "look", null, null, [_photo]));
+        await _hub.EnqueueMessage(TopicId, "look", null, null, [_photo]);
 
-        refused.Message.ShouldContain("text/only");
-        _streamService.IsStreaming(TopicId).ShouldBeTrue();
-        (await _hub.GetQueue(TopicId)).Items.ShouldBeEmpty();
-        (await ReceivedAsync()).ShouldBeEmpty();
+        (await _hub.GetQueue(TopicId)).Items.ShouldHaveSingleItem();
     }
 
-    // A refusal that reached the emitter would leave a notification for the agent's pump to
-    // find; an empty batch is the whole of "no turn was created and no agent was woken".
     private Task<IReadOnlyList<ChannelInboxItem>> ReceivedAsync() =>
         _inbox.ReceiveAsync("channel-signalr", TimeSpan.Zero, CancellationToken.None);
 

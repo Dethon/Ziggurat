@@ -235,6 +235,8 @@ internal sealed partial class WebChatStack
 
     // Saved into the seeded store, so the agent's first catalogue for the channels is these; a
     // household that saved none runs the two templates.
+    public const string ReaderAgent = "reader-agent";
+
     public static readonly AgentsSection Agents = new()
     {
         DefaultAgent = "test-agent",
@@ -268,6 +270,21 @@ internal sealed partial class WebChatStack
                     Model = "google/gemini-3.1-flash-lite",
                     McpServerEndpoints = [],
                     WhitelistPatterns = ["__none__"]
+                }
+            },
+            // Reads the vault through the filesystem feature's file_read, unasked: a video it reads is made
+            // small in the agent's container and shown in the call (ReadVideoE2ETests).
+            new HouseholdAgent
+            {
+                Id = ReaderAgent,
+                Definition = new AgentDefinition
+                {
+                    Id = ReaderAgent,
+                    Name = "Reader Agent",
+                    Model = "~deepseek/deepseek-v4-flash-latest:nitro",
+                    McpServerEndpoints = ["http://mcp-vault:8080/mcp"],
+                    EnabledFeatures = ["filesystem"],
+                    WhitelistPatterns = ["domain__filesystem__file_read"]
                 }
             },
             // Read from TestAgents rather than restated, so the Sugary E2E estimates with the agent she uses.

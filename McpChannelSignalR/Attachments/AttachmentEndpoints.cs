@@ -44,9 +44,11 @@ public static class AttachmentEndpoints
         }
 
         var file = form.Files[0];
-        if (Refuse(file, settings) is { } refusal)
+        if (AttachmentRefusals.For(file.FileName, file.Length, settings.Limits) is { } refusal)
         {
-            return refusal;
+            // The same rule the composer applies at pick time, from the same source, because it is
+            // the same rule — the composer only gets to say it sooner.
+            return Results.Text(refusal, statusCode: StatusCodes.Status413PayloadTooLarge);
         }
 
         // Counted last, so a refused file does not spend one of the message's slots.
@@ -57,23 +59,9 @@ public static class AttachmentEndpoints
 
         await using var content = file.OpenReadStream();
         var reference = await store.SaveAsync(
-            scope.Conversation, scope.SpaceSlug, file.FileName, file.ContentType ?? string.Empty, content, ct);
+            scope.Conversation, scope.SpaceSlug, file.FileName, AttachmentKinds.OrBytes(file.ContentType), content, ct);
         return Results.Ok(reference);
     }
-
-    // The same rules the composer applies at pick time, from the same source, because they are
-    // the same rules — the composer only gets to say them sooner. Only the status code is this
-    // endpoint's own.
-    private static IResult? Refuse(IFormFile file, AttachmentSettings settings) =>
-        AttachmentRefusals.Refusal(
-            file.FileName, file.ContentType ?? string.Empty, file.Length, settings.Limits) switch
-        {
-            null => null,
-            { Kind: AttachmentRefusalKind.TooLarge } refusal => Results.Text(
-                refusal.Message, statusCode: StatusCodes.Status413PayloadTooLarge),
-            var refusal => Results.Text(
-                refusal.Message, statusCode: StatusCodes.Status415UnsupportedMediaType)
-        };
 
     // The ticket names the person it was minted for, and only that person, as the proxy's session
     // check signed them for the chat channel, gets the file: a copied link opens nothing for anyone else.
@@ -110,6 +98,14 @@ public static class AttachmentEndpoints
         return record is null
             ? Results.NotFound()
             : Results.File(
-                record.Path, record.Reference.MediaType, record.Reference.FileName, enableRangeProcessing: true);
+                record.Path, Served(record.Reference.MediaType), record.Reference.FileName, enableRangeProcessing: true);
     }
+
+    // Any file may be uploaded, under whatever type its sender claimed. Only the kinds the transcript
+    // shows go out as themselves, recordings among them; anything else is some bytes, so a page or an
+    // SVG uploaded here is downloaded rather than rendered from this origin.
+    private static string Served(string mediaType) =>
+        AttachmentKinds.ForMediaType(mediaType) is not null || AttachmentKinds.IsRecording(mediaType)
+            ? mediaType
+            : AttachmentKinds.Bytes;
 }

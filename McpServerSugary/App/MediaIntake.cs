@@ -1,6 +1,7 @@
 using Domain.Agents;
 using Domain.DTOs.Channel;
 using Domain.Monitor;
+using Infrastructure.Clients.Video;
 using Mcp.Hosting;
 using McpServerSugary.Clips;
 using McpServerSugary.Settings;
@@ -74,7 +75,7 @@ public static class MediaIntake
                 var other => throw new InvalidOperationException($"No answer for a clip prepared as {other}.")
             };
         }
-        catch (ClipToolsUnavailableException e)
+        catch (ReadToolsUnavailableException e)
         {
             logger.LogError(e, "A {What}'s clip could not be read", what.Noun);
             return new Prepared.Refused(Problem(StatusCodes.Status500InternalServerError,

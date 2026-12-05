@@ -133,20 +133,20 @@ public sealed class StoreAttachmentToolTests : IDisposable
         Directory.Exists(_root).ShouldBeFalse();
     }
 
-    // The same rules a file sent here meets: the store holds only what the chat can show.
+    // The same rule a file sent here meets: any kind of file, up to an upload's size.
     [Fact]
-    public async Task AFileThisChatWouldRefuse_IsRefused()
+    public async Task AFileLargerThanAnUpload_IsRefused_AndAnyKindWithinItIsKept()
     {
         await Should.ThrowAsync<McpException>(() => StoreAsync("11-22/big", new byte[5000]));
-        await Should.ThrowAsync<McpException>(() => StoreAsync("11-22/zip", [1], "application/zip"));
+        await StoreAsync("11-22/zip", [1], "application/zip", "data.zip");
 
         _store.Find("11-22/big").ShouldBeNull();
-        _store.Find("11-22/zip").ShouldBeNull();
+        _store.Find("11-22/zip").ShouldNotBeNull().Reference.MediaType.ShouldBe("application/zip");
     }
 
     // A review copy shows what a video model was sent, and that is the clip (ADR 0046's 2026-10-15
     // refinement). So the store keeps the channel's normalised clip, larger than a person's upload
-    // may be, though nobody can upload one here.
+    // may be.
     [Fact]
     public async Task AClip_IsKeptUnderItsOwnReference_AboveAnUploadsSizeButWithinAClipsOwn()
     {
@@ -165,16 +165,6 @@ public sealed class StoreAttachmentToolTests : IDisposable
         await Should.ThrowAsync<McpException>(() => StoreAsync("11-22/clip", new byte[8193], "video/mp4", "meal.mp4"));
 
         _store.Find("11-22/clip").ShouldBeNull();
-    }
-
-    // Only what a channel sends after normalising it: a phone's own container never reaches the
-    // store, so nothing the browser might fail to play rests here.
-    [Fact]
-    public async Task AVideoKindNoChannelSends_IsRefused()
-    {
-        await Should.ThrowAsync<McpException>(() => StoreAsync("11-22/mov", [1, 2, 3], "video/quicktime", "meal.mov"));
-
-        _store.Find("11-22/mov").ShouldBeNull();
     }
 
     private Task<string> StoreAsync(

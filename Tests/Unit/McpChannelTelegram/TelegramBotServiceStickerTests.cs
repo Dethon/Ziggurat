@@ -1,5 +1,4 @@
 using Domain.DTOs.Channel;
-using Mcp.Hosting;
 using Shouldly;
 using Telegram.Bot.Types;
 using Telegram.Bot.Types.Enums;
@@ -7,8 +6,8 @@ using Telegram.Bot.Types.Enums;
 namespace Tests.Unit.McpChannelTelegram;
 
 // Someone reacting with an animated sticker is punctuating a conversation, not attaching a file, so
-// expressive media that resolves to no kind is dropped in silence. A static sticker is a picture
-// like any other and goes through.
+// expressive media that is no picture is dropped in silence. A static sticker is a picture like any
+// other and goes through.
 public class TelegramBotServiceStickerTests : IDisposable
 {
     private readonly TelegramPollingHarness _harness = new();
@@ -23,21 +22,6 @@ public class TelegramBotServiceStickerTests : IDisposable
         attachment.Id.ShouldBe("100-42/household-home.jack.sticker-1");
         attachment.MediaType.ShouldBe("image/webp");
         attachment.FileName.ShouldBe("attachment-10.webp");
-    }
-
-    [Fact]
-    public async Task AStaticSticker_IsSubjectToTheCapabilityStopLikeAnyOtherImage()
-    {
-        new RegisterAgentsTool(_harness.Catalog).McpRun([
-            new AgentCatalogEntry(
-                "jack", "Jack", null, DefaultModel: "text-only/model", DefaultModelAttachmentKinds: [])
-        ]);
-        _harness.HouseholdRunsJackOn("text-only/model");
-
-        await DriveAsync(message => message.Sticker = Sticker());
-
-        (await _harness.ReceiveAsync()).ShouldBeEmpty();
-        _harness.Sent.ShouldHaveSingleItem().Text.ShouldContain("text-only/model");
     }
 
     [Fact]
@@ -99,9 +83,9 @@ public class TelegramBotServiceStickerTests : IDisposable
         await ShouldBeSilentlyDroppedAsync();
     }
 
-    // Attaching a video was deliberate, so it keeps the refusal a document gets.
+    // Attaching a video was deliberate, so it goes to the agent like any file.
     [Fact]
-    public async Task AnUnresolvableVideo_StillDrawsTheRefusal()
+    public async Task AnAttachedVideo_IsAFile()
     {
         await DriveAsync(message => message.Video = new Video
         {
@@ -114,7 +98,9 @@ public class TelegramBotServiceStickerTests : IDisposable
             MimeType = "video/mp4"
         });
 
-        _harness.Sent.ShouldHaveSingleItem().Text.ShouldContain("clip.mp4");
+        (await _harness.ReceiveAsync()).ShouldHaveSingleItem().Message!.Attachments
+            .ShouldNotBeNull().ShouldHaveSingleItem().MediaType.ShouldBe("video/mp4");
+        _harness.Sent.ShouldBeEmpty();
     }
 
     public void Dispose() => _harness.Dispose();

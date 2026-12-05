@@ -178,7 +178,7 @@ public sealed class ComposerAttachmentTests
         await using var client = await StartAsync();
 
         client.Dispatcher.Dispatch(new AttachFiles(
-            "topic-1", [new PickedFile("notes.txt", "text/plain", 10, Open)]));
+            "topic-1", [Png("huge.png", size: 26L * 1024 * 1024)]));
         await TestChat.Eventually(() => Attachments(client).Any(a => a.Status == AttachmentStatus.Failed));
 
         client.Dispatcher.Dispatch(new AttachFiles(
@@ -201,17 +201,17 @@ public sealed class ComposerAttachmentTests
         Attachments(client).Single().Error!.ShouldContain("huge.png");
     }
 
+    // Any kind of file goes up, whatever the limits list for clients installed before it could.
     [Fact]
-    public async Task AnUnsupportedKind_IsRefusedAtPickTimeWithoutUploading()
+    public async Task AnyKindOfFile_IsUploaded()
     {
         await using var client = await StartAsync();
 
         client.Dispatcher.Dispatch(new AttachFiles(
-            "topic-1", [new PickedFile("notes.txt", "text/plain", 10, Open)]));
+            "topic-1", [new PickedFile("data.zip", "application/zip", 10, Open)]));
 
-        await TestChat.Eventually(() => Attachments(client).Any(a => a.Status == AttachmentStatus.Failed));
-        client.Uploader.Uploaded.ShouldBeEmpty();
-        Attachments(client).Single().Error!.ShouldContain("image or a PDF");
+        await TestChat.Eventually(() => Attachments(client).Any(a => a.Status == AttachmentStatus.Ready));
+        client.Uploader.Uploaded.ShouldHaveSingleItem();
     }
 
     [Fact]

@@ -35,8 +35,12 @@ public sealed class OpenRouterChatClient : IChatClient
     private readonly IReadImageStore? _readImageStore;
     private readonly Func<string, bool> _modelAcceptsImages;
     private readonly Func<string, bool> _modelAcceptsVideo;
+    private readonly Func<string, bool> _modelAcceptsAudio;
+    private readonly Func<string, bool> _modelAcceptsDocuments;
     private readonly int _maxPicturesPerRequest;
     private readonly long _maxPictureBytesPerRequest;
+    private readonly long _maxReadClipBytesPerRequest;
+    private readonly int _maxReadDocumentPagesPerRequest;
     private readonly bool _asksAgainAfterEmptyReply;
 
     public OpenRouterChatClient(
@@ -57,7 +61,11 @@ public sealed class OpenRouterChatClient : IChatClient
         Func<string, int?>? contextWindowFor = null,
         int? maxRetries = null,
         Func<string, bool>? modelAcceptsVideo = null,
-        TimeZoneInfo? turnZone = null)
+        TimeZoneInfo? turnZone = null,
+        Func<string, bool>? modelAcceptsDocuments = null,
+        long maxReadClipBytesPerRequest = AttachmentHydration.DefaultMaxReadClipBytes,
+        Func<string, bool>? modelAcceptsAudio = null,
+        int maxReadDocumentPagesPerRequest = AttachmentHydration.DefaultMaxReadDocumentPages)
     {
         _model = model;
         _contextWindowFor = contextWindowFor ?? (_ => maxContextTokens);
@@ -68,8 +76,12 @@ public sealed class OpenRouterChatClient : IChatClient
         _readImageStore = readImageStore is null ? null : new ForgetOnceReadImageStore(readImageStore);
         _modelAcceptsImages = modelAcceptsImages ?? (_ => true);
         _modelAcceptsVideo = modelAcceptsVideo ?? (_ => true);
+        _modelAcceptsAudio = modelAcceptsAudio ?? (_ => true);
+        _modelAcceptsDocuments = modelAcceptsDocuments ?? (_ => true);
         _maxPicturesPerRequest = maxPicturesPerRequest;
         _maxPictureBytesPerRequest = maxPictureBytesPerRequest;
+        _maxReadClipBytesPerRequest = maxReadClipBytesPerRequest;
+        _maxReadDocumentPagesPerRequest = maxReadDocumentPagesPerRequest;
         _asksAgainAfterEmptyReply = maxRetries != 0;
         _httpClient = CreateHttpClient(
             _costQueue, _cachedTokenQueue, _routeSink, sessionId, providerRouting, transportHandler);
@@ -91,7 +103,11 @@ public sealed class OpenRouterChatClient : IChatClient
         Func<string, int?>? contextWindowFor = null,
         Func<string, bool>? modelAcceptsVideo = null,
         TimeZoneInfo? turnZone = null,
-        int? maxRetries = null)
+        int? maxRetries = null,
+        Func<string, bool>? modelAcceptsDocuments = null,
+        long maxReadClipBytesPerRequest = AttachmentHydration.DefaultMaxReadClipBytes,
+        Func<string, bool>? modelAcceptsAudio = null,
+        int maxReadDocumentPagesPerRequest = AttachmentHydration.DefaultMaxReadDocumentPages)
     {
         _model = model;
         _contextWindowFor = contextWindowFor ?? (_ => maxContextTokens);
@@ -102,8 +118,12 @@ public sealed class OpenRouterChatClient : IChatClient
         _readImageStore = readImageStore is null ? null : new ForgetOnceReadImageStore(readImageStore);
         _modelAcceptsImages = modelAcceptsImages ?? (_ => true);
         _modelAcceptsVideo = modelAcceptsVideo ?? (_ => true);
+        _modelAcceptsAudio = modelAcceptsAudio ?? (_ => true);
+        _modelAcceptsDocuments = modelAcceptsDocuments ?? (_ => true);
         _maxPicturesPerRequest = maxPicturesPerRequest;
         _maxPictureBytesPerRequest = maxPictureBytesPerRequest;
+        _maxReadClipBytesPerRequest = maxReadClipBytesPerRequest;
+        _maxReadDocumentPagesPerRequest = maxReadDocumentPagesPerRequest;
         _asksAgainAfterEmptyReply = maxRetries != 0;
         _client = innerClient;
     }
@@ -139,21 +159,35 @@ public sealed class OpenRouterChatClient : IChatClient
         // or its stills go is the same question asked about video.
         var effectiveModel = options?.ModelId ?? _model;
         var inputs = new ModelInputs(
-            effectiveModel, _modelAcceptsImages(effectiveModel), _modelAcceptsVideo(effectiveModel));
+            effectiveModel,
+            _modelAcceptsImages(effectiveModel),
+            _modelAcceptsVideo(effectiveModel),
+            _modelAcceptsDocuments(effectiveModel),
+            _modelAcceptsAudio(effectiveModel));
 
         // The conversation reaches this send on the turn's own options, the way MCP tool metadata
         // already does: a chat client is built per model from DI, so there is nothing per
         // conversation for it to have been constructed with.
         var turnContext = ConversationContextMeta.TryRead(options);
+
+        // Decided for this turn rather than at construction, and from the model the turn runs on:
+        // a model a person switched to for one turn may hold less than the agent's own does. Before
+        // hydration, since the window bounds how many pages of read PDFs the model is sent.
+        var maxContextTokens = _contextWindowFor(effectiveModel);
+        var fixedOverhead = MessageTruncator.EstimateOptionsOverheadTokens(options);
         var transformedMessages = await AttachmentHydration.ApplyAsync(
             decorated,
             _attachmentSource,
             turnContext,
-            new ReadImageContext(_readImageStore, turnContext?.ConversationId, inputs.Images),
+            new ReadImageContext(
+                _readImageStore, turnContext?.ConversationId, inputs.Images, inputs.Video, inputs.Audio, inputs.Documents,
+                MessageTruncator.DocumentPagesWithin(maxContextTokens, fixedOverhead) ?? int.MaxValue),
             _maxPicturesPerRequest,
             _maxPictureBytesPerRequest,
             ct,
-            inputs);
+            inputs,
+            _maxReadClipBytesPerRequest,
+            _maxReadDocumentPagesPerRequest);
 
         var asking = transformedMessages.LastOrDefault(m => m.Role == ChatRole.User);
         var sender = asking?.GetSenderId();
@@ -161,10 +195,6 @@ public sealed class OpenRouterChatClient : IChatClient
         var agent = asking?.GetAgentId();
         var turn = new TurnLabels(asking?.GetConversationContext()?.Origin.ChannelId, asking?.GetAppTurn()?.AppId);
 
-        // Decided for this turn rather than at construction, and from the model the turn runs on:
-        // a model a person switched to for one turn may hold less than the agent's own does.
-        var maxContextTokens = _contextWindowFor(effectiveModel);
-        var fixedOverhead = MessageTruncator.EstimateOptionsOverheadTokens(options);
         var truncated = MessageTruncator.Truncate(
             transformedMessages, maxContextTokens,
             out var droppedCount, out var tokensBefore, out var tokensAfter,
@@ -187,14 +217,17 @@ public sealed class OpenRouterChatClient : IChatClient
         // Last, on what is left to send: a preload is recorded as a pair and sent as a note, and
         // everything above — who is speaking, what is pinned, what a group weighs — is asked of
         // the record, where the last user-role message is still the person's.
-        var sent = VideoInputParts.AsSent(SkillPreloadNote.AsSent(truncated));
+        var noted = SkillPreloadNote.AsSent(truncated);
+        var sent = MediaInputParts.AsSent(noted);
 
         // A provider now and then ends a reply with nothing in it — on prod, Pearl Research generated
         // what was by every sign a tool call and OpenRouter passed on none of it, finish "stop". After
         // a tool result that ends the turn with no word, so it is asked once more; nothing was shown,
         // so the second reply simply follows. Only there: after the person's own message an empty
         // reply is what the model chose.
-        var asksAgain = _asksAgainAfterEmptyReply && sent.LastOrDefault()?.Role == ChatRole.Tool;
+        // Asked before the clips move: a read video's clip follows the tool results as a user-role
+        // message, and nobody said it.
+        var asksAgain = _asksAgainAfterEmptyReply && noted.LastOrDefault()?.Role == ChatRole.Tool;
         for (var ask = 0; ; ask++)
         {
             UsageContent? usage = null;

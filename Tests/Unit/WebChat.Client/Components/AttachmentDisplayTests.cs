@@ -54,6 +54,18 @@ public sealed class AttachmentDisplayTests
         AttachmentDisplay.Previewed(shown).ShouldBe([_photo.Id, _clip.Id]);
     }
 
+    // A recording plays where it sits, as a clip does: one the model read, or one somebody sent.
+    [Fact]
+    public void ARecording_PlaysWhereItSits()
+    {
+        var note = Reference("11-22/note", "note.mp3", "audio/mpeg");
+
+        var shown = AttachmentDisplay.For([note, _pdf]);
+
+        shown.ShouldBe([new ShownAttachment(note, AttachmentShape.Sound), new ShownAttachment(_pdf, AttachmentShape.Chip)]);
+        AttachmentDisplay.Previewed(shown).ShouldBe([note.Id]);
+    }
+
     [Fact]
     public void NoAttachments_ShowNothing() => AttachmentDisplay.For(null).ShouldBeEmpty();
 

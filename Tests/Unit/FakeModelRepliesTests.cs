@@ -145,6 +145,71 @@ public class FakeModelRepliesTests
         story.Chunks.Count.ShouldBe(StoryChunks);
     }
 
+    private const string ReadDemand = "You MUST call a tool now. Use your file_read tool on /vault/clips/meal.mp4. Then reply with the word SEEN1.";
+
+    private static JsonObject ReadRequest(params JsonObject[] items) => new()
+    {
+        ["input"] = new JsonArray([.. items]),
+        ["tools"] = new JsonArray(new JsonObject { ["type"] = "function", ["name"] = "domain__filesystem__file_read" })
+    };
+
+    [Fact]
+    public void AReadDemand_CallsFileReadOnThePathNamed()
+    {
+        var call = For(ReadRequest(User(ReadDemand))).Output.ShouldBeOfType<ToolCall>();
+
+        call.Name.ShouldBe("domain__filesystem__file_read");
+        call.Arguments.ShouldBe("""{"filePath":"/vault/clips/meal.mp4"}""");
+    }
+
+    // The clips of a read video follow the outputs as a user-role message nobody said: the reply after
+    // the read is still the word asked for, and says how many clips it was shown.
+    [Fact]
+    public void AfterAVideoRead_TheWordAskedFor_SaysTheClipsShown()
+    {
+        var clips = new JsonObject
+        {
+            ["role"] = "user",
+            ["content"] = new JsonArray(
+                new JsonObject { ["type"] = "input_text", ["text"] = "[The video you read from /vault/clips/meal.mp4 (seconds 0 to 4):]" },
+                new JsonObject { ["type"] = "input_video", ["video_url"] = "data:video/mp4;base64,AAAA" })
+        };
+
+        Said(For(ReadRequest(User(ReadDemand), Call(), Output(), clips))).ShouldBe("SEEN1 watched 1");
+        Said(For(ReadRequest(User(ReadDemand), Call(), Output()))).ShouldBe("SEEN1");
+    }
+
+    [Fact]
+    public void AfterARecordingRead_TheWordAskedFor_SaysTheRecordingsHeard()
+    {
+        var clips = new JsonObject
+        {
+            ["role"] = "user",
+            ["content"] = new JsonArray(
+                new JsonObject { ["type"] = "input_text", ["text"] = "[The recording you read from /vault/clips/note.mp3 (seconds 0 to 3):]" },
+                new JsonObject { ["type"] = "input_audio", ["input_audio"] = new JsonObject { ["data"] = "AAAA", ["format"] = "mp3" } })
+        };
+
+        Said(For(ReadRequest(User(ReadDemand), Call(), Output(), clips))).ShouldBe("SEEN1 heard 1");
+    }
+
+    [Fact]
+    public void AfterAPdfRead_TheWordAskedFor_SaysTheDocumentsRead()
+    {
+        var documents = new JsonObject
+        {
+            ["role"] = "user",
+            ["content"] = new JsonArray(
+                new JsonObject { ["type"] = "input_text", ["text"] = "[The document you read from /vault/papers/lease.pdf (2 pages):]" },
+                new JsonObject
+                {
+                    ["type"] = "input_file", ["filename"] = "lease.pdf", ["file_data"] = "data:application/pdf;base64,JVBERi0="
+                })
+        };
+
+        Said(For(ReadRequest(User(ReadDemand), Call(), Output(), documents))).ShouldBe("SEEN1 read 1");
+    }
+
     // The chat keys a streamed message by its id, so no two replies may share one.
     [Fact]
     public void EveryReply_StreamsUnderIdsOfItsOwn()

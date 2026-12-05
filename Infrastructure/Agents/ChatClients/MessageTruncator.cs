@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Domain.Agents;
 using Domain.DTOs.Channel;
 using Microsoft.Extensions.AI;
 
@@ -25,8 +26,24 @@ internal static class MessageTruncator
     // video; the one channel that sends clips cuts them at 20 seconds, so this is that clip's bill
     // with a margin. Flat for the reason an image is: the encoder's byte count says nothing about it.
     private const int VideoTokens = 6_000;
+    private const int VideoTokensPerSecond = 260;
+
+    // A recording the model read, likewise by its running time: Gemini bills sound at 32 tokens a second.
+    private const int AudioTokensPerSecond = 32;
     private const int DocumentBytesPerToken = 50;
+
+    // Claude bills a page as up to 1,568 tokens of its image plus its text (about 1,750 a page in the
+    // probe of 2026-12-05); Gemini about 560. The dearest, so a document never overruns the window.
+    private const int DocumentTokensPerPage = 1_750;
     private const int MaxAttachmentTokens = 50_000;
+
+    // How many pages of read PDFs a request on a model with this window has room for: half of what the
+    // truncation threshold leaves beside the instructions and tools, so a read leaves room for the turn
+    // that asked for it and never pushes its own round out. Null where the window is unknown.
+    public static int? DocumentPagesWithin(int? maxContextTokens, int fixedOverheadTokens) =>
+        maxContextTokens is > 0
+            ? Math.Max(0, ((int)Math.Floor(maxContextTokens.Value * SafetyRatio) - fixedOverheadTokens) / 2 / DocumentTokensPerPage)
+            : null;
 
     public static int EstimateTokens(string text)
         => string.IsNullOrEmpty(text) ? 0 : (text.Length + 3) / 4;
@@ -190,10 +207,25 @@ internal static class MessageTruncator
     // the ceiling.
     private static int EstimateAttachmentTokens(DataContent content)
     {
+        // A PDF the model read says how many pages it has: a provider bills each page as its text and an
+        // image of it, so its size says little.
+        if (ReadClips.IsClip(content) && ReadClips.IsDocument(content))
+        {
+            return (ReadClips.PagesOf(content) ?? 1) * DocumentTokensPerPage;
+        }
+
+        if (ReadClips.IsClip(content) && ReadClips.IsRecording(content))
+        {
+            return (int)Math.Ceiling((ReadClips.SecondsOf(content) ?? 0) * AudioTokensPerSecond);
+        }
+
         return AttachmentKinds.ForMediaType(content.MediaType) switch
         {
             AttachmentKind.Image => ImageTokens,
-            AttachmentKind.Video => VideoTokens,
+            // A clip of a video the model read says how long it runs: up to a minute.
+            AttachmentKind.Video => ReadClips.SecondsOf(content) is { } seconds
+                ? (int)Math.Ceiling(seconds * VideoTokensPerSecond)
+                : VideoTokens,
             _ => (int)Math.Min(MaxAttachmentTokens, content.Data.Length / (long)DocumentBytesPerToken)
         };
     }

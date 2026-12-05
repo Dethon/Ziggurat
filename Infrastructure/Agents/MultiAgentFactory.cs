@@ -241,8 +241,22 @@ public sealed class MultiAgentFactory(
             CurrentConversationId = () => ConversationContextMeta.Current?.ConversationId,
             ModelAcceptsImages = () => Accepts(
                 FunctionInvokingChatClient.CurrentContext?.Options?.ModelId ?? spec.Model, AttachmentKind.Image, spec.Lemonade),
-            MaxBytes = openRouterConfig.MaxInlineImageBytes
+            MaxBytes = openRouterConfig.MaxInlineImageBytes,
+            Videos = serviceProvider?.GetService<MediaReaders>()?.Video,
+            ModelAcceptsVideo = () => Accepts(
+                FunctionInvokingChatClient.CurrentContext?.Options?.ModelId ?? spec.Model, AttachmentKind.Video, spec.Lemonade),
+            Audio = serviceProvider?.GetService<MediaReaders>()?.Audio,
+            ModelAcceptsAudio = () => AcceptsAudio(FunctionInvokingChatClient.CurrentContext?.Options?.ModelId ?? spec.Model),
+            Documents = serviceProvider?.GetService<IDocumentReader>(),
+            ModelAcceptsDocuments = () => Accepts(
+                FunctionInvokingChatClient.CurrentContext?.Options?.ModelId ?? spec.Model, AttachmentKind.Document, spec.Lemonade)
         };
+
+    // Audio is no attachment kind, so it is asked on its own; a Lemonade model is sent none, since its
+    // client speaks no audio part.
+    private bool AcceptsAudio(string model) =>
+        !LemonadeModelId.IsLemonade(model)
+        && (serviceProvider?.GetService<IModelCapabilityCatalog>() is not { } catalog || catalog.AcceptsAudio(model));
 
     // Permissive wherever the catalogue is silent, the same rule AttachmentCapability states: model
     // capability is discovered from the provider, and a lookup that has not answered yet must not
@@ -308,10 +322,14 @@ public sealed class MultiAgentFactory(
             attachmentSource: attachmentSource,
             maxPicturesPerRequest: openRouterConfig.MaxPicturesPerRequest,
             maxPictureBytesPerRequest: openRouterConfig.MaxPictureBytesPerRequest,
+            maxReadClipBytesPerRequest: openRouterConfig.MaxReadClipBytesPerRequest,
+            maxReadDocumentPagesPerRequest: openRouterConfig.MaxReadDocumentPagesPerRequest,
             readImageStore: readImageStore,
             modelAcceptsImages: m => Accepts(m, AttachmentKind.Image, lemonade),
             modelAcceptsVideo: m => Accepts(m, AttachmentKind.Video, lemonade),
-            turnZone: turnZone);
+            turnZone: turnZone,
+            modelAcceptsDocuments: m => Accepts(m, AttachmentKind.Document, lemonade),
+            modelAcceptsAudio: AcceptsAudio);
 
         // A household's own key that OpenRouter refuses is the owner's to fix, so their keys page is
         // told; the deployment's key is the operator's, and the box has a key of its own.
@@ -334,11 +352,14 @@ public sealed class MultiAgentFactory(
             attachmentSource: attachmentSource,
             maxPicturesPerRequest: openRouterConfig.MaxPicturesPerRequest,
             maxPictureBytesPerRequest: openRouterConfig.MaxPictureBytesPerRequest,
+            maxReadClipBytesPerRequest: openRouterConfig.MaxReadClipBytesPerRequest,
+            maxReadDocumentPagesPerRequest: openRouterConfig.MaxReadDocumentPagesPerRequest,
             readImageStore: readImageStore,
             modelAcceptsImages: m => Accepts(m, AttachmentKind.Image, lemonade),
             contextWindowFor: model => LemonadeWindow(model, effectiveContext, lemonade),
             modelAcceptsVideo: m => Accepts(m, AttachmentKind.Video, lemonade),
-            turnZone: turnZone);
+            turnZone: turnZone,
+            modelAcceptsDocuments: m => Accepts(m, AttachmentKind.Document, lemonade));
 
         return new HostRoutingChatClient(openRouter, onTheBox);
     }
@@ -353,5 +374,7 @@ public record OpenRouterConfig
     public IReadOnlyList<string>? PatchableModelIds { get; init; }
     public int MaxPicturesPerRequest { get; init; } = AttachmentHydration.DefaultMaxPictures;
     public long MaxPictureBytesPerRequest { get; init; } = AttachmentHydration.DefaultMaxPictureBytes;
+    public long MaxReadClipBytesPerRequest { get; init; } = AttachmentHydration.DefaultMaxReadClipBytes;
+    public int MaxReadDocumentPagesPerRequest { get; init; } = AttachmentHydration.DefaultMaxReadDocumentPages;
     public long MaxInlineImageBytes { get; init; } = ReadImageSupport.DefaultMaxBytes;
 }

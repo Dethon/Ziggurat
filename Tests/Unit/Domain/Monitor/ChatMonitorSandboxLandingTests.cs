@@ -1,3 +1,4 @@
+using Domain.Agents;
 using Domain.Contracts;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
@@ -209,6 +210,33 @@ public class ChatMonitorSandboxLandingTests
         message.GetLandingFailures().ShouldBe(["ledger.csv"]);
     }
 
+    // The whole way an archive goes: landed like any file, then named to the model beside its path
+    // and never fetched as bytes, since no model reads one.
+    [Fact]
+    public async Task AnArchive_IsLanded_AndReachesTheModelAsItsPathAlone()
+    {
+        var sandbox = new RecordingSandbox();
+        var agent = AgentWith(sandbox);
+        var archive = _ledger with { Id = "7-42/zip", FileName = "data.zip", MediaType = "application/zip" };
+
+        await RunAsync(agent, archive);
+
+        sandbox.Writes.ShouldHaveSingleItem().Path.ShouldEndWith("/data.zip");
+        agent.ReceivedMessages.TryDequeue(out var messages).ShouldBeTrue();
+        var landed = messages!.Single();
+        var fetched = new List<string>();
+        var sent = await AttachmentHydration.ApplyAsync(
+            [landed], new RecordingSource(fetched), null, new ReadImageContext(null, null),
+            AttachmentHydration.DefaultMaxPictures, AttachmentHydration.DefaultMaxPictureBytes, CancellationToken.None);
+
+        fetched.ShouldBeEmpty();
+        var request = sent.Single();
+        request.Contents.OfType<DataContent>().ShouldBeEmpty();
+        var text = string.Join("\n", request.Contents.OfType<TextContent>().Select(c => c.Text));
+        text.ShouldContain("data.zip");
+        text.ShouldContain(AttachmentLanding.Describe(landed.GetSandboxPaths()!, AttachmentLanding.ShownHere.None));
+    }
+
     // Steers that go in together are one turn but each its own message: each lands under its own key, so
     // two of them sending a file of one name both keep it.
     [Fact]
@@ -300,6 +328,16 @@ public class ChatMonitorSandboxLandingTests
                 IsLandingTarget = true
             }
         ];
+    }
+
+    private sealed class RecordingSource(List<string> fetched) : IAttachmentSource
+    {
+        public Task<byte[]?> FetchAsync(
+            string channelId, string? householdId, string attachmentId, ConversationContext? turn, CancellationToken ct)
+        {
+            fetched.Add(attachmentId);
+            return Task.FromResult<byte[]?>([1, 2, 3, 4]);
+        }
     }
 
     private sealed class RecordingSandbox : FileSystemBackendBase

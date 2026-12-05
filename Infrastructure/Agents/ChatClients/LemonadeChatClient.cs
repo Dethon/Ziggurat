@@ -38,7 +38,10 @@ public sealed class LemonadeChatClient : IChatClient
         Func<string, bool>? modelAcceptsImages = null,
         Func<string, int?>? contextWindowFor = null,
         Func<string, bool>? modelAcceptsVideo = null,
-        TimeZoneInfo? turnZone = null)
+        TimeZoneInfo? turnZone = null,
+        Func<string, bool>? modelAcceptsDocuments = null,
+        long maxReadClipBytesPerRequest = AttachmentHydration.DefaultMaxReadClipBytes,
+        int maxReadDocumentPagesPerRequest = AttachmentHydration.DefaultMaxReadDocumentPages)
     {
         _address = host.Address;
         var hasKey = !string.IsNullOrWhiteSpace(host.ApiKey);
@@ -60,6 +63,8 @@ public sealed class LemonadeChatClient : IChatClient
             attachmentSource: attachmentSource,
             maxPicturesPerRequest: maxPicturesPerRequest,
             maxPictureBytesPerRequest: maxPictureBytesPerRequest,
+            maxReadClipBytesPerRequest: maxReadClipBytesPerRequest,
+            maxReadDocumentPagesPerRequest: maxReadDocumentPagesPerRequest,
             readImageStore: readImageStore,
             modelAcceptsImages: modelAcceptsImages,
             contextWindowFor: contextWindowFor,
@@ -67,7 +72,10 @@ public sealed class LemonadeChatClient : IChatClient
             // a turn twice, so the wire's own failures are the only ones and each is thrown once.
             maxRetries: 0,
             modelAcceptsVideo: modelAcceptsVideo,
-            turnZone: turnZone);
+            turnZone: turnZone,
+            modelAcceptsDocuments: modelAcceptsDocuments,
+            // The box's chat completions take no audio part, so a read recording is named, not sent.
+            modelAcceptsAudio: _ => false);
     }
 
     public async Task<ChatResponse> GetResponseAsync(

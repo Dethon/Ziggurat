@@ -34,14 +34,6 @@ public class OpenRouterChatClientPictureCapTests
         SizeBytes = 4
     };
 
-    private static readonly AttachmentReference _document = new()
-    {
-        Id = "7-42/def",
-        FileName = "scan.pdf",
-        MediaType = "application/pdf",
-        SizeBytes = 4
-    };
-
     [Fact]
     public async Task APicturePastTheCap_ReachesTheModelAsAPlaceholderNamingTheFile()
     {
@@ -57,16 +49,6 @@ public class OpenRouterChatClientPictureCapTests
         text.ShouldContain("no longer available");
     }
 
-    // The cap is the providers' count of images; a document is not one, so it is always sent.
-    [Fact]
-    public async Task ADocument_IsSentWhateverTheCap()
-    {
-        var captured = await SendAsync(
-            Conversation(attachmentAt: 0, length: 5, attachment: _document), maxPictures: 0);
-
-        captured[0].Contents.OfType<DataContent>().ShouldHaveSingleItem().MediaType.ShouldBe("application/pdf");
-    }
-
     // With pictures kept for the whole conversation, one sent long ago is still in every request, and
     // the wire rejects a whole request carrying an image its model cannot take. A turn moved to a model
     // that takes none is told which earlier pictures it is not shown, and runs.
@@ -78,7 +60,7 @@ public class OpenRouterChatClientPictureCapTests
         captured[0].Contents.OfType<DataContent>().ShouldBeEmpty();
         var text = string.Join("", captured[0].Contents.OfType<TextContent>().Select(c => c.Text));
         text.ShouldContain("photo.png");
-        text.ShouldContain("does not accept images");
+        text.ShouldContain("cannot read this kind of file");
     }
 
     // A request is uploaded whole on every tool round, and Anthropic refuses one over 32 MB: the
@@ -141,7 +123,7 @@ public class OpenRouterChatClientPictureCapTests
         var contents = captured[0].Contents;
         var note = contents.OfType<TextContent>().Single(c => c.Text.Contains("/sandbox/uploads/"));
         contents.IndexOf(contents.OfType<DataContent>().Single()).ShouldBeLessThan(contents.IndexOf(note));
-        note.Text.ShouldBe(AttachmentLanding.Describe(["/sandbox/uploads/7-42/turn/photo.png"], shown: true));
+        note.Text.ShouldBe(AttachmentLanding.Describe(["/sandbox/uploads/7-42/turn/photo.png"], AttachmentLanding.ShownHere.All));
     }
 
     // Where the bytes did not go, the sandbox copy is all the model has, and nothing may tell it the
@@ -154,7 +136,7 @@ public class OpenRouterChatClientPictureCapTests
 
         var captured = await SendAsync(messages, source: new EmptyAttachmentSource());
 
-        var note = AttachmentLanding.Describe(["/sandbox/uploads/7-42/turn/photo.png"], shown: false);
+        var note = AttachmentLanding.Describe(["/sandbox/uploads/7-42/turn/photo.png"], AttachmentLanding.ShownHere.None);
         captured[0].Contents.OfType<TextContent>().Select(c => c.Text).ShouldContain(note);
     }
 

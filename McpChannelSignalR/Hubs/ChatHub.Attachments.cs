@@ -52,40 +52,14 @@ public sealed partial class ChatHub
         return attachmentService.MintDownload(attachmentId, CurrentSpaceSlug ?? AttachmentService.SpaceDefault, SignedIn.UserId);
     }
 
-    // Asked before anything of a message is written, queued or emitted.
-    private Task<string?> AdmissionRefusalAsync(
-        ChannelSession session,
-        AgentConfigPatch? configPatch,
-        IReadOnlyList<AttachmentReference>? attachments,
-        CancellationToken ct) =>
-        NamesAnotherConversationsFile(session, attachments)
-            ? Task.FromResult<string?>(TopicRefusals.NotYourFiles)
-            : CapabilityRefusalAsync(session.AgentId, configPatch, attachments, ct);
+    // Asked before anything of a message is written, queued or emitted. A file the model cannot read
+    // is no refusal: the agent puts it in the sandbox and names it to the model.
+    private string? AdmissionRefusal(ChannelSession session, IReadOnlyList<AttachmentReference>? attachments) =>
+        NamesAnotherConversationsFile(session, attachments) ? TopicRefusals.NotYourFiles : null;
 
     // The agent fetches whatever id is named, so another conversation's file would leak into this line.
     // An unknown id (swept since) passes: the agent gets nothing and says so.
     private bool NamesAnotherConversationsFile(ChannelSession session, IReadOnlyList<AttachmentReference>? attachments) =>
         (attachments ?? []).Any(a => attachmentService.ConversationOf(a.Id) is { } held
                                      && held.ConversationId != session.Identity.ConversationId);
-
-    // The composer blocks this too, but the model may change between picking a file and sending it, and
-    // the agent does not check again.
-    private async Task<string?> CapabilityRefusalAsync(
-        string? agentId,
-        AgentConfigPatch? configPatch,
-        IReadOnlyList<AttachmentReference>? attachments,
-        CancellationToken ct)
-    {
-        if (attachments is not { Count: > 0 })
-        {
-            return null;
-        }
-
-        var agent = agentId is null
-            ? null
-            : await HouseholdViewAsync(
-                (household, proof, token) => _agents.AgentAsync(household, proof, agentId, token),
-                "agents", UnvouchedAgentsError, ct);
-        return AttachmentCapability.Refusal(agent, configPatch?.Model, attachments.Select(a => a.MediaType));
-    }
 }

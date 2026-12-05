@@ -26,8 +26,8 @@ public class WebChatAttachmentE2ETests(WebChatE2EFixture fixture)
 
         await WebChatE2ETests.SelectAgentAsync(page);
 
-        // The stack's default agent runs a text-only model, and the composer refuses to send an
-        // image to a model that cannot read one — this test runs on the vision agent.
+        // The stack's default agent runs a text-only model, which is sent an image only as its name —
+        // this test runs on the vision agent, so the reply is about the picture.
         await page.Locator(".agent-seg", new PageLocatorOptions { HasText = "Vision Agent" })
             .ClickAsync(new LocatorClickOptions { Timeout = 10_000 });
 
@@ -44,10 +44,6 @@ public class WebChatAttachmentE2ETests(WebChatE2EFixture fixture)
         // with a failed class and the send then travelling without the file.
         await Assertions.Expect(page.Locator(".composer-attachment.ready"))
             .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 30_000 });
-
-        // A capability refusal disables the send silently, so without this check a model that
-        // cannot read images fails the test as an unexplained timeout further down.
-        await Assertions.Expect(page.Locator(".composer-refusal")).ToBeHiddenAsync();
 
         // A conversation outlives the run that made it, and the user index restarts every run, so
         // an earlier run's row can carry this same question. Clicking .First past it then opens a

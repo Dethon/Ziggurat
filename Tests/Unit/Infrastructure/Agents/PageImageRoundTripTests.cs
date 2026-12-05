@@ -230,7 +230,7 @@ public class PageImageRoundTripTests
             message,
             ReadImageHydration.Reads(message),
             new ReadImageContext(store, Conversation),
-            withinCap: true,
+            withinCap: _ => true,
             CancellationToken.None);
 
     // The store keys hydration derives from the message, which is the whole contract under test.

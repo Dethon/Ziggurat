@@ -47,6 +47,24 @@ public sealed class OpenRouterModelCapabilitiesTests : IDisposable
             .ShouldBe([AttachmentKind.Image, AttachmentKind.Video], ignoreOrder: true);
     }
 
+    // Audio is no attachment kind (a kind reaches installed clients, which know only three), so whether a
+    // model hears is asked on its own: read off the same list, permissive where the list is silent.
+    [Fact]
+    public async Task WhetherAModelHears_IsReadFromTheSameList()
+    {
+        _capabilities.AcceptsAudio("z-ai/glm-5.2").ShouldBeTrue();
+        StubModels(200, Catalogue());
+
+        await _capabilities.RefreshAsync(CancellationToken.None);
+
+        _capabilities.AcceptsAudio("google/watches").ShouldBeTrue();
+        _capabilities.AcceptsAudio("~google/watches").ShouldBeTrue();
+        _capabilities.AcceptsAudio("z-ai/glm-5.2").ShouldBeFalse();
+        _capabilities.AcceptsAudio("openai/never-listed").ShouldBeTrue();
+        _capabilities.GetAcceptedAttachmentKinds("google/watches")
+            .ShouldBe([AttachmentKind.Image, AttachmentKind.Video], ignoreOrder: true);
+    }
+
     [Fact]
     public async Task AModelIdWrittenAsAnAlias_ResolvesToTheModelItNames()
     {
@@ -132,7 +150,7 @@ public sealed class OpenRouterModelCapabilitiesTests : IDisposable
             new
             {
                 id = "google/watches",
-                architecture = new { input_modalities = new[] { "text", "image", "video" } }
+                architecture = new { input_modalities = new[] { "text", "image", "video", "audio" } }
             }
         }
     });

@@ -1,3 +1,4 @@
+using Domain.Agents;
 using Infrastructure.Agents.ChatClients;
 using Microsoft.Extensions.AI;
 using Shouldly;
@@ -57,6 +58,50 @@ public class MessageTruncatorTests
         // ~350k a base64 serialization of the megabyte would count.
         MessageTruncator.EstimateMessageTokens(msg).ShouldBeLessThan(3_000);
         MessageTruncator.EstimateMessageTokens(msg).ShouldBeGreaterThan(1_000);
+    }
+
+    // A read video's clip is billed by how long it runs, and a read runs up to a minute: a flat
+    // estimate sized for a 20 s clip would undercount it by more than half.
+    [Fact]
+    public void EstimateMessageTokens_AReadVideosClip_CountsItsRunningTime()
+    {
+        var minute = new ChatMessage(ChatRole.Tool, [new FunctionResultContent("call-1", new List<AIContent>
+        {
+            ReadClips.Clip(new byte[100], "video/mp4", "you read from /a.mp4", 60)
+        })]);
+        var seconds = new ChatMessage(ChatRole.Tool, [new FunctionResultContent("call-1", new List<AIContent>
+        {
+            ReadClips.Clip(new byte[100], "video/mp4", "you read from /a.mp4", 5)
+        })]);
+
+        MessageTruncator.EstimateMessageTokens(minute).ShouldBeGreaterThanOrEqualTo(15_600);
+        MessageTruncator.EstimateMessageTokens(seconds).ShouldBeLessThan(2_000);
+    }
+
+    // A read recording is billed by its running time too, at a sound's ~32 tokens a second: by its bytes
+    // ten minutes would weigh like a heavy document, and a minute far less than it costs.
+    [Fact]
+    public void EstimateMessageTokens_AReadRecordingsClip_CountsItsRunningTime()
+    {
+        var tenMinutes = new ChatMessage(ChatRole.Tool, [new FunctionResultContent("call-1", new List<AIContent>
+        {
+            ReadClips.Clip(new byte[2_400_000], "audio/mpeg", "you read from /a.m4a", 600)
+        })]);
+
+        MessageTruncator.EstimateMessageTokens(tenMinutes).ShouldBeInRange(19_200, 21_000);
+    }
+
+    // A read PDF is billed by its pages, each its text and an image of it: a small file of many pages
+    // costs far more than its bytes say, and the estimate is never capped below what it is sent as.
+    [Fact]
+    public void EstimateMessageTokens_AReadPdf_CountsItsPages()
+    {
+        var eightyPages = new ChatMessage(ChatRole.Tool, [new FunctionResultContent("call-1", new List<AIContent>
+        {
+            ReadClips.Document(new byte[200_000], "lease.pdf", "you read from /lease.pdf (80 pages)", 80)
+        })]);
+
+        MessageTruncator.EstimateMessageTokens(eightyPages).ShouldBeInRange(140_000, 142_000);
     }
 
     [Fact]

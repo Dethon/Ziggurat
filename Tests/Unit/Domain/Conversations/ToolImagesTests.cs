@@ -55,4 +55,93 @@ public class ToolImagesTests
             FilePath = "/a.png", MediaType = "image/png", Shown = false, Note = "too large"
         })), "42:7").ShouldBeEmpty();
     }
+
+    // A video read is shown in the chat as the clip the model watched, never its stills, named as the
+    // MP4 it is whatever the file was.
+    [Fact]
+    public void AVideoRead_IsItsClip_NamedAsAnMp4()
+    {
+        var result = new FunctionResultContent("call_3", Envelope(new FsVideoReadResult
+        {
+            FilePath = "/sandbox/uploads/party.mov", MediaType = "video/quicktime", SizeBytes = 90_000_000,
+            DurationSeconds = 185, FromSeconds = 60, ToSeconds = 120, Shown = true,
+            ClipBytes = 2_000_000, Stills = 8, StillBytes = 800_000
+        }));
+
+        var shown = ToolImages.Of(result, "42:7").ShouldHaveSingleItem();
+
+        shown.StoreKey.ShouldBe("call_3");
+        shown.Reference.Id.ShouldBe("42-7/tool-call_3");
+        (shown.Reference.FileName, shown.Reference.MediaType, shown.Reference.SizeBytes)
+            .ShouldBe(("party.mp4", "video/mp4", 2_000_000));
+    }
+
+    // Read for a model that sees only pictures, a video has no clip: the chat shows the stills it was shown.
+    [Fact]
+    public void AVideoReadForStillsAlone_IsItsStills_NamedAsJpegs()
+    {
+        var result = new FunctionResultContent("call_3", Envelope(new FsVideoReadResult
+        {
+            FilePath = "/sandbox/uploads/party.mov", MediaType = "video/quicktime", SizeBytes = 90_000_000,
+            DurationSeconds = 185, FromSeconds = 60, ToSeconds = 120, Shown = true,
+            Stills = 2, StillBytes = 800
+        }));
+
+        var shown = ToolImages.Of(result, "42:7");
+
+        shown.Select(s => s.StoreKey).ShouldBe(["call_3#0", "call_3#1"]);
+        shown.Select(s => (s.Reference.Id, s.Reference.FileName, s.Reference.MediaType)).ShouldBe(
+        [
+            ("42-7/tool-call_3-0", "party-1.jpg", "image/jpeg"),
+            ("42-7/tool-call_3-1", "party-2.jpg", "image/jpeg")
+        ]);
+    }
+
+    // A recording read is shown as the MP3 the model heard; one it was refused shows nothing, though its
+    // envelope's fields are all an image read's.
+    [Fact]
+    public void ARecordingRead_IsItsClip_NamedAsAnMp3_AndARefusedOneIsNothing()
+    {
+        var heard = new FunctionResultContent("call_4", Envelope(new FsAudioReadResult
+        {
+            FilePath = "/sandbox/uploads/note.m4a", MediaType = "audio/mp4", SizeBytes = 9_000_000,
+            DurationSeconds = 900, FromSeconds = 0, ToSeconds = 600, Shown = true, ClipBytes = 2_400_000
+        }));
+        var refused = new FunctionResultContent("call_5", Envelope(new FsAudioReadResult
+        {
+            FilePath = "/sandbox/uploads/note.m4a", MediaType = "audio/mp4", SizeBytes = 9_000_000, Shown = false,
+            Note = "The model running this turn does not accept audio."
+        }));
+
+        var shown = ToolImages.Of(heard, "42:7").ShouldHaveSingleItem();
+
+        shown.StoreKey.ShouldBe("call_4");
+        (shown.Reference.FileName, shown.Reference.MediaType, shown.Reference.SizeBytes)
+            .ShouldBe(("note.mp3", "audio/mpeg", 2_400_000));
+        ToolImages.Of(refused, "42:7").ShouldBeEmpty();
+    }
+
+    // A PDF read is the file itself, sent as it was, so it keeps its own name and type; one refused
+    // shows nothing.
+    [Fact]
+    public void ADocumentRead_IsThePdfItself_NamedByItsFile_AndARefusedOneIsNothing()
+    {
+        var read = new FunctionResultContent("call_6", Envelope(new FsDocumentReadResult
+        {
+            FilePath = "/sandbox/uploads/lease.pdf", MediaType = "application/pdf", SizeBytes = 80_000, Pages = 4,
+            Shown = true
+        }));
+        var refused = new FunctionResultContent("call_7", Envelope(new FsDocumentReadResult
+        {
+            FilePath = "/sandbox/uploads/lease.pdf", MediaType = "application/pdf", SizeBytes = 80_000, Pages = 300,
+            Shown = false, Note = "The PDF has 300 pages."
+        }));
+
+        var shown = ToolImages.Of(read, "42:7").ShouldHaveSingleItem();
+
+        shown.StoreKey.ShouldBe("call_6");
+        (shown.Reference.FileName, shown.Reference.MediaType, shown.Reference.SizeBytes)
+            .ShouldBe(("lease.pdf", "application/pdf", 80_000));
+        ToolImages.Of(refused, "42:7").ShouldBeEmpty();
+    }
 }

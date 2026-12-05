@@ -116,7 +116,15 @@ public sealed class ChatHubAttachmentTests : IDisposable
 
         limits.MaxBytesPerFile.ShouldBe(_settings.MaxBytesPerFile);
         limits.MaxFilesPerMessage.ShouldBe(_settings.MaxFilesPerMessage);
-        limits.AllowedMediaTypes.ShouldContain("application/pdf");
+    }
+
+    // A client installed before any kind of file was accepted refuses what this list does not name
+    // and fails on no list, so it is still sent, exactly as it was.
+    [Fact]
+    public void GetAttachmentLimits_StillListsWhatAnInstalledClientAccepted()
+    {
+        _hub.GetAttachmentLimits().AllowedMediaTypes
+            .ShouldBe(["image/png", "image/jpeg", "image/gif", "image/webp", "application/pdf"]);
     }
 
     [Fact]

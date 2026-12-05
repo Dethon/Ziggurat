@@ -8,8 +8,8 @@ namespace Tests.Integration.Fixtures;
 // What the fake model says, as a pure function of the request it was sent: the suite's tests share
 // one fake at once (the E2E stack's agent serves every test's turns), so an answer cannot come off a
 // queue whose order belongs to whichever test asked first. The rules read the words the suite's tests
-// already send — "reply with only the word X", "answer only OK", a demand to call the glob tool, a
-// very long story — and anything else gets one short sentence.
+// already send — "reply with only the word X", "answer only OK", a demand to call the glob tool or to
+// read a file with file_read, a very long story — and anything else gets one short sentence.
 public static partial class FakeModelReplies
 {
     public const string ShortReply = "OK, noted.";
@@ -56,7 +56,10 @@ public static partial class FakeModelReplies
             return Says(Instance(schema, schema)?.ToJsonString() ?? "{}");
         }
 
-        var items = Items(request);
+        // The clips of a video or recording the model read, and a PDF it read, follow the round's outputs
+        // as a user-role message nobody said (MediaInputParts); they are counted, never read as the person.
+        var all = Items(request);
+        var items = all.Where(item => !IsReadClips(item)).ToList();
         var lastUser = items.FindLastIndex(item => Role(item) == "user");
         if (lastUser < 0)
         {
@@ -77,9 +80,27 @@ public static partial class FakeModelReplies
         if (lastCall > lastSpoke)
         {
             var steered = WordsIn(items.Skip(lastCall + 1));
+            var clips = all.Skip(all.IndexOf(items[lastCall]) + 1).Where(IsReadClips)
+                .SelectMany(item => (item["content"] as JsonArray)?.OfType<JsonObject>() ?? [])
+                .Select(Type)
+                .ToList();
+            var watched = clips.Count(type => type == "input_video");
+            var heard = clips.Count(type => type == "input_audio");
+            var documents = clips.Count(type => type == "input_file");
             return Says(steered.Count > 0 ? string.Join(' ', steered)
                 : lastUser > lastCall ? ShortReply
-                : AfterTool(instruction));
+                : string.Join(' ', new[]
+                {
+                    AfterTool(instruction),
+                    watched > 0 ? $"watched {watched}" : null,
+                    heard > 0 ? $"heard {heard}" : null,
+                    documents > 0 ? $"read {documents}" : null
+                }.OfType<string>()));
+        }
+
+        if (DemandsRead().Match(instruction) is { Success: true } read && ToolNamed(request, "file_read") is { } fileRead)
+        {
+            return new ToolCall(fileRead, new JsonObject { ["filePath"] = read.Groups["path"].Value }.ToJsonString());
         }
 
         if (DemandsGlob().IsMatch(instruction) && ToolNamed(request, "glob") is { } glob)
@@ -132,6 +153,16 @@ public static partial class FakeModelReplies
     };
 
     private static string? Role(JsonObject item) => item["role"]?.GetValue<string>();
+
+    // The clips of videos and recordings read, and the PDFs read, following the round's outputs as a
+    // message nobody said.
+    private static bool IsReadClips(JsonObject item) =>
+        Role(item) == "user"
+        && item["content"] is JsonArray parts
+        && parts.OfType<JsonObject>().Any(part => Type(part) is "input_video" or "input_audio" or "input_file")
+        && (TextOf(item).StartsWith("[The video you read from", StringComparison.Ordinal)
+            || TextOf(item).StartsWith("[The recording you read from", StringComparison.Ordinal)
+            || TextOf(item).StartsWith("[The document you read from", StringComparison.Ordinal));
 
     private static string? Type(JsonObject item) => item["type"]?.GetValue<string>();
 
@@ -205,6 +236,9 @@ public static partial class FakeModelReplies
 
     [GeneratedRegex(@"\bsay\s+'(?<word>[^']+)'", RegexOptions.IgnoreCase)]
     private static partial Regex SayQuoted();
+
+    [GeneratedRegex(@"MUST call a tool.*\bfile_read tool on (?<path>/\S+?)\.?(?:\s|$)", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
+    private static partial Regex DemandsRead();
 
     [GeneratedRegex(@"MUST call a tool.*glob", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
     private static partial Regex DemandsGlob();

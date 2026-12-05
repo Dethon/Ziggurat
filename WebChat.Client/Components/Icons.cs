@@ -242,6 +242,18 @@ public static class Icons
     public static readonly IconGlyph Image = Stroked(
         """<rect x="3" y="3" width="18" height="18" rx="2" ry="2" /><circle cx="8.5" cy="8.5" r="1.5" /><polyline points="21 15 16 10 5 21" />""");
 
+    // A call that showed the model a clip of a video it read.
+    public static readonly IconGlyph Video = Stroked(
+        """<polygon points="23 7 16 12 23 17 23 7" /><rect x="1" y="5" width="15" height="14" rx="2" ry="2" />""");
+
+    // A sound's waveform: bars of differing height.
+    public static readonly IconGlyph Audio = Stroked(
+        """<path d="M2 10v3" /><path d="M6 6v11" /><path d="M10 3v18" /><path d="M14 8v7" /><path d="M18 5v13" /><path d="M22 10v3" />""");
+
+    // A page with its corner turned down and lines of text: a document the model read.
+    public static readonly IconGlyph Document = Stroked(
+        """<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /><line x1="8" y1="13" x2="16" y2="13" /><line x1="8" y1="17" x2="16" y2="17" />""");
+
     public static readonly IconGlyph Download = Stroked(
         """<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" />""");
 

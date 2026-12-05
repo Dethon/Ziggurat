@@ -9,6 +9,8 @@ using Domain.Tools.FileSystem.Bridge;
 using Infrastructure.Agents;
 using Infrastructure.Agents.Mcp;
 using Infrastructure.Clients.Accounts;
+using Infrastructure.Clients.Documents;
+using Infrastructure.Clients.Video;
 using Infrastructure.Judgments;
 using Infrastructure.Tunnels;
 using JetBrains.Annotations;
@@ -40,6 +42,11 @@ public record AgentSettings
     public PatchableModel[] PatchableModels { get; init; } = [];
     public AttachmentConfiguration Attachments { get; init; } = new();
     public ReadImageConfiguration ReadImages { get; init; } = new();
+    public VideoReadSettings VideoReading { get; init; } = new();
+
+    public AudioReadSettings AudioReading { get; init; } = new();
+
+    public DocumentReadSettings DocumentReading { get; init; } = new();
     public RetentionSettings Retention { get; init; } = new();
     public AgentApiConfiguration AgentApi { get; init; } = new();
 
@@ -110,6 +117,14 @@ public record AttachmentConfiguration
     // And the most of their bytes: a request is uploaded whole on every tool round, and Anthropic
     // refuses one over 32 MB, which 20 MB of pictures stays under once base64 makes it 27.
     public long MaxPictureBytesPerRequest { get; [UsedImplicitly] init; } = AttachmentHydration.DefaultMaxPictureBytes;
+
+    // And the most of those bytes that are clips of videos the model read, the newest kept: a long
+    // video read a stretch at a time adds one every round.
+    public long MaxReadClipBytesPerRequest { get; [UsedImplicitly] init; } = AttachmentHydration.DefaultMaxReadClipBytes;
+
+    // And the most pages of PDFs the model read, the newest kept: no provider says how many a model
+    // takes, and Anthropic's strictest is 100 in a request.
+    public int MaxReadDocumentPagesPerRequest { get; [UsedImplicitly] init; } = AttachmentHydration.DefaultMaxReadDocumentPages;
 }
 
 // A single-host tunable, so it lives here alone: no compose entry and no shared policy file, because

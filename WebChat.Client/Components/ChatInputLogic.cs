@@ -12,11 +12,9 @@ public static class ChatInputLogic
         bool disabled,
         string? inputText,
         int readyAttachments = 0,
-        bool uploadInFlight = false,
-        string? capabilityRefusal = null) =>
+        bool uploadInFlight = false) =>
         !disabled
         && !uploadInFlight
-        && capabilityRefusal is null
         && (!string.IsNullOrWhiteSpace(inputText) || readyAttachments > 0);
 
     // What the composer says in a topic the viewer may read and not write in — another person's

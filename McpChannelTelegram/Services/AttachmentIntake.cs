@@ -39,21 +39,15 @@ internal static class AttachmentIntake
             return (null, null);
         }
 
-        var mediaType = MediaTypes.Resolve(media);
+        var mediaType = AttachmentKinds.OrBytes(MediaTypes.Resolve(media));
         var name = MediaTypes.NameFor(media, message.Id, mediaType);
 
-        // A video is a kind the agent can take, but only as a clip a channel has normalised and
-        // taken stills from; this channel does neither, so it refuses one as before.
-        if (AttachmentKinds.ForMediaType(mediaType) is null or AttachmentKind.Video)
+        // An animated sticker, a video note, a voice message: the person chose an expression rather
+        // than a file, so only one that is a picture — a static sticker — is taken. Any file attached
+        // deliberately is: what the model cannot read is put in the sandbox and named to it.
+        if (media.Intent == MediaIntent.Performed && !AttachmentKinds.IsImage(mediaType))
         {
-            // An animated sticker, a video note, a voice message: the person chose an expression
-            // rather than a file, so complaining about unsupported file types is noise. An
-            // unresolvable document or video keeps the refusal, because attaching one was
-            // deliberate.
-            return media.Intent == MediaIntent.Performed
-                ? (null, null)
-                : (null, new IntakeRefusal(
-                    message.Id, $"I could not take \"{name}\": I can only read images and PDFs."));
+            return (null, null);
         }
 
         // Read off the update, so a file too large to fetch is refused while the person is still
@@ -70,7 +64,7 @@ internal static class AttachmentIntake
         {
             Id = TelegramReference.For(conversationId, bot, media.FileId),
             FileName = name,
-            MediaType = mediaType!,
+            MediaType = mediaType,
             SizeBytes = media.SizeBytes ?? 0
         }, null);
     }

@@ -34,6 +34,27 @@ internal sealed partial class WebChatStack
         return entries;
     }
 
+    // A file put into the vault, for a test whose model reads it. The vault is a tmpfs, which a copy
+    // into the container never reaches (it writes the layer beneath), so the file is copied beside it
+    // and copied in from inside (the staged copy is root's, which the server's user cannot remove).
+    public async Task PutVaultFileAsync(string vaultPath, byte[] bytes)
+    {
+        if (_mcpVault is null)
+        {
+            throw new InvalidOperationException("The vault is not running.");
+        }
+
+        var inVault = $"/vault/{vaultPath.TrimStart('/')}";
+        var staged = $"/tmp/vault-put-{Guid.NewGuid():N}";
+        await _mcpVault.CopyAsync(bytes, staged);
+        var moved = await _mcpVault.ExecAsync(
+            ["sh", "-c", $"mkdir -p '{Path.GetDirectoryName(inVault)}' && cp '{staged}' '{inVault}'"]);
+        if (moved.ExitCode != 0)
+        {
+            throw new InvalidOperationException($"Putting {inVault} into the vault failed: {moved.Stderr}");
+        }
+    }
+
     // Read inside its container: the stack keeps its Redis to itself.
     public async Task<string> RedisAsync(params string[] command)
     {

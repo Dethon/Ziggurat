@@ -186,7 +186,7 @@ public sealed partial class ChatHub
         }
 
         // Answered on the stream, so every browser sees the same end.
-        if (await AdmissionRefusalAsync(session, configPatch, attachments, cancellationToken) is { } refused)
+        if (AdmissionRefusal(session, attachments) is { } refused)
         {
             await AnswerRefusedAsync(topicId, conversationId, refused);
             await foreach (var refusalChunk in

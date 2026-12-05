@@ -31,4 +31,21 @@ public sealed record ReadImageSupport
     public Func<bool> ModelAcceptsImages { get; init; } = () => true;
 
     public long MaxBytes { get; init; } = DefaultMaxBytes;
+
+    // A video is watched through a reader that makes a stretch of it small, and that says how large a
+    // file it reads; a host with none answers that it cannot show videos.
+    public IMediaReader? Videos { get; init; }
+
+    public Func<bool> ModelAcceptsVideo { get; init; } = () => true;
+
+    // An audio file the same way, through a reader of its own with a longer window.
+    public IMediaReader? Audio { get; init; }
+
+    public Func<bool> ModelAcceptsAudio { get; init; } = () => true;
+
+    // A PDF is sent as it is, once a reader has checked it opens and counted its pages; a host with none
+    // answers that it cannot show PDFs.
+    public IDocumentReader? Documents { get; init; }
+
+    public Func<bool> ModelAcceptsDocuments { get; init; } = () => true;
 }

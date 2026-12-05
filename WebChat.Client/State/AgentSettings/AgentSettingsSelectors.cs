@@ -14,6 +14,18 @@ public static class AgentSettingsSelectors
             ? null
             : agent.PatchableModels?.FirstOrDefault(m => m.Id == modelId)?.Name ?? modelId;
 
+    // What the next turn runs on, both halves whether either is the agent's own or a person's pick:
+    // which of them is an override is the accent's to say, not the label's to leave out.
+    public static string Summary(AgentSettingsState state, AgentCatalogEntry agent)
+    {
+        var settings = state.ByAgent.GetValueOrDefault(agent.Id);
+        return string.Join(" · ", new[]
+        {
+            ModelNameFor(agent, settings?.Model ?? agent.DefaultModel),
+            settings?.ReasoningEffort ?? agent.DefaultReasoningEffort
+        }.Where(value => !string.IsNullOrWhiteSpace(value)));
+    }
+
     public static AgentConfigPatch? GetConfigPatch(
         AgentSettingsState state, IReadOnlyList<AgentCatalogEntry> agents, string agentId)
     {

@@ -10,4 +10,8 @@ namespace Domain.Contracts;
 public interface IModelCapabilityCatalog
 {
     IReadOnlyList<AttachmentKind> GetAcceptedAttachmentKinds(string modelId);
+
+    // Whether the model hears audio: asked apart from the kinds, since no person's audio is sent as
+    // bytes and a kind reaches installed clients that know only the three. Only a read's clip is.
+    bool AcceptsAudio(string modelId) => true;
 }

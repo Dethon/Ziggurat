@@ -18,6 +18,8 @@ using Infrastructure.Agents.Mcp;
 using Infrastructure.Clients;
 using Infrastructure.Clients.Accounts;
 using Infrastructure.Clients.Channels;
+using Infrastructure.Clients.Documents;
+using Infrastructure.Clients.Video;
 using Infrastructure.Conversations;
 using Infrastructure.Extensions;
 using Infrastructure.Judgments;
@@ -50,6 +52,8 @@ public static class InjectorModule
                 PatchableModelIds = settings.PatchableModels.Select(m => m.Id).ToList(),
                 MaxPicturesPerRequest = settings.Attachments.MaxPicturesPerRequest,
                 MaxPictureBytesPerRequest = settings.Attachments.MaxPictureBytesPerRequest,
+                MaxReadClipBytesPerRequest = settings.Attachments.MaxReadClipBytesPerRequest,
+                MaxReadDocumentPagesPerRequest = settings.Attachments.MaxReadDocumentPagesPerRequest,
                 MaxInlineImageBytes = settings.ReadImages.MaxInlineBytes
             };
 
@@ -130,6 +134,31 @@ public static class InjectorModule
                     settings.SharedServers.Apps is { } apps ? ServerAddress.FromUrl(apps) : null,
                     TimeProvider.System, settings.Mcp.TokenVerification))
                 .AddRedis(settings.Redis, settings.Retention)
+                // A video or recording the model reads is made small in this container, with the ffmpeg its
+                // image installs: its bytes reach no one but the store the send reads back.
+                .AddSingleton(new FfmpegTools(settings.VideoReading.Ffmpeg, settings.VideoReading.Ffprobe))
+                .AddSingleton(new ReadGate(settings.VideoReading.MaxConcurrent))
+                .AddSingleton(sp =>
+                {
+                    var audio = new FfmpegAudioReader(
+                        settings.AudioReading,
+                        sp.GetRequiredService<FfmpegTools>(),
+                        sp.GetRequiredService<ReadGate>(),
+                        sp.GetRequiredService<ILogger<FfmpegAudioReader>>());
+                    return new MediaReaders(
+                        new FfmpegVideoReader(
+                            settings.VideoReading,
+                            new VideoWork(sp.GetRequiredService<FfmpegTools>(), sp.GetRequiredService<ILogger<VideoWork>>()),
+                            sp.GetRequiredService<ReadGate>(),
+                            sp.GetRequiredService<ILogger<FfmpegVideoReader>>(),
+                            audio),
+                        audio);
+                })
+                // A PDF the model reads is counted with the qpdf the image installs, and sent as it is.
+                .AddSingleton<IDocumentReader>(sp => new QpdfDocumentReader(
+                    settings.DocumentReading,
+                    sp.GetRequiredService<ReadGate>(),
+                    sp.GetRequiredService<ILogger<QpdfDocumentReader>>()))
                 .AddMetricsPublishing("agent")
                 .AddSingleton<ChatThreadResolver>()
                 // One per host: the exec tool mints a call token on it for each sandbox command and

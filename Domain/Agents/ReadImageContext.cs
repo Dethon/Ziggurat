@@ -13,8 +13,14 @@ namespace Domain.Agents;
 public sealed record ReadImageContext(
     IReadImageStore? Store,
     string? ConversationId,
-    bool ModelAcceptsImages = true)
+    bool ModelAcceptsImages = true,
+    bool ModelAcceptsVideo = true,
+    bool ModelAcceptsAudio = true,
+    bool ModelAcceptsDocuments = true,
+    int MaxDocumentPages = int.MaxValue)
 {
+    // MaxDocumentPages: the most pages of read PDFs the model this send resolved to has room for in one
+    // request, from its context window; a read longer than that alone is never sent to it.
     public static ReadImageContext None { get; } = new(null, null);
 
     private bool CanReach => Store is not null && !string.IsNullOrWhiteSpace(ConversationId);
