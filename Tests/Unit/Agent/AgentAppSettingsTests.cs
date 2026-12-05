@@ -421,6 +421,17 @@ public class AgentAppSettingsTests
         Should.NotThrow(() => config.Get<AgentSettings>(options => options.ErrorOnUnknownConfiguration = true));
     }
 
+    // A PDF read is sent whole for as long as it is in view, so one read must fit in a request's own
+    // budgets, or it is out of view on the send after it was read and the model never sees it.
+    [Fact]
+    public void APdfRead_FitsInARequestsBudgets()
+    {
+        var settings = BoundConfig().Get<AgentSettings>()!;
+
+        settings.DocumentReading.MaxSourceBytes.ShouldBeLessThanOrEqualTo(settings.Attachments.MaxPictureBytesPerRequest);
+        settings.DocumentReading.MaxPages.ShouldBeLessThanOrEqualTo(settings.Attachments.MaxReadDocumentPagesPerRequest);
+    }
+
     private static readonly string[] SectionsReadElsewhere = ["Logging", "AllowedHosts", "Kestrel", "Memory"];
 
     private static SubAgentDefinition[] BoundSubAgents() =>

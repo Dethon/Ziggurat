@@ -144,6 +144,19 @@ public class VfsFileReadToolDocumentTests
         _written.ShouldBeEmpty();
     }
 
+    // A mount with no bytes behind it (timers, schedules) answers that it cannot be read as what it is.
+    [Fact]
+    public async Task AMountWithNoBytes_SaysThePdfCannotBeReadAsOne()
+    {
+        _backend.Setup(b => b.ReadChunksAsync(ScanRelative, It.IsAny<CancellationToken>()))
+            .Throws(new NotSupportedException("this mount renders its files"));
+
+        var result = (await Tool().RunAsync(ScanPath)).ToJsonString();
+
+        result.ShouldContain("cannot be read as a PDF");
+        result.ShouldNotContain("image");
+    }
+
     [Theory]
     [InlineData("/a.pdf", "application/pdf")]
     [InlineData("/A.PDF", "application/pdf")]

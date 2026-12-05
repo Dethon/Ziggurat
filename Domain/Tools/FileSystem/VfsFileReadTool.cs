@@ -157,7 +157,7 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
             return envelope(stated, refusal);
         }
 
-        var read = await ReadCappedAsync(resolution, ceiling, ct);
+        var read = await ReadCappedAsync(resolution, ceiling, "an image", ct);
         if (!read.TryGetValue(out var capped, out var unreadable))
         {
             return unreadable.ToNode();
@@ -385,7 +385,7 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
             return envelope(stated, OverDocumentCeilingNote(stated.Value, exact: true, ceiling));
         }
 
-        var read = await ReadCappedAsync(resolution, ceiling, ct);
+        var read = await ReadCappedAsync(resolution, ceiling, "a PDF", ct);
         if (!read.TryGetValue(out var capped, out var unreadable))
         {
             return unreadable.ToNode();
@@ -497,7 +497,7 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
     // could not be statted costs one ceiling's worth of transfer, never the whole file. Null bytes
     // mean the cap was hit, and TotalBytes is then a floor rather than the size.
     private static async Task<FsResult<CappedBytes>> ReadCappedAsync(
-        FileSystemResolution resolution, long ceiling, CancellationToken ct)
+        FileSystemResolution resolution, long ceiling, string asWhat, CancellationToken ct)
     {
         var held = new MemoryStream();
         long total = 0;
@@ -520,11 +520,11 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
         catch (NotSupportedException ex)
         {
             // The mounts with no bytes behind them (timers, schedules) render JSON and markdown. A
-            // path spelled with an image extension still reaches them, and the honest answer is
-            // that this mount cannot serve bytes — not a picture decoded from a rendered document.
+            // path spelled with an image's or a PDF's extension still reaches them, and the honest answer
+            // is that this mount cannot serve bytes — not a picture decoded from a rendered document.
             return FsError.Fail<CappedBytes>(
                 ToolError.Codes.UnsupportedOperation,
-                $"{resolution.RelativePath} cannot be read as an image: {ex.Message}");
+                $"{resolution.RelativePath} cannot be read as {asWhat}: {ex.Message}");
         }
         catch (FileSystemOperationException ex)
         {
