@@ -49,6 +49,28 @@ public class TelegramBotServiceAnyFileTests : IDisposable
         attachment.MediaType.ShouldBe("application/octet-stream");
     }
 
+    // The extension is what tells a command in the sandbox what a file is, so a video Telegram sent
+    // with no name is named after its type, never as some bytes.
+    [Theory]
+    [InlineData("video/mp4", "attachment-10.mp4")]
+    [InlineData("audio/mpeg", "attachment-10.mp3")]
+    public async Task MediaSentWithNoName_IsNamedAfterItsType(string mediaType, string expected)
+    {
+        var message = TelegramPollingHarness.MediaMessage(caption: "/ask what is this");
+        if (mediaType.StartsWith("video/", StringComparison.Ordinal))
+        {
+            message.Video = new Video { FileId = "vid-1", FileUniqueId = "u-vid", Width = 640, Height = 480, Duration = 5, MimeType = mediaType };
+        }
+        else
+        {
+            message.Audio = new Audio { FileId = "aud-1", FileUniqueId = "u-aud", Duration = 5, MimeType = mediaType };
+        }
+
+        var attachment = await DriveAsync(message);
+
+        attachment.FileName.ShouldBe(expected);
+    }
+
     public void Dispose() => _harness.Dispose();
 
     private async Task<AttachmentReference> DriveAsync(Message message)

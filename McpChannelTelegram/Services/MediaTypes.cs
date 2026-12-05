@@ -41,7 +41,15 @@ internal static class MediaTypes
             ["image/bmp"] = ".bmp",
             ["image/tiff"] = ".tif",
             ["image/heic"] = ".heic",
-            ["image/heif"] = ".heif"
+            ["image/heif"] = ".heif",
+            // A video or an audio file can come with no name too, and lands in the sandbox as a file
+            // whose extension is all a command has to go by.
+            ["video/mp4"] = ".mp4",
+            ["video/quicktime"] = ".mov",
+            ["video/webm"] = ".webm",
+            ["audio/mpeg"] = ".mp3",
+            ["audio/mp4"] = ".m4a",
+            ["audio/ogg"] = ".ogg"
         };
 
     // The extension gets its say only where Telegram said nothing or said "some bytes". A declared
