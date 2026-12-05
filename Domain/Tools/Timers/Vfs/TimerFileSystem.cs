@@ -17,7 +17,7 @@ namespace Domain.Tools.Timers.Vfs;
 // channel, not just by waking a targeted satellite.
 public sealed class TimerFileSystem(
     ITimerStore store, TimeProvider timeProvider, IHouseholdVoices voices,
-    IChannelAlerts alerts, TimeSpan? regexMatchTimeout = null) : FileSystemBackendBase
+    IChannelAlerts alerts) : FileSystemBackendBase
 {
     public const string Name = "timers";
 
@@ -47,8 +47,6 @@ public sealed class TimerFileSystem(
     }
 
     public override string FilesystemName => Name;
-
-    protected override TimeSpan SearchMatchTimeout => regexMatchTimeout ?? base.SearchMatchTimeout;
 
     // What the mount is, not how to drive it: the file's shape, the target rules and the dismiss
     // action are the countdown-timers skill's body, and a description that repeated them was a
