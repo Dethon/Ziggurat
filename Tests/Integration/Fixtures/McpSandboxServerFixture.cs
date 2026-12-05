@@ -22,6 +22,7 @@ public class McpSandboxServerFixture : IAsyncLifetime
     public string McpEndpoint { get; private set; } = null!;
     public string SandboxRoot { get; private set; } = null!;
     public string HomeDir { get; private set; } = null!;
+    public string WorkspacesDir { get; private set; } = null!;
 
     public async Task InitializeAsync()
     {
@@ -73,7 +74,8 @@ public class McpSandboxServerFixture : IAsyncLifetime
                     settings.Directories))
                 .AddToolServer(settings, ToolResponse.Create)
                 .AddFileSystemTools<SandboxFileSystem>()
-                .AddFileSystemResource<SandboxFileSystem>();
+                .AddFileSystemResource<SandboxFileSystem>()
+                .AddKeptConversations(sp => (IKeptConversations)sp.GetRequiredService<ICommandRunner>());
 
             var built = builder.Build();
             built.MapMcp("/mcp");
@@ -81,6 +83,7 @@ public class McpSandboxServerFixture : IAsyncLifetime
         });
         _host = app;
 
+        WorkspacesDir = settings.WorkspacesDir;
         McpEndpoint = $"http://localhost:{port}/mcp";
     }
 
