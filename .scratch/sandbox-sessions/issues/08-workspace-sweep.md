@@ -37,6 +37,16 @@ schedule or watch names are inside its stored delegation (`Delegation.Unverified
   deployment's and the household's own; a household holding a credential for a channel server
   that has no connection reads as "could not be asked".
 
+## After review (2026-12-05)
+
+- A deletion mid-turn: the look the notice starts can find the group still ending, so the sweeper
+  looks again when that group has ended (`ChatThreadResolver.Ended`). The store's `DeleteAsync`
+  removes the turn mark and leaves a ten-minute mark that drops what the stopped turn still
+  appends, which used to bring the history back for a year; a topic saved again under the id lifts it.
+- A fire at work in its writer's workspace keeps it in use for the life of the fire's group
+  (`ChatThreadResolver.WorkingIn`), so a spent one-shot's command is not cut off by its writer's
+  conversation being deleted.
+
 ## Left
 
 - A household with one conversation that deletes it keeps its workspace until another conversation
@@ -44,4 +54,5 @@ schedule or watch names are inside its stored delegation (`Delegation.Unverified
 - A fire with no delivery target keeps a `/tmp` and a session name per fire until its history
   expires at the horizon; nothing shortens that.
 - Telegram and voice have no deletion: their workspaces go at the horizon only.
+- The ten-minute mark is checked, not locked: an append that reads it a moment before the delete still lands.
 - Not run against the deployment; no eval.

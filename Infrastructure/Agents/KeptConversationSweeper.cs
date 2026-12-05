@@ -1,5 +1,7 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Threading.Channels;
+using Domain.Agents;
 using Domain.Channels;
 using Domain.DTOs.Channel;
 using Microsoft.Extensions.Hosting;
@@ -36,7 +38,26 @@ public sealed class KeptConversationSweeper(
     private readonly Channel<byte> _soon = Channel.CreateBounded<byte>(
         new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropWrite });
 
+    // Conversations said to be deleted whose look may have come too soon: the stop that goes with a
+    // deletion takes its own way through the agent, and while the group it stops is still ending
+    // the conversation reads as running here. Looked at again when that group has ended.
+    private readonly ConcurrentDictionary<string, byte> _saidGone = new(StringComparer.Ordinal);
+
     public void SweepSoon() => _soon.Writer.TryWrite(0);
+
+    public void SaidGone(string conversationId)
+    {
+        _saidGone[conversationId] = 0;
+        SweepSoon();
+    }
+
+    public void Ended(AgentKey group)
+    {
+        if (_saidGone.TryRemove(group.ConversationId, out _))
+        {
+            SweepSoon();
+        }
+    }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -45,9 +66,13 @@ public sealed class KeptConversationSweeper(
             while (true)
             {
                 using var waiting = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
-                await Task.WhenAny(
-                    Task.Delay(_every, time, waiting.Token),
-                    _soon.Reader.ReadAsync(waiting.Token).AsTask());
+                var due = Task.Delay(_every, time, waiting.Token);
+                if (await Task.WhenAny(due, _soon.Reader.ReadAsync(waiting.Token).AsTask()) == due)
+                {
+                    // Whatever a deletion left waiting has been waiting six hours; this look is its last.
+                    _saidGone.Clear();
+                }
+
                 await waiting.CancelAsync();
                 stoppingToken.ThrowIfCancellationRequested();
                 await SweepAsync(stoppingToken);

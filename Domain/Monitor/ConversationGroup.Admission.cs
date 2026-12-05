@@ -93,6 +93,13 @@ internal sealed partial class ConversationGroup
         switch (admission)
         {
             case FireAdmission.Delegated { Identity: var identity, Workspace: var workspace }:
+                // Its writer's conversation may be deleted while this fire runs; the workspace is
+                // in use for as long as this group lives.
+                if (workspace is not null)
+                {
+                    threadResolver.WorkingIn(agentKey, workspace);
+                }
+
                 return new AdmittedTurn(channel,
                     framed with { Principal = identity.Principal, WorkspaceOf = workspace },
                     identity);

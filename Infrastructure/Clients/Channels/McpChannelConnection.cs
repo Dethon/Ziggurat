@@ -81,8 +81,8 @@ public sealed partial class McpChannelConnection(
     public ChannelHousehold Household { get; init; } = ChannelHousehold.Every;
 
     // What a channel saying a conversation was deleted sets going: the agent's look at what its
-    // servers keep of gone conversations (KeptConversationSweeper.SweepSoon). None looks at nothing.
-    public Action? ConversationGone { get; init; }
+    // servers keep of gone conversations (KeptConversationSweeper.SaidGone). None looks at nothing.
+    public Action<string>? ConversationGone { get; init; }
 
     public bool HostsReviewCopies { get; init; }
 

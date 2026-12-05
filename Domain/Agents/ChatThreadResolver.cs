@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using Domain.Contracts;
 using Domain.Conversations;
+using Domain.DTOs.Channel;
 
 namespace Domain.Agents;
 
@@ -15,6 +16,23 @@ public sealed class ChatThreadResolver(IThreadStateStore? threadStateStore = nul
     private int _isDisposed;
 
     public IEnumerable<AgentKey> AgentKeys => _contexts.Keys;
+
+    // The workspace a group's fire works in where it is not its own conversation's: the one its
+    // schedule or watch was written in (ConversationContext.WorkspaceOf).
+    private readonly ConcurrentDictionary<AgentKey, ConversationRef> _workingIn = [];
+
+    // A context under the key has finished ending: its group is done and nothing of it still runs.
+    public event Action<AgentKey>? Ended;
+
+    public void WorkingIn(AgentKey key, ConversationRef workspace) => _workingIn[key] = workspace;
+
+    // Whether anything of the conversation is alive in this process: a group under its id, one
+    // stopped and still ending, or a fire at work in its workspace. What a sandbox keeps of it is in
+    // use while so. Matched by the conversation alone, since a group opened by a message naming no
+    // agent is keyed without one.
+    public bool IsLive(ConversationRef conversation) =>
+        _contexts.Keys.Concat(_ending.Keys).Any(live => live.ConversationId == conversation.ConversationId)
+        || _workingIn.Values.Contains(conversation);
 
     // The household a conversation's topic records, where the agent keeps one over it (an id shaped as a
     // topic's, ConversationIdentity): a conversation is that household's, and no other household's
@@ -83,7 +101,18 @@ public sealed class ChatThreadResolver(IThreadStateStore? threadStateStore = nul
         var ended = context.Ended;
         _ending[key] = ended;
         _ = ended.ContinueWith(
-            _ => _ending.TryRemove(new KeyValuePair<AgentKey, Task>(key, ended)), TaskScheduler.Default);
+            _ =>
+            {
+                _ending.TryRemove(new KeyValuePair<AgentKey, Task>(key, ended));
+                // Only where no successor took the key meanwhile: its fire is still at work there.
+                if (!_contexts.ContainsKey(key))
+                {
+                    _workingIn.TryRemove(key, out ConversationRef? _);
+                }
+
+                Ended?.Invoke(key);
+            },
+            TaskScheduler.Default);
     }
 
     // The turn on the conversation is over, however it ended: a rewrite may be made again. The history

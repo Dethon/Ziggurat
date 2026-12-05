@@ -72,8 +72,8 @@ public class McpChannelConnectionTests
     [Fact]
     public async Task HandleCancelNotification_ThatSaysTheConversationIsGone_StartsALookAndNoCancel()
     {
-        var looks = 0;
-        var sut = new McpChannelConnection("ch-3") { ConversationGone = () => looks++ };
+        var looks = new List<string>();
+        var sut = new McpChannelConnection("ch-3") { ConversationGone = looks.Add };
 
         sut.HandleChannelCancelNotification(JsonSerializer.SerializeToElement(
             new ChannelCancelNotification { ConversationId = "conv-77", ConversationGone = true },
@@ -81,7 +81,7 @@ public class McpChannelConnectionTests
 
         sut.HandleChannelCancelNotification(JsonSerializer.SerializeToElement(new { conversationId = "conv-78" }));
 
-        looks.ShouldBe(1);
+        looks.ShouldBe(["conv-77"]);
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         await foreach (var first in sut.Messages.WithCancellation(cts.Token))
         {

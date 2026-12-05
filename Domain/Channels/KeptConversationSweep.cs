@@ -10,12 +10,13 @@ namespace Domain.Channels;
 // everything it cannot settle is kept until a later sweep:
 //   - a conversation of an agent that is not this host's is not this host's to answer for;
 //   - a built app's page calls share one workspace that is no conversation's;
-//   - a conversation is there while the store knows it or a turn of it is running here;
+//   - a conversation is there while the store knows it, a turn of it is running here, or a fire
+//     is at work in its workspace;
 //   - where nothing kept reads as there, the store is what is wrong (flushed, restored empty);
 //   - a workspace a schedule or a watch still names is its fires', whatever became of the
 //     conversation it was written in, and where a server that keeps delegations could not be
 //     asked, nobody knows which those are.
-public sealed class KeptConversationSweep(IThreadStateStore store, Func<AgentKey, bool> runningHere, ILogger logger)
+public sealed class KeptConversationSweep(IThreadStateStore store, Func<ConversationRef, bool> runningHere, ILogger logger)
 {
     public async Task<IReadOnlyList<ConversationRef>> GoneAsync(
         IReadOnlyList<ConversationRef> kept,
@@ -28,8 +29,7 @@ public sealed class KeptConversationSweep(IThreadStateStore store, Func<AgentKey
             .ToList();
         var known = await Task.WhenAll(answerable.Select(async c =>
         {
-            var key = new AgentKey(c.ConversationId, c.AgentId);
-            return runningHere(key) || await store.IsKnownAsync(key, ct);
+            return runningHere(c) || await store.IsKnownAsync(new AgentKey(c.ConversationId, c.AgentId), ct);
         }));
         var gone = answerable.Where((_, at) => !known[at]).ToList();
         if (gone.Count == 0)

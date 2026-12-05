@@ -27,12 +27,19 @@ public sealed partial class RedisThreadStateStore(
     // One expiry for every key a topic owns, refreshed on each write, so a purge takes them all at once.
     private readonly TimeSpan _expiration = retention.PurgeHorizon;
 
+    // How long a deleted conversation refuses what its stopped turn still writes: longer than any
+    // turn takes to notice it was stopped, and short, since it is checked and not locked.
+    private static readonly TimeSpan _deletedFor = TimeSpan.FromMinutes(10);
+
     private readonly TopicSearchDocuments _searchDocuments = new(redis, retention.PurgeHorizon);
 
     public async Task DeleteAsync(AgentKey key)
     {
         var history = key.ToString();
-        await _db.KeyDeleteAsync([history, VersionsKey(history), ClearedKey(history)]);
+        // The mark first: the turn the deletion stopped is still winding down, and what it writes
+        // on its way out (AppendMessagesAsync, MarkTurnInFlightAsync) must find it.
+        await _db.StringSetAsync(DeletedKey(history), "1", _deletedFor);
+        await _db.KeyDeleteAsync([history, VersionsKey(history), ClearedKey(history), TurnInFlightKey(history)]);
     }
 
     // The mark lives as long as the history it replaces would have: a cleared conversation nobody
@@ -116,8 +123,13 @@ public sealed partial class RedisThreadStateStore(
         return outcome;
     }
 
-    public async Task MarkTurnInFlightAsync(string key, TimeSpan expiry) =>
-        await _db.StringSetAsync(TurnInFlightKey(key), "1", expiry);
+    public async Task MarkTurnInFlightAsync(string key, TimeSpan expiry)
+    {
+        if (!await _db.KeyExistsAsync(DeletedKey(key)))
+        {
+            await _db.StringSetAsync(TurnInFlightKey(key), "1", expiry);
+        }
+    }
 
     public async Task ClearTurnInFlightAsync(string key) =>
         await _db.KeyDeleteAsync(TurnInFlightKey(key));
@@ -158,6 +170,11 @@ public sealed partial class RedisThreadStateStore(
     public async Task AppendMessagesAsync(string key, IReadOnlyList<ChatMessage> messages)
     {
         if (messages.Count == 0)
+        {
+            return;
+        }
+
+        if (await _db.KeyExistsAsync(DeletedKey(key)))
         {
             return;
         }

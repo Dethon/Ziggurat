@@ -61,6 +61,42 @@ public partial class RedisThreadStateStoreTests
         (await store.IsKnownAsync(key)).ShouldBeFalse();
     }
 
+    // A turn stopped by the deletion is still winding down when the history goes, and what it keeps
+    // on its way out would bring the conversation back for a year with nobody able to open it.
+    [Fact]
+    public async Task DeleteAsync_WhatAStoppedTurnWritesOnItsWayOut_DoesNotBringTheConversationBack()
+    {
+        var store = NewStore();
+        var key = new AgentKey($"9002:{Random.Shared.Next()}", "agent-known");
+        await store.AppendMessagesAsync(key.ToString(), [new ChatMessage(ChatRole.User, "hello")]);
+        await store.MarkTurnInFlightAsync(key.ToString(), TimeSpan.FromMinutes(15));
+
+        await store.DeleteAsync(key);
+        var atOnce = await store.IsKnownAsync(key);
+        await store.MarkTurnInFlightAsync(key.ToString(), TimeSpan.FromMinutes(15));
+        await store.AppendMessagesAsync(key.ToString(), [new ChatMessage(ChatRole.Assistant, "half a rep")]);
+
+        atOnce.ShouldBeFalse();
+        (await store.IsKnownAsync(key)).ShouldBeFalse();
+        (await store.ExistsAsync(key.ToString())).ShouldBeFalse();
+    }
+
+    // A conversation made again under the id of a deleted one is a conversation like any other.
+    [Fact]
+    public async Task DeleteAsync_AConversationMadeAgainUnderTheSameId_KeepsWhatItIsTold()
+    {
+        var store = NewStore();
+        var thread = Random.Shared.Next();
+        var topic = Topic($"t-again-{thread}", thread, "agent-known", DateTimeOffset.UtcNow);
+        var key = new AgentKey($"{topic.ChatId}:{topic.ThreadId}", "agent-known");
+        await store.DeleteAsync(key);
+
+        await store.SaveTopicAsync(topic);
+        await store.AppendMessagesAsync(key.ToString(), [new ChatMessage(ChatRole.User, "hello again")]);
+
+        (await store.ExistsAsync(key.ToString())).ShouldBeTrue();
+    }
+
     // A cleared conversation goes on under the same id, and on a channel with no topics nothing else
     // says so: clearing leaves it known for as long as its history would have been, and deleting
     // it afterwards takes that with it.

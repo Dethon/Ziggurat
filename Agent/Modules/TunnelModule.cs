@@ -41,14 +41,20 @@ public static class TunnelModule
                     [
                         .. (await sp.GetRequiredService<TunnelCredentialClient>().HoldersAsync(serverName, ct)).Select(h => h.TenantId)
                     ]))
-                .AddSingleton(sp => new KeptConversationSweeper(
+                .AddSingleton(sp =>
+                {
+                    var sweeper = Sweeper(sp);
+                    sp.GetRequiredService<ChatThreadResolver>().Ended += sweeper.Ended;
+                    return sweeper;
+                })
+                .AddHostedService(sp => sp.GetRequiredService<KeptConversationSweeper>());
+
+        private static KeptConversationSweeper Sweeper(IServiceProvider sp) =>
+            new(
                     () => KeptServers.Connected(sp.GetRequiredService<TunnelRegistry>(), sp.GetRequiredService<CallTokens>()),
                     new KeptConversationSweep(
                         sp.GetRequiredService<IThreadStateStore>(),
-                        // Read at each asking, and by the conversation alone: a group opened by a
-                        // message that named no agent is keyed without one.
-                        key => sp.GetRequiredService<ChatThreadResolver>().AgentKeys
-                            .Any(live => live.ConversationId == key.ConversationId),
+                        sp.GetRequiredService<ChatThreadResolver>().IsLive,
                         sp.GetRequiredService<ILogger<KeptConversationSweep>>()),
                     // A household's agents are read the first time anything of it connects; the home's
                     // are also the deployment's own.
@@ -65,8 +71,7 @@ public static class TunnelModule
                     // with this sweeper (their deletion notice), so neither can wait for the other.
                     (household, ct) => sp.GetRequiredService<DelegatedWorkspaces>().OfAsync(household, ct),
                     TimeProvider.System,
-                    sp.GetRequiredService<ILogger<KeptConversationSweeper>>()))
-                .AddHostedService(sp => sp.GetRequiredService<KeptConversationSweeper>());
+                    sp.GetRequiredService<ILogger<KeptConversationSweeper>>());
 
         public IServiceCollection AddTunnelRelay(
             TunnelSettings tunnel, AccountsClientConfig accounts, string credential, BackCallSettings backCalls)

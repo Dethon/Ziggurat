@@ -16,7 +16,7 @@ public class KeptConversationSweepTests
     private static readonly IReadOnlySet<string> _agents = new HashSet<string> { "jonas" };
 
     private readonly Mock<IThreadStateStore> _store = new();
-    private readonly HashSet<AgentKey> _running = [];
+    private readonly HashSet<ConversationRef> _running = [];
     private int _asked;
 
     public KeptConversationSweepTests() => Knows(_alive);
@@ -54,7 +54,7 @@ public class KeptConversationSweepTests
     [Fact]
     public async Task AConversationWithATurnRunningHere_IsNotGone()
     {
-        _running.Add(new AgentKey(_deleted.ConversationId, _deleted.AgentId));
+        _running.Add(_deleted);
 
         (await GoneAsync([_alive, _deleted])).ShouldBeEmpty();
     }

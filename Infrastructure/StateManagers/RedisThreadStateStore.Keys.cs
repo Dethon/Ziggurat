@@ -15,6 +15,8 @@ public sealed partial class RedisThreadStateStore
 
     public static string ClearedKey(string historyKey) => $"agent-cleared:{Unprefixed(historyKey)}";
 
+    public static string DeletedKey(string historyKey) => $"agent-deleted:{Unprefixed(historyKey)}";
+
     private static string Unprefixed(string historyKey) =>
         historyKey.StartsWith(HistoryPrefix, StringComparison.Ordinal) ? historyKey[HistoryPrefix.Length..] : historyKey;
 

@@ -254,7 +254,7 @@ public sealed partial class McpChannelConnection
 
         if (notification.ConversationGone)
         {
-            ConversationGone?.Invoke();
+            ConversationGone?.Invoke(notification.ConversationId);
             return;
         }
 
