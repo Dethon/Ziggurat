@@ -27,6 +27,9 @@ internal static class MessageTruncator
     // with a margin. Flat for the reason an image is: the encoder's byte count says nothing about it.
     private const int VideoTokens = 6_000;
     private const int VideoTokensPerSecond = 260;
+
+    // A recording the model read, likewise by its running time: Gemini bills sound at 32 tokens a second.
+    private const int AudioTokensPerSecond = 32;
     private const int DocumentBytesPerToken = 50;
     private const int MaxAttachmentTokens = 50_000;
 
@@ -192,11 +195,16 @@ internal static class MessageTruncator
     // the ceiling.
     private static int EstimateAttachmentTokens(DataContent content)
     {
+        if (ReadClips.IsClip(content) && ReadClips.IsRecording(content))
+        {
+            return (int)Math.Ceiling((ReadClips.SecondsOf(content) ?? 0) * AudioTokensPerSecond);
+        }
+
         return AttachmentKinds.ForMediaType(content.MediaType) switch
         {
             AttachmentKind.Image => ImageTokens,
             // A clip of a video the model read says how long it runs: up to a minute.
-            AttachmentKind.Video => ReadVideoClips.SecondsOf(content) is { } seconds
+            AttachmentKind.Video => ReadClips.SecondsOf(content) is { } seconds
                 ? (int)Math.Ceiling(seconds * VideoTokensPerSecond)
                 : VideoTokens,
             _ => (int)Math.Min(MaxAttachmentTokens, content.Data.Length / (long)DocumentBytesPerToken)

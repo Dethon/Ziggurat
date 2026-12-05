@@ -57,7 +57,7 @@ public static partial class FakeModelReplies
         }
 
         // The clips of a video the model read follow the round's outputs as a user-role message nobody
-        // said (VideoInputParts); they are counted, never read as the person.
+        // said (MediaInputParts); they are counted, never read as the person.
         var all = Items(request);
         var items = all.Where(item => !IsReadVideoClips(item)).ToList();
         var lastUser = items.FindLastIndex(item => Role(item) == "user");

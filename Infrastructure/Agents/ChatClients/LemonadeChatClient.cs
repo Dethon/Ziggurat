@@ -71,7 +71,9 @@ public sealed class LemonadeChatClient : IChatClient
             maxRetries: 0,
             modelAcceptsVideo: modelAcceptsVideo,
             turnZone: turnZone,
-            modelAcceptsDocuments: modelAcceptsDocuments);
+            modelAcceptsDocuments: modelAcceptsDocuments,
+            // The box's chat completions take no audio part, so a read recording is named, not sent.
+            modelAcceptsAudio: _ => false);
     }
 
     public async Task<ChatResponse> GetResponseAsync(

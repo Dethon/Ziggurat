@@ -37,9 +37,15 @@ public static class ToolImages
     }
 
     // A file read is named by its own file; a page's picture by the label the model chose it by; a
-    // video read by its file too, as the MP4 the model was shown, whatever the file was.
+    // video read by its file too, as the MP4 the model was shown, whatever the file was; a recording as
+    // the MP3 it was played as.
     private static string FileNameOf(ReadImageReference read)
     {
+        if (read.Origin == ReadImageOrigin.Audio)
+        {
+            return $"{(Path.GetFileNameWithoutExtension(read.Name.TrimEnd('/')) is { Length: > 0 } stem ? stem : "recording")}.mp3";
+        }
+
         if (read.Origin == ReadImageOrigin.Video)
         {
             return $"{(Path.GetFileNameWithoutExtension(read.Name.TrimEnd('/')) is { Length: > 0 } stem ? stem : "video")}.mp4";

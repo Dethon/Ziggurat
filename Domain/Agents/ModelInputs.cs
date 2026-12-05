@@ -5,7 +5,8 @@ namespace Domain.Agents;
 // What the model one send resolved to can take beside text, asked per send rather than per agent:
 // a config patch can move a single turn onto a model that takes less than the agent's own does.
 // The model is named so a refusal can say which one is refusing.
-public sealed record ModelInputs(string Model, bool Images, bool Video, bool Documents)
+// Audio is asked apart from the kinds: no person's recording is sent as bytes, only a read's clip.
+public sealed record ModelInputs(string Model, bool Images, bool Video, bool Documents, bool Audio = true)
 {
     public static ModelInputs Everything(string model) => new(model, true, true, true);
 

@@ -67,15 +67,28 @@ public class MessageTruncatorTests
     {
         var minute = new ChatMessage(ChatRole.Tool, [new FunctionResultContent("call-1", new List<AIContent>
         {
-            ReadVideoClips.Clip(new byte[100], "you read from /a.mp4", 60)
+            ReadClips.Clip(new byte[100], "video/mp4", "you read from /a.mp4", 60)
         })]);
         var seconds = new ChatMessage(ChatRole.Tool, [new FunctionResultContent("call-1", new List<AIContent>
         {
-            ReadVideoClips.Clip(new byte[100], "you read from /a.mp4", 5)
+            ReadClips.Clip(new byte[100], "video/mp4", "you read from /a.mp4", 5)
         })]);
 
         MessageTruncator.EstimateMessageTokens(minute).ShouldBeGreaterThanOrEqualTo(15_600);
         MessageTruncator.EstimateMessageTokens(seconds).ShouldBeLessThan(2_000);
+    }
+
+    // A read recording is billed by its running time too, at a sound's ~32 tokens a second: by its bytes
+    // ten minutes would weigh like a heavy document, and a minute far less than it costs.
+    [Fact]
+    public void EstimateMessageTokens_AReadRecordingsClip_CountsItsRunningTime()
+    {
+        var tenMinutes = new ChatMessage(ChatRole.Tool, [new FunctionResultContent("call-1", new List<AIContent>
+        {
+            ReadClips.Clip(new byte[2_400_000], "audio/mpeg", "you read from /a.m4a", 600)
+        })]);
+
+        MessageTruncator.EstimateMessageTokens(tenMinutes).ShouldBeInRange(19_200, 21_000);
     }
 
     [Fact]

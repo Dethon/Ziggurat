@@ -49,7 +49,7 @@ or the stills for the model the turn resolved to.**
   the distance, one placeholder names the clip on any model, never one per frame, and nothing is
   refused.
 - **On the wire, a clip is `{"type":"input_video","video_url":"data:<type>;base64,…"}`.**
-  `VideoInputParts` turns each video `DataContent` into the adapter's raw `ResponseContentPart`,
+  `MediaInputParts` turns each video `DataContent` into the adapter's raw `ResponseContentPart`,
   which the adapter passes through untouched. This happens last, on the copy that is sent, so
   hydration and truncation still see a `DataContent`. The truncator counts a clip at a flat 6,000
   tokens, because a provider bills a clip by its running time and not by its bytes.
@@ -73,7 +73,7 @@ before the body exists, so there is nothing to find. The raw part is the adapter
 - **Not verified live.** OpenRouter's Responses page shows `input_video` with a YouTube URL only. A
   base64 data URL is documented for Chat Completions' `video_url`, and that is what the standalone
   Sugary benchmark sent Gemini successfully. If the Responses wire refuses a data URL, the fallback
-  is to change only `VideoInputParts`, for example to an uploaded URL. The ticket 08 eval and the
+  is to change only `MediaInputParts`, for example to an uploaded URL. The ticket 08 eval and the
   ticket 12 E2E are the tripwire.
 - WebChat and Telegram produce no clips. Telegram keeps refusing a video, because a clip needs a
   channel that normalises it and takes its stills.
