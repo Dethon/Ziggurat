@@ -71,7 +71,9 @@ public sealed class ReadGate(int maxConcurrent)
                 Directory.Delete(work, recursive: true);
             }
         }
-        catch (IOException e)
+        // A file left read-only inside it answers UnauthorizedAccessException rather than an IOException;
+        // either is the scratch's to report, never the read's answer to replace.
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             logger.LogWarning(e, "A read's scratch directory could not be deleted");
         }
