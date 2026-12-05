@@ -48,15 +48,15 @@ public static class ToolProcess
         }
     }
 
-    // The cancellation is the answer: a kill that fails — the tree walked while a child exits, a process
-    // gone in between on a runtime that says so — must not replace it.
+    // The cancellation is the answer: a kill that fails — part of the tree left standing, a process gone in
+    // between on a runtime that says so — must not replace it.
     private static void TryKill(Process process)
     {
         try
         {
             process.Kill(entireProcessTree: true);
         }
-        catch (Exception e) when (e is InvalidOperationException or Win32Exception)
+        catch (Exception e) when (e is InvalidOperationException or Win32Exception or AggregateException)
         {
             // Already gone, or past reach: either way nothing is left running for this read.
         }

@@ -76,6 +76,27 @@ public class ToolImagesTests
             .ShouldBe(("party.mp4", "video/mp4", 2_000_000));
     }
 
+    // Read for a model that sees only pictures, a video has no clip: the chat shows the stills it was shown.
+    [Fact]
+    public void AVideoReadForStillsAlone_IsItsStills_NamedAsJpegs()
+    {
+        var result = new FunctionResultContent("call_3", Envelope(new FsVideoReadResult
+        {
+            FilePath = "/sandbox/uploads/party.mov", MediaType = "video/quicktime", SizeBytes = 90_000_000,
+            DurationSeconds = 185, FromSeconds = 60, ToSeconds = 120, Shown = true,
+            Stills = 2, StillBytes = 800
+        }));
+
+        var shown = ToolImages.Of(result, "42:7");
+
+        shown.Select(s => s.StoreKey).ShouldBe(["call_3#0", "call_3#1"]);
+        shown.Select(s => (s.Reference.Id, s.Reference.FileName, s.Reference.MediaType)).ShouldBe(
+        [
+            ("42-7/tool-call_3-0", "party-1.jpg", "image/jpeg"),
+            ("42-7/tool-call_3-1", "party-2.jpg", "image/jpeg")
+        ]);
+    }
+
     // A recording read is shown as the MP3 the model heard; one it was refused shows nothing, though its
     // envelope's fields are all an image read's.
     [Fact]

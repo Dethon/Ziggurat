@@ -150,8 +150,11 @@ internal static class ReadImageHydration
             : $"{read.CallId}#{read.Index}";
 
     // A video read's stills rest after its clip, by index.
-    private static IEnumerable<string> StillKeys(ReadImageReference read) =>
+    internal static IEnumerable<string> StillKeys(ReadImageReference read) =>
         Enumerable.Range(0, read.Window?.Stills ?? 0).Select(index => $"{read.CallId}#{index}");
+
+    // A video read for a model that sees only pictures made its stills alone: its envelope names no clip.
+    internal static bool StillsAlone(ReadImageReference read) => read.Origin == ReadImageOrigin.Video && read.SizeBytes == 0;
 
     // The bytes a read's clip adds to the clips' own budget: only a clip sent as one.
     internal static long ClipWeight(ReadImageReference read, ModelInputs inputs) => read.Origin switch
@@ -385,14 +388,15 @@ internal static class ReadImageHydration
         var text = EnvelopeText(envelope);
         var label = $"you read from {read.Name} ({read.Pages} {(read.Pages == 1 ? "page" : "pages")})";
 
-        // Too long for this model's window whatever else is in view: sent, it would push its own round out
-        // and the model would read it again. Its bytes stay for a model with room for it.
+        // Too long for this model's window (or the deployment's page budget) whatever else is in view: sent,
+        // it would push its own round out and the model would read it again. Its bytes stay for a model with
+        // room for it.
         if (context.ModelAcceptsDocuments && read.Pages > context.MaxDocumentPages)
         {
-            return $"{text}\n[The document {label} is too long for the model running this turn to read whole: "
-                   + $"it has room for at most {context.MaxDocumentPages} pages in a request. Reading it again will "
-                   + "not show it; pull out the text you need in the sandbox with a command (a Python PDF library "
-                   + "installs with pip), or tell the person it is too long for this model.]";
+            return $"{text}\n[The document {label} is too long to send whole in this turn's request: it has room "
+                   + $"for at most {context.MaxDocumentPages} pages. Reading it again will not show it; pull out the "
+                   + "text you need in the sandbox with a command (a Python PDF library installs with pip), or tell "
+                   + "the person it is too long to read whole here.]";
         }
 
         if (!withinCap)

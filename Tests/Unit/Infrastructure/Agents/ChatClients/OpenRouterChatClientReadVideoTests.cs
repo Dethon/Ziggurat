@@ -73,6 +73,19 @@ public class OpenRouterChatClientReadVideoTests
         output.ToJsonString().ShouldNotContain("input_video");
     }
 
+    // What the tool writes for a picture model: no clip named, and the stills shown.
+    [Fact]
+    public async Task AReadMadeForStillsAlone_IsShownItsStills()
+    {
+        await _store.DeleteAsync(Conversation, "call-1", default);
+
+        var input = await SendAsync(TurnThatRead(false, ("call-1", Holiday)), acceptsVideo: false);
+
+        var output = Items(input).Single(i => Type(i) == "function_call_output");
+        output["output"]!.AsArray().OfType<JsonObject>().Where(p => Type(p) == "input_image")
+            .Select(p => p["image_url"]!.GetValue<string>()).ShouldBe([StillUrl("call-1", 0), StillUrl("call-1", 1)]);
+    }
+
     // A read made for a picture model kept its stills alone; switched to a model that watches video, the
     // stretch is named as out of view, to be read again, rather than sent as stills it was not asked for.
     [Fact]
@@ -143,15 +156,17 @@ public class OpenRouterChatClientReadVideoTests
         wire.Requests.ShouldBe(2);
     }
 
-    private static List<ChatMessage> TurnThatRead(params (string CallId, string Path)[] reads) =>
+    private static List<ChatMessage> TurnThatRead(params (string CallId, string Path)[] reads) => TurnThatRead(true, reads);
+
+    private static List<ChatMessage> TurnThatRead(bool withClip, params (string CallId, string Path)[] reads) =>
     [
         new(ChatRole.User, "what happens in these?"),
         new(ChatRole.Assistant, reads.Select(r => (AIContent)new FunctionCallContent(
             r.CallId, "domain__filesystem__file_read", new Dictionary<string, object?> { ["filePath"] = r.Path })).ToList()),
-        new(ChatRole.Tool, reads.Select(r => (AIContent)new FunctionResultContent(r.CallId, Envelope(r.Path))).ToList())
+        new(ChatRole.Tool, reads.Select(r => (AIContent)new FunctionResultContent(r.CallId, Envelope(r.Path, withClip))).ToList())
     ];
 
-    private static JsonNode Envelope(string path) => FsResultContract.ToNode(new FsVideoReadResult
+    private static JsonNode Envelope(string path, bool withClip = true) => FsResultContract.ToNode(new FsVideoReadResult
     {
         FilePath = path,
         MediaType = "video/mp4",
@@ -160,7 +175,7 @@ public class OpenRouterChatClientReadVideoTests
         FromSeconds = 0,
         ToSeconds = 42,
         Shown = true,
-        ClipBytes = 10,
+        ClipBytes = withClip ? 10 : null,
         Stills = 2,
         StillBytes = 4
     });
