@@ -93,9 +93,11 @@ public class SandboxFileSystem(
         + "bridge, the calling session's other mounts are served at /vfs/<name>, linked at /<name> "
         + "wherever the image leaves the name free.";
 
-    // The workspace of the conversation this caller's call serves, and the token its exec carries if
+    // The conversation this caller's call serves, the workspace it works in (its own, or for a fire
+    // the one its schedule or watch was written in), and the token its exec carries if
     // the agent minted one; the server's own instance has neither, and the registrar asks for a view
     // per call.
+    private CommandSession? _session;
     private ConversationWorkspace? _own;
     private VfsBridgeGrant? _bridge;
 
@@ -107,9 +109,8 @@ public class SandboxFileSystem(
     public override FileSystemBackendBase For(FileSystemCaller caller)
     {
         var view = (SandboxFileSystem)MemberwiseClone();
-        view._own = new ConversationWorkspace(
-            _jail, directories.Workspace, directories.Workspaces,
-            ConversationKey.TryOf(caller.Conversation) ?? throw new FileSystemOperationException(NoConversation));
+        view._session = CommandSession.TryOf(caller.Conversation) ?? throw new FileSystemOperationException(NoConversation);
+        view._own = new ConversationWorkspace(_jail, directories.Workspace, directories.Workspaces, view._session.Workspace);
         view._bridge = caller.Bridge;
         return view;
     }
@@ -298,5 +299,5 @@ public class SandboxFileSystem(
         string path, string command, int? timeoutSeconds, CancellationToken ct) =>
         _own is { } own && !own.Admits(own.BaseOnDisk(path))
             ? Task.FromResult<FsResult<FsExecResult>>(new FsResult<FsExecResult>.Err(AnothersWorkspace))
-            : runner.RunAsync(path, command, timeoutSeconds, _own?.Key, _bridge, ct);
+            : runner.RunAsync(path, command, timeoutSeconds, _session, _bridge, ct);
 }

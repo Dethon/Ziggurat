@@ -54,7 +54,7 @@ public class SandboxFileSystemTests
         var runner = new Mock<ICommandRunner>();
         var grant = new VfsBridgeGrant("tok-1");
         var sandbox = Sandbox("/", runner.Object);
-        var key = ConversationKey.TryOf("jonas", "7:42");
+        var key = CommandSession.TryOf(TestTurns.Of("7:42"));
 
         await sandbox.For(new FileSystemCaller(TestTurns.Of("7:42"), grant)).ExecAsync("", "ls /vault", null, CancellationToken.None);
         await sandbox.For(new FileSystemCaller(TestTurns.Of("7:42"), null)).ExecAsync("", "ls", null, CancellationToken.None);

@@ -16,13 +16,13 @@ public class BashRunner(BashRunnerOptions options) : ICommandRunner
     private readonly CommandCwd _cwd = new(options.ContainerRoot);
 
     public async Task<FsResult<FsExecResult>> RunAsync(
-        string path, string command, int? timeoutSeconds, ConversationKey? conversation, VfsBridgeGrant? bridge,
+        string path, string command, int? timeoutSeconds, CommandSession? session, VfsBridgeGrant? bridge,
         CancellationToken ct)
     {
         // No launcher, so no mount at the name everybody uses: the conversation's directory itself is
         // where its command runs and what it calls home, as the file tools reach it.
-        var own = conversation is not null && options.Directories is { } directories
-            ? new ConversationWorkspace(new PathJail(options.ContainerRoot), directories.Workspace, directories.Workspaces, conversation)
+        var own = session is not null && options.Directories is { } directories
+            ? new ConversationWorkspace(new PathJail(options.ContainerRoot), directories.Workspace, directories.Workspaces, session.Workspace)
             : null;
         if (own is not null)
         {

@@ -308,7 +308,7 @@ public class BashRunnerTests
             Directories = places,
             Environment = CommandEnvironment.Minimal(places.Workspace, places.Home, _ => null)
         });
-        var (one, two) = (ConversationKey.TryOf("jonas", "one")!, ConversationKey.TryOf("jonas", "two")!);
+        var (one, two) = (CommandSession.TryOf(TestTurns.Of("one"))!, CommandSession.TryOf(TestTurns.Of("two"))!);
 
         var wrote = (await runner.RunAsync("workspace", "echo mine > note; cd ~ && ls", null, one, null, CancellationToken.None)).ToNode();
         var other = (await runner.RunAsync("workspace", "ls | wc -l", null, two, null, CancellationToken.None)).ToNode();
@@ -316,7 +316,7 @@ public class BashRunnerTests
         wrote["stdout"]!.GetValue<string>().ShouldBe("note\n");
         wrote["cwd"]!.GetValue<string>().ShouldBe("workspace");
         other["stdout"]!.GetValue<string>().Trim().ShouldBe("0");
-        File.Exists(Path.Combine(places.Workspaces, one.Segment, "note")).ShouldBeTrue();
+        File.Exists(Path.Combine(places.Workspaces, one.Workspace.Segment, "note")).ShouldBeTrue();
     }
 
     private sealed class TempRoot : IDisposable

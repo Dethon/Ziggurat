@@ -66,7 +66,7 @@ pub fn run(config: &UnitConfig) -> i32 {
 
     // The conversation's own workspace at the name everybody uses, or no command: without it the
     // name is the image's empty directory, and a command would take that for its home.
-    let workspace = crate::workspace::open(Path::new(&config.workspaces), &request.conversation, config.puid, config.pgid)
+    let workspace = crate::workspace::open(Path::new(&config.workspaces), &request.workspace, config.puid, config.pgid)
         .and_then(|own| crate::workspace::mount(&own, &config.workspace));
     if let Err(e) = workspace {
         return fail(&mut answer, &format!("cannot mount the conversation's workspace: {e}"));

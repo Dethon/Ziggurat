@@ -78,6 +78,27 @@ public class SandboxWorkspaceE2ETests(SandboxE2EFixture fixture)
         walked.GetProperty("entries").GetArrayLength().ShouldBe(0, walked.ToString());
     }
 
+    // A schedule's or watch's fire is a conversation of its own, working where it was written: its
+    // command's home is that conversation's workspace, and the launcher records it as the fire.
+    [SkippableFact]
+    public async Task AFiresCommand_RunsInTheWorkspaceOfTheConversationThatWroteIt()
+    {
+        Skip.IfNot(fixture.Available, "Docker is not available");
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+        var fired = TestTurns.Of($"sched-{Guid.NewGuid():N}") with
+        {
+            WorkspaceOf = new ConversationRef(_one.AgentId, _one.ConversationId)
+        };
+        await using var one = await fixture.ConnectAsync(cts.Token, _one);
+        await using var fire = await fixture.ConnectAsync(cts.Token, fired);
+        await ExecAsync(one, "", "echo left-for-the-fire > ~/todo.md", cts.Token);
+
+        var read = await ExecAsync(fire, "workspace", "cat todo.md", cts.Token);
+
+        Stdout(read).ShouldBe("left-for-the-fire\n", read.ToString());
+        (await fixture.LogAsync(cts.Token)).ShouldContain($"sandbox-launcher: exec conversation={Key(fired)} ");
+    }
+
     // What conversations share is the home, and what a command downloads to use again is kept there:
     // a wheel or a speech model is fetched once for the household, not once a conversation.
     [SkippableFact]

@@ -17,7 +17,8 @@ public class LauncherRunnerTests : IDisposable
 {
     private readonly string _socket = Path.Combine(Path.GetTempPath(), $"launcher-{Guid.NewGuid():N}.sock");
     private readonly string _root = Path.Combine(Path.GetTempPath(), $"launcher-root-{Guid.NewGuid():N}");
-    private static readonly ConversationKey _conversation = ConversationKey.TryOf("jonas", "7:42")!;
+    private static readonly CommandSession _conversation =
+        new(ConversationKey.TryOf("jonas", "sched-9-1")!, ConversationKey.TryOf("jonas", "7:42")!);
     private readonly TaskCompletionSource _requested = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public LauncherRunnerTests()
@@ -90,7 +91,8 @@ public class LauncherRunnerTests : IDisposable
         request["timeoutSeconds"]!.GetValue<int>().ShouldBe(30);
         request["outputCapBytes"]!.GetValue<int>().ShouldBe(512);
         request["env"]!["HOME"]!.GetValue<string>().ShouldBe("/home/sandbox_user");
-        request["conversation"]!.GetValue<string>().ShouldBe(_conversation.Segment);
+        request["conversation"]!.GetValue<string>().ShouldBe("jonas.sched-9-1");
+        request["workspace"]!.GetValue<string>().ShouldBe("jonas.7_003a42");
     }
 
     // The launcher keeps each conversation's commands apart, so a command of no conversation is not

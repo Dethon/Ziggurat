@@ -44,6 +44,6 @@ public sealed class ExecutingOutpostFileSystem(
         // No conversation: an outpost is one person's machine, the same to every conversation that
         // reaches it. No bridge: the session's mounts are never served onto somebody's own computer.
         return Refused<FsExecResult>(cwd)
-               ?? await runner.RunAsync(cwd, command, timeoutSeconds, conversation: null, bridge: null, ct);
+               ?? await runner.RunAsync(cwd, command, timeoutSeconds, session: null, bridge: null, ct);
     }
 }

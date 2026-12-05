@@ -12,6 +12,9 @@ pub struct ExecRequest {
     /// Whose command this is. No default: a request that does not say is unreadable, never
     /// everybody's.
     pub conversation: ConversationKey,
+    /// Whose workspace it runs in: the conversation's own, or for a fire the one its schedule or
+    /// watch was written in. No default either: a home is never guessed.
+    pub workspace: ConversationKey,
     pub command: String,
     /// Absolute, already jailed by the server: the launcher never decides containment.
     pub cwd: String,
@@ -104,7 +107,7 @@ mod tests {
 
     #[test]
     fn a_request_reads_the_servers_camel_case() {
-        let line = r#"{"conversation":"jonas.7_003a42","command":"echo hi","cwd":"/home/sandbox_user","timeoutSeconds":60,"outputCapBytes":65536,"env":{"HOME":"/home/sandbox_user"}}"#;
+        let line = r#"{"conversation":"jonas.7_003a42","workspace":"jonas.7_003a42","command":"echo hi","cwd":"/home/sandbox_user","timeoutSeconds":60,"outputCapBytes":65536,"env":{"HOME":"/home/sandbox_user"}}"#;
 
         let request: ExecRequest = serde_json::from_str(line).unwrap();
 
@@ -127,13 +130,22 @@ mod tests {
         assert!(error.contains("conversation"), "{error}");
     }
 
+    #[test]
+    fn a_request_naming_no_workspace_is_unreadable() {
+        let line = r#"{"conversation":"jonas.7","command":"ls","cwd":"/","timeoutSeconds":5,"outputCapBytes":10,"env":{}}"#;
+
+        let error = serde_json::from_str::<ExecRequest>(line).unwrap_err().to_string();
+
+        assert!(error.contains("workspace"), "{error}");
+    }
+
     // The key names a directory and reaches commands, so it is held to one plain path segment here
     // too, whatever the server meant to send.
     #[test]
     fn a_conversation_that_is_not_one_plain_segment_is_unreadable() {
         for key in ["", ".", "..", "a/b", "../x", "-rf", ".hidden", "a b", "a\\u0000b", &"x".repeat(201)] {
             let line = format!(
-                r#"{{"conversation":"{key}","command":"ls","cwd":"/","timeoutSeconds":5,"outputCapBytes":10,"env":{{}}}}"#
+                r#"{{"conversation":"{key}","workspace":"jonas.7","command":"ls","cwd":"/","timeoutSeconds":5,"outputCapBytes":10,"env":{{}}}}"#
             );
 
             assert!(serde_json::from_str::<ExecRequest>(&line).is_err(), "{key:?} was read as a conversation");
@@ -142,7 +154,7 @@ mod tests {
 
     #[test]
     fn a_request_may_carry_what_the_file_tools_wrote() {
-        let line = r#"{"conversation":"jonas.7_003a42","command":"ls","cwd":"/","timeoutSeconds":5,"outputCapBytes":10,"env":{},"adopt":["/home/sandbox_user/a.py"]}"#;
+        let line = r#"{"conversation":"jonas.7_003a42","workspace":"jonas.7_003a42","command":"ls","cwd":"/","timeoutSeconds":5,"outputCapBytes":10,"env":{},"adopt":["/home/sandbox_user/a.py"]}"#;
 
         let request: ExecRequest = serde_json::from_str(line).unwrap();
 
@@ -151,7 +163,7 @@ mod tests {
 
     #[test]
     fn a_request_may_carry_the_bridge() {
-        let line = r#"{"conversation":"jonas.7_003a42","command":"ls /vault","cwd":"/","timeoutSeconds":5,"outputCapBytes":10,"env":{},"bridge":{"url":"http://agent:8080/api/vfs-bridge","token":"t"}}"#;
+        let line = r#"{"conversation":"jonas.7_003a42","workspace":"jonas.7_003a42","command":"ls /vault","cwd":"/","timeoutSeconds":5,"outputCapBytes":10,"env":{},"bridge":{"url":"http://agent:8080/api/vfs-bridge","token":"t"}}"#;
 
         let request: ExecRequest = serde_json::from_str(line).unwrap();
 
@@ -163,7 +175,7 @@ mod tests {
 
     #[test]
     fn a_bridge_may_name_the_mounts_it_serves() {
-        let line = r#"{"conversation":"jonas.7_003a42","command":"ls","cwd":"/","timeoutSeconds":5,"outputCapBytes":10,"env":{},"bridge":{"url":"u","token":"t","served":["timers","vault"]}}"#;
+        let line = r#"{"conversation":"jonas.7_003a42","workspace":"jonas.7_003a42","command":"ls","cwd":"/","timeoutSeconds":5,"outputCapBytes":10,"env":{},"bridge":{"url":"u","token":"t","served":["timers","vault"]}}"#;
 
         let request: ExecRequest = serde_json::from_str(line).unwrap();
 

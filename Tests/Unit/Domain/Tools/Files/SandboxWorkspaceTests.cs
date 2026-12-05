@@ -2,6 +2,7 @@ using System.Reflection;
 using Domain.Channels;
 using Domain.Contracts;
 using Domain.DTOs;
+using Domain.DTOs.Channel;
 using Domain.DTOs.FileSystem;
 using Domain.Tools;
 using Domain.Tools.Config;
@@ -22,6 +23,7 @@ public sealed class SandboxWorkspaceTests : IDisposable
     private readonly string _root = Directory.CreateTempSubdirectory("sandbox-workspaces-").FullName;
     private readonly List<string> _wrote = [];
     private readonly List<string> _ran = [];
+    private readonly List<CommandSession?> _sessions = [];
     private readonly SandboxFileSystem _sandbox;
 
     public SandboxWorkspaceTests()
@@ -30,9 +32,13 @@ public sealed class SandboxWorkspaceTests : IDisposable
         new[] { places.Home, places.Workspace, places.Workspaces }.ToList().ForEach(d => Directory.CreateDirectory(d));
         var runner = new Mock<ICommandRunner>();
         runner.Setup(r => r.Wrote(It.IsAny<string>())).Callback<string>(_wrote.Add);
-        runner.Setup(r => r.RunAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int?>(), It.IsAny<ConversationKey?>(),
+        runner.Setup(r => r.RunAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int?>(), It.IsAny<CommandSession?>(),
                 It.IsAny<VfsBridgeGrant?>(), It.IsAny<CancellationToken>()))
-            .Callback((string path, string _, int? _, ConversationKey? _, VfsBridgeGrant? _, CancellationToken _) => _ran.Add(path))
+            .Callback((string path, string _, int? _, CommandSession? session, VfsBridgeGrant? _, CancellationToken _) =>
+            {
+                _ran.Add(path);
+                _sessions.Add(session);
+            })
             .ReturnsAsync(FsError.NotFound<FsExecResult>("nothing ran"));
         _sandbox = new SandboxFileSystem("sandbox", "a sandbox", new HomedClient(In("home")),
             new LibraryPathConfig(_root), [".md"], runner.Object, places);
@@ -115,6 +121,26 @@ public sealed class SandboxWorkspaceTests : IDisposable
         }
 
         File.ReadAllText(In("workspaces", Key("two"), "secret.md")).ShouldBe("theirs");
+    }
+
+    // A schedule's or watch's fire is a conversation of its own, and works where the conversation
+    // that wrote it works: its file tools reach that workspace, and its command is run as the fire in
+    // that workspace. A fire of something nobody recorded the writer of has its own.
+    [Fact]
+    public async Task AFire_WorksInTheWorkspaceOfTheConversationThatWroteIt()
+    {
+        await As("one").CreateAsync("workspace/notes.md", "for later", false, true, CancellationToken.None);
+        var fire = _sandbox.For(new FileSystemCaller(
+            TestTurns.Of("sched-9-1") with { WorkspaceOf = new ConversationRef("jonas", "one") }, null));
+
+        var read = await fire.ReadAsync("workspace/notes.md", null, null, CancellationToken.None);
+        await fire.ExecAsync("workspace", "ls", null, CancellationToken.None);
+        var orphan = await As("sched-9-2").InfoAsync("workspace/notes.md", CancellationToken.None);
+
+        Read(read).ShouldContain("for later");
+        _sessions.ShouldHaveSingleItem().ShouldBe(new CommandSession(
+            ConversationKey.TryOf("jonas", "sched-9-1")!, ConversationKey.TryOf("jonas", "one")!));
+        orphan.ShouldBeOfType<FsResult<FsInfoResult>.Ok>().Value.Exists.ShouldBeFalse();
     }
 
     // A command's working directory is a path like any other. The launcher enters it as the

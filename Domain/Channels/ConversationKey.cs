@@ -20,6 +20,9 @@ public sealed record ConversationKey
     public static ConversationKey? TryOf(ConversationContext? conversation) =>
         conversation is null ? null : TryOf(conversation.AgentId, conversation.ConversationId);
 
+    public static ConversationKey? TryOf(ConversationRef? conversation) =>
+        conversation is null ? null : TryOf(conversation.AgentId, conversation.ConversationId);
+
     public static ConversationKey? TryOf(string? agentId, string? conversationId)
     {
         if (string.IsNullOrEmpty(agentId) || string.IsNullOrEmpty(conversationId))

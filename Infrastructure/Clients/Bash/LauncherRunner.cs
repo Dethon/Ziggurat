@@ -37,11 +37,11 @@ public class LauncherRunner(BashRunnerOptions options, string socketPath, string
     public void Wrote(string fullPath) => _written.TryAdd(fullPath, 0);
 
     public async Task<FsResult<FsExecResult>> RunAsync(
-        string path, string command, int? timeoutSeconds, ConversationKey? conversation, VfsBridgeGrant? bridge,
+        string path, string command, int? timeoutSeconds, CommandSession? session, VfsBridgeGrant? bridge,
         CancellationToken cancellationToken)
     {
         // The launcher keeps each conversation's commands apart, and has no place for one of none.
-        if (conversation is null)
+        if (session is null)
         {
             return new FsResult<FsExecResult>.Err(SandboxFileSystem.NoConversation);
         }
@@ -53,7 +53,8 @@ public class LauncherRunner(BashRunnerOptions options, string socketPath, string
 
         var adopt = _written.Keys.Where(path => _written.TryRemove(path, out _)).ToList();
         var request = new LauncherRequest(
-            conversation.Segment,
+            session.Conversation.Segment,
+            session.Workspace.Segment,
             command,
             cwd,
             CommandCwd.EffectiveTimeoutSeconds(options, timeoutSeconds),
@@ -133,6 +134,7 @@ public class LauncherRunner(BashRunnerOptions options, string socketPath, string
 
     private sealed record LauncherRequest(
         string Conversation,
+        string Workspace,
         string Command,
         string Cwd,
         int TimeoutSeconds,
