@@ -82,6 +82,21 @@ public class SandboxLauncherE2ETests(SandboxE2EFixture fixture)
         refused.GetProperty("message").GetString()!.ShouldContain("names no conversation");
     }
 
+    // The bounds compose puts on the container are the ones every command runs under: read where
+    // the kernel keeps them, so a stack that starts the image without them reddens here.
+    [SkippableFact]
+    public async Task ACommand_RunsUnderTheContainersMemoryAndProcessBounds()
+    {
+        Skip.IfNot(fixture.Available, "Docker is not available");
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        await using var client = await fixture.ConnectAsync(cts.Token);
+
+        var result = await ExecAsync(client,
+            "cat /sys/fs/cgroup/memory.max /sys/fs/cgroup/memory.swap.max /sys/fs/cgroup/pids.max", cts.Token);
+
+        Stdout(result).ShouldBe($"{SandboxContainer.MemoryLimit}\n0\n{SandboxContainer.PidsLimit}\n");
+    }
+
     [SkippableFact]
     public async Task ACommand_SeesNoneOfTheServersEnvironment()
     {
