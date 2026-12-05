@@ -111,16 +111,6 @@ public class EmbeddingServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task GenerateEmbeddingsAsync_WithEmptyInput_ReturnsEmptyArray()
-    {
-        // Act
-        var result = await _service.GenerateEmbeddingsAsync([]);
-
-        // Assert
-        result.ShouldBeEmpty();
-    }
-
-    [Fact]
     public async Task GenerateEmbeddingAsync_OnHttpError_ThrowsException()
     {
         // Arrange

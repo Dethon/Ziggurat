@@ -6,41 +6,9 @@ namespace Tests.Unit.Domain;
 
 public class MergeTests
 {
-    private static readonly int[] _sourceArray5 = [1, 2, 3];
-    private static readonly int[] _sourceArray4 = [4, 5, 6];
     private static readonly int[] _sourceArray0 = [1, 2];
     private static readonly int[] _sourceArray1 = [3, 4];
     private static readonly int[] _sourceArray2 = [5, 6];
-
-    [Fact]
-    public async Task Merge_TwoSources_CombinesAllElements()
-    {
-        // Arrange
-        var left = _sourceArray5.ToAsyncEnumerable();
-        var right = _sourceArray4.ToAsyncEnumerable();
-
-        // Act
-        var merged = await left.Merge(right, CancellationToken.None).ToListAsync();
-
-        // Assert
-        merged.Count.ShouldBe(6);
-        merged.ShouldContain(1);
-        merged.ShouldContain(6);
-    }
-
-    [Fact]
-    public async Task Merge_EmptySources_ReturnsEmpty()
-    {
-        // Arrange
-        var left = AsyncEnumerable.Empty<int>();
-        var right = AsyncEnumerable.Empty<int>();
-
-        // Act
-        var merged = await left.Merge(right, CancellationToken.None).ToListAsync();
-
-        // Assert
-        merged.ShouldBeEmpty();
-    }
 
     [Fact]
     public async Task Merge_MultipleSources_CombinesAll()

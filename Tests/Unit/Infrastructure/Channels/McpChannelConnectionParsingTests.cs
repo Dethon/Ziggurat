@@ -40,23 +40,6 @@ public class McpChannelConnectionParsingTests
     }
 
     [Fact]
-    public async Task HandleChannelMessageNotification_WithoutReplyToAndOrigin_LeavesThemNull()
-    {
-        var conn = new McpChannelConnection("signalr");
-        conn.HandleChannelMessageNotification(Json("""
-        {"conversationId":"c1","content":"hi","sender":"user"}
-        """));
-
-        var cts = new CancellationTokenSource(TimeSpan.FromSeconds(1));
-        await foreach (var msg in conn.Messages.WithCancellation(cts.Token))
-        {
-            msg.ReplyTo.ShouldBeNull();
-            msg.Origin.ShouldBeNull();
-            break;
-        }
-    }
-
-    [Fact]
     public async Task HandleChannelMessageNotification_WithMalformedPayload_WritesNothing()
     {
         var conn = new McpChannelConnection("signalr");

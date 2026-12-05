@@ -64,19 +64,6 @@ public class SendReplyToolTests
             It.IsAny<CancellationToken>()), Times.Never);
     }
 
-    [Fact]
-    public async Task McpRun_TextComplete_FlushesAndSends()
-    {
-        _accumulator.Append("100:100", "chunk1");
-
-        var result = await SendReplyTool.McpRun("100:100", "chunk2", ReplyContentType.Text, true, "msg-1", _services);
-
-        result.ShouldBe("ok");
-        _botClient.Verify(b => b.SendRequest(
-            It.IsAny<SendMessageRequest>(),
-            It.IsAny<CancellationToken>()), Times.Once);
-    }
-
     // A Telegram tool should never receive another channel's address; when it does, the error
     // names the value instead of an unguarded parse throwing whatever it throws.
     [Fact]

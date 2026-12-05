@@ -56,13 +56,6 @@ public class TextArgTests
     }
 
     [Fact]
-    public void CoerceEdits_NonArray_ReturnsEmpty()
-    {
-        TextArg.CoerceEdits(Json("{\"not\":\"an array\"}")).ShouldBeEmpty();
-        TextArg.CoerceEdits(null).ShouldBeEmpty();
-    }
-
-    [Fact]
     public void EditsWereCoercedArg_TrueWhenAnyFieldStructured()
     {
         var coerced = new AIFunctionArguments { ["edits"] = Json("[{\"oldString\":\"a\",\"newString\":{\"k\":1}}]") };

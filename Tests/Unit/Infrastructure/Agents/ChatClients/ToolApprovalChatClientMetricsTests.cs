@@ -43,6 +43,8 @@ public class ToolApprovalChatClientMetricsTests
         captured.Success.ShouldBeTrue();
         captured.DurationMs.ShouldBeGreaterThanOrEqualTo(0);
         captured.Error.ShouldBeNull();
+        // Without it tool calls cannot be grouped into turns: no tools-per-turn distribution.
+        captured.ConversationId.ShouldBe("conv-test");
     }
 
     [Fact]
@@ -231,32 +233,5 @@ public class ToolApprovalChatClientMetricsTests
         captured.ShouldNotBeNull();
         captured.Stage.ShouldBe(LatencyStage.ToolExec);
         captured.ConversationId.ShouldBe("conv1");
-    }
-
-    [Fact]
-    public async Task InvokeFunction_TagsTheToolCallWithItsConversation()
-    {
-        // Without this every ToolCallEvent lands with a null conversationId, so tool calls cannot be
-        // grouped into turns — you can compute a mean tools-per-turn but never its distribution,
-        // which is the number that says whether the tail is exploration-heavy.
-        var publisher = new Mock<IMetricsPublisher>();
-        var handler = new TestApprovalHandler(ToolApprovalResult.AutoApproved);
-        var function = AIFunctionFactory.Create(() => "result", "mcp__server__TestTool");
-
-        var fakeClient = new FakeChatClient();
-        fakeClient.SetNextResponse(CreateToolCallResponse("mcp__server__TestTool", "call1"));
-
-        ToolCallEvent? captured = null;
-        publisher
-            .Setup(p => p.Publish(It.IsAny<MetricEvent>()))
-            .Callback<MetricEvent>(e => { if (e is ToolCallEvent t) { captured = t; } });
-
-        var client = new ToolApprovalChatClient(
-            fakeClient, handler, "conv-42", metricsPublisher: publisher.Object);
-
-        await client.GetResponseAsync([new ChatMessage(ChatRole.User, "test")], new ChatOptions { Tools = [function] });
-
-        captured.ShouldNotBeNull();
-        captured.ConversationId.ShouldBe("conv-42");
     }
 }

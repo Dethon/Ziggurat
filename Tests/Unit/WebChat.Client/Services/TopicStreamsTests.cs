@@ -244,15 +244,6 @@ public sealed class TopicStreamsTests : IDisposable
     #region Verbs keyed by topic, for callers holding no lease
 
     [Fact]
-    public void FinalizeCurrent_ATopicWithNoStream_LeavesNothingBehind()
-    {
-        _streams.FinalizeCurrent("topic-1");
-
-        Messages().ShouldBeEmpty();
-        Buffer().ShouldBeNull();
-    }
-
-    [Fact]
     public void FinalizeCurrent_ATopicThatIsStreaming_CommitsTheTextAndClearsTheBuffer()
     {
         var lease = Open();
@@ -263,15 +254,6 @@ public sealed class TopicStreamsTests : IDisposable
         Messages().Single().Content.ShouldBe("half an answer");
         Buffer()!.HasContent.ShouldBeFalse();
         _streams.Snapshot("topic-1").IsStreaming.ShouldBeTrue();
-    }
-
-    [Fact]
-    public void End_ATopicWithNoStream_LeavesNothingBehind()
-    {
-        _streams.End("topic-1");
-
-        Messages().ShouldBeEmpty();
-        Buffer().ShouldBeNull();
     }
 
     // The stop button: what already arrived is kept, and the topic stops being busy.

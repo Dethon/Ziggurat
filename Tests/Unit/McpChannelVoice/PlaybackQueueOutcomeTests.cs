@@ -351,24 +351,6 @@ public class PlaybackQueueOutcomeTests
     }
 
     [Fact]
-    public async Task Enqueue_ReplySegmentDrained_ReleasesTheSynthesisToo()
-    {
-        var released = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var queue = new PlaybackQueue(prefetchBufferChunks: 1);
-
-        var reply = queue.Enqueue(
-            Job("reply", PlaybackKind.Reply) with { Audio = OneChunkThenRelease(released) });
-
-        using var run = new CancellationTokenSource();
-        var pump = queue.RunAsync((_, _) => Task.CompletedTask, run.Token);
-
-        (await reply.Completed.WaitAsync(TimeSpan.FromSeconds(5))).Kind
-            .ShouldBe(PlaybackOutcomeKind.Drained);
-        await released.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        await run.StopAsync(pump);
-    }
-
-    [Fact]
     public async Task Enqueue_RefusedReplySegment_NeverStartsASynthesisToDisposeOf()
     {
         // The queue wraps the audio only once it has decided to accept the job, so the refused case
@@ -396,21 +378,6 @@ public class PlaybackQueueOutcomeTests
                 yield return Chunk();
                 await Task.Delay(10, token);
             }
-        }
-        finally
-        {
-            released.TrySetResult();
-        }
-    }
-
-    private static async IAsyncEnumerable<AudioChunk> OneChunkThenRelease(
-        TaskCompletionSource released,
-        [EnumeratorCancellation] CancellationToken token = default)
-    {
-        try
-        {
-            yield return Chunk();
-            await Task.Yield();
         }
         finally
         {

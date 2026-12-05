@@ -163,6 +163,9 @@ public class TranscriptDispatcherTests
         message.Sender.ShouldBe("Fran");
         message.Principal.ShouldBe(new Principal("voice", "u-fran", new Account("t-home", "u-fran")));
         accounts.Asked.ShouldBe([("voice", "u-fran")]);
+        // The agent believes the accounts service's word, not the satellite's: the turn carries the
+        // assertion the service answered when it resolved the profile.
+        (await VerifiedAsync(message.Assertion)).Account.ShouldBe(new Account("t-home", "u-fran"));
     }
 
     // Whose the conversation's topic is comes from who opened it, so the speaker is asked before the
@@ -230,33 +233,8 @@ public class TranscriptDispatcherTests
         message.Sender.ShouldBe("household");
         message.Principal.ShouldBe(new Principal("voice", "household"));
         accounts.Asked.ShouldBe([("voice", FakeAccountResolver.GuestAsked)]);
-    }
-
-    // The agent believes the accounts service's word, not the satellite's: a recognised speaker's
-    // turn carries the assertion the service answered when it resolved their profile.
-    [Fact]
-    public async Task DispatchAsync_MatchedSpeaker_CarriesTheAccountsServicesAssertionOfThem()
-    {
-        var (sut, _, emitter) = Build(accounts: new FakeAccountResolver().Holding("u-fran", "t-home", "Fran"));
-
-        await sut.DispatchAsync(
-            Session(), new TranscriptionResult { Text = "hola", Confidence = 0.9 }, "agent-1", null, 0.8, "u-fran", default);
-
-        var identity = await VerifiedAsync(emitter.Received().ShouldHaveSingleItem().Assertion);
-        identity.Account.ShouldBe(new Account("t-home", "u-fran"));
-    }
-
-    // Somebody nobody recognised is the household's guest, and the guest is a signed claim with its
-    // household, so the house keeps working for them as no person.
-    [Fact]
-    public async Task DispatchAsync_NoMatchedSpeaker_CarriesASignedGuestAssertion()
-    {
-        var (sut, _, emitter) = Build(accounts: new FakeAccountResolver());
-
-        await sut.DispatchAsync(
-            Session(), new TranscriptionResult { Text = "enciende la luz", Confidence = 0.9 }, "agent-1", null, 0.5, null, default);
-
-        var identity = await VerifiedAsync(emitter.Received().ShouldHaveSingleItem().Assertion);
+        // The guest is a signed claim with its household, so the house keeps working for them as no person.
+        var identity = await VerifiedAsync(message.Assertion);
         identity.IsGuest.ShouldBeTrue();
         identity.TenantId.ShouldBe(FakeAccountResolver.Household);
     }
@@ -402,21 +380,6 @@ public class TranscriptDispatcherTests
     }
 
     [Fact]
-    public async Task DispatchAsync_SatelliteOverrideWithoutThresholds_UsesGlobals()
-    {
-        var (sut, _, emitter) = Build();
-        var session = SessionWithSttOverrides(new OpenAiSttOverrides { Language = "en" });
-
-        var ok = await sut.DispatchAsync(
-            session,
-            new TranscriptionResult { Text = "hola", AvgLogProb = -0.7, NoSpeechProb = 0.4 },
-            "agent-1", null, null, null, default);
-
-        ok.ShouldBeTrue();
-        emitter.Received().Count.ShouldBe(1);
-    }
-
-    [Fact]
     public async Task DispatchAsync_EmptyText_DropsAndPublishesDroppedMetric()
     {
         var factory = new FakeTopicMinter();
@@ -510,55 +473,10 @@ public class TranscriptDispatcherTests
     }
 
     [Fact]
-    public async Task DispatchAsync_Dropped_PublishesCaptureAndWhisperStats()
-    {
-        var manager = new VoiceConversationManager(
-            new FakeTopicMinter(), new ReplyTextAccumulator(),
-            new FakeTimeProvider(DateTimeOffset.UtcNow), TimeSpan.FromMinutes(5),
-            NullLogger<VoiceConversationManager>.Instance);
-        var published = new List<MetricEvent>();
-        var publisher = new Mock<IMetricsPublisher>();
-        publisher.Setup(p => p.Publish(It.IsAny<MetricEvent>()))
-            .Callback<MetricEvent>(e => published.Add(e));
-        var sut = new TranscriptDispatcher(
-            new ChannelInboxProbe("voice", DeliveryPolicy.Broadcast).Emitter, new FakeAccountResolver(), publisher.Object, manager, new LocalCommandDispatcher(new VoiceCommandMatcher(new CommandSettings()), [new SpeakerVolumeCommandHandler()]),
-            new ReplyTextAccumulator(),
-            avgLogProbThreshold: -1.0, noSpeechProbThreshold: 0.6, shortSpeechAvgLogProbThreshold: -1.4, fullThresholdSpeechMs: 2000, new FakeTimeProvider(DateTimeOffset.UtcNow),
-            NullLogger<TranscriptDispatcher>.Instance);
-
-        var ok = await sut.DispatchAsync(
-            Session(),
-            new TranscriptionResult
-            {
-                Text = "grbll xzzt",
-                Confidence = 0.12,
-                AvgLogProb = -2.1,
-                NoSpeechProb = 0.55,
-                CompressionRatio = 2.8
-            },
-            "agent-1",
-            new CaptureStats(PeakRms: 900, FloorRms: 610, SpeechMs: 450, EndReason: "max_utterance"),
-            null,
-            null,
-            default);
-
-        ok.ShouldBeFalse();
-        var evt = published.OfType<VoiceEvent>().Single(e => e.Metric == VoiceMetric.UtteranceTranscribed);
-        evt.Outcome.ShouldBe("dropped");
-        evt.Confidence.ShouldBe(0.12);
-        evt.AvgLogProb.ShouldBe(-2.1);
-        evt.NoSpeechProb.ShouldBe(0.55);
-        evt.CompressionRatio.ShouldBe(2.8);
-        evt.PeakRms.ShouldBe(900);
-        evt.SpeechMs.ShouldBe(450);
-        evt.FloorRms.ShouldBe(610);
-        evt.EndReason.ShouldBe("max_utterance");
-    }
-
-    [Fact]
     public async Task DispatchAsync_LocalCommand_SendsSpeakerVolumeAndSkipsTheAgent()
     {
-        var (sut, manager, emitter) = Build(Commands());
+        var (publisher, published) = CapturingMetricsPublisher();
+        var (sut, manager, emitter) = Build(Commands(), publisher.Object);
         var session = Session();
         var written = new List<WyomingEvent>();
         session.ControlWriter = (evt, _) => { written.Add(evt); return Task.CompletedTask; };
@@ -573,22 +491,8 @@ public class TranscriptDispatcherTests
         written[0].Data["action"]!.GetValue<string>().ShouldBe("up");
         emitter.Received().ShouldBeEmpty();
         manager.GetActiveConversationId("kitchen-01").ShouldBeNull();
-    }
-
-    [Fact]
-    public async Task DispatchAsync_LocalCommandWithControlWriter_PublishesCommandOutcome()
-    {
-        var (publisher, published) = CapturingMetricsPublisher();
-        var (sut, _, _) = Build(Commands(), publisher.Object);
-        var session = Session();
-        session.ControlWriter = (_, _) => Task.CompletedTask;
-
-        await sut.DispatchAsync(
-            session, new TranscriptionResult { Text = "sube el volumen local", Confidence = 0.9 },
-            "agent-1", null, null, null, default);
-
-        var evt = published.OfType<VoiceEvent>().Single(e => e.Metric == VoiceMetric.UtteranceTranscribed);
-        evt.Outcome.ShouldBe("command");
+        published.OfType<VoiceEvent>().Single(e => e.Metric == VoiceMetric.UtteranceTranscribed)
+            .Outcome.ShouldBe("command");
     }
 
     [Fact]

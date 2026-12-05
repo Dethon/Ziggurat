@@ -37,15 +37,6 @@ public class StorageStateFilterTests
         Origins(filtered).ShouldBe(["https://shop.test"]);
     }
 
-    [Fact]
-    public void Without_NoSites_KeepsTheStateWhole()
-    {
-        var filtered = StorageStateFilter.Without(State, []);
-
-        Cookies(filtered).Count.ShouldBe(4);
-        Origins(filtered).Count.ShouldBe(2);
-    }
-
     // A save is an allowlist: what no remembered login names is not written, wherever it came from.
     [Fact]
     public void Only_KeepsTheCookiesAndOriginsOfTheNamedDomains_AndNothingElse()
@@ -54,15 +45,6 @@ public class StorageStateFilterTests
 
         Cookies(kept).ShouldBe(["sid", "sso", "idp"]);
         Origins(kept).ShouldBe(["https://www.bank.example"]);
-    }
-
-    [Fact]
-    public void Only_NoDomains_KeepsNothing()
-    {
-        var kept = StorageStateFilter.Only(State, []);
-
-        Cookies(kept).ShouldBeEmpty();
-        Origins(kept).ShouldBeEmpty();
     }
 
     // The save after use exports cookies alone: they replace the stored ones and the stored

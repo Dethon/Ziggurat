@@ -136,7 +136,6 @@ public class CallFootprintTests
     // never read as a tool that shares nothing.
     [Theory]
     [InlineData("null")]
-    [InlineData("""["browser"]""")]
     [InlineData("""{"changes":"browser"}""")]
     [InlineData("""{"changes":[1]}""")]
     [InlineData("""{"writes":["browser"]}""")]

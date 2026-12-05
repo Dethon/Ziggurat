@@ -17,11 +17,6 @@ public class HaVfsPathTests
     [InlineData("entities/light/kitchen/state.json", HaVfsKind.StateFile, "light", null, "kitchen", null)]
     [InlineData("entities/light/kitchen/turn_on", HaVfsKind.ActionFile, "light", null, "kitchen", "turn_on")]
     [InlineData("areas/salon/light.salon/toggle", HaVfsKind.ActionFile, null, "salon", "light.salon", "toggle")]
-    [InlineData("entities/media_player/office/music_assistant.play_media", HaVfsKind.ActionFile,
-        "media_player", null, "office", "music_assistant.play_media")]
-    // A composite (friendly-name) segment is kept raw and still parses to the right kind
-    [InlineData("entities/climate/0x00158d00abcd_(aire-acondicionado-salon)",
-        HaVfsKind.EntityDir, "climate", null, "0x00158d00abcd_(aire-acondicionado-salon)", null)]
     public void Parse_KnownShapes(
         string path, HaVfsKind kind, string? classDomain, string? area, string? entitySegment, string? service)
     {

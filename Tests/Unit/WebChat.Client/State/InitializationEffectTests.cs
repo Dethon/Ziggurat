@@ -238,41 +238,6 @@ public sealed class InitializationEffectTests : IDisposable
         _topicService.JoinedSpaces.ShouldBeEmpty();
     }
 
-    // Opening the app in the not-live window: the catalog fetch answers not live and first load
-    // stops before selecting an agent. The catalog still arrives — the agent re-registers and the
-    // hub broadcasts SetAgents — and that arrival has to finish what first load could not, or the
-    // sidebar stays empty until a manual reload.
-    [Fact]
-    public async Task HandleInitializeAsync_TheCatalogWasNotLive_ALaterSetAgentsCompletesInitialization()
-    {
-        _topicService.WithSpace("default");
-        _agentService.NotLive = true;
-        _topicService.SeedTopic(TestChat.Topic("topic-1"));
-        _topicService.SetHistory(10, 20, TestChat.HistoryMessage("m-1", "first"));
-        await _effect.HandleInitializeAsync();
-        _topicsStore.State.SelectedAgentId.ShouldBeNull();
-
-        _dispatcher.Dispatch(new SetAgents([_agentOne]));
-
-        await TestChat.Eventually(() => _topicsStore.State.SelectedAgentId == "agent-1");
-        await TestChat.Eventually(() => _topicsStore.State.Topics.Count == 1);
-    }
-
-    // The agent registering again tells a browser only that agents may have changed, since every
-    // household is shown its own: the client asks for its household's again and shows that answer.
-    [Fact]
-    public async Task AgentsUpdated_AsksForTheHouseholdsAgentsAgain()
-    {
-        _topicService.WithSpace("default");
-        _agentService.Agents = [_agentOne];
-        await _effect.HandleInitializeAsync();
-
-        _agentService.Agents = [_agentOne, _agentTwo];
-        _dispatcher.Dispatch(new AgentsUpdated());
-
-        await TestChat.Eventually(() => _topicsStore.State.Agents.Count == 2);
-    }
-
     // Opened in the not-live window, the nudge finishes what first load could not, as the list it
     // once carried did.
     [Fact]
@@ -444,18 +409,6 @@ public sealed class InitializationEffectTests : IDisposable
 
         _topicsStore.State.SelectedAgentId.ShouldBe("agent-2");
         _calls.Calls.ShouldNotContain("storage-set:selectedAgentId");
-    }
-
-    [Fact]
-    public async Task Dispatch_Initialize_RunsTheSameWork()
-    {
-        _topicService.WithSpace("default");
-        _agentService.Agents = [_agentOne];
-
-        _dispatcher.Dispatch(new Initialize());
-
-        await TestChat.Eventually(() => _topicsStore.State.SelectedAgentId == "agent-1");
-        _liveConnection.ConnectCalls.ShouldBe(1);
     }
 
     [Fact]

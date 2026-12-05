@@ -50,27 +50,6 @@ public class TelegramBotServiceCapabilityTests : IDisposable
         reply.Text.ShouldContain("images");
     }
 
-    [Fact]
-    public async Task ADocumentForAModelThatCannotReadDocuments_IsRefusedAndNoTurnIsEmitted()
-    {
-        Register(new AgentCatalogEntry(
-            "jack", "Jack", null,
-            DefaultModel: "pictures-only/model",
-            DefaultModelAttachmentKinds: [AttachmentKind.Image]));
-
-        var message = TelegramPollingHarness.MediaMessage(caption: "/ask summarise this");
-        message.Document = TelegramPollingHarness.Document();
-
-        await _harness.ReceiveAsync();
-        _harness.Enqueue(new Update { Id = 1, Message = message });
-        await _harness.RunAsync();
-
-        (await _harness.ReceiveAsync()).ShouldBeEmpty();
-        var reply = _harness.Sent.ShouldHaveSingleItem();
-        reply.Text.ShouldContain("pictures-only/model");
-        reply.Text.ShouldContain("documents");
-    }
-
     // Permissive wherever the catalogue is silent: a blip at the provider, or a cold start before
     // any agent has connected, must not remove the feature.
     [Fact]

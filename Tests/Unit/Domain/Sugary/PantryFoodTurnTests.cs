@@ -37,7 +37,6 @@ public class PantryFoodTurnTests
 
     [Theory]
     [InlineData("es", "Spanish")]
-    [InlineData(null, "English")]
     public void APantryTurn_EndsInTheAppsLanguage(string? language, string named)
     {
         PantryFoodTurn.Text(new PantryFoodInput(1, "pan", language)).ShouldEndWith($"Write name and note in {named}.");

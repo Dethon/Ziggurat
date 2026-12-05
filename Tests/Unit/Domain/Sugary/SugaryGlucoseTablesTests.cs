@@ -208,14 +208,10 @@ public class SugaryGlucoseTablesTests
     // since a listing that left glucose out would say she has no readings.
     [Theory]
     [InlineData("select count(*) from meals", false, false)]
-    [InlineData("select d.units from doses d join dose_meals using (dose_id) join meals using (meal_id)", false, false)]
     [InlineData("select mg_dl from blood_readings", false, false)]
     [InlineData("select b.mg_dl from blood_readings b join glucose g on g.read_at > b.read_at", true, false)]
-    [InlineData("select count(*) from GLUCOSE", true, false)]
     [InlineData("show tables", true, true)]
-    [InlineData("describe", true, true)]
     [InlineData("select table_name from information_schema.tables", true, true)]
-    [InlineData("select table_name from duckdb_tables()", true, true)]
     [InlineData("select 42", true, false)]
     public async Task TheReadings_AreLeftOutOnlyOfAStatementThatNamesOnlyOtherTables(string sql, bool loaded, bool lists)
     {

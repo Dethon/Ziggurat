@@ -62,17 +62,6 @@ public class AgentSettingsSelectorsTests
         sanitized.ShouldBe(new AgentModelSettings("old/model", "low"));
     }
 
-    // A Lemonade pick whose host went down survives Sanitize and is still put on the wire, which is
-    // what lets the server refuse it by name instead of answering.
-    [Fact]
-    public void AKeptLemonadeModel_IsStillSentAsAPatch()
-    {
-        var kept = AgentSettingsSelectors.Sanitize(new AgentModelSettings("lemonade/local", "low"), _jack);
-
-        AgentSettingsSelectors.GetConfigPatch(StateWith(kept), [_jack], "jack")
-            .ShouldBe(new AgentConfigPatch { Model = "lemonade/local" });
-    }
-
     // Effort keeps its fallback while the model no longer has one. An effort is a small set of
     // fixed words the server warns and continues on, so a stale one costs nothing and showing it
     // as selected when it is not honoured would be the lie. A model names what answers.

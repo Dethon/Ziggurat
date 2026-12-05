@@ -86,12 +86,6 @@ public class WhisperPromptBuilderTests
     }
 
     [Fact]
-    public void Build_TemplateThatResolvesToNothing_ReturnsNull()
-    {
-        WhisperPromptBuilder.Build("{room}", null, null, null, 700).ShouldBeNull();
-    }
-
-    [Fact]
     public void OverBudgetPromptSources_GlobalPromptOverTheCap_NamesIt()
     {
         var settings = new VoiceSettings

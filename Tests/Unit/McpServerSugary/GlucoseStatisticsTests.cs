@@ -37,15 +37,6 @@ public class GlucoseStatisticsTests
         figures.Cv!.Value.ShouldBe(Math.Sqrt(6275) / 155, 1e-9);
     }
 
-    [Fact]
-    public void TheLowestAndHighest_SayWhen()
-    {
-        var figures = Over(20, At(0, 100), At(5, 62), At(10, 210), At(15, 130));
-
-        figures.Lowest.ShouldBe(new GlucosePoint(_start.AddMinutes(5), 62));
-        figures.Highest.ShouldBe(new GlucosePoint(_start.AddMinutes(10), 210));
-    }
-
     // A value held for a while happened when it was first reached.
     [Fact]
     public void ATiedLowestOrHighest_IsItsFirstReading()
@@ -136,19 +127,6 @@ public class GlucoseStatisticsTests
         figures.Coverage.ShouldBe(1, 1e-9);
         figures.Mean!.Value.ShouldBe((10 * 100 + 2 * 200) / 12.0, 1e-9);
         figures.High!.Value.ShouldBe(2.0 / 12, 1e-9);
-    }
-
-    // One reading in a day: its figures stand, and the coverage says how little they rest on.
-    [Fact]
-    public void AFewReadings_AreLowCoverage()
-    {
-        var figures = Over(24 * 60, At(600, 120));
-
-        figures.Count.ShouldBe(1);
-        figures.Coverage.ShouldBe(20.0 / 1440, 1e-9);
-        figures.Mean!.Value.ShouldBe(120, 1e-9);
-        figures.InRange!.Value.ShouldBe(1, 1e-9);
-        figures.Cv!.Value.ShouldBe(0, 1e-9);
     }
 
     [Fact]

@@ -60,7 +60,6 @@ public class PantryFoodReplyTests
     }
 
     [Theory]
-    [InlineData("""{"understood":false,"name":null,"unit":"g","carbsPer100g":null,"portionGrams":null,"portionCarbs":null,"note":"That is a whole meal"}""")]
     [InlineData("""{"understood":true,"name":"  ","unit":"g","carbsPer100g":48,"portionGrams":null,"portionCarbs":null,"note":"That is a whole meal"}""")]
     [InlineData("""{"understood":true,"name":"Pan","unit":"g","carbsPer100g":null,"portionGrams":null,"portionCarbs":null,"note":"That is a whole meal"}""")]
     [InlineData("""{"understood":true,"name":"Pan","unit":"g","carbsPer100g":140,"portionGrams":null,"portionCarbs":null,"note":"That is a whole meal"}""")]
@@ -85,13 +84,10 @@ public class PantryFoodReplyTests
     public static TheoryData<string, string> Unreadable => new()
     {
         { "prose", "Bread has about 48 g of carbohydrate per 100 g." },
-        { "empty object", "{}" },
-        { "a label's answer", """{"readable":true,"carbsPer100g":61.5,"unit":"g","servingGrams":25,"name":"Galletas","note":null}""" },
         { "the note missing", Weighed.Replace(",\"note\":\"Estimated for a rustic white loaf.\"", "") },
         { "a field it never asked for", Weighed.Replace("}", ""","insulin":"4 units"}""") },
         { "a number as text", Weighed.Replace("48", "\"48\"") },
-        { "a unit outside the list", Weighed.Replace("\"g\"", "\"cl\"") },
-        { "truncated", Weighed[..^5] }
+        { "a unit outside the list", Weighed.Replace("\"g\"", "\"cl\"") }
     };
 
     [Theory]

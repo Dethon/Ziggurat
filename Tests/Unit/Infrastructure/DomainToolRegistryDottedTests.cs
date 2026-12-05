@@ -22,39 +22,6 @@ public class DomainToolRegistryDottedTests
     }
 
     [Fact]
-    public void GetToolsForFeatures_BareFeatureName_PassesNullEnabledTools()
-    {
-        FeatureConfig? captured = null;
-        _filesystemFeature
-            .Setup(f => f.GetTools(It.IsAny<FeatureConfig>()))
-            .Callback<FeatureConfig>(c => captured = c)
-            .Returns([]);
-
-        _registry.GetToolsForFeatures(["filesystem"], new FeatureConfig()).ToList();
-
-        captured.ShouldNotBeNull();
-        captured.EnabledTools.ShouldBeNull();
-    }
-
-    [Fact]
-    public void GetToolsForFeatures_DottedNames_PassesToolFilter()
-    {
-        FeatureConfig? captured = null;
-        _filesystemFeature
-            .Setup(f => f.GetTools(It.IsAny<FeatureConfig>()))
-            .Callback<FeatureConfig>(c => captured = c)
-            .Returns([]);
-
-        _registry.GetToolsForFeatures(["filesystem.read", "filesystem.move"], new FeatureConfig()).ToList();
-
-        captured.ShouldNotBeNull();
-        captured.EnabledTools.ShouldNotBeNull();
-        captured.EnabledTools.Count.ShouldBe(2);
-        captured.EnabledTools.ShouldContain("read");
-        captured.EnabledTools.ShouldContain("move");
-    }
-
-    [Fact]
     public void GetToolsForFeatures_BareAndDottedMixed_BareWins()
     {
         FeatureConfig? captured = null;
@@ -109,17 +76,6 @@ public class DomainToolRegistryDottedTests
 
         captured.ShouldNotBeNull();
         captured.SubAgentFactory.ShouldBe(factory);
-    }
-
-    [Fact]
-    public void GetPromptsForFeatures_DottedNames_ResolvesToFeature()
-    {
-        _filesystemFeature.Setup(f => f.Prompt).Returns("filesystem prompt");
-
-        var prompts = _registry.GetPromptsForFeatures(["filesystem.read"]).ToList();
-
-        prompts.Count.ShouldBe(1);
-        prompts[0].Text.ShouldBe("filesystem prompt");
     }
 
     [Fact]

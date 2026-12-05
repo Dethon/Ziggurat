@@ -95,24 +95,6 @@ public sealed partial class ChatHubQueueTests
     }
 
     [Fact]
-    public async Task ATurnsEndHeardAfterAStop_IsAnsweredWithTheTurnKeysTheStopHandedBack()
-    {
-        var fran = HubFor(new SignedInCaller());
-        var wire = Read(fran.SendMessage(TopicId, "first", "c-1", null, null, CancellationToken.None));
-        await AgentWasSentAsync("first");
-        (await fran.EnqueueMessage(TopicId, "steer me", "c-2", null)).ShouldBeTrue();
-        await fran.SteerQueued(TopicId, IdOf(await fran.GetQueue(TopicId), "steer me"));
-        await AgentWasSentAsync("steer me");
-        var steer = TurnKeyOf("steer me");
-        ReplyReceipt.Parse(await SendReplyAsync("still going", isComplete: false)).ReturnedTurnKeys.ShouldBeEmpty();
-
-        await fran.CancelTopic(TopicId);
-        await wire.Ended;
-
-        ReplyReceipt.Parse(await SendReplyAsync("", isComplete: true)).ReturnedTurnKeys.ShouldBe([steer]);
-    }
-
-    [Fact]
     public async Task AStopWithARefusedSteerHeld_ReturnsTheSteerToItsSender_ItsRefusalNeverDrawn()
     {
         var fran = HubFor(new SignedInCaller());

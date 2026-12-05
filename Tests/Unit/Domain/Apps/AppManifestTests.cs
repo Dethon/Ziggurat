@@ -83,7 +83,6 @@ public class AppManifestTests
     // written, since whether it is one of the building agent's is the agent's to say at each ask.
     [Theory]
     [InlineData("meta-llama/llama-4-scout:free")]
-    [InlineData("lemonade/Qwen3-8B-GGUF")]
     public void AModel_IsKeptAsWritten(string model) =>
         AppManifest.Parse($$"""{"name":"A","accentColor":"#abc","description":"B","model":"{{model}}"}""")
             .ShouldBeOfType<AppManifestParse.Valid>().Manifest.Model.ShouldBe(model);

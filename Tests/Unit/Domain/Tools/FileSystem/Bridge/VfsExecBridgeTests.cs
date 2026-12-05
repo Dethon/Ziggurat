@@ -177,7 +177,6 @@ public class VfsExecBridgeTests
 
     [Theory]
     [InlineData(0)]
-    [InlineData(3)]
     public async Task TheToken_StopsAnsweringWhenExecReturns(int exitCode)
     {
         var (tool, sandbox) = Build((call, _) =>

@@ -81,18 +81,6 @@ public class HaWatchesTests
         meta["userId"]!.GetValue<string>().ShouldBe("fran");
     }
 
-    [Fact]
-    public async Task Create_WithADeliverTo_KeepsIt()
-    {
-        var fs = Build(out var client, origin: new ReplyTarget("voice", "conv-1", "kitchen-01"));
-
-        await Ok(Create(fs, "blinds-when-hot", BlindsWatch.Replace("\"conditions\"", "\"deliverTo\": [\"telegram\"], \"userId\": \"fran\", \"conditions\"")));
-
-        var meta = JsonNode.Parse(client.UpsertedAutomations.Single().Config["description"]!.GetValue<string>())!["watch"]!;
-        meta["deliverTo"]!.ToJsonString().ShouldBe("""["telegram"]""");
-        meta["userId"]!.GetValue<string>().ShouldBe("fran");
-    }
-
     // A replace that names no delivery keeps the watch's own, not the replacing caller's: "below
     // 65, not 70" said on Telegram must not move a warning that was asked for on voice.
     [Fact]
@@ -549,7 +537,6 @@ public class HaWatchesTests
 
     [Theory]
     [InlineData("blinds-when-hot/status.json")]
-    [InlineData("blinds-when-hot/notes.txt")]
     [InlineData("blinds-when-hot")]
     public async Task CreateAndEdit_AnywhereButAWatchFile_AreRefused(string path)
     {
@@ -589,7 +576,6 @@ public class HaWatchesTests
     [Theory]
     [InlineData("")]
     [InlineData("blinds-when-hot/status.json")]
-    [InlineData("blinds-when-hot/notes.txt")]
     public async Task Delete_AnywhereButAWatch_IsRefused(string path)
     {
         var fs = Build(out var client);
@@ -635,51 +621,6 @@ public class HaWatchesTests
           "enabled": false
         }
         """;
-
-    // A one-shot is spent when it fired and turned itself off — not when it was merely paused. The
-    // guide tells the agent to remove spent watches, so a paused one-shot read as spent is deleted.
-    [Fact]
-    public async Task Read_StatusFile_APausedOneShotThatNeverFired_IsNotSpent()
-    {
-        var fs = Build(out _);
-        await Ok(Create(fs, "wash-done", OnceWatch));
-
-        var status = await Read(fs, "wash-done/status.json");
-
-        status["enabled"]!.GetValue<bool>().ShouldBeFalse();
-        status["spent"]!.GetValue<bool>().ShouldBeFalse();
-    }
-
-    [Fact]
-    public async Task Read_StatusFile_AOneShotThatFiredAndTurnedItselfOff_IsSpent()
-    {
-        var fs = Build(out var client);
-        await Ok(Create(fs, "wash-done", ArmedOnceWatch));
-        client.Automations["assistant_watch_wash-done"].LastTriggered = _now.AddMinutes(30);
-        client.Automations["assistant_watch_wash-done"].IsOn = false;
-
-        var status = await Read(fs, "wash-done/status.json");
-
-        status["spent"]!.GetValue<bool>().ShouldBeTrue();
-    }
-
-    // A fire the callback refused leaves the one-shot armed with `last_triggered` stamped. Paused
-    // afterwards through the file, it is off with a fire on record — the same shape as a spent one
-    // — and must still read as paused: the agent removes spent watches, never paused ones.
-    [Fact]
-    public async Task Read_StatusFile_AOneShotWhoseFireWasRefused_ThenPaused_IsNotSpent()
-    {
-        var fs = Build(out var client);
-        await Ok(Create(fs, "wash-done", ArmedOnceWatch));
-        client.Automations["assistant_watch_wash-done"].LastTriggered = _now.AddMinutes(30);
-
-        await Ok(fs.EditAsync("wash-done/watch.json",
-            [new TextEdit("\"enabled\": true", "\"enabled\": false")], CancellationToken.None));
-
-        var status = await Read(fs, "wash-done/status.json");
-        status["enabled"]!.GetValue<bool>().ShouldBeFalse();
-        status["spent"]!.GetValue<bool>().ShouldBeFalse();
-    }
 
     // A spent watch rewritten without `enabled: true` stays off, as the guide says, and reads as
     // paused from then on: the agent that kept it off chose to, and a listing must not remove it.

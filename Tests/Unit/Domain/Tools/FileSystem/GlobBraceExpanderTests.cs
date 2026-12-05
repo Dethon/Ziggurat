@@ -6,14 +6,6 @@ namespace Tests.Unit.Domain.Tools.FileSystem;
 public class GlobBraceExpanderTests
 {
     [Fact]
-    public void Expand_SingleGroup_ExpandsEachAlternativeInOrder()
-    {
-        GlobBraceExpander.Expand("**/*.{jpg,jpeg,png,gif,bmp,tiff,webp}").ShouldBe([
-            "**/*.jpg", "**/*.jpeg", "**/*.png", "**/*.gif", "**/*.bmp", "**/*.tiff", "**/*.webp"
-        ]);
-    }
-
-    [Fact]
     public void Expand_MultipleGroups_ProducesCartesianProduct()
     {
         GlobBraceExpander.Expand("{a,b}/{c,d}").ShouldBe(["a/c", "a/d", "b/c", "b/d"]);

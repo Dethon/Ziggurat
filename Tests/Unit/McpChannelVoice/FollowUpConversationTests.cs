@@ -149,6 +149,10 @@ public class FollowUpConversationTests
         await WaitForEventAsync(h, "end");
         h.Events.ShouldBe(["open-first", "voice-stopped", "dispatch-first", "end"]);
         h.Events.ShouldNotContain("timed-out");
+        // The dispatcher gets the capture itself, gate stats and all, not just an audio stream:
+        // "forced" is the end reason the satellite's own audio-stop produces, so this is the very
+        // capture the loop opened and ended.
+        h.Dispatched.ShouldHaveSingleItem().Stats.EndReason.ShouldBe("forced");
 
         await StopAsync(sut, run);
     }
@@ -212,6 +216,14 @@ public class FollowUpConversationTests
         h.Session.Mic.IsOpen.ShouldBeTrue();
         h.Events.Count(e => e == "open-first").ShouldBe(1);
 
+        // The satellite has no other way to know the mic reopened: its own capture never closed,
+        // so after a reply drains its ring stays on the "agent is working" look until something
+        // says otherwise. The window is announced before it opens, so the light and the live mic
+        // agree — and only once: the first capture came from the satellite's own wake, which lit
+        // its ring locally.
+        h.CaptureWasOpenAtListeningStarted.ShouldBeFalse();
+        h.Events.Count(e => e == "listening-started").ShouldBe(1);
+
         await StopAsync(sut, run);
     }
 
@@ -271,6 +283,8 @@ public class FollowUpConversationTests
         // The rejected capture's gate stats reach the timeout callback, so the host can
         // publish them — rejection decisions must be tunable from field data, not guesswork.
         h.Rejected.ShouldHaveSingleItem().EndReason.ShouldBe("no_speech");
+        // Only the accepted first capture fired voice-stopped; the silent follow-up adds none.
+        h.Events.Count(e => e == "voice-stopped").ShouldBe(1);
 
         await StopAsync(sut, run);
     }
@@ -385,25 +399,6 @@ public class FollowUpConversationTests
     }
 
     [Fact]
-    public async Task Dispatch_ReceivesTheCaptureItOpened()
-    {
-        // The dispatcher needs the capture itself (audio + gate stats), not just the audio stream.
-        var h = new Harness();
-        var sut = h.Build(new FollowUpSettings { Enabled = false });
-        var run = sut.RunAsync(CancellationToken.None);
-
-        sut.OnWake(null);
-        h.EndUtterance();
-
-        await WaitForEventAsync(h, "dispatch-first");
-        // Gate stats and all, not just an audio stream: "forced" is the end reason the satellite's
-        // own audio-stop produces, so this is the very capture the loop opened and ended.
-        h.Dispatched.ShouldHaveSingleItem().Stats.EndReason.ShouldBe("forced");
-
-        await StopAsync(sut, run);
-    }
-
-    [Fact]
     public async Task EarlyReject_AbortedByArbiterDuringVerify_ExitsWithoutEnd()
     {
         var h = new Harness
@@ -459,54 +454,7 @@ public class FollowUpConversationTests
         await StopAsync(sut, run);
     }
 
-    [Fact]
-    public async Task SpeechStopped_NoSpeechFollowUp_NeverFiresForThatCapture()
-    {
-        var h = new Harness();
-        var sut = h.Build(new FollowUpSettings { Enabled = true, Chime = false, PlaybackTailMs = 0, WindowMs = 500 });
-        var run = sut.RunAsync(CancellationToken.None);
-
-        sut.OnWake(null);
-        h.EndUtterance(); // first utterance accepted -> one voice-stopped
-        await WaitForEventAsync(h, "dispatch-first");
-        h.Reply(spoke: true);            // tail is 0, so the window opens without the clock moving
-        await WaitForFollowUpWindowAsync(h);
-
-        // Second capture is the follow-up window; feeding only silence => NoSpeech => end.
-        h.FeedSilence(6);
-
-        await WaitForEventAsync(h, "timed-out");
-        // Only the accepted first capture fired it; the silent follow-up must not add another.
-        h.Events.Count(e => e == "voice-stopped").ShouldBe(1);
-
-        await StopAsync(sut, run);
-    }
-
-    // The satellite has no other way to know the mic reopened: its own capture never closed, so
-    // after a reply drains its ring stays on the "agent is working" look until something says
-    // otherwise. Announce the window before opening it, so the light and the live mic agree.
-    [Fact]
-    public async Task Enabled_FollowUpWindow_AnnouncesListeningBeforeOpeningTheCapture()
-    {
-        var h = new Harness();
-        var sut = h.Build(new FollowUpSettings { Enabled = true, Chime = true, PlaybackTailMs = 400, WindowMs = 500 });
-        var run = sut.RunAsync(CancellationToken.None);
-
-        sut.OnWake(null);
-        h.EndUtterance();
-        await WaitForEventAsync(h, "dispatch-first");
-        h.Reply(spoke: true);
-        await h.Time.AdvancePastAsync(TimeSpan.FromMilliseconds(400));
-
-        await WaitForEventAsync(h, "listening-started");
-        h.CaptureWasOpenAtListeningStarted.ShouldBeFalse();
-        // The first capture comes from the satellite's own wake, which lights its ring locally.
-        h.Events.Count(e => e == "listening-started").ShouldBe(1);
-
-        await StopAsync(sut, run);
-    }
-
-    // Same contract as SpeechStopped: this drives an indicator only, so a satellite write that
+    // Same contract as voice-stopped: this drives an indicator only, so a satellite write that
     // fails must never cost the user the follow-up window it was announcing.
     [Fact]
     public async Task Enabled_ListeningStartedThrows_StillOpensTheFollowUpWindow()

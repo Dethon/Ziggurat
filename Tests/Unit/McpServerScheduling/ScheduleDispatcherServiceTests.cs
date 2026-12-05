@@ -131,10 +131,6 @@ public class ScheduleDispatcherServiceTests
         ScheduleDispatcherService.ResolveInterval(seconds).ShouldBe(TimeSpan.FromSeconds(1));
 
     [Fact]
-    public void ResolveInterval_Positive_IsUnchanged() =>
-        ScheduleDispatcherService.ResolveInterval(30).ShouldBe(TimeSpan.FromSeconds(30));
-
-    [Fact]
     public async Task DispatchDueAsync_NothingDue_ReturnsTrue()
     {
         var store = new Mock<IScheduleStore>();

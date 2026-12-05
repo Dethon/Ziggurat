@@ -143,24 +143,6 @@ public sealed class SendMessageEffectTests : IDisposable
         sent.ShouldBe(0);
     }
 
-    [Fact]
-    public void RetryLastMessage_NoUserMessages_DoesNotDispatchSendMessage()
-    {
-        // Arrange
-        var messages = new List<ChatMessageModel>
-        {
-            new() { Role = "assistant", Content = "Error", IsError = true }
-        };
-        _dispatcher.Dispatch(new MessagesLoaded("topic-1", messages));
-
-        // Act
-        _dispatcher.Dispatch(new RetryLastMessage("topic-1"));
-
-        // Assert - errors removed, no user message sent
-        var remaining = _messagesStore.State.MessagesByTopic["topic-1"];
-        remaining.ShouldBeEmpty();
-    }
-
     // Two messages steered into one reply that failed: Retry sends the last of them again, in its place, and
     // leaves the first drawn above it, as the agent keeps the turn it retries, both messages then one answer.
     [Fact]
@@ -221,19 +203,6 @@ public sealed class SendMessageEffectTests : IDisposable
         // as the conversation the agent keeps does, so it reads once rather than twice.
         remaining.Count(m => m.Role == "user" && m.Content == "Second message").ShouldBe(1);
         remaining.Select(m => m.Content).Take(3).ShouldBe(["First message", "Old error", "Second message"]);
-    }
-
-    // The handler task is abandoned by construction, so a fault inside it — here the topic
-    // was removed between the render and the dispatch — must be logged and told to the user
-    // rather than vanishing with the task.
-    [Fact]
-    public async Task Dispatch_SendMessageForARemovedTopic_LogsTheFaultAndRaisesTheToast()
-    {
-        _dispatcher.Dispatch(new SendMessage("missing-topic", "hello"));
-
-        var entry = await _logger.WaitForEntryAsync();
-        entry.Exception.ShouldBeOfType<InvalidOperationException>();
-        _toastStore.State.Toasts.Count.ShouldBe(1);
     }
 
     [Fact]

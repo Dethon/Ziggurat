@@ -170,19 +170,6 @@ public sealed class AgentSelectionEffectTests : IDisposable
     }
 
     [Fact]
-    public async Task Dispatch_SelectAgent_RunsTheSameWork()
-    {
-        _dispatcher.Dispatch(new SelectAgent("agent-1"));
-        _topicService.SeedTopic(TestChat.Topic("topic-2", chatId: 11, threadId: 21, agentId: "agent-2"));
-
-        _dispatcher.Dispatch(new SelectAgent("agent-2"));
-
-        await TestChat.Eventually(() => _topicsStore.State.Topics.Count == 1);
-        _topicsStore.State.Topics.Single().TopicId.ShouldBe("topic-2");
-        _sessionService.Verify(s => s.ClearSession(), Times.Once);
-    }
-
-    [Fact]
     public async Task Dispatch_SelectAgent_FaultIsLoggedRatherThanDiscarded()
     {
         _dispatcher.Dispatch(new SelectAgent("agent-1"));

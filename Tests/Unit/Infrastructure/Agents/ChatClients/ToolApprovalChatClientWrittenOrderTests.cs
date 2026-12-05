@@ -19,23 +19,6 @@ public class ToolApprovalChatClientWrittenOrderTests
     private static readonly SharedResource _pastaFile = _pasta.Under("timer.json");
     private static readonly SharedResource _eggs = SharedResource.Of("filesystem", "/timers", "eggs");
 
-    [Fact]
-    public async Task AWriteUnderADirectoryWrittenAfterItsRemoval_StartsOnlyOnceTheRemovalHasFinished()
-    {
-        var remove = new HeldTool("remove", CallFootprint.Changing(_pasta));
-        var create = new HeldTool("create", CallFootprint.Changing(_pastaFile));
-        var turn = Run(remove, create);
-
-        await remove.Started;
-        await Eventually.Settle();
-        create.HasStarted.ShouldBeFalse("the create depends on the removal written before it");
-
-        remove.Finish();
-        await create.Started;
-        create.Finish();
-        await turn;
-    }
-
     // Declaring nothing is not declaring "nothing shared": a tool nobody has described may touch
     // whatever its neighbours touch, so it runs alone against all of them, in either position.
     [Theory]

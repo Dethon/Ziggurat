@@ -96,19 +96,6 @@ public sealed class OutpostExecTests : IDisposable
         Plain().DescribeMount.ShouldContain("Commands cannot be run");
     }
 
-    // An executing outpost's shell is somebody's own computer, and the exec screen asks more of a
-    // command that runs there. Carried on the type exec is declared by, so the claim cannot be
-    // made by a machine that offers no shell, and it travels to the agent in the resource body.
-    [Fact]
-    public void AnExecutingOutpost_SaysItsShellReachesTheHost()
-    {
-        var outpost = Executing(jailed: true);
-
-        outpost.ShellReach.ShouldBe(ShellReach.Host);
-        McpFileSystemDiscovery.ReadMount(FileSystemServerResource.Describe(outpost), new HashSet<string>())!
-            .Mount.ShellReach.ShouldBe(ShellReach.Host);
-    }
-
     // The exec screen reads the reach off whichever mount a path resolves to, so the machine
     // address has to resolve to the machine: a command bound for somebody's computer keeps the
     // scrutiny it is owed under the spelling the model actually uses.

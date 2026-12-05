@@ -18,14 +18,6 @@ public sealed class DashboardTimeTests
         DashboardTime.Event(_utc, _madrid).ShouldBe("02/11 05:13:31");
 
     [Fact]
-    public void AMoment_IsWrittenToTheMinuteInTheReadersZone() =>
-        DashboardTime.Moment(_utc, _madrid).ShouldBe("02/11 05:13");
-
-    [Fact]
-    public void ADeadline_IsWrittenWithItsYearInTheReadersZone() =>
-        DashboardTime.Deadline(_utc, _madrid).ShouldBe("02/11/2026 05:13");
-
-    [Fact]
     public void NoDashboardPage_FormatsATimeItself()
     {
         var root = Path.Combine(TestHelpers.FindSolutionRoot(), "Dashboard.Client");

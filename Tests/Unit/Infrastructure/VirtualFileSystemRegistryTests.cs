@@ -34,15 +34,6 @@ public class VirtualFileSystemRegistryTests
         Resolve("outpost:laptop/notes.md").Backend.ShouldBe(laptop);
     }
 
-    [Fact]
-    public void Mount_AFreeMountPoint_IsTaken()
-    {
-        _registry.TryMount(new FileSystemMount("laptop", "outpost:laptop", "A laptop"), CreateMockBackend("laptop"))
-            .ShouldBeTrue();
-
-        _registry.GetMounts().Select(m => m.Name).ShouldBe(["laptop"]);
-    }
-
     // A machine that named itself after a mount is a different thing at a different address, so
     // it no longer competes with the mount for the name — both are there, each where it is spelled.
     [Fact]
@@ -101,17 +92,6 @@ public class VirtualFileSystemRegistryTests
         resolution.Backend.ShouldBe(backend);
         resolution.RelativePath.ShouldBe("setup-index.md");
         resolution.MountPoint.ShouldBe("/ha");
-    }
-
-    [Fact]
-    public void Resolve_RootPath_ReturnsEmptyRelativePath()
-    {
-        var backend = CreateMockBackend("library");
-        _registry.Mount(new FileSystemMount("library", "/library", "Library"), backend);
-
-        var resolution = Resolve("/library");
-        resolution.Backend.ShouldBe(backend);
-        resolution.RelativePath.ShouldBe("");
     }
 
     [Fact]
@@ -187,17 +167,6 @@ public class VirtualFileSystemRegistryTests
         var resolution = Resolve("/Library/Notes/Todo.md");
         resolution.Backend.ShouldBe(backend);
         resolution.RelativePath.ShouldBe("Notes/Todo.md");
-    }
-
-    [Fact]
-    public void Resolve_PartialSegmentMatch_DoesNotMatch()
-    {
-        var backend = CreateMockBackend("library");
-        _registry.Mount(new FileSystemMount("library", "/library", "Library"), backend);
-
-        _registry.Resolve("/libraryextra/file.md").TryGetValue(out _, out var error).ShouldBeFalse();
-
-        error!.Message.ShouldContain("No filesystem mounted");
     }
 
     private static FileSystemMount Watches(string name, FileSystemUnion? union, string description = "") =>

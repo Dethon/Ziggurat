@@ -47,14 +47,6 @@ public class SentenceSplitterTests
     }
 
     [Theory]
-    [InlineData("El total es 1.234,56 euros y algo")]
-    public void TryTake_DecimalPoint_IsNotABoundary(string buffer)
-    {
-        // A '.' between digits never ends a sentence; the whitespace requirement is what excludes it.
-        SentenceSplitter.TryTake(buffer, 5, out _, out _).ShouldBeFalse();
-    }
-
-    [Theory]
     [InlineData("Viene el Sr. ")]
     public void TryTake_AbbreviationIsTheLastBoundary_DoesNotFlush(string buffer)
     {

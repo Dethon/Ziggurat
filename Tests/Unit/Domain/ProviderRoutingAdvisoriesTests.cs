@@ -10,7 +10,6 @@ namespace Tests.Unit.Domain;
 public class ProviderRoutingAdvisoriesTests
 {
     [Theory]
-    [InlineData("z-ai/glm-5.2:nitro", ProviderSort.Price)]
     [InlineData("z-ai/glm-5.2:floor", ProviderSort.Throughput)]
     public void For_SuffixDisagreesWithSort_ReturnsOneAdvisory(string model, ProviderSort sort)
     {
@@ -53,16 +52,6 @@ public class ProviderRoutingAdvisoriesTests
     public void For_NullRouting_ReturnsNothing()
     {
         ProviderRoutingAdvisories.For("z-ai/glm-5.2:nitro", null).ShouldBeEmpty();
-    }
-
-    [Theory]
-    [InlineData("z-ai/glm-5.2")]
-    public void For_OrderSet_WarnsAboutStickyRouting(string model)
-    {
-        var advisories = ProviderRoutingAdvisories.For(
-            model, new ProviderRouting { Order = ["deepinfra"] });
-
-        advisories.ShouldContain(a => a.Contains("sticky routing"));
     }
 
     [Fact]

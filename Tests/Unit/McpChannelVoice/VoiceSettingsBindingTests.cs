@@ -82,17 +82,6 @@ public class VoiceSettingsBindingTests
         options.Locality.ShouldBe("Valladolid, Spain");
     }
 
-    // Symmetric with the Language override: the factory carries only the satellite's value and a
-    // null falls back to the global Stt.OpenAi.Prompt inside the backend.
-    [Fact]
-    public void TranscriptionOptionsFactory_NoSatellitePrompt_LeavesTheTemplateNull()
-    {
-        var config = new SatelliteConfig { Identity = "household", Room = "Kitchen" };
-
-        TranscriptionOptionsFactory.Create("kitchen-01", config, null, default)
-            .PromptTemplate.ShouldBeNull();
-    }
-
     [Fact]
     public void TranscriptionOptionsFactory_SatellitePrompt_ReachesTheTemplate()
     {

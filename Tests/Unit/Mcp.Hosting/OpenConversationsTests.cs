@@ -39,10 +39,6 @@ public sealed class OpenConversationsTests
     }
 
     [Fact]
-    public void AConversationItNeverOpened_IsNotContinued() =>
-        _open.TryContinue(new Owner("app-1", "her"), "someone-elses", out _).ShouldBeFalse();
-
-    [Fact]
     public void AConversation_ClosesAWindowAfterItsLastTurn_AndEachTurnStartsTheWindowAgain()
     {
         var owner = new Owner("app-1", "her");

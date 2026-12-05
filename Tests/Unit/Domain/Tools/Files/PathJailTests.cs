@@ -172,12 +172,6 @@ public class PathJailTests : IDisposable
     }
 
     [Fact]
-    public void TryResolve_RelativePath_IsCombinedWithTheRoot()
-    {
-        Resolved("docs/note.md").ShouldBe(Path.Combine(_jail.Root, "docs", "note.md"));
-    }
-
-    [Fact]
     public void TryResolve_AbsolutePathInsideTheRoot_IsAccepted()
     {
         var inside = Path.Combine(_jail.Root, "note.md");

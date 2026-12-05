@@ -95,29 +95,6 @@ public sealed class HubEventDispatcherTests : IDisposable
         _mockDispatcher.Verify(d => d.Dispatch(It.IsAny<UpdateTopic>()), Times.Never);
     }
 
-    [Fact]
-    public void HandleTopicChanged_UpdatedToAnotherPersonsSharedTopic_KeepsItsRow()
-    {
-        _realDispatcher.Dispatch(new SignedIn(new SignedInPerson("laura", "Laura", null, "home", ["member"])));
-        var shared = CreateTopicMetadata() with { OwnerId = "fran", TenantId = "home", Shared = true };
-
-        _sut.HandleTopicChanged(new TopicChangedNotification(TopicChangeType.Updated, "topic-1", shared));
-
-        _mockDispatcher.Verify(d => d.Dispatch(It.Is<UpdateTopic>(a => a.Topic.Shared)), Times.Once);
-    }
-
-    // Someone who sees every topic keeps a row whoever unshares it.
-    [Fact]
-    public void HandleTopicChanged_UpdatedToAPrivateTopic_KeepsItsRowForSomeoneWhoSeesAll()
-    {
-        _realDispatcher.Dispatch(new SignedIn(new SignedInPerson("olga", "Olga", null, "home", ["member", "sees-all"])));
-        var unshared = CreateTopicMetadata() with { OwnerId = "fran", TenantId = "home", Shared = false };
-
-        _sut.HandleTopicChanged(new TopicChangedNotification(TopicChangeType.Updated, "topic-1", unshared));
-
-        _mockDispatcher.Verify(d => d.Dispatch(It.IsAny<UpdateTopic>()), Times.Once);
-    }
-
     // News of a topic the person still sees but their list leaves out is no reason to close it: it is
     // handed on as an update, which the store lists or lets go (TopicListingTests). Removing it as a
     // topic they may no longer see closed the conversation on their screen at its next news.

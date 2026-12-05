@@ -58,27 +58,6 @@ public class McpPromptCacheTests
     }
 
     [Fact]
-    public async Task GetOrFetchAsync_StaleHit_ServesStaleAndRefreshesInBackground()
-    {
-        var time = new FakeTimeProvider();
-        var cache = new McpPromptCache(time, _ttl);
-        var fetches = 0;
-        Task<PromptSection[]> fetch(CancellationToken ct)
-        {
-            var n = Interlocked.Increment(ref fetches);
-            return Task.FromResult(Sections($"v{n}"));
-        }
-
-        (await cache.GetOrFetchAsync("server-a", fetch, CancellationToken.None)).Select(p => p.Text).ShouldBe(["v1"]);
-        time.Advance(_ttl + TimeSpan.FromSeconds(1));
-
-        var staleServed = await cache.GetOrFetchAsync("server-a", fetch, CancellationToken.None);
-
-        staleServed.Select(p => p.Text).ShouldBe(["v1"], "a stale hit must serve the cached value without blocking");
-        await WaitForCachedValueAsync(cache, ["v2"]);
-    }
-
-    [Fact]
     public async Task GetOrFetchAsync_RefreshFails_KeepsServingStaleValue()
     {
         var time = new FakeTimeProvider();

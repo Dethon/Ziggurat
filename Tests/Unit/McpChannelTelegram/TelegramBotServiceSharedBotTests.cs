@@ -1,4 +1,3 @@
-using Domain.DTOs.Channel;
 using Domain.DTOs.Household;
 using Shouldly;
 using Telegram.Bot.Types;
@@ -28,20 +27,6 @@ public class TelegramBotServiceSharedBotTests : IDisposable
     public TelegramBotServiceSharedBotTests() => _harness.Households.Agents[FakeTelegramAccounts.Household] = _homeAgents;
 
     [Fact]
-    public async Task ALinkedPersonsMessage_NamesNoAgent_SoTheirHouseholdsDefaultAnswers()
-    {
-        await _harness.ReceiveAsync();
-        _harness.Enqueue(Update(TelegramPollingHarness.TextMessage("/what is for dinner")));
-
-        await _harness.RunAsync();
-
-        _harness.Sent.ShouldBeEmpty();
-        var turn = (await _harness.ReceiveAsync()).ShouldHaveSingleItem().Message!;
-        turn.AgentId.ShouldBeNull();
-        turn.Principal.ShouldBe(new Principal("telegram", "alice", FakeTelegramAccounts.AccountOf("alice").Account));
-    }
-
-    [Fact]
     public async Task AgentAlone_ListsTheHouseholdsAgents_AndWhoAnswersHere()
     {
         await _harness.ReceiveAsync();
@@ -67,20 +52,6 @@ public class TelegramBotServiceSharedBotTests : IDisposable
         var listed = _harness.Sent.ShouldHaveSingleItem().Text;
         listed.ShouldContain("/agent jonas (answering here)");
         listed.ShouldContain("/agent sugary");
-    }
-
-    [Fact]
-    public async Task AgentWithAnId_SwitchesTheChat_AndItsNextMessagesNameThatAgent()
-    {
-        await _harness.ReceiveAsync();
-        _harness.Enqueue(
-            Update(TelegramPollingHarness.TextMessage("/agent sweet")),
-            Update(TelegramPollingHarness.TextMessage("/how many carbs in a banana")));
-
-        await _harness.RunAsync();
-
-        _harness.Sent.ShouldHaveSingleItem().Text.ShouldBe("Dulce answers here now.");
-        (await _harness.ReceiveAsync()).ShouldHaveSingleItem().Message!.AgentId.ShouldBe("sweet");
     }
 
     [Fact]

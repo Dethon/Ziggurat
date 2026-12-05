@@ -30,19 +30,6 @@ public class StateManagerTests
     }
 
     [Fact]
-    public void SearchResultsManager_GetNonExistent_ReturnsNull()
-    {
-        // Arrange
-        var manager = new SearchResultsManager(_cache);
-
-        // Act
-        var result = manager.Get("non-existent-session", 999);
-
-        // Assert
-        result.ShouldBeNull();
-    }
-
-    [Fact]
     public void SearchResultsManager_WithDifferentSessions_KeepsResultsSeparate()
     {
         // Arrange

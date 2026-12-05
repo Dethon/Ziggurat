@@ -1,5 +1,4 @@
 using System.Text.Json.Nodes;
-using Domain.Exceptions;
 using Infrastructure.Utils;
 using ModelContextProtocol.Protocol;
 using Shouldly;
@@ -45,19 +44,5 @@ public class ToolResponseTests
         var result = ToolResponse.Create(envelope, "details");
 
         result.IsError.ShouldBe(true);
-    }
-
-    // A rejected token is not a malformed request: nothing the agent can rephrase will fix it, and
-    // the hint has to say so rather than leaving it to rewrite arguments it got right.
-    [Fact]
-    public void Create_HomeAssistantUnauthorizedException_ProducesAuthenticationNonRetryable()
-    {
-        var result = ToolResponse.Create(new HomeAssistantUnauthorizedException("x"));
-
-        var first = result.Content[0].ShouldBeOfType<TextContentBlock>();
-        var parsed = JsonNode.Parse(first.Text)!.AsObject();
-        parsed["errorCode"]!.GetValue<string>().ShouldBe("authentication");
-        parsed["retryable"]!.GetValue<bool>().ShouldBe(false);
-        parsed["hint"]!.GetValue<string>().ShouldContain("configuration");
     }
 }

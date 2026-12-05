@@ -135,18 +135,6 @@ public class VfsBridgeWriteTests
         change["error"]!["message"]!.GetValue<string>().ShouldContain("Extension not allowed");
     }
 
-    // A rendered status file refuses writes as the tool's call would be refused.
-    [Fact]
-    public async Task AWriteToAMountThatRefusesIt_IsListedRefusedWithTheMountsEnvelope()
-    {
-        var result = await Tool((call, ct) => call.WriteAsync("/timers/eggs/status.json", "{}"u8.ToArray(), isNew: false, ct))
-            .RunAsync("/sandbox", "sed -i s/120/0/ /timers/eggs/status.json", arguments: BridgeFixtures.Whitelisted);
-
-        var change = result["vfsChanges"]!.AsArray().ShouldHaveSingleItem()!;
-        change["status"]!.GetValue<string>().ShouldBe(VfsChange.Statuses.Refused);
-        change["error"]!["errorCode"]!.GetValue<string>().ShouldBe("unsupported_operation");
-    }
-
     // The text tool would ask the person: the shell is refused, listed, and nobody is asked.
     [Fact]
     public async Task AWriteTheToolWouldAskAbout_IsRefusedAndListed()

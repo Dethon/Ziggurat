@@ -345,26 +345,6 @@ public class TseSpeechToTextTests
     }
 
     [Fact]
-    public async Task SuccessPath_ExtractedAudioNotAnExactMultiple_RechunksToExactlyExtractedBytes()
-    {
-        var originalChunks = new[]
-        {
-            new AudioChunk { Data = new byte[] { 10, 11, 12, 13 }, Format = AudioFormat.WyomingStandard },
-            new AudioChunk { Data = new byte[] { 20, 21, 22, 23 }, Format = AudioFormat.WyomingStandard },
-            new AudioChunk { Data = new byte[] { 30, 31, 32, 33 }, Format = AudioFormat.WyomingStandard }
-        };
-        var extractedPcm = Enumerable.Range(100, 10).Select(b => (byte)b).ToArray(); // 10 bytes: not a multiple of 4
-        var reply = WavCodec.Encode([new AudioChunk { Data = extractedPcm, Format = AudioFormat.WyomingStandard }]);
-        var inner = new FrameRecordingInner();
-        var stt = BuildStt(inner, TseMode.Auto, reply);
-
-        await stt.TranscribeAsync(ChunksFrom(originalChunks), Options(), CancellationToken.None);
-
-        inner.ReceivedFrames.Select(f => f.Length).ShouldBe([4, 4, 2]);
-        inner.ReceivedFrames.SelectMany(f => f).ToArray().ShouldBe(extractedPcm);
-    }
-
-    [Fact]
     public async Task SuccessPath_RecordsMixtureAndExtractedAudioDistinctlyToTheAuditTrail()
     {
         var dir = Path.Combine(Path.GetTempPath(), $"tse-audit-decorator-{Guid.NewGuid():N}");

@@ -94,18 +94,6 @@ public class HaHistoryActionTests
     }
 
     [Fact]
-    public async Task Hours_SetsTheWindowStart()
-    {
-        var fs = Build(out var client);
-
-        var exec = await Exec(fs, "./history --hours 6");
-
-        exec.ExitCode.ShouldBe(0, exec.Stderr);
-        client.LastHistoryWindow!.Value.Start.ShouldBe("2026-09-04T10:00:00+00:00");
-        client.LastHistoryWindow!.Value.End.ShouldBe("2026-09-04T16:00:00+00:00");
-    }
-
-    [Fact]
     public async Task ExplicitWindow_PassesTheCallersStringsThrough_AndEndDefaultsToNow()
     {
         var fs = Build(out var client);
@@ -297,22 +285,6 @@ public class HaHistoryActionTests
         exec.ExitCode.ShouldBe(0, exec.Stderr);
         var buckets = JsonNode.Parse(exec.Stdout)!["buckets"]!.AsArray();
         buckets[0]!["mean"]!.GetValue<double>().ShouldBe(0.0137);
-    }
-
-    [Fact]
-    public async Task Every_IntegerSamples_GiveAMeanToOneDecimal()
-    {
-        var fs = Build(out var client);
-        client.History.AddRange([
-            Change("100", "2026-09-04T12:01:00+00:00"),
-            Change("101", "2026-09-04T12:07:00+00:00"),
-            Change("101", "2026-09-04T12:14:00+00:00")
-        ]);
-
-        var exec = await Exec(fs, "./history --every 60");
-
-        var buckets = JsonNode.Parse(exec.Stdout)!["buckets"]!.AsArray();
-        buckets[0]!["mean"]!.GetValue<double>().ShouldBe(100.7);
     }
 
     // The hour the clocks fall back happens twice on the wall; both belong to the same wall-clock

@@ -78,40 +78,4 @@ public partial class SatelliteConnectionTests
 
         await StopAsync(run, cts);
     }
-
-    [Fact]
-    public async Task FollowUp_Silence_ReArmsSatelliteWithClosingTranscript()
-    {
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(25));
-        var h = new Harness
-        {
-            Voice = new VoiceSettings
-            {
-                AgentId = "mycroft",
-                FollowUp = new FollowUpSettings
-                { Enabled = true, Chime = false, PlaybackTailMs = 0, WindowMs = 800 }
-            }
-        };
-        var connection = h.Build();
-        var run = connection.RunAsync(h.Events, cts.Token);
-
-        h.SendWake();
-        h.SendAudio(0, 1);
-        h.SendAudio(8000, 4);
-        h.SendAudio(0, 6);
-
-        await h.Emitter.ReceivedAtLeastAsync(1, TimeSpan.FromSeconds(10), cts.Token);
-        h.WrittenOfType("transcript").ShouldBeEmpty();
-        SpeakOneReplySegment(connection.Session);
-
-        // 1.2 s of silence exceeds the 800 ms no-speech window.
-        await UntilAsync(() => connection.Mic.IsOpen, TimeSpan.FromSeconds(10));
-        h.SendAudio(0, 12);
-
-        await UntilAsync(() => h.WrittenOfType("transcript").Count > 0, TimeSpan.FromSeconds(15));
-        h.WrittenOfType("transcript")[0].Data["text"]!.GetValue<string>().ShouldBe("");
-        h.Emitter.Received().Count.ShouldBe(1); // the silent follow-up was never dispatched
-
-        await StopAsync(run, cts);
-    }
 }

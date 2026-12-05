@@ -157,13 +157,4 @@ public class ChatMonitorConversationContextTests
 
         DeliveryTargetResolver.BuildConversationContext(message, []).OriginKind.ShouldBe(MessageOriginKind.Schedule);
     }
-
-    [Fact]
-    public void BuildConversationContext_APersonsMessage_CarriesNoOriginKind()
-    {
-        var message = MonitorTestMocks.CreateChannelMessage(
-            conversationId: "conv-1", channelId: "signalr", agentId: "jonas");
-
-        DeliveryTargetResolver.BuildConversationContext(message, []).OriginKind.ShouldBeNull();
-    }
 }

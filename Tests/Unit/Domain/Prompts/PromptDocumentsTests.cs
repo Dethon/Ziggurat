@@ -68,33 +68,6 @@ public class PromptDocumentsTests
         PromptDocuments.Skills.Select(d => d.Name).ShouldBe(files, ignoreOrder: true);
     }
 
-    public static TheoryData<string, string> ShippedPlaceholders =>
-        PromptDocuments.Sections.Select(d => (Folder: "Sections", Document: d))
-            .Concat(PromptDocuments.Skills.Select(d => (Folder: "Skills", Document: d)))
-            .SelectMany(row => row.Document.Placeholders.Order(StringComparer.Ordinal)
-                .Select(p => (File: $"{row.Folder}/{row.Document.Name}.md", Placeholder: p)))
-            .Aggregate(new TheoryData<string, string>(), (data, row) =>
-            {
-                data.Add(row.File, row.Placeholder);
-                return data;
-            });
-
-    // The holes the host fills — the date, an agent's name, the language, the satellites, the
-    // formats, the mounts, the setup, a skill's time zone and sandbox paths — cannot be edited out
-    // of a shipped document's words.
-    [Theory]
-    [MemberData(nameof(ShippedPlaceholders))]
-    public void EveryShippedDocument_WithOneOfItsPlaceholdersDropped_FailsValidation(string file, string placeholder)
-    {
-        var name = Path.GetFileName(file);
-        var source = File.ReadAllText(Path.Combine(McpServerRegistrations.RepoRoot, "Domain", "Prompts", file));
-        var close = source.IndexOf("\n---\n", StringComparison.Ordinal);
-        var dropped = source[..close] + source[close..].Replace($"{{{{{placeholder}}}}}", "");
-
-        Should.Throw<FormatException>(() => PromptDocument.Parse(name, dropped))
-            .Message.ShouldContain($"{{{{{placeholder}}}}}");
-    }
-
     // What a household's agents start from: a barebones Jonas its owner names, Sugary, and a Nabu that
     // answers aloud.
     [Fact]

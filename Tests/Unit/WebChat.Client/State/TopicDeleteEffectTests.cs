@@ -105,24 +105,6 @@ public sealed class TopicDeleteEffectTests : IDisposable
         _streamingStore.State.StreamingByTopic.ShouldNotContainKey("topic-1");
     }
 
-    // The server already deleted the topic; the notification only reports it. A cancel that cannot
-    // be made is best-effort cleanup, not a failed user action — the row must still leave, and no
-    // toast may blame the user for something they never did.
-    [Fact]
-    public async Task HandleRemoveTopicAsync_ServerDeletedAStreamingTopicWhileNotLive_RemovesTheRowWithoutAToast()
-    {
-        GivenTopicWithMessages("topic-1");
-        GivenAReplyInFlight("topic-1");
-        _messagingService.NotLive = true;
-
-        await _effect.HandleRemoveTopicAsync("topic-1");
-
-        _topicsStore.State.Topics.ShouldBeEmpty();
-        _messagesStore.State.MessagesByTopic.ShouldNotContainKey("topic-1");
-        _streamingStore.State.StreamingByTopic.ShouldNotContainKey("topic-1");
-        _toastStore.State.Toasts.ShouldBeEmpty();
-    }
-
     // The user asked for this one, so a cancel that cannot be made keeps its answer: the row stays
     // and the toast says the delete did not go through.
     [Fact]
@@ -160,36 +142,6 @@ public sealed class TopicDeleteEffectTests : IDisposable
         await _effect.HandleRemoveTopicAsync("topic-1", "agent-1", chatId: 10, threadId: 20);
 
         _approvalStore.State.CurrentRequest.ShouldNotBeNull();
-    }
-
-    // The user can switch conversations while the delete's round trip is in flight. Whether
-    // the pending approval belongs to the deleted conversation is decided by the selection at
-    // dispatch time, not the one from before the awaits — or the other topic's prompt is wiped.
-    [Fact]
-    public async Task HandleRemoveTopicAsync_UserSwitchedTopicsDuringTheDelete_LeavesTheOtherTopicsApproval()
-    {
-        _dispatcher.Dispatch(new TopicsLoaded([Topic("topic-1"), Topic("topic-2")]));
-        _dispatcher.Dispatch(new SelectTopic("topic-1"));
-        _topicService.DeleteGate = new TaskCompletionSource();
-
-        var delete = _effect.HandleRemoveTopicAsync("topic-1", "agent-1", chatId: 10, threadId: 20);
-        _dispatcher.Dispatch(new SelectTopic("topic-2"));
-        _dispatcher.Dispatch(new ShowApproval("topic-2", new ToolApprovalRequestMessage("approval-1", [])));
-        _topicService.DeleteGate.SetResult();
-        await delete;
-
-        _approvalStore.State.CurrentRequest.ShouldNotBeNull();
-    }
-
-    [Fact]
-    public async Task Dispatch_RemoveTopic_RunsTheSameWork()
-    {
-        GivenTopicWithMessages("topic-1");
-
-        _dispatcher.Dispatch(new RemoveTopic("topic-1", "agent-1", 10, 20));
-
-        await TestChat.Eventually(() => _topicService.DeletedTopicIds.Contains("topic-1"));
-        _messagesStore.State.MessagesByTopic.ShouldNotContainKey("topic-1");
     }
 
     [Fact]

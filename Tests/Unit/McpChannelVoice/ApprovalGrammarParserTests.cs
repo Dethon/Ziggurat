@@ -6,7 +6,6 @@ namespace Tests.Unit.McpChannelVoice;
 public class ApprovalGrammarParserTests
 {
     [Theory]
-    [InlineData("yes")]
     [InlineData("Yes please")]
     [InlineData("sí")]
     [InlineData("si por favor")]

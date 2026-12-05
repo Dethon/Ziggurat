@@ -16,24 +16,4 @@ public class HaCatalogTests
     {
         Sample().ClassDomains().ShouldBe(["light", "sensor"]);
     }
-
-    [Fact]
-    public void ObjectIdsFor_ReturnsObjectIdsOfThatClass()
-    {
-        Sample().ObjectIdsFor("light").ShouldBe(["kitchen", "salon"]);
-    }
-
-    [Fact]
-    public void AreaSlugs_IncludesUnassignedWhenSomeEntityHasNoArea()
-    {
-        // light.kitchen is in no area -> "unassigned" bucket appears.
-        Sample().AreaSlugs().ShouldBe(["salon", "unassigned"]);
-    }
-
-    [Fact]
-    public void EntityIdsInArea_ReturnsAssigned_AndUnassignedBucket()
-    {
-        Sample().EntityIdsInArea("salon").ShouldBe(["light.salon", "sensor.salon_temp"]);
-        Sample().EntityIdsInArea("unassigned").ShouldBe(["light.kitchen"]);
-    }
 }

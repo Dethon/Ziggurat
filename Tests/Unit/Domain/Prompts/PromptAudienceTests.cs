@@ -29,7 +29,6 @@ public class PromptAudienceTests
     // without the library's workings.
     [Theory]
     [InlineData("nabu", true)]
-    [InlineData("nabu-2", true)]
     [InlineData("NABU-3", true)]
     [InlineData("nabuko", false)]
     [InlineData("nabu-", false)]

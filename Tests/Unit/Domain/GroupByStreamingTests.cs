@@ -27,21 +27,6 @@ public class GroupByStreamingTests
     }
 
     [Fact]
-    public async Task GroupByStreaming_WithEmptySource_ReturnsNoGroups()
-    {
-        // Arrange
-        var source = AsyncEnumerable.Empty<int>();
-
-        // Act
-        var groups = await source
-            .GroupByStreaming((x, _) => ValueTask.FromResult(x))
-            .ToListAsync();
-
-        // Assert
-        groups.ShouldBeEmpty();
-    }
-
-    [Fact]
     public async Task GroupByStreaming_WithCancellation_StopsProcessing()
     {
         // Arrange

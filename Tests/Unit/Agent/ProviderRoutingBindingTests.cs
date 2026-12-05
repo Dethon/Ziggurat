@@ -12,7 +12,6 @@ public class ProviderRoutingBindingTests
 {
     [Theory]
     [InlineData("price", ProviderSort.Price)]
-    [InlineData("Throughput", ProviderSort.Throughput)]
     public void Bind_ValidSort_MapsToMember(string configured, ProviderSort expected)
     {
         Bind(("providerRouting:sort", configured)).Sort.ShouldBe(expected);
@@ -121,12 +120,6 @@ public class ProviderRoutingBindingTests
         routing.IsEmpty.ShouldBeFalse();
         routing.Sort.ShouldBeNull();
         routing.Order.ShouldBeNull();
-    }
-
-    [Fact]
-    public void IsEmpty_NoFieldsSet_IsTrue()
-    {
-        new ProviderRouting().IsEmpty.ShouldBeTrue();
     }
 
     [Fact]

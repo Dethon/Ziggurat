@@ -154,19 +154,9 @@ public class OpenRouterChatClientReadImageTests
     }
 
     // Past the cap an image never comes back (only newer pictures are ever added), so its bytes go on
-    // the send it drops out of view rather than waiting out the store's own horizon.
-    [Fact]
-    public async Task TheSendAnImageDropsOutOfView_DeletesItsStoredBytes()
-    {
-        _store.Put(Conversation, "call-1", ScreenshotPath);
-
-        await SendAsync(ConversationOfLength(6, readAt: 0), maxPictures: 0);
-
-        _store.Deleted.ShouldContain($"{Conversation}:call-1");
-    }
-
-    // The envelope of a dropped image stays in the history for the rest of the conversation, so
-    // without a memo every later send would re-issue the same delete forever.
+    // the send it drops out of view rather than waiting out the store's own horizon. The envelope of a
+    // dropped image stays in the history for the rest of the conversation, so without a memo every
+    // later send would re-issue the same delete forever.
     [Fact]
     public async Task TheSendsAfterAnImageDropped_DoNotDeleteItAgain()
     {

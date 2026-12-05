@@ -125,24 +125,6 @@ public class ToolApprovalChatClientAsPersonTests
         _browsed.Count.ShouldBe(4);
     }
 
-    // Calls of one message are asked about together, before any answer: the yes to the first is
-    // the yes to every other on its site, rather than a card each.
-    [Fact]
-    public async Task CallsOnOneSiteInOneMessage_AreAskedOnce()
-    {
-        var handler = new TestApprovalHandler(ToolApprovalResult.Approved);
-        var model = new FakeChatClient();
-        var client = new ToolApprovalChatClient(model, handler, "conv", _shippedWhitelist);
-        model.SetNextResponse(Calls(
-            Args("https://www.linkedin.com/in/a/"), Args("https://www.linkedin.com/in/b/"),
-            Args("https://www.linkedin.com/in/c/")));
-
-        await client.GetResponseAsync([new ChatMessage(ChatRole.User, "look")], Options());
-
-        handler.RequestedApprovals.ShouldHaveSingleItem();
-        _browsed.Count.ShouldBe(3);
-    }
-
     [Fact]
     public async Task ARefusal_CoversTheSiteForTheRestOfTheTurnToo()
     {

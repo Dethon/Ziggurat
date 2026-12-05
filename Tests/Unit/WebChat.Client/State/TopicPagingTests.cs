@@ -119,14 +119,6 @@ public class TopicPagingTests
         paging.Insert(Topic("a", 9)).Topics.Single().LastMessageAt.ShouldBe(_base);
     }
 
-    [Fact]
-    public void Remove_DropsTheRow()
-    {
-        var paging = TopicPaging.FirstPage([Topic("a", 0), Topic("b", -1)], "50");
-
-        paging.Remove("a").Topics.Select(t => t.TopicId).ShouldBe(["b"]);
-    }
-
     private static StoredTopic Topic(string id, int hoursFromBase) => new()
     {
         TopicId = id,

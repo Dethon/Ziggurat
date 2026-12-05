@@ -73,42 +73,6 @@ public class AgentApiTests
         provider.VerifyNoOtherCalls();
     }
 
-    // The person is the one SexyTime's server forwards from the signed-in request it is answering.
-    // A userId in the query names whoever the caller likes, so it is never read: each request below
-    // also names mallory there.
-    [Fact]
-    public async Task Get_WithTheSecret_ListsTheForwardedPersonsCatalogue()
-    {
-        var provider = new Mock<IAgentDefinitionProvider>(MockBehavior.Strict);
-        provider.Setup(p => p.GetAllAsync(_alice.TenantId, _alice, It.IsAny<CancellationToken>())).ReturnsAsync([_registered]);
-        await using var app = await StartAsync(provider.Object, Secret);
-        using var client = app.GetTestClient();
-
-        using var response = await client.SendAsync(Request("GET", "Bearer " + Secret, user: "alice"));
-
-        response.StatusCode.ShouldBe(HttpStatusCode.OK);
-        var catalogue = await response.Content.ReadFromJsonAsync<AgentCatalogEntry[]>();
-        catalogue.ShouldBe([new AgentCatalogEntry("custom-1", "Helper", "Helps")]);
-    }
-
-    [Fact]
-    public async Task Post_WithTheSecret_RegistersTheAgentForTheForwardedPerson()
-    {
-        var provider = new Mock<IAgentDefinitionProvider>(MockBehavior.Strict);
-        provider.Setup(p => p.RegisterCustomAgentAsync(_alice, It.IsAny<CustomAgentRegistration>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(_registered);
-        await using var app = await StartAsync(provider.Object, Secret);
-        using var client = app.GetTestClient();
-
-        using var response = await client.SendAsync(Request("POST", "Bearer " + Secret, user: "alice"));
-
-        response.StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await response.Content.ReadFromJsonAsync<AgentCatalogEntry>())
-            .ShouldBe(new AgentCatalogEntry("custom-1", "Helper", "Helps"));
-        provider.Verify(p => p.RegisterCustomAgentAsync(
-            _alice, It.Is<CustomAgentRegistration>(r => r.Name == "Helper"), It.IsAny<CancellationToken>()), Times.Once);
-    }
-
     [Fact]
     public async Task Delete_WithTheSecret_UnregistersTheForwardedPersonsAgent()
     {

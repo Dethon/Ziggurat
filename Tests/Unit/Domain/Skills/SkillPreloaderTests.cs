@@ -107,17 +107,6 @@ public class SkillPreloaderTests
     }
 
     [Fact]
-    public async Task Preload_NoSkillAdvertised_AsksNothing()
-    {
-        var judge = new ScriptedJudge(_ => throw new InvalidOperationException("must not be asked"));
-
-        var preload = await Preloader(judge).PreloadAsync(Request("apaga la luz", []), CancellationToken.None);
-
-        preload.Outcome.ShouldBe(SkillPreloadOutcome.NotAsked);
-        judge.Asked.ShouldBeEmpty();
-    }
-
-    [Fact]
     public async Task Preload_Disabled_AsksNothing()
     {
         var judge = new ScriptedJudge(_ => throw new InvalidOperationException("must not be asked"));

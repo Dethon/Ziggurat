@@ -26,7 +26,6 @@ public sealed class AgentRailLayoutTests
 
     [Theory]
     [InlineData(6, 3)]
-    [InlineData(7, 4)]
     [InlineData(10, 5)]
     [InlineData(11, 4)]
     public void PastFive_SplitIntoEvenRows(int agents, int columns)

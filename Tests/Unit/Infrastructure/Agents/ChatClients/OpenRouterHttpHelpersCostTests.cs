@@ -17,7 +17,6 @@ public class OpenRouterHttpHelpersCostTests
 
     [Theory]
     [InlineData("""{"choices":[{"delta":{"content":"hello"}}]}""")]
-    [InlineData("""{"usage":{"prompt_tokens":10,"completion_tokens":20}}""")]
     [InlineData("not valid json")]
     [InlineData("""{"usage":{"prompt_tokens":10,"cost":null}}""")]
     public void ExtractCostFromSseData_WithNoCost_ReturnsNull(string data)

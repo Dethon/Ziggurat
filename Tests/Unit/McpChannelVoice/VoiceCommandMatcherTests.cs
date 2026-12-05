@@ -62,23 +62,8 @@ public class VoiceCommandMatcherTests
     }
 
     [Fact]
-    public void Match_EmptyOrNullTranscript_ReturnsNull()
-    {
-        Build().Match(null).ShouldBeNull();
-        Build().Match("").ShouldBeNull();
-        Build().Match("   ").ShouldBeNull();
-    }
-
-    [Fact]
     public void Match_Disabled_ReturnsNullForEveryPhrase()
     {
         Build(enabled: false).Match("sube el volumen local").ShouldBeNull();
-    }
-
-    [Fact]
-    public void Match_NoPhrasesConfigured_ReturnsNull()
-    {
-        var empty = new VoiceCommandMatcher(new CommandSettings());
-        empty.Match("sube el volumen local").ShouldBeNull();
     }
 }

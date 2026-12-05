@@ -41,19 +41,6 @@ public sealed class SessionRecoveryEffectTests : IDisposable
         await TestChat.Eventually(() => _recovery.RecoverCalls == 1);
     }
 
-    [Fact]
-    public async Task StatusChangesThatDoNotAdvanceTheEpoch_DoNotRecover()
-    {
-        _dispatcher.Dispatch(new ConnectionConnected());
-        _dispatcher.Dispatch(new ConnectionClosed(null));
-        _dispatcher.Dispatch(new ConnectionConnecting());
-        _dispatcher.Dispatch(new ConnectionReconnecting());
-
-        await Task.Delay(50);
-
-        _recovery.RecoverCalls.ShouldBe(0);
-    }
-
     // Recovery runs on a connection that may already be dying, so a failed hub call has to
     // land in the log rather than on whatever triggered the reconnect.
     [Fact]

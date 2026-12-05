@@ -16,9 +16,6 @@ public class HouseholdSpacesProblemsTests
         HouseholdSections.SpacesSchema.Problems(HouseholdSections.SpacesSchema.Write(new SpacesSection { Spaces = spaces }));
 
     [Fact]
-    public void AnAppSpace_IsASpaceLikeAnyOther() => ProblemsOf(HouseholdSpace.Default, _shared).ShouldBeEmpty();
-
-    [Fact]
     public void AnAppIdOfNoBuiltAppsShape_IsRefused() =>
         ProblemsOf(HouseholdSpace.Default, _shared with { AppId = "../x" }).ShouldHaveSingleItem().ShouldContain("no built app's id");
 

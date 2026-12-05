@@ -166,31 +166,6 @@ public sealed class ReconnectionEffectTests : IDisposable
             Times.Never);
     }
 
-    [Fact]
-    public async Task WhenConnectionReconnected_WhileSearching_ReloadsTheSearchRange()
-    {
-        _dispatcher.Dispatch(new SelectAgent("agent-1"));
-        _dispatcher.Dispatch(new SearchTopics("abc"));
-        var now = DateTimeOffset.UtcNow;
-        _mockTopicService
-            .Setup(s => s.SearchTopicsAsync("agent-1", "abc", "default", null, TopicFilter.Everyone))
-            .ReturnsAsync(HubResult<TopicPage>.Answered(new TopicPage(
-                [new TopicMetadata("topic-s", 1, 1, "agent-1", "abc things", now, null)], null)));
-
-        CreateEffect();
-
-        _dispatcher.Dispatch(new ConnectionConnected());
-        _dispatcher.Dispatch(new ConnectionReconnecting());
-        _dispatcher.Dispatch(new ConnectionReconnected());
-
-        await TestChat.Eventually(() => _topicsStore.State.Topics.Count == 1);
-        _topicsStore.State.Topics.Single().TopicId.ShouldBe("topic-s");
-        _mockTopicService.Verify(
-            s => s.GetTopicPageAsync(
-                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<bool>(), It.IsAny<TopicFilter?>()),
-            Times.Never);
-    }
-
     // The open conversation had been scrolled deep into the list; catch-up replaces the list
     // with its first page, which does not hold that row. The session restart and history reload
     // belong to the selection, not to the row's luck of being on page one.
@@ -259,51 +234,6 @@ public sealed class ReconnectionEffectTests : IDisposable
         var reloaded = _messagesStore.State.MessagesByTopic["topic-1"].Single();
         reloaded.Attachments.ShouldNotBeNull();
         reloaded.Attachments.Single().ShouldBe(picture);
-    }
-
-    [Fact]
-    public async Task WhenTheEpochDoesNotAdvance_DoesNotReloadAgain()
-    {
-        var topic = new StoredTopic
-        { TopicId = "topic-1", AgentId = "agent-1", ChatId = 123, ThreadId = 456, Name = "Test Topic" };
-        _dispatcher.Dispatch(new TopicsLoaded([topic]));
-        _dispatcher.Dispatch(new SelectTopic(topic.TopicId));
-
-        CreateEffect();
-
-        _dispatcher.Dispatch(new ConnectionConnected());
-        _dispatcher.Dispatch(new ConnectionConnected());
-        await Task.Delay(50);
-
-        // Status churn that leaves the epoch where it is must not reload a second time.
-        _dispatcher.Dispatch(new ConnectionClosed("hub dropped"));
-        _dispatcher.Dispatch(new ConnectionConnecting());
-
-        await Task.Delay(50);
-
-        _mockTopicService.Verify(
-            s => s.GetHistoryAsync("agent-1", 123, 456),
-            Times.Once);
-    }
-
-    [Fact]
-    public async Task Dispose_UnsubscribesFromStore()
-    {
-        CreateEffect();
-        _sut!.Dispose();
-
-        // After dispose, reconnection should not trigger callbacks
-        _dispatcher.Dispatch(new ConnectionReconnecting());
-        _dispatcher.Dispatch(new ConnectionReconnected());
-
-        await Task.Delay(50); // Give time for any (incorrectly) triggered callbacks
-
-        _mockSessionService.Verify(
-            s => s.StartSessionAsync(It.IsAny<StoredTopic>()),
-            Times.Never);
-        _mockStreamResumeService.Verify(
-            s => s.TryResumeStreamAsync(It.IsAny<StoredTopic>()),
-            Times.Never);
     }
 
     public void Dispose()

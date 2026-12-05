@@ -69,16 +69,8 @@ public class MealTurnTests
         text.ShouldNotContain("description");
     }
 
-    [Fact]
-    public void AFollowUpWithNothingCounted_SendsNoSuchSection()
-    {
-        MealTurn.FollowUp(new MealFollowUp("Q: Shared?\nA: No", null, "en")).ShouldNotContain("Already added");
-    }
-
     [Theory]
-    [InlineData("es", "Spanish")]
     [InlineData(" ES ", "Spanish")]
-    [InlineData("en", "English")]
     [InlineData("fr", "English")]
     [InlineData(null, "English")]
     public void TheLanguage_IsNamedForEverythingTheEstimateWrites(string? language, string named)

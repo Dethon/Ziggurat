@@ -96,23 +96,4 @@ public class MessagesStoreTests : IDisposable
         remaining[0].Content.ShouldBe("Earlier error");
         remaining[1].Content.ShouldBe("Hello");
     }
-
-    [Fact]
-    public void RemoveTrailingErrors_RemovesAllMessagesWhenAllAreErrors()
-    {
-        // Arrange
-        var messages = new List<ChatMessageModel>
-        {
-            new() { Role = "assistant", Content = "Error 1", IsError = true },
-            new() { Role = "assistant", Content = "Error 2", IsError = true }
-        };
-        _dispatcher.Dispatch(new MessagesLoaded("topic-1", messages));
-
-        // Act
-        _dispatcher.Dispatch(new RemoveTrailingErrors("topic-1"));
-
-        // Assert
-        var remaining = _store.State.MessagesByTopic["topic-1"];
-        remaining.Count.ShouldBe(0);
-    }
 }

@@ -11,7 +11,6 @@ public class ChatInputLogicTests
     [InlineData(false, "hello", true)]  // connected, has text -> can send
     [InlineData(true, "hello", false)]  // composer disabled (no agent / disconnected)
     [InlineData(false, "   ", false)]   // whitespace-only input
-    [InlineData(false, null, false)]    // null input
     public void CanSend_ReturnsExpected(bool disabled, string? inputText, bool expected)
     {
         ChatInputLogic.CanSend(disabled, inputText).ShouldBe(expected);

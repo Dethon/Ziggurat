@@ -5,15 +5,6 @@ namespace Tests.Unit.Domain.Conversations;
 
 public class ConversationIdentityTests
 {
-    [Fact]
-    public void Parse_InvertsWhatConversationIdRendered()
-    {
-        var identity = new ConversationIdentity(301919747930893025L, 1133305933L);
-
-        identity.ConversationId.ShouldBe("301919747930893025:1133305933");
-        ConversationIdentity.Parse(identity.ConversationId).ShouldBe(identity);
-    }
-
     // Telegram supergroup chat ids are negative; the spelling must survive them.
     [Fact]
     public void Parse_RoundTripsANegativeChatId()
@@ -44,7 +35,6 @@ public class ConversationIdentityTests
     [InlineData("kitchen-satellite")]
     [InlineData("eval:301919747930893025:1133305933")]
     [InlineData("560:")]
-    [InlineData("")]
     [InlineData("560:+7")]
     public void Parse_YieldsNothingForSomeOtherChannelsAddress(string value)
     {

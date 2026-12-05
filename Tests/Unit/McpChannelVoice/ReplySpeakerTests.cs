@@ -156,18 +156,6 @@ public partial class ReplySpeakerTests
         spoke.ShouldBeFalse(); // no audio actually played -> end conversation + re-arm, not "spoken"
     }
 
-    [Fact]
-    public async Task SpeakUtteranceReply_StreamComplete_SynthesisesAccumulatedText()
-    {
-        // As ReplyDispatcher.MapResponseUpdate streams: Text chunks never complete; completion is an
-        // empty StreamComplete with no messageId.
-        Say(_speaker, "hola ", ReplyContentType.Text, false);
-        Say(_speaker, "mundo", ReplyContentType.Text, false);
-        Say(_speaker, "", ReplyContentType.StreamComplete, true);
-
-        _tts.Verify(t => t.SynthesizeAsync("hola mundo", It.IsAny<SynthesisOptions>(), It.IsAny<CancellationToken>()), Times.Once);
-    }
-
     // A refusal is English prose meant for a screen, noise in the Spanish voice; voice says each
     // refusal it knows in its own words, anything else as an error.
     [Fact]

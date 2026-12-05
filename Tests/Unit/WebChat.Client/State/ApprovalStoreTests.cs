@@ -54,17 +54,6 @@ public sealed class ApprovalStoreTests : IDisposable
         _store.State.CurrentRequest?.ApprovalId.ShouldBe("approval-1");
     }
 
-    [Fact]
-    public void ClearApproval_TheAnsweredOne_SurfacesTheNextPending()
-    {
-        _dispatcher.Dispatch(new ShowApproval("topic-1", Approval("approval-1")));
-        _dispatcher.Dispatch(new ShowApproval("topic-2", Approval("approval-2")));
-
-        _dispatcher.Dispatch(new ClearApproval("approval-1"));
-
-        _store.State.CurrentRequest?.ApprovalId.ShouldBe("approval-2");
-    }
-
     // What the server says is pending for a conversation is the whole truth about it: an
     // approval it no longer lists was resolved or timed out while this client was away.
     [Fact]

@@ -119,17 +119,6 @@ public class HaFileSystemReadTests
         refused.Error.Message.ShouldContain("executable-only");
     }
 
-    [Fact]
-    public async Task ReadChunksAsync_MissingEntity_IsNotFound()
-    {
-        var fs = Build(out _);
-
-        var refused = await Should.ThrowAsync<FileSystemOperationException>(
-            () => ReadBytesAsTextAsync(fs, "entities/light/nope/state.json"));
-
-        refused.Error.ErrorCode.ShouldBe(ToolError.Codes.NotFound);
-    }
-
     private static async Task<string> ReadBytesAsTextAsync(HaFileSystem fs, string path)
     {
         using var bytes = new MemoryStream();

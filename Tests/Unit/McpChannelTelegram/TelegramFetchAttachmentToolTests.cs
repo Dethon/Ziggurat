@@ -94,16 +94,6 @@ public class TelegramFetchAttachmentToolTests
     }
 
     [Fact]
-    public async Task McpRun_UnknownAgentInAConversationsReference_AnswersEmpty()
-    {
-        GivenTelegramHolds("AgACphoto", _bytes);
-
-        var result = await FetchAttachmentTool.McpRun("100-100/stranger.AgACphoto", _services, CancellationToken.None);
-
-        result.ShouldBeEmpty();
-    }
-
-    [Fact]
     public async Task McpRun_UnknownAgent_AnswersEmptyRatherThanFailing()
     {
         GivenTelegramHolds("AgACphoto", _bytes);

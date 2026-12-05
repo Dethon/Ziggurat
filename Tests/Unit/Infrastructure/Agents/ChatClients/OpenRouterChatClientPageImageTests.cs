@@ -35,15 +35,7 @@ public class OpenRouterChatClientPageImageTests
         var note = ResultText(captured, "call-1");
         note.ShouldContain(Label);
         note.ShouldContain("browse");
-    }
-
-    [Fact]
-    public async Task TheSendAPageImageDropsOutOfView_DeletesItsStoredBytes()
-    {
-        _store.Put(Conversation, "call-1");
-
-        await SendAsync(ConversationOfLength(6, readAt: 0), maxPictures: 0);
-
+        // The send it drops out of view deletes its stored bytes.
         _store.Deleted.ShouldContain($"{Conversation}:{McpImageLift.KeyFor("call-1", 0)}");
     }
 

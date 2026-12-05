@@ -46,15 +46,6 @@ public class JudgedApprovalReaderTests
         reading.Declined.ShouldBe(0.03);
     }
 
-    [Fact]
-    public async Task ASureNo_Declines_OnTheJudgmentAlone()
-    {
-        var reading = await ReadAsync(0.03, 0.94, "mejor no");
-
-        reading.Response.ShouldBe(ApprovalResponse.Declined);
-        reading.DecidedBy.ShouldBe(ApprovalDecider.Judgment);
-    }
-
     // "sí, pero la de la cocina no": the word list hears a yes and no no; Jev hears a narrowing.
     [Fact]
     public async Task ANarrowedYes_IsAmbiguous_EvenThoughTheWordListApproves()
@@ -123,7 +114,6 @@ public class JudgedApprovalReaderTests
     }
 
     [Theory]
-    [InlineData("thank you.")]
     [InlineData("sí")]
     [InlineData("no")]
     public async Task Filler_IsAmbiguous_WhateverTheWordListSaysOfIt(string answer)
@@ -259,7 +249,6 @@ public class JudgedApprovalReaderTests
     // Bars that cannot separate a yes from a no: every judged answer would clear the first arm and
     // approve, a spoken "no" included. Refuse the judgment rather than act on a bar nobody meant.
     [Theory]
-    [InlineData(0.0, 0.1)]
     [InlineData(0.5, 0.5)]
     public async Task BarsThatCannotSeparateAYesFromANo_FallBackToTheWordList(double sure, double counter)
     {

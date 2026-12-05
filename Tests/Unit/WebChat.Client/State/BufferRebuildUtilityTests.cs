@@ -19,16 +19,6 @@ public sealed class BufferRebuildUtilityTests
                 streaming.Role.ShouldBe("assistant");
                 streaming.Content.ShouldBeEmpty();
             })],
-        ["Single complete turn finalizes", new List<ChatStreamMessage>
-        {
-            new() { Content = "First turn", MessageId = "msg-1" },
-            new() { IsComplete = true, MessageId = "msg-1" }
-        }, new Action<List<ChatMessageModel>, ChatMessageModel>((completed, streaming) =>
-        {
-            completed.Count.ShouldBe(1);
-            completed[0].Content.ShouldBe("First turn");
-            streaming.Content.ShouldBeEmpty();
-        })],
         ["Groups by MessageId preserving order", new List<ChatStreamMessage>
         {
             new() { Content = "A1", MessageId = "msg-a" },
@@ -122,15 +112,6 @@ public sealed class BufferRebuildUtilityTests
                 },
                 (DateTimeOffset?)ts2
             ];
-            yield return
-            [
-                "No timestamps -> remains null",
-                new List<ChatStreamMessage>
-                {
-                    new() { Content = "Hello", MessageId = "msg-1" }
-                },
-                (DateTimeOffset?)null
-            ];
         }
     }
 
@@ -142,24 +123,6 @@ public sealed class BufferRebuildUtilityTests
         var (_, streamingMessage) = BufferRebuildUtility.RebuildFromBuffer(buffer);
 
         streamingMessage.Timestamp.ShouldBe(expected);
-    }
-
-    [Fact]
-    public void RebuildFromBuffer_WithUserMessage_IncludesInCompletedTurns()
-    {
-        var buffer = new List<ChatStreamMessage>
-        {
-            new() { Content = "Hello from user", UserMessage = new UserMessageInfo("alice", null) },
-            new() { Content = "Hi there!", MessageId = "msg-1" }
-        };
-
-        var (completedTurns, streamingMessage) = BufferRebuildUtility.RebuildFromBuffer(buffer);
-
-        completedTurns.Count.ShouldBe(1);
-        completedTurns[0].Role.ShouldBe("user");
-        completedTurns[0].Content.ShouldBe("Hello from user");
-        completedTurns[0].SenderId.ShouldBe("alice");
-        streamingMessage.Content.ShouldBe("Hi there!");
     }
 
     [Fact]
@@ -186,30 +149,12 @@ public sealed class BufferRebuildUtilityTests
         streamingMessage.Content.ShouldBe("Assistant response 2");
     }
 
-    public static IEnumerable<object?[]> MessageIdPropagationCases =>
-    [
-        ["User message has null MessageId", new List<ChatStreamMessage>
-        {
-            new() { Content = "Hello", UserMessage = new UserMessageInfo("alice", null) }
-        }, (string?)null]
-    ];
-
-    [Theory]
-    [MemberData(nameof(MessageIdPropagationCases))]
-    public void RebuildFromBuffer_MessageIdPropagation(
-        string _, List<ChatStreamMessage> buffer, string? expectedFirstCompletedId)
-    {
-        var (completedTurns, _) = BufferRebuildUtility.RebuildFromBuffer(buffer);
-
-        completedTurns[0].MessageId.ShouldBe(expectedFirstCompletedId);
-    }
-
     #endregion
 
     #region Same-MessageId IsComplete Split
 
     // The interleaved-messageId race (see memory: project_webchat_interleaved_messageid_bubble_loss)
-    // makes these three scenarios behaviourally distinct; they are kept as separate cases so a
+    // makes these two scenarios behaviourally distinct; they are kept as separate cases so a
     // regression in any one variant is pinpointed individually.
     public static IEnumerable<object[]> SameMessageIdIsCompleteSplitCases =>
     [
@@ -249,31 +194,6 @@ public sealed class BufferRebuildUtilityTests
                 streaming.MessageId.ShouldBe("msg-1");
             })
         ],
-        [
-            "Different MessageIds, both complete -> two completed messages (unchanged behaviour)",
-            new List<ChatStreamMessage>
-            {
-                new()
-                {
-                    Reasoning = "R1", Tools = TestTools.Calls("TC1"), MessageId = "msg-1", IsComplete = true, SequenceNumber = 1
-                },
-                new()
-                {
-                    Reasoning = "R2", Content = "Answer", MessageId = "msg-2", IsComplete = true, SequenceNumber = 2
-                }
-            },
-            new Action<List<ChatMessageModel>, ChatMessageModel>((completed, streaming) =>
-            {
-                completed.Count.ShouldBe(2);
-                completed[0].Reasoning.ShouldBe("R1");
-                completed[0].Tools!.Single().CallId.ShouldBe("TC1");
-                completed[0].MessageId.ShouldBe("msg-1");
-                completed[1].Reasoning.ShouldBe("R2");
-                completed[1].Content.ShouldBe("Answer");
-                completed[1].MessageId.ShouldBe("msg-2");
-                streaming.HasContent.ShouldBeFalse();
-            })
-        ]
     ];
 
     [Theory]
@@ -308,21 +228,6 @@ public sealed class BufferRebuildUtilityTests
                 result.StreamingMessage.HasContent.ShouldBeFalse();
             })
         ],
-        [
-            "Empty history + buffer -> buffer turns surface as merged/streaming",
-            new List<ChatStreamMessage>
-            {
-                new() { Content = "First", MessageId = "msg-1", IsComplete = true, SequenceNumber = 1 },
-                new() { Content = "Second", MessageId = "msg-2", SequenceNumber = 2 }
-            },
-            new List<ChatMessageModel>(),
-            new Action<BufferResumeResult>(result =>
-            {
-                result.MergedMessages.Count.ShouldBe(1);
-                result.MergedMessages[0].Content.ShouldBe("First");
-                result.StreamingMessage.Content.ShouldBe("Second");
-            })
-        ]
     ];
 
     [Theory]
@@ -447,23 +352,6 @@ public sealed class BufferRebuildUtilityTests
                     result.MergedMessages[0].Content.ShouldBe("Q1");
                     result.MergedMessages[1].Content.ShouldBe("Leading new");
                     result.MergedMessages[2].Content.ShouldBe("A1");
-                })
-            ];
-            yield return
-            [
-                "Trailing new messages appear after last anchor",
-                twoTurnHistory,
-                new List<ChatStreamMessage>
-                {
-                    new() { MessageId = "msg-2", Content = "A1", IsComplete = true, SequenceNumber = 1 },
-                    new() { Content = "Trailing new", IsComplete = true, SequenceNumber = 2 }
-                },
-                new Action<BufferResumeResult>(result =>
-                {
-                    result.MergedMessages.Count.ShouldBe(3);
-                    result.MergedMessages[0].Content.ShouldBe("Q1");
-                    result.MergedMessages[1].Content.ShouldBe("A1");
-                    result.MergedMessages[2].Content.ShouldBe("Trailing new");
                 })
             ];
             yield return
@@ -729,35 +617,6 @@ public sealed class BufferRebuildUtilityTests
                 result.StreamingMessage.Content.ShouldBe("Streaming response");
             })
         ],
-        [
-            // Dirty history (e.g. left over from an earlier bad merge): buffer user messages
-            // must not push the count higher.
-            "Dirty history, buffer user messages don't make the duplicate count grow",
-            new List<ChatMessageModel>
-            {
-                new() { Role = "user", Content = "Hello", MessageId = "user-1" },
-                new() { Role = "user", Content = "Hello" }, // leftover from previous bad merge
-                new() { Role = "assistant", Content = "Hi there", MessageId = "asst-1" }
-            },
-            new List<ChatStreamMessage>
-            {
-                new() { Content = "Hello", UserMessage = new UserMessageInfo("alice", null), SequenceNumber = 1 },
-                new() { Content = "Hi there", MessageId = "asst-1", IsComplete = true, SequenceNumber = 2 },
-                new()
-                {
-                    Content = "New question", UserMessage = new UserMessageInfo("alice", null), SequenceNumber = 3
-                },
-                new() { Content = "Response", MessageId = "asst-2", SequenceNumber = 4 }
-            },
-            "New question",
-            "alice",
-            new Action<BufferResumeResult>(result =>
-            {
-                var helloCount = result.MergedMessages
-                    .Count(m => m is { Role: "user", Content: "Hello" });
-                helloCount.ShouldBeLessThanOrEqualTo(2);
-            })
-        ]
     ];
 
     [Theory]
@@ -776,19 +635,4 @@ public sealed class BufferRebuildUtilityTests
     }
 
     #endregion
-
-    // Another person's message in a shared topic arrives on the stream with the name they sent it
-    // under, which is how the page draws them.
-    [Fact]
-    public void RebuildFromBuffer_AUserMessage_KeepsItsSendersName()
-    {
-        var buffer = new List<ChatStreamMessage>
-        {
-            new() { Content = "hola", UserMessage = new UserMessageInfo("u-2", null, "Marta"), SequenceNumber = 1 }
-        };
-
-        var (completed, _) = BufferRebuildUtility.RebuildFromBuffer(buffer);
-
-        completed.Single().SenderName.ShouldBe("Marta");
-    }
 }

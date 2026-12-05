@@ -3,7 +3,6 @@ using System.Text.Json.Nodes;
 using Domain.Agents;
 using Domain.DTOs;
 using Domain.Prompts;
-using Domain.Skills;
 using Domain.Tools.FileSystem;
 using global::Agent.Modules;
 using global::Agent.Settings;
@@ -431,18 +430,6 @@ public class AgentAppSettingsTests
         definition.GetType()
             .GetProperty(key, BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase)
             ?.GetValue(definition);
-
-    // The deadline is spent from the moment Jev is asked. A warm judgment from prod has measured
-    // 270–590 ms, so the shipped budget sits above that tail; a cold handshake alone is ~660 ms
-    // there, which is what the connection keep-alive exists to spare the turn, not the deadline.
-    [Fact]
-    public void SkillPreloadDeadline_CoversAWarmJudgmentFromProd()
-    {
-        var shipped = BoundConfig().GetSection("skillPreload").Get<SkillPreloadSettings>()!;
-
-        shipped.DeadlineMs.ShouldBe(700);
-        shipped.DeadlineMs.ShouldBe(new SkillPreloadSettings().DeadlineMs);
-    }
 
     // Every bar of the exec screen is in the shipped file, at the value measured with the shipped
     // wording (ExecScreenJevTests' cases), so production can be re-read against

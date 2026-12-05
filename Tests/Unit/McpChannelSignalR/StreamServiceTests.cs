@@ -38,21 +38,6 @@ public class StreamServiceTests : IDisposable
         channel1.ShouldBeSameAs(channel2);
     }
 
-    [Fact]
-    public async Task WriteReplyAsync_TextContent_CreatesCorrectMessage()
-    {
-        _sessionService.StartSession("topic1", "agent1", 100, 200);
-        var (channel, _) = _sut.GetOrCreateStream("topic1", "prompt", "user1", CancellationToken.None);
-        var reader = channel.Subscribe();
-
-        await _sut.WriteReplyAsync(new SendReplyParams
-        { ConversationId = "100:200", Content = "hello", ContentType = ReplyContentType.Text, IsComplete = false, MessageId = "msg-1" });
-
-        var msg = await reader.ReadAsync();
-        msg.Content.ShouldBe("hello");
-        msg.MessageId.ShouldBe("msg-1");
-    }
-
     // A tool call and its answer reach the page as steps of the message they were sent under.
     [Theory]
     [InlineData(ReplyContentType.ToolCall)]

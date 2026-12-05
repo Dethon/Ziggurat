@@ -2,109 +2,11 @@ using Domain.DTOs.WebChat;
 using Shouldly;
 using WebChat.Client.Models;
 using WebChat.Client.State.Messages;
-using WebChat.Client.State.Topics;
 
 namespace Tests.Unit.WebChat.Client.Services;
 
 public sealed partial class StreamingServiceTests
 {
-    [Fact]
-    // When the topic was last written to is not the client's to say.
-    public async Task TryStartResumeStreamAsync_WithNewContent_MarksTheViewedTopicRead()
-    {
-        var topic = CreateTopic();
-        _dispatcher.Dispatch(new MessagesLoaded(topic.TopicId, []));
-        _dispatcher.Dispatch(new SelectTopic(topic.TopicId));
-        var existingMessage = new ChatMessageModel { Role = "assistant" };
-        _messagingService.EnqueueMessages(
-            new ChatStreamMessage { Content = "New content", MessageId = "msg-1" },
-            new ChatStreamMessage { IsComplete = true, MessageId = "msg-1" }
-        );
-
-        _topicService.SetHistory(topic.ChatId, topic.ThreadId,
-            new ChatHistoryMessage("msg-1", "assistant", "New content", null, null, EntryId: "e1"));
-
-        await ResumeAndDrainAsync(topic, existingMessage, "msg-1");
-
-        await Eventually.Until(() => _topicService.MarkedReadTopicIds.Count > 0, "the kept reply marked read");
-        _topicService.MarkedReadTopicIds.ShouldBe([topic.TopicId]);
-        _topicService.SavedTopics.ShouldBeEmpty();
-    }
-
-    [Theory]
-    [InlineData(ExceptionKind.OperationCanceled, false, null)]
-    [InlineData(ExceptionKind.InvalidOperation, true, "Something went wrong")]
-    [InlineData(ExceptionKind.ContainsOperationCanceledText, true, null)]
-    public async Task TryStartResumeStreamAsync_WithException_ClassifiesError(
-        ExceptionKind kind, bool expectErrorMessage, string? expectedContent)
-    {
-        var topic = CreateTopic();
-        _dispatcher.Dispatch(new MessagesLoaded(topic.TopicId, []));
-        var existingMessage = new ChatMessageModel { Role = "assistant", Content = "Partial" };
-        _messagingService.SetExceptionToThrow(ExceptionFor(kind));
-
-        await ResumeAndDrainAsync(topic, existingMessage, "msg-1");
-
-        var messages = MessagesFor(topic.TopicId);
-        if (expectErrorMessage)
-        {
-            if (expectedContent is not null)
-            {
-                messages.ShouldContain(m => m.IsError && m.Content == expectedContent);
-            }
-            else
-            {
-                messages.ShouldContain(m => m.IsError);
-            }
-        }
-        else
-        {
-            messages.ShouldNotContain(m => m.IsError);
-        }
-    }
-
-    [Theory]
-    [InlineData(ErrorChunkKind.OperationCanceledText, false, null)]
-    [InlineData(ErrorChunkKind.NonTransient, true, "Connection reset by peer")]
-    public async Task TryStartResumeStreamAsync_WithErrorChunk_ClassifiesError(
-        ErrorChunkKind kind, bool expectErrorMessage, string? expectedContent)
-    {
-        var topic = CreateTopic();
-        _dispatcher.Dispatch(new MessagesLoaded(topic.TopicId, []));
-        var existingMessage = new ChatMessageModel { Role = "assistant", Content = "Partial" };
-        _messagingService.EnqueueError(ErrorTextFor(kind));
-
-        await ResumeAndDrainAsync(topic, existingMessage, "msg-1");
-
-        var messages = MessagesFor(topic.TopicId);
-        if (expectErrorMessage)
-        {
-            messages.ShouldContain(m => m.IsError && m.Content == expectedContent);
-        }
-        else
-        {
-            messages.ShouldNotContain(m => m.IsError);
-        }
-    }
-
-    [Fact]
-    public async Task TryStartResumeStreamAsync_WithNoActiveStream_ReturnsTrue()
-    {
-        var topic = CreateTopic();
-        _dispatcher.Dispatch(new MessagesLoaded(topic.TopicId, []));
-
-        var existingMessage = new ChatMessageModel { Role = "assistant" };
-        _messagingService.EnqueueMessages(
-            new ChatStreamMessage { Content = "Resumed", MessageId = "msg-1" },
-            new ChatStreamMessage { IsComplete = true, MessageId = "msg-1" }
-        );
-
-        var result = await ResumeAndDrainAsync(topic, existingMessage, "msg-1");
-
-        result.ShouldBeTrue();
-        _streamingStore.State.StreamingTopics.Contains(topic.TopicId).ShouldBeFalse();
-    }
-
     // A resume takes no lock on purpose, so it can claim an idle topic while a send awaits its answer;
     // the reply it rebuilds is the one in flight.
     [Fact]

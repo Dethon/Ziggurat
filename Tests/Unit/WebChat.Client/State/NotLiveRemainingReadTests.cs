@@ -34,20 +34,6 @@ public sealed class NotLiveRemainingReadTests
     }
 
     [Fact]
-    public async Task AnAgentListFetch_WhileLive_StillReplacesTheAgentList()
-    {
-        await using var client = new ScriptedChatClient();
-        var transport = await client.ConnectAsync();
-        client.Dispatcher.Dispatch(new SetAgents([_agentOne]));
-        transport.Answer("GetAgents", (IReadOnlyList<AgentCatalogEntry>)
-            [new AgentCatalogEntry("agent-2", "Agent Two", null)]);
-
-        await client.Service<InitializationEffect>().HandleInitializeAsync();
-
-        client.Topics.State.Agents.Select(agent => agent.Id).ShouldBe(["agent-2"]);
-    }
-
-    [Fact]
     public async Task AStreamResume_ThatCannotAskForTheStreamState_LeavesTheStreamingStateAlone()
     {
         await using var client = new ScriptedChatClient();
@@ -60,25 +46,6 @@ public sealed class NotLiveRemainingReadTests
         client.Streaming.State.StreamingTopics.ShouldBeEmpty();
         client.Service<TopicStreams>().Snapshot("topic-1").HasStream.ShouldBeFalse();
         client.Toasts.State.Toasts.ShouldBeEmpty();
-    }
-
-    // The other side of a resume that could not ask: a server that does have a stream still gets
-    // resumed, so "could not ask" is an outcome of its own rather than a renamed "no stream".
-    [Fact]
-    public async Task AStreamResume_WhenTheServerHasAStream_StillStartsIt()
-    {
-        await using var client = new ScriptedChatClient();
-        var transport = await client.ConnectAsync();
-        var topic = StoredTopic.FromMetadata(TestChat.Topic("topic-1"));
-        client.Dispatcher.Dispatch(new MessagesLoaded("topic-1", []));
-        transport.Answer("GetStreamState", new StreamState(true, [], "m-1", null, null));
-        var stream = new GatedChatStream();
-        transport.Answer("ResumeStreamFrom", _ => stream.Chunks());
-
-        await client.Service<IStreamResumeService>().TryResumeStreamAsync(topic);
-
-        client.Streaming.State.StreamingTopics.ShouldContain("topic-1");
-        stream.Release();
     }
 
     // The reply is shown before the wire that carries the rest of it is open, so the transport

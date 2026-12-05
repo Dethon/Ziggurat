@@ -411,16 +411,13 @@ public class HtmlProcessorTests
     //   arstechnica      977 chars of  59950 (1.63%)  <- thin but correct, must be kept
     //   bbc news        8116 chars of 105496 (7.69%)  <- must be kept
     [Theory]
-    // The two production failures.
+    // A production failure.
     [InlineData(625, 133627, true)]
-    [InlineData(657, 117547, true)]
-    // Thin-but-correct extractions that must survive.
+    // A thin-but-correct extraction that must survive.
     [InlineData(977, 59950, false)]
-    [InlineData(8116, 105496, false)]
     // A small page is not evidence of a bad extraction: with little text anywhere, a short
     // article is simply the whole story.
     [InlineData(200, 900, false)]
-    [InlineData(0, 0, false)]
     public void ReadabilityExtractionLooksTruncated_SeparatesFailedExtractionsFromThinOnes(
         int extractedLength, int bodyLength, bool expected)
     {

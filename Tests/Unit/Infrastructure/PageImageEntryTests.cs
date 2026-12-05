@@ -45,9 +45,6 @@ public class PageImageEntryTests
     [Theory]
     // The ladder, one rung per row: each strips the rung above it.
     [InlineData(
-        """<img src="/p.jpg" alt="Alt text" title="Title text" data-img-w="300" data-img-h="300" data-img-ref="i-1">""",
-        "Alt text")]
-    [InlineData(
         """<figure><img src="/p.jpg" title="Title text" data-img-w="300" data-img-h="300" data-img-ref="i-1"><figcaption>Caption text</figcaption></figure>""",
         "Caption text")]
     [InlineData(

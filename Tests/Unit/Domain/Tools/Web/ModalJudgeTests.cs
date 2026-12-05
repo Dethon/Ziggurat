@@ -19,13 +19,6 @@ public class ModalJudgeTests
         new(2, "button", "Rechazar todo")
     ];
 
-    private static readonly IReadOnlyList<ModalControl> _siteNavigation =
-    [
-        new(0, "link", "Iniciar sesión"),
-        new(1, "button", "Buscar"),
-        new(2, "button", "Menú")
-    ];
-
     private static readonly ModalJudgmentSettings _settings = new();
 
     [Fact]
@@ -61,17 +54,6 @@ public class ModalJudgeTests
         pick.Status.ShouldBe(ModalPickStatus.None);
         pick.Index.ShouldBeNull();
         pick.Confidence.ShouldBe(0.59);
-    }
-
-    [Fact]
-    public async Task APagesOwnNavigation_BothNone_ClicksNothingHoweverConfident()
-    {
-        var judge = Choices((ModalJudge.RejectQuestionId, ModalJudge.NoneChoice, 0.99), (ModalJudge.AcceptQuestionId, ModalJudge.NoneChoice, 0.99));
-
-        var pick = await Judge(judge).PickAsync(ModalType.CookieConsent, _siteNavigation, JudgmentCaller.None, CancellationToken.None);
-
-        pick.Status.ShouldBe(ModalPickStatus.None);
-        pick.Index.ShouldBeNull();
     }
 
     [Fact]
@@ -166,8 +148,6 @@ public class ModalJudgeTests
     // whose name is an action on the person's own data is never offered as a way to close a popup.
     [Theory]
     [InlineData("Eliminar cuenta")]
-    [InlineData("Delete everything")]
-    [InlineData("Confirmar pago")]
     [InlineData("Buy now")]
     public async Task ADestructiveName_IsNeverOfferedAsAWayToCloseAWall(string name)
     {

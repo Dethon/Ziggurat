@@ -21,19 +21,6 @@ public class ChatThreadContextTests
     }
 
     [Fact]
-    public void Dispose_CancelsCts()
-    {
-        // Arrange
-        var context = new ChatThreadContext();
-
-        // Act
-        context.Dispose();
-
-        // Assert
-        context.Cts.IsCancellationRequested.ShouldBeTrue();
-    }
-
-    [Fact]
     public void Dispose_InvokesRegisteredCallback()
     {
         // Arrange

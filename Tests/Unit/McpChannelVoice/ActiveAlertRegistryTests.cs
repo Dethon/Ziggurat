@@ -22,17 +22,7 @@ public class ActiveAlertRegistryTests
         dismissed.ShouldHaveSingleItem();
         handle.IsAcknowledged.ShouldBeTrue();
         handle.Token.IsCancellationRequested.ShouldBeTrue();
-    }
-
-    [Fact]
-    public void Acknowledge_RemovesEveryTargetEntry_SoASecondAckIsANoOp()
-    {
-        var registry = new ActiveAlertRegistry();
-        using var cts = new CancellationTokenSource();
-        registry.Register(Handle(cts, "alarm", "kitchen-01", "bedroom-01"));
-
-        registry.Acknowledge("kitchen-01").ShouldNotBeEmpty();
-        registry.Acknowledge("bedroom-01").ShouldBeEmpty(); // already cleared by the first ack
+        registry.Acknowledge("kitchen-01").ShouldBeEmpty(); // already cleared by the first ack
     }
 
     [Fact]

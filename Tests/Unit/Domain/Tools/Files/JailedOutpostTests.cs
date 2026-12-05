@@ -67,26 +67,18 @@ public sealed class JailedOutpostTests : IDisposable
         }
     }
 
-    // The whole reason the refusal exists rather than an empty result: the model has to be able to
-    // say which of the two it hit.
+    // The refusal says it is one rather than an empty result, so the model can tell which of the
+    // two it hit. A tool answers in the coordinates it was asked in (ADR 0016), and a refusal is an
+    // answer: the message names the path and the working directory under the mount point, never
+    // the machine's own spelling of either.
     [Fact]
-    public async Task ARefusal_SaysItIsARefusalAndNotAnEmptyDirectory()
+    public async Task ARefusal_SaysItIsOne_AndNamesThePathInVirtualCoordinates()
     {
         var refusal = (await new VfsFileReadTool(Registry(jailed: true))
             .RunAsync(Virtual(_elsewhere, "secrets.md")))!;
 
         refusal.ShouldBeError(ToolError.Codes.InvalidArgument);
         refusal["message"]!.GetValue<string>().ShouldContain("refusal, not an empty directory");
-    }
-
-    // A tool answers in the coordinates it was asked in (ADR 0016), and a refusal is an answer.
-    // The message names the path and the working directory under the mount point, never the
-    // machine's own spelling of either.
-    [Fact]
-    public async Task ARefusal_NamesThePathInVirtualCoordinates()
-    {
-        var refusal = (await new VfsFileReadTool(Registry(jailed: true))
-            .RunAsync(Virtual(_elsewhere, "secrets.md")))!;
 
         var message = refusal["message"]!.GetValue<string>() + refusal["hint"]!.GetValue<string>();
         message.ShouldContain(Virtual(_elsewhere, "secrets.md"));

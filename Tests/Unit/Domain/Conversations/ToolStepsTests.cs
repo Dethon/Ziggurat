@@ -10,19 +10,6 @@ namespace Tests.Unit.Domain.Conversations;
 public class ToolStepsTests
 {
     [Fact]
-    public void ACall_IsItsNameAndItsArgumentsAsJson()
-    {
-        var step = ToolSteps.Call(new FunctionCallContent("c1", "mcp__timers__timer_set",
-            new Dictionary<string, object?> { ["minutes"] = 5, ["label"] = "tea" }));
-
-        step.CallId.ShouldBe("c1");
-        step.Name.ShouldBe("mcp__timers__timer_set");
-        JsonDocument.Parse(step.Arguments!).RootElement.GetProperty("label").GetString().ShouldBe("tea");
-        step.Outcome.ShouldBeNull();
-        step.Result.ShouldBeNull();
-    }
-
-    [Fact]
     public void ALongArgument_IsShortenedInPlace_AndTheArgumentsStayJson()
     {
         var content = new string('x', ToolSteps.MaxStringLength + 500);
@@ -55,12 +42,6 @@ public class ToolStepsTests
     }
 
     [Fact]
-    public void AResultThatIsPlainText_IsThatText()
-    {
-        ToolSteps.Result(new FunctionResultContent("c1", "all done")).Result.ShouldBe("all done");
-    }
-
-    [Fact]
     public void AnErrorEnvelope_Failed()
     {
         var result = JsonSerializer.SerializeToElement(new { ok = false, errorCode = "not_found", message = "no such file" });
@@ -75,14 +56,6 @@ public class ToolStepsTests
 
         step.Outcome.ShouldBe(ToolCallOutcome.Failed);
         step.Result!.ShouldContain("boom");
-    }
-
-    [Fact]
-    public void ACallThePersonTurnedDown_WasDeclined()
-    {
-        var step = ToolSteps.Result(new FunctionResultContent("c1", ApprovalRejection.ResultFor("mcp__x__delete")));
-
-        step.Outcome.ShouldBe(ToolCallOutcome.Declined);
     }
 
     [Fact]

@@ -56,6 +56,9 @@ public class OpenRouterChatClientMetricsTests : IDisposable
         captured.Model.ShouldBe("test-model");
         captured.InputTokens.ShouldBe(100);
         captured.OutputTokens.ShouldBe(50);
+        // A provider reporting no cache detail must read as "unknown", not a confident zero —
+        // otherwise a missing field is indistinguishable from a 0% hit rate.
+        captured.CachedInputTokens.ShouldBeNull();
     }
 
     // A turn's usage is billed to the account it acts for, beside the name it went by, so a person's
@@ -253,31 +256,5 @@ public class OpenRouterChatClientMetricsTests : IDisposable
 
         captured.ShouldNotBeNull();
         captured.Model.ShouldBe("patched-model");
-    }
-
-    [Fact]
-    public async Task GetStreamingResponseAsync_WithoutCachedTokenDetail_RecordsNull()
-    {
-        // A provider reporting no cache detail must read as "unknown", not a confident zero —
-        // otherwise a missing field is indistinguishable from a 0% hit rate.
-        var usageDetails = new UsageDetails { InputTokenCount = 100, OutputTokenCount = 50 };
-
-        _innerClient
-            .Setup(c => c.GetStreamingResponseAsync(
-                It.IsAny<IEnumerable<ChatMessage>>(), It.IsAny<ChatOptions?>(), It.IsAny<CancellationToken>()))
-            .Returns(new List<ChatResponseUpdate>
-            {
-                new() { Role = ChatRole.Assistant, Contents = [new UsageContent(usageDetails)] }
-            }.ToAsyncEnumerable());
-
-        TokenUsageEvent? captured = null;
-        _publisher
-            .Setup(p => p.Publish(It.IsAny<MetricEvent>()))
-            .Callback<MetricEvent>(e => captured = e as TokenUsageEvent ?? captured);
-
-        await _sut.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "hi")]).ToListAsync();
-
-        captured.ShouldNotBeNull();
-        captured.CachedInputTokens.ShouldBeNull();
     }
 }

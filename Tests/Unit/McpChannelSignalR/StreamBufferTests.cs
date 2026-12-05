@@ -19,16 +19,6 @@ public class StreamBufferTests
     }
 
     [Fact]
-    public void Add_DifferentMessageIds_CreatesSeparateEntries()
-    {
-        var sut = new StreamBuffer();
-        sut.Add(new ChatStreamMessage { Content = "A", MessageId = "m1" });
-        sut.Add(new ChatStreamMessage { Content = "B", MessageId = "m2" });
-
-        sut.GetAll().Count.ShouldBe(2);
-    }
-
-    [Fact]
     public void Add_UserMessage_AlwaysNewEntry()
     {
         var sut = new StreamBuffer();

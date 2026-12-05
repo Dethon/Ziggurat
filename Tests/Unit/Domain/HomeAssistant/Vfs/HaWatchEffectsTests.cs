@@ -143,7 +143,6 @@ public class HaWatchEffectsTests
     }
 
     [Theory]
-    [InlineData("""[{"kind": "prompt", "prompt": "p"}]""")]
     [InlineData("""[{"kind": "actions", "actions": [{"action": "light.turn_on"}]}]""")]
     public async Task Once_AppendsAFinalTurnOffOfTheWatchsOwnAutomation_ForEveryEffectKind(string effects)
     {

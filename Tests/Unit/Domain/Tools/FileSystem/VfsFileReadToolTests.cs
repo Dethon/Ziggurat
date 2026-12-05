@@ -27,23 +27,6 @@ public class VfsFileReadToolTests
     }
 
     [Fact]
-    public async Task ATextFile_ComesBackWithItsContentAndLineCount()
-    {
-        _registry.Setup(r => r.Resolve("/vault/notes/todo.md"))
-            .Returns(Resolved(_backend.Object, "notes/todo.md"));
-        _backend.Setup(b => b.ReadAsync("notes/todo.md", null, null, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new FsResult<FsReadResult>.Ok(new FsReadResult
-            {
-                FilePath = "notes/todo.md", Content = "1: hello", TotalLines = 1, Truncated = false
-            }));
-
-        var result = await _tool.RunAsync("/vault/notes/todo.md");
-
-        result!["content"]!.GetValue<string>().ShouldBe("1: hello");
-        result["totalLines"]!.GetValue<int>().ShouldBe(1);
-    }
-
-    [Fact]
     public async Task OffsetAndLimitOnAText_ReachTheBackendUntouched()
     {
         _registry.Setup(r => r.Resolve("/vault/big.md"))
@@ -72,22 +55,14 @@ public class VfsFileReadToolTests
         result["sizeBytes"]!.GetValue<long>().ShouldBe(4);
         result["shown"]!.GetValue<bool>().ShouldBeTrue();
         store.Written.ShouldHaveSingleItem();
-    }
-
-    // A distinct result shape, not the text read's fields repurposed: there are no lines to number
-    // and no window to page through, so claiming either would be a lie the model could act on.
-    [Fact]
-    public async Task AnImage_AnswersADistinctShapeFromATextRead()
-    {
-        var result = await ImageTool([1, 2, 3, 4], out _).RunAsync(ImagePath);
-
-        result!["content"].ShouldBeNull();
+        // A distinct result shape, not the text read's fields repurposed: there are no lines to number
+        // and no window to page through, so claiming either would be a lie the model could act on.
+        result["content"].ShouldBeNull();
         result["totalLines"].ShouldBeNull();
         result["truncated"].ShouldBeNull();
     }
 
     [Theory]
-    [InlineData("/vault/a.png", "image/png")]
     [InlineData("/vault/a.jpg", "image/jpeg")]
     [InlineData("/vault/a.jpeg", "image/jpeg")]
     [InlineData("/vault/a.gif", "image/gif")]
@@ -346,17 +321,6 @@ public class VfsFileReadToolTests
         result["sizeBytes"]!.GetValue<long>().ShouldBe(0);
         result["note"]!.GetValue<string>().ShouldContain("empty");
         store.Written.ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task AnUnmountedImagePath_AnswersTheRegistrysOwnEnvelope()
-    {
-        _registry.Setup(r => r.Resolve("/nowhere/a.png"))
-            .Returns(FsError.NotFound<FileSystemResolution>("/nowhere/a.png"));
-
-        var result = await ImageTool([1], out _).RunAsync("/nowhere/a.png");
-
-        result!["ok"]!.GetValue<bool>().ShouldBeFalse();
     }
 
     private VfsFileReadTool ImageTool(

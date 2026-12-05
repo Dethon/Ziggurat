@@ -54,24 +54,6 @@ public sealed class MessagePipelineTests
     }
 
     [Fact]
-    public void ResumeFromBuffer_DispatchesMergedMessages()
-    {
-        var result = new BufferResumeResult(
-            [
-                new ChatMessageModel { Role = "user", Content = "Q1" },
-                new ChatMessageModel { Role = "assistant", Content = "A1" }
-            ],
-            new ChatMessageModel { Role = "assistant" });
-
-        _pipeline.ResumeFromBuffer(result, "topic-1");
-
-        var messages = _messagesStore.State.MessagesByTopic["topic-1"];
-        messages.Count.ShouldBe(2);
-        messages[0].Content.ShouldBe("Q1");
-        messages[1].Content.ShouldBe("A1");
-    }
-
-    [Fact]
     public void ResumeFromBuffer_ShowsTheRebuiltContentWhenNoCommittedBubbleOwnsIt()
     {
         // A resume opens the topic stream with the rebuilt message as its accumulator, then

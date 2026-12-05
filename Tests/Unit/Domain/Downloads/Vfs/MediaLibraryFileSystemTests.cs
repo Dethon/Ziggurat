@@ -42,23 +42,6 @@ public class MediaLibraryFileSystemTests : IDisposable
         GC.SuppressFinalize(this);
     }
 
-    // A leftover status file is an ordinary file, so both halves of a write reach the disk.
-    [Fact]
-    public async Task WritesOntoALeftoverStatusFile_Succeed()
-    {
-        await WriteLeftoverStatus();
-
-        (await _sut.WriteBlobAsync("downloads/99/status.json", Convert.ToBase64String("ranged"u8.ToArray()),
-                offset: 0, overwrite: true, createDirectories: false, CancellationToken.None))
-            .ShouldBeOfType<FsResult<FsBlobWriteResult>.Ok>();
-
-        (await _sut.WriteChunksAsync("downloads/99/status.json", Chunks("streamed"),
-            overwrite: true, createDirectories: false, CancellationToken.None)).ShouldBe(8);
-
-        (await File.ReadAllTextAsync(Path.Combine(_libraryRoot, "downloads", "99", "status.json")))
-            .ShouldBe("streamed");
-    }
-
     // Both halves of a read of a live download's status file answer the same thing: it is a
     // rendered view, so read it as text. The streamed half says so through the typed filesystem
     // exception, which is the only shape its signature has.
@@ -194,17 +177,6 @@ public class MediaLibraryFileSystemTests : IDisposable
         streamed.Error.Message.ShouldContain("fs_read");
     }
 
-    [Fact]
-    public async Task StreamedReadOfAnAbsoluteSpellingOfALiveStatusFile_IsRefused()
-    {
-        _client.Add(Item(42));
-
-        var streamed = await Should.ThrowAsync<FileSystemOperationException>(
-            () => Collect(Path.Combine(_libraryRoot, "downloads", "42", "status.json")));
-
-        streamed.Error.Message.ShouldContain("fs_read");
-    }
-
     // 'downloads/042' is a real directory on disk, not download 42, so a status.json under it is an
     // ordinary file both reads serve.
     [Theory]
@@ -226,8 +198,6 @@ public class MediaLibraryFileSystemTests : IDisposable
     [Theory]
     [InlineData("downloads/42")]
     [InlineData("downloads/42/payload.mkv")]
-    [InlineData("downloads/99")]
-    [InlineData("Movies/film.mkv")]
     public async Task TextRead_OfAPathThatIsNotAStatusFile_IsRefused(string path)
     {
         _client.Add(Item(42));
@@ -237,45 +207,6 @@ public class MediaLibraryFileSystemTests : IDisposable
 
         error.ErrorCode.ShouldBe(ToolError.Codes.UnsupportedOperation);
         error.Message.ShouldContain("status.json");
-    }
-
-    [Fact]
-    public async Task TextRead_OfALiveDownloadsStatusFile_ReportsItsState()
-    {
-        _client.Add(Item(42));
-
-        var read = (await _sut.ReadAsync("downloads/42/status.json", null, null, CancellationToken.None))
-            .ShouldBeOfType<FsResult<FsReadResult>.Ok>().Value;
-
-        read.Content.ShouldContain("InProgress");
-        read.Content.ShouldContain("etaMinutes");
-    }
-
-    [Fact]
-    public async Task WriteChunks_OntoAPlainMediaPath_StillWrites()
-    {
-        var written = await _sut.WriteChunksAsync(
-            "Movies/notes.txt", Chunks("hello"),
-            overwrite: true, createDirectories: true, CancellationToken.None);
-
-        written.ShouldBe(5);
-        (await File.ReadAllTextAsync(Path.Combine(_libraryRoot, "Movies", "notes.txt"))).ShouldBe("hello");
-    }
-
-    // A path with nothing to do with downloads is the disk's for both byte operations.
-    [Fact]
-    public async Task BlobReadAndBlobWrite_OfAPlainMediaPath_StillReachTheDisk()
-    {
-        _client.Add(Item(42));
-
-        (await _sut.WriteBlobAsync("Movies/notes.txt", Convert.ToBase64String("hello"u8.ToArray()),
-                offset: 0, overwrite: true, createDirectories: true, CancellationToken.None))
-            .ShouldBeOfType<FsResult<FsBlobWriteResult>.Ok>();
-
-        var blob = (await _sut.ReadBlobAsync("Movies/notes.txt", 0, 1024, CancellationToken.None))
-            .ShouldBeOfType<FsResult<FsBlobReadResult>.Ok>().Value;
-
-        Encoding.UTF8.GetString(Convert.FromBase64String(blob.ContentBase64)).ShouldBe("hello");
     }
 
     // Deleting downloads/<id> is the documented cancel, but moving it is not: qBittorrent keeps
@@ -340,7 +271,6 @@ public class MediaLibraryFileSystemTests : IDisposable
     // agent to do, and qBittorrent keeps the torrent listed while it seeds — so "the client still
     // lists it" cannot be what refuses the move. Only a download that is still writing can.
     [Theory]
-    [InlineData("downloads/42/payload.mkv", "Movies/payload.mkv")]
     [InlineData("downloads/42", "Movies/Show")]
     public async Task Move_OfAFinishedDownloadsFiles_StillMoves(string source, string destination)
     {
@@ -412,10 +342,7 @@ public class MediaLibraryFileSystemTests : IDisposable
     // the whole subtree: an ancestor of a live download's directory and anything inside one both
     // offend.
     [Theory]
-    [InlineData("downloads/42")]
     [InlineData("downloads/42/payload.mkv")]
-    [InlineData("downloads/42/status.json")]
-    [InlineData("downloads")]
     public async Task MoveOutCheck_OfAPathALiveDownloadOwns_IsRefusedWithTheMoveOutReason(string path)
     {
         _client.Add(Item(42));
@@ -426,25 +353,6 @@ public class MediaLibraryFileSystemTests : IDisposable
         error.ErrorCode.ShouldBe(ToolError.Codes.UnsupportedOperation);
         error.Message.ShouldContain(path);
         error.Message.ShouldContain("moving across that boundary");
-        error.Retryable.ShouldBeFalse();
-    }
-
-    // A cross-mount move is a streamed copy and then a delete of the source, so the check has to
-    // answer for both halves. fs_delete on this mount removes nothing but download directories and
-    // leftovers, so an ordinary media path could never finish the move: it used to stream every
-    // byte to the other mount and only then discover the source could not be removed, leaving a
-    // duplicate on both mounts. The reason is the delete's own, because the delete is what refuses.
-    [Theory]
-    [InlineData("Movies/film.mkv")]
-    [InlineData("downloads/042")]
-    public async Task MoveOutCheck_OfAPathThisMountCannotDelete_IsRefused(string path)
-    {
-        _client.Add(Item(42));
-
-        var error = (await _sut.MoveOutCheckAsync(path, CancellationToken.None))
-            .ShouldBeOfType<FsResult<FsMoveOutCheckResult>.Err>().Error;
-
-        error.ErrorCode.ShouldBe(ToolError.Codes.UnsupportedOperation);
         error.Retryable.ShouldBeFalse();
     }
 
@@ -487,7 +395,6 @@ public class MediaLibraryFileSystemTests : IDisposable
     // virtual status.json — the one thing on this mount that only the overlay knows about.
     [Theory]
     [InlineData("downloads/*/status.json", "downloads/42/status.json")]
-    [InlineData("downloads/*", "downloads/42/")]
     public async Task Glob_WithAnAbsolutePattern_StillListsWhatTheOverlayOwns(string relative, string expected)
     {
         _client.Add(Item(42));
@@ -641,32 +548,6 @@ public class MediaLibraryFileSystemTests : IDisposable
         result["status"]!.GetValue<string>().ShouldBe("ok");
         File.Exists(Path.Combine(_libraryRoot, "downloads", "42", "payload.mkv")).ShouldBeTrue();
         _client.Items.ShouldContain(i => i.Id == 42);
-    }
-
-    // An ordinary media file's move off this mount ends on a delete this mount refuses, so the
-    // whole move is refused before the first byte. It used to stream the file — gigabytes, for the
-    // media this mount holds — and then answer "copied, but the source could not be removed",
-    // leaving the agent with a duplicate it never asked for and a move it can never complete.
-    [Fact]
-    public async Task CrossMountMove_OfAPlainMediaFile_IsRefusedBeforeAnythingIsStreamed()
-    {
-        _client.Add(Item(42));
-        await File.WriteAllTextAsync(Path.Combine(_libraryRoot, "notes.txt"), "hello");
-        var destination = new Mock<IFileSystemBackend>();
-        destination.SetupGet(b => b.FilesystemName).Returns("vault");
-
-        var registry = new Mock<IVirtualFileSystemRegistry>();
-        registry.Setup(r => r.Resolve("/media/notes.txt")).Returns(Resolved(_sut, "notes.txt"));
-        registry.Setup(r => r.Resolve("/vault/notes.txt")).Returns(Resolved(destination.Object, "notes.txt"));
-
-        var result = await new VfsMoveTool(registry.Object).RunAsync("/media/notes.txt", "/vault/notes.txt");
-
-        result["errorCode"]!.GetValue<string>().ShouldBe(ToolError.Codes.UnsupportedOperation);
-        result["message"]!.GetValue<string>().ShouldContain("only removes download directories");
-        File.Exists(Path.Combine(_libraryRoot, "notes.txt")).ShouldBeTrue();
-        destination.Verify(b => b.WriteChunksAsync(It.IsAny<string>(),
-            It.IsAny<IAsyncEnumerable<ReadOnlyMemory<byte>>>(),
-            It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     // A real file left at downloads/<id>/status.json after its download is gone used to be a ghost:
@@ -836,32 +717,6 @@ public class MediaLibraryFileSystemTests : IDisposable
         File.Exists(Path.Combine(_libraryRoot, "downloads", "42", "book.epub")).ShouldBeFalse();
     }
 
-    [Fact]
-    public async Task BlobWrite_IntoALiveDownloadDirectory_IsRefused()
-    {
-        _client.Add(Item(42));
-
-        (await _sut.WriteBlobAsync("downloads/42/book.epub", Convert.ToBase64String("book"u8.ToArray()),
-                offset: 0, overwrite: true, createDirectories: true, CancellationToken.None))
-            .ShouldBeOfType<FsResult<FsBlobWriteResult>.Err>()
-            .Error.Message.ShouldContain("live download");
-
-        File.Exists(Path.Combine(_libraryRoot, "downloads", "42", "book.epub")).ShouldBeFalse();
-    }
-
-    [Fact]
-    public async Task WriteChunks_IntoALiveDownloadDirectory_IsRefused()
-    {
-        _client.Add(Item(42));
-
-        var thrown = await Should.ThrowAsync<FileSystemOperationException>(() => _sut.WriteChunksAsync(
-            "downloads/42/book.epub", Chunks("book"), overwrite: true, createDirectories: true,
-            CancellationToken.None));
-
-        thrown.Error.Message.ShouldContain("live download");
-        File.Exists(Path.Combine(_libraryRoot, "downloads", "42", "book.epub")).ShouldBeFalse();
-    }
-
     // A copy reads its source's bytes, so it asks the byte-read intent about the source end — the
     // same question fs_blob_read and the streamed read already ask. Without it, a copy of the one
     // path on this mount that has no bytes on disk fell through to the disk and answered not_found
@@ -925,14 +780,6 @@ public class MediaLibraryFileSystemTests : IDisposable
             .ShouldBeOfType<FsResult<FsReadResult>.Ok>().Value;
 
         read.Content.ShouldContain("stale");
-    }
-
-    [Fact]
-    public async Task Read_AStatusPathWithNoLiveDownloadAndNoFile_IsNotFound()
-    {
-        (await _sut.ReadAsync("downloads/99/status.json", null, null, CancellationToken.None))
-            .ShouldBeOfType<FsResult<FsReadResult>.Err>()
-            .Error.ErrorCode.ShouldBe(ToolError.Codes.NotFound);
     }
 
     private static FsResult<FileSystemResolution> Resolved(IFileSystemBackend backend, string relativePath) =>

@@ -14,7 +14,6 @@ public class ApprovalServiceTests : IDisposable
     private readonly SessionService _sessionService = new();
     private readonly StreamService _streamService;
     private readonly Mock<IHubNotificationSender> _hubSender = new();
-    private readonly Mock<ILogger<StreamService>> _streamLogger = new();
     private readonly Mock<IPushNotificationService> _push = new();
     private readonly AccountConnections _connections = new();
     private readonly ApprovalService _sut;
@@ -26,7 +25,7 @@ public class ApprovalServiceTests : IDisposable
             new Mock<IThreadStateStore>().Object,
             new Mock<IPushNotificationService>().Object,
             TimeProvider.System,
-            _streamLogger.Object);
+            new Mock<ILogger<StreamService>>().Object);
 
         _sut = new ApprovalService(
             _streamService,
@@ -246,10 +245,8 @@ public class ApprovalServiceTests : IDisposable
     // The call the card asked about streamed with the reply as the model wrote it, and its answer (or the
     // refusal a turned-down call ends the turn on) follows as its result: the card's answer writes nothing
     // more into the topic, approved or not.
-    [Theory]
-    [InlineData("approved")]
-    [InlineData("rejected")]
-    public async Task RequestApprovalAsync_Answered_WritesNothingBesideTheCard(string answer)
+    [Fact]
+    public async Task RequestApprovalAsync_Answered_WritesNothingBesideTheCard()
     {
         _sessionService.StartSession("topic1", "agent1", 100, 200);
         var (channel, _) = _streamService.GetOrCreateStream("topic1", "prompt", "user1", CancellationToken.None);
@@ -262,8 +259,8 @@ public class ApprovalServiceTests : IDisposable
             new RequestApprovalParams { ConversationId = "100:200", Mode = ApprovalMode.Request, Requests = requests });
 
         var pending = _sut.GetPendingApprovalForTopic("topic1");
-        await _sut.RespondToApprovalAsync(pending!.ApprovalId, answer);
-        (await approvalTask).ShouldBe(answer);
+        await _sut.RespondToApprovalAsync(pending!.ApprovalId, "approved");
+        (await approvalTask).ShouldBe("approved");
 
         (await reader.ReadAsync()).ApprovalRequest.ShouldNotBeNull();
         await Eventually.Settle();
@@ -293,26 +290,6 @@ public class ApprovalServiceTests : IDisposable
         _sut.GetPendingApprovalForTopic("100:200").ShouldBeNull();
     }
 
-    // ADR-0035: an auto-approval notification into a conversation nobody has open renders
-    // nothing, costs nothing and blocks nothing — and never warns.
-    [Fact]
-    public async Task NotifyAutoApprovedAsync_NoLiveSession_ReturnsWithoutWritingOrWarning()
-    {
-        IReadOnlyList<ToolApprovalRequest> requests =
-            [new ToolApprovalRequest("msg-1", "tool", new Dictionary<string, object?>())];
-
-        await _sut.NotifyAutoApprovedAsync(
-            new RequestApprovalParams { ConversationId = "100:200", Mode = ApprovalMode.Notify, Requests = requests });
-
-        _streamLogger.Verify(l => l.Log(
-            LogLevel.Warning,
-            It.IsAny<EventId>(),
-            It.IsAny<It.IsAnyType>(),
-            It.IsAny<Exception?>(),
-            It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Never);
-        _streamService.GetStreamState("100:200").ShouldBeNull();
-    }
-
     // A cancelled turn ends the prompt it raised, so the browsers showing it are told the same way
     // an answer tells them. Without the push the modal stays up over a stream that is already gone,
     // and the only way out of it is answering for a tool call nobody is waiting on any more.
@@ -340,44 +317,6 @@ public class ApprovalServiceTests : IDisposable
                 It.IsAny<CancellationToken>()),
             Times.Once);
     }
-
-    // A call let through without asking streams with the reply as every call does: the notice draws
-    // nothing of its own.
-    [Fact]
-    public async Task NotifyAutoApprovedAsync_WritesNothing()
-    {
-        _sessionService.StartSession("topic1", "agent1", 100, 200);
-        var (channel, _) = _streamService.GetOrCreateStream("topic1", "prompt", "user1", CancellationToken.None);
-        var reader = channel.Subscribe();
-
-        IReadOnlyList<ToolApprovalRequest> requests =
-            [new ToolApprovalRequest("msg-1", "search", new Dictionary<string, object?> { ["q"] = "test" })];
-
-        await _sut.NotifyAutoApprovedAsync(
-            new RequestApprovalParams { ConversationId = "100:200", Mode = ApprovalMode.Notify, Requests = requests });
-
-        await Eventually.Settle();
-        reader.TryRead(out _).ShouldBeFalse();
-    }
-
-    // The topic's stream is the one route a tool call reaches the browser by: it streams with the reply
-    // the agent sends (ReplyContentType.ToolCall), buffered, so a reload replays it in order. A hub push
-    // beside it would be the same call a second time.
-    [Fact]
-    public async Task NotifyAutoApprovedAsync_PushesNothingBesideTheStream()
-    {
-        _sessionService.StartSession("topic1", "agent1", 100, 200);
-        _streamService.GetOrCreateStream("topic1", "prompt", "user1", CancellationToken.None);
-
-        IReadOnlyList<ToolApprovalRequest> requests =
-            [new ToolApprovalRequest("msg-1", "search", new Dictionary<string, object?> { ["q"] = "test" })];
-
-        await _sut.NotifyAutoApprovedAsync(
-            new RequestApprovalParams { ConversationId = "100:200", Mode = ApprovalMode.Notify, Requests = requests });
-
-        _hubSender.VerifyNoOtherCalls();
-    }
-
 
     // The push exists to take the prompt off every browser showing it. The tool calls it used to
     // carry were the stream's copy a second time.

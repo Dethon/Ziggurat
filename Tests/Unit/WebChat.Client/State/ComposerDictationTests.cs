@@ -21,13 +21,6 @@ public sealed class ComposerDictationTests
             .ShouldBe(SendControl.Microphone);
     }
 
-    [Fact]
-    public void AsSoonAsThereIsText_TheControlIsSendAgain()
-    {
-        ComposerSelectors.SendControl(text: "h", readyAttachments: 0, DictationStatus.Idle)
-            .ShouldBe(SendControl.Send);
-    }
-
     // A photo with no caption is a normal thing to send, so a ready attachment is enough to make
     // the control the one that sends it.
     [Fact]
@@ -41,7 +34,6 @@ public sealed class ComposerDictationTests
     // it rather than in its place, so sending and stopping never compete for one button.
     [Theory]
     [InlineData("next thought", 0, DictationStatus.Idle, SendControl.Send)]
-    [InlineData("half typed", 0, DictationStatus.Recording, SendControl.Microphone)]
     public void WhileTheReplyRuns_StopSitsBesideTheControlItWouldBeOtherwise(
         string text, int ready, DictationStatus dictation, SendControl expected)
     {

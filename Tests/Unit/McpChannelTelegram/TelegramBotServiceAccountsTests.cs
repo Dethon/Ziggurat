@@ -34,22 +34,6 @@ public class TelegramBotServiceAccountsTests : IDisposable
         (await VerifiedAsync(turn.Assertion)).Account.ShouldBe(FakeTelegramAccounts.AccountOf("bob").Account);
     }
 
-    // The person an invite made is let in on the very next message, on the redemption's own answer.
-    [Fact]
-    public async Task AnInvitedPersonsFirstTurn_CarriesAnAssertionOfThem()
-    {
-        var invite = _harness.Accounts.Invite("Carol");
-        await _harness.ReceiveAsync();
-        _harness.Enqueue(
-            Update(TelegramPollingHarness.TextMessage($"/start {invite}", username: "carol", userId: Carol)),
-            Update(TelegramPollingHarness.TextMessage("/what time is it", username: "carol", userId: Carol)));
-
-        await _harness.RunAsync();
-
-        var turn = (await _harness.ReceiveAsync()).ShouldHaveSingleItem().Message!;
-        (await VerifiedAsync(turn.Assertion)).Account.ShouldBe(FakeTelegramAccounts.AccountOf("Carol").Account);
-    }
-
     private static async Task<IdentityClaims> VerifiedAsync(string? assertion) =>
         (await TestAssertions.Verifier().VerifyTurnAsync(assertion, "telegram", CancellationToken.None))
         .ShouldBeOfType<TurnAdmission.Admitted>().Identity;
@@ -84,6 +68,8 @@ public class TelegramBotServiceAccountsTests : IDisposable
         var turn = (await _harness.ReceiveAsync()).ShouldHaveSingleItem().Message!;
         turn.Content.ShouldBe("/what time is it");
         turn.Principal!.Account.ShouldBe(FakeTelegramAccounts.AccountOf("Carol").Account);
+        // Let in on the redemption's own answer, which carries the service's assertion of them.
+        (await VerifiedAsync(turn.Assertion)).Account.ShouldBe(FakeTelegramAccounts.AccountOf("Carol").Account);
     }
 
     [Fact]

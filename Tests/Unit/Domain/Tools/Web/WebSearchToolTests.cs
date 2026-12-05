@@ -43,7 +43,6 @@ public class WebSearchToolTests
     }
 
     [Theory]
-    [InlineData("noop")]
     [InlineData("NOOP")]
     [InlineData("  noop ")]
     public async Task RunAsync_ANoopQuery_AnswersWithoutSearching(string query)

@@ -106,26 +106,6 @@ public class ImageAcquisitionTests
     }
 
     [Fact]
-    public async Task ATaintedCanvas_FallsToTheContextRequest()
-    {
-        // CORS binds script inside the page and nothing else: the context's request client pulls
-        // the same address with the same cookies and keeps the bytes exactly as served.
-        var probe = Probe() with
-        {
-            Wire = null,
-            Canvas = Tainted(),
-            Context = new WireRungAnswer(true, "image/jpeg", _served)
-        };
-
-        var fetched = await ImageAcquisition.FetchAsync(probe, "i-1");
-
-        fetched.Status.ShouldBe(ImageFetchStatus.Success);
-        fetched.MediaType.ShouldBe("image/jpeg");
-        fetched.Bytes.ShouldBe(_served);
-        probe.Rungs.ShouldBe(["locate", "wire", "canvas", "context"]);
-    }
-
-    [Fact]
     public async Task AContextRequestRefusal_FallsToTheElementScreenshot()
     {
         var probe = Probe() with

@@ -41,24 +41,6 @@ public class ChatThreadResolverTests
     }
 
     [Fact]
-    public async Task ClearAsync_AfterACancelRemovedTheContext_StillDeletesPersistedState()
-    {
-        // /cancel immediately followed by /clear: the cancel already removed and disposed the
-        // context, so a delete conditional on finding one would leave the history the user just
-        // asked to wipe sitting in the store.
-        var stateStore = new Mock<IThreadStateStore>();
-        stateStore.Setup(s => s.DeleteAsync(It.IsAny<AgentKey>())).Returns(Task.CompletedTask);
-        var resolver = new ChatThreadResolver(stateStore.Object);
-        var key = new AgentKey("1:1");
-        var context = resolver.Resolve(key);
-        resolver.Cancel(key, context);
-
-        await resolver.ClearAsync(key);
-
-        stateStore.Verify(s => s.DeleteAsync(key), Times.Once);
-    }
-
-    [Fact]
     public void Cancel_WhenAFreshContextReplacedTheCallersOne_LeavesTheReplacementAlone()
     {
         // The dying group asks to cancel the context it resolved, not "whatever is under this

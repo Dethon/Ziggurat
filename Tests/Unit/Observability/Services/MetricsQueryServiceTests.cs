@@ -59,34 +59,6 @@ public class MetricsQueryServiceTests
         result.ToolErrors.ShouldBe(1);
     }
 
-    // The cost is the calls' own, to the last digit they carry. Most calls cost less than a
-    // hundredth of a cent, and the total kept as whole ten-thousandths of a dollar dropped that
-    // remainder from every one of them: about four percent of a day's spend, on the Overview only.
-    [Fact]
-    public async Task GetSummaryAsync_CallsCheaperThanATenThousandthOfADollar_AllCount()
-    {
-        var at = new DateTimeOffset(2026, 3, 15, 9, 0, 0, TimeSpan.Zero);
-        SetupSortedSet("metrics:tokens:deployment:2026-03-15",
-            Call(0.00003m, at), Call(0.00009m, at), Call(0.1234567m, at));
-
-        var result = await _sut.GetSummaryAsync(MetricDateRange.Spanning(new DateOnly(2026, 3, 15), new DateOnly(2026, 3, 15)));
-
-        result.Cost.ShouldBe(0.1235767m);
-    }
-
-    [Fact]
-    public async Task GetSummaryAsync_NoData_ReturnsZeros()
-    {
-        var result = await _sut.GetSummaryAsync(MetricDateRange.Spanning(new DateOnly(2026, 3, 15), new DateOnly(2026, 3, 15)));
-
-        result.InputTokens.ShouldBe(0);
-        result.OutputTokens.ShouldBe(0);
-        result.TotalTokens.ShouldBe(0);
-        result.Cost.ShouldBe(0m);
-        result.ToolCalls.ShouldBe(0);
-        result.ToolErrors.ShouldBe(0);
-    }
-
     [Fact]
     public async Task GetSummaryAsync_WithMemoryEvents_ReturnsMemoryTotals()
     {

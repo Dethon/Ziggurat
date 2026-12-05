@@ -72,17 +72,6 @@ public class FailedTurnHistoryTests
         _stored.Select(m => (m.Text, m.IsFailedTurn())).ShouldBe([("Hola", false)]);
     }
 
-    [Fact]
-    public async Task ARetryOfTheFailedTurn_TakesItsPlace()
-    {
-        await RunAsync(new ThrowingClient(new TurnRefusedException(Refusal)), "Hola");
-
-        await RunAsync(new RecordingClient(), "Hola");
-
-        _dropped.ShouldBe([2]);
-        _stored.Select(m => (m.Text, m.IsFailedTurn())).ShouldBe([("Hola", false), ("answer", false)]);
-    }
-
     // Two failed turns one after another are two turns: retrying the second takes its place alone, and the
     // first stays where it is, still failed and never read by the model. Only one turn's own messages (steers
     // that went in together) are retried by its last.

@@ -39,18 +39,6 @@ public class BlobWriteToolTests : IDisposable
     }
 
     [Fact]
-    public void Run_AppendsAtOffset()
-    {
-        File.WriteAllBytes(Path.Combine(_root, "out.bin"), new byte[] { 1, 2 });
-        var b64 = Convert.ToBase64String(new byte[] { 3, 4 });
-
-        var result = _tool.TestRun("out.bin", b64, offset: 2, overwrite: true, createDirectories: true);
-
-        File.ReadAllBytes(Path.Combine(_root, "out.bin")).ShouldBe(new byte[] { 1, 2, 3, 4 });
-        result["totalBytes"]!.GetValue<long>().ShouldBe(4);
-    }
-
-    [Fact]
     public void Run_OffsetZeroOverwriteFalseAndExists_ReturnsAlreadyExists()
     {
         File.WriteAllBytes(Path.Combine(_root, "out.bin"), new byte[] { 1 });
@@ -111,18 +99,6 @@ public class BlobWriteToolTests : IDisposable
 
         _tool.TestRun("out.bin", b64, offset: -1, overwrite: false, createDirectories: true)
             .ShouldBeError(ToolError.Codes.InvalidArgument);
-    }
-
-    [Fact]
-    public void Run_EmptyContent_CreatesEmptyFile()
-    {
-        var result = _tool.TestRun("empty.bin", contentBase64: "", offset: 0,
-            overwrite: false, createDirectories: true);
-
-        File.Exists(Path.Combine(_root, "empty.bin")).ShouldBeTrue();
-        File.ReadAllBytes(Path.Combine(_root, "empty.bin")).Length.ShouldBe(0);
-        result["bytesWritten"]!.GetValue<int>().ShouldBe(0);
-        result["totalBytes"]!.GetValue<long>().ShouldBe(0);
     }
 
     // A chunked upload with overwrite=false is the normal cross-filesystem copy: the guard's

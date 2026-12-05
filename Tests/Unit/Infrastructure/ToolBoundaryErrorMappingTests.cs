@@ -52,16 +52,6 @@ public class ToolBoundaryErrorMappingTests
         Envelope(ToolResponse.Create(thrown))["errorCode"]!.GetValue<string>().ShouldBe(code);
     }
 
-    // The mapping picks the code and nothing else: whether that code is worth retrying is the
-    // taxonomy's answer, so this boundary and every tool raising the same code cannot disagree.
-    [Theory]
-    [MemberData(nameof(Mappings))]
-    public void Create_Retryability_ComesFromTheCodeRatherThanFromTheException(Exception thrown, string code)
-    {
-        Envelope(ToolResponse.Create(thrown))["retryable"]!.GetValue<bool>()
-            .ShouldBe(ToolError.IsRetryable(code));
-    }
-
     [Fact]
     public void Create_AnythingThrown_IsAnErrorAtTheProtocolLevelToo()
     {

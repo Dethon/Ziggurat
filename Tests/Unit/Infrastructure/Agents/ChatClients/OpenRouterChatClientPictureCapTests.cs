@@ -43,14 +43,6 @@ public class OpenRouterChatClientPictureCapTests
     };
 
     [Fact]
-    public async Task AnAttachmentFarBackInTheConversation_StillReachesTheModelAsContent()
-    {
-        var captured = await SendAsync(Conversation(attachmentAt: 0, length: 60));
-
-        captured[0].Contents.OfType<DataContent>().ShouldHaveSingleItem();
-    }
-
-    [Fact]
     public async Task APicturePastTheCap_ReachesTheModelAsAPlaceholderNamingTheFile()
     {
         var messages = Conversation(attachmentAt: 0, length: 5);

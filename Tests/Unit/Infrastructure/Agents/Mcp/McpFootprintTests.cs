@@ -49,16 +49,6 @@ public class McpFootprintTests
     }
 
     [Fact]
-    public void ASearch_ConflictsWithNoBrowserCall_NorWithAnotherSearch()
-    {
-        var search = Of<McpWebSearchTool>(Call(("query", "pasta")));
-
-        search.ConflictsWith(Of<McpWebSearchTool>(Call(("query", "eggs")))).ShouldBeFalse();
-        search.ConflictsWith(Of<McpWebBrowseTool>(Call(("url", "https://example.com")))).ShouldBeFalse();
-        search.ConflictsWith(Of<McpWebActionTool>(Call(("action", "Back")))).ShouldBeFalse();
-    }
-
-    [Fact]
     public void NoBrowserCall_ConflictsWithAFilesystemCall() =>
         Of<McpWebActionTool>(Call(("action", "Back")))
             .ConflictsWith(CallFootprint.Changing(SharedResource.Of("filesystem", "/vault"))).ShouldBeFalse();

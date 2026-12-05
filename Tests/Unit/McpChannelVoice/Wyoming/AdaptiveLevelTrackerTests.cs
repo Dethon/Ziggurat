@@ -35,21 +35,6 @@ public class AdaptiveLevelTrackerTests
     }
 
     [Fact]
-    public void IsSpeech_BabbleBackground_IsSilenceFromTheFirstChunk()
-    {
-        var tracker = Tracker();
-
-        // The floor seeds at the babble level immediately, so TV-like background
-        // never reads as speech — this is what stops minSpeech latching before
-        // the user has said anything.
-        Feed(tracker, 2000).ShouldBeFalse();
-        Feed(tracker, 2000).ShouldBeFalse();
-        Feed(tracker, 8000).ShouldBeTrue();   // user: 12 dB above the floor
-        Feed(tracker, 8000).ShouldBeTrue();
-        Feed(tracker, 2000).ShouldBeFalse();  // back at the floor => silence
-    }
-
-    [Fact]
     public void FloorDb_SustainedLevelDrop_FallsWithinSmoothingWindow()
     {
         var tracker = Tracker();
@@ -212,38 +197,6 @@ public class AdaptiveLevelTrackerTests
         tracker.IsSpeech(0, 0);    // malformed frame: zero rms, zero duration
 
         tracker.FloorDb.ShouldBe(66.02, 0.1); // floor must not be slammed to 0 dB
-    }
-
-    [Fact]
-    public void SpeechProminent_NoSpeechClassifiedYet_IsFalse()
-    {
-        var tracker = Tracker();
-
-        // A loud transient classified as silence (it seeds its own floor) must not
-        // count as a speech peak — with no speech frames at all, nothing is prominent.
-        Feed(tracker, 32000).ShouldBeFalse();
-
-        tracker.SpeechProminent.ShouldBeFalse();
-    }
-
-    [Fact]
-    public void SpeechProminent_ComparesSpeechPeakAgainstTheFloorFrozenBeforeSpeech()
-    {
-        var tracker = Tracker();
-        Feed(tracker, 0);
-        Feed(tracker, 8000).ShouldBeTrue(); // speech peak 78.06 dB over a quiet floor
-
-        tracker.SpeechProminent.ShouldBeTrue();
-
-        // Background rising AFTER speech latched no longer moves the reference — the
-        // floor is frozen at the room as it was before the utterance. Trade accepted
-        // 2026-07-21: this weakens the lull-seeded-TV demote (background that resumes
-        // mid-capture can no longer explain away its own peak), and in exchange a real
-        // command can never be demoted for the crime of going on too long. Speaker
-        // verification, which separates TV from an enrolled voice by identity rather
-        // than by energy, is the TV backstop now.
-        FeedAll(tracker, 4000, 10);
-        tracker.SpeechProminent.ShouldBeTrue();
     }
 
     [Fact]

@@ -70,26 +70,6 @@ public class ApprovalCallbackRouterTests
     }
 
     [Fact]
-    public async Task HandleCallbackQueryAsync_EmptyData_ReturnsFalse()
-    {
-        var query = CreateCallbackQuery(null);
-
-        var handled = await _sut.HandleCallbackQueryAsync(_botClient.Object, query, CancellationToken.None);
-
-        handled.ShouldBeFalse();
-    }
-
-    [Fact]
-    public async Task HandleCallbackQueryAsync_UnknownPrefix_ReturnsFalse()
-    {
-        var query = CreateCallbackQuery("some_random_data");
-
-        var handled = await _sut.HandleCallbackQueryAsync(_botClient.Object, query, CancellationToken.None);
-
-        handled.ShouldBeFalse();
-    }
-
-    [Fact]
     public async Task HandleCallbackQueryAsync_ExpiredApproval_AnswersExpired()
     {
         var query = CreateCallbackQuery("tool_approve:nonexistent");

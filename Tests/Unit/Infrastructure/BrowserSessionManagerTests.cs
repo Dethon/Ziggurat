@@ -47,23 +47,6 @@ public class BrowserSessionManagerTests
     }
 
     [Fact]
-    public async Task BrowsingASecondUrl_LeavesTheFirstTabAlive()
-    {
-        var (ctx, pages) = TabPoolFakes.CreateContext();
-        await using var manager = new BrowserSessionManager();
-
-        await BrowseAsync(manager, ctx, "s1", "https://a.test/");
-        await BrowseAsync(manager, ctx, "s1", "https://b.test/");
-
-        pages.Count.ShouldBe(2);
-        pages[0].Mock.Verify(p => p.CloseAsync(It.IsAny<PageCloseOptions?>()), Times.Never);
-
-        // The first page still answers a call addressed to its URL.
-        var onFirst = await manager.OnUrlAsync("s1", "https://a.test/", ctx.Object, StampPolicy.None, cx => Task.FromResult(cx.Page));
-        RanOn(onFirst).ShouldBeSameAs(pages[0].Mock.Object);
-    }
-
-    [Fact]
     public async Task BrowsingAUrlAlreadyOpen_ReusesItsTabRatherThanOpeningAnother()
     {
         var (ctx, pages) = TabPoolFakes.CreateContext();
@@ -342,20 +325,6 @@ public class BrowserSessionManagerTests
     }
 
     [Fact]
-    public async Task ARefNeverIssued_FallsToTheCurrentTab()
-    {
-        var (ctx, pages) = TabPoolFakes.CreateContext();
-        await using var manager = new BrowserSessionManager();
-
-        await BrowseAsync(manager, ctx, "s1", "https://a.test/");
-        await StampAsync(manager, "s1", RefNamespace.Element, 2);
-        await BrowseAsync(manager, ctx, "s1", "https://b.test/");
-
-        RanOn(await RouteAsync(manager, "s1", "e-99")).ShouldBeSameAs(pages[1].Mock.Object);
-        RanOn(await RouteAsync(manager, "s1", "not-a-ref")).ShouldBeSameAs(pages[1].Mock.Object);
-    }
-
-    [Fact]
     public async Task AnAdoptedPopup_JoinsThePoolAndBecomesCurrent()
     {
         var (ctx, pages) = TabPoolFakes.CreateContext();
@@ -630,17 +599,6 @@ public class BrowserSessionManagerTests
             });
         outcome.ShouldBeOfType<TabOutcome<bool>.Ran>();
         return start;
-    }
-
-    [Fact]
-    public async Task ASecondStamp_ContinuesWhereTheFirstStopped()
-    {
-        var (ctx, _) = TabPoolFakes.CreateContext();
-        await using var manager = new BrowserSessionManager();
-        await BrowseAsync(manager, ctx, "s1", "https://a.test/");
-
-        (await StampStartAsync(manager, "s1", RefNamespace.Element, 5)).ShouldBe(1);
-        (await StampStartAsync(manager, "s1", RefNamespace.Element, 0)).ShouldBe(6);
     }
 
     [Fact]

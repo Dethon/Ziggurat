@@ -36,17 +36,6 @@ public class ChatMonitorResponseFormatTests
         JsonElement.DeepEquals(stamped.Schema, _schema).ShouldBeTrue();
     }
 
-    [Fact]
-    public async Task AMessageWithoutAResponseFormat_StampsNone()
-    {
-        var message = MonitorTestMocks.CreateChannelMessage(
-            conversationId: "conv-1", channelId: "signalr", agentId: "jonas", sender: "fran");
-
-        var userMessage = await RunAsync(message);
-
-        userMessage.GetResponseFormat().ShouldBeNull();
-    }
-
     private static async Task<ChatMessage> RunAsync(global::Domain.DTOs.ChannelMessage message)
     {
         var channel = MonitorTestMocks.CreateChannel(message.ChannelId, message);

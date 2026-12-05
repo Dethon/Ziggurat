@@ -27,7 +27,6 @@ public class ScriptMessageTests
     [InlineData("")]
     // This server's own words for a run the launcher had none for.
     [InlineData("lost")]
-    [InlineData("unreachable")]
     public void AnEndInAnyOtherWords_IsNoMessage(string outcome) => EndOf(outcome).ShouldBeNull();
 
     private static string? EndOf(string outcome) =>

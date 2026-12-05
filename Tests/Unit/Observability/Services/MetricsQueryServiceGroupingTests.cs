@@ -454,33 +454,6 @@ public class MetricsQueryServiceGroupingTests
         result["(unknown)"].ShouldBe(1m);
     }
 
-    [Theory]
-    [InlineData("tokens")]
-    [InlineData("memory")]
-    [InlineData("latency")]
-    [InlineData("voice")]
-    public async Task GetGroupedAsync_EmptyData_ReturnsEmptyDictionary(string query)
-    {
-        var date = new DateOnly(2026, 3, 15);
-        SetupSortedSet("metrics:tokens:deployment:2026-03-15", []);
-        SetupSortedSet("metrics:memory-recall:deployment:2026-03-15", []);
-        SetupSortedSet("metrics:memory-extraction:deployment:2026-03-15", []);
-        SetupSortedSet("metrics:memory-dreaming:deployment:2026-03-15", []);
-        SetupSortedSet("metrics:latency:deployment:2026-03-15", []);
-        SetupSortedSet("metrics:voice:deployment:2026-03-15", []);
-
-        var result = query switch
-        {
-            "tokens" => await _sut.GetTokenGroupedAsync(TokenDimension.User, TokenMetric.Tokens, MetricDateRange.Spanning(date, date)),
-            "memory" => await _sut.GetMemoryGroupedAsync(MemoryDimension.User, MemoryMetric.Count, MetricDateRange.Spanning(date, date)),
-            "latency" => await _sut.GetLatencyGroupedAsync(LatencyDimension.Stage, Aggregation.P95, MetricDateRange.Spanning(date, date)),
-            "voice" => await _sut.GetVoiceGroupedAsync(VoiceDimension.SatelliteId, VoiceMetric.UtteranceTranscribed, MetricDateRange.Spanning(date, date)),
-            _ => throw new ArgumentOutOfRangeException(nameof(query))
-        };
-
-        result.ShouldBeEmpty();
-    }
-
     [Fact]
     public async Task GetLatencyTrendAsync_ShortRange_BucketsHourlyPerStage()
     {

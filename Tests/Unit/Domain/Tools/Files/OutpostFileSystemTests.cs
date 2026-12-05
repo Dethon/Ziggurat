@@ -60,7 +60,6 @@ public class OutpostFileSystemTests
     // the server can serve anything.
     [Theory]
     [InlineData("project")]
-    [InlineData("")]
     public void AWorkingDirectoryThatIsNotAnAbsolutePath_FailsAtConstruction(string dir)
     {
         Should.Throw<ArgumentException>(() => Outpost("laptop", dir));

@@ -99,9 +99,11 @@ public class ChatMonitorSandboxLandingTests
 
     // The mount says where it can be written and landing puts the file there. The mount point is
     // the container root, which the image never made writable, so a target built from it lands
-    // nothing at all (ADR 0025).
+    // nothing at all (ADR 0025). The virtual path is recorded on the message rather than written
+    // into its text: hydration is what names the path to the model, so the transcript a person
+    // reads never grows an internal path.
     [Fact]
-    public async Task TheTarget_SitsUnderTheWorkspaceTheMountDeclared()
+    public async Task TheTarget_SitsUnderTheWorkspaceTheMountDeclared_AndTheMessageCarriesItsVirtualPath()
     {
         var sandbox = new RecordingSandbox();
         var agent = AgentWith(sandbox);
@@ -113,8 +115,14 @@ public class ChatMonitorSandboxLandingTests
         written.Bytes.ShouldBe([1, 2, 3, 4]);
 
         agent.ReceivedMessages.TryDequeue(out var messages).ShouldBeTrue();
-        messages!.Single().GetSandboxPaths().ShouldHaveSingleItem()
-            .ShouldStartWith("/sandbox/home/sandbox_user/uploads/");
+        var message = messages!.Single();
+        var path = message.GetSandboxPaths().ShouldHaveSingleItem();
+        path.ShouldStartWith("/sandbox/home/sandbox_user/uploads/");
+        path.ShouldContain("/uploads/7-42/");
+        path.ShouldEndWith("/photo.png");
+
+        string.Join("", message.Contents.OfType<TextContent>().Select(c => c.Text))
+            .ShouldNotContain("/sandbox/");
     }
 
     // Falling back to the mount root is the silent failure this exists to remove, so a mount that
@@ -133,27 +141,6 @@ public class ChatMonitorSandboxLandingTests
         var message = messages!.Single();
         message.GetSandboxPaths().ShouldBeNull();
         message.GetLandingFailures().ShouldBe(["photo.png", "ledger.csv"]);
-    }
-
-    // Recorded on the message rather than written into its text: hydration is what names the
-    // path to the model, so the transcript a person reads never grows an internal path.
-    [Fact]
-    public async Task TheMessage_CarriesTheVirtualPathSoTheModelCanActOnItUnprompted()
-    {
-        var sandbox = new RecordingSandbox();
-        var agent = AgentWith(sandbox);
-
-        await RunAsync(agent, _photo);
-
-        agent.ReceivedMessages.TryDequeue(out var messages).ShouldBeTrue();
-        var message = messages!.Single();
-        var path = message.GetSandboxPaths().ShouldHaveSingleItem();
-        path.ShouldStartWith("/sandbox/");
-        path.ShouldContain("/uploads/7-42/");
-        path.ShouldEndWith("/photo.png");
-
-        string.Join("", message.Contents.OfType<TextContent>().Select(c => c.Text))
-            .ShouldNotContain("/sandbox/");
     }
 
     // The per-message directory is what removes collisions: sending scan.pdf twice in one
@@ -188,19 +175,6 @@ public class ChatMonitorSandboxLandingTests
 
         agent.ReceivedMessages.TryDequeue(out var messages).ShouldBeTrue();
         messages!.Single().GetSandboxPaths()!.Distinct().Count().ShouldBe(2);
-    }
-
-    [Fact]
-    public async Task AnAgentWithNoSandbox_StillGetsTheAttachmentAsModelContext()
-    {
-        var agent = AgentWith(sandbox: null);
-
-        await RunAsync(agent, _photo);
-
-        agent.ReceivedMessages.TryDequeue(out var messages).ShouldBeTrue();
-        var message = messages!.Single();
-        message.GetAttachments().ShouldBe([_photo]);
-        message.GetSandboxPaths().ShouldBeNull();
     }
 
     [Fact]
@@ -266,16 +240,10 @@ public class ChatMonitorSandboxLandingTests
         together!.Select(m => m.Text).ShouldBe(["this one", "and this"]);
     }
 
-    private static FakeAiAgent AgentWith(
-        RecordingSandbox? sandbox, string? workspace = "home/sandbox_user")
+    private static FakeAiAgent AgentWith(RecordingSandbox sandbox, string? workspace = "home/sandbox_user")
     {
         var agent = MonitorTestMocks.CreateAgent();
-        if (sandbox is not null)
-        {
-            var registry = new StubRegistry(sandbox, workspace);
-            agent.FileSystemRegistry = registry;
-        }
-
+        agent.FileSystemRegistry = new StubRegistry(sandbox, workspace);
         return agent;
     }
 

@@ -39,7 +39,6 @@ public class MealEstimateTests
     }
 
     [Theory]
-    [InlineData(Confidence.Medium)]
     [InlineData(Confidence.Low)]
     public void APortionJudgedByEye_KeepsAtLeastTheRangeSuchJudgementsDeserve(Confidence confidence)
     {

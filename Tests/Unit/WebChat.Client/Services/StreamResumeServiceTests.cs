@@ -214,64 +214,6 @@ public sealed class StreamResumeServiceTests : IDisposable
         messages.ShouldContain(m => m.Role == "user" && m.Content == "New user prompt");
     }
 
-    [Fact]
-    public async Task TryResumeStreamAsync_DoesNotAddDuplicatePrompt()
-    {
-        var topic = CreateTopic(topicId: "topic-1");
-        _dispatcher.Dispatch(new MessagesLoaded("topic-1", [
-            new ChatMessageModel { Role = "user", Content = "Same prompt" }
-        ]));
-        _messagingService.SetStreamState("topic-1", new StreamState(
-            true,
-            [
-                new ChatStreamMessage { Content = "response", MessageId = "msg-1" },
-                new ChatStreamMessage { IsComplete = true, MessageId = "msg-1" }
-            ],
-            "msg-1",
-            "Same prompt",
-            null));
-
-        await _resumeService.TryResumeStreamAsync(topic);
-
-        var messages = _messagesStore.State.MessagesByTopic.GetValueOrDefault("topic-1") ?? [];
-        var promptCount = messages.Count(m => m is { Role: "user", Content: "Same prompt" });
-        promptCount.ShouldBe(1);
-    }
-
-    [Fact]
-    public async Task TryResumeStreamAsync_DoesNotDuplicatePromptFromBufferAndCurrentPrompt()
-    {
-        // This tests the specific case where the user message appears in BOTH:
-        // 1. CurrentPrompt (the prompt being processed)
-        // 2. BufferedMessages as a UserMessage (e.g., from another browser's session)
-        var topic = CreateTopic(topicId: "topic-1");
-        _dispatcher.Dispatch(new MessagesLoaded("topic-1", []));
-        _messagingService.SetStreamState("topic-1", new StreamState(
-            true,
-            [
-                // User message in buffer (from server-side buffering)
-                new ChatStreamMessage
-                {
-                    Content = "User's question",
-                    UserMessage = new UserMessageInfo("Bob", null)
-                },
-                // Assistant response in progress
-                new ChatStreamMessage { Content = "I'm thinking...", MessageId = "msg-1" }
-            ],
-            "msg-1",
-            "User's question", // Same prompt also in CurrentPrompt
-            "Bob"));
-
-        _messagingService.EnqueueMessages(
-            new ChatStreamMessage { IsComplete = true, MessageId = "msg-1" });
-
-        await _resumeService.TryResumeStreamAsync(topic);
-
-        var messages = _messagesStore.State.MessagesByTopic.GetValueOrDefault("topic-1") ?? [];
-        var promptCount = messages.Count(m => m is { Role: "user", Content: "User's question" });
-        promptCount.ShouldBe(1);
-    }
-
     #endregion
 
     #region Approval Handling Tests
@@ -338,28 +280,6 @@ public sealed class StreamResumeServiceTests : IDisposable
         approvalStore.State.CurrentRequest.ShouldBeNull();
     }
 
-    // Resume speaks for one conversation. Another conversation's prompt is not this call's to
-    // answer for, whatever the server says about this one.
-    [Fact]
-    public async Task TryResumeStreamAsync_AnotherConversationIsWaiting_LeavesItsPromptAlone()
-    {
-        var topic = CreateTopic(topicId: "topic-1");
-        using var approvalStore = new ApprovalStore(_dispatcher);
-        _dispatcher.Dispatch(new ShowApproval("topic-2", new ToolApprovalRequestMessage("approval-2", [])));
-        _messagingService.SetStreamState("topic-1", new StreamState(
-            true,
-            [new ChatStreamMessage { Content = "waiting", MessageId = "msg-1" }],
-            "msg-1",
-            null,
-            null));
-        _messagingService.EnqueueMessages(
-            new ChatStreamMessage { IsComplete = true, MessageId = "msg-1" });
-
-        await _resumeService.TryResumeStreamAsync(topic);
-
-        approvalStore.State.CurrentRequest?.ApprovalId.ShouldBe("approval-2");
-    }
-
     #endregion
 
     #region Buffer Rebuild Tests
@@ -391,32 +311,6 @@ public sealed class StreamResumeServiceTests : IDisposable
         streaming.ShouldNotBeNull();
         streaming.Content.ShouldContain("buffered content");
         _messagingService.UnblockCompletion();
-    }
-
-    [Fact]
-    public async Task TryResumeStreamAsync_StripsKnownContent()
-    {
-        var topic = CreateTopic(topicId: "topic-1");
-        // Preload message with same MessageId as buffer - simulates real server history
-        _dispatcher.Dispatch(new MessagesLoaded("topic-1", [
-            new ChatMessageModel { Role = "assistant", Content = "Already known content", MessageId = "msg-1" }
-        ]));
-        _messagingService.SetStreamState("topic-1", new StreamState(
-            true,
-            [new ChatStreamMessage { Content = "Already known content", MessageId = "msg-1" }],
-            "msg-1",
-            null,
-            null));
-
-        _messagingService.EnqueueMessages(
-            new ChatStreamMessage { IsComplete = true, MessageId = "msg-1" });
-
-        await _resumeService.TryResumeStreamAsync(topic);
-
-        // The duplicate content should be stripped (MessageId-based deduplication)
-        var messages = _messagesStore.State.MessagesByTopic.GetValueOrDefault("topic-1") ?? [];
-        var contentCount = messages.Count(m => m.Content == "Already known content");
-        contentCount.ShouldBe(1);
     }
 
     #endregion

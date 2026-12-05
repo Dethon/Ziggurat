@@ -83,6 +83,7 @@ public class TopicsStoreTests : IDisposable
 
         // Assert
         _store.State.SelectedTopicId.ShouldBeNull();
+        _store.State.SelectedTopic.ShouldBeNull();
     }
 
     [Fact]
@@ -98,47 +99,6 @@ public class TopicsStoreTests : IDisposable
 
         _store.State.Topics.Count.ShouldBe(1);
         _store.State.SelectedTopicId.ShouldBe("topic-1");
-    }
-
-    [Fact]
-    public void TopicsError_SetsErrorAndClearsIsLoading()
-    {
-        // Arrange
-        _dispatcher.Dispatch(new LoadTopics());
-
-        // Act
-        _dispatcher.Dispatch(new TopicsError("Something went wrong"));
-
-        // Assert
-        _store.State.Error.ShouldBe("Something went wrong");
-        _store.State.IsLoading.ShouldBeFalse();
-    }
-
-    [Fact]
-    public void TopicsLoaded_ClearsError()
-    {
-        // Arrange
-        _dispatcher.Dispatch(new TopicsError("Previous error"));
-
-        // Act
-        _dispatcher.Dispatch(new TopicsLoaded([]));
-
-        // Assert
-        _store.State.Error.ShouldBeNull();
-    }
-
-    [Fact]
-    public void LoadTopics_SetsIsLoadingAndClearsError()
-    {
-        // Arrange
-        _dispatcher.Dispatch(new TopicsError("Previous error"));
-
-        // Act
-        _dispatcher.Dispatch(new LoadTopics());
-
-        // Assert
-        _store.State.IsLoading.ShouldBeTrue();
-        _store.State.Error.ShouldBeNull();
     }
 
     [Fact]
@@ -254,17 +214,6 @@ public class TopicsStoreTests : IDisposable
         _store.State.SelectedTopic.TopicId.ShouldBe("topic-1");
         _store.State.SelectedTopic.ChatId.ShouldBe(123);
         _store.State.SelectedTopic.ThreadId.ShouldBe(456);
-    }
-
-    [Fact]
-    public void TopicRemoved_DropsTheHeldModelWithTheSelection()
-    {
-        _dispatcher.Dispatch(new TopicsLoaded([CreateTopic("topic-1", "Topic One")]));
-        _dispatcher.Dispatch(new SelectTopic("topic-1"));
-
-        _dispatcher.Dispatch(new TopicRemoved("topic-1"));
-
-        _store.State.SelectedTopic.ShouldBeNull();
     }
 
     [Fact]

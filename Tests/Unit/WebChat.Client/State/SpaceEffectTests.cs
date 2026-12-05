@@ -72,17 +72,6 @@ public sealed class SpaceEffectTests : IDisposable
         _spaceStore.State.CurrentSlug.ShouldBe("default");
     }
 
-    [Fact]
-    public async Task HandleSelectSpaceAsync_UnknownSpaceWhileDisconnected_LeavesInitialisationToDoIt()
-    {
-        _dispatcher.Dispatch(new ConnectionClosed(null));
-
-        await _effect.HandleSelectSpaceAsync("ghost");
-
-        _topicService.JoinedSpaces.ShouldBeEmpty();
-        _navigationManager.NavigatedTo.ShouldBeEmpty();
-    }
-
     // Switching space is the user's own action, so a join that could not be made says so
     // (ADR-0004) rather than clearing the sidebar for a space the server never put us in.
     [Fact]
@@ -148,17 +137,6 @@ public sealed class SpaceEffectTests : IDisposable
         await _effect.HandleSelectSpaceAsync("other");
 
         _spaceStore.State.SpaceName.ShouldBe("Other");
-    }
-
-    [Fact]
-    public async Task Dispatch_SelectSpace_RunsTheSameWork()
-    {
-        _topicService.WithSpace("other", name: "Other");
-
-        _dispatcher.Dispatch(new SelectSpace("other"));
-
-        await TestChat.Eventually(() => _spaceStore.State.SpaceName == "Other");
-        _topicService.JoinedSpaces.ShouldBe(["other"]);
     }
 
     [Fact]

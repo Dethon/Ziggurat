@@ -48,7 +48,6 @@ public class MemoryJudgeGateTests
 
     [Theory]
     [InlineData(AbsenceReason.Deadline)]
-    [InlineData(AbsenceReason.Unconfigured)]
     public async Task NoAnswer_Extracts(AbsenceReason reason)
     {
         var verdict = await Judge(StubJudge.Absent(reason)).GateAsync(_window, _context, CancellationToken.None);

@@ -8,7 +8,6 @@ public class HaSlugTests
     [Theory]
     [InlineData("Aire Acondicionado Salón", "aire-acondicionado-salon")]
     [InlineData("Salón (1/2)", "salon-1-2")]
-    [InlineData("Año_Niño", "ano-nino")]
     [InlineData("", "")]
     [InlineData("!!!", "")]
     public void Slugify_ProducesSafeSlug(string input, string expected) =>

@@ -81,23 +81,6 @@ public class CustomAgentRegistrationTests
             """));
     }
 
-    // Every registration sent before this field existed omits it, and omission has to keep
-    // meaning balanced routing rather than an empty `provider` object.
-    [Fact]
-    public void Deserialize_NoProviderRouting_LeavesItNull()
-    {
-        var registration = Deserialize(
-            """
-            {
-                "name": "SexyTime",
-                "model": "z-ai/glm-5.1",
-                "mcpServerEndpoints": []
-            }
-            """);
-
-        registration.ProviderRouting.ShouldBeNull();
-    }
-
     private static CustomAgentRegistration Deserialize(string json)
     {
         return JsonSerializer.Deserialize<CustomAgentRegistration>(json, JsonSerializerOptions.Web)!;

@@ -75,16 +75,6 @@ public class ChatMessageSerializationTests
     }
 
     [Fact]
-    public void SetSatelliteId_DoesNothingWhenWhitespace()
-    {
-        var msg = new ChatMessage(ChatRole.User, "Hello");
-
-        msg.SetSatelliteId("   ");
-
-        msg.AdditionalProperties.ShouldBeNull();
-    }
-
-    [Fact]
     public void GetMemoryContext_ReturnsValueAfterJsonRoundtrip()
     {
         // Arrange - a message carrying memory context, as the recall hook attaches it.

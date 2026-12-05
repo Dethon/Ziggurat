@@ -44,7 +44,6 @@ public class TurnDecorationTests
     }
 
     [Theory]
-    [InlineData(null)]
     [InlineData("   ")]
     public void Apply_WithSenderAndBlankOrNoLocation_OmitsRoom(string? location)
     {

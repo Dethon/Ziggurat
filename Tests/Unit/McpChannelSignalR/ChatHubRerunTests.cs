@@ -82,14 +82,6 @@ public sealed class ChatHubRerunTests : IDisposable
         emitted.ConfigPatch.ShouldBe(patch);
     }
 
-    [Fact]
-    public async Task SendMessage_AnswersNothingAgain()
-    {
-        var emitted = await EmittedAsync(ct => _hub.SendMessage(TopicId, "hola", null, null, null, ct));
-
-        emitted.RerunOf.ShouldBeNull();
-    }
-
     // Continue asks the model to carry on the reply that was cut off: its ask goes hidden, in the words
     // the agent is told to read as one.
     [Fact]

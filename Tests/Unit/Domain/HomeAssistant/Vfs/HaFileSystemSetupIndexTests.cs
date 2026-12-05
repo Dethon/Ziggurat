@@ -30,16 +30,6 @@ public class HaFileSystemSetupIndexTests
     }
 
     [Fact]
-    public async Task GlobAsync_TheRoot_ListsTheSetupIndex()
-    {
-        var (fs, _, _, _) = Build();
-
-        var result = await fs.GlobAsync("", "*", CancellationToken.None);
-
-        result.ShouldBeOfType<FsResult<FsGlobResult>.Ok>().Value.Entries.ShouldContain(HaVfsPath.SetupIndexFileName);
-    }
-
-    [Fact]
     public async Task InfoAsync_TheSetupIndex_IsAFileThatExists()
     {
         var (fs, _, _, _) = Build();

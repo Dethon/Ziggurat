@@ -305,37 +305,6 @@ public class InsistentAnnouncementControllerTests
         await DrainPumpAsync(pump, time, run);
     }
 
-    // A satellite that reconnects mid-alarm comes back with no hold, and one that was rebooting when
-    // the loop started never got one. Re-asserting the hold on every round is what heals both.
-    [Fact]
-    public async Task Start_MultiRoundAlert_ReassertsAlertHoldEveryRound()
-    {
-        var time = new FakeTimeProvider(DateTimeOffset.UtcNow);
-        var h = BuildHarness(time, online: true, satelliteIds: "kitchen-01");
-        var session = h.Sessions.Get("kitchen-01")!;
-        var actions = RecordVolumeActions(session);
-        var (pump, plays, run) = PumpPlays(session, time);
-
-        await h.Controller.StartAsync(
-            new AnnounceRequest
-            {
-                Target = new() { SatelliteId = "kitchen-01" },
-                Text = "alarm",
-                Insistent = new() { GapSeconds = 30, MaxRepeats = 3 }
-            },
-            CancellationToken.None);
-
-        await WaitUntilAsync(() => plays() >= 2, TimeSpan.FromSeconds(5)); // round 1 (tone + TTS)
-        actions().Count(a => a == "alert-hold").ShouldBe(1);
-
-        await AdvanceUntilAsync(time, () => plays() >= 4, TimeSpan.FromSeconds(5)); // round 2 (tone + TTS)
-        await WaitUntilAsync(
-            () => actions().Count(a => a == "alert-hold") >= 2, TimeSpan.FromSeconds(5));
-
-        h.Alerts.DismissAll();
-        await DrainPumpAsync(pump, time, run);
-    }
-
     // Like PumpPlays, but records the alert flag the playback loop reports for each job — the bit
     // the Wyoming host puts on audio-start for the satellite's sink selection.
     private static (Task Pump, Func<IReadOnlyList<bool>> Flags, CancellationTokenSource Run)
@@ -395,12 +364,16 @@ public class InsistentAnnouncementControllerTests
                 CancellationToken.None));
     }
 
+    // A satellite that reconnects mid-alarm comes back with no hold, and one that was rebooting when
+    // the loop started never got one. Re-asserting the hold on every round is what heals both.
     [Fact]
     public async Task Start_NoAck_RepeatsToCapThenUnacknowledged_SynthesizesOnce()
     {
         var time = new FakeTimeProvider(DateTimeOffset.UtcNow);
         var h = BuildHarness(time, online: true, satelliteIds: "kitchen-01");
-        var (pump, plays, run) = PumpPlays(h.Sessions.Get("kitchen-01")!, time);
+        var session = h.Sessions.Get("kitchen-01")!;
+        var actions = RecordVolumeActions(session);
+        var (pump, plays, run) = PumpPlays(session, time);
 
         await h.Controller.StartAsync(
             new AnnounceRequest
@@ -412,7 +385,10 @@ public class InsistentAnnouncementControllerTests
             CancellationToken.None);
 
         await WaitUntilAsync(() => plays() >= 2, TimeSpan.FromSeconds(5)); // round 1 (tone + TTS)
+        actions().Count(a => a == "alert-hold").ShouldBe(1);
         await AdvanceUntilAsync(time, () => plays() >= 4, TimeSpan.FromSeconds(5)); // round 2 (tone + TTS)
+        await WaitUntilAsync(
+            () => actions().Count(a => a == "alert-hold") >= 2, TimeSpan.FromSeconds(5));
         await AdvanceUntilAsync(time, () => plays() >= 6, TimeSpan.FromSeconds(5)); // round 3 (== cap)
 
         await WaitUntilAsync(

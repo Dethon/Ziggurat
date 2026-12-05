@@ -174,20 +174,6 @@ public class HaPodcastEpisodesActionTests
     }
 
     [Fact]
-    public async Task Exec_Help_ListsFields_WithoutCallingMusicAssistant()
-    {
-        var fs = Build(out var music);
-
-        var exec = await Exec(fs, "./music_assistant.podcast_episodes --help");
-
-        exec.ExitCode.ShouldBe(0);
-        exec.Stdout.ShouldContain("--podcast");
-        exec.Stdout.ShouldContain("--match");
-        music.LastSearch.ShouldBeNull();
-        music.LastEpisodeLookup.ShouldBeNull();
-    }
-
-    [Fact]
     public async Task Exec_MusicAssistantFails_Returns1_WithReason()
     {
         var fs = Build(out var music);

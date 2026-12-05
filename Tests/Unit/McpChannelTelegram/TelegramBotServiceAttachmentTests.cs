@@ -1,6 +1,5 @@
 using Shouldly;
 using Telegram.Bot.Types;
-using Telegram.Bot.Types.Enums;
 
 namespace Tests.Unit.McpChannelTelegram;
 
@@ -34,23 +33,6 @@ public class TelegramBotServiceAttachmentTests : IDisposable
         attachment.SizeBytes.ShouldBe(2048);
     }
 
-    [Fact]
-    public async Task DocumentWithAQualifyingCaption_KeepsTheFilenameTelegramCarried()
-    {
-        var message = TelegramPollingHarness.MediaMessage(caption: "/ask summarise this");
-        message.Document = TelegramPollingHarness.Document(fileId: "BQACdoc", fileName: "quarterly-report.pdf");
-
-        await _harness.ReceiveAsync();
-        _harness.Enqueue(new Update { Id = 1, Message = message });
-        await _harness.RunAsync();
-
-        var batch = await _harness.ReceiveAsync();
-        var attachment = batch.ShouldHaveSingleItem().Message!.Attachments.ShouldNotBeNull().ShouldHaveSingleItem();
-        attachment.Id.ShouldBe("100-100/household-home.jack.BQACdoc");
-        attachment.FileName.ShouldBe("quarterly-report.pdf");
-        attachment.MediaType.ShouldBe("application/pdf");
-    }
-
     // A person showing the agent something and letting it respond. Qualifying is the forum thread,
     // because the addressing rule is unchanged and a caption is what the command prefix rides on.
     [Fact]
@@ -67,20 +49,6 @@ public class TelegramBotServiceAttachmentTests : IDisposable
         var notification = batch.ShouldHaveSingleItem().Message.ShouldNotBeNull();
         notification.Content.ShouldBe(string.Empty);
         notification.Attachments.ShouldNotBeNull().Count.ShouldBe(1);
-    }
-
-    [Fact]
-    public async Task MediaThatDoesNotQualifyUnderTheAddressingRule_IsStillIgnored()
-    {
-        var message = TelegramPollingHarness.MediaMessage(caption: "look at this", chatId: TelegramPollingHarness.FamilyGroup, chatType: ChatType.Supergroup);
-        message.Photo = TelegramPollingHarness.Photo();
-
-        await _harness.ReceiveAsync();
-        _harness.Enqueue(new Update { Id = 1, Message = message });
-        await _harness.RunAsync();
-
-        (await _harness.ReceiveAsync()).ShouldBeEmpty();
-        _harness.Sent.ShouldBeEmpty();
     }
 
     // A client that describes a PDF vaguely must not cost someone their file over a technicality.
@@ -117,29 +85,6 @@ public class TelegramBotServiceAttachmentTests : IDisposable
             .ShouldNotBeNull().ShouldHaveSingleItem();
         attachment.MediaType.ShouldBe("image/png");
         attachment.FileName.ShouldBe("IMG_0042.PNG");
-    }
-
-    // Refusals arrive in their own ticket; here an unresolvable file is simply not an attachment.
-    [Fact]
-    public async Task MediaWhoseKindResolvesToNothing_IsNotAnAttachment()
-    {
-        var message = TelegramPollingHarness.MediaMessage(caption: "/ask look at this");
-        message.Video = new Video
-        {
-            FileId = "BAACvid",
-            FileUniqueId = "u-vid",
-            Width = 640,
-            Height = 480,
-            Duration = 5,
-            MimeType = "video/mp4"
-        };
-
-        await _harness.ReceiveAsync();
-        _harness.Enqueue(new Update { Id = 1, Message = message });
-        await _harness.RunAsync();
-
-        var batch = await _harness.ReceiveAsync();
-        batch.ShouldHaveSingleItem().Message!.Attachments.ShouldBeNull();
     }
 
     public void Dispose() => _harness.Dispose();

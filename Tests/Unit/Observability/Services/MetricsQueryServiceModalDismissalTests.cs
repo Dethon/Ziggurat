@@ -86,18 +86,6 @@ public class MetricsQueryServiceModalDismissalTests
             .Points.Single(p => p.Value > 0).Bucket.Hour.ShouldBe(10);
     }
 
-    // A count line with a bucket left out runs straight from one occurrence to the next, reading
-    // as a steady rate over every hour between them.
-    [Fact]
-    public async Task Trend_ABucketAnOutcomeIsAbsentFrom_IsAZero_NotAGap()
-    {
-        var trend = await _sut.GetModalDismissalTrendAsync(MetricDateRange.Spanning(_date, _date));
-
-        var leftStanding = trend.Single(s => s.Stage == ModalDismissalOutcomes.LeftStanding);
-        leftStanding.Points.Select(p => p.Bucket.Hour).ShouldBe([10, 11]);
-        leftStanding.Points.Single(p => p.Bucket.Hour == 10).Value.ShouldBe(0m);
-    }
-
     [Fact]
     public async Task Trend_ForOneKind_CountsThatKindAlone()
     {

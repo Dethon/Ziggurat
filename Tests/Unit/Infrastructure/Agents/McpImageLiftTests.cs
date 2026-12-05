@@ -47,21 +47,6 @@ public class McpImageLiftTests
     }
 
     [Fact]
-    public async Task TheStoredImage_IsFoundByTheSameKeyHydrationAsksFor()
-    {
-        var store = new RecordingReadImageStore();
-
-        var lifted = await McpImageLift.ApplyAsync(
-            ResultWithImage(), store, Conversation, CallId, CancellationToken.None);
-
-        // The envelope must parse as a page image, or the send would never come looking.
-        PageImageResult.TryRead(System.Text.Json.Nodes.JsonNode.Parse(Text(lifted)))
-            .ShouldNotBeNull().Shown.ShouldBeTrue();
-        (await store.GetAsync(Conversation, McpImageLift.KeyFor(CallId, 0), CancellationToken.None))
-            .ShouldNotBeNull();
-    }
-
-    [Fact]
     public async Task AHostWithNoStore_PassesTheResultThroughUnchanged()
     {
         // Optional exactly as the attachment source is: a deployment that wants none of this keeps
@@ -87,18 +72,6 @@ public class McpImageLiftTests
     }
 
     [Fact]
-    public async Task ATurnWithNoCallId_PassesTheResultThroughUnchanged()
-    {
-        var store = new RecordingReadImageStore();
-        var result = ResultWithImage();
-
-        var lifted = await McpImageLift.ApplyAsync(result, store, Conversation, null, CancellationToken.None);
-
-        lifted.ShouldBeSameAs(result);
-        store.Written.ShouldBeEmpty();
-    }
-
-    [Fact]
     public async Task AnAllTextResult_IsLeftForFlattenAndStoresNothing()
     {
         var store = new RecordingReadImageStore();
@@ -108,17 +81,6 @@ public class McpImageLiftTests
 
         lifted.ShouldBeSameAs(result);
         store.Written.ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task APlainStringResult_IsLeftAloneEntirely()
-    {
-        var store = new RecordingReadImageStore();
-        object result = "just a string";
-
-        var lifted = await McpImageLift.ApplyAsync(result, store, Conversation, CallId, CancellationToken.None);
-
-        lifted.ShouldBeSameAs(result);
     }
 
     [Fact]

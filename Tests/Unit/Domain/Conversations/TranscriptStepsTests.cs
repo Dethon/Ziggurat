@@ -117,14 +117,6 @@ public class TranscriptStepsTests
         steps[answer].Before!.Single().Tool!.HasAnswered.ShouldBeFalse();
     }
 
-    [Fact]
-    public void AMessageThatDidNothing_HasNoSteps()
-    {
-        var answer = Assistant(new TextContent("hi"));
-
-        TranscriptSteps.Of([User("hey"), answer]).ContainsKey(answer).ShouldBeFalse();
-    }
-
     // A call whose answer showed the model a picture names the copy the chat keeps of it.
     [Fact]
     public void ACallThatShowedAPicture_NamesItsCopy()

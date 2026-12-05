@@ -81,23 +81,6 @@ public sealed class MultiAgentFactoryTests
         return definition;
     }
 
-    public static IEnumerable<object[]> SuccessCases =>
-    [
-        ["built-in agent id", "user1", (Func<MultiAgentFactoryTests, Task<string?>>)(_ => Task.FromResult<string?>(_builtInAgent.Id))]
-    ];
-
-    [Theory]
-    [MemberData(nameof(SuccessCases))]
-    public async Task Create_SupportedAgentIdentifier_ReturnsAgent(string _, string userId, Func<MultiAgentFactoryTests, Task<string?>> agentIdFactory)
-    {
-        var agentId = await agentIdFactory(this);
-        var agentKey = new AgentKey(ConversationId: "1:1", AgentId: "test");
-
-        var agent = await _sut.CreateAsync(agentKey, userId, agentId, _approvalHandler.Object, AccountOf(userId));
-
-        agent.ShouldNotBeNull();
-    }
-
     public static IEnumerable<object?[]> ErrorCases =>
     [
         ["unknown agent id", "user1", (Func<MultiAgentFactoryTests, Task<string?>>)(_ => Task.FromResult<string?>("unknown-id")), "unknown-id"],

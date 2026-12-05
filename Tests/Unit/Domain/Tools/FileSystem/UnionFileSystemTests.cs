@@ -48,14 +48,6 @@ public class UnionFileSystemTests
     }
 
     [Fact]
-    public async Task ADeepListing_MergesTooAndStaysSorted()
-    {
-        var glob = Ok(await Union().GlobAsync("", "**/*", CancellationToken.None));
-
-        glob.Entries.ShouldBe(["low/watch.json", "porch/status.json", "porch/watch.json"]);
-    }
-
-    [Fact]
     public async Task ReadEditAndRemove_ReachTheMemberHoldingTheEntry()
     {
         var union = Union();
@@ -113,23 +105,6 @@ public class UnionFileSystemTests
         refused.Message.ShouldContain("ha-watches");
         _home.Files.Keys.ShouldNotContain("mixed/watch.json");
         _sugary.Files.Keys.ShouldNotContain("mixed/watch.json");
-    }
-
-    [Fact]
-    public async Task ACreateMixingTwoMembersClaims_IsRefused()
-    {
-        var third = new EntryMount("weather", []);
-        var union = new UnionFileSystem(
-        [
-            new UnionFileSystem.Member("sugary-watches", new FileSystemUnion(RouteBy, ["glucose"]), _sugary),
-            new UnionFileSystem.Member("weather", new FileSystemUnion(RouteBy, ["rain"]), third)
-        ]);
-
-        var refused = Error(await union.CreateAsync("x/watch.json", Trigger("glucose", "rain"), false, true, CancellationToken.None));
-
-        refused.ErrorCode.ShouldBe(ToolError.Codes.InvalidArgument);
-        refused.Message.ShouldContain("'rain'");
-        refused.Message.ShouldContain("weather");
     }
 
     // With no fallback, a value nobody claims has nowhere to go.

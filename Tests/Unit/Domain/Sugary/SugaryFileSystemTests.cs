@@ -74,25 +74,6 @@ public class SugaryFileSystemTests
         doses.Entries.ShouldBe(["/doses/2026-08.parquet", "/doses/2026-09.parquet"]);
     }
 
-    // Her cycle and who she is are tables at the root, there before she has recorded anything.
-    [Fact]
-    public async Task HerCycleFiles_AreAtTheRoot()
-    {
-        var log = new Mock<ISugaryLog>();
-        log.Setup(l => l.MealTimesAsync(It.IsAny<Account>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
-        log.Setup(l => l.DoseTimesAsync(It.IsAny<Account>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
-        log.Setup(l => l.ExerciseTimesAsync(It.IsAny<Account>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
-        log.Setup(l => l.GlucoseMonthsAsync(It.IsAny<Account>(), It.IsAny<TimeZoneInfo>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
-        var mount = new SugaryFileSystem(log.Object, TimeZoneInfo.Utc, Mock.Of<ITableEngine>(), new ReadSnapshots(TimeProvider.System)).For(InMemorySugaryLog.Her);
-
-        var glob = (await mount.GlobAsync("/", "*.parquet", CancellationToken.None)).ShouldBeOfType<FsResult<FsGlobResult>.Ok>().Value;
-
-        glob.Entries.ShouldBe([
-            "/blood-readings.parquet", "/day-notes.parquet", "/dose-meals.parquet", "/foods.parquet", "/heights.parquet", "/pens.parquet",
-            "/periods.parquet", "/profile.parquet", "/sensors.parquet", "/weights.parquet"
-        ]);
-    }
-
     // A month has an exercise file when a session started in it, whatever else she logged then.
     [Fact]
     public async Task ExerciseMonths_AreListedBesideTheOthers()

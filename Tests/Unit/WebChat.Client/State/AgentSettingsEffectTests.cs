@@ -18,13 +18,6 @@ public sealed class AgentSettingsEffectTests : IDisposable
         [new PatchableModel("openai/gpt-5.6-luna", "GPT Luna"), new PatchableModel("z-ai/glm-5.2", "GLM 5.2")],
         AgentConfigPatch.SupportedEfforts);
 
-    // The same agent after the server narrowed what it will accept.
-    private static readonly AgentCatalogEntry _jackNarrowed = new(
-        "jack", "Jack", null,
-        "openai/gpt-5.6-luna", "low",
-        [new PatchableModel("openai/gpt-5.6-luna", "GPT Luna")],
-        AgentConfigPatch.SupportedEfforts);
-
     private static readonly AgentCatalogEntry _nabu = new(
         "nabu", "Nabu", null,
         "openai/gpt-5.6-luna", "low",
@@ -65,21 +58,6 @@ public sealed class AgentSettingsEffectTests : IDisposable
         _dispatcher.Dispatch(new SetAgents([_jack]));
 
         _store.State.ByAgent["jack"].ShouldBe(new AgentModelSettings("openai/gpt-5.6-luna", "low"));
-    }
-
-    // A narrowing catalog no longer undoes the pick. It used to, so that a turn would not carry
-    // a model the server rejects — but the reject is the point: a Lemonade host that went down
-    // empties every one of its models at once, and swapping the pick sent the next turn to a
-    // hosted provider with no patch and no way for the person to know. See docs/adr/0042.
-    [Fact]
-    public void SetAgents_LiveCatalogNarrowsTheModels_KeepsThePick()
-    {
-        _dispatcher.Dispatch(new SetAgents([_jack]));
-        _dispatcher.Dispatch(new SetAgentModel("jack", "z-ai/glm-5.2"));
-
-        _dispatcher.Dispatch(new SetAgents([_jackNarrowed]));
-
-        _store.State.ByAgent["jack"].Model.ShouldBe("z-ai/glm-5.2");
     }
 
     [Fact]

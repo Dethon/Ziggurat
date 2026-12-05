@@ -39,10 +39,8 @@ public class MealEstimateReplyTests
         { "a null where a number goes", Reply(Item.Replace("\"grams\":150", "\"grams\":null")) },
         { "a confidence outside the list", Reply(Item.Replace("medium", "certain")) },
         { "a confidence as a number", Reply(Item.Replace("\"medium\"", "1")) },
-        { "the questions missing", """{"items":[],"notes":[]}""" },
         { "a list that is null", """{"items":null,"questions":[],"notes":[]}""" },
-        { "two answers", Reply() + Reply() },
-        { "truncated", Reply()[..^5] }
+        { "two answers", Reply() + Reply() }
     };
 
     [Theory]

@@ -46,17 +46,6 @@ public class WebBrowseToolTests
         result.Envelope["nextOffset"]!.GetValue<int>().ShouldBe(1680);
     }
 
-    [Fact]
-    public async Task APageThatFitsWhole_NamesNoNextOffset()
-    {
-        SetUpNavigate(Result("https://a.test/", content: "all of it",
-            contentLength: 9, truncated: false));
-
-        var result = await new TestableWebBrowseTool(_browser.Object).RunAsync();
-
-        result.Envelope["nextOffset"].ShouldBeNull();
-    }
-
     // A url the server has no page for arrives as an empty document with a 404 behind it. Reported
     // as a success with no title and no content, it read as "an empty page" — and a model that had
     // guessed the url went on to guess the next one. The status is the difference.

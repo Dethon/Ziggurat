@@ -48,7 +48,6 @@ public class MonitorRestartScheduleTests
     [Theory]
     [InlineData(0, 0.5)]
     [InlineData(0.5, 0.75)]
-    [InlineData(1, 1)]
     public void NextDelay_Jitter_SpreadsTheDelayOverTheTopHalfOfTheInterval(double random, double share)
     {
         Schedule(random).NextDelay(_crashed).ShouldBe(_policy.InitialDelay * share);

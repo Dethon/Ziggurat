@@ -27,32 +27,20 @@ public class HouseholdAgentsAnnouncerTests
 
     // A change to the household's people — a role, "sees all conversations", a member disabled — is
     // read by the hub only off a connection's own assertion, so the household's pages are told to open
-    // a fresh one.
-    [Fact]
-    public async Task AChangeToThePeople_TellsThatHouseholdsPagesTheirAccessChanged()
+    // a fresh one. A household the operator suspended: its open pages stayed "Connected" and showed
+    // nothing until their person reloaded or sent something; told their access changed, they open a
+    // fresh connection, which the session check refuses as suspended, and the page says so.
+    [Theory]
+    [InlineData(HouseholdConfigProtocol.PeopleChanged)]
+    [InlineData(HouseholdConfigProtocol.SuspensionChanged)]
+    public async Task AChangeToThePeopleOrASuspension_TellsThatHouseholdsPagesTheirAccessChanged(string section)
     {
         var saves = new FakeSaves();
         var hub = new RecordingHub();
         var announcer = new HouseholdAgentsAnnouncer(saves, hub);
         await announcer.StartAsync(CancellationToken.None);
 
-        saves.Save(new HouseholdConfigSaved("casa", HouseholdConfigProtocol.PeopleChanged));
-
-        hub.Sent.ShouldBe([("household:casa", "OnAccessChanged")]);
-    }
-
-    // A household the operator suspended: its open pages stayed "Connected" and showed nothing until
-    // their person reloaded or sent something. Told their access changed, they open a fresh connection,
-    // which the session check refuses as suspended, and the page says so.
-    [Fact]
-    public async Task ASuspension_TellsThatHouseholdsPagesTheirAccessChanged()
-    {
-        var saves = new FakeSaves();
-        var hub = new RecordingHub();
-        var announcer = new HouseholdAgentsAnnouncer(saves, hub);
-        await announcer.StartAsync(CancellationToken.None);
-
-        saves.Save(new HouseholdConfigSaved("casa", HouseholdConfigProtocol.SuspensionChanged));
+        saves.Save(new HouseholdConfigSaved("casa", section));
 
         hub.Sent.ShouldBe([("household:casa", "OnAccessChanged")]);
     }

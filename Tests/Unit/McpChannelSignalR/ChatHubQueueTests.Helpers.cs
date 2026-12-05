@@ -21,12 +21,6 @@ public sealed partial class ChatHubQueueTests
             ConversationId, "", ReplyContentType.StreamComplete, true, messageId: null,
             new ServiceCollection().AddSingleton<IStreamService>(_streamService).BuildServiceProvider(), turnKey));
 
-    // As the agent's send_reply reaches the hub: through the tool itself, which answers what the agent reads.
-    private Task<string> SendReplyAsync(string content, bool isComplete) =>
-        SendReplyTool.McpRun(
-            ConversationId, content, isComplete ? ReplyContentType.StreamComplete : ReplyContentType.Text, isComplete,
-            messageId: null, new ServiceCollection().AddSingleton<IStreamService>(_streamService).BuildServiceProvider());
-
     // What create_conversation reads off the server's services, over this hub's own.
     private ServiceProvider ToolServices() =>
         new ServiceCollection()

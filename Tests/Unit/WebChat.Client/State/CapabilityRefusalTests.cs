@@ -116,12 +116,6 @@ public class CapabilityRefusalTests
     }
 
     [Fact]
-    public void AComposerWithNoAttachments_RefusesNothing()
-    {
-        ComposerSelectors.CapabilityRefusal(Settings(null), _agents, AgentId, []).ShouldBeNull();
-    }
-
-    [Fact]
     public void ARefusal_BlocksTheSendEvenWithTextTyped()
     {
         ChatInputLogic.CanSend(

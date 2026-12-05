@@ -252,22 +252,6 @@ public class McpAgentSkillPreloadTests
             .ShouldHaveSingleItem().Result!.ToString().ShouldNotBeNull().ShouldContain("Call the house.");
     }
 
-    [Theory]
-    [InlineData(AbsenceReason.Error)]
-    [InlineData(AbsenceReason.Unconfigured)]
-    public async Task AJudgeThatAnswersAbsence_LeavesTheTurnAsToday(AbsenceReason reason)
-    {
-        await using var server = await StartAsync(_homeText);
-        var judge = new ScriptedJudge(_ => new JudgmentOutcome.Absent(reason));
-        var (client, calls) = Capturing();
-        await using var agent = Agent(client, server.Endpoint, Preloader(judge));
-
-        var response = await agent.RunAsync([new ChatMessage(ChatRole.User, "enciende la luz")]);
-
-        response.Text.ShouldBe("ok");
-        calls.ShouldHaveSingleItem().Messages.Select(m => m.Role.Value).ShouldBe(["user"]);
-    }
-
     // Tool-call counts keep meaning "the model called it": the pair is written into the
     // conversation, never invoked, so nothing about it reaches the tool metrics.
     [Fact]

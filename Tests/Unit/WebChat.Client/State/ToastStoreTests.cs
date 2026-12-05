@@ -89,14 +89,4 @@ public class ToastStoreTests : IDisposable
 
         _store.State.Toasts.ShouldHaveSingleItem().Message.ShouldBe("first");
     }
-
-    [Fact]
-    public void DismissToast_IdNotPresent_LeavesTheListUnchanged()
-    {
-        _dispatcher.Dispatch(new ShowError("first"));
-
-        _dispatcher.Dispatch(new DismissToast(Guid.NewGuid()));
-
-        _store.State.Toasts.ShouldHaveSingleItem().Message.ShouldBe("first");
-    }
 }

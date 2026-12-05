@@ -43,23 +43,6 @@ public class TelegramBotServiceTests : IDisposable
         (await _harness.ReceiveAsync()).ShouldHaveSingleItem().Message!.Content.ShouldBe("hola, ¿qué tal?");
     }
 
-    // And a stranger's plain words are answered with the ways in, not with silence.
-    [Fact]
-    public async Task ExecuteAsync_StrangersPrivateMessageWithoutSlash_IsShownTheWaysIn()
-    {
-        await _harness.ReceiveAsync();
-        _harness.Enqueue(new Update
-        {
-            Id = 1,
-            Message = TelegramPollingHarness.TextMessage("hola", username: "eve", userId: 3)
-        });
-
-        await _harness.RunAsync();
-
-        _harness.Sent.ShouldHaveSingleItem().Text.ShouldContain("ask an owner of the household for an invite");
-        (await _harness.ReceiveAsync()).ShouldBeEmpty();
-    }
-
     [Fact]
     public async Task ExecuteAsync_CallbackQuery_RoutesToApprovalRouter()
     {

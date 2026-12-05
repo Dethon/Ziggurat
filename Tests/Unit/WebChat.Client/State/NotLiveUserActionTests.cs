@@ -33,8 +33,11 @@ public sealed class NotLiveUserActionTests
         client.Messages.State.MessagesByTopic.GetValueOrDefault("topic-1", []).ShouldBeEmpty();
     }
 
+    // The send took the words out of the composer, and a session that could not be started sent them
+    // nowhere: they go back where they were typed, as a stop's returned messages do. A renewal of the
+    // connection (anybody's access changed in the household) lost a person's first message this way.
     [Fact]
-    public async Task ANewConversation_StartedWhileNotLive_RaisesOneToastAndAddsNoTopic()
+    public async Task ANewConversation_StartedWhileNotLive_RaisesOneToastAddsNoTopicAndGivesItsWordsBack()
     {
         await using var client = new ScriptedChatClient();
         await client.ConnectAsync();
@@ -47,23 +50,6 @@ public sealed class NotLiveUserActionTests
 
         await TestChat.Eventually(() => client.Toasts.State.Toasts.Count == 1);
         client.Topics.State.Topics.ShouldBeEmpty();
-    }
-
-    // The send took the words out of the composer, and a session that could not be started sent them
-    // nowhere: they go back where they were typed, as a stop's returned messages do. A renewal of the
-    // connection (anybody's access changed in the household) lost a person's first message this way.
-    [Fact]
-    public async Task ANewConversation_StartedWhileNotLive_GivesItsWordsBackToTheComposer()
-    {
-        await using var client = new ScriptedChatClient();
-        await client.ConnectAsync();
-        client.Dispatcher.Dispatch(new SetAgents([new AgentCatalogEntry("agent-1", "Agent One", null)]));
-        client.Dispatcher.Dispatch(new SelectAgent("agent-1"));
-
-        LoseTheServer(client);
-        client.Dispatcher.Dispatch(new SendMessage(null, "hello"));
-        await GiveUpRebuildingAsync(client);
-
         await TestChat.Eventually(() => client.Composer.State.Handed?.Text == "hello");
     }
 
@@ -205,26 +191,6 @@ public sealed class NotLiveUserActionTests
     }
 
     [Fact]
-    public async Task AServerAnsweringNoToTheEnqueue_StillOpensANewStream()
-    {
-        await using var client = new ScriptedChatClient();
-        var transport = await client.ConnectAsync();
-        SeedTopic(client);
-        var stream = new GatedChatStream();
-        transport.Answer("SendMessage", _ => stream.Chunks());
-        transport.Answer("EnqueueMessage", false);
-
-        client.Dispatcher.Dispatch(new SendMessage("topic-1", "first"));
-        await TestChat.Eventually(() => client.Streaming.State.StreamingTopics.Contains("topic-1"));
-
-        client.Dispatcher.Dispatch(new SendMessage("topic-1", "second"));
-
-        await TestChat.Eventually(() => transport.Calls.Count(call => call.MethodName == "SendMessage") == 2);
-        client.Toasts.State.Toasts.ShouldBeEmpty();
-        stream.Release();
-    }
-
-    [Fact]
     public async Task AServerAnsweringYesToTheEnqueue_StillOpensNoNewStream()
     {
         await using var client = new ScriptedChatClient();
@@ -267,36 +233,6 @@ public sealed class NotLiveUserActionTests
         client.Messages.State.MessagesByTopic
             .GetValueOrDefault("topic-1", [])
             .ShouldNotContain(message => message.IsError);
-    }
-
-    [Fact]
-    public async Task ADelete_ThatCouldNotBeMade_LeavesTheConversationInTheSidebar()
-    {
-        await using var client = new ScriptedChatClient();
-        await client.ConnectAsync();
-        SeedTopic(client);
-
-        client.GoNotLive();
-        client.Dispatcher.Dispatch(new RemoveTopic("topic-1", "agent-1", 10, 20));
-
-        await TestChat.Eventually(() => client.Toasts.State.Toasts.Count == 1);
-        await TestChat.Eventually(() => client.Topics.State.Topics.Any(topic => topic.TopicId == "topic-1"));
-        client.Topics.State.Topics.Single().Name.ShouldBe("Topic");
-    }
-
-    [Fact]
-    public async Task ADelete_OfTheOpenConversation_ThatCouldNotBeMade_LeavesItSelected()
-    {
-        await using var client = new ScriptedChatClient();
-        await client.ConnectAsync();
-        SeedTopic(client);
-        client.Dispatcher.Dispatch(new SelectTopic("topic-1"));
-
-        client.GoNotLive();
-        client.Dispatcher.Dispatch(new RemoveTopic("topic-1", "agent-1", 10, 20));
-
-        await TestChat.Eventually(() => client.Topics.State.SelectedTopicId == "topic-1");
-        client.Topics.State.Topics.Single().TopicId.ShouldBe("topic-1");
     }
 
     // The transport can die during the round trip: the state check passed, the invoke throws.

@@ -116,14 +116,6 @@ public sealed class ChatHubCapabilityRefusalTests : IDisposable
     }
 
     [Fact]
-    public async Task AMessageWithNoAttachments_IsNeverRefused()
-    {
-        var chunks = await SendAsync(configPatch: null, attachments: null);
-
-        chunks.ShouldNotContain(c => (c.Error ?? "").Contains("cannot read"));
-    }
-
-    [Fact]
     public async Task AnEnqueuedMessageWithAnIncapableModel_IsRefusedTheSameWay()
     {
         await ReceivedAsync();

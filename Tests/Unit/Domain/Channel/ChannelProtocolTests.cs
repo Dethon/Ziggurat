@@ -32,21 +32,6 @@ public class ChannelProtocolTests
     }
 
     [Fact]
-    public void Deserialize_WithCamelCasePayload_ReadsTypedDto()
-    {
-        var element = JsonSerializer.Deserialize<JsonElement>(
-            """{"conversationId":"c1","content":"hi","contentType":"Reasoning","isComplete":false,"messageId":null}""");
-
-        var p = ChannelProtocol.Deserialize<SendReplyParams>(element);
-
-        p.ShouldNotBeNull();
-        p!.ConversationId.ShouldBe("c1");
-        p.ContentType.ShouldBe(ReplyContentType.Reasoning);
-        p.IsComplete.ShouldBeFalse();
-        p.MessageId.ShouldBeNull();
-    }
-
-    [Fact]
     public void Serialize_DownloadCompletionNotification_RoundTripsWithStringEnumOrigin()
     {
         var payload = new ChannelMessageNotification

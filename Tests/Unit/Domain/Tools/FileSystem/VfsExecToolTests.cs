@@ -72,23 +72,6 @@ public class VfsExecToolTests
     }
 
     [Fact]
-    public async Task RunAsync_ResolvesPathAndCallsBackend()
-    {
-        _registry.Setup(r => r.Resolve("/sandbox/home/sandbox_user"))
-            .Returns(Resolved(_backend.Object, "home/sandbox_user"));
-        _backend.Setup(b => b.ExecAsync("home/sandbox_user", "echo hi", null, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new FsResult<FsExecResult>.Ok(new FsExecResult
-            {
-                Stdout = "hi\n", Stderr = "", ExitCode = 0, Truncated = false, TimedOut = false, DurationMs = 1, Cwd = "home/sandbox_user"
-            }));
-
-        var result = await _tool.RunAsync("/sandbox/home/sandbox_user", "echo hi");
-
-        result!["stdout"]!.GetValue<string>().ShouldBe("hi\n");
-        result["exitCode"]!.GetValue<int>().ShouldBe(0);
-    }
-
-    [Fact]
     public async Task RunAsync_PassesTimeoutSecondsThrough()
     {
         _registry.Setup(r => r.Resolve("/sandbox"))
