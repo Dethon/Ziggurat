@@ -42,9 +42,23 @@ public static class ToolProcess
             }
             catch (OperationCanceledException)
             {
-                process.Kill(entireProcessTree: true);
+                TryKill(process);
                 throw;
             }
+        }
+    }
+
+    // The cancellation is the answer: a kill that fails — the tree walked while a child exits, a process
+    // gone in between on a runtime that says so — must not replace it.
+    private static void TryKill(Process process)
+    {
+        try
+        {
+            process.Kill(entireProcessTree: true);
+        }
+        catch (Exception e) when (e is InvalidOperationException or Win32Exception)
+        {
+            // Already gone, or past reach: either way nothing is left running for this read.
         }
     }
 }
