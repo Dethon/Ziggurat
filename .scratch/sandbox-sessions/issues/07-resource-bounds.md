@@ -9,7 +9,7 @@ conversation, which needs a writable cgroup v2 subtree the container does not ha
 ## Done: the container's bounds
 
 `mem_limit`/`memswap_limit` (`SANDBOX_MEMORY`, default 8g, no swap), `pids_limit` (`SANDBOX_PIDS`,
-2048) and `cpus` (`SANDBOX_CPUS`, 4) on the kit's `mcp-sandbox`, each set in the kit's `.env`. The
+2048) and `cpus` (`SANDBOX_CPUS`, no bound unless set: Docker refuses a count above the host's) on the kit's `mcp-sandbox`, each set in the kit's `.env`. The
 deployment's host has 24 threads and 26 GiB, with the sandbox idle at ~100 MiB and 19 pids
 (2026-12-05), so its `.env` can raise them. Not deployed.
 

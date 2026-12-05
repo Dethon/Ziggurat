@@ -328,6 +328,7 @@ public class TenantKitConformanceTests
     // the host. No swap, so the memory bound is the bound. Each is the household's to size for its own
     // machine (the kit's .env), over a default that fits a small one — and the suites start the image
     // under the same defaults (SandboxContainer), so a default the image cannot work within fails here.
+    // CPUs alone default to no bound: Docker refuses a count above the host's, which would stop the kit.
     [Fact]
     public void TheSandbox_IsBoundedInMemoryProcessesAndCpu()
     {
@@ -336,7 +337,7 @@ public class TenantKitConformanceTests
         sandbox.Raw("mem_limit").ShouldBe("${SANDBOX_MEMORY:-8g}");
         sandbox.Raw("memswap_limit").ShouldBe(sandbox.Raw("mem_limit"), "no swap");
         sandbox.Raw("pids_limit").ShouldBe("${SANDBOX_PIDS:-2048}");
-        sandbox.Raw("cpus").ShouldBe("${SANDBOX_CPUS:-4}");
+        sandbox.Raw("cpus").ShouldBe("${SANDBOX_CPUS:-0}");
         sandbox.MemoryLimit.ShouldBe(SandboxContainer.MemoryLimit);
         sandbox.PidsLimit.ShouldBe(SandboxContainer.PidsLimit);
         File.ReadAllText(Path.Combine(TestHelpers.FindSolutionRoot(), "TenantKit", ".env"))

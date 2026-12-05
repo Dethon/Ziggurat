@@ -290,12 +290,13 @@ services:
     restart: unless-stopped
     # What a command may use is what the sandbox may: one that eats memory, forks without end or
     # spins every core costs the sandbox, never the kit's other servers or the host. No swap, so the
-    # memory bound is the bound. Sized in .env for the machine; `cpus` above the host's own count is
-    # refused by Docker at `up`.
+    # memory bound is the bound. Sized in .env for the machine. CPUs are bounded only where .env says
+    # how many (0 is no bound): Docker refuses a count above the host's own at `up`, so a default
+    # would stop the kit on a machine smaller than it.
     mem_limit: ${SANDBOX_MEMORY:-8g}
     memswap_limit: ${SANDBOX_MEMORY:-8g}
     pids_limit: ${SANDBOX_PIDS:-2048}
-    cpus: ${SANDBOX_CPUS:-4}
+    cpus: ${SANDBOX_CPUS:-0}
     # Its tunnel credential and nothing else: commands get none of it either way — the launcher gives
     # them a minimal environment, and the server runs as a uid they cannot inspect.
     environment:

@@ -82,7 +82,8 @@ fn record(conversation: &ConversationKey, executed: &io::Result<Option<ExecRespo
     let ending = match executed {
         Ok(Some(response)) if response.timed_out => format!("timed-out ms={}", response.duration_ms),
         Ok(Some(response)) => format!("exit={} ms={}", response.exit_code, response.duration_ms),
-        Ok(None) => "unanswered".to_string(),
+        // Cancelled, or its working directory was missing: either way the command gave no result.
+        Ok(None) => "no-result".to_string(),
         Err(e) => format!("failed: {e}"),
     };
     format!("sandbox-launcher: exec conversation={} {ending}", conversation.as_str())
@@ -424,7 +425,7 @@ mod tests {
     fn an_exec_is_recorded_by_its_conversation_and_how_it_ended() {
         assert_eq!(record(&conversation(), &ended(3, false)), "sandbox-launcher: exec conversation=jonas.7_003a42 exit=3 ms=12");
         assert_eq!(record(&conversation(), &ended(-1, true)), "sandbox-launcher: exec conversation=jonas.7_003a42 timed-out ms=12");
-        assert_eq!(record(&conversation(), &Ok(None)), "sandbox-launcher: exec conversation=jonas.7_003a42 unanswered");
+        assert_eq!(record(&conversation(), &Ok(None)), "sandbox-launcher: exec conversation=jonas.7_003a42 no-result");
     }
 
     // The timeout is a number off the socket. One no clock can hold is refused before anything is
