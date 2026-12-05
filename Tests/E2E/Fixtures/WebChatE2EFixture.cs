@@ -38,6 +38,8 @@ public class WebChatE2EFixture : E2EFixtureBase
 
     public Task<string> RedisAsync(params string[] command) => Stack.RedisAsync(command);
 
+    public Task PutVaultFileAsync(string vaultPath, byte[] bytes) => Stack.PutVaultFileAsync(vaultPath, bytes);
+
     public Task<IReadOnlyList<string>> AgentLogAsync() => Stack.AgentLogAsync();
     public Task<IReadOnlyList<string>> ChannelLogAsync() => Stack.ChannelLogAsync();
 
