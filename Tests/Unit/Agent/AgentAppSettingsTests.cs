@@ -413,7 +413,7 @@ public class AgentAppSettingsTests
     {
         var config = new ConfigurationBuilder()
             .AddInMemoryCollection(BoundConfig().AsEnumerable()
-                .Where(entry => !SectionsReadElsewhere.Any(section =>
+                .Where(entry => !_sectionsReadElsewhere.Any(section =>
                     entry.Key.Equals(section, StringComparison.OrdinalIgnoreCase)
                     || entry.Key.StartsWith(section + ":", StringComparison.OrdinalIgnoreCase))))
             .Build();
@@ -432,7 +432,7 @@ public class AgentAppSettingsTests
         settings.DocumentReading.MaxPages.ShouldBeLessThanOrEqualTo(settings.Attachments.MaxReadDocumentPagesPerRequest);
     }
 
-    private static readonly string[] SectionsReadElsewhere = ["Logging", "AllowedHosts", "Kestrel", "Memory"];
+    private static readonly string[] _sectionsReadElsewhere = ["Logging", "AllowedHosts", "Kestrel", "Memory"];
 
     private static SubAgentDefinition[] BoundSubAgents() =>
         BoundConfig().GetSection("subAgents").Get<SubAgentDefinition[]>()!;
