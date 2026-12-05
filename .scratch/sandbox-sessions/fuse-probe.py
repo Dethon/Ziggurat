@@ -14,7 +14,6 @@ import sys
 from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
-from typing import override
 
 # The launcher is Linux's alone; said once here so a checker on another platform reads the rest as
 # the Linux it is.
@@ -160,7 +159,6 @@ def report() -> str:
 
 
 class Report(BaseHTTPRequestHandler):
-    @override
     def log_message(self, format: str, *args: object) -> None:
         """Say nothing per request: the report is the body."""
 
