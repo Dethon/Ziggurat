@@ -264,7 +264,8 @@ public sealed class BufferRebuildUtilityTests
 
     // Two people sending in a shared topic at once put both their messages on one stream, and the
     // stream's state names one prompt — whichever send came last. A page resuming it drew only that
-    // one, so Ana, whose own message it was, never saw Carlos's until a reload.
+    // one, so Ana, whose own message it was, never saw Carlos's until a reload. His was written first, and
+    // is drawn first, as that reload would.
     [Fact]
     public void ResumeFromBuffer_EveryMessageTheStreamCarried_IsDrawnOnceAndInItsOrder()
     {
@@ -283,7 +284,76 @@ public sealed class BufferRebuildUtilityTests
         var result = BufferRebuildUtility.ResumeFromBuffer(buffer, page, "Yo traigo el postre.", "ana");
 
         result.MergedMessages.Where(m => m.Role == "user").Select(m => (m.SenderId, m.Content)).ShouldBe(
-            [("ana", "Yo traigo el postre."), ("carlos", "Yo pongo el vino.")]);
+            [("carlos", "Yo pongo el vino."), ("ana", "Yo traigo el postre.")]);
+    }
+
+    // A steer is written on the stream where it cut the reply, and that reply is kept as it is cut: a page
+    // coming back mid-turn (a phone woken) finds the cut reply in the history and the steer and its answer
+    // on the stream alone. The answer was drawn under the reply it cut, as more of it, and the steer after
+    // both.
+    [Fact]
+    public void ResumeFromBuffer_ASteerAndWhatAnswersIt_AreDrawnAfterTheReplyItCut_InTheStreamsOrder()
+    {
+        var buffer = new List<ChatStreamMessage>
+        {
+            new() { Content = "Build it", UserMessage = new UserMessageInfo("ana", null, "Ana", "first"), SequenceNumber = 1 },
+            new() { Content = "Building.", MessageId = "cut", SequenceNumber = 2 },
+            new() { IsComplete = true, MessageId = "cut", SequenceNumber = 3 },
+            new() { Content = "Before you continue", UserMessage = new UserMessageInfo("ana", null, "Ana", "steer"), SequenceNumber = 4 },
+            new() { Content = "A bigger change, then.", MessageId = "after-1", SequenceNumber = 5 },
+            new() { Content = "And another before", UserMessage = new UserMessageInfo("ana", null, "Ana", "steer-2"), SequenceNumber = 6 },
+            new() { Content = "Both taken in.", MessageId = "after-2", SequenceNumber = 7 },
+            new() { Reasoning = "What next", MessageId = "after-3", SequenceNumber = 8 }
+        };
+        List<ChatMessageModel> page =
+        [
+            new() { Role = "user", Content = "Build it", SenderId = "ana" },
+            new() { Role = "assistant", Content = "Building.", MessageId = "cut" }
+        ];
+
+        var result = BufferRebuildUtility.ResumeFromBuffer(buffer, page, "And another before", "ana");
+
+        result.MergedMessages.Select(m => (m.Role, m.Content, m.CorrelationId)).ShouldBe(
+        [
+            ("user", "Build it", null),
+            ("assistant", "Building.", null),
+            ("user", "Before you continue", "steer"),
+            ("assistant", "A bigger change, then.", null),
+            ("user", "And another before", "steer-2"),
+            ("assistant", "Both taken in.", null)
+        ]);
+        result.StreamingMessage.Reasoning.ShouldBe("What next");
+    }
+
+    // The same page, never reloaded: it drew the steer as the stream wrote it, then lost its wire. What the
+    // stream carried since belongs under the steer it shows, not under the reply before it.
+    [Fact]
+    public void ResumeFromBuffer_WhatFollowsAMessageThePageShows_IsDrawnUnderIt()
+    {
+        var buffer = new List<ChatStreamMessage>
+        {
+            new() { Content = "Building.", MessageId = "cut", SequenceNumber = 1 },
+            new() { IsComplete = true, MessageId = "cut", SequenceNumber = 2 },
+            new() { Content = "Before you continue", UserMessage = new UserMessageInfo("ana", null, "Ana", "steer"), SequenceNumber = 3 },
+            new() { Content = "A bigger change, then.", MessageId = "after-1", SequenceNumber = 4 },
+            new() { Reasoning = "What next", MessageId = "after-2", SequenceNumber = 5 }
+        };
+        List<ChatMessageModel> page =
+        [
+            new() { Role = "user", Content = "Build it", SenderId = "ana" },
+            new() { Role = "assistant", Content = "Building.", MessageId = "cut" },
+            new() { Role = "user", Content = "Before you continue", SenderId = "ana", CorrelationId = "steer" }
+        ];
+
+        var result = BufferRebuildUtility.ResumeFromBuffer(buffer, page, "Before you continue", "ana");
+
+        result.MergedMessages.Select(m => (m.Role, m.Content)).ShouldBe(
+        [
+            ("user", "Build it"),
+            ("assistant", "Building."),
+            ("user", "Before you continue"),
+            ("assistant", "A bigger change, then.")
+        ]);
     }
 
     // The same words sent again are a message of their own: the page shows the first "ok", the stream
