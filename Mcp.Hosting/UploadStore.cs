@@ -68,6 +68,7 @@ public sealed class UploadStore(
         Directory.CreateDirectory(directory);
 
         var name = SafeFileName(fileName);
+        mediaType = AttachmentKinds.OrBytes(mediaType);
         await File.WriteAllBytesAsync(Path.Combine(directory, name), bytes, ct);
         var metadata = new Metadata(name, mediaType, bytes.LongLength, clock.GetUtcNow(), household);
         await File.WriteAllTextAsync(

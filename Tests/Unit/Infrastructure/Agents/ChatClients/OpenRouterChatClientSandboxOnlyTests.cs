@@ -166,6 +166,17 @@ public class OpenRouterChatClientSandboxOnlyTests
         text.ShouldNotContain("cannot read this kind of file");
     }
 
+    // A photo stored before references were spelled one way still goes as a picture, named as providers take it.
+    [Fact]
+    public async Task AStoredPhotoNamedImageJpg_IsSentAsImageJpeg()
+    {
+        var message = Sent(_photo with { FileName = "photo.jpg", MediaType = "image/jpg" });
+
+        var captured = await SendAsync([message]);
+
+        captured[0].Contents.OfType<DataContent>().ShouldHaveSingleItem().MediaType.ShouldBe("image/jpeg");
+    }
+
     // Landing is judged file by file: a video that failed to land beside a photo that did is named as out
     // of reach, never pointed at a sandbox copy that does not exist.
     [Fact]

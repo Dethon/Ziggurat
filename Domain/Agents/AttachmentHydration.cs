@@ -250,7 +250,7 @@ public static class AttachmentHydration
                 ? await source.FetchAsync(channelId, householdId, attachment.Id, turn, ct)
                 : null;
             contents.Add(bytes is not null
-                ? new DataContent(bytes, attachment.MediaType)
+                ? new DataContent(bytes, AttachmentKinds.Canonical(attachment.MediaType))
                 : new TextContent(Placeholder(attachment)));
         }
 
