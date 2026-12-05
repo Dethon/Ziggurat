@@ -23,7 +23,7 @@ public partial class TestPortConformanceTests
             (1, "the free port offered after a taken one"),
         [Path.Combine("Tests", "Integration", "Accounts", "AccountsCommandTests.cs")] =
             (1, "a command run as the shipped binary, which must exit without ever binding it"),
-        [Path.Combine("Tests", "E2E", "Fixtures", "WebChatStack.cs")] =
+        [Path.Combine("Tests", "E2E", "Fixtures", "WebChatStack.Containers.cs")] =
             (2, "published by Docker for the stack's Caddy, which can lose them the same way; Docker binds them, not this process, and the stack is not started again"),
         [Path.Combine("Tests", "E2E", "Fixtures", "DashboardAdminE2EFixture.cs")] =
             (1, "published by Docker for the stack's Caddy, which can lose it the same way; Docker binds it, not this process, and the stack is not started again")

@@ -52,24 +52,33 @@ public class WebChatTopicManagementE2ETests(WebChatE2EFixture fixture)
         // paged to or not.
         await WebChatE2ETests.GotoWebChatAsync(page, fixture.WebChatUrl);
         await WebChatE2ETests.SelectAgentAsync(page);
+
+        // Which is newer is the server's word, read off the first page: under load the first conversation's
+        // reply can land after the second's turn began, and the address must name one the first page holds.
+        var firstRow = page.Locator(".topic-item", new PageLocatorOptions { HasText = tag }).First;
+        await firstRow.WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
+        var (newerName, olderName) = (await firstRow.TextContentAsync())!.Contains($"Topic one {tag}")
+            ? ($"Topic one {tag}", $"Topic two {tag}")
+            : ($"Topic two {tag}", $"Topic one {tag}");
+
         await page.EvaluateAsync(
             "() => { const r = document.querySelector('.hearth-rows'); if (r) r.scrollTop = r.scrollHeight; }");
-        var topic1 = page.Locator(".topic-item", new PageLocatorOptions { HasText = $"Topic one {tag}" });
-        await topic1.WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
+        var older = page.Locator(".topic-item", new PageLocatorOptions { HasText = olderName });
+        await older.WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
 
         // .First, because the agent often quotes the message back and then two bubbles carry the
         // text — a strict-mode violation, which fails outright instead of waiting.
         //
         // A row can still move under a late approval or a resumed stream, and a miss is silent,
         // so the click is retried when the messages didn't switch.
-        var messageContent = page
-            .Locator(".message-content", new PageLocatorOptions { HasText = $"Topic one {tag} message for E2E" }).First;
+        var olderContent = page
+            .Locator(".message-content", new PageLocatorOptions { HasText = $"{olderName} message for E2E" }).First;
         for (var attempt = 0; ; attempt++)
         {
-            await WebChatE2ETests.ClickThroughApprovalsAsync(page, topic1);
+            await WebChatE2ETests.ClickThroughApprovalsAsync(page, older);
             try
             {
-                await messageContent.WaitForAsync(new LocatorWaitForOptions { Timeout = 10_000 });
+                await olderContent.WaitForAsync(new LocatorWaitForOptions { Timeout = 10_000 });
                 break;
             }
             catch (TimeoutException) when (attempt < 2)
@@ -77,29 +86,29 @@ public class WebChatTopicManagementE2ETests(WebChatE2EFixture fixture)
             }
         }
 
-        // The household's first space, whichever the stack made it; its page is where a push leads. Topic
-        // two's id is read off the window's memory while it is open, then the memory is forgotten.
+        // The household's first space, whichever the stack made it; its page is where a push leads. The
+        // newer's id is read off the window's memory while it is open, then the memory is forgotten.
         var slug = await page.EvaluateAsync<string>("() => location.pathname.split('/').filter(Boolean)[0] || 'default'");
-        var topic2 = page.Locator(".topic-item", new PageLocatorOptions { HasText = $"Topic two {tag}" });
-        var topic2Content = page
-            .Locator(".message-content", new PageLocatorOptions { HasText = $"Topic two {tag} message for E2E" }).First;
-        var topic1Id = await (await page.WaitForFunctionAsync($"() => sessionStorage.getItem('openTopic:{slug}')"))
+        var newer = page.Locator(".topic-item", new PageLocatorOptions { HasText = newerName });
+        var newerContent = page
+            .Locator(".message-content", new PageLocatorOptions { HasText = $"{newerName} message for E2E" }).First;
+        var olderId = await (await page.WaitForFunctionAsync($"() => sessionStorage.getItem('openTopic:{slug}')"))
             .JsonValueAsync<string>();
-        await WebChatE2ETests.ClickThroughApprovalsAsync(page, topic2);
-        await topic2Content.WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
+        await WebChatE2ETests.ClickThroughApprovalsAsync(page, newer);
+        await newerContent.WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
         var topicId = await page.WaitForFunctionAsync(
-            $"() => {{ const id = sessionStorage.getItem('openTopic:{slug}'); return id && id !== '{topic1Id}' ? id : null; }}");
+            $"() => {{ const id = sessionStorage.getItem('openTopic:{slug}'); return id && id !== '{olderId}' ? id : null; }}");
         var agentId = await page.Locator(".agent-seg.on:visible").First.GetAttributeAsync("data-agent-id");
-        await WebChatE2ETests.ClickThroughApprovalsAsync(page, topic1);
-        await messageContent.WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
+        await WebChatE2ETests.ClickThroughApprovalsAsync(page, older);
+        await olderContent.WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
         await page.EvaluateAsync($"() => sessionStorage.removeItem('openTopic:{slug}')");
 
         await WebChatE2ETests.GotoWebChatAsync(page,
             $"{new Uri(page.Url).GetLeftPart(UriPartial.Authority)}/{slug}?agent={Uri.EscapeDataString(agentId!)}&topic={Uri.EscapeDataString(await topicId.JsonValueAsync<string>())}");
-        await topic2Content.WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
+        await newerContent.WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
         await page.WaitForFunctionAsync("() => !location.search.includes('topic=')");
 
-        await DeleteAsync(page, page.Locator(".topic-item", new PageLocatorOptions { HasText = $"Topic two {tag}" }));
+        await DeleteAsync(page, page.Locator(".topic-item", new PageLocatorOptions { HasText = newerName }));
     }
 
     // From the row's actions, past any overlay a sibling's approval raises.

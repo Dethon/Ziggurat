@@ -43,7 +43,7 @@ paths:
   - "Domain/Prompts/AppsSkill.cs"
   - "Domain/DTOs/Channel/AppTurn.cs"
   - "Domain/Monitor/AppTurns.cs"
-  - "Tests/Integration/Agents/AppTurnAgentTests.cs"
+  - "Tests/Integration/Agents/AppTurnAgentTests*.cs"
   - "Tests/Unit/Domain/Monitor/ChatMonitorAppTurnTests.cs"
 ---
 
