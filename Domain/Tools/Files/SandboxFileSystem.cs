@@ -291,8 +291,12 @@ public class SandboxFileSystem(
     }
 
     // A command is given no path of the server's: the launcher mounts the conversation's workspace at
-    // the name everybody uses, so the working directory goes down as the caller spelled it.
+    // the name everybody uses, so the working directory goes down as the caller spelled it. It is
+    // judged like any other path first. The launcher enters it as the command's user, who cannot
+    // enter another's workspace, so this is the refusal said by name rather than the one that holds.
     public override Task<FsResult<FsExecResult>> ExecAsync(
         string path, string command, int? timeoutSeconds, CancellationToken ct) =>
-        runner.RunAsync(path, command, timeoutSeconds, _own?.Key, _bridge, ct);
+        _own is { } own && !own.Admits(own.BaseOnDisk(path))
+            ? Task.FromResult<FsResult<FsExecResult>>(new FsResult<FsExecResult>.Err(AnothersWorkspace))
+            : runner.RunAsync(path, command, timeoutSeconds, _own?.Key, _bridge, ct);
 }

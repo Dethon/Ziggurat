@@ -21,6 +21,7 @@ public sealed class SandboxWorkspaceTests : IDisposable
 {
     private readonly string _root = Directory.CreateTempSubdirectory("sandbox-workspaces-").FullName;
     private readonly List<string> _wrote = [];
+    private readonly List<string> _ran = [];
     private readonly SandboxFileSystem _sandbox;
 
     public SandboxWorkspaceTests()
@@ -29,6 +30,10 @@ public sealed class SandboxWorkspaceTests : IDisposable
         new[] { places.Home, places.Workspace, places.Workspaces }.ToList().ForEach(d => Directory.CreateDirectory(d));
         var runner = new Mock<ICommandRunner>();
         runner.Setup(r => r.Wrote(It.IsAny<string>())).Callback<string>(_wrote.Add);
+        runner.Setup(r => r.RunAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int?>(), It.IsAny<ConversationKey?>(),
+                It.IsAny<VfsBridgeGrant?>(), It.IsAny<CancellationToken>()))
+            .Callback((string path, string _, int? _, ConversationKey? _, VfsBridgeGrant? _, CancellationToken _) => _ran.Add(path))
+            .ReturnsAsync(FsError.NotFound<FsExecResult>("nothing ran"));
         _sandbox = new SandboxFileSystem("sandbox", "a sandbox", new HomedClient(In("home")),
             new LibraryPathConfig(_root), [".md"], runner.Object, places);
     }
@@ -110,6 +115,27 @@ public sealed class SandboxWorkspaceTests : IDisposable
         }
 
         File.ReadAllText(In("workspaces", Key("two"), "secret.md")).ShouldBe("theirs");
+    }
+
+    // A command's working directory is a path like any other. The launcher enters it as the
+    // command's user, who cannot, so nothing is read either way; refused here it is refused by name,
+    // and the caller's own workspace still goes down as the caller spelled it, for the launcher to
+    // mount.
+    [Fact]
+    public async Task ACommand_IsNotStartedInAnothersWorkspace_AndIsHandedItsOwnAsSpelled()
+    {
+        await As("two").CreateAsync("workspace/secret.md", "theirs", false, true, CancellationToken.None);
+        await As("one").CreateAsync("workspace/mine.md", "mine", false, true, CancellationToken.None);
+        Directory.CreateSymbolicLink(In("home", "door"), In("workspaces", Key("two")));
+        Directory.CreateSymbolicLink(In("workspaces", Key("one"), "door"), In("workspaces", Key("two")));
+
+        var refused = await Task.WhenAll(new[] { $"workspaces/{Key("two")}", "home/door", "workspace/door", "/workspace/door/" }
+            .Select(cwd => As("one").ExecAsync(cwd, "cat secret.md", null, CancellationToken.None)));
+        await As("one").ExecAsync("workspace/sub", "ls", null, CancellationToken.None);
+
+        refused.ShouldAllBe(r => r is FsResult<FsExecResult>.Err
+                                 && ((FsResult<FsExecResult>.Err)r).Error.Message.Contains("another conversation's workspace"));
+        _ran.ShouldBe(["workspace/sub"]);
     }
 
     // The table above is the whole surface or it holds nothing: an operation the disk root gains

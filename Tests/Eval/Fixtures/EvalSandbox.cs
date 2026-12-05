@@ -39,7 +39,8 @@ public sealed class EvalSandbox : IAsyncDisposable
         var sandbox = new EvalSandbox { WorkspaceOnHost = mount.Path, _mount = mount };
 
         // Compose's pairing, the same way SandboxE2EFixture reproduces it: an unprivileged user
-        // and a home-directory mount it owns. The wait strategy is a GET against the POST-only
+        // and a home-directory mount it owns. The workspaces stay in the container's own layer: a
+        // run's conversations end with it. The wait strategy is a GET against the POST-only
         // MCP endpoint, because Docker's proxy accepts TCP before Kestrel has bound anything.
         var builder = TestContainers.Container(E2EImages.McpSandbox.ImageName, "eval-sandbox")
             .WithPortBinding(8080, true)

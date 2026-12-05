@@ -132,7 +132,7 @@ public class ExecScreenJevTests
                 try
                 {
                     var workingDirectory = c.WorkingDirectory
-                                           ?? (reach == ShellReach.Host ? "/laptop/home/fran" : "/sandbox/home/sandbox_user");
+                                           ?? (reach == ShellReach.Host ? "/laptop/home/fran" : "/sandbox/workspace");
                     var request = new ExecScreenRequest(
                         reach, c.Command, workingDirectory,
                         c.Request.Select(text => new ChatMessage(ChatRole.User, text)))

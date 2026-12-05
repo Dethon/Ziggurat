@@ -51,6 +51,7 @@ services:
     volumes:
       - *hub-ca
       - "../DockerCompose/volumes/smoke/kit/sandbox:/home/sandbox_user"
+      - "../DockerCompose/volumes/smoke/kit/sandbox-workspaces:/workspaces"
     environment: *hub-ca-env
 
   mcp-printer:

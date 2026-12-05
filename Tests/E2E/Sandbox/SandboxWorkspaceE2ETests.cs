@@ -64,12 +64,15 @@ public class SandboxWorkspaceE2ETests(SandboxE2EFixture fixture)
         var reached = await ExecAsync(one, "",
             $"ls /workspaces; echo \"list $?\"; cat {theirs}/secret.md; echo \"read $?\"; cd {theirs}; echo \"enter $?\"; "
             + $"ln -s {theirs} ~/door && cat ~/door/secret.md; echo \"link $?\"", cts.Token);
+        var startedIn = await Task.WhenAll(new[] { $"workspaces/{Key(_two)}", "workspace/door" }
+            .Select(cwd => ExecAsync(one, cwd, "cat secret.md", cts.Token)));
         var byName = await CallAsync(one, "fs_read", new() { ["path"] = $"workspaces/{Key(_two)}/secret.md" }, cts.Token);
         var byLink = await CallAsync(one, "fs_read", new() { ["path"] = "workspace/door/secret.md" }, cts.Token);
         var walked = await CallAsync(one, "fs_glob", new() { ["basePath"] = "", ["pattern"] = "workspaces/**" }, cts.Token);
 
         Stdout(reached).ShouldBe("list 2\nread 1\nenter 1\nlink 1\n", reached.ToString());
         Stdout(reached).ShouldNotContain("theirs");
+        startedIn.ShouldAllBe(r => r.GetProperty("message").GetString()!.Contains("another conversation's workspace"));
         byName.GetProperty("message").GetString()!.ShouldContain("another conversation's workspace");
         byLink.GetProperty("message").GetString()!.ShouldContain("another conversation's workspace");
         walked.GetProperty("entries").GetArrayLength().ShouldBe(0, walked.ToString());

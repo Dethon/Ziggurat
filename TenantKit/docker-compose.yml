@@ -305,8 +305,9 @@ services:
     environment:
       <<: [*timezone, *hub]
       HOME: /home/sandbox_user
-      # A command's own installs first (its HOME is /workspace), then what the household keeps.
-      PATH: /workspace/.local/bin:/home/sandbox_user/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+      # A command's own installs first (its HOME is /workspace; npm's are added by the image's
+      # profile), then what the household keeps in the home, pip's and npm's.
+      PATH: /workspace/.local/bin:/home/sandbox_user/.local/bin:/home/sandbox_user/.npm-global/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
       PUID: ${PUID:-1654}
       PGID: ${PGID:-1654}
       MCP__TUNNEL__SERVERNAME: sandbox
