@@ -83,6 +83,13 @@ public static class TestClips
         "-f", "lavfi", "-i", $"testsrc2=size=320x240:rate=10:duration={Seconds(seconds)}",
         "-c:v", "libx264", "-pix_fmt", "yuv420p");
 
+    // Long, small and with sound: a video somebody left in the sandbox, read a stretch at a time.
+    public static Task<byte[]> LongWithSound(double seconds) => Make(
+        $"long-sound-{seconds}.mp4",
+        "-f", "lavfi", "-i", $"testsrc2=size=854x480:rate=15:duration={Seconds(seconds)}",
+        "-f", "lavfi", "-i", $"sine=frequency=440:duration={Seconds(seconds)}",
+        "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest");
+
     // Eight seconds whose middle is out of focus: sharp, then blurred over `blurred`, then sharp.
     public static (double From, double To) Blurred => (2.5, 5.5);
 

@@ -9,6 +9,7 @@ using Domain.Tools.FileSystem.Bridge;
 using Infrastructure.Agents;
 using Infrastructure.Agents.Mcp;
 using Infrastructure.Clients.Accounts;
+using Infrastructure.Clients.Video;
 using Infrastructure.Judgments;
 using Infrastructure.Tunnels;
 using JetBrains.Annotations;
@@ -40,6 +41,7 @@ public record AgentSettings
     public PatchableModel[] PatchableModels { get; init; } = [];
     public AttachmentConfiguration Attachments { get; init; } = new();
     public ReadImageConfiguration ReadImages { get; init; } = new();
+    public VideoReadSettings VideoReading { get; init; } = new();
     public RetentionSettings Retention { get; init; } = new();
     public AgentApiConfiguration AgentApi { get; init; } = new();
 

@@ -100,12 +100,14 @@ public sealed class VideoWork(FfmpegTools tools, ILogger<VideoWork> logger)
         return await File.ReadAllBytesAsync(output, ct);
     }
 
-    // A stretch of the video made small: H.264 in MP4, its short side at most `lines`, at most thirty
-    // frames a second, and its sound as a small mono AAC track when it keeps one. Null when ffmpeg
-    // could not make it.
+    // A stretch of the video made small: H.264 in MP4, its short side at most `lines`, at most `maxFps`
+    // frames a second, its bitrate held under `maxKbps` where one is given, and its sound as a small mono
+    // AAC track when it keeps one. Null when ffmpeg could not make it.
     public async Task<byte[]?> EncodeAsync(
-        string path, double from, double length, int lines, bool keepSound, string output, CancellationToken ct)
+        string path, double from, double length, int lines, bool keepSound, string output, CancellationToken ct,
+        int maxFps = 30, int? maxKbps = null)
     {
+        string[] ceiling = maxKbps is { } kbps ? ["-maxrate", $"{kbps}k", "-bufsize", $"{kbps * 2}k"] : [];
         string[] sound = keepSound
             ? ["-map", "0:a:0?", "-c:a", "aac", "-b:a", "48k", "-ac", "1"]
             : ["-an"];
@@ -114,8 +116,8 @@ public sealed class VideoWork(FfmpegTools tools, ILogger<VideoWork> logger)
             .. FfmpegTools.InputLimits, .. Seek(from), "-i", path,
             "-t", Number(length),
             "-map", "0:v:0", .. sound, "-sn", "-dn", "-map_metadata", "-1", "-map_chapters", "-1",
-            "-vf", ShortSide(lines), "-fpsmax", "30",
-            "-c:v", "libx264", "-preset", "veryfast", "-crf", "28", "-pix_fmt", "yuv420p",
+            "-vf", ShortSide(lines), "-fpsmax", maxFps.ToString(CultureInfo.InvariantCulture),
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "28", .. ceiling, "-pix_fmt", "yuv420p",
             "-movflags", "+faststart", "-f", "mp4", output
         ], ct);
         if (made.ExitCode != 0 || !File.Exists(output))

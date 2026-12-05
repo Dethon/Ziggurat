@@ -241,7 +241,10 @@ public sealed class MultiAgentFactory(
             CurrentConversationId = () => ConversationContextMeta.Current?.ConversationId,
             ModelAcceptsImages = () => Accepts(
                 FunctionInvokingChatClient.CurrentContext?.Options?.ModelId ?? spec.Model, AttachmentKind.Image, spec.Lemonade),
-            MaxBytes = openRouterConfig.MaxInlineImageBytes
+            MaxBytes = openRouterConfig.MaxInlineImageBytes,
+            Videos = serviceProvider?.GetService<IVideoReader>(),
+            ModelAcceptsVideo = () => Accepts(
+                FunctionInvokingChatClient.CurrentContext?.Options?.ModelId ?? spec.Model, AttachmentKind.Video, spec.Lemonade)
         };
 
     // Permissive wherever the catalogue is silent, the same rule AttachmentCapability states: model

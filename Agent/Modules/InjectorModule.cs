@@ -18,6 +18,7 @@ using Infrastructure.Agents.Mcp;
 using Infrastructure.Clients;
 using Infrastructure.Clients.Accounts;
 using Infrastructure.Clients.Channels;
+using Infrastructure.Clients.Video;
 using Infrastructure.Conversations;
 using Infrastructure.Extensions;
 using Infrastructure.Judgments;
@@ -130,6 +131,14 @@ public static class InjectorModule
                     settings.SharedServers.Apps is { } apps ? ServerAddress.FromUrl(apps) : null,
                     TimeProvider.System, settings.Mcp.TokenVerification))
                 .AddRedis(settings.Redis, settings.Retention)
+                // A video the model reads is made small in this container, with the ffmpeg its image
+                // installs: its bytes reach no one but the store the send reads back.
+                .AddSingleton<IVideoReader>(sp => new FfmpegVideoReader(
+                    settings.VideoReading,
+                    new VideoWork(
+                        new FfmpegTools(settings.VideoReading.Ffmpeg, settings.VideoReading.Ffprobe),
+                        sp.GetRequiredService<ILogger<VideoWork>>()),
+                    sp.GetRequiredService<ILogger<FfmpegVideoReader>>()))
                 .AddMetricsPublishing("agent")
                 .AddSingleton<ChatThreadResolver>()
                 // One per host: the exec tool mints a call token on it for each sandbox command and
