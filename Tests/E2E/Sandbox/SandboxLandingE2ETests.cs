@@ -41,7 +41,7 @@ public class SandboxLandingE2ETests(SandboxE2EFixture fixture)
         var landed = await AttachmentLanding.LandAsync(
             new AttachmentLanding.Landing(
                 registry, [_notes], (_, _) => Task.FromResult<byte[]?>("sent bytes"u8.ToArray()),
-                "7:42", "turn-abc"),
+                TestTurns.Of("7:42"), "7:42", "turn-abc"),
             NullLogger.Instance,
             cts.Token);
 
@@ -69,7 +69,7 @@ public class SandboxLandingE2ETests(SandboxE2EFixture fixture)
                 new AttachmentLanding.Landing(
                     await MountAsync(client, cts.Token), [_notes],
                     (_, _) => Task.FromResult<byte[]?>("kept bytes"u8.ToArray()),
-                    "7:42", "turn-volume"),
+                    TestTurns.Of("7:42"), "7:42", "turn-volume"),
                 NullLogger.Instance,
                 cts.Token);
             path = landed.Landed.ShouldHaveSingleItem();

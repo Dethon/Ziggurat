@@ -200,7 +200,8 @@ public static class EvalRun
         await agent.WarmupSessionAsync(thread, ct);
         var landed = await AttachmentLanding.LandAsync(
             new AttachmentLanding.Landing(
-                agent.GetFileSystemRegistry(thread), references, attachments.ReadAsync, conversationId,
+                agent.GetFileSystemRegistry(thread), references, attachments.ReadAsync,
+                turn.GetConversationContext(), conversationId,
                 Guid.NewGuid().ToString("N")),
             NullLogger.Instance,
             ct);

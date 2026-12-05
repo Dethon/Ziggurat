@@ -26,11 +26,14 @@ public static class AttachmentLanding
     public const string Root = "uploads";
 
     // One message's files on their way to the sandbox: where they can land, what they are, how
-    // their bytes are fetched, and the conversation and message that name their directory.
+    // their bytes are fetched, whose turn writes them, and the conversation and message that name
+    // their directory. The caller is said by whoever lands, never left out: the sandbox keeps each
+    // conversation's files apart and refuses a write that names none.
     public sealed record Landing(
         IVirtualFileSystemRegistry? Registry,
         IReadOnlyList<AttachmentReference> Attachments,
         Func<string, CancellationToken, Task<byte[]?>> Fetch,
+        ConversationContext? Caller,
         string ConversationId,
         string MessageKey);
 
@@ -45,7 +48,7 @@ public static class AttachmentLanding
     public static async Task<LandingOutcome> LandAsync(
         Landing landing, ILogger logger, CancellationToken ct)
     {
-        var (registry, attachments, fetch, conversationId, messageKey) = landing;
+        var (registry, attachments, fetch, caller, conversationId, messageKey) = landing;
         var sandbox = FindLandingTarget(registry);
         if (registry is null || attachments.Count == 0)
         {
@@ -98,7 +101,7 @@ public static class AttachmentLanding
                 ? $"{directory}/{fileName}"
                 : $"{directory}/{Disambiguate(attachment)}/{fileName}";
 
-            if (await TryWriteAsync(registry, path, attachment, fetch, logger, ct))
+            if (await TryWriteAsync(registry, path, attachment, fetch, caller, logger, ct))
             {
                 landed.Add(path);
             }
@@ -161,12 +164,13 @@ public static class AttachmentLanding
         string path,
         AttachmentReference attachment,
         Func<string, CancellationToken, Task<byte[]?>> fetch,
+        ConversationContext? caller,
         ILogger logger,
         CancellationToken ct)
     {
         try
         {
-            if (registry.Resolve(path) is not FsResult<FileSystemResolution>.Ok resolved)
+            if (registry.Resolve(path).Map(found => found.As(caller)) is not FsResult<FileSystemResolution>.Ok resolved)
             {
                 return false;
             }
