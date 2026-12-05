@@ -1,4 +1,4 @@
-namespace McpServerSugary.Clips;
+namespace Infrastructure.Clients.Video;
 
 // A moment of the clip and how blurred it is there: ffmpeg's blurdetect, the width of its edges, so
 // larger is blurrier. NaN where the frame has no edges at all (a lens cap, a blank wall), which is

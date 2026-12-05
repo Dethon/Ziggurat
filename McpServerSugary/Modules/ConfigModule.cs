@@ -7,6 +7,7 @@ using Domain.Tools.Sugary.Vfs;
 using Domain.Tools.Sugary.Watches;
 using Infrastructure.Clients.Accounts;
 using Infrastructure.Clients.Push;
+using Infrastructure.Clients.Video;
 using Infrastructure.Clients.Voice;
 using Infrastructure.Utils;
 using Mcp.Hosting;
@@ -66,7 +67,8 @@ public static class ConfigModule
             .AddSingleton(settings.Retention)
             // A meal's clip is read and made small with ffmpeg, in this server's image alone.
             .AddSingleton(settings.Clips)
-            .AddSingleton<ClipTools>()
+            .AddSingleton(new FfmpegTools(settings.Clips.Ffmpeg, settings.Clips.Ffprobe))
+            .AddSingleton<VideoWork>()
             .AddSingleton<ClipProcessor>()
             // What each model accepts, from the catalogue the agent registers on connect: the one
             // thing this channel needs to know about models, to refuse a photo one cannot see.
