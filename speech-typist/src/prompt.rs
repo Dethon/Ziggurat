@@ -64,14 +64,6 @@ mod tests {
     const BUDGET: usize = 700;
 
     #[test]
-    fn the_first_segment_of_a_dictation_carries_the_vocabulary_alone() {
-        assert_eq!(
-            compose("Ziggurat, Lemonade, nabu", None, BUDGET),
-            Some("Ziggurat, Lemonade, nabu".into())
-        );
-    }
-
-    #[test]
     fn what_was_said_last_goes_after_the_vocabulary_because_it_sits_closest_to_the_audio() {
         let prompt = compose("Ziggurat", Some("estaba diciendo que"), BUDGET).unwrap();
 

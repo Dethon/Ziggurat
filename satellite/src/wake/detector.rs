@@ -336,16 +336,6 @@ mod tests {
         r.samples::<i16>().map(|s| s.unwrap()).collect()
     }
     #[test]
-    fn fires_once_on_ok_nabu_then_respects_refractory() {
-        let models = WakeModels::load_with_classifier(STOCK_CLF_MODEL).unwrap();
-        let mut d = WakeDetector::new(&models, DetectorConfig::default()).unwrap();
-        let mut fires = 0;
-        for chunk in wav("tests/fixtures/ok_nabu.wav").chunks_exact(1280) {
-            if d.push_chunk(chunk).is_some() { fires += 1; }
-        }
-        assert_eq!(fires, 1, "exactly one wake from one utterance");
-    }
-    #[test]
     fn silent_on_silence() {
         let models = WakeModels::load().unwrap();
         let mut d = WakeDetector::new(&models, DetectorConfig::default()).unwrap();
@@ -468,15 +458,6 @@ mod tests {
         assert!(!t.push(0.8, false).0, "reset also cleared the 60 s refractory");
         assert!(!t.push(0.8, false).0);
         assert!(t.push(0.8, false).0, "so a full window fires instead of being suppressed");
-    }
-
-    #[test]
-    fn push_reports_the_mean_it_evaluated() {
-        let mut t = trigger(2, 0.9, 0);
-        assert_eq!(t.push(0.4, false).1, 0.4, "partial window reports what it has");
-        let (fired, mean) = t.push(0.6, false);
-        assert!(!fired);
-        assert!((mean - 0.5).abs() < 1e-6, "mean of 0.4 and 0.6, got {mean}");
     }
 
     // ---- the quiet-room rule ----

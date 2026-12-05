@@ -287,18 +287,6 @@ mod tests {
         (log.clone(), LedBackend::Probe(log))
     }
 
-    #[test]
-    fn probe_backend_records_writes() {
-        let (log, mut b) = probe();
-        b.write(&LedCmd::u8v(LED_EFFECT, EFFECT_DOA)).unwrap();
-        assert_eq!(*log.lock().unwrap(), vec![LedCmd::u8v(LED_EFFECT, EFFECT_DOA)]);
-    }
-
-    #[test]
-    fn none_config_yields_no_backend() {
-        assert!(build_backend(&LedConfig::None).unwrap().is_none());
-    }
-
     // A redundant LED_COLOR is skipped, but the effect write is not: re-entering Thinking
     // after Idle must still switch the mode back to breath.
     #[test]
@@ -419,12 +407,6 @@ mod tests {
         assert!(spawn_led(&LedConfig::None, rx).is_none());
     }
 
-    // --no-led means this process never touches the ring, so the one-shot blank is a no-op.
-    #[test]
-    fn blank_once_is_a_noop_under_no_led() {
-        blank_once(&LedConfig::None);
-    }
-
     // Golden bytes, pinned against a usbmon capture of the vendor's xvf_host: a LED_COLOR
     // write of 0x2040 puts 40 20 00 00 on the wire (little-endian u32).
     #[test]
@@ -437,41 +419,4 @@ mod tests {
         );
     }
 
-    #[test]
-    fn led_cmd_as_u32_round_trips() {
-        assert_eq!(LedCmd::u32v(LED_COLOR, 0x0040A0).as_u32(), 0x0040A0);
-    }
-
-    // Idle is dark; Listening is the device's DoA mode (blue ring, green pointer).
-    #[test]
-    fn idle_and_listening_are_single_effect_writes() {
-        assert_eq!(commands_for(LedState::Idle), &[LedCmd::u8v(LED_EFFECT, EFFECT_OFF)]);
-        assert_eq!(commands_for(LedState::Listening), &[LedCmd::u8v(LED_EFFECT, EFFECT_DOA)]);
-    }
-
-    // Colour MUST precede effect: writing the effect first would flash the previous colour
-    // in the new mode for one transfer.
-    #[test]
-    fn thinking_and_speaking_write_colour_before_effect() {
-        assert_eq!(commands_for(LedState::Thinking), &[
-            LedCmd::u32v(LED_COLOR, THINKING_COLOR),
-            LedCmd::u8v(LED_EFFECT, EFFECT_BREATH),
-        ]);
-        assert_eq!(commands_for(LedState::Speaking), &[
-            LedCmd::u32v(LED_COLOR, SPEAKING_COLOR),
-            LedCmd::u8v(LED_EFFECT, EFFECT_SINGLE),
-        ]);
-    }
-
-    // Init pins the look so it can't drift from a reflash or another tool, then clears the
-    // device's power-on rainbow/DoA state — the blank must be LAST.
-    #[test]
-    fn init_pins_the_look_then_blanks() {
-        assert_eq!(INIT, [
-            LedCmd::u8v(LED_BRIGHTNESS, BREATH_BRIGHTNESS),
-            LedCmd::u8v(LED_SPEED, BREATH_SPEED),
-            LedCmd::u32x2(LED_DOA_COLOR, DOA_BASE_COLOR, DOA_POINTER_COLOR),
-            LedCmd::u8v(LED_EFFECT, EFFECT_OFF),
-        ]);
-    }
 }

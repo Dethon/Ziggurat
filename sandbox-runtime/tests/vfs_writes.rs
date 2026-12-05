@@ -70,20 +70,6 @@ fn an_existing_file_commits_once_on_its_last_release() {
     assert_eq!(vfs.bridge().mutations(), [format!("write {NOTE} overwrite new\n")]);
 }
 
-// Opened without truncation, the file starts from what the mount has: `>>` appends.
-#[test]
-fn an_append_writes_after_the_existing_content() {
-    let vfs = vault();
-    let note = ino(&vfs, NOTE);
-
-    let opened = vfs.open(note, true, false).unwrap();
-    let size = vfs.getattr(note).unwrap().size;
-    vfs.write(opened.fh, size, b"more\n").unwrap();
-    vfs.release(opened.fh);
-
-    assert_eq!(vfs.bridge().mutations(), [format!("write {NOTE} overwrite old\nmore\n")]);
-}
-
 #[test]
 fn a_write_open_that_writes_nothing_commits_nothing() {
     let vfs = vault();

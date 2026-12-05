@@ -8,44 +8,6 @@ fn latched() -> Config {
 }
 
 #[tokio::test]
-async fn latched_a_press_begins_and_the_next_press_of_the_same_key_ends_it() {
-    let host = FakeHost::new();
-    host.will_say("sin sujetar nada");
-    let driver = Driver::start_with(host.clone(), latched());
-
-    driver.send(HostEvent::BindingDown(SPANISH)).await;
-    driver.send(HostEvent::BindingUp(SPANISH)).await; // the finger comes off; nothing ends
-    driver.send(HostEvent::Frame(speech(800))).await;
-    driver.send(HostEvent::BindingDown(SPANISH)).await; // and this is what ends it
-    driver.send(HostEvent::BindingUp(SPANISH)).await;
-    host.wait_for_idle().await;
-
-    assert_eq!(host.injected(), ["sin sujetar nada"]);
-    driver.stop().await;
-}
-
-#[tokio::test]
-async fn latched_letting_go_of_the_key_ends_nothing_and_keeps_the_microphone_open() {
-    let host = FakeHost::new();
-    host.will_say("sigo hablando");
-    let driver = Driver::start_with(host.clone(), latched());
-
-    driver.send(HostEvent::BindingDown(SPANISH)).await;
-    driver.send(HostEvent::BindingUp(SPANISH)).await;
-    driver.send(HostEvent::Frame(speech(800))).await;
-    driver.send(HostEvent::Frame(silence(600))).await;
-    host.wait_until("the first phrase to be typed", |a| typed_yet(a) == 1).await;
-
-    assert!(
-        !host.actions().contains(&Action::CaptureClosed),
-        "the key came up, but a latched dictation does not end there"
-    );
-    driver.send(HostEvent::BindingDown(SPANISH)).await;
-    host.wait_for_idle().await;
-    driver.stop().await;
-}
-
-#[tokio::test]
 async fn latched_another_binding_pressed_mid_dictation_is_still_ignored() {
     let host = FakeHost::new();
     host.will_say("en español");

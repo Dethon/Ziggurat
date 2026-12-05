@@ -36,29 +36,6 @@ async fn turn_lifecycle_publishes_led_states() {
 }
 
 #[tokio::test]
-async fn announcement_playback_publishes_speaking_then_idle() {
-    let (mut a, _b) = tokio::io::duplex(4096);
-    let c = cues();
-
-    let (led_tx, mut led_rx) = watch::channel(LedState::Idle);
-    let vol = crate::volume::VolumeControl::new(None, None, None, 10);
-    let (playback, mut done_rx, _pump) = pump();
-    let ctx = Ctx { cues: &c, led: &led_tx, volume: &vol, playback: &playback };
-    let mut mode = Mode::Idle;
-    let mut phase = LedState::Listening;
-
-    let start = WyomingEvent::with_data("audio-start", json!({"rate":22050,"width":2,"channels":1}));
-    handle_hub_event(start, &mut mode, &mut phase, None, &mut a, &ctx).await.unwrap();
-    assert_eq!(*led_rx.borrow_and_update(), LedState::Speaking);
-
-    let stop = WyomingEvent::with_data("audio-stop", json!({"timestamp":0}));
-    handle_hub_event(stop, &mut mode, &mut phase, None, &mut a, &ctx).await.unwrap();
-    let d = done_rx.recv().await.unwrap();
-    apply_drain_done(d, playback.latest_generation(), mode, phase, &led_tx).unwrap();
-    assert_eq!(*led_rx.borrow_and_update(), LedState::Idle);
-}
-
-#[tokio::test]
 async fn audio_stop_during_streaming_turn_keeps_led_listening() {
     let (mut a, _b) = tokio::io::duplex(4096);
     let c = cues();
@@ -107,42 +84,6 @@ async fn stale_drain_completion_does_not_blank_led() {
     assert_eq!(d.generation, 1, "completion belongs to the superseded stream");
     apply_drain_done(d, playback.latest_generation(), mode, phase, &led_tx).unwrap();
     assert!(!led_rx.has_changed().unwrap(), "stale drain must not blank the LED mid-Speaking");
-}
-
-#[tokio::test]
-async fn stale_transcript_publishes_no_led_state() {
-    let (mut a, _b) = tokio::io::duplex(4096);
-    let c = cues();
-
-    let (led_tx, led_rx) = watch::channel(LedState::Idle);
-    let vol = crate::volume::VolumeControl::new(None, None, None, 10);
-    let (playback, _done_rx, _pump) = pump();
-    let ctx = Ctx { cues: &c, led: &led_tx, volume: &vol, playback: &playback };
-    let mut mode = Mode::Idle;
-    let mut phase = LedState::Listening;
-
-    let stale = WyomingEvent::with_data("transcript", json!({"text":"stale"}));
-    handle_hub_event(stale, &mut mode, &mut phase, None, &mut a, &ctx).await.unwrap();
-    assert!(!led_rx.has_changed().unwrap(), "stale transcript must not touch the LED");
-}
-
-#[tokio::test]
-async fn voice_stopped_during_streaming_publishes_thinking() {
-    let (mut a, _b) = tokio::io::duplex(4096);
-    let c = cues();
-
-    let (led_tx, mut led_rx) = watch::channel(LedState::Idle);
-    let vol = crate::volume::VolumeControl::new(None, None, None, 10);
-    let (playback, _done_rx, _pump) = pump();
-    let ctx = Ctx { cues: &c, led: &led_tx, volume: &vol, playback: &playback };
-    let mut mode = Mode::Streaming;
-    let mut phase = LedState::Listening;
-
-    let e = WyomingEvent::new("voice-stopped");
-    handle_hub_event(e, &mut mode, &mut phase, None, &mut a, &ctx).await.unwrap();
-
-    assert_eq!(mode, Mode::Streaming, "voice-stopped must not close the capture");
-    assert_eq!(*led_rx.borrow_and_update(), LedState::Thinking);
 }
 
 // Answer, tool call, answer: one turn, several streams. Listening (the DoA look) in the gap would

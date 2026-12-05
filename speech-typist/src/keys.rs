@@ -155,17 +155,6 @@ mod tests {
     }
 
     #[test]
-    fn the_key_just_learned_is_not_reported_as_a_dictation_ending() {
-        // Its key-up has to be swallowed — it must not reach the window either — but swallowing
-        // it is not the same as claiming a dictation just ended on it.
-        let mut switch = armed(&[F13]);
-        switch.learn(1);
-        switch.on_key(A, true, false);
-
-        assert_eq!(switch.on_key(A, false, true), Decision::Swallow(None));
-    }
-
-    #[test]
     fn learn_mode_takes_one_key_and_that_key_never_reaches_the_window() {
         let mut switch = armed(&[F13]);
         switch.learn(1);

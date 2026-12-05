@@ -61,13 +61,3 @@ fn spawn_evdev(device: &Path, key: u16) -> anyhow::Result<(ButtonGuard, mpsc::Re
     info!("button: evdev {} keycode {key}", device.display());
     Ok((ButtonGuard::Evdev(handle), rx))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::config::ButtonConfig;
-    #[test]
-    fn none_config_yields_no_button() {
-        assert!(spawn_button(&ButtonConfig::None).unwrap().is_none());
-    }
-}

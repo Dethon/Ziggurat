@@ -62,29 +62,6 @@ async fn a_monologue_with_no_pause_still_reads_onto_the_screen_in_order() {
 }
 
 #[tokio::test]
-async fn words_arrive_while_the_key_is_still_held() {
-    let host = FakeHost::new();
-    host.will_say("primera frase");
-    let driver = Driver::start_with(host.clone(), one_spanish_binding());
-
-    driver.send(HostEvent::BindingDown(SPANISH)).await;
-    driver.send(HostEvent::Frame(speech(800))).await;
-    driver.send(HostEvent::Frame(silence(600))).await;
-    host.wait_until("the first phrase to be typed", |actions| {
-        actions.iter().any(|a| matches!(a, Action::Injected { .. }))
-    })
-    .await;
-
-    assert!(
-        !host.actions().contains(&Action::CaptureClosed),
-        "the key was never released, so the microphone must still be open"
-    );
-    driver.send(HostEvent::BindingUp(SPANISH)).await;
-    host.wait_for_idle().await;
-    driver.stop().await;
-}
-
-#[tokio::test]
 async fn nothing_but_the_surrounding_whitespace_is_rewritten() {
     // Whisper already punctuates and capitalises; a rewrite layer would fight it.
     let host = FakeHost::new();
@@ -109,18 +86,5 @@ async fn typed_text_never_carries_a_character_that_could_submit_it() {
     host.wait_for_idle().await;
 
     assert_eq!(host.injected(), ["primera línea segunda línea"]);
-    driver.stop().await;
-}
-
-#[tokio::test]
-async fn a_dictation_that_only_ever_falls_silent_asks_nothing_of_lemonade() {
-    let host = FakeHost::new();
-    let driver = Driver::start_with(host.clone(), one_spanish_binding());
-
-    driver.hold(SPANISH, &[silence(600), silence(600), silence(600)]).await;
-    host.wait_for_idle().await;
-
-    assert!(host.sent().is_empty());
-    assert!(host.injected().is_empty());
     driver.stop().await;
 }

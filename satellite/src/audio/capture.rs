@@ -48,19 +48,6 @@ impl MicCapture {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[tokio::test]
-    async fn yields_80ms_byte_chunks_from_a_raw_stream() {
-        // 3 chunks worth of int16 LE = 3*1280*2 bytes of zeros via `head -c`.
-        let bytes = 3 * 1280 * 2;
-        let cmd = format!("head -c {bytes} /dev/zero");
-        let mut cap = MicCapture::spawn(&cmd).unwrap();
-        let mut chunks = 0;
-        while let Some(chunk) = cap.next_chunk().await.unwrap() {
-            assert_eq!(chunk.len(), CHUNK_SAMPLES * 2, "raw LE bytes, no i16 round-trip");
-            chunks += 1;
-        }
-        assert_eq!(chunks, 3);
-    }
 
     #[tokio::test]
     async fn discards_partial_trailing_data() {

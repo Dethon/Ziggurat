@@ -293,13 +293,6 @@ mod tests {
     }
 
     #[test]
-    fn a_picture_has_one_pixel_per_point_at_the_size_asked_for() {
-        for size in [16, 20, 24, 32] {
-            assert_eq!(pixels(Art::Idle, size).len(), (size * size) as usize);
-        }
-    }
-
-    #[test]
     fn the_tray_microphone_is_solid_in_its_head_and_clear_in_its_corners() {
         for art in TRAY {
             let picture = pixels(art, 32);

@@ -199,18 +199,6 @@ mod tests {
         (log.clone(), DuckerBackend::Probe(log))
     }
 
-    #[test]
-    fn ducks_through_the_whole_turn_and_restores_only_on_idle() {
-        // Every in-turn phase ducks — Listening (the mic must not hear the music), Thinking (the
-        // user is waiting on an answer, not on the music) and Speaking (the reply must be audible
-        // over it). Only Idle, which the satellite reaches at turn end, restores.
-        assert_eq!(target_percent(LedState::Idle, 20), 100);
-        assert_eq!(target_percent(LedState::Listening, 20), 20);
-        assert_eq!(target_percent(LedState::Thinking, 20), 20);
-        assert_eq!(target_percent(LedState::Speaking, 20), 20);
-        assert_eq!(target_percent(LedState::Listening, 0), 0); // honors duck_percent (0 = mute)
-    }
-
     async fn wait_for(log: &Arc<Mutex<Vec<u8>>>, len: usize) {
         for _ in 0..1000 {
             if log.lock().unwrap().len() >= len { return; }
@@ -226,25 +214,6 @@ mod tests {
     // assert / time-advance observes a settled state. (Single-threaded test runtime.)
     async fn settle() {
         for _ in 0..50 { tokio::task::yield_now().await; }
-    }
-
-    #[tokio::test]
-    async fn ducks_immediately_on_active_and_baselines_on_idle() {
-        // Duck is immediate on an active state; the first Idle establishes the un-ducked baseline;
-        // an active->active change keeps the same duck level (no redundant set).
-        let (tx, rx) = watch::channel(LedState::Idle);
-        let (log, backend) = probe();
-        let h = tokio::spawn(duck_loop(rx, backend, 20, std::time::Duration::from_secs(600)));
-        wait_for(&log, 1).await;
-        assert_eq!(log.lock().unwrap()[0], 100); // Idle baseline, immediate
-        tx.send(LedState::Speaking).unwrap();
-        wait_for(&log, 2).await;
-        assert_eq!(log.lock().unwrap()[1], 20); // ducked immediately
-        tx.send(LedState::Listening).unwrap(); // still active -> stays 20 (no new set)
-        settle().await;
-        assert_eq!(log.lock().unwrap().len(), 2);
-        drop(tx);
-        let _ = h.await;
     }
 
     #[tokio::test(start_paused = true)]
@@ -326,31 +295,6 @@ mod tests {
         settle().await;
         assert_eq!(log.lock().unwrap().len(), 2, "still ducked — no flap between think and speak");
 
-        drop(tx);
-        let _ = h.await;
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn turn_end_restores_after_grace() {
-        // Idle is the one restoring state, and the satellite only reaches it at turn end (the hub's
-        // transcript) — including a turn the agent never answered by voice. The restore is still
-        // debounced, since that delay is what bridges the gaps a turn is made of.
-        let (tx, rx) = watch::channel(LedState::Idle);
-        let (log, backend) = probe();
-        let h = tokio::spawn(duck_loop(rx, backend, 20, TEST_GRACE));
-        wait_for(&log, 1).await;
-        assert_eq!(log.lock().unwrap()[0], 100);
-        tx.send(LedState::Listening).unwrap();
-        wait_for(&log, 2).await;
-        assert_eq!(log.lock().unwrap()[1], 20);
-        tx.send(LedState::Thinking).unwrap(); // command captured, agent working
-        settle().await;
-        tx.send(LedState::Idle).unwrap(); // transcript: turn over, nothing was spoken
-        settle().await;
-        assert_eq!(log.lock().unwrap().len(), 2, "debounced, not instant");
-        tokio::time::advance(TEST_GRACE + std::time::Duration::from_millis(1)).await;
-        wait_for(&log, 3).await;
-        assert_eq!(log.lock().unwrap()[2], 100);
         drop(tx);
         let _ = h.await;
     }

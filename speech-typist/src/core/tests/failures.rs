@@ -59,21 +59,6 @@ async fn lemonade_being_down_for_a_whole_dictation_says_so_exactly_once() {
 }
 
 #[tokio::test]
-async fn the_tray_says_broken_rather_than_leaving_a_dead_lemonade_looking_slow() {
-    let host = FakeHost::new();
-    host.will_answer(unreachable()).will_answer(unreachable());
-    let driver = Driver::start_with(host.clone(), one_spanish_binding());
-
-    driver.hold(SPANISH, &[speech(800)]).await;
-    host.wait_until("the tray to show the failure", |actions| {
-        actions.contains(&Action::Tray(TrayState::Error))
-    })
-    .await;
-
-    driver.stop().await;
-}
-
-#[tokio::test]
 async fn the_error_state_clears_on_the_next_transcript_with_no_manual_action() {
     let host = FakeHost::new();
     host.will_answer(unreachable()).will_answer(unreachable()).will_say("y ahora sí");

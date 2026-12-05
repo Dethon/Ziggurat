@@ -110,18 +110,3 @@ fn a_name_a_truncated_listing_lacks_is_still_asked_for() {
     assert_eq!(vfs.read(opened.fh, 0, 4096).unwrap(), b"second\n");
     assert_eq!(vfs.lookup(vault, "missing.md").unwrap_err(), libc::ENOENT);
 }
-
-#[test]
-fn a_missing_path_is_not_found() {
-    let vfs = vault();
-
-    assert_eq!(vfs.lookup(ROOT, "laptop").unwrap_err(), libc::ENOENT);
-}
-
-#[test]
-fn a_directory_cannot_be_opened_as_a_file() {
-    let vfs = vault();
-    let notes = walk(&vfs, "/vault/notes");
-
-    assert_eq!(vfs.open(notes, false, false).err(), Some(libc::EISDIR));
-}

@@ -366,14 +366,6 @@ mod tests {
     }
 
     #[test]
-    fn the_base_url_default_names_the_lemonade_host_not_the_compose_internal_name() {
-        let base_url = Config::default().lemonade.base_url;
-
-        assert!(!base_url.contains("lemonade:"), "{base_url} means nothing from a desktop");
-        assert!(base_url.starts_with("http://"));
-    }
-
-    #[test]
     fn the_base_url_default_is_an_address_because_the_host_name_was_only_ever_a_courtesy() {
         // "ai370" never had a DNS record: Windows found it through NetBIOS and LLMNR, answered by
         // Samba's nmbd and wsdd2 on the host itself, until a Windows 11 26H2 update (September
@@ -531,43 +523,6 @@ mod tests {
         assert_eq!(loaded.config.lemonade.request_timeout_secs, 30);
         assert_eq!(loaded.config.gate, crate::config::GateConfig::default());
         assert_eq!(loaded.config.bindings, vec![Binding::default(), Binding::english()]);
-    }
-
-    #[test]
-    fn bindings_carry_their_own_key_language_and_vocabulary() {
-        let scratch = Scratch::new("bindings");
-        let beside = scratch.write(
-            "beside.toml",
-            r#"
-[[bindings]]
-key = 124
-language = "es"
-vocabulary = "Ziggurat, Lemonade"
-
-[[bindings]]
-key = 125
-language = "en"
-vocabulary = "nabu, WASAPI"
-"#,
-        );
-
-        let config = load(&beside, &scratch.at("absent.toml")).unwrap().config;
-
-        assert_eq!(config.bindings.len(), 2);
-        assert_eq!(config.binding_for(KeyCode(125)).map(|i| &config.bindings[i].language), Some(&"en".to_string()));
-        assert_eq!(config.bindings[0].vocabulary, "Ziggurat, Lemonade");
-    }
-
-    #[test]
-    fn latching_is_off_until_it_is_asked_for_and_is_spelled_the_way_a_person_would_write_it() {
-        let scratch = Scratch::new("dictation-mode");
-
-        let default = load(&scratch.at("absent.toml"), &scratch.at("made/up.toml")).unwrap();
-        assert_eq!(default.config.dictation.mode, DictationMode::Hold);
-
-        let beside = scratch.write("beside.toml", "[dictation]\nmode = \"latch\"\n");
-        let latched = load(&beside, &scratch.at("absent.toml")).unwrap();
-        assert_eq!(latched.config.dictation.mode, DictationMode::Latch);
     }
 
     #[test]

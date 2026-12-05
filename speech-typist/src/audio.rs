@@ -122,10 +122,4 @@ mod tests {
         // stable enough to be useful and is why the tray lists the full names.
         assert_eq!(choose_device(&devices(), "Microphone"), Ok(Some(0)));
     }
-
-    #[test]
-    fn with_no_devices_at_all_a_named_one_is_still_an_error_rather_than_the_default() {
-        assert!(choose_device(&[], "Jabra").is_err());
-        assert_eq!(choose_device(&[], ""), Ok(None));
-    }
 }

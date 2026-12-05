@@ -21,7 +21,7 @@ dependencies on the target device.
 
 ```sh
 cargo build
-cargo test --release   # the wake-pipeline spike runs real tract inference; release keeps it fast
+cargo test --release   # the wake-detector tests run real tract inference; release keeps it fast
 ```
 
 ### Cross build (Raspberry Pi, fully static aarch64-musl)

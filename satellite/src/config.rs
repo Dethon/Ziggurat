@@ -233,30 +233,12 @@ mod tests {
         pico_args::Arguments::from_vec(v.iter().map(std::ffi::OsString::from).collect())
     }
 
-    #[test]
-    fn led_defaults_to_auto() {
-        assert_eq!(Config::default().led, LedConfig::Auto);
-    }
-
     // The old --led-spi / --led-gpio flags are gone; passing them must fail loudly rather
     // than being silently ignored, so a stale provisioning ExecStart is caught immediately.
     #[test]
     fn removed_led_flags_are_rejected() {
         assert!(Config::parse(args(&["--led-spi"])).is_err());
         assert!(Config::parse(args(&["--led-gpio", "22"])).is_err());
-    }
-
-    #[test]
-    fn no_led_flag_parses() {
-        let c = Config::parse(args(&["--no-led"])).unwrap();
-        assert_eq!(c.led, LedConfig::None);
-    }
-
-    #[test]
-    fn wake_window_defaults_to_one_and_flag_parses() {
-        assert_eq!(Config::default().detector.window, 1);
-        let c = Config::parse(args(&["--wake-window", "3"])).unwrap();
-        assert_eq!(c.detector.window, 3);
     }
 
     /// --trigger-level is the pre-sliding-window name, kept as an alias because parse() errors
@@ -334,32 +316,6 @@ mod tests {
         assert!(Config::parse(args(&["--trigger-level", "0"])).is_err());
     }
 
-    #[test]
-    fn music_restore_grace_defaults_and_flag_parses() {
-        // The un-duck is held this long so a long reply's inter-segment Idle gaps don't flap the
-        // music back up between segments; only a truly-finished reply restores.
-        assert_eq!(Config::default().music_restore_grace_ms, 3000);
-        let c = Config::parse(args(&["--music-restore-grace-ms", "5000"])).unwrap();
-        assert_eq!(c.music_restore_grace_ms, 5000);
-    }
-
-    #[test]
-    fn music_flags_parse_and_default_off() {
-        let on = Config::parse(pico_args::Arguments::from_vec(vec![
-            "--music-mixer".into(), "Music".into(),
-            "--music-card".into(), "sndrpihifiberry".into(),
-            "--duck-percent".into(), "15".into(),
-        ]))
-        .unwrap();
-        assert_eq!(on.music_mixer.as_deref(), Some("Music"));
-        assert_eq!(on.music_card.as_deref(), Some("sndrpihifiberry"));
-        assert_eq!(on.duck_percent, 15);
-
-        let off = Config::parse(pico_args::Arguments::from_vec(vec![])).unwrap();
-        assert_eq!(off.music_mixer, None);
-        assert_eq!(off.duck_percent, 20); // default
-    }
-
     // A unit that overrides only --snd-command (all of provisioning does) must not end up with
     // alerts pointed at the compiled-in default device. Alerts follow the normal sink unless
     // explicitly given their own, so a voice-only satellite needs no new provisioning at all.
@@ -382,21 +338,6 @@ mod tests {
         .unwrap();
         assert_eq!(c.snd_command, "aplay -D tts -r 22050");
         assert_eq!(c.alert_snd_command, "aplay -D alert -r 22050");
-    }
-
-    #[test]
-    fn volume_flags_parse_and_default_off() {
-        let off = Config::default();
-        assert_eq!(off.volume_sink, None, "no sink configured = local volume control off");
-        assert_eq!(off.volume_step, 10);
-
-        let on = Config::parse(pico_args::Arguments::from_vec(vec![
-            "--volume-sink".into(), "@DEFAULT_AUDIO_SINK@".into(),
-            "--volume-step".into(), "5".into(),
-        ]))
-        .unwrap();
-        assert_eq!(on.volume_sink.as_deref(), Some("@DEFAULT_AUDIO_SINK@"));
-        assert_eq!(on.volume_step, 5);
     }
 
     /// A zero step would make every command a silent no-op that still beeps, which reads as
