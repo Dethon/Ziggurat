@@ -36,7 +36,7 @@
         @if (_pictures.Count > 0)
         {
             <span class="activity-pictures" title="@PicturesLabel">
-                <Icon Glyph="Icons.Image" Size="13" />
+                <Icon Glyph="@ShownMedia.Glyph(_pictures)" Size="13" />
                 @if (_pictures.Count > 1)
                 {
                     @_pictures.Count
@@ -144,7 +144,7 @@
 
     private void Toggle() => Expansion.Toggle(GroupKey);
 
-    private string PicturesLabel => _pictures.Count == 1 ? "1 picture" : $"{_pictures.Count} pictures";
+    private string PicturesLabel => ShownMedia.Count(_pictures);
 
     private string SectionClass =>
         "turn-activity" + (Live ? " live" : "") + (Open ? " open" : "") + (_summary.Failed > 0 ? " has-failures" : "");

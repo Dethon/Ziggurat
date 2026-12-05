@@ -304,7 +304,8 @@
     font-weight: 600;
 }
 
-.picture-badge img {
+.picture-badge img,
+.picture-badge video {
     width: 20px;
     height: 20px;
     object-fit: cover;

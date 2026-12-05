@@ -55,4 +55,24 @@ public class ToolImagesTests
             FilePath = "/a.png", MediaType = "image/png", Shown = false, Note = "too large"
         })), "42:7").ShouldBeEmpty();
     }
+
+    // A video read is shown in the chat as the clip the model watched, never its stills, named as the
+    // MP4 it is whatever the file was.
+    [Fact]
+    public void AVideoRead_IsItsClip_NamedAsAnMp4()
+    {
+        var result = new FunctionResultContent("call_3", Envelope(new FsVideoReadResult
+        {
+            FilePath = "/sandbox/uploads/party.mov", MediaType = "video/quicktime", SizeBytes = 90_000_000,
+            DurationSeconds = 185, FromSeconds = 60, ToSeconds = 120, Shown = true,
+            ClipBytes = 2_000_000, Stills = 8, StillBytes = 800_000
+        }));
+
+        var shown = ToolImages.Of(result, "42:7").ShouldHaveSingleItem();
+
+        shown.StoreKey.ShouldBe("call_3");
+        shown.Reference.Id.ShouldBe("42-7/tool-call_3");
+        (shown.Reference.FileName, shown.Reference.MediaType, shown.Reference.SizeBytes)
+            .ShouldBe(("party.mp4", "video/mp4", 2_000_000));
+    }
 }
