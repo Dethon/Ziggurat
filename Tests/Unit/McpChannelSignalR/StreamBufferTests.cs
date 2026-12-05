@@ -48,24 +48,45 @@ public class StreamBufferTests
         messages.Single(m => m.MessageId == "answers").Tools!.Count.ShouldBe(300);
     }
 
-    // What is let go is whole turns: the history holds a turn once it ended, and the one before the running
-    // turn stays, since a steer is written the moment the reply it cut ends, before that reply is kept.
+    // What is let go is whole turns: the history holds a turn once it ended, and the two before the running
+    // turn stay, since a steer is written the moment the reply it cut ends, before that reply is kept, and a
+    // fire's turn may have started inside it.
     [Fact]
-    public void Add_APersonsMessageStartingATurn_LetsGoOfEverythingBeforeTheTurnBeforeIt()
+    public void Add_APersonsMessageStartingATurn_LetsGoOfEverythingBeforeTheTwoTurnsBeforeIt()
     {
         var sut = new StreamBuffer();
+        sut.Add(new ChatStreamMessage { Content = "zeroth", UserMessage = new UserMessageInfo("u1", DateTimeOffset.UtcNow) });
+        sut.Add(new ChatStreamMessage { Content = "zero", MessageId = "m0" });
         sut.Add(new ChatStreamMessage { Content = "first", UserMessage = new UserMessageInfo("u1", DateTimeOffset.UtcNow) });
         sut.Add(new ChatStreamMessage { Content = "one", MessageId = "m1" });
         sut.Add(new ChatStreamMessage { Content = "second", UserMessage = new UserMessageInfo("u1", DateTimeOffset.UtcNow) });
         sut.Add(new ChatStreamMessage { Content = "and with it", UserMessage = new UserMessageInfo("u2", DateTimeOffset.UtcNow) });
         sut.Add(new ChatStreamMessage { Content = "two", MessageId = "m2" });
-        sut.GetAll().Select(m => m.Content).ShouldBe(["first", "one", "second", "and with it", "two"]);
+        sut.GetAll().Select(m => m.Content).ShouldBe(["zeroth", "zero", "first", "one", "second", "and with it", "two"]);
 
         sut.Add(new ChatStreamMessage { Content = "third", UserMessage = new UserMessageInfo("u1", DateTimeOffset.UtcNow) });
         sut.Add(new ChatStreamMessage { Content = " more", MessageId = "m2" });
         sut.Add(new ChatStreamMessage { Content = "three", MessageId = "m3" });
 
-        sut.GetAll().Select(m => m.Content).ShouldBe(["second", "and with it", "two more", "third", "three"]);
+        sut.GetAll().Select(m => m.Content).ShouldBe(["first", "one", "second", "and with it", "two more", "third", "three"]);
+    }
+
+    // A page coming back names every message of the buffer it was handed as it opens its wire. Past what
+    // the hub takes in one message the connection is closed instead, and the page never rejoins the reply.
+    [Fact]
+    public void AFullBuffersSeen_FitsInOneMessageToTheHub()
+    {
+        var full = Enumerable.Range(0, StreamBuffer.Ceiling)
+            .Select(i => new ChatStreamMessage { Content = "words", Reasoning = "thought", MessageId = $"gen-1796493789-{i:D8}XpjbdlSfALvME4hzKtxDXpjbdlSfALvME4hz" })
+            .ToList();
+
+        var seen = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(
+            StreamSeen.Of(full) with
+            {
+                Messages = [.. StreamSeen.Of(full).Messages.Select(m => m with { Content = int.MaxValue, Reasoning = int.MaxValue, Tools = int.MaxValue })]
+            });
+
+        ((long)seen.Length).ShouldBeLessThan(global::McpChannelSignalR.Modules.ConfigModule.MaxReceiveBytes / 2);
     }
 
     // The last resort for a turn that never ends, far past any reply a person waits for.

@@ -16,7 +16,7 @@ public sealed record StreamSeen(int Count, IReadOnlyList<SeenMessage> Messages)
         ]);
 
     // The stream as it is now, less what the page has: the rest of each message it had begun, and every
-    // entry after the ones it had. A buffer that dropped its oldest entries since (it keeps a hundred)
+    // entry after the ones it had. A buffer that dropped its oldest entries since (a turn long ended)
     // can at worst hand back a person's message the page already shows, which the page skips.
     public IReadOnlyList<ChatStreamMessage> Since(IReadOnlyList<ChatStreamMessage> buffered)
     {
