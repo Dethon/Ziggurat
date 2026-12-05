@@ -18,6 +18,7 @@ using Infrastructure.Agents.Mcp;
 using Infrastructure.Clients;
 using Infrastructure.Clients.Accounts;
 using Infrastructure.Clients.Channels;
+using Infrastructure.Clients.Documents;
 using Infrastructure.Clients.Video;
 using Infrastructure.Conversations;
 using Infrastructure.Extensions;
@@ -147,6 +148,11 @@ public static class InjectorModule
                         sp.GetRequiredService<FfmpegTools>(),
                         sp.GetRequiredService<ReadGate>(),
                         sp.GetRequiredService<ILogger<FfmpegAudioReader>>())))
+                // A PDF the model reads is counted with the qpdf the image installs, and sent as it is.
+                .AddSingleton<IDocumentReader>(sp => new QpdfDocumentReader(
+                    settings.DocumentReading,
+                    sp.GetRequiredService<ReadGate>(),
+                    sp.GetRequiredService<ILogger<QpdfDocumentReader>>()))
                 .AddMetricsPublishing("agent")
                 .AddSingleton<ChatThreadResolver>()
                 // One per host: the exec tool mints a call token on it for each sandbox command and

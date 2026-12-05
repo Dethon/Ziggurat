@@ -9,6 +9,7 @@ using Domain.Tools.FileSystem.Bridge;
 using Infrastructure.Agents;
 using Infrastructure.Agents.Mcp;
 using Infrastructure.Clients.Accounts;
+using Infrastructure.Clients.Documents;
 using Infrastructure.Clients.Video;
 using Infrastructure.Judgments;
 using Infrastructure.Tunnels;
@@ -44,6 +45,8 @@ public record AgentSettings
     public VideoReadSettings VideoReading { get; init; } = new();
 
     public AudioReadSettings AudioReading { get; init; } = new();
+
+    public DocumentReadSettings DocumentReading { get; init; } = new();
     public RetentionSettings Retention { get; init; } = new();
     public AgentApiConfiguration AgentApi { get; init; } = new();
 

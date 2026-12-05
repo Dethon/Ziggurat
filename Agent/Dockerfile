@@ -15,11 +15,12 @@ RUN dotnet publish "./Agent.csproj" -c $BUILD_CONFIGURATION -o /app/publish /p:U
 
 FROM base AS final
 WORKDIR /app
-# A video the model reads from a file is made small with ffmpeg (Infrastructure/Clients/Video),
-# through the MP4/QuickTime and Matroska/WebM demuxers alone.
+# A video or recording the model reads from a file is made small with ffmpeg (Infrastructure/Clients/Video),
+# through the demuxers its kind is recorded in alone; a PDF's pages are counted with qpdf
+# (Infrastructure/Clients/Documents), which opens the file and nothing it names.
 USER root
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ffmpeg \
+ && apt-get install -y --no-install-recommends ffmpeg qpdf \
  && rm -rf /var/lib/apt/lists/*
 USER $APP_UID
 COPY --from=publish /app/publish .
