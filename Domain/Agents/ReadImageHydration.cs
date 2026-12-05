@@ -384,6 +384,17 @@ internal static class ReadImageHydration
     {
         var text = EnvelopeText(envelope);
         var label = $"you read from {read.Name} ({read.Pages} {(read.Pages == 1 ? "page" : "pages")})";
+
+        // Too long for this model's window whatever else is in view: sent, it would push its own round out
+        // and the model would read it again. Its bytes stay for a model with room for it.
+        if (context.ModelAcceptsDocuments && read.Pages > context.MaxDocumentPages)
+        {
+            return $"{text}\n[The document {label} is too long for the model running this turn to read whole: "
+                   + $"it has room for at most {context.MaxDocumentPages} pages in a request. Reading it again will "
+                   + "not show it; pull out the text you need in the sandbox with a command (a Python PDF library "
+                   + "installs with pip), or tell the person it is too long for this model.]";
+        }
+
         if (!withinCap)
         {
             await context.ForgetAsync(StoreKey(read), ct);

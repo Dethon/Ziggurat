@@ -37,6 +37,14 @@ internal static class MessageTruncator
     private const int DocumentTokensPerPage = 1_750;
     private const int MaxAttachmentTokens = 50_000;
 
+    // How many pages of read PDFs a request on a model with this window has room for: half of what the
+    // truncation threshold leaves beside the instructions and tools, so a read leaves room for the turn
+    // that asked for it and never pushes its own round out. Null where the window is unknown.
+    public static int? DocumentPagesWithin(int? maxContextTokens, int fixedOverheadTokens) =>
+        maxContextTokens is > 0
+            ? Math.Max(0, ((int)Math.Floor(maxContextTokens.Value * SafetyRatio) - fixedOverheadTokens) / 2 / DocumentTokensPerPage)
+            : null;
+
     public static int EstimateTokens(string text)
         => string.IsNullOrEmpty(text) ? 0 : (text.Length + 3) / 4;
 

@@ -169,12 +169,19 @@ public sealed class OpenRouterChatClient : IChatClient
         // already does: a chat client is built per model from DI, so there is nothing per
         // conversation for it to have been constructed with.
         var turnContext = ConversationContextMeta.TryRead(options);
+
+        // Decided for this turn rather than at construction, and from the model the turn runs on:
+        // a model a person switched to for one turn may hold less than the agent's own does. Before
+        // hydration, since the window bounds how many pages of read PDFs the model is sent.
+        var maxContextTokens = _contextWindowFor(effectiveModel);
+        var fixedOverhead = MessageTruncator.EstimateOptionsOverheadTokens(options);
         var transformedMessages = await AttachmentHydration.ApplyAsync(
             decorated,
             _attachmentSource,
             turnContext,
             new ReadImageContext(
-                _readImageStore, turnContext?.ConversationId, inputs.Images, inputs.Video, inputs.Audio, inputs.Documents),
+                _readImageStore, turnContext?.ConversationId, inputs.Images, inputs.Video, inputs.Audio, inputs.Documents,
+                MessageTruncator.DocumentPagesWithin(maxContextTokens, fixedOverhead) ?? int.MaxValue),
             _maxPicturesPerRequest,
             _maxPictureBytesPerRequest,
             ct,
@@ -188,10 +195,6 @@ public sealed class OpenRouterChatClient : IChatClient
         var agent = asking?.GetAgentId();
         var turn = new TurnLabels(asking?.GetConversationContext()?.Origin.ChannelId, asking?.GetAppTurn()?.AppId);
 
-        // Decided for this turn rather than at construction, and from the model the turn runs on:
-        // a model a person switched to for one turn may hold less than the agent's own does.
-        var maxContextTokens = _contextWindowFor(effectiveModel);
-        var fixedOverhead = MessageTruncator.EstimateOptionsOverheadTokens(options);
         var truncated = MessageTruncator.Truncate(
             transformedMessages, maxContextTokens,
             out var droppedCount, out var tokensBefore, out var tokensAfter,

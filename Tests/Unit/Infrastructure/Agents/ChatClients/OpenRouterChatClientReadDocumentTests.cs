@@ -107,6 +107,38 @@ public class OpenRouterChatClientReadDocumentTests
         _store.Deleted.ShouldBe(["call-1"]);
     }
 
+    // A model's window bounds the pages it is sent too: a hundred pages estimate past a 128k window's
+    // share, and sent anyway the truncator would drop the round holding the read and the model would read
+    // it again. Named as too long for this model instead, its round kept, and the bytes kept for a model
+    // with room for them.
+    [Fact]
+    public async Task APdfTooLongForTheModelsWindow_IsNamedAsSo_AndItsRoundKept()
+    {
+        var input = await SendAsync(TurnThatRead(("call-2", DocumentEnvelope(Lease, pages: 100))), maxContextTokens: 128_000);
+
+        var output = Items(input).Single(i => Type(i) == "function_call_output").ToJsonString();
+        output.ShouldContain("too long");
+        output.ShouldContain("sandbox");
+        output.ShouldNotContain("Read it again");
+        Items(input).ShouldContain(i => Type(i) == "function_call");
+        Items(input).SelectMany(i => i["content"] is JsonArray parts ? parts.OfType<JsonObject>() : [])
+            .ShouldNotContain(p => Type(p) == "input_file");
+        _store.Deleted.ShouldBeEmpty();
+    }
+
+    // What is never sent weighs nothing: an older short read still goes beside it.
+    [Fact]
+    public async Task APdfTooLongForTheWindow_LeavesAnOlderShortReadInView()
+    {
+        var turn = TurnThatRead(("call-1", DocumentEnvelope(Scan, pages: 2)));
+        turn.AddRange(TurnThatRead(("call-2", DocumentEnvelope(Lease, pages: 100))).Skip(1));
+
+        var input = await SendAsync(turn, maxContextTokens: 128_000);
+
+        Items(input).SelectMany(i => i["content"] is JsonArray parts ? parts.OfType<JsonObject>() : [])
+            .Where(p => Type(p) == "input_file").ShouldHaveSingleItem()["filename"]!.GetValue<string>().ShouldBe("scan.pdf");
+    }
+
     private static List<ChatMessage> TurnThatRead(params (string CallId, JsonNode Envelope)[] reads) =>
     [
         new(ChatRole.User, "what do these say?"),
@@ -129,7 +161,8 @@ public class OpenRouterChatClientReadDocumentTests
     private async Task<JsonArray> SendAsync(
         List<ChatMessage> messages,
         bool acceptsDocuments = true,
-        int maxDocumentPages = AttachmentHydration.DefaultMaxReadDocumentPages)
+        int maxDocumentPages = AttachmentHydration.DefaultMaxReadDocumentPages,
+        int? maxContextTokens = null)
     {
         var recording = new RecordingResponsesHandler();
         var client = new OpenRouterChatClient(
@@ -137,7 +170,8 @@ public class OpenRouterChatClientReadDocumentTests
             transportHandler: recording,
             readImageStore: _store,
             maxReadDocumentPagesPerRequest: maxDocumentPages,
-            modelAcceptsDocuments: _ => acceptsDocuments);
+            modelAcceptsDocuments: _ => acceptsDocuments,
+            maxContextTokens: maxContextTokens);
         var options = new ChatOptions
         {
             AdditionalProperties = new AdditionalPropertiesDictionary

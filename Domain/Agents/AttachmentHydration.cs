@@ -70,9 +70,13 @@ public static class AttachmentHydration
             return messages;
         }
 
+        // The deployment's page budget, or the model's window where that is smaller: what is past it is
+        // past it whichever said so.
+        var pages = Math.Min(maxReadDocumentPages, readImages.MaxDocumentPages);
+        readImages = readImages with { MaxDocumentPages = pages };
         var takes = inputs ?? ModelInputs.Everything("The model");
         var pastCap = PastCap(
-            messages, imageReads, takes, maxPictures, maxPictureBytes, maxReadClipBytes, maxReadDocumentPages);
+            messages, imageReads, takes, maxPictures, maxPictureBytes, maxReadClipBytes, pages);
 
         // The turn's own message is the one a model that cannot see its clip is refused over; an
         // earlier one, kept in every request for good, only names what this model is not shown.
@@ -121,6 +125,14 @@ public static class AttachmentHydration
         for (var index = units.Count - 1; index >= 0; index--)
         {
             var unit = units[index];
+
+            // A read longer than the whole budget is never sent, only named as too long for this model,
+            // so it weighs nothing and pushes no older read out of view.
+            if (unit.Pages > maxReadDocumentPages)
+            {
+                continue;
+            }
+
             count += unit.Count;
             bytes += unit.Bytes;
             clipBytes += unit.ClipBytes;
