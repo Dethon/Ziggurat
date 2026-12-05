@@ -72,6 +72,9 @@ public class ReadAudioE2ETests(WebChatE2EFixture fixture)
         var call = group.Locator(".tool-call");
         await Assertions.Expect(call).ToHaveClassAsync(new Regex(@"\bdone\b"));
         await Assertions.Expect(call.Locator(".picture-badge")).ToHaveAttributeAsync("title", "1 recording");
+        // A recording has no miniature: the badge draws the waveform and never fetches it as a picture.
+        await Assertions.Expect(call.Locator(".picture-badge svg")).ToHaveCountAsync(1);
+        await Assertions.Expect(call.Locator(".picture-badge img, .picture-badge video")).ToHaveCountAsync(0);
         await call.Locator(".tool-call-header").ClickAsync();
         await Assertions.Expect(call.Locator(".tool-section-label", new LocatorLocatorOptions { HasText = "Recording" })).ToHaveCountAsync(1);
         var sound = call.Locator(".tool-call-images audio.attachment-sound");
