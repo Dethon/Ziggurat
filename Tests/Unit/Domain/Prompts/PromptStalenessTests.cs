@@ -45,7 +45,7 @@ public class PromptStalenessTests
     // Paths that are not mounts and are not meant to be: what a command sees from inside the
     // sandbox container, spelled as the container spells it.
     // /vfs is the sandbox's own: where a command finds the session's other mounts.
-    private static readonly string[] _nativePaths = ["/etc", "/home", "/tmp", "/usr", "/var", "/vfs", "/"];
+    private static readonly string[] _nativePaths = ["/etc", "/home", "/tmp", "/usr", "/var", "/vfs", "/workspace", "/"];
 
     // Paths the mounts section names as what never to pass: a bare path from no mount, and a
     // machine spelled as a directory of the tree.
@@ -483,7 +483,7 @@ public class PromptStalenessTests
     [Fact]
     public void SandboxPrompt_SaysOneLookAtAnUnmountedPath_IsTheWholeSearch()
     {
-        SandboxPrompt.Build("/sandbox", "/home/sandbox_user").ShouldContain("one look",
+        SandboxPrompt.Build("/sandbox", "workspace", "home/sandbox_user").ShouldContain("one look",
             Case.Insensitive,
             "the stub of the one mount with a real root has to bound the search for a path " +
             "under no mount, or the mounts rule is read as applying to every other mount");

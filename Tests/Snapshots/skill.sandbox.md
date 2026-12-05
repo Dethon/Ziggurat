@@ -1,4 +1,4 @@
-# sandbox — description 123 / 130 tokens, body 1465 / 1500 tokens, served by mcp-sandbox
+# sandbox — description 123 / 130 tokens, body 1529 / 1560 tokens, served by mcp-sandbox
 
 ================================================================================================
 
@@ -10,18 +10,19 @@ description: Running anything in the Linux sandbox — a command, a script, a ch
 ### Layout
 
 - `/sandbox` — the container root (`/`), for every tool including command execution. The container knows this name too, so `/sandbox/etc/os-release` and `/etc/os-release` are the same file whether you write one as a path argument or inside a command.
-- `/sandbox/home/sandbox_user` — the **persistent workspace** (a Docker named volume). Files here survive container restarts. Nothing puts you here by default: name it as the working directory when you want to work in it.
+- `/sandbox/workspace` — **this conversation's workspace**, and a command's `~`. No other conversation sees it, and it is deleted with the conversation. It survives container restarts. Nothing puts you here by default: name it as the working directory to work in it.
+- `/sandbox/home/sandbox_user` — the **shared home**: every conversation reads and writes it, and nothing deletes it. What a later conversation must find — a project, a tool, anything the person asks you to keep — goes here.
 - `/sandbox/etc`, `/sandbox/usr`, `/sandbox/tmp`, etc. — system directories. They reset whenever the container is recreated and you typically cannot write to them (you run as an unprivileged user) — the container root included, so a command that writes a relative file needs a working directory you own.
 
 ### Capabilities
 
-- **File operations.** Standard read/write/glob/search/move/remove are all available. Scope them deliberately: this mount's root is the whole container, so a recursive glob or search starting at `/sandbox` is a walk over every path in the image. Both stop at a budget and say so, but the answer you get back covers whatever they reached before stopping. Start from the directory you mean — `/sandbox/home/sandbox_user` for your own files.
-- **Command execution.** Commands run via `bash -lc` inside the container. Each call is a fresh shell — environment variables and `cd` do **not** persist between calls; files written to the persistent workspace do. `path` is the working directory as a virtual path (`/sandbox` is the container root; name `/sandbox/home/sandbox_user` to work in the workspace), and `timeoutSeconds` is clamped to the backend's maximum.
+- **File operations.** Standard read/write/glob/search/move/remove are all available. Scope them deliberately: this mount's root is the whole container, so a recursive glob or search starting at `/sandbox` is a walk over every path in the image. Both stop at a budget and say so, but the answer you get back covers whatever they reached before stopping. Start from the directory you mean — `/sandbox/workspace` for your own files.
+- **Command execution.** Commands run via `bash -lc` inside the container. Each call is a fresh shell — environment variables and `cd` do **not** persist between calls; files written to the workspace or the shared home do. `path` is the working directory as a virtual path (`/sandbox` is the container root; name `/sandbox/workspace` to work in the workspace), and `timeoutSeconds` is clamped to the backend's maximum.
 - **Preinstalled tooling — use it before installing anything.** `bash`, `python3` + `pip` + `venv` + `uv`, `git`, `curl`, `jq`, `rg`, `sqlite3`, `zip`/`unzip`/`7z`, `gcc`/`make`, plus the standard coreutils. `node` (LTS) with `npm`, `npx` and `corepack`.
   - **Media:** `ffmpeg`, ImageMagick, `exiftool`; in Python Pillow, OpenCV, `yt-dlp` and `faster_whisper` (speech to text; its model downloads on first use).
   - **Documents:** `pdftotext`/`pdftoppm`, `qpdf`, `gs`, `pandoc`, `tesseract` (OCR: `eng`, `spa`), and `soffice --headless --convert-to` for Office files and for writing a PDF (there is no LaTeX); in Python PyMuPDF, pdfplumber, pypdf, pytesseract, openpyxl, python-docx, python-pptx.
   - **Data:** the `duckdb` CLI for tables (Parquet, CSV); in Python `duckdb`, `polars`, numpy, scipy, pandas, matplotlib, requests, BeautifulSoup, lxml, PyYAML.
-  - Anything else: `pip install --user <package>` (user-scope; persists in your home); npm's cache and `npm install -g` land in your home too.
+  - Anything else: `pip install --user <package>` and `npm install -g` install into your workspace, for this conversation; their downloads are cached in the shared home.
 - **Network.** Full **outbound** network is available (you can `curl`, `git clone`, `pip install`). The sandbox does **not** publish inbound ports — external clients cannot reach a server you start inside it.
 
 ### Behaviour you should rely on
@@ -29,8 +30,8 @@ description: Running anything in the Linux sandbox — a command, a script, a ch
 - **Exit codes** are returned as data, not raised as errors — branch on them.
 - **Output is capped** per stream and the result flags truncation; for long output, redirect to a file and read it back with the file tools.
 - **Timeouts** kill the entire process tree and surface a timeout flag; raise the limit only when you genuinely need a longer-running command.
-- **The persistent workspace is the only place that is both writable and durable.** Most paths outside it refuse writes with permission denied, because you run as an unprivileged user — but world-writable locations like `/sandbox/tmp` accept them and are wiped when the container is recreated. Keep working files under `/sandbox/home/sandbox_user/...` and set that as the working directory when a command writes relative files.
-- **Paths in command output are container-native.** `pwd`, `find`, `which` and the rest answer in the container's own spelling (`/home/sandbox_user/x`, without the mount point). Put `/sandbox` in front of one before handing it to a filesystem tool as a path — inside another command it works as it stands. The `cwd` the exec tool reports is the exception: it already comes back as a virtual path.
+- **The workspace and the shared home are the only places both writable and durable.** Most paths outside them refuse writes with permission denied, because you run as an unprivileged user — but world-writable locations like `/sandbox/tmp` accept them and are wiped when the container is recreated. Keep working files under `/sandbox/workspace/...` and set that as the working directory when a command writes relative files.
+- **Paths in command output are container-native.** `pwd`, `find`, `which` and the rest answer in the container's own spelling (`/workspace/x`, without the mount point). Put `/sandbox` in front of one before handing it to a filesystem tool as a path — inside another command it works as it stands. The `cwd` the exec tool reports is the exception: it already comes back as a virtual path.
 
 ### The other mounts, inside a command
 
@@ -40,7 +41,7 @@ description: Running anything in the Linux sandbox — a command, a script, a ch
 - **Read `vfsChanges` before you report a change.** Bash says nothing when a mount refuses a write — `echo x > f` exits 0 — so the result lists every change the command made through the mounts: `applied`, `refused` with the mount's own reason, or `dropped` because a timeout cut it off. Say plainly what was refused or dropped. `vfsTruncated` names a directory a recursive command saw only part of.
 ### Working here
 
-Edit files under `/sandbox/home/sandbox_user/...` with the filesystem write tools, then run them with the exec tool. Both operate on the same volume.
+Edit files under `/sandbox/workspace/...` with the filesystem write tools, then run them with the exec tool. Both reach the same directory.
 
-- **Persist results, not steps.** Keep working files in the persistent workspace. When the user wants the *result* somewhere durable, write a clean summary onto the mount that holds it — don't dump raw command output there.
+- **Persist results, not steps.** Keep working files in the workspace. When the user wants the *result* somewhere durable, write a clean summary onto the mount that holds it — don't dump raw command output there.
 - **Be honest about what you ran.** Never claim you ran a command you didn't, and say so when one failed.

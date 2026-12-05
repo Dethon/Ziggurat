@@ -65,8 +65,9 @@ description-budget: 130
 # 4980 since each viewer has settings of their own, which the page saves and the script reads: a model building an
 # app whose viewer sets the level could not tell how the script would learn it, and built one that notifies nobody
 # itself. With the file a check starts from, or every check of a script that waits for them stops there
-# (measured 4,976 on 2026-12-01).
-body-budget: 4980
+# (measured 4,976 on 2026-12-01). And that the project is kept in the sandbox's shared home, not the
+# conversation's own workspace, where the next conversation to change the app would not find it.
+body-budget: 4985
 served-by: mcp-apps
 claims:
 # The trigger claim: a request of this kind loads the skill (AppScenarios).
@@ -191,7 +192,7 @@ What the viewer picks (a level, hours) is `await apps.settings.get()`, as their 
 
 ### An npm build (a household with a sandbox)
 
-Keep the project in the sandbox home (`~/apps/<slug>`) and install and build there: `node_modules` is refused under `/apps`. Copy the source and the build in by name, replacing the last copy, whose old bundles would publish too (`rm -rf /apps/<slug>/src /apps/<slug>/dist && cp -r package.json package-lock.json src dist /apps/<slug>/`), read `vfsChanges`, and set `"root": "dist"`. Publishing commits everything written, whatever a `.gitignore` says. Without a sandbox, write static files.
+Keep the project in the sandbox's shared home (`apps/<slug>`), not your workspace, and install and build there: `node_modules` is refused under `/apps`. Copy the source and the build in by name, replacing the last copy, whose old bundles would publish too (`rm -rf /apps/<slug>/src /apps/<slug>/dist && cp -r package.json package-lock.json src dist /apps/<slug>/`), read `vfsChanges`, and set `"root": "dist"`. Publishing commits everything written, whatever a `.gitignore` says. Without a sandbox, write static files.
 
 ### Checking
 

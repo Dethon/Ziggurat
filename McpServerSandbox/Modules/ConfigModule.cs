@@ -39,7 +39,7 @@ public static class ConfigModule
                 "sandbox",
                 // The reusable disk root takes the mount's prose the same way it takes its name.
                 "Linux sandbox container — supports command execution via fs_exec (bash, python3, "
-                + "pip, git, curl, jq, node and npm, and duckdb and polars for tables). Persistent /home/sandbox_user (named volume), ephemeral "
+                + "pip, git, curl, jq, node and npm, and duckdb and polars for tables). A workspace of this conversation's own, a home every conversation shares, ephemeral "
                 + "system dirs, full outbound network, no inbound ports. Inside a command, the "
                 + "session's other mounts are directories too. See the Sandbox Filesystem prompt "
                 + "for limits.",
@@ -58,7 +58,7 @@ public static class ConfigModule
             .AddSkill(SandboxSkill.Name, SandboxSkill.Description, sp =>
             {
                 var sandbox = sp.GetRequiredService<SandboxFileSystem>();
-                return SandboxSkill.Body(sandbox.MountPoint, sandbox.Workspace, settings.ServesMounts);
+                return SandboxSkill.Body(sandbox.MountPoint, sandbox.Workspace, sandbox.Shared, settings.ServesMounts);
             })
             .WithPrompts<McpSystemPrompt>();
 

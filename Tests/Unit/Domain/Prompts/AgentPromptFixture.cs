@@ -66,7 +66,7 @@ internal static class AgentPromptFixture
         new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
             // As the deployment builds it: a launcher and a bridge, so commands see the mounts.
-            [SandboxPrompt.Name] = SandboxPrompt.Build("/sandbox", "home/sandbox_user", servesMounts: true),
+            [SandboxPrompt.Name] = SandboxPrompt.Build("/sandbox", "workspace", "home/sandbox_user", servesMounts: true),
             [VaultPrompt.Name] = VaultPrompt.Prompt,
             [WebBrowsingPrompt.Name] = WebBrowsingPrompt.AgentSystemPrompt,
             [DownloaderPrompt.Name] = DownloaderPrompt.AgentSystemPrompt,
@@ -84,7 +84,7 @@ internal static class AgentPromptFixture
     // A server's own skills in the order its registration lists them (the home's watches first).
     private static readonly IReadOnlyList<PromptSkill> _servedInOrder =
     [
-        .. new[] { HomeWatchesSkill.Text, HomeAssistantSkill.Text, ObsidianVaultSkill.Text, WebBrowsingSkill.Text, SchedulingSkill.Text, SandboxSkill.For("/sandbox", "home/sandbox_user", servesMounts: true), CountdownTimersSkill.Text, SugarySkill.Text, GlucoseWatchesSkill.Text, AppsSkill.Text }
+        .. new[] { HomeWatchesSkill.Text, HomeAssistantSkill.Text, ObsidianVaultSkill.Text, WebBrowsingSkill.Text, SchedulingSkill.Text, SandboxSkill.For("/sandbox", "workspace", "home/sandbox_user", servesMounts: true), CountdownTimersSkill.Text, SugarySkill.Text, GlucoseWatchesSkill.Text, AppsSkill.Text }
             .Select(text => PromptManifest.BindSkill(text.Name, text.Description, text.Body))
     ];
 

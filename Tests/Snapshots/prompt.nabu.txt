@@ -1,4 +1,4 @@
-# nabu — 7519 tokens across 17 sections and 9 skills
+# nabu — 7553 tokens across 17 sections and 9 skills
 
   core_directive           CoreDirective         644 / 650    The agent assists rather than gatekeeps; it does not refuse or hedge a request the user owns, and it calls a tool only when it needs its answer.
   identity                 Identity               84 / 100    Which agent this is, before any tool or feature prompt is read.
@@ -8,7 +8,7 @@
   skills                   Feature               246 / 250    What the advertised skill list is, and that a skill is loaded once, before acting, and only when a request calls for it.
   filesystem_mounts        FileSystem            506 / 3600   The mounts this session actually has, and which one a path belongs under.
   vault_prompt             Client                383 / 400    What the vault is, that script work over it runs in the sandbox on /vault in place, and that a transfer is one call.
-  sandbox_prompt           Client                239 / 250    That the sandbox is the one mount with a shell, that its commands see the other mounts, where its workspace is, and that a run loads the skill.
+  sandbox_prompt           Client                273 / 280    That the sandbox is the one mount with a shell, that its commands see the other mounts, where this conversation's workspace and the household's shared home are, and that a run loads the skill.
   websearch_prompt         Client                189 / 400    That the browser exists, that a url comes from a search, and that no call is a probe.
   home_assistant_guide     Client                957 / 1000   The house: which mechanism a request is, and that a home task starts by loading the skill and reading the setup index.
   scheduling_prompt        Client                322 / 500    That a schedule is a deferred action of the agent's own, never a human reminder, and that writing one loads the skill.
@@ -18,7 +18,7 @@
   voice                    ChannelOverride       638 / 800    Every reply is spoken aloud, so it is one short sentence of plain words.
   language                 Language              122 / 300    The reply language, stated absolutely, against a request that is otherwise all English.
   obsidian-vault           Skill                 107 / 120    body 1552 / 1800, served by mcp-vault
-  sandbox                  Skill                 123 / 130    body 1465 / 1500, served by mcp-sandbox
+  sandbox                  Skill                 123 / 130    body 1529 / 1560, served by mcp-sandbox
   web-browsing             Skill                 121 / 130    body 2066 / 2100, served by mcp-websearch
   home-watches             Skill                 115 / 120    body 1749 / 2200, served by mcp-homeassistant
   home-assistant           Skill                 149 / 150    body 3567 / 3600, served by mcp-homeassistant
@@ -154,7 +154,7 @@ The vault cannot run commands. Script work over its notes — a count, a checksu
 
 You have access to a Linux sandbox container exposed as the virtual filesystem mounted at `/sandbox`. Among the filesystems available to you, the sandbox is the **only** one with a shell. A command sees the session's other mounts as directories at their usual paths.
 
-Your **persistent workspace** is `/sandbox/home/sandbox_user`; it is the only place that is both writable and durable. Before you run anything here — a command, a script, an install — load the `sandbox` skill: the layout, what is preinstalled, how exit codes, output and timeouts come back and how a container path maps to a virtual one are there.
+Your **workspace** is `/sandbox/workspace`: this conversation's own, unseen by any other and gone when it is. What a later conversation should find goes in `/sandbox/home/sandbox_user`, the home all of them share. Nowhere else is both writable and durable. Before you run anything here — a command, a script, an install — load the `sandbox` skill: the layout, what is preinstalled, how exit codes, output and timeouts come back and how a container path maps to a virtual one are there.
 
 A path the user names that is under no mount is not somewhere on this box either. One look at it, spelled as given, is the whole search: if it is not there, the answer is that it is not reachable — no `find`, no glob from the root, no look through the workspace or the system directories for a folder of that name.
 
