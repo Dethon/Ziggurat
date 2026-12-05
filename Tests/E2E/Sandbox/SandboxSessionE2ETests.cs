@@ -190,6 +190,29 @@ public class SandboxSessionE2ETests(SandboxE2EFixture fixture)
         othersTool.GetProperty("exists").GetBoolean().ShouldBeFalse();
     }
 
+    // One conversation that runs away must not take the others' commands or the server with it: each
+    // has a cgroup of its own with half of what the container has, and the server sits in neither.
+    [SkippableFact]
+    public async Task AConversation_IsBoundToHalfOfWhatTheSandboxHas_ApartFromTheOthersAndTheServer()
+    {
+        Skip.IfNot(fixture.Available, "Docker is not available");
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+        await using var one = await fixture.ConnectAsync(cts.Token, _one);
+        await using var two = await fixture.ConnectAsync(cts.Token, _two);
+
+        var mine = await ExecAsync(one, "cat /proc/self/cgroup; nohup sleep 300 >/dev/null 2>&1 &", cts.Token);
+        var theirs = await ExecAsync(two, "cat /proc/self/cgroup; ls /sys/fs/cgroup/conversations 2>&1 | grep -c denied", cts.Token);
+        var bounds = await fixture.ExecAsRootAsync(
+            $"cd /sys/fs/cgroup/conversations/{Key(_one)} && cat memory.max pids.max && grep -c . cgroup.procs; "
+            + "grep -c . /sys/fs/cgroup/cgroup.procs; pgrep -x dotnet | grep -cxFf - /sys/fs/cgroup/base/cgroup.procs",
+            cts.Token);
+
+        Stdout(mine).ShouldBe($"0::/conversations/{Key(_one)}\n", mine.ToString());
+        Stdout(theirs).ShouldBe($"0::/conversations/{Key(_two)}\n1\n", theirs.ToString());
+        // Its bounds; the holder and the job it kept; nothing in the root; the server in the base.
+        bounds.ShouldBe($"{SandboxContainer.MemoryLimit / 2}\n{SandboxContainer.PidsLimit / 2}\n2\n0\n1\n");
+    }
+
     // A conversation that is gone leaves nothing behind: the agent's sweep asks what is kept and
     // drops it, which ends whatever still ran for it and removes its workspace and its /tmp. The
     // same conversation, were it to speak again, starts from nothing.

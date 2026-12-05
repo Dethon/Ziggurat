@@ -36,6 +36,8 @@ pub struct LauncherConfig {
 
 static SERVER_PID: AtomicI32 = AtomicI32::new(0);
 
+const SWEEP_CGROUPS_EVERY: std::time::Duration = std::time::Duration::from_secs(60);
+
 extern "C" fn forward(signal: libc::c_int) {
     let pid = SERVER_PID.load(Ordering::SeqCst);
     if pid > 0 {
@@ -57,6 +59,16 @@ pub fn serve(config: LauncherConfig) -> io::Result<i32> {
     let _ = fs::remove_dir_all(&config.tmps);
     crate::workspace::keep(Path::new(&config.tmps), config.server_uid, config.puid, config.pgid)?;
     crate::session::keep(Path::new(&config.sessions))?;
+    // Before the server is started, so it is born where it stays.
+    match crate::cgroup::prepare() {
+        Ok(()) => {
+            std::thread::spawn(|| loop {
+                std::thread::sleep(SWEEP_CGROUPS_EVERY);
+                crate::cgroup::sweep();
+            });
+        }
+        Err(e) => eprintln!("sandbox-launcher: conversations are bounded only together, by the container: {e}"),
+    }
     let groups = kept_groups(config.pgid)?;
     let listener = open_socket(&config)?;
 

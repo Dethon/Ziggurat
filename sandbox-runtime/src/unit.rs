@@ -72,6 +72,10 @@ pub fn route(config: &UnitConfig) -> i32 {
         Err(e) => return fail(&mut answer, &format!("unreadable request: {e}")),
     };
 
+    // Before the session, so a session this makes is born in the conversation's cgroup.
+    if let Err(e) = crate::cgroup::enter(&request.conversation) {
+        return fail(&mut answer, &format!("cannot bound the conversation: {e}"));
+    }
     let entered = match crate::session::enter(Path::new(&config.sessions), &request.conversation) {
         Ok(entered) => entered,
         Err(e) => return fail(&mut answer, &format!("cannot enter the conversation's session: {e}")),
@@ -133,7 +137,9 @@ fn drop_conversation(config: &UnitConfig, conversation: &ConversationKey) -> io:
                 Err(e) => Err(e),
             }
         })
-    })?
+    })??;
+    crate::cgroup::leave(conversation);
+    Ok(())
 }
 
 /// The unit inside the session: the request on stdin, the server's connection on stdout.

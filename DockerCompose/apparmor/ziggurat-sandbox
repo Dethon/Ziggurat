@@ -34,6 +34,9 @@ profile ziggurat-sandbox flags=(attach_disconnected,mediate_deleted) {
 
   # Every command's namespace stops propagating to the container's.
   mount options=(rprivate) -> /,
+  # The container's own cgroup made writable at boot, for a cgroup per conversation (cgroup.rs).
+  # Refused, the conversations are bounded only together. Not yet tried on prod.
+  mount options=(rw, remount, nosuid, nodev, noexec) -> /sys/fs/cgroup/,
   # The session's own /proc: the container's shows every conversation's processes. Not yet tried on prod.
   mount fstype=proc options=(rw, nosuid, nodev, noexec) proc -> /proc/,
   # The conversation's own workspace at the name every command finds it by. Not yet tried on prod.

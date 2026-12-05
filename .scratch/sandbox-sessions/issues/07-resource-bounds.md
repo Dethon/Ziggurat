@@ -1,6 +1,6 @@
 # 07 — A bound on what a conversation, and the sandbox, can use
 
-Status: needs-triage
+Status: implemented, awaiting deploy
 
 First, and alone worth shipping: memory, pids and CPU limits on `mcp-sandbox` in the kit's compose,
 held by a conformance test, so a runaway command costs the sandbox and not the host. Then a bound per
@@ -13,7 +13,6 @@ conversation, which needs a writable cgroup v2 subtree the container does not ha
 deployment's host has 24 threads and 26 GiB, with the sandbox idle at ~100 MiB and 19 pids
 (2026-12-05), so its `.env` can raise them. Not deployed.
 
-Left: the bound per conversation.
 
 ## Measured for the bound per conversation (2026-12-05)
 
@@ -32,3 +31,23 @@ So: at boot, remount, move what runs into a leaf, enable `pids` and `memory` for
 session one cgroup, entered by the unit before it starts anything, with `pids.max` and `memory.max`
 set. Its `cgroup.kill` is then also how a session ends, in place of killing the holder. Not tried
 on the deployment's host.
+
+## Done: the bound per conversation (2026-12-05)
+
+`sandbox-runtime/src/cgroup.rs`. At boot the launcher remounts `/sys/fs/cgroup` writable, moves
+itself, tini and (by birth) the server into `base`, and opens `conversations` (mode 0700) with
+`memory` and `pids` under control. Each exec's unit enters `conversations/<key>` before the
+session, so the holder and every command are born there, with `memory.max` and `pids.max` at half
+the container's (my default, not asked: 4 GiB and 1024 with the shipped limits; a container with no
+limit gives none). Empty ones are removed every minute and on a drop.
+
+Where the remount is refused the launcher says so once at boot and conversations stay bounded
+together by the container; no command fails for it.
+
+Real image: a command's `/proc/self/cgroup` is `0::/conversations/<key>`; the bounds read
+4294967296 and 1024; the root cgroup holds no process; the server is in `base`; a command cannot
+list `conversations`.
+
+Left: not tried under AppArmor (one new line, parsed only). Nothing drives a conversation to its
+bound in a test: the kernel enforces it, the tests show where each process is. CPU is not bounded
+per conversation.

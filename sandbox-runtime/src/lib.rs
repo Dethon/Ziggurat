@@ -2,6 +2,7 @@
 //! own uid and runs each command as PUID in a private mount namespace. See `CLAUDE.md`.
 
 #[cfg(target_os = "linux")]
+pub mod cgroup;
 pub mod home;
 pub mod vfs;
 pub mod output;
