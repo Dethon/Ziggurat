@@ -179,6 +179,20 @@ public class FakeModelRepliesTests
         Said(For(ReadRequest(User(ReadDemand), Call(), Output()))).ShouldBe("SEEN1");
     }
 
+    [Fact]
+    public void AfterARecordingRead_TheWordAskedFor_SaysTheRecordingsHeard()
+    {
+        var clips = new JsonObject
+        {
+            ["role"] = "user",
+            ["content"] = new JsonArray(
+                new JsonObject { ["type"] = "input_text", ["text"] = "[The recording you read from /vault/clips/note.mp3 (seconds 0 to 3):]" },
+                new JsonObject { ["type"] = "input_audio", ["input_audio"] = new JsonObject { ["data"] = "AAAA", ["format"] = "mp3" } })
+        };
+
+        Said(For(ReadRequest(User(ReadDemand), Call(), Output(), clips))).ShouldBe("SEEN1 heard 1");
+    }
+
     // The chat keys a streamed message by its id, so no two replies may share one.
     [Fact]
     public void EveryReply_StreamsUnderIdsOfItsOwn()

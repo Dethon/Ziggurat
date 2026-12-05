@@ -59,7 +59,7 @@ public static partial class FakeModelReplies
         // The clips of a video the model read follow the round's outputs as a user-role message nobody
         // said (MediaInputParts); they are counted, never read as the person.
         var all = Items(request);
-        var items = all.Where(item => !IsReadVideoClips(item)).ToList();
+        var items = all.Where(item => !IsReadClips(item)).ToList();
         var lastUser = items.FindLastIndex(item => Role(item) == "user");
         if (lastUser < 0)
         {
@@ -80,12 +80,20 @@ public static partial class FakeModelReplies
         if (lastCall > lastSpoke)
         {
             var steered = WordsIn(items.Skip(lastCall + 1));
-            var watched = all.Skip(all.IndexOf(items[lastCall]) + 1).Where(IsReadVideoClips)
-                .Sum(item => (item["content"] as JsonArray)?.OfType<JsonObject>().Count(part => Type(part) == "input_video") ?? 0);
+            var clips = all.Skip(all.IndexOf(items[lastCall]) + 1).Where(IsReadClips)
+                .SelectMany(item => (item["content"] as JsonArray)?.OfType<JsonObject>() ?? [])
+                .Select(Type)
+                .ToList();
+            var watched = clips.Count(type => type == "input_video");
+            var heard = clips.Count(type => type == "input_audio");
             return Says(steered.Count > 0 ? string.Join(' ', steered)
                 : lastUser > lastCall ? ShortReply
-                : watched > 0 ? $"{AfterTool(instruction)} watched {watched}"
-                : AfterTool(instruction));
+                : string.Join(' ', new[]
+                {
+                    AfterTool(instruction),
+                    watched > 0 ? $"watched {watched}" : null,
+                    heard > 0 ? $"heard {heard}" : null
+                }.OfType<string>()));
         }
 
         if (DemandsRead().Match(instruction) is { Success: true } read && ToolNamed(request, "file_read") is { } fileRead)
@@ -144,11 +152,13 @@ public static partial class FakeModelReplies
 
     private static string? Role(JsonObject item) => item["role"]?.GetValue<string>();
 
-    private static bool IsReadVideoClips(JsonObject item) =>
+    // The clips of videos and recordings read, following the round's outputs as a message nobody said.
+    private static bool IsReadClips(JsonObject item) =>
         Role(item) == "user"
         && item["content"] is JsonArray parts
-        && parts.OfType<JsonObject>().Any(part => Type(part) == "input_video")
-        && TextOf(item).StartsWith("[The video you read from", StringComparison.Ordinal);
+        && parts.OfType<JsonObject>().Any(part => Type(part) is "input_video" or "input_audio")
+        && (TextOf(item).StartsWith("[The video you read from", StringComparison.Ordinal)
+            || TextOf(item).StartsWith("[The recording you read from", StringComparison.Ordinal));
 
     private static string? Type(JsonObject item) => item["type"]?.GetValue<string>();
 
