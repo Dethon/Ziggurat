@@ -166,6 +166,22 @@ public class OpenRouterChatClientSandboxOnlyTests
         text.ShouldNotContain("cannot read this kind of file");
     }
 
+    // Landing is judged file by file: a video that failed to land beside a photo that did is named as out
+    // of reach, never pointed at a sandbox copy that does not exist.
+    [Fact]
+    public async Task AVideoThatFailedToLand_BesideAPhotoThatDid_IsNotPointedAtASandboxCopy()
+    {
+        var video = _photo with { Id = "7-42/mov", FileName = "holiday.mp4", MediaType = "video/mp4" };
+        var message = Sent(_photo, video);
+        message.SetSandboxPaths(["/sandbox/uploads/7-42/turn/photo.png"]);
+        message.SetLandingFailures(["holiday.mp4"]);
+
+        var text = Text((await SendAsync([message]))[0]);
+
+        text.ShouldNotContain("read its sandbox copy");
+        text.ShouldContain("not on any filesystem you can reach");
+    }
+
     [Fact]
     public async Task ALandedRecording_IsNamedWithHowToHearIt()
     {

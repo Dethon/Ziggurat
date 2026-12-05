@@ -181,8 +181,13 @@ public static class AttachmentHydration
         }
         var channelId = message.GetAttachmentChannelId();
         // Landing ran wherever there is a sandbox, and named every file as landed or failed; a message
-        // it said nothing about is one no filesystem the model reaches holds a copy of.
-        var landed = message.GetSandboxPaths() is { Count: > 0 } || message.GetLandingFailures() is { Count: > 0 };
+        // it said nothing about is one no filesystem the model reaches holds a copy of. Asked file by file:
+        // one named as failed has no copy, whatever its neighbours did. Failures are named by file name,
+        // so of two files sharing one, a failed one leaves both said to be out of reach — the cautious
+        // reading, and the landing notes still name the copy that is there.
+        var failures = message.GetLandingFailures() ?? [];
+        var landingRan = message.GetSandboxPaths() is { Count: > 0 } || failures.Count > 0;
+        bool landed(AttachmentReference attachment) => landingRan && !failures.Contains(attachment.FileName);
         var shown = attachments.Count > 0 && !string.IsNullOrWhiteSpace(channelId)
             ? await ShowAsync(
                 attachments, source, channelId!, message.GetAttachmentHouseholdId(), turn, withinCap, inputs,
@@ -226,7 +231,7 @@ public static class AttachmentHydration
         ConversationContext? turn,
         bool withinCap,
         ModelInputs inputs,
-        bool landed,
+        Func<AttachmentReference, bool> landed,
         CancellationToken ct)
     {
         var contents = new List<AIContent>(attachments.Count);
@@ -237,7 +242,7 @@ public static class AttachmentHydration
             // take. Decided before the fetch, so a file never sent is never asked for.
             if (!inputs.Takes(attachment))
             {
-                contents.Add(new TextContent(NotShown(attachment, landed, inputs)));
+                contents.Add(new TextContent(NotShown(attachment, landed(attachment), inputs)));
                 continue;
             }
 
