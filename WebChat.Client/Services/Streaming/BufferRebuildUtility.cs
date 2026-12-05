@@ -104,7 +104,7 @@ public static class BufferRebuildUtility
             ])
             .ToList();
 
-        // A buffer that kept no user message (it holds the last hundred chunks) still names its prompt.
+        // A buffer that kept no user message (past its ceiling it lets go of the oldest) still names its prompt.
         if (!carriedAPersonsMessage && !string.IsNullOrEmpty(currentPrompt) && !IsShown(existingHistory, currentSenderId, currentPrompt))
         {
             merged.Add(new ChatMessageModel { Role = "user", Content = currentPrompt, SenderId = currentSenderId });

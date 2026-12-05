@@ -3,6 +3,12 @@ using Domain.DTOs.WebChat;
 
 namespace McpChannelSignalR.Internal;
 
+// What a topic's stream has written, for a page that joins it or comes back to it mid-reply: the running
+// turn whole, and the turn before it. A turn is let go only once another has started after it, when the
+// history holds it; the turn before the running one stays because a steer is written the moment the
+// reply it cut ends, before that reply is kept. Never a count of the latest messages: a turn's calls are
+// answered under one id written near its start, and a page shown a long reply's tail alone drew it
+// without its start and every earlier call as still running.
 internal sealed class StreamBuffer
 {
     private readonly List<ChatStreamMessage> _messages = [];
@@ -11,12 +17,19 @@ internal sealed class StreamBuffer
     private readonly Dictionary<string, StringBuilder> _reasoningByMessageId = new();
     private readonly Dictionary<string, IReadOnlyList<ToolCallStep>> _toolsByMessageId = new();
     private readonly Lock _lock = new();
-    private const int MaxBufferSize = 100;
+
+    // The last resort for a turn that never ends, far past any reply a person waits for.
+    internal const int Ceiling = 5000;
 
     public void Add(ChatStreamMessage message)
     {
         lock (_lock)
         {
+            if (message.UserMessage is not null && _messages is [.., { UserMessage: null }])
+            {
+                LetGoOfTurnsBeforeTheLast();
+            }
+
             if (message.UserMessage is not null ||
                 message.ApprovalRequest is not null ||
                 message.IsComplete ||
@@ -61,12 +74,21 @@ internal sealed class StreamBuffer
 
     private void AddNewMessage(ChatStreamMessage message)
     {
-        if (_messages.Count >= MaxBufferSize)
+        if (_messages.Count >= Ceiling)
         {
             RemoveOldestMessage();
         }
 
         _messages.Add(message);
+    }
+
+    // A turn starts at a person's message that follows something said: several people's messages, or steers
+    // drawn together, start one turn.
+    private void LetGoOfTurnsBeforeTheLast()
+    {
+        var lastTurn = Enumerable.Range(0, _messages.Count)
+            .LastOrDefault(i => _messages[i].UserMessage is not null && (i == 0 || _messages[i - 1].UserMessage is null));
+        Enumerable.Range(0, lastTurn).ToList().ForEach(_ => RemoveOldestMessage());
     }
 
     private void RemoveOldestMessage()
