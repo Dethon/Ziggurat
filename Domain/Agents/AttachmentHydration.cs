@@ -38,6 +38,10 @@ public static class AttachmentHydration
     // stacks one per round, and no provider's ceiling for that many has been measured.
     public const long DefaultMaxReadClipBytes = 8L * 1024 * 1024;
 
+    // Pages of PDFs the model read: each is sent whole, and no provider says how many pages a model
+    // takes — Anthropic's strictest is 100 in a request, so no request carries more.
+    public const int DefaultMaxReadDocumentPages = 100;
+
     // turn: the turn this send is for, whose identity every fetch is signed as, the earlier messages'
     // files included: a follow-up's photos are fetched for the person asking now, never as whoever
     // sent them, and a channel keeping a household's files hands them to that household's turns alone.
@@ -50,7 +54,8 @@ public static class AttachmentHydration
         long maxPictureBytes,
         CancellationToken ct,
         ModelInputs? inputs = null,
-        long maxReadClipBytes = DefaultMaxReadClipBytes)
+        long maxReadClipBytes = DefaultMaxReadClipBytes,
+        int maxReadDocumentPages = DefaultMaxReadDocumentPages)
     {
         // Parsed once for the whole send. Recognising an image read means serializing every tool
         // result in a message, so asking twice would make every send pay it again for every tool
@@ -66,7 +71,8 @@ public static class AttachmentHydration
         }
 
         var takes = inputs ?? ModelInputs.Everything("The model");
-        var withinCap = WithinCap(messages, imageReads, takes, maxPictures, maxPictureBytes, maxReadClipBytes);
+        var withinCap = WithinCap(
+            messages, imageReads, takes, maxPictures, maxPictureBytes, maxReadClipBytes, maxReadDocumentPages);
 
         // The turn's own message is the one a model that cannot see its clip is refused over; an
         // earlier one, kept in every request for good, only names what this model is not shown.
@@ -102,7 +108,8 @@ public static class AttachmentHydration
         ModelInputs inputs,
         int maxPictures,
         long maxPictureBytes,
-        long maxReadClipBytes)
+        long maxReadClipBytes,
+        int maxReadDocumentPages)
     {
         var weights = messages
             .Select((message, index) =>
@@ -111,20 +118,23 @@ public static class AttachmentHydration
                 var read = imageReads[index].Select(r => ReadImageHydration.Weight(r, inputs)).ToList();
                 return (Count: attached.Count + read.Sum(r => r.Count),
                     Bytes: attached.Sum(a => a.SizeBytes) + read.Sum(r => r.Bytes),
-                    ClipBytes: imageReads[index].Sum(r => ReadImageHydration.ClipWeight(r, inputs)));
+                    ClipBytes: imageReads[index].Sum(r => ReadImageHydration.ClipWeight(r, inputs)),
+                    Pages: imageReads[index].Sum(r => ReadImageHydration.PageWeight(r, inputs)));
             })
             .ToList();
 
         // A running total from the end, in one pass: every send runs this over the whole history.
         var withinCap = new bool[weights.Count];
-        var (count, bytes, clipBytes) = (0, 0L, 0L);
+        var (count, bytes, clipBytes, pages) = (0, 0L, 0L, 0);
         for (var index = weights.Count - 1; index >= 0; index--)
         {
             count += weights[index].Count;
             bytes += weights[index].Bytes;
             clipBytes += weights[index].ClipBytes;
+            pages += weights[index].Pages;
             withinCap[index] = weights[index].Count == 0
-                               || (count <= maxPictures && bytes <= maxPictureBytes && clipBytes <= maxReadClipBytes);
+                               || (count <= maxPictures && bytes <= maxPictureBytes && clipBytes <= maxReadClipBytes
+                                   && pages <= maxReadDocumentPages);
         }
 
         return withinCap;

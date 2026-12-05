@@ -31,6 +31,10 @@ internal static class MessageTruncator
     // A recording the model read, likewise by its running time: Gemini bills sound at 32 tokens a second.
     private const int AudioTokensPerSecond = 32;
     private const int DocumentBytesPerToken = 50;
+
+    // Claude bills a page as up to 1,568 tokens of its image plus its text (about 1,750 a page in the
+    // probe of 2026-12-05); Gemini about 560. The dearest, so a document never overruns the window.
+    private const int DocumentTokensPerPage = 1_750;
     private const int MaxAttachmentTokens = 50_000;
 
     public static int EstimateTokens(string text)
@@ -195,6 +199,13 @@ internal static class MessageTruncator
     // the ceiling.
     private static int EstimateAttachmentTokens(DataContent content)
     {
+        // A PDF the model read says how many pages it has: a provider bills each page as its text and an
+        // image of it, so its size says little.
+        if (ReadClips.IsClip(content) && ReadClips.IsDocument(content))
+        {
+            return (ReadClips.PagesOf(content) ?? 1) * DocumentTokensPerPage;
+        }
+
         if (ReadClips.IsClip(content) && ReadClips.IsRecording(content))
         {
             return (int)Math.Ceiling((ReadClips.SecondsOf(content) ?? 0) * AudioTokensPerSecond);

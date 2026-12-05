@@ -121,6 +121,10 @@ public record AttachmentConfiguration
     // And the most of those bytes that are clips of videos the model read, the newest kept: a long
     // video read a stretch at a time adds one every round.
     public long MaxReadClipBytesPerRequest { get; [UsedImplicitly] init; } = AttachmentHydration.DefaultMaxReadClipBytes;
+
+    // And the most pages of PDFs the model read, the newest kept: no provider says how many a model
+    // takes, and Anthropic's strictest is 100 in a request.
+    public int MaxReadDocumentPagesPerRequest { get; [UsedImplicitly] init; } = AttachmentHydration.DefaultMaxReadDocumentPages;
 }
 
 // A single-host tunable, so it lives here alone: no compose entry and no shared policy file, because

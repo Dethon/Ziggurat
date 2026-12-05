@@ -91,6 +91,19 @@ public class MessageTruncatorTests
         MessageTruncator.EstimateMessageTokens(tenMinutes).ShouldBeInRange(19_200, 21_000);
     }
 
+    // A read PDF is billed by its pages, each its text and an image of it: a small file of many pages
+    // costs far more than its bytes say, and the estimate is never capped below what it is sent as.
+    [Fact]
+    public void EstimateMessageTokens_AReadPdf_CountsItsPages()
+    {
+        var eightyPages = new ChatMessage(ChatRole.Tool, [new FunctionResultContent("call-1", new List<AIContent>
+        {
+            ReadClips.Document(new byte[200_000], "lease.pdf", "you read from /lease.pdf (80 pages)", 80)
+        })]);
+
+        MessageTruncator.EstimateMessageTokens(eightyPages).ShouldBeInRange(140_000, 142_000);
+    }
+
     [Fact]
     public void EstimateMessageTokens_MultipleContents_SumsAllPlusSingleOverhead()
     {

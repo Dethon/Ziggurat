@@ -53,6 +53,7 @@ public static class InjectorModule
                 MaxPicturesPerRequest = settings.Attachments.MaxPicturesPerRequest,
                 MaxPictureBytesPerRequest = settings.Attachments.MaxPictureBytesPerRequest,
                 MaxReadClipBytesPerRequest = settings.Attachments.MaxReadClipBytesPerRequest,
+                MaxReadDocumentPagesPerRequest = settings.Attachments.MaxReadDocumentPagesPerRequest,
                 MaxInlineImageBytes = settings.ReadImages.MaxInlineBytes
             };
 

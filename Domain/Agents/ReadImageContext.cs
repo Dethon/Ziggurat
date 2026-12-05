@@ -15,7 +15,8 @@ public sealed record ReadImageContext(
     string? ConversationId,
     bool ModelAcceptsImages = true,
     bool ModelAcceptsVideo = true,
-    bool ModelAcceptsAudio = true)
+    bool ModelAcceptsAudio = true,
+    bool ModelAcceptsDocuments = true)
 {
     public static ReadImageContext None { get; } = new(null, null);
 

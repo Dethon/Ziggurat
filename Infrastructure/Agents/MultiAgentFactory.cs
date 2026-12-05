@@ -323,6 +323,7 @@ public sealed class MultiAgentFactory(
             maxPicturesPerRequest: openRouterConfig.MaxPicturesPerRequest,
             maxPictureBytesPerRequest: openRouterConfig.MaxPictureBytesPerRequest,
             maxReadClipBytesPerRequest: openRouterConfig.MaxReadClipBytesPerRequest,
+            maxReadDocumentPagesPerRequest: openRouterConfig.MaxReadDocumentPagesPerRequest,
             readImageStore: readImageStore,
             modelAcceptsImages: m => Accepts(m, AttachmentKind.Image, lemonade),
             modelAcceptsVideo: m => Accepts(m, AttachmentKind.Video, lemonade),
@@ -352,6 +353,7 @@ public sealed class MultiAgentFactory(
             maxPicturesPerRequest: openRouterConfig.MaxPicturesPerRequest,
             maxPictureBytesPerRequest: openRouterConfig.MaxPictureBytesPerRequest,
             maxReadClipBytesPerRequest: openRouterConfig.MaxReadClipBytesPerRequest,
+            maxReadDocumentPagesPerRequest: openRouterConfig.MaxReadDocumentPagesPerRequest,
             readImageStore: readImageStore,
             modelAcceptsImages: m => Accepts(m, AttachmentKind.Image, lemonade),
             contextWindowFor: model => LemonadeWindow(model, effectiveContext, lemonade),
@@ -373,5 +375,6 @@ public record OpenRouterConfig
     public int MaxPicturesPerRequest { get; init; } = AttachmentHydration.DefaultMaxPictures;
     public long MaxPictureBytesPerRequest { get; init; } = AttachmentHydration.DefaultMaxPictureBytes;
     public long MaxReadClipBytesPerRequest { get; init; } = AttachmentHydration.DefaultMaxReadClipBytes;
+    public int MaxReadDocumentPagesPerRequest { get; init; } = AttachmentHydration.DefaultMaxReadDocumentPages;
     public long MaxInlineImageBytes { get; init; } = ReadImageSupport.DefaultMaxBytes;
 }

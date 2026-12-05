@@ -40,7 +40,8 @@ public sealed class LemonadeChatClient : IChatClient
         Func<string, bool>? modelAcceptsVideo = null,
         TimeZoneInfo? turnZone = null,
         Func<string, bool>? modelAcceptsDocuments = null,
-        long maxReadClipBytesPerRequest = AttachmentHydration.DefaultMaxReadClipBytes)
+        long maxReadClipBytesPerRequest = AttachmentHydration.DefaultMaxReadClipBytes,
+        int maxReadDocumentPagesPerRequest = AttachmentHydration.DefaultMaxReadDocumentPages)
     {
         _address = host.Address;
         var hasKey = !string.IsNullOrWhiteSpace(host.ApiKey);
@@ -63,6 +64,7 @@ public sealed class LemonadeChatClient : IChatClient
             maxPicturesPerRequest: maxPicturesPerRequest,
             maxPictureBytesPerRequest: maxPictureBytesPerRequest,
             maxReadClipBytesPerRequest: maxReadClipBytesPerRequest,
+            maxReadDocumentPagesPerRequest: maxReadDocumentPagesPerRequest,
             readImageStore: readImageStore,
             modelAcceptsImages: modelAcceptsImages,
             contextWindowFor: contextWindowFor,
