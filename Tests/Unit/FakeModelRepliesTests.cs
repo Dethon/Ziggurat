@@ -193,6 +193,23 @@ public class FakeModelRepliesTests
         Said(For(ReadRequest(User(ReadDemand), Call(), Output(), clips))).ShouldBe("SEEN1 heard 1");
     }
 
+    [Fact]
+    public void AfterAPdfRead_TheWordAskedFor_SaysTheDocumentsRead()
+    {
+        var documents = new JsonObject
+        {
+            ["role"] = "user",
+            ["content"] = new JsonArray(
+                new JsonObject { ["type"] = "input_text", ["text"] = "[The document you read from /vault/papers/lease.pdf (2 pages):]" },
+                new JsonObject
+                {
+                    ["type"] = "input_file", ["filename"] = "lease.pdf", ["file_data"] = "data:application/pdf;base64,JVBERi0="
+                })
+        };
+
+        Said(For(ReadRequest(User(ReadDemand), Call(), Output(), documents))).ShouldBe("SEEN1 read 1");
+    }
+
     // The chat keys a streamed message by its id, so no two replies may share one.
     [Fact]
     public void EveryReply_StreamsUnderIdsOfItsOwn()

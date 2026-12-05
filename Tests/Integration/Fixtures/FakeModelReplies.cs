@@ -56,8 +56,8 @@ public static partial class FakeModelReplies
             return Says(Instance(schema, schema)?.ToJsonString() ?? "{}");
         }
 
-        // The clips of a video the model read follow the round's outputs as a user-role message nobody
-        // said (MediaInputParts); they are counted, never read as the person.
+        // The clips of a video or recording the model read, and a PDF it read, follow the round's outputs
+        // as a user-role message nobody said (MediaInputParts); they are counted, never read as the person.
         var all = Items(request);
         var items = all.Where(item => !IsReadClips(item)).ToList();
         var lastUser = items.FindLastIndex(item => Role(item) == "user");
@@ -86,13 +86,15 @@ public static partial class FakeModelReplies
                 .ToList();
             var watched = clips.Count(type => type == "input_video");
             var heard = clips.Count(type => type == "input_audio");
+            var documents = clips.Count(type => type == "input_file");
             return Says(steered.Count > 0 ? string.Join(' ', steered)
                 : lastUser > lastCall ? ShortReply
                 : string.Join(' ', new[]
                 {
                     AfterTool(instruction),
                     watched > 0 ? $"watched {watched}" : null,
-                    heard > 0 ? $"heard {heard}" : null
+                    heard > 0 ? $"heard {heard}" : null,
+                    documents > 0 ? $"read {documents}" : null
                 }.OfType<string>()));
         }
 
@@ -152,13 +154,15 @@ public static partial class FakeModelReplies
 
     private static string? Role(JsonObject item) => item["role"]?.GetValue<string>();
 
-    // The clips of videos and recordings read, following the round's outputs as a message nobody said.
+    // The clips of videos and recordings read, and the PDFs read, following the round's outputs as a
+    // message nobody said.
     private static bool IsReadClips(JsonObject item) =>
         Role(item) == "user"
         && item["content"] is JsonArray parts
-        && parts.OfType<JsonObject>().Any(part => Type(part) is "input_video" or "input_audio")
+        && parts.OfType<JsonObject>().Any(part => Type(part) is "input_video" or "input_audio" or "input_file")
         && (TextOf(item).StartsWith("[The video you read from", StringComparison.Ordinal)
-            || TextOf(item).StartsWith("[The recording you read from", StringComparison.Ordinal));
+            || TextOf(item).StartsWith("[The recording you read from", StringComparison.Ordinal)
+            || TextOf(item).StartsWith("[The document you read from", StringComparison.Ordinal));
 
     private static string? Type(JsonObject item) => item["type"]?.GetValue<string>();
 
