@@ -167,9 +167,10 @@ public class SandboxLauncherE2ETests(SandboxE2EFixture fixture)
     // The container holds SYS_ADMIN, which Docker's own filter answers with bpf, perf_event_open,
     // setns and more — enough to read kernel memory and write into the host's processes. Only the
     // launcher and the vfs daemon hold it, so this is what a command would have if it ever ran as
-    // one of them: the namespace the unit makes and nothing else. Each syscall is called with
-    // nonsense, so an allowed one fails EINVAL or EFAULT and only the filter answers EPERM — by the
-    // number it has on the machine the image was built for, as the launcher's own filter is.
+    // one of them: the namespaces the unit makes and joins (a mount namespace of its own, the
+    // conversation's pid namespace) and nothing else. Each syscall is called with nonsense, so an
+    // allowed one fails EINVAL, EBADF or EFAULT and only the filter answers EPERM — by the number it
+    // has on the machine the image was built for, as the launcher's own filter is.
     [SkippableFact]
     public async Task ARootProcessInTheContainer_GetsOnlyTheLaunchersSyscalls()
     {
@@ -184,16 +185,28 @@ public class SandboxLauncherE2ETests(SandboxE2EFixture fixture)
             for name, nr in zip(('bpf', 'perf_event_open', 'setns'), numbers):
                 libc.syscall(nr, 0, 0, 0, 0, 0)
                 print(name, os.strerror(ctypes.get_errno()))
+            # Joining is for a pid namespace alone: the same call naming any other kind is refused,
+            # and the one it allows gets as far as the descriptor, which here is no namespace.
+            for kind, flag in (('mount', 0x00020000), ('network', 0x40000000), ('pid', 0x20000000)):
+                libc.syscall(numbers[2], -1, flag, 0, 0, 0)
+                print('setns', kind, os.strerror(ctypes.get_errno()))
             "
             unshare -U true 2>/dev/null && echo "user namespace"
+            unshare -n true 2>/dev/null && echo "network namespace"
             unshare -m true && echo "mount namespace"
+            unshare -pf true && echo "pid namespace"
             """, cts.Token);
 
         output.ShouldContain("bpf Operation not permitted");
         output.ShouldContain("perf_event_open Operation not permitted");
         output.ShouldContain("setns Operation not permitted");
+        output.ShouldContain("setns mount Operation not permitted");
+        output.ShouldContain("setns network Operation not permitted");
+        output.ShouldContain("setns pid Bad file descriptor");
         output.ShouldNotContain("user namespace");
+        output.ShouldNotContain("network namespace");
         output.ShouldContain("mount namespace");
+        output.ShouldContain("pid namespace");
     }
 
     // The filter answers clone3 ENOSYS, because its flags sit behind a pointer a filter cannot

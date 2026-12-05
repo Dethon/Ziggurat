@@ -641,7 +641,7 @@
           "CAP_SYS_ADMIN"
         ]
       },
-      "comment": "ziggurat: Docker 29.8.0's default.json grants a SYS_ADMIN container bpf, perf_event_open, setns, fsopen and the rest; the sandbox keeps only the launcher's mount and unmount, so a compromised root process gets nothing more (DockerCompose/apparmor/ziggurat-sandbox names which mounts)"
+      "comment": "ziggurat: Docker 29.8.0's default.json grants a SYS_ADMIN container bpf, perf_event_open, setns, fsopen and the rest; the sandbox keeps only the launcher's mount and unmount here, and below the two namespaces it makes and the one it joins, so a compromised root process gets nothing more (DockerCompose/apparmor/ziggurat-sandbox names which mounts)"
     },
     {
       "names": [

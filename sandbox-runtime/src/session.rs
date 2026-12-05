@@ -49,15 +49,27 @@ pub fn enter(dir: &Path, conversation: &ConversationKey) -> io::Result<Entered> 
     let held_at = dir.join(format!("{}.held", conversation.as_str()));
     let mut held = lock_file(&held_at)?;
 
-    match living_holder(&mut held)? {
-        Some(holder) => {
-            if unsafe { libc::setns(holder.as_raw_fd(), libc::CLONE_NEWPID) } == -1 {
-                return Err(io::Error::last_os_error());
-            }
-        }
-        None => start_holder(&mut held, &held_at, &join_path(dir, conversation))?,
+    let joined = match living_holder(&mut held)? {
+        Some(holder) => join_session(&holder)?,
+        None => false,
+    };
+    if !joined {
+        start_holder(&mut held, &held_at, &join_path(dir, conversation))?;
     }
     Ok(Entered { _join: join })
+}
+
+// Whether the caller's children are now born in the holder's namespace. A holder that was killed
+// between the look and the join (nothing of ours does that, an operator's `kill` can) answers
+// ESRCH: there is no session then, and one is started.
+fn join_session(holder: &OwnedFd) -> io::Result<bool> {
+    if unsafe { libc::setns(holder.as_raw_fd(), libc::CLONE_NEWPID) } == 0 {
+        return Ok(true);
+    }
+    match io::Error::last_os_error() {
+        gone if gone.raw_os_error() == Some(libc::ESRCH) => Ok(false),
+        refused => Err(refused),
+    }
 }
 
 fn join_path(dir: &Path, conversation: &ConversationKey) -> PathBuf {
@@ -135,6 +147,10 @@ pub fn hold(held_at: &Path, join_at: &Path) -> io::Result<i32> {
         reap();
         if alone() && try_lock(&join)? {
             if alone() {
+                // Its own lock first, by hand: both would go when the process does, in an order
+                // nothing here chooses, and an exec let in while this one still read as held would
+                // join a namespace that is already gone.
+                lock(&held, libc::LOCK_UN)?;
                 return Ok(0);
             }
             lock(&join, libc::LOCK_UN)?;

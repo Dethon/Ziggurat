@@ -33,7 +33,9 @@ public class SandboxSessionE2ETests(SandboxE2EFixture fixture)
         var started = await ExecAsync(one, "nohup sleep 300 >/dev/null 2>&1 & echo $!", cts.Token);
         var pid = Stdout(started).Trim();
         var stopped = await ExecAsync(one,
-            $"ps -o args= -p {pid}; kill {pid} && echo stopped; sleep 0.3; ps -p {pid} >/dev/null || echo gone", cts.Token);
+            // The job is the shell's fork until it has become what it was asked to run.
+            $"until [ \"$(ps -o comm= -p {pid})\" = sleep ]; do sleep 0.05; done; "
+            + $"ps -o args= -p {pid}; kill {pid} && echo stopped; sleep 0.3; ps -p {pid} >/dev/null || echo gone", cts.Token);
 
         Stdout(stopped).ShouldBe("sleep 300\nstopped\ngone\n", stopped.ToString());
     }
@@ -60,6 +62,26 @@ public class SandboxSessionE2ETests(SandboxE2EFixture fixture)
         var again = await ExecAsync(one, "echo $$ is not 1; ps -o args= -p 1", cts.Token);
 
         Stdout(again).ShouldEndWith("sandbox-launcher session " + held + $" /run/sandbox/sessions/{Key(_one)}.join\n");
+    }
+
+    // Execs of one conversation arrive together (parallel tools, subagents) and one after another
+    // with nothing in between, so the first of a round starts a session while the others join it,
+    // and the next round lands as the last one's holder is leaving. None may be turned away.
+    [SkippableFact]
+    public async Task ExecsArrivingTogetherAndBackToBack_AllEnterTheirConversationsSession()
+    {
+        Skip.IfNot(fixture.Available, "Docker is not available");
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(120));
+        await using var one = await fixture.ConnectAsync(cts.Token, _one);
+
+        var rounds = new List<JsonElement[]>();
+        foreach (var _ in Enumerable.Range(0, 20))
+        {
+            rounds.Add(await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => ExecAsync(one, "true", cts.Token))));
+        }
+
+        rounds.SelectMany(round => round).Select(result => result.ToString())
+            .ShouldAllBe(result => result.Contains("\"exitCode\":0"));
     }
 
     // The gap the workspace left: every command runs as one user, so a running command of another

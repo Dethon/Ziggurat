@@ -35,7 +35,12 @@ Also closes what 05 leaves open: a command reaching a running sibling's workspac
   `CAP_SYS_PTRACE`. It stays uid 0 with every capability dropped.
 - The fresh `/proc` has none of Docker's masks. As the command user: `/proc/sys` and
   `sysrq-trigger` are not writable, `kcore` and the holder's `environ`, `cwd` and `root` not
-  readable. Left readable where the container's hid them: `/proc/keys`, `/proc/scsi`, `/proc/acpi`.
+  readable. Readable where the container's hid them (run as the command user, dev box kernel
+  6.18): `/proc/keys`, `/proc/scsi`, `/proc/acpi`, `/proc/interrupts`. Not readable:
+  `timer_list`, `latency_stats`, `sched_debug`, `asound`. Not re-masked: each mask is one more
+  mount line the host's AppArmor profile must carry, and a refused one fails every command.
+- The holder must give up its own lock before the join lock, by hand: released together at exit,
+  an exec could be let in while the session still read as held, and join a dead namespace.
 
 ## Left
 
