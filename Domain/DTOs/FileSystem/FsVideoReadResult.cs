@@ -24,12 +24,17 @@ public sealed record FsVideoReadResult
     public int? Stills { get; init; }
     public long? StillBytes { get; init; }
 
+    // An image envelope's fields are a subset of these, so a shown read must name its window too, or a
+    // shown picture would pass for a video. A refusal names none and is not shown either way.
     public static FsVideoReadResult? TryRead(object? result)
     {
         try
         {
             var node = result as JsonNode ?? JsonSerializer.SerializeToNode(result);
-            return node?.Deserialize<FsVideoReadResult>(FsResultContract.ValidationOptions);
+            return node?.Deserialize<FsVideoReadResult>(FsResultContract.ValidationOptions) is { } read
+                   && (!read.Shown || read is { FromSeconds: not null, ToSeconds: not null })
+                ? read
+                : null;
         }
         catch (JsonException)
         {

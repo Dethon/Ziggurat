@@ -13,7 +13,8 @@ namespace Domain.Agents;
 public sealed record ReadImageContext(
     IReadImageStore? Store,
     string? ConversationId,
-    bool ModelAcceptsImages = true)
+    bool ModelAcceptsImages = true,
+    bool ModelAcceptsVideo = true)
 {
     public static ReadImageContext None { get; } = new(null, null);
 

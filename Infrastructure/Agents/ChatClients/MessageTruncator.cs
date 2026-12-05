@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Domain.Agents;
 using Domain.DTOs.Channel;
 using Microsoft.Extensions.AI;
 
@@ -25,6 +26,7 @@ internal static class MessageTruncator
     // video; the one channel that sends clips cuts them at 20 seconds, so this is that clip's bill
     // with a margin. Flat for the reason an image is: the encoder's byte count says nothing about it.
     private const int VideoTokens = 6_000;
+    private const int VideoTokensPerSecond = 260;
     private const int DocumentBytesPerToken = 50;
     private const int MaxAttachmentTokens = 50_000;
 
@@ -193,7 +195,10 @@ internal static class MessageTruncator
         return AttachmentKinds.ForMediaType(content.MediaType) switch
         {
             AttachmentKind.Image => ImageTokens,
-            AttachmentKind.Video => VideoTokens,
+            // A clip of a video the model read says how long it runs: up to a minute.
+            AttachmentKind.Video => ReadVideoClips.SecondsOf(content) is { } seconds
+                ? (int)Math.Ceiling(seconds * VideoTokensPerSecond)
+                : VideoTokens,
             _ => (int)Math.Min(MaxAttachmentTokens, content.Data.Length / (long)DocumentBytesPerToken)
         };
     }

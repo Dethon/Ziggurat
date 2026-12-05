@@ -35,6 +35,13 @@ internal static class ReadImageHydration
     // a path being mistaken for an image read, and a shape that admitted both would spend it.
     internal static IEnumerable<ReadImageReference> Recognise(string callId, object? result)
     {
+        if (FsVideoReadResult.TryRead(result) is { Shown: true } video)
+        {
+            return [new ReadImageReference(callId, video.FilePath, ReadImageOrigin.Video,
+                SizeBytes: video.ClipBytes ?? 0, MediaType: "video/mp4",
+                Video: new ReadVideoWindow(video.FromSeconds ?? 0, video.ToSeconds ?? 0, video.Stills ?? 0, video.StillBytes ?? 0))];
+        }
+
         if (FsImageReadResult.TryRead(result) is { Shown: true } file)
         {
             return [new ReadImageReference(callId, file.FilePath, ReadImageOrigin.Mount, SizeBytes: file.SizeBytes ?? 0,
@@ -123,7 +130,20 @@ internal static class ReadImageHydration
     // within the call joins the call id that keys them all; a mount read is one image per call and
     // keeps the bare id. The bridge writes under the same rule.
     internal static string StoreKey(ReadImageReference read) =>
-        read.Origin == ReadImageOrigin.Mount ? read.CallId : $"{read.CallId}#{read.Index}";
+        read.Origin is ReadImageOrigin.Mount or ReadImageOrigin.Video ? read.CallId : $"{read.CallId}#{read.Index}";
+
+    // A video read's stills rest after its clip, by index.
+    private static IEnumerable<string> StillKeys(ReadImageReference read) =>
+        Enumerable.Range(0, read.Video?.Stills ?? 0).Select(index => $"{read.CallId}#{index}");
+
+    // What a read weighs against the request's caps, as the model this send resolved to is shown it:
+    // a video model the clip, a picture model the stills, a model that sees neither nothing at all.
+    internal static (int Count, long Bytes) Weight(ReadImageReference read, ModelInputs inputs) =>
+        read.Video is { } video
+            ? inputs.Video ? (1, read.SizeBytes)
+            : inputs.Images ? (video.Stills, video.StillBytes)
+            : (0, 0)
+            : inputs.Images ? (1, read.SizeBytes) : (0, 0);
 
     // A copy of the tool message whose promised results carry their bytes — or, where the bytes
     // cannot or must not travel, a placeholder appended to the envelope. The original message is
@@ -206,6 +226,11 @@ internal static class ReadImageHydration
         bool withinCap,
         CancellationToken ct)
     {
+        if (read.Video is not null)
+        {
+            return await RewriteVideoAsync(envelope, read, context, withinCap, ct);
+        }
+
         if (!withinCap)
         {
             // The send an image falls past the picture cap is the send its bytes go: only newer
@@ -234,6 +259,64 @@ internal static class ReadImageHydration
             new DataContent(image.Bytes, image.MediaType)
         };
     }
+
+    // A video read is shown as the clip to a model that watches video (ReadVideoClips moves it out of the
+    // result on the way to the wire, where a provider will take it), as its stills to one that only sees
+    // pictures, and as a line saying so to one that sees neither. Past the cap, clip and stills go.
+    private static async Task<object?> RewriteVideoAsync(
+        object? envelope, ReadImageReference read, ReadImageContext context, bool withinCap, CancellationToken ct)
+    {
+        var text = EnvelopeText(envelope);
+        if (!withinCap)
+        {
+            foreach (var key in StillKeys(read).Prepend(StoreKey(read)))
+            {
+                await context.ForgetAsync(key, ct);
+            }
+
+            return $"{text}\n{VideoPlaceholder(read)}";
+        }
+
+        if (context.ModelAcceptsVideo)
+        {
+            var clip = await context.FetchAsync(StoreKey(read), ct);
+            return clip is null
+                ? $"{text}\n{VideoPlaceholder(read)}"
+                : new List<AIContent> { new TextContent(text), ReadVideoClips.Clip(clip.Bytes, Label(read), Seconds(read)) };
+        }
+
+        if (!context.ModelAcceptsImages)
+        {
+            return $"{text}\n[The video {Label(read)} was not shown: the model running this turn does not accept "
+                   + "video or images. Don't describe what it contained from memory.]";
+        }
+
+        var stills = new List<AIContent>();
+        foreach (var key in StillKeys(read))
+        {
+            if (await context.FetchAsync(key, ct) is { } still)
+            {
+                stills.Add(new DataContent(still.Bytes, still.MediaType));
+            }
+        }
+
+        return stills.Count == 0
+            ? $"{text}\n{VideoPlaceholder(read)}"
+            : new List<AIContent>
+            {
+                new TextContent(text),
+                new TextContent($"[Still frames from {Label(read)}, in order — this model sees pictures, not video, so there is no sound.]")
+            }.Concat(stills).ToList();
+    }
+
+    private static string Label(ReadImageReference read) =>
+        $"you read from {read.Name} (seconds {ReadVideoClips.Number(read.Video!.From)} to {ReadVideoClips.Number(read.Video.To)})";
+
+    private static double Seconds(ReadImageReference read) => Math.Max(0, read.Video!.To - read.Video.From);
+
+    private static string VideoPlaceholder(ReadImageReference read) =>
+        $"[The video {Label(read)} is no longer in view. Read that stretch again if you still need to watch "
+        + "it — the file is still there. Don't describe what it contained from memory.]";
 
     // The same flattened-text rule recognition used, so the model reads the envelope the bridge
     // wrote rather than that text re-serialized as a JSON string.
@@ -278,12 +361,19 @@ internal enum ReadImageOrigin
     Page,
 
     // A picture of the page itself: no ref to ask for again, only another screenshot to take.
-    Screenshot
+    Screenshot,
+
+    // A stretch of a video file the model read: a clip under the call id, its stills after it.
+    Video
 }
+
+// Where a read video's stretch sits in the file, and its stills: what it is labelled and weighed by.
+internal sealed record ReadVideoWindow(double From, double To, int Stills, long StillBytes);
 
 // One image a tool result promised the model, and what to name if the bytes cannot be found — a
 // mount path, or the label the page's entry gave the picture. Its size is the envelope's, what the
 // picture cap weighs it by; an envelope naming none weighs nothing. Its media type is the envelope's too,
 // what a copy of it shown to a person is kept as.
 internal sealed record ReadImageReference(
-    string CallId, string Name, ReadImageOrigin Origin, int Index = 0, long SizeBytes = 0, string? MediaType = null);
+    string CallId, string Name, ReadImageOrigin Origin, int Index = 0, long SizeBytes = 0, string? MediaType = null,
+    ReadVideoWindow? Video = null);

@@ -157,7 +157,7 @@ public sealed class OpenRouterChatClient : IChatClient
             decorated,
             _attachmentSource,
             turnContext,
-            new ReadImageContext(_readImageStore, turnContext?.ConversationId, inputs.Images),
+            new ReadImageContext(_readImageStore, turnContext?.ConversationId, inputs.Images, inputs.Video),
             _maxPicturesPerRequest,
             _maxPictureBytesPerRequest,
             ct,
@@ -195,14 +195,17 @@ public sealed class OpenRouterChatClient : IChatClient
         // Last, on what is left to send: a preload is recorded as a pair and sent as a note, and
         // everything above — who is speaking, what is pinned, what a group weighs — is asked of
         // the record, where the last user-role message is still the person's.
-        var sent = VideoInputParts.AsSent(SkillPreloadNote.AsSent(truncated));
+        var noted = SkillPreloadNote.AsSent(truncated);
+        var sent = VideoInputParts.AsSent(noted);
 
         // A provider now and then ends a reply with nothing in it — on prod, Pearl Research generated
         // what was by every sign a tool call and OpenRouter passed on none of it, finish "stop". After
         // a tool result that ends the turn with no word, so it is asked once more; nothing was shown,
         // so the second reply simply follows. Only there: after the person's own message an empty
         // reply is what the model chose.
-        var asksAgain = _asksAgainAfterEmptyReply && sent.LastOrDefault()?.Role == ChatRole.Tool;
+        // Asked before the clips move: a read video's clip follows the tool results as a user-role
+        // message, and nobody said it.
+        var asksAgain = _asksAgainAfterEmptyReply && noted.LastOrDefault()?.Role == ChatRole.Tool;
         for (var ask = 0; ; ask++)
         {
             UsageContent? usage = null;

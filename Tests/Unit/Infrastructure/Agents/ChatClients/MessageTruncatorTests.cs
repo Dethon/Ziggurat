@@ -1,3 +1,4 @@
+using Domain.Agents;
 using Infrastructure.Agents.ChatClients;
 using Microsoft.Extensions.AI;
 using Shouldly;
@@ -57,6 +58,24 @@ public class MessageTruncatorTests
         // ~350k a base64 serialization of the megabyte would count.
         MessageTruncator.EstimateMessageTokens(msg).ShouldBeLessThan(3_000);
         MessageTruncator.EstimateMessageTokens(msg).ShouldBeGreaterThan(1_000);
+    }
+
+    // A read video's clip is billed by how long it runs, and a read runs up to a minute: a flat
+    // estimate sized for a 20 s clip would undercount it by more than half.
+    [Fact]
+    public void EstimateMessageTokens_AReadVideosClip_CountsItsRunningTime()
+    {
+        var minute = new ChatMessage(ChatRole.Tool, [new FunctionResultContent("call-1", new List<AIContent>
+        {
+            ReadVideoClips.Clip(new byte[100], "you read from /a.mp4", 60)
+        })]);
+        var seconds = new ChatMessage(ChatRole.Tool, [new FunctionResultContent("call-1", new List<AIContent>
+        {
+            ReadVideoClips.Clip(new byte[100], "you read from /a.mp4", 5)
+        })]);
+
+        MessageTruncator.EstimateMessageTokens(minute).ShouldBeGreaterThanOrEqualTo(15_600);
+        MessageTruncator.EstimateMessageTokens(seconds).ShouldBeLessThan(2_000);
     }
 
     [Fact]

@@ -101,9 +101,9 @@ public static class AttachmentHydration
             .Select((message, index) =>
             {
                 var attached = ClipSelection.PicturesOf(message.GetAttachments() ?? [], inputs);
-                var read = inputs.Images ? imageReads[index] : [];
-                return (Count: attached.Count + read.Count,
-                    Bytes: attached.Sum(a => a.SizeBytes) + read.Sum(r => r.SizeBytes));
+                var read = imageReads[index].Select(r => ReadImageHydration.Weight(r, inputs)).ToList();
+                return (Count: attached.Count + read.Sum(r => r.Count),
+                    Bytes: attached.Sum(a => a.SizeBytes) + read.Sum(r => r.Bytes));
             })
             .ToList();
 
