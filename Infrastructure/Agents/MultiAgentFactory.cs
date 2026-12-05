@@ -246,7 +246,10 @@ public sealed class MultiAgentFactory(
             ModelAcceptsVideo = () => Accepts(
                 FunctionInvokingChatClient.CurrentContext?.Options?.ModelId ?? spec.Model, AttachmentKind.Video, spec.Lemonade),
             Audio = serviceProvider?.GetService<MediaReaders>()?.Audio,
-            ModelAcceptsAudio = () => AcceptsAudio(FunctionInvokingChatClient.CurrentContext?.Options?.ModelId ?? spec.Model)
+            ModelAcceptsAudio = () => AcceptsAudio(FunctionInvokingChatClient.CurrentContext?.Options?.ModelId ?? spec.Model),
+            Documents = serviceProvider?.GetService<IDocumentReader>(),
+            ModelAcceptsDocuments = () => Accepts(
+                FunctionInvokingChatClient.CurrentContext?.Options?.ModelId ?? spec.Model, AttachmentKind.Document, spec.Lemonade)
         };
 
     // Audio is no attachment kind, so it is asked on its own; a Lemonade model is sent none, since its

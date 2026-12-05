@@ -16,11 +16,12 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
     public const string FilePathParameter = "filePath";
 
     public const string ToolDescription = """
-        Reads a file — text, an image, a video or an audio recording.
+        Reads a file — text, an image, a video, an audio recording or a PDF.
         A text file returns its content with line numbers, formatted as "1: first line\n2: second line\n..." with trailing metadata. Large files are truncated — use offset and limit for pagination.
         An image (png, jpg, jpeg, gif, webp) returns its path, media type and size, and the picture itself arrives inside the tool result, straight after this envelope. offset and limit do not apply to an image and are ignored.
         A video (mp4, m4v, mov, webm, mkv) returns its full length and the stretch shown, and that stretch arrives after the tool results — as a small clip with its sound, or as a few still frames to a model that only sees pictures. Here offset is the second to start at (default 0) and limit how many seconds to show; one read shows at most about a minute, so read on from where the last stretch ended to see more.
         An audio file (mp3, m4a, aac, wav, ogg, oga, opus, flac) works the same way, its stretch arriving after the tool results as a small recording; one read plays at most about ten minutes.
+        A PDF returns its path, size and page count, and the document itself arrives after the tool results, whole; offset and limit do not apply. A PDF too long or too large to read whole is refused, saying so.
         """;
 
     private const string IgnoredWindowNote =
@@ -57,9 +58,9 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
     public async Task<JsonNode> RunAsync(
         [Description("Virtual path to file (e.g., /library/notes/todo.md)")]
         string filePath,
-        [Description("Start from this line number (1-based, default: 1); for a video or audio, the second to start at. Ignored for an image.")]
+        [Description("Start from this line number (1-based, default: 1); for a video or audio, the second to start at. Ignored for an image or a PDF.")]
         int? offset = null,
-        [Description("Max lines to return; for a video or audio, how many seconds to show. Ignored for an image.")]
+        [Description("Max lines to return; for a video or audio, how many seconds to show. Ignored for an image or a PDF.")]
         int? limit = null,
         AIFunctionArguments? arguments = null,
         CancellationToken cancellationToken = default)
@@ -89,6 +90,14 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
             return await ReadMediaAsync(
                 resolution, filePath, audioType, MediaKind.Audio(images ?? ReadImageSupport.None),
                 offset, limit, cancellationToken);
+        }
+
+        if (DocumentFileKinds.MediaTypeFor(filePath) is { } documentType)
+        {
+            return await ReadDocumentAsync(
+                resolution, filePath, documentType,
+                windowIgnored: offset is not null || limit is not null,
+                cancellationToken);
         }
 
         var result = await resolution.Backend.ReadAsync(resolution.RelativePath, offset, limit, cancellationToken);
@@ -320,6 +329,101 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
                 : null,
             made.FromSeconds, made.ToSeconds, made)));
     }
+
+    // A PDF is sent whole, as it is, so it is pulled whole — to the reader's ceiling and no further — and
+    // checked before it is stored: that it is a PDF at all (a misnamed file would fail every request it
+    // stays in view for), and how many pages it has. Every byte-free refusal comes first, as for an image.
+    private async Task<JsonNode> ReadDocumentAsync(
+        FileSystemResolution resolution, string filePath, string mediaType, bool windowIgnored, CancellationToken ct)
+    {
+        var support = images ?? ReadImageSupport.None;
+        JsonNode envelope(long? sizeBytes, string? refusal, int? pages = null) => FsResultContract.ToNode(
+            new FsDocumentReadResult
+            {
+                FilePath = filePath,
+                MediaType = mediaType,
+                SizeBytes = sizeBytes,
+                Pages = pages,
+                Shown = refusal is null,
+                Note = (refusal, windowIgnored) switch
+                {
+                    (null, false) => null,
+                    (null, true) => IgnoredDocumentWindowNote,
+                    (_, false) => refusal,
+                    _ => $"{refusal} {IgnoredDocumentWindowNote}"
+                }
+            });
+
+        var stated = await TryStatSizeAsync(resolution, ct);
+        if (stated == 0)
+        {
+            return envelope(0, $"The file is empty — zero bytes — so there is nothing to read.{SayNotShown}");
+        }
+
+        var callId = support.CurrentCallId();
+        var conversationId = support.CurrentConversationId();
+        var refusal = (support.ModelAcceptsDocuments(), support.Documents, support.Store, callId, conversationId) switch
+        {
+            (false, _, _, _, _) =>
+                "The model running this turn does not read documents, so this PDF was not shown to it. If its "
+                + "text is needed, pull it out in the sandbox with a command (a Python PDF library installs with "
+                + "pip); otherwise say it could not be read rather than guessing what it holds.",
+            (_, null, _, _, _) or (_, _, null, _, _) =>
+                $"This host cannot show PDFs read from a file, so this one was not shown.{SayNotShown}",
+            (_, _, _, null, _) => NoCallIdNote,
+            (_, _, _, _, null) => NoConversationNote,
+            _ => null
+        };
+        if (refusal is not null)
+        {
+            return envelope(stated, refusal);
+        }
+
+        var ceiling = support.Documents!.MaxSourceBytes;
+        if (stated > ceiling)
+        {
+            return envelope(stated, OverDocumentCeilingNote(stated.Value, exact: true, ceiling));
+        }
+
+        var read = await ReadCappedAsync(resolution, ceiling, ct);
+        if (!read.TryGetValue(out var capped, out var unreadable))
+        {
+            return unreadable.ToNode();
+        }
+
+        if (capped.TotalBytes == 0)
+        {
+            return envelope(0, $"The file is empty — zero bytes — so there is nothing to read.{SayNotShown}");
+        }
+
+        if (capped.Bytes is null)
+        {
+            return envelope(capped.TotalBytes, OverDocumentCeilingNote(capped.TotalBytes, exact: false, ceiling));
+        }
+
+        if (!DocumentFileKinds.LooksLikePdf(capped.Bytes))
+        {
+            return envelope(capped.TotalBytes, $"The file is named as a PDF but is not a PDF, so it was not shown.{SayNotShown}");
+        }
+
+        switch (await support.Documents.ReadAsync(capped.Bytes, ct))
+        {
+            case DocumentReading.Refused no:
+                return envelope(capped.TotalBytes, no.Reason, no.Pages);
+            case DocumentReading.Counted counted:
+                await support.Store!.PutAsync(conversationId!, callId!,
+                    new ReadImage { VirtualPath = filePath, MediaType = mediaType, Bytes = capped.Bytes }, ct);
+                return envelope(capped.TotalBytes, refusal: null, counted.Pages);
+            default:
+                throw new InvalidOperationException("A document reading is counted or refused.");
+        }
+    }
+
+    private const string IgnoredDocumentWindowNote = "offset and limit do not apply to a PDF and were ignored.";
+
+    private static string OverDocumentCeilingNote(long size, bool exact, long ceiling) =>
+        $"The PDF is {(exact ? "" : "at least ")}{size} bytes, over this host's {ceiling}-byte limit for reading one "
+        + "whole. Tell the person it is too large to read; its text can be pulled out in the sandbox with a command.";
 
     private static string OverMediaCeilingNote(MediaKind kind, long size, bool exact, long ceiling) =>
         $"The {kind.Noun} is {(exact ? "" : "at least ")}{size} bytes, over this host's {ceiling}-byte limit for "

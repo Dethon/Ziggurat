@@ -42,4 +42,10 @@ public sealed record ReadImageSupport
     public IMediaReader? Audio { get; init; }
 
     public Func<bool> ModelAcceptsAudio { get; init; } = () => true;
+
+    // A PDF is sent as it is, once a reader has checked it opens and counted its pages; a host with none
+    // answers that it cannot show PDFs.
+    public IDocumentReader? Documents { get; init; }
+
+    public Func<bool> ModelAcceptsDocuments { get; init; } = () => true;
 }
