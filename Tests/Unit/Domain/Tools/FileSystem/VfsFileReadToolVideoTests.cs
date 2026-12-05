@@ -1,0 +1,208 @@
+using System.Runtime.CompilerServices;
+using Domain.Contracts;
+using Domain.DTOs.FileSystem;
+using Domain.Tools.FileSystem;
+using Moq;
+using Shouldly;
+
+namespace Tests.Unit.Domain.Tools.FileSystem;
+
+// A video read is a stretch of the video made small, shown to the model as a clip or as stills: the
+// tool answers an envelope naming the whole length and the stretch, and the made clip and stills go to
+// the store the send reads back. offset and limit are seconds here.
+public class VfsFileReadToolVideoTests
+{
+    private const string VideoPath = "/sandbox/uploads/holiday.mp4";
+    private const string VideoRelative = "uploads/holiday.mp4";
+
+    private readonly Mock<IVirtualFileSystemRegistry> _registry = new();
+    private readonly Mock<IFileSystemBackend> _backend = new();
+    private readonly RecordingStore _store = new();
+    private readonly FakeReader _reader = new();
+    private int _pulls;
+
+    public VfsFileReadToolVideoTests()
+    {
+        _registry.Setup(r => r.Resolve(VideoPath))
+            .Returns(new FsResult<FileSystemResolution>.Ok(new FileSystemResolution(_backend.Object, VideoRelative)));
+        _backend.Setup(b => b.InfoAsync(VideoRelative, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new FsResult<FsInfoResult>.Ok(new FsInfoResult { Exists = true, Path = VideoRelative, Size = 4 }));
+        _backend.Setup(b => b.ReadChunksAsync(VideoRelative, It.IsAny<CancellationToken>()))
+            .Returns(Chunks);
+    }
+
+    [Fact]
+    public async Task AVideo_AnswersTheEnvelopeAndStoresTheClipAndItsStills()
+    {
+        var result = await Tool().RunAsync(VideoPath);
+
+        var envelope = FsVideoReadResult.TryRead(result).ShouldNotBeNull();
+        envelope.Shown.ShouldBeTrue();
+        envelope.FilePath.ShouldBe(VideoPath);
+        envelope.MediaType.ShouldBe("video/mp4");
+        envelope.DurationSeconds.ShouldBe(42);
+        (envelope.FromSeconds, envelope.ToSeconds).ShouldBe((0d, 42d));
+        envelope.ClipBytes.ShouldBe(3);
+        envelope.Stills.ShouldBe(2);
+        envelope.StillBytes.ShouldBe(4);
+        _store.Written.Select(w => (w.CallId, w.Image.MediaType)).ShouldBe(
+            [("call-1", "video/mp4"), ("call-1#0", "image/jpeg"), ("call-1#1", "image/jpeg")]);
+        _store.Written.ShouldAllBe(w => w.ConversationId == "conv-1" && w.Image.VirtualPath == VideoPath);
+        // An image read's envelope must not recognise a video read, nor the other way round.
+        FsImageReadResult.TryRead(result).ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task OffsetAndLimit_AreTheSecondsTheStretchStartsAtAndRuns()
+    {
+        await Tool().RunAsync(VideoPath, offset: 30, limit: 10);
+
+        _reader.Asked.ShouldBe((30d, (double?)10d));
+    }
+
+    [Fact]
+    public async Task AStretchShorterThanTheVideo_SaysWhereTheNextOneStarts()
+    {
+        _reader.Answer = new VideoReading.Made(185, 0, 60, [1, 2, 3], []);
+
+        var envelope = FsVideoReadResult.TryRead(await Tool().RunAsync(VideoPath))!;
+
+        envelope.Note.ShouldNotBeNull();
+        envelope.Note.ShouldContain("offset 60");
+        envelope.Note.ShouldContain("185");
+    }
+
+    [Fact]
+    public async Task AModelThatTakesNeitherVideoNorPictures_IsToldSo_BeforeAnyByteIsPulled()
+    {
+        var envelope = FsVideoReadResult.TryRead(
+            await Tool(acceptsVideo: false, acceptsImages: false).RunAsync(VideoPath))!;
+
+        envelope.Shown.ShouldBeFalse();
+        envelope.Note!.ShouldContain("does not accept video");
+        _pulls.ShouldBe(0);
+        _reader.Asked.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task AModelThatOnlySeesPictures_StillReadsTheVideo_ForItsStills()
+    {
+        var envelope = FsVideoReadResult.TryRead(await Tool(acceptsVideo: false).RunAsync(VideoPath))!;
+
+        envelope.Shown.ShouldBeTrue();
+        _store.Written.Count.ShouldBe(3);
+    }
+
+    [Fact]
+    public async Task AHostWithNoReader_SaysItCannotShowVideos()
+    {
+        var tool = new VfsFileReadTool(_registry.Object, Support() with { Videos = null });
+
+        var envelope = FsVideoReadResult.TryRead(await tool.RunAsync(VideoPath))!;
+
+        envelope.Shown.ShouldBeFalse();
+        envelope.Note!.ShouldContain("cannot show videos");
+        _pulls.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task AVideoOverTheCeiling_IsRefusedByTheStatAlone()
+    {
+        var tool = new VfsFileReadTool(_registry.Object, Support() with { MaxVideoBytes = 3 });
+
+        var envelope = FsVideoReadResult.TryRead(await tool.RunAsync(VideoPath))!;
+
+        envelope.Shown.ShouldBeFalse();
+        envelope.SizeBytes.ShouldBe(4);
+        envelope.Note!.ShouldContain("3-byte");
+        _pulls.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task AReadersRefusal_ReachesTheModelAsItsNote()
+    {
+        _reader.Answer = new VideoReading.Refused("The video is 42 seconds long; offset 90 is past its end.", 42);
+
+        var envelope = FsVideoReadResult.TryRead(await Tool().RunAsync(VideoPath, offset: 90))!;
+
+        envelope.Shown.ShouldBeFalse();
+        envelope.DurationSeconds.ShouldBe(42);
+        envelope.Note.ShouldBe("The video is 42 seconds long; offset 90 is past its end.");
+        _store.Written.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("/sandbox/a.mov", "video/quicktime")]
+    [InlineData("/sandbox/a.webm", "video/webm")]
+    [InlineData("/sandbox/a.mkv", "video/x-matroska")]
+    [InlineData("/sandbox/A.MP4", "video/mp4")]
+    [InlineData("/sandbox/a.m4v", "video/mp4")]
+    public void EveryContainerTheReaderOpens_IsAVideo(string path, string mediaType) =>
+        VideoFileKinds.MediaTypeFor(path).ShouldBe(mediaType);
+
+    [Theory]
+    [InlineData("/sandbox/a.avi")]
+    [InlineData("/sandbox/a.mp3")]
+    public void AContainerTheReaderDoesNotOpen_IsNoVideo(string path) =>
+        VideoFileKinds.MediaTypeFor(path).ShouldBeNull();
+
+    private VfsFileReadTool Tool(bool acceptsVideo = true, bool acceptsImages = true) =>
+        new(_registry.Object, Support() with
+        {
+            ModelAcceptsVideo = () => acceptsVideo,
+            ModelAcceptsImages = () => acceptsImages
+        });
+
+    private ReadImageSupport Support() => new()
+    {
+        Store = _store,
+        Videos = _reader,
+        CurrentCallId = () => "call-1",
+        CurrentConversationId = () => "conv-1"
+    };
+
+    private async IAsyncEnumerable<ReadOnlyMemory<byte>> Chunks(
+        string _, [EnumeratorCancellation] CancellationToken ct = default)
+    {
+        await Task.Yield();
+        _pulls++;
+        yield return new byte[] { 1, 2, 3, 4 };
+    }
+
+    private sealed class FakeReader : IVideoReader
+    {
+        public (double From, double? Length)? Asked { get; private set; }
+
+        public VideoReading Answer { get; set; } =
+            new VideoReading.Made(42, 0, 42, [1, 2, 3], [new VideoStill(1, [9, 9]), new VideoStill(30, [8, 8])]);
+
+        public double WindowSeconds => 60;
+
+        public async Task<VideoReading> ReadAsync(
+            IAsyncEnumerable<ReadOnlyMemory<byte>> source, double fromSeconds, double? lengthSeconds, CancellationToken ct)
+        {
+            Asked = (fromSeconds, lengthSeconds);
+            await foreach (var _ in source.WithCancellation(ct))
+            {
+            }
+
+            return Answer;
+        }
+    }
+
+    private sealed class RecordingStore : IReadImageStore
+    {
+        public List<(string ConversationId, string CallId, ReadImage Image)> Written { get; } = [];
+
+        public Task PutAsync(string conversationId, string callId, ReadImage image, CancellationToken ct)
+        {
+            Written.Add((conversationId, callId, image));
+            return Task.CompletedTask;
+        }
+
+        public Task<ReadImage?> GetAsync(string conversationId, string callId, CancellationToken ct) =>
+            Task.FromResult<ReadImage?>(null);
+
+        public Task DeleteAsync(string conversationId, string callId, CancellationToken ct) => Task.CompletedTask;
+    }
+}

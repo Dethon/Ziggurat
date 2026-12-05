@@ -16,9 +16,10 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
     public const string FilePathParameter = "filePath";
 
     public const string ToolDescription = """
-        Reads a file — text or an image.
+        Reads a file — text, an image or a video.
         A text file returns its content with line numbers, formatted as "1: first line\n2: second line\n..." with trailing metadata. Large files are truncated — use offset and limit for pagination.
         An image (png, jpg, jpeg, gif, webp) returns its path, media type and size, and the picture itself arrives inside the tool result, straight after this envelope. offset and limit do not apply to an image and are ignored.
+        A video (mp4, m4v, mov, webm, mkv) returns its full length and the stretch shown, and that stretch arrives after the tool results — as a small clip with its sound, or as a few still frames to a model that only sees pictures. Here offset is the second to start at (default 0) and limit how many seconds to show; one read shows at most about a minute, so read on from where the last stretch ended to see more.
         """;
 
     private const string IgnoredWindowNote =
@@ -55,9 +56,9 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
     public async Task<JsonNode> RunAsync(
         [Description("Virtual path to file (e.g., /library/notes/todo.md)")]
         string filePath,
-        [Description("Start from this line number (1-based, default: 1). Ignored for an image.")]
+        [Description("Start from this line number (1-based, default: 1); for a video, the second to start at. Ignored for an image.")]
         int? offset = null,
-        [Description("Max lines to return. Ignored for an image.")]
+        [Description("Max lines to return; for a video, how many seconds to show. Ignored for an image.")]
         int? limit = null,
         AIFunctionArguments? arguments = null,
         CancellationToken cancellationToken = default)
@@ -73,6 +74,11 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
                 resolution, filePath, mediaType,
                 windowIgnored: offset is not null || limit is not null,
                 cancellationToken);
+        }
+
+        if (VideoFileKinds.MediaTypeFor(filePath) is { } videoType)
+        {
+            return await ReadVideoAsync(resolution, filePath, videoType, offset, limit, cancellationToken);
         }
 
         var result = await resolution.Backend.ReadAsync(resolution.RelativePath, offset, limit, cancellationToken);
@@ -161,6 +167,115 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
 
         return envelope(capped.TotalBytes, refusal: null);
     }
+
+    // A video is pulled whole into the reader, which makes the stretch asked for small; the clip and
+    // its stills go to the store under the call, the stills after it by index, and the send picks
+    // which the turn's model is shown. Every byte-free refusal comes before the first byte, as an
+    // image's does: a two-gigabyte film is not pulled off somebody's laptop to be told no.
+    private async Task<JsonNode> ReadVideoAsync(
+        FileSystemResolution resolution, string filePath, string mediaType, int? offset, int? limit, CancellationToken ct)
+    {
+        var support = images ?? ReadImageSupport.None;
+        JsonNode refused(long? sizeBytes, string note, double? duration = null) => FsResultContract.ToNode(
+            new FsVideoReadResult
+            {
+                FilePath = filePath, MediaType = mediaType, SizeBytes = sizeBytes, DurationSeconds = duration,
+                Shown = false, Note = note
+            });
+
+        var stated = await TryStatSizeAsync(resolution, ct);
+        if (stated == 0)
+        {
+            return refused(0, EmptyVideoNote);
+        }
+
+        if (stated > support.MaxVideoBytes)
+        {
+            return refused(stated, $"The video is {stated} bytes, over this host's {support.MaxVideoBytes}-byte "
+                                   + "limit for watching one. Tell the person it is too large to watch.");
+        }
+
+        var callId = support.CurrentCallId();
+        var conversationId = support.CurrentConversationId();
+        var refusal = (support.ModelAcceptsVideo() || support.ModelAcceptsImages(), support.Videos, support.Store,
+                callId, conversationId) switch
+        {
+            (false, _, _, _, _) => NoVideoCapabilityNote,
+            (_, null, _, _, _) or (_, _, null, _, _) => NoVideoReaderNote,
+            (_, _, _, null, _) => NoCallIdNote,
+            (_, _, _, _, null) => NoConversationNote,
+            _ => null
+        };
+        if (refusal is not null)
+        {
+            return refused(stated, refusal);
+        }
+
+        VideoReading reading;
+        try
+        {
+            reading = await support.Videos!.ReadAsync(
+                resolution.Backend.ReadChunksAsync(resolution.RelativePath, ct),
+                Math.Max(0, offset ?? 0), limit is > 0 ? limit : null, ct);
+        }
+        catch (NotSupportedException ex)
+        {
+            return FsError.Fail<FsVideoReadResult>(
+                ToolError.Codes.UnsupportedOperation,
+                $"{resolution.RelativePath} cannot be read as a video: {ex.Message}").ToNode();
+        }
+        catch (FileSystemOperationException ex)
+        {
+            return new FsResult<FsVideoReadResult>.Err(ex.Error).ToNode();
+        }
+
+        if (reading is VideoReading.Refused no)
+        {
+            return refused(stated, no.Reason, no.DurationSeconds);
+        }
+
+        var made = (VideoReading.Made)reading;
+        await support.Store!.PutAsync(conversationId!, callId!,
+            new ReadImage { VirtualPath = filePath, MediaType = "video/mp4", Bytes = made.Clip }, ct);
+        foreach (var (still, index) in made.Stills.Select((still, index) => (still, index)))
+        {
+            await support.Store.PutAsync(conversationId!, $"{callId}#{index}",
+                new ReadImage { VirtualPath = filePath, MediaType = "image/jpeg", Bytes = still.Jpeg }, ct);
+        }
+
+        return FsResultContract.ToNode(new FsVideoReadResult
+        {
+            FilePath = filePath,
+            MediaType = mediaType,
+            SizeBytes = stated,
+            DurationSeconds = made.DurationSeconds,
+            FromSeconds = made.FromSeconds,
+            ToSeconds = made.ToSeconds,
+            Shown = true,
+            Note = made.ToSeconds < made.DurationSeconds - 0.5
+                ? $"This shows seconds {Seconds(made.FromSeconds)} to {Seconds(made.ToSeconds)} of "
+                  + $"{Seconds(made.DurationSeconds)}. Read again with offset {Seconds(Math.Floor(made.ToSeconds))} to watch on."
+                : null,
+            ClipBytes = made.Clip.LongLength,
+            Stills = made.Stills.Count,
+            StillBytes = made.Stills.Sum(s => s.Jpeg.LongLength)
+        });
+    }
+
+    private static string Seconds(double value) =>
+        value.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+
+    private const string NoVideoCapabilityNote =
+        "The model running this turn does not accept video or images, so this video was not shown. "
+        + "Say so rather than describing what it might contain.";
+
+    private const string NoVideoReaderNote =
+        "This host cannot show videos read from a file, so this one was not shown. "
+        + "Say so rather than describing what it might contain.";
+
+    private const string EmptyVideoNote =
+        "The file is empty — zero bytes — so there is no video to show. "
+        + "Say so rather than describing what it might contain.";
 
     private static string OverCeilingNote(long size, bool exact, long ceiling) =>
         $"The image is {(exact ? "" : "at least ")}{size} bytes, over this host's {ceiling}-byte "
