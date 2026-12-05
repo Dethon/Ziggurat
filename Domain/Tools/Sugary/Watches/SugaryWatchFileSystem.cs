@@ -420,8 +420,6 @@ public sealed class SugaryWatchFileSystem(
             // Every write replaces it: the last writer's turn is who the prompts run as, and a write the
             // agent signed nothing for leaves the watch nobody's.
             Delegation = GlucoseWatchDelegation.KeptFor(_delegation, writer, id),
-            // Where its fires work: the workspace of the conversation that last wrote it.
-            WrittenIn = _caller?.Workspace,
             CreatedAt = existing?.CreatedAt ?? time.GetUtcNow(),
             LastFiredAt = existing?.LastFiredAt,
             // A one-shot that fired stays spent while it is written off, and is armed again by a write

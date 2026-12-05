@@ -32,7 +32,7 @@ public static class GlucoseWatchFire
             watch.AgentId,
             watch.DeliverTo,
             watch.UserId,
-            new MessageOrigin(MessageOriginKind.Watch, null, WatchId: watch.Id, Title: fired.Spec.Name, WrittenIn: watch.WrittenIn),
+            new MessageOrigin(MessageOriginKind.Watch, null, WatchId: watch.Id, Title: fired.Spec.Name),
             now,
             watch.UserId is { Length: > 0 } person
                 ? new Principal(SugaryChannel.ChannelId, person, new Account(household, person))

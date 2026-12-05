@@ -51,11 +51,9 @@ public static class WatchFire
     // prompt, and the prompt as it rendered it. Anything holding the announce token can post, so none
     // of that is ever what is asked as the person. With no prompt of the watch's own to run — the home
     // could not be asked, or the post names none — the rendered prompt is asked, with no delegation.
-    // `writtenIn` is the stored watch's, like the delegation: where its fires work is never the post's
-    // to say.
     public static ChannelMessageNotification Compose(
         WatchFiredRequest request, IReadOnlyList<string> defaultDeliverTo, DateTimeOffset now,
-        string? written = null, FireDelegation? delegation = null, ConversationRef? writtenIn = null)
+        string? written = null, FireDelegation? delegation = null)
     {
         var name = request.Name ?? request.WatchId!;
         var rendered = written is not null && written != request.Prompt
@@ -68,7 +66,7 @@ public static class WatchFire
             request.AgentId!,
             request.DeliverTo,
             request.UserId,
-            new MessageOrigin(MessageOriginKind.Watch, null, WatchId: request.WatchId, Title: name, WrittenIn: writtenIn),
+            new MessageOrigin(MessageOriginKind.Watch, null, WatchId: request.WatchId, Title: name),
             now,
             Delegation: written is null ? null : delegation,
             Report: FirstLine(request, name) + rendered), defaultDeliverTo);

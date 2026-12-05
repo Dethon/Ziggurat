@@ -1,5 +1,3 @@
-using Domain.DTOs.Channel;
-
 namespace Domain.DTOs.Sugary;
 
 // A glucose watch as Sugary keeps it. Spec is the watch.json as last written, deliverTo and userId filled
@@ -27,11 +25,6 @@ public sealed record StoredGlucoseWatch
     // The delegation the agent signed for the write that last set it; null until delegated writes reach
     // sugary-watches.
     public string? Delegation { get; init; }
-
-    // The conversation whose turn last wrote it (or the one that turn works in), from the write's own
-    // call: its sandbox workspace is where the watch's prompt fires work. Null on a watch written
-    // before this was kept.
-    public ConversationRef? WrittenIn { get; init; }
 
     public DateTimeOffset CreatedAt { get; init; }
     public DateTimeOffset? LastFiredAt { get; init; }
