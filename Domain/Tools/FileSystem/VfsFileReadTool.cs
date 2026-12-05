@@ -189,12 +189,6 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
             return refused(0, EmptyVideoNote);
         }
 
-        if (stated > support.MaxVideoBytes)
-        {
-            return refused(stated, $"The video is {stated} bytes, over this host's {support.MaxVideoBytes}-byte "
-                                   + "limit for watching one. Tell the person it is too large to watch.");
-        }
-
         var callId = support.CurrentCallId();
         var conversationId = support.CurrentConversationId();
         var refusal = (support.ModelAcceptsVideo() || support.ModelAcceptsImages(), support.Videos, support.Store,
@@ -211,11 +205,20 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
             return refused(stated, refusal);
         }
 
+        var ceiling = support.Videos!.MaxSourceBytes;
+        if (stated > ceiling)
+        {
+            return refused(stated, OverVideoCeilingNote(stated.Value, exact: true, ceiling));
+        }
+
+        // A mount that could not stat is pulled to the ceiling and no further; what the reader made of a
+        // cut-off file is thrown away.
+        var pulled = new PullCount();
         VideoReading reading;
         try
         {
-            reading = await support.Videos!.ReadAsync(
-                resolution.Backend.ReadChunksAsync(resolution.RelativePath, ct),
+            reading = await support.Videos.ReadAsync(
+                CappedAsync(resolution.Backend.ReadChunksAsync(resolution.RelativePath, ct), ceiling, pulled, ct),
                 Math.Max(0, offset ?? 0), limit is > 0 ? limit : null, ct);
         }
         catch (NotSupportedException ex)
@@ -227,6 +230,11 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
         catch (FileSystemOperationException ex)
         {
             return new FsResult<FsVideoReadResult>.Err(ex.Error).ToNode();
+        }
+
+        if (pulled.Over)
+        {
+            return refused(pulled.Bytes, OverVideoCeilingNote(pulled.Bytes, exact: false, ceiling));
         }
 
         if (reading is VideoReading.Refused no)
@@ -260,6 +268,36 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
             Stills = made.Stills.Count,
             StillBytes = made.Stills.Sum(s => s.Jpeg.LongLength)
         });
+    }
+
+    private static string OverVideoCeilingNote(long size, bool exact, long ceiling) =>
+        $"The video is {(exact ? "" : "at least ")}{size} bytes, over this host's {ceiling}-byte limit for "
+        + "watching one. Tell the person it is too large to watch.";
+
+    private sealed class PullCount
+    {
+        public long Bytes { get; set; }
+
+        public bool Over { get; set; }
+    }
+
+    // The chunk that passes the ceiling is never handed on; leaving the loop stops a wire backend asking
+    // for more.
+    private static async IAsyncEnumerable<ReadOnlyMemory<byte>> CappedAsync(
+        IAsyncEnumerable<ReadOnlyMemory<byte>> source, long ceiling, PullCount pulled,
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+    {
+        await foreach (var chunk in source.WithCancellation(ct))
+        {
+            pulled.Bytes += chunk.Length;
+            if (pulled.Bytes > ceiling)
+            {
+                pulled.Over = true;
+                yield break;
+            }
+
+            yield return chunk;
+        }
     }
 
     private static string Seconds(double value) =>

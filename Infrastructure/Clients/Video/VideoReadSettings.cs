@@ -8,6 +8,10 @@ public sealed record VideoReadSettings
 
     public string Ffprobe { get; init; } = "ffprobe";
 
+    // The largest file read: each read pulls the whole file from its mount (an outpost's over the
+    // tunnel), and every stretch read pulls it again.
+    public long MaxSourceBytes { get; init; } = 512L * 1024 * 1024;
+
     // The longest stretch one read shows: about a minute of a video model's ~260 tokens a second.
     public double WindowSeconds { get; init; } = 60;
 

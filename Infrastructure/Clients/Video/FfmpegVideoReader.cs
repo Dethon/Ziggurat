@@ -21,6 +21,8 @@ public sealed class FfmpegVideoReader(VideoReadSettings settings, VideoWork vide
 
     public double WindowSeconds => settings.WindowSeconds;
 
+    public long MaxSourceBytes => settings.MaxSourceBytes;
+
     public async Task<VideoReading> ReadAsync(
         IAsyncEnumerable<ReadOnlyMemory<byte>> source, double fromSeconds, double? lengthSeconds, CancellationToken ct)
     {
@@ -31,20 +33,26 @@ public sealed class FfmpegVideoReader(VideoReadSettings settings, VideoWork vide
         {
             using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
             budget.CancelAfter(TimeSpan.FromSeconds(settings.TimeoutSeconds));
-            Directory.CreateDirectory(work);
             try
             {
+                Directory.CreateDirectory(work);
                 return await ReadAsync(source, fromSeconds, lengthSeconds, work, budget.Token);
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             {
                 return new VideoReading.Refused(
-                    $"Reading the video took longer than this host allows ({settings.TimeoutSeconds} seconds). "
-                    + "Read a shorter stretch with limit, or tell the person it could not be watched.");
+                    $"Reading the video took longer than this host allows ({settings.TimeoutSeconds} seconds), "
+                    + "pulling the file and making the stretch together. Tell the person it could not be watched.");
             }
             catch (VideoToolsUnavailableException e)
             {
                 logger.LogWarning(e, "A video could not be read: the tools are unavailable");
+                return new VideoReading.Refused("This host cannot read videos just now. Say so rather than guessing what it shows.");
+            }
+            catch (IOException e)
+            {
+                // The scratch directory could not be written: a full disk, a read-only container.
+                logger.LogWarning(e, "A video could not be read: its scratch copy could not be written");
                 return new VideoReading.Refused("This host cannot read videos just now. Say so rather than guessing what it shows.");
             }
         }

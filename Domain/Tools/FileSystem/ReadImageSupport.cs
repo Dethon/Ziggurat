@@ -32,13 +32,9 @@ public sealed record ReadImageSupport
 
     public long MaxBytes { get; init; } = DefaultMaxBytes;
 
-    // A video is watched through a reader that makes a stretch of it small; a host with none answers
-    // that it cannot show videos. Its file is pulled whole to be read, so the ceiling is the file's.
+    // A video is watched through a reader that makes a stretch of it small, and that says how large a
+    // file it reads; a host with none answers that it cannot show videos.
     public IVideoReader? Videos { get; init; }
 
     public Func<bool> ModelAcceptsVideo { get; init; } = () => true;
-
-    public const long DefaultMaxVideoBytes = 2L * 1024 * 1024 * 1024;
-
-    public long MaxVideoBytes { get; init; } = DefaultMaxVideoBytes;
 }

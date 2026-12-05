@@ -108,7 +108,8 @@ public class VfsFileReadToolVideoTests
     [Fact]
     public async Task AVideoOverTheCeiling_IsRefusedByTheStatAlone()
     {
-        var tool = new VfsFileReadTool(_registry.Object, Support() with { MaxVideoBytes = 3 });
+        _reader.MaxSourceBytes = 3;
+        var tool = Tool();
 
         var envelope = FsVideoReadResult.TryRead(await tool.RunAsync(VideoPath))!;
 
@@ -116,6 +117,26 @@ public class VfsFileReadToolVideoTests
         envelope.SizeBytes.ShouldBe(4);
         envelope.Note!.ShouldContain("3-byte");
         _pulls.ShouldBe(0);
+    }
+
+    // A mount that cannot stat is pulled only to the ceiling: the reader is handed no more, and the
+    // video is refused naming the floor of its size rather than read from a cut-off file.
+    [Fact]
+    public async Task AMountThatCannotStat_IsPulledOnlyToTheCeiling()
+    {
+        _backend.Setup(b => b.InfoAsync(VideoRelative, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new NotSupportedException());
+        _backend.Setup(b => b.ReadChunksAsync(VideoRelative, It.IsAny<CancellationToken>()))
+            .Returns((string _, CancellationToken ct) => ManyChunks(ct));
+        _reader.MaxSourceBytes = 10;
+
+        var envelope = FsVideoReadResult.TryRead(await Tool().RunAsync(VideoPath))!;
+
+        envelope.Shown.ShouldBeFalse();
+        envelope.Note!.ShouldContain("at least 12 bytes");
+        _reader.Received.ShouldBe(8);
+        _pulls.ShouldBe(3);
+        _store.Written.ShouldBeEmpty();
     }
 
     [Fact]
@@ -169,9 +190,23 @@ public class VfsFileReadToolVideoTests
         yield return new byte[] { 1, 2, 3, 4 };
     }
 
+    private async IAsyncEnumerable<ReadOnlyMemory<byte>> ManyChunks([EnumeratorCancellation] CancellationToken ct = default)
+    {
+        await Task.Yield();
+        for (var i = 0; i < 100 && !ct.IsCancellationRequested; i++)
+        {
+            _pulls++;
+            yield return new byte[4];
+        }
+    }
+
     private sealed class FakeReader : IVideoReader
     {
         public (double From, double? Length)? Asked { get; private set; }
+
+        public long Received { get; private set; }
+
+        public long MaxSourceBytes { get; set; } = 1_000;
 
         public VideoReading Answer { get; set; } =
             new VideoReading.Made(42, 0, 42, [1, 2, 3], [new VideoStill(1, [9, 9]), new VideoStill(30, [8, 8])]);
@@ -182,8 +217,9 @@ public class VfsFileReadToolVideoTests
             IAsyncEnumerable<ReadOnlyMemory<byte>> source, double fromSeconds, double? lengthSeconds, CancellationToken ct)
         {
             Asked = (fromSeconds, lengthSeconds);
-            await foreach (var _ in source.WithCancellation(ct))
+            await foreach (var chunk in source.WithCancellation(ct))
             {
+                Received += chunk.Length;
             }
 
             return Answer;

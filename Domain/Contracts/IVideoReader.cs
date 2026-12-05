@@ -9,6 +9,9 @@ public interface IVideoReader
     // The longest stretch one read makes, in seconds.
     double WindowSeconds { get; }
 
+    // The largest file it reads: every byte is pulled to be read, from whatever mount the file is on.
+    long MaxSourceBytes { get; }
+
     Task<VideoReading> ReadAsync(
         IAsyncEnumerable<ReadOnlyMemory<byte>> source, double fromSeconds, double? lengthSeconds, CancellationToken ct);
 }
