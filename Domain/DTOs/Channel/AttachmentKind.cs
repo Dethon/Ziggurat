@@ -30,7 +30,7 @@ public static class AttachmentKinds
 
     // A recording is no kind — no model is sent one as bytes; one it reads is played to it from a read —
     // but a chat plays it where it sits: the types recordings come in (file_read's AudioFileKinds, and
-    // the MP3 a read is made into).
+    // the MP3 a read is made into), under the names browsers give them too.
     public static bool IsRecording(string? mediaType) => mediaType is not null && _recordings.Contains(mediaType);
 
     // A kind is what a model may be sent as bytes, so a file of no kind — an archive, a spreadsheet, a
@@ -49,11 +49,17 @@ public static class AttachmentKinds
     private static readonly HashSet<string> _recordings = new(StringComparer.OrdinalIgnoreCase)
     {
         "audio/mpeg",
+        "audio/mp3",
         "audio/mp4",
+        "audio/x-m4a",
         "audio/aac",
         "audio/wav",
+        "audio/x-wav",
+        "audio/wave",
         "audio/ogg",
-        "audio/flac"
+        "audio/opus",
+        "audio/flac",
+        "audio/x-flac"
     };
 
     private static readonly HashSet<string> _pictures = new(StringComparer.OrdinalIgnoreCase)

@@ -149,6 +149,8 @@ public sealed class AttachmentEndpointTests : IAsyncLifetime
     [InlineData("note.mp3", "audio/mpeg")]
     [InlineData("note.m4a", "audio/mp4")]
     [InlineData("note.ogg", "audio/ogg")]
+    [InlineData("note.m4a", "audio/x-m4a")]
+    [InlineData("note.wav", "audio/x-wav")]
     public async Task ARecording_IsServedBackAsItsType(string fileName, string mediaType)
     {
         var ticket = _tickets.MintUpload(TopicId, "jonas", _conversationId, "default");
