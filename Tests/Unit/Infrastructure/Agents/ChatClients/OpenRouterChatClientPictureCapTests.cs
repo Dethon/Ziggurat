@@ -78,7 +78,7 @@ public class OpenRouterChatClientPictureCapTests
         captured[0].Contents.OfType<DataContent>().ShouldBeEmpty();
         var text = string.Join("", captured[0].Contents.OfType<TextContent>().Select(c => c.Text));
         text.ShouldContain("photo.png");
-        text.ShouldContain("does not accept images");
+        text.ShouldContain("cannot read this kind of file");
     }
 
     // A request is uploaded whole on every tool round, and Anthropic refuses one over 32 MB: the

@@ -113,7 +113,7 @@ public sealed class OpenRouterChatClientVideoTests
         await using var agent = CreateAgent(wire, SeesPictures);
 
         await Should.ThrowAsync<AttachmentRefusedException>(
-            () => agent.RunStreamingAsync([MealMessage(_clip with { Stills = null }, _photo)]).ToListAsync().AsTask());
+            () => agent.RunStreamingAsync([MealMessage(_clip with { Stills = [] }, _photo)]).ToListAsync().AsTask());
 
         wire.Bodies.ShouldBeEmpty();
     }

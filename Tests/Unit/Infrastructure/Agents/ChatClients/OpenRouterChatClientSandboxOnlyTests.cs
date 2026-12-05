@@ -1,0 +1,191 @@
+using Domain.Agents;
+using Domain.Contracts;
+using Domain.DTOs.Channel;
+using Domain.Extensions;
+using Infrastructure.Agents.ChatClients;
+using Microsoft.Extensions.AI;
+using Moq;
+using Shouldly;
+
+namespace Tests.Unit.Infrastructure.Agents.ChatClients;
+
+// A file the turn's model cannot take as bytes is never sent as bytes: a zip, a picture to a model
+// that sees none, a raw video no channel made a clip of. It reaches the model as a line naming it,
+// and the sandbox copy is what it can act on — or, where there is none, the model is told so.
+public class OpenRouterChatClientSandboxOnlyTests
+{
+    private const string LandedArchive = "/sandbox/uploads/7-42/turn/data.zip";
+
+    private readonly Mock<IChatClient> _innerClient = new();
+    private readonly CountingAttachmentSource _source = new();
+
+    private static readonly AttachmentReference _archive = new()
+    {
+        Id = "7-42/zip",
+        FileName = "data.zip",
+        MediaType = "application/zip",
+        SizeBytes = 4
+    };
+
+    private static readonly AttachmentReference _photo = new()
+    {
+        Id = "7-42/png",
+        FileName = "photo.png",
+        MediaType = "image/png",
+        SizeBytes = 4
+    };
+
+    private static readonly AttachmentReference _document = new()
+    {
+        Id = "7-42/pdf",
+        FileName = "scan.pdf",
+        MediaType = "application/pdf",
+        SizeBytes = 4
+    };
+
+    [Fact]
+    public async Task AnArchive_IsNeverFetchedOrSent_AndIsNamedBesideItsSandboxCopy()
+    {
+        var message = Sent(_archive);
+        message.SetSandboxPaths([LandedArchive]);
+
+        var captured = await SendAsync([message]);
+
+        captured[0].Contents.OfType<DataContent>().ShouldBeEmpty();
+        _source.Fetched.ShouldBeEmpty();
+        var text = Text(captured[0]);
+        text.ShouldContain("data.zip");
+        text.ShouldContain(AttachmentLanding.Describe([LandedArchive], shown: false));
+    }
+
+    // No sandbox lands nothing and says nothing of it, so the line naming the file has to say the
+    // file is out of reach itself — otherwise the model is handed a name and nothing else.
+    [Fact]
+    public async Task AnArchive_WithNoSandbox_IsNamedAsOutOfReach()
+    {
+        var captured = await SendAsync([Sent(_archive)]);
+
+        captured[0].Contents.OfType<DataContent>().ShouldBeEmpty();
+        var text = Text(captured[0]);
+        text.ShouldContain("data.zip");
+        text.ShouldContain("not on any filesystem you can reach");
+    }
+
+    // Channels no longer refuse a picture over the model; the send is what keeps it off a wire that
+    // would reject the whole request.
+    [Fact]
+    public async Task APhotoOnTheTurnsOwnMessage_ToAModelThatTakesNoImages_IsNamedNotSent()
+    {
+        var captured = await SendAsync([Sent(_photo)], acceptsImages: false);
+
+        captured[0].Contents.OfType<DataContent>().ShouldBeEmpty();
+        _source.Fetched.ShouldBeEmpty();
+        Text(captured[0]).ShouldContain("photo.png");
+    }
+
+    [Fact]
+    public async Task ADocument_ToAModelThatTakesNoDocuments_IsNamedNotSent()
+    {
+        var captured = await SendAsync([Sent(_document)], acceptsDocuments: false);
+
+        captured[0].Contents.OfType<DataContent>().ShouldBeEmpty();
+        Text(captured[0]).ShouldContain("scan.pdf");
+    }
+
+    [Fact]
+    public async Task ADocument_ToAModelThatTakesDocuments_IsStillSent()
+    {
+        var captured = await SendAsync([Sent(_document)]);
+
+        captured[0].Contents.OfType<DataContent>().ShouldHaveSingleItem().MediaType.ShouldBe("application/pdf");
+    }
+
+    // A picture format no provider reads (an SVG, a HEIC) rejects the whole request, and the message
+    // would stay in every later one.
+    [Theory]
+    [InlineData("drawing.svg", "image/svg+xml")]
+    [InlineData("phone.heic", "image/heic")]
+    public async Task APictureFormatNoProviderReads_IsNamedNotSent(string fileName, string mediaType)
+    {
+        var captured = await SendAsync([Sent(_photo with { FileName = fileName, MediaType = mediaType })]);
+
+        captured[0].Contents.OfType<DataContent>().ShouldBeEmpty();
+        Text(captured[0]).ShouldContain(fileName);
+    }
+
+    // A clip is a video a channel normalised and named stills for (ADR 0045). A video a person sent
+    // as it was is neither, and goes to the sandbox alone rather than as an unbounded video part.
+    [Fact]
+    public async Task AVideoNoChannelMadeAClipOf_IsNamedNotSent_EvenToAModelThatTakesVideo()
+    {
+        var video = _photo with { Id = "7-42/mov", FileName = "holiday.mp4", MediaType = "video/mp4" };
+
+        var captured = await SendAsync([Sent(video)]);
+
+        captured[0].Contents.OfType<DataContent>().ShouldBeEmpty();
+        Text(captured[0]).ShouldContain("holiday.mp4");
+    }
+
+    // A message mixing what the model takes and what it does not sends the one and names the other.
+    [Fact]
+    public async Task AMixedMessage_SendsWhatTheModelTakesAndNamesTheRest()
+    {
+        var message = Sent(_photo, _archive);
+        message.SetSandboxPaths(["/sandbox/uploads/7-42/turn/photo.png", LandedArchive]);
+
+        var captured = await SendAsync([message]);
+
+        captured[0].Contents.OfType<DataContent>().ShouldHaveSingleItem().MediaType.ShouldBe("image/png");
+        _source.Fetched.ShouldBe([_photo.Id]);
+        Text(captured[0]).ShouldContain("data.zip");
+    }
+
+    private static string Text(ChatMessage message) =>
+        string.Join("\n", message.Contents.OfType<TextContent>().Select(c => c.Text));
+
+    private static ChatMessage Sent(params AttachmentReference[] attachments)
+    {
+        var message = new ChatMessage(ChatRole.User, "look at this");
+        message.SetAttachments(attachments);
+        message.SetAttachmentChannelId("signalr");
+        return message;
+    }
+
+    private async Task<IReadOnlyList<ChatMessage>> SendAsync(
+        IReadOnlyList<ChatMessage> messages, bool acceptsImages = true, bool acceptsDocuments = true)
+    {
+        IReadOnlyList<ChatMessage> captured = [];
+        _innerClient
+            .Setup(c => c.GetStreamingResponseAsync(
+                It.IsAny<IEnumerable<ChatMessage>>(),
+                It.IsAny<ChatOptions?>(),
+                It.IsAny<CancellationToken>()))
+            .Callback<IEnumerable<ChatMessage>, ChatOptions?, CancellationToken>(
+                (msgs, _, _) => captured = msgs.ToList())
+            .Returns(AsyncEnumerable.Empty<ChatResponseUpdate>());
+
+        var sut = new OpenRouterChatClient(
+            _innerClient.Object, "test-model",
+            attachmentSource: _source,
+            modelAcceptsImages: _ => acceptsImages,
+            modelAcceptsDocuments: _ => acceptsDocuments);
+
+        await foreach (var _ in sut.GetStreamingResponseAsync(messages))
+        {
+        }
+
+        return captured;
+    }
+
+    private sealed class CountingAttachmentSource : IAttachmentSource
+    {
+        public List<string> Fetched { get; } = [];
+
+        public Task<byte[]?> FetchAsync(
+            string channelId, string? householdId, string attachmentId, ConversationContext? turn, CancellationToken ct)
+        {
+            Fetched.Add(attachmentId);
+            return Task.FromResult<byte[]?>([1, 2, 3, 4]);
+        }
+    }
+}

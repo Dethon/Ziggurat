@@ -22,12 +22,24 @@ public static class AttachmentKinds
 
     public static bool IsVideo(string? mediaType) => ForMediaType(mediaType) == AttachmentKind.Video;
 
+    // A kind is what a model may be sent as bytes, so a file of no kind — an archive, a spreadsheet, a
+    // picture format no provider reads — is never sent, only landed in the sandbox and named. Pictures
+    // are the four formats every provider takes (the same four ImageFileKinds reads off a mount): an
+    // SVG or a HEIC sent as an image rejects the whole request, and every later one that still holds it.
     public static AttachmentKind? ForMediaType(string? mediaType) => mediaType switch
     {
         null => null,
         "application/pdf" => AttachmentKind.Document,
-        _ when mediaType.StartsWith("image/", StringComparison.OrdinalIgnoreCase) => AttachmentKind.Image,
+        _ when _pictures.Contains(mediaType) => AttachmentKind.Image,
         _ when mediaType.StartsWith("video/", StringComparison.OrdinalIgnoreCase) => AttachmentKind.Video,
         _ => null
+    };
+
+    private static readonly HashSet<string> _pictures = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "image/png",
+        "image/jpeg",
+        "image/gif",
+        "image/webp"
     };
 }

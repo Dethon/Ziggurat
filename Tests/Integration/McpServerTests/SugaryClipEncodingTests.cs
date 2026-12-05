@@ -155,9 +155,9 @@ public class SugaryClipEncodingTests
         attachments.Select(a => a.Id.Split('/')[0]).Distinct().ShouldHaveSingleItem();
 
         var watched = ClipSelection.For(
-            attachments, new ModelInputs("google/gemini-3.8-flash", Images: true, Video: true), withinCap: true);
+            attachments, new ModelInputs("google/gemini-3.8-flash", Images: true, Video: true, Documents: true), withinCap: true);
         var seen = ClipSelection.For(
-            attachments, new ModelInputs("anthropic/claude-haiku-5.5", Images: true, Video: false), withinCap: true);
+            attachments, new ModelInputs("anthropic/claude-haiku-5.5", Images: true, Video: false, Documents: true), withinCap: true);
 
         watched.Where(a => a.MediaType.StartsWith("image/")).ShouldHaveSingleItem().Id
             .ShouldNotBeOneOf([.. clip.Stills!]);

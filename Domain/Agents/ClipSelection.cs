@@ -18,7 +18,7 @@ internal static class ClipSelection
     public static IReadOnlyList<AttachmentReference> For(
         IReadOnlyList<AttachmentReference> attachments, ModelInputs inputs, bool withinCap, bool refuses = true)
     {
-        var clips = attachments.Where(a => AttachmentKinds.IsVideo(a.MediaType)).ToList();
+        var clips = attachments.Where(ClipStills.IsClip).ToList();
         if (clips.Count == 0)
         {
             return attachments;
@@ -50,7 +50,7 @@ internal static class ClipSelection
                 "instead. Pick a model that takes video and send it again.");
         }
 
-        return attachments.Where(a => !AttachmentKinds.IsVideo(a.MediaType)).ToList();
+        return attachments.Where(a => !ClipStills.IsClip(a)).ToList();
     }
 
     // The pictures the message puts in a request: its images, a clip's stills among them unless the

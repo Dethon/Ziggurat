@@ -18,7 +18,11 @@ namespace Domain.Agents;
 // a message's pictures become placeholders naming each file — as does any reference whose bytes are gone — so
 // the model says the file is gone rather than inventing what it contained. Only newer pictures are
 // ever added, so a message past the cap stays past it and costs one cache miss, once. A document is
-// no picture and is always sent.
+// no picture and is always sent to a model that reads documents.
+//
+// Only what the turn's model takes goes as bytes (ModelInputs.Takes); anything else — an archive, a
+// picture for a model that sees none, a video no channel made a clip of — is named in a line, and its
+// sandbox copy is what the model acts on.
 //
 // It widened rather than splitting when the model learned to read images: an image the model asked
 // for is a reference whose bytes have to be put back too, so it counts toward the same cap and
@@ -57,7 +61,7 @@ public static class AttachmentHydration
         var takes = inputs ?? ModelInputs.Everything("The model");
         var withinCap = WithinCap(messages, imageReads, takes, maxPictures, maxPictureBytes);
 
-        // The turn's own message is the one a model that cannot see its files is refused over; an
+        // The turn's own message is the one a model that cannot see its clip is refused over; an
         // earlier one, kept in every request for good, only names what this model is not shown.
         var own = messages.ToList().FindLastIndex(m => m.Role == ChatRole.User);
 
@@ -129,10 +133,13 @@ public static class AttachmentHydration
         var attachments = ClipSelection.For(
             message.GetAttachments() ?? [], inputs, withinCap, refuses: own);
         var channelId = message.GetAttachmentChannelId();
+        // Landing ran wherever there is a sandbox, and named every file as landed or failed; a message
+        // it said nothing about is one no filesystem the model reaches holds a copy of.
+        var landed = message.GetSandboxPaths() is { Count: > 0 } || message.GetLandingFailures() is { Count: > 0 };
         var shown = attachments.Count > 0 && !string.IsNullOrWhiteSpace(channelId)
             ? await ShowAsync(
-                attachments, source, channelId!, message.GetAttachmentHouseholdId(), turn, withinCap,
-                own ? null : inputs, ct)
+                attachments, source, channelId!, message.GetAttachmentHouseholdId(), turn, withinCap, inputs,
+                landed, ct)
             : [];
 
         // The files first, then where they landed: a path named ahead of a picture the model could
@@ -167,15 +174,19 @@ public static class AttachmentHydration
         string? householdId,
         ConversationContext? turn,
         bool withinCap,
-        ModelInputs? shownOnly,
+        ModelInputs inputs,
+        bool landed,
         CancellationToken ct)
     {
         var contents = new List<AIContent>(attachments.Count);
         foreach (var attachment in attachments)
         {
-            if (shownOnly is not null && !Takes(shownOnly, attachment))
+            // Asked of every message, the turn's own included: no channel refuses a file over the
+            // model any more, and the wire rejects a whole request carrying a part its model cannot
+            // take. Decided before the fetch, so a file never sent is never asked for.
+            if (!inputs.Takes(attachment))
             {
-                contents.Add(new TextContent(NotTakenPlaceholder(attachment)));
+                contents.Add(new TextContent(NotShown(attachment, landed)));
                 continue;
             }
 
@@ -190,14 +201,6 @@ public static class AttachmentHydration
         return contents;
     }
 
-    private static bool Takes(ModelInputs inputs, AttachmentReference attachment) =>
-        AttachmentKinds.ForMediaType(attachment.MediaType) switch
-        {
-            AttachmentKind.Image => inputs.Images,
-            AttachmentKind.Video => inputs.Video,
-            _ => true
-        };
-
     private static ChatMessage Append(ChatMessage message, IReadOnlyList<AIContent> contents)
     {
         if (contents.Count == 0)
@@ -210,9 +213,14 @@ public static class AttachmentHydration
         return copy;
     }
 
-    private static string NotTakenPlaceholder(AttachmentReference attachment) =>
-        $"[The attachment {attachment.FileName} ({attachment.MediaType}) was not shown: the model running " +
-        "this turn does not accept images or video. Don't describe what it contained from memory.]";
+    // Where it went is the landing notes' to say, beside this one; with no sandbox there are none, so
+    // this line has to say the file is out of reach itself.
+    private static string NotShown(AttachmentReference attachment, bool landed) =>
+        $"[The attachment {attachment.FileName} ({attachment.MediaType}) is not shown to you: the model " +
+        "running this turn cannot read this kind of file directly." + (landed
+            ? "]"
+            : " It is not on any filesystem you can reach either, so say so if the answer needed it, and " +
+              "don't describe what it contained from memory.]");
 
     private static string Placeholder(AttachmentReference attachment) =>
         $"[The attachment {attachment.FileName} ({attachment.MediaType}) is no longer available to you. " +

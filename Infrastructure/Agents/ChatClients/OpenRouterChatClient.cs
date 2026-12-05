@@ -35,6 +35,7 @@ public sealed class OpenRouterChatClient : IChatClient
     private readonly IReadImageStore? _readImageStore;
     private readonly Func<string, bool> _modelAcceptsImages;
     private readonly Func<string, bool> _modelAcceptsVideo;
+    private readonly Func<string, bool> _modelAcceptsDocuments;
     private readonly int _maxPicturesPerRequest;
     private readonly long _maxPictureBytesPerRequest;
     private readonly bool _asksAgainAfterEmptyReply;
@@ -57,7 +58,8 @@ public sealed class OpenRouterChatClient : IChatClient
         Func<string, int?>? contextWindowFor = null,
         int? maxRetries = null,
         Func<string, bool>? modelAcceptsVideo = null,
-        TimeZoneInfo? turnZone = null)
+        TimeZoneInfo? turnZone = null,
+        Func<string, bool>? modelAcceptsDocuments = null)
     {
         _model = model;
         _contextWindowFor = contextWindowFor ?? (_ => maxContextTokens);
@@ -68,6 +70,7 @@ public sealed class OpenRouterChatClient : IChatClient
         _readImageStore = readImageStore is null ? null : new ForgetOnceReadImageStore(readImageStore);
         _modelAcceptsImages = modelAcceptsImages ?? (_ => true);
         _modelAcceptsVideo = modelAcceptsVideo ?? (_ => true);
+        _modelAcceptsDocuments = modelAcceptsDocuments ?? (_ => true);
         _maxPicturesPerRequest = maxPicturesPerRequest;
         _maxPictureBytesPerRequest = maxPictureBytesPerRequest;
         _asksAgainAfterEmptyReply = maxRetries != 0;
@@ -91,7 +94,8 @@ public sealed class OpenRouterChatClient : IChatClient
         Func<string, int?>? contextWindowFor = null,
         Func<string, bool>? modelAcceptsVideo = null,
         TimeZoneInfo? turnZone = null,
-        int? maxRetries = null)
+        int? maxRetries = null,
+        Func<string, bool>? modelAcceptsDocuments = null)
     {
         _model = model;
         _contextWindowFor = contextWindowFor ?? (_ => maxContextTokens);
@@ -102,6 +106,7 @@ public sealed class OpenRouterChatClient : IChatClient
         _readImageStore = readImageStore is null ? null : new ForgetOnceReadImageStore(readImageStore);
         _modelAcceptsImages = modelAcceptsImages ?? (_ => true);
         _modelAcceptsVideo = modelAcceptsVideo ?? (_ => true);
+        _modelAcceptsDocuments = modelAcceptsDocuments ?? (_ => true);
         _maxPicturesPerRequest = maxPicturesPerRequest;
         _maxPictureBytesPerRequest = maxPictureBytesPerRequest;
         _asksAgainAfterEmptyReply = maxRetries != 0;
@@ -139,7 +144,10 @@ public sealed class OpenRouterChatClient : IChatClient
         // or its stills go is the same question asked about video.
         var effectiveModel = options?.ModelId ?? _model;
         var inputs = new ModelInputs(
-            effectiveModel, _modelAcceptsImages(effectiveModel), _modelAcceptsVideo(effectiveModel));
+            effectiveModel,
+            _modelAcceptsImages(effectiveModel),
+            _modelAcceptsVideo(effectiveModel),
+            _modelAcceptsDocuments(effectiveModel));
 
         // The conversation reaches this send on the turn's own options, the way MCP tool metadata
         // already does: a chat client is built per model from DI, so there is nothing per

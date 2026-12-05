@@ -311,7 +311,8 @@ public sealed class MultiAgentFactory(
             readImageStore: readImageStore,
             modelAcceptsImages: m => Accepts(m, AttachmentKind.Image, lemonade),
             modelAcceptsVideo: m => Accepts(m, AttachmentKind.Video, lemonade),
-            turnZone: turnZone);
+            turnZone: turnZone,
+            modelAcceptsDocuments: m => Accepts(m, AttachmentKind.Document, lemonade));
 
         // A household's own key that OpenRouter refuses is the owner's to fix, so their keys page is
         // told; the deployment's key is the operator's, and the box has a key of its own.
@@ -338,7 +339,8 @@ public sealed class MultiAgentFactory(
             modelAcceptsImages: m => Accepts(m, AttachmentKind.Image, lemonade),
             contextWindowFor: model => LemonadeWindow(model, effectiveContext, lemonade),
             modelAcceptsVideo: m => Accepts(m, AttachmentKind.Video, lemonade),
-            turnZone: turnZone);
+            turnZone: turnZone,
+            modelAcceptsDocuments: m => Accepts(m, AttachmentKind.Document, lemonade));
 
         return new HostRoutingChatClient(openRouter, onTheBox);
     }

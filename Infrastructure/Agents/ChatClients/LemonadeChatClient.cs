@@ -38,7 +38,8 @@ public sealed class LemonadeChatClient : IChatClient
         Func<string, bool>? modelAcceptsImages = null,
         Func<string, int?>? contextWindowFor = null,
         Func<string, bool>? modelAcceptsVideo = null,
-        TimeZoneInfo? turnZone = null)
+        TimeZoneInfo? turnZone = null,
+        Func<string, bool>? modelAcceptsDocuments = null)
     {
         _address = host.Address;
         var hasKey = !string.IsNullOrWhiteSpace(host.ApiKey);
@@ -67,7 +68,8 @@ public sealed class LemonadeChatClient : IChatClient
             // a turn twice, so the wire's own failures are the only ones and each is thrown once.
             maxRetries: 0,
             modelAcceptsVideo: modelAcceptsVideo,
-            turnZone: turnZone);
+            turnZone: turnZone,
+            modelAcceptsDocuments: modelAcceptsDocuments);
     }
 
     public async Task<ChatResponse> GetResponseAsync(
