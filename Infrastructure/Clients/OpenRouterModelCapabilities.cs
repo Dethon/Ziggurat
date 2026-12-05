@@ -14,18 +14,18 @@ public sealed class OpenRouterModelCapabilities(
     HttpClient httpClient,
     ILogger<OpenRouterModelCapabilities> logger) : IModelCapabilityCatalog
 {
-    private volatile IReadOnlyDictionary<string, IReadOnlyList<AttachmentKind>>? _accepted;
+    // What one listed model takes: its attachment kinds, and whether it hears audio, which is no kind.
+    private sealed record Accepts(IReadOnlyList<AttachmentKind> Kinds, bool Audio);
 
-    public IReadOnlyList<AttachmentKind> GetAcceptedAttachmentKinds(string modelId)
-    {
-        var accepted = _accepted;
-        if (accepted is null)
-        {
-            return AttachmentKinds.All;
-        }
+    private volatile IReadOnlyDictionary<string, Accepts>? _accepted;
 
-        return accepted.TryGetValue(Normalize(modelId), out var kinds) ? kinds : AttachmentKinds.All;
-    }
+    public IReadOnlyList<AttachmentKind> GetAcceptedAttachmentKinds(string modelId) =>
+        Listed(modelId)?.Kinds ?? AttachmentKinds.All;
+
+    public bool AcceptsAudio(string modelId) => Listed(modelId)?.Audio ?? true;
+
+    private Accepts? Listed(string modelId) =>
+        _accepted is { } accepted && accepted.TryGetValue(Normalize(modelId), out var listed) ? listed : null;
 
     public async Task RefreshAsync(CancellationToken ct)
     {
@@ -56,43 +56,36 @@ public sealed class OpenRouterModelCapabilities(
         }
     }
 
-    private static async Task<IReadOnlyDictionary<string, IReadOnlyList<AttachmentKind>>> ParseAsync(
+    private static async Task<IReadOnlyDictionary<string, Accepts>> ParseAsync(
         Stream stream, CancellationToken ct)
     {
         using var document = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
         if (!document.RootElement.TryGetProperty("data", out var data)
             || data.ValueKind != JsonValueKind.Array)
         {
-            return new Dictionary<string, IReadOnlyList<AttachmentKind>>();
+            return new Dictionary<string, Accepts>();
         }
 
         return data.EnumerateArray()
             .Select(model => (
                 Id: model.TryGetProperty("id", out var id) ? id.GetString() : null,
-                Kinds: ReadKinds(model)))
+                Accepts: new Accepts(ReadKinds(model), Modalities(model).Contains("audio"))))
             .Where(x => !string.IsNullOrWhiteSpace(x.Id))
             .GroupBy(x => Normalize(x.Id!))
-            .ToDictionary(g => g.Key, g => g.First().Kinds);
+            .ToDictionary(g => g.Key, g => g.First().Accepts);
     }
 
-    private static IReadOnlyList<AttachmentKind> ReadKinds(JsonElement model)
-    {
-        if (!model.TryGetProperty("architecture", out var architecture)
-            || !architecture.TryGetProperty("input_modalities", out var modalities)
-            || modalities.ValueKind != JsonValueKind.Array)
-        {
-            return [];
-        }
+    private static IReadOnlyList<AttachmentKind> ReadKinds(JsonElement model) =>
+        Modalities(model).Select(ToKind).OfType<AttachmentKind>().Distinct().ToList();
 
-        return modalities.EnumerateArray()
-            .Select(m => m.GetString())
-            .Select(ToKind)
-            .OfType<AttachmentKind>()
-            .Distinct()
-            .ToList();
-    }
+    private static IReadOnlyList<string> Modalities(JsonElement model) =>
+        model.TryGetProperty("architecture", out var architecture)
+        && architecture.TryGetProperty("input_modalities", out var modalities)
+        && modalities.ValueKind == JsonValueKind.Array
+            ? [.. modalities.EnumerateArray().Select(m => m.GetString()?.ToLowerInvariant()).OfType<string>()]
+            : [];
 
-    private static AttachmentKind? ToKind(string? modality) => modality?.ToLowerInvariant() switch
+    private static AttachmentKind? ToKind(string modality) => modality switch
     {
         "image" => AttachmentKind.Image,
         "file" => AttachmentKind.Document,
