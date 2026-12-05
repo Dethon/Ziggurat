@@ -23,7 +23,7 @@ public class FfmpegVideoReaderTests
     {
         Skip.If(TestClips.Missing is not null, TestClips.Missing);
 
-        var made = (await _reader.ReadAsync(Chunks(await TestClips.LongWithSound(75)), 0, null, default))
+        var made = (await _reader.ReadAsync(Chunks(await TestClips.LongWithSound(75)), 0, null, false, default))
             .ShouldBeOfType<MediaReading.Made>();
 
         made.DurationSeconds.ShouldBe(75, tolerance: 0.5);
@@ -42,12 +42,26 @@ public class FfmpegVideoReaderTests
         made.Stills.ShouldAllBe(s => s.AtSeconds >= 0 && s.AtSeconds <= 60 && s.Jpeg[0] == 0xFF && s.Jpeg[1] == 0xD8);
     }
 
+    // For a model that only sees pictures: the stills, and no clip spent on a model that would never see it.
+    [SkippableFact]
+    public async Task StillsOnly_MakesTheStills_AndNoClip()
+    {
+        Skip.If(TestClips.Missing is not null, TestClips.Missing);
+
+        var made = (await _reader.ReadAsync(Chunks(await TestClips.LongWithSound(75)), 0, null, true, default))
+            .ShouldBeOfType<MediaReading.Made>();
+
+        made.Clip.ShouldBeNull();
+        (made.FromSeconds, made.ToSeconds).ShouldBe((0d, 60d));
+        made.Stills.Count.ShouldBeInRange(6, 8);
+    }
+
     [SkippableFact]
     public async Task AStartNearTheEnd_ShowsWhatIsLeft_AndStillsFromThatStretch()
     {
         Skip.If(TestClips.Missing is not null, TestClips.Missing);
 
-        var made = (await _reader.ReadAsync(Chunks(await TestClips.LongWithSound(75)), 65, null, default))
+        var made = (await _reader.ReadAsync(Chunks(await TestClips.LongWithSound(75)), 65, null, false, default))
             .ShouldBeOfType<MediaReading.Made>();
 
         made.FromSeconds.ShouldBe(65);
@@ -60,7 +74,7 @@ public class FfmpegVideoReaderTests
     {
         Skip.If(TestClips.Missing is not null, TestClips.Missing);
 
-        var made = (await _reader.ReadAsync(Chunks(await TestClips.LongWithSound(75)), 10, 5, default))
+        var made = (await _reader.ReadAsync(Chunks(await TestClips.LongWithSound(75)), 10, 5, false, default))
             .ShouldBeOfType<MediaReading.Made>();
 
         (made.FromSeconds, made.ToSeconds).ShouldBe((10d, 15d));
@@ -71,7 +85,7 @@ public class FfmpegVideoReaderTests
     {
         Skip.If(TestClips.Missing is not null, TestClips.Missing);
 
-        var refused = (await _reader.ReadAsync(Chunks(await TestClips.Silent()), 90, null, default))
+        var refused = (await _reader.ReadAsync(Chunks(await TestClips.Silent()), 90, null, false, default))
             .ShouldBeOfType<MediaReading.Refused>();
 
         refused.DurationSeconds.ShouldNotBeNull().ShouldBe(3, tolerance: 0.5);
@@ -83,7 +97,7 @@ public class FfmpegVideoReaderTests
     {
         Skip.If(TestClips.Missing is not null, TestClips.Missing);
 
-        var refused = (await _reader.ReadAsync(Chunks("not a video at all"u8.ToArray()), 0, null, default))
+        var refused = (await _reader.ReadAsync(Chunks("not a video at all"u8.ToArray()), 0, null, false, default))
             .ShouldBeOfType<MediaReading.Refused>();
 
         refused.Reason.ShouldContain("could not be read as a video");
@@ -95,7 +109,7 @@ public class FfmpegVideoReaderTests
     {
         Skip.If(TestClips.Missing is not null, TestClips.Missing);
 
-        var made = (await _reader.ReadAsync(Chunks(await TestClips.Recorder(6)), 0, null, default))
+        var made = (await _reader.ReadAsync(Chunks(await TestClips.Recorder(6)), 0, null, false, default))
             .ShouldBeOfType<MediaReading.Made>();
 
         made.DurationSeconds.ShouldBe(6, tolerance: 0.5);

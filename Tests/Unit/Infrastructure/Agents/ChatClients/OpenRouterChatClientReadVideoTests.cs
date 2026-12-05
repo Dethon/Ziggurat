@@ -73,6 +73,21 @@ public class OpenRouterChatClientReadVideoTests
         output.ToJsonString().ShouldNotContain("input_video");
     }
 
+    // A read made for a picture model kept its stills alone; switched to a model that watches video, the
+    // stretch is named as out of view, to be read again, rather than sent as stills it was not asked for.
+    [Fact]
+    public async Task AReadMadeForStillsAlone_ToAVideoModelLater_IsNamedAsOutOfView()
+    {
+        await _store.DeleteAsync(Conversation, "call-1", default);
+
+        var input = await SendAsync(TurnThatRead(("call-1", Holiday)));
+
+        input.Count.ShouldBe(3);
+        var output = Items(input).Single(i => Type(i) == "function_call_output").ToJsonString();
+        output.ShouldContain("no longer in view");
+        output.ShouldNotContain("input_image");
+    }
+
     [Fact]
     public async Task AModelThatSeesNeither_IsToldTheVideoWasNotShown()
     {

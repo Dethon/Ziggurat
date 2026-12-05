@@ -84,13 +84,20 @@ public class VfsFileReadToolVideoTests
         _reader.Asked.ShouldBeNull();
     }
 
+    // A clip a picture model would never be sent is never made or kept: the reader is asked for stills
+    // alone, and only they are stored.
     [Fact]
-    public async Task AModelThatOnlySeesPictures_StillReadsTheVideo_ForItsStills()
+    public async Task AModelThatOnlySeesPictures_StillReadsTheVideo_ForItsStillsAlone()
     {
+        _reader.Answer = new MediaReading.Made(42, 0, 42, null, [new MediaStill(1, [9, 9]), new MediaStill(30, [8, 8])]);
+
         var envelope = FsVideoReadResult.TryRead(await Tool(acceptsVideo: false).RunAsync(VideoPath))!;
 
         envelope.Shown.ShouldBeTrue();
-        _store.Written.Count.ShouldBe(3);
+        envelope.ClipBytes.ShouldBeNull();
+        envelope.Stills.ShouldBe(2);
+        _reader.StillsOnly.ShouldBeTrue();
+        _store.Written.Select(w => w.CallId).ShouldBe(["call-1#0", "call-1#1"]);
     }
 
     [Fact]
@@ -206,6 +213,8 @@ public class VfsFileReadToolVideoTests
     {
         public (double From, double? Length)? Asked { get; private set; }
 
+        public bool StillsOnly { get; private set; }
+
         public long Received { get; private set; }
 
         public bool ReadToTheEnd { get; private set; }
@@ -218,9 +227,11 @@ public class VfsFileReadToolVideoTests
         public double WindowSeconds => 60;
 
         public async Task<MediaReading> ReadAsync(
-            IAsyncEnumerable<ReadOnlyMemory<byte>> source, double fromSeconds, double? lengthSeconds, CancellationToken ct)
+            IAsyncEnumerable<ReadOnlyMemory<byte>> source, double fromSeconds, double? lengthSeconds, bool stillsOnly,
+            CancellationToken ct)
         {
             Asked = (fromSeconds, lengthSeconds);
+            StillsOnly = stillsOnly;
             await foreach (var chunk in source.WithCancellation(ct))
             {
                 Received += chunk.Length;

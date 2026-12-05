@@ -22,12 +22,14 @@ public sealed class FfmpegVideoReader(
     public long MaxSourceBytes => settings.MaxSourceBytes;
 
     public Task<MediaReading> ReadAsync(
-        IAsyncEnumerable<ReadOnlyMemory<byte>> source, double fromSeconds, double? lengthSeconds, CancellationToken ct) =>
+        IAsyncEnumerable<ReadOnlyMemory<byte>> source, double fromSeconds, double? lengthSeconds, bool stillsOnly,
+        CancellationToken ct) =>
         reads.RunAsync("video", settings.TimeoutSeconds, source,
-            (original, work, budget) => ReadAsync(original, fromSeconds, lengthSeconds, work, budget),
+            (original, work, budget) => ReadAsync(original, fromSeconds, lengthSeconds, stillsOnly, work, budget),
             reason => new MediaReading.Refused(reason), logger, ct);
 
-    private async Task<MediaReading> ReadAsync(string original, double from, double? length, string work, CancellationToken ct)
+    private async Task<MediaReading> ReadAsync(
+        string original, double from, double? length, bool stillsOnly, string work, CancellationToken ct)
     {
         if (await video.DurationAsync(original, ct) is not { } duration)
         {
@@ -41,17 +43,22 @@ public sealed class FfmpegVideoReader(
         }
 
         var stretch = Math.Min(Math.Min(length ?? settings.WindowSeconds, settings.WindowSeconds), duration - from);
-        if (await video.EncodeAsync(
+        byte[]? clip = null;
+        if (!stillsOnly)
+        {
+            clip = await video.EncodeAsync(
                 original, from, stretch, settings.MaxLines, keepSound: true, Path.Combine(work, "clip.mp4"), ct,
-                settings.MaxFps, settings.MaxKbps) is not { } clip)
-        {
-            return new MediaReading.Refused(Unreadable, duration);
-        }
+                settings.MaxFps, settings.MaxKbps);
+            if (clip is null)
+            {
+                return new MediaReading.Refused(Unreadable, duration);
+            }
 
-        if (clip.LongLength > settings.MaxClipBytes)
-        {
-            return new MediaReading.Refused(
-                $"That stretch is too large to show at once. Read a shorter one with limit.", duration);
+            if (clip.LongLength > settings.MaxClipBytes)
+            {
+                return new MediaReading.Refused(
+                    "That stretch is too large to show at once. Read a shorter one with limit.", duration);
+            }
         }
 
         var moments = StillChoice.Pick(
@@ -65,7 +72,10 @@ public sealed class FfmpegVideoReader(
             }
         }
 
-        return new MediaReading.Made(duration, from, from + stretch, clip, stills);
+        // Stills are all a picture model is shown: with none, there is nothing of the stretch to show it.
+        return stillsOnly && stills.Count == 0
+            ? new MediaReading.Refused(Unreadable, duration)
+            : new MediaReading.Made(duration, from, from + stretch, clip, stills);
     }
 
     private static string Seconds(double value) => value.ToString("0.#", CultureInfo.InvariantCulture);

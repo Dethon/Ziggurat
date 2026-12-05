@@ -18,8 +18,10 @@ public sealed class FfmpegAudioReader(
 
     public long MaxSourceBytes => settings.MaxSourceBytes;
 
+    // A recording has no stills, so there is nothing to make in place of its clip.
     public Task<MediaReading> ReadAsync(
-        IAsyncEnumerable<ReadOnlyMemory<byte>> source, double fromSeconds, double? lengthSeconds, CancellationToken ct) =>
+        IAsyncEnumerable<ReadOnlyMemory<byte>> source, double fromSeconds, double? lengthSeconds, bool stillsOnly,
+        CancellationToken ct) =>
         reads.RunAsync("recording", settings.TimeoutSeconds, source,
             (original, work, budget) => ReadAsync(original, fromSeconds, lengthSeconds, work, budget),
             reason => new MediaReading.Refused(reason), logger, ct);

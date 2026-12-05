@@ -203,6 +203,7 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
         string NoCapability,
         string NoReader,
         string ClipMediaType,
+        Func<bool> StillsOnly,
         Func<MediaEnvelope, object> Envelope)
     {
         public static MediaKind Video(ReadImageSupport support) => new(
@@ -210,11 +211,12 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
             "The model running this turn does not accept video or images, so this video was not shown.",
             "This host cannot show videos read from a file, so this one was not shown.",
             "video/mp4",
+            () => !support.ModelAcceptsVideo(),
             e => new FsVideoReadResult
             {
                 FilePath = e.FilePath, MediaType = e.MediaType, SizeBytes = e.SizeBytes,
                 DurationSeconds = e.DurationSeconds, FromSeconds = e.FromSeconds, ToSeconds = e.ToSeconds,
-                Shown = e.Shown, Note = e.Note, ClipBytes = e.Made?.Clip.LongLength,
+                Shown = e.Shown, Note = e.Note, ClipBytes = e.Made?.Clip?.LongLength,
                 Stills = e.Made?.Stills.Count, StillBytes = e.Made?.Stills.Sum(still => still.Jpeg.LongLength)
             });
 
@@ -224,11 +226,12 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
             "The model running this turn does not accept audio, so this recording was not played to it.",
             "This host cannot play audio read from a file, so this recording was not played to the model.",
             "audio/mpeg",
+            () => false,
             e => new FsAudioReadResult
             {
                 FilePath = e.FilePath, MediaType = e.MediaType, SizeBytes = e.SizeBytes,
                 DurationSeconds = e.DurationSeconds, FromSeconds = e.FromSeconds, ToSeconds = e.ToSeconds,
-                Shown = e.Shown, Note = e.Note, ClipBytes = e.Made?.Clip.LongLength
+                Shown = e.Shown, Note = e.Note, ClipBytes = e.Made?.Clip?.LongLength
             });
     }
 
@@ -287,7 +290,7 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
         {
             reading = await kind.Reader.ReadAsync(
                 CappedAsync(resolution.Backend.ReadChunksAsync(resolution.RelativePath, ct), ceiling, ct),
-                Math.Max(0, offset ?? 0), limit is > 0 ? limit : null, ct);
+                Math.Max(0, offset ?? 0), limit is > 0 ? limit : null, kind.StillsOnly(), ct);
         }
         catch (PastCeilingException past)
         {
@@ -309,12 +312,18 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
             return refused(stated, no.Reason, no.DurationSeconds);
         }
 
+        // A read for stills alone has no clip: a model switched to one that watches video later is told the
+        // stretch is out of view and reads it again.
         var made = (MediaReading.Made)reading;
-        await support.Store!.PutAsync(conversationId!, callId!,
-            new ReadImage { VirtualPath = filePath, MediaType = kind.ClipMediaType, Bytes = made.Clip }, ct);
+        if (made.Clip is { } clip)
+        {
+            await support.Store!.PutAsync(conversationId!, callId!,
+                new ReadImage { VirtualPath = filePath, MediaType = kind.ClipMediaType, Bytes = clip }, ct);
+        }
+
         foreach (var (still, index) in made.Stills.Select((still, index) => (still, index)))
         {
-            await support.Store.PutAsync(conversationId!, $"{callId}#{index}",
+            await support.Store!.PutAsync(conversationId!, $"{callId}#{index}",
                 new ReadImage { VirtualPath = filePath, MediaType = "image/jpeg", Bytes = still.Jpeg }, ct);
         }
 

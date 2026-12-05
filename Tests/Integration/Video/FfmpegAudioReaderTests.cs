@@ -27,7 +27,7 @@ public class FfmpegAudioReaderTests
     {
         Skip.If(TestClips.Missing is not null, TestClips.Missing);
 
-        var made = (await _reader.ReadAsync(Chunks(await TestClips.Recording(extension)), 0, null, default))
+        var made = (await _reader.ReadAsync(Chunks(await TestClips.Recording(extension)), 0, null, false, default))
             .ShouldBeOfType<MediaReading.Made>();
 
         made.DurationSeconds.ShouldBe(3, tolerance: 0.2);
@@ -42,7 +42,7 @@ public class FfmpegAudioReaderTests
     {
         Skip.If(TestClips.Missing is not null, TestClips.Missing);
 
-        var made = (await _reader.ReadAsync(Chunks(await TestClips.Recording("mp3", 660)), 0, null, default))
+        var made = (await _reader.ReadAsync(Chunks(await TestClips.Recording("mp3", 660)), 0, null, false, default))
             .ShouldBeOfType<MediaReading.Made>();
 
         made.DurationSeconds.ShouldBe(660, tolerance: 1);
@@ -58,7 +58,7 @@ public class FfmpegAudioReaderTests
     {
         Skip.If(TestClips.Missing is not null, TestClips.Missing);
 
-        var made = (await _reader.ReadAsync(Chunks(await TestClips.Recording("ogg", 30)), 10, 5, default))
+        var made = (await _reader.ReadAsync(Chunks(await TestClips.Recording("ogg", 30)), 10, 5, false, default))
             .ShouldBeOfType<MediaReading.Made>();
 
         (made.FromSeconds, made.ToSeconds).ShouldBe((10d, 15d));
@@ -72,7 +72,7 @@ public class FfmpegAudioReaderTests
     {
         Skip.If(TestClips.Missing is not null, TestClips.Missing);
 
-        var made = (await _reader.ReadAsync(Chunks(await TestClips.RecordingWithCover()), 0, null, default))
+        var made = (await _reader.ReadAsync(Chunks(await TestClips.RecordingWithCover()), 0, null, false, default))
             .ShouldBeOfType<MediaReading.Made>();
 
         (await TestClips.ProbeAsync(made.Clip))["streams"]!.AsArray().ShouldHaveSingleItem()!["codec_type"]!
@@ -84,7 +84,7 @@ public class FfmpegAudioReaderTests
     {
         Skip.If(TestClips.Missing is not null, TestClips.Missing);
 
-        var refused = (await _reader.ReadAsync(Chunks(await TestClips.Recording("wav")), 90, null, default))
+        var refused = (await _reader.ReadAsync(Chunks(await TestClips.Recording("wav")), 90, null, false, default))
             .ShouldBeOfType<MediaReading.Refused>();
 
         refused.DurationSeconds.ShouldNotBeNull().ShouldBe(3, tolerance: 0.2);
@@ -107,7 +107,7 @@ public class FfmpegAudioReaderTests
             _ => await TestClips.Silent()
         };
 
-        var refused = (await _reader.ReadAsync(Chunks(bytes), 0, null, default)).ShouldBeOfType<MediaReading.Refused>();
+        var refused = (await _reader.ReadAsync(Chunks(bytes), 0, null, false, default)).ShouldBeOfType<MediaReading.Refused>();
 
         refused.Reason.ShouldContain("could not be read as audio");
     }

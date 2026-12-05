@@ -115,14 +115,18 @@ public class VfsFileReadToolAudioTests
     {
         public (double From, double? Length)? Asked { get; private set; }
 
+        public bool StillsOnly { get; private set; }
+
         public double WindowSeconds => 600;
 
         public long MaxSourceBytes => 1_000;
 
         public async Task<MediaReading> ReadAsync(
-            IAsyncEnumerable<ReadOnlyMemory<byte>> source, double fromSeconds, double? lengthSeconds, CancellationToken ct)
+            IAsyncEnumerable<ReadOnlyMemory<byte>> source, double fromSeconds, double? lengthSeconds, bool stillsOnly,
+            CancellationToken ct)
         {
             Asked = (fromSeconds, lengthSeconds);
+            StillsOnly = stillsOnly;
             await foreach (var _ in source.WithCancellation(ct))
             {
             }

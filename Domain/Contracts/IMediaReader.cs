@@ -13,8 +13,11 @@ public interface IMediaReader
     // The largest file it reads: every byte is pulled to be read, from whatever mount the file is on.
     long MaxSourceBytes { get; }
 
+    // stillsOnly: the model sees pictures and not video, so a reader that makes stills makes them alone and
+    // no clip, which would never be sent. A reader that makes no stills (a recording's) ignores it.
     Task<MediaReading> ReadAsync(
-        IAsyncEnumerable<ReadOnlyMemory<byte>> source, double fromSeconds, double? lengthSeconds, CancellationToken ct);
+        IAsyncEnumerable<ReadOnlyMemory<byte>> source, double fromSeconds, double? lengthSeconds, bool stillsOnly,
+        CancellationToken ct);
 }
 
 // The host's two readers, registered as one: a video's and a recording's.
@@ -26,9 +29,10 @@ public abstract record MediaReading
     {
     }
 
-    // The stretch read, where it sits in the file, and the ways it can be shown (an audio's has no stills).
+    // The stretch read, where it sits in the file, and the ways it can be shown (an audio's has no stills;
+    // a video read for stills alone has no clip).
     public sealed record Made(
-        double DurationSeconds, double FromSeconds, double ToSeconds, byte[] Clip, IReadOnlyList<MediaStill> Stills)
+        double DurationSeconds, double FromSeconds, double ToSeconds, byte[]? Clip, IReadOnlyList<MediaStill> Stills)
         : MediaReading;
 
     // Said to the model as it is: a file of the wrong kind, a start past its end, a reader past its time.
