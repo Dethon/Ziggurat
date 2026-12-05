@@ -12,11 +12,14 @@ The sandbox image's root entrypoint (launcher, per-exec FUSE daemon, action help
 - **Adopt only the paths the server names**; never walk the home (172k entries on prod, ~430 ms per command, 2026-11-18).
 - **Root walks never act on a name**: each entry is held by an `O_PATH|O_NOFOLLOW` descriptor, so a link swapped in mid-walk is not followed.
 - **The socket is the server's alone** (0600, `SO_PEERCRED` checked): a command must never get a command of its own.
-- **One unit process per exec**: unsharing changes the caller, and the accept loop must keep the container's namespace.
+- **Two unit processes per exec**: unsharing changes the caller, and the accept loop must keep the container's namespace. `unit` reads the request, enters the conversation's session and starts `exec` inside it, which does the work. A process that entered a pid namespace is not in it (only its children are) and can start no thread, so `unit` only spawns and waits; the request goes down a pipe, never argv.
+- **A session is a pid namespace with a holder as its pid 1** (`session.rs`, `sandbox-launcher session`). Its two locks are the contract: the holder's own, released by the kernel when it dies, is the only proof a session lives (**never trust the recorded pid alone**); the join lock is held by an entering unit until its `exec` is inside, and taken by the holder before it exits.
+- **The holder stays uid 0 with no capability**: joining is `setns`, which the kernel allows only to somebody who could trace the holder, and the container has no `CAP_SYS_PTRACE`. As any other uid, every second exec of a conversation fails EPERM.
+- **`exec` mounts its own `/proc`** in its mount namespace, so the subreaper's kill, the daemon's descent check and FUSE's caller pids all read the session's pids.
 - **The whole bounding set is dropped**: the container holds SYS_ADMIN and a setuid-root binary would regain it. `seccomp.rs` refuses user namespaces, which Docker allows a SYS_ADMIN container. Supplementary groups stay (`render` is the GPU).
 - **Protocol (`protocol.rs` ↔ `LauncherRunner`)**: one JSON line each way; hang-up cancels; signal exit `128+n`, timeout `-1`.
 - **Every request names its conversation** (`ConversationKey`, validated as one plain path segment; no serde default). The unit writes one record line per exec to stderr: the conversation and how it ended, **never the command or its output**.
-- **The conversation's workspace is mounted at `/workspace` before the command, or the command does not run** (`workspace.rs`): unlike the daemon, whose failure costs only the mounts. Held by descriptor before root owns or mounts it, since the server can write in `/workspaces`.
+- **The conversation's workspace is mounted at `/workspace`, and its `/tmp` at `/tmp`, before the command, or the command does not run** (`workspace.rs`; `/tmp` is keyed by `conversation`, the workspace by `workspace`): unlike the daemon, whose failure costs only the mounts. Held by descriptor before root owns or mounts it, since the server can write in `/workspaces`.
 - The timeout covers the command **and its pipes**; the kill reaches every descendant the subreaper collected.
 
 ## The daemon
@@ -34,6 +37,6 @@ The sandbox image's root entrypoint (launcher, per-exec FUSE daemon, action help
 ## Invariants
 
 - **Every mount the launcher, unit or daemon makes is in `DockerCompose/apparmor/ziggurat-sandbox`**; a missing line fails every exec on prod while dev and `cargo test` stay green.
-- **A new syscall from Docker's SYS_ADMIN block needs its rule in `DockerCompose/seccomp/ziggurat-sandbox.json`**. Under `docker-compose.override.debug.yml` the service carries both seccomp entries and which one wins is unchecked.
+- **A new syscall from Docker's SYS_ADMIN block needs its rule in `DockerCompose/seccomp/ziggurat-sandbox.json`** (today: `unshare` of a mount or a pid namespace, `setns` into a pid namespace). Under `docker-compose.override.debug.yml` the service carries both seccomp entries and which one wins is unchecked.
 - Between fork and exec (`privilege.rs`): raw syscalls on memory prepared before the fork, no allocation or formatting.
 - The launcher parses one JSON line per exec and nothing else the agent sends.

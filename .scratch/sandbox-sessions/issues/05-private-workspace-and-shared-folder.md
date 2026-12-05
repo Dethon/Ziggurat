@@ -65,4 +65,4 @@ Found while doing 04:
   asking whether that conversation exists.
 - **Landing** still spells `uploads/<conversation>/<message>/` inside the workspace; the redundant
   segment is left, since WebChat's own paths are spelled from the same helper.
-- Until 06, a command reaches a running sibling's workspace through `/proc/<pid>/cwd`.
+- Closed by 06: a command no longer sees another conversation's processes at all.

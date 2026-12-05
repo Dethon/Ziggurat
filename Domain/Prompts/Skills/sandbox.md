@@ -46,7 +46,7 @@ claims:
 - **Exit codes** are returned as data, not raised as errors — branch on them.
 - **Output is capped** per stream and the result flags truncation; for long output, redirect to a file and read it back with the file tools.
 - **Timeouts** kill the entire process tree and surface a timeout flag; raise the limit only when you genuinely need a longer-running command.
-- **The workspace and the shared home are the only places both writable and durable.** Most paths outside them refuse writes with permission denied, because you run as an unprivileged user — but world-writable locations like `{{mount_point}}/tmp` accept them and are wiped when the container is recreated. Keep working files under `{{workspace}}/...` and set that as the working directory when a command writes relative files.
+- **The workspace and the shared home are the only places both writable and durable.** Most paths outside them refuse writes with permission denied, because you run as an unprivileged user — but `{{mount_point}}/tmp` accepts them: it is this conversation's alone and is wiped when the container restarts. Keep working files under `{{workspace}}/...` and set that as the working directory when a command writes relative files.
 - **Paths in command output are container-native.** `pwd`, `find`, `which` and the rest answer in the container's own spelling (`{{native}}/x`, without the mount point). Put `{{mount_point}}` in front of one before handing it to a filesystem tool as a path — inside another command it works as it stands. The `cwd` the exec tool reports is the exception: it already comes back as a virtual path.
 
 {{other_mounts}}### Working here
