@@ -1,3 +1,4 @@
+using Domain.Agents;
 using Domain.Conversations;
 using Infrastructure.StateManagers;
 using Microsoft.Extensions.AI;
@@ -8,6 +9,80 @@ namespace Tests.Integration.StateManagers;
 
 public partial class RedisThreadStateStoreTests
 {
+    // What a sandbox keeps of a conversation is removed once the conversation is no longer known, so
+    // every way one exists without a history has to read as known: before its first turn has
+    // written anything, as a topic nobody has written to yet, and after its history was cleared.
+    [Fact]
+    public async Task IsKnownAsync_AConversationNobodyEverHad_IsNot()
+    {
+        var store = NewStore();
+
+        (await store.IsKnownAsync(new AgentKey($"9000:{Random.Shared.Next()}", "agent-known"))).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task IsKnownAsync_AHistory_IsKnown_UntilItIsDeleted()
+    {
+        var store = NewStore();
+        var key = new AgentKey($"sched-{Guid.NewGuid():N}", "agent-known");
+        await store.AppendMessagesAsync(key.ToString(), [new ChatMessage(ChatRole.User, "hello")]);
+
+        var withHistory = await store.IsKnownAsync(key);
+        await store.DeleteAsync(key);
+
+        withHistory.ShouldBeTrue();
+        (await store.IsKnownAsync(key)).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task IsKnownAsync_AFirstTurnThatHasWrittenNothingYet_IsKnown()
+    {
+        var store = NewStore();
+        var key = new AgentKey($"9001:{Random.Shared.Next()}", "agent-known");
+
+        await store.MarkTurnInFlightAsync(key.ToString(), TimeSpan.FromMinutes(15));
+
+        (await store.IsKnownAsync(key)).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task IsKnownAsync_ATopicNobodyWroteToYet_IsKnown_UntilItIsDeleted()
+    {
+        var store = NewStore();
+        var thread = Random.Shared.Next();
+        var topic = Topic($"t-known-{thread}", thread, "agent-known", DateTimeOffset.UtcNow);
+        var key = new AgentKey($"{topic.ChatId}:{topic.ThreadId}", "agent-known");
+        await store.SaveTopicAsync(topic);
+
+        var saved = await store.IsKnownAsync(key);
+        await store.DeleteTopicAsync(RedisThreadStateStore.HouseholdOf(topic), "agent-known", topic.ChatId, topic.TopicId);
+
+        saved.ShouldBeTrue();
+        (await store.IsKnownAsync(key)).ShouldBeFalse();
+    }
+
+    // A cleared conversation goes on under the same id, and on a channel with no topics nothing else
+    // says so: clearing leaves it known for as long as its history would have been, and deleting
+    // it afterwards takes that with it.
+    [Fact]
+    public async Task ClearAsync_TakesTheHistory_AndLeavesTheConversationKnown_UntilItIsDeleted()
+    {
+        var store = NewStore();
+        var key = new AgentKey($"tg-{Guid.NewGuid():N}", "agent-known");
+        await store.AppendMessagesAsync(key.ToString(), [new ChatMessage(ChatRole.User, "hello")]);
+
+        await store.ClearAsync(key);
+        var history = await store.ExistsAsync(key.ToString());
+        var cleared = await store.IsKnownAsync(key);
+        var kept = await redisFixture.Connection.GetDatabase().KeyTimeToLiveAsync(RedisThreadStateStore.ClearedKey(key.ToString()));
+        await store.DeleteAsync(key);
+
+        history.ShouldBeFalse();
+        cleared.ShouldBeTrue();
+        kept!.Value.ShouldBeInRange(TimeSpan.FromDays(364), TimeSpan.FromDays(365));
+        (await store.IsKnownAsync(key)).ShouldBeFalse();
+    }
+
     // Archived by age is a place in the index, never a stored state: the cutoff moves with the clock.
     [Fact]
     public async Task GetTopicPageAsync_ATopicOlderThanTheArchiveHorizon_LeavesTheOrdinaryList()

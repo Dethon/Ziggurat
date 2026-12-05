@@ -60,18 +60,18 @@ public class ChatThreadResolverTests
     }
 
     [Fact]
-    public async Task ClearAsync_WithNoLiveContext_StillDeletesPersistedState()
+    public async Task ClearAsync_WithNoLiveContext_StillClearsPersistedState()
     {
         // A /clear on a conversation with no live group — routine after a restart — wipes the
         // persisted thread too; the delete is a single idempotent key delete.
         var stateStore = new Mock<IThreadStateStore>();
-        stateStore.Setup(s => s.DeleteAsync(It.IsAny<AgentKey>())).Returns(Task.CompletedTask);
+        stateStore.Setup(s => s.ClearAsync(It.IsAny<AgentKey>())).Returns(Task.CompletedTask);
         var resolver = new ChatThreadResolver(stateStore.Object);
         var key = new AgentKey("1:1");
 
         await resolver.ClearAsync(key);
 
-        stateStore.Verify(s => s.DeleteAsync(key), Times.Once);
+        stateStore.Verify(s => s.ClearAsync(key), Times.Once);
     }
 
     // A context let go of by a stop or a clear may still have its group tearing down; the next one resolved

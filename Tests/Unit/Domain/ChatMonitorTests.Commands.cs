@@ -36,7 +36,7 @@ public partial class ChatMonitorTests
         await monitor.Monitor(CancellationToken.None);
 
         context.Cts.IsCancellationRequested.ShouldBeTrue();
-        mockStateStore.Verify(s => s.DeleteAsync(It.IsAny<AgentKey>()), Times.Never);
+        mockStateStore.Verify(s => s.ClearAsync(It.IsAny<AgentKey>()), Times.Never);
     }
 
     [Fact]
@@ -88,7 +88,7 @@ public partial class ChatMonitorTests
             }
         };
         var stateStore = new Mock<IThreadStateStore>();
-        stateStore.Setup(s => s.DeleteAsync(It.IsAny<AgentKey>())).Returns(Task.CompletedTask);
+        stateStore.Setup(s => s.ClearAsync(It.IsAny<AgentKey>())).Returns(Task.CompletedTask);
         var logger = new Mock<ILogger<ChatMonitor>>();
 
         var monitor = new ChatMonitor(
@@ -103,7 +103,7 @@ public partial class ChatMonitorTests
         await monitor.Monitor(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5));
 
         fakeAgent.Events.ToArray().ShouldBe(["warmup", "run"]);
-        stateStore.Verify(s => s.DeleteAsync(new AgentKey("conv-1")), Times.Once);
+        stateStore.Verify(s => s.ClearAsync(new AgentKey("conv-1")), Times.Once);
         logger.Verify(l => l.Log(
             LogLevel.Warning,
             It.IsAny<EventId>(),

@@ -128,7 +128,10 @@ public sealed class ChatThreadResolver(IThreadStateStore? threadStateStore = nul
 
         context?.Dispose();
 
-        await DeletePersistedStateAsync(key);
+        if (threadStateStore is not null)
+        {
+            await threadStateStore.ClearAsync(key);
+        }
     }
 
     public void Dispose()
@@ -147,15 +150,5 @@ public sealed class ChatThreadResolver(IThreadStateStore? threadStateStore = nul
         }
 
         _contexts.Clear();
-    }
-
-    private async Task DeletePersistedStateAsync(AgentKey key)
-    {
-        if (threadStateStore is null)
-        {
-            return;
-        }
-
-        await threadStateStore.DeleteAsync(key);
     }
 }

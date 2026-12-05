@@ -48,7 +48,7 @@ public partial class ChatMonitorTests
         // The persisted thread survives the failed delete and returns on the next message; this log
         // line is the only trace of that.
         var stateStore = new Mock<IThreadStateStore>();
-        stateStore.Setup(s => s.DeleteAsync(It.IsAny<AgentKey>()))
+        stateStore.Setup(s => s.ClearAsync(It.IsAny<AgentKey>()))
             .ThrowsAsync(new HttpRequestException("state store down"));
         var threadResolver = new ChatThreadResolver(stateStore.Object);
         var context = threadResolver.Resolve(new AgentKey("conv-1"));

@@ -32,7 +32,25 @@ public sealed partial class RedisThreadStateStore(
     public async Task DeleteAsync(AgentKey key)
     {
         var history = key.ToString();
+        await _db.KeyDeleteAsync([history, VersionsKey(history), ClearedKey(history)]);
+    }
+
+    // The mark lives as long as the history it replaces would have: a cleared conversation nobody
+    // returns to is purged at the same horizon as any other.
+    public async Task ClearAsync(AgentKey key)
+    {
+        var history = key.ToString();
+        await _db.StringSetAsync(ClearedKey(history), "1", _expiration);
         await _db.KeyDeleteAsync([history, VersionsKey(history)]);
+    }
+
+    public async Task<bool> IsKnownAsync(AgentKey key, CancellationToken ct = default)
+    {
+        var history = key.ToString();
+        RedisKey[] marks = AgentKey.ChatConversationParts(history) is { } chat
+            ? [history, TurnInFlightKey(history), ClearedKey(history), ConversationKey(chat.AgentId, chat.ChatId, chat.ThreadId)]
+            : [history, TurnInFlightKey(history), ClearedKey(history)];
+        return await _db.KeyExistsAsync(marks) > 0;
     }
 
     public async Task<ConversationHistory> GetConversationAsync(string key)
