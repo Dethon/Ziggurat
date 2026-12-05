@@ -17,6 +17,8 @@ pub mod seccomp;
 #[cfg(target_os = "linux")]
 pub mod served;
 #[cfg(target_os = "linux")]
+pub mod session;
+#[cfg(target_os = "linux")]
 pub mod unit;
 #[cfg(target_os = "linux")]
 pub mod workspace;

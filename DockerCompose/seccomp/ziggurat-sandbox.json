@@ -664,6 +664,44 @@
     },
     {
       "names": [
+        "unshare"
+      ],
+      "action": "SCMP_ACT_ALLOW",
+      "args": [
+        {
+          "index": 0,
+          "value": 536870912,
+          "op": "SCMP_CMP_EQ"
+        }
+      ],
+      "includes": {
+        "caps": [
+          "CAP_SYS_ADMIN"
+        ]
+      },
+      "comment": "ziggurat: a conversation's session, unshare(CLONE_NEWPID) by the unit that starts it"
+    },
+    {
+      "names": [
+        "setns"
+      ],
+      "action": "SCMP_ACT_ALLOW",
+      "args": [
+        {
+          "index": 1,
+          "value": 536870912,
+          "op": "SCMP_CMP_EQ"
+        }
+      ],
+      "includes": {
+        "caps": [
+          "CAP_SYS_ADMIN"
+        ]
+      },
+      "comment": "ziggurat: a later exec joining its conversation's session, setns(holder, CLONE_NEWPID); no other namespace is ever joined"
+    },
+    {
+      "names": [
         "clone"
       ],
       "action": "SCMP_ACT_ALLOW",

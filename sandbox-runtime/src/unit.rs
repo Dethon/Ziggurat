@@ -1,9 +1,14 @@
-//! One exec, start to finish, in a process of its own. The launcher hands it the server's
-//! connection as stdin and stdout and goes back to accepting: the request is read from it, the
-//! answer written to it, and the server hanging up on it is the cancellation.
+//! One exec, start to finish, in two processes of its own. The launcher hands the first the server's
+//! connection as stdin and stdout and goes back to accepting. That one (`route`) reads the request,
+//! enters the conversation's session and starts the second inside it; the second (`run`) does the
+//! work: the answer is written to the connection, and the server hanging up on it is the
+//! cancellation.
 //!
-//! A process of its own because the mount namespace has to be: `unshare(CLONE_NEWNS)` changes the
-//! caller, and the launcher's accept loop must stay in the container's namespace.
+//! Processes of their own because namespaces change the caller: the launcher's accept loop must
+//! stay in the container's, and a process that entered a pid namespace is not itself in it, only
+//! its children are. So the one that does the work — a subreaper that kills by what `/proc` shows
+//! it, with a daemon that checks its callers the same way — is born inside, where every pid it
+//! reads is one it can act on.
 
 use std::collections::HashMap;
 use std::ffi::CString;
@@ -29,6 +34,7 @@ pub struct UnitConfig {
     pub home: String,
     pub workspaces: String,
     pub workspace: String,
+    pub sessions: String,
     pub groups: Vec<libc::gid_t>,
 }
 
@@ -41,13 +47,54 @@ enum Ending {
     Cancelled,
 }
 
-pub fn run(config: &UnitConfig) -> i32 {
+/// The launcher's child: reads the request for whose it is, and hands it on to a unit started
+/// inside that conversation's session. It starts no thread, before or after entering.
+pub fn route(config: &UnitConfig) -> i32 {
     // fd 0 and fd 1 are the same socket; one handle reads, the other writes.
     let connection = unsafe { UnixStream::from_raw_fd(0) };
     let mut answer = unsafe { UnixStream::from_raw_fd(1) };
 
     let mut line = String::new();
     if BufReader::new(&connection).read_line(&mut line).unwrap_or(0) == 0 {
+        return 1;
+    }
+    let request: ExecRequest = match serde_json::from_str(&line) {
+        Ok(request) => request,
+        Err(e) => return fail(&mut answer, &format!("unreadable request: {e}")),
+    };
+
+    let entered = match crate::session::enter(Path::new(&config.sessions), &request.conversation) {
+        Ok(entered) => entered,
+        Err(e) => return fail(&mut answer, &format!("cannot enter the conversation's session: {e}")),
+    };
+    // The request goes down a pipe, never the command line: it carries the bridge token, and a
+    // command line is readable by every process that can see this one.
+    let inside = std::env::current_exe().and_then(|exe| Command::new(exe).arg("exec").stdin(Stdio::piped()).spawn());
+    drop(entered);
+    let mut inside = match inside {
+        Ok(inside) => inside,
+        Err(e) => return fail(&mut answer, &format!("cannot start the command's unit: {e}")),
+    };
+    // Written once the unit is reading: a request can be longer than a pipe holds.
+    let handed = inside.stdin.take().expect("piped").write_all(line.as_bytes());
+    let ended = inside.wait();
+    match (handed, ended) {
+        (Ok(()), Ok(status)) => exit_code(status),
+        // It answered nothing it could have been asked.
+        (Err(e), _) | (_, Err(e)) => fail(&mut answer, &format!("cannot run the command: {e}")),
+    }
+}
+
+/// The unit inside the session: the request on stdin, the server's connection on stdout.
+pub fn run(config: &UnitConfig) -> i32 {
+    let connection = unsafe { UnixStream::from_raw_fd(1) };
+    let mut answer = match connection.try_clone() {
+        Ok(answer) => answer,
+        Err(_) => return 1,
+    };
+
+    let mut line = String::new();
+    if io::stdin().lock().read_line(&mut line).unwrap_or(0) == 0 {
         return 1;
     }
     let request: ExecRequest = match serde_json::from_str(&line) {
@@ -119,8 +166,9 @@ fn fail_with(answer: &mut UnixStream, error: &str, code: Option<&str>) -> i32 {
     1
 }
 
-// A private mount namespace, so what this exec mounts nobody else sees, and the unit a subreaper,
-// so every process the command leaves behind is still the unit's to kill.
+// A private mount namespace, so what this exec mounts nobody else sees; a `/proc` of the session's
+// own in it, since the container's shows another namespace's pids and every process there is; and
+// the unit a subreaper, so every process the command leaves behind is still the unit's to kill.
 fn isolate() -> io::Result<()> {
     unsafe {
         if libc::unshare(libc::CLONE_NEWNS) == -1 {
@@ -128,6 +176,11 @@ fn isolate() -> io::Result<()> {
         }
         let root = CString::new("/").unwrap();
         if libc::mount(std::ptr::null(), root.as_ptr(), std::ptr::null(), libc::MS_REC | libc::MS_PRIVATE, std::ptr::null()) == -1 {
+            return Err(io::Error::last_os_error());
+        }
+        let (proc_fs, at) = (c"proc", c"/proc");
+        let flags = libc::MS_NOSUID | libc::MS_NODEV | libc::MS_NOEXEC;
+        if libc::mount(proc_fs.as_ptr(), at.as_ptr(), proc_fs.as_ptr(), flags, std::ptr::null()) == -1 {
             return Err(io::Error::last_os_error());
         }
         if libc::prctl(libc::PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) == -1 {
@@ -409,6 +462,7 @@ pub fn config_from_env(vars: &HashMap<String, String>) -> Option<UnitConfig> {
         home: vars.get("SANDBOX_HOME")?.clone(),
         workspaces: vars.get("SANDBOX_WORKSPACES")?.clone(),
         workspace: vars.get("SANDBOX_WORKSPACE")?.clone(),
+        sessions: vars.get("SANDBOX_SESSIONS")?.clone(),
         groups: vars
             .get("SANDBOX_COMMAND_GROUPS")?
             .split(',')

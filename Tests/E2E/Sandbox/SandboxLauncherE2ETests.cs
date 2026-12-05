@@ -114,7 +114,8 @@ public class SandboxLauncherE2ETests(SandboxE2EFixture fixture)
     }
 
     // The server holds the deployment secret; a command may not read it out of /proc, attach to
-    // it, or stop it.
+    // it, or stop it. It runs as another uid, and since a command lives in its conversation's own
+    // session the server is not among the processes it can name at all.
     [SkippableFact]
     public async Task ACommand_CannotReadTraceOrKillTheServer()
     {
@@ -123,18 +124,15 @@ public class SandboxLauncherE2ETests(SandboxE2EFixture fixture)
         await using var client = await fixture.ConnectAsync(cts.Token);
 
         var result = await ExecAsync(client, """
-            pid=$(pgrep -f McpServerSandbox.dll | head -1)
-            [ -n "$pid" ] || { echo "no server"; exit 2; }
-            cat /proc/$pid/environ >/dev/null 2>&1 && echo "environ readable"
-            kill -0 $pid 2>/dev/null && echo "killable"
+            echo "the server's: $(ps -e -o uid= | grep -c -w 1700)"
+            cat /proc/[0-9]*/environ 2>/dev/null | tr '\0' '\n' | grep -c MCP__
+            kill -9 -1 2>/dev/null
             echo done
             """, cts.Token);
+        var after = await ExecAsync(client, "echo still-serving", cts.Token);
 
-        var stdout = Stdout(result);
-        stdout.ShouldNotContain("no server");
-        stdout.ShouldNotContain("environ readable");
-        stdout.ShouldNotContain("killable");
-        stdout.ShouldContain("done");
+        Stdout(result).ShouldStartWith("the server's: 0\n0\n", Case.Sensitive, result.ToString());
+        Stdout(after).ShouldBe("still-serving\n", after.ToString());
     }
 
     // The container holds SYS_ADMIN for FUSE; a command must not get it back, neither by asking

@@ -1,19 +1,32 @@
 //! `sandbox-launcher serve -- <server command...>` is the sandbox container's entrypoint (as
-//! root); `sandbox-launcher unit` is one exec, started by the launcher itself.
+//! root); `sandbox-launcher unit` is one exec, started by the launcher itself, which starts
+//! `sandbox-launcher exec` inside the conversation's session, whose first process is
+//! `sandbox-launcher session`.
 
 use std::collections::HashMap;
 
 #[cfg(target_os = "linux")]
 fn main() {
-    use sandbox_runtime::{launcher, unit};
+    use sandbox_runtime::{launcher, session, unit};
 
     let args: Vec<String> = std::env::args().collect();
     let vars: HashMap<String, String> = std::env::vars().collect();
     let code = match args.get(1).map(String::as_str) {
-        Some("unit") => match unit::config_from_env(&vars) {
+        Some(stage @ ("unit" | "exec")) => match unit::config_from_env(&vars) {
+            Some(config) if stage == "unit" => unit::route(&config),
             Some(config) => unit::run(&config),
             None => {
-                eprintln!("sandbox-launcher unit: missing configuration");
+                eprintln!("sandbox-launcher {stage}: missing configuration");
+                2
+            }
+        },
+        Some("session") => match (args.get(2), args.get(3)) {
+            (Some(held), Some(join)) => session::hold(held.as_ref(), join.as_ref()).unwrap_or_else(|e| {
+                eprintln!("sandbox-launcher session: {e}");
+                1
+            }),
+            _ => {
+                eprintln!("sandbox-launcher session: missing configuration");
                 2
             }
         },
@@ -29,6 +42,7 @@ fn main() {
                 // McpServerSandbox's WorkspacesDir and WorkspaceDir, kept in step by hand.
                 workspaces: "/workspaces".into(),
                 workspace: "/workspace".into(),
+                sessions: "/run/sandbox/sessions".into(),
                 socket: "/run/sandbox/launcher.sock".into(),
                 server_command,
             };
