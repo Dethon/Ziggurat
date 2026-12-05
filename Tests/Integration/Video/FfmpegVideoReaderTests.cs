@@ -23,7 +23,7 @@ public class FfmpegVideoReaderTests
         Skip.If(TestClips.Missing is not null, TestClips.Missing);
 
         var made = (await _reader.ReadAsync(Chunks(await TestClips.LongWithSound(75)), 0, null, default))
-            .ShouldBeOfType<VideoReading.Made>();
+            .ShouldBeOfType<MediaReading.Made>();
 
         made.DurationSeconds.ShouldBe(75, tolerance: 0.5);
         (made.FromSeconds, made.ToSeconds).ShouldBe((0d, 60d));
@@ -47,7 +47,7 @@ public class FfmpegVideoReaderTests
         Skip.If(TestClips.Missing is not null, TestClips.Missing);
 
         var made = (await _reader.ReadAsync(Chunks(await TestClips.LongWithSound(75)), 65, null, default))
-            .ShouldBeOfType<VideoReading.Made>();
+            .ShouldBeOfType<MediaReading.Made>();
 
         made.FromSeconds.ShouldBe(65);
         made.ToSeconds.ShouldBe(75, tolerance: 0.5);
@@ -60,7 +60,7 @@ public class FfmpegVideoReaderTests
         Skip.If(TestClips.Missing is not null, TestClips.Missing);
 
         var made = (await _reader.ReadAsync(Chunks(await TestClips.LongWithSound(75)), 10, 5, default))
-            .ShouldBeOfType<VideoReading.Made>();
+            .ShouldBeOfType<MediaReading.Made>();
 
         (made.FromSeconds, made.ToSeconds).ShouldBe((10d, 15d));
     }
@@ -71,7 +71,7 @@ public class FfmpegVideoReaderTests
         Skip.If(TestClips.Missing is not null, TestClips.Missing);
 
         var refused = (await _reader.ReadAsync(Chunks(await TestClips.Silent()), 90, null, default))
-            .ShouldBeOfType<VideoReading.Refused>();
+            .ShouldBeOfType<MediaReading.Refused>();
 
         refused.DurationSeconds.ShouldNotBeNull().ShouldBe(3, tolerance: 0.5);
         refused.Reason.ShouldContain("past its end");
@@ -83,7 +83,7 @@ public class FfmpegVideoReaderTests
         Skip.If(TestClips.Missing is not null, TestClips.Missing);
 
         var refused = (await _reader.ReadAsync(Chunks("not a video at all"u8.ToArray()), 0, null, default))
-            .ShouldBeOfType<VideoReading.Refused>();
+            .ShouldBeOfType<MediaReading.Refused>();
 
         refused.Reason.ShouldContain("could not be read as a video");
     }
@@ -95,7 +95,7 @@ public class FfmpegVideoReaderTests
         Skip.If(TestClips.Missing is not null, TestClips.Missing);
 
         var made = (await _reader.ReadAsync(Chunks(await TestClips.Recorder(6)), 0, null, default))
-            .ShouldBeOfType<VideoReading.Made>();
+            .ShouldBeOfType<MediaReading.Made>();
 
         made.DurationSeconds.ShouldBe(6, tolerance: 0.5);
     }

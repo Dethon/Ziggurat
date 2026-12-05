@@ -41,7 +41,7 @@ public record AgentSettings
     public PatchableModel[] PatchableModels { get; init; } = [];
     public AttachmentConfiguration Attachments { get; init; } = new();
     public ReadImageConfiguration ReadImages { get; init; } = new();
-    public VideoReadSettings VideoReading { get; init; } = new();
+    public VideoReadSettings MediaReading { get; init; } = new();
     public RetentionSettings Retention { get; init; } = new();
     public AgentApiConfiguration AgentApi { get; init; } = new();
 

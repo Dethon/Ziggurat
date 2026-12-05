@@ -134,10 +134,10 @@ public static class InjectorModule
                 .AddRedis(settings.Redis, settings.Retention)
                 // A video the model reads is made small in this container, with the ffmpeg its image
                 // installs: its bytes reach no one but the store the send reads back.
-                .AddSingleton<IVideoReader>(sp => new FfmpegVideoReader(
-                    settings.VideoReading,
+                .AddSingleton<IMediaReader>(sp => new FfmpegVideoReader(
+                    settings.MediaReading,
                     new VideoWork(
-                        new FfmpegTools(settings.VideoReading.Ffmpeg, settings.VideoReading.Ffprobe),
+                        new FfmpegTools(settings.MediaReading.Ffmpeg, settings.MediaReading.Ffprobe),
                         sp.GetRequiredService<ILogger<VideoWork>>()),
                     sp.GetRequiredService<ILogger<FfmpegVideoReader>>()))
                 .AddMetricsPublishing("agent")

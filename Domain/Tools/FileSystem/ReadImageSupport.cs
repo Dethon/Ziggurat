@@ -34,7 +34,7 @@ public sealed record ReadImageSupport
 
     // A video is watched through a reader that makes a stretch of it small, and that says how large a
     // file it reads; a host with none answers that it cannot show videos.
-    public IVideoReader? Videos { get; init; }
+    public IMediaReader? Videos { get; init; }
 
     public Func<bool> ModelAcceptsVideo { get; init; } = () => true;
 }

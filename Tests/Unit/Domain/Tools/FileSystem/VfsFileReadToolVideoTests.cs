@@ -63,7 +63,7 @@ public class VfsFileReadToolVideoTests
     [Fact]
     public async Task AStretchShorterThanTheVideo_SaysWhereTheNextOneStarts()
     {
-        _reader.Answer = new VideoReading.Made(185, 0, 60, [1, 2, 3], []);
+        _reader.Answer = new MediaReading.Made(185, 0, 60, [1, 2, 3], []);
 
         var envelope = FsVideoReadResult.TryRead(await Tool().RunAsync(VideoPath))!;
 
@@ -142,7 +142,7 @@ public class VfsFileReadToolVideoTests
     [Fact]
     public async Task AReadersRefusal_ReachesTheModelAsItsNote()
     {
-        _reader.Answer = new VideoReading.Refused("The video is 42 seconds long; offset 90 is past its end.", 42);
+        _reader.Answer = new MediaReading.Refused("The video is 42 seconds long; offset 90 is past its end.", 42);
 
         var envelope = FsVideoReadResult.TryRead(await Tool().RunAsync(VideoPath, offset: 90))!;
 
@@ -200,7 +200,7 @@ public class VfsFileReadToolVideoTests
         }
     }
 
-    private sealed class FakeReader : IVideoReader
+    private sealed class FakeReader : IMediaReader
     {
         public (double From, double? Length)? Asked { get; private set; }
 
@@ -208,12 +208,12 @@ public class VfsFileReadToolVideoTests
 
         public long MaxSourceBytes { get; set; } = 1_000;
 
-        public VideoReading Answer { get; set; } =
-            new VideoReading.Made(42, 0, 42, [1, 2, 3], [new VideoStill(1, [9, 9]), new VideoStill(30, [8, 8])]);
+        public MediaReading Answer { get; set; } =
+            new MediaReading.Made(42, 0, 42, [1, 2, 3], [new MediaStill(1, [9, 9]), new MediaStill(30, [8, 8])]);
 
         public double WindowSeconds => 60;
 
-        public async Task<VideoReading> ReadAsync(
+        public async Task<MediaReading> ReadAsync(
             IAsyncEnumerable<ReadOnlyMemory<byte>> source, double fromSeconds, double? lengthSeconds, CancellationToken ct)
         {
             Asked = (fromSeconds, lengthSeconds);

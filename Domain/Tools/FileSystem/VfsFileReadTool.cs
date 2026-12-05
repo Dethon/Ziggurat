@@ -214,7 +214,7 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
         // A mount that could not stat is pulled to the ceiling and no further; what the reader made of a
         // cut-off file is thrown away.
         var pulled = new PullCount();
-        VideoReading reading;
+        MediaReading reading;
         try
         {
             reading = await support.Videos.ReadAsync(
@@ -237,12 +237,12 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
             return refused(pulled.Bytes, OverVideoCeilingNote(pulled.Bytes, exact: false, ceiling));
         }
 
-        if (reading is VideoReading.Refused no)
+        if (reading is MediaReading.Refused no)
         {
             return refused(stated, no.Reason, no.DurationSeconds);
         }
 
-        var made = (VideoReading.Made)reading;
+        var made = (MediaReading.Made)reading;
         await support.Store!.PutAsync(conversationId!, callId!,
             new ReadImage { VirtualPath = filePath, MediaType = "video/mp4", Bytes = made.Clip }, ct);
         foreach (var (still, index) in made.Stills.Select((still, index) => (still, index)))

@@ -4,7 +4,7 @@ paths:
   - "Domain/Contracts/GlobWalk.cs"
   - "Domain/Contracts/ICallerBoundBackend.cs"
   - "Domain/Contracts/IReadImageStore.cs"
-  - "Domain/Contracts/IVideoReader.cs"
+  - "Domain/Contracts/IMediaReader.cs"
   - "Infrastructure/Clients/Video/**"
   - "Infrastructure/Agents/ChatClients/VideoInputParts.cs"
   - "Domain/Contracts/IReadSnapshots.cs"

@@ -242,7 +242,7 @@ public sealed class MultiAgentFactory(
             ModelAcceptsImages = () => Accepts(
                 FunctionInvokingChatClient.CurrentContext?.Options?.ModelId ?? spec.Model, AttachmentKind.Image, spec.Lemonade),
             MaxBytes = openRouterConfig.MaxInlineImageBytes,
-            Videos = serviceProvider?.GetService<IVideoReader>(),
+            Videos = serviceProvider?.GetService<IMediaReader>(),
             ModelAcceptsVideo = () => Accepts(
                 FunctionInvokingChatClient.CurrentContext?.Options?.ModelId ?? spec.Model, AttachmentKind.Video, spec.Lemonade)
         };
