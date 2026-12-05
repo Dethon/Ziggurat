@@ -29,7 +29,7 @@ public class FfmpegVideoReaderTests
 
         made.DurationSeconds.ShouldBe(75, tolerance: 0.5);
         (made.FromSeconds, made.ToSeconds).ShouldBe((0d, 60d));
-        var probe = await TestClips.ProbeAsync(made.Clip);
+        var probe = await TestClips.ProbeAsync(made.Clip.ShouldNotBeNull());
         var streams = probe["streams"]!.AsArray();
         streams.Select(s => s!["codec_type"]!.GetValue<string>()).ShouldBe(["video", "audio"], ignoreOrder: true);
         var picture = streams.Single(s => s!["codec_type"]!.GetValue<string>() == "video")!;
