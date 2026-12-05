@@ -1,3 +1,4 @@
+using Domain.Channels;
 using Domain.Contracts;
 using Domain.DTOs;
 using Domain.DTOs.FileSystem;
@@ -84,18 +85,29 @@ public class SandboxFileSystem(
         + "bridge, the calling session's other mounts are served at /vfs/<name>, linked at /<name> "
         + "wherever the image leaves the name free.";
 
-    // The token this caller's exec carries, if the agent minted one; the server's own instance has
-    // none, and the registrar asks for a view per call.
+    // The conversation this caller's call serves, and the token its exec carries if the agent minted
+    // one; the server's own instance has neither, and the registrar asks for a view per call.
+    private ConversationKey? _conversation;
     private VfsBridgeGrant? _bridge;
 
-    // A shallow copy with the token swapped, so the view keeps every dependency the mount was built
-    // with, as HaWatchFileSystem's caller view does.
+    // A shallow copy with the caller's own swapped in, so the view keeps every dependency the mount
+    // was built with, as HaWatchFileSystem's caller view does. Each conversation's files and commands
+    // are its own, so a call that names none has nowhere to act and gets no view: thrown as the
+    // refusal the registrar answers every file tool with, rather than served from a place all such
+    // calls would share.
     public override FileSystemBackendBase For(FileSystemCaller caller)
     {
         var view = (SandboxFileSystem)MemberwiseClone();
+        view._conversation = ConversationKey.TryOf(caller.Conversation)
+            ?? throw new FileSystemOperationException(NoConversation);
         view._bridge = caller.Bridge;
         return view;
     }
+
+    public static readonly ToolErrorResult NoConversation = ToolError.Result(
+        ToolError.Codes.InvalidArgument,
+        "This call names no conversation, and the sandbox keeps each conversation's files and commands apart, "
+        + "so there is nowhere for it to act.");
 
     // Every write names what it made to the runner, which hands it to the command's user before the
     // next command: the server writes as a user of its own, and a command must be able to chmod a
@@ -140,5 +152,5 @@ public class SandboxFileSystem(
 
     public override Task<FsResult<FsExecResult>> ExecAsync(
         string path, string command, int? timeoutSeconds, CancellationToken ct) =>
-        runner.RunAsync(path, command, timeoutSeconds, _bridge, ct);
+        runner.RunAsync(path, command, timeoutSeconds, _conversation, _bridge, ct);
 }

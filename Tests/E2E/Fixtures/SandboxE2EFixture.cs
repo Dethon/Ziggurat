@@ -3,6 +3,7 @@ using System.Net;
 using System.Runtime.InteropServices;
 using Agent.App;
 using Domain.Contracts;
+using Domain.DTOs.Channel;
 using Domain.Tools.FileSystem.Bridge;
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Configurations;
@@ -137,10 +138,25 @@ public sealed class SandboxE2EFixture : IAsyncLifetime
         return result.Stdout + result.Stderr;
     }
 
-    public async Task<McpClient> ConnectAsync(CancellationToken ct) =>
+    // What the container wrote to its log, which is where the launcher keeps each exec's record.
+    public async Task<string> LogAsync(CancellationToken ct)
+    {
+        var (stdout, stderr) = await _sandbox!.GetLogsAsync(ct: ct);
+        return stdout + stderr;
+    }
+
+    // The conversation a test's call serves where the test names none: the sandbox refuses a call
+    // that names no conversation, and most tests are about what a command does, not who asked.
+    public static readonly ConversationContext Conversation = TestTurns.Of("e2e-sandbox");
+
+    public async Task<McpClient> ConnectAsync(CancellationToken ct, ConversationContext? conversation = null) =>
         await McpClient.CreateAsync(
-            McpTestSecret.Transport(McpEndpoint),
+            McpTestSecret.Transport(McpEndpoint, conversation: conversation ?? Conversation),
             cancellationToken: ct);
+
+    // A client whose calls name no conversation, for what the sandbox says to one.
+    public async Task<McpClient> ConnectAsNobodyAsync(CancellationToken ct) =>
+        await McpClient.CreateAsync(McpTestSecret.Transport(McpEndpoint), cancellationToken: ct);
 
     public async Task DisposeAsync()
     {

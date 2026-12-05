@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Domain.Channels;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using Shouldly;
@@ -31,6 +32,54 @@ public class SandboxLauncherE2ETests(SandboxE2EFixture fixture)
         stdout.ShouldContain("CapEff:\t0000000000000000");
         stdout.ShouldContain("CapBnd:\t0000000000000000");
         stdout.ShouldContain("NoNewPrivs:\t1");
+    }
+
+    // Whose command it was reaches the launcher, which is what will keep one conversation's commands
+    // from another's: held by the record it leaves in the container's log, one line per exec naming
+    // the conversation and how the command ended — and never the command, which may carry what its
+    // conversation would not want kept.
+    [SkippableFact]
+    public async Task ACommand_IsRecordedUnderItsConversation_AndNotByItsText()
+    {
+        Skip.IfNot(fixture.Available, "Docker is not available");
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var conversation = TestTurns.Of($"7:{Guid.NewGuid():N}");
+        var key = ConversationKey.TryOf(conversation)!.Segment;
+        await using var client = await fixture.ConnectAsync(cts.Token, conversation);
+
+        Stdout(await ExecAsync(client, "echo said-in-the-command; exit 3", cts.Token)).ShouldBe("said-in-the-command\n");
+
+        string? record = null;
+        await Eventually.Until(
+            async () => (record = (await fixture.LogAsync(cts.Token)).Split('\n')
+                .FirstOrDefault(line => line.Contains($"sandbox-launcher: exec conversation={key} ", StringComparison.Ordinal))) is not null,
+            "the launcher records the exec under its conversation");
+        record.ShouldNotBeNull().ShouldContain($"conversation={key} exit=3 ms=");
+        record.ShouldNotContain("said-in-the-command");
+    }
+
+    // In the real image, on both of the server's routes: a file tool acts in the server's own
+    // process and a command goes through the launcher, and neither serves a call of no conversation.
+    [SkippableTheory]
+    [InlineData("fs_exec")]
+    [InlineData("fs_info")]
+    [InlineData("fs_glob")]
+    public async Task ACallNamingNoConversation_IsRefusedByName(string tool)
+    {
+        Skip.IfNot(fixture.Available, "Docker is not available");
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        await using var client = await fixture.ConnectAsNobodyAsync(cts.Token);
+
+        var refused = Parse(await client.CallToolAsync(tool, new Dictionary<string, object?>
+        {
+            ["path"] = "",
+            ["basePath"] = "",
+            ["pattern"] = "*",
+            ["command"] = "true"
+        }, cancellationToken: cts.Token));
+
+        refused.GetProperty("errorCode").GetString().ShouldBe("invalid_argument", refused.ToString());
+        refused.GetProperty("message").GetString()!.ShouldContain("names no conversation");
     }
 
     [SkippableFact]

@@ -10,7 +10,7 @@ public class McpAgentSandboxTests(McpSandboxServerFixture fixture) : IClassFixtu
 {
     private async Task<McpClient> ConnectAsync(CancellationToken ct)
     {
-        var transport = McpTestSecret.Transport(fixture.McpEndpoint);
+        var transport = McpTestSecret.Transport(fixture.McpEndpoint, conversation: TestTurns.Of("sandbox-tests"));
         return await McpClient.CreateAsync(transport, cancellationToken: ct);
     }
 
@@ -20,6 +20,27 @@ public class McpAgentSandboxTests(McpSandboxServerFixture fixture) : IClassFixtu
             .OfType<TextContentBlock>()
             .Select(c => c.Text));
         return JsonDocument.Parse(text);
+    }
+
+    // Over the wire, as every file tool answers it: the envelope, naming what the call lacked.
+    [SkippableTheory]
+    [InlineData("fs_exec")]
+    [InlineData("fs_info")]
+    public async Task ACallNamingNoConversation_IsRefusedByName(string tool)
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await using var client = await McpClient.CreateAsync(
+            McpTestSecret.Transport(fixture.McpEndpoint), cancellationToken: cts.Token);
+
+        var result = await client.CallToolAsync(tool, new Dictionary<string, object?>
+        {
+            ["path"] = "",
+            ["command"] = "true"
+        }, cancellationToken: cts.Token);
+
+        using var json = ParseToolJson(result);
+        json.RootElement.GetProperty("errorCode").GetString().ShouldBe("invalid_argument");
+        json.RootElement.GetProperty("message").GetString()!.ShouldContain("names no conversation");
     }
 
     [SkippableFact]

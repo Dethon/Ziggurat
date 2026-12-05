@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 use crate::output::CappedOutput;
 use crate::privilege::{become_identity, Identity};
 use crate::proctree;
-use crate::protocol::{ExecFailure, ExecRequest, ExecResponse};
+use crate::protocol::{ConversationKey, ExecFailure, ExecRequest, ExecResponse};
 use crate::served::Served;
 
 pub struct UnitConfig {
@@ -59,7 +59,9 @@ pub fn run(config: &UnitConfig) -> i32 {
 
     crate::home::adopt(Path::new(&config.home), &request.adopt, config.server_uid, config.puid, config.pgid);
 
-    match execute(config, &request, &connection, &mut answer) {
+    let executed = execute(config, &request, &connection, &mut answer);
+    eprintln!("{}", record(&request.conversation, &executed));
+    match executed {
         Ok(Some(response)) => {
             let mut json = serde_json::to_string(&response).expect("a response always serializes");
             json.push('\n');
@@ -71,6 +73,19 @@ pub fn run(config: &UnitConfig) -> i32 {
         Ok(None) => 0,
         Err(e) => fail(&mut answer, &format!("cannot run the command: {e}")),
     }
+}
+
+/// One line per exec on the unit's stderr, which is the container's log: whose command it was and
+/// how it ended. Never the command or its output, which may carry what its conversation would not
+/// want kept.
+fn record(conversation: &ConversationKey, executed: &io::Result<Option<ExecResponse>>) -> String {
+    let ending = match executed {
+        Ok(Some(response)) if response.timed_out => format!("timed-out ms={}", response.duration_ms),
+        Ok(Some(response)) => format!("exit={} ms={}", response.exit_code, response.duration_ms),
+        Ok(None) => "unanswered".to_string(),
+        Err(e) => format!("failed: {e}"),
+    };
+    format!("sandbox-launcher: exec conversation={} {ending}", conversation.as_str())
 }
 
 fn deadline(started: Instant, timeout_seconds: u64) -> io::Result<Instant> {
@@ -389,6 +404,28 @@ pub fn config_from_env(vars: &HashMap<String, String>) -> Option<UnitConfig> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn conversation() -> ConversationKey {
+        ConversationKey::try_from("jonas.7_003a42".to_string()).unwrap()
+    }
+
+    fn ended(exit_code: i32, timed_out: bool) -> io::Result<Option<ExecResponse>> {
+        Ok(Some(ExecResponse {
+            stdout: "what the command said".into(),
+            stderr: String::new(),
+            exit_code,
+            timed_out,
+            truncated: false,
+            duration_ms: 12,
+        }))
+    }
+
+    #[test]
+    fn an_exec_is_recorded_by_its_conversation_and_how_it_ended() {
+        assert_eq!(record(&conversation(), &ended(3, false)), "sandbox-launcher: exec conversation=jonas.7_003a42 exit=3 ms=12");
+        assert_eq!(record(&conversation(), &ended(-1, true)), "sandbox-launcher: exec conversation=jonas.7_003a42 timed-out ms=12");
+        assert_eq!(record(&conversation(), &Ok(None)), "sandbox-launcher: exec conversation=jonas.7_003a42 unanswered");
+    }
 
     // The timeout is a number off the socket. One no clock can hold is refused before anything is
     // started, rather than panicking with a command already running and nothing left to end it.

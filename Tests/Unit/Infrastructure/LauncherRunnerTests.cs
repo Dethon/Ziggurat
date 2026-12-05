@@ -2,6 +2,7 @@ using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json.Nodes;
+using Domain.Channels;
 using Domain.DTOs.FileSystem;
 using Infrastructure.Clients.Bash;
 using Shouldly;
@@ -16,6 +17,7 @@ public class LauncherRunnerTests : IDisposable
 {
     private readonly string _socket = Path.Combine(Path.GetTempPath(), $"launcher-{Guid.NewGuid():N}.sock");
     private readonly string _root = Path.Combine(Path.GetTempPath(), $"launcher-root-{Guid.NewGuid():N}");
+    private static readonly ConversationKey _conversation = ConversationKey.TryOf("jonas", "7:42")!;
     private readonly TaskCompletionSource _requested = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public LauncherRunnerTests()
@@ -80,7 +82,7 @@ public class LauncherRunnerTests : IDisposable
         var launcher = PlayLauncherAsync(
             """{"stdout":"hi\n","stderr":"","exitCode":0,"timedOut":false,"truncated":false,"durationMs":4}""");
 
-        await Runner().RunAsync("/work", "echo hi", 999, null, CancellationToken.None);
+        await Runner().RunAsync("/work", "echo hi", 999, _conversation, null, CancellationToken.None);
 
         var request = JsonNode.Parse(await launcher)!;
         request["command"]!.GetValue<string>().ShouldBe("echo hi");
@@ -88,6 +90,21 @@ public class LauncherRunnerTests : IDisposable
         request["timeoutSeconds"]!.GetValue<int>().ShouldBe(30);
         request["outputCapBytes"]!.GetValue<int>().ShouldBe(512);
         request["env"]!["HOME"]!.GetValue<string>().ShouldBe("/home/sandbox_user");
+        request["conversation"]!.GetValue<string>().ShouldBe(_conversation.Segment);
+    }
+
+    // The launcher keeps each conversation's commands apart, so a command of no conversation is not
+    // one it can place: refused here, by name, before the launcher is asked at all.
+    [SkippableFact]
+    public async Task RunAsync_ForNoConversation_IsRefusedWithoutAskingTheLauncher()
+    {
+        SkipIfNotLinux();
+
+        var result = (await Runner().RunAsync("", "true", null, null, null, CancellationToken.None)).ToNode();
+
+        result["ok"]!.GetValue<bool>().ShouldBeFalse();
+        result["errorCode"]!.GetValue<string>().ShouldBe("invalid_argument");
+        result["message"]!.GetValue<string>().ShouldContain("names no conversation");
     }
 
     // The token goes to the launcher, which hands it to the call's daemon and to nothing the
@@ -100,7 +117,7 @@ public class LauncherRunnerTests : IDisposable
             """{"stdout":"","stderr":"","exitCode":0,"timedOut":false,"truncated":false,"durationMs":1}""");
 
         await Runner(bridgeUrl: "http://agent:8080/api/vfs-bridge")
-            .RunAsync("", "ls /vault", null, new VfsBridgeGrant("tok-1", ["timers", "vault"]), CancellationToken.None);
+            .RunAsync("", "ls /vault", null, _conversation, new VfsBridgeGrant("tok-1", ["timers", "vault"]), CancellationToken.None);
 
         var bridge = JsonNode.Parse(await launcher)!["bridge"]!;
         bridge["url"]!.GetValue<string>().ShouldBe("http://agent:8080/api/vfs-bridge");
@@ -118,7 +135,7 @@ public class LauncherRunnerTests : IDisposable
             """{"stdout":"","stderr":"","exitCode":0,"timedOut":false,"truncated":false,"durationMs":1}""");
 
         await Runner(bridgeUrl: bridgeUrl).RunAsync(
-            "", "ls", null, token is null ? null : new VfsBridgeGrant(token), CancellationToken.None);
+            "", "ls", null, _conversation, token is null ? null : new VfsBridgeGrant(token), CancellationToken.None);
 
         JsonNode.Parse(await launcher)!["bridge"].ShouldBeNull();
     }
@@ -130,7 +147,7 @@ public class LauncherRunnerTests : IDisposable
         var launcher = PlayLauncherAsync(
             """{"stdout":"","stderr":"","exitCode":0,"timedOut":false,"truncated":false,"durationMs":1}""");
 
-        await Runner().RunAsync("", "true", null, null, CancellationToken.None);
+        await Runner().RunAsync("", "true", null, _conversation, null, CancellationToken.None);
 
         JsonNode.Parse(await launcher)!["timeoutSeconds"]!.GetValue<int>().ShouldBe(7);
     }
@@ -142,7 +159,7 @@ public class LauncherRunnerTests : IDisposable
         _ = PlayLauncherAsync(
             """{"stdout":"out","stderr":"err","exitCode":3,"timedOut":false,"truncated":true,"durationMs":12}""");
 
-        var result = (await Runner().RunAsync("work", "x", null, null, CancellationToken.None)).ToNode();
+        var result = (await Runner().RunAsync("work", "x", null, _conversation, null, CancellationToken.None)).ToNode();
 
         result["stdout"]!.GetValue<string>().ShouldBe("out");
         result["stderr"]!.GetValue<string>().ShouldBe("err");
@@ -159,7 +176,7 @@ public class LauncherRunnerTests : IDisposable
         _ = PlayLauncherAsync(
             """{"stdout":"","stderr":"","exitCode":-1,"timedOut":true,"truncated":false,"durationMs":1000}""");
 
-        var result = (await Runner().RunAsync("", "sleep 9", 1, null, CancellationToken.None)).ToNode();
+        var result = (await Runner().RunAsync("", "sleep 9", 1, _conversation, null, CancellationToken.None)).ToNode();
 
         result["timedOut"]!.GetValue<bool>().ShouldBeTrue();
         result["exitCode"]!.GetValue<int>().ShouldBe(-1);
@@ -171,7 +188,7 @@ public class LauncherRunnerTests : IDisposable
         SkipIfNotLinux();
         _ = PlayLauncherAsync("""{"error":"cannot isolate the command: Operation not permitted"}""");
 
-        var result = (await Runner().RunAsync("", "true", null, null, CancellationToken.None)).ToNode();
+        var result = (await Runner().RunAsync("", "true", null, _conversation, null, CancellationToken.None)).ToNode();
 
         result["ok"]!.GetValue<bool>().ShouldBeFalse();
         result["message"]!.GetValue<string>().ShouldContain("cannot isolate the command");
@@ -185,7 +202,7 @@ public class LauncherRunnerTests : IDisposable
         SkipIfNotLinux();
         var launcher = PlayLauncherAsync("""{"error":"no such working directory","code":"not_found"}""");
 
-        var result = (await Runner().RunAsync("vfs/timers", "ls", null, null, CancellationToken.None)).ToNode();
+        var result = (await Runner().RunAsync("vfs/timers", "ls", null, _conversation, null, CancellationToken.None)).ToNode();
 
         JsonNode.Parse(await launcher)!["cwd"]!.GetValue<string>().ShouldBe(Path.Combine(_root, "vfs", "timers"));
         result["errorCode"]!.GetValue<string>().ShouldBe("not_found");
@@ -201,7 +218,7 @@ public class LauncherRunnerTests : IDisposable
         _ = PlayLauncherAsync(null, hungUp);
         using var cts = new CancellationTokenSource();
 
-        var run = Runner().RunAsync("", "sleep 60", null, null, cts.Token);
+        var run = Runner().RunAsync("", "sleep 60", null, _conversation, null, cts.Token);
         await _requested.Task.WaitAsync(TimeSpan.FromSeconds(5));
         await cts.CancelAsync();
 
@@ -223,12 +240,12 @@ public class LauncherRunnerTests : IDisposable
         runner.Wrote("/home/sandbox_user/a.py");
 
         var first = PlayLauncherAsync(answer);
-        await runner.RunAsync("", "true", null, null, CancellationToken.None);
+        await runner.RunAsync("", "true", null, _conversation, null, CancellationToken.None);
         var adopted = JsonNode.Parse(await first)!["adopt"]!.AsArray().Select(n => n!.GetValue<string>()).Order();
 
         File.Delete(_socket);
         var second = PlayLauncherAsync(answer);
-        await runner.RunAsync("", "true", null, null, CancellationToken.None);
+        await runner.RunAsync("", "true", null, _conversation, null, CancellationToken.None);
 
         adopted.ShouldBe(["/home/sandbox_user/a.py", "/home/sandbox_user/dir"]);
         JsonNode.Parse(await second)!["adopt"].ShouldBeNull();
@@ -243,11 +260,11 @@ public class LauncherRunnerTests : IDisposable
         var runner = Runner();
         runner.Wrote("/home/sandbox_user/a.py");
 
-        await Should.ThrowAsync<SocketException>(() => runner.RunAsync("", "true", null, null, CancellationToken.None));
+        await Should.ThrowAsync<SocketException>(() => runner.RunAsync("", "true", null, _conversation, null, CancellationToken.None));
 
         var launcher = PlayLauncherAsync(
             """{"stdout":"","stderr":"","exitCode":0,"timedOut":false,"truncated":false,"durationMs":1}""");
-        await runner.RunAsync("", "true", null, null, CancellationToken.None);
+        await runner.RunAsync("", "true", null, _conversation, null, CancellationToken.None);
         JsonNode.Parse(await launcher)!["adopt"]!.AsArray().Select(n => n!.GetValue<string>())
             .ShouldBe(["/home/sandbox_user/a.py"]);
     }
@@ -257,7 +274,7 @@ public class LauncherRunnerTests : IDisposable
     {
         SkipIfNotLinux();
 
-        var result = (await Runner().RunAsync("../../etc", "pwd", null, null, CancellationToken.None)).ToNode();
+        var result = (await Runner().RunAsync("../../etc", "pwd", null, _conversation, null, CancellationToken.None)).ToNode();
 
         result["ok"]!.GetValue<bool>().ShouldBeFalse();
         result["errorCode"]!.GetValue<string>().ShouldBe("invalid_argument");

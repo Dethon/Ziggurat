@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text;
+using Domain.Channels;
 using Domain.Contracts;
 using Domain.DTOs.FileSystem;
 using Domain.Tools;
@@ -15,7 +16,8 @@ public class BashRunner(BashRunnerOptions options) : ICommandRunner
     private readonly CommandCwd _cwd = new(options.ContainerRoot);
 
     public async Task<FsResult<FsExecResult>> RunAsync(
-        string path, string command, int? timeoutSeconds, VfsBridgeGrant? bridge, CancellationToken ct)
+        string path, string command, int? timeoutSeconds, ConversationKey? conversation, VfsBridgeGrant? bridge,
+        CancellationToken ct)
     {
         if (!_cwd.Resolve(path).TryGetValue(out var cwd, out var unresolved))
         {

@@ -16,3 +16,12 @@ on each fire — a required field, as the conversation itself is.
 New mounts need their AppArmor lines. The prompt, the skill, `ExecReach.Workspace`, the compose
 `PATH` entry for the home's `.local/bin` and the apps skill's `~/apps/<slug>` all name the one
 workspace today; app projects belong in the shared folder.
+
+Found while doing 04:
+
+- A built app's page calls arrive as `outside-a-conversation`, so every one of an agent's app pages
+  shares one key. Decide whether that is one workspace, or the shared folder alone.
+- A skill's `preload-reads` are made with no caller (`SkillPreloadReads`), so one naming a sandbox
+  path is refused today. No shipped skill does.
+- Landing still spells its directory `uploads/<conversation with : as ->/`; in the conversation's
+  own workspace that segment is redundant.

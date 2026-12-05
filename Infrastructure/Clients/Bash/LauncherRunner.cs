@@ -3,9 +3,11 @@ using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Domain.Channels;
 using Domain.Contracts;
 using Domain.DTOs.FileSystem;
 using Domain.Tools;
+using Domain.Tools.Files;
 
 namespace Infrastructure.Clients.Bash;
 
@@ -35,9 +37,15 @@ public class LauncherRunner(BashRunnerOptions options, string socketPath, string
     public void Wrote(string fullPath) => _written.TryAdd(fullPath, 0);
 
     public async Task<FsResult<FsExecResult>> RunAsync(
-        string path, string command, int? timeoutSeconds, VfsBridgeGrant? bridge,
+        string path, string command, int? timeoutSeconds, ConversationKey? conversation, VfsBridgeGrant? bridge,
         CancellationToken cancellationToken)
     {
+        // The launcher keeps each conversation's commands apart, and has no place for one of none.
+        if (conversation is null)
+        {
+            return new FsResult<FsExecResult>.Err(SandboxFileSystem.NoConversation);
+        }
+
         if (!_cwd.Resolve(path, mustExist: false).TryGetValue(out var cwd, out var unresolved))
         {
             return new FsResult<FsExecResult>.Err(unresolved);
@@ -45,6 +53,7 @@ public class LauncherRunner(BashRunnerOptions options, string socketPath, string
 
         var adopt = _written.Keys.Where(path => _written.TryRemove(path, out _)).ToList();
         var request = new LauncherRequest(
+            conversation.Segment,
             command,
             cwd,
             CommandCwd.EffectiveTimeoutSeconds(options, timeoutSeconds),
@@ -123,6 +132,7 @@ public class LauncherRunner(BashRunnerOptions options, string socketPath, string
     }
 
     private sealed record LauncherRequest(
+        string Conversation,
         string Command,
         string Cwd,
         int TimeoutSeconds,

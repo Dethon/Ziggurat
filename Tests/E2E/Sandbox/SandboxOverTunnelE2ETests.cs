@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Domain.DTOs;
+using Domain.DTOs.Channel;
 using Domain.DTOs.FileSystem;
 using Domain.DTOs.Tunnel;
 using Domain.Security;
@@ -144,7 +145,12 @@ public class SandboxOverTunnelE2ETests(RedisFixture redis) : IClassFixture<Redis
                 ["path"] = JsonSerializer.SerializeToElement(""),
                 ["command"] = JsonSerializer.SerializeToElement("cat /notes/todo.md && echo eggs > /notes/done.md")
             },
-            Meta = new JsonObject { [VfsBridgeGrant.MetaKey] = new VfsBridgeGrant(call.Token).ToMeta() }
+            Meta = new JsonObject
+            {
+                [VfsBridgeGrant.MetaKey] = new VfsBridgeGrant(call.Token).ToMeta(),
+                [ChannelProtocol.ConversationContextMetaKey] = JsonSerializer.SerializeToNode(
+                    TestTurns.Of("over-the-tunnel"), ChannelProtocol.SerializerOptions)
+            }
         }, cancellationToken: cts.Token);
         var answer = string.Join("\n", result.Content.OfType<TextContentBlock>().Select(c => c.Text));
 
@@ -195,7 +201,7 @@ public class SandboxOverTunnelE2ETests(RedisFixture redis) : IClassFixture<Redis
                     "/sandbox",
                     $"cd ~ && touch {command.Name}-ready && until [ -e {command.Name}-go ]; do sleep 0.1; done; "
                     + $"touch {command.Name}-asking; {command.Change}",
-                    ending == Ending.TimedOut ? 10 : 120, BridgeFixtures.Whitelisted, stop.Token);
+                    ending == Ending.TimedOut ? 10 : 120, BridgeFixtures.WhitelistedIn(TestTurns.Of("over-the-tunnel")), stop.Token);
                 return (command.Name, Disk: disk, Running: running);
             })
             .ToList();

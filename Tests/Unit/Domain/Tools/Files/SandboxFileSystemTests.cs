@@ -1,6 +1,8 @@
+using Domain.Channels;
 using Domain.Contracts;
 using Domain.DTOs;
 using Domain.DTOs.FileSystem;
+using Domain.Tools;
 using Domain.Tools.Config;
 using Domain.Tools.Files;
 using Moq;
@@ -39,19 +41,38 @@ public class SandboxFileSystemTests
 
     // The call token rides the call's `_meta`, and the mount as that caller sees it hands it to
     // the runner — the launcher, which gives it to the call's daemon and to nothing the command can
-    // read. A call that carried none runs with no bridge.
+    // read. A call that carried none runs with no bridge. The conversation rides there too, and
+    // reaches the runner as its key: what the launcher tells one conversation's command from
+    // another's by.
     [Fact]
-    public async Task AnExecForACallerHoldingAToken_HandsTheTokenToTheRunner()
+    public async Task AnExec_HandsTheRunnerItsCallersConversationAndToken()
     {
         var runner = new Mock<ICommandRunner>();
         var grant = new VfsBridgeGrant("tok-1");
         var sandbox = Sandbox("/", "/home/sandbox_user", runner.Object);
+        var key = ConversationKey.TryOf("jonas", "7:42");
 
-        await sandbox.For(new FileSystemCaller(null, grant)).ExecAsync("", "ls /vault", null, CancellationToken.None);
-        await sandbox.ExecAsync("", "ls", null, CancellationToken.None);
+        await sandbox.For(new FileSystemCaller(TestTurns.Of("7:42"), grant)).ExecAsync("", "ls /vault", null, CancellationToken.None);
+        await sandbox.For(new FileSystemCaller(TestTurns.Of("7:42"), null)).ExecAsync("", "ls", null, CancellationToken.None);
 
-        runner.Verify(r => r.RunAsync("", "ls /vault", null, grant, It.IsAny<CancellationToken>()), Times.Once);
-        runner.Verify(r => r.RunAsync("", "ls", null, null, It.IsAny<CancellationToken>()), Times.Once);
+        runner.Verify(r => r.RunAsync("", "ls /vault", null, key, grant, It.IsAny<CancellationToken>()), Times.Once);
+        runner.Verify(r => r.RunAsync("", "ls", null, key, null, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    // Each conversation's files and commands are its own, so a call that names no conversation has
+    // nowhere to act: refused by name, as the envelope every file tool answers with, rather than
+    // served out of a place every such call would share.
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    public void ACallNamingNoConversation_IsRefusedByName(string? conversationId)
+    {
+        var caller = new FileSystemCaller(conversationId is null ? null : TestTurns.Of(conversationId), null);
+
+        var refused = Should.Throw<FileSystemOperationException>(() => Sandbox("/", "/home/sandbox_user").For(caller));
+
+        refused.Error.ErrorCode.ShouldBe(ToolError.Codes.InvalidArgument);
+        refused.Error.Message.ShouldContain("names no conversation");
     }
 
     // Every write of the server's file tools names its path to the runner, which hands it to the

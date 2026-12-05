@@ -15,6 +15,7 @@ The sandbox image's root entrypoint (launcher, per-exec FUSE daemon, action help
 - **One unit process per exec**: unsharing changes the caller, and the accept loop must keep the container's namespace.
 - **The whole bounding set is dropped**: the container holds SYS_ADMIN and a setuid-root binary would regain it. `seccomp.rs` refuses user namespaces, which Docker allows a SYS_ADMIN container. Supplementary groups stay (`render` is the GPU).
 - **Protocol (`protocol.rs` ↔ `LauncherRunner`)**: one JSON line each way; hang-up cancels; signal exit `128+n`, timeout `-1`.
+- **Every request names its conversation** (`ConversationKey`, validated as one plain path segment; no serde default). The unit writes one record line per exec to stderr: the conversation and how it ended, **never the command or its output**.
 - The timeout covers the command **and its pipes**; the kill reaches every descendant the subreaper collected.
 
 ## The daemon
