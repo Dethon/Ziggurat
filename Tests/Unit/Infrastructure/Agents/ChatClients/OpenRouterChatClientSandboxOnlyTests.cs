@@ -127,6 +127,22 @@ public class OpenRouterChatClientSandboxOnlyTests
         Text(captured[0]).ShouldContain("holiday.mp4");
     }
 
+    // A video the person sent is not sent as it was, but its sandbox copy can be watched a stretch at a
+    // time: the line naming it says how, or the model takes "cannot read this kind of file" at its word.
+    [Fact]
+    public async Task ALandedVideo_IsNamedWithHowToWatchIt()
+    {
+        var video = _photo with { Id = "7-42/mov", FileName = "holiday.mp4", MediaType = "video/mp4" };
+        var message = Sent(video);
+        message.SetSandboxPaths(["/sandbox/uploads/7-42/turn/holiday.mp4"]);
+
+        var captured = await SendAsync([message]);
+
+        var text = Text(captured[0]);
+        text.ShouldContain("file_read");
+        text.ShouldNotContain("cannot read this kind of file");
+    }
+
     // A message mixing what the model takes and what it does not sends the one and names the other —
     // and still says some files are in front of it, or a shown photo's path reads as an errand to
     // read it again (jonas, 2026-10-18).

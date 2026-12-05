@@ -2,6 +2,7 @@ using Domain.Contracts;
 using Domain.DTOs.Channel;
 using Domain.Exceptions;
 using Domain.Extensions;
+using Domain.Tools.FileSystem;
 using Microsoft.Extensions.AI;
 
 namespace Domain.Agents;
@@ -201,7 +202,7 @@ public static class AttachmentHydration
             // take. Decided before the fetch, so a file never sent is never asked for.
             if (!inputs.Takes(attachment))
             {
-                contents.Add(new TextContent(NotShown(attachment, landed)));
+                contents.Add(new TextContent(NotShown(attachment, landed, inputs)));
                 continue;
             }
 
@@ -230,6 +231,15 @@ public static class AttachmentHydration
 
     // Where it went is the landing notes' to say, beside this one; with no sandbox there are none, so
     // this line has to say the file is out of reach itself.
+    // A video landed in the sandbox can still be watched, a stretch at a time, through file_read
+    // (VfsFileReadTool), by a model that takes video or pictures: said so, rather than "cannot read".
+    private static string NotShown(AttachmentReference attachment, bool landed, ModelInputs inputs) =>
+        landed && (inputs.Video || inputs.Images) && VideoFileKinds.MediaTypeFor(attachment.FileName) is not null
+            ? $"[The video {attachment.FileName} ({attachment.MediaType}) is not shown here as it was sent. To " +
+              "watch it, read its sandbox copy with file_read: up to about a minute at a time, offset and limit " +
+              "in seconds.]"
+            : NotShown(attachment, landed);
+
     private static string NotShown(AttachmentReference attachment, bool landed) =>
         $"[The attachment {attachment.FileName} ({attachment.MediaType}) is not shown to you: the model " +
         "running this turn cannot read this kind of file directly." + (landed
