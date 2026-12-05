@@ -37,6 +37,7 @@ public sealed class SandboxE2EFixture : IAsyncLifetime
     public string McpEndpoint { get; private set; } = "";
 
     private HostMountDirectory? _mount;
+    private HostMountDirectory? _workspaces;
 
     // The host side of the container's persistent workspace, so a test can look at the file the
     // container wrote where the volume — not the container's own layer — keeps it.
@@ -67,6 +68,7 @@ public sealed class SandboxE2EFixture : IAsyncLifetime
 
         _mount = HostMountDirectory.Claim("mcp-sandbox-home");
         WorkspaceOnHost = _mount.Path;
+        _workspaces = HostMountDirectory.Claim("mcp-sandbox-workspaces");
 
         // The agent's bridge endpoint, hosted here over whatever registry a test mints a call
         // against: the container reaches it through the host gateway, as compose's sandbox reaches
@@ -93,6 +95,7 @@ public sealed class SandboxE2EFixture : IAsyncLifetime
             _sandbox = TestContainers.Container(E2EImages.McpSandbox.ImageName, "mcp-sandbox")
                 .WithPortBinding(8080, true)
                 .WithBindMount(WorkspaceOnHost, ContainerWorkspace, AccessMode.ReadWrite)
+                .WithBindMount(_workspaces.Path, ContainerWorkspaces, AccessMode.ReadWrite)
                 .AsCompose()
                 // A deployment secret in the server's environment, which no command may see.
                 .WithEnvironment(PlantedSecretName, PlantedSecret)
@@ -171,12 +174,16 @@ public sealed class SandboxE2EFixture : IAsyncLifetime
         }
 
         _mount?.Dispose();
+        _workspaces?.Dispose();
     }
 
     // The sandbox's HomeDir setting, which its appsettings ships and compose gives a volume. The
     // published workspace is read off the mount rather than written here; this is only where the
     // host directory is attached.
     public const string ContainerWorkspace = "/home/sandbox_user";
+
+    // Where the launcher keeps every conversation's workspace, on a volume as compose gives it.
+    public const string ContainerWorkspaces = "/workspaces";
 
     public static uint Uid => geteuid();
 

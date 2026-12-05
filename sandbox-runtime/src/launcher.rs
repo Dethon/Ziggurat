@@ -22,6 +22,9 @@ pub struct LauncherConfig {
     /// What each exec's vfs daemon becomes once it has mounted: neither root nor PUID.
     pub daemon_uid: u32,
     pub home: String,
+    /// Where every conversation's workspace is kept, and the one name each is mounted at.
+    pub workspaces: String,
+    pub workspace: String,
     pub socket: String,
     pub server_command: Vec<String>,
 }
@@ -43,6 +46,8 @@ pub fn serve(config: LauncherConfig) -> io::Result<i32> {
     }
 
     crate::home::share(Path::new(&config.home), config.server_uid, config.puid, config.pgid);
+    crate::workspace::keep(Path::new(&config.workspaces), config.server_uid, config.puid, config.pgid)?;
+    fs::create_dir_all(&config.workspace)?;
     let groups = kept_groups(config.pgid)?;
     let listener = open_socket(&config)?;
 
@@ -71,6 +76,8 @@ pub fn serve(config: LauncherConfig) -> io::Result<i32> {
         ("SANDBOX_SERVER_UID", config.server_uid.to_string()),
         ("SANDBOX_DAEMON_UID", config.daemon_uid.to_string()),
         ("SANDBOX_HOME", config.home.clone()),
+        ("SANDBOX_WORKSPACES", config.workspaces.clone()),
+        ("SANDBOX_WORKSPACE", config.workspace.clone()),
         (
             "SANDBOX_COMMAND_GROUPS",
             groups.iter().map(|g| g.to_string()).collect::<Vec<_>>().join(","),

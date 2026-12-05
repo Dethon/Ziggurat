@@ -30,24 +30,27 @@ public class SandboxLandingE2ETests(SandboxE2EFixture fixture)
         SizeBytes = 8
     };
 
+    // The file lands in its conversation's own workspace, so it is that conversation that reads it.
+    private static readonly ConversationContext _conversation = TestTurns.Of("7:42");
+
     [SkippableFact]
     public async Task AnAttachment_LandsInTheWorkspaceAndIsReadBackThroughTheFilesystemTools()
     {
         Skip.IfNot(fixture.Available, "Docker is not available");
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(120));
-        await using var client = await fixture.ConnectAsync(cts.Token);
+        await using var client = await fixture.ConnectAsync(cts.Token, _conversation);
         var registry = await MountAsync(client, cts.Token);
 
         var landed = await AttachmentLanding.LandAsync(
             new AttachmentLanding.Landing(
                 registry, [_notes], (_, _) => Task.FromResult<byte[]?>("sent bytes"u8.ToArray()),
-                TestTurns.Of("7:42"), "7:42", "turn-abc"),
+                _conversation, "7:42", "turn-abc"),
             NullLogger.Instance,
             cts.Token);
 
         landed.Failed.ShouldBeEmpty();
         string path = landed.Landed.ShouldHaveSingleItem();
-        path.ShouldBe("/sandbox/home/sandbox_user/uploads/7-42/turn-abc/notes.txt");
+        path.ShouldBe("/sandbox/workspace/uploads/7-42/turn-abc/notes.txt");
 
         // The path the agent is given, read the way the agent would read it.
         var read = await new VfsFileReadTool(registry).RunAsync(path, cancellationToken: cts.Token);
@@ -63,13 +66,13 @@ public class SandboxLandingE2ETests(SandboxE2EFixture fixture)
         Skip.IfNot(fixture.Available, "Docker is not available");
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(180));
         string path;
-        await using (var client = await fixture.ConnectAsync(cts.Token))
+        await using (var client = await fixture.ConnectAsync(cts.Token, _conversation))
         {
             var landed = await AttachmentLanding.LandAsync(
                 new AttachmentLanding.Landing(
                     await MountAsync(client, cts.Token), [_notes],
                     (_, _) => Task.FromResult<byte[]?>("kept bytes"u8.ToArray()),
-                    TestTurns.Of("7:42"), "7:42", "turn-volume"),
+                    _conversation, "7:42", "turn-volume"),
                 NullLogger.Instance,
                 cts.Token);
             path = landed.Landed.ShouldHaveSingleItem();
@@ -77,7 +80,7 @@ public class SandboxLandingE2ETests(SandboxE2EFixture fixture)
 
         await fixture.RestartAsync(cts.Token);
 
-        await using var reconnected = await fixture.ConnectAsync(cts.Token);
+        await using var reconnected = await fixture.ConnectAsync(cts.Token, _conversation);
         var registry = await MountAsync(reconnected, cts.Token);
         var read = await new VfsFileReadTool(registry).RunAsync(path, cancellationToken: cts.Token);
 

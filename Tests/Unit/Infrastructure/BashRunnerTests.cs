@@ -1,5 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;
+using Domain.Channels;
+using Domain.Tools.Files;
 using Infrastructure.Clients.Bash;
 using Shouldly;
 using Xunit;
@@ -170,7 +172,7 @@ public class BashRunnerTests
         using var root = new TempRoot();
         var runner = new BashRunner(root.Options with
         {
-            Environment = CommandEnvironment.Minimal(root.Path, _ => null)
+            Environment = CommandEnvironment.Minimal(root.Path, root.Path, _ => null)
         });
 
         var result = (await runner.RunAsync("", "echo $HOME; command -v bash", null, null, null, CancellationToken.None)).ToNode();
@@ -291,6 +293,32 @@ public class BashRunnerTests
 
     // A container root that is not "/", so the difference between the runner's own coordinates and
     // the machine's is visible at all.
+    // With no launcher there is no mount to put a conversation's workspace at the name everybody
+    // uses, so the runner goes to the directory itself: a command and the file tools must still
+    // agree on where `workspace` is, and each conversation's must still be its own.
+    [SkippableFact]
+    public async Task RunAsync_InAWorkspace_RunsInItsConversationsOwnDirectory_AndCallsItHome()
+    {
+        SkipIfNotLinux();
+        using var root = new TempRoot();
+        var places = new SandboxDirectories(
+            Path.Combine(root.Path, "home"), Path.Combine(root.Path, "workspace"), Path.Combine(root.Path, "workspaces"));
+        var runner = new BashRunner(root.Options with
+        {
+            Directories = places,
+            Environment = CommandEnvironment.Minimal(places.Workspace, places.Home, _ => null)
+        });
+        var (one, two) = (ConversationKey.TryOf("jonas", "one")!, ConversationKey.TryOf("jonas", "two")!);
+
+        var wrote = (await runner.RunAsync("workspace", "echo mine > note; cd ~ && ls", null, one, null, CancellationToken.None)).ToNode();
+        var other = (await runner.RunAsync("workspace", "ls | wc -l", null, two, null, CancellationToken.None)).ToNode();
+
+        wrote["stdout"]!.GetValue<string>().ShouldBe("note\n");
+        wrote["cwd"]!.GetValue<string>().ShouldBe("workspace");
+        other["stdout"]!.GetValue<string>().Trim().ShouldBe("0");
+        File.Exists(Path.Combine(places.Workspaces, one.Segment, "note")).ShouldBeTrue();
+    }
+
     private sealed class TempRoot : IDisposable
     {
         public TempRoot()

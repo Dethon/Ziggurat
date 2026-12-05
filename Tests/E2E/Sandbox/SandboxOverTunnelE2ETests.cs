@@ -199,7 +199,7 @@ public class SandboxOverTunnelE2ETests(RedisFixture redis) : IClassFixture<Redis
                 registry.Mount(new FileSystemMount("notes", "/notes", "The notes."), disk);
                 var running = new VfsExecTool(registry, _relay.Bridge).RunAsync(
                     "/sandbox",
-                    $"cd ~ && touch {command.Name}-ready && until [ -e {command.Name}-go ]; do sleep 0.1; done; "
+                    $"cd {SandboxE2EFixture.ContainerWorkspace} && touch {command.Name}-ready && until [ -e {command.Name}-go ]; do sleep 0.1; done; "
                     + $"touch {command.Name}-asking; {command.Change}",
                     ending == Ending.TimedOut ? 10 : 120, BridgeFixtures.WhitelistedIn(TestTurns.Of("over-the-tunnel")), stop.Token);
                 return (command.Name, Disk: disk, Running: running);

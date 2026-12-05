@@ -57,7 +57,8 @@ public class McpSandboxServerFixture : IAsyncLifetime
                     DefaultTimeoutSeconds = settings.DefaultTimeoutSeconds,
                     MaxTimeoutSeconds = settings.MaxTimeoutSeconds,
                     OutputCapBytes = settings.OutputCapBytes,
-                    Environment = CommandEnvironment.Minimal(settings.HomeDir, System.Environment.GetEnvironmentVariable)
+                    Directories = settings.Directories,
+                    Environment = CommandEnvironment.Minimal(settings.WorkspaceDir, settings.HomeDir, System.Environment.GetEnvironmentVariable)
                 })
                 .AddSingleton<ICommandRunner, BashRunner>()
                 .AddSingleton(sp => new SandboxFileSystem(

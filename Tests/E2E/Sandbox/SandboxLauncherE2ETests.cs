@@ -110,7 +110,7 @@ public class SandboxLauncherE2ETests(SandboxE2EFixture fixture)
         stdout.ShouldNotContain(SandboxE2EFixture.PlantedSecret);
         stdout.ShouldNotContain(SandboxE2EFixture.PlantedSecretName);
         stdout.ShouldNotContain(McpTestSecret.Value);
-        stdout.ShouldContain($"HOME={SandboxE2EFixture.ContainerWorkspace}");
+        stdout.ShouldContain("HOME=/workspace");
     }
 
     // The server holds the deployment secret; a command may not read it out of /proc, attach to
@@ -265,7 +265,7 @@ public class SandboxLauncherE2ETests(SandboxE2EFixture fixture)
 
         var created = await client.CallToolAsync("fs_create", new Dictionary<string, object?>
         {
-            ["path"] = $"home/sandbox_user/{name}",
+            ["path"] = $"workspace/{name}",
             ["content"] = "echo before\n",
             ["overwrite"] = false,
             ["createDirectories"] = true
@@ -289,7 +289,7 @@ public class SandboxLauncherE2ETests(SandboxE2EFixture fixture)
         await ExecAsync(client, $"mkdir -p ~/made && echo before > ~/made/{name}", cts.Token);
         var edited = await client.CallToolAsync("fs_edit", new Dictionary<string, object?>
         {
-            ["path"] = $"home/sandbox_user/made/{name}",
+            ["path"] = $"workspace/made/{name}",
             ["edits"] = new[] { new Dictionary<string, object?> { ["oldString"] = "before", ["newString"] = "after" } }
         }, cancellationToken: cts.Token);
         var read = await ExecAsync(client, $"cat ~/made/{name}", cts.Token);

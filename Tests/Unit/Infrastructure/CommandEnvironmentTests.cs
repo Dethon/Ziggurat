@@ -29,14 +29,17 @@ public class CommandEnvironmentTests
         server["PATH"] = "/home/sandbox_user/.local/bin:/usr/bin:/bin";
         server["TZ"] = "Europe/Madrid";
 
-        var environment = CommandEnvironment.Minimal("/home/sandbox_user", server.GetValueOrDefault);
+        var environment = CommandEnvironment.Minimal("/workspace", "/home/sandbox_user", server.GetValueOrDefault);
 
         environment.Keys.Intersect(keys.Where(k => k is not ("TZ" or "PATH" or "HOME"))).ShouldBeEmpty();
         environment.Values.ShouldNotContain(v => v.StartsWith("secret-"));
     }
 
     [Fact]
-    public void Minimal_KeepsHomePathTimezoneAndLocale()
+    // The home is the conversation's own workspace, and what a command downloads to reuse — pip's
+    // and uv's wheels, a speech model, npm's tarballs — is kept in the home every conversation
+    // shares, so a household fetches it once.
+    public void Minimal_KeepsHomePathTimezoneAndLocale_AndKeepsDownloadsWhereConversationsShareThem()
     {
         var server = new Dictionary<string, string>
         {
@@ -48,11 +51,13 @@ public class CommandEnvironmentTests
             ["OPENROUTER__APIKEY"] = "sk-leak"
         };
 
-        var environment = CommandEnvironment.Minimal("/home/sandbox_user", server.GetValueOrDefault);
+        var environment = CommandEnvironment.Minimal("/workspace", "/home/sandbox_user", server.GetValueOrDefault);
 
         environment.ShouldBe(new Dictionary<string, string>
         {
-            ["HOME"] = "/home/sandbox_user",
+            ["HOME"] = "/workspace",
+            ["XDG_CACHE_HOME"] = "/home/sandbox_user/.cache",
+            ["npm_config_cache"] = "/home/sandbox_user/.npm",
             ["PATH"] = "/home/sandbox_user/.local/bin:/usr/bin:/bin",
             ["TZ"] = "Europe/Madrid",
             ["LANG"] = "C.UTF-8",
@@ -65,7 +70,7 @@ public class CommandEnvironmentTests
     [Fact]
     public void Minimal_WithNoPathOnTheServer_FallsBackToTheSystemPath()
     {
-        var environment = CommandEnvironment.Minimal("/home/sandbox_user", _ => null);
+        var environment = CommandEnvironment.Minimal("/workspace", "/home/sandbox_user", _ => null);
 
         environment["PATH"].ShouldBe(CommandEnvironment.DefaultPath);
         environment.ShouldNotContainKey("TZ");

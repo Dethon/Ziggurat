@@ -27,6 +27,8 @@ pub struct UnitConfig {
     pub server_uid: u32,
     pub daemon_uid: u32,
     pub home: String,
+    pub workspaces: String,
+    pub workspace: String,
     pub groups: Vec<libc::gid_t>,
 }
 
@@ -57,7 +59,18 @@ pub fn run(config: &UnitConfig) -> i32 {
         return fail(&mut answer, &format!("cannot isolate the command: {e}"));
     }
 
-    crate::home::adopt(Path::new(&config.home), &request.adopt, config.server_uid, config.puid, config.pgid);
+    // What the file tools wrote is in the home or in a workspace, and is named where it is on disk.
+    [&config.home, &config.workspaces]
+        .iter()
+        .for_each(|root| crate::home::adopt(Path::new(root), &request.adopt, config.server_uid, config.puid, config.pgid));
+
+    // The conversation's own workspace at the name everybody uses, or no command: without it the
+    // name is the image's empty directory, and a command would take that for its home.
+    let workspace = crate::workspace::open(Path::new(&config.workspaces), &request.conversation, config.puid, config.pgid)
+        .and_then(|own| crate::workspace::mount(&own, &config.workspace));
+    if let Err(e) = workspace {
+        return fail(&mut answer, &format!("cannot mount the conversation's workspace: {e}"));
+    }
 
     let executed = execute(config, &request, &connection, &mut answer);
     eprintln!("{}", record(&request.conversation, &executed));
@@ -394,6 +407,8 @@ pub fn config_from_env(vars: &HashMap<String, String>) -> Option<UnitConfig> {
         server_uid: number("SANDBOX_SERVER_UID")?,
         daemon_uid: number("SANDBOX_DAEMON_UID")?,
         home: vars.get("SANDBOX_HOME")?.clone(),
+        workspaces: vars.get("SANDBOX_WORKSPACES")?.clone(),
+        workspace: vars.get("SANDBOX_WORKSPACE")?.clone(),
         groups: vars
             .get("SANDBOX_COMMAND_GROUPS")?
             .split(',')

@@ -158,6 +158,11 @@ RUN chmod u-s /usr/bin/fusermount3
 # `media`. rmdir, not rm -r: a directory the image ever fills is a collision to decide, not delete.
 RUN mkdir /vfs && rmdir /media
 
+# The one name every command finds its conversation's workspace at, and where the workspaces are
+# kept (the kit gives that a volume). Empty here: the launcher mounts the one from the other for each
+# command, and closes the other to everybody but the server (sandbox-runtime/src/workspace.rs).
+RUN mkdir /workspace /workspaces
+
 # Those links are what `find /vault` starts from, and find (like du) does not follow a link it is
 # given unless asked: without -H it would answer nothing, silently. A login shell — every exec is
 # `bash -lc` — gets the reading a person means.

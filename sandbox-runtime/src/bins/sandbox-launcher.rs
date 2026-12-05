@@ -26,6 +26,9 @@ fn main() {
                 server_uid: number("SANDBOX_SERVER_UID", 1700),
                 daemon_uid: number("SANDBOX_DAEMON_UID", 1701),
                 home: "/home/sandbox_user".into(),
+                // McpServerSandbox's WorkspacesDir and WorkspaceDir, kept in step by hand.
+                workspaces: "/workspaces".into(),
+                workspace: "/workspace".into(),
                 socket: "/run/sandbox/launcher.sock".into(),
                 server_command,
             };

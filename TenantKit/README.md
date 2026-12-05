@@ -161,6 +161,7 @@ Music Assistant would fight over their ports.
    | the media | `DATA_PATH` | `DATA_PATH` (the deployment's `.env` no longer names it) |
    | vault | `VAULT_PATH` | `VAULT_PATH` |
    | sandbox home | `SANDBOX_HOME_PATH` | `SANDBOX_HOME_PATH` |
+   | sandbox workspaces | none: one home served every conversation | `SANDBOX_WORKSPACES_PATH`, empty to start |
 
    Two are named volumes, the browser's identity and the printer's spool; they are carried once the
    kit has made its own (step 5).

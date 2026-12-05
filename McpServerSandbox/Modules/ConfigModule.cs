@@ -28,7 +28,9 @@ public static class ConfigModule
                 MaxTimeoutSeconds = settings.MaxTimeoutSeconds,
                 OutputCapBytes = settings.OutputCapBytes,
                 // The server's environment holds the deployment's MCP secret; a command gets none of it.
-                Environment = CommandEnvironment.Minimal(settings.HomeDir, System.Environment.GetEnvironmentVariable)
+                Directories = settings.Directories,
+                Environment = CommandEnvironment.Minimal(
+                    settings.WorkspaceDir, settings.HomeDir, System.Environment.GetEnvironmentVariable)
             })
             .AddSingleton<ICommandRunner>(sp => settings.LauncherSocket is { Length: > 0 } socket
                 ? new LauncherRunner(sp.GetRequiredService<BashRunnerOptions>(), socket, settings.VfsBridgeUrl)

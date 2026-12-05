@@ -19,7 +19,17 @@ public class BashRunner(BashRunnerOptions options) : ICommandRunner
         string path, string command, int? timeoutSeconds, ConversationKey? conversation, VfsBridgeGrant? bridge,
         CancellationToken ct)
     {
-        if (!_cwd.Resolve(path).TryGetValue(out var cwd, out var unresolved))
+        // No launcher, so no mount at the name everybody uses: the conversation's directory itself is
+        // where its command runs and what it calls home, as the file tools reach it.
+        var own = conversation is not null && options.Directories is { } directories
+            ? new ConversationWorkspace(new PathJail(options.ContainerRoot), directories.Workspace, directories.Workspaces, conversation)
+            : null;
+        if (own is not null)
+        {
+            Directory.CreateDirectory(own.Directory);
+        }
+
+        if (!_cwd.Resolve(own?.OnDisk(path) ?? path).TryGetValue(out var cwd, out var unresolved))
         {
             return new FsResult<FsExecResult>.Err(unresolved);
         }
@@ -42,6 +52,11 @@ public class BashRunner(BashRunnerOptions options) : ICommandRunner
             foreach (var (name, value) in environment)
             {
                 psi.Environment[name] = value;
+            }
+
+            if (own is not null)
+            {
+                psi.Environment["HOME"] = own.Directory;
             }
         }
 
@@ -96,7 +111,7 @@ public class BashRunner(BashRunnerOptions options) : ICommandRunner
             TimedOut = timedOut,
             Truncated = stdoutResult.Truncated || stderrResult.Truncated,
             DurationMs = sw.ElapsedMilliseconds,
-            Cwd = _cwd.ToRootRelative(cwd)
+            Cwd = own?.Spelled(_cwd.ToRootRelative(cwd)) ?? _cwd.ToRootRelative(cwd)
         });
     }
 
