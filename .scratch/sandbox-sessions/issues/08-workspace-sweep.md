@@ -1,6 +1,6 @@
 # 08 — A workspace dies with its conversation
 
-Status: needs-triage
+Status: implemented, awaiting deploy
 Blocked by: 05
 
 Decided: at the conversation's purge horizon and at once on deletion; the shared folder never.
@@ -15,3 +15,33 @@ Since 06, a gone conversation also has a session (kill its holder, whose pid is 
 `/run/sandbox/sessions/<key>.held` and is believed only while that file's lock is held), a `/tmp`
 directory under `/run/sandbox/tmp/<key>`, and two lock files. Since 05, the workspaces a live
 schedule or watch names are inside its stored delegation (`Delegation.Unverified(token).Workspace`).
+
+## Done (2026-12-05)
+
+- **Sandbox**: `conversations_kept_list` and `conversations_drop` (`Mcp.Hosting/KeptConversationsTools.cs`),
+  answered only to a call signed for nobody that is part of no conversation, and stripped from every
+  model's tool list. The launcher does the work (`{"do":"list"}`, `{"do":"drop"}`): it alone can
+  list the closed directories and kill a session's holder. A drop takes the join lock, kills the
+  holder through its pidfd, then removes the workspace and `/tmp`. The two lock files stay.
+- **Store**: `IThreadStateStore.IsKnownAsync` — a history, a turn in flight, a topic pointer, or a
+  cleared mark. `/clear` now calls `ClearAsync`, which leaves the mark for the purge horizon; a
+  deletion removes it.
+- **Decision** (`KeptConversationSweep`): gone only on proof. Kept: another host's agents, the app
+  pages' shared workspace, a conversation with a context live in this agent, everything when
+  nothing kept reads as known, everything when a delegation server could not be asked, and every
+  workspace a stored delegation names.
+- **Sweeper** (`KeptConversationSweeper`): every six hours over every household's connected tool
+  servers, and at once when WebChat says a conversation was deleted (a second cancel with
+  `conversationGone`, sent after the store delete; a reason to look, never proof).
+- **Delegations** are read off the live channel connections (`DelegatedWorkspaces`): the
+  deployment's and the household's own; a household holding a credential for a channel server
+  that has no connection reads as "could not be asked".
+
+## Left
+
+- A household with one conversation that deletes it keeps its workspace until another conversation
+  of that household is known (the "nothing reads as known" guard cannot tell it from an emptied store).
+- A fire with no delivery target keeps a `/tmp` and a session name per fire until its history
+  expires at the horizon; nothing shortens that.
+- Telegram and voice have no deletion: their workspaces go at the horizon only.
+- Not run against the deployment; no eval.
