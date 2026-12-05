@@ -27,6 +27,9 @@ public class GlucoseWatch : IHousehold
     // The delegation the agent signed for the write that last set it (ticket 12 fills it).
     public string? Delegation { get; set; }
 
+    // The conversation that last wrote it, as JSON: where its fires work. Null from before it was kept.
+    public string? WrittenIn { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset? LastFiredAt { get; set; }
     public bool Spent { get; set; }

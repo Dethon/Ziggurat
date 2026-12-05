@@ -82,7 +82,7 @@ public class WatchDelegationTests : IAsyncLifetime
         var watches = _home.Services.GetRequiredService<HaWatches>();
         var spec = HaWatchSpec.Parse(_watch);
         var forged = TestDelegations.Forged(_fran, ChannelIds.SignalR, WatchDelegation.OfWrite(Path, _watch, null, "jonas", null)!);
-        await watches.WriteAsync(WatchId, spec, "jonas", null, forged, CancellationToken.None);
+        await watches.WriteAsync(WatchId, spec, "jonas", null, forged, null, CancellationToken.None);
 
         var fire = await FireAsync();
 
@@ -97,7 +97,7 @@ public class WatchDelegationTests : IAsyncLifetime
     {
         var watches = _home.Services.GetRequiredService<HaWatches>();
         var lost = TestDelegations.Forged(_fran, ChannelIds.SignalR, WatchDelegation.OfWrite(Path, _watch, null, "jonas", null)!);
-        await watches.WriteAsync(WatchId, HaWatchSpec.Parse(_watch), "jonas", null, lost, CancellationToken.None);
+        await watches.WriteAsync(WatchId, HaWatchSpec.Parse(_watch), "jonas", null, lost, null, CancellationToken.None);
         var keys = TestSigningKeys.Store(TestSigningKeys.Agent);
         var output = new StringWriter();
 
@@ -177,6 +177,19 @@ public class WatchDelegationTests : IAsyncLifetime
 
         (await TestDelegations.AdmitAsync(fire, "homeassistant"))
             .ShouldBe(new FireAdmission.Undelegated(DelegationVerifier.NotThisFire));
+    }
+
+    // A watch's fire works in the sandbox workspace of the conversation that wrote the watch: the
+    // automation keeps that conversation from the write's own call, and the fire carries it back,
+    // whatever Home Assistant posted.
+    [Fact]
+    public async Task AFire_CarriesTheConversationTheWatchWasWrittenIn()
+    {
+        await WriteAsync(TurnOf(_fran), backend => backend.CreateAsync(Path, _watch, false, true, CancellationToken.None));
+
+        var fire = await FireAsync();
+
+        fire.Origin!.WrittenIn.ShouldBe(new ConversationRef("jonas", "conv-1"));
     }
 
     // The watch's prompts are run by the agent whose turn set it; the same words on another agent —

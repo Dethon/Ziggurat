@@ -62,7 +62,8 @@ public static class WatchFiredEndpoint
             var watch = await StoredAsync(watches, request.WatchId!, logger, ct);
             var written = watch?.Meta.Effects.OfType<HaPromptEffect>().ElementAtOrDefault(request.PromptIndex ?? -1)?.Prompt;
             var payload = WatchFire.Compose(request, settings.Delivery.DefaultDeliverTo, time.GetUtcNow(), written,
-                watch is { Meta.Delegation: { } token } ? new FireDelegation(token, WatchDelegation.Of(watch).Description) : null);
+                watch is { Meta.Delegation: { } token } ? new FireDelegation(token, WatchDelegation.Of(watch).Description) : null,
+                watch?.Meta.WrittenIn);
             var receipt = await emitter.EmitWithReceiptAsync(payload, ct);
             if (!receipt.Accepted)
             {

@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Domain.Contracts;
+using Domain.DTOs.Channel;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -69,9 +70,11 @@ public sealed class HaWatches(Func<IHomeAssistantClient> clientFactory, TimeProv
     // Create or replace, under the same id, so a change never leaves a second watch. The creator
     // and the creation instant survive a replacement: the agent that created a watch is the one
     // that runs its prompts, whoever edits it later. The delegation does not: it is the write's,
-    // and a write that carried none leaves the watch acting for nobody.
+    // and a write that carried none leaves the watch acting for nobody. Nor does where it was written:
+    // its fires work in the workspace of the conversation that last wrote it.
     public async Task<HaWatch> WriteAsync(
-        string watchId, HaWatchSpec spec, string agentId, HaWatch? existing, string? delegation, CancellationToken ct)
+        string watchId, HaWatchSpec spec, string agentId, HaWatch? existing, string? delegation,
+        ConversationRef? writtenIn, CancellationToken ct)
     {
         var client = clientFactory();
         var meta = new HaWatchMetadata(
@@ -82,7 +85,8 @@ public sealed class HaWatches(Func<IHomeAssistantClient> clientFactory, TimeProv
             spec.UserId,
             existing?.Meta.CreatedAt ?? _time.GetUtcNow(),
             spec.Enabled,
-            delegation);
+            delegation,
+            writtenIn);
         var id = HaWatchAutomation.AutomationId(watchId);
 
         await client.UpsertAutomationConfigAsync(id, HaWatchAutomation.Render(watchId, spec, meta), ct);

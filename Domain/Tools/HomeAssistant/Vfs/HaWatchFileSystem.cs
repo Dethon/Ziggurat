@@ -335,7 +335,7 @@ public sealed class HaWatchFileSystem(
         HaWatch written;
         try
         {
-            written = await _watches.WriteAsync(watchId, spec, agentId, existing, _delegation, ct);
+            written = await _watches.WriteAsync(watchId, spec, agentId, existing, _delegation, _caller?.Workspace, ct);
         }
         catch (HomeAssistantConfigRejectedException ex)
         {

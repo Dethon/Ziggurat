@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Domain.Contracts;
+using Domain.DTOs.Channel;
 
 namespace Domain.Tools.HomeAssistant.Vfs;
 
@@ -21,7 +22,11 @@ public sealed record HaWatchMetadata(
     // The agent's delegation for the write that last set the watch, which its prompt fires carry
     // back: the person they act for. Null for a watch nobody's turn delegated, and for every watch
     // written before delegations, whose fires acted for nobody then too.
-    string? Delegation = null)
+    string? Delegation = null,
+    // The conversation whose turn last wrote the watch (or the one that turn works in), from the
+    // write's own call: its sandbox workspace is where the watch's prompt fires work. Null on a watch
+    // written before this was kept, whose fires have a workspace each.
+    ConversationRef? WrittenIn = null)
 {
     private const string Key = "watch";
 
@@ -36,7 +41,10 @@ public sealed record HaWatchMetadata(
             ["userId"] = UserId,
             ["createdAt"] = CreatedAt.ToString("o"),
             ["enabled"] = Enabled,
-            ["delegation"] = Delegation
+            ["delegation"] = Delegation,
+            ["writtenIn"] = WrittenIn is null
+                ? null
+                : new JsonObject { ["agentId"] = WrittenIn.AgentId, ["conversationId"] = WrittenIn.ConversationId }
         }
     }.ToJsonString();
 
@@ -74,7 +82,12 @@ public sealed record HaWatchMetadata(
                     ? at
                     : DateTimeOffset.MinValue,
                 watch["enabled"]?.GetValue<bool>() ?? true,
-                watch["delegation"]?.GetValue<string>());
+                watch["delegation"]?.GetValue<string>(),
+                watch["writtenIn"] is JsonObject writtenIn
+                && writtenIn["agentId"]?.GetValue<string>() is { Length: > 0 } writer
+                && writtenIn["conversationId"]?.GetValue<string>() is { Length: > 0 } conversation
+                    ? new ConversationRef(writer, conversation)
+                    : null);
         }
         catch (Exception ex) when (ex is JsonException or HaWatchSpecException or InvalidOperationException or FormatException)
         {

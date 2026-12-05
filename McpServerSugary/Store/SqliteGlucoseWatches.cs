@@ -96,6 +96,7 @@ public sealed class SqliteGlucoseWatches(SugaryStore store) : IGlucoseWatches
         row.DeliverTo = watch.DeliverTo is null ? null : JsonSerializer.Serialize(watch.DeliverTo);
         row.UserId = watch.UserId;
         row.Delegation = watch.Delegation;
+        row.WrittenIn = watch.WrittenIn is null ? null : JsonSerializer.Serialize(watch.WrittenIn);
         row.CreatedAt = watch.CreatedAt;
         row.LastFiredAt = watch.LastFiredAt;
         row.Spent = watch.Spent;
@@ -114,6 +115,7 @@ public sealed class SqliteGlucoseWatches(SugaryStore store) : IGlucoseWatches
         DeliverTo = row.DeliverTo is null ? null : JsonSerializer.Deserialize<List<string>>(row.DeliverTo),
         UserId = row.UserId,
         Delegation = row.Delegation,
+        WrittenIn = row.WrittenIn is null ? null : JsonSerializer.Deserialize<ConversationRef>(row.WrittenIn),
         CreatedAt = row.CreatedAt,
         LastFiredAt = row.LastFiredAt,
         Spent = row.Spent

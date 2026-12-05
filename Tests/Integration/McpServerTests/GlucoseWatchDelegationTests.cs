@@ -88,6 +88,20 @@ public class GlucoseWatchDelegationTests
         (await AdmitAsync(fire)).ShouldBeOfType<FireAdmission.Delegated>().Identity.Account.ShouldBe(SugaryServer.Her);
     }
 
+    // A glucose watch's fire works in the sandbox workspace of the conversation that wrote the watch,
+    // which the row keeps from the write's own call.
+    [Fact]
+    public async Task AFire_CarriesTheConversationTheWatchWasWrittenIn()
+    {
+        await using var server = await StartAsync();
+        await WriteAsync(server, TurnOf(SugaryServer.Her), b => b.CreateAsync("low/watch.json", _watch, false, true, CancellationToken.None));
+
+        var fire = await FireAsync(server, "low");
+
+        (await StoredAsync(server, "low")).WrittenIn.ShouldBe(new ConversationRef("jonas", "conv-1"));
+        fire.Origin!.WrittenIn.ShouldBe(new ConversationRef("jonas", "conv-1"));
+    }
+
     // Nobody signed in writes no glucose watch at all; a write the agent signed nothing for — one that
     // did not come through its filesystem — leaves the watch nobody's, and its fire acts for nobody.
     [Fact]
