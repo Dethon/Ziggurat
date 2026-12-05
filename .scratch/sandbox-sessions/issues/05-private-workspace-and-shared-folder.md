@@ -40,13 +40,21 @@ Found while doing 04:
 - **Caches:** `XDG_CACHE_HOME` and `npm_config_cache` point into the home. `PATH` has the workspace's
   `.local/bin`, then the home's.
 - **Prompt, sandbox skill, apps skill** teach both places; app projects go in the home.
+- **Fires:** a schedule, a Home Assistant watch and a glucose watch each keep the conversation whose
+  turn last wrote them (`WrittenIn`, from the call's context, never from what was written), their
+  fire carries it in `MessageOrigin.WrittenIn`, and the agent puts it on the fire's context as
+  `WorkspaceOf`. The sandbox runs the command as the fire's own conversation in that workspace
+  (`CommandSession`; `workspace` is a required field of the launcher's request). One written by a
+  fire keeps the workspace that fire works in. One written before this has none, and its fire gets a
+  workspace of its own. Glucose watches gained a column (migration `GlucoseWatchWrittenIn`).
 - **AppArmor:** the bind line parses (`apparmor_parser -Q`, 4.0.1) and is untried on prod, where
   the profile has to be installed again by hand before the deploy.
 
 ## Left
 
-- **A fire's creator workspace.** Schedules and watches are written by several servers, each with a
-  store of its own, and none remembers the conversation that wrote it. Its own slice.
+- **A fire's `WorkspaceOf` is believed as the rest of the call's context is**: it names a
+  conversation of the same agent's household only because the servers that keep it are the
+  deployment's own. Ticket 08 must not sweep a workspace a live schedule or watch still names.
 - **App pages** keep the one workspace their `outside-a-conversation` key gives them (default taken,
   not asked): a page that must share files with turns uses the home. Ticket 08 must not sweep it by
   asking whether that conversation exists.
