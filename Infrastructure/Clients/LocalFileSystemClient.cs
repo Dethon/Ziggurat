@@ -110,7 +110,15 @@ public class LocalFileSystemClient : IFileSystemClient
         return Task.CompletedTask;
     }
 
-    public Task<string> MoveToTrash(string path, CancellationToken cancellationToken = default)
+    // The trash of whoever the process runs as. Overridable because a test's home is not the
+    // machine's.
+    protected virtual string TrashDirectory =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), TrashFolderName);
+
+    public Task<string> MoveToTrash(string path, CancellationToken cancellationToken = default) =>
+        MoveToTrashIn(path, TrashDirectory, cancellationToken);
+
+    public Task<string> MoveToTrashIn(string path, string trashDirectory, CancellationToken cancellationToken = default)
     {
         var isFile = File.Exists(path);
         var isDirectory = Directory.Exists(path);
@@ -121,10 +129,9 @@ public class LocalFileSystemClient : IFileSystemClient
         }
 
         var name = Path.GetFileName(path);
-        var trashDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), TrashFolderName);
         var timestamp = DateTime.UtcNow.ToString("yyyyMMdd_HHmmss");
         var uniqueId = Guid.NewGuid().ToString("N")[..8];
-        var trashPath = Path.Combine(trashDir, $"{timestamp}_{uniqueId}_{name}");
+        var trashPath = Path.Combine(trashDirectory, $"{timestamp}_{uniqueId}_{name}");
 
         CreateDestinationParentPath(trashPath);
 

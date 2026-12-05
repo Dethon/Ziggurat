@@ -53,6 +53,8 @@ public class SandboxCommandEnvironmentTests
     {
         ContainerRoot = "/srv/jail",
         HomeDir = "/srv/jail/home/sandbox_user",
+        WorkspaceDir = "/srv/jail/workspace",
+        WorkspacesDir = "/srv/jail/workspaces",
         DefaultTimeoutSeconds = 30,
         MaxTimeoutSeconds = 300,
         OutputCapBytes = 65536

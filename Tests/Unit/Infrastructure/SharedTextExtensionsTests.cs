@@ -1,3 +1,5 @@
+using Domain.Contracts;
+using Domain.DTOs;
 using Domain.DTOs.FileSystem;
 using Domain.Tools.Files;
 using Microsoft.Extensions.DependencyInjection;
@@ -22,7 +24,8 @@ public class SharedTextExtensionsTests
         McpServerRegistrations.Get("sandbox").Configure(services);
         await using var provider = services.BuildServiceProvider();
 
-        var backend = provider.GetRequiredService<SandboxFileSystem>();
+        var backend = provider.GetRequiredService<SandboxFileSystem>()
+            .For(new FileSystemCaller(TestTurns.Of("7"), null));
         var refusal = await backend.CreateAsync(
             "notes.unreadable", "content", overwrite: false, createDirectories: false, CancellationToken.None);
 

@@ -47,7 +47,7 @@ public static class ConfigModule
                 // machine agree on what is text.
                 TextFileExtensions.Default,
                 sp.GetRequiredService<ICommandRunner>(),
-                settings.HomeDir))
+                settings.Directories))
             .AddToolServer(settings, ToolResponse.Create)
             .AddFileSystemTools<SandboxFileSystem>()
             .AddFileSystemResource<SandboxFileSystem>()

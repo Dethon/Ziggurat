@@ -35,6 +35,8 @@ public class McpSandboxServerFixture : IAsyncLifetime
         {
             ContainerRoot = SandboxRoot,
             HomeDir = HomeDir,
+            WorkspaceDir = HomeDir + "-workspace",
+            WorkspacesDir = HomeDir + "-workspaces",
             DefaultTimeoutSeconds = 30,
             MaxTimeoutSeconds = 120,
             OutputCapBytes = 65536,
@@ -65,7 +67,7 @@ public class McpSandboxServerFixture : IAsyncLifetime
                     new LibraryPathConfig(settings.ContainerRoot),
                     TextFileExtensions.Default,
                     sp.GetRequiredService<ICommandRunner>(),
-                    settings.HomeDir))
+                    settings.Directories))
                 .AddToolServer(settings, ToolResponse.Create)
                 .AddFileSystemTools<SandboxFileSystem>()
                 .AddFileSystemResource<SandboxFileSystem>();

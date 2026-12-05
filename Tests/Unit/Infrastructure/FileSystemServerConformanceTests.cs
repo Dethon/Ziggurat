@@ -137,7 +137,7 @@ public class FileSystemServerConformanceTests
             ["ha-watches"] = null,
             ["media"] = null,
             ["vault"] = null,
-            ["sandbox"] = "home/sandbox_user",
+            ["sandbox"] = "workspace",
             // The working directory it was started with: where files land and commands run.
             ["outpost"] = "home/someone/project",
             ["sugary"] = null,
@@ -349,7 +349,7 @@ public class FileSystemServerConformanceTests
             ["sandbox"] = new SandboxFileSystem(
                 "sandbox", "A sandbox container.", Mock.Of<IFileSystemClient>(),
                 new LibraryPathConfig("/sandbox"), [".py"], Mock.Of<ICommandRunner>(),
-                "/sandbox/home/sandbox_user"),
+                new SandboxDirectories("/sandbox/home/sandbox_user", "/sandbox/workspace", "/sandbox/workspaces")),
             ["outpost"] = new OutpostFileSystem(
                 "outpost", Mock.Of<IFileSystemClient>(), "/home/someone/project", [".py"]),
             ["sugary"] = new SugaryFileSystem(Mock.Of<ISugaryLog>(), TimeZoneInfo.Utc, Mock.Of<ITableEngine>(), new ReadSnapshots(TimeProvider.System)),

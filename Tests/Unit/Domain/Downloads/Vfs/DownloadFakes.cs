@@ -151,5 +151,8 @@ public static class DownloadFakes
             TrashedPaths.Add(path);
             return Task.FromResult(path);
         }
+
+        public Task<string> MoveToTrashIn(string path, string trashDirectory, CancellationToken cancellationToken = default) =>
+            MoveToTrash(path, cancellationToken);
     }
 }

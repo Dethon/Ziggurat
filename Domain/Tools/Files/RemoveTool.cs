@@ -5,7 +5,8 @@ using Domain.Tools.Config;
 
 namespace Domain.Tools.Files;
 
-public class RemoveTool(IFileSystemClient client, LibraryPathConfig libraryPath)
+// `trashDirectory`: where this root's removals go when it is not the process's own trash.
+public class RemoveTool(IFileSystemClient client, LibraryPathConfig libraryPath, string? trashDirectory = null)
 {
     private readonly PathJail _jail = new(libraryPath.BaseLibraryPath);
 
@@ -33,7 +34,9 @@ public class RemoveTool(IFileSystemClient client, LibraryPathConfig libraryPath)
 
         try
         {
-            await client.MoveToTrash(path, cancellationToken);
+            await (trashDirectory is null
+                ? client.MoveToTrash(path, cancellationToken)
+                : client.MoveToTrashIn(path, trashDirectory, cancellationToken));
         }
         catch (IOException ex)
         {

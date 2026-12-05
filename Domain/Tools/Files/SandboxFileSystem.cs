@@ -16,18 +16,26 @@ public class SandboxFileSystem(
     LibraryPathConfig root,
     string[] allowedExtensions,
     ICommandRunner runner,
-    string homeDirectory)
+    SandboxDirectories directories)
     : TextDiskFileSystem(filesystemName, mountDescription, client, root, allowedExtensions)
 {
-    // The home directory is the one writable, persistent place in the container: the compose volume
-    // is mounted there and everything else is either root-owned or reset with the container. It
-    // arrives as the container path the server is configured with and is published relative to the
-    // configured root, because every path the backend takes is relative to that root. A home the
-    // root does not contain — or one equal to it, which would publish the mount root ADR 0025
-    // exists to remove — is a configuration error, refused before the server can land anything.
-    private readonly string _workspace = WorkspaceUnder(root.BaseLibraryPath, homeDirectory);
+    // The volumes are the writable, persistent places in the container; everything else is root-owned
+    // or reset with it. Each arrives as the container path the server is configured with and is
+    // published relative to the configured root, because every path the backend takes is relative to
+    // that root. One the root does not contain, or one equal to it, which would publish the mount
+    // root ADR 0025 exists to remove, is a configuration error, refused before the server can land
+    // anything.
+    //
+    // The workspace is one name for everybody and a directory of its own for each conversation: what
+    // the mount publishes is the name, and the view of one caller (For) is what reaches the directory.
+    private readonly string _workspace = Under(root.BaseLibraryPath, directories.Workspace, nameof(directories.Workspace));
+    private readonly string _shared = Under(root.BaseLibraryPath, directories.Home, nameof(directories.Home));
+    private readonly string _kept = Under(root.BaseLibraryPath, directories.Workspaces, nameof(directories.Workspaces));
 
     public override string Workspace => _workspace;
+
+    // The home every conversation of the household reads and writes.
+    public string Shared => _shared;
 
     // The sandbox is where a person's attachments belong: a container that is part of the
     // deployment, whose volume nobody else owns. Every other mount declares the default.
@@ -63,15 +71,15 @@ public class SandboxFileSystem(
     // A container that is part of the deployment: what a command breaks here, a restart repairs.
     public override ShellReach? ShellReach => DTOs.ShellReach.Contained;
 
-    private static string WorkspaceUnder(string containerRoot, string homeDirectory)
+    private static string Under(string containerRoot, string directory, string setting)
     {
-        var relative = Path.GetRelativePath(containerRoot, homeDirectory).Replace('\\', '/');
+        var relative = Path.GetRelativePath(containerRoot, directory).Replace('\\', '/');
         return relative is "." or ".." || relative.StartsWith("../", StringComparison.Ordinal)
                || Path.IsPathRooted(relative)
             ? throw new ArgumentException(
-                $"HomeDir '{homeDirectory}' does not sit under ContainerRoot '{containerRoot}', "
-                + "so it cannot be published as this mount's workspace.",
-                nameof(homeDirectory))
+                $"{setting} '{directory}' does not sit under ContainerRoot '{containerRoot}', "
+                + "so it has no path on this mount.",
+                nameof(directories))
             : relative;
     }
 
@@ -85,9 +93,10 @@ public class SandboxFileSystem(
         + "bridge, the calling session's other mounts are served at /vfs/<name>, linked at /<name> "
         + "wherever the image leaves the name free.";
 
-    // The conversation this caller's call serves, and the token its exec carries if the agent minted
-    // one; the server's own instance has neither, and the registrar asks for a view per call.
-    private ConversationKey? _conversation;
+    // The workspace of the conversation this caller's call serves, and the token its exec carries if
+    // the agent minted one; the server's own instance has neither, and the registrar asks for a view
+    // per call.
+    private ConversationWorkspace? _own;
     private VfsBridgeGrant? _bridge;
 
     // A shallow copy with the caller's own swapped in, so the view keeps every dependency the mount
@@ -98,8 +107,9 @@ public class SandboxFileSystem(
     public override FileSystemBackendBase For(FileSystemCaller caller)
     {
         var view = (SandboxFileSystem)MemberwiseClone();
-        view._conversation = ConversationKey.TryOf(caller.Conversation)
-            ?? throw new FileSystemOperationException(NoConversation);
+        view._own = new ConversationWorkspace(
+            _jail, directories.Workspace, directories.Workspaces,
+            ConversationKey.TryOf(caller.Conversation) ?? throw new FileSystemOperationException(NoConversation));
         view._bridge = caller.Bridge;
         return view;
     }
@@ -109,34 +119,164 @@ public class SandboxFileSystem(
         "This call names no conversation, and the sandbox keeps each conversation's files and commands apart, "
         + "so there is nowhere for it to act.");
 
+    private ToolErrorResult AnothersWorkspace => ToolError.Result(
+        ToolError.Codes.InvalidArgument,
+        $"This path leads into another conversation's workspace. Yours is {MountPoint}/{_workspace}; what "
+        + $"conversations share is in {MountPoint}/{_shared}.");
+
+    private readonly PathJail _jail = new(root.BaseLibraryPath);
+
+    // Every file operation, as one caller: its paths rewritten to where they are on disk and judged
+    // there, and what the tools answer said back in the caller's spelling. The file tools run in the
+    // server, which is every conversation's, so nothing but this keeps one conversation's files from
+    // another's tools (SandboxWorkspaceTests holds that no operation is served past it).
+    private async Task<FsResult<T>> Within<T>(
+        string[] paths, Func<string[], Task<FsResult<T>>> act, Func<ConversationWorkspace, T, T> spell) where T : class =>
+        Reach(paths, out var onDisk) is { } refused
+            ? new FsResult<T>.Err(refused)
+            : await act(onDisk) switch
+            {
+                FsResult<T>.Ok ok => new FsResult<T>.Ok(spell(_own!, ok.Value)),
+                FsResult<T>.Err failed => new FsResult<T>.Err(failed.Error with { Message = _own!.Spelled(failed.Error.Message) }),
+                _ => throw new InvalidOperationException("Unreachable FsResult variant.")
+            };
+
+    private ToolErrorResult? Reach(string[] paths, out string[] onDisk)
+    {
+        onDisk = [];
+        if (_own is not { } own)
+        {
+            return NoConversation;
+        }
+
+        onDisk = [.. paths.Select(own.OnDisk)];
+        if (!onDisk.All(own.Admits))
+        {
+            return AnothersWorkspace;
+        }
+
+        // The directory is made by whichever reaches it first, a file tool or a command's launcher,
+        // and named to the runner like any write: the server made it, and a command must own its home.
+        if (onDisk.Any(own.Owns) && !Directory.Exists(own.Directory))
+        {
+            CreateWorkspace(own.Directory);
+            runner.Wrote(own.Directory);
+        }
+
+        return null;
+    }
+
+    // Group-writable and setgid, as the launcher keeps every directory a command and the server share.
+    private static void CreateWorkspace(string directory)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Directory.CreateDirectory(directory);
+            return;
+        }
+
+        Directory.CreateDirectory(directory,
+            UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
+            | UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.GroupExecute | UnixFileMode.SetGroup);
+    }
+
+    public override Task<FsResult<FsReadResult>> ReadAsync(string path, int? offset, int? limit, CancellationToken ct) =>
+        Within([path], on => base.ReadAsync(on[0], offset, limit, ct), (own, r) => r with { FilePath = own.Spelled(r.FilePath) });
+
+    public override Task<FsResult<FsInfoResult>> InfoAsync(string path, CancellationToken ct) =>
+        Within([path], on => base.InfoAsync(on[0], ct), (own, r) => r with { Path = own.Spelled(r.Path) });
+
     // Every write names what it made to the runner, which hands it to the command's user before the
     // next command: the server writes as a user of its own, and a command must be able to chmod a
     // script a file tool wrote. The destination for a copy or a move — that is what is new.
-    private readonly PathJail _jail = new(root.BaseLibraryPath);
-
-    public override async Task<FsResult<FsCreateResult>> CreateAsync(string path, string content, bool overwrite,
+    public override Task<FsResult<FsCreateResult>> CreateAsync(string path, string content, bool overwrite,
         bool createDirectories, CancellationToken ct) =>
-        Wrote(await base.CreateAsync(path, content, overwrite, createDirectories, ct), path);
+        Within([path], async on => Wrote(await base.CreateAsync(on[0], content, overwrite, createDirectories, ct), on[0]),
+            (own, r) => r with { FilePath = own.Spelled(r.FilePath) });
 
-    public override async Task<FsResult<FsEditResult>> EditAsync(string path, IReadOnlyList<TextEdit> edits, CancellationToken ct) =>
-        Wrote(await base.EditAsync(path, edits, ct), path);
+    public override Task<FsResult<FsEditResult>> EditAsync(string path, IReadOnlyList<TextEdit> edits, CancellationToken ct) =>
+        Within([path], async on => Wrote(await base.EditAsync(on[0], edits, ct), on[0]),
+            (own, r) => r with { FilePath = own.Spelled(r.FilePath) });
 
-    public override async Task<FsResult<FsCopyResult>> CopyAsync(string sourcePath, string destinationPath,
+    // A walk from above the workspaces reports none of them: the deployment's cannot be listed at
+    // all, and this is the same answer where one can. The caller's own is walked from its name.
+    public override Task<FsResult<FsGlobResult>> GlobAsync(string basePath, string pattern, CancellationToken ct) =>
+        Within([_own?.BaseOnDisk(basePath) ?? basePath],
+            async on => (await base.GlobAsync(on[0], _own!.PatternOnDisk(pattern), ct)).Map(r =>
+            {
+                var entries = r.Entries.Where(Reported(on[0])).ToArray();
+                return r with { Entries = entries, Total = r.Total - (r.Entries.Count - entries.Length) };
+            }),
+            (own, r) => r with { Entries = [.. r.Entries.Select(own.Spelled)] });
+
+    public override Task<FsResult<FsSearchResult>> SearchAsync(string query, bool regex, string? path,
+        string? directoryPath, string? filePattern, int maxResults, int contextLines,
+        VfsTextSearchOutputMode outputMode, CancellationToken ct) =>
+        Within([path ?? "", directoryPath ?? ""],
+            async on => (await base.SearchAsync(query, regex, path is null ? null : on[0],
+                directoryPath is null ? null : on[1], filePattern, maxResults, contextLines, outputMode, ct)).Map(r =>
+            {
+                var reported = Reported(path is null ? on[1] : on[0]);
+                var kept = r.Results.Where(f => reported(f.File)).ToList();
+                return r with
+                {
+                    FilesWithMatches = r.FilesWithMatches - (r.Results.Count - kept.Count),
+                    TotalMatches = r.TotalMatches - r.Results.Except(kept).Sum(f => f.MatchCount ?? f.Matches?.Count ?? 0),
+                    Results = kept
+                };
+            }),
+            (own, r) => r with
+            {
+                Path = own.Spelled(r.Path),
+                Results = [.. r.Results.Select(f => f with { File = own.Spelled(f.File) })]
+            });
+
+    // What a walk from `from` may report: everything, where it began in the caller's workspace, and
+    // otherwise nothing kept among the workspaces.
+    private Func<string, bool> Reported(string from) =>
+        _own!.Owns(from) ? _ => true : found => !_own.IsKept(found);
+
+    public override Task<FsResult<FsMoveResult>> MoveAsync(string sourcePath, string destinationPath, CancellationToken ct) =>
+        Within([sourcePath, destinationPath], async on => Wrote(await base.MoveAsync(on[0], on[1], ct), on[1]),
+            (own, r) => r with { Source = own.Spelled(r.Source), Destination = own.Spelled(r.Destination) });
+
+    // What a conversation removes from its workspace stays in it: the home's trash is everybody's.
+    public override Task<FsResult<FsRemoveResult>> DeleteAsync(string path, CancellationToken ct) =>
+        Within([path],
+            on => _own!.Owns(on[0]) ? new RemoveTool(client, root, _own.Trash).Run(on[0], ct) : base.DeleteAsync(on[0], ct),
+            (own, r) => r with { OriginalPath = own.Spelled(r.OriginalPath) });
+
+    public override Task<FsResult<FsCopyResult>> CopyAsync(string sourcePath, string destinationPath,
         bool overwrite, bool createDirectories, CancellationToken ct) =>
-        Wrote(await base.CopyAsync(sourcePath, destinationPath, overwrite, createDirectories, ct), destinationPath);
+        Within([sourcePath, destinationPath],
+            async on => Wrote(await base.CopyAsync(on[0], on[1], overwrite, createDirectories, ct), on[1]),
+            (own, r) => r with { Source = own.Spelled(r.Source), Destination = own.Spelled(r.Destination) });
 
-    public override async Task<FsResult<FsMoveResult>> MoveAsync(string sourcePath, string destinationPath, CancellationToken ct) =>
-        Wrote(await base.MoveAsync(sourcePath, destinationPath, ct), destinationPath);
+    public override Task<FsResult<FsBlobReadResult>> ReadBlobAsync(string path, long offset, int length, CancellationToken ct) =>
+        Within([path], on => base.ReadBlobAsync(on[0], offset, length, ct), (_, r) => r);
 
-    public override async Task<FsResult<FsBlobWriteResult>> WriteBlobAsync(
+    public override Task<FsResult<FsBlobWriteResult>> WriteBlobAsync(
         string path, string contentBase64, long offset, bool overwrite, bool createDirectories, CancellationToken ct) =>
-        Wrote(await base.WriteBlobAsync(path, contentBase64, offset, overwrite, createDirectories, ct), path);
+        Within([path],
+            async on => Wrote(await base.WriteBlobAsync(on[0], contentBase64, offset, overwrite, createDirectories, ct), on[0]),
+            (own, r) => r with { Path = own.Spelled(r.Path) });
+
+    // The two streams have no envelope to refuse in, so they refuse as the registrar expects: thrown.
+    public override IAsyncEnumerable<ReadOnlyMemory<byte>> ReadChunksAsync(string path, CancellationToken ct) =>
+        Reach([path], out var on) is { } refused
+            ? throw new FileSystemOperationException(refused)
+            : base.ReadChunksAsync(on[0], ct);
 
     public override async Task<long> WriteChunksAsync(string path, IAsyncEnumerable<ReadOnlyMemory<byte>> chunks,
         bool overwrite, bool createDirectories, CancellationToken ct)
     {
-        var written = await base.WriteChunksAsync(path, chunks, overwrite, createDirectories, ct);
-        runner.Wrote(_jail.Combine(path));
+        if (Reach([path], out var on) is { } refused)
+        {
+            throw new FileSystemOperationException(refused);
+        }
+
+        var written = await base.WriteChunksAsync(on[0], chunks, overwrite, createDirectories, ct);
+        runner.Wrote(_jail.Combine(on[0]));
         return written;
     }
 
@@ -150,7 +290,9 @@ public class SandboxFileSystem(
         return result;
     }
 
+    // A command is given no path of the server's: the launcher mounts the conversation's workspace at
+    // the name everybody uses, so the working directory goes down as the caller spelled it.
     public override Task<FsResult<FsExecResult>> ExecAsync(
         string path, string command, int? timeoutSeconds, CancellationToken ct) =>
-        runner.RunAsync(path, command, timeoutSeconds, _conversation, _bridge, ct);
+        runner.RunAsync(path, command, timeoutSeconds, _own?.Key, _bridge, ct);
 }
