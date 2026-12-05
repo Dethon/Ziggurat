@@ -99,6 +99,8 @@ public class JudgedApprovalReaderTests
     // problema, hazlo" and buys back the only path where Jev alone could act against a spoken no.
     [Theory]
     [InlineData("no")]
+    [InlineData("no, cancel")]
+    [InlineData("stop")]
     public async Task ASureYes_OverAWordListNo_IsAmbiguous(string answer)
     {
         ApprovalGrammarParser.Parse(answer).ShouldBe(ApprovalResponse.Declined);

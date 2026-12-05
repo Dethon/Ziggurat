@@ -50,4 +50,14 @@ public class AppOriginTests
     public void ThePreviewsLink_IsTheLabelWithPreviewAppended() =>
         BuiltAppId.PreviewLink("glucose-today", "k3x9p2", Domain)
             .ShouldBe("https://glucose-today-k3x9p2-preview.apps.example/");
+
+    // What the server makes of its own links: the published one and the preview read back to the id.
+    [Fact]
+    public void BothLinks_ReadBackToTheirApp()
+    {
+        AppOrigin.Parse(new Uri(BuiltAppId.Link("glucose-today", "k3x9p2", Domain)).Authority, Domain)
+            .ShouldBe(new AppOrigin("k3x9p2", Preview: false));
+        AppOrigin.Parse(new Uri(BuiltAppId.PreviewLink("glucose-today", "k3x9p2", Domain)).Authority, Domain)
+            .ShouldBe(new AppOrigin("k3x9p2", Preview: true));
+    }
 }

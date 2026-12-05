@@ -88,6 +88,20 @@ public class RelayedCallsTests(RedisFixture redis) : IClassFixture<RedisFixture>
         error.Message.ShouldContain("kitchen-01");
     }
 
+    [Fact]
+    public async Task ATimerCreatedWhileTheVoiceServerIsOffline_FailsSayingTheHubIsUnreachable()
+    {
+        await using var timers = TimersServer();
+
+        var created = await As(timers, _household).CreateAsync("/pasta/timer.json",
+            """{"durationSeconds": 2, "target": {"room": "Kitchen"}}""", false, true, CancellationToken.None);
+
+        var error = created.ShouldBeOfType<FsResult<FsCreateResult>.Err>().Error;
+        error.ErrorCode.ShouldBe(ToolError.Codes.TransientDependency);
+        error.Message.ShouldContain("unreachable");
+        (await timers.GetRequiredService<ITimerStore>().ListAsync(_household, CancellationToken.None)).ShouldBeEmpty();
+    }
+
     public static TheoryData<string, string?, string, string, bool, HttpStatusCode> Refused => new()
     {
         { "no credential", null, HouseholdServerNames.Voice, "api/voice/dismiss", true, HttpStatusCode.Unauthorized },

@@ -36,7 +36,7 @@ public interface IMemoryStore
 
 // Relevance is what results are ranked by: similarity weighted by importance. Similarity is the
 // raw cosine a vector search measured, which is what says whether a memory is about the query at
-// all; null where the search measured none, as the keyword path does.
+// all; null where the search measured none, as a store matching words (the eval suite's) does.
 public record MemorySearchResult(MemoryEntry Memory, double Relevance)
 {
     public double? Similarity { get; init; }

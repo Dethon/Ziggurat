@@ -8,7 +8,9 @@ using Domain.Contracts;
 using Domain.DTOs.Channel;
 using Domain.DTOs.Tunnel;
 using Domain.Security;
+using Domain.Security.Signing;
 using Domain.Tools;
+using Domain.Tools.Web;
 using Infrastructure.Clients.Browser;
 using Infrastructure.StateManagers;
 using McpServerWebSearch.Handoff;
@@ -182,6 +184,19 @@ public class WebLoginHandoffTests(RedisFixture redis) : IClassFixture<RedisFixtu
         (await browser.PostAsync($"{path}/claim", null)).StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 
+    [Fact]
+    public async Task TheLiveView_IsRefusedOnTheMcpListener()
+    {
+        var path = PathOf(await StartHandoffAsync());
+        var (browser, cookies) = NewBrowserSession();
+        (await browser.PostAsync($"{path}/claim", null)).EnsureSuccessStatusCode();
+
+        using var socket = new ClientWebSocket();
+        socket.Options.Cookies = cookies;
+        await Should.ThrowAsync<WebSocketException>(() => socket.ConnectAsync(
+            new Uri($"{_server.McpAddress.Replace("http", "ws")}{_householdPages}/handoff/live"), CancellationToken.None));
+    }
+
     // Even holding the server's credential: the pages listener has no /mcp to present it to.
     [Fact]
     public async Task Mcp_IsNotAnsweredOnThePagesListener_EvenWithTheServersCredential()
@@ -197,6 +212,16 @@ public class WebLoginHandoffTests(RedisFixture redis) : IClassFixture<RedisFixtu
 
         (await pages.SendAsync(initialize)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
         (await _server.ToolNamesAsync()).ShouldContain("web_login");
+    }
+
+    // The pages listener is the proxy's alone, and serves nothing outside the browse path.
+    [Fact]
+    public async Task ThePagesListener_ServesNothingOutsideTheBrowsePath()
+    {
+        using var pages = new HttpClient { BaseAddress = new Uri(_server.PagesAddress) };
+
+        (await pages.GetAsync("/")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await pages.GetAsync("/mcp")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
     }
 
     [Fact]
@@ -447,6 +472,26 @@ public class WebLoginHandoffTests(RedisFixture redis) : IClassFixture<RedisFixtu
 
         (await TestDelegations.AdmitAsync(link, "websearch")).ShouldBeOfType<FireAdmission.Delegated>()
             .Identity.Account.ShouldBe(Fran);
+    }
+
+    // However well a wake names the handoff, one whose delegation the agent did not sign is nobody's.
+    [Fact]
+    public async Task AWakeWithADelegationTheAgentDidNotSign_IsRefused()
+    {
+        var asking = FromTelegram(Fran, conversationId: "tg-79");
+        await FinishHandoffAsync("{}", asking);
+        var wake = (await DrainAsync()).ShouldHaveSingleItem();
+
+        var forged = wake with
+        {
+            Delegation = wake.Delegation.ShouldNotBeNull() with
+            {
+                Token = TestDelegations.Forged(Fran, "telegram", LoginDelegation.Of(asking, "https://shop.test/login")!)
+            }
+        };
+
+        (await TestDelegations.AdmitAsync(forged, "websearch"))
+            .ShouldBe(new FireAdmission.Undelegated(nameof(TokenRefusal.UnknownKey)));
     }
 
     // What a wake asks the agent is what the delegation covers: the handoff's own words for the site

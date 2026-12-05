@@ -362,6 +362,46 @@ mod tests {
         }
     }
 
+    // THE routing guarantee: an alert stream (timer/alarm) must open the alert sink and must not
+    // touch the normal one. `cat >> <file>` creates its file on open, so "the normal file does
+    // not exist" proves the normal player was never even spawned.
+    #[tokio::test]
+    async fn pump_routes_an_alert_stream_to_the_alert_sink() {
+        let (normal, alert) = sink_paths("route-alert");
+        let (handle, mut done_rx, _task) = spawn_pump(
+            &format!("cat >> {}", normal.display()),
+            &format!("cat >> {}", alert.display()),
+        );
+
+        handle.start(true).await.unwrap();
+        handle.pcm(vec![7u8; 64]).await.unwrap();
+        handle.stop().await.unwrap();
+        let d = done_rx.recv().await.unwrap();
+        assert!(d.result.is_ok());
+
+        assert_eq!(std::fs::metadata(&alert).map(|m| m.len()).unwrap_or(0), 64);
+        assert!(!normal.exists(), "an alert stream must not open the normal sink");
+        cleanup(&[&normal, &alert]);
+    }
+
+    #[tokio::test]
+    async fn pump_routes_a_normal_stream_to_the_normal_sink() {
+        let (normal, alert) = sink_paths("route-normal");
+        let (handle, mut done_rx, _task) = spawn_pump(
+            &format!("cat >> {}", normal.display()),
+            &format!("cat >> {}", alert.display()),
+        );
+
+        handle.start(false).await.unwrap();
+        handle.pcm(vec![7u8; 64]).await.unwrap();
+        handle.stop().await.unwrap();
+        done_rx.recv().await.unwrap();
+
+        assert_eq!(std::fs::metadata(&normal).map(|m| m.len()).unwrap_or(0), 64);
+        assert!(!alert.exists(), "a reply must not open the alert sink");
+        cleanup(&[&normal, &alert]);
+    }
+
     // Cues are voice-class earcons (awake/done/chime), never alerts — even immediately after an
     // alert stream has set the pump's most recent generation.
     #[tokio::test]

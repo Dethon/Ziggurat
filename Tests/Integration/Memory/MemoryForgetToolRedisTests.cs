@@ -74,6 +74,23 @@ public class MemoryForgetToolRedisTests(MemorySearchFixture redisFixture)
         (await store.GetByUserIdAsync(fran)).ShouldHaveSingleItem();
     }
 
+    // The voice guest is nobody: its turn forgets nothing, whatever name it speaks under.
+    [Fact]
+    public async Task ForgetById_OnAGuestTurn_IsRefusedAndTouchesNothing()
+    {
+        var store = CreateStore();
+        var household = CreateMemory("household", "Tiene un gato", direction: 1);
+        await store.StoreAsync(household);
+
+        var tool = new MemoryForgetTool(
+            store, new FixedEmbedding(DirectionAt(1)),
+            ATurnAs(new Principal("voice", "household"), openedBy: "household"));
+        var result = await tool.Run(memoryId: household.Id);
+
+        result["errorCode"]!.GetValue<string>().ShouldBe(ToolError.Codes.Authentication);
+        (await store.GetByIdAsync("household", household.Id)).ShouldNotBeNull();
+    }
+
     [Fact]
     public async Task ForgetByQuery_AgainstAFewMemories_DeletesNothingWithoutConfirmation()
     {

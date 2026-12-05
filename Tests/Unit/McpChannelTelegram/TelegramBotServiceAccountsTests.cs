@@ -235,6 +235,20 @@ public class TelegramBotServiceAccountsTests : IDisposable
     }
 
     [Fact]
+    public async Task ABoundGroup_AdmitsNobodyFromAnotherHousehold()
+    {
+        _harness.Accounts.Bind(TelegramPollingHarness.FamilyGroup);
+        _harness.Accounts.Link(Carol, "carol", household: "household-elsewhere");
+        await _harness.ReceiveAsync();
+        _harness.Enqueue(Update(TelegramPollingHarness.GroupMessage("/hello", username: "carol", userId: Carol)));
+
+        await _harness.RunAsync();
+
+        _harness.Sent.ShouldHaveSingleItem();
+        (await _harness.ReceiveAsync()).ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task BindInAPrivateChat_BindsNothing()
     {
         var code = _harness.Accounts.GroupCode();
