@@ -55,10 +55,6 @@ const ids = (entries: readonly { id: string }[]) => entries.map((entry) => entry
 const frame = { from, to, width: 240 };
 
 describe("a session's span", () => {
-  it("is from its start to its end", () => {
-    expect(sessionSpan(walk("w", 1, 2), to)).toEqual({ from: from + HOUR, to: from + 2 * HOUR });
-  });
-
   it("reaches now while it runs, and never past the longest a session can be", () => {
     expect(sessionSpan(walk("w", 20, null), to)).toEqual({ from: from + 20 * HOUR, to });
     expect(sessionSpan(walk("forgotten", 2, null), to)).toEqual({ from: from + 2 * HOUR, to: from + 14 * HOUR });

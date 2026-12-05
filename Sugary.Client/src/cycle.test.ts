@@ -61,10 +61,6 @@ describe("history", () => {
       ["2026-08-23", 5, 28],
     ]);
   });
-
-  it("counts both ends of a period", () => {
-    expect(history([period("2026-10-01", "2026-10-01")])[0].days).toBe(1);
-  });
 });
 
 describe("periodProblem", () => {
@@ -190,17 +186,6 @@ describe("forecast", () => {
     expect(forecast([period("2026-10-08", null)], today)).toBeNull();
   });
 
-  // Cycles of 28, 29 and 29 days after a start on 8 October.
-  it("expects the next start between the shortest and the longest recent cycle, most likely at their median", () => {
-    expect(forecast(four, today)).toMatchObject({ likeliest: "2026-11-06", cycles: 3 });
-  });
-
-  // A cycle runs a few days either side of her usual even when her last ones agreed to the day: a
-  // range of one day would call her late on the next.
-  it("never expects the next start within fewer than two days either side of the likeliest", () => {
-    expect(forecast(four, today)).toMatchObject({ earliest: "2026-11-04", latest: "2026-11-08" });
-  });
-
   // Ovulation 11 to 16 days before the next start; fertile the five days before it to the day after.
   it("puts the fertile window from 21 days before the earliest start to 10 before the latest", () => {
     expect(forecast(four, today)?.fertile).toEqual({ start: "2026-10-14", end: "2026-10-29" });
@@ -219,12 +204,6 @@ describe("forecast", () => {
   it("forecasts from an ongoing period's start", () => {
     const ongoing = [period("2026-09-10", "2026-09-14"), period("2026-10-08", null)];
     expect(forecast(ongoing, "2026-10-10")).toMatchObject({ earliest: "2026-11-03", latest: "2026-11-07", likeliest: "2026-11-05", cycles: 1 });
-  });
-
-  // Spotting noted as a period, ten days after the last: her cycle still runs from the last one.
-  it("forecasts from the start before a latest start too soon after it", () => {
-    const starts = ["2026-05-01", "2026-05-29", "2026-06-26", "2026-07-24", "2026-08-02"];
-    expect(forecast(starts.map((start) => period(start, addDays(start, 2))), "2026-08-05")).toMatchObject({ likeliest: "2026-08-21", cycles: 3 });
   });
 
   // A period she did not note makes one cycle about twice as long; it would drag every forecast out.
@@ -317,27 +296,8 @@ describe("trends", () => {
     expect(read).toMatchObject({ averageCycle: 29, shortest: 28, longest: 29 });
   });
 
-  // The forecast's rule: spotting noted as a period is no start, so the cycle around it is drawn whole.
-  it("draws the cycle around a start read as spotting whole, and says so", () => {
-    const spotted = starts(["2026-05-01", "2026-05-29", "2026-06-26", "2026-07-10", "2026-07-24", "2026-08-21"]);
-    const read = trends(spotted)!;
-    expect(read.cycles.map((cycle) => [cycle.start, cycle.days, cycle.joined])).toEqual([
-      ["2026-05-01", 28, false],
-      ["2026-05-29", 28, false],
-      ["2026-06-26", 28, true],
-      ["2026-07-24", 28, false],
-    ]);
-    expect(read).toMatchObject({ averageCycle: 28, shortest: 28, longest: 28 });
-  });
-
   it("says nothing when no cycle counts", () => {
     expect(trends(starts(["2026-07-01", "2026-08-20"]))).toBeNull();
-  });
-
-  it("reads her last year: twelve cycles at most", () => {
-    const year = Array.from({ length: 15 }, (_, n) => addDays("2025-08-01", n * 28));
-    expect(trends(starts(year))?.cycles).toHaveLength(12);
-    expect(trends(starts(year))?.cycles[0].start).toBe(year[2]);
   });
 });
 

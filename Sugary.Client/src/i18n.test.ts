@@ -15,17 +15,16 @@ describe("the Spanish strings", () => {
     expect(Object.keys(es).sort()).toEqual([...keys].sort());
   });
 
-  it.each(keys)("%s uses the same placeholders as the English", (key) => {
-    expect(placeholders(es[key])).toEqual(placeholders(en[key]));
+  it("uses the English placeholders in every string", () => {
+    expect(keys.filter((key) => placeholders(es[key]).join() !== placeholders(en[key]).join())).toEqual([]);
   });
 
-  it.each(keys)("%s is written", (key) => {
-    expect(es[key].trim()).not.toBe("");
-    expect(en[key].trim()).not.toBe("");
+  it("writes every string in both languages", () => {
+    expect(keys.filter((key) => es[key].trim() === "" || en[key].trim() === "")).toEqual([]);
   });
 
-  it.each(keys.filter((key) => !SAME_IN_BOTH.has(key)))("%s is not the English left untranslated", (key) => {
-    expect(es[key]).not.toBe(en[key]);
+  it("translates every string not meant to read the same", () => {
+    expect(keys.filter((key) => !SAME_IN_BOTH.has(key) && es[key] === en[key])).toEqual([]);
   });
 });
 

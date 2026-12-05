@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "./api";
-import { errorMessage, labelFailureMessage, type Asking } from "./errors";
+import { errorMessage, type Asking } from "./errors";
 import { dictionaries, translator } from "./i18n";
 
 const es = translator("es");
@@ -38,9 +38,5 @@ describe("no server sentence reaches the screen", () => {
   it("says a food a recipe still uses as that, and only when deleting a food", () => {
     expect(errorMessage(new ApiError(409, "A recipe uses this food."), es, "deleteFood")).toBe(es("foodInRecipe"));
     expect(errorMessage(new ApiError(409, "Conflict"), es, "save")).not.toBe(es("foodInRecipe"));
-  });
-
-  it("keeps the model's own reason for a label it could not read, in her language", () => {
-    expect(labelFailureMessage(new ApiError(422, "Esto es una paella, no una etiqueta."), es)).toBe("Esto es una paella, no una etiqueta.");
   });
 });

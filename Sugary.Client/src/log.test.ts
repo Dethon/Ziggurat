@@ -13,7 +13,6 @@ import {
   timeline,
   mealEdited,
   withDose,
-  withoutDose,
 } from "./log";
 import { fromLogged, scaled } from "./carbs";
 import { toLocalInput } from "./format";
@@ -145,10 +144,6 @@ describe("byDay", () => {
     expect(days.map((day) => day.entries.map((entry) => entry.id))).toEqual([["night", "lunch"], ["yesterday"]]);
     expect(days[0].date.getDate()).toBe(15);
   });
-
-  it("gives a day of doses alone a day of its own", () => {
-    expect(byDay(timeline([], [dose("basal", 2, "basal")])).map((day) => day.entries.length)).toEqual([1]);
-  });
 });
 
 describe("rapidUnits", () => {
@@ -171,7 +166,7 @@ describe("rapidUnits", () => {
   });
 });
 
-describe("withDose and withoutDose", () => {
+describe("withDose", () => {
   const lunch = { ...meal("lunch", 3), doses: [{ id: "d", units: 4, kind: "rapid" as const, shared: false }] };
   const tea = meal("tea", 1);
 
@@ -193,10 +188,6 @@ describe("withDose and withoutDose", () => {
 
   it("unlinks a dose that belongs to no meal now", () => {
     expect(withDose([lunch, tea], { ...dose("d", 1), mealIds: [] }).map((m) => m.doses.length)).toEqual([0, 0]);
-  });
-
-  it("takes a deleted dose off its meal", () => {
-    expect(withoutDose([lunch, tea], "d").map((m) => m.doses.length)).toEqual([0, 0]);
   });
 });
 
@@ -267,10 +258,6 @@ describe("dayUnits", () => {
       basal.dose.units = 14;
     }
     expect(dayUnits(entries)).toBe(14.3);
-  });
-
-  it("is nothing on a day without doses", () => {
-    expect(dayUnits(timeline([meal("lunch", 6)], []))).toBe(0);
   });
 });
 

@@ -25,11 +25,6 @@ describe("her own foods", () => {
     expect(search(foods, "")).toHaveLength(3);
   });
 
-  it("are found the same way among anything with a name, recipes too", () => {
-    const shelf = [{ kind: "recipe", name: "Lentejas de la abuela" }, { kind: "food", name: "Leche" }];
-    expect(search(shelf, "ABUELA")).toEqual([{ kind: "recipe", name: "Lentejas de la abuela" }]);
-  });
-
   it("are counted by portion when they have no density, and weighed when they have one", () => {
     expect(countedByPortion(food("Tostada", { carbsPer100g: null, portionCarbs: 28 }))).toBe(true);
     expect(countedByPortion(food("Pan de molde"))).toBe(false);

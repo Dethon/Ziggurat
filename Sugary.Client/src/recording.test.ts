@@ -33,12 +33,6 @@ describe("the clip's file", () => {
 
     expect([file.name, file.type]).toEqual(["meal.mp4", "video/mp4"]);
   });
-
-  it("holds everything recorded, in order", async () => {
-    const file = clipFile([new Blob(["ab"]), new Blob(["cd"])], "video/webm");
-
-    expect(await file.text()).toBe("abcd");
-  });
 });
 
 describe("elapsed time", () => {

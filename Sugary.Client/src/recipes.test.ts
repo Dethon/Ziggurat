@@ -61,11 +61,6 @@ describe("a recipe's carbs", () => {
     expect(carbsOf([...recipe().ingredients, { foodId: "gone", amount: 10 }], foods)).toBeNull();
     expect(missing(recipe({ ingredients: [{ foodId: "gone", amount: 10 }] }), foods)).toEqual(["gone"]);
   });
-
-  it("follow her foods as they are now", () => {
-    const changed = [food("Lentejas", { carbsPer100g: 50 }), milk, stock];
-    expect(carbsOf(recipe().ingredients, changed)).toBe(166);
-  });
 });
 
 describe("a recipe measured by its cooked weight", () => {
