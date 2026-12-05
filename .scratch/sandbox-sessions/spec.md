@@ -12,6 +12,13 @@ session identifier, and the platform is the spawner and the pool.
 - **FUSE stays.** A command sees the session's other mounts at `/vfs` in the cloud as in the kit.
 - **The cloud is where this is going** (pieces of the stack on Azure container apps), which is why
   the unit is a session and not a hardened single container.
+- **A workspace dies with its conversation** (2026-12-05): at the conversation's own purge horizon
+  (`Domain/retention.json`, 365 days, as attachments already do) and at once when a person deletes
+  it. The sandbox server sweeps its own disk; how it learns a conversation is gone is open (issue
+  08: age alone, as `UploadSweeper` goes by, deletes a live conversation's files). The shared folder
+  is never swept.
+- **The cloud is set aside for now** (2026-12-05). The spike's answer stands in issue 03; the kit's
+  launcher is what gets built.
 - **No spawner or pool of our own in the kit.** Nothing in either compose holds the Docker socket
   (checked), and a spawner would be root on the host beside the container that runs model-written
   commands. A sandbox container answers HTTP ~1.0 s after `docker run` on the dev box and idles at
@@ -35,15 +42,19 @@ session identifier, and the platform is the spawner and the pool.
 
 ## Issues
 
-1. `issues/01-image-tooling.md` — the image carries what agents kept installing.
-2. `issues/02-launcher-sessions.md` — the session in the kit's launcher.
-3. `issues/03-azure-fuse-spike.md` — whether an Azure session container can run the launcher.
-   Gates the cloud backend, which has no issue until the spike answers.
+1. `issues/01-image-tooling.md` — the image carries what agents kept installing. Implemented.
+2. `issues/02-launcher-sessions.md` — the map for the kit's sessions, and what the code says today.
+3. `issues/03-azure-fuse-spike.md` — resolved; the cloud is set aside.
+4. `issues/04-conversation-reaches-the-launcher.md`
+5. `issues/05-private-workspace-and-shared-folder.md`
+6. `issues/06-own-processes-and-tmp.md`
+7. `issues/07-resource-bounds.md`
+8. `issues/08-workspace-sweep.md`
+9. `issues/09-the-existing-home.md`
 
 ## Open
 
 - How the private workspace and the shared folder are spelled as virtual paths, and where an
   attachment lands (ADR 0025 has the mount declare one workspace).
-- What happens to a conversation's workspace when the conversation is deleted or grows old.
 - The transport in the cloud: the agent calls a pool endpoint with the session identifier, where the
   kit's sandbox dials a tunnel as the one server name `sandbox` (one tunnel per household and name).

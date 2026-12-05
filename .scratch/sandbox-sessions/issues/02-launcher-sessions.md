@@ -1,30 +1,36 @@
-# 02 — A session per conversation in the launcher
+# 02 — A session per conversation in the kit's sandbox (map)
 
-Status: needs-triage
-Blocked by: 01
+Status: needs-info
 
-The launcher already forks one unit per exec. Make the unit a member of its conversation's session.
+One container per household, as now; each conversation gets its own processes, `/tmp`, resource
+bound and private workspace, beside the household's shared folder. Split into 04 to 09. What the code
+says today (read 2026-12-05) and decides for every ticket:
 
-## Wanted
+- **The conversation already reaches the sandbox and is dropped there.** Every `fs_*` call carries the
+  turn's `ConversationContext` in `_meta` (`McpFileSystemBackend`, `CallTurn`); `SandboxFileSystem.For`
+  keeps only the bridge grant. It is the agent's word behind the `/mcp` gate, not a signed claim —
+  which is enough: the isolation is against a conversation's commands, not against the agent.
+- **The file tools never pass the launcher.** Read, write, glob, search, move, remove and trash run in
+  the server process as uid 1700, jailed at `/`. Isolation made only of namespaces would leave every
+  one of them reaching every conversation's files. The per-call view (`For`) is where they are held.
+- **The prompt, the skill and the mount's resource are built once per server.** A path with a
+  conversation in it cannot appear in them: the private workspace needs one spelling for everybody.
+- **Attachment landing sends no conversation** (`AttachmentLanding.TryWriteAsync` resolves unbound),
+  though its path already has one (`uploads/<conversation>/<message>/`).
+- **A schedule or watch fires in a conversation minted for that fire**, never the one that wrote it;
+  a subagent runs in its parent's. App projects are kept in `~/apps/<slug>` for later conversations.
+- **The syscall filter allows `unshare` for exactly `CLONE_NEWNS`** and no `setns`; AppArmor allows no
+  bind mount and no tmpfs but `/run/vfs/`; compose gives no writable cgroup (`mkdir`: EROFS) and no
+  memory, pids or CPU limit. Each is a line in a file installed on the host by hand.
+- **Nothing tells any server a conversation is gone.** A purge is a Redis TTL with no event; a
+  deletion is WebChat's and reaches no MCP server. The sandbox's only back-calls are the bridge and
+  its heartbeat. `UploadSweeper` goes by age alone; WebChat's `AttachmentSweeper` also asks whether
+  the conversation still exists, having been bitten by age alone.
+- One `.trash`, one adopt queue (`LauncherRunner._written`) and one hard-coded home
+  (`sandbox-launcher.rs`) serve every conversation.
 
-- **Processes:** a command sees and signals only its own conversation's.
-- **`/tmp`:** private to the conversation.
-- **Resources:** a memory, pids and CPU bound per conversation, and one on the container, so a
-  runaway command costs its conversation and not the host.
-- **Files:** a private workspace per conversation; one household folder all of them read and write.
+## Waiting on the user
 
-## Not yet known — settle before splitting into tickets
-
-- **The conversation id has to reach the launcher**, which today is told nothing about who is
-  calling. It is a required field of the exec request, never ambient.
-- **A pid namespace lives as long as its first process**, and a unit lives for one exec. Either each
-  exec gets its own pid namespace (commands of one conversation then do not see each other either,
-  and a background process cannot outlive its exec), or the launcher keeps a holder per conversation.
-- **cgroups inside the container**: needs a writable, delegated cgroup v2 subtree. Under compose's
-  settings on the dev box `/sys/fs/cgroup` is read-only (`mkdir`: EROFS, `../fuse-probe.py`,
-  2026-12-05), so as deployed there is nothing to write a bound into. `unshare(CLONE_NEWPID)` works.
-- **Every new mount and syscall** needs its line in `DockerCompose/apparmor/ziggurat-sandbox` and
-  `DockerCompose/seccomp/ziggurat-sandbox.json`; the profile is installed on the host by hand.
-- **The existing home** (27 GB of one shared workspace on the deployment) has to become something:
-  the shared folder is the obvious reading, and it is the user's to confirm.
-- The prompt, the skill, attachment landing and the ROCm override all name one persistent workspace.
+1. What a schedule's or watch's fire sees, given it is a conversation of its own.
+2. Where `HOME` points, and so where `pip install --user` and the model caches go.
+3. How the sandbox learns a conversation is gone (the sweep in 08).
