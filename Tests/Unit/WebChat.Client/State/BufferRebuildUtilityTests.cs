@@ -325,6 +325,41 @@ public sealed class BufferRebuildUtilityTests
         result.StreamingMessage.Reasoning.ShouldBe("What next");
     }
 
+    // A steer whose words an older message already said ("ok", again) is a new message where the stream
+    // wrote it: taken for the old one, its answer was drawn under that one, far above the reply it cut.
+    [Fact]
+    public void ResumeFromBuffer_ASteerSayingWhatAnOlderMessageSaid_IsDrawnWhereTheStreamWroteIt()
+    {
+        var buffer = new List<ChatStreamMessage>
+        {
+            new() { Content = "Build it", UserMessage = new UserMessageInfo("ana", null, "Ana", "first"), SequenceNumber = 1 },
+            new() { Content = "Building.", MessageId = "cut", SequenceNumber = 2 },
+            new() { IsComplete = true, MessageId = "cut", SequenceNumber = 3 },
+            new() { Content = "ok", UserMessage = new UserMessageInfo("ana", null, "Ana", "steer"), SequenceNumber = 4 },
+            new() { Content = "Carrying on.", MessageId = "after", SequenceNumber = 5 },
+            new() { Reasoning = "What next", MessageId = "after-2", SequenceNumber = 6 }
+        };
+        List<ChatMessageModel> page =
+        [
+            new() { Role = "user", Content = "ok", SenderId = "ana" },
+            new() { Role = "assistant", Content = "Hello.", MessageId = "old" },
+            new() { Role = "user", Content = "Build it", SenderId = "ana" },
+            new() { Role = "assistant", Content = "Building.", MessageId = "cut" }
+        ];
+
+        var result = BufferRebuildUtility.ResumeFromBuffer(buffer, page, "ok", "ana");
+
+        result.MergedMessages.Select(m => (m.Role, m.Content)).ShouldBe(
+        [
+            ("user", "ok"),
+            ("assistant", "Hello."),
+            ("user", "Build it"),
+            ("assistant", "Building."),
+            ("user", "ok"),
+            ("assistant", "Carrying on.")
+        ]);
+    }
+
     // The same page, never reloaded: it drew the steer as the stream wrote it, then lost its wire. What the
     // stream carried since belongs under the steer it shows, not under the reply before it.
     [Fact]
