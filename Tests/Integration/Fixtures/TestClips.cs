@@ -90,6 +90,28 @@ public static class TestClips
         "-f", "lavfi", "-i", $"sine=frequency=440:duration={Seconds(seconds)}",
         "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest");
 
+    // A recording somebody left in the sandbox, in one of the containers phones, recorders and messengers
+    // write: a tone `seconds` long, named by its extension (mp3, m4a, aac, wav, ogg, opus, flac).
+    public static Task<byte[]> Recording(string extension, double seconds = 3) => Make(
+        $"recording-{seconds}.{extension}",
+        ["-f", "lavfi", "-i", $"sine=frequency=440:duration={Seconds(seconds)}", .. AudioCodec(extension)]);
+
+    // A voice note with its album cover: an MP3 whose first stream is a picture.
+    public static Task<byte[]> RecordingWithCover() => Make(
+        "recording-cover.mp3",
+        "-f", "lavfi", "-i", "testsrc2=size=320x320:duration=1", "-f", "lavfi", "-i", "sine=duration=3",
+        "-map", "0:v", "-frames:v", "1", "-map", "1:a", "-c:v", "mjpeg", "-c:a", "libmp3lame", "-id3v2_version", "3");
+
+    private static string[] AudioCodec(string extension) => extension switch
+    {
+        "mp3" => ["-c:a", "libmp3lame"],
+        "m4a" or "aac" => ["-c:a", "aac"],
+        "ogg" => ["-c:a", "libvorbis"],
+        "opus" => ["-c:a", "libopus"],
+        "au" => ["-c:a", "pcm_s16be"],
+        _ => []
+    };
+
     // Eight seconds whose middle is out of focus: sharp, then blurred over `blurred`, then sharp.
     public static (double From, double To) Blurred => (2.5, 5.5);
 

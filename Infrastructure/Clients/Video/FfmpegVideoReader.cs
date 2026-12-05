@@ -4,12 +4,12 @@ using Microsoft.Extensions.Logging;
 
 namespace Infrastructure.Clients.Video;
 
-// A video the model reads, made small in the agent's own container: the file is written to a private
-// scratch directory, read through the two demuxers phones and browsers record in and a local file
-// alone (FfmpegTools), and the stretch asked for made into a small clip with its sound and a few
-// sharp stills. The file is untrusted wherever it came from, so a read has a time budget, a few run at
-// once, and nothing it wrote outlives it.
-public sealed class FfmpegVideoReader(VideoReadSettings settings, VideoWork video, ILogger<FfmpegVideoReader> logger)
+// A video the model reads, made small in the agent's own container: read through the two demuxers
+// phones and browsers record in and a local file alone (FfmpegTools), and the stretch asked for made
+// into a small clip with its sound and a few sharp stills. Scratch, time budget and the few reads at
+// once are FfmpegReads', shared with the recordings.
+public sealed class FfmpegVideoReader(
+    VideoReadSettings settings, VideoWork video, FfmpegReads reads, ILogger<FfmpegVideoReader> logger)
     : IMediaReader
 {
     // Moments measured per still wanted, so each stretch of the window has a few to choose from.
@@ -17,64 +17,17 @@ public sealed class FfmpegVideoReader(VideoReadSettings settings, VideoWork vide
 
     private const string Unreadable = "The file could not be read as a video.";
 
-    private readonly SemaphoreSlim _reading = new(Math.Max(1, settings.MaxConcurrent));
-
     public double WindowSeconds => settings.WindowSeconds;
 
     public long MaxSourceBytes => settings.MaxSourceBytes;
 
-    public async Task<MediaReading> ReadAsync(
-        IAsyncEnumerable<ReadOnlyMemory<byte>> source, double fromSeconds, double? lengthSeconds, CancellationToken ct)
-    {
-        // A read waiting its turn has not started its time yet.
-        await _reading.WaitAsync(ct);
-        var work = Path.Combine(Path.GetTempPath(), $"video-read-{Guid.NewGuid():N}");
-        try
-        {
-            using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            budget.CancelAfter(TimeSpan.FromSeconds(settings.TimeoutSeconds));
-            try
-            {
-                Directory.CreateDirectory(work);
-                return await ReadAsync(source, fromSeconds, lengthSeconds, work, budget.Token);
-            }
-            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
-            {
-                return new MediaReading.Refused(
-                    $"Reading the video took longer than this host allows ({settings.TimeoutSeconds} seconds), "
-                    + "pulling the file and making the stretch together. Tell the person it could not be watched.");
-            }
-            catch (VideoToolsUnavailableException e)
-            {
-                logger.LogWarning(e, "A video could not be read: the tools are unavailable");
-                return new MediaReading.Refused("This host cannot read videos just now. Say so rather than guessing what it shows.");
-            }
-            catch (IOException e)
-            {
-                // The scratch directory could not be written: a full disk, a read-only container.
-                logger.LogWarning(e, "A video could not be read: its scratch copy could not be written");
-                return new MediaReading.Refused("This host cannot read videos just now. Say so rather than guessing what it shows.");
-            }
-        }
-        finally
-        {
-            _reading.Release();
-            TryDelete(work);
-        }
-    }
+    public Task<MediaReading> ReadAsync(
+        IAsyncEnumerable<ReadOnlyMemory<byte>> source, double fromSeconds, double? lengthSeconds, CancellationToken ct) =>
+        reads.RunAsync("video", settings.TimeoutSeconds, source,
+            (original, work, budget) => ReadAsync(original, fromSeconds, lengthSeconds, work, budget), logger, ct);
 
-    private async Task<MediaReading> ReadAsync(
-        IAsyncEnumerable<ReadOnlyMemory<byte>> source, double from, double? length, string work, CancellationToken ct)
+    private async Task<MediaReading> ReadAsync(string original, double from, double? length, string work, CancellationToken ct)
     {
-        var original = Path.Combine(work, "original");
-        await using (var file = File.Create(original))
-        {
-            await foreach (var chunk in source.WithCancellation(ct))
-            {
-                await file.WriteAsync(chunk, ct);
-            }
-        }
-
         if (await video.DurationAsync(original, ct) is not { } duration)
         {
             return new MediaReading.Refused(Unreadable);
@@ -115,19 +68,4 @@ public sealed class FfmpegVideoReader(VideoReadSettings settings, VideoWork vide
     }
 
     private static string Seconds(double value) => value.ToString("0.#", CultureInfo.InvariantCulture);
-
-    private void TryDelete(string work)
-    {
-        try
-        {
-            if (Directory.Exists(work))
-            {
-                Directory.Delete(work, recursive: true);
-            }
-        }
-        catch (IOException e)
-        {
-            logger.LogWarning(e, "A video read's scratch directory could not be deleted");
-        }
-    }
 }

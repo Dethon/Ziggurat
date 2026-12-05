@@ -15,6 +15,7 @@ public class FfmpegVideoReaderTests
     private readonly FfmpegVideoReader _reader = new(
         new VideoReadSettings(),
         new VideoWork(new FfmpegTools(), NullLogger<VideoWork>.Instance),
+        new FfmpegReads(2),
         NullLogger<FfmpegVideoReader>.Instance);
 
     [SkippableFact]

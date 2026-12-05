@@ -242,10 +242,18 @@ public sealed class MultiAgentFactory(
             ModelAcceptsImages = () => Accepts(
                 FunctionInvokingChatClient.CurrentContext?.Options?.ModelId ?? spec.Model, AttachmentKind.Image, spec.Lemonade),
             MaxBytes = openRouterConfig.MaxInlineImageBytes,
-            Videos = serviceProvider?.GetService<IMediaReader>(),
+            Videos = serviceProvider?.GetService<MediaReaders>()?.Video,
             ModelAcceptsVideo = () => Accepts(
-                FunctionInvokingChatClient.CurrentContext?.Options?.ModelId ?? spec.Model, AttachmentKind.Video, spec.Lemonade)
+                FunctionInvokingChatClient.CurrentContext?.Options?.ModelId ?? spec.Model, AttachmentKind.Video, spec.Lemonade),
+            Audio = serviceProvider?.GetService<MediaReaders>()?.Audio,
+            ModelAcceptsAudio = () => AcceptsAudio(FunctionInvokingChatClient.CurrentContext?.Options?.ModelId ?? spec.Model)
         };
+
+    // Audio is no attachment kind, so it is asked on its own; a Lemonade model is sent none, since its
+    // client speaks no audio part.
+    private bool AcceptsAudio(string model) =>
+        !LemonadeModelId.IsLemonade(model)
+        && (serviceProvider?.GetService<IModelCapabilityCatalog>() is not { } catalog || catalog.AcceptsAudio(model));
 
     // Permissive wherever the catalogue is silent, the same rule AttachmentCapability states: model
     // capability is discovered from the provider, and a lookup that has not answered yet must not

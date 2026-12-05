@@ -132,14 +132,21 @@ public static class InjectorModule
                     settings.SharedServers.Apps is { } apps ? ServerAddress.FromUrl(apps) : null,
                     TimeProvider.System, settings.Mcp.TokenVerification))
                 .AddRedis(settings.Redis, settings.Retention)
-                // A video the model reads is made small in this container, with the ffmpeg its image
-                // installs: its bytes reach no one but the store the send reads back.
-                .AddSingleton<IMediaReader>(sp => new FfmpegVideoReader(
-                    settings.VideoReading,
-                    new VideoWork(
-                        new FfmpegTools(settings.VideoReading.Ffmpeg, settings.VideoReading.Ffprobe),
-                        sp.GetRequiredService<ILogger<VideoWork>>()),
-                    sp.GetRequiredService<ILogger<FfmpegVideoReader>>()))
+                // A video or recording the model reads is made small in this container, with the ffmpeg its
+                // image installs: its bytes reach no one but the store the send reads back.
+                .AddSingleton(new FfmpegTools(settings.VideoReading.Ffmpeg, settings.VideoReading.Ffprobe))
+                .AddSingleton(new FfmpegReads(settings.VideoReading.MaxConcurrent))
+                .AddSingleton(sp => new MediaReaders(
+                    new FfmpegVideoReader(
+                        settings.VideoReading,
+                        new VideoWork(sp.GetRequiredService<FfmpegTools>(), sp.GetRequiredService<ILogger<VideoWork>>()),
+                        sp.GetRequiredService<FfmpegReads>(),
+                        sp.GetRequiredService<ILogger<FfmpegVideoReader>>()),
+                    new FfmpegAudioReader(
+                        settings.AudioReading,
+                        sp.GetRequiredService<FfmpegTools>(),
+                        sp.GetRequiredService<FfmpegReads>(),
+                        sp.GetRequiredService<ILogger<FfmpegAudioReader>>())))
                 .AddMetricsPublishing("agent")
                 .AddSingleton<ChatThreadResolver>()
                 // One per host: the exec tool mints a call token on it for each sandbox command and

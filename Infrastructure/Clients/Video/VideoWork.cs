@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text.Json;
 using Microsoft.Extensions.Logging;
 
 namespace Infrastructure.Clients.Video;
@@ -14,50 +13,9 @@ namespace Infrastructure.Clients.Video;
 public sealed class VideoWork(FfmpegTools tools, ILogger<VideoWork> logger)
 {
     // Null when the file is not a video at all: not a container phones record in, or nothing in it to
-    // watch. The container's own length where it states one, and otherwise the last frame's time,
-    // since a browser's recorder writes WebM without it.
-    public async Task<double?> DurationAsync(string path, CancellationToken ct)
-    {
-        var probe = await tools.ProbeAsync(
-            ["-show_entries", "format=duration:stream=codec_type", "-of", "json", path], ct);
-        if (probe.ExitCode != 0)
-        {
-            return null;
-        }
-
-        // A probe that answers with nothing it can read has said no more than one that failed.
-        using var read = Json(probe.Output);
-        if (read?.RootElement is not { ValueKind: JsonValueKind.Object } root)
-        {
-            return null;
-        }
-
-        var hasPicture = root.TryGetProperty("streams", out var streams)
-                         && streams.ValueKind == JsonValueKind.Array
-                         && streams.EnumerateArray().Any(s =>
-                             s.ValueKind == JsonValueKind.Object
-                             && s.TryGetProperty("codec_type", out var type)
-                             && type.ValueKind == JsonValueKind.String
-                             && type.GetString() == "video");
-        if (!hasPicture)
-        {
-            return null;
-        }
-
-        if (root.TryGetProperty("format", out var format)
-            && format.ValueKind == JsonValueKind.Object
-            && format.TryGetProperty("duration", out var stated)
-            && stated.ValueKind == JsonValueKind.String
-            && Parse(stated.GetString()) is { } duration)
-        {
-            return duration;
-        }
-
-        var packets = await tools.ProbeAsync(
-            ["-select_streams", "v:0", "-show_entries", "packet=pts_time", "-of", "csv=p=0", path], ct);
-        var times = packets.Output.Split('\n').Select(line => Parse(line.Trim().TrimEnd(','))).OfType<double>().ToList();
-        return times.Count > 0 ? times.Max() : null;
-    }
+    // watch.
+    public Task<double?> DurationAsync(string path, CancellationToken ct) =>
+        tools.DurationAsync(path, "video", FfmpegTools.InputLimits, ct);
 
     // How blurred the stretch is at `samples` moments, measured on a small copy of each frame since
     // only the comparison between them matters. Moments are the video's own times.
@@ -165,18 +123,5 @@ public sealed class VideoWork(FfmpegTools tools, ILogger<VideoWork> logger)
     private static string LongSide(int edge) =>
         $"scale=w='if(gte(iw,ih),{edge},-2)':h='if(gte(iw,ih),-2,{edge})'";
 
-    private static JsonDocument? Json(string text)
-    {
-        try
-        {
-            return JsonDocument.Parse(text);
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
-    }
-
-    private static double? Parse(string? text) =>
-        double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var value) ? value : null;
+    private static double? Parse(string? text) => FfmpegTools.Parse(text);
 }

@@ -17,6 +17,9 @@ public interface IMediaReader
         IAsyncEnumerable<ReadOnlyMemory<byte>> source, double fromSeconds, double? lengthSeconds, CancellationToken ct);
 }
 
+// The host's two readers, registered as one: a video's and a recording's.
+public sealed record MediaReaders(IMediaReader Video, IMediaReader Audio);
+
 public abstract record MediaReading
 {
     private MediaReading()
