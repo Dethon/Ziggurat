@@ -2,14 +2,20 @@ using Domain.DTOs.Channel;
 
 namespace WebChat.Client.Components.Chat;
 
-// What a tool call showed the model, in a chat's words: the pictures it looked at and the clips of the
-// videos and recordings it read (ToolImages names them all). One place for the header badge, the turn's
+// What a tool call showed the model, in a chat's words: the pictures it looked at, the clips of the
+// videos and recordings it read, and the PDFs it read (ToolImages names them all). One place for the header badge, the turn's
 // strip and the call's section to count them the same way.
 public static class ShownMedia
 {
     public static bool IsClip(AttachmentReference shown) => AttachmentKinds.IsVideo(shown.MediaType);
 
     public static bool IsRecording(AttachmentReference shown) => AttachmentKinds.IsRecording(shown.MediaType);
+
+    public static bool IsDocument(AttachmentReference shown) =>
+        AttachmentKinds.ForMediaType(shown.MediaType) == AttachmentKind.Document;
+
+    // Whether it can be drawn in miniature at all: a recording or a document has no picture to show.
+    public static bool IsDrawn(AttachmentReference shown) => !IsRecording(shown) && !IsDocument(shown);
 
     public static string Count(IReadOnlyList<AttachmentReference> shown) =>
         Listed(Kinds(shown).Select(kind => kind.Count == 1 ? $"1 {kind.Noun}" : $"{kind.Count} {kind.Noun}s").ToList());
@@ -29,15 +35,18 @@ public static class ShownMedia
         shown.Count == 0 ? Icons.Image
         : shown.All(IsClip) ? Icons.Video
         : shown.All(IsRecording) ? Icons.Audio
+        : shown.All(IsDocument) ? Icons.Document
         : Icons.Image;
 
     private static List<(string Noun, int Count)> Kinds(IReadOnlyList<AttachmentReference> shown)
     {
         var clips = shown.Count(IsClip);
         var recordings = shown.Count(IsRecording);
+        var documents = shown.Count(IsDocument);
         return new List<(string Noun, int Count)>
             {
-                ("picture", shown.Count - clips - recordings), ("video", clips), ("recording", recordings)
+                ("picture", shown.Count - clips - recordings - documents), ("video", clips), ("recording", recordings),
+                ("document", documents)
             }
             .Where(kind => kind.Count > 0)
             .ToList();

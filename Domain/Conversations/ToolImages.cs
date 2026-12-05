@@ -6,7 +6,7 @@ using Microsoft.Extensions.AI;
 namespace Domain.Conversations;
 
 // The pictures a tool's answer showed the model (a file_read of an image, a view_image, an MCP tool's
-// image) and the clip of a video it read, each by where its bytes rest for the model (the read-image store's key, ReadImageHydration's
+// image), the clip of a video or recording it read and a PDF it read, each by where its bytes rest for the model (the read-image store's key, ReadImageHydration's
 // own rule) and by the reference a chat that draws tool calls keeps its copy under. The reference is a
 // function of the conversation and the call alone, so the agent copying a picture as its answer streams
 // and the history naming it on a reload name the same file, with nothing more kept on the line.
@@ -38,7 +38,7 @@ public static class ToolImages
 
     // A file read is named by its own file; a page's picture by the label the model chose it by; a
     // video read by its file too, as the MP4 the model was shown, whatever the file was; a recording as
-    // the MP3 it was played as.
+    // the MP3 it was played as; a PDF as itself, the file it was sent as.
     private static string FileNameOf(ReadImageReference read)
     {
         if (read.Origin == ReadImageOrigin.Audio)
@@ -49,6 +49,11 @@ public static class ToolImages
         if (read.Origin == ReadImageOrigin.Video)
         {
             return $"{(Path.GetFileNameWithoutExtension(read.Name.TrimEnd('/')) is { Length: > 0 } stem ? stem : "video")}.mp4";
+        }
+
+        if (read.Origin == ReadImageOrigin.Document)
+        {
+            return Path.GetFileName(read.Name.TrimEnd('/')) is { Length: > 0 } document ? document : "document.pdf";
         }
 
         if (read.Origin == ReadImageOrigin.Mount)

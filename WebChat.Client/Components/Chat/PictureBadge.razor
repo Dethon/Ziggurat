@@ -3,7 +3,7 @@
 
 @* A folded tool call's pictures, icon-sized in its title: the first one in miniature (a read video's
    clip by its first frame), how many more beside it, an icon until the miniature loads or where it
-   cannot — and always for a recording, which has nothing to draw. Not a control of its own — it sits in the call's header, which opens the call and the
+   cannot — and always for a recording or a document, which have nothing to draw. Not a control of its own — it sits in the call's header, which opens the call and the
    pictures at full size, a clip playable there. *@
 
 <span class="picture-badge" title="@Label">
@@ -46,7 +46,7 @@
             return;
         }
 
-        if (ShownMedia.IsRecording(Pictures[0]))
+        if (!ShownMedia.IsDrawn(Pictures[0]))
         {
             (_forId, _url, _failed) = (first, null, false);
             return;

@@ -99,4 +99,28 @@ public class ToolImagesTests
             .ShouldBe(("note.mp3", "audio/mpeg", 2_400_000));
         ToolImages.Of(refused, "42:7").ShouldBeEmpty();
     }
+
+    // A PDF read is the file itself, sent as it was, so it keeps its own name and type; one refused
+    // shows nothing.
+    [Fact]
+    public void ADocumentRead_IsThePdfItself_NamedByItsFile_AndARefusedOneIsNothing()
+    {
+        var read = new FunctionResultContent("call_6", Envelope(new FsDocumentReadResult
+        {
+            FilePath = "/sandbox/uploads/lease.pdf", MediaType = "application/pdf", SizeBytes = 80_000, Pages = 4,
+            Shown = true
+        }));
+        var refused = new FunctionResultContent("call_7", Envelope(new FsDocumentReadResult
+        {
+            FilePath = "/sandbox/uploads/lease.pdf", MediaType = "application/pdf", SizeBytes = 80_000, Pages = 300,
+            Shown = false, Note = "The PDF has 300 pages."
+        }));
+
+        var shown = ToolImages.Of(read, "42:7").ShouldHaveSingleItem();
+
+        shown.StoreKey.ShouldBe("call_6");
+        (shown.Reference.FileName, shown.Reference.MediaType, shown.Reference.SizeBytes)
+            .ShouldBe(("lease.pdf", "application/pdf", 80_000));
+        ToolImages.Of(refused, "42:7").ShouldBeEmpty();
+    }
 }
