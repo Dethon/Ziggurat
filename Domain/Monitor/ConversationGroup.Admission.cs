@@ -92,9 +92,9 @@ internal sealed partial class ConversationGroup
         var framed = fire with { Content = FireReports.Frame(fire.Content, fire.FireReport), FireReport = null };
         switch (admission)
         {
-            case FireAdmission.Delegated { Identity: var identity }:
+            case FireAdmission.Delegated { Identity: var identity, Workspace: var workspace }:
                 return new AdmittedTurn(channel,
-                    framed with { Principal = identity.Principal },
+                    framed with { Principal = identity.Principal, WorkspaceOf = workspace },
                     identity);
             case FireAdmission.Undelegated { Refusal: { } reason }:
                 logger.LogWarning(
@@ -109,7 +109,7 @@ internal sealed partial class ConversationGroup
                 break;
         }
 
-        return new AdmittedTurn(channel, framed with { Principal = null }, null);
+        return new AdmittedTurn(channel, framed with { Principal = null, WorkspaceOf = null }, null);
     }
 
     // A household's own server is believed for that household alone: a message on it naming another

@@ -23,12 +23,6 @@ public record Schedule
     // redelegate offers a schedule nobody has delegated; never what a fire acts as.
     public Principal? CreatedBy { get; init; }
 
-    // The conversation whose turn last wrote it, or the one that conversation itself works in (a fire
-    // rewriting its own schedule keeps the first): recorded from the call, never from the JSON. Its
-    // sandbox workspace is where the fire works. Null on a schedule written before this was kept,
-    // whose fire has a workspace of its own.
-    public ConversationRef? WrittenIn { get; init; }
-
     // What the schedule's fire acts as: the delegation the agent signed for the write that last
     // created, edited or moved it, kept as the call carried it. Null when that write carried none —
     // a turn acting for nobody — and the fire then acts for nobody.

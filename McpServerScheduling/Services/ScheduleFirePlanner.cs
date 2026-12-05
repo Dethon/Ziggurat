@@ -24,7 +24,7 @@ public static class ScheduleFirePlanner
             schedule.AgentId,
             schedule.DeliverTo,
             schedule.UserId,
-            new MessageOrigin(MessageOriginKind.Schedule, schedule.Id, WrittenIn: schedule.WrittenIn),
+            new MessageOrigin(MessageOriginKind.Schedule, schedule.Id),
             now,
             schedule.CreatedBy,
             // The delegation as the last write left it, beside what the schedule does now: the agent

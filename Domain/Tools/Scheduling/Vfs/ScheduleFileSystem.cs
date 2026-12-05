@@ -352,7 +352,6 @@ public sealed class ScheduleFileSystem(
             RunAt = spec.RunAt,
             UserId = spec.UserId,
             CreatedBy = Principal.Of(_caller),
-            WrittenIn = _caller?.Workspace,
             Delegation = _delegation,
             DeliverTo = spec.DeliverTo,
             CreatedAt = timeProvider.GetUtcNow().UtcDateTime,
@@ -411,7 +410,6 @@ public sealed class ScheduleFileSystem(
             RunAt = spec.RunAt,
             UserId = spec.UserId,
             CreatedBy = Principal.Of(_caller),
-            WrittenIn = _caller?.Workspace,
             Delegation = _delegation,
             DeliverTo = spec.DeliverTo,
             NextRunAt = timingChanged ? ComputeNextRunAt(spec, zone) : existing.NextRunAt
@@ -462,7 +460,6 @@ public sealed class ScheduleFileSystem(
                 Id = dst.ScheduleId!,
                 AgentId = dst.AgentId!,
                 CreatedBy = Principal.Of(_caller),
-                WrittenIn = _caller?.Workspace,
                 Delegation = _delegation
             }, ct);
         return new FsResult<FsMoveResult>.Ok(new FsMoveResult

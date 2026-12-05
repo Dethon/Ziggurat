@@ -18,15 +18,16 @@ internal static class TestDelegations
 
     // What the scheduler hands the agent with a schedule's fire: the delegation the agent signed for
     // the person who wrote it, beside what the schedule does.
-    public static FireDelegation OfSchedule(Account person, string channel, Schedule schedule)
+    public static FireDelegation OfSchedule(
+        Account person, string channel, Schedule schedule, ConversationRef? workspace = null)
     {
         var what = Domain.Tools.Scheduling.Vfs.ScheduleDelegation.Of(schedule);
-        return new FireDelegation(For(person, channel, what), what.Description);
+        return new FireDelegation(For(person, channel, what, workspace), what.Description);
     }
 
-    public static string For(Account person, string channel, DelegatedObject what) =>
+    public static string For(Account person, string channel, DelegatedObject what, ConversationRef? workspace = null) =>
         McpTestSecret.CallTokens.Delegate(
-            IdentityClaims.Person(person.UserId, person.TenantId, channel, ["member"]), what);
+            IdentityClaims.Person(person.UserId, person.TenantId, channel, ["member"]), what, workspace);
 
     // A fire as the agent's channel connection reads it off the wire, checked the way the conversation
     // group checks it as it arrives.

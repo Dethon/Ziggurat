@@ -62,11 +62,12 @@ public class ChatMonitorConversationContextTests
         var written = new ConversationRef("jonas", "7:42");
         var fire = MonitorTestMocks.CreateChannelMessage(conversationId: "sched-n-1", agentId: "jonas") with
         {
-            Origin = new MessageOrigin(MessageOriginKind.Schedule, "n", WrittenIn: written)
+            Origin = new MessageOrigin(MessageOriginKind.Schedule, "n"),
+            WorkspaceOf = written
         };
 
         DeliveryTargetResolver.BuildConversationContext(fire, []).Workspace.ShouldBe(written);
-        DeliveryTargetResolver.BuildConversationContext(fire with { Origin = new MessageOrigin(MessageOriginKind.Schedule, "n") }, [])
+        DeliveryTargetResolver.BuildConversationContext(fire with { WorkspaceOf = null }, [])
             .Workspace.ShouldBe(new ConversationRef("jonas", "sched-n-1"));
     }
 

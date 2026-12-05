@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Domain.DTOs.Channel;
 
 namespace Domain.Security.Signing;
 
@@ -20,8 +21,9 @@ public sealed record Delegation : IdentityClaims
     {
     }
 
-    public Delegation(IdentityClaims person, DelegatedObject what) : base(person)
+    public Delegation(IdentityClaims person, DelegatedObject what, ConversationRef? workspace = null) : base(person)
     {
+        Workspace = workspace;
         Kind = what.Kind;
         ObjectId = what.Id;
         Digest = what.Digest;
@@ -35,6 +37,14 @@ public sealed record Delegation : IdentityClaims
 
     [JsonPropertyName("dig")]
     public string Digest { get; init; } = "";
+
+    // The conversation whose sandbox workspace the writing turn worked in, which is where the object's
+    // fires work: signed here because the server that keeps the object could otherwise point a fire
+    // at anybody's (a watch's metadata is an automation's description, which the home can edit).
+    // Null on a delegation from before it was said, and on a login's.
+    [JsonPropertyName("wsp")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ConversationRef? Workspace { get; init; }
 
     // What a token claims, believed by nobody: a server's check that a delegation it is handed names
     // the object it is stored on, and what the operator is shown of a delegation whose key was lost

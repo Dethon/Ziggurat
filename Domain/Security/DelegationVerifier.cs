@@ -62,8 +62,11 @@ public sealed class DelegationVerifier(
         };
         return refusal is not null
             ? new FireAdmission.Undelegated(refusal)
-            : new FireAdmission.Delegated(IdentityClaims.Person(
-                delegation.Subject, delegation.TenantId, delegation.ChannelId, delegation.Roles));
+            : new FireAdmission.Delegated(
+                IdentityClaims.Person(delegation.Subject, delegation.TenantId, delegation.ChannelId, delegation.Roles),
+                // Another agent's conversation is never this fire's workspace: the fire runs on the
+                // agent the object names, and a workspace is one agent's conversation's.
+                delegation.Workspace is { } workspace && workspace.AgentId == fire.AgentId ? workspace : null);
     }
 
     private bool DoesWhatItSays(ChannelMessage fire, MessageOrigin origin, string kind, string objectId, string description) =>
@@ -100,10 +103,11 @@ public sealed class DelegationVerifier(
 }
 
 // Who a fire acts for: the person its delegation verified as, or nobody — with the reason a
-// delegation it carried was not believed, null when it carried none.
+// delegation it carried was not believed, null when it carried none. And where it works: the
+// conversation whose workspace the delegation names, which a fire acting for nobody never has.
 public abstract record FireAdmission
 {
-    public sealed record Delegated(IdentityClaims Identity) : FireAdmission;
+    public sealed record Delegated(IdentityClaims Identity, ConversationRef? Workspace = null) : FireAdmission;
 
     public sealed record Undelegated(string? Refusal) : FireAdmission;
 }

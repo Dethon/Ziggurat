@@ -22,16 +22,6 @@ public class ScheduleFirePlannerTests
         plan.Payload.Origin!.ScheduleId.ShouldBe("n");
     }
 
-    // The conversation the schedule was written in rides the fire, which works in its workspace.
-    [Fact]
-    public void Plan_CarriesTheConversationTheScheduleWasWrittenIn()
-    {
-        var written = new ConversationRef("jonas", "7:42");
-        var s = new Schedule { Id = "n", AgentId = "jonas", Prompt = "p", CronExpression = "0 8 * * *", WrittenIn = written };
-
-        ScheduleFirePlanner.Plan(s, ["signalr"], null, DateTimeOffset.UtcNow).Payload.Origin!.WrittenIn.ShouldBe(written);
-    }
-
     // The household the schedule is kept under rides the fire, so the agent refuses every fire of a
     // suspended household, whatever its delegation says; one kept under none names none.
     [Theory]

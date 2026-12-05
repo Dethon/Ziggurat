@@ -115,9 +115,7 @@ public class CallHouseholdTests(RedisFixture redis) : IClassFixture<RedisFixture
 
         var fired = await scheduling.FireDueAsync();
 
-        // With the conversation it was written in, whose workspace the fire works in.
-        fired.ShouldHaveSingleItem().Origin.ShouldBe(
-            new MessageOrigin(MessageOriginKind.Schedule, "news", WrittenIn: new ConversationRef("jonas", "conv-1")));
+        fired.ShouldHaveSingleItem().Origin.ShouldBe(new MessageOrigin(MessageOriginKind.Schedule, "news"));
         var schedule = (await scheduling.Store.GetAsync(household, "news", CancellationToken.None)).ShouldNotBeNull();
         schedule.Delegation.ShouldNotBeNull();
         var next = TimeZoneInfo.ConvertTimeFromUtc(schedule.NextRunAt!.Value, TimeZoneInfo.FindSystemTimeZoneById("Asia/Tokyo"));

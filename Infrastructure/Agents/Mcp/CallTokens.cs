@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Domain.DTOs.Channel;
 using Domain.Security;
 using Domain.Security.Signing;
 
@@ -68,13 +69,14 @@ public sealed class CallTokens(
     // A delegation for one write, minted afresh every time: it names the object and what the write
     // makes it do, so no two writes share one, and it is signed with the same key as the call it
     // rides on, since only the agent's own word can say a deferred turn acts for somebody.
-    public string Delegate(IdentityClaims person, DelegatedObject what)
+    // `workspace` is where the writing turn worked, null where the object's fires work nowhere kept.
+    public string Delegate(IdentityClaims person, DelegatedObject what, ConversationRef? workspace)
     {
         ArgumentNullException.ThrowIfNull(person);
         ArgumentNullException.ThrowIfNull(what);
 
         var lifetime = what.Kind == DelegatedObject.Login ? _delegations.HandoffLifetime : Delegation.ObjectLifetime;
-        var delegation = (Delegation)new Delegation(person, what)
+        var delegation = (Delegation)new Delegation(person, what, workspace)
             .Stamped(TokenIssuers.Agent, TokenAudiences.Delegation, clock.GetUtcNow(), lifetime);
         return _signer.Sign(delegation);
     }

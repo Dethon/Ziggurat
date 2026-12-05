@@ -82,33 +82,6 @@ public class ScheduleFileSystemJourneyTests
         schedule.UserId.ShouldBe("ana");
     }
 
-    // The fire works in the sandbox workspace of the conversation that wrote the schedule, so the
-    // schedule keeps that conversation, from the call and never from its JSON. Written by a fire, it
-    // keeps the conversation that fire itself works in, or the next fire would move to an empty one.
-    [Fact]
-    public async Task Create_RecordsTheConversationItWasWrittenIn_AndAFireKeepsTheOneItWorksIn()
-    {
-        var store = new FakeScheduleStore();
-        var turn = Caller("telegram", "FranTG");
-        var fire = turn with
-        {
-            Conversation = turn.Conversation! with
-            {
-                ConversationId = "sched-orders-1",
-                WorkspaceOf = new ConversationRef("jonas", "conv-1")
-            }
-        };
-
-        await Build(store).For(turn).CreateAsync("/jonas/orders/schedule.json",
-            """{"prompt":"check my orders","cron":"0 8 * * *","writtenIn":{"agentId":"jonas","conversationId":"other"}}""",
-            false, true, CancellationToken.None);
-        await Build(store).For(fire).CreateAsync("/jonas/later/schedule.json",
-            """{"prompt":"check again","cron":"0 9 * * *"}""", false, true, CancellationToken.None);
-
-        (await store.GetAsync(Home, "orders", CancellationToken.None))!.WrittenIn.ShouldBe(new ConversationRef("jonas", "conv-1"));
-        (await store.GetAsync(Home, "later", CancellationToken.None))!.WrittenIn.ShouldBe(new ConversationRef("jonas", "conv-1"));
-    }
-
     // A schedule is kept under the household of the call that wrote it, and the user id a call's
     // context carries is the channel's unsigned word: a call the agent signed for nobody names no
     // household, so it writes no schedule, whatever that says.

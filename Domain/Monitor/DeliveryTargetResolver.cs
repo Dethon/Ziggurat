@@ -238,6 +238,6 @@ public class DeliveryTargetResolver(
             message.ConfigPatch?.Model,
             message.Origin?.Kind,
             principalOf(message),
-            WorkspaceOf: message.Origin?.WrittenIn);
+            WorkspaceOf: message.WorkspaceOf);
     }
 }

@@ -89,7 +89,8 @@ public class RedelegationTests(McpSchedulingServerFixture fixture) : IClassFixtu
         var schedule = await SeedAsync(s => s with
         {
             Delegation = new TokenSigner(TestSigningKeys.Store(earlier)).Sign((Delegation)new Delegation(
-                    IdentityClaims.Person(_fran.UserId, _fran.TenantId, ChannelIds.SignalR, ["member"]), ScheduleDelegation.Of(s))
+                    IdentityClaims.Person(_fran.UserId, _fran.TenantId, ChannelIds.SignalR, ["member"]), ScheduleDelegation.Of(s),
+                    new ConversationRef("jonas", "7:42"))
                 .Stamped(TokenIssuers.Agent, TokenAudiences.Delegation, DateTimeOffset.UtcNow, Delegation.ObjectLifetime))
         });
 
@@ -100,7 +101,10 @@ public class RedelegationTests(McpSchedulingServerFixture fixture) : IClassFixtu
 
         (await Redelegation(keys, "").StrandedByRetiringAsync(Servers(), CancellationToken.None)).ShouldBe(0);
         keys.Retire();
-        (await AdmitAsync(schedule.Id, keys)).ShouldBeOfType<FireAdmission.Delegated>().Identity.Account.ShouldBe(_fran);
+        // Signed again for the same person, working where it did.
+        var admitted = (await AdmitAsync(schedule.Id, keys)).ShouldBeOfType<FireAdmission.Delegated>();
+        admitted.Identity.Account.ShouldBe(_fran);
+        admitted.Workspace.ShouldBe(new ConversationRef("jonas", "7:42"));
     }
 
     private async Task<Schedule> SeedAsync(Func<Schedule, Schedule> stored)

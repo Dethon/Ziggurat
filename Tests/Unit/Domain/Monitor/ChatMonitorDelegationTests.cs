@@ -42,6 +42,43 @@ public class ChatMonitorDelegationTests
         context.Principal.ShouldBe(new Principal(ChannelIds.SignalR, _fran.UserId, _fran));
     }
 
+    // A fire is a conversation of its own, and works in the sandbox workspace of the turn that wrote
+    // its schedule: the one the agent signed into the delegation. Only that is believed, so a fire
+    // acting for nobody works nowhere but in a workspace of its own, as does one whose delegation
+    // names another agent's conversation.
+    [Theory]
+    [InlineData("jonas", true)]
+    [InlineData("nabu", false)]
+    public async Task ADelegatedFire_WorksInTheWorkspaceItsDelegationNames_OfItsOwnAgentAlone(string agent, bool believed)
+    {
+        var written = new ConversationRef(agent, "7:42");
+        var run = new Run();
+        run.Channel.WriteUnsigned(Fire(TestDelegations.OfSchedule(_fran, ChannelIds.SignalR, _schedule, written)));
+
+        await run.MonitorAsync();
+
+        var context = run.TurnContext();
+        context.Workspace.ShouldBe(believed ? written : new ConversationRef("jonas", context.ConversationId));
+    }
+
+    [Fact]
+    public async Task AFireActingForNobody_WorksInNobodysWorkspace_WhateverItsForgedDelegationNames()
+    {
+        var what = global::Domain.Tools.Scheduling.Vfs.ScheduleDelegation.Of(_schedule);
+        var forged = new TokenSigner(TestSigningKeys.Store(TestSigningKeys.Accounts)).Sign((Delegation)new Delegation(
+                IdentityClaims.Person(_fran.UserId, _fran.TenantId, ChannelIds.SignalR, ["member"]), what,
+                new ConversationRef("jonas", "7:42"))
+            .Stamped(TokenIssuers.Agent, TokenAudiences.Delegation, DateTimeOffset.UtcNow, Delegation.ObjectLifetime));
+        var run = new Run();
+        run.Channel.WriteUnsigned(Fire(new FireDelegation(forged, what.Description)));
+
+        await run.MonitorAsync();
+
+        var context = run.TurnContext();
+        context.Identity.ShouldBeNull();
+        context.WorkspaceOf.ShouldBeNull();
+    }
+
     // What the server stamped is a label: with no delegation behind it, the fire acts for nobody.
     [Fact]
     public async Task AFireWithNoDelegation_ActsForNobody_WhateverItsServerStamped()
