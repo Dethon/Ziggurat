@@ -1,4 +1,3 @@
-using System.Net.Sockets;
 using Domain.Agents;
 using Domain.Contracts;
 using Domain.Conversations;
@@ -28,7 +27,6 @@ public sealed class TelegramBotService : BackgroundService
     private readonly BotRegistry _botRegistry;
     private readonly ChannelNotificationEmitter _notificationEmitter;
     private readonly ApprovalCallbackRouter _approvalCallbackRouter;
-    private readonly HouseholdAgentCatalogue _agents;
     private readonly VoiceNoteDictation _dictation;
     private readonly TelegramGate _gate;
     private readonly ChatAgents _chatAgents;
@@ -43,7 +41,6 @@ public sealed class TelegramBotService : BackgroundService
         BotRegistry botRegistry,
         ChannelNotificationEmitter notificationEmitter,
         ApprovalCallbackRouter approvalCallbackRouter,
-        IAgentCatalog agentCatalog,
         VoiceNoteDictation dictation,
         TelegramGate gate,
         ChatAgents chatAgents,
@@ -55,7 +52,6 @@ public sealed class TelegramBotService : BackgroundService
         _botRegistry = botRegistry;
         _notificationEmitter = notificationEmitter;
         _approvalCallbackRouter = approvalCallbackRouter;
-        _agents = new HouseholdAgentCatalogue(households, agentCatalog);
         _dictation = dictation;
         _gate = gate;
         _chatAgents = chatAgents;
@@ -260,10 +256,10 @@ public sealed class TelegramBotService : BackgroundService
 
         _botRegistry.RegisterChat(chatId, bot);
 
-        var turnStops = await ReportRefusalsAsync(agentId, person, botClient, first, intake, cancellationToken);
+        await ReportRefusalsAsync(botClient, first, intake, cancellationToken);
 
-        // Nothing survived, or the model cannot read what did, so the reply is the whole response.
-        if (turnStops || (content.Length == 0 && voice is null && intake.Attachments.Count == 0))
+        // Nothing survived, so the reply is the whole response.
+        if (content.Length == 0 && voice is null && intake.Attachments.Count == 0)
         {
             return;
         }
@@ -330,69 +326,25 @@ public sealed class TelegramBotService : BackgroundService
     // Every turn asks, so a person's Telegram conversations sit among their topics in the chat
     // client. The bot names the chat and says whether it is a group's; whose the copy is, and where
     // it goes, is the review host's to decide (ADR 0046).
-    // The agent a message goes to, as the sender's household runs it, read on the sender's own
-    // assertion; none when the household's agents cannot be read just now, which is as silent as a
-    // catalogue that has not been registered yet.
-    private async Task<AgentCatalogEntry?> AgentOfAsync(ResolvedAccount person, string? agentId, CancellationToken ct)
-    {
-        try
-        {
-            return await _agents.AgentAsync(
-                person.Account.TenantId, HouseholdProof.OfAssertion(person.Assertion), agentId, ct);
-        }
-        catch (Exception ex) when (ex is HttpRequestException or SocketException or HouseholdConfigRefusedException or TaskCanceledException
-                                   && !ct.IsCancellationRequested)
-        {
-            _logger.LogWarning(ex, "Could not read the agents of household {Household}; attachments are not checked",
-                person.Account.TenantId);
-            return null;
-        }
-    }
-
     private static ReviewCopy ReviewOf(Chat chat, ResolvedAccount person) =>
         chat.Type == ChatType.Private
             ? new ReviewCopy { Title = $"Telegram: {person.DisplayName}" }
             : new ReviewCopy { Title = $"Telegram: {chat.Title ?? "group"}", Group = true };
 
     // Every refusal for one message in a single reply quoting the item that failed and naming its
-    // file, the way the gate answers a stranger. Answers whether the turn stops:
-    // the two grounds the intake found are properties of one file and drop only that file, while a
-    // model that cannot read what was attached would answer as though nothing had been sent, and
-    // an answer that silently ignores the question is worse than no answer.
-    private async Task<bool> ReportRefusalsAsync(
-        string? agentId,
-        ResolvedAccount person,
-        ITelegramBotClient botClient,
-        Message first,
-        Intake intake,
-        CancellationToken cancellationToken)
+    // file, the way the gate answers a stranger. A refusal is a property of one file and drops only
+    // that file; no file is refused over the model, which is told of what it cannot read instead.
+    private static async Task ReportRefusalsAsync(
+        ITelegramBotClient botClient, Message first, Intake intake, CancellationToken cancellationToken)
     {
-        // The same resolution WebChat asks, of the agent as the sender's household runs it
-        // (HouseholdAgentCatalogue), so the two channels cannot disagree about which model is
-        // refusing. Permissive wherever the catalogue is silent — a cold start, or a blip at the
-        // provider, must not remove the feature. Telegram has no per-message model override, so the
-        // model a turn runs on is the agent's default; a shared bot's chat that picked no agent is
-        // the household's default agent.
-        var capabilityRefusal = intake.Attachments.Count > 0
-            ? AttachmentCapability.Refusal(
-                await AgentOfAsync(person, agentId, cancellationToken), null, intake.Attachments.Select(a => a.MediaType))
-            : null;
-
-        var reasons = intake.Refusals
-            .Select(refusal => refusal.Reason)
-            .Concat(capabilityRefusal is null ? [] : [capabilityRefusal])
-            .ToList();
-
-        if (reasons.Count > 0)
+        if (intake.Refusals.Count > 0)
         {
             await botClient.SendMessage(
                 first.Chat.Id,
-                string.Join("\n", reasons),
-                replyParameters: intake.Refusals.Count > 0 ? intake.Refusals[0].MessageId : first.MessageId,
+                string.Join("\n", intake.Refusals.Select(refusal => refusal.Reason)),
+                replyParameters: intake.Refusals[0].MessageId,
                 cancellationToken: cancellationToken);
         }
-
-        return capabilityRefusal is not null;
     }
 
     // Everything in a private chat is said to the bot, so it all qualifies — a stranger's plain "hola"

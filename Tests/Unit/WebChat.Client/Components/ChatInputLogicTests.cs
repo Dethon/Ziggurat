@@ -16,6 +16,13 @@ public class ChatInputLogicTests
         ChatInputLogic.CanSend(disabled, inputText).ShouldBe(expected);
     }
 
+    // A photo needs no words, and no model refuses a file: what it cannot read goes to the sandbox.
+    [Fact]
+    public void CanSend_AttachmentsAndNoText()
+    {
+        ChatInputLogic.CanSend(disabled: false, inputText: "", readyAttachments: 1).ShouldBeTrue();
+    }
+
     // Read-only is said, not left to a refusal: the message would show as sent and then fail.
     [Fact]
     public void ReadOnlyNote_AnotherPersonsPrivateTopic_NamesWhoseItIs()

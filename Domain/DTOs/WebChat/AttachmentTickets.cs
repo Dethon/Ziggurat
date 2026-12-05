@@ -28,6 +28,10 @@ public record DictationTranscript(string Text);
 
 // What the composer needs to refuse a file as it is picked, rather than after it uploads — plus
 // the two numbers a dictation obeys, so changing either needs no new JavaScript shipped.
+//
+// AllowedMediaTypes is read only by a client installed before any kind of file was accepted, which
+// refuses every type the list does not name and fails on no list at all; it is always
+// InstalledClientMediaTypes, so such a client keeps working as it did until it updates.
 [PublicAPI]
 public record AttachmentLimits(
     long MaxBytesPerFile,
@@ -36,6 +40,9 @@ public record AttachmentLimits(
     int MaxDictationMs = AttachmentLimits.DefaultMaxDictationMs,
     int MinDictationMs = AttachmentLimits.DefaultMinDictationMs)
 {
+    public static IReadOnlyList<string> InstalledClientMediaTypes { get; } =
+        ["image/png", "image/jpeg", "image/gif", "image/webp", "application/pdf"];
+
     // What a client obeys when the server has not answered yet. Named rather than repeated, so the
     // wire default and the client's own fallback cannot drift apart.
     public const int DefaultMaxDictationMs = 120_000;

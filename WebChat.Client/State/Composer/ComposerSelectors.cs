@@ -4,9 +4,8 @@ using WebChat.Client.State.AgentSettings;
 namespace WebChat.Client.State.Composer;
 
 // What the composer holds, answered for the two callers that ask: the send, which needs the files
-// that will travel, and the input, which needs to know whether it may go at all. The capability
-// rule itself lives in AttachmentCapability, which the channel server asks too, so the refusal a
-// person sees and the refusal the server would give are about the same model.
+// that will travel, and the input, which needs to know whether it may go at all. No model refuses a
+// file here: the agent puts what its model cannot read in the sandbox and names it to the model.
 public static class ComposerSelectors
 {
     // Everything that has been accepted, whether or not it has finished uploading: a file still
@@ -22,33 +21,6 @@ public static class ComposerSelectors
     public static IReadOnlyList<AttachmentReference>? References(
         IReadOnlyList<ComposerAttachment> attachments) =>
         attachments.Count == 0 ? null : attachments.Select(a => a.Reference!).ToList();
-
-    // Null when the send may go ahead. Otherwise the sentence a person reads: which model is
-    // refusing and why. The files stay attached either way, so the fix is switching model.
-    public static string? CapabilityRefusal(
-        AgentSettingsState settings,
-        IReadOnlyList<AgentCatalogEntry> agents,
-        string agentId,
-        IReadOnlyList<ComposerAttachment> attachments)
-    {
-        // Only what the send would actually carry. A file the composer already refused is going
-        // nowhere, so letting it block the send would leave a person unable to send until they
-        // worked out that a failed chip was the reason.
-        var going = Sendable(attachments).ToList();
-        if (going.Count == 0)
-        {
-            return null;
-        }
-
-        var refusal = AttachmentCapability.Refusal(
-            agents.FirstOrDefault(a => a.Id == agentId),
-            settings.ByAgent.GetValueOrDefault(agentId)?.Model,
-            going.Select(a => a.MediaType));
-
-        // The composer keeps the files, unlike the server's own guard, so it is the composer that
-        // gets to promise it.
-        return refusal is null ? null : $"{refusal} Your files stay attached.";
-    }
 
     public static bool HasUploadInFlight(IReadOnlyList<ComposerAttachment> attachments) =>
         attachments.Any(a => a.Status == AttachmentStatus.Uploading);

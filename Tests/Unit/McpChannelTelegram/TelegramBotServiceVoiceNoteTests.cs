@@ -44,9 +44,10 @@ public class TelegramBotServiceVoiceNoteTests : IDisposable
         BitConverter.ToInt16(wav, 34).ShouldBe((short)16);  // s16le
     }
 
-    // An audio file is a file someone attached, not a microphone they held: today's refusal stands.
+    // An audio file is a file someone attached, not a microphone they held: it goes to the agent as a
+    // file, for the sandbox, and is never transcribed.
     [Fact]
-    public async Task AnAudioFile_StillGetsTodaysRefusalAndIsNeverTranscribed()
+    public async Task AnAudioFile_IsAFileAndIsNeverTranscribed()
     {
         var message = TelegramPollingHarness.MediaMessage(threadId: 42);
         message.Audio = new Audio
@@ -62,9 +63,10 @@ public class TelegramBotServiceVoiceNoteTests : IDisposable
         _harness.Enqueue(new Update { Id = 1, Message = message });
         await _harness.RunAsync();
 
-        _harness.Sent.ShouldHaveSingleItem().Text.ShouldContain("song.mp3");
         _harness.Transcriber.Requests.ShouldBeEmpty();
-        (await _harness.ReceiveAsync()).ShouldBeEmpty();
+        var notification = (await _harness.ReceiveAsync()).ShouldHaveSingleItem().Message.ShouldNotBeNull();
+        notification.Content.ShouldBeEmpty();
+        notification.Attachments.ShouldNotBeNull().ShouldHaveSingleItem().FileName.ShouldBe("song.mp3");
     }
 
     [Fact]

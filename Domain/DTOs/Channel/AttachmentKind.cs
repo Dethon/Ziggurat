@@ -18,6 +18,12 @@ public static class AttachmentKinds
     public static IReadOnlyList<AttachmentKind> All { get; } =
         [AttachmentKind.Image, AttachmentKind.Document, AttachmentKind.Video];
 
+    // What a file is called when nothing says what it is: a browser names no type for an extension it
+    // does not know, and Telegram sometimes carries none. A reference always names one.
+    public const string Bytes = "application/octet-stream";
+
+    public static string OrBytes(string? mediaType) => string.IsNullOrWhiteSpace(mediaType) ? Bytes : mediaType;
+
     public static bool IsImage(string? mediaType) => ForMediaType(mediaType) == AttachmentKind.Image;
 
     public static bool IsVideo(string? mediaType) => ForMediaType(mediaType) == AttachmentKind.Video;

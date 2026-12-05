@@ -7,9 +7,8 @@ using Telegram.Bot.Types.Enums;
 
 namespace Tests.Unit.McpChannelTelegram;
 
-// A person hears about a file that could not be sent in the chat, while they are still there.
-// Both grounds are properties of one file, so the turn still runs on the caption and the
-// survivors.
+// A person hears about a file that could not be sent in the chat, while they are still there. The
+// ground is a property of one file, so the turn still runs on the caption and the survivors.
 public class TelegramBotServiceRefusalTests : IDisposable
 {
     private const long OverTheLimit = 21L * 1024 * 1024;
@@ -70,15 +69,15 @@ public class TelegramBotServiceRefusalTests : IDisposable
                 caption: "/ask summarise these", groupId: "g1"),
             DocumentUpdate(2, messageId: 11, fileId: "huge", fileName: "huge.pdf",
                 sizeBytes: OverTheLimit, groupId: "g1"),
-            DocumentUpdate(3, messageId: 12, fileId: "odd", fileName: "notes.docx",
-                mimeType: "application/msword", groupId: "g1"));
+            DocumentUpdate(3, messageId: 12, fileId: "huger", fileName: "huger.pdf",
+                sizeBytes: OverTheLimit, groupId: "g1"));
 
         await _harness.RunAsync();
         await _harness.QuietForAsync(_debounce);
 
         var reply = _harness.Sent.ShouldHaveSingleItem();
         reply.Text.ShouldContain("huge.pdf");
-        reply.Text.ShouldContain("notes.docx");
+        reply.Text.ShouldContain("huger.pdf");
         reply.ReplyParameters.ShouldNotBeNull().MessageId.ShouldBe(11);
     }
 
@@ -86,8 +85,7 @@ public class TelegramBotServiceRefusalTests : IDisposable
     public async Task AMessageWhoseEveryFileIsRefused_StillRunsAsATextTurnWhenItHasACaption()
     {
         var message = TelegramPollingHarness.MediaMessage(caption: "/ask can you read this");
-        message.Document = TelegramPollingHarness.Document(
-            fileName: "sheet.xlsx", mimeType: "application/vnd.ms-excel");
+        message.Document = TelegramPollingHarness.Document(fileName: "sheet.xlsx", sizeBytes: OverTheLimit);
 
         await _harness.ReceiveAsync();
         _harness.Enqueue(new Update { Id = 1, Message = message });
@@ -104,8 +102,7 @@ public class TelegramBotServiceRefusalTests : IDisposable
     public async Task AMessageWhoseEveryFileIsRefusedAndHasNoCaption_RunsNoTurnAtAll()
     {
         var message = TelegramPollingHarness.MediaMessage(threadId: 42);
-        message.Document = TelegramPollingHarness.Document(
-            fileName: "sheet.xlsx", mimeType: "application/vnd.ms-excel");
+        message.Document = TelegramPollingHarness.Document(fileName: "sheet.xlsx", sizeBytes: OverTheLimit);
 
         await _harness.ReceiveAsync();
         _harness.Enqueue(new Update { Id = 1, Message = message });
@@ -120,8 +117,7 @@ public class TelegramBotServiceRefusalTests : IDisposable
     public async Task AnUnaddressedMessageWithARefusableFile_SaysNothing()
     {
         var message = TelegramPollingHarness.MediaMessage(caption: "just sharing", chatId: TelegramPollingHarness.FamilyGroup, chatType: ChatType.Supergroup);
-        message.Document = TelegramPollingHarness.Document(
-            fileName: "sheet.xlsx", mimeType: "application/vnd.ms-excel");
+        message.Document = TelegramPollingHarness.Document(fileName: "sheet.xlsx", sizeBytes: OverTheLimit);
 
         await _harness.ReceiveAsync();
         _harness.Enqueue(new Update { Id = 1, Message = message });

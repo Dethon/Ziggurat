@@ -122,17 +122,41 @@ public sealed class AttachmentEndpointTests : IAsyncLifetime
         response.Content.Headers.ContentType?.MediaType.ShouldBe("application/pdf");
     }
 
-    // A clip is kept only as a review copy (ADR 0046); a person still cannot upload one, and the
-    // composer, reading the same limits, refuses it at pick time.
+    // Any file may be attached: what the model cannot take as bytes is put in the sandbox and named
+    // to it. Served back as some bytes, never as the type its sender claimed, so a page uploaded here
+    // is downloaded rather than rendered from this origin.
+    [Theory]
+    [InlineData("data.zip", "application/zip")]
+    [InlineData("page.html", "text/html")]
+    [InlineData("drawing.svg", "image/svg+xml")]
+    public async Task AFileOfNoKindTheModelReads_IsKeptAndServedBackAsBytes(string fileName, string mediaType)
+    {
+        var payload = "<html>not for this origin</html>"u8.ToArray();
+        var ticket = _tickets.MintUpload(TopicId, "jonas", _conversationId, "default");
+        var reference = await UploadAndReadReferenceAsync(ticket.Token, payload, fileName, mediaType);
+
+        reference.MediaType.ShouldBe(mediaType);
+        var download = _tickets.MintDownload(reference.Id, _ana.UserId);
+        var response = await DownloadAsync($"/api/attachments/{reference.Id}?ticket={download.Token}", _ana);
+
+        (await response.Content.ReadAsByteArrayAsync()).ShouldBe(payload);
+        response.Content.Headers.ContentType?.MediaType.ShouldBe("application/octet-stream");
+    }
+
+    // A browser names no type for an extension it does not know; the reference still names one.
     [Fact]
-    public async Task AClipUploadedHere_IsRefusedAsAKindThisChatDoesNotAccept()
+    public async Task AFileSentWithNoType_IsKeptAsBytes()
     {
         var ticket = _tickets.MintUpload(TopicId, "jonas", _conversationId, "default");
+        using var body = new MultipartFormDataContent();
+        body.Add(new ByteArrayContent("x"u8.ToArray()), "file", "dump.weird");
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"/api/attachments?topicId={TopicId}") { Content = body };
+        request.Headers.Add(AttachmentEndpointPaths.TicketHeader, ticket.Token);
 
-        var response = await UploadAsync(ticket.Token, TopicId, "x"u8.ToArray(), "meal.mp4", "video/mp4");
+        var response = await _client.SendAsync(request);
 
-        response.StatusCode.ShouldBe(HttpStatusCode.UnsupportedMediaType);
-        _settings.Limits.AllowedMediaTypes.ShouldNotContain("video/mp4");
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await response.Content.ReadFromJsonAsync<AttachmentReference>())!.MediaType.ShouldBe("application/octet-stream");
     }
 
     // A <video> element asks for byte ranges to start playing and to seek, and plays only what is
@@ -194,20 +218,6 @@ public sealed class AttachmentEndpointTests : IAsyncLifetime
 
         response.StatusCode.ShouldBe(HttpStatusCode.RequestEntityTooLarge);
         (await response.Content.ReadAsStringAsync()).ShouldContain("photo.png");
-    }
-
-    [Fact]
-    public async Task AMediaTypeOutsideImagesAndPdf_IsRefusedWithAReadableReason()
-    {
-        var ticket = _tickets.MintUpload(TopicId, "jonas", _conversationId, "default");
-
-        var response = await UploadAsync(
-            ticket.Token, TopicId, "x"u8.ToArray(), "notes.txt", "text/plain");
-
-        response.StatusCode.ShouldBe(HttpStatusCode.UnsupportedMediaType);
-        // The same wording the composer would have used at pick time, quoting the same file.
-        (await response.Content.ReadAsStringAsync())
-            .ShouldBe(AttachmentRefusals.For("notes.txt", "text/plain", 1, _settings.Limits));
     }
 
     [Fact]

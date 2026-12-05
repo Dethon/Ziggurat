@@ -76,7 +76,7 @@ public sealed class AttachmentService(
             ? sizeBytes > settings.MaxReviewCopyClipBytes
                 ? AttachmentRefusals.TooLarge(fileName, settings.MaxReviewCopyClipBytes)
                 : null
-            : AttachmentRefusals.For(fileName, mediaType, sizeBytes, Limits);
+            : AttachmentRefusals.For(fileName, sizeBytes, Limits);
 
     public Task<byte[]?> ReadBytesAsync(string attachmentId, CancellationToken ct) =>
         store.ReadBytesAsync(attachmentId, ct);

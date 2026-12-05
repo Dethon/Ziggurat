@@ -17,18 +17,8 @@ public record AttachmentSettings
     // Short on purpose: a ticket only has to survive the picking of one message's files.
     public int TicketTtlSeconds { get; init; } = 900;
 
-    public IReadOnlyList<string> AllowedMediaTypes { get; init; } =
-    [
-        "image/png",
-        "image/jpeg",
-        "image/gif",
-        "image/webp",
-        "application/pdf"
-    ];
-
-    // Kinds kept only as a review copy, never taken from a person (ADR 0046): the clip a channel
-    // sent the model, so the review shows what a video model saw. Only what a channel sends after
-    // normalising — Sugary's H.264 MP4 — so nothing rests here that a browser might fail to play.
+    // Kinds a review copy keeps under a cap of its own (ADR 0046): the clip a channel sent the model,
+    // so the review shows what a video model saw — Sugary's normalised H.264 MP4.
     public IReadOnlyList<string> ReviewCopyMediaTypes { get; init; } = ["video/mp4"];
 
     // A clip reaches the store as one store_attachment call, its bytes base64 in the body, and
@@ -36,7 +26,8 @@ public record AttachmentSettings
     // leaves the envelope room; a 20 s clip normalised to 540 lines runs a few MB.
     public long MaxReviewCopyClipBytes { get; init; } = 20L * 1024 * 1024;
 
-    // The same three limits as the wire DTO the browser asks for, so the endpoint and the
-    // composer refuse from one set of numbers.
-    public AttachmentLimits Limits => new(MaxBytesPerFile, MaxFilesPerMessage, AllowedMediaTypes);
+    // The same limits as the wire DTO the browser asks for, so the endpoint and the composer refuse
+    // from one set of numbers. No kind of file is refused (AttachmentRefusals).
+    public AttachmentLimits Limits =>
+        new(MaxBytesPerFile, MaxFilesPerMessage, AttachmentLimits.InstalledClientMediaTypes);
 }

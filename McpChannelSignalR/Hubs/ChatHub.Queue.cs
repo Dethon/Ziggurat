@@ -157,7 +157,7 @@ public sealed partial class ChatHub
         string? refusal;
         try
         {
-            refusal = await AdmissionRefusalAsync(session, turn.ConfigPatch, turn.Attachments, ct);
+            refusal = AdmissionRefusal(session, turn.Attachments);
             if (refusal is null && await turns.VouchingAsync(sender.UserId, sender.SessionId, ct) is NotVouched unvouched)
             {
                 refusal = unvouched.Refusal;

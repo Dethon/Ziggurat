@@ -174,7 +174,7 @@ public sealed class AttachmentEffect : IDisposable
             return null;
         }
 
-        var refusal = AttachmentRefusals.For(file.FileName, file.MediaType, file.SizeBytes, limits);
+        var refusal = AttachmentRefusals.For(file.FileName, file.SizeBytes, limits);
         if (refusal is not null)
         {
             return refusal;

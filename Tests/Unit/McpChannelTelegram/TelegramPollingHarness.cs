@@ -113,7 +113,6 @@ internal sealed class TelegramPollingHarness : IDisposable
     public ChannelSettings Settings { get; }
     public FakeTimeProvider Time { get; } = new();
     public ApprovalCallbackRouter CallbackRouter { get; } = new();
-    public MutableAgentCatalog Catalog { get; } = new();
     public ChannelInbox Inbox { get; }
     public ChannelNotificationEmitter Emitter { get; }
     public BotRegistry BotRegistry { get; }
@@ -123,20 +122,6 @@ internal sealed class TelegramPollingHarness : IDisposable
 
     // Any other bot's client, made the first time a token is connected: a household's bot a test saves.
     public ConcurrentDictionary<string, Mock<ITelegramBotClient>> OtherBots { get; } = new();
-
-    // The household's jack, on the model a test says: what a file sent to it is checked against.
-    public void HouseholdRunsJackOn(string model) =>
-        Households.Agents[FakeTelegramAccounts.Household] = new AgentsSection
-        {
-            Agents =
-            [
-                new HouseholdAgent
-                {
-                    Id = AgentId,
-                    Definition = new AgentDefinition { Id = AgentId, Name = "Jack", Model = model, McpServerEndpoints = [] }
-                }
-            ]
-        };
 
     // The server stopped and started again over the same stores, which the next run drives.
     public void Restart()
@@ -151,7 +136,6 @@ internal sealed class TelegramPollingHarness : IDisposable
         BotRegistry,
         Emitter,
         CallbackRouter,
-        Catalog,
         new VoiceNoteDictation(
             Transcriber, Dictation, Metrics, new Mock<ILogger<VoiceNoteDictation>>().Object),
         new TelegramGate(Access, _telegramAccounts, new Mock<ILogger<TelegramGate>>().Object),

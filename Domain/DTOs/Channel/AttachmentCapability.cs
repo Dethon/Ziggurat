@@ -2,9 +2,9 @@ using JetBrains.Annotations;
 
 namespace Domain.DTOs.Channel;
 
-// Whether the model a turn would actually run on can read what was attached. The composer asks
-// this before the send and the channel server asks it before it emits, from the same catalogue
-// and by the same rule, so the two cannot disagree about which model is refusing.
+// Whether the model a turn would actually run on can read what was attached, asked where a file
+// is only worth sending if the model sees it — Sugary's estimates. A chat never asks: what its
+// model cannot read goes to the sandbox and is named to the model (AttachmentHydration).
 //
 // Permissive wherever the catalogue is silent: capability is discovered from the model provider,
 // and a lookup that has not answered yet must not remove the feature.
@@ -36,8 +36,7 @@ public static class AttachmentCapability
 
     // Null when the attachments may go. Otherwise a sentence naming the model and the reason, so
     // the person knows which one to switch to. Deliberately says nothing about what happens to
-    // the files: the composer keeps them and the server's own guard cannot, so each caller adds
-    // that part itself rather than one of them promising something it cannot keep.
+    // the files: each caller adds that part itself.
     public static string? Refusal(
         AgentCatalogEntry? agent, string? patchedModel, IEnumerable<string> mediaTypes)
     {

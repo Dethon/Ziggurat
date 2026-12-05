@@ -7,16 +7,13 @@
 @inject StreamingStore StreamingStore
 @inject ConnectionStore ConnectionStore
 @inject ComposerStore ComposerStore
-@inject AgentSettingsStore AgentSettingsStore
 @inject UserIdentityStore UserIdentityStore
 @inject DictationEffect Dictation
 
 @code {
     // One control for every platform: the phone offers photo library, camera and file browsing
-    // from it, and the installed app behaves exactly as the browser tab does. What it offers comes
-    // from the server's own list once that has arrived — a picker offering a kind the server
-    // would refuse is a picker promising something it cannot deliver.
-    private const string DefaultAcceptedKinds = "image/png,image/jpeg,image/gif,image/webp,application/pdf";
+    // from it, and the installed app behaves exactly as the browser tab does. It offers every kind of
+    // file: what the model cannot read is put in the agent's sandbox and named to it.
 
     private string _inputText = "";
     private ElementReference _textareaRef;
@@ -28,7 +25,6 @@
     private bool _disabled;
     private bool _draggingOver;
     private IReadOnlyList<ComposerAttachment> _attachments = [];
-    private string? _capabilityRefusal;
     private ElementReference _micRef;
     private DictationState _dictation = new();
     private long _lastTranscriptStamp;
@@ -92,9 +88,6 @@
         // can each change it.
         Subscribe(TopicsStore.StateObservable, state => state.Topics, _ => UpdateDisabledState());
         Subscribe(UserIdentityStore.StateObservable, state => state.SignedIn?.UserId, _ => UpdateDisabledState());
-
-        // Switching model is the fix for a capability refusal, so the refusal has to follow it.
-        Subscribe(AgentSettingsStore.StateObservable, state => state.ByAgent, _ => UpdateAttachments());
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -124,16 +117,7 @@
     private void UpdateAttachments()
     {
         _attachments = ComposerStore.State.For(_topicId);
-        _capabilityRefusal = _selectedAgentId is null
-            ? null
-            : ComposerSelectors.CapabilityRefusal(
-                AgentSettingsStore.State, TopicsStore.State.Agents, _selectedAgentId, _attachments);
     }
-
-    private string AcceptedKinds =>
-        ComposerStore.State.Limits is { AllowedMediaTypes.Count: > 0 } limits
-            ? string.Join(",", limits.AllowedMediaTypes)
-            : DefaultAcceptedKinds;
 
     private int ReadyCount => _attachments.Count(a => a.Status == AttachmentStatus.Ready);
 
@@ -144,14 +128,14 @@
         || _dictation.Status == DictationStatus.Transcribing;
 
     private bool CanSend => ChatInputLogic.CanSend(
-        _disabled, _inputText, ReadyCount, UploadInFlight, _capabilityRefusal);
+        _disabled, _inputText, ReadyCount, UploadInFlight);
 
     private ComposerControls Controls =>
         ComposerSelectors.Controls(_isStreaming, _inputText, ReadyCount, _dictation.Status);
 
     private SendControl Control => Controls.Main;
 
-    private string? Refusal => _capabilityRefusal ?? _dictation.Refusal;
+    private string? Refusal => _dictation.Refusal;
 
     private void StopDictating() => Dispatcher.Dispatch(new StopDictation());
 
@@ -162,7 +146,7 @@
         var picked = e.GetMultipleFiles(maximumFileCount: 50)
             .Select(file => new PickedFile(
                 file.Name,
-                string.IsNullOrWhiteSpace(file.ContentType) ? "application/octet-stream" : file.ContentType,
+                AttachmentKinds.OrBytes(file.ContentType),
                 file.Size,
                 // The cap is the browser's read limit rather than a rule of this feature; the
                 // effect refuses an oversized file before it ever opens the stream.
@@ -317,7 +301,6 @@
                 <InputFile class="attach-input"
                            OnChange="HandleFilesPicked"
                            multiple
-                           accept="@AcceptedKinds"
                            disabled="@_disabled" />
                 <Icon Glyph="Icons.Paperclip" Size="18" Class="composer-icon" />
             </label>
