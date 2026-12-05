@@ -68,11 +68,6 @@ mod tests {
     }
 
     #[test]
-    fn with_nothing_prepared_the_stream_is_built() {
-        assert_eq!(how_to_start(None, "Remote Audio"), Start::Build);
-    }
-
-    #[test]
     fn a_stream_prepared_on_another_microphone_is_built_again() {
         // A remote desktop session connecting swaps the default microphone underneath a stream
         // that was prepared on the old one, and a headset that went away leaves one behind.

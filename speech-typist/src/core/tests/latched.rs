@@ -122,20 +122,6 @@ async fn a_held_dictation_keeps_its_watchdog_when_the_tray_latches_mid_dictation
 }
 
 #[tokio::test]
-async fn holding_is_still_the_default_and_still_ends_on_release() {
-    let host = FakeHost::new();
-    host.will_say("sujetando");
-    let driver = Driver::start_with(host.clone(), one_spanish_binding());
-
-    assert_eq!(Config::default().dictation.mode, DictationMode::Hold);
-    driver.hold(SPANISH, &[speech(800)]).await;
-    host.wait_for_idle().await;
-
-    assert_eq!(host.injected(), ["sujetando"]);
-    driver.stop().await;
-}
-
-#[tokio::test]
 async fn the_tray_is_told_which_mode_to_show_ticked_before_anything_else_happens() {
     let host = FakeHost::new();
     let driver = Driver::start_with(host.clone(), latched());

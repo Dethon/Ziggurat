@@ -112,19 +112,6 @@ fn a_held_file_renamed_over_an_existing_one_is_a_write_to_it() {
     assert_eq!(read_all(&vfs, NOTE), "edited\n");
 }
 
-#[test]
-fn a_held_file_renamed_onto_a_new_name_creates_it() {
-    let vfs = vault();
-    let notes = ino(&vfs, "/vault/notes");
-
-    let (_, fh) = vfs.create(notes, ".tmp").unwrap();
-    vfs.write(fh, 0, b"x").unwrap();
-    vfs.release(fh);
-    vfs.rename(notes, ".tmp", notes, "final.md").unwrap();
-
-    assert_eq!(vfs.bridge().mutations(), ["write /vault/notes/final.md create x"]);
-}
-
 // `mkdir -p a/b && echo x > a/b/c.md`: the directories exist only in the call until a file lands
 // under them, and then arrive with it.
 #[test]

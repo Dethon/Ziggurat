@@ -233,14 +233,6 @@ mod tests {
         pico_args::Arguments::from_vec(v.iter().map(std::ffi::OsString::from).collect())
     }
 
-    // The old --led-spi / --led-gpio flags are gone; passing them must fail loudly rather
-    // than being silently ignored, so a stale provisioning ExecStart is caught immediately.
-    #[test]
-    fn removed_led_flags_are_rejected() {
-        assert!(Config::parse(args(&["--led-spi"])).is_err());
-        assert!(Config::parse(args(&["--led-gpio", "22"])).is_err());
-    }
-
     /// --trigger-level is the pre-sliding-window name, kept as an alias because parse() errors
     /// on unknown arguments: a unit file still carrying the old flag would otherwise fail to
     /// start and loop forever under Restart=always.
@@ -269,15 +261,6 @@ mod tests {
         assert_eq!(c.wake_min_rms, 350.0);
     }
 
-    /// A negative or non-finite floor has no meaning, and NaN in particular would make every
-    /// comparison false — i.e. quietly reject nothing while looking configured.
-    #[test]
-    fn nonsense_wake_min_rms_is_rejected() {
-        assert!(Config::parse(args(&["--wake-min-rms", "-1"])).is_err());
-        assert!(Config::parse(args(&["--wake-min-rms", "NaN"])).is_err());
-        assert!(Config::parse(args(&["--wake-min-rms", "inf"])).is_err());
-    }
-
     /// Off unless asked for, like the floor: the level that separates "quiet" from "something
     /// is playing" is one microphone's number.
     #[test]
@@ -292,28 +275,37 @@ mod tests {
         assert_eq!((d.quiet_below_rms, d.quiet_threshold, d.quiet_window), (200.0, 0.85, 3));
     }
 
-    /// A threshold above 1 can never be met: every wake out of a quiet room would vanish with
-    /// nothing in the log to say why. NaN fails the same range check.
+    /// Every flag value the satellite would misbehave on fails at parse time, where the mistake
+    /// is, rather than starting a unit that quietly does nothing.
     #[test]
-    fn nonsense_quiet_room_rule_is_rejected() {
+    fn nonsense_flags_are_rejected() {
         for bad in [
-            ["--wake-quiet-rms", "-1"],
-            ["--wake-quiet-rms", "NaN"],
-            ["--wake-quiet-threshold", "0"],
-            ["--wake-quiet-threshold", "1.5"],
-            ["--wake-quiet-threshold", "NaN"],
-            ["--wake-quiet-window", "0"],
+            // The old LED flags are gone; a stale provisioning ExecStart must fail loudly.
+            &["--led-spi"][..],
+            &["--led-gpio", "22"],
+            // NaN makes every comparison false: it would reject nothing while looking configured.
+            &["--wake-min-rms", "-1"],
+            &["--wake-min-rms", "NaN"],
+            &["--wake-min-rms", "inf"],
+            &["--wake-quiet-rms", "-1"],
+            &["--wake-quiet-rms", "NaN"],
+            // A threshold above 1 can never be met: every wake out of a quiet room would vanish.
+            &["--wake-quiet-threshold", "0"],
+            &["--wake-quiet-threshold", "1.5"],
+            &["--wake-quiet-threshold", "NaN"],
+            &["--wake-quiet-window", "0"],
+            // A zero window would average nothing and fire on every frame.
+            &["--wake-window", "0"],
+            &["--trigger-level", "0"],
+            // A zero step makes every command a silent no-op that still beeps.
+            &["--volume-step", "0"],
+            // Two tools for the same master: whichever lost, the confirmation beeps over nothing.
+            &["--volume-sink", "@DEFAULT_AUDIO_SINK@", "--volume-mixer", "Master"],
+            // A card with no control to look up on it is the same silent no-op.
+            &["--volume-card", "sndrpihifiberry"],
         ] {
-            assert!(Config::parse(args(&bad)).is_err(), "{bad:?} must be rejected");
+            assert!(Config::parse(args(bad)).is_err(), "{bad:?} must be rejected");
         }
-    }
-
-    /// A zero window would average nothing and fire on every frame; provisioning's own regex
-    /// rejects it, but the flag is reachable directly.
-    #[test]
-    fn zero_wake_window_is_rejected() {
-        assert!(Config::parse(args(&["--wake-window", "0"])).is_err());
-        assert!(Config::parse(args(&["--trigger-level", "0"])).is_err());
     }
 
     // A unit that overrides only --snd-command (all of provisioning does) must not end up with
@@ -340,13 +332,6 @@ mod tests {
         assert_eq!(c.alert_snd_command, "aplay -D alert -r 22050");
     }
 
-    /// A zero step would make every command a silent no-op that still beeps, which reads as
-    /// broken hardware rather than as misconfiguration.
-    #[test]
-    fn zero_volume_step_is_rejected() {
-        assert!(Config::parse(args(&["--volume-step", "0"])).is_err());
-    }
-
     /// The voice-only shape: no PipeWire, so the master is an ALSA softvol driven with amixer.
     #[test]
     fn volume_mixer_flags_parse_and_default_off() {
@@ -358,20 +343,6 @@ mod tests {
         assert_eq!(on.volume_mixer.as_deref(), Some("Master"));
         assert_eq!(on.volume_card.as_deref(), Some("sndrpihifiberry"));
         assert_eq!(on.volume_sink, None);
-    }
-
-    /// The two flags name two different tools for the SAME master, so a unit carrying both is
-    /// misconfigured however it is resolved: whichever one lost, the satellite would beep its
-    /// confirmation and move a level nobody hears. Reject it where the mistake is, at parse time.
-    #[test]
-    fn a_sink_and_a_mixer_together_are_rejected() {
-        assert!(Config::parse(args(&["--volume-sink", "@DEFAULT_AUDIO_SINK@", "--volume-mixer", "Master"])).is_err());
-    }
-
-    /// A card with no control to look up on it is the same silent no-op, one typo away.
-    #[test]
-    fn a_volume_card_without_a_mixer_is_rejected() {
-        assert!(Config::parse(args(&["--volume-card", "sndrpihifiberry"])).is_err());
     }
 
     #[test]

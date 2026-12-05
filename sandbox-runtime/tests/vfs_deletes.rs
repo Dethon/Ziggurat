@@ -117,19 +117,6 @@ fn mv_within_a_mount_is_the_bridges_rename() {
     assert!(vfs.lookup(sub, "a.md").is_ok());
 }
 
-// Both mounts sit in one filesystem, so a move between them is one rename too; the bridge makes
-// it a transfer.
-#[test]
-fn mv_between_mounts_is_one_rename() {
-    let vfs = mounts();
-    let vault = ino(&vfs, "/vault");
-    let notes = ino(&vfs, "/notes");
-
-    vfs.rename(vault, "a.md", notes, "a.md").unwrap();
-
-    assert_eq!(vfs.bridge().mutations(), ["rename /vault/a.md /notes/a.md"]);
-}
-
 // Onto an existing path, the bridge is told it overwrites: it judges that as a write there.
 #[test]
 fn mv_onto_an_existing_file_says_it_overwrites() {

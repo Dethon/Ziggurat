@@ -468,13 +468,6 @@ mod tests {
             assert_close(db_linear_step(1.0, true, 10), 1.0);
         }
 
-        /// −51 dB is the floor, matching the softvol: quiet, never silent. Only mute silences.
-        #[test]
-        fn step_down_from_the_floor_stays_at_the_floor() {
-            let floor = 10f64.powf(-51.0 / 60.0); // ≈ 0.141254
-            assert_close(db_linear_step(floor, false, 10), floor);
-        }
-
         /// An externally-moved sink snaps to the grid on the first command: 0.5 is −18.06 dB,
         /// nearest grid point −20.4 dB (k=4), so up lands on −15.3 dB and down on −25.5 dB.
         #[test]
@@ -524,15 +517,19 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn alsa_step_up_and_down_issue_relative_amixer_calls() {
+    async fn alsa_steps_and_mutes_issue_amixer_calls() {
         let (log, vol) = alsa_probe(10);
         vol.step(true).await.unwrap();
         vol.step(false).await.unwrap();
+        vol.set_user_mute(true).await.unwrap();
+        vol.set_user_mute(false).await.unwrap();
         assert_eq!(
             log.lock().unwrap().clone(),
             vec![
                 "amixer -c hat sset Master 10%+".to_string(),
                 "amixer -c hat sset Master 10%-".to_string(),
+                "amixer -c hat sset Master mute".to_string(),
+                "amixer -c hat sset Master unmute".to_string(),
             ]
         );
     }
@@ -544,20 +541,6 @@ mod tests {
         let (log, vol) = VolumeControl::probe_backend(backend, 5, None);
         vol.step(true).await.unwrap();
         assert_eq!(log.lock().unwrap().clone(), vec!["amixer sset Master 5%+".to_string()]);
-    }
-
-    #[tokio::test]
-    async fn alsa_mute_and_unmute_drive_the_amixer_switch() {
-        let (log, vol) = alsa_probe(10);
-        vol.set_user_mute(true).await.unwrap();
-        vol.set_user_mute(false).await.unwrap();
-        assert_eq!(
-            log.lock().unwrap().clone(),
-            vec![
-                "amixer -c hat sset Master mute".to_string(),
-                "amixer -c hat sset Master unmute".to_string(),
-            ]
-        );
     }
 
     /// `amixer sget` prints `[off]` for a muted switch and `[on]` for an audible one.

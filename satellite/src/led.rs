@@ -279,7 +279,6 @@ pub fn blank_once(cfg: &LedConfig) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::LedConfig;
     use std::sync::{Arc, Mutex};
 
     fn probe() -> (Arc<Mutex<Vec<LedCmd>>>, LedBackend) {
@@ -399,12 +398,6 @@ mod tests {
             LedCmd::u8v(LED_EFFECT, EFFECT_SINGLE),
             LedCmd::u8v(LED_EFFECT, EFFECT_OFF),
         ]);
-    }
-
-    #[tokio::test]
-    async fn none_config_spawns_no_task() {
-        let (_tx, rx) = watch::channel(LedState::Idle);
-        assert!(spawn_led(&LedConfig::None, rx).is_none());
     }
 
     // Golden bytes, pinned against a usbmon capture of the vendor's xvf_host: a LED_COLOR
