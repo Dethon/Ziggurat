@@ -37,4 +37,9 @@ public sealed record ReadImageSupport
     public IMediaReader? Videos { get; init; }
 
     public Func<bool> ModelAcceptsVideo { get; init; } = () => true;
+
+    // An audio file the same way, through a reader of its own with a longer window.
+    public IMediaReader? Audio { get; init; }
+
+    public Func<bool> ModelAcceptsAudio { get; init; } = () => true;
 }
