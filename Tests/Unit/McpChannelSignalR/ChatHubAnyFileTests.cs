@@ -93,11 +93,17 @@ public sealed class ChatHubAnyFileTests : IDisposable
     public async Task AFileTheModelCannotRead_IsEmitted()
     {
         await ReceivedAsync();
+        // An accepted send's stream stays open for the reply, which nothing here writes: the message
+        // reaching the inbox is the send having been taken, and the stream is left then rather than
+        // waited out. The bound is a hang's.
+        using var hung = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        var chunks = await SendAsync(configPatch: null, [_photo]);
+        var sending = SendAsync(configPatch: null, [_photo], hung.Token);
+        var received = await _inbox.ReceiveAsync("channel-signalr", TimeSpan.FromMinutes(1), hung.Token);
+        await hung.CancelAsync();
 
-        chunks.ShouldNotContain(c => !string.IsNullOrEmpty(c.Error));
-        (await ReceivedAsync()).ShouldHaveSingleItem().Message!.Attachments.ShouldNotBeNull().ShouldHaveSingleItem();
+        (await sending).ShouldNotContain(c => !string.IsNullOrEmpty(c.Error));
+        received.ShouldHaveSingleItem().Message!.Attachments.ShouldNotBeNull().ShouldHaveSingleItem();
     }
 
     [Fact]
@@ -115,11 +121,10 @@ public sealed class ChatHubAnyFileTests : IDisposable
         _inbox.ReceiveAsync("channel-signalr", TimeSpan.Zero, CancellationToken.None);
 
     private async Task<List<ChatStreamMessage>> SendAsync(
-        AgentConfigPatch? configPatch, IReadOnlyList<AttachmentReference>? attachments)
+        AgentConfigPatch? configPatch, IReadOnlyList<AttachmentReference>? attachments, CancellationToken left)
     {
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         var chunks = new List<ChatStreamMessage>();
-        await foreach (var chunk in _hub.SendMessage(TopicId, "look", null, configPatch, attachments, cts.Token))
+        await foreach (var chunk in _hub.SendMessage(TopicId, "look", null, configPatch, attachments, left))
         {
             chunks.Add(chunk);
         }

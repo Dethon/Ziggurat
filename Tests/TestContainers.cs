@@ -55,8 +55,13 @@ internal static class TestContainers
     public static IEnumerable<string> LabelArgs(string service) =>
         ["--label", $"{ProjectLabel}={ProjectName}", "--label", $"{ServiceLabel}={service}"];
 
+    // Every container the suite starts also runs without the JIT's profile-guided instrumentation, as the
+    // test host does (Tests.csproj): a server here lives for seconds, so the counting it does to optimise
+    // later is all cost. Measured over a full run, the suite's .NET servers took a third less of the
+    // machine without it. An image that is not .NET ignores the variable.
     private static ContainerBuilder Label(ContainerBuilder builder, string service) =>
-        builder.WithLabel(ProjectLabel, ProjectName).WithLabel(ServiceLabel, service);
+        builder.WithLabel(ProjectLabel, ProjectName).WithLabel(ServiceLabel, service)
+            .WithEnvironment("DOTNET_TieredPGO", "0");
 
     // "lscr.io/linuxserver/jackett:0.24.306" -> "jackett". Registry, path and tag say nothing about
     // which of the suite's services this container is.
