@@ -61,12 +61,16 @@ public sealed class HostMountDirectory : IDisposable
     // as root, empties it — on the same path, so no new staging mount. Run once the writer has stopped:
     // a running one writes again. A teardown that cannot reach Docker fails nothing; the slot is passed
     // over next time instead.
+    //
+    // The directory itself is handed back too: the sandbox takes its workspaces' root for a user of its
+    // own, mode 300, and a root this process cannot list is one it cannot empty either.
     public async Task<bool> TryEmptyAsRootAsync(string image)
     {
         try
         {
             await using var cleaner = TestContainers.Container(image, "mount-cleanup")
-                .WithEntrypoint("sh", "-c", "rm -rf /m/..?* /m/.[!.]* /m/*")
+                .WithEntrypoint("sh", "-c", $"rm -rf /m/..?* /m/.[!.]* /m/*; chown {geteuid()}:{getegid()} /m && chmod 755 /m")
+                .WithCreateParameterModifier(create => create.User = "0:0")
                 .WithBindMount(Path, "/m")
                 .WithWaitStrategy(TestContainers.OneShot())
                 .Build();
@@ -84,6 +88,12 @@ public sealed class HostMountDirectory : IDisposable
         TryEmpty(Path);
         _claim.Dispose();
     }
+
+    [System.Runtime.InteropServices.DllImport("libc")]
+    private static extern uint geteuid();
+
+    [System.Runtime.InteropServices.DllImport("libc")]
+    private static extern uint getegid();
 
     private static bool TryEmpty(string path)
     {

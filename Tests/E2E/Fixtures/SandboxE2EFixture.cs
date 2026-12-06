@@ -174,7 +174,12 @@ public sealed class SandboxE2EFixture : IAsyncLifetime
         }
 
         _mount?.Dispose();
-        _workspaces?.Dispose();
+        // The sandbox takes its workspaces' root for itself, so it is handed back through its own image.
+        if (_workspaces is not null)
+        {
+            await _workspaces.TryEmptyAsRootAsync(E2EImages.McpSandbox.ImageName);
+            _workspaces.Dispose();
+        }
     }
 
     // The sandbox's HomeDir setting, which its appsettings ships and compose gives a volume. The

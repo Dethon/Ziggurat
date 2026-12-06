@@ -22,6 +22,22 @@ public class HostMountDirectoryAsRootTests
         Directory.EnumerateFileSystemEntries(mount.Path).ShouldBeEmpty();
     }
 
+    // The sandbox keeps its workspaces' root to itself (another user's, mode 300), which this process
+    // cannot even list: emptied alone, the slot was still passed over, a new one and its staging mount
+    // every run (371 of them by the time it was counted). Handed back, it is the claimer's again.
+    [Fact]
+    public async Task AMountWhoseRootAContainerTookForItself_IsHandedBack()
+    {
+        using var mount = HostMountDirectory.Claim("as-root-test");
+        await RunAsRootAsync(mount.Path, "echo x > /m/kept && chown 12345:0 /m && chmod 300 /m");
+        Should.Throw<UnauthorizedAccessException>(() => Directory.EnumerateFileSystemEntries(mount.Path).ToList());
+
+        (await mount.TryEmptyAsRootAsync(Image)).ShouldBeTrue();
+
+        Directory.EnumerateFileSystemEntries(mount.Path).ShouldBeEmpty();
+        File.WriteAllText(Path.Combine(mount.Path, "mine"), "written by the claimer again");
+    }
+
     private static async Task RunAsRootAsync(string path, string script)
     {
         await using var writer = TestContainers.Container(Image, "mount-writer")
