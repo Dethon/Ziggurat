@@ -86,7 +86,7 @@ internal static class ReaperStart
             // met it passed twenty seconds late (116 s, once in some two hundred runs).
             attempts: 5,
             cts.Token,
-            attemptSpan: TimeSpan.FromSeconds(8),
+            attemptSpan: TimeSpan.FromSeconds(5),
             said);
     }
 }
