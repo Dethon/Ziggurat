@@ -147,7 +147,8 @@ public class BrowserJQueryWidgetCompatTests(
     // library, then builds the widget: NavigateAsync only accepts http/https, so an anchor page is the
     // canvas. It was example.com, the last of these tests on a live third party, with a navigation that
     // came back Partial let through for it: once beside a second suite the textbox just read off the
-    // page was gone at the click, which a document arriving late under the widget would do.
+    // page was gone at the click. Why was never shown (a document held back past the budget comes back
+    // Error, not Partial), so the canvas is one that is whole before anything is built on it.
     private async Task PrepareWidgetAsync(string sessionId, string widgetJs)
     {
         await HermeticPage.EnsureRouteAsync(fixture.Browser);
