@@ -57,6 +57,27 @@ internal static class ReaperStart
         return false;
     }
 
+    // What the start that was given up left behind, before it is removed: the one hang seen left nothing to
+    // say why (its container was removed unread), and the next one says how far the reaper had come.
+    private static async Task<string> LeftoverAsync(IDockerClient client, string name, CancellationToken ct)
+    {
+        try
+        {
+            var container = await client.Containers.InspectContainerAsync(name, ct);
+            var lines = new System.Collections.Concurrent.ConcurrentQueue<string>();
+            await client.Containers.GetContainerLogsAsync(
+                name, new Docker.DotNet.Models.ContainerLogsParameters { ShowStdout = true, ShowStderr = true, Tail = "20" },
+                new Progress<string>(lines.Enqueue), ct);
+            return $"The reaper's container was {container.State.Status} (ports "
+                + $"{string.Join(", ", container.NetworkSettings.Ports.Select(p => $"{p.Key}->{string.Join("/", (p.Value ?? []).Select(b => b.HostPort))}"))}), "
+                + $"and had said: {string.Join(" | ", lines)}";
+        }
+        catch (Exception unread) when (!ct.IsCancellationRequested)
+        {
+            return $"The reaper's container could not be read: {unread.GetType().Name}: {unread.Message}";
+        }
+    }
+
     // A run with no Docker (the unit tests alone, anywhere) gives up inside the timeout and carries on:
     // the tests that need a container fail as they would have, and nothing else waits on it.
     internal static async Task StartDefaultAsync(Action<string>? said = null)
@@ -78,9 +99,10 @@ internal static class ReaperStart
             async ct =>
             {
                 using var client = new DockerClientBuilder().Build();
+                var name = $"testcontainers-ryuk-{ResourceReaper.DefaultSessionId:D}";
+                said?.Invoke(await LeftoverAsync(client, name, ct));
                 await client.Containers.RemoveContainerAsync(
-                    $"testcontainers-ryuk-{ResourceReaper.DefaultSessionId:D}",
-                    new Docker.DotNet.Models.ContainerRemoveParameters { Force = true }, ct);
+                    name, new Docker.DotNet.Models.ContainerRemoveParameters { Force = true }, ct);
             },
             // A start takes 1.7 s here, every time it was read. One that hung was given twenty, and a run that
             // met it passed twenty seconds late (116 s, once in some two hundred runs).
