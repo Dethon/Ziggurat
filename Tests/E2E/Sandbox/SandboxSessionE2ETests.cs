@@ -97,7 +97,12 @@ public class SandboxSessionE2ETests(SandboxE2EFixture fixture)
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(90));
         await using var one = await fixture.ConnectAsync(cts.Token, _one);
         await using var two = await fixture.ConnectAsync(cts.Token, _two);
-        await ExecAsync(one, "echo theirs > ~/secret.md; cd ~; nohup sleep 300 >/dev/null 2>&1 &", cts.Token);
+        // Waited for by its own name: started in the background it is still the shell that forked it, by any
+        // name, until it has become the sleep, and the count below was once taken before that.
+        await ExecAsync(one, """
+            echo theirs > ~/secret.md; cd ~; nohup sleep 300 >/dev/null 2>&1 &
+            for i in $(seq 600); do pgrep -x sleep >/dev/null && break; sleep 0.05; done
+            """, cts.Token);
 
         var mine = await ExecAsync(one, "pgrep -x sleep | wc -l", cts.Token);
         var theirs = await ExecAsync(two, """
