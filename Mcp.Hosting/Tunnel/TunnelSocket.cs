@@ -142,11 +142,24 @@ public sealed class TunnelSocket(WebSocket socket)
         }
         catch (Exception ex) when (IsGone(ex))
         {
-            socket.Abort();
+            Abort();
         }
     }
 
-    public void Abort() => socket.Abort();
+    // Never thrown out of: the framework's abort disposes the connection's stream, and a reader that finds
+    // the connection gone in the same moment clears what that dispose is about to use, which then throws a
+    // NullReferenceException. The connection is gone either way, and whoever aborts a socket is ending a
+    // tunnel that has to end: out of the tunnel's writer it ended the tunnel client's service instead.
+    public void Abort()
+    {
+        try
+        {
+            socket.Abort();
+        }
+        catch (NullReferenceException)
+        {
+        }
+    }
 
     // Closed with a reason before any stream was carried, and read until the other end has answered.
     public async Task RefuseAsync(WebSocketCloseStatus status, string reason)
@@ -168,7 +181,7 @@ public sealed class TunnelSocket(WebSocket socket)
         await Task.Delay(_closeGrace);
         if (socket.State is not (WebSocketState.Closed or WebSocketState.Aborted))
         {
-            socket.Abort();
+            Abort();
         }
     }
 }
