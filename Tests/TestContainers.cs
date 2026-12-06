@@ -52,8 +52,14 @@ internal static class TestContainers
     // needs them more than a Testcontainers one does: labels are inherited from the image, and the
     // images the fixtures reuse were built by the dev stack's compose project, which stamps its own
     // name onto them — so an unlabelled run appears in Docker Desktop under jackbot.
+    //
+    // And the reaper's own, which Testcontainers stamps on what it starts: without it a run that is killed
+    // leaves the container up for good, since nothing is left to run the fixture's disposal.
     public static IEnumerable<string> LabelArgs(string service) =>
-        ["--label", $"{ProjectLabel}={ProjectName}", "--label", $"{ServiceLabel}={service}"];
+    [
+        "--label", $"{ProjectLabel}={ProjectName}", "--label", $"{ServiceLabel}={service}",
+        "--label", $"{ResourceReaper.ResourceReaperSessionLabel}={ResourceReaper.DefaultSessionId:D}"
+    ];
 
     // Every container the suite starts also runs without the JIT's profile-guided instrumentation, as the
     // test host does (Tests.csproj): a server here lives for seconds, so the counting it does to optimise
