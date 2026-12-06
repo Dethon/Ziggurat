@@ -31,12 +31,12 @@ public partial class SeesAllWithdrawnE2ETests(WebChatE2EFixture fixture)
         await using var readerContext = await ContextOfAsync(owner, (await PersonAsync(reader, "member")).Session);
 
         var writer = await writerContext.NewPageAsync();
-        var writerHeard = await HeardOnAsync(writer);
+        var writerHeard = await PageWatch.HeardOnAsync(writer);
         await WebChatE2ETests.GotoWebChatAsync(writer, fixture.WebChatUrl);
         await WebChatE2ETests.SelectAgentAsync(writer);
         var words = $"Private {tag}: answer in one short sentence.";
-        await ExpectOrDescribeAsync(writer, writerHeard, () => SendAsync(writer, words));
-        await ExpectOrDescribeAsync(writer, writerHeard, () =>
+        await PageWatch.ExpectOrDescribeAsync(writer, writerHeard, () => SendAsync(writer, words));
+        await PageWatch.ExpectOrDescribeAsync(writer, writerHeard, () =>
             writer.Locator(".topic-item", new PageLocatorOptions { HasText = $"Private {tag}" })
                 .WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 }));
 
@@ -56,10 +56,10 @@ public partial class SeesAllWithdrawnE2ETests(WebChatE2EFixture fixture)
         await Eventually.Until(() => Renewals(writerHeard) > renewals, "the writer's page to hear the access change");
         await Assertions.Expect(input).ToBeEnabledAsync(new LocatorAssertionsToBeEnabledOptions { Timeout = 30_000 });
         await Eventually.Settle();
-        await ExpectOrDescribeAsync(writer, writerHeard, () => Assertions.Expect(input).ToHaveValueAsync(draft));
+        await PageWatch.ExpectOrDescribeAsync(writer, writerHeard, () => Assertions.Expect(input).ToHaveValueAsync(draft));
 
         var page = await readerContext.NewPageAsync();
-        var heard = await HeardOnAsync(page);
+        var heard = await PageWatch.HeardOnAsync(page);
         await WebChatE2ETests.GotoWebChatAsync(page, fixture.WebChatUrl);
         await WebChatE2ETests.SelectAgentAsync(page);
 
@@ -70,21 +70,21 @@ public partial class SeesAllWithdrawnE2ETests(WebChatE2EFixture fixture)
         await Assertions.Expect(whose.Locator("option", new LocatorLocatorOptions { HasText = $"Writer {tag}'s" }))
             .ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = 30_000 });
         await whose.SelectOptionAsync(new SelectOptionValue { Label = $"Writer {tag}'s" });
-        await ExpectOrDescribeAsync(page, heard, () => row.WaitForAsync(new LocatorWaitForOptions { Timeout = 60_000 }));
+        await PageWatch.ExpectOrDescribeAsync(page, heard, () => row.WaitForAsync(new LocatorWaitForOptions { Timeout = 60_000 }));
 
-        await ExpectOrDescribeAsync(page, heard, () => SendAsync(page, $"Mine {tag}: answer in one short sentence."));
-        await ExpectOrDescribeAsync(page, heard,
+        await PageWatch.ExpectOrDescribeAsync(page, heard, () => SendAsync(page, $"Mine {tag}: answer in one short sentence."));
+        await PageWatch.ExpectOrDescribeAsync(page, heard,
             () => Assertions.Expect(whose).ToHaveValueAsync("mine", new LocatorAssertionsToHaveValueOptions { Timeout = 30_000 }));
         await page.Locator(".topic-item", new PageLocatorOptions { HasText = $"Mine {tag}" })
             .WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
         await Assertions.Expect(row).ToHaveCountAsync(0);
 
         await whose.SelectOptionAsync(new SelectOptionValue { Label = $"Writer {tag}'s" });
-        await ExpectOrDescribeAsync(page, heard, () => row.ClickAsync(new LocatorClickOptions { Timeout = 60_000 }));
+        await PageWatch.ExpectOrDescribeAsync(page, heard, () => row.ClickAsync(new LocatorClickOptions { Timeout = 60_000 }));
         var shown = page.Locator(".chat-message", new PageLocatorOptions { HasText = words });
         // Described from both ends when it does not show: what the reader's page heard and holds, and
         // whether the writer's own page still shows the words it sent.
-        await ExpectOrDescribeAsync(page, heard, async () =>
+        await PageWatch.ExpectOrDescribeAsync(page, heard, async () =>
         {
             try
             {
@@ -93,7 +93,7 @@ public partial class SeesAllWithdrawnE2ETests(WebChatE2EFixture fixture)
             catch (PlaywrightException failure)
             {
                 throw new PlaywrightException(
-                    $"{failure.Message}\n--- the writer's page ---\n{await DescribeAsync(writer, writerHeard)}\n--- the reader's conversation ---\n"
+                    $"{failure.Message}\n--- the writer's page ---\n{await PageWatch.DescribeAsync(writer, writerHeard)}\n--- the reader's conversation ---\n"
                     + string.Join("\n", await page.Locator(".chat-message, .topic-item.selected, .toast").AllInnerTextsAsync()), failure);
             }
         });
@@ -122,7 +122,7 @@ public partial class SeesAllWithdrawnE2ETests(WebChatE2EFixture fixture)
         await Assertions.Expect(input).ToHaveValueAsync(draft);
     }
 
-    private static int Renewals(PageLog heard) =>
+    private static int Renewals(PageWatch.PageLog heard) =>
         heard.Lines.Count(line => line.EndsWith("OnAccessChanged", StringComparison.Ordinal));
 
     // Sent the way a person sends, not pressed blind. Every page of this household renews its connection
@@ -181,138 +181,6 @@ public partial class SeesAllWithdrawnE2ETests(WebChatE2EFixture fixture)
         words => [...document.querySelectorAll('.chat-message.user')].some(m => m.textContent.includes(words))
             || document.querySelector('textarea.chat-input')?.value === words
         """;
-
-    // What the page held when the list did not move: whether the words are still in the composer (the
-    // send never left) or gone (it left and died), what it was told, and when the household's access
-    // changes reached it — each renews the page's connection, and siblings in other collections make
-    // them in this household at any moment.
-    private static async Task ExpectOrDescribeAsync(IPage page, PageLog heard, Func<Task> expectation)
-    {
-        try
-        {
-            await expectation();
-        }
-        catch (Exception failure) when (failure is PlaywrightException or TimeoutException)
-        {
-            throw new PlaywrightException($"{failure.Message}\n--- what the page held ---\n{await DescribeAsync(page, heard)}", failure);
-        }
-    }
-
-    private static async Task<string> DescribeAsync(IPage page, PageLog heard)
-    {
-        var quick = new LocatorInputValueOptions { Timeout = 2_000 };
-        async Task<string> readOrReason(Func<Task<string>> read)
-        {
-            try
-            {
-                return await read();
-            }
-            catch (Exception ex)
-            {
-                return $"(unread: {ex.GetType().Name})";
-            }
-        }
-
-        var composer = page.Locator("textarea.chat-input");
-        return string.Join("\n",
-            $"composer: '{await readOrReason(() => composer.InputValueAsync(quick))}', disabled: {await readOrReason(async () => (await composer.IsDisabledAsync(new LocatorIsDisabledOptions { Timeout = 2_000 })).ToString())}",
-            $"filter: {await readOrReason(() => page.GetByLabel("Whose conversations").InputValueAsync(quick))}",
-            $"connection: {await readOrReason(async () => (await page.Locator(".connection-status").AllInnerTextsAsync()).FirstOrDefault() ?? "")}",
-            $"toasts: [{await readOrReason(async () => string.Join(" | ", await page.Locator(".toast-message").AllInnerTextsAsync()))}]",
-            $"rows: [{await readOrReason(async () => string.Join(" | ", await page.Locator(".topic-item").AllInnerTextsAsync()))}]",
-            $"timeline:\n  {string.Join("\n  ", heard.Lines)}");
-    }
-
-    private static async Task<PageLog> HeardOnAsync(IPage page)
-    {
-        var log = new PageLog();
-
-        // The composer's connection, as the page drew it: a renewal disables it while it lasts.
-        await page.AddInitScriptAsync("""
-            (() => {
-                let last = '';
-                new MutationObserver(() => {
-                    const input = document.querySelector('textarea.chat-input');
-                    const status = document.querySelector('.connection-status')?.textContent?.trim() ?? '';
-                    const now = `composer ${input ? (input.disabled ? 'disabled' : 'enabled') : 'absent'}, ${status}`;
-                    if (now !== last) {
-                        last = now;
-                        console.warn(`[e2e] ${now}`);
-                    }
-                }).observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
-
-                // And its words: every write to the composer's value, with who wrote it, and every input
-                // the page heard (once in a loaded run a draft was gone after a renewal with nothing to say
-                // how). A brand-new composer is said too, so a remount shows.
-                const said = (v) => JSON.stringify(String(v).slice(0, 24));
-                const value = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value');
-                Object.defineProperty(HTMLTextAreaElement.prototype, 'value', {
-                    configurable: true,
-                    get() { return value.get.call(this); },
-                    set(v) {
-                        if (this.classList?.contains('chat-input')) {
-                            const by = (new Error().stack ?? '').split('\n').slice(2, 6).map(l => l.trim()).join(' < ');
-                            console.warn(`[e2e] composer value set ${said(v)} over ${said(value.get.call(this))} by ${by}`);
-                        }
-                        value.set.call(this, v);
-                    }
-                });
-                document.addEventListener('input', e => {
-                    if (e.target.classList?.contains('chat-input')) {
-                        console.warn(`[e2e] composer input ${said(e.target.value)}`);
-                    }
-                }, true);
-                let composer = null;
-                new MutationObserver(() => {
-                    const input = document.querySelector('textarea.chat-input');
-                    if (input && input !== composer) {
-                        console.warn(`[e2e] composer ${composer ? 'replaced' : 'first drawn'} (${input.getAttribute('_bl_') ?? [...input.attributes].map(a => a.name).filter(n => n.startsWith('_bl_')).join()})`);
-                        composer = input;
-                    }
-                }).observe(document, { subtree: true, childList: true });
-            })();
-            """);
-        page.WebSocket += (_, socket) => socket.FrameReceived += (_, frame) =>
-        {
-            if (frame.Text?.Contains("OnAccessChanged", StringComparison.Ordinal) == true)
-            {
-                log.Mark("OnAccessChanged");
-            }
-        };
-        page.Console += (_, message) =>
-        {
-            if (message.Type is "error" or "warning")
-            {
-                log.Mark($"console {message.Type}: {message.Text}");
-            }
-        };
-        return log;
-    }
-
-    private sealed class PageLog
-    {
-        private readonly Lock _gate = new();
-        private readonly List<string> _lines = [];
-
-        public void Mark(string what)
-        {
-            lock (_gate)
-            {
-                _lines.Add($"{DateTime.UtcNow:HH:mm:ss.fff} {what}");
-            }
-        }
-
-        public IReadOnlyList<string> Lines
-        {
-            get
-            {
-                lock (_gate)
-                {
-                    return [.. _lines];
-                }
-            }
-        }
-    }
 
     private async Task SetSeesAllAsync(IPage owner, string name, bool seesAll)
     {

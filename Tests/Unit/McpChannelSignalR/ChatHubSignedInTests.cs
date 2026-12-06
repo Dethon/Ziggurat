@@ -369,6 +369,66 @@ public sealed class ChatHubSignedInTests : IAsyncLifetime
 
     // Broadcast discards an item with no subscriber registered, so the agent's pump polls once
     // before anything is emitted for the turn to be there to read.
+    // What a connection may see is read off the assertion it arrived with, and a page hears that the
+    // household's people changed only on a connection already in the household's group. One that was
+    // opening as the change was announced heard nothing and kept what its assertion said for as long as it
+    // lived: a member whose WebChat an owner had just turned off stayed in the chat (once in twenty runs of
+    // the E2E tests that change one household's people side by side). So the group is joined before the
+    // accounts service is asked anything, and a change announced while it is asked reaches the connection.
+    [Fact]
+    public async Task AnAccessChangeAnnouncedWhileAConnectionOpens_ReachesIt()
+    {
+        var household = _app.Services.GetRequiredService<IHubContext<ChatHub>>().Clients.Group(TopicAudience.Household(Home));
+        _accounts.Meanwhile = () =>
+        {
+            _accounts.Meanwhile = () => Task.CompletedTask;
+            return household.SendAsync("OnAccessChanged", new AccessChangedNotification());
+        };
+
+        var told = await ConnectCountingAccessChangesAsync(SignedIn());
+
+        await Eventually.Until(() => told() == 1, "the opening connection to hear the access change");
+    }
+
+    // And a change made after the session check signed the assertion but announced before the group was
+    // joined is in neither: the person's session is read once the connection is in the group, and one that
+    // no longer says what the assertion did is told to open a fresh connection, as the announcement would
+    // have told it.
+    [Theory]
+    [InlineData("a role taken away")]
+    [InlineData("the session gone, or WebChat turned off")]
+    public async Task AConnectionWhoseAssertionIsAlreadyOutOfDateAsItOpens_IsToldToOpenAFreshOne(string change)
+    {
+        if (change == "a role taken away")
+        {
+            _accounts.Roles = ["member"];
+        }
+        else
+        {
+            _accounts.Revoked.Add(Phone);
+        }
+
+        var told = await ConnectCountingAccessChangesAsync(SignedIn());
+
+        await Eventually.Until(() => told() == 1, "the connection to be told its access changed");
+    }
+
+    // Nothing is said to a connection whose assertion still holds, or it would renew for ever; nor to one
+    // the accounts service could not answer about, since an outage is not a change.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AConnectionWhoseAssertionStillHolds_OrCannotBeCheckedJustNow_IsToldNothing(bool unreachable)
+    {
+        _accounts.Fails = unreachable;
+
+        var told = await ConnectCountingAccessChangesAsync(SignedIn());
+
+        await Eventually.Settle();
+        told().ShouldBe(0);
+        _accounts.Asked.ShouldHaveSingleItem();
+    }
+
     private Task<IReadOnlyList<ChannelInboxItem>> ReceiveAsync() =>
         _inbox.ReceiveAsync("channel-signalr", TimeSpan.Zero, CancellationToken.None);
 
@@ -402,6 +462,12 @@ public sealed class ChatHubSignedInTests : IAsyncLifetime
         public HashSet<string> Revoked { get; } = [];
         public bool Fails { get; set; }
 
+        // What the person's roles are by now, which the session check may have signed otherwise a moment ago.
+        public IReadOnlyList<string> Roles { get; set; } = ["owner", "operator"];
+
+        // Run as the service is asked, before it answers: what happened in the household meanwhile.
+        public Func<Task> Meanwhile { get; set; } = () => Task.CompletedTask;
+
         public IReadOnlyList<(string UserId, string SessionId)> Asked
         {
             get
@@ -424,7 +490,13 @@ public sealed class ChatHubSignedInTests : IAsyncLifetime
             }
         }
 
-        public Task<ResolvedAccount?> SessionAsync(string userId, string sessionId, CancellationToken ct)
+        public async Task<ResolvedAccount?> SessionAsync(string userId, string sessionId, CancellationToken ct)
+        {
+            await Meanwhile();
+            return await AnswerAsync(userId, sessionId);
+        }
+
+        private Task<ResolvedAccount?> AnswerAsync(string userId, string sessionId)
         {
             lock (_lock)
             {
@@ -440,7 +512,7 @@ public sealed class ChatHubSignedInTests : IAsyncLifetime
                 }
 
                 var account = new Account(Home, userId);
-                var assertion = TestAssertions.Of(account, ChannelIds.SignalR, sessionId: sessionId);
+                var assertion = TestAssertions.Of(account, ChannelIds.SignalR, [.. Roles], sessionId: sessionId);
                 _issued.Add(assertion);
                 return Task.FromResult<ResolvedAccount?>(
                     new ResolvedAccount(account, Names.GetValueOrDefault(userId, userId), assertion));
@@ -448,7 +520,18 @@ public sealed class ChatHubSignedInTests : IAsyncLifetime
         }
     }
 
-    private Task<HubConnection> ConnectAsync(IReadOnlyDictionary<string, string> headers, out Task<Exception?> closed)
+    // Told of an access change or not, counted from before the connection starts: the hub may say so as
+    // it opens.
+    private async Task<Func<int>> ConnectCountingAccessChangesAsync(IReadOnlyDictionary<string, string> headers)
+    {
+        var told = 0;
+        await ConnectAsync(headers, out _, connection =>
+            connection.On<AccessChangedNotification>("OnAccessChanged", _ => Interlocked.Increment(ref told)));
+        return () => Volatile.Read(ref told);
+    }
+
+    private Task<HubConnection> ConnectAsync(
+        IReadOnlyDictionary<string, string> headers, out Task<Exception?> closed, Action<HubConnection>? listening = null)
     {
         var server = _app.GetTestServer();
         var connection = new HubConnectionBuilder()
@@ -467,6 +550,7 @@ public sealed class ChatHubSignedInTests : IAsyncLifetime
         };
         closed = closing.Task;
         _connections.Add(connection);
+        listening?.Invoke(connection);
         return StartAsync(connection);
     }
 

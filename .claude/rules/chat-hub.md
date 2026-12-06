@@ -20,6 +20,7 @@ paths:
 # Chat hub
 
 - **Identity comes from the proxy, never the browser.** Caddy `forward_auth` overwrites the `ForwardedAccount` headers; the hub trusts only the signed `X-Ziggurat-Assertion` (channel `signalr`). A host with no proxy refuses every connection. A connection outlives its assertion, so every send path asks a fresh assertion for the connection's **session** (never the account id) as the turn is sent; a revoked session refuses the turn, a running turn finishes. Ended sessions abort held connections via `SessionsEnded` (unreachable accounts closes nothing).
+- **A connection joins its household's group before the hub asks the accounts service anything**, and one whose session no longer says what its assertion did is sent `OnAccessChanged` as it opens: a change is then either announced to it or seen at connect, never neither. An unreadable session decides nothing.
 - `Sender`/`OwnerName` are labels, never keys: anything that finds a person reads the account (`Principal.Account`, `ChatMessage.GetAuthorId()`).
 - **`TopicViewer` is the one visibility rule**, applied identically by hub, store and client. Seeing all (`sees-all`) is reading, never deciding. Filters (`TopicFilter`) only narrow `Sees`. Old `GetTopicPage`/`SearchTopics` stay for installed clients.
 - **Every topic key names its household**; the household is always the connection's `ForwardedAccount.TenantId`, never a client's word. The one household-free key (`topic-of:`) means its caller must apply `TopicViewer` before save/delete.

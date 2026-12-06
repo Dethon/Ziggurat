@@ -97,6 +97,7 @@ public partial class HouseholdMembersE2ETests(WebChatE2EFixture fixture)
         var owner = await MembersPageAsync(await SessionOfAsync($"Owner {tag}", "owner"));
         await using var memberContext = await ContextOfAsync(owner, memberSession);
         var chat = await memberContext.NewPageAsync();
+        var heard = await PageWatch.HeardOnAsync(chat);
         await WebChatE2ETests.GotoWebChatAsync(chat, fixture.WebChatUrl);
         await WebChatE2ETests.SelectAgentAsync(chat);
 
@@ -109,7 +110,9 @@ public partial class HouseholdMembersE2ETests(WebChatE2EFixture fixture)
         await row.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Save" }).ClickAsync();
         await Assertions.Expect(owner.GetByRole(AriaRole.Status)).ToHaveTextAsync("Saved.");
 
-        await Assertions.Expect(chat).ToHaveURLAsync(new Regex("/accounts/account"), new PageAssertionsToHaveURLOptions { Timeout = 60_000 });
+        heard.Mark("saved off");
+        await PageWatch.ExpectOrDescribeAsync(chat, heard, () =>
+            Assertions.Expect(chat).ToHaveURLAsync(new Regex("/accounts/account"), new PageAssertionsToHaveURLOptions { Timeout = 60_000 }));
         await Assertions.Expect(chat.Locator("[data-no-webchat]")).ToBeVisibleAsync();
 
         await row.GetByLabel("Uses WebChat").CheckAsync();

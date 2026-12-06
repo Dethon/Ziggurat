@@ -1,5 +1,6 @@
 using Domain.Contracts;
 using Domain.DTOs.Channel;
+using Domain.DTOs.WebChat;
 using Domain.Security;
 using McpChannelSignalR.Services;
 using Microsoft.AspNetCore.SignalR;
@@ -36,18 +37,54 @@ internal sealed class SignedInConnectionFilter(
         }
 
         context.Context.Items[ChatHub.AccountItem] = account;
-        context.Context.Items[ChatHub.DisplayNameItem] =
-            await DisplayNameOfAsync(account, context.Context.ConnectionAborted);
         // A question offered to this person reaches them on every connection they hold, whatever
         // space it is in, and with none held goes to their devices instead.
         await context.Hub.Groups.AddToGroupAsync(
             context.Context.ConnectionId, TopicAudience.Account(account.UserId), context.Context.ConnectionAborted);
         await context.Hub.Groups.AddToGroupAsync(
             context.Context.ConnectionId, TopicAudience.Household(account.TenantId), context.Context.ConnectionAborted);
+
+        // Asked only once the connection is in its household's group. What it may see is what its assertion
+        // said, and it learns that changed from an announcement to that group: asked before joining, a
+        // change announced meanwhile reached nobody here, and the page kept a connection signed before it
+        // (a member whose WebChat was just turned off stayed in the chat). Joined first, a change is either
+        // announced to it or already in this answer.
+        var session = await SessionOfAsync(account, context.Context.ConnectionAborted);
+        context.Context.Items[ChatHub.DisplayNameItem] = session.Answer?.DisplayName;
         await next(context);
         connections.Opened(account.UserId);
         sessionConnections.Opened(context.Context, account);
+
+        if (await IsOutOfDateAsync(account, session, context.Context.ConnectionAborted))
+        {
+            await context.Hub.Clients.Caller.SendAsync(
+                "OnAccessChanged", new AccessChangedNotification(), context.Context.ConnectionAborted);
+        }
     }
+
+    // Whether the person's session no longer says what the connection's assertion did: gone or not let
+    // into the chat any more, its household suspended, or its roles others than the ones signed (seeing
+    // all conversations is one). The page is told as an announcement would have told it, and opens a fresh
+    // connection, which the session check signs as things are or refuses. A session that could not be
+    // read decides nothing: an outage is not a change, and a page told so on every connection would renew
+    // for as long as it lasted.
+    private async Task<bool> IsOutOfDateAsync(ForwardedAccount account, SessionRead session, CancellationToken ct)
+    {
+        if (!session.WasRead)
+        {
+            return false;
+        }
+
+        if (session.Answer is not { HouseholdSuspended: false } answer)
+        {
+            return true;
+        }
+
+        return await assertions.VerifyAsync(answer.Assertion, ChannelIds.SignalR, ct) is { } now
+               && !now.Roles.ToHashSet().SetEquals(account.Roles);
+    }
+
+    private readonly record struct SessionRead(bool WasRead, ResolvedAccount? Answer);
 
     public Task OnDisconnectedAsync(
         HubLifetimeContext context, Exception? exception, Func<HubLifetimeContext, Exception?, Task> next)
@@ -73,21 +110,21 @@ internal sealed class SignedInConnectionFilter(
     // one way the accounts service answers the chat hub's person. The assertion already said who this
     // is, so a name the service could not give is never a reason to refuse the person: their turns go
     // out under the account's id instead (and a session gone by now refuses each turn anyway).
-    private async Task<string?> DisplayNameOfAsync(ForwardedAccount account, CancellationToken ct)
+    private async Task<SessionRead> SessionOfAsync(ForwardedAccount account, CancellationToken ct)
     {
         if (account.SessionId is not { } sessionId)
         {
-            return null;
+            return default;
         }
 
         try
         {
-            return (await sessions.SessionAsync(account.UserId, sessionId, ct))?.DisplayName;
+            return new SessionRead(true, await sessions.SessionAsync(account.UserId, sessionId, ct));
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
-            logger.LogWarning(ex, "Could not resolve the display name of account {UserId}; its turns carry the id", account.UserId);
-            return null;
+            logger.LogWarning(ex, "Could not read the session of account {UserId}; its turns carry the id", account.UserId);
+            return default;
         }
     }
 }
