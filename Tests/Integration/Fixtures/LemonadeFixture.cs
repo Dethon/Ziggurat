@@ -12,8 +12,8 @@ namespace Tests.Integration.Fixtures;
 // paths the compose service uses) rather than re-download them inside a test, so their presence is a
 // hard precondition. The image itself is not: LemonadeImageFixture builds it when it is missing.
 // When Docker or the provisioned cache is unavailable the fixture records a SkipReason the tests
-// gate on (never hard-fails) -- the External-category convention shared with the TSE/Camoufox
-// container fixtures.
+// gate on -- the External-category convention shared with the TSE/Camoufox container fixtures. That is
+// for what the machine lacks: a container that has both and does not start fails its tests.
 // One Lemonade container for every suite that needs one. Per-class fixtures meant xUnit ran
 // three of them at once, each loading a model onto the same iGPU and each holding Lemonade's
 // single per-type model slot, which made the suites fail together while passing alone.
@@ -81,41 +81,47 @@ public class LemonadeFixture : IAsyncLifetime
             return;
         }
 
+        // Bind-mounted read-write at the same paths the compose service uses: the entrypoint
+        // regenerates config.json into the recipe cache on every boot (as it does under compose),
+        // and HF hub may touch lock files while loading a cached model. The models themselves are
+        // never re-downloaded -- LocateProvisionedVolumes already proved they are present.
+        var builder = TestContainers.Container(LemonadeImageFixture.Image)
+            .WithPortBinding(LemonadePort, true)
+            .WithEnvironment("STT_BACKEND", "cpu")
+            .WithEnvironment("STT_MODEL", SttModel)
+            .WithBindMount(Path.Combine(volumesDir, "lemonade-hf-cache"),
+                "/opt/lemonade/.cache/huggingface", AccessMode.ReadWrite)
+            .WithBindMount(Path.Combine(volumesDir, "lemonade-recipe"),
+                "/opt/lemonade/.cache/lemonade", AccessMode.ReadWrite)
+            .WithBindMount(Path.Combine(volumesDir, "lemonade-llama"),
+                "/opt/lemonade/llama", AccessMode.ReadWrite)
+            .WithWaitStrategy(Wait.ForUnixContainer()
+                .UntilHttpRequestIsSucceeded(r => r.ForPort(LemonadePort).ForPath("/api/v1/health")));
+
+        _container = await StartAsync(builder, withTheCard: NvidiaGpu.Available);
+        BaseUrl = $"http://{_container.Hostname}:{_container.GetMappedPublicPort(LemonadePort)}/v1";
+    }
+
+    // The embeddings on the machine's NVIDIA card where Docker can hand it over, as the smoke stack runs
+    // them (docker-compose.override.nvidia.yml); whisper stays on the CPU tier. A card Docker lists and
+    // then withholds is a machine without one, which runs them on the CPU as any such machine does; any
+    // other container that does not come up fails its tests, with what it wrote (ContainerStart).
+    //
+    // Health flips ready as soon as the server answers; the whisper model only loads on the first decode
+    // (paid by the test's own timeout, not here). The limit is generous anyway for a cold container and
+    // the recipe binary's bring-up.
+    private static async Task<IContainer> StartAsync(ContainerBuilder builder, bool withTheCard)
+    {
+        var container = (withTheCard ? builder.WithTheCard().WithEnvironment("LLAMACPP_BACKEND", "cuda") : builder).Build();
         try
         {
-            // Bind-mounted read-write at the same paths the compose service uses: the entrypoint
-            // regenerates config.json into the recipe cache on every boot (as it does under compose),
-            // and HF hub may touch lock files while loading a cached model. The models themselves are
-            // never re-downloaded -- LocateProvisionedVolumes already proved they are present.
-            var builder = TestContainers.Container(LemonadeImageFixture.Image)
-                .WithPortBinding(LemonadePort, true)
-                .WithEnvironment("STT_BACKEND", "cpu")
-                .WithEnvironment("STT_MODEL", SttModel)
-                .WithBindMount(Path.Combine(volumesDir, "lemonade-hf-cache"),
-                    "/opt/lemonade/.cache/huggingface", AccessMode.ReadWrite)
-                .WithBindMount(Path.Combine(volumesDir, "lemonade-recipe"),
-                    "/opt/lemonade/.cache/lemonade", AccessMode.ReadWrite)
-                .WithBindMount(Path.Combine(volumesDir, "lemonade-llama"),
-                    "/opt/lemonade/llama", AccessMode.ReadWrite)
-                .WithWaitStrategy(Wait.ForUnixContainer()
-                    .UntilHttpRequestIsSucceeded(r => r.ForPort(LemonadePort).ForPath("/api/v1/health")));
-            // The embeddings on the machine's NVIDIA card where Docker can hand it over, as the smoke
-            // stack runs them (docker-compose.override.nvidia.yml); whisper stays on the CPU tier.
-            _container = (NvidiaGpu.Available
-                ? builder.WithTheCard().WithEnvironment("LLAMACPP_BACKEND", "cuda")
-                : builder).Build();
-
-            // Health flips ready as soon as the server answers; the whisper model only loads on the
-            // first decode (paid by the test's own timeout, not here). Give the port-wait a generous
-            // ceiling anyway for cold container + recipe-binary bring-up.
-            using var startCts = new CancellationTokenSource(TimeSpan.FromMinutes(3));
-            await _container.StartAsync(startCts.Token);
-
-            BaseUrl = $"http://{_container.Hostname}:{_container.GetMappedPublicPort(LemonadePort)}/v1";
+            await container.StartOrSayWhyAsync("lemonade", TimeSpan.FromMinutes(3));
+            return container;
         }
-        catch (Exception ex)
+        catch (ContainerStartFailure failure) when (withTheCard && NvidiaGpu.Withheld(failure))
         {
-            SkipReason = $"lemonade container could not be started: {ex.Message}";
+            await container.DisposeAsync();
+            return await StartAsync(builder, withTheCard: false);
         }
     }
 

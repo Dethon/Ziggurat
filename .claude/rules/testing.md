@@ -23,6 +23,10 @@ paths:
 - A run slower by a round number is waiting out a timeout, not load.
 - A class past ten seconds is a chain: name it in `HeavyFirstCollectionOrderer` or split it.
 
+## Skips
+
+- **A fixture skips for what the machine lacks** (no Docker, models never provisioned), **never for what went wrong**: a container that has its image and data and does not start fails its tests, with its output (`StartOrSayWhyAsync`). A bare run skips 226; another count is a failure nobody was shown.
+
 ## Shared machine
 
 - Bind mounts come from `HostMountDirectory.Claim(name)`. Machine-wide names (images, temp locks) carry the process: a second suite may run beside this one.
