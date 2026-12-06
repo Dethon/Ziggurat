@@ -159,8 +159,10 @@ public sealed class SendMessageEffect : IDisposable
             // not gone through: sending again made a second. Starting and saving a topic whose id is chosen
             // here are the same made once or twice (a second save is its owner naming it what it is), so
             // they are made again once the connection is back; only one that does not come back gives up.
+            // More than once: access changes come in bursts, and the renewal after the one waited out cut the
+            // second try off as it had the first.
             var begun = await BeginAsync(topic);
-            if (begun is null && await _liveConnection.EnsureLiveAsync())
+            for (var again = 1; begun is null && again < BeginAttempts && await _liveConnection.EnsureLiveAsync(); again++)
             {
                 begun = await BeginAsync(topic);
             }
@@ -232,6 +234,8 @@ public sealed class SendMessageEffect : IDisposable
     // if a call could not be made. Saved before it is shown: no other call makes a new topic the hub's, so
     // one shown over a save a renewal cut off was a row no list would hold again, its turn's words lost with
     // it once the page reloaded.
+    private const int BeginAttempts = 6;
+
     private async Task<bool?> BeginAsync(StoredTopic topic)
     {
         var started = await _sessionService.StartSessionAsync(topic);

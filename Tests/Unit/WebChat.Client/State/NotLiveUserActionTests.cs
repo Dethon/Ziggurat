@@ -117,9 +117,45 @@ public sealed class NotLiveUserActionTests
         client.Toasts.State.Toasts.ShouldBeEmpty();
     }
 
+    // Access changes come in bursts (an owner saving several people, a sibling test making three), and each
+    // renews the connection: the save made again once live was cut off by the next renewal, and the words
+    // were handed back over a conversation the hub may have held, where sending again made a second. It is
+    // made again for as long as the connection keeps coming back.
+    [Fact]
+    public async Task ANewConversation_WhoseSaveTwoRenewalsInARowCutOff_IsSavedOnceLive_AndItsWordsGoOutInIt()
+    {
+        await using var client = new ScriptedChatClient();
+        await client.ConnectAsync();
+        client.Dispatcher.Dispatch(new SetAgents([new AgentCatalogEntry("agent-1", "Agent One", null)]));
+        client.Dispatcher.Dispatch(new SelectAgent("agent-1"));
+        CutOffTheSave(client);
+        var ordinary = client.Factory.CreateBehavior;
+        client.Factory.CreateBehavior = () =>
+        {
+            client.Factory.CreateBehavior = ordinary;
+            var cutOffAgain = ordinary();
+            CutOffTheSave(client, on: cutOffAgain);
+            return cutOffAgain;
+        };
+
+        client.Dispatcher.Dispatch(new SendMessage(null, "hello"));
+
+        await TestChat.Eventually(() => client.Transport.Calls.Any(c => c.MethodName == "SendMessage"));
+        var saved = client.Factory.Created.SelectMany(c => c.Calls)
+            .Where(c => c.MethodName == "SaveTopic")
+            .Select(c => ((TopicMetadata)c.Arguments[0]!).TopicId)
+            .ToList();
+        saved.Count.ShouldBe(3);
+        saved.Distinct().ShouldHaveSingleItem();
+        client.Topics.State.Topics.ShouldHaveSingleItem().TopicId.ShouldBe(saved[0]);
+        client.Composer.State.Handed.ShouldBeNull();
+        client.Toasts.State.Toasts.ShouldBeEmpty();
+    }
+
     // The renewal starts as the save goes out: the connection stops being live and the call fails on the wire.
-    private static void CutOffTheSave(ScriptedChatClient client, bool andTheServerIsLost = false) =>
-        client.Transport.Answer("SaveTopic", _ =>
+    private static void CutOffTheSave(
+        ScriptedChatClient client, bool andTheServerIsLost = false, FakeHubConnection? on = null) =>
+        (on ?? client.Transport).Answer("SaveTopic", _ =>
         {
             if (andTheServerIsLost)
             {

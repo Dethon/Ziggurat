@@ -133,12 +133,17 @@ public partial class SeesAllWithdrawnE2ETests(WebChatE2EFixture fixture)
     // never sends twice: words that left are drawn in the conversation, and words in neither the composer
     // nor the conversation are typed again (once in a loaded run, a page renewed as it first connected
     // came back with the composer empty and no Send to press).
+    //
+    // Sent is the words drawn, never the composer emptied: a send takes them out of the composer before
+    // the hub has them, and one a second renewal cut off again hands them back with a toast (five renewals
+    // in eight seconds as the page first connected, and the words sat in the composer for the half minute
+    // the list was waited on).
     private static async Task SendAsync(IPage page, string words)
     {
         var input = page.Locator("textarea.chat-input");
         var send = page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Send", Exact = true });
         var sent = page.Locator(".chat-message.user", new PageLocatorOptions { HasText = words });
-        foreach (var attempt in Enumerable.Range(1, 3))
+        foreach (var attempt in Enumerable.Range(1, SendAttempts))
         {
             if (await sent.CountAsync() > 0)
             {
@@ -153,14 +158,29 @@ public partial class SeesAllWithdrawnE2ETests(WebChatE2EFixture fixture)
             try
             {
                 await WebChatE2ETests.ClickThroughApprovalsAsync(page, send);
-                await Assertions.Expect(input).ToHaveValueAsync("", new LocatorAssertionsToHaveValueOptions { Timeout = 5_000 });
-                return;
+                // Taken first: the click is handled a frame or more later, and the words still in the
+                // composer until then would read as handed back, and be sent twice.
+                await page.WaitForFunctionAsync(TakenFromTheComposer, words, new PageWaitForFunctionOptions { Timeout = 5_000 });
+                await page.WaitForFunctionAsync(DrawnOrHandedBack, words, new PageWaitForFunctionOptions { Timeout = 30_000 });
             }
-            catch (Exception ex) when ((ex is PlaywrightException or TimeoutException) && attempt < 3)
+            catch (Exception ex) when ((ex is PlaywrightException or TimeoutException) && attempt < SendAttempts)
             {
             }
         }
+
+        await Assertions.Expect(sent).ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = 30_000 });
     }
+
+    private const int SendAttempts = 5;
+
+    private const string TakenFromTheComposer =
+        "words => document.querySelector('textarea.chat-input')?.value !== words";
+
+    private const string DrawnOrHandedBack =
+        """
+        words => [...document.querySelectorAll('.chat-message.user')].some(m => m.textContent.includes(words))
+            || document.querySelector('textarea.chat-input')?.value === words
+        """;
 
     // What the page held when the list did not move: whether the words are still in the composer (the
     // send never left) or gone (it left and died), what it was told, and when the household's access
