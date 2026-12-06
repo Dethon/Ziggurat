@@ -106,7 +106,18 @@ public sealed class ReaperFirstTestFramework(IMessageSink messageSink) : XunitTe
                 // No Docker to find, say: the run goes ahead, and a test that needed it says so itself.
             }
 
-            base.RunTestCases(testCases, executionMessageSink, executionOptions);
+            // From a thread that is none of the pool's. xUnit hands every collection to the pool as it walks
+            // them in order, and work a pool thread hands over goes on that thread's own queue, which it takes
+            // from newest first: after the wait above this is a pool thread, and when the others were busy as
+            // it finished, it took the collections last first. The classes ordered last then held the threads
+            // while the long chains waited, and a run so started passed half a minute late.
+            CollectionsLaunch.OffThePool(() => base.RunTestCases(testCases, executionMessageSink, executionOptions));
         }
     }
+}
+
+internal static class CollectionsLaunch
+{
+    internal static void OffThePool(Action launch) =>
+        new Thread(() => launch()) { IsBackground = true, Name = "collections, in order" }.Start();
 }

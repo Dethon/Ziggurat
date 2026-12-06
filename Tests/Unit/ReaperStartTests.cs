@@ -91,4 +91,20 @@ public class ReaperStartTests
         started.ShouldBeTrue();
         starts.ShouldBe(2);
     }
+
+    // What a pool thread hands the pool goes on its own queue, taken newest first: collections launched from
+    // one were at times run last first, and the run passed half a minute late.
+    [Fact]
+    public async Task TheCollections_AreLaunchedFromAThreadThatIsNoneOfThePools_WhoeverAsks()
+    {
+        var launchedOn = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        await Task.Run(() =>
+        {
+            Thread.CurrentThread.IsThreadPoolThread.ShouldBeTrue();
+            CollectionsLaunch.OffThePool(() => launchedOn.SetResult(Thread.CurrentThread.IsThreadPoolThread));
+        });
+
+        (await launchedOn.Task.WaitAsync(TimeSpan.FromSeconds(30))).ShouldBeFalse();
+    }
 }
