@@ -100,10 +100,9 @@ public class HeavyFirstCollectionOrderer : ITestCollectionOrderer
         // discovery order they were handed a thread only once the chains above let one go, at sixty to
         // ninety-five seconds, and the run ended on them.
         "KeysAdminTests",
-        // An ffmpeg run a case: ten seconds each under the full run, and left unnamed they began at
-        // eighty-five and the video one ended two seconds after everything else had.
+        // An ffmpeg run a case and stills besides: fifteen seconds under the full run, and left unnamed it
+        // began at eighty-five and ended two seconds after everything else had.
         "FfmpegVideoReaderTests",
-        "FfmpegAudioReaderTests",
         "HouseholdConfigurationTests",
         "HouseholdSpacesAdminTests",
         "SugaryGlucosePollerTests",
