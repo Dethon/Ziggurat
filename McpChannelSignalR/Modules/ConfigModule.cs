@@ -113,6 +113,11 @@ public static class ConfigModule
     // and costs nothing to hold — this hub keeps no per-connection state to release.
     private static readonly TimeSpan _frozenPageTolerance = TimeSpan.FromMinutes(2);
 
+    // The most the hub takes in one message, past which it closes the connection. SignalR's own 32 KB is
+    // less than a page coming back to a long reply sends: it names every message of the stream it was
+    // handed (StreamSeen), a hundred bytes each, up to StreamBuffer.Ceiling of them.
+    internal const long MaxReceiveBytes = 1024 * 1024;
+
     // The registration guard rides with the hub's own options, so wherever the hub is served it is
     // served behind it. The hub's turns and queue news are registered with it, once, since the queue
     // dispatcher sends what the hub queued through the same ones.
@@ -121,7 +126,11 @@ public static class ConfigModule
             .AddSingleton<SessionConnections>()
             .AddSingleton<PersonTurns>()
             .AddSingleton<QueueNews>()
-            .AddSignalR(options => options.ClientTimeoutInterval = _frozenPageTolerance)
+            .AddSignalR(options =>
+            {
+                options.ClientTimeoutInterval = _frozenPageTolerance;
+                options.MaximumReceiveMessageSize = MaxReceiveBytes;
+            })
             .AddHubOptions<ChatHub>(options => options.AddFilter<SignedInConnectionFilter>())
             .Services;
 }

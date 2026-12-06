@@ -137,9 +137,12 @@
     gap: 0.5rem;
 }
 
-/* The messages waiting for the running reply, one line each, in the order they will run. */
+/* The messages waiting for the running reply, one line each, in the order they will run. Free to be
+   narrower than its longest line: a flex item is otherwise as wide as its unwrapped words, which on a
+   phone carries each chip's actions off the screen instead of cutting the words short. */
 .queue-chips {
     flex-basis: 100%;
+    min-width: 0;
     display: flex;
     flex-direction: column;
     gap: 0.35rem;

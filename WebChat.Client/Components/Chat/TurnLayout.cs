@@ -70,7 +70,7 @@ public static class TurnLayout
         private sealed record Step(ActivityStep Activity, ChatMessageModel? Source, bool Interrupted);
 
         public bool StartsAnotherReply(ChatMessageModel message) =>
-            !string.IsNullOrEmpty(message.Content)
+            !string.IsNullOrWhiteSpace(message.Content)
             && !message.ContinuesPrevious
             && message.Steps?.Any(s => s.Tool is not null) != true
             && _steps.FindLastIndex(s => s.Activity.Kind == ActivityKind.Words) is var words and >= 0
@@ -85,7 +85,9 @@ public static class TurnLayout
                 _steps.Add(new Step(new ActivityStep(ActivityKind.Reasoning, message.Reasoning), null, false));
             }
 
-            if (!string.IsNullOrEmpty(message.Content))
+            // Blank lines a model wrote before a call are not words: the history keeps none of them, and
+            // drawn as words they would end the reply before them as its answer.
+            if (!string.IsNullOrWhiteSpace(message.Content))
             {
                 AddWords(message);
             }

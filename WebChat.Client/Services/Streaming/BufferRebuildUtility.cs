@@ -28,95 +28,116 @@ public static class BufferRebuildUtility
         var known = KnownSteps.Of(existingHistory);
         var streamingMessage = known.Without(StripKnownContent(rawStreamingMessage, historyContent));
 
-        // Classify completed turns: anchors (MessageId in history) track position,
-        // new messages are grouped by which anchor they follow
-        string? lastAnchorId = null;
-        var followingNew = new Dictionary<string, List<ChatMessageModel>>();
+        // What the stream carried is placed in the stream's order against what the page shows already: a
+        // message the page shows (an assistant's by its id, a person's as Shown tells) is an anchor,
+        // and everything new follows the last anchor before it. A person's message is placed like any
+        // other: a steer cuts a reply mid-stream, and drawn anywhere but where the stream wrote it, the
+        // reply it cut and the answer to it read as one. An anchor only moves down the page: words that
+        // match an older message above it ("ok", again) are a new message, not that one.
+        //
+        // A turn the history holds is drawn from the history alone, which holds everything it did: the
+        // stream's copy of it is messages the history draws as steps of others (a call with no words,
+        // blank lines before one, a thought it keeps the start of), and each drawn again as a message
+        // of its own cut the reply into separate bubbles.
+        var held = HeldTurns(completedTurns, historyById);
+        var placeOf = existingHistory
+            .Select((message, index) => (message, index))
+            .ToDictionary(m => m.message, m => m.index, (IEqualityComparer<ChatMessageModel>)ReferenceEqualityComparer.Instance);
+        var firstAnchor = -1;
+        var anchor = -1;
+        var followingNew = new Dictionary<int, List<ChatMessageModel>>();
         var leadingNew = new List<ChatMessageModel>();
+        var carriedAPersonsMessage = false;
 
-        // Exclude user messages from the merge loop: they lack MessageIds in the buffer
-        // so they can't be anchored, and since the server already persists them in history
-        // they'd be incorrectly treated as "new" and duplicated on each reconnection.
-        // The current prompt is handled separately below (lines 102-112).
-        foreach (var turn in completedTurns.Where(t =>
-                     t.HasContent && t.Role != "user"))
+        foreach (var (turn, at) in completedTurns.Select((turn, at) => (turn, at)))
         {
-            if (!string.IsNullOrEmpty(turn.MessageId) && historyById.ContainsKey(turn.MessageId))
+            ChatMessageModel? shown;
+            ChatMessageModel? fresh;
+            if (turn.Role == "user")
             {
-                followingNew[turn.MessageId] = [];
-                lastAnchorId = turn.MessageId;
+                carriedAPersonsMessage = true;
+                shown = Shown(existingHistory.Skip(anchor + 1), turn.SenderId, turn.Content, turn.CorrelationId)
+                        ?? (turn.CorrelationId is null ? null : existingHistory.LastOrDefault(m => m.CorrelationId == turn.CorrelationId));
+                fresh = shown is null ? turn : null;
             }
-            // What the history already holds a step of (a kept turn's calls, under the reply they led
-            // to) is not new: drawn again, its calls would show twice.
-            else if (known.Without(turn) is not { HasContent: true } fresh)
+            else if (!turn.HasContent)
             {
                 continue;
             }
-            else if (lastAnchorId is not null)
-            {
-                followingNew[lastAnchorId].Add(fresh);
-            }
             else
+            {
+                shown = string.IsNullOrEmpty(turn.MessageId) ? null : historyById.GetValueOrDefault(turn.MessageId);
+
+                // What the history already holds a step of (a kept turn's calls, under the reply they led
+                // to) is not new: drawn again, its calls would show twice.
+                fresh = shown is null && !held.Contains(at) && known.Without(turn) is { HasContent: true } unknown ? unknown : null;
+            }
+
+            if (shown is not null && placeOf[shown] > anchor)
+            {
+                anchor = placeOf[shown];
+                firstAnchor = firstAnchor < 0 ? anchor : firstAnchor;
+            }
+
+            if (fresh is null)
+            {
+                continue;
+            }
+
+            if (anchor < 0)
             {
                 leadingNew.Add(fresh);
             }
-        }
-
-        // Build merged list: walk history, enrich anchors, insert new messages at anchor positions
-        var merged = new List<ChatMessageModel>(existingHistory.Count + completedTurns.Count);
-        var leadingInserted = false;
-
-        foreach (var msg in existingHistory)
-        {
-            // Insert leading new messages before the first anchor
-            if (!leadingInserted && msg.MessageId is not null && followingNew.ContainsKey(msg.MessageId))
+            else if (followingNew.TryGetValue(anchor, out var following))
             {
-                merged.AddRange(leadingNew);
-                leadingInserted = true;
+                following.Add(fresh);
             }
-
-            // An anchor is drawn as the history has it, which holds everything its turn did.
-            merged.Add(msg);
-
-            // Insert new messages that follow this anchor
-            if (msg.MessageId is not null && followingNew.TryGetValue(msg.MessageId, out var following))
+            else
             {
-                merged.AddRange(following);
+                followingNew[anchor] = [fresh];
             }
         }
 
-        // Every message the stream carried that the page does not show yet goes before the
-        // unanchored buffer content, so a user message appears before the responses it triggered
-        // (a page refreshed while the agent is still responding). Not the stream's current prompt
-        // alone: two people sending in a shared topic at once put both their messages on one stream,
-        // and its state names only the one sent last, so the other was never drawn.
-        var carried = buffer.Where(m => m.UserMessage is not null).ToList();
-        merged.AddRange(carried
-            .Where(m => !IsShown(existingHistory, m.UserMessage!.SenderId, m.Content ?? "", m.UserMessage.CorrelationId))
-            .Select(m => new ChatMessageModel
-            {
-                Role = "user",
-                Content = m.Content ?? "",
-                CorrelationId = m.UserMessage!.CorrelationId,
-                SenderId = m.UserMessage!.SenderId,
-                SenderName = m.UserMessage.SenderName,
-                Timestamp = m.UserMessage.Timestamp,
-                Attachments = m.Attachments
-            }));
+        // The page as it is, an anchor drawn as the page has it (the history holds everything its turn
+        // did), with what is new after it. What came before every anchor goes before the first of them,
+        // or last when the page shows nothing the stream carried.
+        var merged = existingHistory
+            .SelectMany((message, index) => (IEnumerable<ChatMessageModel>)
+            [
+                .. index == firstAnchor ? leadingNew : [],
+                message,
+                .. followingNew.GetValueOrDefault(index, [])
+            ])
+            .ToList();
 
-        // A buffer that kept no user message (it holds the last hundred chunks) still names its prompt.
-        if (carried.Count == 0 && !string.IsNullOrEmpty(currentPrompt) && !IsShown(existingHistory, currentSenderId, currentPrompt))
+        // A buffer that kept no user message (past its ceiling it lets go of the oldest) still names its prompt.
+        if (!carriedAPersonsMessage && !string.IsNullOrEmpty(currentPrompt) && !IsShown(existingHistory, currentSenderId, currentPrompt))
         {
             merged.Add(new ChatMessageModel { Role = "user", Content = currentPrompt, SenderId = currentSenderId });
         }
 
-        // Append leading new if no anchors were found
-        if (!leadingInserted)
+        if (firstAnchor < 0)
         {
             merged.AddRange(leadingNew);
         }
 
         return new BufferResumeResult(merged, streamingMessage);
+    }
+
+    // The stream's messages, by their place in it, of every turn the history holds: a turn runs from a
+    // person's message to the next, and the history holds it once it names one of its messages (an entry
+    // id), which a message the page drew off the stream does not have until its turn is kept.
+    private static HashSet<int> HeldTurns(
+        IReadOnlyList<ChatMessageModel> stream, IReadOnlyDictionary<string, ChatMessageModel> pageById)
+    {
+        var turn = 0;
+        return stream
+            .Select((message, at) => (message, at, Turn: message.Role == "user" ? ++turn : turn))
+            .GroupBy(m => m.Turn)
+            .Where(messages => messages.Any(m =>
+                m.message.MessageId is { } id && pageById.GetValueOrDefault(id) is { EntryId: not null }))
+            .SelectMany(messages => messages.Select(m => m.at))
+            .ToHashSet();
     }
 
     // How far back a page is looked through for a message a stream carried: a stream carries only
@@ -130,11 +151,18 @@ public static class BufferRebuildUtility
     // is matched by who sent it and its words among the page's last few.
     public static bool IsShown(
         IReadOnlyList<ChatMessageModel> page, string? senderId, string content, string? correlationId = null) =>
-        correlationId is not null && page.Any(m => m.CorrelationId == correlationId)
-        || page.Where(m => m.Role == "user")
-            .TakeLast(ShownWindow)
-            .Any(m => (m.CorrelationId is null || correlationId is null) && m.Content == content
-                      && (m.SenderId == senderId || m.SenderId is null || senderId is null));
+        Shown(page, senderId, content, correlationId) is not null;
+
+    private static ChatMessageModel? Shown(
+        IEnumerable<ChatMessageModel> page, string? senderId, string content, string? correlationId)
+    {
+        var shown = page.ToList();
+        return (correlationId is null ? null : shown.LastOrDefault(m => m.CorrelationId == correlationId))
+               ?? shown.Where(m => m.Role == "user")
+                   .TakeLast(ShownWindow)
+                   .LastOrDefault(m => (m.CorrelationId is null || correlationId is null) && m.Content == content
+                                       && (m.SenderId == senderId || m.SenderId is null || senderId is null));
+    }
 
     internal static (List<ChatMessageModel> CompletedTurns, ChatMessageModel StreamingMessage) RebuildFromBuffer(
         IReadOnlyList<ChatStreamMessage> bufferedMessages)
@@ -161,6 +189,7 @@ public static class BufferRebuildUtility
                 {
                     Role = "user",
                     Content = msg.Content ?? "",
+                    CorrelationId = msg.UserMessage.CorrelationId,
                     SenderId = msg.UserMessage.SenderId,
                     SenderName = msg.UserMessage.SenderName,
                     Timestamp = msg.UserMessage.Timestamp,

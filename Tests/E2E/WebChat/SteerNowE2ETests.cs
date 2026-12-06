@@ -29,7 +29,9 @@ public class SteerNowE2ETests(WebChatE2EFixture fixture)
         var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
         await GotoWebChatAsync(page, fixture.WebChatUrl);
         await SelectAgentAsync(page);
-        var steerWords = $"Reply with only the word STEER{tag}. Do not call any tools.";
+        // Longer than a phone is wide once on one line, so its chip has to cut it short.
+        var steerWords = $"Reply with only the word STEER{tag}. Do not call any tools. " +
+                         "Nothing after this changes what is asked: it only makes the message a long one.";
         var topic = $"Together {tag}";
         var oneWords = $"Reply with the word ONE{tag}. Do not call any tools.";
         var twoWords = $"And in the same reply, after it, the word TWO{tag}. Do not call any tools.";
@@ -49,6 +51,16 @@ public class SteerNowE2ETests(WebChatE2EFixture fixture)
             // the composer, so the press is dispatched on the button itself.
             var steer = chip.Locator("[data-testid=queue-chip-steer]");
             await Assertions.Expect(steer).ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = 30_000 });
+
+            // On a phone the chip cuts its words short rather than push what can be done to it off the screen.
+            var desktop = page.ViewportSize!;
+            await page.SetViewportSizeAsync(390, 844);
+            var whole = new LocatorAssertionsToBeInViewportOptions { Ratio = 1 };
+            await Assertions.Expect(steer).ToBeInViewportAsync(whole);
+            await Assertions.Expect(chip.Locator("[data-testid=queue-chip-edit]")).ToBeInViewportAsync(whole);
+            await Assertions.Expect(chip.Locator("[data-testid=queue-chip-remove]")).ToBeInViewportAsync(whole);
+            await page.SetViewportSizeAsync(desktop.Width, desktop.Height);
+
             await steer.DispatchEventAsync("click");
 
             // Steered, it waits for the running reply's end as a chip marked steering, with nothing left

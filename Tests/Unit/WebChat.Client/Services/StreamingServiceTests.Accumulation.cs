@@ -109,6 +109,50 @@ public sealed partial class StreamingServiceTests
         calls.Select(c => (c.CallId, c.Name is not null, c.HasAnswered)).ShouldBe([("c1", true, true), ("c2", true, true), ("c3", true, true)]);
     }
 
+    // A long reply steered mid-way, as a model that talks while it works writes it: reasoning under one id
+    // and words with a call under the next, every round's answers under the turn's one answers id, the steer
+    // written where the reply was cut, and the steered turn's answers under an id of its own. Each side of
+    // the steer is a reply of its own: what was done before it with no answer, and what was done after it
+    // with the answer.
+    [Fact]
+    public async Task SendMessageAsync_AReplySteeredBetweenItsRounds_IsTwoReplies_EachWithItsOwnStepsInOrder()
+    {
+        var topic = CreateTopic();
+        _dispatcher.Dispatch(new MessagesLoaded(topic.TopicId, [new ChatMessageModel { Role = "user", Content = "go" }]));
+        _messagingService.EnqueueMessages(
+            new ChatStreamMessage { Reasoning = "plan", MessageId = "gen-1" },
+            new ChatStreamMessage { Content = "Portrait works.", MessageId = "gen-2" },
+            new ChatStreamMessage { Tools = [TestTools.Call("c1")], MessageId = "gen-2" },
+            new ChatStreamMessage { Tools = [TestTools.Answer("c1")], MessageId = "tools-1" },
+            new ChatStreamMessage { Reasoning = "check", MessageId = "gen-3" },
+            new ChatStreamMessage { Tools = [TestTools.Call("c2")], MessageId = "gen-3" },
+            new ChatStreamMessage { Tools = [TestTools.Answer("c2")], MessageId = "tools-1" },
+            new ChatStreamMessage { IsComplete = true, MessageId = "gen-3" },
+            new ChatStreamMessage { Content = "Before you continue", UserMessage = new UserMessageInfo("ana", null, "Ana") },
+            new ChatStreamMessage { Reasoning = "rethink", MessageId = "gen-4" },
+            new ChatStreamMessage { Tools = [TestTools.Call("c3")], MessageId = "gen-4" },
+            new ChatStreamMessage { Tools = [TestTools.Answer("c3")], MessageId = "tools-2" },
+            new ChatStreamMessage { Reasoning = "rebuild", MessageId = "gen-5" },
+            new ChatStreamMessage { Content = "A bigger change.", MessageId = "gen-6" },
+            new ChatStreamMessage { Tools = [TestTools.Call("c4")], MessageId = "gen-6" },
+            new ChatStreamMessage { Tools = [TestTools.Answer("c4")], MessageId = "tools-2" },
+            new ChatStreamMessage { Content = "Done", MessageId = "gen-7" },
+            new ChatStreamMessage { IsComplete = true, MessageId = "gen-7" });
+
+        await SendAndDrainAsync(topic);
+
+        var rows = global::WebChat.Client.Components.Chat.TurnLayout.Rows(MessagesFor(topic.TopicId));
+        rows.Select(r => (r.Role, r.Content, Did: string.Join(' ', (r.Activity ?? []).Select(s =>
+                s.Tool is { } tool ? $"{tool.CallId}:{(tool.Name is not null && tool.HasAnswered ? "answered" : "open")}" : s.Text))))
+            .ShouldBe(
+            [
+                ("user", "go", ""),
+                ("assistant", "", "plan Portrait works. c1:answered check c2:answered"),
+                ("user", "Before you continue", ""),
+                ("assistant", "Done", "rethink c3:answered rebuild A bigger change. c4:answered")
+            ]);
+    }
+
     // A page that picked the reply up mid-turn drew the answers message from the buffer: replacing it
     // would leave every earlier call unanswered.
     [Fact]
