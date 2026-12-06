@@ -23,7 +23,8 @@ internal static class ReaperStart
     // removed, and the next made.
     internal static async Task<bool> RunAsync(
         Func<CancellationToken, Task> start, Func<CancellationToken, Task> removeLeftover, int attempts,
-        CancellationToken ct, TimeSpan? attemptSpan = null, Action<string>? said = null)
+        CancellationToken ct, TimeSpan? attemptSpan = null, Action<string>? said = null,
+        Func<CancellationToken, Task<string?>>? lost = null)
     {
         foreach (var number in Enumerable.Range(1, attempts))
         {
@@ -32,9 +33,24 @@ internal static class ReaperStart
             {
                 using var attempt = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 attempt.CancelAfter(attemptSpan ?? Timeout.InfiniteTimeSpan);
-                // Waited for up to its span even if the start itself never looks at the token.
-                await start(attempt.Token).WaitAsync(attempt.Token);
-                return true;
+                // Waited for up to its span even if the start itself never looks at the token, and left as
+                // soon as it is seen to be one that cannot end.
+                var starting = start(attempt.Token);
+                var seenLost = SeenLostAsync(lost, attempt.Token);
+                try
+                {
+                    if (await Task.WhenAny(starting, seenLost).WaitAsync(attempt.Token) == seenLost && !starting.IsCompleted)
+                    {
+                        throw new InvalidOperationException(await seenLost);
+                    }
+
+                    await starting;
+                    return true;
+                }
+                finally
+                {
+                    await attempt.CancelAsync();
+                }
             }
             catch (Exception ended) when (!ct.IsCancellationRequested)
             {
@@ -57,6 +73,96 @@ internal static class ReaperStart
         return false;
     }
 
+    private static readonly TimeSpan _lookEvery = TimeSpan.FromMilliseconds(250);
+
+    private static async Task<string> SeenLostAsync(Func<CancellationToken, Task<string?>>? lost, CancellationToken ct)
+    {
+        try
+        {
+            while (lost is not null)
+            {
+                await Task.Delay(_lookEvery, ct);
+                if (await lost(ct) is { } why)
+                {
+                    return why;
+                }
+            }
+        }
+        catch (Exception) when (ct.IsCancellationRequested)
+        {
+            // The attempt ended first.
+        }
+
+        return await new TaskCompletionSource<string>().Task.WaitAsync(ct);
+    }
+
+    // Testcontainers waits for the reaper's "Started" among the lines Docker has of it since its creation,
+    // and Docker's clock steps back here (1.3 s, every half minute): a reaper made just before a step says
+    // "Started" at a time before it was made, and the wait never ends. Some start in every 25 to 130 made in
+    // a row was given up; each of the four whose times were read had its line stamped a second and more
+    // before its creation, and the rest had a reaper up and listening that nobody had connected to.
+    internal static string? Unseen(IEnumerable<string> stampedLines, DateTime made) =>
+        stampedLines
+            .Where(line => line.Contains("msg=Started", StringComparison.Ordinal))
+            .Select(line => _stamp.Match(line))
+            .Where(stamp => stamp.Success)
+            .Select(stamp => DateTime.Parse(
+                $"{stamp.Groups[1].Value}Z", System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.AdjustToUniversal))
+            .Where(said => said < made.ToUniversalTime())
+            .Select(said => $"the reaper said it had started at {said:O}, before its container was made at {made.ToUniversalTime():O} "
+                + "(the clock stepped back between the two), and a wait that reads its lines from its creation never sees that")
+            .FirstOrDefault();
+
+    // Told as each line is read: a Progress<T> hands its lines to the thread pool, and they arrived out of
+    // order or after they were asked for.
+    private sealed class Told(Action<string> line) : IProgress<string>
+    {
+        public void Report(string value) => line(value);
+    }
+
+    // Docker stamps to the nanosecond, three digits more than a DateTime reads.
+    private static readonly System.Text.RegularExpressions.Regex _stamp = new(@"^(\S+?T[\d:]+(?:\.\d{1,7})?)\d*Z ");
+
+    private static async Task<string?> UnseenAsync(string name, CancellationToken ct)
+    {
+        try
+        {
+            using var client = new DockerClientBuilder().Build();
+            var container = await client.Containers.InspectContainerAsync(name, ct);
+            var lines = new System.Collections.Concurrent.ConcurrentQueue<string>();
+            await client.Containers.GetContainerLogsAsync(
+                name, new Docker.DotNet.Models.ContainerLogsParameters { ShowStdout = true, ShowStderr = true, Timestamps = true },
+                new Told(lines.Enqueue), ct);
+            return Unseen(lines, container.Created);
+        }
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            // Not made yet, or Docker cannot be asked: nothing is known of it, and the start goes on.
+            return null;
+        }
+    }
+
+    // What Testcontainers says of a start as it makes it, kept for the attempt that is given up.
+    private sealed class StartSteps : Microsoft.Extensions.Logging.ILogger
+    {
+        private readonly System.Collections.Concurrent.ConcurrentQueue<string> _told = new();
+        private readonly System.Diagnostics.Stopwatch _since = System.Diagnostics.Stopwatch.StartNew();
+
+        public void Tell(string what) => _told.Enqueue($"{_since.Elapsed.TotalSeconds:0.00} s {what}");
+
+        public string Told() => string.Join(" | ", _told);
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId, TState state,
+            Exception? exception, Func<TState, Exception?, string> formatter) =>
+            Tell($"{formatter(state, exception)}{(exception is null ? "" : $" ({exception.GetType().Name}: {exception.Message})")}");
+    }
+
     // What the start that was given up left behind, before it is removed: the one hang seen left nothing to
     // say why (its container was removed unread), and the next one says how far the reaper had come.
     private static async Task<string> LeftoverAsync(IDockerClient client, string name, CancellationToken ct)
@@ -66,9 +172,9 @@ internal static class ReaperStart
             var container = await client.Containers.InspectContainerAsync(name, ct);
             var lines = new System.Collections.Concurrent.ConcurrentQueue<string>();
             await client.Containers.GetContainerLogsAsync(
-                name, new Docker.DotNet.Models.ContainerLogsParameters { ShowStdout = true, ShowStderr = true, Tail = "20" },
-                new Progress<string>(lines.Enqueue), ct);
-            return $"The reaper's container was {container.State.Status} (ports "
+                name, new Docker.DotNet.Models.ContainerLogsParameters { ShowStdout = true, ShowStderr = true, Timestamps = true, Tail = "20" },
+                new Told(lines.Enqueue), ct);
+            return $"The reaper's container, made at {container.Created:O} and started at {container.State.StartedAt}, was {container.State.Status} (ports "
                 + $"{string.Join(", ", container.NetworkSettings.Ports.Select(p => $"{p.Key}->{string.Join("/", (p.Value ?? []).Select(b => b.HostPort))}"))}), "
                 + $"and had said: {string.Join(" | ", lines)}";
         }
@@ -94,12 +200,15 @@ internal static class ReaperStart
             return;
         }
 
+        var steps = new StartSteps();
+        ResourceReaper.StateChanged += (_, state) => steps.Tell($"reaper {state.State}");
         await RunAsync(
-            ct => ResourceReaper.GetAndStartDefaultAsync(endpoint, NullLogger.Instance, ct: ct),
+            ct => ResourceReaper.GetAndStartDefaultAsync(endpoint, steps, ct: ct),
             async ct =>
             {
                 using var client = new DockerClientBuilder().Build();
                 var name = $"testcontainers-ryuk-{ResourceReaper.DefaultSessionId:D}";
+                said?.Invoke($"How far the start had come: {steps.Told()}");
                 said?.Invoke(await LeftoverAsync(client, name, ct));
                 await client.Containers.RemoveContainerAsync(
                     name, new Docker.DotNet.Models.ContainerRemoveParameters { Force = true }, ct);
@@ -109,7 +218,8 @@ internal static class ReaperStart
             attempts: 5,
             cts.Token,
             attemptSpan: TimeSpan.FromSeconds(5),
-            said);
+            said,
+            ct => UnseenAsync($"testcontainers-ryuk-{ResourceReaper.DefaultSessionId:D}", ct));
     }
 }
 

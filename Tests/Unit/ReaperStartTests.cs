@@ -70,6 +70,64 @@ public class ReaperStartTests
         said[0].ShouldContain("no such container");
     }
 
+    // The clock Docker stamps by steps back a second or so twice a minute here. A reaper made just before a
+    // step says "Started" at a time before its own creation, and Testcontainers, which reads a container's
+    // lines from its creation on, waits for that line until it is stopped: one start in twenty-five, five
+    // seconds each. A start seen to be lost is left at once.
+    [Fact]
+    public async Task AStartSeenToBeLost_IsGivenUpAtOnce_AndSaidWithWhy()
+    {
+        var said = new List<string>();
+        var starts = 0;
+        var began = System.Diagnostics.Stopwatch.GetTimestamp();
+
+        var started = await ReaperStart.RunAsync(
+            start: ct => ++starts == 1 ? Task.Delay(Timeout.Infinite, ct) : Task.CompletedTask,
+            removeLeftover: _ => Task.CompletedTask,
+            attempts: 3,
+            CancellationToken.None,
+            attemptSpan: TimeSpan.FromMinutes(1),
+            said: said.Add,
+            lost: _ => Task.FromResult<string?>("its line predates it"));
+
+        started.ShouldBeTrue();
+        starts.ShouldBe(2);
+        System.Diagnostics.Stopwatch.GetElapsedTime(began).ShouldBeLessThan(TimeSpan.FromSeconds(30));
+        said.ShouldHaveSingleItem().ShouldContain("its line predates it");
+    }
+
+    [Fact]
+    public async Task AStartNotLost_IsWaitedFor()
+    {
+        var asked = 0;
+
+        var started = await ReaperStart.RunAsync(
+            start: async _ => await Eventually.Until(() => Volatile.Read(ref asked) >= 2, "the start to be asked after twice"),
+            removeLeftover: _ => Task.CompletedTask,
+            attempts: 1,
+            CancellationToken.None,
+            lost: _ =>
+            {
+                Interlocked.Increment(ref asked);
+                return Task.FromResult<string?>(null);
+            });
+
+        started.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void ALineStampedBeforeTheContainerWasMade_IsOneItsStartNeverSees()
+    {
+        var made = new DateTime(2026, 12, 6, 23, 6, 40, 657, DateTimeKind.Utc);
+
+        ReaperStart.Unseen(["2026-12-06T23:06:39.468086536Z time=2026-12-06T23:06:39.467Z level=INFO msg=Started address=[::]:8080"], made)
+            .ShouldNotBeNull().ShouldContain("23:06:39.468");
+        ReaperStart.Unseen(["2026-12-06T23:06:40.9Z time=2026-12-06T23:06:40.900Z level=INFO msg=Started address=[::]:8080"], made)
+            .ShouldBeNull();
+        ReaperStart.Unseen(["2026-12-06T23:06:39.468086536Z time=2026-12-06T23:06:39.467Z level=INFO msg=starting port=8080"], made)
+            .ShouldBeNull();
+    }
+
     [Fact]
     public async Task AReaperThatNeverStarts_IsGivenUpOnAfterItsAttempts_WithoutThrowing()
     {
