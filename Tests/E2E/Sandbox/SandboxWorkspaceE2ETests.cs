@@ -75,7 +75,8 @@ public class SandboxWorkspaceE2ETests(SandboxE2EFixture fixture)
         startedIn.ShouldAllBe(r => r.GetProperty("message").GetString()!.Contains("another conversation's own files"));
         byName.GetProperty("message").GetString()!.ShouldContain("another conversation's own files");
         byLink.GetProperty("message").GetString()!.ShouldContain("another conversation's own files");
-        walked.GetProperty("entries").GetArrayLength().ShouldBe(0, walked.ToString());
+        walked.TryGetProperty("entries", out var entries).ShouldBeTrue(walked.ToString());
+        entries.GetArrayLength().ShouldBe(0, walked.ToString());
     }
 
     // A schedule's or watch's fire is a conversation of its own, working where it was written: its
