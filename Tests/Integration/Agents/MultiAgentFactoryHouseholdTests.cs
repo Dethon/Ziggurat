@@ -38,7 +38,7 @@ public sealed class MultiAgentFactoryHouseholdTests : IAsyncLifetime
     private const string HouseholdKey = "household-key";
 
     // Nothing answers here: a session that dialled it would fail to build, and the turn with it.
-    private const string UnansweredScheduling = "http://127.0.0.1:9/mcp";
+    private static readonly string UnansweredScheduling = DeadEnd.Url("/mcp");
 
     // A Saturday in UTC, the host's zone here, that is still the Saturday in New York.
     private static readonly DateTimeOffset _now = new(2026, 10, 31, 15, 0, 0, TimeSpan.Zero);

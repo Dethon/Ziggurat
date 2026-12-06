@@ -155,25 +155,33 @@ public partial class HouseholdMigrationCommandTests
         (await db.HouseholdSections.AnyAsync(s => s.Section == HouseholdSections.Keys)).ShouldBeFalse();
     }
 
-    [Theory]
-    [InlineData("""{ "telegramBots": { "jack": "1001:jack-token" } }""")]
-    [InlineData("""{ "telegramBots": { "Jack": { "token": "1001:jack-token" } } }""")]
-    [InlineData("""{ "telegramBots": { "jack": { "token": "" } } }""")]
-    [InlineData("""{ "idealista": { "apiKey": "1001:jack-token" } }""")]
-    [InlineData("""{ "idealista": { "apiKey": "1001:jack-token", "secret": " " } }""")]
-    [InlineData("""{ "openRouter": { "apiKey": "1001:jack-token" } }""")]
-    [InlineData("not json 1001:jack-token")]
-    public async Task AKeysFileThatIsNotTheHomesKeys_MigratesNothing(string file)
+    // One rig for every file: a run that migrates nothing leaves the next what the first found, and a rig
+    // (an accounts service and a migrated Sugary store) a file was most of what this cost.
+    [Fact]
+    public async Task AKeysFileThatIsNotTheHomesKeys_MigratesNothing()
     {
+        string[] files =
+        [
+            """{ "telegramBots": { "jack": "1001:jack-token" } }""",
+            """{ "telegramBots": { "Jack": { "token": "1001:jack-token" } } }""",
+            """{ "telegramBots": { "jack": { "token": "" } } }""",
+            """{ "idealista": { "apiKey": "1001:jack-token" } }""",
+            """{ "idealista": { "apiKey": "1001:jack-token", "secret": " " } }""",
+            """{ "openRouter": { "apiKey": "1001:jack-token" } }""",
+            "not json 1001:jack-token"
+        ];
         await using var rig = await MigrationRig.StartAsync(redis, Dimension);
         var (fran, ana) = (Fran(), Ana());
 
-        var (exit, output) = await RunAsync(rig, fran, ana, input: file, "--home-keys", "-");
+        foreach (var file in files)
+        {
+            var (exit, output) = await RunAsync(rig, fran, ana, input: file, "--home-keys", "-");
 
-        exit.ShouldBe(2, output);
-        output.ShouldContain("nothing was migrated");
-        output.ShouldNotContain("1001:jack-token");
-        await using var db = await rig.Accounts.Service<IDbContextFactory<AccountsDbContext>>().CreateDbContextAsync();
-        (await db.Users.CountAsync()).ShouldBe(0);
+            exit.ShouldBe(2, $"{file}: {output}");
+            output.ShouldContain("nothing was migrated", customMessage: file);
+            output.ShouldNotContain("1001:jack-token", customMessage: file);
+            await using var db = await rig.Accounts.Service<IDbContextFactory<AccountsDbContext>>().CreateDbContextAsync();
+            (await db.Users.CountAsync()).ShouldBe(0, file);
+        }
     }
 }

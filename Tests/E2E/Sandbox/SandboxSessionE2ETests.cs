@@ -149,10 +149,13 @@ public class SandboxSessionE2ETests(SandboxE2EFixture fixture)
         Skip.IfNot(fixture.Available, "Docker is not available");
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(120));
         await using var one = await fixture.ConnectAsync(cts.Token, _one);
-        var sibling = ExecAsync(one, "sleep 6; echo sibling-finished", cts.Token);
+        // The sibling runs until it is told the other's timeout is over, rather than for a while longer
+        // than one: its conversation's /tmp is where a later command of it leaves the word.
+        var sibling = ExecAsync(one, "until [ -e /tmp/timeout-over ]; do sleep 0.2; done; echo sibling-finished", cts.Token);
 
         var timedOut = await ExecAsync(one, "(setsid sleep 301 &) ; sleep 60", cts.Token, timeoutSeconds: 2);
         var left = await ExecAsync(one, "ps -e -o args= | grep -c '^sleep 301'", cts.Token);
+        await ExecAsync(one, "touch /tmp/timeout-over", cts.Token);
 
         timedOut.GetProperty("timedOut").GetBoolean().ShouldBeTrue(timedOut.ToString());
         Stdout(left).ShouldBe("0\n", left.ToString());

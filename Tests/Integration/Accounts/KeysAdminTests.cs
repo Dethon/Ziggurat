@@ -232,9 +232,14 @@ public sealed class KeysAdminTests : IAsyncLifetime
 
         var openRouter = anas.PutAsync(AdminProtocol.OpenRouterKey, new OpenRouterKey(WorkingKey));
         await Eventually.Until(() => _providers.WasAsked(WorkingKey), "the OpenRouter key's probe is in flight");
-        (await brunos.PutAsync(AdminProtocol.IdealistaKeys, pair)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        // Bruno's change waits its turn behind Ana's (OneChangeAtATime), so it is not awaited before her
+        // provider answers: awaited there, it was let through only by her probe's ten-second timeout.
+        // The settle is the time a change that did not wait would take to be saved, and then lost.
+        var idealista = brunos.PutAsync(AdminProtocol.IdealistaKeys, pair);
+        await Eventually.Settle();
         release();
         (await openRouter).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await idealista).StatusCode.ShouldBe(HttpStatusCode.OK);
 
         var keys = await KeysSectionAsync(server, household);
         keys.OpenRouter.ShouldBe(new OpenRouterKey(WorkingKey));

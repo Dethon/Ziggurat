@@ -217,7 +217,7 @@ public sealed class SugaryServer : IAsyncDisposable
     // a fresh SQLite file per test was most of what a server cost to start.
     private static readonly Lazy<Task<byte[]>> _template = new(MigrateTemplateAsync);
 
-    private static async Task FromTemplateAsync(SugarySettings settings)
+    public static async Task FromTemplateAsync(SugarySettings settings)
     {
         if (File.Exists(settings.DatabasePath))
         {
