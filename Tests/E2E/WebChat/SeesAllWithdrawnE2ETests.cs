@@ -18,9 +18,9 @@ public partial class SeesAllWithdrawnE2ETests(WebChatE2EFixture fixture)
     // Someone who sees all reads their own list until they ask for another person's. A conversation started
     // while the list shows another person's is the starter's own: the list moves to theirs and holds its row,
     // rather than leave it in the other person's list. And a withdrawn grant closes the other person's topic
-    // they had open.
+    // they had open. On the way, the writer's half-typed draft outlives the grant being given.
     [SkippableFact]
-    public async Task ANewConversationStartedWhileListingAnotherPersons_MovesTheListToMine_AndAWithdrawnGrantClosesTheirTopicTheMemberHadOpen()
+    public async Task ADraftSurvivesAnAccessChange_ANewConversationStartedWhileListingAnotherPersons_MovesTheListToMine_AndAWithdrawnGrantClosesTheirTopicTheMemberHadOpen()
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
 
@@ -40,7 +40,23 @@ public partial class SeesAllWithdrawnE2ETests(WebChatE2EFixture fixture)
             writer.Locator(".topic-item", new PageLocatorOptions { HasText = $"Private {tag}" })
                 .WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 }));
 
+        // Somebody's grant changing renews every open page of the household. A person typing meanwhile
+        // keeps what they typed: the renewal is the page's business, the draft is theirs (once in a loaded
+        // run the composer came back from a renewal empty, and the send it was about to make never
+        // happened). The writer is the one typing here, as the grant below is given to the reader.
+        var input = writer.Locator("textarea.chat-input");
+        var draft = $"Half a thought {tag}";
+        await TypeIntoAsync(input, draft);
+        writerHeard.Mark("typed");
+        var renewals = Renewals(writerHeard);
+
         await SetSeesAllAsync(owner, reader, true);
+
+        // The renewal heard and over: the composer disabled while it lasted, enabled again after.
+        await Eventually.Until(() => Renewals(writerHeard) > renewals, "the writer's page to hear the access change");
+        await Assertions.Expect(input).ToBeEnabledAsync(new LocatorAssertionsToBeEnabledOptions { Timeout = 30_000 });
+        await Eventually.Settle();
+        await ExpectOrDescribeAsync(writer, writerHeard, () => Assertions.Expect(input).ToHaveValueAsync(draft));
 
         var page = await readerContext.NewPageAsync();
         var heard = await HeardOnAsync(page);
@@ -72,38 +88,6 @@ public partial class SeesAllWithdrawnE2ETests(WebChatE2EFixture fixture)
 
         await Assertions.Expect(row).ToHaveCountAsync(0, new LocatorAssertionsToHaveCountOptions { Timeout = 60_000 });
         await Assertions.Expect(shown).ToHaveCountAsync(0, new LocatorAssertionsToHaveCountOptions { Timeout = 60_000 });
-    }
-
-    // Somebody's grant changing renews every open page of the household. A person typing meanwhile keeps
-    // what they typed: the renewal is the page's business, the draft is theirs (once in a loaded run the
-    // composer came back from a renewal empty, and the send it was about to make never happened).
-    [SkippableFact]
-    public async Task ADraftBeingTyped_SurvivesTheHouseholdsAccessChanging()
-    {
-        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
-
-        var tag = Guid.NewGuid().ToString("N")[..4];
-        var reader = $"Reader {tag}";
-        var owner = await fixture.CreatePageSignedInAsync((await PersonAsync($"Owner {tag}", "owner")).Session);
-        await using var writerContext = await ContextOfAsync(owner, (await PersonAsync($"Writer {tag}", "member")).Session);
-        await PersonAsync(reader, "member");
-        var writer = await writerContext.NewPageAsync();
-        var heard = await HeardOnAsync(writer);
-        await WebChatE2ETests.GotoWebChatAsync(writer, fixture.WebChatUrl);
-        await WebChatE2ETests.SelectAgentAsync(writer);
-        var input = writer.Locator("textarea.chat-input");
-        var draft = $"Half a thought {tag}";
-        await TypeIntoAsync(input, draft);
-        heard.Mark("typed");
-        var renewals = Renewals(heard);
-
-        await SetSeesAllAsync(owner, reader, true);
-
-        // The renewal heard and over: the composer disabled while it lasted, enabled again after.
-        await Eventually.Until(() => Renewals(heard) > renewals, "the writer's page to hear the access change");
-        await Assertions.Expect(input).ToBeEnabledAsync(new LocatorAssertionsToBeEnabledOptions { Timeout = 30_000 });
-        await Eventually.Settle();
-        await ExpectOrDescribeAsync(writer, heard, () => Assertions.Expect(input).ToHaveValueAsync(draft));
     }
 
     // A draft is in the box before anything is asked of it. A fill checks the composer can take words and then

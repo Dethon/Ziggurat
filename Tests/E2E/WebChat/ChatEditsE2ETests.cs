@@ -62,9 +62,9 @@ public class ChatEditsE2ETests(WebChatE2EFixture fixture)
     // One conversation through edits and a stop. An edited message is run again, and what it replaced is a
     // version. A reply the person stopped is kept as far as it got, and Continue carries it on in the same
     // bubble. Stopping a reply ends its turn, so the conversation can be rewritten at once, not once the
-    // turn's in-flight mark expires.
+    // turn's in-flight mark expires — and the rewrite takes what it cut off every page on the topic.
     [SkippableFact]
-    public async Task AnEditedMessage_IsAVersion_AStoppedReplyIsKeptAndContinuedInItsBubble_AndAfterTheStopTheConversationIsRewrittenAtOnce()
+    public async Task AnEditedMessage_IsAVersion_AStoppedReplyIsKeptAndContinuedInItsBubble_AndAfterTheStopTheConversationIsRewrittenAtOnce_OnEveryPageOnTheTopic()
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
         var tag = Guid.NewGuid().ToString("N")[..4];
@@ -89,11 +89,21 @@ public class ChatEditsE2ETests(WebChatE2EFixture fixture)
         await SendAsync(page, "Write a very long and detailed story about a lighthouse keeper. Do not call any tools.");
         var stop = page.Locator("[data-testid=composer-cancel]");
         await stop.WaitForAsync(new LocatorWaitForOptions { Timeout = 60_000 });
+        // Stop sits beside Send while the reply runs, and with the composer emptied by the send there
+        // is nothing for Send to send.
+        await Assertions.Expect(page.Locator("[data-testid=composer-send]"))
+            .ToBeHiddenAsync(new LocatorAssertionsToBeHiddenOptions { Timeout = 5_000 });
         // Stopped once the reply is under way: a turn stopped before the agent began it keeps nothing.
         await Assertions.Expect(page.Locator(".chat-message.assistant .message-content")).ToHaveCountAsync(2,
             new LocatorAssertionsToHaveCountOptions { Timeout = 120_000 });
         await ClickThroughApprovalsAsync(page, stop);
         await IdleAsync(page);
+        // The composer is empty once the message has gone, so the control that comes back when the
+        // stream ends is the microphone rather than Send: one control in that spot, always the one the
+        // person is about to use.
+        await Assertions.Expect(stop).ToBeHiddenAsync(new LocatorAssertionsToBeHiddenOptions { Timeout = 10_000 });
+        await Assertions.Expect(page.Locator("[data-testid=dictation-mic]"))
+            .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 10_000 });
 
         var reply = Replies(page).Last;
         await Assertions.Expect(reply.Locator(".message-interrupted")).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 30_000 });
@@ -123,48 +133,23 @@ public class ChatEditsE2ETests(WebChatE2EFixture fixture)
         await Assertions.Expect(stopped.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Message actions" }))
             .ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = 30_000 });
 
+        // The same person's other page on the topic, to be told of the delete as this one is: a second
+        // page of this context, since a context of its own was a sign-in and a first boot for one glance.
+        var other = await page.Context.NewPageAsync();
+        await GotoWebChatAsync(other, fixture.WebChatUrl);
+        await ClickThroughApprovalsAsync(other, other.Locator(".topic-item", new PageLocatorOptions { HasText = $"{tag}:" }).First);
+        var stoppedElsewhere = other.Locator(".chat-message.user", new PageLocatorOptions { HasText = "lighthouse" });
+        await Assertions.Expect(stoppedElsewhere).ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = 30_000 });
+        await Assertions.Expect(Replies(other)).ToHaveCountAsync(2, new LocatorAssertionsToHaveCountOptions { Timeout = 30_000 });
+
         await ChooseAsync(stopped, "Delete from here", confirm: "Delete");
 
         await Assertions.Expect(stopped).ToHaveCountAsync(0, new LocatorAssertionsToHaveCountOptions { Timeout = 30_000 });
         await Assertions.Expect(Replies(page)).ToHaveCountAsync(1);
         await Assertions.Expect(page.Locator(".toast", new PageLocatorOptions { HasText = "still being written" })).ToHaveCountAsync(0);
-    }
-
-    [SkippableFact]
-    public async Task DeletingAReply_TakesItOffEveryPageOnTheTopic()
-    {
-        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
-        var tag = Guid.NewGuid().ToString("N")[..4];
-        var (_, session) = await fixture.PersonAsync($"Editor {tag}", "member");
-        var page = await fixture.CreatePageSignedInAsync(session);
-        await GotoWebChatAsync(page, fixture.WebChatUrl);
-        await SelectAgentAsync(page);
-
-        await SendAsync(page, $"Delete {tag}: answer only OK. Do not call any tools.");
-        await RepliesAsync(page, 1);
-
-        // The same person's other device: the fixture keeps one page of its own, so this one is a
-        // context of the test's, signed in by the same session.
-        await using var elsewhere = await page.Context.Browser!.NewContextAsync(new BrowserNewContextOptions { IgnoreHTTPSErrors = true });
-        await elsewhere.AddCookiesAsync(
-        [
-            new Cookie
-            {
-                Name = WebChatE2EFixture.SessionCookieName, Value = session, Url = fixture.WebChatUrl,
-                HttpOnly = true, SameSite = SameSiteAttribute.Lax
-            }
-        ]);
-        var other = await elsewhere.NewPageAsync();
-        await GotoWebChatAsync(other, fixture.WebChatUrl);
-        await ClickThroughApprovalsAsync(other, other.Locator(".topic-item", new PageLocatorOptions { HasText = $"Delete {tag}" }).First);
-        await Assertions.Expect(Replies(other)).ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = 30_000 });
-
-        await ChooseAsync(Replies(page).Last, "Delete from here", confirm: "Delete");
-
-        await Assertions.Expect(Replies(page)).ToHaveCountAsync(0, new LocatorAssertionsToHaveCountOptions { Timeout = 30_000 });
-        await Assertions.Expect(Replies(other)).ToHaveCountAsync(0, new LocatorAssertionsToHaveCountOptions { Timeout = 30_000 });
-        await Assertions.Expect(other.Locator(".chat-message.user", new PageLocatorOptions { HasText = $"Delete {tag}" }))
-            .ToHaveCountAsync(1);
+        await Assertions.Expect(stoppedElsewhere).ToHaveCountAsync(0, new LocatorAssertionsToHaveCountOptions { Timeout = 30_000 });
+        await Assertions.Expect(Replies(other)).ToHaveCountAsync(1);
+        await Assertions.Expect(other.Locator(".chat-message.user", new PageLocatorOptions { HasText = $"Edited {tag}" })).ToHaveCountAsync(1);
     }
 
     private static async Task GrowsPastAsync(ILocator content, int length)

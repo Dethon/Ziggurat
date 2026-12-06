@@ -7,7 +7,7 @@ using static Tests.E2E.WebChat.WebChatE2ETests;
 
 namespace Tests.E2E.WebChat;
 
-// The chat's turns: a reply stopped, and a message drawn as text. They change
+// The chat's turns: a message drawn as text, a turn read back. They change
 // nothing of the household, so they run beside the chat cases that read its name and agents rather
 // than behind them.
 [Collection(WebChatE2ECollections.Conversation)]
@@ -17,9 +17,9 @@ public class WebChatConversationE2ETests(WebChatE2EFixture fixture)
     // A message is drawn as Markdown, never as markup: whoever wrote it — another member of a shared
     // topic, or a model talked into echoing a page — would otherwise run a script as the reader, on the
     // origin the admin API shares (pass 18: Óscar's `<img onerror>` ran in Nuria's page). Live, and
-    // again from the history after a reload. Then, on the same page, a streaming reply is stopped.
+    // again from the history after a reload. (A streaming reply stopped is ChatEditsE2ETests'.)
     [SkippableFact]
-    public async Task AMessageCarryingMarkup_IsShownAsText_AndRunsNothing_AndAStreamingReplyIsStopped()
+    public async Task AMessageCarryingMarkup_IsShownAsText_AndRunsNothing()
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
         var tag = Guid.NewGuid().ToString("N")[..6];
@@ -52,55 +52,6 @@ public class WebChatConversationE2ETests(WebChatE2EFixture fixture)
         await kept.WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
         (await page.EvaluateAsync<string?>("() => document.body.dataset.xss ?? null")).ShouldBeNull();
         (await kept.Locator("img").CountAsync()).ShouldBe(0);
-
-        try
-        {
-            await chatInput.FillAsync("Write a very long and detailed story about a space adventure. Do not call any tools, just write the story.");
-            await chatInput.PressAsync("Enter");
-
-            // Wait for Cancel button to appear (signals streaming has started)
-            var cancelButton = page.Locator("[data-testid=composer-cancel]");
-            await cancelButton.WaitForAsync(new LocatorWaitForOptions { Timeout = 40_000 });
-
-            // Stop sits beside Send while the reply runs, and with the composer emptied by the send
-            // there is nothing for Send to send.
-            var sendButton = page.Locator("[data-testid=composer-send]");
-            await Assertions.Expect(sendButton).ToBeHiddenAsync(new LocatorAssertionsToBeHiddenOptions { Timeout = 5_000 });
-            // The composer is empty once the message has gone, so the control that comes back when
-            // the stream ends is the microphone rather than Send — one control in that spot, always
-            // the one the person is about to use.
-            var microphone = page.Locator("[data-testid=dictation-mic]");
-
-            // .approval-modal-overlay covers the whole viewport, so a prompt on screen swallows
-            // this click for as long as it is up. It can belong to this turn (the agent asked for
-            // a tool despite the prompt) or to another topic whose approval leaked and is being
-            // re-raised by StreamResumeService — either way the click has to clear it first.
-            try
-            {
-                await cancelButton.ClickAsync(new LocatorClickOptions { Timeout = 5_000 });
-            }
-            catch (TimeoutException)
-            {
-                await DismissApprovalOverlayAsync(page);
-
-                // Rejecting a prompt that belonged to this turn ends the stream by itself, which
-                // is the state this test is asking for; only click when there is still a stream.
-                if (await cancelButton.IsVisibleAsync())
-                {
-                    await cancelButton.ClickAsync(new LocatorClickOptions { Timeout = 5_000 });
-                }
-            }
-
-            await Assertions.Expect(cancelButton).ToBeHiddenAsync(new LocatorAssertionsToBeHiddenOptions { Timeout = 10_000 });
-            await Assertions.Expect(microphone).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 10_000 });
-        }
-        finally
-        {
-            // Cancelling does not clear a pending approval server-side (ChatHub.CancelTopic leaves
-            // ApprovalService._pendingApprovals alone), so anything this turn raised has to be
-            // answered here or it re-raises on every later test's page.
-            await DrainPendingApprovalsAsync(page);
-        }
     }
 
     // Returns the moment text appears. An approval holds the turn until it is answered, so one is
