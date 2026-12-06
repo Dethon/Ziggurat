@@ -26,4 +26,38 @@ public class PageReadsTests
         (await Should.ThrowAsync<PageUnresponsiveException>(read.WaitAsync(TimeSpan.FromSeconds(10))))
             .Url.ShouldBe("https://hung.test/");
     }
+
+    // A page that sends itself on as it loads (a bot check's `location.replace`) is between documents for a
+    // moment, and a read that falls there is refused by the browser, not answered: once in a loaded run that
+    // refusal was the browse's error. The read is made again of the document that follows.
+    [Fact]
+    public async Task ARead_RefusedBecauseThePageIsNavigating_IsMadeAgainOfTheDocumentThatFollows()
+    {
+        var page = new Mock<IPage>();
+        page.SetupGet(p => p.Url).Returns("https://challenge.test/thread");
+        page.SetupSequence(p => p.ContentAsync())
+            .ThrowsAsync(new PlaywrightException("Unable to retrieve content because the page is navigating and changing the content."))
+            .ReturnsAsync("<html>the thread</html>");
+
+        (await PageReads.ContentAsync(page.Object, TimeProvider.System)).ShouldBe("<html>the thread</html>");
+    }
+
+    // One that never stops navigating is not waited on for ever: the refusal is the read's own once the
+    // bound is spent.
+    [Fact]
+    public async Task APageThatNeverStopsNavigating_RefusesTheReadOnceTheBoundIsSpent()
+    {
+        var time = new FakeTimeProvider();
+        var page = new Mock<IPage>();
+        page.SetupGet(p => p.Url).Returns("https://spinning.test/");
+        page.Setup(p => p.ContentAsync()).Returns(() =>
+        {
+            time.Advance(TimeSpan.FromSeconds(20));
+            return Task.FromException<string>(
+                new PlaywrightException("Unable to retrieve content because the page is navigating and changing the content."));
+        });
+
+        await Should.ThrowAsync<PlaywrightException>(PageReads.ContentAsync(page.Object, time).WaitAsync(TimeSpan.FromSeconds(10)));
+        page.Verify(p => p.ContentAsync(), Times.AtMost(4));
+    }
 }
