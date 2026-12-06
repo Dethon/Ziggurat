@@ -33,7 +33,7 @@ paths:
 
 ## E2E Tests
 
-- WebChat pages open with `CreateSignedInPageAsync(fixture.NextUserIndex(), …)` at `localhost` (passkeys' relying party cannot be an IP). A test changing a household's people (role, sees-all, disabled) uses `PersonElsewhereAsync`: the change renews every open page of that household.
+- WebChat pages open with `CreateSignedInPageAsync(fixture.NextUserIndex(), …)` at `localhost` (passkeys' relying party cannot be an IP). A second person beside one is `fixture.ContextOfAsync`, never a hand-made context: the service worker is allowed only where a test is about it (`withServiceWorker`), since as it activates it navigates every open accounts page again. A test changing a household's people (role, sees-all, disabled) uses `PersonElsewhereAsync`: the change renews every open page of that household.
 - `NextUserIndex()` restarts each run and conversations outlive the stack: tag what a run creates with a per-run id early in the text, or an older row matches too.
 - Clicks go through `ClickThroughApprovalsAsync`: a sibling's approval overlay can cover the page at any moment. A CDP drag stamps its own frames (flick velocity reads event timestamps).
 - A rejected approval ends a turn with no text: wait for the turn (`WaitForTurnKeptAsync`), not words.
