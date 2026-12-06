@@ -2,5 +2,6 @@
     "parallelizeAssembly": true,
     "parallelizeTestCollections": true,
     "maxParallelThreads": 48,
-    "preEnumerateTheories": false
+    "preEnumerateTheories": false,
+    "diagnosticMessages": true
 }

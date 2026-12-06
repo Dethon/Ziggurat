@@ -1,6 +1,10 @@
+using System.Diagnostics;
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Configurations;
 using DotNet.Testcontainers.Containers;
+
+using Xunit.Abstractions;
+using Xunit.Sdk;
 
 namespace Tests.Integration.Fixtures;
 
@@ -23,7 +27,7 @@ public class LemonadeCollection : ICollectionFixture<LemonadeFixture>
     public const string Name = "Lemonade";
 }
 
-public class LemonadeFixture : IAsyncLifetime
+public class LemonadeFixture(IMessageSink diagnostics) : IAsyncLifetime
 {
     private const int LemonadePort = 13305;
 
@@ -118,6 +122,7 @@ public class LemonadeFixture : IAsyncLifetime
     private async Task<IContainer> StartAsync(ContainerBuilder builder, bool withTheCard)
     {
         var container = (withTheCard ? builder.WithTheCard().WithEnvironment("LLAMACPP_BACKEND", "cuda") : builder).Build();
+        var refusal = Stopwatch.StartNew();
         try
         {
             await container.StartOrSayWhyAsync("lemonade", TimeSpan.FromMinutes(3));
@@ -125,7 +130,10 @@ public class LemonadeFixture : IAsyncLifetime
         }
         catch (ContainerStartFailure failure) when (withTheCard && failure.InnerException is { } dockers && NvidiaGpu.Withheld(dockers))
         {
-            CardWithheld = dockers.Message;
+            CardWithheld = $"{dockers.Message} (refused after {refusal.Elapsed.TotalSeconds:0.0} s)";
+            // A run at the default verbosity prints a skip without its reason: this is where it says why.
+            diagnostics.OnMessage(new DiagnosticMessage(
+                "Docker lists the NVIDIA runtime and refused the card, so the Lemonade tests run on the CPU: {0}", CardWithheld));
             await container.DisposeAsync();
             return await StartAsync(builder, withTheCard: false);
         }
