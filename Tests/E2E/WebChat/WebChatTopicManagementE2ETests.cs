@@ -163,6 +163,8 @@ public class WebChatTopicManagementE2ETests(WebChatE2EFixture fixture)
         await using var elsewhere = await page.Context.Browser!.NewContextAsync(new BrowserNewContextOptions
         {
             IgnoreHTTPSErrors = true,
+            // As every page here that is not about the worker (WebChatE2EFixture.ContextOfAsync).
+            ServiceWorkers = ServiceWorkerPolicy.Block,
             StorageState = await page.Context.StorageStateAsync()
         });
         var other = await elsewhere.NewPageAsync();

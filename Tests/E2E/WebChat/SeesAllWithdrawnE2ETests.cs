@@ -27,8 +27,8 @@ public partial class SeesAllWithdrawnE2ETests(WebChatE2EFixture fixture)
         var tag = Guid.NewGuid().ToString("N")[..4];
         var reader = $"Reader {tag}";
         var owner = await fixture.CreatePageSignedInAsync((await PersonAsync($"Owner {tag}", "owner")).Session);
-        await using var writerContext = await ContextOfAsync(owner, (await PersonAsync($"Writer {tag}", "member")).Session);
-        await using var readerContext = await ContextOfAsync(owner, (await PersonAsync(reader, "member")).Session);
+        await using var writerContext = await fixture.ContextOfAsync(owner, (await PersonAsync($"Writer {tag}", "member")).Session);
+        await using var readerContext = await fixture.ContextOfAsync(owner, (await PersonAsync(reader, "member")).Session);
 
         var writer = await writerContext.NewPageAsync();
         var writerHeard = await PageWatch.HeardOnAsync(writer);
@@ -203,21 +203,6 @@ public partial class SeesAllWithdrawnE2ETests(WebChatE2EFixture fixture)
         await row.GetByLabel("Sees all conversations").SetCheckedAsync(seesAll, new LocatorSetCheckedOptions { Timeout = 60_000 });
         await row.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Save" }).ClickAsync();
         await Assertions.Expect(owner.GetByRole(AriaRole.Status)).ToHaveTextAsync("Saved.");
-    }
-
-    // The fixture keeps one page of its own at a time, and this test needs three people at once.
-    private async Task<IBrowserContext> ContextOfAsync(IPage beside, string session)
-    {
-        var context = await beside.Context.Browser!.NewContextAsync(new BrowserNewContextOptions { IgnoreHTTPSErrors = true });
-        await context.AddCookiesAsync(
-        [
-            new Cookie
-            {
-                Name = WebChatE2EFixture.SessionCookieName, Value = session, Url = fixture.WebChatUrl,
-                HttpOnly = true, SameSite = SameSiteAttribute.Lax
-            }
-        ]);
-        return context;
     }
 
     private async Task<(string User, string Session)> PersonAsync(string name, string role)

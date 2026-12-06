@@ -95,7 +95,7 @@ public partial class HouseholdMembersE2ETests(WebChatE2EFixture fixture)
         var name = $"Member {tag}";
         var memberSession = await SessionOfAsync(name, "member");
         var owner = await MembersPageAsync(await SessionOfAsync($"Owner {tag}", "owner"));
-        await using var memberContext = await ContextOfAsync(owner, memberSession);
+        await using var memberContext = await fixture.ContextOfAsync(owner, memberSession);
         var chat = await memberContext.NewPageAsync();
         var heard = await PageWatch.HeardOnAsync(chat);
         await WebChatE2ETests.GotoWebChatAsync(chat, fixture.WebChatUrl);
@@ -133,21 +133,6 @@ public partial class HouseholdMembersE2ETests(WebChatE2EFixture fixture)
         await Assertions.Expect(page.GetByRole(AriaRole.Link, new PageGetByRoleOptions { Name = "Members" }))
             .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 60_000 });
         return page;
-    }
-
-    // The fixture keeps one page of its own at a time, and an owner beside a member needs two at once.
-    private async Task<IBrowserContext> ContextOfAsync(IPage beside, string session)
-    {
-        var context = await beside.Context.Browser!.NewContextAsync(new BrowserNewContextOptions { IgnoreHTTPSErrors = true });
-        await context.AddCookiesAsync(
-        [
-            new Microsoft.Playwright.Cookie
-            {
-                Name = WebChatE2EFixture.SessionCookieName, Value = session, Url = fixture.WebChatUrl,
-                HttpOnly = true, SameSite = SameSiteAttribute.Lax
-            }
-        ]);
-        return context;
     }
 
     // Who a session is, as the chat client asks on loading: 401 once it is ended. Asked apart from the

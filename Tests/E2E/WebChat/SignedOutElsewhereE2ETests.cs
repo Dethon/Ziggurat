@@ -19,17 +19,8 @@ public partial class SignedOutElsewhereE2ETests(WebChatE2EFixture fixture)
         var tag = Guid.NewGuid().ToString("N")[..4];
         var (user, phoneSession) = await fixture.PersonAsync($"Person {tag}", "member");
         var phone = await fixture.CreatePageSignedInAsync(phoneSession, withServiceWorker: true);
-        // The fixture keeps one page of its own at a time, and this test needs two devices at once:
-        // the laptop is a context of the test's own on the same browser.
-        await using var laptopContext = await phone.Context.Browser!.NewContextAsync(new BrowserNewContextOptions { IgnoreHTTPSErrors = true });
-        await laptopContext.AddCookiesAsync(
-        [
-            new Cookie
-            {
-                Name = WebChatE2EFixture.SessionCookieName, Value = await SessionAsync(user), Url = fixture.WebChatUrl,
-                HttpOnly = true, SameSite = SameSiteAttribute.Lax
-            }
-        ]);
+        // Two devices at once: the laptop is a context of the test's own beside the phone.
+        await using var laptopContext = await fixture.ContextOfAsync(phone, await SessionAsync(user));
         var laptop = await laptopContext.NewPageAsync();
         await WebChatE2ETests.GotoWebChatAsync(phone, fixture.WebChatUrl);
         await Assertions.Expect(phone.GetByText("Connected", new PageGetByTextOptions { Exact = true }))

@@ -108,6 +108,28 @@ public class WebChatE2EFixture : E2EFixtureBase
 
     public const string SessionCookieName = "ziggurat_session";
 
+    // Somebody else's context beside a page of the fixture's, which keeps one page of its own at a time where
+    // a test of two people needs both at once. The caller closes it.
+    //
+    // Its worker is blocked, as the fixture's own pages' is (CreatePageAsync), and for one reason more: as it
+    // activates, the published worker navigates every accounts page open in its context to itself again, and
+    // under load it activated late enough to interrupt a test's own navigation of such a page.
+    public async Task<IBrowserContext> ContextOfAsync(IPage beside, string session)
+    {
+        var context = await beside.Context.Browser!.NewContextAsync(new BrowserNewContextOptions
+        {
+            IgnoreHTTPSErrors = true, ServiceWorkers = ServiceWorkerPolicy.Block
+        });
+        await context.AddCookiesAsync(
+        [
+            new Cookie
+            {
+                Name = SessionCookieName, Value = session, Url = WebChatUrl, HttpOnly = true, SameSite = SameSiteAttribute.Lax
+            }
+        ]);
+        return context;
+    }
+
     public static string NameOf(int userIndex) => WebChatStack.NameOf(userIndex);
 
     // A person of the home household a test makes for itself, by name and role (owner or member):

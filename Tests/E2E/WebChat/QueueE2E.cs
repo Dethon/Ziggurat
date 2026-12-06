@@ -74,19 +74,4 @@ public static class QueueE2E
             await page.WaitForTimeoutAsync(500);
         }
     }
-
-    // The fixture keeps one page of its own at a time, and a test of two people needs both at once.
-    public static async Task<IBrowserContext> ContextOfAsync(IPage beside, string session, string webChatUrl)
-    {
-        var context = await beside.Context.Browser!.NewContextAsync(new BrowserNewContextOptions { IgnoreHTTPSErrors = true });
-        await context.AddCookiesAsync(
-        [
-            new Cookie
-            {
-                Name = WebChatE2EFixture.SessionCookieName, Value = session, Url = webChatUrl,
-                HttpOnly = true, SameSite = SameSiteAttribute.Lax
-            }
-        ]);
-        return context;
-    }
 }

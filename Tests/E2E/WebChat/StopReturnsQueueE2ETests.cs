@@ -19,8 +19,7 @@ public class StopReturnsQueueE2ETests(WebChatE2EFixture fixture)
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
         var tag = Guid.NewGuid().ToString("N")[..4];
         var ana = await fixture.CreatePageSignedInAsync((await fixture.PersonAsync($"Ana {tag}", "member")).Session);
-        await using var carlosContext = await ContextOfAsync(
-            ana, (await fixture.PersonAsync($"Carlos {tag}", "member")).Session, fixture.WebChatUrl);
+        await using var carlosContext = await fixture.ContextOfAsync(ana, (await fixture.PersonAsync($"Carlos {tag}", "member")).Session);
         var anaWords = $"Reply with only the word ALPHA{tag}. Do not call any tools.";
         var carlosWords = $"Reply with only the word CHARLIE{tag}. Do not call any tools.";
 
