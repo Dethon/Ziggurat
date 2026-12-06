@@ -166,6 +166,32 @@ public sealed class ReconnectionEffectTests : IDisposable
             Times.Never);
     }
 
+    // The catch-up asks for the list that was showing when the connection came back, and the person may
+    // have turned to another before it answers (the archive, a search, another person's): rows of the list
+    // they left would sit under the one they are reading, as every other read of a page already refuses.
+    [Fact]
+    public async Task WhenThePersonTurnsToAnotherListBeforeTheCatchUpAnswers_ItsRowsAreNotShownUnderIt()
+    {
+        _dispatcher.Dispatch(new SelectAgent("agent-1"));
+        var ordinary = new TaskCompletionSource<HubResult<TopicPage>>();
+        _mockTopicService
+            .Setup(s => s.GetTopicPageAsync("agent-1", "default", null, false, TopicFilter.Everyone))
+            .Returns(ordinary.Task);
+        CreateEffect();
+        _dispatcher.Dispatch(new ConnectionConnected());
+        _dispatcher.Dispatch(new ConnectionReconnecting());
+        _dispatcher.Dispatch(new ConnectionReconnected());
+        await TestChat.Eventually(() => _mockTopicService.Invocations.Any(i => i.Method.Name == nameof(ITopicService.GetTopicPageAsync)));
+
+        _dispatcher.Dispatch(new ShowArchivedTopics(true));
+        ordinary.SetResult(HubResult<TopicPage>.Answered(new TopicPage(
+            [new TopicMetadata("topic-a", 1, 1, "agent-1", "Ordinary", DateTimeOffset.UtcNow, null)], null)));
+
+        await Eventually.Settle();
+        _topicsStore.State.Topics.ShouldBeEmpty();
+        _topicsStore.State.ShowingArchived.ShouldBeTrue();
+    }
+
     // The open conversation had been scrolled deep into the list; catch-up replaces the list
     // with its first page, which does not hold that row. The session restart and history reload
     // belong to the selection, not to the row's luck of being on page one.

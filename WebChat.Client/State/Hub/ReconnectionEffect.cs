@@ -55,8 +55,10 @@ public sealed class ReconnectionEffect : IDisposable
             var firstPage = await range.FetchPageAsync(_topicService, cursor: null);
 
             // Catch-up can land in the next interruption. Storing a not-live answer would
-            // empty the sidebar the recovery exists to refill.
-            if (firstPage.IsLive)
+            // empty the sidebar the recovery exists to refill. Nor is it stored once the person has
+            // turned to another list (the archive, a search, another person's): that list asks for
+            // its own rows, and these would sit under it.
+            if (firstPage.IsLive && range == TopicRange.Of(topicsStore.State, spaceStore.State.CurrentSlug))
             {
                 var topics = firstPage.Value!.Topics.Select(StoredTopic.FromMetadata).ToList();
                 _dispatcher.Dispatch(new TopicsLoaded(topics, firstPage.Value.NextCursor));
