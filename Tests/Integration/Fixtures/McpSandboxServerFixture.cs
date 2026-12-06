@@ -24,22 +24,30 @@ public class McpSandboxServerFixture : IAsyncLifetime
     public string HomeDir { get; private set; } = null!;
     public string WorkspacesDir { get; private set; } = null!;
 
+    // The mount a command with no conversation of its own runs in.
+    public string WorkspaceDir { get; private set; } = null!;
+
+    private string? _root;
+
     public async Task InitializeAsync()
     {
         Skip.IfNot(RuntimeInformation.IsOSPlatform(OSPlatform.Linux), "Sandbox integration tests require Linux bash");
 
         SandboxRoot = "/";
-        HomeDir = Path.Combine(Path.GetTempPath(), $"mcp-sandbox-{Guid.NewGuid()}");
+        // One directory holds them all, so the teardown that removes it leaves nothing: beside one another
+        // in the temp directory, the home alone was removed and the other four stayed, run after run.
+        _root = Path.Combine(Path.GetTempPath(), $"mcp-sandbox-{Guid.NewGuid()}");
+        HomeDir = Path.Combine(_root, "home");
         Directory.CreateDirectory(HomeDir);
 
         var settings = new McpSettings
         {
             ContainerRoot = SandboxRoot,
             HomeDir = HomeDir,
-            WorkspaceDir = HomeDir + "-workspace",
-            WorkspacesDir = HomeDir + "-workspaces",
-            TmpDir = HomeDir + "-tmp",
-            TmpsDir = HomeDir + "-tmps",
+            WorkspaceDir = Path.Combine(_root, "workspace"),
+            WorkspacesDir = Path.Combine(_root, "workspaces"),
+            TmpDir = Path.Combine(_root, "tmp"),
+            TmpsDir = Path.Combine(_root, "tmps"),
             DefaultTimeoutSeconds = 30,
             MaxTimeoutSeconds = 120,
             OutputCapBytes = 65536,
@@ -84,6 +92,7 @@ public class McpSandboxServerFixture : IAsyncLifetime
         _host = app;
 
         WorkspacesDir = settings.WorkspacesDir;
+        WorkspaceDir = settings.WorkspaceDir;
         McpEndpoint = $"http://localhost:{port}/mcp";
     }
 
@@ -97,9 +106,9 @@ public class McpSandboxServerFixture : IAsyncLifetime
 
         try
         {
-            if (HomeDir is not null && Directory.Exists(HomeDir))
+            if (_root is not null && Directory.Exists(_root))
             {
-                Directory.Delete(HomeDir, true);
+                Directory.Delete(_root, true);
             }
         }
         catch
