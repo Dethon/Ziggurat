@@ -1,6 +1,10 @@
 using System.Diagnostics;
+using System.Net;
 using Domain.Contracts;
 using Domain.Judgments;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Shouldly;
 using Tests.Integration.Fixtures;
 
@@ -14,29 +18,36 @@ namespace Tests.Integration.Clients;
 [Collection(PlaywrightCollections.IsolatedSessionsB)]
 public class ImageDocumentBrowseTests(IsolatedSessionBrowserFixture fixture)
 {
-    [Trait("Category", "External")]
+    // The picture is the test's own, off a server of its own: the claim is about the document the browser
+    // makes of an image response, which a third party adds nothing to (it was Wikimedia's, live, and a bare
+    // run then leaned on it being up and quick).
     [SkippableFact]
     public async Task ADirectImageUrl_AnswersSuccessWithoutWaitingOutTheClock()
     {
         Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
 
+        var photo = File.ReadAllBytes(Path.Combine(E2E.Fixtures.TestHelpers.FindSolutionRoot(), "Tests", "E2E", "Sugary", "meal-photo.jpg"));
+        var (port, server) = await TestPort.StartWebAsync(port =>
+        {
+            var host = WebApplication.CreateBuilder();
+            host.WebHost.UseKestrel(options => options.Listen(IPAddress.Any, port));
+            var built = host.Build();
+            built.MapGet("/cat.jpg", () => Results.Bytes(photo, "image/jpeg"));
+            return built;
+        });
+        await using var serving = server;
+        var picture = $"http://host.docker.internal:{port}/cat.jpg";
         var sessionId = $"test-{Guid.NewGuid():N}";
         try
         {
             var sw = Stopwatch.StartNew();
-            var nav = await fixture.Browser.NavigateAsync(new BrowseRequest(
-                sessionId,
-                "https://upload.wikimedia.org/wikipedia/commons/thumb/1/15/Cat_August_2010-4.jpg/330px-Cat_August_2010-4.jpg")
-            { Caller = JudgmentCaller.None });
+            var nav = await fixture.Browser.NavigateAsync(new BrowseRequest(sessionId, picture) { Caller = JudgmentCaller.None });
             sw.Stop();
 
-            // Attestation only: skip -- never fail -- when the third party is having a bad day,
-            // whether the site is unreachable or the picture itself is gone.
-            Skip.If(nav.Status != BrowseStatus.Success, "Wikimedia unreachable.");
-            Skip.If(nav.ImageCount == 0, "The picture is gone.");
+            nav.Status.ShouldBe(BrowseStatus.Success, nav.ErrorMessage);
             nav.ErrorMessage.ShouldBeNull();
             nav.ImageCount.ShouldBe(1);
-            // Well under the 30s the dead wait used to cost; generous enough for a slow fetch.
+            // Well under the 30s the dead wait used to cost.
             sw.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(20));
 
             // The entry's ref reaches the picture like any other page's would.
