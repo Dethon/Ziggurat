@@ -8,7 +8,8 @@ namespace Tests.Integration.Fixtures;
 // container did not start, eight tests skipped, and the run was green with nothing to say why.
 internal static class ContainerStart
 {
-    // Started within the limit, or thrown with what the container wrote before it gave up.
+    // Started within the limit, or thrown with what the container wrote before it gave up. The inner
+    // exception is the start's own (Docker's refusal, the wait given up), for a caller that tells them apart.
     public static async Task StartOrSayWhyAsync(this IContainer container, string what, TimeSpan limit)
     {
         using var limited = new CancellationTokenSource(limit);

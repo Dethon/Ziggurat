@@ -25,7 +25,7 @@ paths:
 
 ## Skips
 
-- **A fixture skips for what the machine lacks** (no Docker, models never provisioned), **never for what went wrong**: a container that has its image and data and does not start fails its tests, with its output (`StartOrSayWhyAsync`). A bare run skips 226; another count is a failure nobody was shown.
+- **A fixture skips for what the machine lacks** (no Docker, models never provisioned), **never for what went wrong**: a container that has its image and data and does not start fails its tests, with its output (`StartOrSayWhyAsync`). The Lemonade fixture alone starts again, without the card, when Docker itself refuses the card it lists; `TheCard_IsHandedOver_WhereDockerListsIt` then skips with Docker's words.
 
 ## Shared machine
 

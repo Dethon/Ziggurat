@@ -160,18 +160,27 @@ public partial class SeesAllWithdrawnE2ETests(WebChatE2EFixture fixture)
                 await WebChatE2ETests.ClickThroughApprovalsAsync(page, send);
                 // Taken first: the click is handled a frame or more later, and the words still in the
                 // composer until then would read as handed back, and be sent twice.
-                await page.WaitForFunctionAsync(TakenFromTheComposer, words, new PageWaitForFunctionOptions { Timeout = 5_000 });
-                await page.WaitForFunctionAsync(DrawnOrHandedBack, words, new PageWaitForFunctionOptions { Timeout = 30_000 });
+                await page.WaitForFunctionAsync(TakenFromTheComposer, words, Within(5_000));
             }
             catch (Exception ex) when ((ex is PlaywrightException or TimeoutException) && attempt < SendAttempts)
             {
+                // A click a renewal swallowed left the words where they were: pressed again.
+                continue;
             }
+
+            // Not caught: words neither drawn nor handed back in half a minute went nowhere, and a send
+            // that passed after waiting that out would be a slow run with nothing to say why.
+            await page.WaitForFunctionAsync(DrawnOrHandedBack, words, Within(30_000));
         }
 
         await Assertions.Expect(sent).ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = 30_000 });
     }
 
     private const int SendAttempts = 5;
+
+    // Asked on a timer, not each frame: a page behind another draws no frames to ask on.
+    private static PageWaitForFunctionOptions Within(float milliseconds) =>
+        new() { Timeout = milliseconds, PollingInterval = 50 };
 
     private const string TakenFromTheComposer =
         "words => document.querySelector('textarea.chat-input')?.value !== words";

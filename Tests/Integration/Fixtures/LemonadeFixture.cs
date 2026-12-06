@@ -53,6 +53,9 @@ public class LemonadeFixture : IAsyncLifetime
 
     public string? SkipReason { get; private set; }
 
+    // What Docker said as it refused the card it lists, when it did: the embeddings then ran on the CPU.
+    public string? CardWithheld { get; private set; }
+
     // Includes the /v1 suffix the OpenAiStt/TtsConfig defaults carry, so callers pass it straight
     // into OpenAiSttConfig.BaseUrl / OpenAiTtsConfig.BaseUrl.
     public string BaseUrl { get; private set; } = null!;
@@ -104,13 +107,15 @@ public class LemonadeFixture : IAsyncLifetime
 
     // The embeddings on the machine's NVIDIA card where Docker can hand it over, as the smoke stack runs
     // them (docker-compose.override.nvidia.yml); whisper stays on the CPU tier. A card Docker lists and
-    // then withholds is a machine without one, which runs them on the CPU as any such machine does; any
-    // other container that does not come up fails its tests, with what it wrote (ContainerStart).
+    // then refuses is a machine without one, which runs them on the CPU as any such machine does, and
+    // says so (CardWithheld). That is judged on Docker's own refusal alone, never on the container's
+    // output, which names the card whenever it was asked for: any other container that does not come up
+    // fails its tests, with what it wrote (ContainerStart).
     //
     // Health flips ready as soon as the server answers; the whisper model only loads on the first decode
     // (paid by the test's own timeout, not here). The limit is generous anyway for a cold container and
     // the recipe binary's bring-up.
-    private static async Task<IContainer> StartAsync(ContainerBuilder builder, bool withTheCard)
+    private async Task<IContainer> StartAsync(ContainerBuilder builder, bool withTheCard)
     {
         var container = (withTheCard ? builder.WithTheCard().WithEnvironment("LLAMACPP_BACKEND", "cuda") : builder).Build();
         try
@@ -118,8 +123,9 @@ public class LemonadeFixture : IAsyncLifetime
             await container.StartOrSayWhyAsync("lemonade", TimeSpan.FromMinutes(3));
             return container;
         }
-        catch (ContainerStartFailure failure) when (withTheCard && NvidiaGpu.Withheld(failure))
+        catch (ContainerStartFailure failure) when (withTheCard && failure.InnerException is { } dockers && NvidiaGpu.Withheld(dockers))
         {
+            CardWithheld = dockers.Message;
             await container.DisposeAsync();
             return await StartAsync(builder, withTheCard: false);
         }
