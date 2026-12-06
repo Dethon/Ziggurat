@@ -34,6 +34,12 @@ public static class BufferRebuildUtility
         // other: a steer cuts a reply mid-stream, and drawn anywhere but where the stream wrote it, the
         // reply it cut and the answer to it read as one. An anchor only moves down the page: words that
         // match an older message above it ("ok", again) are a new message, not that one.
+        //
+        // A turn the history holds is drawn from the history alone, which holds everything it did: the
+        // stream's copy of it is messages the history draws as steps of others (a call with no words,
+        // blank lines before one, a thought it keeps the start of), and each drawn again as a message
+        // of its own cut the reply into separate bubbles.
+        var held = HeldTurns(completedTurns, historyById);
         var placeOf = existingHistory
             .Select((message, index) => (message, index))
             .ToDictionary(m => m.message, m => m.index, (IEqualityComparer<ChatMessageModel>)ReferenceEqualityComparer.Instance);
@@ -43,7 +49,7 @@ public static class BufferRebuildUtility
         var leadingNew = new List<ChatMessageModel>();
         var carriedAPersonsMessage = false;
 
-        foreach (var turn in completedTurns)
+        foreach (var (turn, at) in completedTurns.Select((turn, at) => (turn, at)))
         {
             ChatMessageModel? shown;
             ChatMessageModel? fresh;
@@ -64,7 +70,7 @@ public static class BufferRebuildUtility
 
                 // What the history already holds a step of (a kept turn's calls, under the reply they led
                 // to) is not new: drawn again, its calls would show twice.
-                fresh = shown is null && known.Without(turn) is { HasContent: true } unknown ? unknown : null;
+                fresh = shown is null && !held.Contains(at) && known.Without(turn) is { HasContent: true } unknown ? unknown : null;
             }
 
             if (shown is not null && placeOf[shown] > anchor)
@@ -116,6 +122,22 @@ public static class BufferRebuildUtility
         }
 
         return new BufferResumeResult(merged, streamingMessage);
+    }
+
+    // The stream's messages, by their place in it, of every turn the history holds: a turn runs from a
+    // person's message to the next, and the history holds it once it names one of its messages (an entry
+    // id), which a message the page drew off the stream does not have until its turn is kept.
+    private static HashSet<int> HeldTurns(
+        IReadOnlyList<ChatMessageModel> stream, IReadOnlyDictionary<string, ChatMessageModel> pageById)
+    {
+        var turn = 0;
+        return stream
+            .Select((message, at) => (message, at, Turn: message.Role == "user" ? ++turn : turn))
+            .GroupBy(m => m.Turn)
+            .Where(messages => messages.Any(m =>
+                m.message.MessageId is { } id && pageById.GetValueOrDefault(id) is { EntryId: not null }))
+            .SelectMany(messages => messages.Select(m => m.at))
+            .ToHashSet();
     }
 
     // How far back a page is looked through for a message a stream carried: a stream carries only

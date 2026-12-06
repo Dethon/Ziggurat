@@ -47,12 +47,22 @@ public sealed partial class StreamingServiceTests
 
     private static Wrote TurnEnd(string id) => new(new ChatStreamMessage { IsComplete = true, MessageId = id }, EndsTurn: true);
 
+    // As a model that talks while it works writes it: reasoning under one id and words with a call under the
+    // next, blank lines for words before some calls, a thought far longer than the history keeps of one,
+    // and every round's answers under the turn's one answers id.
     private static readonly IReadOnlyList<Wrote> _steered =
     [
         Person("go"),
         .. Model("gen-1", reasoning: "plan"),
         .. Model("gen-2", words: "Portrait works.", call: "c1"),
         Answer("tools-1", "c1"),
+        .. Model("gen-2a", reasoning: new string('p', ToolSteps.MaxReasoningLength + 500)),
+        .. Model("gen-2b", words: "\n\n", call: "c1b"),
+        Answer("tools-1", "c1b"),
+        .. Model("gen-2c", words: "Landscape too.", call: "c1c"),
+        Answer("tools-1", "c1c"),
+        .. Model("gen-2d", words: "\n\n", call: "c1d"),
+        Answer("tools-1", "c1d"),
         .. Model("gen-3", reasoning: "check", call: "c2"),
         Answer("tools-1", "c2"),
         TurnEnd("gen-3"),
@@ -92,7 +102,7 @@ public sealed partial class StreamingServiceTests
 
     private static string Drawn(IReadOnlyList<ChatMessageModel> messages) => string.Join("\n", TurnLayout.Rows(messages)
         .Select(r => $"{r.Role}: {r.Content} [{string.Join(' ', (r.Activity ?? []).Select(s =>
-            s.Tool is { } tool ? $"{tool.CallId}:{(tool.Name is not null && tool.HasAnswered ? "answered" : "open")}" : s.Text))}]"));
+            s.Tool is { } tool ? $"{tool.CallId}:{(tool.Name is not null && tool.HasAnswered ? "answered" : "open")}" : s.Text![..Math.Min(20, s.Text!.Length)]))}]"));
 
     // What a page coming back draws is what a page that never left drew, wherever in the reply it comes
     // back: the history as it stood then (every turn that had ended) and the hub's buffer of the stream,
