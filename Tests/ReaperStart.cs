@@ -23,10 +23,11 @@ internal static class ReaperStart
     // removed, and the next made.
     internal static async Task<bool> RunAsync(
         Func<CancellationToken, Task> start, Func<CancellationToken, Task> removeLeftover, int attempts,
-        CancellationToken ct, TimeSpan? attemptSpan = null)
+        CancellationToken ct, TimeSpan? attemptSpan = null, Action<string>? said = null)
     {
-        foreach (var _ in Enumerable.Range(0, attempts))
+        foreach (var number in Enumerable.Range(1, attempts))
         {
+            var began = System.Diagnostics.Stopwatch.GetTimestamp();
             try
             {
                 using var attempt = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -35,8 +36,13 @@ internal static class ReaperStart
                 await start(attempt.Token).WaitAsync(attempt.Token);
                 return true;
             }
-            catch (Exception) when (!ct.IsCancellationRequested)
+            catch (Exception ended) when (!ct.IsCancellationRequested)
             {
+                // Said, since the run goes on as if nothing happened: a start that hung its whole span is
+                // otherwise a green run that much longer, with nothing to say why.
+                said?.Invoke(
+                    $"The reaper's start, attempt {number} of {attempts}, was given up after "
+                    + $"{System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalSeconds:0.0} s: {ended.GetType().Name}: {ended.Message}");
                 try
                 {
                     await removeLeftover(ct);
@@ -53,7 +59,7 @@ internal static class ReaperStart
 
     // A run with no Docker (the unit tests alone, anywhere) gives up inside the timeout and carries on:
     // the tests that need a container fail as they would have, and nothing else waits on it.
-    internal static async Task StartDefaultAsync()
+    internal static async Task StartDefaultAsync(Action<string>? said = null)
     {
         if (!TestcontainersSettings.ResourceReaperEnabled)
         {
@@ -76,9 +82,12 @@ internal static class ReaperStart
                     $"testcontainers-ryuk-{ResourceReaper.DefaultSessionId:D}",
                     new Docker.DotNet.Models.ContainerRemoveParameters { Force = true }, ct);
             },
-            attempts: 3,
+            // A start takes 1.7 s here, every time it was read. One that hung was given twenty, and a run that
+            // met it passed twenty seconds late (116 s, once in some two hundred runs).
+            attempts: 5,
             cts.Token,
-            attemptSpan: TimeSpan.FromSeconds(20));
+            attemptSpan: TimeSpan.FromSeconds(8),
+            said);
     }
 }
 
@@ -99,7 +108,7 @@ public sealed class ReaperFirstTestFramework(IMessageSink messageSink) : XunitTe
         {
             try
             {
-                await ReaperStart.StartDefaultAsync();
+                await ReaperStart.StartDefaultAsync(Say);
             }
             catch (Exception)
             {
@@ -113,6 +122,8 @@ public sealed class ReaperFirstTestFramework(IMessageSink messageSink) : XunitTe
             // while the long chains waited, and a run so started passed half a minute late.
             CollectionsLaunch.OffThePool(() => base.RunTestCases(testCases, executionMessageSink, executionOptions));
         }
+
+        void Say(string what) => DiagnosticMessageSink.OnMessage(new DiagnosticMessage(what));
     }
 }
 

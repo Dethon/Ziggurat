@@ -52,6 +52,24 @@ public class ReaperStartTests
         clock.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(30));
     }
 
+    // Twenty seconds of a run once went to a start that hung, and nothing said so: the run passed late.
+    [Fact]
+    public async Task AnAttemptGivenUpOn_IsSaid_WithWhatEndedIt()
+    {
+        var said = new List<string>();
+
+        await ReaperStart.RunAsync(
+            start: _ => said.Count == 0 ? throw new InvalidOperationException("no such container") : Task.CompletedTask,
+            removeLeftover: _ => Task.CompletedTask,
+            attempts: 3,
+            CancellationToken.None,
+            said: said.Add);
+
+        said.Count.ShouldBe(1);
+        said[0].ShouldContain("attempt 1");
+        said[0].ShouldContain("no such container");
+    }
+
     [Fact]
     public async Task AReaperThatNeverStarts_IsGivenUpOnAfterItsAttempts_WithoutThrowing()
     {
