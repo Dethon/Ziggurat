@@ -130,6 +130,9 @@ public class HeavyFirstCollectionOrderer : ITestCollectionOrderer
         "WebLoginHandoffTests",
         "BashRunnerTests",
         "HandoffViewTests",
+        // The last class in discovery order, three seconds behind a container of its own: unnamed it
+        // began once everything else had ended, and the run waited for it alone.
+        "McpLibraryServerTests",
     ];
 
     public IEnumerable<ITestCollection> OrderTestCollections(IEnumerable<ITestCollection> testCollections) =>
