@@ -36,7 +36,9 @@ public class SandboxSessionE2ETests(SandboxE2EFixture fixture)
         var stopped = await ExecAsync(one,
             // The job is the shell's fork until it has become what it was asked to run.
             $"until [ \"$(ps -o comm= -p {pid})\" = sleep ]; do sleep 0.05; done; "
-            + $"ps -o args= -p {pid}; kill {pid} && echo stopped; sleep 0.3; ps -p {pid} >/dev/null || echo gone", cts.Token);
+            // Gone once it is, not a while after the kill: a busy machine takes longer to end it than any while.
+            + $"ps -o args= -p {pid}; kill {pid} && echo stopped; "
+            + $"for i in $(seq 600); do ps -p {pid} >/dev/null || break; sleep 0.05; done; ps -p {pid} >/dev/null || echo gone", cts.Token);
 
         Stdout(stopped).ShouldBe("sleep 300\nstopped\ngone\n", stopped.ToString());
     }
