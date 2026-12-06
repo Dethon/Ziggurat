@@ -34,34 +34,6 @@ public sealed class AppChecksTests : AppChecksBase
 {
     private static readonly string[] _defaultShots = ["1280x800.png", "390x844.png"];
 
-    [Fact]
-    public async Task ACheck_ShowsThePreviewAtAPhoneAndADesktop_AndReportsEach()
-    {
-        await using var server = await StartAsync();
-        await server.AppAsync(AppsServer.Her, "glucose");
-        await server.CreateAsync(AppsServer.Her, "/glucose/index.html",
-            "<!doctype html><html lang=\"en\"><head><title>Glucose</title></head><body><h1>Glucose today</h1></body></html>");
-
-        var ran = await server.ExecAsync(AppsServer.Her, "/glucose", "./check");
-
-        ran["exitCode"]!.GetValue<int>().ShouldBe(0, ran.ToJsonString());
-        ran["stdout"]!.GetValue<string>().ShouldContain("/glucose/.checks/latest/");
-        (await server.GlobAsync(AppsServer.Her, "*", "/glucose/.checks/latest"))
-            .ShouldBe([.. _defaultShots.Select(s => $"/glucose/.checks/latest/{s}"), "/glucose/.checks/latest/icon-512.png",
-                "/glucose/.checks/latest/icon-64.png", "/glucose/.checks/latest/report.json"], ignoreOrder: true);
-        foreach (var shot in _defaultShots)
-        {
-            (await BytesAsync(server, $"/glucose/.checks/latest/{shot}"))[..8]
-                .ShouldBe(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A }, shot);
-        }
-
-        var report = await ReportAsync(server, "glucose");
-        report["deadlineHit"]!.GetValue<bool>().ShouldBeFalse();
-        var viewports = report["viewports"]!.AsArray();
-        viewports.Select(v => v!["screenshot"]!.GetValue<string>()).ShouldBe(["390x844.png", "1280x800.png"]);
-        viewports.ShouldAllBe(v => v!["accessibility"]!.GetValue<string>().Contains("heading \"Glucose today\" [level=1]"));
-    }
-
     // A driver is a process of its own, half a second and more to start, which every check started again for
     // a browser it closes with the check: one serves every check, and one that has gone is started again.
     [Fact]
@@ -124,22 +96,6 @@ public sealed class AppChecksTests : AppChecksBase
         unknown["stderr"]!.GetValue<string>().ShouldContain("four.js is not in checks/: one.js, three.js, two.js");
     }
 
-    // The screenshot before the assertions shows the page as it loads; an assertion that drives it
-    // somewhere (a story read to its end) is seen too, in a second one taken after them.
-    [Fact]
-    public async Task AViewportWhoseAssertionsRan_IsShownAfterThemToo()
-    {
-        await using var server = await StartAsync();
-        await server.AppAsync(AppsServer.Her, "glucose");
-        await server.CreateAsync(AppsServer.Her, "/glucose/index.html", "<!doctype html><title>Glucose</title><h1>Glucose</h1>");
-        await server.CreateAsync(AppsServer.Her, "/glucose/checks/drive.js", "document.body.style.background = 'red'; return 'driven';");
-
-        await server.ExecAsync(AppsServer.Her, "/glucose", "./check --viewport 800x600");
-
-        (await ReportAsync(server, "glucose"))["viewports"]![0]!["screenshotAfter"]!.GetValue<string>().ShouldBe("800x600-after.png");
-        (await BytesAsync(server, "/glucose/.checks/latest/800x600-after.png"))[..4].ShouldBe(new byte[] { 0x89, 0x50, 0x4E, 0x47 });
-    }
-
     // What a page gets wrong reaches the agent before the person: an error it logs or throws, a request
     // answered 404, and what its content policy refused, each with what it was about.
     [Fact]
@@ -188,9 +144,9 @@ public sealed class AppChecksTests : AppChecksBase
 
     // An app's own assertions run in the page, against what it rendered: one that returns passes with
     // what it returned, one that throws fails with what it threw, and one that does not parse fails too.
-    // Their outcome is the exit code.
+    // Their outcome is the exit code, and the page as they left it is shown beside the page as it loaded.
     [Fact]
-    public async Task EachAssertionFile_RunsInThePage_AndReportsPassOrFailWithItsMessage()
+    public async Task EachAssertionFile_RunsInThePage_AndReportsPassOrFailWithItsMessage_AndThePageIsShownAfterThemToo()
     {
         await using var server = await StartAsync();
         await server.AppAsync(AppsServer.Her, "glucose");
@@ -223,6 +179,11 @@ public sealed class AppChecksTests : AppChecksBase
         stdout.ShouldContain("failed: checks/title.js: the title is \"Glucose\"");
         stdout.ShouldContain("failed: checks/typo.js: ");
         stdout.ShouldNotContain("2 meals listed");
+
+        // The screenshot before the assertions shows the page as it loads; an assertion that drives it
+        // somewhere (a story read to its end) is seen too, in a second one taken after them.
+        (await ReportAsync(server, "glucose"))["viewports"]![0]!["screenshotAfter"]!.GetValue<string>().ShouldBe("800x600-after.png");
+        (await BytesAsync(server, "/glucose/.checks/latest/800x600-after.png"))[..4].ShouldBe(new byte[] { 0x89, 0x50, 0x4E, 0x47 });
     }
 
     // Two viewports that saw the same go wrong say it once: the second names the first instead.
@@ -453,17 +414,36 @@ public sealed class AppChecksTests : AppChecksBase
         ran["exitCode"]!.GetValue<int>().ShouldBe(0, ran.ToJsonString());
     }
 
+    // Asked nothing, a check shows the preview's first page at a phone and a desktop and reports each.
     // The viewports and the route are the agent's to name, and what a check leaves is the server's: the
     // last check's files replaced whole by the next, never writable, never part of the app.
     [Fact]
-    public async Task ACheck_OpensTheRouteAtTheViewportsNamed_AndItsOutputIsTheServersAlone()
+    public async Task ACheck_ShowsThePreviewAtAPhoneAndADesktop_OrTheRouteAtTheViewportsNamed_AndItsOutputIsTheServersAlone()
     {
         await using var server = await StartAsync();
         await server.AppAsync(AppsServer.Her, "glucose");
         await server.CreateAsync(AppsServer.Her, "/glucose/index.html",
             """<!doctype html><html lang="en"><head><title>Glucose</title><script type="module" src="/main.js"></script></head><body><h1 id="route"></h1></body></html>""");
         await server.CreateAsync(AppsServer.Her, "/glucose/main.js", "document.getElementById('route').textContent = location.pathname;");
-        await server.ExecAsync(AppsServer.Her, "/glucose", "./check");
+
+        var plain = await server.ExecAsync(AppsServer.Her, "/glucose", "./check");
+
+        plain["exitCode"]!.GetValue<int>().ShouldBe(0, plain.ToJsonString());
+        plain["stdout"]!.GetValue<string>().ShouldContain("/glucose/.checks/latest/");
+        (await server.GlobAsync(AppsServer.Her, "*", "/glucose/.checks/latest"))
+            .ShouldBe([.. _defaultShots.Select(s => $"/glucose/.checks/latest/{s}"), "/glucose/.checks/latest/icon-512.png",
+                "/glucose/.checks/latest/icon-64.png", "/glucose/.checks/latest/report.json"], ignoreOrder: true);
+        foreach (var shot in _defaultShots)
+        {
+            (await BytesAsync(server, $"/glucose/.checks/latest/{shot}"))[..8]
+                .ShouldBe(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A }, shot);
+        }
+
+        var first = await ReportAsync(server, "glucose");
+        first["deadlineHit"]!.GetValue<bool>().ShouldBeFalse();
+        var viewports = first["viewports"]!.AsArray();
+        viewports.Select(v => v!["screenshot"]!.GetValue<string>()).ShouldBe(["390x844.png", "1280x800.png"]);
+        viewports.ShouldAllBe(v => v!["accessibility"]!.GetValue<string>().Contains("heading \"/\" [level=1]"));
 
         var ran = await server.ExecAsync(AppsServer.Her, "/glucose", "./check --viewport 600x400 --path /week");
 

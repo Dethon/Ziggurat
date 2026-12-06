@@ -82,7 +82,21 @@ public partial class SeesAllWithdrawnE2ETests(WebChatE2EFixture fixture)
         await whose.SelectOptionAsync(new SelectOptionValue { Label = $"Writer {tag}'s" });
         await ExpectOrDescribeAsync(page, heard, () => row.ClickAsync(new LocatorClickOptions { Timeout = 60_000 }));
         var shown = page.Locator(".chat-message", new PageLocatorOptions { HasText = words });
-        await Assertions.Expect(shown).ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = 30_000 });
+        // Described from both ends when it does not show: what the reader's page heard and holds, and
+        // whether the writer's own page still shows the words it sent.
+        await ExpectOrDescribeAsync(page, heard, async () =>
+        {
+            try
+            {
+                await Assertions.Expect(shown).ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = 30_000 });
+            }
+            catch (PlaywrightException failure)
+            {
+                throw new PlaywrightException(
+                    $"{failure.Message}\n--- the writer's page ---\n{await DescribeAsync(writer, writerHeard)}\n--- the reader's conversation ---\n"
+                    + string.Join("\n", await page.Locator(".chat-message, .topic-item.selected, .toast").AllInnerTextsAsync()), failure);
+            }
+        });
 
         await SetSeesAllAsync(owner, reader, false);
 
