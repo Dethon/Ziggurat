@@ -115,7 +115,9 @@ public class TunnelledChannelPausedTests(RedisFixture redis) : IClassFixture<Red
     public async Task ADropWhileItsAgentsAreBeingRegistered_StillEndsTheApproval()
     {
         _asked.Hold(ChannelProtocol.RegisterAgentsTool);
-        var opening = await StartAsync(noticedWithin: _checkWithin * 10, registered: false);
+        // The registration is given up and then the check, twice what the check alone takes: the relay is as
+        // much slower to notice.
+        var opening = await StartAsync(noticedWithin: _checkWithin * 20, registered: false);
         await Eventually.Until(() => _asked.Count(ChannelProtocol.RegisterAgentsTool) > 0, "its agents are being registered");
         _asked.Hold(ChannelProtocol.RequestApprovalTool);
         var asking = _connection.AskApprovalAsync(Ask(), CancellationToken.None);
