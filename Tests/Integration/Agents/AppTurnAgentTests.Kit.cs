@@ -19,7 +19,7 @@ public sealed partial class AppTurnAgentTests
     }
 
     // What the kit server ran, and as whom: only what its call token verified.
-    private sealed class KitCalls
+    internal sealed class KitCalls
     {
         private readonly Lock _gate = new();
         private readonly List<string> _ran = [];

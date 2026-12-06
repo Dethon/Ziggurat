@@ -34,7 +34,8 @@ namespace Tests.Integration.Agents;
 //   AppTurnAgentTests.Checks.cs     a check's ask: its call token, and its mocked writes
 //   AppTurnAgentTests.Harness.cs    the messages, the run, and the agent it runs against
 //   AppTurnAgentTests.Kit.cs        the household server and mounts the asks call
-public sealed partial class AppTurnAgentTests(RedisFixture redis) : IClassFixture<RedisFixture>, IAsyncLifetime
+public sealed partial class AppTurnAgentTests(RedisFixture redis, AppTurnAgentTests.Servers servers)
+    : IClassFixture<RedisFixture>, IClassFixture<AppTurnAgentTests.Servers>, IAsyncLifetime
 {
     private const string Household = "fedcba9876543210fedcba9876543210";
     private const string Instructions = "You are the carb estimator of this app. Answer with the grams of carbohydrate.";
@@ -48,9 +49,9 @@ public sealed partial class AppTurnAgentTests(RedisFixture redis) : IClassFixtur
     private static readonly AppTurn _app = new() { AppId = "a1b2c3d4e5f6", Instructions = Instructions };
 
     private FakeOpenRouter _model = null!;
-    private SugaryServer _server = null!;
-    private readonly KitCalls _kitCalls = new();
-    private RunningServer _kit = null!;
+    private readonly SugaryServer _server = servers.Sugary;
+    private readonly KitCalls _kitCalls = servers.KitCalls;
+    private readonly RunningServer _kit = servers.Kit;
 
     private readonly List<MetricEvent> _published = [];
     private readonly CapturingLoggerProvider _warnings = new(LogLevel.Warning);
@@ -73,35 +74,54 @@ public sealed partial class AppTurnAgentTests(RedisFixture redis) : IClassFixtur
     // The household's features: the apps feature on, unless a case turns it off.
     private FeaturesSection _features = new() { Apps = true };
 
+    // The model is each case's own (what it was asked is what a case reads); the servers a turn reaches
+    // are the class's, since a case reads of them only what the kit ran, and that is emptied here.
     public async Task InitializeAsync()
     {
+        _kitCalls.Clear();
         _model = await FakeOpenRouter.StartAsync();
-        _server = await SugaryServer.StartAsync();
-        _kit = await InMemoryMcpServer.StartAsync(services =>
-        {
-            services.AddSingleton(_kitCalls);
-            services.AddSingleton(new MachineMount(_kitCalls));
-            services.AddSingleton(new ScheduleMount(_kitCalls));
-            services.AddSingleton(new TimersMount(_kitCalls));
-            services.AddSingleton(new HomeMount(_kitCalls));
-            services.AddToolServer(new KitSettings())
-                .WithTools<KitTools>()
-                .AddFileSystemTools<MachineMount>()
-                .AddFileSystemResource<MachineMount>()
-                .AddFileSystemTools<ScheduleMount>()
-                .AddFileSystemResource<ScheduleMount>()
-                .AddFileSystemTools<TimersMount>()
-                .AddFileSystemResource<TimersMount>()
-                .AddFileSystemTools<HomeMount>()
-                .AddFileSystemResource<HomeMount>();
-        });
     }
 
-    public async Task DisposeAsync()
+    public Task DisposeAsync() => _model.DisposeAsync().AsTask();
+
+    // The Sugary server, a turn's shared one by its address alone, and the household's own kit: started
+    // once for the class, where a pair of them a case was nine times what the cases themselves took.
+    public sealed class Servers : IAsyncLifetime
     {
-        await _kit.DisposeAsync();
-        await _server.DisposeAsync();
-        await _model.DisposeAsync();
+        internal SugaryServer Sugary { get; private set; } = null!;
+
+        internal KitCalls KitCalls { get; } = new();
+
+        internal RunningServer Kit { get; private set; } = null!;
+
+        public async Task InitializeAsync()
+        {
+            Sugary = await SugaryServer.StartAsync();
+            Kit = await InMemoryMcpServer.StartAsync(services =>
+            {
+                services.AddSingleton(KitCalls);
+                services.AddSingleton(new MachineMount(KitCalls));
+                services.AddSingleton(new ScheduleMount(KitCalls));
+                services.AddSingleton(new TimersMount(KitCalls));
+                services.AddSingleton(new HomeMount(KitCalls));
+                services.AddToolServer(new KitSettings())
+                    .WithTools<KitTools>()
+                    .AddFileSystemTools<MachineMount>()
+                    .AddFileSystemResource<MachineMount>()
+                    .AddFileSystemTools<ScheduleMount>()
+                    .AddFileSystemResource<ScheduleMount>()
+                    .AddFileSystemTools<TimersMount>()
+                    .AddFileSystemResource<TimersMount>()
+                    .AddFileSystemTools<HomeMount>()
+                    .AddFileSystemResource<HomeMount>();
+            });
+        }
+
+        public async Task DisposeAsync()
+        {
+            await Kit.DisposeAsync();
+            await Sugary.DisposeAsync();
+        }
     }
 
     // The apps server answers a schema's refusal as no retry and shows the reason on the preview alone

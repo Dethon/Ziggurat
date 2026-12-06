@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Domain.Contracts;
 using Infrastructure.Clients.Browser;
+using Microsoft.Playwright;
 
 namespace Tests.Integration.Fixtures;
 
@@ -25,9 +26,9 @@ public class PlaywrightWebBrowserFixture : IAsyncLifetime
     // same backend without standing up their own container.
     public string? WsEndpoint => _backend?.WsEndpoint;
 
-    public async Task InitializeAsync() => _backend = await CamoufoxBackend.AcquireAsync(Pool);
+    public virtual async Task InitializeAsync() => _backend = await CamoufoxBackend.AcquireAsync(Pool);
 
-    public Task DisposeAsync() => CamoufoxBackend.ReleaseAsync(Pool);
+    public virtual Task DisposeAsync() => CamoufoxBackend.ReleaseAsync(Pool);
 
     // Clears cookies on the one page context every fixture.Browser session shares, which is why
     // the classes that call it stay serialised together in SharedBrowser — and why calling it is
@@ -77,7 +78,45 @@ public class PlaywrightWebBrowserFixture : IAsyncLifetime
 // budget in both classes.
 public sealed class QuietBrowserFixture : PlaywrightWebBrowserFixture
 {
+    private IPlaywright? _driver;
+
     protected override string Pool => CamoufoxBackend.QuietPool;
+
+    // A raw connection to that browser server for the classes that time a call on a page of their own,
+    // each in a context it opens and closes. Its driver is this fixture's and not the run's shared one
+    // (TestPlaywright), whose one Node loop every other lane is talking through; and it is one for the
+    // collection, where a driver started for every case was a Node process each.
+    public IBrowser? Connection { get; private set; }
+
+    public override async Task InitializeAsync()
+    {
+        await base.InitializeAsync();
+        if (string.IsNullOrEmpty(WsEndpoint))
+        {
+            return;
+        }
+
+        _driver = await Playwright.CreateAsync();
+        Connection = await _driver.Firefox.ConnectAsync(WsEndpoint);
+    }
+
+    public override async Task DisposeAsync()
+    {
+        try
+        {
+            if (Connection is not null)
+            {
+                await Connection.CloseAsync();
+            }
+        }
+        catch (PlaywrightException)
+        {
+            // A connection already gone at the collection's end has nothing left to close.
+        }
+
+        _driver?.Dispose();
+        await base.DisposeAsync();
+    }
 }
 
 // The classes that only ever drive sessions they opened themselves take this: same fixture, a third
