@@ -36,7 +36,7 @@ public class TunnelledChannelPausedTests(RedisFixture redis) : IClassFixture<Red
     private static readonly IReadOnlyList<AgentCatalogEntry> _catalog = [new AgentCatalogEntry("jonas", "Jonas", "the assistant")];
     private static readonly Account _fran = new("home", "fran");
 
-    private readonly Asked _asked = new();
+    private Asked _asked = new();
     private AccountsServer _accounts = null!;
     private RelayHost _relay = null!;
     private CuttableLink _link = null!;
@@ -57,6 +57,13 @@ public class TunnelledChannelPausedTests(RedisFixture redis) : IClassFixture<Red
 
     public async Task DisposeAsync()
     {
+        await StopAsync();
+        await _accounts.DisposeAsync();
+    }
+
+    // What StartAsync started, so a test can start again.
+    private async Task StopAsync()
+    {
         _asked.Release();
         await _host.StopAsync(CancellationToken.None);
         _host.Dispose();
@@ -64,7 +71,6 @@ public class TunnelledChannelPausedTests(RedisFixture redis) : IClassFixture<Red
         await _server.DisposeAsync();
         await _link.DisposeAsync();
         await _relay.DisposeAsync();
-        await _accounts.DisposeAsync();
     }
 
     // For longer than a check is given, so one made against it would have failed. Silent, neither end is
@@ -150,28 +156,41 @@ public class TunnelledChannelPausedTests(RedisFixture redis) : IClassFixture<Red
     }
 
     // A reply on its way when a check fails has so long to be answered, and a pause is none of it.
+    //
+    // The pause has to begin inside that time, a second of the machine's own: one that stood still for ten
+    // (once, in a loaded run) had ended the reply before the drop was made. Such an attempt says nothing
+    // either way, and the claim is read off one where the pause came first.
     [Fact]
-    public async Task APauseAfterAFailedCheck_IsNoPartOfHowLongAReplyHas()
-    {
-        var opening = await StartAsync();
-        _asked.Hold(ChannelProtocol.SendReplyTool);
-        var reply = _connection.SendReplyAsync(new SendReplyParams
+    public async Task APauseAfterAFailedCheck_IsNoPartOfHowLongAReplyHas() =>
+        (await LatencyBudget.HoldsOnceAsync(async () =>
         {
-            ConversationId = "conv-1", Content = "a reply", ContentType = ReplyContentType.Text, IsComplete = true
-        }, CancellationToken.None);
-        await Eventually.Until(() => _asked.Reached, "it reaches the channel");
-        _asked.Hold(RequestMethods.ToolsList);
-        await Eventually.Until(() => _asked.Count(RequestMethods.ServerDiscover) > 1, "a check fails, and it connects again");
+            var opening = await StartAsync();
+            _asked.Hold(ChannelProtocol.SendReplyTool);
+            var reply = _connection.SendReplyAsync(new SendReplyParams
+            {
+                ConversationId = "conv-1", Content = "a reply", ContentType = ReplyContentType.Text, IsComplete = true
+            }, CancellationToken.None);
+            await Eventually.Until(() => _asked.Reached, "it reaches the channel");
+            _asked.Hold(RequestMethods.ToolsList);
+            await Eventually.Until(() => _asked.Count(RequestMethods.ServerDiscover) > 1, "a check fails, and it connects again");
 
-        await DropAsync(opening);
-        await Task.Delay(_replyWithin * 2);
-        reply.IsCompleted.ShouldBeFalse();
-        await CarryOnAsync(opening);
-        _asked.Release();
+            await DropAsync(opening);
+            if (reply.IsCompleted)
+            {
+                await StopAsync();
+                _asked = new Asked();
+                return false;
+            }
 
-        await reply.WaitAsync(_promptly);
-        _server.Replies.ShouldBe(["a reply"]);
-    }
+            await Task.Delay(_replyWithin * 2);
+            reply.IsCompleted.ShouldBeFalse();
+            await CarryOnAsync(opening);
+            _asked.Release();
+
+            await reply.WaitAsync(_promptly);
+            _server.Replies.ShouldBe(["a reply"]);
+            return true;
+        })).ShouldBeTrue("the tunnel paused while the reply still had time");
 
     [Fact]
     public async Task WhatTheServerQueuesDuringAPause_ArrivesOnceAndInOrder()
