@@ -105,14 +105,26 @@ public class TunnelledChannelPausedTests(RedisFixture redis) : IClassFixture<Red
         _link.Down = true;
         _link.Silence();
 
-        // Ended by the check, before the relay noticed: whichever comes first is waited for, never a span (once
-        // in a loaded run the check took longer than three times its bound), and the relay noticing first is a pause.
-        await Eventually.Until(() => asking.IsCompleted || opening.IsPaused, "the approval to end or the tunnel to pause");
-        opening.IsPaused.ShouldBeFalse("the relay noticed the drop before the check gave up");
-        asking.IsCompletedSuccessfully.ShouldBeFalse();
-        _asked.Release();
-        await CarryOnAsync(opening);
-        await Eventually.Until(() => _asked.Count(RequestMethods.ServerDiscover) > 1, "it connects again");
+        await EndedByTheCheckAsync(asking, opening);
+    }
+
+    // A registration is a call like any other, and a silent drop under it is as silent. Waited for without a
+    // bound, no check was ever made behind it, and the approval sat until the relay noticed (once in a loaded
+    // run the drop caught the first registration's answer on its way back).
+    [Fact]
+    public async Task ADropWhileItsAgentsAreBeingRegistered_StillEndsTheApproval()
+    {
+        _asked.Hold(ChannelProtocol.RegisterAgentsTool);
+        var opening = await StartAsync(noticedWithin: _checkWithin * 10, registered: false);
+        await Eventually.Until(() => _asked.Count(ChannelProtocol.RegisterAgentsTool) > 0, "its agents are being registered");
+        _asked.Hold(ChannelProtocol.RequestApprovalTool);
+        var asking = _connection.AskApprovalAsync(Ask(), CancellationToken.None);
+        await Eventually.Until(() => _asked.Count(ChannelProtocol.RequestApprovalTool) > 0, "the channel is asked");
+
+        _link.Down = true;
+        _link.Silence();
+
+        await EndedByTheCheckAsync(asking, opening);
     }
 
     // It failed because the tunnel dropped under it, so it says nothing of the server, though by the time
@@ -291,7 +303,7 @@ public class TunnelledChannelPausedTests(RedisFixture redis) : IClassFixture<Red
     // ---- what the tests share
 
     // The relay notices a silent drop within this long.
-    private async Task<OpenTunnel> StartAsync(TimeSpan? noticedWithin = null)
+    private async Task<OpenTunnel> StartAsync(TimeSpan? noticedWithin = null, bool registered = true)
     {
         var pings = (noticedWithin ?? _checkWithin) / 2;
         _relay = await RelayHost.StartAsync(
@@ -321,8 +333,24 @@ public class TunnelledChannelPausedTests(RedisFixture redis) : IClassFixture<Red
                 await next(context, ct);
             })));
         await Eventually.Until(() => _server.IsAdmitted && _connection.IsConnected, "the channel is connected");
-        await Eventually.Until(() => _server.Agents.Count > 0, "its agents are registered");
+        if (registered)
+        {
+            await Eventually.Until(() => _server.Agents.Count > 0, "its agents are registered");
+        }
+
         return _relay.Registry.Find(_household, ServerName)!;
+    }
+
+    // Ended by the check, before the relay noticed: whichever comes first is waited for, never a span (once
+    // in a loaded run the check took longer than three times its bound), and the relay noticing first is a pause.
+    private async Task EndedByTheCheckAsync(Task asking, OpenTunnel opening)
+    {
+        await Eventually.Until(() => asking.IsCompleted || opening.IsPaused, "the approval to end or the tunnel to pause");
+        opening.IsPaused.ShouldBeFalse("the relay noticed the drop before the check gave up");
+        asking.IsCompletedSuccessfully.ShouldBeFalse();
+        _asked.Release();
+        await CarryOnAsync(opening);
+        await Eventually.Until(() => _asked.Count(RequestMethods.ServerDiscover) > 1, "it connects again");
     }
 
     private async Task DropAsync(OpenTunnel opening, bool silent = false)

@@ -70,9 +70,9 @@ public sealed partial class McpChannelConnection
         try
         {
             // The listing is the probe's answer too: a recreated container behind the same client may have
-            // gained a tool. Bounded: a dialled server's calls have no HttpClient timeout (channels.md).
+            // gained a tool.
             using var probe = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            probe.CancelAfter(healthCheckTimeout ?? healthCheckInterval ?? HealthCheckInterval);
+            probe.CancelAfter(CheckWithin);
             var tools = await client.ListToolsAsync(cancellationToken: probe.Token);
             if (ReferenceEquals(_client, client))
             {
