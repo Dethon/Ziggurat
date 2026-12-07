@@ -9,6 +9,7 @@ using WebChat.Client.Models;
 using WebChat.Client.Services.Streaming;
 using WebChat.Client.State;
 using WebChat.Client.State.Composer;
+using WebChat.Client.State.Connection;
 using WebChat.Client.State.Effects;
 using WebChat.Client.State.Messages;
 using WebChat.Client.State.Pipeline;
@@ -32,6 +33,10 @@ public sealed class SendMessageEffectTests : IDisposable
     private readonly Mock<IChatSessionService> _mockSessionService;
     private readonly Mock<IStreamingService> _mockStreamingService;
     private readonly RecordingLogger<SendMessageEffect> _logger = new();
+    private readonly FakeChatLiveConnection _liveConnection = new();
+    private readonly ArmedClock _time = new();
+    private readonly ConnectionStore _connectionStore;
+    private readonly ComposerStore _composerStore;
     private readonly SendMessageEffect _effect;
 
     public SendMessageEffectTests()
@@ -43,6 +48,9 @@ public sealed class SendMessageEffectTests : IDisposable
         _spaceStore = new SpaceStore(_dispatcher);
         _userIdentityStore = new UserIdentityStore(_dispatcher);
         _toastStore = new ToastStore(_dispatcher);
+        _connectionStore = new ConnectionStore(_dispatcher);
+        _composerStore = new ComposerStore(_dispatcher);
+        _dispatcher.Dispatch(new ConnectionConnected());
         _mockSessionService = new Mock<IChatSessionService>();
         _mockStreamingService = new Mock<IStreamingService>();
 
@@ -59,11 +67,13 @@ public sealed class SendMessageEffectTests : IDisposable
             new TopicStreams(_dispatcher, _messagesStore),
             new FakeTopicService(),
             new FakeChatMessagingService(),
-            new FakeChatLiveConnection(),
+            _liveConnection,
+            _connectionStore,
             _userIdentityStore,
             pipeline,
-            new ComposerStore(_dispatcher),
+            _composerStore,
             _spaceStore,
+            _time,
             _logger);
     }
 
@@ -263,6 +273,52 @@ public sealed class SendMessageEffectTests : IDisposable
         chosen.ShouldBeEmpty();
     }
 
+    // A send made while the connection is being rebuilt is the person's, made once: it waits for the
+    // connection, said to be waiting, instead of being refused for an interruption that is nearly over.
+    [Fact]
+    public async Task SendMessage_WhileNotLive_IsHeldAndSentOnceTheConnectionIsBack()
+    {
+        var topic = new StoredTopic { TopicId = "topic-1", AgentId = "agent-1", ChatId = 1, ThreadId = 1, Name = "Test" };
+        _dispatcher.Dispatch(new TopicsLoaded([topic]));
+        _mockSessionService.Setup(s => s.CurrentTopic).Returns(topic);
+        _dispatcher.Dispatch(new ConnectionClosed());
+        var back = new TaskCompletionSource<bool>();
+        _liveConnection.EnsureLive = () => back.Task;
+
+        _dispatcher.Dispatch(new SendMessage("topic-1", "hello"));
+
+        _composerStore.State.HeldSend.ShouldBe("hello");
+        _messagesStore.State.MessagesByTopic.ContainsKey("topic-1").ShouldBeFalse();
+
+        back.SetResult(true);
+
+        await Tests.Eventually.Until(() => _composerStore.State.HeldSend is null, "the held send to go");
+        await Tests.Eventually.Until(
+            () => _mockStreamingService.Invocations.Any(i => i.Method.Name == nameof(IStreamingService.SendMessageAsync)),
+            "the held message to be sent");
+        _toastStore.State.Toasts.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task SendMessage_WhenTheConnectionDoesNotComeBack_GoesBackToTheComposerWithOneToast()
+    {
+        var topic = new StoredTopic { TopicId = "topic-1", AgentId = "agent-1", ChatId = 1, ThreadId = 1, Name = "Test" };
+        _dispatcher.Dispatch(new TopicsLoaded([topic]));
+        _mockSessionService.Setup(s => s.CurrentTopic).Returns(topic);
+        _dispatcher.Dispatch(new ConnectionClosed());
+
+        _dispatcher.Dispatch(new SendMessage("topic-1", "hello"));
+        _composerStore.State.HeldSend.ShouldBe("hello");
+
+        await _time.WaitForLiveAsync(SendMessageEffect.HoldRetryDelay);
+        _time.Advance(SendMessageEffect.HoldFor);
+        await Tests.Eventually.Until(() => _composerStore.State.HeldSend is null, "the hold to give up");
+
+        _composerStore.State.Handed!.Text.ShouldBe("hello");
+        _toastStore.State.Toasts.ShouldHaveSingleItem().Message.ShouldBe(NotLiveToast.Message);
+        _mockStreamingService.Invocations.ShouldNotContain(i => i.Method.Name == nameof(IStreamingService.SendMessageAsync));
+    }
+
     [Fact]
     public async Task Disposed_StopsHandlingSendMessage()
     {
@@ -289,5 +345,7 @@ public sealed class SendMessageEffectTests : IDisposable
         _spaceStore.Dispose();
         _userIdentityStore.Dispose();
         _toastStore.Dispose();
+        _connectionStore.Dispose();
+        _composerStore.Dispose();
     }
 }

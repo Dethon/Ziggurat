@@ -33,6 +33,7 @@ public static class ServiceCollectionExtensions
             services.AddScoped<MessagesStore>();
             services.AddScoped<StreamingStore>();
             services.AddScoped<ConnectionStore>();
+            services.AddScoped<ShownConnection>();
             services.AddScoped<ApprovalStore>();
             services.AddScoped<WebChat.Client.Components.Chat.ImageViewer>();
             services.AddScoped<AlertStore>();

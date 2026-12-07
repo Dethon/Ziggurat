@@ -66,6 +66,11 @@ public record StopDictation : IAction;
 
 public record DiscardDictation : IAction;
 
+// A send made while not live, waiting for the connection, and its wait over either way.
+public record SendHeld(string Message) : IAction;
+
+public record SendHoldEnded : IAction;
+
 public sealed class ComposerStore : IDisposable
 {
     private readonly Store<ComposerState> _store;
@@ -85,6 +90,10 @@ public sealed class ComposerStore : IDisposable
     private static ComposerState Reduce(ComposerState state, IAction action) => action switch
     {
         AttachmentLimitsLoaded a => state with { Limits = a.Limits },
+
+        SendHeld a => state with { HeldSend = a.Message },
+
+        SendHoldEnded => state with { HeldSend = null },
 
         // A new dictation clears whatever the last one left on screen: a refusal about a recording
         // that no longer exists is noise the moment a new one starts.

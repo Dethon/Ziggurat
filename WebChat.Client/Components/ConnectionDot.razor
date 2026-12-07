@@ -1,33 +1,17 @@
 @inherits StoreSubscriberComponent
-@inject ConnectionStore ConnectionStore
+@inject ShownConnection ShownConnection
 
-<span class="status-dot @CssClass"
+<span class="status-dot @_status.CssClass()"
       role="status"
-      aria-label="@Label"
-      title="@Label"></span>
+      aria-label="@_status.Label()"
+      title="@_status.Label()"></span>
 
 @code {
-    private ConnectionStatus _status;
-
-    private string Label => _status switch
-    {
-        ConnectionStatus.Connected => "Connected",
-        ConnectionStatus.Reconnecting => "Reconnecting...",
-        _ => "Disconnected"
-    };
-
-    private string CssClass => _status switch
-    {
-        ConnectionStatus.Connected => "connected",
-        ConnectionStatus.Reconnecting => "reconnecting",
-        _ => ""
-    };
+    private ShownConnectionStatus _status;
 
     protected override void OnInitialized()
     {
-        Subscribe(
-            ConnectionStore.StateObservable,
-            state => state.Status,
-            status => _status = status);
+        _status = ShownConnection.Current;
+        SubscribeWithInvoke(ShownConnection.Status, status => _status = status);
     }
 }

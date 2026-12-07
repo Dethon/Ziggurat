@@ -198,6 +198,11 @@
     white-space: nowrap;
 }
 
+/* A send waiting for the connection sits where the queue does, outside its list. */
+.held-send {
+    flex-basis: 100%;
+}
+
 .queue-chip-files {
     flex: none;
     display: inline-flex;

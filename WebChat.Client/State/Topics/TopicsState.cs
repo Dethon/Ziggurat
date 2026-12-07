@@ -74,7 +74,9 @@ public sealed record TopicsState
     // or opens a conversation: its conversations went with it, and what they write now goes elsewhere.
     public string? RemovedAgentName { get; init; }
 
-    public bool IsLoading { get; init; }
+    // True from the start: a page that has not been answered yet has no list, which is not an
+    // empty one, and "No conversations yet" on every launch was a claim the first page then took back.
+    public bool IsLoading { get; init; } = true;
 
     public static TopicsState Initial => new();
 }

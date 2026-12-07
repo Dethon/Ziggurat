@@ -3,6 +3,7 @@
 @implements IDisposable
 @using System.Reactive.Linq
 @inject IChatLiveConnection LiveConnection
+@inject ShownConnection ShownConnection
 @inject ConnectionStore ConnectionStore
 @inject IJSRuntime Js
 @inject SpaceStore SpaceStore
@@ -14,9 +15,11 @@
         </div>
         <HeaderConversation />
         <div class="header-right">
-            <div class="connection-status">
-                <span class="status-dot @StatusCssClass"></span>
-                @StatusLabel
+            @* What is shown waits out a short interruption (ShownConnection); what the connection is
+               doing is here for whatever has to know, which a test cutting it does. *@
+            <div class="connection-status" data-connection="@_actual.ToString().ToLowerInvariant()">
+                <span class="status-dot @_status.CssClass()"></span>
+                @_status.Label()
             </div>
             <AdminEntry />
             <SignedInBadge />
@@ -52,33 +55,26 @@
     private string _spaceName = "Main";
     private string _spaceSlug = SpaceConfig.DefaultSlug;
     private (string Slug, string Name, string Color)? _manifestSpace;
-    private ConnectionStatus _status;
+    private ShownConnectionStatus _status;
+    private ConnectionStatus _actual;
+    private IDisposable? _actualSubscription;
     private IDisposable? _spaceSubscription;
     private IDisposable? _connectionSubscription;
     private DotNetObjectReference<MainLayout>? _selfRef;
 
-    // The header is the third place the connection state is shown, beside ConnectionDot and
-    // the chat's ConnectionStatus. Reconnecting is its own state in both of those, so it is
-    // one here too — collapsing it to "not connected" made the three disagree on screen.
-    private string StatusLabel => _status switch
-    {
-        ConnectionStatus.Connected => "Connected",
-        ConnectionStatus.Reconnecting => "Reconnecting...",
-        _ => "Disconnected"
-    };
-
-    private string StatusCssClass => _status switch
-    {
-        ConnectionStatus.Connected => "connected",
-        ConnectionStatus.Reconnecting => "reconnecting",
-        _ => ""
-    };
-
     protected override Task OnInitializedAsync()
     {
-        _connectionSubscription = ConnectionStore.StateObservable
+        _actualSubscription = ConnectionStore.StateObservable
             .Select(state => state.Status)
             .DistinctUntilChanged()
+            .Subscribe(actual => InvokeAsync(() =>
+            {
+                if (_disposed) return;
+                _actual = actual;
+                StateHasChanged();
+            }));
+        _status = ShownConnection.Current;
+        _connectionSubscription = ShownConnection.Status
             .Subscribe(status => InvokeAsync(() =>
             {
                 if (_disposed) return;
@@ -163,6 +159,7 @@
     {
         _disposed = true;
         _connectionSubscription?.Dispose();
+        _actualSubscription?.Dispose();
         _spaceSubscription?.Dispose();
         _selfRef?.Dispose();
     }

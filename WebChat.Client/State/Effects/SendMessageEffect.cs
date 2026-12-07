@@ -6,6 +6,7 @@ using WebChat.Client.Extensions;
 using WebChat.Client.Models;
 using WebChat.Client.Services.Streaming;
 using WebChat.Client.State.Composer;
+using WebChat.Client.State.Connection;
 using WebChat.Client.State.Messages;
 using WebChat.Client.State.Pipeline;
 using WebChat.Client.State.Space;
@@ -27,6 +28,8 @@ public sealed class SendMessageEffect : IDisposable
     private readonly ITopicService _topicService;
     private readonly IChatMessagingService _messagingService;
     private readonly IChatLiveConnection _liveConnection;
+    private readonly ConnectionStore _connectionStore;
+    private readonly TimeProvider _timeProvider;
     private readonly UserIdentityStore _userIdentityStore;
     private readonly IMessagePipeline _pipeline;
     private readonly ComposerStore _composerStore;
@@ -49,10 +52,12 @@ public sealed class SendMessageEffect : IDisposable
         ITopicService topicService,
         IChatMessagingService messagingService,
         IChatLiveConnection liveConnection,
+        ConnectionStore connectionStore,
         UserIdentityStore userIdentityStore,
         IMessagePipeline pipeline,
         ComposerStore composerStore,
         SpaceStore spaceStore,
+        TimeProvider timeProvider,
         ILogger<SendMessageEffect> logger)
     {
         _dispatcher = dispatcher;
@@ -64,6 +69,8 @@ public sealed class SendMessageEffect : IDisposable
         _topicService = topicService;
         _messagingService = messagingService;
         _liveConnection = liveConnection;
+        _connectionStore = connectionStore;
+        _timeProvider = timeProvider;
         _userIdentityStore = userIdentityStore;
         _pipeline = pipeline;
         _composerStore = composerStore;
@@ -106,6 +113,13 @@ public sealed class SendMessageEffect : IDisposable
 
     private async Task HandleSendMessageAsync(SendMessage action)
     {
+        if (!await WaitOutAnInterruptionAsync(action))
+        {
+            _dispatcher.Dispatch(new ShowError(NotLiveToast.Message));
+            GiveBack(action);
+            return;
+        }
+
         try
         {
             await SendAsync(action);
@@ -117,6 +131,44 @@ public sealed class SendMessageEffect : IDisposable
             // observes.
             _dispatcher.Dispatch(new ShowError(NotLiveToast.Message));
             throw;
+        }
+    }
+
+    // How long a send waits for a connection that is not live before its words go back to the
+    // composer. Most interruptions are a rebuild of a couple of seconds, which the person then never
+    // hears of; one that outlasts this is worth telling, and words sent much later than they were
+    // written are not what was asked.
+    public static readonly TimeSpan HoldFor = TimeSpan.FromSeconds(10);
+    public static readonly TimeSpan HoldRetryDelay = TimeSpan.FromMilliseconds(500);
+
+    // False when the connection did not come back in time. Only a send made while the page already
+    // knows it is not live waits: on a live one this costs nothing, not even the probe.
+    private async Task<bool> WaitOutAnInterruptionAsync(SendMessage action)
+    {
+        if (_connectionStore.State.Status == ConnectionStatus.Connected)
+        {
+            return true;
+        }
+
+        _dispatcher.Dispatch(new SendHeld(action.Message));
+        try
+        {
+            var deadline = _timeProvider.GetUtcNow() + HoldFor;
+            while (!await _liveConnection.EnsureLiveAsync())
+            {
+                if (_timeProvider.GetUtcNow() >= deadline)
+                {
+                    return false;
+                }
+
+                await Task.Delay(HoldRetryDelay, _timeProvider);
+            }
+
+            return true;
+        }
+        finally
+        {
+            _dispatcher.Dispatch(new SendHoldEnded());
         }
     }
 

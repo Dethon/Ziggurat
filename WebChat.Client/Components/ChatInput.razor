@@ -1,11 +1,9 @@
-@using ConnStatus = WebChat.Client.State.Connection.ConnectionStatus
 @inherits StoreSubscriberComponent
 
 @inject IJSRuntime Js
 @inject IDispatcher Dispatcher
 @inject TopicsStore TopicsStore
 @inject StreamingStore StreamingStore
-@inject ConnectionStore ConnectionStore
 @inject ComposerStore ComposerStore
 @inject UserIdentityStore UserIdentityStore
 @inject DictationEffect Dictation
@@ -21,7 +19,6 @@
     private string? _topicId;
     private string? _selectedAgentId;
     private bool _isStreaming;
-    private bool _isConnected;
     private bool _disabled;
     private bool _draggingOver;
     private IReadOnlyList<ComposerAttachment> _attachments = [];
@@ -30,6 +27,7 @@
     private long _lastTranscriptStamp;
     private long _lastHandedStamp;
     private string? _readOnlyNote;
+    private string? _heldSend;
 
     protected override void OnInitialized()
     {
@@ -47,15 +45,11 @@
             UpdateStreamingStatus();
         });
 
-        Subscribe(ConnectionStore.StateObservable, state => state.Status, status =>
-        {
-            _isConnected = status == ConnStatus.Connected;
-            UpdateDisabledState();
-        });
-
         Subscribe(ComposerStore.StateObservable, state => state.AttachmentsByTopic, _ => UpdateAttachments());
 
         Subscribe(ComposerStore.StateObservable, state => state.Limits, _ => StateHasChanged());
+
+        Subscribe(ComposerStore.StateObservable, state => state.HeldSend, held => _heldSend = held);
 
         // The words land in the composer, never in a message: the person is always the one who
         // presses send. A transcript carries a stamp, so the same sentence dictated twice arrives
@@ -111,7 +105,9 @@
     {
         _readOnlyNote = ChatInputLogic.ReadOnlyNote(
             TopicsStore.State.Find(_topicId), UserIdentityStore.State.SignedIn?.UserId);
-        _disabled = string.IsNullOrEmpty(_selectedAgentId) || !_isConnected || _readOnlyNote is not null;
+        // Not the connection: a composer that locked for every interruption made each one felt, and
+        // a send made during one waits for the connection instead (SendMessageEffect).
+        _disabled = string.IsNullOrEmpty(_selectedAgentId) || _readOnlyNote is not null;
     }
 
     private void UpdateAttachments()
@@ -127,8 +123,10 @@
         ComposerSelectors.HasUploadInFlight(_attachments)
         || _dictation.Status == DictationStatus.Transcribing;
 
+    // A send waiting for the connection holds the next one: two let go at once would race each
+    // other to the hub, and the box stays open to write it in meanwhile.
     private bool CanSend => ChatInputLogic.CanSend(
-        _disabled, _inputText, ReadyCount, UploadInFlight);
+        _disabled || _heldSend is not null, _inputText, ReadyCount, UploadInFlight);
 
     private ComposerControls Controls =>
         ComposerSelectors.Controls(_isStreaming, _inputText, ReadyCount, _dictation.Status);
@@ -226,6 +224,18 @@
     }
 
     <QueueChips TopicId="@_topicId" />
+
+    @if (_heldSend is not null)
+    {
+        @* Drawn as a queued message is: both are words sent and not yet in the conversation. *@
+        <div class="queue-chip mine held-send" role="status" data-testid="held-send">
+            <span class="queue-chip-steering">
+                <Icon Glyph="Icons.Sync" Size="12" />
+                Sending when the connection is back
+            </span>
+            <span class="queue-chip-text">@_heldSend</span>
+        </div>
+    }
 
     @if (_attachments.Count > 0)
     {
