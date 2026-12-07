@@ -1,3 +1,5 @@
+using Domain.DTOs.WebChat;
+using Microsoft.AspNetCore.SignalR;
 using WebChat.Client.Contracts;
 using WebChat.Client.Extensions;
 using WebChat.Client.Models;
@@ -93,7 +95,23 @@ public sealed class TopicSelectionEffect : IDisposable
                 return;
             }
 
-            var history = await _topicService.GetHistoryAsync(topic.AgentId, topic.ChatId, topic.ThreadId);
+            HubResult<IReadOnlyList<ChatHistoryMessage>> history;
+            try
+            {
+                history = await _topicService.GetHistoryAsync(topic.AgentId, topic.ChatId, topic.ThreadId);
+            }
+            catch (HubException refused) when (
+                refused.Message.Contains(TopicRefusals.NoSuchConversation, StringComparison.Ordinal)
+                && _messagesStore.State.RestoredTopics.Contains(topicId))
+            {
+                // Deleted, or no longer this person's to see, since the device kept it: what it kept is
+                // not left on screen as if the conversation were still there. It is the hub that says so:
+                // the list it answers first is one page, and holds neither every conversation nor this one
+                // for certain.
+                _dispatcher.Dispatch(new TopicRemoved(topicId));
+                _dispatcher.Dispatch(new ClearMessages(topicId));
+                return;
+            }
 
             // Re-check after async work - SendMessageEffect might have added messages. The device's
             // copy is replaced whatever was drawn onto it since, as that is what this read was for: a

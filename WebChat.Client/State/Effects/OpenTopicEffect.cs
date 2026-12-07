@@ -57,15 +57,6 @@ public sealed class OpenTopicEffect : IDisposable
         if (_topics.State.SelectedTopicId is { } shown
             && (_topics.State.SelectionRestored || _messages.State.RestoredTopics.Contains(shown)))
         {
-            // Deleted, archived or no longer this person's to see since: nothing can open it, and what
-            // the device kept of it is not left on screen as if something could.
-            if (loaded.Topics.All(t => t.TopicId != shown))
-            {
-                _dispatcher.Dispatch(new SelectTopic(null));
-                _dispatcher.Dispatch(new ClearMessages(shown));
-                return;
-            }
-
             _dispatcher.Dispatch(new SelectTopic(shown));
             return;
         }
