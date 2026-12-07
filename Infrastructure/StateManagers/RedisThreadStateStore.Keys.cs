@@ -17,6 +17,10 @@ public sealed partial class RedisThreadStateStore
 
     public static string DeletedKey(string historyKey) => $"agent-deleted:{Unprefixed(historyKey)}";
 
+    // The runs a conversation's workers left (WorkerRunKey), each a history key of its own: what finds
+    // them when the conversation is read, written, deleted or forked.
+    public static string RunsKey(string historyKey) => $"agent-runs:{Unprefixed(historyKey)}";
+
     private static string Unprefixed(string historyKey) =>
         historyKey.StartsWith(HistoryPrefix, StringComparison.Ordinal) ? historyKey[HistoryPrefix.Length..] : historyKey;
 

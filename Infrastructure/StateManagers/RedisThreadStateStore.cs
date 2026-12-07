@@ -40,6 +40,7 @@ public sealed partial class RedisThreadStateStore(
         // on its way out (AppendMessagesAsync, MarkTurnInFlightAsync) must find it.
         await _db.StringSetAsync(DeletedKey(history), "1", _deletedFor);
         await _db.KeyDeleteAsync([history, VersionsKey(history), ClearedKey(history), TurnInFlightKey(history)]);
+        await DeleteRunsAsync(history);
     }
 
     // The mark lives as long as the history it replaces would have: a cleared conversation nobody
@@ -49,6 +50,7 @@ public sealed partial class RedisThreadStateStore(
         var history = key.ToString();
         await _db.StringSetAsync(ClearedKey(history), "1", _expiration);
         await _db.KeyDeleteAsync([history, VersionsKey(history)]);
+        await DeleteRunsAsync(history);
     }
 
     public async Task<bool> IsKnownAsync(AgentKey key, CancellationToken ct = default)
@@ -174,9 +176,17 @@ public sealed partial class RedisThreadStateStore(
             return;
         }
 
-        if (await _db.KeyExistsAsync(DeletedKey(key)))
+        // A worker's run is its conversation's: not kept once that is deleted, and found by it from here on.
+        var runOf = WorkerRunKey.ParentOf(key);
+        if (await _db.KeyExistsAsync(DeletedKey(runOf ?? key)))
         {
             return;
+        }
+
+        if (runOf is not null)
+        {
+            await _db.SetAddAsync(RunsKey(runOf), key);
+            await _db.KeyExpireAsync(RunsKey(runOf), _expiration);
         }
 
         // Record before line: a page that sees the turn in the history reads its row off the record next.
@@ -184,6 +194,62 @@ public sealed partial class RedisThreadStateStore(
         await _db.ListRightPushAsync(key, Serialize(messages));
         await _db.KeyExpireAsync(key, _expiration);
         await _db.KeyExpireAsync(VersionsKey(key), _expiration);
+        if (runOf is null)
+        {
+            await KeepRunsAsync(key);
+        }
+    }
+
+    private async Task<RedisKey[]> RunsOfAsync(string history) =>
+        [.. (await _db.SetMembersAsync(RunsKey(history))).Select(run => (RedisKey)run.ToString())];
+
+    // One expiry for every key a conversation owns: a run nothing has added to since is still read by the
+    // page and may still be continued, for as long as its conversation is written to.
+    private async Task KeepRunsAsync(string history)
+    {
+        if (await RunsOfAsync(history) is { Length: > 0 } runs)
+        {
+            await Task.WhenAll(runs.Append(RunsKey(history)).Select(run => _db.KeyExpireAsync(run, _expiration)));
+        }
+    }
+
+    private async Task DeleteRunsAsync(string history)
+    {
+        var runs = await RunsOfAsync(history);
+        await _db.KeyDeleteAsync(
+        [
+            .. runs, .. runs.Select(run => (RedisKey)TurnInFlightKey(run.ToString())), RunsKey(history)
+        ]);
+    }
+
+    public async Task CopyRunsAsync(AgentKey from, AgentKey to)
+    {
+        var copies = (await RunsOfAsync(from.ToString()))
+            .Select(run => run.ToString())
+            .Select(run => (From: run, To: run[..^from.ToString().Length] + to))
+            .ToList();
+        // A loop: each copy is a read and then a write of what was read.
+        foreach (var (source, copy) in copies)
+        {
+            if (await _db.ListRangeAsync(source) is { Length: > 0 } line)
+            {
+                await _db.ListRightPushAsync(copy, line);
+                await _db.KeyExpireAsync(copy, _expiration);
+                await _db.SetAddAsync(RunsKey(to.ToString()), copy);
+            }
+        }
+
+        await _db.KeyExpireAsync(RunsKey(to.ToString()), _expiration);
+    }
+
+    // What each call that ran a worker had it do, read off the runs the conversation keeps.
+    private async Task<IReadOnlyDictionary<string, IReadOnlyList<WorkerStep>>> WorkersOfAsync(string history)
+    {
+        var runs = await Task.WhenAll((await RunsOfAsync(history)).Select(run => _db.ListRangeAsync(run)));
+        return runs
+            .SelectMany(run => WorkerSteps.ByCall([.. run.Select(v => JsonSerializer.Deserialize<ChatMessage>(v.ToString())!)]))
+            .GroupBy(part => part.Key)
+            .ToDictionary(g => g.Key, g => g.Last().Value);
     }
 
     public async Task DropTailAsync(string key, int count)
@@ -211,9 +277,12 @@ public sealed partial class RedisThreadStateStore(
         return await _db.KeyExistsAsync(key);
     }
 
-    public async Task<IReadOnlyList<ChatHistoryMessage>> GetHistoryAsync(string agentId, long chatId, long threadId) =>
-        ChatHistoryProjection.Project(
-            await GetConversationAsync(new AgentKey($"{chatId}:{threadId}", agentId).ToString()), chatId, threadId);
+    public async Task<IReadOnlyList<ChatHistoryMessage>> GetHistoryAsync(string agentId, long chatId, long threadId)
+    {
+        var history = new AgentKey($"{chatId}:{threadId}", agentId).ToString();
+        return ChatHistoryProjection.Project(
+            await GetConversationAsync(history), chatId, threadId, await WorkersOfAsync(history));
+    }
 
     private static RedisValue[] Serialize(IReadOnlyList<ChatMessage> messages) =>
         messages.Select(m => (RedisValue)JsonSerializer.Serialize(m)).ToArray();

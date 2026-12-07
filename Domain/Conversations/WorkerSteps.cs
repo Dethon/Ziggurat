@@ -1,5 +1,6 @@
 using System.Text;
 using Domain.DTOs.WebChat;
+using Domain.Extensions;
 using Microsoft.Extensions.AI;
 
 namespace Domain.Conversations;
@@ -58,5 +59,16 @@ public sealed class WorkerSteps
         var reader = new WorkerSteps();
         return WorkerStep.Upsert(null,
             run.Where(m => m.Role != ChatRole.User).SelectMany(m => reader.Read(m.Contents).Concat(reader.End())).ToList());
+    }
+
+    // A kept run by the calls that added to it: each part runs from the message a call handed the worker
+    // (GetWorkerCallId) to the next, and is drawn inside that call.
+    public static IReadOnlyDictionary<string, IReadOnlyList<WorkerStep>> ByCall(IReadOnlyList<ChatMessage> run)
+    {
+        int[] starts = [.. run.Index().Where(x => x.Item.Role == ChatRole.User).Select(x => x.Index), run.Count];
+        return starts.Zip(starts.Skip(1), (from, to) => run.Skip(from).Take(to - from).ToList())
+            .Where(part => part[0].GetWorkerCallId() is not null)
+            .GroupBy(part => part[0].GetWorkerCallId()!)
+            .ToDictionary(g => g.Key, g => Of(g.Last()));
     }
 }
