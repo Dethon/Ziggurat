@@ -4,6 +4,7 @@ using WebChat.Client.Extensions;
 using WebChat.Client.Models;
 using WebChat.Client.State;
 using WebChat.Client.State.Approval;
+using WebChat.Client.State.Messages;
 using WebChat.Client.State.Pipeline;
 using WebChat.Client.State.Queue;
 using WebChat.Client.State.Topics;
@@ -120,9 +121,9 @@ public sealed class StreamResumeService(
             dispatcher.Dispatch(new TopicApprovalsReconciled(topic.TopicId, pendingApproval.Value));
         }
 
-        // Nothing is awaited between the history and the reply drawn over it, so no page is drawn
-        // of the conversation without its running reply.
-        if (history is not null)
+        // A page that was away draws the conversation and its running reply in one step, below: drawn
+        // without the reply in between, every bubble of the reply was taken off the page and put back.
+        if (history is not null && !wasAway)
         {
             pipeline.LoadHistory(topic.TopicId, history);
         }
@@ -137,7 +138,9 @@ public sealed class StreamResumeService(
         }
 
         // Single rebuild: buffer + history → merged result
-        var existingHistory = pipeline.MessagesFor(topic.TopicId) ?? [];
+        var existingHistory = wasAway
+            ? history!.Select(kept => kept.ToChatMessageModel()).ToList()
+            : pipeline.MessagesFor(topic.TopicId) ?? [];
         var result = BufferRebuildUtility.ResumeFromBuffer(
             state!.BufferedMessages, existingHistory, state.CurrentPrompt, state.CurrentSenderId);
 
@@ -146,12 +149,24 @@ public sealed class StreamResumeService(
         // because opening it waits for the reply's next chunk, and the whole point of a resume
         // is that a client joining mid-reply sees the reply now.
         // Refused only to a lease that no longer holds the topic, which has nothing left to release.
-        if (!streamingService.TryShowResumedStream(lease, result.StreamingMessage, state.CurrentMessageId))
+        // The message the reply is writing stays a message of the page's where the page was away: it
+        // was one since the wire was lost, and moved to the live buffer it would leave the page until
+        // the buffer is next sampled.
+        var writing = result.StreamingMessage with { MessageId = state.CurrentMessageId };
+        var keepsItsMessage = wasAway && writing is { HasContent: true, MessageId: not null };
+        if (!streamingService.TryShowResumedStream(lease, writing, state.CurrentMessageId, keepsItsMessage))
         {
             return Resume.HandedOver;
         }
 
-        pipeline.ResumeFromBuffer(result, topic.TopicId);
+        if (keepsItsMessage)
+        {
+            dispatcher.Dispatch(new MessagesLoaded(topic.TopicId, [.. result.MergedMessages, writing]));
+        }
+        else
+        {
+            pipeline.ResumeFromBuffer(result, topic.TopicId);
+        }
 
         // A wire that cannot be opened leaves the reply shown and waiting for one: what was just drawn
         // stays as messages, and the reply is asked about again when the page is next live.

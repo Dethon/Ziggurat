@@ -139,7 +139,11 @@ public sealed class TopicStreams(IDispatcher dispatcher, MessagesStore messagesS
     // a wire to read, because attaching to one waits for the reply's next chunk and between
     // chunks — a tool call, a slow first token — that can be minutes away. What the server
     // already said the reply had written is showable now.
-    public bool TryShowResumed(StreamLease lease, ChatMessageModel message, string? currentMessageId)
+    //
+    // drawn: the page shows the message as one of its own already (a reply taken up after its wire was
+    // lost). It is then the half that has a bubble, and the accumulator starts empty after it.
+    public bool TryShowResumed(
+        StreamLease lease, ChatMessageModel message, string? currentMessageId, bool drawn = false)
     {
         lock (_lock)
         {
@@ -150,8 +154,15 @@ public sealed class TopicStreams(IDispatcher dispatcher, MessagesStore messagesS
 
             stream.Phase = TopicStreamPhase.Streaming;
             stream.Shown = true;
-            stream.Message = message;
             stream.CurrentMessageId = currentMessageId;
+            if (drawn && currentMessageId is not null)
+            {
+                stream.Committed[currentMessageId] = message;
+            }
+            else
+            {
+                stream.Message = message;
+            }
         }
 
         dispatcher.Dispatch(new StreamStarted(lease.TopicId));

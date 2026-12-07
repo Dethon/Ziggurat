@@ -108,6 +108,19 @@ public sealed class TopicStreamLostWireTests
         AssistantMessages(client).ShouldHaveSingleItem().Content.ShouldBe("thinking");
     }
 
+    [Fact]
+    public async Task ADelete_OfATopicWhoseReplysWireWasLost_EndsItAndKeepsNothingStreaming()
+    {
+        await using var client = new ScriptedChatClient();
+        await LoseTheWireMidReplyAsync(client);
+
+        client.Dispatcher.Dispatch(new RemoveTopic("topic-1", "agent-1", 10, 20));
+
+        await TestChat.Eventually(() => !client.Streaming.State.StreamingTopics.Contains("topic-1"));
+        client.Service<TopicStreams>().Snapshot("topic-1").HasStream.ShouldBeFalse();
+        client.Service<TopicStreams>().AwaitingTheirWire.ShouldBeEmpty();
+    }
+
     private static async Task<GatedChatStream> LoseTheWireMidReplyAsync(ScriptedChatClient client)
     {
         var transport = await client.ConnectAsync();

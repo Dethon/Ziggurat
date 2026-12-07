@@ -244,8 +244,8 @@ public sealed class StreamingService(
     // The lease already holds the topic, so there is nothing left to decide here and no lock to
     // take: the resume that was granted it is the only one that can get this far.
     public bool TryShowResumedStream(
-        StreamLease lease, ChatMessageModel streamingMessage, string? startMessageId) =>
-        topicStreams.TryShowResumed(lease, streamingMessage, startMessageId);
+        StreamLease lease, ChatMessageModel streamingMessage, string? startMessageId, bool drawn = false) =>
+        topicStreams.TryShowResumed(lease, streamingMessage, startMessageId, drawn);
 
     // Opening the stream is what waits for the reply's next chunk, so it happens after the
     // reply is already showing. Recovery the user never asked for: nothing is said when it

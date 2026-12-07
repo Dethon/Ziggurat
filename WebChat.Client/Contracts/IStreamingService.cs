@@ -40,7 +40,9 @@ public interface IStreamingService
     // Continue, on a topic with no reply running: the cut-off last reply carried on.
     Task ContinueAsync(StoredTopic topic);
 
-    bool TryShowResumedStream(StreamLease lease, ChatMessageModel streamingMessage, string? startMessageId);
+    // drawn: the page shows the message as one of its own already, and what the stream adds extends it.
+    bool TryShowResumedStream(
+        StreamLease lease, ChatMessageModel streamingMessage, string? startMessageId, bool drawn = false);
 
     Task<bool> TryReadResumedStreamAsync(StreamLease lease, StoredTopic topic, StreamSeen? seen = null);
 
