@@ -48,6 +48,7 @@ public class WebChatConversationE2ETests(WebChatE2EFixture fixture)
         var row = page.Locator(".topic-item", new PageLocatorOptions { HasText = $"markup {tag}" }).First;
         await row.WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
         await ClickThroughApprovalsAsync(page, row);
+        await QueueE2E.DrawnFromTheHubAsync(page);
         var kept = page.Locator(".message-content", new PageLocatorOptions { HasText = $"markup {tag} <img" }).First;
         await kept.WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
         (await page.EvaluateAsync<string?>("() => document.body.dataset.xss ?? null")).ShouldBeNull();

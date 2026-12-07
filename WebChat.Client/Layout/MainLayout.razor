@@ -6,6 +6,7 @@
 @inject ShownConnection ShownConnection
 @inject ConnectionStore ConnectionStore
 @inject IJSRuntime Js
+@inject IDispatcher Dispatcher
 @inject SpaceStore SpaceStore
 
 <div class="main-layout">
@@ -148,6 +149,9 @@
     {
         await LiveConnection.ReconnectIfNeededAsync();
     }
+
+    [JSInvokable]
+    public void OnPageHidden() => Dispatcher.Dispatch(new WebChat.Client.State.Visits.PageHidden());
 
     private async Task ToggleTheme()
     {

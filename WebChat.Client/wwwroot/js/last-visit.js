@@ -121,8 +121,13 @@ window.lastVisit = (() => {
             keeping = slug;
         },
 
-        // The app has drawn what it restored: two frames for that to be on screen, then the painted one goes.
-        handOver: () => requestAnimationFrame(() => requestAnimationFrame(() => document.getElementById('last-screen')?.remove())),
+        // The app has drawn what it restored: two frames for that to be on screen, then the painted one
+        // goes. A page that is not in front is given no frames, so a moment's wait ends it as well.
+        handOver: () => {
+            const remove = () => document.getElementById('last-screen')?.remove();
+            requestAnimationFrame(() => requestAnimationFrame(remove));
+            setTimeout(remove, 250);
+        },
 
         read,
 

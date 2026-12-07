@@ -142,8 +142,13 @@ public sealed class ChatLiveConnection(
 
     // An installed app opens on its cached client whatever the proxy would now say, so a refusal here
     // is announced like one on a reconnect, and still thrown to the caller as the failed connect it is.
+    //
+    // Under the reconnect lock, as a rebuild is: a caller waiting for the connection (EnsureLiveAsync)
+    // then waits for this one, and a trigger leaves it alone, where either used to find it not yet
+    // connected and tear it down to build another.
     public async Task ConnectAsync()
     {
+        await _reconnectLock.WaitAsync();
         try
         {
             await StartLiveConnectionAsync(CancellationToken.None);
@@ -162,6 +167,10 @@ public sealed class ChatLiveConnection(
             // where whatever the first connect was for gets done.
             _ = KeepTryingAsync();
             throw;
+        }
+        finally
+        {
+            _reconnectLock.Release();
         }
     }
 
@@ -287,18 +296,24 @@ public sealed class ChatLiveConnection(
             return;
         }
 
-        if (waitForOneInFlight)
+        var waited = !await _reconnectLock.WaitAsync(0);
+        if (waited)
         {
+            if (!waitForOneInFlight)
+            {
+                return;
+            }
+
             await _reconnectLock.WaitAsync();
-        }
-        else if (!await _reconnectLock.WaitAsync(0))
-        {
-            return;
         }
 
         try
         {
-            if (_disposed)
+            // The connection waited for is live by the word of whoever just made it. Probed as well,
+            // the ping queues behind everything a first load has asked (the hub answers a connection's
+            // calls one at a time), and on a slow line outwaits its timeout and takes the new
+            // connection down in the middle of them.
+            if (_disposed || (waited && LiveHubConnection is not null))
             {
                 return;
             }

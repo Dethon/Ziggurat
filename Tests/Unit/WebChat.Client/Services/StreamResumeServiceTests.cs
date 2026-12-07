@@ -14,6 +14,7 @@ using WebChat.Client.State.Streaming;
 using WebChat.Client.State.Toast;
 using WebChat.Client.State.Topics;
 using WebChat.Client.State.UserIdentity;
+using WebChat.Client.State.Visits;
 
 namespace Tests.Unit.WebChat.Client.Services;
 
@@ -161,6 +162,33 @@ public sealed class StreamResumeServiceTests : IDisposable
             // History was loaded — both history entries are present.
             messages.Count.ShouldBeGreaterThanOrEqualTo(2);
         }
+    }
+
+    // The device's copy from the last visit is on screen and is not the hub's: a resume that built on it
+    // drew the reply over a conversation as old as the visit, and marked the result as read.
+    [Fact]
+    public async Task TryResumeStreamAsync_OverTheDevicesCopy_ReadsTheConversationFromTheHub()
+    {
+        var topic = CreateTopic(topicId: "topic-1");
+        _dispatcher.Dispatch(new ConversationRestored("topic-1", [new ChatMessageModel { Role = "user", Content = "as kept" }]));
+        _topicService.SetHistory(topic.ChatId, topic.ThreadId,
+            new ChatHistoryMessage("1", "user", "as the hub has it", null, null));
+        _messagingService.SetStreamState("topic-1", new StreamState(
+            true,
+            [
+                new ChatStreamMessage { Content = "new content", MessageId = "msg-1" },
+                new ChatStreamMessage { IsComplete = true, MessageId = "msg-1" }
+            ],
+            "msg-1",
+            null,
+            null));
+
+        await _resumeService.TryResumeStreamAsync(topic);
+
+        var messages = _messagesStore.State.MessagesByTopic["topic-1"];
+        messages.ShouldContain(m => m.Content == "as the hub has it");
+        messages.ShouldNotContain(m => m.Content == "as kept");
+        _messagesStore.State.RestoredTopics.ShouldBeEmpty();
     }
 
     #endregion

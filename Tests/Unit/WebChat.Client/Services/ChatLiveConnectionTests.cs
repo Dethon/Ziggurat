@@ -52,6 +52,57 @@ public sealed class ChatLiveConnectionTests : IDisposable
             _timeProvider);
     }
 
+    // The app opens on what the device kept, so a conversation is tapped and a message sent while the
+    // first connection is still being made. Whoever then waits for the connection waits for that one:
+    // tearing it down to build another made every such start a failed connect and a rebuild.
+    [Fact]
+    public async Task EnsureLiveAsync_WhileTheFirstConnectIsInFlight_WaitsForIt_AndBuildsNoOther()
+    {
+        var starting = new TaskCompletionSource();
+        _factory.CreateBehavior = () => new FakeHubConnection { StartBehavior = _ => starting.Task };
+        var connecting = _liveConnection.ConnectAsync();
+        await Tests.Eventually.Until(() => _factory.Created.Count == 1, "the first connection to be started");
+
+        var ensured = _liveConnection.EnsureLiveAsync();
+        var triggered = _liveConnection.ReconnectIfNeededAsync();
+        await Tests.Eventually.Settle();
+        ensured.IsCompleted.ShouldBeFalse();
+
+        starting.SetResult();
+        await connecting;
+        await triggered;
+
+        (await ensured).ShouldBeTrue();
+        _factory.Created.Count.ShouldBe(1);
+        _connectionStore.State.Epoch.ShouldBe(1);
+    }
+
+    // The connection a caller waited for is live by the word of whoever just made it. Probing it as
+    // well put a ping behind everything the first load had already asked — the hub answers one call at
+    // a time — and a ping that waited past its timeout tore the new connection down in the middle of it.
+    [Fact]
+    public async Task EnsureLiveAsync_HavingWaitedForAConnect_TrustsItWithoutProbing()
+    {
+        var starting = new TaskCompletionSource();
+        _factory.CreateBehavior = () => new FakeHubConnection { StartBehavior = _ => starting.Task };
+        var connecting = _liveConnection.ConnectAsync();
+        await Tests.Eventually.Until(() => _factory.Created.Count == 1, "the first connection to be started");
+        var probes = 0;
+        _factory.Created.Single().PingBehavior = _ =>
+        {
+            probes++;
+            return Task.FromResult(true);
+        };
+        var ensured = _liveConnection.EnsureLiveAsync();
+        await Tests.Eventually.Settle();
+
+        starting.SetResult();
+        await connecting;
+
+        (await ensured).ShouldBeTrue();
+        probes.ShouldBe(0);
+    }
+
     [Fact]
     public async Task ReconnectIfNeededAsync_AfterRebuild_AServerPushStillReachesTheStore()
     {

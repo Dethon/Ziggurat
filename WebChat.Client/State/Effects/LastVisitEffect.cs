@@ -86,6 +86,10 @@ public sealed class LastVisitEffect : IDisposable
             dispatcher.RegisterHandler<HubSessionRefused>(
                 _ => _storage.ClearAsync().AsTask().LogFaults(logger, nameof(HubSessionRefused))),
 
+            // The reply read a moment before the app was left is the one to open on, and the page may
+            // not live to the end of the wait.
+            dispatcher.RegisterHandler<PageHidden>(_ => SaveAsync().LogFaults(logger, nameof(PageHidden))),
+
             // Any of them changing may be something to keep; what is kept is decided when it is written.
             Observable.Merge(
                     topics.StateObservable.Select(_ => 0),

@@ -68,8 +68,7 @@ public sealed class TopicSelectionEffect : IDisposable
                           && !_messagesStore.State.RestoredTopics.Contains(topicId);
         if (!hasMessages)
         {
-            await DrawWhatWasKeptAsync(topicId);
-            var kept = _messagesStore.State.MessagesByTopic.GetValueOrDefault(topicId);
+            var kept = await DrawWhatWasKeptAsync(topicId);
 
             // Tapped while the connection is being made or rebuilt, the conversation waits that out
             // once rather than being refused for an interruption about to end.
@@ -97,13 +96,14 @@ public sealed class TopicSelectionEffect : IDisposable
             var history = await _topicService.GetHistoryAsync(topic.AgentId, topic.ChatId, topic.ThreadId);
 
             // Re-check after async work - SendMessageEffect might have added messages. The device's
-            // copy is replaced, as that is what this read was for, unless something was drawn onto it
-            // meanwhile (a message sent the moment the app opened): the history was read before that,
-            // and the connection's next catch-up reads it again.
+            // copy is replaced, as that is what this read was for, whatever was drawn onto it since;
+            // unless that was a message the person sent the moment the app opened, which the history
+            // was read too early to hold: its turn's end reads the conversation again.
             var currentMessages = _messagesStore.State.MessagesByTopic.GetValueOrDefault(topicId, []);
-            var stillTheKeptCopy = _messagesStore.State.RestoredTopics.Contains(topicId)
-                                   && ReferenceEquals(currentMessages, kept);
-            if (history.IsLive && (currentMessages.Count == 0 || stillTheKeptCopy))
+            var sentThen = (kept ?? []).Select(m => m.CorrelationId).ToHashSet();
+            var sentSince = currentMessages.Any(m => m.CorrelationId is not null && !sentThen.Contains(m.CorrelationId));
+            var isTheKeptCopy = _messagesStore.State.RestoredTopics.Contains(topicId) && !sentSince;
+            if (history.IsLive && (currentMessages.Count == 0 || isTheKeptCopy))
             {
                 _pipeline.LoadHistory(topicId, history.Value!);
             }
@@ -116,15 +116,16 @@ public sealed class TopicSelectionEffect : IDisposable
         _streamResumeService.TryResumeStreamAsync(topic).LogFaults(_logger, "stream resume");
     }
 
-    private async Task DrawWhatWasKeptAsync(string topicId)
+    // What the device kept of the conversation, drawn unless something of it is on the page already.
+    private async Task<IReadOnlyList<ChatMessageModel>?> DrawWhatWasKeptAsync(string topicId)
     {
-        if (_messagesStore.State.MessagesByTopic.ContainsKey(topicId)
-            || LastVisitJson.ReadConversation(await _lastVisit.ReadAsync(KeptConversation.KeyOf(topicId))) is not { } kept)
+        var kept = LastVisitJson.ReadConversation(await _lastVisit.ReadAsync(KeptConversation.KeyOf(topicId)));
+        if (kept is not null && !_messagesStore.State.MessagesByTopic.ContainsKey(topicId))
         {
-            return;
+            _dispatcher.Dispatch(new ConversationRestored(topicId, kept.Messages));
         }
 
-        _dispatcher.Dispatch(new ConversationRestored(topicId, kept.Messages));
+        return kept?.Messages;
     }
 
     private Task MarkTopicAsReadAsync(StoredTopic topic) =>

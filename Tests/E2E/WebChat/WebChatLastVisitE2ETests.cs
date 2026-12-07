@@ -83,19 +83,26 @@ public class WebChatLastVisitE2ETests(WebChatE2EFixture fixture)
 
     // The visit is written a moment after the page settles, and the screen as the page is left: the
     // page says it is being left, and the wait is for what the device then holds.
+    private static readonly TimeSpan _budget = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan _poll = TimeSpan.FromMilliseconds(200);
+
     private static async Task KeepTheScreenAsync(IPage page, string shown)
     {
-        await page.WaitForFunctionAsync(
-            "async () => (await window.lastVisit.read('visit:' + (location.pathname.split('/')[1] || 'default')))?.includes('\"openTopicId\":\"') === true",
-            null, new PageWaitForFunctionOptions { Timeout = 30_000, PollingInterval = 200 });
-        await page.WaitForFunctionAsync(
-            """
-            async shown => {
-                window.dispatchEvent(new Event('pagehide'));
-                return (await window.lastVisit.read('screen:' + (location.pathname.split('/')[1] || 'default')))?.includes(shown) === true;
-            }
-            """,
-            JsonSerializer.Serialize(shown)[1..^1], new PageWaitForFunctionOptions { Timeout = 30_000, PollingInterval = 200 });
+        const string slug = "(location.pathname.split('/')[1] || 'default')";
+        await Eventually.Until(
+            async () => await page.EvaluateAsync<bool>(
+                $"async () => (await window.lastVisit.read('visit:' + {slug}))?.includes('\"openTopicId\":\"') === true"),
+            "the visit to be kept", _budget, _poll);
+        await Eventually.Until(
+            async () => await page.EvaluateAsync<bool>(
+                $$"""
+                async shown => {
+                    window.dispatchEvent(new Event('pagehide'));
+                    return (await window.lastVisit.read('screen:' + {{slug}}))?.includes(shown) === true;
+                }
+                """,
+                JsonSerializer.Serialize(shown)[1..^1]),
+            "the screen to be kept", _budget, _poll);
     }
 
     private static async Task<TaskCompletionSource> HoldTheRuntimeAsync(IPage page)

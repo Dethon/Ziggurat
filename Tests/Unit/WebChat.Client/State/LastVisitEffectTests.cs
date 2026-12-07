@@ -192,6 +192,19 @@ public sealed class LastVisitEffectTests : IDisposable
             .Messages.Single().Content.ShouldBe("hello");
     }
 
+    // A phone promises a page nothing past the moment it is hidden, and the reply read a moment before
+    // the app was left is the one to open on: what is waiting to be kept is kept then.
+    [Fact]
+    public async Task ThePageHidden_KeepsAtOnceWhatWasWaiting()
+    {
+        await ALiveVisitAsync();
+
+        _dispatcher.Dispatch(new PageHidden());
+
+        await Tests.Eventually.Until(
+            () => _storage.Kept.ContainsKey(KeptConversation.KeyOf("topic-2")), "the visit to be kept");
+    }
+
     // Before the connection is live the page holds nothing, or the last visit itself.
     [Fact]
     public async Task APageTheHubHasToldNothing_KeepsNothing()

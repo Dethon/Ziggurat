@@ -84,8 +84,13 @@ public sealed class MessagePipeline(
         dispatcher.Dispatch(new MessagesLoaded(topicId, chatMessages));
     }
 
+    // What the page holds of the conversation as the hub gave it. The device's copy from the last visit
+    // is on screen and is not that: whoever asks in order to decide whether the hub must be read is
+    // told there is nothing, or a resume would build on the copy and pass it off as read.
     public IReadOnlyList<ChatMessageModel>? MessagesFor(string topicId) =>
-        messagesStore.State.MessagesByTopic.GetValueOrDefault(topicId);
+        messagesStore.State.RestoredTopics.Contains(topicId)
+            ? null
+            : messagesStore.State.MessagesByTopic.GetValueOrDefault(topicId);
 
     public void ResumeFromBuffer(BufferResumeResult result, string topicId)
     {

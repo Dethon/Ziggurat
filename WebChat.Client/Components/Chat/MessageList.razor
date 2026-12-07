@@ -16,6 +16,9 @@
     private IReadOnlyList<TurnRailItem> _turns = [];
     private Dictionary<int, int> _turnAt = [];
     private string? _topicId;
+
+    // What is drawn is the device's copy from the last visit, until the hub's replaces it.
+    private bool _fromDevice;
     private bool _isStreaming;
     private AgentCatalogEntry? _selectedAgent;
     private string? _removedAgentName;
@@ -89,6 +92,7 @@
             ? MessagesStore.State.MessagesByTopic.GetValueOrDefault(_topicId, [])
             : [];
         _messages = TurnLayout.Rows(_isStreaming && LiveMessage(raw) is { } live ? [.. raw, live] : raw, _isStreaming);
+        _fromDevice = _topicId != null && MessagesStore.State.RestoredTopics.Contains(_topicId);
         _turns = TurnRail.Items(_messages);
         _turnAt = _turns.Select((turn, index) => (turn.RowIndex, index)).ToDictionary(t => t.RowIndex, t => t.index);
     }
@@ -328,7 +332,7 @@
     }
 }
 
-<div class="messages-viewport">
+<div class="messages-viewport" data-from-device="@_fromDevice">
     <div class="messages-area" @ref="_messagesArea">
         @if (_messages.Count == 0 && !_isStreaming)
         {
