@@ -82,6 +82,14 @@
     transition: background-color var(--transition-slow);
 }
 
+/* A conversation drawn from the last visit was on screen already, under the painted one: arriving
+   again, every message faded in as the painted screen left. The duration and not the animation: taken
+   off and put back, the animation would run again on every message. */
+.messages-viewport[data-already-shown] .chat-message,
+.messages-viewport[data-already-shown] .turn-activity {
+    animation-duration: 0s;
+}
+
 @keyframes messageSlide {
     from {
         opacity: 0;

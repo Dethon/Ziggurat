@@ -64,6 +64,14 @@ h1, h2, h3 {
     background: var(--bg-primary);
 }
 
+/* It is a picture of what was there: nothing in it arrives. */
+#last-screen *,
+#last-screen *::before,
+#last-screen *::after {
+    animation-duration: 0s !important;
+    animation-delay: 0s !important;
+}
+
 .loading-screen {
     display: flex;
     flex-direction: column;

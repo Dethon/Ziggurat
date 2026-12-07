@@ -41,9 +41,12 @@ public static class QueueE2E
 
     // A page loaded again opens on the device's copy of its last conversation, which is as old as the
     // last time it was written and is drawn again, groups closed, once the hub's replaces it.
-    public static Task DrawnFromTheHubAsync(IPage page) =>
-        Assertions.Expect(page.Locator(".messages-viewport[data-from=hub]"))
+    public static async Task DrawnFromTheHubAsync(IPage page)
+    {
+        await WebChatE2ETests.AppOnScreenAsync(page);
+        await Assertions.Expect(page.Locator("#app .messages-viewport[data-from=hub]"))
             .ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = 60_000 });
+    }
 
     public static ILocator UserMessage(IPage page, string words) =>
         page.Locator(".chat-message.user", new PageLocatorOptions { HasText = words });
