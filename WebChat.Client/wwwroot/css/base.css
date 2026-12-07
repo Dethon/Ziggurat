@@ -64,6 +64,24 @@ h1, h2, h3 {
     background: var(--bg-primary);
 }
 
+/* The app mounts under a picture of itself (js/last-visit.js), and what it draws there was on screen
+   already: an entrance still playing as the picture left was the screen flickering. The signs of
+   progress keep moving, as under reduced motion above; a new one is named in both. */
+html[data-taking-over] #app *:not(
+    .spinner,
+    .activity-spinner,
+    .turn-activity.live .activity-title,
+    .topic-streaming-indicator span,
+    .connection-status.reconnecting .status-icon,
+    .agent-activity-dot,
+    .dictation-pulse
+),
+html[data-taking-over] #app *::before,
+html[data-taking-over] #app *:not(.streaming-cursor .message-content, .streaming-cursor .message-content > *)::after {
+    animation-duration: 0s !important;
+    animation-delay: 0s !important;
+}
+
 /* It is a picture of what was there: nothing in it arrives. */
 #last-screen *,
 #last-screen *::before,

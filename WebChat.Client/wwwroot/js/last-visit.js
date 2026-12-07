@@ -49,6 +49,8 @@ window.lastVisit = (() => {
     const SCREEN = 'screen:';
     const SCREEN_LIMIT = 1_500_000;
     const SCREEN_GIVES_UP_AFTER = 20_000;
+    const ENTRANCES_OVER_AFTER = 1_000;
+    const CONVERSATION_AREA = '.messages-area';
     const ACCENT = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
     // What is on a screen for a moment and not part of where the person was.
     const PASSING = '.toast-container > *, .approval-modal-overlay, .alert-modal-overlay, .image-viewer, .held-send';
@@ -81,9 +83,31 @@ window.lastVisit = (() => {
             document.documentElement.style.setProperty('--space-accent', kept.accent);
         }
 
+        // While the app mounts under the picture, what it draws does not arrive (css/base.css).
+        document.documentElement.dataset.takingOver = '';
         document.body.append(screen);
-        screen.querySelectorAll('[data-kept-scroll]').forEach(scrolled => scrolled.scrollTop = Number(scrolled.dataset.keptScroll));
-        setTimeout(() => screen.remove(), SCREEN_GIVES_UP_AFTER);
+
+        // The app opens a conversation at its end, wherever the reader had scrolled to, so that is where
+        // it is painted, and held as the picture's fonts and images come in: the app taking over somewhere
+        // else is the conversation moving under the reader's eyes.
+        const conversations = [...screen.querySelectorAll(CONVERSATION_AREA)];
+        const toTheEnd = () => conversations.forEach(area => area.scrollTop = area.scrollHeight);
+        const grown = new ResizeObserver(toTheEnd);
+        conversations.forEach(area => [area, ...area.children].forEach(row => grown.observe(row)));
+        toTheEnd();
+        setTimeout(leave, SCREEN_GIVES_UP_AFTER);
+    };
+
+    // The picture goes, and a moment later what the app draws arrives again: an entrance stilled while
+    // it began is over by then, and one given its time back sooner would play out its end.
+    const leave = () => {
+        const screen = document.getElementById('last-screen');
+        if (!screen) {
+            return;
+        }
+
+        screen.remove();
+        setTimeout(() => delete document.documentElement.dataset.takingOver, ENTRANCES_OVER_AFTER);
     };
 
     const keep = () => {
@@ -92,10 +116,7 @@ window.lastVisit = (() => {
             return;
         }
 
-        const scrolled = [...app.querySelectorAll('*')].filter(element => element.scrollTop > 0);
-        scrolled.forEach(element => element.dataset.keptScroll = String(element.scrollTop));
         const copy = app.cloneNode(true);
-        scrolled.forEach(element => delete element.dataset.keptScroll);
         copy.querySelectorAll(PASSING).forEach(passing => passing.remove());
 
         const html = copy.innerHTML;
@@ -124,9 +145,8 @@ window.lastVisit = (() => {
         // The app has drawn what it restored: two frames for that to be on screen, then the painted one
         // goes. A page that is not in front is given no frames, so a moment's wait ends it as well.
         handOver: () => {
-            const remove = () => document.getElementById('last-screen')?.remove();
-            requestAnimationFrame(() => requestAnimationFrame(remove));
-            setTimeout(remove, 250);
+            requestAnimationFrame(() => requestAnimationFrame(leave));
+            setTimeout(leave, 250);
         },
 
         read,

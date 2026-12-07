@@ -1,4 +1,5 @@
 using Domain.DTOs.WebChat;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using Tests.Unit.WebChat.Client.Fixtures;
@@ -190,6 +191,23 @@ public sealed class TopicSelectionEffectTests : IDisposable
         await _effect.HandleSelectTopicAsync("topic-1");
 
         _messagesStore.State.MessagesByTopic["topic-1"].Single().Content.ShouldBe("hello");
+    }
+
+    // Deleted, or no longer this person's to see, since the device kept it: the hub says so, and what
+    // the device kept of it is not left on screen as if it were still there.
+    [Fact]
+    public async Task HandleSelectTopicAsync_AKeptCopyOfAConversationTheHubRefuses_IsTakenOffThePage()
+    {
+        GivenTopic("topic-1");
+        _dispatcher.Dispatch(new ConversationRestored("topic-1", [Message("m-0", "kept")]));
+        _topicService.ThrowOnGetHistory = new HubException(TopicRefusals.NoSuchConversation);
+
+        _dispatcher.Dispatch(new SelectTopic("topic-1"));
+
+        await Tests.Eventually.Until(() => _topicsStore.State.SelectedTopicId is null, "the conversation to be closed");
+        _topicsStore.State.Find("topic-1").ShouldBeNull();
+        _messagesStore.State.MessagesByTopic.ShouldNotContainKey("topic-1");
+        _messagesStore.State.RestoredTopics.ShouldBeEmpty();
     }
 
     private void Keep(string topicId, params ChatMessageModel[] messages) =>

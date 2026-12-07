@@ -80,19 +80,21 @@ public sealed class OpenTopicEffectTests : IDisposable
         _topics.State.SelectionRestored.ShouldBeFalse();
     }
 
-    // Deleted, archived or no longer the person's to see since the last visit: the hub's list does not
-    // hold it, nothing can open it, and what the device kept of it is not left on screen as if it could.
+    // The hub's first page is not every conversation: one the person left open, or tapped on the
+    // device's list before the hub answered, may be on a later page. It is opened all the same, and it
+    // is the hub refusing it that says it is gone (TopicSelectionEffect).
     [Fact]
-    public async Task AConversationDrawnFromTheLastVisit_ThatTheHubNoLongerLists_IsTakenOffThePage()
+    public async Task AConversationDrawnFromTheLastVisit_ThatTheFirstPageDoesNotHold_IsStillOpened()
     {
         _dispatcher.Dispatch(LastVisits.Restored(openTopicId: "topic-2", "topic-1", "topic-2"));
-        _messages.State.RestoredTopics.ShouldContain("topic-2");
+        var opened = new List<string?>();
+        using var _ = _dispatcher.RegisterHandler<SelectTopic>(action => opened.Add(action.TopicId));
 
         _dispatcher.Dispatch(new TopicsLoaded([Topic("topic-1")]));
 
-        await Tests.Eventually.Until(() => _topics.State.SelectedTopicId is null, "the conversation to be closed");
-        _messages.State.MessagesByTopic.ShouldNotContainKey("topic-2");
-        _messages.State.RestoredTopics.ShouldBeEmpty();
+        await Tests.Eventually.Until(() => opened.Count > 0, "the restored conversation to be opened");
+        opened.ShouldBe(["topic-2"]);
+        _messages.State.RestoredTopics.ShouldContain("topic-2");
     }
 
     // Only the load that opens the app: a later reload of the list (a reconnect, an archive toggle)
