@@ -18,11 +18,13 @@ using WebChat.Client.State.Streaming;
 using WebChat.Client.State.Toast;
 using WebChat.Client.State.Topics;
 using WebChat.Client.State.UserIdentity;
+using WebChat.Client.State.Visits;
 
 namespace Tests.Unit.WebChat.Client.State;
 
 public sealed class SendMessageEffectTests : IDisposable
 {
+    private readonly FakeTopicService _topicService = new();
     private readonly Dispatcher _dispatcher;
     private readonly MessagesStore _messagesStore;
     private readonly TopicsStore _topicsStore;
@@ -65,7 +67,7 @@ public sealed class SendMessageEffectTests : IDisposable
             _mockSessionService.Object,
             _mockStreamingService.Object,
             new TopicStreams(_dispatcher, _messagesStore),
-            new FakeTopicService(),
+            _topicService,
             new FakeChatMessagingService(),
             _liveConnection,
             _connectionStore,
@@ -112,6 +114,27 @@ public sealed class SendMessageEffectTests : IDisposable
         _dispatcher.Dispatch(new ContinueReply("topic-1"));
 
         await asked.Task.WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    // The app opens on the device's copy of the last conversation, and the person may type at once. What
+    // they send goes onto the conversation as the hub has it: sent onto the copy, the copy was never
+    // replaced, since replacing it then would have taken the message off the page.
+    [Fact]
+    public async Task SendMessage_OntoTheDevicesCopy_ReadsTheConversationFromTheHubFirst()
+    {
+        var topic = new StoredTopic { TopicId = "topic-1", AgentId = "agent-1", ChatId = 1, ThreadId = 1, Name = "Test" };
+        _dispatcher.Dispatch(new TopicsLoaded([topic]));
+        _dispatcher.Dispatch(new SelectTopic("topic-1"));
+        _mockSessionService.Setup(s => s.CurrentTopic).Returns(topic);
+        _dispatcher.Dispatch(new ConversationRestored("topic-1", [new ChatMessageModel { Role = "assistant", Content = "as kept" }]));
+        _topicService.SetHistory(1, 1, TestChat.HistoryMessage("m-1", "as the hub has it"));
+
+        _dispatcher.Dispatch(new SendMessage("topic-1", "one more thing"));
+
+        await TestChat.Eventually(() =>
+            _messagesStore.State.MessagesByTopic.GetValueOrDefault("topic-1", []).Any(m => m.Content == "one more thing"));
+        _messagesStore.State.MessagesByTopic["topic-1"].Select(m => m.Content).ShouldBe(["as the hub has it", "one more thing"]);
+        _messagesStore.State.RestoredTopics.ShouldBeEmpty();
     }
 
     // An open conversation whose row left the list — archived, filtered out, or another list is shown —

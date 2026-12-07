@@ -80,6 +80,21 @@ public sealed class OpenTopicEffectTests : IDisposable
         _topics.State.SelectionRestored.ShouldBeFalse();
     }
 
+    // Deleted, archived or no longer the person's to see since the last visit: the hub's list does not
+    // hold it, nothing can open it, and what the device kept of it is not left on screen as if it could.
+    [Fact]
+    public async Task AConversationDrawnFromTheLastVisit_ThatTheHubNoLongerLists_IsTakenOffThePage()
+    {
+        _dispatcher.Dispatch(LastVisits.Restored(openTopicId: "topic-2", "topic-1", "topic-2"));
+        _messages.State.RestoredTopics.ShouldContain("topic-2");
+
+        _dispatcher.Dispatch(new TopicsLoaded([Topic("topic-1")]));
+
+        await Tests.Eventually.Until(() => _topics.State.SelectedTopicId is null, "the conversation to be closed");
+        _messages.State.MessagesByTopic.ShouldNotContainKey("topic-2");
+        _messages.State.RestoredTopics.ShouldBeEmpty();
+    }
+
     // Only the load that opens the app: a later reload of the list (a reconnect, an archive toggle)
     // never takes the person somewhere they did not ask to go.
     [Fact]

@@ -192,23 +192,6 @@ public sealed class TopicSelectionEffectTests : IDisposable
         _messagesStore.State.MessagesByTopic["topic-1"].Single().Content.ShouldBe("hello");
     }
 
-    // A message sent the moment the app opened is on the device's copy and in no history read this
-    // early: replaced, it would leave the page until its turn's end read the conversation again.
-    [Fact]
-    public async Task HandleSelectTopicAsync_AKeptCopyThePersonHasSentOnto_IsLeftForTheTurnToReadAgain()
-    {
-        GivenTopic("topic-1");
-        Keep("topic-1", Message("m-0", "kept"));
-        _dispatcher.Dispatch(new ConversationRestored("topic-1", [Message("m-0", "kept")]));
-        _dispatcher.Dispatch(new AddMessage(
-            "topic-1", new ChatMessageModel { Role = "user", Content = "sent now", CorrelationId = "sent-now" }));
-        _topicService.SetHistory(10, 20, TestChat.HistoryMessage("m-1", "hello"));
-
-        await _effect.HandleSelectTopicAsync("topic-1");
-
-        _messagesStore.State.MessagesByTopic["topic-1"].Select(m => m.Content).ShouldBe(["kept", "sent now"]);
-    }
-
     private void Keep(string topicId, params ChatMessageModel[] messages) =>
         _lastVisit.Kept[KeptConversation.KeyOf(topicId)] =
             LastVisitJson.Write(new KeptConversation(LastVisit.CurrentVersion, topicId, messages));

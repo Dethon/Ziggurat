@@ -254,6 +254,25 @@ public sealed class SendMessageEffect : IDisposable
                     return;
                 }
             }
+
+            // The app opens on the device's copy of the last conversation, and the person may type at
+            // once. What they send goes onto the conversation as the hub has it: sent onto the copy,
+            // the copy could not be replaced after without taking the message off the page.
+            if (_messagesStore.State.RestoredTopics.Contains(topic.TopicId))
+            {
+                var history = await _topicService.GetHistoryAsync(topic.AgentId, topic.ChatId, topic.ThreadId);
+                if (!history.IsLive)
+                {
+                    _dispatcher.Dispatch(new ShowError(NotLiveToast.Message));
+                    GiveBack(action);
+                    return;
+                }
+
+                if (_messagesStore.State.RestoredTopics.Contains(topic.TopicId))
+                {
+                    _pipeline.LoadHistory(topic.TopicId, history.Value!);
+                }
+            }
         }
 
         var senderId = _userIdentityStore.State.SignedIn?.UserId;
