@@ -73,7 +73,7 @@ internal static class ReaperStart
         return false;
     }
 
-    private static readonly TimeSpan _lookEvery = TimeSpan.FromMilliseconds(250);
+    private static readonly TimeSpan _lookEvery = TimeSpan.FromMilliseconds(100);
 
     private static async Task<string> SeenLostAsync(Func<CancellationToken, Task<string?>>? lost, CancellationToken ct)
     {
