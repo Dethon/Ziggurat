@@ -136,11 +136,15 @@ public sealed class MultiAgentFactory(
 
         // Composed from the spec this build is already running against, so the parent's values
         // reach the projection with no second source of truth for any of them.
+        // A worker's run is kept where its parent's history is, and only there: a host with no store
+        // (a harness) runs each worker once, as every host did before runs were kept.
+        var keepsRuns = spec.KeepsHistory && serviceProvider?.GetService<IThreadStateStore>() is not null;
         var spawn = new SpawnContext(
             spec.ConversationId, spec.UserId, spec.WhitelistPatterns, spec.UsesOutposts,
             spec.Model, spec.ProviderRouting, spec.TenantId, spec.WithheldServers, spec.TimeZone, spec.Key,
             [.. spec.McpServerEndpoints.Where(e => e.NamesOwnServer).Select(e => e.Address)],
-            spec.MaxToolRounds);
+            spec.MaxToolRounds,
+            keepsRuns);
 
         // The spawner is absent in every deployment, so the factory builds its own workers; when
         // one is registered it stands in for them whole, which is the only way a scenario about
@@ -152,7 +156,8 @@ public sealed class MultiAgentFactory(
                 ? CreateSubAgent(def, approvalHandler, spawn, spec.Lemonade)
                 : spawner.Spawn(def),
             UserId: spec.UserId,
-            ConversationContextProvider: () => ConversationContextMeta.Current);
+            ConversationContextProvider: () => ConversationContextMeta.Current,
+            RunsKeptUnder: keepsRuns ? new AgentKey(spec.ConversationId, spec.AgentId) : null);
 
         var domainTools = domainToolRegistry
             .GetToolsForFeatures(spec.EnabledFeatures, featureConfig)

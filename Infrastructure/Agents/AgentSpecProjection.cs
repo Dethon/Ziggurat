@@ -188,7 +188,7 @@ internal static class AgentSpecProjection
             CustomInstructions = definition.CustomInstructions,
             PromptSections = ResolveSections(definition.Id, definition.PromptSections),
             Language = definition.Language,
-            KeepsHistory = false,
+            KeepsHistory = spawn.KeepsRuns,
             // A subagent mounts the machines it was given and judges none of them. The verdict is
             // the answer to "did the agent you registered with mount you", and a subagent is not
             // that agent: its endpoint list is its own, so it can reach a different verdict for

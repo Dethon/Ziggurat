@@ -13,6 +13,7 @@ using Domain.Judgments;
 using Domain.Metrics;
 using Domain.Tools;
 using Domain.Tools.FileSystem;
+using Domain.Tools.SubAgents;
 using Domain.Tools.Web;
 using Infrastructure.Agents.Mcp;
 using Infrastructure.Agents.Skills;
@@ -506,6 +507,9 @@ public sealed class ToolApprovalChatClient : FunctionInvokingChatClient
         // And the conversation the call serves, for the same tools: what they do outside the turn
         // still has to say who is calling.
         context.Arguments.Context[ConversationContext.ContextKey] = ConversationContextMeta.TryRead(context.Options);
+        // And which call this is, with where what a worker does inside it is said: the reply of the
+        // turn that made the call, which stands still until the call answers.
+        context.Arguments.Context[WorkerActivity.ContextKey] = WorkerActivity.For(context.CallContent.CallId, context.Options);
         // And, on a check's ask alone, its mocked writes: the file tools then judge each write and make it
         // nowhere (MockedWrites). Here, past every gate above, so a write the ask may not make is refused as in
         // any ask before anything is mocked.
