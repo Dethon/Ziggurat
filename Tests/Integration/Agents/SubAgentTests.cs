@@ -3,6 +3,7 @@ using Domain.Agents;
 using Domain.Contracts;
 using Domain.DTOs;
 using Domain.Extensions;
+using Domain.Tools;
 using Domain.Tools.SubAgents;
 using Infrastructure.Agents;
 using Infrastructure.Agents.ChatClients;
@@ -166,6 +167,50 @@ public class SubAgentTests(RedisFixture redisFixture)
         carriedOn.ShouldContain("And the blue one?");
         (await stateStore.GetMessagesAsync(new WorkerRunKey(parent, runId).ToString())).ShouldNotBeNull()
             .Count(m => m.Role == ChatRole.User).ShouldBe(2);
+    }
+
+    // The answer of a run that ran out of time tells the model it can be continued: so what the worker
+    // had said by then has to be on its run, and the run has to take more.
+    [Fact]
+    public async Task ARunThatRanOutOfTime_KeepsWhatItSaid_AndIsContinued()
+    {
+        var subAgentDef = new SubAgentDefinition
+        {
+            Id = "finder", Name = "Finder", McpServerEndpoints = [], CustomInstructions = "You find things.",
+            MaxExecutionSeconds = 3
+        };
+        var stateStore = new RedisThreadStateStore(
+            redisFixture.Connection, new RetentionSettings { PurgeHorizon = TimeSpan.FromMinutes(5) }, TimeProvider.System);
+        await using var services = new ServiceCollection().AddSingleton<IThreadStateStore>(stateStore).BuildServiceProvider();
+        var factory = new MultiAgentFactory(
+            services, FixedHouseholdAgents.Provider(new CustomAgentRegistry()), CreateOpenRouterConfig(),
+            new DomainToolRegistry([]), null);
+        var approvalHandler = new AutoApproveHandler();
+        var parent = new AgentKey($"{Random.Shared.NextInt64(1, long.MaxValue)}:1", "parent");
+        var tool = new SubAgentRunTool(
+            new SubAgentRegistryOptions { SubAgents = [subAgentDef] },
+            new FeatureConfig(
+                SubAgentFactory: def => factory.CreateSubAgent(
+                    def, approvalHandler,
+                    new SpawnContext(parent.ConversationId, "test-user", [], UsesOutposts: false, WorkerModel, KeepsRuns: true)),
+                RunsKeptUnder: parent));
+
+        // The fake model's story is far longer in the telling than the worker is given.
+        const string Task = "Tell me a very long and detailed story.";
+        var timedOut = await tool.RunAsync("finder", Task);
+
+        timedOut["errorCode"].ShouldNotBeNull(timedOut.ToJsonString()).GetValue<string>().ShouldBe(ToolError.Codes.Timeout);
+        var runId = timedOut["runId"].ShouldNotBeNull().GetValue<string>();
+        var kept = (await stateStore.GetMessagesAsync(new WorkerRunKey(parent, runId).ToString())).ShouldNotBeNull();
+        kept[0].Text.ShouldBe(Task);
+        kept[^1].Role.ShouldBe(ChatRole.Assistant);
+        kept[^1].Text.ShouldNotBeNullOrWhiteSpace();
+
+        _model.Script(_ => FakeOpenRouter.Saying("It is a.txt"));
+        var carriedOn = await tool.RunAsync("finder", "Carry on", runId: runId);
+
+        carriedOn["status"]!.GetValue<string>().ShouldBe("completed");
+        _model.Requests[^1].Body.ToJsonString().ShouldContain(Task);
     }
 
     [Fact]

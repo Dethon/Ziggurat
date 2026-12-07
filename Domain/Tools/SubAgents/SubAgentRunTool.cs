@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -19,10 +18,6 @@ public class SubAgentRunTool(
     public const string Name = "run_subagent";
 
     private readonly SubAgentDefinition[] _profiles = registryOptions.SubAgents;
-
-    // The kept runs a call of this conversation's is adding to right now: a run is one line, and two
-    // calls handed the same one in one message would write it at once.
-    private readonly ConcurrentDictionary<string, byte> _running = [];
 
     public string Description
     {
@@ -82,14 +77,6 @@ public class SubAgentRunTool(
         }
 
         var run = kept is null ? null : runId ?? WorkerRunKey.NewRunId();
-        if (run is not null && !_running.TryAdd(run, 0))
-        {
-            return ToolError.Create(
-                ToolError.Codes.InvalidArgument,
-                $"Run '{run}' is still running.",
-                "Wait for its result before continuing it, or start a new run by leaving runId out.");
-        }
-
         try
         {
             await using var agent = featureConfig.SubAgentFactory(profile);
@@ -168,13 +155,6 @@ public class SubAgentRunTool(
             return ToolError.Create(
                 ToolError.Codes.InternalError,
                 ex.Message);
-        }
-        finally
-        {
-            if (run is not null)
-            {
-                _running.TryRemove(run, out _);
-            }
         }
     }
 

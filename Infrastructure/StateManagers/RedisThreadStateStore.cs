@@ -122,6 +122,7 @@ public sealed partial class RedisThreadStateStore(
         }
 
         await RestampAsync(key, after.Messages);
+        await KeepRunsAsync(key);
         return outcome;
     }
 
@@ -167,6 +168,7 @@ public sealed partial class RedisThreadStateStore(
 
         await _db.ListRightPushAsync(key, Serialize(messages));
         await _db.KeyExpireAsync(key, _expiration);
+        await KeepRunsAsync(key);
     }
 
     public async Task AppendMessagesAsync(string key, IReadOnlyList<ChatMessage> messages)
