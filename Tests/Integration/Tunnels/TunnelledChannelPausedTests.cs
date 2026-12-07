@@ -36,7 +36,7 @@ public class TunnelledChannelPausedTests(RedisFixture redis) : IClassFixture<Red
     private static readonly IReadOnlyList<AgentCatalogEntry> _catalog = [new AgentCatalogEntry("jonas", "Jonas", "the assistant")];
     private static readonly Account _fran = new("home", "fran");
 
-    private readonly Asked _asked = new();
+    private Asked _asked = new();
     private AccountsServer _accounts = null!;
     private RelayHost _relay = null!;
     private CuttableLink _link = null!;
@@ -57,6 +57,13 @@ public class TunnelledChannelPausedTests(RedisFixture redis) : IClassFixture<Red
 
     public async Task DisposeAsync()
     {
+        await StopAsync();
+        await _accounts.DisposeAsync();
+    }
+
+    // What StartAsync started, so a test can start again.
+    private async Task StopAsync()
+    {
         _asked.Release();
         await _host.StopAsync(CancellationToken.None);
         _host.Dispose();
@@ -64,7 +71,6 @@ public class TunnelledChannelPausedTests(RedisFixture redis) : IClassFixture<Red
         await _server.DisposeAsync();
         await _link.DisposeAsync();
         await _relay.DisposeAsync();
-        await _accounts.DisposeAsync();
     }
 
     // For longer than a check is given, so one made against it would have failed. Silent, neither end is
@@ -105,14 +111,28 @@ public class TunnelledChannelPausedTests(RedisFixture redis) : IClassFixture<Red
         _link.Down = true;
         _link.Silence();
 
-        // Ended by the check, before the relay noticed: whichever comes first is waited for, never a span (once
-        // in a loaded run the check took longer than three times its bound), and the relay noticing first is a pause.
-        await Eventually.Until(() => asking.IsCompleted || opening.IsPaused, "the approval to end or the tunnel to pause");
-        opening.IsPaused.ShouldBeFalse("the relay noticed the drop before the check gave up");
-        asking.IsCompletedSuccessfully.ShouldBeFalse();
-        _asked.Release();
-        await CarryOnAsync(opening);
-        await Eventually.Until(() => _asked.Count(RequestMethods.ServerDiscover) > 1, "it connects again");
+        await EndedByTheCheckAsync(asking, opening);
+    }
+
+    // A registration is a call like any other, and a silent drop under it is as silent. Waited for without a
+    // bound, no check was ever made behind it, and the approval sat until the relay noticed (once in a loaded
+    // run the drop caught the first registration's answer on its way back).
+    [Fact]
+    public async Task ADropWhileItsAgentsAreBeingRegistered_StillEndsTheApproval()
+    {
+        _asked.Hold(ChannelProtocol.RegisterAgentsTool);
+        // The registration is given up and then the check, twice what the check alone takes: the relay is as
+        // much slower to notice.
+        var opening = await StartAsync(noticedWithin: _checkWithin * 20, registered: false);
+        await Eventually.Until(() => _asked.Count(ChannelProtocol.RegisterAgentsTool) > 0, "its agents are being registered");
+        _asked.Hold(ChannelProtocol.RequestApprovalTool);
+        var asking = _connection.AskApprovalAsync(Ask(), CancellationToken.None);
+        await Eventually.Until(() => _asked.Count(ChannelProtocol.RequestApprovalTool) > 0, "the channel is asked");
+
+        _link.Down = true;
+        _link.Silence();
+
+        await EndedByTheCheckAsync(asking, opening);
     }
 
     // It failed because the tunnel dropped under it, so it says nothing of the server, though by the time
@@ -136,28 +156,41 @@ public class TunnelledChannelPausedTests(RedisFixture redis) : IClassFixture<Red
     }
 
     // A reply on its way when a check fails has so long to be answered, and a pause is none of it.
+    //
+    // The pause has to begin inside that time, a second of the machine's own: one that stood still for ten
+    // (once, in a loaded run) had ended the reply before the drop was made. Such an attempt says nothing
+    // either way, and the claim is read off one where the pause came first.
     [Fact]
-    public async Task APauseAfterAFailedCheck_IsNoPartOfHowLongAReplyHas()
-    {
-        var opening = await StartAsync();
-        _asked.Hold(ChannelProtocol.SendReplyTool);
-        var reply = _connection.SendReplyAsync(new SendReplyParams
+    public async Task APauseAfterAFailedCheck_IsNoPartOfHowLongAReplyHas() =>
+        (await LatencyBudget.HoldsOnceAsync(async () =>
         {
-            ConversationId = "conv-1", Content = "a reply", ContentType = ReplyContentType.Text, IsComplete = true
-        }, CancellationToken.None);
-        await Eventually.Until(() => _asked.Reached, "it reaches the channel");
-        _asked.Hold(RequestMethods.ToolsList);
-        await Eventually.Until(() => _asked.Count(RequestMethods.ServerDiscover) > 1, "a check fails, and it connects again");
+            var opening = await StartAsync();
+            _asked.Hold(ChannelProtocol.SendReplyTool);
+            var reply = _connection.SendReplyAsync(new SendReplyParams
+            {
+                ConversationId = "conv-1", Content = "a reply", ContentType = ReplyContentType.Text, IsComplete = true
+            }, CancellationToken.None);
+            await Eventually.Until(() => _asked.Reached, "it reaches the channel");
+            _asked.Hold(RequestMethods.ToolsList);
+            await Eventually.Until(() => _asked.Count(RequestMethods.ServerDiscover) > 1, "a check fails, and it connects again");
 
-        await DropAsync(opening);
-        await Task.Delay(_replyWithin * 2);
-        reply.IsCompleted.ShouldBeFalse();
-        await CarryOnAsync(opening);
-        _asked.Release();
+            await DropAsync(opening);
+            if (reply.IsCompleted)
+            {
+                await StopAsync();
+                _asked = new Asked();
+                return false;
+            }
 
-        await reply.WaitAsync(_promptly);
-        _server.Replies.ShouldBe(["a reply"]);
-    }
+            await Task.Delay(_replyWithin * 2);
+            reply.IsCompleted.ShouldBeFalse();
+            await CarryOnAsync(opening);
+            _asked.Release();
+
+            await reply.WaitAsync(_promptly);
+            _server.Replies.ShouldBe(["a reply"]);
+            return true;
+        })).ShouldBeTrue("the tunnel paused while the reply still had time");
 
     [Fact]
     public async Task WhatTheServerQueuesDuringAPause_ArrivesOnceAndInOrder()
@@ -291,7 +324,7 @@ public class TunnelledChannelPausedTests(RedisFixture redis) : IClassFixture<Red
     // ---- what the tests share
 
     // The relay notices a silent drop within this long.
-    private async Task<OpenTunnel> StartAsync(TimeSpan? noticedWithin = null)
+    private async Task<OpenTunnel> StartAsync(TimeSpan? noticedWithin = null, bool registered = true)
     {
         var pings = (noticedWithin ?? _checkWithin) / 2;
         _relay = await RelayHost.StartAsync(
@@ -321,8 +354,24 @@ public class TunnelledChannelPausedTests(RedisFixture redis) : IClassFixture<Red
                 await next(context, ct);
             })));
         await Eventually.Until(() => _server.IsAdmitted && _connection.IsConnected, "the channel is connected");
-        await Eventually.Until(() => _server.Agents.Count > 0, "its agents are registered");
+        if (registered)
+        {
+            await Eventually.Until(() => _server.Agents.Count > 0, "its agents are registered");
+        }
+
         return _relay.Registry.Find(_household, ServerName)!;
+    }
+
+    // Ended by the check, before the relay noticed: whichever comes first is waited for, never a span (once
+    // in a loaded run the check took longer than three times its bound), and the relay noticing first is a pause.
+    private async Task EndedByTheCheckAsync(Task asking, OpenTunnel opening)
+    {
+        await Eventually.Until(() => asking.IsCompleted || opening.IsPaused, "the approval to end or the tunnel to pause");
+        opening.IsPaused.ShouldBeFalse("the relay noticed the drop before the check gave up");
+        asking.IsCompletedSuccessfully.ShouldBeFalse();
+        _asked.Release();
+        await CarryOnAsync(opening);
+        await Eventually.Until(() => _asked.Count(RequestMethods.ServerDiscover) > 1, "it connects again");
     }
 
     private async Task DropAsync(OpenTunnel opening, bool silent = false)

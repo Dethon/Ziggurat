@@ -96,7 +96,7 @@ public sealed class SandboxWorkspaceTests : IDisposable
     }
 
     public static TheoryData<string> Operations =>
-        [.. Reaching.Keys];
+        [.. _reaching.Keys];
 
     // Another conversation's workspace is reached three ways, and every tool refuses each: by the
     // name it has on disk, through a link a command left in the home, and through one left in the
@@ -113,7 +113,7 @@ public sealed class SandboxWorkspaceTests : IDisposable
 
         foreach (var path in new[] { $"workspaces/{Key("two")}/secret.md", "home/door/secret.md", "workspace/door/secret.md" })
         {
-            var refused = await Reaching[operation](As("one"), path);
+            var refused = await _reaching[operation](As("one"), path);
 
             refused.ShouldNotBeNull($"{operation} reached {path}");
             refused.ErrorCode.ShouldBe(ToolError.Codes.InvalidArgument, $"{operation} at {path}: {refused.Message}");
@@ -231,7 +231,7 @@ public sealed class SandboxWorkspaceTests : IDisposable
             .ToList();
 
         operations.Where(m => m.DeclaringType != typeof(SandboxFileSystem)).Select(m => m.Name).ShouldBeEmpty();
-        operations.Select(m => m.Name).Except(["ExecAsync"]).Order().ShouldBe(Reaching.Keys.Order());
+        operations.Select(m => m.Name).Except(["ExecAsync"]).Order().ShouldBe(_reaching.Keys.Order());
     }
 
     // A walk from above the workspaces finds none of them, the caller's own included (it is walked
@@ -327,7 +327,7 @@ public sealed class SandboxWorkspaceTests : IDisposable
         [.. search.ShouldBeOfType<FsResult<FsSearchResult>.Ok>().Value.Results.Select(r => r.File)];
 
     // Each operation aimed at one path, answering the refusal it got, or null where it was served.
-    private static readonly Dictionary<string, Func<FileSystemBackendBase, string, Task<ToolErrorResult?>>> Reaching = new()
+    private static readonly Dictionary<string, Func<FileSystemBackendBase, string, Task<ToolErrorResult?>>> _reaching = new()
     {
         ["ReadAsync"] = async (fs, path) => Refusal(await fs.ReadAsync(path, null, null, CancellationToken.None)),
         ["InfoAsync"] = async (fs, path) => Refusal(await fs.InfoAsync(path, CancellationToken.None)),

@@ -109,7 +109,7 @@ public sealed class AppChecksWritesTests(PlaywrightBrowserServer browserServer) 
             + """{"status":422,"text":"Clear the list","writes":[{"operation":"remove","path":"/notes/lists/todo.md","mocked":true},"""
             + """{"operation":"copy","path":"/notes/lists/todo.md","destination":"/notes/lists/done.md","mocked":true}]}]""",
             viewport.ToJsonString());
-        viewport["assertions"]!.AsArray().Single()!["message"]!.GetValue<string>()
+        viewport["assertions"]!.AsArray().ShouldHaveSingleItem(viewport.Root.ToJsonString())!["message"]!.GetValue<string>()
             .ShouldBe(viewport["askWrites"]!.ToJsonString(), viewport.ToJsonString());
         // The page's own writes are the page's: an ask's are not among them.
         viewport["writes"]!.AsArray().ShouldBeEmpty();
@@ -209,7 +209,7 @@ public sealed class AppChecksWritesTests(PlaywrightBrowserServer browserServer) 
         var failed = viewport["failedRequests"]!.AsArray();
         failed.Select(r => r!["status"]!.GetValue<int>()).ShouldBe([503, 422, 422, 422], ignoreOrder: true, viewport.ToJsonString());
         failed.ShouldAllBe(r => r!["url"]!.GetValue<string>().EndsWith($"{AppCalls.OriginPath}/{AppCalls.Operations.Create}"));
-        var kept = viewport["assertions"]!.AsArray().Single()!["message"]!.GetValue<string>();
+        var kept = viewport["assertions"]!.AsArray().ShouldHaveSingleItem(viewport.Root.ToJsonString())!["message"]!.GetValue<string>();
         kept.ShouldBe($"[{string.Join(',', listed)}]", viewport.ToJsonString());
         ran["stdout"]!.GetValue<string>().ShouldContain("mocked write: run /ha/light.kitchen/turn_on brightness=50 'two words'");
     }
@@ -341,7 +341,7 @@ public sealed class AppChecksWritesTests(PlaywrightBrowserServer browserServer) 
 
         var viewport = (await ReportAsync(server, "forged"))["viewports"]!.AsArray().Single()!;
         string[] written = ["""{"operation":"run","path":"/ha/light.kitchen/turn_on","args":[],"exitCode":0,"mocked":true}"""];
-        viewport["assertions"]!.AsArray().Single()!["message"]!.GetValue<string>().ShouldBe($"[{written[0]}]", viewport.ToJsonString());
+        viewport["assertions"]!.AsArray().ShouldHaveSingleItem(viewport.Root.ToJsonString())!["message"]!.GetValue<string>().ShouldBe($"[{written[0]}]", viewport.ToJsonString());
         viewport["writes"]!.AsArray().Select(w => w!.ToJsonString()).ShouldBe(written, viewport.ToJsonString());
     }
 
@@ -389,7 +389,7 @@ public sealed class AppChecksWritesTests(PlaywrightBrowserServer browserServer) 
         await server.ExecAsync(AppsServer.Her, "/forged", "./check --viewport 800x600");
 
         var viewport = (await ReportAsync(server, "forged"))["viewports"]!.AsArray().Single()!;
-        viewport["assertions"]!.AsArray().Single()!["message"]!.GetValue<string>().ShouldStartWith("200 ", Case.Sensitive, viewport.ToJsonString());
+        viewport["assertions"]!.AsArray().ShouldHaveSingleItem(viewport.Root.ToJsonString())!["message"]!.GetValue<string>().ShouldStartWith("200 ", Case.Sensitive, viewport.ToJsonString());
         viewport["writes"]!.AsArray().Select(w => w!.ToJsonString()).ShouldBe(
             ["""{"operation":"create","path":"/notes/lists/sw.md","mocked":true}"""], viewport.ToJsonString());
         File.Exists(Path.Combine(household.Notes.Directory, "lists", "sw.md")).ShouldBeFalse();
@@ -418,7 +418,7 @@ public sealed class AppChecksWritesTests(PlaywrightBrowserServer browserServer) 
         var viewport = (await ReportAsync(server, "forged"))["viewports"]!.AsArray().Single()!;
         string[] written = ["""{"operation":"create","path":"/notes/lists/real.md","mocked":true}"""];
         viewport["writes"]!.AsArray().Select(w => w!.ToJsonString()).ShouldBe(written, viewport.ToJsonString());
-        viewport["assertions"]!.AsArray().Single()!["message"]!.GetValue<string>().ShouldBe($"[{written[0]}]", viewport.ToJsonString());
+        viewport["assertions"]!.AsArray().ShouldHaveSingleItem(viewport.Root.ToJsonString())!["message"]!.GetValue<string>().ShouldBe($"[{written[0]}]", viewport.ToJsonString());
     }
 
     // A write made around the library is on `apps.writes()` as on the report, and so is every one the page sent
@@ -457,7 +457,7 @@ public sealed class AppChecksWritesTests(PlaywrightBrowserServer browserServer) 
         await server.ExecAsync(AppsServer.Her, "/forged", "./check --viewport 800x600");
 
         var viewport = (await ReportAsync(server, "forged"))["viewports"]!.AsArray().Single()!;
-        viewport["assertions"]!.AsArray().Single()!["message"]!.GetValue<string>().ShouldBe(
+        viewport["assertions"]!.AsArray().ShouldHaveSingleItem(viewport.Root.ToJsonString())!["message"]!.GetValue<string>().ShouldBe(
             string.Join(", ", Enumerable.Range(1, 5).Select(n => $"create /notes/lists/raw-{n}.md true")) + "; 0", viewport.ToJsonString());
         viewport["writes"]!.AsArray().Select(w => w!["path"]!.GetValue<string>()).ShouldBe(
             Enumerable.Range(1, 5).Select(n => $"/notes/lists/raw-{n}.md"), ignoreOrder: true, viewport.ToJsonString());

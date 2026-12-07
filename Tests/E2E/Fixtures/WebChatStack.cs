@@ -273,7 +273,7 @@ internal sealed partial class WebChatStack
                 }
             },
             // Reads the vault through the filesystem feature's file_read, unasked: a video it reads is made
-            // small in the agent's container and shown in the call (ReadVideoE2ETests).
+            // small in the agent's container and shown in the call (ReadMediaE2ETests).
             new HouseholdAgent
             {
                 Id = ReaderAgent,

@@ -23,4 +23,14 @@ public class LemonadeConfigDirTests(LemonadeFixture fixture)
             $"lemond moved {fixture.ConfigFile} out of the mount: it is reading its config from a "
             + "directory that does not survive the container");
     }
+
+    // WSL loses the card now and then, and Docker goes on listing a runtime that then refuses every
+    // container asking for it. The suite runs its embeddings on the CPU meanwhile rather than lose the
+    // Lemonade tests, and this is where that shows: a skip with what Docker said.
+    [SkippableFact]
+    public void TheCard_IsHandedOver_WhereDockerListsIt()
+    {
+        Skip.If(fixture.SkipReason is not null, fixture.SkipReason);
+        Skip.If(fixture.CardWithheld is not null, $"Docker lists the NVIDIA runtime and refused the card: {fixture.CardWithheld}");
+    }
 }

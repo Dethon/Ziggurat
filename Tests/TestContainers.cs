@@ -30,7 +30,12 @@ internal static class TestContainers
         Label(new ContainerBuilder(image), service ?? ServiceNameOf(image.FullName));
 
     public static NetworkBuilder Network() =>
-        new NetworkBuilder().WithLabel(ProjectLabel, ProjectName);
+        new NetworkBuilder().WithLabel(ProjectLabel, ProjectName).WithLabel(ResourceReaper.ResourceReaperSessionLabel, Session);
+
+    // What the suite's reaper watches (ReaperStart), and what has Testcontainers remove a container or a
+    // network it disposes of rather than stop it. Testcontainers writes it itself only while its own reaper
+    // is on, which the suite turns off.
+    private static string Session => ResourceReaper.DefaultSessionId.ToString("D");
 
     // The host a test's own process dials a container it started at — Testcontainers answers the same
     // for every container of a run, before one exists — and so the name a server in such a container
@@ -52,11 +57,23 @@ internal static class TestContainers
     // needs them more than a Testcontainers one does: labels are inherited from the image, and the
     // images the fixtures reuse were built by the dev stack's compose project, which stamps its own
     // name onto them — so an unlabelled run appears in Docker Desktop under jackbot.
+    //
+    // And the reaper's own, which Testcontainers stamps on what it starts: without it a run that is killed
+    // leaves the container up for good, since nothing is left to run the fixture's disposal.
     public static IEnumerable<string> LabelArgs(string service) =>
-        ["--label", $"{ProjectLabel}={ProjectName}", "--label", $"{ServiceLabel}={service}"];
+    [
+        "--label", $"{ProjectLabel}={ProjectName}", "--label", $"{ServiceLabel}={service}",
+        "--label", $"{ResourceReaper.ResourceReaperSessionLabel}={Session}"
+    ];
 
+    // Every container the suite starts also runs without the JIT's profile-guided instrumentation, as the
+    // test host does (Tests.csproj): a server here lives for seconds, so the counting it does to optimise
+    // later is all cost. Measured over a full run, the suite's .NET servers took a third less of the
+    // machine without it. An image that is not .NET ignores the variable.
     private static ContainerBuilder Label(ContainerBuilder builder, string service) =>
-        builder.WithLabel(ProjectLabel, ProjectName).WithLabel(ServiceLabel, service);
+        builder.WithLabel(ProjectLabel, ProjectName).WithLabel(ServiceLabel, service)
+            .WithLabel(ResourceReaper.ResourceReaperSessionLabel, Session)
+            .WithEnvironment("DOTNET_TieredPGO", "0");
 
     // "lscr.io/linuxserver/jackett:0.24.306" -> "jackett". Registry, path and tag say nothing about
     // which of the suite's services this container is.

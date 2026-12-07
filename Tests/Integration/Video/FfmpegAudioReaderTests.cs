@@ -37,20 +37,25 @@ public class FfmpegAudioReaderTests
         probe["streams"]!.AsArray().ShouldHaveSingleItem()!["codec_name"]!.GetValue<string>().ShouldBe("mp3");
     }
 
+    // A ten-second window of a fifteen-second recording, not the shipped ten minutes of a longer one: the
+    // line that cuts a stretch to the window is the same whatever the setting says, and eleven minutes
+    // decoded to say so was ten seconds of a core.
     [SkippableFact]
-    public async Task ALongRecording_IsPlayedItsFirstTenMinutes_Small()
+    public async Task ARecordingLongerThanTheWindow_IsPlayedItsFirstWindow_Small()
     {
         Skip.If(TestClips.Missing is not null, TestClips.Missing);
+        var reader = new FfmpegAudioReader(
+            new AudioReadSettings { WindowSeconds = 10 }, new FfmpegTools(), new ReadGate(2), NullLogger<FfmpegAudioReader>.Instance);
 
-        var made = (await _reader.ReadAsync(Chunks(await TestClips.Recording("mp3", 660)), 0, null, false, default))
+        var made = (await reader.ReadAsync(Chunks(await TestClips.Recording("mp3", 15)), 0, null, false, default))
             .ShouldBeOfType<MediaReading.Made>();
 
-        made.DurationSeconds.ShouldBe(660, tolerance: 1);
-        (made.FromSeconds, made.ToSeconds).ShouldBe((0d, 600d));
+        made.DurationSeconds.ShouldBe(15, tolerance: 0.5);
+        (made.FromSeconds, made.ToSeconds).ShouldBe((0d, 10d));
         double.Parse((await TestClips.ProbeAsync(made.Clip.ShouldNotBeNull()))["format"]!["duration"]!.GetValue<string>(),
-            CultureInfo.InvariantCulture).ShouldBe(600, tolerance: 1);
-        // 32 kbps: about 2.4 MB for the ten minutes.
-        made.Clip.Length.ShouldBeLessThan(2_600_000);
+            CultureInfo.InvariantCulture).ShouldBe(10, tolerance: 0.5);
+        // 32 kbps: about 40 KB for the ten seconds.
+        made.Clip.Length.ShouldBeLessThan(45_000);
     }
 
     [SkippableFact]

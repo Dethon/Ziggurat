@@ -256,10 +256,9 @@ public class AppsBackgroundFetchTests(AppsRunnerContainer container, ITestOutput
         var patience = server.Settings.Background.CallTimeout;
         await OnAsync(server);
 
-        var passing = PassAsync(_interval);
-        await asked.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        await PassUntilAsync(asked.Task, "the site to be asked");
         await Clock.AdvancePastLiveAsync(patience, patience);
-        await passing;
+        await RunOverAsync();
 
         Told().Select(told => told.Body).ShouldBe(["CallError timeout"]);
     }

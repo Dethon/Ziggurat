@@ -111,11 +111,32 @@ public abstract class AppsBackgroundDriver(AppsRunnerContainer container, ITestO
         await PollerParkedAsync();
     }
 
+    // Time passed a poll at a time until a run has got as far as the test waits for, and no further: a test
+    // that then moves the clock itself has not also passed the rest of an interval, which with what it moved
+    // reaches the app's next run, one nobody ends.
+    protected async Task PassUntilAsync(Task reached, string what)
+    {
+        for (var passed = TimeSpan.Zero; passed < _interval && !reached.IsCompleted; passed += _poll)
+        {
+            await Eventually.Until(() => reached.IsCompleted || PollerParked(), $"{what}, or the poller to wait for its next poll");
+            if (!reached.IsCompleted)
+            {
+                Clock.Advance(_poll);
+            }
+        }
+
+        await Eventually.Until(() => reached.IsCompleted, what);
+    }
+
+    // The run a test left going is over once the poller waits again.
+    protected Task RunOverAsync() => PollerParkedAsync();
+
     // The poller's own wait, known by who armed it: the agent shares the clock, so a wait of a poll's length is
     // not the poller's for being that long.
-    private Task PollerParkedAsync() => Eventually.Until(
-        () => Clock.LiveCreators(_poll).Any(by => by.Contains(nameof(BackgroundPoller), StringComparison.Ordinal)),
-        "the poller to wait for its next poll");
+    private Task PollerParkedAsync() => Eventually.Until(PollerParked, "the poller to wait for its next poll");
+
+    private bool PollerParked() =>
+        Clock.LiveCreators(_poll).Any(by => by.Contains(nameof(BackgroundPoller), StringComparison.Ordinal));
 
     protected IReadOnlyList<(string Device, string Body)> Told() =>
         [.. Push.Sent.Select(sent => (sent.Endpoint[(sent.Endpoint.LastIndexOf('/') + 1)..], sent.Payload["body"]!.GetValue<string>()))];

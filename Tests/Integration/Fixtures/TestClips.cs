@@ -41,6 +41,11 @@ public static class TestClips
 
     private const string Picture = "testsrc2=size=1280x720:rate=30";
 
+    // The same picture at a third of the frames, for the clips whose cases read a shape, a codec or a
+    // refusal and never a frame rate: every one is decoded whole by the server under test, in a dozen
+    // cases, and thirty frames a second was three times the decoding for the same answer.
+    private const string FewFrames = "testsrc2=size=1280x720:rate=10";
+
     // A phone's ordinary clip: H.264 in MP4, with the sound of the table.
     public static Task<byte[]> WithSound(double seconds = 4) => Make(
         $"h264-sound-{seconds}.mp4",
@@ -50,20 +55,20 @@ public static class TestClips
 
     public static Task<byte[]> Silent() => Make(
         "h264-silent.mp4",
-        "-f", "lavfi", "-i", $"{Picture}:duration=3",
+        "-f", "lavfi", "-i", $"{FewFrames}:duration=3",
         "-c:v", "libx264", "-pix_fmt", "yuv420p");
 
     // What an iPhone records: HEVC in a QuickTime file, portrait, with sound.
     public static Task<byte[]> HevcPortrait() => Make(
         "hevc-portrait.mov",
-        "-f", "lavfi", "-i", "testsrc2=size=720x1280:rate=30:duration=3",
+        "-f", "lavfi", "-i", "testsrc2=size=720x1280:rate=10:duration=3",
         "-f", "lavfi", "-i", "sine=duration=3",
         "-c:v", "libx265", "-x265-params", "log-level=error", "-tag:v", "hvc1", "-c:a", "aac", "-shortest");
 
     // What a browser's recorder writes: VP9 and Opus in WebM.
     public static Task<byte[]> WebM() => Make(
         "vp9.webm",
-        "-f", "lavfi", "-i", $"{Picture}:duration=3",
+        "-f", "lavfi", "-i", $"{FewFrames}:duration=3",
         "-f", "lavfi", "-i", "sine=duration=3",
         "-c:v", "libvpx-vp9", "-b:v", "1M", "-deadline", "realtime", "-c:a", "libopus", "-shortest");
 

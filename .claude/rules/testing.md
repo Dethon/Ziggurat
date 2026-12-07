@@ -23,13 +23,17 @@ paths:
 - A run slower by a round number is waiting out a timeout, not load.
 - A class past ten seconds is a chain: name it in `HeavyFirstCollectionOrderer` or split it.
 
+## Skips
+
+- **A fixture skips for what the machine lacks** (no Docker, models never provisioned), **never for what went wrong**: a container that has its image and data and does not start fails its tests, with its output (`StartOrSayWhyAsync`). The Lemonade fixture alone starts again, without the card, when Docker itself refuses the card it lists; `TheCard_IsHandedOver_WhereDockerListsIt` then skips with Docker's words.
+
 ## Shared machine
 
 - Bind mounts come from `HostMountDirectory.Claim(name)`. Machine-wide names (images, temp locks) carry the process: a second suite may run beside this one.
 
 ## E2E Tests
 
-- WebChat pages open with `CreateSignedInPageAsync(fixture.NextUserIndex(), …)` at `localhost` (passkeys' relying party cannot be an IP). A test changing a household's people (role, sees-all, disabled) uses `PersonElsewhereAsync`: the change renews every open page of that household.
+- WebChat pages open with `CreateSignedInPageAsync(fixture.NextUserIndex(), …)` at `localhost` (passkeys' relying party cannot be an IP). A second person beside one is `fixture.ContextOfAsync`, never a hand-made context: the service worker is allowed only where a test is about it (`withServiceWorker`), since as it activates it navigates every open accounts page again. A test changing a household's people (role, sees-all, disabled) uses `PersonElsewhereAsync`: the change renews every open page of that household.
 - `NextUserIndex()` restarts each run and conversations outlive the stack: tag what a run creates with a per-run id early in the text, or an older row matches too.
 - Clicks go through `ClickThroughApprovalsAsync`: a sibling's approval overlay can cover the page at any moment. A CDP drag stamps its own frames (flick velocity reads event timestamps).
 - A rejected approval ends a turn with no text: wait for the turn (`WaitForTurnKeptAsync`), not words.

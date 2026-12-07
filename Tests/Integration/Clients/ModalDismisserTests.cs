@@ -19,20 +19,14 @@ namespace Tests.Integration.Clients;
 [Collection(PlaywrightCollections.Timing)]
 public class ModalDismisserTests(QuietBrowserFixture fixture) : IAsyncLifetime
 {
-    private IPlaywright? _playwright;
-    private IBrowser? _browser;
     private IBrowserContext? _context;
 
     public async Task InitializeAsync()
     {
-        if (string.IsNullOrEmpty(fixture.WsEndpoint))
+        if (fixture.Connection is { } browser)
         {
-            return;
+            _context = await browser.NewContextAsync();
         }
-
-        _playwright = await Playwright.CreateAsync();
-        _browser = await _playwright.Firefox.ConnectAsync(fixture.WsEndpoint!);
-        _context = await _browser.NewContextAsync();
     }
 
     public async Task DisposeAsync()
@@ -41,20 +35,6 @@ public class ModalDismisserTests(QuietBrowserFixture fixture) : IAsyncLifetime
         {
             await _context.CloseAsync();
         }
-
-        if (_browser != null)
-        {
-            try
-            {
-                await _browser.CloseAsync();
-            }
-            catch (PlaywrightException)
-            {
-                // already gone
-            }
-        }
-
-        _playwright?.Dispose();
     }
 
     [Trait("Category", "External")]
@@ -77,7 +57,7 @@ public class ModalDismisserTests(QuietBrowserFixture fixture) : IAsyncLifetime
             result.ShouldBeEmpty();
             await page.CloseAsync();
             return sw.ElapsedMilliseconds;
-        });
+        }, budget: 800);
 
         // Bounds the no-modal cost to roughly the detection window (~300ms) — guards against a
         // regression back toward the old multi-second blocking waits.
@@ -156,7 +136,7 @@ public class ModalDismisserTests(QuietBrowserFixture fixture) : IAsyncLifetime
             result.ShouldBeEmpty();
             await page.CloseAsync();
             return sw.ElapsedMilliseconds;
-        });
+        }, budget: 800);
 
         fastest.ShouldBeLessThan(800);
     }

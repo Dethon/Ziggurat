@@ -17,13 +17,30 @@ namespace Tests.E2E.WebChat;
 [Trait("Category", "E2E")]
 public partial class HouseholdUsageE2ETests(WebChatE2EFixture fixture)
 {
+    // One owner's page for both halves: the figures unreadable first, as the stack leaves them, then the
+    // page loaded again with its read answered. A page of its own for the first was a sign-in and a boot
+    // spent on one notice.
     [SkippableFact]
-    public async Task AnOwner_ReadsAMonthsUsage_PerAgentPersonAndApp_AndLemonade_AndPicksAnotherMonth()
+    public async Task AnOwner_IsToldTheFiguresAreUnreadable_AndReadsAMonthsUsage_PerAgentPersonAndApp_AndLemonade_AndPicksAnotherMonth()
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
 
         var page = await fixture.CreatePageSignedInAsync(
             await OwnerSessionAsync($"Owner {Guid.NewGuid().ToString("N")[..4]}"));
+
+        // The stack's accounts service has no Observability host to ask, as a deployment whose host is
+        // down. From the stack's root: the collection's own URL carries its space's slug.
+        await page.GotoAsync($"{fixture.DefaultSpaceUrl}admin/usage");
+
+        // The app's boot first, given what every page's first boot is given: as its collection's first
+        // case this one boots while every other collection boots its own, and beside a second suite
+        // the boot alone outlasted the minute that was meant for the boot and the answer together.
+        await Assertions.Expect(page.Locator("#app .loading-screen"))
+            .ToHaveCountAsync(0, new LocatorAssertionsToHaveCountOptions { Timeout = 60_000 });
+        await Assertions.Expect(page.GetByRole(AriaRole.Alert))
+            .ToContainTextAsync("could not be read", new LocatorAssertionsToContainTextOptions { Timeout = 60_000 });
+        (await page.GetByRole(AriaRole.Table).CountAsync()).ShouldBe(0, "no figures are shown as nothing used");
+
         var asked = new List<string?>();
         await page.RouteAsync(url => new Uri(url).AbsolutePath == AdminProtocol.Usage, async route =>
         {
@@ -46,8 +63,7 @@ public partial class HouseholdUsageE2ETests(WebChatE2EFixture fixture)
             });
         });
 
-        // From the stack's root: the collection's own URL carries its space's slug.
-        await page.GotoAsync($"{fixture.DefaultSpaceUrl}admin/usage");
+        await page.ReloadAsync();
 
         var agents = page.GetByRole(AriaRole.Table, new PageGetByRoleOptions { Name = "Per agent" });
         await Assertions.Expect(agents.GetByRole(AriaRole.Row).Nth(1))
@@ -73,26 +89,6 @@ public partial class HouseholdUsageE2ETests(WebChatE2EFixture fixture)
         (await agents.GetByRole(AriaRole.Row).CountAsync()).ShouldBe(2, "a header and September's one agent");
         await Assertions.Expect(apps).ToHaveCountAsync(0);
         asked.ShouldContain("2026-09");
-    }
-
-    // The stack's accounts service has no Observability host to ask, as a deployment whose host is down.
-    [SkippableFact]
-    public async Task WithTheFiguresUnreadable_TheOwnerIsToldSo()
-    {
-        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
-
-        var page = await fixture.CreatePageSignedInAsync(await OwnerSessionAsync($"Owner {Guid.NewGuid().ToString("N")[..4]}"));
-
-        await page.GotoAsync($"{fixture.DefaultSpaceUrl}admin/usage");
-
-        // The app's boot first, given what every page's first boot is given: as its collection's first
-        // case this one boots while every other collection boots its own, and beside a second suite
-        // the boot alone outlasted the minute that was meant for the boot and the answer together.
-        await Assertions.Expect(page.Locator("#app .loading-screen"))
-            .ToHaveCountAsync(0, new LocatorAssertionsToHaveCountOptions { Timeout = 60_000 });
-        await Assertions.Expect(page.GetByRole(AriaRole.Alert))
-            .ToContainTextAsync("could not be read", new LocatorAssertionsToContainTextOptions { Timeout = 60_000 });
-        (await page.GetByRole(AriaRole.Table).CountAsync()).ShouldBe(0, "no figures are shown as nothing used");
     }
 
     // The stack's people are members; an owner is made for the test, as the operator's command makes one.

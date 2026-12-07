@@ -22,28 +22,38 @@ namespace Tests.Eval.Fixtures;
 // The Sugary server as the sugary agent's runs find it, without a model: its estimating prompt and
 // its skill served, and her seeded log readable under the mount. A stack that lost either would
 // have a paid pass measure an agent with no estimating prompt, or a log question with no log.
-public sealed class EvalSugaryLogTests : IAsyncLifetime
+//
+// One server for the class: the cases here read the seeded log and nothing writes to it, and the two
+// that store a watch store their own under its own name, counted against what was there before. A
+// server and a seeded log a case were five times what the cases themselves took.
+public sealed class EvalSugaryLogTests(EvalSugaryLogTests.SeededServer seeded) : IClassFixture<EvalSugaryLogTests.SeededServer>
 {
-    private readonly string _directory = Path.Combine(Path.GetTempPath(), $"eval-sugary-test-{Guid.NewGuid():N}");
-    private RunningServer _server = null!;
+    private readonly RunningServer _server = seeded.Server;
 
-    public async Task InitializeAsync()
+    public sealed class SeededServer : IAsyncLifetime
     {
-        Directory.CreateDirectory(_directory);
-        var settings = EvalSugaryLog.Settings(_directory);
-        // As the eval stack runs it for a household that lets the run's person read everyone's log, with a
-        // bedroom among its satellites: what the glucose watch scenarios that need either declare.
-        _server = await InMemoryMcpServer.StartAsync(services => EvalSugaryLog.Configure(
-            services, settings, EvalSugaryLog.EveryoneReadable,
-            new FakeVoiceHub([.. EvalStack.Roster, new SatelliteDescriptor("bedroom-01", "bedroom")])));
-        await EvalSugaryLog.SeedAsync(_server.App.Services);
-    }
+        private readonly string _directory = Path.Combine(Path.GetTempPath(), $"eval-sugary-test-{Guid.NewGuid():N}");
 
-    public async Task DisposeAsync()
-    {
-        await _server.DisposeAsync();
-        SqliteConnection.ClearAllPools();
-        Directory.Delete(_directory, recursive: true);
+        public RunningServer Server { get; private set; } = null!;
+
+        public async Task InitializeAsync()
+        {
+            Directory.CreateDirectory(_directory);
+            var settings = EvalSugaryLog.Settings(_directory);
+            // As the eval stack runs it for a household that lets the run's person read everyone's log, with a
+            // bedroom among its satellites: what the glucose watch scenarios that need either declare.
+            Server = await InMemoryMcpServer.StartAsync(services => EvalSugaryLog.Configure(
+                services, settings, EvalSugaryLog.EveryoneReadable,
+                new FakeVoiceHub([.. EvalStack.Roster, new SatelliteDescriptor("bedroom-01", "bedroom")])));
+            await EvalSugaryLog.SeedAsync(Server.App.Services);
+        }
+
+        public async Task DisposeAsync()
+        {
+            await Server.DisposeAsync();
+            SqliteConnection.ClearAllPools();
+            Directory.Delete(_directory, recursive: true);
+        }
     }
 
     [Fact]
@@ -122,6 +132,8 @@ public sealed class EvalSugaryLogTests : IAsyncLifetime
     [Fact]
     public async Task AWatchOnLaurasGlucose_IsStoredForHer_AndTheSnapshotNamesHerAndItsTrigger()
     {
+        var before = int.Parse((await EvalSugaryLog.SnapshotAsync(_server.App.Services))[EvalSugaryLog.WatchCountKey], CultureInfo.InvariantCulture);
+
         var answer = await CreateWatchAsync("laura-low", $$"""
             {"name": "Laura low", "triggers": [{"trigger": "glucose", "below": 70, "person": "{{EvalSugaryLog.LauraFolder}}"}],
              "effects": [{"kind": "prompt", "prompt": "Laura went low."}]}
@@ -129,7 +141,7 @@ public sealed class EvalSugaryLogTests : IAsyncLifetime
 
         answer["ok"]?.GetValue<bool>().ShouldNotBe(false, answer.ToJsonString());
         var snapshot = await EvalSugaryLog.SnapshotAsync(_server.App.Services);
-        snapshot[EvalSugaryLog.WatchCountKey].ShouldBe("1");
+        snapshot[EvalSugaryLog.WatchCountKey].ShouldBe((before + 1).ToString(CultureInfo.InvariantCulture));
         snapshot[EvalSugaryLog.SubjectKey("laura-low")].ShouldBe(EvalSugaryLog.LauraUserId);
         snapshot[EvalSugaryLog.TriggersKey("laura-low")].ShouldBe("glucose below 70");
     }

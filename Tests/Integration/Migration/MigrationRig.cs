@@ -76,10 +76,11 @@ public sealed class MigrationRig : IAsyncDisposable
         });
         var directory = Path.Combine(Path.GetTempPath(), "household-migration-tests", Guid.NewGuid().ToString("N"));
         System.IO.Directory.CreateDirectory(Path.Combine(directory, "voices"));
-        var sugary = new ServiceCollection()
-            .AddSugaryStore(new SugarySettings { DatabasePath = Path.Combine(directory, "sugary", "sugary.db") })
-            .BuildServiceProvider();
-        await SugaryDatabase.MigrateAsync(sugary.GetRequiredService<IDbContextFactory<SugaryDbContext>>(), CancellationToken.None);
+        // The store as the Sugary server's own start leaves it, copied from the run's one migrated file:
+        // migrating a fresh one for each rig was a good part of what a rig cost.
+        var settings = new SugarySettings { DatabasePath = Path.Combine(directory, "sugary", "sugary.db") };
+        await SugaryServer.FromTemplateAsync(settings);
+        var sugary = new ServiceCollection().AddSugaryStore(settings).BuildServiceProvider();
         return new MigrationRig(accounts, redis.ConnectionString, memoryDimension, directory, sugary);
     }
 

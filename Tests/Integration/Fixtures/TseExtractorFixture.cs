@@ -51,34 +51,36 @@ public class TseExtractorFixture : IAsyncLifetime
         Directory.CreateDirectory(speakerDir);
         await File.WriteAllBytesAsync(Path.Combine(speakerDir, "enroll-01.wav"), SyntheticEnrollmentWav());
 
+        // An image that cannot be had is the machine's lack (no Docker, nothing to build with), and the
+        // tests skip on it; a container that has its image and checkpoint and does not start fails them.
+        ContainerBuilder containerBuilder;
         try
         {
-            var containerBuilder = await ResolveImageAsync();
-
-            _container = containerBuilder
-                .WithPortBinding(TsePort, true)
-                .WithBindMount(modelDir, "/models", AccessMode.ReadOnly)
-                .WithBindMount(_voicesDir, "/voices", AccessMode.ReadOnly)
-                // A thread per physical core is the sidecar's choice for a box of its own. Beside the full
-                // suite those sixteen threads spun waiting on each other: one two-second extraction took ten
-                // seconds and thirty-eight cores' worth, where alone it is a third of a second.
-                .WithEnvironment("TSE_TORCH_THREADS", "2")
-                .WithWaitStrategy(Wait.ForUnixContainer()
-                    .UntilHttpRequestIsSucceeded(r => r.ForPort(TsePort).ForPath("/health")))
-                .Build();
-
-            // Cold start loads the 282 MB checkpoint, well past the default port-wait budget, so
-            // give StartAsync a generous ceiling. (No export happens in here: /models is RO and
-            // the ONNX artifact is a provisioning precondition, checked in LocateCheckpointDir.)
-            using var startCts = new CancellationTokenSource(TimeSpan.FromMinutes(3));
-            await _container.StartAsync(startCts.Token);
-
-            BaseUrl = $"http://{_container.Hostname}:{_container.GetMappedPublicPort(TsePort)}";
+            containerBuilder = await ResolveImageAsync();
         }
         catch (Exception ex)
         {
-            SkipReason = $"tse-extractor container could not be started: {ex.Message}";
+            SkipReason = $"tse-extractor image could not be had: {ex.Message}";
+            return;
         }
+
+        _container = containerBuilder
+            .WithPortBinding(TsePort, true)
+            .WithBindMount(modelDir, "/models", AccessMode.ReadOnly)
+            .WithBindMount(_voicesDir, "/voices", AccessMode.ReadOnly)
+            // A thread per physical core is the sidecar's choice for a box of its own. Beside the full
+            // suite those sixteen threads spun waiting on each other: one two-second extraction took ten
+            // seconds and thirty-eight cores' worth, where alone it is a third of a second.
+            .WithEnvironment("TSE_TORCH_THREADS", "2")
+            .WithWaitStrategy(Wait.ForUnixContainer()
+                .UntilHttpRequestIsSucceeded(r => r.ForPort(TsePort).ForPath("/health")))
+            .Build();
+
+        // Cold start loads the 282 MB checkpoint, well past the default port-wait budget, so the start
+        // is given a generous ceiling. (No export happens in here: /models is RO and the ONNX artifact
+        // is a provisioning precondition, checked in LocateCheckpointDir.)
+        await _container.StartOrSayWhyAsync("tse-extractor", TimeSpan.FromMinutes(3));
+        BaseUrl = $"http://{_container.Hostname}:{_container.GetMappedPublicPort(TsePort)}";
     }
 
     public HttpClient CreateHttpClient() => new() { BaseAddress = new Uri(BaseUrl) };

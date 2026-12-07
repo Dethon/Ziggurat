@@ -7,28 +7,35 @@ using Tests.Integration.Fixtures;
 
 namespace Tests.Integration.Video;
 
-// A video the model reads, made small by real ffmpeg: a window of it at most a minute long, kept with
-// its sound, its short side shrunk, and a few stills; a start past the end or a file that is no video
-// is said rather than thrown.
+// A video the model reads, made small by real ffmpeg: a window of it, kept with its sound, its short
+// side shrunk, and a few stills; a start past the end or a file that is no video is said rather than
+// thrown.
+//
+// The window here is six seconds of an eight-second video, not the shipped minute of a longer one:
+// what cuts a stretch to the window is the same line whatever the setting says, and a minute encoded
+// for each of four cases was most of this class's ten seconds of a core.
 public class FfmpegVideoReaderTests
 {
+    private const double Window = 6;
+    private const double Length = 8;
+
     private readonly FfmpegVideoReader _reader = new(
-        new VideoReadSettings(),
+        new VideoReadSettings { WindowSeconds = Window },
         new VideoWork(new FfmpegTools(), NullLogger<VideoWork>.Instance),
         new ReadGate(2),
         NullLogger<FfmpegVideoReader>.Instance,
         new FfmpegAudioReader(new AudioReadSettings(), new FfmpegTools(), new ReadGate(2), NullLogger<FfmpegAudioReader>.Instance));
 
     [SkippableFact]
-    public async Task ALongVideo_IsShownItsFirstMinute_WithItsSound_Shrunk()
+    public async Task AVideoLongerThanTheWindow_IsShownItsFirstWindow_WithItsSound_Shrunk()
     {
         Skip.If(TestClips.Missing is not null, TestClips.Missing);
 
-        var made = (await _reader.ReadAsync(Chunks(await TestClips.LongWithSound(75)), 0, null, false, default))
+        var made = (await _reader.ReadAsync(Chunks(await TestClips.LongWithSound(Length)), 0, null, false, default))
             .ShouldBeOfType<MediaReading.Made>();
 
-        made.DurationSeconds.ShouldBe(75, tolerance: 0.5);
-        (made.FromSeconds, made.ToSeconds).ShouldBe((0d, 60d));
+        made.DurationSeconds.ShouldBe(Length, tolerance: 0.5);
+        (made.FromSeconds, made.ToSeconds).ShouldBe((0d, Window));
         var probe = await TestClips.ProbeAsync(made.Clip.ShouldNotBeNull());
         var streams = probe["streams"]!.AsArray();
         streams.Select(s => s!["codec_type"]!.GetValue<string>()).ShouldBe(["video", "audio"], ignoreOrder: true);
@@ -36,11 +43,11 @@ public class FfmpegVideoReaderTests
         picture["codec_name"]!.GetValue<string>().ShouldBe("h264");
         picture["height"]!.GetValue<int>().ShouldBe(480);
         double.Parse(probe["format"]!["duration"]!.GetValue<string>(), System.Globalization.CultureInfo.InvariantCulture)
-            .ShouldBe(60, tolerance: 0.5);
-        // A minute of busy test pattern stays a few megabytes under the bitrate ceiling.
-        made.Clip.Length.ShouldBeLessThan(6 * 1024 * 1024);
+            .ShouldBe(Window, tolerance: 0.5);
+        // Busy test pattern stays under the bitrate ceiling: 600 kbps of picture and its sound.
+        made.Clip.Length.ShouldBeLessThan(600 * 1024);
         made.Stills.Count.ShouldBeInRange(6, 8);
-        made.Stills.ShouldAllBe(s => s.AtSeconds >= 0 && s.AtSeconds <= 60 && s.Jpeg[0] == 0xFF && s.Jpeg[1] == 0xD8);
+        made.Stills.ShouldAllBe(s => s.AtSeconds >= 0 && s.AtSeconds <= Window && s.Jpeg[0] == 0xFF && s.Jpeg[1] == 0xD8);
     }
 
     // For a model that only sees pictures: the stills, and no clip spent on a model that would never see it.
@@ -49,11 +56,11 @@ public class FfmpegVideoReaderTests
     {
         Skip.If(TestClips.Missing is not null, TestClips.Missing);
 
-        var made = (await _reader.ReadAsync(Chunks(await TestClips.LongWithSound(75)), 0, null, true, default))
+        var made = (await _reader.ReadAsync(Chunks(await TestClips.LongWithSound(Length)), 0, null, true, default))
             .ShouldBeOfType<MediaReading.Made>();
 
         made.Clip.ShouldBeNull();
-        (made.FromSeconds, made.ToSeconds).ShouldBe((0d, 60d));
+        (made.FromSeconds, made.ToSeconds).ShouldBe((0d, Window));
         made.Stills.Count.ShouldBeInRange(6, 8);
     }
 
@@ -62,12 +69,12 @@ public class FfmpegVideoReaderTests
     {
         Skip.If(TestClips.Missing is not null, TestClips.Missing);
 
-        var made = (await _reader.ReadAsync(Chunks(await TestClips.LongWithSound(75)), 65, null, false, default))
+        var made = (await _reader.ReadAsync(Chunks(await TestClips.LongWithSound(Length)), 5, null, false, default))
             .ShouldBeOfType<MediaReading.Made>();
 
-        made.FromSeconds.ShouldBe(65);
-        made.ToSeconds.ShouldBe(75, tolerance: 0.5);
-        made.Stills.ShouldAllBe(s => s.AtSeconds >= 65);
+        made.FromSeconds.ShouldBe(5);
+        made.ToSeconds.ShouldBe(Length, tolerance: 0.5);
+        made.Stills.ShouldAllBe(s => s.AtSeconds >= 5);
     }
 
     [SkippableFact]
@@ -75,10 +82,10 @@ public class FfmpegVideoReaderTests
     {
         Skip.If(TestClips.Missing is not null, TestClips.Missing);
 
-        var made = (await _reader.ReadAsync(Chunks(await TestClips.LongWithSound(75)), 10, 5, false, default))
+        var made = (await _reader.ReadAsync(Chunks(await TestClips.LongWithSound(Length)), 2, 3, false, default))
             .ShouldBeOfType<MediaReading.Made>();
 
-        (made.FromSeconds, made.ToSeconds).ShouldBe((10d, 15d));
+        (made.FromSeconds, made.ToSeconds).ShouldBe((2d, 5d));
     }
 
     [SkippableFact]

@@ -137,7 +137,7 @@ public sealed partial class AppChecks
         var shot = Path.Combine(run, viewport.Screenshot);
         if (onPreview())
         {
-            await page.ScreenshotAsync(new PageScreenshotOptions { Path = shot, Timeout = 0 });
+            await Captures.TakeAsync(() => page.ScreenshotAsync(new PageScreenshotOptions { Path = shot, Timeout = 0 }), stopped);
             var accessibility = await page.Locator("body").AriaSnapshotAsync(new LocatorAriaSnapshotOptions { Timeout = 0 });
             if (onPreview())
             {
@@ -158,7 +158,9 @@ public sealed partial class AppChecks
 
         if (seen.Assertions.Count > 0 && onPreview())
         {
-            await page.ScreenshotAsync(new PageScreenshotOptions { Path = Path.Combine(run, viewport.ScreenshotAfter), Timeout = 0 });
+            await Captures.TakeAsync(
+                () => page.ScreenshotAsync(new PageScreenshotOptions { Path = Path.Combine(run, viewport.ScreenshotAfter), Timeout = 0 }),
+                stopped);
             if (onPreview())
             {
                 seen.ScreenshotAfter = viewport.ScreenshotAfter;
@@ -197,10 +199,10 @@ public sealed partial class AppChecks
             new PageWaitForFunctionOptions { Timeout = 0 }).WaitAsync(stopped);
         foreach (var size in IconSizes)
         {
-            await page.Locator($"#icon-{size}").ScreenshotAsync(new LocatorScreenshotOptions
+            await Captures.TakeAsync(() => page.Locator($"#icon-{size}").ScreenshotAsync(new LocatorScreenshotOptions
             {
                 Path = Path.Combine(run, IconFile(size)), OmitBackground = true, Timeout = 0
-            });
+            }), stopped);
         }
     }
 

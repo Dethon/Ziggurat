@@ -37,7 +37,9 @@ public sealed class MultiAgentFactoryHouseholdTests : IAsyncLifetime
     private const string Home = "fedcba9876543210fedcba9876543210";
     private const string HouseholdKey = "household-key";
 
-    // Nothing answers here: a session that dialled it would fail to build, and the turn with it.
+    // Nothing answers here: a session that dialled it would fail to build, and the turn with it. Not
+    // DeadEnd's address: a dial hung up on is tried again with a backoff (fourteen seconds of it), where
+    // one left unanswered is given up at the handshake's ten.
     private const string UnansweredScheduling = "http://127.0.0.1:9/mcp";
 
     // A Saturday in UTC, the host's zone here, that is still the Saturday in New York.

@@ -51,12 +51,7 @@ public static class InMemoryMcpServer
             app = await TestPort.StartedAsync(build(port.Value));
         }
 
-        var endpoint = $"http://localhost:{port}/mcp";
-        // Presented whether or not the server is gated: a server booted from a hosting call asks for
-        // it, and one booted from the bare SDK ignores the header.
-        var client = await McpClient.CreateAsync(McpTestSecret.Transport(endpoint));
-
-        return new RunningServer(app, client, endpoint) { OwnedPort = owned ? port : null };
+        return new RunningServer(app, $"http://localhost:{port}/mcp") { OwnedPort = owned ? port : null };
     }
 
     public static string Text(CallToolResult result) =>
@@ -65,15 +60,29 @@ public static class InMemoryMcpServer
 
 // Endpoint is handed back so a test can point a real client — the agent's own McpChannelConnection,
 // say — at this server instead of using the one built above.
-public sealed record RunningServer(WebApplication App, McpClient Client, string Endpoint) : IAsyncDisposable
+public sealed record RunningServer(WebApplication App, string Endpoint) : IAsyncDisposable
 {
+    // The server's own client, connected when a test first asks for it: most of the eleven hundred
+    // servers a run starts are reached by their routes or by a client of the test's own, and a handshake
+    // for each at start was twenty seconds of the run nobody read. Its secret is presented whether or
+    // not the server is gated: a server booted from a hosting call asks for it, and one booted from the
+    // bare SDK ignores the header. Off the caller's context, since the first reader waits on it.
+    private readonly Lazy<McpClient> _client = new(() =>
+        Task.Run(() => McpClient.CreateAsync(McpTestSecret.Transport(Endpoint))).GetAwaiter().GetResult());
+
+    public McpClient Client => _client.Value;
+
     // Only a port the server took for itself goes back to the pool: one a test handed in is that
     // test's, which may be about to start the next server on it.
     internal int? OwnedPort { get; init; }
 
     public async ValueTask DisposeAsync()
     {
-        await Client.DisposeAsync();
+        if (_client.IsValueCreated)
+        {
+            await _client.Value.DisposeAsync();
+        }
+
         await App.StopAsync();
         await App.DisposeAsync();
         if (OwnedPort is { } port)

@@ -28,7 +28,7 @@ namespace Tests.E2E.WebChat;
 // collection reads, changes; the stranger is a person of the home.
 [Collection(WebChatE2ECollections.AppSpaces)]
 [Trait("Category", "E2E")]
-public class AppSpacesE2ETests(AppSpacesE2EFixture fixture)
+public class AppSpacesE2ETests(AppSpacesE2EFixture fixture, Xunit.Abstractions.ITestOutputHelper output)
 {
     private static readonly JsonSerializerOptions _json = new(JsonSerializerDefaults.Web);
 
@@ -71,7 +71,21 @@ public class AppSpacesE2ETests(AppSpacesE2EFixture fixture)
             // minute in a loaded run: what the app shows next is what says its page arrived.
             await Assertions.Expect(page).ToHaveURLAsync(new Regex($"^{Regex.Escape(link)}"),
                 new PageAssertionsToHaveURLOptions { Timeout = 60_000 });
-            await Assertions.Expect(page.Locator("#out")).ToContainTextAsync($"Lemons {tag}: three",
+            // The sign-in's code is redeemed with the accounts service inside five seconds, and a machine that
+            // stood still for ten (once, in a loaded run; shown again by pausing that container) got the page
+            // that asks to try again in a moment. Tried again, once, as the page asks: what a redemption does
+            // is AppsSignInTests' (ASignedInPerson_OpensTheirApp_ThroughTheAppSignIn_WithNoSecondPasskey), and
+            // here it is the way to the app. Said in the test's output: a second try is a slower pass otherwise.
+            var shown = page.Locator("#out");
+            var askedToTryAgain = page.GetByRole(AriaRole.Heading, new PageGetByRoleOptions { Name = "Could not check who you are right now" });
+            await Assertions.Expect(shown.Or(askedToTryAgain)).ToBeAttachedAsync(new LocatorAssertionsToBeAttachedOptions { Timeout = 30_000 });
+            if (await askedToTryAgain.CountAsync() > 0)
+            {
+                output.WriteLine($"The sign-in to {name} could not be checked the first time, and was tried again.");
+                await page.GotoAsync(link);
+            }
+
+            await Assertions.Expect(shown).ToContainTextAsync($"Lemons {tag}: three",
                 new LocatorAssertionsToContainTextOptions { Timeout = 30_000 });
 
             var stranger = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());

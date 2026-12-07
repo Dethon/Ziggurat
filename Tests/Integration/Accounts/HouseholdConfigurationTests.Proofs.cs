@@ -106,48 +106,52 @@ public partial class HouseholdConfigurationTests
         (await server.Client().SendAsync(request)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
     }
 
-    public static TheoryData<string, string> AnotherServersViews => new()
-    {
-        { Scheduling, HouseholdConfigProtocol.IdealistaView },
-        { Scheduling, HouseholdConfigProtocol.AgentView },
-        { Idealista, HouseholdConfigProtocol.AgentView },
-        { Idealista, HouseholdConfigProtocol.SettingsView },
-        { Telegram, HouseholdConfigProtocol.AgentView },
-        { Telegram, HouseholdConfigProtocol.IdealistaView },
-        { SignalR, HouseholdConfigProtocol.TelegramBotsView },
-        { Idealista, HouseholdConfigProtocol.AgentNamesView },
-        { Agent, HouseholdConfigProtocol.IdealistaView },
-        { Agent, HouseholdConfigProtocol.BraveSearchView },
-        { Idealista, HouseholdConfigProtocol.BraveSearchView },
-        { Sugary, HouseholdConfigProtocol.BraveSearchView },
-        { Agent, HouseholdConfigProtocol.TelegramBotsView },
-        { Scheduling, HouseholdConfigProtocol.SugaryPeopleView },
-        { SignalR, HouseholdConfigProtocol.SugaryPeopleView },
-        { Agent, HouseholdConfigProtocol.SugaryPeopleView },
-        { Scheduling, HouseholdConfigProtocol.SugaryOffView },
-        { Telegram, HouseholdConfigProtocol.SugaryOffView },
-        { Agent, HouseholdConfigProtocol.SugaryOffView },
-        { SignalR, HouseholdConfigProtocol.AppsFeatureView },
-        { Agent, HouseholdConfigProtocol.AppsFeatureView },
-        { Sugary, HouseholdConfigProtocol.AppsFeatureView },
-        { Scheduling, HouseholdConfigProtocol.AppsFeatureView },
-        { Apps, HouseholdConfigProtocol.SettingsView },
-        { Apps, HouseholdConfigProtocol.IdealistaView }
-    };
+    private static readonly (string Credential, string View)[] _anotherServersViews =
+    [
+        (Scheduling, HouseholdConfigProtocol.IdealistaView),
+        (Scheduling, HouseholdConfigProtocol.AgentView),
+        (Idealista, HouseholdConfigProtocol.AgentView),
+        (Idealista, HouseholdConfigProtocol.SettingsView),
+        (Telegram, HouseholdConfigProtocol.AgentView),
+        (Telegram, HouseholdConfigProtocol.IdealistaView),
+        (SignalR, HouseholdConfigProtocol.TelegramBotsView),
+        (Idealista, HouseholdConfigProtocol.AgentNamesView),
+        (Agent, HouseholdConfigProtocol.IdealistaView),
+        (Agent, HouseholdConfigProtocol.BraveSearchView),
+        (Idealista, HouseholdConfigProtocol.BraveSearchView),
+        (Sugary, HouseholdConfigProtocol.BraveSearchView),
+        (Agent, HouseholdConfigProtocol.TelegramBotsView),
+        (Scheduling, HouseholdConfigProtocol.SugaryPeopleView),
+        (SignalR, HouseholdConfigProtocol.SugaryPeopleView),
+        (Agent, HouseholdConfigProtocol.SugaryPeopleView),
+        (Scheduling, HouseholdConfigProtocol.SugaryOffView),
+        (Telegram, HouseholdConfigProtocol.SugaryOffView),
+        (Agent, HouseholdConfigProtocol.SugaryOffView),
+        (SignalR, HouseholdConfigProtocol.AppsFeatureView),
+        (Agent, HouseholdConfigProtocol.AppsFeatureView),
+        (Sugary, HouseholdConfigProtocol.AppsFeatureView),
+        (Scheduling, HouseholdConfigProtocol.AppsFeatureView),
+        (Apps, HouseholdConfigProtocol.SettingsView),
+        (Apps, HouseholdConfigProtocol.IdealistaView),
+    ];
 
-    [Theory]
-    [MemberData(nameof(AnotherServersViews))]
-    public async Task ACallerAskingForAnotherServersView_Is403(string credential, string view)
+    // One service for every pair: a refusal changes nothing, so the next caller finds what the first did,
+    // and a service a pair was all these cost.
+    [Fact]
+    public async Task ACallerAskingForAnotherServersView_Is403()
     {
         await using var server = await StartAsync();
         var (household, person) = await server.SeedHouseholdAsync("Casa", "Ana");
         await SetAsync(server, household, HouseholdSections.Keys, _keys);
 
-        var response = await PostAsync(server, credential, view,
-            new HouseholdConfigQuery(CallToken: CallToken("mcp-idealista", household, person)));
+        foreach (var (credential, view) in _anotherServersViews)
+        {
+            var response = await PostAsync(server, credential, view,
+                new HouseholdConfigQuery(CallToken: CallToken("mcp-idealista", household, person)));
 
-        response.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-        (await response.Content.ReadAsStringAsync()).ShouldNotContain(IdealistaKey);
+            response.StatusCode.ShouldBe(HttpStatusCode.Forbidden, $"{credential} asking for {view}");
+            (await response.Content.ReadAsStringAsync()).ShouldNotContain(IdealistaKey, customMessage: $"{credential} asking for {view}");
+        }
     }
 
     [Fact]

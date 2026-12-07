@@ -219,11 +219,19 @@ public sealed partial class McpChannelConnection(
     private static string Fingerprint(RegisterAgentsParams registration) =>
         JsonSerializer.Serialize(registration, ChannelProtocol.SerializerOptions);
 
+    // How long the run waits on a call of its own. A dialled server's calls have no HttpClient timeout
+    // (channels.md).
+    private TimeSpan CheckWithin => healthCheckTimeout ?? healthCheckInterval ?? HealthCheckInterval;
+
     private async Task<bool> TryRegisterAgentsAsync(RegisterAgentsParams registration, CancellationToken ct)
     {
         try
         {
-            await RegisterAsync(registration, ct);
+            // Bounded as a check is: a link gone silent under it answers nothing and reports nothing, and the
+            // run waiting on it would make no check until the tunnel itself was given up.
+            using var bounded = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            bounded.CancelAfter(CheckWithin);
+            await RegisterAsync(registration, bounded.Token);
             return true;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)

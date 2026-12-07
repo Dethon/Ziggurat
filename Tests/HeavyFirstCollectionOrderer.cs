@@ -100,6 +100,9 @@ public class HeavyFirstCollectionOrderer : ITestCollectionOrderer
         // discovery order they were handed a thread only once the chains above let one go, at sixty to
         // ninety-five seconds, and the run ended on them.
         "KeysAdminTests",
+        // An ffmpeg run a case and stills besides: fifteen seconds under the full run, and left unnamed it
+        // began at eighty-five and ended two seconds after everything else had.
+        "FfmpegVideoReaderTests",
         "HouseholdConfigurationTests",
         "HouseholdSpacesAdminTests",
         "SugaryGlucosePollerTests",
@@ -126,6 +129,9 @@ public class HeavyFirstCollectionOrderer : ITestCollectionOrderer
         "WebLoginHandoffTests",
         "BashRunnerTests",
         "HandoffViewTests",
+        // The last class in discovery order, three seconds behind a container of its own: unnamed it
+        // began once everything else had ended, and the run waited for it alone.
+        "McpLibraryServerTests",
     ];
 
     public IEnumerable<ITestCollection> OrderTestCollections(IEnumerable<ITestCollection> testCollections) =>

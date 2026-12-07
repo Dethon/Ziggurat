@@ -18,7 +18,7 @@ public partial class SharedTopicUnsharedMidReplyE2ETests(WebChatE2EFixture fixtu
 
         var tag = Guid.NewGuid().ToString("N")[..4];
         var ana = await fixture.CreatePageSignedInAsync((await PersonAsync($"Ana {tag}")).Session);
-        await using var carlosContext = await ContextOfAsync(ana, (await PersonAsync($"Carlos {tag}")).Session);
+        await using var carlosContext = await fixture.ContextOfAsync(ana, (await PersonAsync($"Carlos {tag}")).Session);
 
         await WebChatE2ETests.GotoWebChatAsync(ana, fixture.WebChatUrl);
         await WebChatE2ETests.SelectAgentAsync(ana);
@@ -70,21 +70,6 @@ public partial class SharedTopicUnsharedMidReplyE2ETests(WebChatE2EFixture fixtu
     private static Task IdleAsync(IPage page) =>
         Assertions.Expect(page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Stop the reply" }))
             .ToHaveCountAsync(0, new LocatorAssertionsToHaveCountOptions { Timeout = 120_000 });
-
-    // The fixture keeps one page of its own at a time, and this test needs two people at once.
-    private async Task<IBrowserContext> ContextOfAsync(IPage beside, string session)
-    {
-        var context = await beside.Context.Browser!.NewContextAsync(new BrowserNewContextOptions { IgnoreHTTPSErrors = true });
-        await context.AddCookiesAsync(
-        [
-            new Cookie
-            {
-                Name = WebChatE2EFixture.SessionCookieName, Value = session, Url = fixture.WebChatUrl,
-                HttpOnly = true, SameSite = SameSiteAttribute.Lax
-            }
-        ]);
-        return context;
-    }
 
     private async Task<(string User, string Session)> PersonAsync(string name)
     {

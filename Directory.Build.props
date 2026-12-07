@@ -1,4 +1,13 @@
 <Project>
+  <!-- The SDK writes the commit into every assembly twice, as its informational version and as its
+       Source Link, and nothing here reads either (the images are built without .git, and no package
+       is published to step into): with them, each commit recompiled every project, and the first test
+       run after one was half a minute longer for it. -->
+  <PropertyGroup>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <EnableSourceLink>false</EnableSourceLink>
+    <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
+  </PropertyGroup>
   <Target Name="SetGitHooksPath" BeforeTargets="Build" Condition="Exists('$(MSBuildThisFileDirectory).git/config')">
     <PropertyGroup>
       <CurrentHooksPath>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory).git/config'))</CurrentHooksPath>

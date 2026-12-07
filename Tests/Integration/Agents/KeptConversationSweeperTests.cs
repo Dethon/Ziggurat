@@ -43,7 +43,7 @@ public class KeptConversationSweeperTests(McpSandboxServerFixture fixture) : ICl
     private async Task<string> WorkspaceOfAsync(ConversationContext conversation)
     {
         await using var client = await McpClient.CreateAsync(McpTestSecret.Transport(fixture.McpEndpoint, conversation: conversation));
-        await client.CallToolAsync("fs_exec", new Dictionary<string, object?> { ["path"] = (fixture.HomeDir + "-workspace").TrimStart('/'), ["command"] = "echo kept > note.md" });
+        await client.CallToolAsync("fs_exec", new Dictionary<string, object?> { ["path"] = fixture.WorkspaceDir.TrimStart('/'), ["command"] = "echo kept > note.md" });
         var workspace = Path.Combine(fixture.WorkspacesDir, ConversationKey.TryOf(conversation)!.Segment);
         File.Exists(Path.Combine(workspace, "note.md")).ShouldBeTrue();
         return workspace;

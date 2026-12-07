@@ -24,8 +24,7 @@ public class QueuedMessagesE2ETests(WebChatE2EFixture fixture)
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
         var tag = Guid.NewGuid().ToString("N")[..4];
         var page = await fixture.CreatePageSignedInAsync((await fixture.PersonAsync($"Ana {tag}", "member")).Session);
-        await using var beaContext = await ContextOfAsync(
-            page, (await fixture.PersonAsync($"Bea {tag}", "member")).Session, fixture.WebChatUrl);
+        await using var beaContext = await fixture.ContextOfAsync(page, (await fixture.PersonAsync($"Bea {tag}", "member")).Session);
         await GotoWebChatAsync(page, fixture.WebChatUrl);
         await SelectAgentAsync(page);
         var input = page.Locator("textarea.chat-input");

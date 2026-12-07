@@ -98,33 +98,36 @@ public sealed class AppWritesApiTests
     // What a run takes is the action's path and its words, each a string: anything else is the app's own
     // invalid argument, and a path that climbs, doubles a slash or names no action by itself never reaches a
     // pattern, since `**` would cover it.
-    public static TheoryData<string, string> Malformed => new()
-    {
-        { """{}""", "path" },
-        { """{"path":7}""", "path" },
-        { """{"path":"/ha/light.kitchen/turn_on","args":"brightness=50"}""", "args" },
-        { """{"path":"/ha/light.kitchen/turn_on","args":[50]}""", "args" },
-        { """{"path":"/ha/light.kitchen/turn_on","args":[null]}""", "args" },
-        { """{"path":"ha/light.kitchen/turn_on"}""", "ha/light.kitchen/turn_on" },
-        { """{"path":"/ha/light.kitchen/../lock.front/unlock"}""", ".." },
-        { """{"path":"/ha/./light.kitchen/turn_on"}""", "/ha/./light.kitchen/turn_on" },
-        { """{"path":"/ha//light.kitchen/turn_on"}""", "/ha//light.kitchen/turn_on" },
-        { """{"path":"/ha"}""", "/ha" },
-        { """{"path":"/ha/light.kitchen/turn_on now"}""", "turn_on now" }
-    };
+    private static readonly (string Arguments, string Named)[] _malformed =
+    [
+        ("""{}""", "path"),
+        ("""{"path":7}""", "path"),
+        ("""{"path":"/ha/light.kitchen/turn_on","args":"brightness=50"}""", "args"),
+        ("""{"path":"/ha/light.kitchen/turn_on","args":[50]}""", "args"),
+        ("""{"path":"/ha/light.kitchen/turn_on","args":[null]}""", "args"),
+        ("""{"path":"ha/light.kitchen/turn_on"}""", "ha/light.kitchen/turn_on"),
+        ("""{"path":"/ha/light.kitchen/../lock.front/unlock"}""", ".."),
+        ("""{"path":"/ha/./light.kitchen/turn_on"}""", "/ha/./light.kitchen/turn_on"),
+        ("""{"path":"/ha//light.kitchen/turn_on"}""", "/ha//light.kitchen/turn_on"),
+        ("""{"path":"/ha"}""", "/ha"),
+        ("""{"path":"/ha/light.kitchen/turn_on now"}""", "turn_on now"),
+    ];
 
-    [Theory]
-    [MemberData(nameof(Malformed))]
-    public async Task ARunOfTheWrongShape_IsTheCallersInvalidArgument(string arguments, string named)
+    // One home and one agent for every shape: a refusal runs nothing, so the next finds what the first did.
+    [Fact]
+    public async Task ARunOfTheWrongShape_IsTheCallersInvalidArgument()
     {
         await using var ha = await HomeActionsServer.StartAsync();
         await using var agent = await AgentOverAsync(Jonas(ha.Endpoint));
 
-        var refused = await RefusedAsync(agent.CallAsync(AppCalls.Operations.Run, _lightsApp with { Writes = ["/ha/**"] },
-            JsonNode.Parse(arguments)!.AsObject(), _her), ToolError.Codes.InvalidArgument, named);
+        foreach (var (arguments, named) in _malformed)
+        {
+            var refused = await RefusedAsync(agent.CallAsync(AppCalls.Operations.Run, _lightsApp with { Writes = ["/ha/**"] },
+                JsonNode.Parse(arguments)!.AsObject(), _her), ToolError.Codes.InvalidArgument, named);
 
-        refused["retryable"]!.GetValue<bool>().ShouldBeFalse();
-        ha.Ran.ShouldBeEmpty();
+            refused["retryable"]!.GetValue<bool>().ShouldBeFalse(arguments);
+            ha.Ran.ShouldBeEmpty(arguments);
+        }
     }
 
     // A household server the agent names, set up and not connected, is unavailable rather than missing: the
@@ -429,42 +432,44 @@ public sealed class AppWritesApiTests
     // else is the app's own invalid argument, named as the tool names it, and a path that climbs or names a
     // mount point alone never reaches a pattern, since `**` would cover it. Every shape of path a run's
     // refuses (Malformed) is refused here by the same rule.
-    public static TheoryData<string, string, string> MalformedWrites => new()
-    {
-        { AppCalls.Operations.Create, """{"content":"x"}""", "filePath" },
-        { AppCalls.Operations.Create, """{"filePath":"/notes/a.md"}""", "content" },
-        { AppCalls.Operations.Create, """{"filePath":"/notes/a.md","content":{"durationSeconds":60}}""", "content" },
-        { AppCalls.Operations.Create, """{"filePath":"/notes/a.md","content":"x","overwrite":"yes"}""", "overwrite" },
-        { AppCalls.Operations.Create, """{"filePath":"/notes/a.md","content":"x","createDirectories":1}""", "createDirectories" },
-        { AppCalls.Operations.Create, """{"filePath":"notes/a.md","content":"x"}""", "filePath 'notes/a.md'" },
-        { AppCalls.Operations.Edit, """{"filePath":"/notes/a.md"}""", "edits" },
-        { AppCalls.Operations.Edit, """{"filePath":"/notes/a.md","edits":"x"}""", "edits" },
-        { AppCalls.Operations.Edit, """{"filePath":"/notes/a.md","edits":["x"]}""", "edits" },
-        { AppCalls.Operations.Edit, """{"filePath":"/notes/a.md","edits":[{"newString":"y"}]}""", "oldString" },
-        { AppCalls.Operations.Edit, """{"filePath":"/notes/a.md","edits":[{"oldString":"x","newString":7}]}""", "newString" },
-        { AppCalls.Operations.Edit, """{"filePath":"/notes/a.md","edits":[{"oldString":"x","newString":"y","replaceAll":"all"}]}""", "replaceAll" },
-        { AppCalls.Operations.Remove, """{}""", "path" },
-        { AppCalls.Operations.Remove, """{"path":"/notes"}""", "path '/notes'" },
-        { AppCalls.Operations.Move, """{"destinationPath":"/notes/b.md"}""", "sourcePath" },
-        { AppCalls.Operations.Move, """{"sourcePath":"/notes/a.md"}""", "destinationPath" },
-        { AppCalls.Operations.Move, """{"sourcePath":"/notes/a.md","destinationPath":"/notes/x/../../b.md"}""", "destinationPath" },
-        { AppCalls.Operations.Move, """{"sourcePath":"/notes/a.md","destinationPath":"/notes/b.md","overwrite":"no"}""", "overwrite" }
-    };
+    private static readonly (string Operation, string Arguments, string Named)[] _malformedWrites =
+    [
+        (AppCalls.Operations.Create, """{"content":"x"}""", "filePath"),
+        (AppCalls.Operations.Create, """{"filePath":"/notes/a.md"}""", "content"),
+        (AppCalls.Operations.Create, """{"filePath":"/notes/a.md","content":{"durationSeconds":60}}""", "content"),
+        (AppCalls.Operations.Create, """{"filePath":"/notes/a.md","content":"x","overwrite":"yes"}""", "overwrite"),
+        (AppCalls.Operations.Create, """{"filePath":"/notes/a.md","content":"x","createDirectories":1}""", "createDirectories"),
+        (AppCalls.Operations.Create, """{"filePath":"notes/a.md","content":"x"}""", "filePath 'notes/a.md'"),
+        (AppCalls.Operations.Edit, """{"filePath":"/notes/a.md"}""", "edits"),
+        (AppCalls.Operations.Edit, """{"filePath":"/notes/a.md","edits":"x"}""", "edits"),
+        (AppCalls.Operations.Edit, """{"filePath":"/notes/a.md","edits":["x"]}""", "edits"),
+        (AppCalls.Operations.Edit, """{"filePath":"/notes/a.md","edits":[{"newString":"y"}]}""", "oldString"),
+        (AppCalls.Operations.Edit, """{"filePath":"/notes/a.md","edits":[{"oldString":"x","newString":7}]}""", "newString"),
+        (AppCalls.Operations.Edit, """{"filePath":"/notes/a.md","edits":[{"oldString":"x","newString":"y","replaceAll":"all"}]}""", "replaceAll"),
+        (AppCalls.Operations.Remove, """{}""", "path"),
+        (AppCalls.Operations.Remove, """{"path":"/notes"}""", "path '/notes'"),
+        (AppCalls.Operations.Move, """{"destinationPath":"/notes/b.md"}""", "sourcePath"),
+        (AppCalls.Operations.Move, """{"sourcePath":"/notes/a.md"}""", "destinationPath"),
+        (AppCalls.Operations.Move, """{"sourcePath":"/notes/a.md","destinationPath":"/notes/x/../../b.md"}""", "destinationPath"),
+        (AppCalls.Operations.Move, """{"sourcePath":"/notes/a.md","destinationPath":"/notes/b.md","overwrite":"no"}""", "overwrite"),
+    ];
 
-    [Theory]
-    [MemberData(nameof(MalformedWrites))]
-    public async Task AFileWriteOfTheWrongShape_IsTheCallersInvalidArgument_NamedAsTheToolNamesIt(
-        string operation, string arguments, string named)
+    // One mount and one agent for every shape: a refusal writes nothing, which each shape is held to.
+    [Fact]
+    public async Task AFileWriteOfTheWrongShape_IsTheCallersInvalidArgument_NamedAsTheToolNamesIt()
     {
         await using var notes = await TextFileServer.StartAsync("notes", new Dictionary<string, string> { ["a.md"] = "x" });
         await using var agent = await AgentOverAsync(Jonas(notes.Endpoint));
 
-        var refused = await RefusedAsync(agent.CallAsync(operation, _lightsApp with { Writes = ["/notes/**"] },
-            JsonNode.Parse(arguments)!.AsObject(), _her), ToolError.Codes.InvalidArgument, named);
+        foreach (var (operation, arguments, named) in _malformedWrites)
+        {
+            var refused = await RefusedAsync(agent.CallAsync(operation, _lightsApp with { Writes = ["/notes/**"] },
+                JsonNode.Parse(arguments)!.AsObject(), _her), ToolError.Codes.InvalidArgument, named);
 
-        refused["retryable"]!.GetValue<bool>().ShouldBeFalse();
-        (await File.ReadAllTextAsync(Path.Combine(notes.Directory, "a.md"))).ShouldBe("x");
-        System.IO.Directory.GetFileSystemEntries(notes.Directory).ShouldBe([Path.Combine(notes.Directory, "a.md")]);
+            refused["retryable"]!.GetValue<bool>().ShouldBeFalse(arguments);
+            (await File.ReadAllTextAsync(Path.Combine(notes.Directory, "a.md"))).ShouldBe("x", arguments);
+            System.IO.Directory.GetFileSystemEntries(notes.Directory).ShouldBe([Path.Combine(notes.Directory, "a.md")], arguments);
+        }
     }
 
     // A file write is as unasked as the agent's own file tool would be: its whitelist decides, as the
@@ -494,31 +499,33 @@ public sealed class AppWritesApiTests
     // whose old text is not in the file as it is, or there twice, or no edit at all; a create over a file
     // there without overwrite; a remove or a move of nothing; a path no pattern covers. The same write on
     // the viewer's assertion is refused with the same code, and nothing changes either way.
-    public static TheoryData<string, string, string, string> RefusedAlike => new()
-    {
-        { AppCalls.Operations.Edit, """{"filePath":"/notes/a.md","edits":[{"oldString":"bread","newString":"x"}]}""", ToolError.Codes.InvalidArgument, "bread" },
-        { AppCalls.Operations.Edit, """{"filePath":"/notes/a.md","edits":[{"oldString":"1: milk","newString":"x"}]}""", ToolError.Codes.InvalidArgument, "1: milk" },
-        { AppCalls.Operations.Edit, """{"filePath":"/notes/a.md","edits":[{"oldString":"milk","newString":"x"}]}""", ToolError.Codes.InvalidArgument, "2 occurrences" },
-        { AppCalls.Operations.Edit, """{"filePath":"/notes/a.md","edits":[]}""", ToolError.Codes.InvalidArgument, "at least one" },
-        { AppCalls.Operations.Create, """{"filePath":"/notes/a.md","content":"x"}""", ToolError.Codes.AlreadyExists, "/notes/a.md" },
-        { AppCalls.Operations.Remove, """{"path":"/notes/none.md"}""", ToolError.Codes.NotFound, "/notes/none.md" },
-        { AppCalls.Operations.Move, """{"sourcePath":"/notes/none.md","destinationPath":"/notes/b.md"}""", ToolError.Codes.NotFound, "/notes/none.md" },
-        { AppCalls.Operations.Create, """{"filePath":"/notes/lists/b.md","content":"x"}""", ToolError.Codes.PermissionDenied, "/notes/lists/b.md" }
-    };
+    private static readonly (string Operation, string Arguments, string ErrorCode, string Named)[] _refusedAlike =
+    [
+        (AppCalls.Operations.Edit, """{"filePath":"/notes/a.md","edits":[{"oldString":"bread","newString":"x"}]}""", ToolError.Codes.InvalidArgument, "bread"),
+        (AppCalls.Operations.Edit, """{"filePath":"/notes/a.md","edits":[{"oldString":"1: milk","newString":"x"}]}""", ToolError.Codes.InvalidArgument, "1: milk"),
+        (AppCalls.Operations.Edit, """{"filePath":"/notes/a.md","edits":[{"oldString":"milk","newString":"x"}]}""", ToolError.Codes.InvalidArgument, "2 occurrences"),
+        (AppCalls.Operations.Edit, """{"filePath":"/notes/a.md","edits":[]}""", ToolError.Codes.InvalidArgument, "at least one"),
+        (AppCalls.Operations.Create, """{"filePath":"/notes/a.md","content":"x"}""", ToolError.Codes.AlreadyExists, "/notes/a.md"),
+        (AppCalls.Operations.Remove, """{"path":"/notes/none.md"}""", ToolError.Codes.NotFound, "/notes/none.md"),
+        (AppCalls.Operations.Move, """{"sourcePath":"/notes/none.md","destinationPath":"/notes/b.md"}""", ToolError.Codes.NotFound, "/notes/none.md"),
+        (AppCalls.Operations.Create, """{"filePath":"/notes/lists/b.md","content":"x"}""", ToolError.Codes.PermissionDenied, "/notes/lists/b.md"),
+    ];
 
-    [Theory]
-    [MemberData(nameof(RefusedAlike))]
-    public async Task ACheckWriteTheRealOneWouldRefuse_IsRefusedWithItsEnvelope(string operation, string arguments, string errorCode, string named)
+    [Fact]
+    public async Task ACheckWriteTheRealOneWouldRefuse_IsRefusedWithItsEnvelope()
     {
         await using var notes = await TextFileServer.StartAsync("notes", new Dictionary<string, string> { ["a.md"] = "milk\neggs\nmilk\n" });
         await using var agent = await AgentOverAsync(Jonas(notes.Endpoint));
         var app = _lightsApp with { Writes = ["/notes/*.md"] };
 
-        await RefusedAsync(WriteAsync(agent, operation, app, JsonNode.Parse(arguments)!.AsObject(), byCheck: true), errorCode, named);
-        await RefusedAsync(WriteAsync(agent, operation, app, JsonNode.Parse(arguments)!.AsObject(), byCheck: false), errorCode, "");
+        foreach (var (operation, arguments, errorCode, named) in _refusedAlike)
+        {
+            await RefusedAsync(WriteAsync(agent, operation, app, JsonNode.Parse(arguments)!.AsObject(), byCheck: true), errorCode, named);
+            await RefusedAsync(WriteAsync(agent, operation, app, JsonNode.Parse(arguments)!.AsObject(), byCheck: false), errorCode, "");
 
-        System.IO.Directory.GetFileSystemEntries(notes.Directory).ShouldBe([Path.Combine(notes.Directory, "a.md")]);
-        (await File.ReadAllTextAsync(Path.Combine(notes.Directory, "a.md"))).ShouldBe("milk\neggs\nmilk\n");
+            System.IO.Directory.GetFileSystemEntries(notes.Directory).ShouldBe([Path.Combine(notes.Directory, "a.md")], arguments);
+            (await File.ReadAllTextAsync(Path.Combine(notes.Directory, "a.md"))).ShouldBe("milk\neggs\nmilk\n", arguments);
+        }
     }
 
     // A check's run of an action the entity does not have is answered as the real run is — the catalog's exit

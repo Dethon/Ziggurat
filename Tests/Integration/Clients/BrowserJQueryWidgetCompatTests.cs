@@ -143,18 +143,17 @@ public class BrowserJQueryWidgetCompatTests(
         }
     }
 
-    // Navigates to a stable blank anchor (the fixture already warms up on example.com), injects the
-    // real jQuery library, then builds the widget. NavigateAsync only accepts http/https, so a
-    // neutral anchor page is the canvas we inject onto.
+    // Navigates to the blank anchor this process answers itself (HermeticPage), injects the real jQuery
+    // library, then builds the widget: NavigateAsync only accepts http/https, so an anchor page is the
+    // canvas. It was example.com, the last of these tests on a live third party, with a navigation that
+    // came back Partial let through for it: once beside a second suite the textbox just read off the
+    // page was gone at the click. Why was never shown (a document held back past the budget comes back
+    // Error, not Partial), so the canvas is one that is whole before anything is built on it.
     private async Task PrepareWidgetAsync(string sessionId, string widgetJs)
     {
-        // Partial counts: the canvas only has to be a document jQuery can be injected into. When
-        // example.com's DOMContentLoaded does not arrive the navigation spends the production 30s
-        // budget and comes back Partial with a usable blank page, and insisting on Success made
-        // that a failure of whichever widget case ran first. Nothing here reads example.com's own
-        // content.
-        var nav = await fixture.Browser.NavigateAsync(new BrowseRequest(sessionId, "https://example.com") { Caller = JudgmentCaller.None });
-        nav.Status.ShouldBeOneOf(BrowseStatus.Success, BrowseStatus.Partial);
+        await HermeticPage.EnsureRouteAsync(fixture.Browser);
+        var nav = await fixture.Browser.NavigateAsync(new BrowseRequest(sessionId, HermeticPage.AnchorUrl) { Caller = JudgmentCaller.None });
+        nav.Status.ShouldBe(BrowseStatus.Success);
 
         var jquery = await File.ReadAllTextAsync(JQueryAssetPath());
         var jqueryLiteral = JsonSerializer.Serialize(jquery);

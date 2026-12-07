@@ -30,7 +30,7 @@ public sealed class HearthFlickE2ETests(WebChatE2EFixture fixture, ITestOutputHe
     // only slower. The reporter says that one works; if it fails too, the flick is measuring something
     // other than the bug.
     [SkippableFact]
-    public async Task MobileViewport_FlickingTheSheetOpenThenTappingARow_SelectsThatRow_AsSlidingItOpenSlowlyDoes()
+    public async Task MobileViewport_FlickingTheSheetOpenThenTappingARow_SelectsThatRow_AsSlidingItOpenSlowlyDoes_AndTheOpenSheetsListStillScrolls()
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
         var sheet = await OpenSheetAsync();
@@ -49,6 +49,50 @@ public sealed class HearthFlickE2ETests(WebChatE2EFixture fixture, ITestOutputHe
         slide.Vy.ShouldBeGreaterThan(FlickThreshold, slide.Report);
         slide.DetentAfterGesture.Contains("detent-full").ShouldBeTrue(slide.Report);
         slide.SelectedAfterTap.ShouldBe(slide.AimedRow, slide.Report);
+
+        await TheOpenSheetsListStillScrollsAsync(sheet);
+    }
+
+    // The cure for the flick is a non-passive `touchmove` listener on the whole sheet, so the one
+    // thing it could plausibly break is the conversation list's own scrolling. `_onDown` bails for
+    // targets inside `.hearth-rows` without setting `_dragging`, which is the gate that keeps the
+    // list native; this proves that gate end to end rather than by reading it. On the page the taps
+    // above were made on: a page of its own was a boot and three more topics for one drag.
+    private static async Task TheOpenSheetsListStillScrollsAsync(Sheet sheet)
+    {
+        var (page, cdp, _, _) = sheet;
+        await EnsurePeekAsync(page);
+        await page.WaitForFunctionAsync(
+            "() => { const h = document.querySelector('.hearth'); return h.classList.contains('detent-peek') && h.getAnimations().length === 0; }",
+            null, new PageWaitForFunctionOptions { Timeout = 15_000, PollingInterval = 50 });
+        await WebChatE2ETests.DismissApprovalOverlayAsync(page);
+        await Assertions.Expect(page.Locator(".approval-modal-overlay"))
+            .ToHaveCountAsync(0, new LocatorAssertionsToHaveCountOptions { Timeout = 15_000 });
+        var handle = await CentreOfAsync(page, ".hearth-handle");
+        await DragAsync(cdp, handle.X, handle.Y, handle.Y - 560, 56, 18, frameMs: 34);
+        await WaitForSheetSettledAsync(page);
+
+        // A handful of seeded rows need not overflow a full-height sheet, and a list that cannot
+        // scroll would pass this test for the wrong reason. Shrink the scroller so the rows it
+        // already holds overflow it.
+        await page.EvaluateAsync("() => document.querySelector('.hearth-rows').style.maxHeight = '120px'");
+        var overflows = await page.EvaluateAsync<bool>(
+            "() => { const r = document.querySelector('.hearth-rows'); return r.scrollHeight > r.clientHeight + 8; }");
+        overflows.ShouldBeTrue("the conversation list does not overflow, so this test would prove nothing");
+        await page.EvaluateAsync("() => document.querySelector('.hearth-rows').scrollTop = 0");
+
+        var (x, y) = await CentreOfAsync(page, ".hearth-rows");
+        await DragAsync(cdp, x, y + 40, y - 40, 16, 12, frameMs: 28);
+
+        // The scroll, not half a second of hoping for it. A flick keeps moving after the finger
+        // leaves, so how long it takes to leave zero belongs to the machine: half a second is
+        // plenty on a quiet one and not always enough on a loaded one, where this failed as the
+        // handler swallowing a scroll that was merely late. Waiting for the state itself both
+        // returns the moment it arrives and says the same thing on any machine.
+        await page.WaitForFunctionAsync(
+            "() => document.querySelector('.hearth-rows').scrollTop > 0",
+            null,
+            new PageWaitForFunctionOptions { Timeout = 10_000 });
     }
 
     private sealed record Run(

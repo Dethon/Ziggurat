@@ -36,7 +36,9 @@ public class SandboxSessionE2ETests(SandboxE2EFixture fixture)
         var stopped = await ExecAsync(one,
             // The job is the shell's fork until it has become what it was asked to run.
             $"until [ \"$(ps -o comm= -p {pid})\" = sleep ]; do sleep 0.05; done; "
-            + $"ps -o args= -p {pid}; kill {pid} && echo stopped; sleep 0.3; ps -p {pid} >/dev/null || echo gone", cts.Token);
+            // Gone once it is, not a while after the kill: a busy machine takes longer to end it than any while.
+            + $"ps -o args= -p {pid}; kill {pid} && echo stopped; "
+            + $"for i in $(seq 600); do ps -p {pid} >/dev/null || break; sleep 0.05; done; ps -p {pid} >/dev/null || echo gone", cts.Token);
 
         Stdout(stopped).ShouldBe("sleep 300\nstopped\ngone\n", stopped.ToString());
     }
@@ -95,7 +97,12 @@ public class SandboxSessionE2ETests(SandboxE2EFixture fixture)
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(90));
         await using var one = await fixture.ConnectAsync(cts.Token, _one);
         await using var two = await fixture.ConnectAsync(cts.Token, _two);
-        await ExecAsync(one, "echo theirs > ~/secret.md; cd ~; nohup sleep 300 >/dev/null 2>&1 &", cts.Token);
+        // Waited for by its own name: started in the background it is still the shell that forked it, by any
+        // name, until it has become the sleep, and the count below was once taken before that.
+        await ExecAsync(one, """
+            echo theirs > ~/secret.md; cd ~; nohup sleep 300 >/dev/null 2>&1 &
+            for i in $(seq 600); do pgrep -x sleep >/dev/null && break; sleep 0.05; done
+            """, cts.Token);
 
         var mine = await ExecAsync(one, "pgrep -x sleep | wc -l", cts.Token);
         var theirs = await ExecAsync(two, """
@@ -149,10 +156,13 @@ public class SandboxSessionE2ETests(SandboxE2EFixture fixture)
         Skip.IfNot(fixture.Available, "Docker is not available");
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(120));
         await using var one = await fixture.ConnectAsync(cts.Token, _one);
-        var sibling = ExecAsync(one, "sleep 6; echo sibling-finished", cts.Token);
+        // The sibling runs until it is told the other's timeout is over, rather than for a while longer
+        // than one: its conversation's /tmp is where a later command of it leaves the word.
+        var sibling = ExecAsync(one, "until [ -e /tmp/timeout-over ]; do sleep 0.2; done; echo sibling-finished", cts.Token);
 
         var timedOut = await ExecAsync(one, "(setsid sleep 301 &) ; sleep 60", cts.Token, timeoutSeconds: 2);
         var left = await ExecAsync(one, "ps -e -o args= | grep -c '^sleep 301'", cts.Token);
+        await ExecAsync(one, "touch /tmp/timeout-over", cts.Token);
 
         timedOut.GetProperty("timedOut").GetBoolean().ShouldBeTrue(timedOut.ToString());
         Stdout(left).ShouldBe("0\n", left.ToString());
@@ -223,7 +233,7 @@ public class SandboxSessionE2ETests(SandboxE2EFixture fixture)
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(180));
         await using var one = await fixture.ConnectAsync(cts.Token, _one);
         await using var two = await fixture.ConnectAsync(cts.Token, _two);
-        const string Fill = """
+        const string fill = """
             python3 -c "
             import subprocess
             try:
@@ -232,7 +242,7 @@ public class SandboxSessionE2ETests(SandboxE2EFixture fixture)
             "
             """;
 
-        var filled = await ExecAsync(one, Fill, cts.Token, timeoutSeconds: 120);
+        var filled = await ExecAsync(one, fill, cts.Token, timeoutSeconds: 120);
         var elsewhere = await ExecAsync(two, "sleep 0.1 & wait; echo fine", cts.Token);
         var refused = await ExecAsync(one, "echo never", cts.Token);
         var again = await ExecAsync(one, "pgrep -c sleep; echo room", cts.Token);

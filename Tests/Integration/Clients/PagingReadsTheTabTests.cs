@@ -11,7 +11,7 @@ namespace Tests.Integration.Clients;
 [Collection(PlaywrightCollections.IsolatedSessionsC)]
 public class PagingReadsTheTabTests(IsolatedSessionBrowserFixture fixture)
 {
-    private static readonly string Paragraphs = string.Concat(
+    private static readonly string _paragraphs = string.Concat(
         Enumerable.Range(0, 60).Select(i => $"<p>Paragraph {i:D2} of the article, long enough to fill a window.</p>"));
 
     [SkippableFact]
@@ -127,7 +127,7 @@ public class PagingReadsTheTabTests(IsolatedSessionBrowserFixture fixture)
                 return route.FulfillAsync(new()
                 {
                     ContentType = "text/html",
-                    Body = $"<!DOCTYPE html><html><head><title>Elsewhere</title></head><body><h1>Another page</h1>{Paragraphs.Replace("Paragraph", "Another page's paragraph")}</body></html>"
+                    Body = $"<!DOCTYPE html><html><head><title>Elsewhere</title></head><body><h1>Another page</h1>{_paragraphs.Replace("Paragraph", "Another page's paragraph")}</body></html>"
                 });
             }
 
@@ -135,7 +135,7 @@ public class PagingReadsTheTabTests(IsolatedSessionBrowserFixture fixture)
             return route.FulfillAsync(new()
             {
                 ContentType = "text/html",
-                Body = $"<!DOCTYPE html><html><head><title>Article</title></head><body><article><h1>Load {load}.</h1><p><a id=\"elsewhere\" href=\"/elsewhere\">Elsewhere</a></p>{Paragraphs}</article></body></html>"
+                Body = $"<!DOCTYPE html><html><head><title>Article</title></head><body><article><h1>Load {load}.</h1><p><a id=\"elsewhere\" href=\"/elsewhere\">Elsewhere</a></p>{_paragraphs}</article></body></html>"
             });
         });
         return ($"{host}/article", () => Volatile.Read(ref loads));

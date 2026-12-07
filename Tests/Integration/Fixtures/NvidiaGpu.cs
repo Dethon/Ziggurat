@@ -26,6 +26,16 @@ internal static class NvidiaGpu
         }
     }
 
+    // Docker refusing to hand the card over though it lists the runtime: WSL loses the card now and then
+    // (NVML errors until the machine restarts), and a container asking for it then does not start at all.
+    public static bool Withheld(Exception failure) =>
+        Messages(failure).Any(message => _withheldSigns.Any(sign => message.Contains(sign, StringComparison.OrdinalIgnoreCase)));
+
+    private static readonly string[] _withheldSigns = ["nvidia", "nvml", "could not select device driver"];
+
+    private static IEnumerable<string> Messages(Exception? failure) =>
+        failure is null ? [] : Messages(failure.InnerException).Prepend(failure.Message);
+
     // Every card, as compose's `driver: nvidia, count: all` asks for them.
     public static ContainerBuilder WithTheCard(this ContainerBuilder builder) =>
         builder

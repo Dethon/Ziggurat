@@ -35,9 +35,32 @@ public static class DiskWalk
 
     public readonly record struct Entry(string Path, bool IsDirectory);
 
-    public static IEnumerable<Entry> Entries(string root) =>
-        new FileSystemEnumerable<Entry>(
-            root,
-            (ref FileSystemEntry entry) => new Entry(entry.ToFullPath(), entry.IsDirectory),
-            _skipSymlinks);
+    public static IEnumerable<Entry> Entries(string root)
+    {
+        using var walk = new Walk(root);
+        while (walk.MoveNext())
+        {
+            yield return walk.Current;
+        }
+    }
+
+    // A directory under the root that stops answering mid-walk is left out, and the walk goes on. A
+    // root that is a container's holds /proc, where a process ending while its directory is open
+    // fails the next read (ESRCH or EINVAL, not the not-found the enumerator forgives by itself),
+    // and one such process cost a glob from the sandbox's root its whole answer.
+    //
+    // The root's own entries are another matter: the bridge lists a directory by walking it, and a
+    // listing that ended early while saying it was whole is one a command creates over a file by
+    // (`.claude/rules/sandbox.md`). The enumerator reads the root to its end before it opens anything
+    // beneath, so until that end an error is still the caller's, as is a root that is not there.
+    private sealed class Walk(string root) : FileSystemEnumerator<Entry>(root, _skipSymlinks)
+    {
+        private bool _rootRead;
+
+        protected override Entry TransformEntry(ref FileSystemEntry entry) => new(entry.ToFullPath(), entry.IsDirectory);
+
+        protected override void OnDirectoryFinished(ReadOnlySpan<char> directory) => _rootRead = true;
+
+        protected override bool ContinueOnError(int error) => _rootRead;
+    }
 }

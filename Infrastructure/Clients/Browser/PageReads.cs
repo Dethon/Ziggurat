@@ -11,19 +11,46 @@ internal static class PageReads
     // makes a dead one wait.
     public static readonly TimeSpan Deadline = TimeSpan.FromSeconds(60);
 
+    // A page between two documents (one that sent itself on as it loaded) refuses the read rather than
+    // answering it; the read is then made of the document that follows, inside the same bound.
     public static async Task<string> ContentAsync(IPage page, TimeProvider time)
     {
-        var read = page.ContentAsync();
+        var began = time.GetTimestamp();
+        while (true)
+        {
+            var read = page.ContentAsync();
+            try
+            {
+                return await read.WaitAsync(Deadline - time.GetElapsedTime(began), time);
+            }
+            catch (System.TimeoutException)
+            {
+                // The tab protocol closes the page, which faults the read nobody is waiting on now.
+                _ = read.ContinueWith(t => _ = t.Exception,
+                    CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+                throw new PageUnresponsiveException(page.Url);
+            }
+            catch (PlaywrightException ex) when (IsBetweenDocuments(ex) && time.GetElapsedTime(began) < Deadline)
+            {
+                await NextDocumentAsync(page, Deadline - time.GetElapsedTime(began));
+            }
+        }
+    }
+
+    // Playwright's own words for a read that met a navigation: it makes the read once and does not try again.
+    private static bool IsBetweenDocuments(PlaywrightException ex) =>
+        ex.Message.Contains("page is navigating", StringComparison.OrdinalIgnoreCase);
+
+    private static async Task NextDocumentAsync(IPage page, TimeSpan within)
+    {
         try
         {
-            return await read.WaitAsync(Deadline, time);
+            await page.WaitForLoadStateAsync(
+                LoadState.DOMContentLoaded, new PageWaitForLoadStateOptions { Timeout = (float)within.TotalMilliseconds });
         }
-        catch (System.TimeoutException)
+        catch (Exception ex) when (ex is PlaywrightException or System.TimeoutException)
         {
-            // The tab protocol closes the page, which faults the read nobody is waiting on now.
-            _ = read.ContinueWith(t => _ = t.Exception,
-                CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
-            throw new PageUnresponsiveException(page.Url);
+            // The read that follows says what became of the page.
         }
     }
 

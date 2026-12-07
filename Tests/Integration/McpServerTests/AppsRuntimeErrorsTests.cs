@@ -83,39 +83,47 @@ public sealed class AppsRuntimeErrorsTests : IAsyncLifetime
 
     // The shape is the server's, never the page's: a field it does not name, a kind it does not know, an
     // oversized message or stack, a route carrying a query, or a body past the cap is refused whole.
-    [Theory]
-    [InlineData("""{"kind":"error","message":"m","route":"/","viewer":"user-him"}""")]
-    [InlineData("""{"kind":"panic","message":"m","route":"/"}""")]
-    // A background script's is this server's alone to say.
-    [InlineData("""{"kind":"background","message":"m","route":"/"}""")]
-    [InlineData("""{"kind":"error","message":"m","route":"/","background":{"ended":"threw","commit":"x"}}""")]
-    [InlineData("""{"kind":"error","route":"/"}""")]
-    [InlineData("""{"kind":"error","message":"m","route":"/?glucose=180"}""")]
-    [InlineData("""{"kind":"read","message":"m","route":"/"}""")]
-    [InlineData("""{"kind":"error","message":"m","route":"/","read":{"operation":"query","path":"/sugary","envelope":{"errorCode":"permission_denied","message":"no"}}}""")]
-    [InlineData("""{"kind":"read","message":"m","route":"/","read":{"operation":"write","path":"/sugary","envelope":{"errorCode":"permission_denied","message":"no"}}}""")]
-    [InlineData("""{"kind":"read","message":"m","route":"/","read":{"operation":"query","path":"/sugary","envelope":{"errorCode":"made_up","message":"no"}}}""")]
-    [InlineData("""{"kind":"ask","message":"m","route":"/"}""")]
-    [InlineData("""{"kind":"error","message":"m","route":"/","ask":{"envelope":{"errorCode":"invalid_reply","message":"no"}}}""")]
-    [InlineData("""{"kind":"ask","message":"m","route":"/","ask":{"envelope":{"errorCode":"invalid_reply","message":"no","reply":"Twelve grams."}}}""")]
-    [InlineData("""{"kind":"ask","message":"m","route":"/","ask":{"text":"How many carbs?","envelope":{"errorCode":"invalid_reply","message":"no"}}}""")]
-    [InlineData("""{"kind":"ask","message":"m","route":"/","ask":{"envelope":{"errorCode":"made_up","message":"no"}}}""")]
-    [InlineData("""{"kind":"write","message":"m","route":"/"}""")]
-    [InlineData("""{"kind":"error","message":"m","route":"/","write":{"operation":"run","path":"/ha/light.kitchen/turn_on","envelope":{"errorCode":"permission_denied","message":"no"}}}""")]
-    [InlineData("""{"kind":"write","message":"m","route":"/","write":{"operation":"read","path":"/notes/a.md","envelope":{"errorCode":"permission_denied","message":"no"}}}""")]
-    [InlineData("""{"kind":"write","message":"m","route":"/","write":{"operation":"create","path":"/notes/a.md","content":"her lentils","envelope":{"errorCode":"permission_denied","message":"no"}}}""")]
-    [InlineData("""{"kind":"write","message":"m","route":"/","write":{"operation":"create","path":"/notes/a.md","destination":"/notes/b.md","envelope":{"errorCode":"permission_denied","message":"no"}}}""")]
-    [InlineData("""{"kind":"write","message":"m","route":"/","write":{"operation":"move","path":"/notes/a.md","destination":"notes/b.md","envelope":{"errorCode":"permission_denied","message":"no"}}}""")]
-    [InlineData("""{"kind":"write","message":"m","route":"/","write":{"operation":"run","path":"/ha/light.kitchen/turn_on","envelope":{"errorCode":"made_up","message":"no"}}}""")]
-    [InlineData("[1,2,3]")]
-    public async Task AReportOutsideTheShape_IsRefused_AndNotKept(string body)
+    private static readonly string[] _outsideTheShape =
+    [
+        """{"kind":"error","message":"m","route":"/","viewer":"user-him"}""",
+        """{"kind":"panic","message":"m","route":"/"}""",
+        // A background script's is this server's alone to say.
+        """{"kind":"background","message":"m","route":"/"}""",
+        """{"kind":"error","message":"m","route":"/","background":{"ended":"threw","commit":"x"}}""",
+        """{"kind":"error","route":"/"}""",
+        """{"kind":"error","message":"m","route":"/?glucose=180"}""",
+        """{"kind":"read","message":"m","route":"/"}""",
+        """{"kind":"error","message":"m","route":"/","read":{"operation":"query","path":"/sugary","envelope":{"errorCode":"permission_denied","message":"no"}}}""",
+        """{"kind":"read","message":"m","route":"/","read":{"operation":"write","path":"/sugary","envelope":{"errorCode":"permission_denied","message":"no"}}}""",
+        """{"kind":"read","message":"m","route":"/","read":{"operation":"query","path":"/sugary","envelope":{"errorCode":"made_up","message":"no"}}}""",
+        """{"kind":"ask","message":"m","route":"/"}""",
+        """{"kind":"error","message":"m","route":"/","ask":{"envelope":{"errorCode":"invalid_reply","message":"no"}}}""",
+        """{"kind":"ask","message":"m","route":"/","ask":{"envelope":{"errorCode":"invalid_reply","message":"no","reply":"Twelve grams."}}}""",
+        """{"kind":"ask","message":"m","route":"/","ask":{"text":"How many carbs?","envelope":{"errorCode":"invalid_reply","message":"no"}}}""",
+        """{"kind":"ask","message":"m","route":"/","ask":{"envelope":{"errorCode":"made_up","message":"no"}}}""",
+        """{"kind":"write","message":"m","route":"/"}""",
+        """{"kind":"error","message":"m","route":"/","write":{"operation":"run","path":"/ha/light.kitchen/turn_on","envelope":{"errorCode":"permission_denied","message":"no"}}}""",
+        """{"kind":"write","message":"m","route":"/","write":{"operation":"read","path":"/notes/a.md","envelope":{"errorCode":"permission_denied","message":"no"}}}""",
+        """{"kind":"write","message":"m","route":"/","write":{"operation":"create","path":"/notes/a.md","content":"her lentils","envelope":{"errorCode":"permission_denied","message":"no"}}}""",
+        """{"kind":"write","message":"m","route":"/","write":{"operation":"create","path":"/notes/a.md","destination":"/notes/b.md","envelope":{"errorCode":"permission_denied","message":"no"}}}""",
+        """{"kind":"write","message":"m","route":"/","write":{"operation":"move","path":"/notes/a.md","destination":"notes/b.md","envelope":{"errorCode":"permission_denied","message":"no"}}}""",
+        """{"kind":"write","message":"m","route":"/","write":{"operation":"run","path":"/ha/light.kitchen/turn_on","envelope":{"errorCode":"made_up","message":"no"}}}""",
+        "[1,2,3]",
+    ];
+
+    // One published app for every body: a refused report keeps nothing, which each is held to.
+    [Fact]
+    public async Task AReportOutsideTheShape_IsRefused_AndNotKept()
     {
         var host = _apps.Published("glucose", _id);
 
-        using var answer = await _apps.ReportAsync(host, body, _apps.SessionFor(AppsServer.Her, host));
+        foreach (var body in _outsideTheShape)
+        {
+            using var answer = await _apps.ReportAsync(host, body, _apps.SessionFor(AppsServer.Her, host));
 
-        answer.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        (await _apps.GlobAsync(AppsServer.Her, "**/errors")).ShouldBeEmpty();
+            answer.StatusCode.ShouldBe(HttpStatusCode.BadRequest, body);
+            (await _apps.GlobAsync(AppsServer.Her, "**/errors")).ShouldBeEmpty(body);
+        }
     }
 
     [Theory]
