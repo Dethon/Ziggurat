@@ -70,6 +70,7 @@ public sealed class LastVisitEffectTests : IDisposable
         _topics.State.SelectedTopicId.ShouldBe("topic-2");
         _messages.State.MessagesByTopic["topic-2"].Single().Content.ShouldBe("where we left it");
         _messages.State.RestoredTopics.ShouldContain("topic-2");
+        _storage.HandOvers.ShouldBe(1);
     }
 
     [Fact]
@@ -79,6 +80,9 @@ public sealed class LastVisitEffectTests : IDisposable
 
         _topics.State.ShouldBe(TopicsState.Initial);
         _identity.State.SignedIn.ShouldBeNull();
+
+        // A screen painted from a visit this client could not read is still handed over to the app.
+        _storage.HandOvers.ShouldBe(1);
     }
 
     // The service worker hands a new client the old client's data after every deploy.
@@ -183,6 +187,7 @@ public sealed class LastVisitEffectTests : IDisposable
         visit.SelectedAgentId.ShouldBe("agent-1");
         visit.Topics.Select(t => t.TopicId).ShouldBe(["topic-1", "topic-2"]);
         visit.OpenTopicId.ShouldBe("topic-2");
+        _storage.ScreenKeptOf.ShouldBe("default");
         LastVisitJson.ReadConversation(_storage.Kept[KeptConversation.KeyOf("topic-2")])!
             .Messages.Single().Content.ShouldBe("hello");
     }

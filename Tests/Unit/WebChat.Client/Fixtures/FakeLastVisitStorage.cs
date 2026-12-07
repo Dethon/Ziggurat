@@ -26,6 +26,22 @@ public sealed class FakeLastVisitStorage : ILastVisitStorage
         return ValueTask.CompletedTask;
     }
 
+    public string? ScreenKeptOf { get; private set; }
+
+    public int HandOvers { get; private set; }
+
+    public ValueTask KeepScreenOfAsync(string slug)
+    {
+        ScreenKeptOf = slug;
+        return ValueTask.CompletedTask;
+    }
+
+    public ValueTask HandOverAsync()
+    {
+        HandOvers++;
+        return ValueTask.CompletedTask;
+    }
+
     public ValueTask ClearAsync()
     {
         lock (Kept)

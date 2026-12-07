@@ -48,6 +48,7 @@ public sealed class LastVisitEffect : IDisposable
     private SignedInPerson? _restoredFor;
     private bool _ownerSettled;
     private string? _visitWritten;
+    private string? _screenKeptOf;
     private (string TopicId, IReadOnlyList<ChatMessageModel> Messages)? _conversationWritten;
     private bool _disposed;
 
@@ -95,6 +96,19 @@ public sealed class LastVisitEffect : IDisposable
     }
 
     public async Task RestoreAsync()
+    {
+        try
+        {
+            await DrawLastVisitAsync();
+        }
+        finally
+        {
+            // Whatever was drawn, the app is what is on screen from here.
+            await _storage.HandOverAsync();
+        }
+    }
+
+    private async Task DrawLastVisitAsync()
     {
         var slug = _space.State.CurrentSlug;
         if (LastVisitJson.ReadVisit(await _storage.ReadAsync(LastVisit.KeyOf(slug))) is not { } visit || visit.Slug != slug)
@@ -186,6 +200,12 @@ public sealed class LastVisitEffect : IDisposable
         {
             await _storage.WriteAsync(LastVisit.KeyOf(visit.Slug), json);
             _visitWritten = json;
+        }
+
+        if (Visit() is { } shown && shown.Slug != _screenKeptOf)
+        {
+            await _storage.KeepScreenOfAsync(shown.Slug);
+            _screenKeptOf = shown.Slug;
         }
 
         if (OpenConversation() is { } open && open != _conversationWritten)

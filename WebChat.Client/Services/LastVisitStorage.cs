@@ -30,6 +30,30 @@ public sealed class LastVisitStorage(IJSRuntime js, ILogger<LastVisitStorage> lo
         }
     }
 
+    public async ValueTask KeepScreenOfAsync(string slug)
+    {
+        try
+        {
+            await js.InvokeVoidAsync("lastVisit.keepScreenOf", slug);
+        }
+        catch (JSException refused)
+        {
+            logger.LogDebug(refused, "The screen will not be kept");
+        }
+    }
+
+    public async ValueTask HandOverAsync()
+    {
+        try
+        {
+            await js.InvokeVoidAsync("lastVisit.handOver");
+        }
+        catch (JSException refused)
+        {
+            logger.LogDebug(refused, "The painted screen was not handed over");
+        }
+    }
+
     public async ValueTask ClearAsync()
     {
         try
