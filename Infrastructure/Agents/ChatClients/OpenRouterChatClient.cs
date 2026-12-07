@@ -221,7 +221,7 @@ public sealed class OpenRouterChatClient : IChatClient
         // estimate, and one tool result can outgrow what the last request said. The provider's own
         // count settles the density, its own maximum bounds the window, and what that cuts is sent
         // once. Null where that cuts nothing more — the refusal stands.
-        IAsyncEnumerable<ChatResponseUpdate>? CutToWhatTheProviderCounted(ContextOverflow refused)
+        IAsyncEnumerable<ChatResponseUpdate>? cutToWhatTheProviderCounted(ContextOverflow refused)
         {
             density = Recalibrated(effectiveModel, density, tokensAfter, refused.CountedTokens);
             var window = Math.Min(maxContextTokens ?? refused.MaxTokens, refused.MaxTokens);
@@ -254,7 +254,7 @@ public sealed class OpenRouterChatClient : IChatClient
 
             var served = ResendingOnOverflowAsync(
                 _client.GetStreamingResponseAsync(sent, WithVerbatimStrictSchema(options), ct),
-                CutToWhatTheProviderCounted, ct);
+                cutToWhatTheProviderCounted, ct);
             await foreach (var update in DsmlToolCalls.RepairAsync(SchemaRefusalsAsync(served, options, ct), ct))
             {
                 // The Responses adapter leaves MessageId empty where the chat wire stamped the
