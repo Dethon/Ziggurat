@@ -26,6 +26,11 @@ public sealed class OpenRouterChatClient : IChatClient
     private readonly ConcurrentQueue<decimal> _costQueue = new();
     private readonly ConcurrentQueue<long> _cachedTokenQueue = new();
     private readonly ServedRouteSink _routeSink = new();
+
+    // What each model was last seen to count for one estimated token (MessageTruncator.Truncate).
+    // The client's own, so a conversation's: what a model counts turns on what is in front of it —
+    // pictures, code, another language — and the request before this one is the nearest thing to it.
+    private readonly ConcurrentDictionary<string, double> _tokenDensity = new(StringComparer.OrdinalIgnoreCase);
     private readonly IMetricsPublisher _metricsPublisher;
     private readonly Func<string, int?> _contextWindowFor;
     private readonly string _model;
@@ -195,23 +200,15 @@ public sealed class OpenRouterChatClient : IChatClient
         var agent = asking?.GetAgentId();
         var turn = new TurnLabels(asking?.GetConversationContext()?.Origin.ChannelId, asking?.GetAppTurn()?.AppId);
 
+        var density = _tokenDensity.GetValueOrDefault(effectiveModel, 1);
         var truncated = MessageTruncator.Truncate(
             transformedMessages, maxContextTokens,
             out var droppedCount, out var tokensBefore, out var tokensAfter,
-            out var overflowDetected, fixedOverheadTokens: fixedOverhead);
+            out var overflowDetected, fixedOverheadTokens: fixedOverhead, density: density);
 
         if (overflowDetected)
         {
-            _metricsPublisher.Publish(new ContextTruncationEvent
-            {
-                Sender = sender ?? "unknown",
-                UserId = account,
-                Model = effectiveModel,
-                DroppedMessages = droppedCount,
-                EstimatedTokensBefore = tokensBefore,
-                EstimatedTokensAfter = tokensAfter,
-                MaxContextTokens = maxContextTokens ?? 0
-            });
+            PublishTruncation(sender, account, effectiveModel, droppedCount, tokensBefore, tokensAfter, maxContextTokens);
         }
 
         // Last, on what is left to send: a preload is recorded as a pair and sent as a note, and
@@ -220,22 +217,45 @@ public sealed class OpenRouterChatClient : IChatClient
         var noted = SkillPreloadNote.AsSent(truncated);
         var sent = MediaInputParts.AsSent(noted);
 
+        // The net under the calibration: a conversation's first request has nothing to go by but the
+        // estimate, and one tool result can outgrow what the last request said. The provider's own
+        // count settles the density, its own maximum bounds the window, and what that cuts is sent
+        // once. Null where that cuts nothing more — the refusal stands.
+        IAsyncEnumerable<ChatResponseUpdate>? cutToWhatTheProviderCounted(ContextOverflow refused)
+        {
+            density = Recalibrated(effectiveModel, density, tokensAfter, refused.CountedTokens);
+            var window = Math.Min(maxContextTokens ?? refused.MaxTokens, refused.MaxTokens);
+            var cut = MessageTruncator.Truncate(
+                transformedMessages, window,
+                out var droppedNow, out tokensBefore, out tokensAfter,
+                out _, fixedOverheadTokens: fixedOverhead, density: density);
+            if (droppedNow <= droppedCount)
+            {
+                return null;
+            }
+
+            droppedCount = droppedNow;
+            PublishTruncation(sender, account, effectiveModel, droppedCount, tokensBefore, tokensAfter, window);
+            noted = SkillPreloadNote.AsSent(cut);
+            sent = MediaInputParts.AsSent(noted);
+            return _client.GetStreamingResponseAsync(sent, WithVerbatimStrictSchema(options), ct);
+        }
+
         // A provider now and then ends a reply with nothing in it — on prod, Pearl Research generated
         // what was by every sign a tool call and OpenRouter passed on none of it, finish "stop". After
         // a tool result that ends the turn with no word, so it is asked once more; nothing was shown,
         // so the second reply simply follows. Only there: after the person's own message an empty
         // reply is what the model chose.
-        // Asked before the clips move: a read video's clip follows the tool results as a user-role
-        // message, and nobody said it.
-        var asksAgain = _asksAgainAfterEmptyReply && noted.LastOrDefault()?.Role == ChatRole.Tool;
         for (var ask = 0; ; ask++)
         {
             UsageContent? usage = null;
             ChatFinishReason? finish = null;
             var answered = false;
 
-            await foreach (var update in DsmlToolCalls.RepairAsync(
-                               SchemaRefusalsAsync(_client.GetStreamingResponseAsync(sent, WithVerbatimStrictSchema(options), ct), options, ct), ct))
+            var served = ResendingOnOverflowAsync(
+                _client.GetStreamingResponseAsync(sent, WithVerbatimStrictSchema(options), ct),
+                cutToWhatTheProviderCounted, ct);
+            await foreach (var update in DsmlToolCalls.RepairAsync(SchemaRefusalsAsync(served, options, ct), ct))
             {
                 // The Responses adapter leaves MessageId empty where the chat wire stamped the
                 // completion id, and everything that reassembles a streamed turn keys on it. The
@@ -252,11 +272,87 @@ public sealed class OpenRouterChatClient : IChatClient
 
             // Each ask was paid for, so each is billed.
             PublishUsage(usage, sender, account, agent, effectiveModel, turn);
+            if (usage?.Details?.InputTokenCount is { } counted)
+            {
+                density = Recalibrated(effectiveModel, density, tokensAfter, counted);
+            }
 
+            // Asked of what was sent before the clips moved: a read video's clip follows the tool
+            // results as a user-role message, and nobody said it.
+            var asksAgain = _asksAgainAfterEmptyReply && noted.LastOrDefault()?.Role == ChatRole.Tool;
             if (answered || !asksAgain || ask > 0 || (finish is not null && finish != ChatFinishReason.Stop))
             {
                 yield break;
             }
+        }
+    }
+
+    // `weighed` is the estimate already multiplied by the density it was cut with, so the model's own
+    // count over it corrects that density rather than replacing it. A count of nothing says nothing.
+    private double Recalibrated(string model, double density, int weighed, long counted)
+    {
+        if (weighed <= 0 || counted <= 0)
+        {
+            return density;
+        }
+
+        var observed = density * counted / weighed;
+        _tokenDensity[model] = observed;
+        return observed;
+    }
+
+    private void PublishTruncation(
+        string? sender, string? account, string model, int dropped, int tokensBefore, int tokensAfter, int? window) =>
+        _metricsPublisher.Publish(new ContextTruncationEvent
+        {
+            Sender = sender ?? "unknown",
+            UserId = account,
+            Model = model,
+            DroppedMessages = dropped,
+            EstimatedTokensBefore = tokensBefore,
+            EstimatedTokensAfter = tokensAfter,
+            MaxContextTokens = window ?? 0
+        });
+
+    // Only a refusal that comes before anything was shown can be answered with another request, and
+    // only once: a second one means the cut did not help.
+    private static async IAsyncEnumerable<ChatResponseUpdate> ResendingOnOverflowAsync(
+        IAsyncEnumerable<ChatResponseUpdate> updates,
+        Func<ContextOverflow, IAsyncEnumerable<ChatResponseUpdate>?> cut,
+        [EnumeratorCancellation] CancellationToken ct)
+    {
+        var reading = updates.GetAsyncEnumerator(ct);
+        try
+        {
+            var first = true;
+            while (true)
+            {
+                bool more;
+                try
+                {
+                    more = await reading.MoveNextAsync();
+                }
+                catch (ClientResultException ex) when (
+                    first && ContextOverflow.TryRead(ex) is { } refused && cut(refused) is { } again)
+                {
+                    await reading.DisposeAsync();
+                    reading = again.GetAsyncEnumerator(ct);
+                    first = false;
+                    continue;
+                }
+
+                if (!more)
+                {
+                    yield break;
+                }
+
+                first = false;
+                yield return reading.Current;
+            }
+        }
+        finally
+        {
+            await reading.DisposeAsync();
         }
     }
 

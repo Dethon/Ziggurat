@@ -72,6 +72,9 @@ internal static class MessageTruncator
             + PerToolOverhead;
     }
 
+    // The estimate is characters over four, which no model bills: on prod Claude counted a third more
+    // than it and DeepSeek two fifths less. `density` is what the model on this turn was last seen to
+    // count for each estimated token, so the cut is made on its tokens; the counts given back are too.
     public static IReadOnlyList<ChatMessage> Truncate(
         IReadOnlyList<ChatMessage> messages,
         int? maxContextTokens,
@@ -79,13 +82,14 @@ internal static class MessageTruncator
         out int tokensBefore,
         out int tokensAfter,
         out bool overflowDetected,
-        int fixedOverheadTokens = 0)
+        int fixedOverheadTokens = 0,
+        double density = 1)
     {
         droppedCount = 0;
         overflowDetected = false;
-        var tokenEstimates = messages.Select(EstimateMessageTokens).ToArray();
+        var tokenEstimates = messages.Select(m => Weigh(EstimateMessageTokens(m), density)).ToArray();
         var messageTokens = tokenEstimates.Sum();
-        tokensBefore = messageTokens + fixedOverheadTokens;
+        tokensBefore = messageTokens + Weigh(fixedOverheadTokens, density);
         tokensAfter = tokensBefore;
 
         if (maxContextTokens is null or <= 0 || messages.Count == 0)
@@ -129,6 +133,9 @@ internal static class MessageTruncator
             .Select(i => messages[i])
             .ToList();
     }
+
+    private static int Weigh(int estimatedTokens, double density) =>
+        (int)Math.Min(int.MaxValue, Math.Ceiling(estimatedTokens * density));
 
     // Single forward pass: each tool-result message joins the group of its matching
     // FunctionCall via a callId→groupIndex map, so this is O(n) instead of O(n²).
