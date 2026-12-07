@@ -4,8 +4,11 @@ namespace WebChat.Client.Components.Chat;
 // of it; once over, what it did — how many tools, which, and how many of them failed.
 // Ended: a reply that stopped before it answered, by what stopped it — a call the person turned down, or
 // a steer or a stop (interrupted).
+// Writing: the words a live reply is writing now, drawn whole under the line instead of previewed in it,
+// since they may be its answer.
 public sealed record ActivitySummary(
-    string Title, string? Preview, int Tools, int Failed, IReadOnlyList<string> ToolNames, string? Ended)
+    string Title, string? Preview, int Tools, int Failed, IReadOnlyList<string> ToolNames, string? Ended,
+    string? Writing = null)
 {
     private const int PreviewLength = 140;
     private const int NamesShown = 3;
@@ -16,13 +19,15 @@ public sealed record ActivitySummary(
         var names = tools.Select(t => ToolDisplay.NameOf(t.Name).Bare).Distinct().ToList();
         var failed = tools.Count(t => t.Outcome is Domain.DTOs.WebChat.ToolCallOutcome.Failed);
         var shown = names.Count <= NamesShown ? names : [.. names.Take(NamesShown), $"+{names.Count - NamesShown}"];
+        var writing = live && steps is [.., { Kind: ActivityKind.Words, Text: { } words }] ? words : null;
         return new ActivitySummary(
             live ? Doing(steps) : Did(steps, tools.Count),
-            live ? PreviewOf(steps.LastOrDefault()) : null,
+            live && writing is null ? PreviewOf(steps.LastOrDefault()) : null,
             tools.Count, failed, shown,
             live || answered ? null
             : tools.LastOrDefault()?.Outcome is Domain.DTOs.WebChat.ToolCallOutcome.Declined ? "Turned down"
-            : "Interrupted");
+            : "Interrupted",
+            writing);
     }
 
     private static string Doing(IReadOnlyList<ActivityStep> steps) => steps.LastOrDefault() switch

@@ -38,6 +38,52 @@ public sealed class TurnLayoutTests
         rows[1].Activity.ShouldBeEmpty();
     }
 
+    // Nothing says a reply's words are its answer until it ends: a call may still follow them. Drawn as
+    // the answer meanwhile, interim words were a bubble that went away when their call came.
+    [Fact]
+    public void WhileAReplyIsWritten_ItsLatestWordsAreActivity_AndItsAnswerOnceItEnds()
+    {
+        ChatMessageModel[] writing = [User("go"), Says("Let me look", "m1")];
+
+        var live = TurnLayout.Rows(writing, replyInProgress: true);
+        live[1].Content.ShouldBe("");
+        Describe(live[1]).ShouldBe(["said:Let me look"]);
+
+        var called = TurnLayout.Rows([User("go"), Says("Let me look", "m1") with { Tools = [Call("c1")] }], replyInProgress: true);
+        called[1].Content.ShouldBe("");
+        Describe(called[1]).ShouldBe(["said:Let me look", "c1:running"]);
+        called[1].RunKey.ShouldBe(live[1].RunKey);
+
+        var ended = TurnLayout.Rows(writing);
+        ended[1].Content.ShouldBe("Let me look");
+        Describe(ended[1]).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void WhileAReplyIsWritten_EarlierRepliesKeepTheirAnswers()
+    {
+        var rows = TurnLayout.Rows([User("hi"), Says("hello", "m1"), User("more"), Says("sure", "m2")], replyInProgress: true);
+
+        (rows[1].Content, rows[3].Content).ShouldBe(("hello", ""));
+        Describe(rows[3]).ShouldBe(["said:sure"]);
+    }
+
+    // A stream is under way before its first message is drawn (another device's question comes as a
+    // chunk; a Continue has none), so the last reply may be one stored turns ago: its answer stays where it
+    // is, and so does an answer a Continue is adding to.
+    [Fact]
+    public void WhileAReplyIsWritten_AStoredAnswerStaysAnAnswer_AlsoWhileItIsContinued()
+    {
+        var kept = Says("hello", "m1") with { EntryId = "e1" };
+
+        TurnLayout.Rows([User("hi"), kept], replyInProgress: true)[1].Content.ShouldBe("hello");
+
+        var continued = TurnLayout.Rows(
+            [User("hi"), kept, Says(" there", "m2") with { ContinuesPrevious = true }], replyInProgress: true);
+        continued[1].Content.ShouldBe("hello there");
+        continued[1].Activity.ShouldBeEmpty();
+    }
+
     [Fact]
     public void ToolsThenAnAnswer_AreOneGroupAboveTheAnswer_EachCallFoldedWithItsAnswer()
     {

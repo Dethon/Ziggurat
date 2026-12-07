@@ -23,6 +23,9 @@ public sealed class GatedChatStream
 
     public void Release() => _chunks.Writer.TryComplete();
 
+    // The transport dying under a stream that was being read: the next pull faults.
+    public void Fault(Exception fault) => _chunks.Writer.TryComplete(fault);
+
     public async IAsyncEnumerable<ChatStreamMessage> Chunks()
     {
         if (FaultOnOpen is not null)

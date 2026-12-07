@@ -244,8 +244,8 @@ public sealed class StreamingService(
     // The lease already holds the topic, so there is nothing left to decide here and no lock to
     // take: the resume that was granted it is the only one that can get this far.
     public bool TryShowResumedStream(
-        StreamLease lease, ChatMessageModel streamingMessage, string? startMessageId) =>
-        topicStreams.TryShowResumed(lease, streamingMessage, startMessageId);
+        StreamLease lease, ChatMessageModel streamingMessage, string? startMessageId, bool drawn = false) =>
+        topicStreams.TryShowResumed(lease, streamingMessage, startMessageId, drawn);
 
     // Opening the stream is what waits for the reply's next chunk, so it happens after the
     // reply is already showing. Recovery the user never asked for: nothing is said when it
@@ -457,6 +457,7 @@ public sealed class StreamingService(
         // would drop. This is display state for a message, not state about the topic's stream,
         // so it stays here.
         var stash = new Dictionary<string, ChatMessageModel>();
+        var wireLost = false;
 
         try
         {
@@ -556,6 +557,11 @@ public sealed class StreamingService(
 
             }
         }
+        catch (HubStreamLostException)
+        {
+            // The wire, not the reply: nothing is said, and the reply is left in flight below.
+            wireLost = true;
+        }
         catch (Exception ex) when (!TransientErrorFilter.IsTransientException(ex))
         {
             dispatcher.Dispatch(new ShowError(ex.Message));
@@ -567,12 +573,21 @@ public sealed class StreamingService(
         }
         finally
         {
-            // The single ending. A lease that no longer holds the topic — because the stop
-            // button or a delete already ended this stream — changes nothing here.
-            lease.Complete();
+            if (wireLost)
+            {
+                // Not an ending: the reply goes on at the hub, and waits here for the resume that
+                // becoming live again brings, which settles it when it ends.
+                lease.LoseWire(topic);
+            }
+            else
+            {
+                // The single ending. A lease that no longer holds the topic — because the stop
+                // button or a delete already ended this stream — changes nothing here.
+                lease.Complete();
 
-            // Not awaited: ending this reader waits on nothing the next turn does not need.
-            _ = SettleAsync(topic);
+                // Not awaited: ending this reader waits on nothing the next turn does not need.
+                _ = SettleAsync(topic);
+            }
         }
     }
 

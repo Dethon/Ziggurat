@@ -55,7 +55,7 @@
         {
             classes.Add("error");
         }
-        // Add cursor class when actively streaming with content
+        // A stored answer a Continue is adding to: the one bubble still written to while its reply streams.
         if (IsStreaming && !string.IsNullOrEmpty(Message.Content))
         {
             classes.Add("streaming-cursor");

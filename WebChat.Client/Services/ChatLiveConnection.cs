@@ -78,11 +78,40 @@ public sealed class ChatLiveConnection(
 
         try
         {
-            return await connection.StreamAsync<T>(methodName, args);
+            var opened = await connection.StreamAsync<T>(methodName, args);
+            return opened.IsLive
+                ? HubResult<IAsyncEnumerable<T>>.Answered(LostWhereTheTransportDies(opened.Value!))
+                : opened;
         }
         catch (Exception exception) when (IsTransportFault(exception))
         {
             return HubResult<IAsyncEnumerable<T>>.NotLive;
+        }
+    }
+
+    // The transport can die between two items as it can before the first: a phone's socket, while its
+    // page was in the background. That is the wire going not live under a stream that was, not the
+    // stream failing, and it is told as that (HubStreamLostException): raw, a reader drew the socket's
+    // error as the reply's own. A cancellation is in the family as everywhere here — a clean close
+    // leaves the reply just as unfinished.
+    private static async IAsyncEnumerable<T> LostWhereTheTransportDies<T>(IAsyncEnumerable<T> stream)
+    {
+        await using var items = stream.GetAsyncEnumerator();
+        while (true)
+        {
+            try
+            {
+                if (!await items.MoveNextAsync())
+                {
+                    yield break;
+                }
+            }
+            catch (Exception exception) when (IsTransportFault(exception))
+            {
+                throw new HubStreamLostException(exception);
+            }
+
+            yield return items.Current;
         }
     }
 

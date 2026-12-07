@@ -94,7 +94,7 @@ public sealed class TurnRailE2ETests(WebChatE2EFixture fixture)
         await SendAsync(page, "Write a very long and detailed story about a lighthouse keeper. Do not call any tools.");
         var stop = page.Locator("[data-testid=composer-cancel]");
         await stop.WaitForAsync(new LocatorWaitForOptions { Timeout = 60_000 });
-        await Assertions.Expect(page.Locator(".chat-message.assistant .message-content")).ToHaveCountAsync(4,
+        await Assertions.Expect(page.Locator(".turn-activity.live .activity-writing")).ToHaveCountAsync(1,
             new LocatorAssertionsToHaveCountOptions { Timeout = 120_000 });
 
         try

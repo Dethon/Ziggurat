@@ -21,6 +21,19 @@ public sealed class ActivitySummaryTests
         ActivitySummary.Of([], live: true, answered: false).Title.ShouldBe("Working");
     }
 
+    // Words a live reply is writing are drawn whole under the line, so the line does not repeat their tail.
+    [Fact]
+    public void Live_TheWordsBeingWritten_AreDrawnWhole_NotPreviewed()
+    {
+        ActivityStep[] steps = [Tool("c1", "mcp__x__glob", ToolCallOutcome.Done), new(ActivityKind.Words, "first\nthen this")];
+
+        var writing = ActivitySummary.Of(steps, live: true, answered: false);
+        (writing.Title, writing.Preview, writing.Writing).ShouldBe(("Writing", null, "first\nthen this"));
+
+        ActivitySummary.Of(steps, live: false, answered: false).Writing.ShouldBeNull();
+        ActivitySummary.Of([steps[1], steps[0]], live: true, answered: false).Writing.ShouldBeNull();
+    }
+
     [Fact]
     public void Done_SaysWhatTheReplyDid_WhichTools_AndHowManyFailed()
     {

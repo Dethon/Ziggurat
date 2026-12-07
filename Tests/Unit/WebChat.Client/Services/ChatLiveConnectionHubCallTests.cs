@@ -223,6 +223,60 @@ public sealed class ChatLiveConnectionHubCallTests : IDisposable
         seen.ShouldBe([1, 2, 3]);
     }
 
+    // The transport can as well die between two chunks — a phone's socket, while its page was in the
+    // background. Nothing failed in the stream and it is not over: its reader is told the wire was lost,
+    // by name, having read what came before. Raw, the fault was drawn as the reply's error.
+    [Theory]
+    [MemberData(nameof(TransportFaults))]
+    public async Task StreamAsync_TransportDiesBetweenChunks_TellsTheReaderTheWireWasLost(Exception fault)
+    {
+        var connection = await ConnectAsync();
+        connection.Answer("Count", _ => NumbersThenFault(fault, 1, 2));
+
+        var result = await _liveConnection.StreamAsync<int>("Count");
+
+        var seen = new List<int>();
+        var lost = await Should.ThrowAsync<HubStreamLostException>(async () =>
+        {
+            await foreach (var value in result.Value!)
+            {
+                seen.Add(value);
+            }
+        });
+
+        lost.InnerException.ShouldBe(fault);
+        seen.ShouldBe([1, 2]);
+    }
+
+    // The server faulting the stream, or a bug in this client, is not the wire: the reader hears it.
+    [Theory]
+    [MemberData(nameof(ProgrammingFaults))]
+    public async Task StreamAsync_AFaultBetweenChunksThatIsNotTheTransports_ReachesTheReader(Exception fault)
+    {
+        var connection = await ConnectAsync();
+        connection.Answer("Count", _ => NumbersThenFault(fault, 1));
+
+        var result = await _liveConnection.StreamAsync<int>("Count");
+
+        (await Should.ThrowAsync<Exception>(async () =>
+        {
+            await foreach (var _ in result.Value!)
+            {
+            }
+        })).ShouldBe(fault);
+    }
+
+    private static async IAsyncEnumerable<int> NumbersThenFault(Exception fault, params int[] values)
+    {
+        foreach (var value in values)
+        {
+            yield return value;
+            await Task.Yield();
+        }
+
+        throw fault;
+    }
+
     private async Task<FakeHubConnection> ConnectAsync()
     {
         await _liveConnection.ConnectAsync();
