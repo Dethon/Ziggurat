@@ -78,11 +78,39 @@ public sealed class ChatLiveConnection(
 
         try
         {
-            return await connection.StreamAsync<T>(methodName, args);
+            var opened = await connection.StreamAsync<T>(methodName, args);
+            return opened.IsLive
+                ? HubResult<IAsyncEnumerable<T>>.Answered(EndingWhereTheTransportDies(opened.Value!))
+                : opened;
         }
         catch (Exception exception) when (IsTransportFault(exception))
         {
             return HubResult<IAsyncEnumerable<T>>.NotLive;
+        }
+    }
+
+    // The transport can die between two items as it can before the first: a phone's socket, while its
+    // page was in the background. That is the wire going not live under a stream that was, not the
+    // stream failing, so it ends where the wire did — its reader keeps what it read, and becoming live
+    // again is what picks up the rest. Thrown into the reader, the fault was drawn as the reply's error.
+    private static async IAsyncEnumerable<T> EndingWhereTheTransportDies<T>(IAsyncEnumerable<T> stream)
+    {
+        await using var items = stream.GetAsyncEnumerator();
+        while (true)
+        {
+            try
+            {
+                if (!await items.MoveNextAsync())
+                {
+                    yield break;
+                }
+            }
+            catch (Exception exception) when (IsTransportFault(exception))
+            {
+                yield break;
+            }
+
+            yield return items.Current;
         }
     }
 
