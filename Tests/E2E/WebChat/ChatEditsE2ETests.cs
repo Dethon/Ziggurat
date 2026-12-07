@@ -94,8 +94,10 @@ public class ChatEditsE2ETests(WebChatE2EFixture fixture)
         await Assertions.Expect(page.Locator("[data-testid=composer-send]"))
             .ToBeHiddenAsync(new LocatorAssertionsToBeHiddenOptions { Timeout = 5_000 });
         // Stopped once the reply is under way: a turn stopped before the agent began it keeps nothing.
-        await Assertions.Expect(page.Locator(".chat-message.assistant .message-content")).ToHaveCountAsync(2,
+        // Its words are its group's while it writes them, and a bubble only once it ends with them.
+        await Assertions.Expect(page.Locator(".turn-activity.live .activity-writing")).ToHaveCountAsync(1,
             new LocatorAssertionsToHaveCountOptions { Timeout = 120_000 });
+        await Assertions.Expect(Replies(page)).ToHaveCountAsync(1);
         await ClickThroughApprovalsAsync(page, stop);
         await IdleAsync(page);
         // The composer is empty once the message has gone, so the control that comes back when the
@@ -114,7 +116,7 @@ public class ChatEditsE2ETests(WebChatE2EFixture fixture)
 
         // Grown past what was kept is the claim; the rest of a very long story is half a minute the test
         // does not need, so the continuation is stopped once it has added to the bubble.
-        await GrowsPastAsync(Replies(page).Last.Locator(".message-content"), before);
+        await GrowsPastAsync(page.Locator(".turn-activity.live .activity-writing .message-content"), before);
         if (await stop.IsVisibleAsync())
         {
             await ClickThroughApprovalsAsync(page, stop);

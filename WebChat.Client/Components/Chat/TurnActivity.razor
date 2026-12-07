@@ -3,7 +3,9 @@
 @* Everything a reply did on its way to its answer — reasoning, words said before carrying on, every tool
    call with its answer — as one quiet, foldable group above the answer rather than bubbles of its own.
    Folded, it says what the reply is doing (live) or did; opened, it is the reply's steps in order. What
-   is open is the page's (ActivityExpansion), so a group stays as it was left when its reply ends. *@
+   is open is the page's (ActivityExpansion), so a group stays as it was left when its reply ends.
+   The words a live reply is writing are drawn whole under the group, folded or open: they may be its
+   answer, and become its bubble only once the reply ends with them. *@
 
 <section class="@SectionClass" aria-label="What the reply did">
     <button type="button" class="activity-header" aria-expanded="@(Open ? "true" : "false")" @onclick="Toggle">
@@ -61,7 +63,7 @@
     @if (Open)
     {
         <ol class="activity-steps">
-            @foreach (var (step, index) in Steps.Select((s, i) => (s, i)))
+            @foreach (var (step, index) in Steps.Take(Steps.Count - (_summary.Writing is null ? 0 : 1)).Select((s, i) => (s, i)))
             {
                 var key = StepKey(step, index);
                 @switch (step.Kind)
@@ -101,7 +103,7 @@
                         break;
                 }
             }
-            @if (Live)
+            @if (Live && _summary.Writing is null)
             {
                 <li class="activity-step pending">
                     <span class="step-marker"><span class="activity-spinner small" aria-hidden="true"></span></span>
@@ -109,6 +111,13 @@
                 </li>
             }
         </ol>
+    }
+
+    @if (_summary.Writing is { } writing)
+    {
+        <div class="activity-writing streaming-cursor">
+            <div class="message-content">@((MarkupString)ChatMarkdown.ToHtml(writing))</div>
+        </div>
     }
 </section>
 

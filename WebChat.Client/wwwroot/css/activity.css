@@ -294,6 +294,19 @@
     margin-bottom: 0;
 }
 
+/* The words a live reply is writing, whole under its group: its answer, if nothing follows them. */
+.activity-writing {
+    padding: 0.2rem 0.875rem 0.7rem;
+    color: var(--text-primary);
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+}
+
+.turn-activity.open .activity-writing {
+    padding-top: 0.7rem;
+    border-top: 1px solid var(--border-light);
+}
+
 .step-pending {
     padding-top: 3px;
     color: var(--text-muted);

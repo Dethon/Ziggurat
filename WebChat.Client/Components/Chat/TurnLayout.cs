@@ -26,9 +26,14 @@ public sealed record ActivityStep(ActivityKind Kind, string? Text = null, ToolCa
 // row of its own. Words right after words with no tool call between them are two replies (a fire
 // answered beside the person's turn), unless the second carries the first on (a Continue), when they are
 // one answer, named as the reply it continues.
+//
+// A reply still being written has no answer yet: nothing says its latest words are the last of it until
+// it ends, and a call may still follow them. They are activity until then (drawn whole while they are
+// written, TurnActivity), so words never show as an answer and then go into the group.
 public static class TurnLayout
 {
-    public static IReadOnlyList<ChatMessageModel> Rows(IReadOnlyList<ChatMessageModel> messages)
+    // replyInProgress: the last reply is still being written.
+    public static IReadOnlyList<ChatMessageModel> Rows(IReadOnlyList<ChatMessageModel> messages, bool replyInProgress = false)
     {
         var rows = new List<ChatMessageModel>(messages.Count);
         var run = new Run();
@@ -49,7 +54,7 @@ public static class TurnLayout
             run.Add(message);
         }
 
-        run.FlushInto(rows);
+        run.FlushInto(rows, inProgress: replyInProgress);
         return rows;
     }
 
@@ -158,7 +163,7 @@ public static class TurnLayout
             _steps[at] = existing with { Activity = existing.Activity with { Tool = existing.Activity.Tool!.Merge(tool) } };
         }
 
-        public void FlushInto(List<ChatMessageModel> rows)
+        public void FlushInto(List<ChatMessageModel> rows, bool inProgress = false)
         {
             if (_messages.Count == 0)
             {
@@ -171,7 +176,7 @@ public static class TurnLayout
                 _early.Values.Select(answer => new Step(new ActivityStep(ActivityKind.Tool, Tool: answer), null, false)));
             _early.Clear();
 
-            var answer = _steps is [.., { Activity.Kind: ActivityKind.Words } last] ? last : null;
+            var answer = !inProgress && _steps is [.., { Activity.Kind: ActivityKind.Words } last] ? last : null;
             var activity = (answer is null ? _steps : _steps.Take(_steps.Count - 1))
                 .Select(s => s.Activity)
                 .ToList();

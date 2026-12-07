@@ -39,7 +39,7 @@ public partial class SharedTopicUnsharedMidReplyE2ETests(WebChatE2EFixture fixtu
         // The fake model's long story: still streaming when the owner's click lands, and stopped below.
         var question = $"Wine {tag} again: write a very long and detailed story about the history of wine.";
         await SendAsync(ana, question);
-        await Assertions.Expect(carlos.Locator(".chat-message.streaming-cursor"))
+        await Assertions.Expect(carlos.Locator(".turn-activity.live .activity-writing"))
             .ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = 90_000 });
         await ana.Locator("[title*='tap to make it yours alone'], [aria-label*='tap to make it yours alone']").First.ClickAsync();
 

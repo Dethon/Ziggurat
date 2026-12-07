@@ -80,13 +80,14 @@
     }
 
     // The page's rows: the stored messages, and the reply being written as the last of them, laid out
-    // as turns (TurnLayout) — so the reply streaming in and the same reply once kept are one row.
+    // as turns (TurnLayout) — so the reply streaming in and the same reply once kept are one row. While
+    // it streams the reply has no answer: its words are its group's until its end says they were the last.
     private void UpdateMessages()
     {
         var raw = _topicId != null
             ? MessagesStore.State.MessagesByTopic.GetValueOrDefault(_topicId, [])
             : [];
-        _messages = TurnLayout.Rows(_isStreaming && LiveMessage(raw) is { } live ? [.. raw, live] : raw);
+        _messages = TurnLayout.Rows(_isStreaming && LiveMessage(raw) is { } live ? [.. raw, live] : raw, _isStreaming);
         _turns = TurnRail.Items(_messages);
         _turnAt = _turns.Select((turn, index) => (turn.RowIndex, index)).ToDictionary(t => t.RowIndex, t => t.index);
     }

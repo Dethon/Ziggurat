@@ -55,11 +55,6 @@
         {
             classes.Add("error");
         }
-        // Add cursor class when actively streaming with content
-        if (IsStreaming && !string.IsNullOrEmpty(Message.Content))
-        {
-            classes.Add("streaming-cursor");
-        }
         // Add own message class for user's messages
         if (IsOwnMessage)
         {
