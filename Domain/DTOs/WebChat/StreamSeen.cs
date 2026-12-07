@@ -46,9 +46,9 @@ public sealed record StreamSeen(int Count, IReadOnlyList<SeenMessage> Messages)
     private static bool HasText(ChatStreamMessage entry) =>
         entry.Content is not null || entry.Reasoning is not null || entry.Tools is not null;
 
-    // How far a message's calls had got: one for each call, one more for each that answered.
+    // How far a message's calls had got (ToolCallStep.Progress).
     public static int ToolProgress(IReadOnlyList<ToolCallStep>? tools) =>
-        tools?.Sum(t => t.HasAnswered ? 2 : 1) ?? 0;
+        tools?.Sum(t => t.Progress) ?? 0;
 
     private static string? After(string? text, int had) =>
         text is not null && text.Length > had ? text[had..] : null;
