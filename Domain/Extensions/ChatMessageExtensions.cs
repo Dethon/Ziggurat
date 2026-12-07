@@ -9,6 +9,7 @@ namespace Domain.Extensions;
 public static class ChatMessageExtensions
 {
     private const string SenderIdKey = "SenderId";
+    private const string WorkerCallIdKey = "WorkerCallId";
     private const string AccountIdKey = "AccountId";
     private const string AgentIdKey = "AgentId";
     private const string TimestampKey = "Timestamp";
@@ -123,6 +124,27 @@ public static class ChatMessageExtensions
 
             message.AdditionalProperties ??= [];
             message.AdditionalProperties[ModelKey] = model;
+        }
+
+        // The call that handed a worker this message, on the worker's own line: what the worker did for
+        // it is drawn inside that call.
+        public string? GetWorkerCallId() =>
+            message.AdditionalProperties?.GetValueOrDefault(WorkerCallIdKey) switch
+            {
+                string s => s,
+                JsonElement { ValueKind: JsonValueKind.String } je => je.GetString(),
+                _ => null
+            };
+
+        public void SetWorkerCallId(string? callId)
+        {
+            if (callId is null)
+            {
+                return;
+            }
+
+            message.AdditionalProperties ??= [];
+            message.AdditionalProperties[WorkerCallIdKey] = callId;
         }
 
         public string? GetSenderId()

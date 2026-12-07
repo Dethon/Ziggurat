@@ -13,4 +13,7 @@ public record FeatureConfig(
     IReadOnlySet<string>? EnabledTools = null,
     Func<SubAgentDefinition, DisposableAgent>? SubAgentFactory = null,
     string? UserId = null,
-    Func<ConversationContext?>? ConversationContextProvider = null);
+    Func<ConversationContext?>? ConversationContextProvider = null,
+    // The conversation its workers' runs are kept under (WorkerRunKey), so a run can be continued and a
+    // reload draws what it did. Null where the workers keep no history: a run is then over when it answers.
+    AgentKey? RunsKeptUnder = null);

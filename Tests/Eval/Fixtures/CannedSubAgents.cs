@@ -67,19 +67,20 @@ public sealed class CannedSubAgents(string result) : ISubAgentSpawner
 
         // The prompt is recorded here rather than in the spawner because it arrives with the run,
         // not with the profile: the parent chooses the worker first and writes the task second.
-        protected override Task<AgentResponse> RunCoreAsync(
+        protected override async Task<AgentResponse> RunCoreAsync(
+            IEnumerable<ChatMessage> messages, AgentSession? thread = null,
+            AgentRunOptions? options = null, CancellationToken ct = default) =>
+            (await RunCoreStreamingAsync(messages, thread, options, ct).ToListAsync(ct)).ToAgentResponse();
+
+        // Streamed, as the tool that spawns a worker reads its run.
+        protected override IAsyncEnumerable<AgentResponseUpdate> RunCoreStreamingAsync(
             IEnumerable<ChatMessage> messages, AgentSession? thread = null,
             AgentRunOptions? options = null, CancellationToken ct = default)
         {
             record(new Delegation(profileId, string.Join("\n", messages.Select(m => m.Text))));
 
-            return Task.FromResult(new AgentResponse(new ChatMessage(ChatRole.Assistant, result)));
+            return new[] { new AgentResponseUpdate(ChatRole.Assistant, result) }.ToAsyncEnumerable();
         }
-
-        protected override IAsyncEnumerable<AgentResponseUpdate> RunCoreStreamingAsync(
-            IEnumerable<ChatMessage> messages, AgentSession? thread = null,
-            AgentRunOptions? options = null, CancellationToken ct = default) =>
-            throw new NotSupportedException("A delegated run is never streamed by the tool that spawns it.");
     }
 }
 
