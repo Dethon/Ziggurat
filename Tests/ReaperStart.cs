@@ -118,7 +118,8 @@ internal static class ReaperStart
     {
         var made = await CreateAsync(client, ct);
         await client.Containers.StartContainerAsync(made, new Docker.DotNet.Models.ContainerStartParameters(), ct);
-        var published = (await client.Containers.InspectContainerAsync(made, ct)).NetworkSettings.Ports[Port][0].HostPort;
+        var published = (await client.Containers.InspectContainerAsync(made, ct)).NetworkSettings?.Ports?[Port]?[0].HostPort
+            ?? throw new InvalidOperationException("The reaper's port was not published.");
         _held = await RegisterAsync(TestContainers.DialledHost, int.Parse(published), Watched, ct);
     }
 
@@ -199,8 +200,8 @@ internal static class ReaperStart
             await client.Containers.GetContainerLogsAsync(
                 name, new Docker.DotNet.Models.ContainerLogsParameters { ShowStdout = true, ShowStderr = true, Timestamps = true, Tail = "20" },
                 new Told<string>(lines.Add), ct);
-            return $"The reaper's container, made at {container.Created:O} and started at {container.State.StartedAt}, was {container.State.Status} (ports "
-                + $"{string.Join(", ", container.NetworkSettings.Ports.Select(p => $"{p.Key}->{string.Join("/", (p.Value ?? []).Select(b => b.HostPort))}"))}), "
+            return $"The reaper's container, made at {container.Created:O} and started at {container.State?.StartedAt}, was {container.State?.Status} (ports "
+                + $"{string.Join(", ", (container.NetworkSettings?.Ports ?? new Dictionary<string, IList<Docker.DotNet.Models.PortBinding>>()).Select(p => $"{p.Key}->{string.Join("/", (p.Value ?? []).Select(b => b.HostPort))}"))}), "
                 + $"and had said: {string.Join(" | ", lines)}";
         }
         catch (Exception unread) when (!ct.IsCancellationRequested)

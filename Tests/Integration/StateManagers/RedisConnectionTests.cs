@@ -37,13 +37,16 @@ public class RedisConnectionTests : IAsyncLifetime
             (await connection.GetDatabase().PingAsync()).ShouldBeGreaterThan(TimeSpan.Zero);
         }
 
-        // At once: the client's own retries of a refused password each waited out its connect timeout, so a
-        // deployment with the wrong one took up to fifteen seconds to say so.
+        // The client's own retries of a refused password each waited out its connect timeout, so a deployment
+        // with the wrong one took up to fifteen seconds to say so. The one try that is left can itself wait
+        // that timeout out (5.5 s once, beside a second suite, where a bound of three took it for the
+        // retries come back), so the bound is the second timeout a retry would add, not the first.
+        var once = TimeSpan.FromMilliseconds(ConfigurationOptions.Parse(Endpoint).ConnectTimeout);
         var refusing = System.Diagnostics.Stopwatch.StartNew();
         var thrown = Should.Throw<RedisConnectionException>(() =>
             RedisConnection.ConnectResiliently($"{Endpoint},password=not-it"));
 
         thrown.Message.ShouldContain("authentication", Case.Insensitive);
-        refusing.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(3));
+        refusing.Elapsed.ShouldBeLessThan(once * 1.6);
     }
 }
