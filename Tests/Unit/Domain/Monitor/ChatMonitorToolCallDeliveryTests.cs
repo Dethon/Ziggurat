@@ -48,6 +48,36 @@ public class ChatMonitorToolCallDeliveryTests
         published.OfType<LatencyEvent>().Where(e => e.Stage == LatencyStage.FirstReply).ShouldHaveSingleItem();
     }
 
+    // What a worker does inside the call that ran it is sent as that call's own steps, under the kind a
+    // channel that shows calls already reads, and is no reply any more than the call is.
+    [Fact]
+    public async Task WhatAWorkerDid_IsSentAsStepsOfTheCallThatRanIt_AndOnlyWhereCallsAreShown()
+    {
+        var webchat = Channel("signalr", showsToolCalls: true);
+        var telegram = Channel("telegram", showsToolCalls: false);
+        AgentResponseUpdate[] updates =
+        [
+            new() { MessageId = "m1", Contents = [new FunctionCallContent("c1", "run_subagent", new Dictionary<string, object?>())] },
+            new()
+            {
+                MessageId = "m1",
+                Contents = [new WorkerActivityContent("c1", [new WorkerStep(0, Reasoning: "looking")])]
+            },
+            new() { MessageId = "m2", Contents = [new TextContent("Found it.")] }
+        ];
+
+        await RunAsync(webchat, updates);
+        await RunAsync(telegram, updates);
+
+        webchat.SentReplies.Select(r => r.ContentType)
+            .ShouldBe([ReplyContentType.ToolCall, ReplyContentType.ToolCall, ReplyContentType.Text, ReplyContentType.StreamComplete]);
+        var said = Step(webchat.SentReplies[1]);
+        (said.CallId, said.Name).ShouldBe(("c1", null));
+        said.Steps.ShouldHaveSingleItem().Reasoning.ShouldBe("looking");
+        webchat.SentReplies[1].MessageId.ShouldBe("m1");
+        telegram.SentReplies.Select(r => r.ContentType).ShouldBe([ReplyContentType.Text, ReplyContentType.StreamComplete]);
+    }
+
     // A picture a tool showed the model is copied to the chat, which keeps it beside the conversation, and
     // the answer names that copy, so the page can show what the model saw.
     [Fact]
