@@ -8,6 +8,15 @@ namespace Tests.Unit.WebChat.Client.State;
 // rendering anything.
 public class TopicListSelectorsTests
 {
+    private static readonly TopicsState _answered = TopicsState.Initial with { IsLoading = false };
+
+    // A page just opened has not been answered: it has no list yet, which is not an empty one.
+    [Fact]
+    public void APageNotAnsweredYet_ShowsNoLabel()
+    {
+        TopicListSelectors.EmptyLabel(TopicsState.Initial).ShouldBeNull();
+    }
+
     // Every keystroke wipes the list before the debounced fetch answers. That gap is not a
     // result, so it carries no caption at all.
     [Fact]
@@ -21,7 +30,7 @@ public class TopicListSelectorsTests
     [Fact]
     public void AnEmptySearchAnswer_SaysNothingFound()
     {
-        var state = TopicsState.Initial with { SearchQuery = "abc" };
+        var state = _answered with { SearchQuery = "abc" };
 
         TopicListSelectors.EmptyLabel(state).ShouldBe("Nothing found");
     }
@@ -29,7 +38,7 @@ public class TopicListSelectorsTests
     [Fact]
     public void AnEmptyArchive_SaysNothingArchived()
     {
-        var state = TopicsState.Initial with { ShowingArchived = true };
+        var state = _answered with { ShowingArchived = true };
 
         TopicListSelectors.EmptyLabel(state).ShouldBe("Nothing archived");
     }
@@ -37,7 +46,7 @@ public class TopicListSelectorsTests
     [Fact]
     public void AnEmptyOrdinaryList_SaysNoConversationsYet()
     {
-        TopicListSelectors.EmptyLabel(TopicsState.Initial).ShouldBe("No conversations yet");
+        TopicListSelectors.EmptyLabel(_answered).ShouldBe("No conversations yet");
     }
 
     [Fact]
@@ -57,7 +66,7 @@ public class TopicListSelectorsTests
     [Fact]
     public void OnlyAnotherAgentsRows_StillLabelTheEmptyList()
     {
-        var state = TopicsState.Initial with
+        var state = _answered with
         {
             SelectedAgentId = "agent-1",
             Paging = TopicPaging.FirstPage([Row("agent-2")], null)

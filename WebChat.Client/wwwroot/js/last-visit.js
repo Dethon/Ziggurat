@@ -1,0 +1,146 @@
+// What the page keeps on the device between visits (LastVisitEffect), so the app opened again draws
+// what it last showed while the connection comes up. One database, wiped whole: it holds one person's
+// conversations, and the accounts service's sign-in page deletes it by this name (SignedOutScript).
+window.lastVisit = (() => {
+    const DATABASE = 'webchat-last-visit';
+    const KEPT = 'kept';
+    // The visit of each space and the owner are few and small; conversations are what grows.
+    const CONVERSATION = 'conversation:';
+    const CONVERSATIONS_KEPT = 20;
+
+    let opening = null;
+
+    const open = () => opening ??= new Promise((resolve, reject) => {
+        const request = indexedDB.open(DATABASE, 1);
+        request.onupgradeneeded = () => request.result.createObjectStore(KEPT, { keyPath: 'key' });
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => {
+            opening = null;
+            reject(request.error);
+        };
+    });
+
+    const run = async (mode, work) => {
+        const database = await open();
+        return await new Promise((resolve, reject) => {
+            const transaction = database.transaction(KEPT, mode);
+            let answer;
+            transaction.oncomplete = () => resolve(answer);
+            transaction.onerror = transaction.onabort = () => reject(transaction.error);
+            work(transaction.objectStore(KEPT), value => answer = value);
+        });
+    };
+
+    const prune = store => {
+        const all = store.getAll();
+        all.onsuccess = () => all.result
+            .filter(entry => entry.key.startsWith(CONVERSATION))
+            .sort((a, b) => b.at - a.at)
+            .slice(CONVERSATIONS_KEPT)
+            .forEach(entry => store.delete(entry.key));
+    };
+
+    // The screen itself, as the person left it, painted before the runtime is up: starting the runtime
+    // takes a couple of seconds on a phone whatever is cached, and a spinner for that long is what an
+    // app "starting" looks like. It is the page's own markup, stored and parsed again, so it goes in
+    // only through the browser's sanitiser (Element.setHTML: no script, no handler, no javascript:
+    // address, whatever was stored); a browser without one keeps the spinner. Inert, and over the app
+    // rather than in it, so the app mounts beneath and takes over only once it has drawn the visit.
+    const SCREEN = 'screen:';
+    const SCREEN_LIMIT = 1_500_000;
+    const SCREEN_GIVES_UP_AFTER = 20_000;
+    const ACCENT = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
+    // What is on a screen for a moment and not part of where the person was.
+    const PASSING = '.toast-container > *, .approval-modal-overlay, .alert-modal-overlay, .image-viewer, .held-send';
+
+    const path = location.pathname.split('/').filter(Boolean);
+    const slugShown = () => location.pathname.split('/')[1] || 'default';
+    let keeping = null;
+
+    const read = key => run('readonly', (store, answer) => {
+        const request = store.get(key);
+        request.onsuccess = () => answer(request.result?.json ?? null);
+    });
+
+    const paint = async () => {
+        // An address naming a conversation (a notification tapped) asks for another screen than the last.
+        if (!('setHTML' in Element.prototype) || path.length > 1 || new URLSearchParams(location.search).has('topic')) {
+            return;
+        }
+
+        const kept = JSON.parse(await read(SCREEN + slugShown()) ?? 'null');
+        if (!kept || typeof kept.html !== 'string' || document.querySelector('#app .main-layout')) {
+            return;
+        }
+
+        const screen = document.createElement('div');
+        screen.id = 'last-screen';
+        screen.inert = true;
+        screen.setHTML(kept.html, { sanitizer: { removeElements: [], removeAttributes: [] } });
+        if (typeof kept.accent === 'string' && ACCENT.test(kept.accent)) {
+            document.documentElement.style.setProperty('--space-accent', kept.accent);
+        }
+
+        document.body.append(screen);
+        screen.querySelectorAll('[data-kept-scroll]').forEach(scrolled => scrolled.scrollTop = Number(scrolled.dataset.keptScroll));
+        setTimeout(() => screen.remove(), SCREEN_GIVES_UP_AFTER);
+    };
+
+    const keep = () => {
+        const app = document.getElementById('app');
+        if (!keeping || keeping !== slugShown() || document.getElementById('last-screen') || !app?.querySelector('.chat-container')) {
+            return;
+        }
+
+        const scrolled = [...app.querySelectorAll('*')].filter(element => element.scrollTop > 0);
+        scrolled.forEach(element => element.dataset.keptScroll = String(element.scrollTop));
+        const copy = app.cloneNode(true);
+        scrolled.forEach(element => delete element.dataset.keptScroll);
+        copy.querySelectorAll(PASSING).forEach(passing => passing.remove());
+
+        const html = copy.innerHTML;
+        const accent = document.documentElement.style.getPropertyValue('--space-accent').trim();
+        run('readwrite', store => html.length > SCREEN_LIMIT
+            ? store.delete(SCREEN + keeping)
+            : store.put({ key: SCREEN + keeping, json: JSON.stringify({ html, accent }), at: Date.now() })).catch(() => { });
+    };
+
+    // Hidden is the last moment a phone promises a page before it may be gone.
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'hidden') {
+            keep();
+        }
+    });
+    window.addEventListener('pagehide', keep);
+
+    paint().catch(() => { });
+
+    return {
+        // The app says whose screen may be kept, once what it shows is the hub's own.
+        keepScreenOf: slug => {
+            keeping = slug;
+        },
+
+        // The app has drawn what it restored: two frames for that to be on screen, then the painted one
+        // goes. A page that is not in front is given no frames, so a moment's wait ends it as well.
+        handOver: () => {
+            const remove = () => document.getElementById('last-screen')?.remove();
+            requestAnimationFrame(() => requestAnimationFrame(remove));
+            setTimeout(remove, 250);
+        },
+
+        read,
+
+        write: (key, json) => run('readwrite', store => {
+            store.put({ key, json, at: Date.now() });
+            if (key.startsWith(CONVERSATION)) {
+                prune(store);
+            }
+        }),
+
+        clear: () => {
+            keeping = null;
+            return run('readwrite', store => store.clear());
+        }
+    };
+})();

@@ -13,6 +13,7 @@ public static class AccountsPages
 {
     public const string ScriptPath = "/passkeys.js";
     public const string ThemeScriptPath = "/theme.js";
+    public const string SignedOutScriptPath = "/signed-out.js";
 
     // The script is the only one the pages run, and nothing else is fetched: the enrollment page's
     // address carries its link's token. Forms post only back here.
@@ -92,11 +93,13 @@ public static class AccountsPages
                      for a recovery link, and open it on this device.</p>
                    </details>
                  </main>
+                 <script src="{AccountsApp.PathBase}{SignedOutScriptPath}"></script>
                  """);
         });
 
         accounts.MapGet(ScriptPath, () => Results.Text(PasskeyScript.Source, "text/javascript"));
         accounts.MapGet(ThemeScriptPath, () => Results.Text(ThemeScript, "text/javascript"));
+        accounts.MapGet(SignedOutScriptPath, () => Results.Text(SignedOutScript, "text/javascript"));
     }
 
     internal static string Encode(string text) => WebUtility.HtmlEncode(text);
@@ -155,6 +158,21 @@ public static class AccountsPages
             }
           } catch {
             // No storage: the system's colours.
+          }
+        })();
+        """;
+
+    // The chat keeps what it last showed on the device, so it opens at once (its js/last-visit.js), and
+    // that is one person's conversations. Whoever is at sign-in is signed out here — they signed out,
+    // their session ended, or they are somebody else — so what the chat kept goes before anybody is let
+    // in. Only where these pages share the chat's host; elsewhere there is no such database to delete.
+    private const string SignedOutScript =
+        """
+        (() => {
+          try {
+            indexedDB.deleteDatabase('webchat-last-visit');
+          } catch {
+            // No storage: nothing was kept.
           }
         })();
         """;

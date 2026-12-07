@@ -175,6 +175,12 @@
     box-shadow: 0 0 0 2px rgba(34, 197, 94, 0.2);
 }
 
+/* A page still making its first connection has nothing wrong with it yet. */
+.status-dot.connecting {
+    background-color: var(--text-muted);
+    box-shadow: none;
+}
+
 .status-dot.reconnecting {
     background-color: var(--warning);
     box-shadow: 0 0 0 2px rgba(234, 179, 8, 0.2);

@@ -56,6 +56,14 @@ h1, h2, h3 {
 
 /* Loading Screen */
 
+/* The last screen, painted over the app while it starts (js/last-visit.js). */
+#last-screen {
+    position: fixed;
+    inset: 0;
+    z-index: 10000;
+    background: var(--bg-primary);
+}
+
 .loading-screen {
     display: flex;
     flex-direction: column;

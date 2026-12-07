@@ -40,6 +40,8 @@ builder.Services.AddScoped<AlertDismisser>();
 builder.Services.AddScoped<ILocalStorageService, LocalStorageService>();
 builder.Services.AddScoped<IOpenTopicMemory, OpenTopicMemory>();
 builder.Services.AddScoped<ILaunchLink, LaunchLink>();
+builder.Services.AddScoped<ILastVisitStorage, LastVisitStorage>();
+builder.Services.AddScoped<IPageReload, PageReload>();
 builder.Services.AddScoped<IAccountService, AccountService>();
 
 builder.Services.AddWebChatStores();
@@ -67,6 +69,7 @@ _ = app.Services.GetRequiredService<TopicDeleteEffect>();
 _ = app.Services.GetRequiredService<HistoryEditEffect>();
 _ = app.Services.GetRequiredService<TopicPagingEffect>();
 _ = app.Services.GetRequiredService<TopicFilterEffect>();
+_ = app.Services.GetRequiredService<LastVisitEffect>();
 _ = app.Services.GetRequiredService<InitializationEffect>();
 _ = app.Services.GetRequiredService<OfferedApprovalsEffect>();
 _ = app.Services.GetRequiredService<RingingAlertsEffect>();

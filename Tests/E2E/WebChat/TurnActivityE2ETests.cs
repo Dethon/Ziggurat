@@ -329,8 +329,8 @@ public class TurnActivityE2ETests(WebChatE2EFixture fixture)
         var open = hubSockets.Count;
         await hubSockets[^1].CloseAsync(new WebSocketRouteCloseOptions { Code = 1011, Reason = "cut" });
         await Eventually.Until(() => hubSockets.Count > open, "the page opens a connection in place of the cut one");
-        await Assertions.Expect(page.Locator(".connection-status.reconnecting, .connection-status.disconnected"))
-            .ToHaveCountAsync(0, new LocatorAssertionsToHaveCountOptions { Timeout = 60_000 });
+        await Assertions.Expect(page.Locator(".header .connection-status[data-connection=connected]"))
+            .ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = 60_000 });
     }
 
     private static async Task NothingWasSeenOfTheCutAsync(IPage page)

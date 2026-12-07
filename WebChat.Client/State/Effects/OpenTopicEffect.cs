@@ -1,5 +1,6 @@
 using WebChat.Client.Contracts;
 using WebChat.Client.Extensions;
+using WebChat.Client.State.Messages;
 using WebChat.Client.State.Space;
 using WebChat.Client.State.Topics;
 
@@ -16,6 +17,7 @@ public sealed class OpenTopicEffect : IDisposable
 {
     private readonly Dispatcher _dispatcher;
     private readonly TopicsStore _topics;
+    private readonly MessagesStore _messages;
     private readonly SpaceStore _space;
     private readonly IOpenTopicMemory _memory;
     private readonly ILaunchLink _launch;
@@ -24,12 +26,13 @@ public sealed class OpenTopicEffect : IDisposable
     private int _reopened;
 
     public OpenTopicEffect(
-        Dispatcher dispatcher, TopicsStore topics, SpaceStore space, IOpenTopicMemory memory, ILaunchLink launch,
+        Dispatcher dispatcher, TopicsStore topics, MessagesStore messages, SpaceStore space, IOpenTopicMemory memory, ILaunchLink launch,
         ILogger<OpenTopicEffect> logger)
     {
         _launch = launch;
         _dispatcher = dispatcher;
         _topics = topics;
+        _messages = messages;
         _space = space;
         _memory = memory;
         _selected = dispatcher.RegisterHandler<SelectTopic>(action =>
@@ -47,6 +50,25 @@ public sealed class OpenTopicEffect : IDisposable
 
         var asked = _launch.Topic;
         _launch.Spend();
+
+        // A conversation drawn from the last visit is on screen and was never opened: no session is
+        // behind it and what it shows is the device's copy. The first list the hub answers is the first
+        // moment it can be opened, as a tap on its row would, which reads it again.
+        if (_topics.State.SelectedTopicId is { } shown
+            && (_topics.State.SelectionRestored || _messages.State.RestoredTopics.Contains(shown)))
+        {
+            // Deleted, archived or no longer this person's to see since: nothing can open it, and what
+            // the device kept of it is not left on screen as if something could.
+            if (loaded.Topics.All(t => t.TopicId != shown))
+            {
+                _dispatcher.Dispatch(new SelectTopic(null));
+                _dispatcher.Dispatch(new ClearMessages(shown));
+                return;
+            }
+
+            _dispatcher.Dispatch(new SelectTopic(shown));
+            return;
+        }
 
         if (_topics.State.SelectedTopicId is not null
             || (asked?.TopicId ?? await _memory.RecallAsync(_space.State.CurrentSlug)) is not { } topicId

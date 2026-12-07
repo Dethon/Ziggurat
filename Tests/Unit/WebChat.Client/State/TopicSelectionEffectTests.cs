@@ -12,6 +12,7 @@ using WebChat.Client.State.Pipeline;
 using WebChat.Client.State.Streaming;
 using WebChat.Client.State.Toast;
 using WebChat.Client.State.Topics;
+using WebChat.Client.State.Visits;
 
 namespace Tests.Unit.WebChat.Client.State;
 
@@ -27,6 +28,8 @@ public sealed class TopicSelectionEffectTests : IDisposable
     private readonly FakeStreamResumeService _streamResumeService = new();
     private readonly RecordingLogger<TopicSelectionEffect> _logger = new();
     private readonly ToastStore _toastStore;
+    private readonly FakeLastVisitStorage _lastVisit = new();
+    private readonly FakeChatLiveConnection _liveConnection = new();
     private readonly TopicSelectionEffect _effect;
 
     public TopicSelectionEffectTests()
@@ -50,6 +53,8 @@ public sealed class TopicSelectionEffectTests : IDisposable
             _topicService,
             _streamResumeService,
             pipeline,
+            _lastVisit,
+            _liveConnection,
             _logger);
     }
 
@@ -121,6 +126,75 @@ public sealed class TopicSelectionEffectTests : IDisposable
         _messagesStore.State.MessagesByTopic.ShouldNotContainKey("topic-1");
         _streamResumeService.ResumedTopicIds.ShouldBeEmpty();
     }
+
+    // Tapped in the moment a connection is being rebuilt: the tap waits that out once.
+    [Fact]
+    public async Task HandleSelectTopicAsync_NotLiveUntilTheConnectionIsBack_OpensWithoutAWord()
+    {
+        GivenTopic("topic-1");
+        _topicService.SetHistory(10, 20, TestChat.HistoryMessage("m-1", "hello"));
+        _sessionService.NotLive = true;
+        _liveConnection.EnsureLive = () =>
+        {
+            _sessionService.NotLive = false;
+            return Task.FromResult(true);
+        };
+
+        await _effect.HandleSelectTopicAsync("topic-1");
+
+        _toastStore.State.Toasts.ShouldBeEmpty();
+        _messagesStore.State.MessagesByTopic["topic-1"].Single().Content.ShouldBe("hello");
+    }
+
+    // A conversation the device kept is drawn at once, and with no connection that is all that
+    // happens: it is on screen, so there is nothing to tell the person.
+    [Fact]
+    public async Task HandleSelectTopicAsync_NotLiveWithAKeptCopy_DrawsItAndSaysNothing()
+    {
+        GivenTopic("topic-1");
+        Keep("topic-1", Message("m-0", "kept"));
+        _sessionService.NotLive = true;
+
+        await _effect.HandleSelectTopicAsync("topic-1");
+
+        _messagesStore.State.MessagesByTopic["topic-1"].Single().Content.ShouldBe("kept");
+        _messagesStore.State.RestoredTopics.ShouldContain("topic-1");
+        _toastStore.State.Toasts.ShouldBeEmpty();
+    }
+
+    // The device's copy is what the page shows until the hub answers, never instead of asking it.
+    [Fact]
+    public async Task HandleSelectTopicAsync_AKeptCopy_IsReplacedByTheHubsHistory()
+    {
+        GivenTopic("topic-1");
+        _dispatcher.Dispatch(new ConversationRestored("topic-1", [Message("m-0", "kept")]));
+        _topicService.SetHistory(10, 20, TestChat.HistoryMessage("m-1", "hello"));
+
+        await _effect.HandleSelectTopicAsync("topic-1");
+
+        _calls.Calls.ShouldContain("start-session:topic-1");
+        _messagesStore.State.MessagesByTopic["topic-1"].Single().Content.ShouldBe("hello");
+        _messagesStore.State.RestoredTopics.ShouldBeEmpty();
+    }
+
+    // What the person sent in the visit the copy is from carries its send's id as well, and is the copy.
+    [Fact]
+    public async Task HandleSelectTopicAsync_AKeptCopyHoldingWhatWasSentThen_IsReplacedByTheHubsHistory()
+    {
+        GivenTopic("topic-1");
+        var sentThen = Message("m-0", "kept") with { Role = "user", CorrelationId = "sent-then" };
+        Keep("topic-1", sentThen);
+        _dispatcher.Dispatch(new ConversationRestored("topic-1", [sentThen with { EntryId = "named-since" }]));
+        _topicService.SetHistory(10, 20, TestChat.HistoryMessage("m-1", "hello"));
+
+        await _effect.HandleSelectTopicAsync("topic-1");
+
+        _messagesStore.State.MessagesByTopic["topic-1"].Single().Content.ShouldBe("hello");
+    }
+
+    private void Keep(string topicId, params ChatMessageModel[] messages) =>
+        _lastVisit.Kept[KeptConversation.KeyOf(topicId)] =
+            LastVisitJson.Write(new KeptConversation(LastVisit.CurrentVersion, topicId, messages));
 
     [Fact]
     public void Dispatch_SelectTopicWithNoTopicId_DoesNothing()

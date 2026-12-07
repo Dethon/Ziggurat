@@ -4,8 +4,10 @@ using WebChat.Client.Contracts;
 using WebChat.Client.Models;
 using WebChat.Client.State;
 using WebChat.Client.State.Effects;
+using WebChat.Client.State.Messages;
 using WebChat.Client.State.Space;
 using WebChat.Client.State.Topics;
+using WebChat.Client.State.Visits;
 
 namespace Tests.Unit.WebChat.Client.State;
 
@@ -17,6 +19,7 @@ public sealed class OpenTopicEffectTests : IDisposable
     private readonly Dispatcher _dispatcher = new();
     private readonly TopicsStore _topics;
     private readonly SpaceStore _space;
+    private readonly MessagesStore _messages;
     private readonly FakeOpenTopicMemory _memory = new();
     private readonly FakeLaunchLink _launch = new();
     private readonly OpenTopicEffect _effect;
@@ -25,7 +28,8 @@ public sealed class OpenTopicEffectTests : IDisposable
     {
         _topics = new TopicsStore(_dispatcher);
         _space = new SpaceStore(_dispatcher);
-        _effect = new OpenTopicEffect(_dispatcher, _topics, _space, _memory, _launch, new RecordingLogger<OpenTopicEffect>());
+        _messages = new MessagesStore(_dispatcher);
+        _effect = new OpenTopicEffect(_dispatcher, _topics, _messages, _space, _memory, _launch, new RecordingLogger<OpenTopicEffect>());
     }
 
     [Fact]
@@ -57,6 +61,38 @@ public sealed class OpenTopicEffectTests : IDisposable
         await Tests.Eventually.Settle();
 
         _topics.State.SelectedTopicId.ShouldBeNull();
+    }
+
+    // The conversation the last visit left open is drawn before the hub is asked anything, so nothing
+    // has opened it: the first list the hub answers does, which starts its session and reads it again.
+    [Fact]
+    public async Task AConversationDrawnFromTheLastVisit_IsOpenedByTheFirstListTheHubAnswers()
+    {
+        _dispatcher.Dispatch(LastVisits.Restored(openTopicId: "topic-2", "topic-1", "topic-2"));
+        _topics.State.SelectionRestored.ShouldBeTrue();
+        var opened = new List<string?>();
+        using var _ = _dispatcher.RegisterHandler<SelectTopic>(action => opened.Add(action.TopicId));
+
+        _dispatcher.Dispatch(new TopicsLoaded([Topic("topic-1"), Topic("topic-2")]));
+
+        await Tests.Eventually.Until(() => opened.Count > 0, "the restored conversation to be opened");
+        opened.ShouldBe(["topic-2"]);
+        _topics.State.SelectionRestored.ShouldBeFalse();
+    }
+
+    // Deleted, archived or no longer the person's to see since the last visit: the hub's list does not
+    // hold it, nothing can open it, and what the device kept of it is not left on screen as if it could.
+    [Fact]
+    public async Task AConversationDrawnFromTheLastVisit_ThatTheHubNoLongerLists_IsTakenOffThePage()
+    {
+        _dispatcher.Dispatch(LastVisits.Restored(openTopicId: "topic-2", "topic-1", "topic-2"));
+        _messages.State.RestoredTopics.ShouldContain("topic-2");
+
+        _dispatcher.Dispatch(new TopicsLoaded([Topic("topic-1")]));
+
+        await Tests.Eventually.Until(() => _topics.State.SelectedTopicId is null, "the conversation to be closed");
+        _messages.State.MessagesByTopic.ShouldNotContainKey("topic-2");
+        _messages.State.RestoredTopics.ShouldBeEmpty();
     }
 
     // Only the load that opens the app: a later reload of the list (a reconnect, an archive toggle)

@@ -380,8 +380,10 @@ public sealed class NotLiveUserActionTests
         client.Dispatcher.Dispatch(new SelectAgent("agent-1"));
         client.Dispatcher.Dispatch(new TopicsLoaded([StoredTopic.FromMetadata(TestChat.Topic("topic-1"))]));
 
-        client.GoNotLive();
+        // The tap waits out one rebuild before it says anything, so the server has to stay lost.
+        LoseTheServer(client);
         client.Dispatcher.Dispatch(new SelectTopic("topic-1"));
+        await GiveUpRebuildingAsync(client);
 
         await TestChat.Eventually(() => client.Toasts.State.Toasts.Count == 1);
         client.Messages.State.MessagesByTopic.ShouldNotContainKey("topic-1");

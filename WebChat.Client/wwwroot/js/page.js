@@ -44,7 +44,8 @@ if (window.matchMedia) {
     });
 }
 
-// The page coming back to the foreground, for the hub's reconnect check.
+// The page coming back to the foreground, for the hub's reconnect check, and leaving it, for what the
+// device keeps of the visit (LastVisitEffect).
 
 window.visibilityHelper = {
     _dotnetRef: null,
@@ -56,6 +57,14 @@ window.visibilityHelper = {
         document.addEventListener('visibilitychange', this._onResume);
         window.addEventListener('pageshow', this._onResume);
         window.addEventListener('online', this._onResume);
+        document.addEventListener('visibilitychange', this._onLeave);
+    },
+
+    _onLeave: function () {
+        const ref = window.visibilityHelper._dotnetRef;
+        if (ref && document.visibilityState === 'hidden') {
+            ref.invokeMethodAsync('OnPageHidden');
+        }
     },
 
     _onResume: function () {

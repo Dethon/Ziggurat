@@ -1,5 +1,6 @@
 using System.Net;
 using Shouldly;
+using Tests.E2E.Fixtures;
 using Tests.Integration.Fixtures;
 
 namespace Tests.Integration.Accounts;
@@ -36,6 +37,23 @@ public sealed class AccountsPagesTests
         script.ShouldContain("localStorage");
         page.ShouldContain("name=\"theme-color\"");
         page.ShouldContain("viewport-fit=cover");
+    }
+
+    // The chat keeps a person's last conversations on the device. Sign-in is where a device changes
+    // hands, so that page empties it; the name is the one the chat's own script opens.
+    [Fact]
+    public async Task TheSignInPage_EmptiesWhatTheChatKeptOnTheDevice()
+    {
+        await using var server = await AccountsServer.StartAsync();
+
+        var page = await PageAsync(server, "/accounts/sign-in");
+        var script = await server.Client().GetStringAsync("/accounts/signed-out.js");
+        var chats = await File.ReadAllTextAsync(Path.Combine(
+            TestHelpers.FindSolutionRoot(), "WebChat.Client", "wwwroot", "js", "last-visit.js"));
+
+        page.ShouldContain("/accounts/signed-out.js");
+        script.ShouldContain("deleteDatabase('webchat-last-visit')");
+        chats.ShouldContain("const DATABASE = 'webchat-last-visit'");
     }
 
     private static async Task<string> PageAsync(AccountsServer server, string path)

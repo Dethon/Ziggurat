@@ -1,4 +1,5 @@
 using WebChat.Client.Models;
+using WebChat.Client.State.Visits;
 
 namespace WebChat.Client.State.UserIdentity;
 
@@ -28,6 +29,9 @@ public sealed class UserIdentityStore : IDisposable
     private static UserIdentityState Reduce(UserIdentityState state, IAction action) => action switch
     {
         SignedIn a => state with { SignedIn = a.Person },
+
+        // Who the device last was, until the accounts service says who it is: never over its answer.
+        LastVisitRestored a when state.SignedIn is null => state with { SignedIn = a.Visit.Person },
         _ => state
     };
 }

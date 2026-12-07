@@ -35,6 +35,7 @@ public sealed class SuspensionCoverageTests
             "refuses: a code whose household was suspended since it was issued redeems to nobody (AppSignInRedemption)",
         ["/accounts/passkeys.js"] = "exempt: the pages' script, no household's",
         ["/accounts/theme.js"] = "exempt: the pages' theme script, no household's",
+        ["/accounts/signed-out.js"] = "exempt: the sign-in page's script, no household's",
         ["/accounts/sign-out"] =
             "exempt: ends the caller's own session and nothing else, which a suspended household's person may still do (AccountPageTests.ASuspendedHouseholdsPerson_CanStillSignOut)",
         ["/accounts/admin/household"] =

@@ -23,7 +23,9 @@ public sealed class FakeChatLiveConnection(CallRecorder? recorder = null) : ICha
 
     public Task ReconnectIfNeededAsync() => Task.CompletedTask;
 
-    public Task<bool> EnsureLiveAsync() => Task.FromResult(false);
+    public Func<Task<bool>> EnsureLive { get; set; } = () => Task.FromResult(false);
+
+    public Task<bool> EnsureLiveAsync() => EnsureLive();
 
     public Task RenewAsync()
     {

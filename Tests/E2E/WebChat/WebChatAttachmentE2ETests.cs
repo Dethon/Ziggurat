@@ -97,6 +97,7 @@ public class WebChatAttachmentE2ETests(WebChatE2EFixture fixture)
         // opening message arrives, and that rename is persisted, so the row carries the text.
         await page.Locator(".topic-item", new PageLocatorOptions { HasText = $"What is in this picture? {tag}" })
             .First.ClickAsync(new LocatorClickOptions { Timeout = 30_000 });
+        await QueueE2E.DrawnFromTheHubAsync(page);
 
         var afterReload = page.Locator(".chat-message.user .message-attachments");
         await afterReload.First.WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });

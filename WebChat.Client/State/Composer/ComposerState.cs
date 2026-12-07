@@ -55,6 +55,10 @@ public sealed record ComposerState
     // is theirs alone.
     public HandedWords? Handed { get; init; }
 
+    // The words of a send waiting for the connection to come back, shown as waiting; null when
+    // nothing is. One at a time: the composer takes no second send until this one has gone or come back.
+    public string? HeldSend { get; init; }
+
     public IReadOnlyList<ComposerAttachment> For(string? topicId) =>
         topicId is null ? [] : AttachmentsByTopic.GetValueOrDefault(topicId, []);
 
