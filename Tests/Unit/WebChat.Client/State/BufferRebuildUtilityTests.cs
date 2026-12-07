@@ -564,6 +564,41 @@ public sealed class BufferRebuildUtilityTests
         drawn.ShouldContain(t => t.CallId == "c1" && t.HasAnswered);
     }
 
+    // A call that runs a worker is out for minutes, and moves on without answering: what its worker did
+    // while the page was away is drawn when the page comes back, not when the call answers.
+    [Fact]
+    public void ResumeFromBuffer_WhatAWorkerDidSinceThePageDrewItsCall_IsDrawn()
+    {
+        var page = new List<ChatMessageModel>
+        {
+            new() { Role = "user", Content = "go" },
+            new()
+            {
+                Role = "assistant", MessageId = "msg-1",
+                Tools = [TestTools.Call("c1") with { Steps = [new WorkerStep(0, Reasoning: "looking")] }]
+            }
+        };
+        var buffer = new List<ChatStreamMessage>
+        {
+            new()
+            {
+                MessageId = "msg-1", SequenceNumber = 1,
+                Tools =
+                [
+                    TestTools.Call("c1") with
+                    {
+                        Steps = [new WorkerStep(0, Reasoning: "looking"), new WorkerStep(1, Tool: TestTools.Call("w1"))]
+                    }
+                ]
+            }
+        };
+
+        var result = BufferRebuildUtility.ResumeFromBuffer(buffer, page, null, null);
+
+        var drawn = result.MergedMessages.SelectMany(m => m.Tools ?? []).Concat(result.StreamingMessage.Tools ?? []);
+        drawn.ShouldContain(t => t.CallId == "c1" && t.Steps != null && t.Steps.Count == 2);
+    }
+
     [Fact]
     public void ResumeFromBuffer_StripsStreamingMessageContentAgainstHistory()
     {

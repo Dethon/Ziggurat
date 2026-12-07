@@ -124,6 +124,21 @@ public static class ToolDisplay
     }
 
     // Whether a call ran a command, which reads as a terminal rather than a tool.
+    // What the worker a call ran did, as a reply's own steps are drawn; none for any other call.
+    public static IReadOnlyList<ActivityStep> WorkerSteps(ToolCallStep step) =>
+    [
+        .. (step.Steps ?? []).OrderBy(s => s.At).Select(s => s.Tool is { } tool
+            ? new ActivityStep(ActivityKind.Tool, Tool: tool)
+            : new ActivityStep(ActivityKind.Reasoning, s.Reasoning))
+    ];
+
+    // What a worker is doing now, said on its call's folded card while the call is out; nothing once
+    // it answered or its reply is over.
+    public static string? WorkerDoing(ToolCallStep step, bool live) =>
+        live && !step.HasAnswered && WorkerSteps(step) is { Count: > 0 } steps
+            ? ActivitySummary.Of(steps, live: true, answered: false).Title
+            : null;
+
     public static bool RunsACommand(ToolCallStep step) =>
         Parse(step.Arguments) is { ValueKind: JsonValueKind.Object } args && args.TryGetProperty("command", out var command)
                                                                          && command.ValueKind == JsonValueKind.String;
