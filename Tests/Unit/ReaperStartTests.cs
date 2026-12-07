@@ -70,62 +70,50 @@ public class ReaperStartTests
         said[0].ShouldContain("no such container");
     }
 
-    // The clock Docker stamps by steps back a second or so twice a minute here. A reaper made just before a
-    // step says "Started" at a time before its own creation, and Testcontainers, which reads a container's
-    // lines from its creation on, waits for that line until it is stopped: one start in twenty-five, five
-    // seconds each. A start seen to be lost is left at once.
+    // The reaper is ready when it has taken the session it is to watch, and it watches for as long as the
+    // connection that told it stays open: a run that is killed drops it, and the reaper clears up.
     [Fact]
-    public async Task AStartSeenToBeLost_IsGivenUpAtOnce_AndSaidWithWhy()
+    public async Task TheReaper_IsToldTheSession_OnAConnectionThatIsKept()
     {
-        var said = new List<string>();
-        var starts = 0;
-        var began = System.Diagnostics.Stopwatch.GetTimestamp();
+        using var reaper = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        reaper.Start();
+        var port = ((System.Net.IPEndPoint)reaper.LocalEndpoint).Port;
+        var told = Task.Run(async () =>
+        {
+            var connection = await reaper.AcceptTcpClientAsync();
+            var line = await new StreamReader(connection.GetStream()).ReadLineAsync();
+            await connection.GetStream().WriteAsync("ACK\n"u8.ToArray());
+            return (connection, line);
+        });
 
-        var started = await ReaperStart.RunAsync(
-            start: ct => ++starts == 1 ? Task.Delay(Timeout.Infinite, ct) : Task.CompletedTask,
-            removeLeftover: _ => Task.CompletedTask,
-            attempts: 3,
-            CancellationToken.None,
-            attemptSpan: TimeSpan.FromMinutes(1),
-            said: said.Add,
-            lost: _ => Task.FromResult<string?>("its line predates it"));
+        using var held = await ReaperStart.RegisterAsync("127.0.0.1", port, "label=session=one", CancellationToken.None);
 
-        started.ShouldBeTrue();
-        starts.ShouldBe(2);
-        System.Diagnostics.Stopwatch.GetElapsedTime(began).ShouldBeLessThan(TimeSpan.FromSeconds(30));
-        said.ShouldHaveSingleItem().ShouldContain("its line predates it");
+        var (connection, line) = await told;
+        using var _ = connection;
+        line.ShouldBe("label=session=one");
+        held.Connected.ShouldBeTrue();
     }
 
+    // Its port is published before it listens: a connection taken and dropped unanswered is made again.
     [Fact]
-    public async Task AStartNotLost_IsWaitedFor()
+    public async Task AReaperThatDropsTheFirstConnection_IsDialledAgain()
     {
-        var asked = 0;
+        using var reaper = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        reaper.Start();
+        var port = ((System.Net.IPEndPoint)reaper.LocalEndpoint).Port;
+        var answered = Task.Run(async () =>
+        {
+            (await reaper.AcceptTcpClientAsync()).Dispose();
+            var second = await reaper.AcceptTcpClientAsync();
+            await new StreamReader(second.GetStream()).ReadLineAsync();
+            await second.GetStream().WriteAsync("ACK\n"u8.ToArray());
+            return second;
+        });
 
-        var started = await ReaperStart.RunAsync(
-            start: async _ => await Eventually.Until(() => Volatile.Read(ref asked) >= 2, "the start to be asked after twice"),
-            removeLeftover: _ => Task.CompletedTask,
-            attempts: 1,
-            CancellationToken.None,
-            lost: _ =>
-            {
-                Interlocked.Increment(ref asked);
-                return Task.FromResult<string?>(null);
-            });
+        using var held = await ReaperStart.RegisterAsync("127.0.0.1", port, "label=session=one", CancellationToken.None);
 
-        started.ShouldBeTrue();
-    }
-
-    [Fact]
-    public void ALineStampedBeforeTheContainerWasMade_IsOneItsStartNeverSees()
-    {
-        var made = new DateTime(2026, 12, 6, 23, 6, 40, 657, DateTimeKind.Utc);
-
-        ReaperStart.Unseen(["2026-12-06T23:06:39.468086536Z time=2026-12-06T23:06:39.467Z level=INFO msg=Started address=[::]:8080"], made)
-            .ShouldNotBeNull().ShouldContain("23:06:39.468");
-        ReaperStart.Unseen(["2026-12-06T23:06:40.9Z time=2026-12-06T23:06:40.900Z level=INFO msg=Started address=[::]:8080"], made)
-            .ShouldBeNull();
-        ReaperStart.Unseen(["2026-12-06T23:06:39.468086536Z time=2026-12-06T23:06:39.467Z level=INFO msg=starting port=8080"], made)
-            .ShouldBeNull();
+        using var second = await answered;
+        held.Connected.ShouldBeTrue();
     }
 
     [Fact]

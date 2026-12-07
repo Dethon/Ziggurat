@@ -28,6 +28,22 @@ public class TestContainersTests
         LabelsOf(builder).ShouldContainKeyAndValue(TestContainers.ProjectLabel, TestContainers.ProjectName);
     }
 
+    // The suite starts the reaper itself (ReaperStart) and turns Testcontainers' own off, and with it off
+    // Testcontainers names no session on what it builds: nothing would be cleared up after a run that was
+    // killed, and a disposed container would be stopped where it was removed.
+    [Fact]
+    public void ContainersAndNetworks_BuiltThroughTheHelper_CarryTheSessionTheReaperWatches_WithTestcontainersOwnReaperOff()
+    {
+        var session = DotNet.Testcontainers.Containers.ResourceReaper.DefaultSessionId.ToString("D");
+
+        DotNet.Testcontainers.Configurations.TestcontainersSettings.ResourceReaperEnabled.ShouldBeFalse();
+        LabelsOf(TestContainers.Container("redis:7-alpine"))
+            .ShouldContainKeyAndValue(DotNet.Testcontainers.Containers.ResourceReaper.ResourceReaperSessionLabel, session);
+        LabelsOf(TestContainers.Network())
+            .ShouldContainKeyAndValue(DotNet.Testcontainers.Containers.ResourceReaper.ResourceReaperSessionLabel, session);
+        TestContainers.LabelArgs("any").ShouldContain($"{DotNet.Testcontainers.Containers.ResourceReaper.ResourceReaperSessionLabel}={session}");
+    }
+
     [Fact]
     public void EveryFixture_AsksForItsContainersThroughTheHelper()
     {

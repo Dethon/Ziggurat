@@ -30,7 +30,12 @@ internal static class TestContainers
         Label(new ContainerBuilder(image), service ?? ServiceNameOf(image.FullName));
 
     public static NetworkBuilder Network() =>
-        new NetworkBuilder().WithLabel(ProjectLabel, ProjectName);
+        new NetworkBuilder().WithLabel(ProjectLabel, ProjectName).WithLabel(ResourceReaper.ResourceReaperSessionLabel, Session);
+
+    // What the suite's reaper watches (ReaperStart), and what has Testcontainers remove a container or a
+    // network it disposes of rather than stop it. Testcontainers writes it itself only while its own reaper
+    // is on, which the suite turns off.
+    private static string Session => ResourceReaper.DefaultSessionId.ToString("D");
 
     // The host a test's own process dials a container it started at — Testcontainers answers the same
     // for every container of a run, before one exists — and so the name a server in such a container
@@ -58,7 +63,7 @@ internal static class TestContainers
     public static IEnumerable<string> LabelArgs(string service) =>
     [
         "--label", $"{ProjectLabel}={ProjectName}", "--label", $"{ServiceLabel}={service}",
-        "--label", $"{ResourceReaper.ResourceReaperSessionLabel}={ResourceReaper.DefaultSessionId:D}"
+        "--label", $"{ResourceReaper.ResourceReaperSessionLabel}={Session}"
     ];
 
     // Every container the suite starts also runs without the JIT's profile-guided instrumentation, as the
@@ -67,6 +72,7 @@ internal static class TestContainers
     // machine without it. An image that is not .NET ignores the variable.
     private static ContainerBuilder Label(ContainerBuilder builder, string service) =>
         builder.WithLabel(ProjectLabel, ProjectName).WithLabel(ServiceLabel, service)
+            .WithLabel(ResourceReaper.ResourceReaperSessionLabel, Session)
             .WithEnvironment("DOTNET_TieredPGO", "0");
 
     // "lscr.io/linuxserver/jackett:0.24.306" -> "jackett". Registry, path and tag say nothing about
