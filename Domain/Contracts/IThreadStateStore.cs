@@ -32,6 +32,12 @@ public interface IThreadStateStore
     Task DropTailAsync(string key, int count);
     Task<bool> ExistsAsync(string key, CancellationToken ct = default);
 
+    // A worker's runs are kept under the conversation that ran them (WorkerRunKey) and are that
+    // conversation's: appended like any history, kept as long as it is, and deleted or cleared with it.
+    // A fork is a conversation of its own, so it is handed copies: its calls are drawn with what their
+    // workers did, and its agent can continue a run the copied line names.
+    Task CopyRunsAsync(AgentKey from, AgentKey to);
+
     // The line with the versions put aside beside it (HistoryRewrite).
     Task<ConversationHistory> GetConversationAsync(string key);
 

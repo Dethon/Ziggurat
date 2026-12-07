@@ -145,6 +145,29 @@ public class FakeModelRepliesTests
         story.Chunks.Count.ShouldBe(StoryChunks);
     }
 
+    private static JsonObject DelegatingRequest(params JsonObject[] items) => new()
+    {
+        ["input"] = new JsonArray([.. items]),
+        ["tools"] = new JsonArray(new JsonObject { ["type"] = "function", ["name"] = "domain__subagents__run_subagent" })
+    };
+
+    // The worker is handed the rest of the message as its task, which is a demand of its own.
+    [Fact]
+    public void ADelegationDemand_RunsTheWorkerNamed_OnTheTaskThatFollows()
+    {
+        var call = For(DelegatingRequest(User($"Plan 1a2b: You MUST delegate to finder: {GlobDemand}")))
+            .Output.ShouldBeOfType<ToolCall>();
+
+        call.Name.ShouldBe("domain__subagents__run_subagent");
+        var arguments = JsonNode.Parse(call.Arguments)!;
+        arguments["subAgentId"]!.GetValue<string>().ShouldBe("finder");
+        arguments["prompt"]!.GetValue<string>().ShouldBe(GlobDemand);
+    }
+
+    [Fact]
+    public void ADelegationDemand_WhereNoWorkerCanBeRun_IsNotOne() =>
+        For(Request(User($"You MUST delegate to finder: {GlobDemand}"))).Output.ShouldBeOfType<ToolCall>().Name.ShouldBe("domain__glob");
+
     private const string ReadDemand = "You MUST call a tool now. Use your file_read tool on /vault/clips/meal.mp4. Then reply with the word SEEN1.";
 
     private static JsonObject ReadRequest(params JsonObject[] items) => new()

@@ -72,6 +72,9 @@ public sealed partial class ChatHub
             await threadStore.AppendMessagesAsync(to.ToString(), copied);
         }
 
+        // With the runs its calls' workers left, so the copy draws what they did and can continue one.
+        await threadStore.CopyRunsAsync(from, to);
+
         await threadStore.MarkTopicReadAsync(SignedIn.TenantId, agentId, identity.ChatId, forkId, SignedIn.UserId);
         return new ForkedTopic(
             await threadStore.GetTopicAsync(SignedIn.TenantId, agentId, identity.ChatId, forkId) ?? topic, fork.ComposerText);

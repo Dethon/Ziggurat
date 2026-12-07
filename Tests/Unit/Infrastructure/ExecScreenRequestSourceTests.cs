@@ -126,18 +126,19 @@ file sealed class RecordingAgent : DisposableAgent
 
     public override ValueTask DisposeThreadSessionAsync(AgentSession thread) => ValueTask.CompletedTask;
 
-    protected override Task<AgentResponse> RunCoreAsync(
+    protected override async Task<AgentResponse> RunCoreAsync(
+        IEnumerable<ChatMessage> messages, AgentSession? session = null,
+        AgentRunOptions? options = null, CancellationToken cancellationToken = default) =>
+        (await RunCoreStreamingAsync(messages, session, options, cancellationToken).ToListAsync(cancellationToken))
+        .ToAgentResponse();
+
+    protected override IAsyncEnumerable<AgentResponseUpdate> RunCoreStreamingAsync(
         IEnumerable<ChatMessage> messages, AgentSession? session = null,
         AgentRunOptions? options = null, CancellationToken cancellationToken = default)
     {
         Received = [.. messages];
-        return Task.FromResult(new AgentResponse(new ChatMessage(ChatRole.Assistant, "hecho")));
+        return new[] { new AgentResponseUpdate(ChatRole.Assistant, "hecho") }.ToAsyncEnumerable();
     }
-
-    protected override IAsyncEnumerable<AgentResponseUpdate> RunCoreStreamingAsync(
-        IEnumerable<ChatMessage> messages, AgentSession? session = null,
-        AgentRunOptions? options = null, CancellationToken cancellationToken = default) =>
-        throw new NotSupportedException();
 
     protected override ValueTask<AgentSession> CreateSessionCoreAsync(CancellationToken cancellationToken = default) =>
         ValueTask.FromResult<AgentSession>(new RecordingSession());

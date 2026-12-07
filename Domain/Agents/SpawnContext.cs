@@ -37,4 +37,7 @@ public sealed record SpawnContext(
     IReadOnlyList<string>? OwnServers = null,
     // The rounds of tool calls that household lets one turn run, which bound a worker's as its
     // parent's; null puts no bound.
-    int? MaxToolRounds = null);
+    int? MaxToolRounds = null,
+    // Whether the worker's run is kept, under its parent's conversation (WorkerRunKey): so where the
+    // parent's own history is. A worker spawned where nothing keeps one runs once and leaves nothing.
+    bool KeepsRuns = false);

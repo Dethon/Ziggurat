@@ -321,8 +321,9 @@ public static class BufferRebuildUtility
 
     // The calls and reasoning the page's messages already show, from the history (a reply's steps) or a
     // stream (a message's own): a resumed buffer's copy of one is no new step. A call is known as far as it
-    // got: its answer is new to a page that drew it unanswered, which is what a dropped wire leaves.
-    private sealed record KnownSteps(IReadOnlyDictionary<string, bool> Calls, IReadOnlySet<string> Reasoning)
+    // got (ToolCallStep.Progress): its answer is new to a page that drew it unanswered, which is what a
+    // dropped wire leaves, and so is what its worker did since.
+    private sealed record KnownSteps(IReadOnlyDictionary<string, int> Calls, IReadOnlySet<string> Reasoning)
     {
         public static KnownSteps Of(IReadOnlyList<ChatMessageModel> messages)
         {
@@ -334,7 +335,7 @@ public static class BufferRebuildUtility
             return new KnownSteps(
                 steps.Select(s => s.Tool).OfType<ToolCallStep>()
                     .GroupBy(t => t.CallId)
-                    .ToDictionary(g => g.Key, g => g.Any(t => t.HasAnswered)),
+                    .ToDictionary(g => g.Key, g => g.Max(t => t.Progress)),
                 steps.Select(s => s.Reasoning).OfType<string>().ToHashSet());
         }
 
@@ -345,6 +346,6 @@ public static class BufferRebuildUtility
         };
 
         private bool IsNew(ToolCallStep tool) =>
-            !Calls.TryGetValue(tool.CallId, out var answered) || tool.HasAnswered && !answered;
+            !Calls.TryGetValue(tool.CallId, out var had) || tool.Progress > had;
     }
 }

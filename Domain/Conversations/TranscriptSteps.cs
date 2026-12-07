@@ -17,8 +17,11 @@ public static class TranscriptSteps
     public sealed record Placed(IReadOnlyList<TurnStep>? Before, IReadOnlyList<TurnStep>? After);
 
     // The conversation names the copies a chat keeps of the pictures a call showed the model (ToolImages);
-    // read without one, a call names none.
-    public static IReadOnlyDictionary<ChatMessage, Placed> Of(IReadOnlyList<ChatMessage> line, string? conversationId = null)
+    // read without one, a call names none. A call that ran a worker is drawn with what the worker did for it
+    // (WorkerSteps.ByCall, of the runs the conversation keeps); handed none, every call is drawn bare.
+    public static IReadOnlyDictionary<ChatMessage, Placed> Of(
+        IReadOnlyList<ChatMessage> line, string? conversationId = null,
+        IReadOnlyDictionary<string, IReadOnlyList<WorkerStep>>? workers = null)
     {
         var shown = Transcript.Shown(line).ToHashSet(_byReference);
         var answers = line.SelectMany(m => m.Contents.OfType<FunctionResultContent>())
@@ -55,9 +58,12 @@ public static class TranscriptSteps
             }
 
             var calls = message.Contents.OfType<FunctionCallContent>()
-                .Select(call => new TurnStep(Tool: answers.TryGetValue(call.CallId, out var answer)
+                .Select(call => answers.TryGetValue(call.CallId, out var answer)
                     ? ToolSteps.Call(call).Merge(answer)
-                    : ToolSteps.Call(call)))
+                    : ToolSteps.Call(call))
+                .Select(step => new TurnStep(Tool: workers?.GetValueOrDefault(step.CallId) is { Count: > 0 } did
+                    ? step with { Steps = did }
+                    : step))
                 .ToList();
 
             if (shown.Contains(message))

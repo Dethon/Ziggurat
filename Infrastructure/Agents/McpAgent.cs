@@ -13,6 +13,7 @@ using Domain.Metrics;
 using Domain.Prompts;
 using Domain.Skills;
 using Domain.Tools.FileSystem;
+using Domain.Tools.SubAgents;
 using Infrastructure.Agents.ChatClients;
 using Infrastructure.Agents.Mcp;
 using Infrastructure.Agents.Skills;
@@ -336,16 +337,25 @@ public sealed class McpAgent : DisposableAgent
 
         var steering = (options as TurnRunOptions)?.Steering;
         var mocked = (options as TurnRunOptions)?.MockedWrites;
+        // What this turn's workers do is said in its reply while the call that runs them is still out.
+        var workers = new WorkersBesideReply();
         options = AreTheAgentsToBuild(options)
-            ? CreateRunOptions(Surface(reconciled, turnConfig), conversationContext, turnConfig, steering, mocked)
+            ? CreateRunOptions(Surface(reconciled, turnConfig), conversationContext, turnConfig, steering, mocked, workers.Say)
             : options;
 
         // What the reply streams goes to the history as it passes, so a reply the person stops is kept
         // as far as it got — unless the channel handed the turn's message back as it stopped it.
         _history.BeginCollecting(thread, steering);
-        await foreach (var update in _innerAgent.RunStreamingAsync(messageList, thread, options, cancellationToken))
+        var reply = workers.Read(
+            ct => _innerAgent.RunStreamingAsync(messageList, thread, options, ct), cancellationToken);
+        await foreach (var update in reply.WithCancellation(cancellationToken))
         {
-            _history.Collect(thread, update);
+            // A worker's steps are no part of this reply: kept, the model would read them as its own.
+            if (!WorkersBesideReply.IsWorkers(update))
+            {
+                _history.Collect(thread, update);
+            }
+
             yield return update;
         }
     }
@@ -463,7 +473,7 @@ public sealed class McpAgent : DisposableAgent
 
     private ChatClientAgentRunOptions CreateRunOptions(
         (IList<AITool> Tools, string Instructions) surface, ConversationContext? conversationContext, TurnConfig turnConfig,
-        TurnSteering? steering, MockedWrites? mocked)
+        TurnSteering? steering, MockedWrites? mocked, Action<AgentResponseUpdate> saysWorkers)
     {
         return new ChatClientAgentRunOptions(new ChatOptions
         {
@@ -485,14 +495,18 @@ public sealed class McpAgent : DisposableAgent
             ResponseFormat = turnConfig.ResponseFormat is { } format
                 ? ChatResponseFormat.ForJsonSchema(format.Schema, format.Name)
                 : null,
-            AdditionalProperties = BuildTurnProperties(conversationContext, turnConfig, steering, mocked)
+            AdditionalProperties = BuildTurnProperties(conversationContext, turnConfig, steering, mocked, saysWorkers)
         });
     }
 
     private AdditionalPropertiesDictionary BuildTurnProperties(
-        ConversationContext? conversationContext, TurnConfig turnConfig, TurnSteering? steering, MockedWrites? mocked)
+        ConversationContext? conversationContext, TurnConfig turnConfig, TurnSteering? steering, MockedWrites? mocked,
+        Action<AgentResponseUpdate> saysWorkers)
     {
         var properties = BuildConversationContextProperties(conversationContext);
+        // Where a call that runs a worker says what the worker does (WorkerActivity), on this turn's
+        // options alone: a worker's steps go into the reply of the turn that ran it.
+        properties[WorkerActivity.OptionsKey] = saysWorkers;
         // Where the tool loop reads it after each call, on this turn's options alone.
         if (steering is not null)
         {

@@ -1,13 +1,16 @@
+using System.Text.Json.Nodes;
 using Domain.Agents;
 using Domain.Contracts;
 using Domain.DTOs;
 using Domain.Extensions;
+using Domain.Tools;
 using Domain.Tools.SubAgents;
 using Infrastructure.Agents;
 using Infrastructure.Agents.ChatClients;
 using Infrastructure.Metrics;
 using Infrastructure.StateManagers;
 using Microsoft.Extensions.AI;
+using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 using Tests.Integration.Fixtures;
 
@@ -95,6 +98,119 @@ public class SubAgentTests(RedisFixture redisFixture)
             "The parent agent should have invoked the run_subagent tool");
         _model.Requests[1].SystemPrompt.ShouldNotBeNull().ShouldContain("echo agent");
         _model.Requests[^1].ToolOutputs.ShouldHaveSingleItem().ShouldContain("Hello from subagent");
+    }
+
+    // Where the parent's history is kept, a worker's run is too: what it does is said in its parent's
+    // reply while its call is still out, and the run its answer names is the same worker carrying on.
+    [Fact]
+    public async Task WhatAWorkerDoes_IsSaidInItsParentsReply_AndItsRunIsKeptAndContinued()
+    {
+        var subAgentDef = new SubAgentDefinition
+        {
+            Id = "finder", Name = "Finder", McpServerEndpoints = [], CustomInstructions = "You find things."
+        };
+        var stateStore = new RedisThreadStateStore(
+            redisFixture.Connection, new RetentionSettings { PurgeHorizon = TimeSpan.FromMinutes(5) }, TimeProvider.System);
+        await using var services = new ServiceCollection().AddSingleton<IThreadStateStore>(stateStore).BuildServiceProvider();
+        var factory = new MultiAgentFactory(
+            services, FixedHouseholdAgents.Provider(new CustomAgentRegistry()), CreateOpenRouterConfig(),
+            new DomainToolRegistry([]), null);
+        var approvalHandler = new AutoApproveHandler();
+        var parent = new AgentKey($"{Random.Shared.NextInt64(1, long.MaxValue)}:1", "parent");
+        var featureConfig = new FeatureConfig(
+            SubAgentFactory: def => factory.CreateSubAgent(
+                def, approvalHandler,
+                new SpawnContext(parent.ConversationId, "test-user", [], UsesOutposts: false, WorkerModel, KeepsRuns: true)),
+            RunsKeptUnder: parent);
+
+        using var llmClient = FakeTurn.Client(_model);
+        using var effectiveClient = new ToolApprovalChatClient(llmClient, approvalHandler, "conv-test", ["domain__subagents__*"]);
+        await using var agent = new McpAgent(
+            TestAgentSpec.Default with { DisplayName = "parent-agent-test" },
+            effectiveClient, stateStore, NoOpMetricsPublisher.Instance, TimeProvider.System,
+            new SubAgentToolFeature(new SubAgentRegistryOptions { SubAgents = [subAgentDef] }).GetTools(featureConfig).ToList(),
+            []);
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+
+        _model.Script(
+            FakeOpenRouter.CallingToolNamed(SubAgentRunTool.Name, """{"subAgentId":"finder","prompt":"Find the red file"}"""),
+            _ => FakeResponsesWire.Stream(new FakeModelReplies.Reply(
+                "looking around", new FakeModelReplies.Text(["It is a.txt"], TimeSpan.Zero))),
+            _ => FakeOpenRouter.Saying("a.txt"));
+        var updates = await agent.RunStreamingAsync("Find the red file.", cancellationToken: cts.Token).ToListAsync(cts.Token);
+
+        var calling = updates.First(u => u.Contents.OfType<FunctionCallContent>().Any());
+        var call = calling.Contents.OfType<FunctionCallContent>().Single();
+        var said = updates.Single(u => u.Contents.OfType<WorkerActivityContent>().Any());
+        var activity = said.Contents.OfType<WorkerActivityContent>().Single();
+        activity.CallId.ShouldBe(call.CallId);
+        activity.Steps.ShouldHaveSingleItem().Reasoning.ShouldBe("looking around");
+        said.MessageId.ShouldBe(calling.MessageId);
+        updates.IndexOf(said).ShouldBeLessThan(updates.FindIndex(u => u.Contents.OfType<FunctionResultContent>().Any()));
+
+        var runId = JsonNode.Parse(_model.Requests[^1].ToolOutputs.ShouldHaveSingleItem())!["runId"]!.GetValue<string>();
+        var kept = (await stateStore.GetMessagesAsync(new WorkerRunKey(parent, runId).ToString())).ShouldNotBeNull();
+        kept.First(m => m.Role == ChatRole.User).GetWorkerCallId().ShouldBe(call.CallId);
+        kept.Last().Text.ShouldBe("It is a.txt");
+
+        _model.Script(
+            FakeOpenRouter.CallingToolNamed(SubAgentRunTool.Name,
+                $$"""{"subAgentId":"finder","prompt":"And the blue one?","runId":"{{runId}}"}"""),
+            _ => FakeOpenRouter.Saying("b.txt"),
+            _ => FakeOpenRouter.Saying("b.txt"));
+        await agent.RunStreamingAsync("And the blue one?", cancellationToken: cts.Token).ToListAsync(cts.Token);
+
+        // The worker's second request reads its first task and answer: the same run, carried on.
+        var carriedOn = _model.Requests[^2].Body.ToJsonString();
+        carriedOn.ShouldContain("Find the red file");
+        carriedOn.ShouldContain("It is a.txt");
+        carriedOn.ShouldContain("And the blue one?");
+        (await stateStore.GetMessagesAsync(new WorkerRunKey(parent, runId).ToString())).ShouldNotBeNull()
+            .Count(m => m.Role == ChatRole.User).ShouldBe(2);
+    }
+
+    // The answer of a run that ran out of time tells the model it can be continued: so what the worker
+    // had said by then has to be on its run, and the run has to take more.
+    [Fact]
+    public async Task ARunThatRanOutOfTime_KeepsWhatItSaid_AndIsContinued()
+    {
+        var subAgentDef = new SubAgentDefinition
+        {
+            Id = "finder", Name = "Finder", McpServerEndpoints = [], CustomInstructions = "You find things.",
+            MaxExecutionSeconds = 3
+        };
+        var stateStore = new RedisThreadStateStore(
+            redisFixture.Connection, new RetentionSettings { PurgeHorizon = TimeSpan.FromMinutes(5) }, TimeProvider.System);
+        await using var services = new ServiceCollection().AddSingleton<IThreadStateStore>(stateStore).BuildServiceProvider();
+        var factory = new MultiAgentFactory(
+            services, FixedHouseholdAgents.Provider(new CustomAgentRegistry()), CreateOpenRouterConfig(),
+            new DomainToolRegistry([]), null);
+        var approvalHandler = new AutoApproveHandler();
+        var parent = new AgentKey($"{Random.Shared.NextInt64(1, long.MaxValue)}:1", "parent");
+        var tool = new SubAgentRunTool(
+            new SubAgentRegistryOptions { SubAgents = [subAgentDef] },
+            new FeatureConfig(
+                SubAgentFactory: def => factory.CreateSubAgent(
+                    def, approvalHandler,
+                    new SpawnContext(parent.ConversationId, "test-user", [], UsesOutposts: false, WorkerModel, KeepsRuns: true)),
+                RunsKeptUnder: parent));
+
+        // The fake model's story is far longer in the telling than the worker is given.
+        const string task = "Tell me a very long and detailed story.";
+        var timedOut = await tool.RunAsync("finder", task);
+
+        timedOut["errorCode"].ShouldNotBeNull(timedOut.ToJsonString()).GetValue<string>().ShouldBe(ToolError.Codes.Timeout);
+        var runId = timedOut["runId"].ShouldNotBeNull().GetValue<string>();
+        var kept = (await stateStore.GetMessagesAsync(new WorkerRunKey(parent, runId).ToString())).ShouldNotBeNull();
+        kept[0].Text.ShouldBe(task);
+        kept[^1].Role.ShouldBe(ChatRole.Assistant);
+        kept[^1].Text.ShouldNotBeNullOrWhiteSpace();
+
+        _model.Script(_ => FakeOpenRouter.Saying("It is a.txt"));
+        var carriedOn = await tool.RunAsync("finder", "Carry on", runId: runId);
+
+        carriedOn["status"]!.GetValue<string>().ShouldBe("completed");
+        _model.Requests[^1].Body.ToJsonString().ShouldContain(task);
     }
 
     [Fact]

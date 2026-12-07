@@ -66,6 +66,19 @@
     font-size: 0.72rem;
 }
 
+/* What a running worker is doing now, on its call's folded card. */
+.tool-call-doing {
+    flex: 0 0 auto;
+    color: var(--accent);
+    font-size: 0.7rem;
+    white-space: nowrap;
+}
+
+/* A worker's steps inside its call's card: the reply's rail, without the group's padding. */
+.activity-steps.worker-steps {
+    padding: 0.15rem 0 0;
+}
+
 .tool-call-status {
     display: inline-flex;
     flex: 0 0 auto;

@@ -236,6 +236,7 @@ internal sealed partial class WebChatStack
     // Saved into the seeded store, so the agent's first catalogue for the channels is these; a
     // household that saved none runs the two templates.
     public const string ReaderAgent = "reader-agent";
+    public const string DelegatingAgent = "delegating-agent";
 
     public static readonly AgentsSection Agents = new()
     {
@@ -285,6 +286,21 @@ internal sealed partial class WebChatStack
                     McpServerEndpoints = ["http://mcp-vault:8080/mcp"],
                     EnabledFeatures = ["filesystem"],
                     WhitelistPatterns = ["domain__filesystem__file_read"]
+                }
+            },
+            // Hands a task to the stack's one worker (the agent's `subAgents`), whose own calls are asked
+            // about: a held approval is a worker still at work inside its call (TurnActivityE2ETests).
+            new HouseholdAgent
+            {
+                Id = DelegatingAgent,
+                Definition = new AgentDefinition
+                {
+                    Id = DelegatingAgent,
+                    Name = "Delegating Agent",
+                    Model = "~deepseek/deepseek-v4-flash-latest:nitro",
+                    McpServerEndpoints = [],
+                    EnabledFeatures = ["subagents"],
+                    WhitelistPatterns = ["domain__subagents__*"]
                 }
             },
             // Read from TestAgents rather than restated, so the Sugary E2E estimates with the agent she uses.

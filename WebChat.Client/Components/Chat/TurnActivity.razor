@@ -63,55 +63,8 @@
     @* A reply that has only written words so far has no steps to list: its words are under the line. *@
     @if (Open && (StepsListed > 0 || _summary.Writing is null))
     {
-        <ol class="activity-steps">
-            @foreach (var (step, index) in Steps.Take(StepsListed).Select((s, i) => (s, i)))
-            {
-                var key = StepKey(step, index);
-                @switch (step.Kind)
-                {
-                    case ActivityKind.Reasoning:
-                        var whole = Expansion.IsOpen(key);
-                        var long_ = (step.Text?.Length ?? 0) > ReasoningFold;
-                        <li class="activity-step reasoning">
-                            <span class="step-marker"><Icon Glyph="Icons.Lightbulb" Size="13" /></span>
-                            <div class="step-body">
-                                <div class="step-label">Thinking</div>
-                                <div class="reasoning-text @(long_ && !whole ? "folded" : "")">@step.Text</div>
-                                @if (long_)
-                                {
-                                    <button type="button" class="step-more" @onclick="() => Expansion.Toggle(key)">
-                                        @(whole ? "Show less" : "Show more")
-                                    </button>
-                                }
-                            </div>
-                        </li>
-                        break;
-                    case ActivityKind.Words:
-                        <li class="activity-step words">
-                            <span class="step-marker"><Icon Glyph="Icons.Note" Size="13" /></span>
-                            <div class="step-body step-words">@((MarkupString)ChatMarkdown.ToHtml(step.Text))</div>
-                        </li>
-                        break;
-                    default:
-                        <li class="activity-step tool">
-                            <span class="step-marker">
-                                <Icon Glyph="@(ToolDisplay.RunsACommand(step.Tool!) ? Icons.Terminal : Icons.Wrench)" Size="13" />
-                            </span>
-                            <div class="step-body">
-                                <ToolCallView Step="@(step.Tool!)" Live="@Live" Expansion="@Expansion" ExpansionKey="@key" />
-                            </div>
-                        </li>
-                        break;
-                }
-            }
-            @if (Live && _summary.Writing is null)
-            {
-                <li class="activity-step pending">
-                    <span class="step-marker"><span class="activity-spinner small" aria-hidden="true"></span></span>
-                    <div class="step-body step-pending">Working…</div>
-                </li>
-            }
-        </ol>
+        <ActivityStepList Steps="@Listed" Live="@Live" Pending="@(Live && _summary.Writing is null)"
+                          GroupKey="@GroupKey" Expansion="@Expansion" />
     }
 
     @if (_summary.Writing is { } writing)
@@ -123,9 +76,6 @@
 </section>
 
 @code {
-    // Reasoning longer than this is folded to a few lines until asked for whole.
-    private const int ReasoningFold = 600;
-
     [Parameter, EditorRequired] public IReadOnlyList<ActivityStep> Steps { get; set; } = [];
 
     // The reply is still being written: the group says what it is doing now.
@@ -157,13 +107,12 @@
     // Every step but the words being written, which are drawn whole under the list.
     private int StepsListed => Steps.Count - (_summary.Writing is null ? 0 : 1);
 
+    private IReadOnlyList<ActivityStep> Listed => StepsListed == Steps.Count ? Steps : [.. Steps.Take(StepsListed)];
+
     private void Toggle() => Expansion.Toggle(GroupKey);
 
     private string PicturesLabel => ShownMedia.Count(_pictures);
 
     private string SectionClass =>
         "turn-activity" + (Live ? " live" : "") + (Open ? " open" : "") + (_summary.Failed > 0 ? " has-failures" : "");
-
-    private string StepKey(ActivityStep step, int index) =>
-        step.Tool is { } tool ? $"{GroupKey}/call/{tool.CallId}" : $"{GroupKey}/step/{index}";
 }

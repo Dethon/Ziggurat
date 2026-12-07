@@ -10,7 +10,11 @@ internal static class ChatHistoryProjection
 {
     private static readonly IEqualityComparer<ChatMessage> _byReference = ReferenceEqualityComparer.Instance;
 
-    public static IReadOnlyList<ChatHistoryMessage> Project(ConversationHistory conversation, long chatId, long threadId)
+    // workers: what each call that ran a worker had it do (WorkerSteps.ByCall), of the runs kept under the
+    // conversation.
+    public static IReadOnlyList<ChatHistoryMessage> Project(
+        ConversationHistory conversation, long chatId, long threadId,
+        IReadOnlyDictionary<string, IReadOnlyList<WorkerStep>>? workers = null)
     {
         var messages = conversation.Messages;
 
@@ -73,7 +77,7 @@ internal static class ChatHistoryProjection
             .GroupBy(x => x.Value, x => x.Key, _byReference)
             .ToDictionary(g => g.Key, g => g.ToList(), _byReference);
 
-        var steps = TranscriptSteps.Of(messages, $"{chatId}:{threadId}");
+        var steps = TranscriptSteps.Of(messages, $"{chatId}:{threadId}", workers);
 
         var projected = readable
             .Select(m => new ChatHistoryMessage(

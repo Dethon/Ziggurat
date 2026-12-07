@@ -35,7 +35,15 @@ public sealed record ToolCallStep
     // call, nor on an answer that showed none.
     public IReadOnlyList<AttachmentReference>? Images { get; init; }
 
+    // What the worker a run_subagent call ran did on its way to its answer, in the order it did it; none
+    // on any other call. Each arrives as it happens under the call's id and is folded in by its place
+    // (WorkerStep.Upsert), so a page from before, which reads none, draws the call as it always did.
+    public IReadOnlyList<WorkerStep>? Steps { get; init; }
+
     public bool HasAnswered => Outcome is not null;
+
+    // How far the call had got: one for the call, one more once it answered, and what its worker did.
+    public int Progress => (HasAnswered ? 2 : 1) + (Steps?.Sum(s => s.Tool?.Progress ?? 1) ?? 0);
 
     // The later step's fields over this one's: an answer keeps its call's name and arguments.
     public ToolCallStep Merge(ToolCallStep later) => this with
@@ -44,7 +52,8 @@ public sealed record ToolCallStep
         Arguments = later.Arguments ?? Arguments,
         Result = later.Result ?? Result,
         Outcome = later.Outcome ?? Outcome,
-        Images = later.Images ?? Images
+        Images = later.Images ?? Images,
+        Steps = later.Steps is null ? Steps : WorkerStep.Upsert(Steps, later.Steps)
     };
 
     // A step folded into a list by its call: the call it answers updated in place, or appended. Doing it
@@ -58,6 +67,24 @@ public sealed record ToolCallStep
 
     public static IReadOnlyList<ToolCallStep> Upsert(IReadOnlyList<ToolCallStep>? steps, IEnumerable<ToolCallStep> more) =>
         more.Aggregate(steps ?? [], Upsert);
+}
+
+// One thing a worker did inside the call that ran it: some reasoning, or a tool call with its answer.
+// Exactly one of the two is set. At is its place among the worker's steps, which is what a page folds it
+// in by: a call and its answer share a place, and a step handed again (a resume) lands on itself.
+public sealed record WorkerStep(int At, string? Reasoning = null, ToolCallStep? Tool = null)
+{
+    public static IReadOnlyList<WorkerStep> Upsert(IReadOnlyList<WorkerStep>? steps, IEnumerable<WorkerStep> more) =>
+    [
+        .. (steps ?? []).Concat(more)
+            .GroupBy(s => s.At)
+            .OrderBy(g => g.Key)
+            .Select(g => g.Aggregate((had, later) => had with
+            {
+                Reasoning = later.Reasoning ?? had.Reasoning,
+                Tool = had.Tool is { } tool && later.Tool is { } answer ? tool.Merge(answer) : later.Tool ?? had.Tool
+            }))
+    ];
 }
 
 // One thing a turn did on its way to its words, as the history keeps it: some reasoning, or a tool call

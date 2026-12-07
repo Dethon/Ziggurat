@@ -210,9 +210,11 @@ runs tuned full definitions instead, plus `jack`, a media-library and downloads 
 area's Agents page. A separate signed agent registration API (`/api/agents`) lets a companion app
 register a person's own agents.
 
-- **Subagents.** An agent with `subagents` can spawn ephemeral workers with `run_subagent`. A worker
-  runs on its parent's model and routing, keeps no history and cannot spawn further workers. It
-  reaches outposts only if both the parent and the worker allow it.
+- **Subagents.** An agent with `subagents` can spawn workers with `run_subagent`. A worker runs on
+  its parent's model and routing and cannot spawn further workers. Its run is kept with the
+  conversation that started it: WebChat draws the worker's reasoning and tool calls inside the
+  `run_subagent` call as they happen, and the parent can continue a run by the `runId` its result
+  names. It reaches outposts only if both the parent and the worker allow it.
 - **Tool approval.** A tool call not covered by the agent's whitelist asks the person first. They can
   approve once, always approve for this session, or reject. Whitelist patterns look like
   `domain__filesystem*` or `mcp__websearch*`.

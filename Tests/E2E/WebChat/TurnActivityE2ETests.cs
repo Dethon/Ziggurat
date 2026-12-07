@@ -74,6 +74,86 @@ public class TurnActivityE2ETests(WebChatE2EFixture fixture)
         }
     }
 
+    // A call that runs a worker is out for as long as the worker works: what the worker does is drawn
+    // inside that call as it does it, and a reload, which reads the worker's kept run, draws the same.
+    [SkippableFact]
+    public async Task ACallThatRunsAWorker_ShowsWhatTheWorkerDoes_AsItDoesIt_AndAReloadDrawsTheSame()
+    {
+        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
+        var tag = Guid.NewGuid().ToString("N")[..4];
+        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
+        await page.SetViewportSizeAsync(1280, 900);
+        await GotoWebChatAsync(page, fixture.WebChatUrl);
+        await SelectAgentAsync(page);
+        var topic = $"Worker {tag}";
+
+        try
+        {
+            await ClickThroughApprovalsAsync(page, page.Locator(".hearth-new:visible").First);
+            await ClickThroughApprovalsAsync(page, page.Locator(".agent-seg", new PageLocatorOptions { HasText = "Delegating Agent" }));
+
+            // The worker's own call is asked about, so the call that runs the worker stays out.
+            await HoldOnAnApprovalAsync(page, $"{topic}: You MUST delegate to finder: {ToolDemand}");
+            var run = await OpenedWorkerCallAsync(page.Locator(".turn-activity.live"));
+            await Assertions.Expect(run).ToHaveClassAsync(new Regex(@"\brunning\b"));
+            await Assertions.Expect(run.Locator(":scope > .tool-call-header .tool-call-doing")).ToContainTextAsync("Running");
+            await Assertions.Expect(run.Locator(".worker-steps > .activity-step.reasoning")).ToHaveCountAsync(1);
+            await Assertions.Expect(run.Locator(".worker-steps .tool-call")).ToHaveClassAsync(new Regex(@"\brunning\b"));
+
+            await page.Locator(".btn-approve").ClickAsync();
+            await IdleAsync(page);
+
+            await Assertions.Expect(page.Locator(".chat-message.assistant .message-content").Last)
+                .ToContainTextAsync("Done", new LocatorAssertionsToContainTextOptions { Timeout = 60_000 });
+            var streamed = await WorkerStepsAsync(await OpenedWorkerCallAsync(page.Locator(".turn-activity").Last));
+            streamed.ShouldContain(step => step.StartsWith("tool done") && step.Contains("glob"));
+            streamed.Count(step => step.StartsWith("reasoning")).ShouldBeGreaterThan(0);
+
+            await page.ReloadAsync(new PageReloadOptions { WaitUntil = WaitUntilState.NetworkIdle });
+            await DismissApprovalOverlayAsync(page);
+            await OpenTopicPastTheOverlayAsync(page, topic);
+            await UserMessage(page, topic).First.WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
+
+            (await WorkerStepsAsync(await OpenedWorkerCallAsync(page.Locator(".turn-activity").Last))).ShouldBe(streamed);
+        }
+        finally
+        {
+            await DrainPendingApprovalsAsync(page);
+        }
+    }
+
+    // The group's one call, the one that ran a worker, opened. Presses are dispatched: an approval's
+    // overlay may cover the page.
+    private static async Task<ILocator> OpenedWorkerCallAsync(ILocator group)
+    {
+        await Assertions.Expect(group).ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = 60_000 });
+        if (!await group.Locator(":scope > .activity-steps").IsVisibleAsync())
+        {
+            await group.Locator(":scope > .activity-header").DispatchEventAsync("click");
+        }
+
+        var run = group.Locator(":scope > .activity-steps > .activity-step > .step-body > .tool-call");
+        await Assertions.Expect(run).ToHaveCountAsync(1);
+        if (!await run.Locator(":scope > .tool-call-body").IsVisibleAsync())
+        {
+            await run.Locator(":scope > .tool-call-header").DispatchEventAsync("click");
+        }
+
+        await Assertions.Expect(run.Locator(".worker-steps")).ToBeVisibleAsync();
+        return run;
+    }
+
+    // What the worker did, as its call draws it: each step's kind, and a call's state and name.
+    private static async Task<List<string>> WorkerStepsAsync(ILocator run) =>
+        [.. await run.Locator(".worker-steps > .activity-step").EvaluateAllAsync<string[]>(
+            """
+            steps => steps.map(step => step.classList.contains('tool')
+                ? 'tool ' + ['done', 'failed', 'declined', 'running', 'unanswered']
+                      .find(state => step.querySelector('.tool-call').classList.contains(state))
+                  + ' ' + step.querySelector('.tool-call-name').innerText.trim()
+                : 'reasoning ' + (step.querySelector('.reasoning-text')?.innerText ?? '').trim())
+            """)];
+
     // Three replies held on their call, one conversation each. A page opened while the reply waits (a
     // reload, another device) draws it as it stands: one live group with the call running, drawn once,
     // which its answer then completes. A page that drew a call and left the conversation mid-turn

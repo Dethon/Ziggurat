@@ -237,6 +237,11 @@ internal class ReplyDispatcher(ILogger logger, IReadImageStore? readImages = nul
                     => new MappedChunk(Wire(ToolSteps.Call(call)), ReplyContentType.ToolCall, false),
                 FunctionResultContent result
                     => new MappedChunk("", ReplyContentType.ToolResult, false, result),
+                // What a worker did inside a call, as steps of that call: the kind a channel that shows
+                // calls already reads, since one from before a kind of its own would refuse the send.
+                WorkerActivityContent worker
+                    => new MappedChunk(
+                        Wire(new ToolCallStep { CallId = worker.CallId, Steps = worker.Steps }), ReplyContentType.ToolCall, false),
                 ErrorContent error
                     => new MappedChunk(error.Message, ReplyContentType.Error, false),
                 StreamCompleteContent

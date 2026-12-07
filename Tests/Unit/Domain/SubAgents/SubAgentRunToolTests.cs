@@ -210,19 +210,18 @@ file sealed class StubDisposableAgent(string responseText) : DisposableAgent
     public override ValueTask DisposeAsync() => ValueTask.CompletedTask;
     public override ValueTask DisposeThreadSessionAsync(AgentSession thread) => ValueTask.CompletedTask;
 
-    protected override Task<AgentResponse> RunCoreAsync(
+    protected override async Task<AgentResponse> RunCoreAsync(
         IEnumerable<ChatMessage> messages, AgentSession? session = null,
-        AgentRunOptions? options = null, CancellationToken cancellationToken = default)
-    {
-        LastMessages = messages.ToList();
-        return Task.FromResult(new AgentResponse(new ChatMessage(ChatRole.Assistant, responseText)));
-    }
+        AgentRunOptions? options = null, CancellationToken cancellationToken = default) =>
+        (await RunCoreStreamingAsync(messages, session, options, cancellationToken).ToListAsync(cancellationToken))
+        .ToAgentResponse();
 
     protected override IAsyncEnumerable<AgentResponseUpdate> RunCoreStreamingAsync(
         IEnumerable<ChatMessage> messages, AgentSession? session = null,
         AgentRunOptions? options = null, CancellationToken cancellationToken = default)
     {
-        throw new NotImplementedException();
+        LastMessages = messages.ToList();
+        return new[] { new AgentResponseUpdate(ChatRole.Assistant, responseText) }.ToAsyncEnumerable();
     }
 
     protected override ValueTask<AgentSession> CreateSessionCoreAsync(CancellationToken cancellationToken = default)
