@@ -15,4 +15,13 @@ dotnet format Ziggurat.sln --include $STAGED_FILES --verbosity quiet
 # Re-stage the formatted files
 echo "$STAGED_FILES" | xargs git add
 
+# Naming violations have no automatic fix (dotnet format reports IDE1006 and renames nothing), so they are
+# printed here and the commit goes through: whoever committed renames in a follow-up commit (CLAUDE.md).
+NAMING=$(dotnet format style Ziggurat.sln --verify-no-changes --diagnostics IDE1006 --severity warn \
+    --no-restore --include $STAGED_FILES 2>&1 | grep "IDE1006" | sed "s|$(pwd)/||; s| \[.*\]$||" | sort -u)
+if [ -n "$NAMING" ]; then
+    echo "pre-commit: naming warnings in this commit (committed anyway; rename in a follow-up commit):" >&2
+    echo "$NAMING" >&2
+fi
+
 exit 0

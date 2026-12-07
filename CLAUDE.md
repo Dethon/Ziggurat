@@ -10,6 +10,7 @@ AI agent via Telegram/WebChat/MessageBus using .NET 11, MCP, and OpenRouter LLMs
 - Just `dotnet test`: integration/E2E fixtures start their own containers (needs Docker); `PLAYWRIGHT_HEADLESS=false` to watch. Only the two `Tests/Canary/` tests spend money; everything else uses `FakeOpenRouter` (`.claude/rules/testing.md`).
 - Smoke, eval, research and Sugary tiers spend real calls: run only when asked, via the `test-tiers` skill. The smoke stack runs on 127.0.0.1 under the deployment's hostnames — never point it at the deployment's host.
 - The pre-commit hook re-stages formatted `.cs` files **whole**: hunk staging does not survive; make the working tree match the commit.
+- The hook also prints naming warnings (`IDE1006`) without failing the commit: rename and commit again before moving on.
 - Red-Green-Refactor for every feature and fix. Auto-commit after each RED → GREEN → REVIEW triplet, naming its feature.
 - Multi-agent: replace a stuck worker with a fresh one; never retry a failing action more than twice; confirm every task in a layer is `completed` before dependent work.
 
