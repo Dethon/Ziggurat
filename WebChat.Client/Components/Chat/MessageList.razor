@@ -19,6 +19,10 @@
 
     // Whose copy of the conversation is drawn: the device's from the last visit, then the hub's.
     private string? _from;
+
+    // How many rows were on screen already when they were drawn: the device's copy under the painted
+    // screen, then the hub's in its place. Those do not arrive (no entrance); a row past them does.
+    private int? _alreadyShown;
     private bool _isStreaming;
     private AgentCatalogEntry? _selectedAgent;
     private string? _removedAgentName;
@@ -40,6 +44,8 @@
             id =>
             {
                 _topicId = id;
+                _from = null;
+                _alreadyShown = null;
                 _expansion.Clear();
                 _streamingContent = null;
                 _forceScrollToBottom = true; // Scroll to bottom when switching topics
@@ -92,10 +98,16 @@
             ? MessagesStore.State.MessagesByTopic.GetValueOrDefault(_topicId, [])
             : [];
         _messages = TurnLayout.Rows(_isStreaming && LiveMessage(raw) is { } live ? [.. raw, live] : raw, _isStreaming);
-        _from = _topicId is null ? null
+        var from = _topicId is null ? null
             : MessagesStore.State.RestoredTopics.Contains(_topicId) ? "device"
             : MessagesStore.State.LoadedTopics.Contains(_topicId) ? "hub"
             : null;
+        if (from == "device" || (_from == "device" && from == "hub"))
+        {
+            _alreadyShown = _messages.Count;
+        }
+
+        _from = from;
         _turns = TurnRail.Items(_messages);
         _turnAt = _turns.Select((turn, index) => (turn.RowIndex, index)).ToDictionary(t => t.RowIndex, t => t.index);
     }
@@ -335,7 +347,7 @@
     }
 }
 
-<div class="messages-viewport" data-from="@_from">
+<div class="messages-viewport" data-from="@_from" data-already-shown="@(_messages.Count <= _alreadyShown)">
     <div class="messages-area" @ref="_messagesArea">
         @if (_messages.Count == 0 && !_isStreaming)
         {

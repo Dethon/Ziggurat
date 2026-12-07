@@ -20,6 +20,18 @@ public class WebChatE2ETests(WebChatE2EFixture fixture)
     internal static Task GotoWebChatAsync(IPage page, string url) =>
         page.GotoAsync(url, new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
 
+    // A page loaded again paints its last screen before the app is up: a picture, in which every
+    // selector of the app's matches something that is not the app. The app is on screen once it has
+    // mounted, after which nothing is painted, and the picture is gone.
+    internal static async Task AppOnScreenAsync(IPage page)
+    {
+        await PageHistory.ExplainingAsync(page, () => E2ETrace.TimeAsync("page:app-mounted", () =>
+            Assertions.Expect(page.Locator("#app .main-layout"))
+                .ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = 60_000 })));
+        await Assertions.Expect(page.Locator("#last-screen"))
+            .ToHaveCountAsync(0, new LocatorAssertionsToHaveCountOptions { Timeout = 60_000 });
+    }
+
     // The page is signed in before it opens (WebChatE2EFixture.CreateSignedInPageAsync), so there is
     // nobody to pick: what is left is the agent and a fresh topic.
     internal static async Task SelectAgentAsync(IPage page)
@@ -27,6 +39,7 @@ public class WebChatE2ETests(WebChatE2EFixture fixture)
         // Dismiss any approval-modal-overlay left by the StreamResumeService.
         // When a new page connects, the server may push pending approval state from
         // a previous test's session, showing the overlay and blocking all clicks.
+        await AppOnScreenAsync(page);
         await DismissApprovalOverlayAsync(page);
 
         var chatInput = page.Locator("textarea.chat-input");

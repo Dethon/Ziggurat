@@ -37,5 +37,6 @@ paths:
 - `NextUserIndex()` restarts each run and conversations outlive the stack: tag what a run creates with a per-run id early in the text, or an older row matches too.
 - Clicks go through `ClickThroughApprovalsAsync`: a sibling's approval overlay can cover the page at any moment. A CDP drag stamps its own frames (flick velocity reads event timestamps).
 - A rejected approval ends a turn with no text: wait for the turn (`WaitForTurnKeptAsync`), not words.
+- **A WebChat page loaded again first paints a picture of its last screen** (`#last-screen`), in which every selector of the app's matches: wait `AppOnScreenAsync` (`SelectAgentAsync` and `DrawnFromTheHubAsync` do) before reading or pressing anything.
 - **A WebChat page loaded again opens on the device's copy of its last conversation** (as old as its last write), then draws the hub's over it, groups closed: wait `QueueE2E.DrawnFromTheHubAsync` (`OpenTopicPastTheOverlayAsync` does; the page says whose copy it draws in `data-from`) before opening or asserting on anything in it.
 - The boot gets its own wait (`PageHistory.ExplainingAsync`). A fill is read back (a control disabled mid-fill swallows it). A failed `Expect` is a `PlaywrightException`, never `TimeoutException`.

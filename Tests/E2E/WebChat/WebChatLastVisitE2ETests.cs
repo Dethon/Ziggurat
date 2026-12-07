@@ -34,6 +34,7 @@ public class WebChatLastVisitE2ETests(WebChatE2EFixture fixture)
 
         var painted = page.Locator("#last-screen .chat-message.user", new PageLocatorOptions { HasText = $"visit {tag}" });
         await Assertions.Expect(painted).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 30_000 });
+        (await painted.EvaluateAsync<string>("message => getComputedStyle(message).animationDuration")).ShouldBe("0s");
         await Assertions.Expect(page.Locator("#app .main-layout")).ToHaveCountAsync(0);
 
         runtime.SetResult();
@@ -42,7 +43,21 @@ public class WebChatLastVisitE2ETests(WebChatE2EFixture fixture)
             .ToHaveCountAsync(0, new LocatorAssertionsToHaveCountOptions { Timeout = 60_000 });
         await Assertions.Expect(asked).ToBeVisibleAsync();
         await Assertions.Expect(page.Locator("#app .loading-screen")).ToHaveCountAsync(0);
+
+        // What was already on screen does not arrive again: a message fades and slides in as it is
+        // drawn, and the whole conversation doing so under the painted one as it left was a flicker.
+        // Neither does it when the hub's copy takes the device's place; what is said next still does.
+        await QueueE2E.DrawnFromTheHubAsync(page);
+        (await EntrancesAsync(page)).ShouldAllBe(duration => duration == "0s");
+        await QueueE2E.SendAsync(page, $"after {tag}. Reply with one word. Do not call any tools.");
+        var next = page.Locator("#app .chat-message.user", new PageLocatorOptions { HasText = $"after {tag}" });
+        await next.WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
+        (await next.EvaluateAsync<string>("message => getComputedStyle(message).animationDuration")).ShouldBe("0.3s");
     }
+
+    private static Task<string[]> EntrancesAsync(IPage page) =>
+        page.Locator("#app .chat-message, #app .turn-activity")
+            .EvaluateAllAsync<string[]>("drawn => drawn.map(one => getComputedStyle(one).animationDuration)");
 
     // What is painted is markup the page stored and parses again, which is the one way a message's
     // markup could reach the page as markup (pass 18): whatever the storage holds, nothing in it runs.
