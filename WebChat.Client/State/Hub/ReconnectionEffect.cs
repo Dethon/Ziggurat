@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.SignalR;
 using WebChat.Client.Contracts;
 using WebChat.Client.Extensions;
 using WebChat.Client.Models;
+using WebChat.Client.Services.Streaming;
 using WebChat.Client.State.Connection;
 using WebChat.Client.State.Messages;
 using WebChat.Client.State.Space;
@@ -23,6 +24,7 @@ public sealed class ReconnectionEffect : IDisposable
         SpaceStore spaceStore,
         IChatSessionService sessionService,
         IStreamResumeService streamResumeService,
+        TopicStreams topicStreams,
         Dispatcher dispatcher,
         ITopicService topicService,
         ILogger<ReconnectionEffect> logger)
@@ -31,16 +33,33 @@ public sealed class ReconnectionEffect : IDisposable
         _topicService = topicService;
         _logger = logger;
 
-        _subscription = connectionStore.BecameLiveAgain.Subscribe(
-            _ => HandleReconnectedAsync(topicsStore, spaceStore, sessionService, streamResumeService)
-                .LogFaults(logger, "became live again"));
+        _subscription = connectionStore.BecameLiveAgain.Subscribe(_ =>
+        {
+            var resumed = ResumeRepliesAwaitingTheirWire(topicStreams, streamResumeService);
+            HandleReconnectedAsync(topicsStore, spaceStore, sessionService, streamResumeService, resumed)
+                .LogFaults(logger, "became live again");
+        });
+    }
+
+    // A reply whose wire was lost is still shown in flight, and each is asked about by name, at once:
+    // the page below reports only replies still running, so one that ended meanwhile would be shown
+    // running for good, and one on a row past the first page is not on it either. Detached, as every
+    // resume is. Answers which topics those were.
+    private IReadOnlySet<string> ResumeRepliesAwaitingTheirWire(
+        TopicStreams topicStreams, IStreamResumeService streamResumeService)
+    {
+        var waiting = topicStreams.AwaitingTheirWire;
+        waiting.ToList().ForEach(topic =>
+            streamResumeService.TryResumeStreamAsync(topic).LogFaults(_logger, "stream resume"));
+        return waiting.Select(topic => topic.TopicId).ToHashSet();
     }
 
     private async Task HandleReconnectedAsync(
         TopicsStore topicsStore,
         SpaceStore spaceStore,
         IChatSessionService sessionService,
-        IStreamResumeService streamResumeService)
+        IStreamResumeService streamResumeService,
+        IReadOnlySet<string> resumedAfterALostWire)
     {
         // Re-fetch topics from server to pick up changes made while disconnected. Whichever
         // range the state says is showing — ordinary, archived or a search — is the one caught
@@ -84,7 +103,8 @@ public sealed class ReconnectionEffect : IDisposable
 
             if (selectedTopic is not null)
             {
-                tasks.Add(ReloadTopicHistoryAsync(selectedTopic));
+                tasks.Add(ReloadTopicHistoryAsync(
+                    selectedTopic, drawn: !resumedAfterALostWire.Contains(selectedTopic.TopicId)));
                 tasks.Add(sessionService.StartSessionAsync(selectedTopic));
             }
         }
@@ -92,7 +112,11 @@ public sealed class ReconnectionEffect : IDisposable
         await Task.WhenAll(tasks);
     }
 
-    private async Task ReloadTopicHistoryAsync(StoredTopic topic)
+    // drawn: false for a topic whose reply was resumed after a lost wire. That resume reads the
+    // conversation itself and draws the running reply over it in one step; drawn here as well, after it,
+    // the history alone would take the running reply's steps off the page. It is still read, for the
+    // refusal that closes a topic this connection may no longer see.
+    private async Task ReloadTopicHistoryAsync(StoredTopic topic, bool drawn)
     {
         HubResult<IReadOnlyList<ChatHistoryMessage>> history;
         try
@@ -108,7 +132,7 @@ public sealed class ReconnectionEffect : IDisposable
             return;
         }
 
-        if (!history.IsLive)
+        if (!history.IsLive || !drawn)
         {
             return;
         }

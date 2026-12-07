@@ -36,5 +36,9 @@ public sealed class StreamLease
 
     public void Complete() => _streams.Complete(this);
 
+    // The wire this lease read was lost, or could not be asked for: the reply is not over, and waits
+    // for a resume to claim it (TopicStreams).
+    public void LoseWire(StoredTopic topic) => _streams.WireLost(this, topic);
+
     internal void MarkEnded() => _ended.TrySetResult();
 }

@@ -137,6 +137,68 @@ public class TurnActivityE2ETests(WebChatE2EFixture fixture)
         }
     }
 
+    // A reply whose connection is cut under it (a phone's socket, dead when its page comes back) is not
+    // over and nothing failed in it: its group stays live the whole way, nothing is said, and the answer
+    // written after the page is live again completes the call where it was drawn.
+    [SkippableFact]
+    public async Task AReplyWhoseConnectionIsCut_StaysLive_SaysNothing_AndIsAnsweredWhereItWasDrawn()
+    {
+        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
+        var tag = Guid.NewGuid().ToString("N")[..4];
+        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
+        var hubSockets = new List<IWebSocketRoute>();
+        await page.RouteWebSocketAsync(new Regex("/hubs/chat"), socket =>
+        {
+            socket.ConnectToServer();
+            hubSockets.Add(socket);
+        });
+        await GotoWebChatAsync(page, fixture.WebChatUrl);
+        await SelectAgentAsync(page);
+
+        try
+        {
+            await HoldOnAnApprovalAsync(page, $"Cut {tag}: {ToolDemand}");
+            await Assertions.Expect(page.Locator(".turn-activity.live .activity-title"))
+                .ToContainTextAsync("Running", new LocatorAssertionsToContainTextOptions { Timeout = 30_000 });
+            await page.EvaluateAsync(
+                """
+                () => {
+                    window.cutWatch = { ended: false, said: [] };
+                    new MutationObserver(() => {
+                        if (!document.querySelector('.turn-activity.live')) window.cutWatch.ended = true;
+                        document.querySelectorAll('.chat-message.error, .toast-item')
+                            .forEach(node => window.cutWatch.said.push(node.innerText));
+                    }).observe(document.body, { childList: true, subtree: true, attributes: true, characterData: true });
+                }
+                """);
+
+            var open = hubSockets.Count;
+            await hubSockets[^1].CloseAsync(new WebSocketRouteCloseOptions { Code = 1011, Reason = "cut" });
+
+            // Live again on a connection of its own making, and the reply taken up on it: the call is
+            // still the one drawn, still running.
+            await Eventually.Until(() => hubSockets.Count > open, "the page opens a connection in place of the cut one");
+            await Assertions.Expect(page.Locator(".connection-status.reconnecting, .connection-status.disconnected"))
+                .ToHaveCountAsync(0, new LocatorAssertionsToHaveCountOptions { Timeout = 60_000 });
+            await page.Locator(".approval-modal").WaitForAsync(new LocatorWaitForOptions { Timeout = 60_000 });
+            await Assertions.Expect(page.Locator(".turn-activity.live .activity-title")).ToContainTextAsync("Running");
+            var watch = await page.EvaluateAsync<System.Text.Json.JsonElement>("() => window.cutWatch");
+            watch.GetProperty("said").EnumerateArray().Select(said => said.GetString()).ShouldBeEmpty();
+            watch.GetProperty("ended").GetBoolean().ShouldBeFalse();
+
+            await page.Locator(".btn-approve").ClickAsync();
+            await IdleAsync(page);
+            await DoneAsync(page, opened: false);
+            await Assertions.Expect(page.Locator(".chat-message.error, .toast-item")).ToHaveCountAsync(0);
+            await Assertions.Expect(page.Locator(".turn-activity")).ToHaveCountAsync(1);
+            await Assertions.Expect(page.Locator(".activity-badge")).ToHaveCountAsync(0);
+        }
+        finally
+        {
+            await DrainPendingApprovalsAsync(page);
+        }
+    }
+
     // The open conversation's last group holds its one call, answered, and the reply ended on its answer.
     private static async Task DoneAsync(IPage page, bool opened)
     {

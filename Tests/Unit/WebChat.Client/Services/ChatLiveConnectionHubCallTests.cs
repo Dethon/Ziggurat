@@ -224,11 +224,11 @@ public sealed class ChatLiveConnectionHubCallTests : IDisposable
     }
 
     // The transport can as well die between two chunks — a phone's socket, while its page was in the
-    // background. The reply is not over and nothing failed in it: the stream ends where the wire did,
-    // and becoming live again resumes it. Thrown into the reader, the fault was drawn as the reply's error.
+    // background. Nothing failed in the stream and it is not over: its reader is told the wire was lost,
+    // by name, having read what came before. Raw, the fault was drawn as the reply's error.
     [Theory]
     [MemberData(nameof(TransportFaults))]
-    public async Task StreamAsync_TransportDiesBetweenChunks_EndsTheStreamWhereItWas(Exception fault)
+    public async Task StreamAsync_TransportDiesBetweenChunks_TellsTheReaderTheWireWasLost(Exception fault)
     {
         var connection = await ConnectAsync();
         connection.Answer("Count", _ => NumbersThenFault(fault, 1, 2));
@@ -236,11 +236,15 @@ public sealed class ChatLiveConnectionHubCallTests : IDisposable
         var result = await _liveConnection.StreamAsync<int>("Count");
 
         var seen = new List<int>();
-        await foreach (var value in result.Value!)
+        var lost = await Should.ThrowAsync<HubStreamLostException>(async () =>
         {
-            seen.Add(value);
-        }
+            await foreach (var value in result.Value!)
+            {
+                seen.Add(value);
+            }
+        });
 
+        lost.InnerException.ShouldBe(fault);
         seen.ShouldBe([1, 2]);
     }
 

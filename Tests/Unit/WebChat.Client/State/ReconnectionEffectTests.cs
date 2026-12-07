@@ -5,6 +5,7 @@ using Shouldly;
 using Tests.Unit.WebChat.Client.Fixtures;
 using WebChat.Client.Contracts;
 using WebChat.Client.Models;
+using WebChat.Client.Services.Streaming;
 using WebChat.Client.State;
 using WebChat.Client.State.Connection;
 using WebChat.Client.State.Hub;
@@ -51,6 +52,7 @@ public sealed class ReconnectionEffectTests : IDisposable
             _spaceStore,
             _mockSessionService.Object,
             _mockStreamResumeService.Object,
+            new TopicStreams(_dispatcher, _messagesStore),
             _dispatcher,
             _mockTopicService.Object,
             _logger);

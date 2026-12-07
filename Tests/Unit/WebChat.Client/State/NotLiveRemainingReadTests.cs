@@ -50,9 +50,10 @@ public sealed class NotLiveRemainingReadTests
 
     // The reply is shown before the wire that carries the rest of it is open, so the transport
     // can die in between. What was shown is real — the server said the reply had written it —
-    // so it is kept as a message instead of being taken back off the screen.
+    // so it is kept as a message instead of being taken back off the screen, and the reply, which
+    // goes on at the hub, stays in flight until the page can ask about it again.
     [Fact]
-    public async Task AStreamResume_ThatShowedTheReplyAndThenLostTheTransport_KeepsWhatItShowed()
+    public async Task AStreamResume_ThatShowedTheReplyAndThenLostTheTransport_KeepsWhatItShowed_AndTheReplyInFlight()
     {
         await using var client = new ScriptedChatClient();
         var transport = await client.ConnectAsync();
@@ -72,8 +73,8 @@ public sealed class NotLiveRemainingReadTests
 
         client.Messages.State.MessagesByTopic["topic-1"]
             .ShouldContain(message => message.Content == "half written");
-        client.Streaming.State.StreamingTopics.ShouldBeEmpty();
-        client.Service<TopicStreams>().Snapshot("topic-1").HasStream.ShouldBeFalse();
+        client.Streaming.State.StreamingTopics.ShouldContain("topic-1");
+        client.Service<TopicStreams>().Snapshot("topic-1").AwaitsItsWire.ShouldBeTrue();
         client.Toasts.State.Toasts.ShouldBeEmpty();
     }
 

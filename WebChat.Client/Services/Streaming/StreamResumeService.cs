@@ -25,6 +25,9 @@ public sealed class StreamResumeService(
     {
         // One question, not three. Nothing back means the topic is already resuming or already
         // streaming, and either way this resume has nothing to do.
+        // A reply this page was showing when its wire was lost: the page has been away since, for as
+        // long as a phone sleeps.
+        var wasAway = topicStreams.Snapshot(topic.TopicId).AwaitsItsWire;
         var lease = topicStreams.TryBeginResume(topic.TopicId);
         if (lease is null)
         {
@@ -32,29 +35,46 @@ public sealed class StreamResumeService(
         }
 
         // The lease is handed to the stream that takes over the topic. Until that happens it is
-        // this method's to release, or a resume that finds nothing would hold the topic forever.
-        var handedOver = false;
+        // this method's to release, or a resume that finds nothing would hold the topic forever. One
+        // that could not ask says nothing about the reply: a reply it claimed while it waited for its
+        // wire goes back to waiting, where ending it would draw a running reply as over.
+        var resume = Resume.NothingInFlight;
         try
         {
-            handedOver = await ResumeAsync(topic, lease);
+            resume = await ResumeAsync(topic, lease, wasAway);
         }
         finally
         {
-            if (!handedOver)
+            if (resume is Resume.NothingInFlight)
             {
                 lease.Complete();
+            }
+            else if (resume is Resume.NotLive)
+            {
+                lease.LoseWire(topic);
             }
         }
 
         // A turn over before this page asked about it — a reply in milliseconds — left nothing to follow,
         // and no wire will bring it here.
-        if (!handedOver && toldOfATurn && pipeline.MessagesFor(topic.TopicId) is not null)
+        if (resume is Resume.NothingInFlight && toldOfATurn && !wasAway && pipeline.MessagesFor(topic.TopicId) is not null)
         {
             await streamingService.CatchUpWithHistoryAsync(topic);
         }
     }
 
-    private async Task<bool> ResumeAsync(StoredTopic topic, StreamLease lease)
+    private enum Resume
+    {
+        HandedOver,
+        NothingInFlight,
+        NotLive
+    }
+
+    // wasAway: the page showed the reply and lost its wire. What it shows of the conversation is then
+    // as old as that — a half-written message, a reply that ended since, turns it never heard of — so
+    // the conversation is read again and the reply drawn over that, in one step: drawn over what the
+    // page showed, a message cut mid-word kept only what came after the cut.
+    private async Task<Resume> ResumeAsync(StoredTopic topic, StreamLease lease, bool wasAway)
     {
         var streamState = await messagingService.GetStreamStateAsync(topic.TopicId);
 
@@ -62,24 +82,33 @@ public sealed class StreamResumeService(
         // so not live has to stay its own case rather than fold into the same return.
         if (!streamState.IsLive)
         {
-            return false;
+            return Resume.NotLive;
         }
 
         var state = streamState.Value;
-        if (state is null || state is { IsProcessing: false, BufferedMessages.Count: 0 })
+        var nothingInFlight = state is null || state is { IsProcessing: false, BufferedMessages.Count: 0 };
+        if (nothingInFlight && !wasAway)
         {
-            return false;
+            return Resume.NothingInFlight;
         }
 
-        if (pipeline.MessagesFor(topic.TopicId) is null)
+        IReadOnlyList<ChatHistoryMessage>? history = null;
+        if (wasAway || pipeline.MessagesFor(topic.TopicId) is null)
         {
-            var history = await topicService.GetHistoryAsync(topic.AgentId, topic.ChatId, topic.ThreadId);
-            if (!history.IsLive)
+            var read = await topicService.GetHistoryAsync(topic.AgentId, topic.ChatId, topic.ThreadId);
+            if (!read.IsLive)
             {
-                return false;
+                return Resume.NotLive;
             }
 
-            pipeline.LoadHistory(topic.TopicId, history.Value!);
+            history = read.Value!;
+        }
+
+        // The reply ended while the page was away: the conversation as it was kept is what is left of it.
+        if (nothingInFlight)
+        {
+            pipeline.LoadHistory(topic.TopicId, history!);
+            return Resume.NothingInFlight;
         }
 
         // The server's answer is the whole truth for this conversation, so it both surfaces
@@ -89,6 +118,13 @@ public sealed class StreamResumeService(
         if (pendingApproval.IsLive)
         {
             dispatcher.Dispatch(new TopicApprovalsReconciled(topic.TopicId, pendingApproval.Value));
+        }
+
+        // Nothing is awaited between the history and the reply drawn over it, so no page is drawn
+        // of the conversation without its running reply.
+        if (history is not null)
+        {
+            pipeline.LoadHistory(topic.TopicId, history);
         }
 
         // So is what waits behind the reply, which this page may have been away for. Not awaited: the
@@ -103,24 +139,27 @@ public sealed class StreamResumeService(
         // Single rebuild: buffer + history → merged result
         var existingHistory = pipeline.MessagesFor(topic.TopicId) ?? [];
         var result = BufferRebuildUtility.ResumeFromBuffer(
-            state.BufferedMessages, existingHistory, state.CurrentPrompt, state.CurrentSenderId);
+            state!.BufferedMessages, existingHistory, state.CurrentPrompt, state.CurrentSenderId);
 
         // Upgrade the resume to a stream before replaying the buffer into it: the upgrade is
         // what creates the live buffer the replay fills. It comes before opening the wire
         // because opening it waits for the reply's next chunk, and the whole point of a resume
         // is that a client joining mid-reply sees the reply now.
+        // Refused only to a lease that no longer holds the topic, which has nothing left to release.
         if (!streamingService.TryShowResumedStream(lease, result.StreamingMessage, state.CurrentMessageId))
         {
-            return false;
+            return Resume.HandedOver;
         }
 
         pipeline.ResumeFromBuffer(result, topic.TopicId);
 
-        // A wire that cannot be opened leaves the caller to end the stream, which keeps what
-        // was just shown as a message rather than taking it back off the screen.
+        // A wire that cannot be opened leaves the reply shown and waiting for one: what was just drawn
+        // stays as messages, and the reply is asked about again when the page is next live.
         // The wire starts with whatever the stream carried after the state just drawn: opening it
         // took round trips, and a page opening a topic mid-reply lost what was written meanwhile.
-        return await streamingService.TryReadResumedStreamAsync(lease, topic, StreamSeen.Of(state.BufferedMessages));
+        return await streamingService.TryReadResumedStreamAsync(lease, topic, StreamSeen.Of(state!.BufferedMessages))
+            ? Resume.HandedOver
+            : Resume.NotLive;
     }
 
     // Pushes on their way meanwhile are kept or not by revision.
