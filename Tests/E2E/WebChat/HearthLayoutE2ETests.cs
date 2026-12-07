@@ -142,10 +142,10 @@ public sealed partial class HearthLayoutE2ETests(WebChatE2EFixture fixture) : He
         }
 
         var shown = await page.EvaluateAsync<JsonElement>("() => window.__tooltipShown");
-        double Of(string side) => shown.GetProperty(side).GetDouble();
-        Of("left").ShouldBeGreaterThanOrEqualTo(0, $"the tooltip starts at {Of("left")}");
-        Of("right").ShouldBeLessThanOrEqualTo(Of("width"), $"the tooltip ends at {Of("right")} on a screen {Of("width")} wide");
-        Of("bottom").ShouldBeLessThanOrEqualTo(toggleTop, $"the tooltip ends at {Of("bottom")}, below the top of the toggle it names at {toggleTop}");
+        double of(string side) => shown.GetProperty(side).GetDouble();
+        of("left").ShouldBeGreaterThanOrEqualTo(0, $"the tooltip starts at {of("left")}");
+        of("right").ShouldBeLessThanOrEqualTo(of("width"), $"the tooltip ends at {of("right")} on a screen {of("width")} wide");
+        of("bottom").ShouldBeLessThanOrEqualTo(toggleTop, $"the tooltip ends at {of("bottom")}, below the top of the toggle it names at {toggleTop}");
     }
 
     private static async Task<(double Left, double Right)> BoxOfAsync(IPage page, string selector)

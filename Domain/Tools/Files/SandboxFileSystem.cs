@@ -50,7 +50,14 @@ public class SandboxFileSystem(
     // like one of these — `etc`, `home`, or `sandbox`, this mount's own alias of the root — is
     // served to a command only at /vfs/<name>. Read once: the image's root does not change under a
     // running server.
-    private readonly Lazy<IReadOnlyList<string>> _occupied = new(() => Occupied(root.BaseLibraryPath));
+    private readonly Lazy<IReadOnlyList<string>> _occupied = OccupiedOnceAsked(root.BaseLibraryPath);
+
+    // The path, not the parameter: a lambda here would keep the root in this class as well as in the base
+    // it is handed to.
+    private static Lazy<IReadOnlyList<string>> OccupiedOnceAsked(string rootPath) => new(() => Occupied(rootPath));
+
+    private readonly IFileSystemClient _client = client;
+    private readonly LibraryPathConfig _root = root;
 
     public override IReadOnlyList<string>? OccupiedNames => _occupied.Value;
 
@@ -252,7 +259,7 @@ public class SandboxFileSystem(
     // What a conversation removes from its workspace stays in it: the home's trash is everybody's.
     public override Task<FsResult<FsRemoveResult>> DeleteAsync(string path, CancellationToken ct) =>
         Within([path],
-            on => _own!.Holding(on[0]) is { } mine ? new RemoveTool(client, root, mine.Trash).Run(on[0], ct) : base.DeleteAsync(on[0], ct),
+            on => _own!.Holding(on[0]) is { } mine ? new RemoveTool(_client, _root, mine.Trash).Run(on[0], ct) : base.DeleteAsync(on[0], ct),
             (own, r) => r with { OriginalPath = own.Spelled(r.OriginalPath) });
 
     public override Task<FsResult<FsCopyResult>> CopyAsync(string sourcePath, string destinationPath,

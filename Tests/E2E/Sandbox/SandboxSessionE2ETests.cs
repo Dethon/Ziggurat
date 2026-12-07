@@ -233,7 +233,7 @@ public class SandboxSessionE2ETests(SandboxE2EFixture fixture)
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(180));
         await using var one = await fixture.ConnectAsync(cts.Token, _one);
         await using var two = await fixture.ConnectAsync(cts.Token, _two);
-        const string Fill = """
+        const string fill = """
             python3 -c "
             import subprocess
             try:
@@ -242,7 +242,7 @@ public class SandboxSessionE2ETests(SandboxE2EFixture fixture)
             "
             """;
 
-        var filled = await ExecAsync(one, Fill, cts.Token, timeoutSeconds: 120);
+        var filled = await ExecAsync(one, fill, cts.Token, timeoutSeconds: 120);
         var elsewhere = await ExecAsync(two, "sleep 0.1 & wait; echo fine", cts.Token);
         var refused = await ExecAsync(one, "echo never", cts.Token);
         var again = await ExecAsync(one, "pgrep -c sleep; echo room", cts.Token);
