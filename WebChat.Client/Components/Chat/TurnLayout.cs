@@ -29,7 +29,9 @@ public sealed record ActivityStep(ActivityKind Kind, string? Text = null, ToolCa
 //
 // A reply still being written has no answer yet: nothing says its latest words are the last of it until
 // it ends, and a call may still follow them. They are activity until then (drawn whole while they are
-// written, TurnActivity), so words never show as an answer and then go into the group.
+// written, TurnActivity), so words never show as an answer and then go into the group. Words of a stored
+// message (one with an entry id) were an answer already and stay one: the stream is under way before its
+// first message is drawn, and a Continue adds to the answer it continues.
 public static class TurnLayout
 {
     // replyInProgress: the last reply is still being written.
@@ -176,7 +178,10 @@ public static class TurnLayout
                 _early.Values.Select(answer => new Step(new ActivityStep(ActivityKind.Tool, Tool: answer), null, false)));
             _early.Clear();
 
-            var answer = !inProgress && _steps is [.., { Activity.Kind: ActivityKind.Words } last] ? last : null;
+            var answer = _steps is [.., { Activity.Kind: ActivityKind.Words } last]
+                         && !(inProgress && last.Source?.EntryId is null)
+                ? last
+                : null;
             var activity = (answer is null ? _steps : _steps.Take(_steps.Count - 1))
                 .Select(s => s.Activity)
                 .ToList();

@@ -304,6 +304,9 @@
 
 .turn-activity.open .activity-writing {
     padding-top: 0.7rem;
+}
+
+.activity-steps + .activity-writing {
     border-top: 1px solid var(--border-light);
 }
 

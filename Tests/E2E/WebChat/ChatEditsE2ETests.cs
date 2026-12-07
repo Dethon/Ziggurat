@@ -116,7 +116,7 @@ public class ChatEditsE2ETests(WebChatE2EFixture fixture)
 
         // Grown past what was kept is the claim; the rest of a very long story is half a minute the test
         // does not need, so the continuation is stopped once it has added to the bubble.
-        await GrowsPastAsync(page.Locator(".turn-activity.live .activity-writing .message-content"), before);
+        await GrowsPastAsync(Replies(page).Last.Locator(".message-content"), before);
         if (await stop.IsVisibleAsync())
         {
             await ClickThroughApprovalsAsync(page, stop);

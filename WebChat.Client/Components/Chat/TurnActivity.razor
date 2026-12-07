@@ -60,10 +60,11 @@
         <Icon Glyph="Icons.ChevronRight" Size="14" Class="@(Open ? "toggle-icon open" : "toggle-icon")" />
     </button>
 
-    @if (Open)
+    @* A reply that has only written words so far has no steps to list: its words are under the line. *@
+    @if (Open && (StepsListed > 0 || _summary.Writing is null))
     {
         <ol class="activity-steps">
-            @foreach (var (step, index) in Steps.Take(Steps.Count - (_summary.Writing is null ? 0 : 1)).Select((s, i) => (s, i)))
+            @foreach (var (step, index) in Steps.Take(StepsListed).Select((s, i) => (s, i)))
             {
                 var key = StepKey(step, index);
                 @switch (step.Kind)
@@ -152,6 +153,9 @@
     }
 
     private bool Open => Expansion.IsOpen(GroupKey);
+
+    // Every step but the words being written, which are drawn whole under the list.
+    private int StepsListed => Steps.Count - (_summary.Writing is null ? 0 : 1);
 
     private void Toggle() => Expansion.Toggle(GroupKey);
 
