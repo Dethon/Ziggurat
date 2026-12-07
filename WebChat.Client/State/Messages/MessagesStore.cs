@@ -1,6 +1,7 @@
 using Domain.DTOs.Channel;
 using Domain.DTOs.WebChat;
 using WebChat.Client.Models;
+using WebChat.Client.State.Visits;
 
 namespace WebChat.Client.State.Messages;
 
@@ -89,6 +90,17 @@ public sealed class MessagesStore : IDisposable
                     .ToHashSet())
         };
 
+    // Finalized as a loaded history is, so a chunk of a reply still running updates the bubble kept of
+    // it instead of drawing a second.
+    private static MessagesState Restored(MessagesState state, string topicId, IReadOnlyList<ChatMessageModel> messages) =>
+        Learned(state, topicId, messages) with
+        {
+            RestoredTopics = new HashSet<string>(state.RestoredTopics) { topicId }
+        };
+
+    private static IReadOnlySet<string> WithoutTopic(IReadOnlySet<string> topics, string topicId) =>
+        topics.Contains(topicId) ? topics.Where(t => t != topicId).ToHashSet() : topics;
+
     private static MessagesState ReduceAndCount(MessagesState state, IAction action)
     {
         var next = Reduce(state, action);
@@ -100,8 +112,15 @@ public sealed class MessagesStore : IDisposable
 
     private static MessagesState Reduce(MessagesState state, IAction action) => action switch
     {
+        LastVisitRestored { Open: { } open } when !state.MessagesByTopic.ContainsKey(open.TopicId) =>
+            Restored(state, open.TopicId, open.Messages),
+
+        ConversationRestored a when !state.MessagesByTopic.ContainsKey(a.TopicId) =>
+            Restored(state, a.TopicId, a.Messages),
+
         MessagesLoaded a => state with
         {
+            RestoredTopics = WithoutTopic(state.RestoredTopics, a.TopicId),
             MessagesByTopic = state.MessagesByTopic.With(a.TopicId, a.Messages),
             LoadedTopics = new HashSet<string>(state.LoadedTopics) { a.TopicId },
             FinalizedMessageIdsByTopic = state.FinalizedMessageIdsByTopic.With(
@@ -146,6 +165,7 @@ public sealed class MessagesStore : IDisposable
 
         ClearMessages a => state with
         {
+            RestoredTopics = WithoutTopic(state.RestoredTopics, a.TopicId),
             MessagesByTopic = state.MessagesByTopic.Without(a.TopicId),
             LoadedTopics = new HashSet<string>(state.LoadedTopics.Where(t => t != a.TopicId)),
             FinalizedMessageIdsByTopic = state.FinalizedMessageIdsByTopic.Without(a.TopicId)

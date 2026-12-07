@@ -16,6 +16,10 @@ public sealed record TopicsState
     // leaves the loaded pages — catch-up collapses the list to a first page, and restoring the
     // open session needs the agent, chat and thread this copy still carries.
     public StoredTopic? SelectedTopic { get; init; }
+    // The selection is the last visit's, set without being opened: no session was started for it and
+    // its history is the device's copy. The first list the hub answers opens it properly (OpenTopicEffect).
+    public bool SelectionRestored { get; init; }
+
     public IReadOnlyList<AgentCatalogEntry> Agents { get; init; } = [];
     public string? SelectedAgentId { get; init; }
     // Which list is being read, the ordinary one or the archive. Where a topic is archived by its age

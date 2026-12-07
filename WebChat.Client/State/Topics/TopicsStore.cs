@@ -3,6 +3,7 @@ using Domain.DTOs.Household;
 using Domain.DTOs.WebChat;
 using WebChat.Client.Models;
 using WebChat.Client.State.UserIdentity;
+using WebChat.Client.State.Visits;
 
 namespace WebChat.Client.State.Topics;
 
@@ -100,6 +101,25 @@ public sealed class TopicsStore : IDisposable
 
     public void Dispose() => _store.Dispose();
 
+    private static TopicsState Restored(TopicsState state, LastVisitRestored restored)
+    {
+        var visit = restored.Visit;
+        var topics = visit.Topics.Select(StoredTopic.FromMetadata).ToList();
+        var open = topics.FirstOrDefault(t => t.TopicId == visit.OpenTopicId);
+        return state with
+        {
+            Viewer = state.Viewer ?? visit.Person.Viewer,
+            Agents = visit.Agents,
+            SelectedAgentId = visit.SelectedAgentId,
+            Filter = visit.Filter,
+            Paging = TopicPaging.FirstPage(topics, null),
+            IsLoading = false,
+            SelectedTopicId = open?.TopicId,
+            SelectedTopic = open,
+            SelectionRestored = open is not null
+        };
+    }
+
     private static TopicsState Reduce(TopicsState state, IAction action) => action switch
     {
         TopicsLoaded a => state with
@@ -119,6 +139,7 @@ public sealed class TopicsStore : IDisposable
         // on which page its row happens to sit on.
         SelectTopic a => state with
         {
+            SelectionRestored = false,
             SelectedTopicId = a.TopicId,
             RemovedAgentName = a.TopicId is null ? state.RemovedAgentName : null,
             SelectedTopic = a.TopicId is null
@@ -165,6 +186,9 @@ public sealed class TopicsStore : IDisposable
 
         SignedIn a => state with { Viewer = a.Person.Viewer },
 
+        // Only onto a page the hub has told nothing: an answer of its own is never replaced by a memory.
+        LastVisitRestored a when state.Agents.Count == 0 => Restored(state, a),
+
         TopicRemoved a => state with
         {
             Paging = state.Paging.Remove(a.TopicId),
@@ -193,6 +217,11 @@ public sealed class TopicsStore : IDisposable
         {
             Agents = a.Agents
         },
+
+        // The first load settling on the agent the last visit was already drawn on is no switch, and
+        // must not close the conversation that visit left open: by then the hub's list may have
+        // opened it. A person's own pick of the agent shown never gets here (the picker skips it).
+        SelectAgent a when !a.Picked && a.AgentId == state.SelectedAgentId => state,
 
         // The query and the archive toggle belonged to the list being read on the previous
         // agent. A switch starts a clean ordinary view: kept, they would caption the new

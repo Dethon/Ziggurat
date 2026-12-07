@@ -67,7 +67,8 @@ public sealed class ScriptedChatClient : IAsyncDisposable
             typeof(AgentSelectionEffect), typeof(UserIdentityEffect), typeof(SpaceEffect),
             typeof(AgentActivityEffect), typeof(AgentSettingsEffect), typeof(StreamResumeEffect),
             typeof(AttachmentEffect), typeof(DictationEffect), typeof(TopicRenameEffect),
-            typeof(TopicShareEffect), typeof(TopicArchiveEffect), typeof(QueueEffect), typeof(ReturnedMessagesEffect)
+            typeof(TopicShareEffect), typeof(TopicArchiveEffect), typeof(QueueEffect), typeof(ReturnedMessagesEffect),
+            typeof(LastVisitEffect)
         }.ToList().ForEach(type => Services.GetRequiredService(type));
     }
 
@@ -81,6 +82,8 @@ public sealed class ScriptedChatClient : IAsyncDisposable
     // could not see. Armed, the test advances onto each retry once the code has actually parked
     // on it, which is both deterministic and instant.
     public ArmedClock Clock { get; } = new();
+
+    public FakeLastVisitStorage LastVisit { get; } = new();
 
     public FakeConfigService ConfigService { get; } = new();
 
@@ -170,6 +173,8 @@ public sealed class ScriptedChatClient : IAsyncDisposable
         services.AddScoped<ILocalStorageService>(_ => LocalStorage);
         services.AddScoped<IOpenTopicMemory>(_ => new FakeOpenTopicMemory());
         services.AddScoped<ILaunchLink, LaunchLink>();
+        services.AddScoped<ILastVisitStorage>(_ => LastVisit);
+        services.AddScoped<IPageReload>(_ => new FakePageReload());
         services.AddScoped<IAccountService>(_ => Accounts);
         services.AddScoped<IPushSubscriptionService>(_ => new FakePushSubscriptionService());
         services.AddScoped<IAttachmentUploader>(_ => Uploader);

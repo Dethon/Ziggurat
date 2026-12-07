@@ -1,4 +1,5 @@
 using Domain.DTOs.WebChat;
+using WebChat.Client.State.Visits;
 
 namespace WebChat.Client.State.Space;
 
@@ -37,6 +38,12 @@ public sealed class SpaceStore : IDisposable
         {
             CurrentSlug = a.Slug, SpaceName = a.Name, AccentColor = a.AccentColor, DefaultAgent = a.DefaultAgent,
             Named = true, Switcher = state.Switcher
+        },
+        // Named, as the hub named it then: the manifest it links is the one an install already read.
+        LastVisitRestored a when !state.Named && a.Visit.Slug == state.CurrentSlug => new SpaceState
+        {
+            CurrentSlug = a.Visit.Slug, SpaceName = a.Visit.SpaceName, AccentColor = a.Visit.AccentColor,
+            DefaultAgent = a.Visit.DefaultAgent, Named = true, Switcher = a.Visit.Switcher
         },
         InvalidSpace => SpaceState.Initial with { Switcher = state.Switcher },
         SwitcherLoaded a => state with { Switcher = a.Entries },
