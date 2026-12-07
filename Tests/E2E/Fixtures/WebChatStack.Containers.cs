@@ -207,6 +207,13 @@ internal sealed partial class WebChatStack
                 { "id": "~deepseek/deepseek-v4-flash-latest:nitro", "name": "DeepSeek V4 Flash" },
                 { "id": "google/gemini-3.1-flash-lite", "name": "Gemini 3.1 Flash Lite" }
               ],
+              // The one worker an agent with `subagents` can run: it thinks, and reaches the vault.
+              "subAgents": [
+                {
+                  "id": "finder", "name": "Finder", "description": "Finds files in the vault",
+                  "reasoningEffort": "low", "mcpServerEndpoints": ["http://mcp-vault:8080/mcp"]
+                }
+              ],
               // The app's messages name no agent; the deployment routes the channel to sugary.
               "agentDefaults": { "byChannel": { "sugary": "sugary" } },
               // The apps server it dials, and whose built apps' reads it answers on that server's credential.

@@ -98,6 +98,15 @@ public static partial class FakeModelReplies
                 }.OfType<string>()));
         }
 
+        // Before the demands a worker's task may itself be: the one asked to delegate hands the task on.
+        if (DemandsDelegation().Match(instruction) is { Success: true } handed && ToolNamed(request, "run_subagent") is { } runSubagent)
+        {
+            return new ToolCall(runSubagent, new JsonObject
+            {
+                ["subAgentId"] = handed.Groups["worker"].Value, ["prompt"] = handed.Groups["task"].Value
+            }.ToJsonString());
+        }
+
         if (DemandsRead().Match(instruction) is { Success: true } read && ToolNamed(request, "file_read") is { } fileRead)
         {
             return new ToolCall(fileRead, new JsonObject { ["filePath"] = read.Groups["path"].Value }.ToJsonString());
@@ -239,6 +248,10 @@ public static partial class FakeModelReplies
 
     [GeneratedRegex(@"MUST call a tool.*\bfile_read tool on (?<path>/\S+?)\.?(?:\s|$)", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
     private static partial Regex DemandsRead();
+
+    // "You MUST delegate to finder: <the worker's task, to the end of the message>".
+    [GeneratedRegex(@"MUST delegate to (?<worker>[\w-]+):\s*(?<task>.+)$", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
+    private static partial Regex DemandsDelegation();
 
     [GeneratedRegex(@"MUST call a tool.*glob", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
     private static partial Regex DemandsGlob();

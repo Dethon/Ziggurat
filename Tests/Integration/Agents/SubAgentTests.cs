@@ -196,13 +196,13 @@ public class SubAgentTests(RedisFixture redisFixture)
                 RunsKeptUnder: parent));
 
         // The fake model's story is far longer in the telling than the worker is given.
-        const string Task = "Tell me a very long and detailed story.";
-        var timedOut = await tool.RunAsync("finder", Task);
+        const string task = "Tell me a very long and detailed story.";
+        var timedOut = await tool.RunAsync("finder", task);
 
         timedOut["errorCode"].ShouldNotBeNull(timedOut.ToJsonString()).GetValue<string>().ShouldBe(ToolError.Codes.Timeout);
         var runId = timedOut["runId"].ShouldNotBeNull().GetValue<string>();
         var kept = (await stateStore.GetMessagesAsync(new WorkerRunKey(parent, runId).ToString())).ShouldNotBeNull();
-        kept[0].Text.ShouldBe(Task);
+        kept[0].Text.ShouldBe(task);
         kept[^1].Role.ShouldBe(ChatRole.Assistant);
         kept[^1].Text.ShouldNotBeNullOrWhiteSpace();
 
@@ -210,7 +210,7 @@ public class SubAgentTests(RedisFixture redisFixture)
         var carriedOn = await tool.RunAsync("finder", "Carry on", runId: runId);
 
         carriedOn["status"]!.GetValue<string>().ShouldBe("completed");
-        _model.Requests[^1].Body.ToJsonString().ShouldContain(Task);
+        _model.Requests[^1].Body.ToJsonString().ShouldContain(task);
     }
 
     [Fact]
