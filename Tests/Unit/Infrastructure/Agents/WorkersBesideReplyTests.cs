@@ -21,7 +21,7 @@ public class WorkersBesideReplyTests
         var calling = new TaskCompletionSource();
         var answered = new TaskCompletionSource();
 
-        async IAsyncEnumerable<AgentResponseUpdate> Reply([EnumeratorCancellation] CancellationToken ct)
+        async IAsyncEnumerable<AgentResponseUpdate> reply([EnumeratorCancellation] CancellationToken ct)
         {
             yield return new AgentResponseUpdate
             {
@@ -33,7 +33,7 @@ public class WorkersBesideReplyTests
         }
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        await using var reading = workers.Read(Reply, cts.Token).GetAsyncEnumerator(cts.Token);
+        await using var reading = workers.Read(reply, cts.Token).GetAsyncEnumerator(cts.Token);
 
         (await reading.MoveNextAsync()).ShouldBeTrue();
         var next = reading.MoveNextAsync();
@@ -59,7 +59,7 @@ public class WorkersBesideReplyTests
     {
         var workers = new WorkersBesideReply();
 
-        async IAsyncEnumerable<AgentResponseUpdate> Reply([EnumeratorCancellation] CancellationToken ct)
+        async IAsyncEnumerable<AgentResponseUpdate> reply([EnumeratorCancellation] CancellationToken ct)
         {
             yield return new AgentResponseUpdate { MessageId = "m1", Contents = [new TextContent("so far")] };
             await Task.Yield();
@@ -69,7 +69,7 @@ public class WorkersBesideReplyTests
         var read = new List<AgentResponseUpdate>();
         var failure = await Should.ThrowAsync<InvalidDataException>(async () =>
         {
-            await foreach (var update in workers.Read(Reply, CancellationToken.None))
+            await foreach (var update in workers.Read(reply, CancellationToken.None))
             {
                 read.Add(update);
             }
@@ -87,7 +87,7 @@ public class WorkersBesideReplyTests
         var workers = new WorkersBesideReply();
         var stopped = new TaskCompletionSource();
 
-        async IAsyncEnumerable<AgentResponseUpdate> Reply([EnumeratorCancellation] CancellationToken ct)
+        async IAsyncEnumerable<AgentResponseUpdate> reply([EnumeratorCancellation] CancellationToken ct)
         {
             yield return new AgentResponseUpdate { MessageId = "m1", Contents = [new TextContent("so far")] };
             try
@@ -100,7 +100,7 @@ public class WorkersBesideReplyTests
             }
         }
 
-        await foreach (var update in workers.Read(Reply, CancellationToken.None))
+        await foreach (var update in workers.Read(reply, CancellationToken.None))
         {
             if (update.Contents is [WorkerActivityContent])
             {
