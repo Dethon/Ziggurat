@@ -47,7 +47,10 @@ public sealed class AppsServer : IAsyncDisposable
 
     // The agents every household runs, as the accounts service's agent-names view lists them.
     public static readonly IReadOnlyList<HouseholdAgentName> HouseholdAgents =
-        [new("jonas", "Jonas"), new("sugary", "Sugary")];
+        [new("jonas", "Jonas", Model: JonasModel), new("sugary", "Sugary")];
+
+    // The model the household runs jonas on, which no deployment's patchable models need name.
+    public const string JonasModel = "deepseek/deepseek-v4.1-flash";
 
     private readonly WebApplication _app;
     private readonly McpClient _client;
@@ -472,6 +475,22 @@ public sealed class AppsServer : IAsyncDisposable
                 }
         });
         return JsonNode.Parse(string.Join("", result.Content.OfType<TextContentBlock>().Select(c => c.Text)))!;
+    }
+
+    // The catalogue as the agent registers it on connecting: the home's agents, each offering the
+    // deployment's patchable models, and each household's own box's models.
+    public async Task RegisterAgentsAsync(
+        IReadOnlyList<string> patchable, IReadOnlyDictionary<string, IReadOnlyList<PatchableModel>>? lemonade = null)
+    {
+        var models = patchable.Select(id => new PatchableModel(id, id)).ToList();
+        var result = await _client.CallToolAsync(
+            ChannelProtocol.RegisterAgentsTool,
+            ChannelProtocol.ToArguments(new RegisterAgentsParams
+            {
+                Agents = [new AgentCatalogEntry("jonas", "Jonas", null, "home/own-model", PatchableModels: models)],
+                HouseholdLemonadeModels = lemonade
+            }));
+        result.IsError.ShouldNotBe(true, string.Join("", result.Content.OfType<TextContentBlock>().Select(c => c.Text)));
     }
 
     public Task<JsonNode> CreateAsync(Account person, string path, string content, bool overwrite = false) =>

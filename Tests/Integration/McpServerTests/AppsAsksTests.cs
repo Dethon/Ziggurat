@@ -123,10 +123,12 @@ public sealed partial class AppsAsksTests : IAsyncLifetime
         readsAlone.ShouldBeEmpty();
     }
 
-    // Whether the agent may be patched to it is the agent's to say.
+    // A publish held the served one to what the agent offers (AppsPublishingModelTests); the preview's is the
+    // working tree's as written, and whether the agent may be patched to it is the agent's to say.
     [Fact]
     public async Task TheModelAnAskNames_IsItsOriginsOwnManifests_SentAsTheConfigPatch()
     {
+        await _apps.RegisterAgentsAsync(["z-ai/glm-5.3-flash"]);
         await _apps.CreateAsync(AppsServer.Her, "/glucose/app.json",
             Manifest("asks/glucose.md", model: "z-ai/glm-5.3-flash"), overwrite: true);
         await _apps.ExecAsync(AppsServer.Her, "/glucose", "./publish");

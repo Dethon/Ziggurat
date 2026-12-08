@@ -1,4 +1,4 @@
-# apps — description 130 / 130 tokens, body 4983 / 4985 tokens, served by mcp-apps
+# apps — description 130 / 130 tokens, body 4991 / 4995 tokens, served by mcp-apps
 
 ================================================================================================
 
@@ -68,7 +68,7 @@ Each ask is a turn of the agent that built the app, for the viewer, paid from th
 
 - `"instructions": "asks.md"`: the markdown file (a path from the repository root, at most 16,000 bytes) the turn follows in place of your persona: a system prompt for a model knowing nothing else (what the app sends, what to answer, language, shape). None, no asks.
 - `"asks": ["sugary"]`: the servers whose tools an ask may use, by configured name: a shared one's (`sugary`, `scheduling`, `timers`, `idealista`), the household's own by its own; none, no tools. Only calls never needing a person's approval run, and in an ask writing a schedule or a watch always does; the model is told any other was refused.
-- `"model": "vendor/name"`: the model asks run on, if the agent may switch to it; else the agent's own.
+- `"model": "vendor/name"`: the model asks run on; `./publish` refuses one you may not switch to, naming those you may. None, your own.
 
 `apps.ask(text, {schema, files, conversation, signal})` → `{conversation, text}`, or `{conversation, value}` asked with a schema:
 

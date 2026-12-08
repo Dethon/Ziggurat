@@ -1,8 +1,10 @@
+using System.Net.Sockets;
 using Domain.Apps;
 using Domain.Contracts;
 using Domain.DTOs.FileSystem;
 using Domain.Tools;
 using Domain.Tools.FileSystem;
+using McpServerApps.Asks;
 using McpServerApps.Background;
 using McpServerApps.Checks;
 using McpServerApps.Publishing;
@@ -13,7 +15,7 @@ namespace McpServerApps.Vfs;
 // An app's action files, the closed catalog the apps mount runs in an app's directory (as /timers' and
 // /schedules' are): ./publish, ./history, ./rollback and ./check, each answered as a command's exit and
 // output, never a shell. The mount resolves the app and the action; what each does is here.
-public sealed class AppActions(BuiltAppStore store, AppChecks checks, string appsDomain, int maxScriptBytes)
+public sealed class AppActions(BuiltAppStore store, AppChecks checks, AskModels models, string appsDomain, int maxScriptBytes)
 {
     public const string Publish = "publish";
     public const string History = "history";
@@ -56,7 +58,7 @@ public sealed class AppActions(BuiltAppStore store, AppChecks checks, string app
             Publish when args.Count == 0 => await PublishAsync(app, cwd, caller, ct),
             Publish => Exec(cwd, "", $"{Publish} takes no arguments: it commits the whole working tree and serves it.", 2),
             History => await HistoryAsync(app, cwd, args, ct),
-            Rollback when args is [var revision] => await RollbackAsync(app, cwd, revision, ct),
+            Rollback when args is [var revision] => await RollbackAsync(app, cwd, revision, caller, ct),
             Rollback => Exec(cwd, "", $"usage: ./{Rollback} <rev> — a commit from ./{History}.", 2),
             Check => await CheckAsync(app, cwd, args, caller, ct),
             _ => Exec(cwd, "", BareAction.NotFound(action, Actions), BareAction.NotFoundExit)
@@ -66,6 +68,8 @@ public sealed class AppActions(BuiltAppStore store, AppChecks checks, string app
     // the household's spaces, so no other publish waits on the accounts service.
     private async Task<FsResult<FsExecResult>> PublishAsync(BuiltApp app, string cwd, Caller caller, CancellationToken ct)
     {
+        // Asked of the accounts service before the household's turn, as what waits on an owner is after it.
+        var ownModel = await OwnModelAsync(app, caller, ct);
         var (result, served) = await store.OneAtATimeAsync(app.HouseholdId, async () =>
         {
             var repository = store.Repository(app);
@@ -102,6 +106,13 @@ public sealed class AppActions(BuiltAppStore store, AppChecks checks, string app
             if (await InstructionsProblemAsync(repository, manifest, ct) is { } instructions)
             {
                 return (Exec(cwd, "", $"nothing published: {instructions}", 1), null);
+            }
+
+            // The model the manifest names is the one its asks are answered on only where the agent may switch
+            // to it; any other the agent answers on its own model, telling nobody who builds.
+            if (models.Of(app, manifest, ownModel).Problem is { } model)
+            {
+                return (Exec(cwd, "", $"nothing published: {model}", 1), null);
             }
 
             var pinning = await OutsideCodePinning.CheckRootAsync(Path.Combine(repository.WorkTree, manifest.Root), ct);
@@ -166,6 +177,12 @@ public sealed class AppActions(BuiltAppStore store, AppChecks checks, string app
         && AppAsks.ReadInstructions(path, await repository.TreeFileAsync(path, AppAsks.MaxInstructionsBytes + 1, ct))
             is AppInstructionsRead.Refused { Problem: var problem }
             ? problem
+            : null;
+
+    // The model the household runs the app's building agent on: a manifest naming it asks for no switch.
+    private static async Task<string?> OwnModelAsync(BuiltApp app, Caller caller, CancellationToken ct) =>
+        caller.Household is { } household
+            ? (await household.AgentNamesAsync(ct)).Agents.FirstOrDefault(agent => agent.Id == app.BuildingAgent)?.Model
             : null;
 
     // While the household shares the app as a space, its published origin is granted no more than an owner
@@ -493,19 +510,52 @@ public sealed class AppActions(BuiltAppStore store, AppChecks checks, string app
         return Exec(cwd, string.Join("\n", lines) + "\n", "", 0);
     }
 
-    private async Task<FsResult<FsExecResult>> RollbackAsync(BuiltApp app, string cwd, string revision, CancellationToken ct) =>
-        await store.OneAtATimeAsync(app.HouseholdId, async () =>
+    // A rollback is the way back to a version that worked, so it serves what was published whatever a
+    // publish would now refuse, and says so of a model the agent no longer offers.
+    private async Task<FsResult<FsExecResult>> RollbackAsync(
+        BuiltApp app, string cwd, string revision, Caller caller, CancellationToken ct)
+    {
+        var (result, rolled) = await store.OneAtATimeAsync(app.HouseholdId, async () =>
         {
             if (await store.Repository(app).ResolveAsync(revision, ct) is not { } commit)
             {
-                return Exec(cwd, "", $"no commit '{revision}' in this app: ./{History} lists them.", 1);
+                return (Exec(cwd, "", $"no commit '{revision}' in this app: ./{History} lists them.", 1), null);
             }
 
-            await store.SaveAsync(app with { PublishedCommit = commit.Sha }, ct);
-            return Exec(cwd,
+            var serving = app with { PublishedCommit = commit.Sha };
+            await store.SaveAsync(serving, ct);
+            return (Exec(cwd,
                 $"serving {commit.Short} ({commit.Subject}) at {BuiltAppId.Link(app.Slug, app.Id, appsDomain)}; "
-                + $"history is unchanged, and ./{Publish} serves the working tree again\n", "", 0);
+                + $"history is unchanged, and ./{Publish} serves the working tree again\n", "", 0), (BuiltApp?)serving);
         }, ct);
+
+        return rolled is not null && result is FsResult<FsExecResult>.Ok { Value: var answer }
+            ? new FsResult<FsExecResult>.Ok(answer with { Stdout = answer.Stdout + await NoLongerOfferedAsync(rolled, caller, ct) })
+            : result;
+    }
+
+    // Asked after the rollback, of a commit already served: the accounts service is asked only where the
+    // model is none the agent registered, and one that does not answer leaves the rollback said as done.
+    private async Task<string> NoLongerOfferedAsync(BuiltApp rolled, Caller caller, CancellationToken ct)
+    {
+        if (await store.PublishedManifestAsync(rolled, ct) is not { } served
+            || models.Of(rolled, served, ownModel: null) is not AskModel.NotOffered)
+        {
+            return "";
+        }
+
+        try
+        {
+            return models.Of(rolled, served, await OwnModelAsync(rolled, caller, ct)) is AskModel.NotOffered { Problem: var problem }
+                ? $"{problem}\n"
+                : "";
+        }
+        catch (Exception ex) when (ex is HttpRequestException or SocketException or HouseholdConfigRefusedException
+                                   || (ex is OperationCanceledException && !ct.IsCancellationRequested))
+        {
+            return "";
+        }
+    }
 
     private static FsResult<FsExecResult> Exec(string cwd, string stdout, string stderr, int exitCode) =>
         new FsResult<FsExecResult>.Ok(new FsExecResult
