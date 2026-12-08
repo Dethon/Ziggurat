@@ -19,9 +19,9 @@
   <ItemGroup>
     <PackageReference Include="Concentus" Version="2.2.3" />
     <PackageReference Include="Concentus.Oggfile" Version="1.0.7" />
-    <PackageReference Include="ModelContextProtocol.AspNetCore" Version="2.4.0" />
-    <PackageReference Include="StackExchange.Redis" Version="3.4.35" />
-    <PackageReference Include="Telegram.Bot" Version="22.10.5" />
+    <PackageReference Include="ModelContextProtocol.AspNetCore" Version="2.4.1" />
+    <PackageReference Include="StackExchange.Redis" Version="3.5.0" />
+    <PackageReference Include="Telegram.Bot" Version="22.10.5.1" />
   </ItemGroup>
 
   <ItemGroup>
