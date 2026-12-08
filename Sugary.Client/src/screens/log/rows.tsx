@@ -28,7 +28,7 @@ export function MealInsulin({ meal }: { meal: Meal }) {
   );
 }
 
-// A row of the day opens its sheet, or, in somebody else's log, is drawn the same with nothing to press.
+// A row of the day opens its sheet, or, with nothing to open, is drawn the same with nothing to press.
 export function Row({ className, onOpen, children }: { className: string; onOpen?: () => void; children: ReactNode }) {
   return onOpen ? (
     <button type="button" className={className} aria-haspopup="dialog" onClick={onOpen}>

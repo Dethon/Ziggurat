@@ -20,6 +20,7 @@ import { DoseSheet } from "./DoseSheet";
 import { ExerciseSheet, type ExerciseOpening } from "./ExerciseSheet";
 import { DaySection } from "./log/DaySection";
 import { MealSheet } from "./log/MealSheet";
+import { MealView } from "./log/MealView";
 import { PendingSection } from "./log/PendingSection";
 import { asSaved } from "./log/recorded";
 import { RecordSection, RunningCard, type Shortcut } from "./log/RecordSection";
@@ -390,7 +391,8 @@ export function LogScreen({
         />
       )}
 
-      {open && (
+      {open && readOnly && <MealView meal={open} meals={meals ?? []} doses={doses} onClose={() => setOpenId(null)} />}
+      {open && !readOnly && (
         <MealSheet
           meal={open}
           estimates={estimates}

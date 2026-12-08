@@ -1479,6 +1479,14 @@ h1.title-small {
   gap: var(--space-2);
 }
 
+/* A part of a meal that is only read: its outcome, its notes. */
+.meal-read {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
 .meal-dose {
   width: 100%;
   padding: 0;

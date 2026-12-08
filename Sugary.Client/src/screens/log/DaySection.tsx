@@ -10,8 +10,8 @@ import { useSettings } from "../../settings";
 import type { BloodReading, Dose, Exercise, GlucoseUnit, Period } from "../../types";
 import { BloodRow, DoseRow, ExerciseRow, MealInsulin, Row } from "./rows";
 
-// One day of the Log: its totals, whether it was a period day, and its entries, each opening its sheet
-// unless the log is read only.
+// One day of the Log: its totals, whether it was a period day, and its entries, each opening its sheet.
+// In a read-only log a meal alone opens, to be read (MealView): the rest say everything on their row.
 export function DaySection({
   day,
   periods,
@@ -96,7 +96,7 @@ export function DaySection({
           const carbs = shownTotal(meal.items);
           return (
             <li key={meal.id}>
-              <Row className="meal-row" onOpen={readOnly ? undefined : () => onMeal(meal.id)}>
+              <Row className="meal-row" onOpen={() => onMeal(meal.id)}>
                 <MealThumb meal={meal} />
                 <span className="item-text">
                   <span className="item-name">{mealNames(meal)}</span>

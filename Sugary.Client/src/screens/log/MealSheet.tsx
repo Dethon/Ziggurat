@@ -1,16 +1,14 @@
 import { useState } from "react";
 import { api } from "../../api";
-import { formatGrams, fromLogged, isRange, shownTotal, toMealItem } from "../../carbs";
+import { fromLogged, shownTotal, toMealItem } from "../../carbs";
 import { useConfirm } from "../../components/Confirm";
 import { Icon } from "../../components/Icon";
 import { ItemRow } from "../../components/ItemRow";
 import { PortionSheet } from "../../components/PortionSheet";
 import { Sheet } from "../../components/Sheet";
-import { DOSE_ICON } from "../../dose";
 import { errorMessage } from "../../errors";
-import { formatDay, formatTime, formatUnits, rationText, toLocalInput } from "../../format";
+import { toLocalInput } from "../../format";
 import { mealEdited, OUTCOME_ICON } from "../../log";
-import { mealNames, sentence } from "../../meal";
 import type { Revision } from "../../revise";
 import { useSettings } from "../../settings";
 import { useToast } from "../../toast";
@@ -20,15 +18,8 @@ import { FoodsSheet } from "../FoodsSheet";
 import { ManualSheet } from "../ManualSheet";
 import { PackagedSheet } from "../PackagedSheet";
 import { ReviseSheet } from "../ReviseSheet";
+import { linkedDoses, MealDose, MealFigures, mealTitle } from "./mealParts";
 import { asSaved, RECORDED } from "./recorded";
-
-// The other meals a shared dose was for, by their foods, or by how many where they are not loaded.
-function sharedWith(dose: Dose, meal: Meal, meals: readonly Meal[], t: ReturnType<typeof useSettings>["t"]): string {
-  const others = dose.mealIds.filter((id) => id !== meal.id);
-  const named = others.map((id) => meals.find((m) => m.id === id)).filter((m): m is Meal => m !== undefined);
-  return named.length === others.length ? named.map(mealNames).join(" · ")
-    : others.length === 1 ? t("doseOtherMeal") : t("doseOtherMeals", { n: others.length });
-}
 
 // A logged meal opened from the Log: its outcome, doses, foods, notes and time, saved together.
 export function MealSheet({
@@ -52,12 +43,9 @@ export function MealSheet({
   onClose: () => void;
   onChanged: () => void;
 }) {
-  const { t, language, rationSize } = useSettings();
+  const { t, language } = useSettings();
   const [doseOpen, setDoseOpen] = useState<Dose | "new" | null>(null);
-  const linked = meal.doses
-    .map((link) => doses.find((dose) => dose.id === link.id))
-    .filter((dose): dose is Dose => dose !== undefined)
-    .toSorted((a, b) => a.takenAt.localeCompare(b.takenAt));
+  const linked = linkedDoses(meal, doses);
   const [confirm, confirming] = useConfirm();
   const [when, setWhen] = useState(() => toLocalInput(meal.eatenAt));
   const [outcome, setOutcome] = useState(meal.outcome);
@@ -118,7 +106,7 @@ export function MealSheet({
 
   return (
     <Sheet
-      title={`${sentence(formatDay(new Date(meal.eatenAt), language))} · ${formatTime(meal.eatenAt, language)}`}
+      title={mealTitle(meal, language)}
       onClose={() => void leave()}
       footer={
         <button type="button" className="button button-primary button-big" disabled={busy || !unsaved} onClick={save}>
@@ -127,26 +115,7 @@ export function MealSheet({
       }
     >
       <div className="sheet-form">
-        <dl className="meal-figures">
-          <div>
-            <dt>{t("mealLogged")}</dt>
-            <dd className="meal-logged">
-              {formatGrams(carbs.best)}&nbsp;g
-            </dd>
-          </div>
-          {isRange(carbs) && (
-            <div>
-              <dt>{t("mealRange")}</dt>
-              <dd className="meal-range">
-                {formatGrams(carbs.low)}–{formatGrams(carbs.high)}&nbsp;g
-              </dd>
-            </div>
-          )}
-          <div>
-            <dt>{t("mealRations")}</dt>
-            <dd>{rationText({ ...carbs, low: carbs.best, high: carbs.best }, rationSize, language, t)}</dd>
-          </div>
-        </dl>
+        <MealFigures carbs={carbs} />
 
         <fieldset className="question">
           <legend>{t("outcomeTitle")}</legend>
@@ -182,18 +151,7 @@ export function MealSheet({
               {linked.map((dose) => (
                 <li key={dose.id}>
                   <button type="button" className="row-link meal-dose" aria-haspopup="dialog" onClick={() => setDoseOpen(dose)}>
-                    <span className={`dose-mark dose-mark-small dose-mark-${dose.kind}`}>
-                      <Icon name={DOSE_ICON[dose.kind]} size={18} />
-                    </span>
-                    <span className="item-text">
-                      <span className="item-name">{t("unitsCount", { n: formatUnits(dose.units, language) })}</span>
-                      <span className="item-meta">
-                        {formatTime(dose.takenAt, language)} · {t(`dose_${dose.kind}`)}
-                      </span>
-                      {dose.mealIds.length > 1 && (
-                        <span className="item-meta">{t("doseSharedWith", { meals: sharedWith(dose, meal, meals, t) })}</span>
-                      )}
-                    </span>
+                    <MealDose dose={dose} meal={meal} meals={meals} />
                     <Icon name="chevronRight" size={20} />
                   </button>
                 </li>
