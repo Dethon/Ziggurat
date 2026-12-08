@@ -88,7 +88,8 @@ public sealed class WebChatVoiceModeE2ETests(WebChatE2EFixture fixture) : Dictat
 
         // The reply is said, the microphone opens for a follow-up, and nobody speaking into it ends
         // the conversation.
-        await Assertions.Expect(strip).ToHaveCountAsync(0, new LocatorAssertionsToHaveCountOptions { Timeout = 60_000 });
+        await SayingWhereItStoppedAsync(page, () =>
+            Assertions.Expect(strip).ToHaveCountAsync(0, new LocatorAssertionsToHaveCountOptions { Timeout = 60_000 }));
         var phases = await page.EvaluateAsync<string[]>("() => window.__voice.phases");
         var seen = string.Join(" ", phases.Where(p => p != "starting"));
         seen.ShouldBe("listening thinking speaking listening off", $"phases: {string.Join(" ", phases)}");
@@ -99,5 +100,34 @@ public sealed class WebChatVoiceModeE2ETests(WebChatE2EFixture fixture) : Dictat
         }
 
         await Assertions.Expect(page.Locator(".chat-message.user")).ToHaveCountAsync(1);
+    }
+
+    // A conversation that does not end says how far it got: the phases the page showed and what the
+    // browser's half was holding.
+    private static async Task SayingWhereItStoppedAsync(IPage page, Func<Task> wait)
+    {
+        try
+        {
+            await wait();
+        }
+        catch (PlaywrightException ex)
+        {
+            var state = await page.EvaluateAsync<string>(
+                """
+                () => {
+                    const run = window.voiceMode._run;
+                    return JSON.stringify({
+                        phases: window.__voice.phases,
+                        run: run && {
+                            listening: run.listening, socket: run.socket && run.socket.readyState,
+                            pending: run.pending, asked: run.asked, played: run.played,
+                            finishing: run.finishing, playing: run.playing.size,
+                            playhead: run.playhead, now: run.ctx.currentTime, ctx: run.ctx.state
+                        }
+                    });
+                }
+                """);
+            throw new PlaywrightException($"{ex.Message}\nVoice mode: {state}", ex);
+        }
     }
 }

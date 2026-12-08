@@ -101,6 +101,8 @@ public sealed class VoiceModeEffect : IDisposable
             dispatcher.RegisterHandler<StreamChunk>(OnChunk),
             dispatcher.RegisterHandler<StreamCompleted>(completed =>
                 OnCompletedAsync(completed.TopicId).LogFaults(_logger, nameof(StreamCompleted))),
+            dispatcher.RegisterHandler<ReplyReadOffTheSendsWire>(read =>
+                OnReadWholeAsync(read).LogFaults(_logger, nameof(ReplyReadOffTheSendsWire))),
             dispatcher.RegisterHandler<SelectTopic>(OnTopicSelected),
             dispatcher.RegisterHandler<ShowApproval>(OnApprovalAsked),
 
@@ -377,6 +379,23 @@ public sealed class VoiceModeEffect : IDisposable
         }
 
         Say(_narration.Ended());
+        await _bridge.FinishSayingAsync();
+    }
+
+    // The reply never streamed on this page: it is said from the copy the send's own wire read.
+    // One already being said as it is written is the same reply, and is left to its stream.
+    private async Task OnReadWholeAsync(ReplyReadOffTheSendsWire read)
+    {
+        if (!_awaitingReply || _replyBegan || read.TopicId != _topicId || _narration is not { } narration)
+        {
+            return;
+        }
+
+        _awaitingReply = false;
+        Say([
+            .. read.Messages.SelectMany(message => narration.Heard(message.MessageId, message.Content)),
+            .. narration.Ended()
+        ]);
         await _bridge.FinishSayingAsync();
     }
 

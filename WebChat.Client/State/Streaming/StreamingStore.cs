@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using Domain.DTOs.Channel;
 using Domain.DTOs.WebChat;
+using WebChat.Client.Models;
 
 namespace WebChat.Client.State.Streaming;
 
@@ -20,6 +21,12 @@ public record StreamChunk(
 public record StreamCompleted(string TopicId) : IAction;
 
 public record ResetStreamingContent(string TopicId) : IAction;
+
+// A send's own wire carried its whole reply while another stream held the conversation
+// (StreamingService.ShowWhatTheHolderMissesAsync): told as that wire ends, before it is known
+// whether the holder drew the reply, for whoever follows a reply rather than draws it. A fast reply
+// to a new conversation's first message arrives this way and as nothing else.
+public record ReplyReadOffTheSendsWire(string TopicId, IReadOnlyList<ChatMessageModel> Messages) : IAction;
 
 // Attachments are normally read from the composer at send time; they ride the action only when
 // the caller already knows them and the composer no longer does — a retry of a message that was

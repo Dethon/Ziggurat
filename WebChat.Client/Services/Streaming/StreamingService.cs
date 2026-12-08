@@ -10,6 +10,7 @@ using WebChat.Client.State.Approval;
 using WebChat.Client.State.Composer;
 using WebChat.Client.State.Messages;
 using WebChat.Client.State.Pipeline;
+using WebChat.Client.State.Streaming;
 using WebChat.Client.State.Toast;
 using WebChat.Client.State.Topics;
 
@@ -344,7 +345,18 @@ public sealed class StreamingService(
             return;
         }
 
-        if (said.Count == 0 || holderEnded is null)
+        if (said.Count == 0)
+        {
+            return;
+        }
+
+        dispatcher.Dispatch(new ReplyReadOffTheSendsWire(
+            topic.TopicId,
+            [
+                .. said.GroupBy(chunk => chunk.MessageId!).Select(message =>
+                    message.Aggregate(new ChatMessageModel { Role = "assistant" }, BufferRebuildUtility.AccumulateChunk))
+            ]));
+        if (holderEnded is null)
         {
             return;
         }

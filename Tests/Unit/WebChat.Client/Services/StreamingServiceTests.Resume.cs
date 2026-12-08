@@ -2,6 +2,7 @@ using Domain.DTOs.WebChat;
 using Shouldly;
 using WebChat.Client.Models;
 using WebChat.Client.State.Messages;
+using WebChat.Client.State.Streaming;
 
 namespace Tests.Unit.WebChat.Client.Services;
 
@@ -69,6 +70,8 @@ public sealed partial class StreamingServiceTests
         _topicService.SetHistory(topic.ChatId, topic.ThreadId,
             new ChatHistoryMessage(null, "user", "hello", null, null, EntryId: "e1"),
             new ChatHistoryMessage("msg-1", "assistant", "the send's reply", null, null, EntryId: "e2"));
+        var read = new List<ReplyReadOffTheSendsWire>();
+        using var reading = _dispatcher.RegisterHandler<ReplyReadOffTheSendsWire>(read.Add);
         _messagingService.HoldTheSendAnswer();
         _messagingService.EnqueueMessages(
             new ChatStreamMessage { Content = "the send's reply", MessageId = "msg-1" },
@@ -87,6 +90,11 @@ public sealed partial class StreamingServiceTests
             "the send's reply to be shown and named, so its bubble has its actions");
         await Eventually.Settle();
         MessagesFor(topic.TopicId).Count(m => m.Content == "the send's reply").ShouldBe(1);
+
+        // Whoever follows the reply rather than draws it is told it was read whole, off this wire.
+        var whole = read.ShouldHaveSingleItem();
+        whole.TopicId.ShouldBe(topic.TopicId);
+        whole.Messages.Select(m => m.Content).ShouldBe(["the send's reply"]);
     }
 
     [Fact]

@@ -250,6 +250,50 @@ public sealed class VoiceModeEffectTests
         reply.Release();
     }
 
+    // A fast reply to a new conversation's first message is over before the page's stream of it
+    // opens, and is drawn whole with nothing streamed (StreamingService.ShowWhatTheHolderMissesAsync).
+    [Fact]
+    public async Task AReplyReadWholeOffTheSendsWire_IsSaid_AndFollowedUp()
+    {
+        await using var client = await StartAsync();
+        var reply = new GatedChatStream { Opening = null };
+        client.Transport.Answer("SendSpoken", _ => reply.Chunks());
+        await ListeningAsync(client);
+        client.Service<VoiceModeEffect>().Heard("hola");
+        await TestChat.Eventually(() => client.Transport.Calls.Any(c => c.MethodName == "SendSpoken"));
+
+        client.Dispatcher.Dispatch(new ReplyReadOffTheSendsWire(
+            "topic-1", [new ChatMessageModel { Role = "assistant", Content = "Hola. ¿En qué te ayudo?" }]));
+
+        await TestChat.Eventually(() => client.Voice.Calls.Contains("finish"));
+        client.Voice.Said.ShouldBe(["Hola. ¿En qué te ayudo?"]);
+        client.Service<VoiceModeEffect>().Said();
+        await client.Clock.AdvancePastAsync(TimeSpan.FromMilliseconds(_options.PlaybackTailMs));
+        await TestChat.Eventually(() => client.Voice.Listens == 2);
+        reply.Release();
+    }
+
+    // The same reply reaches the page twice when the stream that held the conversation did read it.
+    [Fact]
+    public async Task AReplyAlreadyBeingSaidAsItIsWritten_IsNotSaidAgainWhole()
+    {
+        await using var client = await StartAsync();
+        var reply = new GatedChatStream { Opening = null };
+        client.Transport.Answer("SendSpoken", _ => reply.Chunks());
+        await ListeningAsync(client);
+        client.Service<VoiceModeEffect>().Heard("hola");
+        reply.Write(new ChatStreamMessage { MessageId = "m1", Content = "Hola. ¿En qué te ayudo hoy? " });
+        await TestChat.Eventually(() => client.Voice.Said.Count == 1);
+
+        client.Dispatcher.Dispatch(new ReplyReadOffTheSendsWire(
+            "topic-1", [new ChatMessageModel { Role = "assistant", Content = "Hola. ¿En qué te ayudo hoy? " }]));
+        await Eventually.Settle();
+
+        client.Voice.Said.Count.ShouldBe(1);
+        client.Voice.Calls.ShouldNotContain("finish");
+        reply.Release();
+    }
+
     // The wait is for a turn nobody answers, not for a long answer.
     [Fact]
     public async Task AReplyThatHasBegun_IsNotGivenUpOn()
