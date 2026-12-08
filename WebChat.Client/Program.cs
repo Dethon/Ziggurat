@@ -34,6 +34,8 @@ builder.Services.AddScoped<IAttachmentService, AttachmentService>();
 builder.Services.AddScoped<IAttachmentUploader, HttpAttachmentUploader>();
 builder.Services.AddScoped<IDictationService, DictationService>();
 builder.Services.AddScoped<IDictationBridge, JsDictationBridge>();
+builder.Services.AddScoped<IVoiceModeService, VoiceModeService>();
+builder.Services.AddScoped<IVoiceModeBridge, JsVoiceModeBridge>();
 builder.Services.AddScoped<ApprovalResponder>();
 builder.Services.AddScoped<AlertDismisser>();
 
@@ -84,6 +86,7 @@ _ = app.Services.GetRequiredService<AgentSettingsEffect>();
 _ = app.Services.GetRequiredService<StreamResumeEffect>();
 _ = app.Services.GetRequiredService<AttachmentEffect>();
 _ = app.Services.GetRequiredService<DictationEffect>();
+_ = app.Services.GetRequiredService<VoiceModeEffect>();
 _ = app.Services.GetRequiredService<TopicRenameEffect>();
 _ = app.Services.GetRequiredService<TopicShareEffect>();
 _ = app.Services.GetRequiredService<TopicArchiveEffect>();

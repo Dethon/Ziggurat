@@ -12,6 +12,10 @@ public sealed class ChatMessagingService(IChatLiveConnection liveConnection) : I
         liveConnection.StreamAsync<ChatStreamMessage>(
             "SendMessage", topicId, message, correlationId, configPatch, attachments);
 
+    public Task<HubResult<IAsyncEnumerable<ChatStreamMessage>>> SendSpokenAsync(
+        string topicId, string message, string? correlationId, AgentConfigPatch? configPatch) =>
+        liveConnection.StreamAsync<ChatStreamMessage>("SendSpoken", topicId, message, correlationId, configPatch);
+
     public Task<HubResult<IAsyncEnumerable<ChatStreamMessage>>> SendRerunAsync(
         string topicId, string message, string? correlationId, AgentConfigPatch? configPatch,
         IReadOnlyList<AttachmentReference>? attachments, string rerunOf) =>

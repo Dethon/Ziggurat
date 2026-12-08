@@ -7,6 +7,7 @@
 @inject ComposerStore ComposerStore
 @inject UserIdentityStore UserIdentityStore
 @inject DictationEffect Dictation
+@inject VoiceModeStore VoiceModeStore
 
 @code {
     // One control for every platform: the phone offers photo library, camera and file browsing
@@ -24,6 +25,7 @@
     private IReadOnlyList<ComposerAttachment> _attachments = [];
     private ElementReference _micRef;
     private DictationState _dictation = new();
+    private VoiceModeState _voice = new();
     private long _lastTranscriptStamp;
     private long _lastHandedStamp;
     private string? _readOnlyNote;
@@ -65,6 +67,8 @@
 
             StateHasChanged();
         });
+
+        Subscribe(VoiceModeStore.StateObservable, state => state, voice => _voice = voice);
 
         // A stamp of its own beside the transcript's, so neither slot changing makes the other's words land
         // again.
@@ -132,6 +136,16 @@
         ComposerSelectors.Controls(_isStreaming, _inputText, ReadyCount, _dictation.Status);
 
     private SendControl Control => Controls.Main;
+
+    private void ToggleVoiceMode() => Dispatcher.Dispatch(new ToggleVoiceMode());
+
+    private string VoicePhaseLabel => _voice.Phase switch
+    {
+        VoiceModePhase.Listening => "Listening…",
+        VoiceModePhase.Thinking => "Thinking…",
+        VoiceModePhase.Speaking => "Speaking…",
+        _ => "Starting…"
+    };
 
     private string? Refusal => _dictation.Refusal;
 
@@ -296,6 +310,19 @@
                 }
             </div>
         }
+        else if (_voice.IsOn)
+        {
+            @* Voice mode takes the textarea's place the way a dictation does: there is nothing to
+               type into while the conversation is spoken, and what it is doing right now is the one
+               thing worth showing. The words themselves appear above, as any turn's do. *@
+            <div class="voice-strip @_voice.Phase.ToString().ToLowerInvariant()"
+                 data-testid="voice-strip"
+                 data-phase="@_voice.Phase.ToString().ToLowerInvariant()"
+                 role="status">
+                <span class="voice-bars" aria-hidden="true"><span></span><span></span><span></span><span></span></span>
+                <span class="voice-phase">@VoicePhaseLabel</span>
+            </div>
+        }
         else
         {
             @* A drawn clip rather than the "+" the platform renders in whatever font it likes: at
@@ -331,6 +358,18 @@
        control is Send, or the microphone where Send would have nothing to send. The microphone stays
        in the markup either way — hidden rather than removed — so the browser registers against it
        once and does not lose its listeners to a keystroke. *@
+    @* Voice mode's one control: on from off, off from anything else. Hidden while a dictation holds
+       the microphone, which it would otherwise take from under the finger. *@
+    <button type="button"
+            class="btn btn-secondary voice-button @(_voice.IsOn ? "on" : "") @(_dictation.IsRecording ? "control-hidden" : "")"
+            data-testid="voice-mode"
+            title="@(_voice.IsOn ? "End voice mode" : "Talk instead of typing")"
+            aria-label="@(_voice.IsOn ? "End voice mode" : "Start voice mode")"
+            aria-pressed="@(_voice.IsOn ? "true" : "false")"
+            @onclick="ToggleVoiceMode"
+            disabled="@(_disabled && !_voice.IsOn)">
+        <Icon Glyph="Icons.Waveform" Size="20" Class="composer-icon" />
+    </button>
     @if (Controls.Stop)
     {
         <button class="btn btn-secondary cancel-button"
@@ -371,7 +410,7 @@
                 @ref="_micRef"
                 data-testid="dictation-mic"
                 title="Hold to dictate"
-                disabled="@(_disabled || _dictation.Unavailable || _dictation.Status == DictationStatus.Transcribing)">
+                disabled="@(_disabled || _voice.IsOn || _dictation.Unavailable || _dictation.Status == DictationStatus.Transcribing)">
             <Icon Glyph="Icons.Microphone" Size="20" Class="dictation-mic-icon" />
         </button>
     </div>

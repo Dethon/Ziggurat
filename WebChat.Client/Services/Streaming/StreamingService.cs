@@ -31,16 +31,23 @@ public sealed class StreamingService(
     // between asking and acting.
     private readonly SemaphoreSlim _streamLock = new(1, 1);
 
-    public async Task SendMessageAsync(
+    public Task SendMessageAsync(
         StoredTopic topic,
         string message,
         string? correlationId = null,
-        IReadOnlyList<AttachmentReference>? attachments = null)
+        IReadOnlyList<AttachmentReference>? attachments = null) =>
+        SendAsync(Compose(topic, message, correlationId, attachments));
+
+    // With no files, and the composer's left where they are.
+    public Task SendSpokenAsync(StoredTopic topic, string message, string? correlationId) =>
+        SendAsync(Compose(topic, message, correlationId, []) with { Spoken = true });
+
+    private async Task SendAsync(Outgoing outgoing)
     {
+        var topic = outgoing.Topic;
         await _streamLock.WaitAsync();
         try
         {
-            var outgoing = Compose(topic, message, correlationId, attachments);
 
             // Read once, and carried into the send: the round trip below is long enough for a
             // resume to claim the topic, and what may be ended afterwards is the stream this
@@ -191,7 +198,8 @@ public sealed class StreamingService(
         IReadOnlyList<AttachmentReference>? Attachments,
         IReadOnlyList<ComposerAttachment> Sending,
         string? RerunOf = null,
-        bool Continuation = false);
+        bool Continuation = false,
+        bool Spoken = false);
 
     private async Task EnqueueOrStartAsync(Outgoing outgoing, TopicStreamSnapshot seen)
     {
@@ -425,6 +433,9 @@ public sealed class StreamingService(
     {
         var chunks = outgoing.Continuation
             ? await messagingService.SendContinueAsync(outgoing.Topic.TopicId, outgoing.CorrelationId, outgoing.ConfigPatch)
+            : outgoing.Spoken
+            ? await messagingService.SendSpokenAsync(
+                outgoing.Topic.TopicId, outgoing.Message, outgoing.CorrelationId, outgoing.ConfigPatch)
             : outgoing.RerunOf is { } rerunOf
             ? await messagingService.SendRerunAsync(
                 outgoing.Topic.TopicId, outgoing.Message, outgoing.CorrelationId,

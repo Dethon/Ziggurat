@@ -17,6 +17,10 @@ public interface IStreamingService
         string? correlationId = null,
         IReadOnlyList<AttachmentReference>? attachments = null);
 
+    // A turn said aloud in voice mode, drawn and streamed as a typed one is. Behind a reply still
+    // running it waits in the hub's queue as a typed message would, and is answered as one.
+    Task SendSpokenAsync(StoredTopic topic, string message, string? correlationId);
+
     // A message sent while the topic's reply streams: queued by the hub and drawn when its turn
     // starts, or sent and drawn at once when the reply turns out to be over.
     Task QueueMessageAsync(

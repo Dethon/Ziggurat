@@ -67,10 +67,9 @@ public sealed class VoiceModeEndpointTests : IAsyncLifetime
         _transcriber.Result = new() { Text = "  enciende la luz  " };
         using var socket = await ListenAsync(_tickets.MintDictation(Space).Token);
 
-        await SendAsync(socket, Speech(ms: 800));
-        await SendAsync(socket, Silence(ms: _settings.Endpointing.TrailingSilenceMs + 200));
+        var heard = await HeardAsync(socket, Utterance());
 
-        (await ReadAllAsync(socket)).ShouldBe(
+        heard.ShouldBe(
         [
             new VoiceModeHeard(VoiceModeHeard.SpeechEnded),
             new VoiceModeHeard(VoiceModeHeard.Transcript, "enciende la luz")
@@ -84,9 +83,7 @@ public sealed class VoiceModeEndpointTests : IAsyncLifetime
         _transcriber.Result = new() { Text = "hola" };
         using var socket = await ListenAsync(_tickets.MintDictation(Space, "household-home").Token);
 
-        await SendAsync(socket, Speech(ms: 800));
-        await SendAsync(socket, Silence(ms: _settings.Endpointing.TrailingSilenceMs + 200));
-        await ReadAllAsync(socket);
+        await HeardAsync(socket, Utterance());
 
         var request = _transcriber.Requests.ShouldHaveSingleItem();
         request.TenantId.ShouldBe("household-home");
@@ -102,9 +99,9 @@ public sealed class VoiceModeEndpointTests : IAsyncLifetime
     {
         using var socket = await ListenAsync(_tickets.MintDictation(Space).Token);
 
-        await SendAsync(socket, Silence(ms: _settings.Endpointing.WindowMs + 200));
+        var heard = await HeardAsync(socket, Silence(ms: _settings.Endpointing.WindowMs + 200));
 
-        (await ReadAllAsync(socket)).ShouldBe([new VoiceModeHeard(VoiceModeHeard.NoSpeech)]);
+        heard.ShouldBe([new VoiceModeHeard(VoiceModeHeard.NoSpeech)]);
         _transcriber.Requests.ShouldBeEmpty();
     }
 
@@ -118,10 +115,9 @@ public sealed class VoiceModeEndpointTests : IAsyncLifetime
         _transcriber.Result = new() { Text = text, AvgLogProb = avgLogProb, NoSpeechProb = noSpeechProb };
         using var socket = await ListenAsync(_tickets.MintDictation(Space).Token);
 
-        await SendAsync(socket, Speech(ms: 800));
-        await SendAsync(socket, Silence(ms: _settings.Endpointing.TrailingSilenceMs + 200));
+        var heard = await HeardAsync(socket, Utterance());
 
-        (await ReadAllAsync(socket)).Last().ShouldBe(new VoiceModeHeard(VoiceModeHeard.NoSpeech));
+        heard[^1].ShouldBe(new VoiceModeHeard(VoiceModeHeard.NoSpeech));
         _metrics.Published.OfType<VoiceEvent>().ShouldContain(e =>
             e.Metric == VoiceMetric.UtteranceTranscribed && e.Outcome == "dropped");
     }
@@ -132,10 +128,9 @@ public sealed class VoiceModeEndpointTests : IAsyncLifetime
         _transcriber.Fails = new TimeoutException("Lemonade did not answer");
         using var socket = await ListenAsync(_tickets.MintDictation(Space).Token);
 
-        await SendAsync(socket, Speech(ms: 800));
-        await SendAsync(socket, Silence(ms: _settings.Endpointing.TrailingSilenceMs + 200));
+        var heard = await HeardAsync(socket, Utterance());
 
-        var last = (await ReadAllAsync(socket)).Last();
+        var last = heard[^1];
         last.Type.ShouldBe(VoiceModeHeard.Error);
         last.Text.ShouldNotBeNullOrWhiteSpace();
     }
@@ -146,14 +141,10 @@ public sealed class VoiceModeEndpointTests : IAsyncLifetime
     {
         _transcriber.Result = new() { Text = "hola" };
         using var socket = await ListenAsync(_tickets.MintDictation(Space).Token);
-        var audio = Speech(ms: 800).Concat(Silence(ms: _settings.Endpointing.TrailingSilenceMs + 200)).ToArray();
 
-        foreach (var frame in audio.Chunk(1001))
-        {
-            await socket.SendAsync(frame, WebSocketMessageType.Binary, true, CancellationToken.None);
-        }
+        var heard = await HeardAsync(socket, Utterance(), frameBytes: 1001);
 
-        (await ReadAllAsync(socket)).Last().ShouldBe(new VoiceModeHeard(VoiceModeHeard.Transcript, "hola"));
+        heard[^1].ShouldBe(new VoiceModeHeard(VoiceModeHeard.Transcript, "hola"));
         (_transcriber.Requests.Single().Audio.Length % 2).ShouldBe(0);
     }
 
@@ -251,25 +242,35 @@ public sealed class VoiceModeEndpointTests : IAsyncLifetime
         return await _app.GetTestClient().SendAsync(request);
     }
 
-    // A frame at a time, as the page's encoder sends them. The hub may close once its gate has
-    // decided, so a send that finds the socket closing has nothing left to add.
-    private static async Task SendAsync(WebSocket socket, byte[] pcm)
-    {
-        foreach (var frame in pcm.Chunk(FrameSamples * 2))
-        {
-            if (socket.State != WebSocketState.Open)
-            {
-                return;
-            }
+    private byte[] Utterance() =>
+        [.. Speech(ms: 800), .. Silence(ms: _settings.Endpointing.TrailingSilenceMs + 200)];
 
-            try
+    // The page keeps sending frames until it is told to stop, and the hub stops reading once its
+    // gate has decided: sent beside the read rather than before it, and let go once the hub has
+    // closed, so a frame nobody will read holds nothing up.
+    private static async Task<IReadOnlyList<VoiceModeHeard>> HeardAsync(
+        WebSocket socket, byte[] pcm, int frameBytes = FrameSamples * 2)
+    {
+        using var sending = new CancellationTokenSource();
+        var sent = SendAsync(socket, pcm, frameBytes, sending.Token);
+        var heard = await ReadAllAsync(socket);
+        await sending.CancelAsync();
+        await sent;
+        return heard;
+    }
+
+    private static async Task SendAsync(WebSocket socket, byte[] pcm, int frameBytes, CancellationToken ct)
+    {
+        try
+        {
+            foreach (var frame in pcm.Chunk(frameBytes))
             {
-                await socket.SendAsync(frame, WebSocketMessageType.Binary, true, CancellationToken.None);
+                await socket.SendAsync(frame, WebSocketMessageType.Binary, true, ct);
             }
-            catch (Exception e) when (e is WebSocketException or IOException or ObjectDisposedException)
-            {
-                return;
-            }
+        }
+        catch (Exception e) when (e is OperationCanceledException or WebSocketException or IOException or ObjectDisposedException)
+        {
+            // The hub closed, or the test is done listening.
         }
     }
 

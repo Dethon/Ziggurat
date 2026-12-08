@@ -113,6 +113,10 @@ public static class Icons
         + "14Zm-1 7v-3.075q-2.6-.35-4.3-2.325T5 11h2q0 2.075 1.463 3.537T12 16q2.075 0 3.538-1.463T17 11h2q0 "
         + "2.625-1.7 4.6T13 17.925V21h-2Z");
 
+    // Voice mode: sound, where the microphone beside it means a recording.
+    public static readonly IconGlyph Waveform = Filled(
+        "M7 18h2V6H7v12Zm4 4h2V2h-2v20Zm-8-8h2v-4H3v4Zm12 4h2V6h-2v12Zm4-8v4h2v-4h-2Z");
+
     public static readonly IconGlyph Sync = Filled(
         "M12 4V1L8 5l4 4V6a6 6 0 0 1 5.3 8.8l1.46 1.46A8 8 0 0 0 12 4Zm0 14a6 6 0 0 1-5.3-8.8L5.24 7.74A8 8 0 0 0 "
         + "12 20v3l4-4-4-4Z");
