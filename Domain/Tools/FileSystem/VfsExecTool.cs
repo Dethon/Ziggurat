@@ -61,6 +61,7 @@ public class VfsExecTool(
         AIFunctionArguments? arguments = null,
         CancellationToken cancellationToken = default)
     {
+        var namedNoPath = path is null;
         if (path is null)
         {
             var mounts = registry.GetMounts() ?? [];
@@ -90,6 +91,7 @@ public class VfsExecTool(
             return (await RunBridgedAsync(bridged, bridge, resolution.RelativePath, command, timeoutSeconds,
                     Permission(arguments), ToolCaller.Of(arguments), cancellationToken))
                 .Map(e => e with { Cwd = resolution.ToVirtualPath(e.Cwd) })
+                .Map(e => namedNoPath ? ToldWhereActionsRun(e, command) : e)
                 .ToNode();
         }
 
@@ -140,8 +142,22 @@ public class VfsExecTool(
 
         return (await resolution.Backend.ExecAsync(resolution.RelativePath, command, timeoutSeconds, cancellationToken))
             .Map(e => e with { Cwd = resolution.ToVirtualPath(e.Cwd) })
+            .Map(e => namedNoPath ? ToldWhereActionsRun(e, command) : e)
             .ToNode();
     }
+
+    // One action file run with no `path` ran in the sandbox's workspace, where bash found none and said
+    // only that: a model that knew it had left the directory out sent the same line a hundred times
+    // (2026-12-08). Both cures are named under bash's own words. Judged after the run and only of a
+    // line that is one action file by itself, so a person's own `./build.sh` there is left alone.
+    private static FsExecResult ToldWhereActionsRun(FsExecResult ran, string command) =>
+        ran.ExitCode == BareAction.NotFoundExit && BareAction.Parse(command) is { } action
+            ? ran with
+            {
+                Stderr = $"{ran.Stderr}No `path` was given, so this ran in {ran.Cwd}, which has no ./{action.Name}. "
+                         + "An action file runs from its own directory: send the same command with `path` set to that directory, or run it by its full path.\n"
+            }
+            : ran;
 
     // The command runs with the other mounts served to it at /vfs: one token for this call, bound
     // to this session's registry and to what its tools may do unasked, completed however the call
