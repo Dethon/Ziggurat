@@ -1,7 +1,7 @@
-using McpChannelVoice.Services.Tts;
+using Domain.Speech;
 using Shouldly;
 
-namespace Tests.Unit.McpChannelVoice.Tts;
+namespace Tests.Unit.Domain.Speech;
 
 public class SentenceSplitterTests
 {

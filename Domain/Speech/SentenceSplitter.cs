@@ -1,4 +1,4 @@
-namespace McpChannelVoice.Services.Tts;
+namespace Domain.Speech;
 
 // Finds flush points in a partially-received reply so the hub can start speaking while the agent is
 // still generating. One sentence per flush is deliberately NOT the unit: every flush is its own TTS

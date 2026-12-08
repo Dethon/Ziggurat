@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text;
+using Domain.Speech;
 using McpChannelVoice.Services.Tts;
 
 namespace McpChannelVoice.Services;

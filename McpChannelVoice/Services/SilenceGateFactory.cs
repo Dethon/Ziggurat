@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Infrastructure.Voice.Endpointing;
 using McpChannelVoice.Services.WyomingProtocol;
 using McpChannelVoice.Settings;
 

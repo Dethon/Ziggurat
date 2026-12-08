@@ -3,6 +3,7 @@ using Domain.Contracts;
 using Domain.DTOs.Metrics;
 using Domain.DTOs.Metrics.Enums;
 using Domain.DTOs.Voice;
+using Infrastructure.Voice.Endpointing;
 using McpChannelVoice.Settings;
 
 namespace McpChannelVoice.Services.Tse;

@@ -1,4 +1,5 @@
 using Domain.DTOs.Voice;
+using Infrastructure.Clients.Speech;
 using Infrastructure.Clients.Transcription;
 using McpChannelVoice.Services.Stt;
 using McpChannelVoice.Services.Tse;

@@ -2,7 +2,7 @@ using System.Diagnostics;
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Configurations;
 using DotNet.Testcontainers.Containers;
-
+using Infrastructure.Clients.Speech;
 using Xunit.Abstractions;
 using Xunit.Sdk;
 

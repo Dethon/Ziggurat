@@ -1,7 +1,7 @@
-using McpChannelVoice.Services.Tts;
+using Infrastructure.Clients.Speech;
 using Shouldly;
 
-namespace Tests.Unit.McpChannelVoice.Tts;
+namespace Tests.Unit.Infrastructure.Clients.Speech;
 
 public class PcmStreamResamplerTests
 {

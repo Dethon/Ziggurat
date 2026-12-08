@@ -1,4 +1,4 @@
-namespace McpChannelVoice.Services.WyomingProtocol;
+namespace Infrastructure.Voice.Endpointing;
 
 // Speech/silence classification with measured references instead of a fixed bar.
 // A fixed absolute RMS threshold encodes "the room noise floor is below X"; a TV in

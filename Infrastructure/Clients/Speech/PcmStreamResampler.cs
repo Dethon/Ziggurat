@@ -1,6 +1,6 @@
 using System.Buffers.Binary;
 
-namespace McpChannelVoice.Services.Tts;
+namespace Infrastructure.Clients.Speech;
 
 // Stateful rational resampler for 16-bit LE mono PCM. 24000→22050 reduces to exactly 147/160,
 // so phase is tracked in integer units (one input sample = outputRate/gcd units, one output

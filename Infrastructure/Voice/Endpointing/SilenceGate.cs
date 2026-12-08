@@ -1,4 +1,4 @@
-namespace McpChannelVoice.Services.WyomingProtocol;
+namespace Infrastructure.Voice.Endpointing;
 
 // Server-side end-of-utterance detection for local-wake-word satellites.
 //

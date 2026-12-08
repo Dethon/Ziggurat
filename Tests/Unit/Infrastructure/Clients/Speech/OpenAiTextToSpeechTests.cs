@@ -1,12 +1,12 @@
+using Tests.Unit.McpChannelVoice;
 using System.Net;
 using System.Text.Json.Nodes;
 using Domain.DTOs.Voice;
-using McpChannelVoice.Services.Tts;
-using McpChannelVoice.Settings;
+using Infrastructure.Clients.Speech;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 
-namespace Tests.Unit.McpChannelVoice.Tts;
+namespace Tests.Unit.Infrastructure.Clients.Speech;
 
 public class OpenAiTextToSpeechTests
 {
