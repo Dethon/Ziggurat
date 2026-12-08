@@ -140,7 +140,16 @@ public sealed class VoiceModeEffect : IDisposable
         // Before anything that waits on the hub: the browser lets a page start audio only close
         // behind the press that asked for it.
         _self ??= DotNetObjectReference.Create(this);
-        if (await _bridge.OpenAsync(_self) is { } unavailable)
+        var unavailable = await _bridge.OpenAsync(_self);
+
+        // Turned off while the microphone was being asked for, and perhaps on again: that is
+        // another start's to finish, and the close already let this microphone go.
+        if (run != _turn)
+        {
+            return;
+        }
+
+        if (unavailable is not null)
         {
             _dispatcher.Dispatch(new ShowError(unavailable));
             Show(VoiceModePhase.Off);

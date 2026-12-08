@@ -1,0 +1,103 @@
+using Microsoft.Playwright;
+using Shouldly;
+using Tests.E2E.Fixtures;
+
+namespace Tests.E2E.WebChat;
+
+// One spoken conversation, end to end: the real page script, the real encoder, the listen socket
+// and the speech request through Caddy's session check to the hub, the hub's own gate deciding when
+// the person stopped, and a whisper and a Kokoro the fixture answers for.
+//
+// The browser's fake microphone is one endless tone, which no gate can end an utterance on. The
+// page is given a microphone it can be told to speak into instead; everything after getUserMedia is
+// the app's.
+[Collection(WebChatE2ECollections.Dictation)]
+[Trait("Category", "E2E")]
+public sealed class WebChatVoiceModeE2ETests(WebChatE2EFixture fixture) : DictationE2EBase(fixture)
+{
+    [SkippableFact]
+    public async Task ASpokenTurn_IsSentAnsweredAndSaid_ThenSilenceEndsTheConversation()
+    {
+        Skip.If(string.IsNullOrEmpty(Fixture.WebChatUrl), "WebChat stack not available");
+        var words = $"voz {Guid.NewGuid():N} dime algo";
+        Fixture.TranscriptionStatus = 200;
+        Fixture.Transcript = words;
+
+        var page = await OpenAsync();
+        var speech = new List<int>();
+        page.Response += (_, response) =>
+        {
+            if (response.Url.Contains("/api/voice-mode/speech", StringComparison.Ordinal))
+            {
+                lock (speech)
+                {
+                    speech.Add(response.Status);
+                }
+            }
+        };
+        await page.EvaluateAsync(
+            """
+            () => {
+                const ctx = new AudioContext();
+                const tone = ctx.createOscillator();
+                tone.frequency.value = 600;
+                const level = ctx.createGain();
+                // Never quite nothing: a room is not digital silence.
+                level.gain.value = 0.002;
+                const out = ctx.createMediaStreamDestination();
+                tone.connect(level);
+                level.connect(out);
+                tone.start();
+                navigator.mediaDevices.getUserMedia = async () => {
+                    await ctx.resume();
+                    return out.stream;
+                };
+                window.__voice = {
+                    speak: ms => {
+                        level.gain.setValueAtTime(0.5, ctx.currentTime);
+                        level.gain.setValueAtTime(0.002, ctx.currentTime + ms / 1000);
+                    },
+                    phases: []
+                };
+                new MutationObserver(() => {
+                    const strip = document.querySelector('[data-testid=voice-strip]');
+                    const phase = strip ? strip.dataset.phase : 'off';
+                    const seen = window.__voice.phases;
+                    if (seen[seen.length - 1] !== phase) seen.push(phase);
+                }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-phase'] });
+            }
+            """);
+
+        await page.Locator("[data-testid=voice-mode]").ClickAsync();
+        var strip = page.Locator("[data-testid=voice-strip]");
+        await Assertions.Expect(strip).ToHaveAttributeAsync(
+            "data-phase", "listening", new LocatorAssertionsToHaveAttributeOptions { Timeout = 30_000 });
+
+        // The gate takes the first audio it hears for the room, so the room is heard first.
+        await page.WaitForFunctionAsync(
+            "() => window.voiceMode._run && window.voiceMode._run.listening",
+            null, new PageWaitForFunctionOptions { Timeout = 30_000 });
+        await Task.Delay(500);
+        await page.EvaluateAsync("() => window.__voice.speak(900)");
+
+        // Sent as the person's own message, with nobody pressing send.
+        await Assertions.Expect(page.Locator(".chat-message.user").Last)
+            .ToContainTextAsync(words, new LocatorAssertionsToContainTextOptions { Timeout = 60_000 });
+        await Assertions.Expect(page.Locator(".chat-message.assistant .message-content").Last)
+            .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 60_000 });
+
+        // The reply is said, the microphone opens for a follow-up, and nobody speaking into it ends
+        // the conversation.
+        await Assertions.Expect(strip).ToHaveCountAsync(0, new LocatorAssertionsToHaveCountOptions { Timeout = 60_000 });
+        var phases = await page.EvaluateAsync<string[]>("() => window.__voice.phases");
+        var seen = string.Join(" ", phases.Where(p => p != "starting"));
+        seen.ShouldBe("listening thinking speaking listening off", $"phases: {string.Join(" ", phases)}");
+        lock (speech)
+        {
+            speech.ShouldNotBeEmpty();
+            speech.ShouldAllBe(status => status == 200);
+        }
+
+        await Assertions.Expect(page.Locator(".chat-message.user")).ToHaveCountAsync(1);
+    }
+}
