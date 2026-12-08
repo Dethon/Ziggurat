@@ -191,6 +191,18 @@ window.voiceMode = {
         this._drained(run);
     },
 
+    // The answer being listened for is no longer wanted: hung up without a word to Blazor.
+    stopListening: function () {
+        const run = this._run;
+        if (!run || !run.socket) return;
+        const socket = run.socket;
+        run.socket = null;
+        run.listening = false;
+        socket.onmessage = null;
+        socket.onclose = null;
+        socket.close();
+    },
+
     close: function (done) {
         const run = this._run;
         if (!run) return;

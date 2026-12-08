@@ -1,6 +1,6 @@
 # WebChat voice mode
 
-Status: in-progress
+Status: implemented, not yet heard on a device
 
 A hands-free way to drive the open WebChat topic that behaves like a satellite: tap, hear the awake
 cue, speak, the server decides when you stopped, the reply is spoken sentence by sentence, a chime
@@ -35,14 +35,12 @@ proxy check and the same hub-minted ticket.
 
 ### Listen wire
 
-Client → hub: an optional first text frame `{"approval": "<question as spoken>"}`, then binary PCM
-frames. Hub → client, text frames, then the hub closes:
+Client → hub: binary PCM frames. Hub → client, text frames, then the hub closes:
 
 - `{"type":"speech-ended"}` when the gate ends the utterance (the indicator turns to Thinking).
 - `{"type":"transcript","text":"…"}`
-- `{"type":"approval","reading":"approved|declined|ambiguous","text":"…"}` when a question was sent.
 - `{"type":"no-speech"}` for a window nobody spoke into, or words whisper could not read.
-- `{"type":"error","message":"…"}`
+- `{"type":"error","text":"…"}`
 
 ### Loop
 
@@ -54,9 +52,13 @@ frames. Hub → client, text frames, then the hub closes:
    run is fetched and played in order. Reasoning is never spoken.
 5. Reply complete and playback drained: follow-up chime, echo tail, listen again, up to `MaxTurns`.
 6. An approval asked during a spoken turn is spoken (`¿Apruebas …? Di sí o no.`), listened for
-   twice, and settled through the hub call the card uses. No answer leaves the card pending.
+   twice, and settled through the hub call the card uses. No answer leaves the card pending. The
+   answer is read in the page by the satellites' word list (`Domain/Speech/ApprovalGrammarParser`)
+   alone: their judge (`JudgedApprovalReader`) bills the turn that asked, which a page cannot name.
+   "Adelante" or "hazlo" is therefore asked again and then left to the card.
 7. No barge-in: the microphone is not streamed while thinking or speaking. Tapping the button again,
-   leaving the topic or a lost connection ends voice mode at once.
+   leaving the topic or a lost connection ends voice mode at once. It does not start while a
+   reply is being written in the topic.
 
 ## Configuration
 
@@ -73,3 +75,7 @@ timers; local volume commands.
 
 Whether a model obeys the voice rules when they arrive as a note rather than as instructions is an
 eval question (`VoiceScenarios`); the free suite proves only that the note is sent.
+
+`voice-mode.js` (capture, the cues, streamed playback, the resampler) has run only in Chromium with
+a fake microphone. Echo cancellation against the reply's tail, the screen wake lock and playback
+on a phone are unheard.

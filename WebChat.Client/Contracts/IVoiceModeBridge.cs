@@ -21,6 +21,9 @@ public interface IVoiceModeBridge
     // No more runs are coming for this reply: the browser calls Said once the last has drained.
     Task FinishSayingAsync();
 
+    // Hangs up a listen nobody needs the answer to any more; no callback follows it.
+    Task StopListeningAsync();
+
     // Stops listening and speaking and lets the microphone go, with the done cue for a
     // conversation that ended rather than failed.
     Task CloseAsync(bool done);

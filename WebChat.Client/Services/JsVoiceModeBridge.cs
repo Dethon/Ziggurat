@@ -17,6 +17,8 @@ public sealed class JsVoiceModeBridge(IJSRuntime js) : IVoiceModeBridge
 
     public Task FinishSayingAsync() => js.InvokeVoidAsync("voiceMode.finishSaying").AsTask();
 
+    public Task StopListeningAsync() => js.InvokeVoidAsync("voiceMode.stopListening").AsTask();
+
     public Task CloseAsync(bool done) => js.InvokeVoidAsync("voiceMode.close", done).AsTask();
 }
 

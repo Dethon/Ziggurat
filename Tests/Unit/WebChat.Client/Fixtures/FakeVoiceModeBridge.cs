@@ -48,6 +48,8 @@ public sealed class FakeVoiceModeBridge : IVoiceModeBridge
 
     public Task FinishSayingAsync() => Record("finish");
 
+    public Task StopListeningAsync() => Record("stop-listening");
+
     public Task CloseAsync(bool done) => Record(done ? "close done" : "close");
 
     private Task Record(string call)

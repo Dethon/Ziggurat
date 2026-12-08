@@ -1,8 +1,10 @@
+using Domain.DTOs;
 using Domain.DTOs.Channel;
 using Domain.DTOs.WebChat;
 using Shouldly;
 using Tests.Unit.WebChat.Client.Fixtures;
 using WebChat.Client.Models;
+using WebChat.Client.State.Approval;
 using WebChat.Client.State.Effects;
 using WebChat.Client.State.Streaming;
 using WebChat.Client.State.Toast;
@@ -315,6 +317,87 @@ public sealed class VoiceModeEffectTests
         await Eventually.Settle();
         client.Voice.Listens.ShouldBe(1);
         Phase(client).ShouldBe(VoiceModePhase.Listening);
+    }
+
+    // As a satellite asks: the question aloud, then a window for the answer. The card is still
+    // on screen and still works.
+    [Theory]
+    [InlineData("sí, claro", ToolApprovalResult.Approved)]
+    [InlineData("no", ToolApprovalResult.Rejected)]
+    public async Task AnApprovalAskedDuringASpokenTurn_IsAskedAloud_AndTheSpokenAnswerSettlesIt(
+        string answer, ToolApprovalResult expected)
+    {
+        await using var client = await StartAsync();
+        var reply = await AskedForApprovalAsync(client);
+
+        await TestChat.Eventually(() => client.Voice.Calls.Contains("finish"));
+        client.Voice.Said.ShouldBe(["¿Apruebas turn_off? Di sí o no."]);
+        client.Voice.Listens.ShouldBe(1);
+
+        client.Service<VoiceModeEffect>().Said();
+        await TestChat.Eventually(() => client.Voice.Listens == 2);
+        client.Voice.Calls.Last().ShouldStartWith("listen follow-up ");
+        client.Service<VoiceModeEffect>().Heard(answer);
+
+        await TestChat.Eventually(() => client.Transport.Calls.Any(c => c.MethodName == "RespondToApprovalAsync"));
+        var responded = client.Transport.Calls.Single(c => c.MethodName == "RespondToApprovalAsync");
+        responded.Arguments.ShouldBe(["approval-1", expected]);
+        client.Transport.Calls.Count(c => c.MethodName == "SendSpoken").ShouldBe(1);
+        Phase(client).ShouldBe(VoiceModePhase.Thinking);
+        reply.Release();
+    }
+
+    // Nothing is approved on a guess: asked once more, then left to the card.
+    [Fact]
+    public async Task AnAnswerNotUnderstoodTwice_LeavesTheApprovalToTheCard()
+    {
+        await using var client = await StartAsync();
+        var reply = await AskedForApprovalAsync(client);
+        var voice = client.Service<VoiceModeEffect>();
+
+        voice.Said();
+        await TestChat.Eventually(() => client.Voice.Listens == 2);
+        voice.Heard("la de la cocina");
+        await TestChat.Eventually(() => client.Voice.Said.Count == 2);
+        client.Voice.Said[1].ShouldBe("No entendí. ¿Apruebas turn_off? Di sí o no.");
+        voice.Said();
+        await TestChat.Eventually(() => client.Voice.Listens == 3);
+        voice.HeardNothing();
+
+        await TestChat.Eventually(() => Phase(client) == VoiceModePhase.Thinking);
+        await Eventually.Settle();
+        client.Voice.Said.Count.ShouldBe(2);
+        client.Transport.Calls.ShouldNotContain(c => c.MethodName == "RespondToApprovalAsync");
+        client.Approvals.State.Pending.ShouldHaveSingleItem();
+        reply.Release();
+    }
+
+    [Fact]
+    public async Task AnApprovalSettledOnTheCard_StopsListeningForItsAnswer()
+    {
+        await using var client = await StartAsync();
+        var reply = await AskedForApprovalAsync(client);
+        client.Service<VoiceModeEffect>().Said();
+        await TestChat.Eventually(() => client.Voice.Listens == 2);
+
+        client.Dispatcher.Dispatch(new ClearApproval("approval-1"));
+
+        await TestChat.Eventually(() => client.Voice.Calls.Last() == "stop-listening");
+        Phase(client).ShouldBe(VoiceModePhase.Thinking);
+        reply.Release();
+    }
+
+    private static async Task<GatedChatStream> AskedForApprovalAsync(ScriptedChatClient client)
+    {
+        var reply = new GatedChatStream { Opening = null };
+        client.Transport.Answer("SendSpoken", _ => reply.Chunks());
+        client.Transport.Answer("RespondToApprovalAsync", true);
+        await ListeningAsync(client);
+        client.Service<VoiceModeEffect>().Heard("apaga la luz");
+        await TestChat.Eventually(() => client.Transport.Calls.Any(c => c.MethodName == "SendSpoken"));
+        client.Dispatcher.Dispatch(new ShowApproval("topic-1", new ToolApprovalRequestMessage(
+            "approval-1", [new ToolApprovalRequest(null, "mcp__home__turn_off", new Dictionary<string, object?>())])));
+        return reply;
     }
 
     private static VoiceModePhase Phase(ScriptedChatClient client) => client.Service<VoiceModeStore>().State.Phase;

@@ -1,8 +1,11 @@
+using Domain.DTOs;
 using Domain.DTOs.WebChat;
+using Domain.Speech;
 using Microsoft.JSInterop;
 using WebChat.Client.Contracts;
 using WebChat.Client.Extensions;
 using WebChat.Client.Services;
+using WebChat.Client.State.Approval;
 using WebChat.Client.State.Space;
 using WebChat.Client.State.Streaming;
 using WebChat.Client.State.Toast;
@@ -35,6 +38,7 @@ public sealed class VoiceModeEffect : IDisposable
     private readonly IVoiceModeService _voiceMode;
     private readonly AttachmentEndpointResolver _endpoints;
     private readonly IVoiceModeBridge _bridge;
+    private readonly ApprovalResponder _approvals;
     private readonly TimeProvider _clock;
     private readonly ILogger<VoiceModeEffect> _logger;
     private readonly IReadOnlyList<IDisposable> _registrations;
@@ -53,6 +57,13 @@ public sealed class VoiceModeEffect : IDisposable
     private bool _replyBegan;
     private int _followUps;
 
+    // The question this turn is stopped at, while it is being asked aloud, and how often it has been.
+    private ToolApprovalRequestMessage? _approval;
+    private int _approvalAsks;
+
+    // A satellite's two tries (RequestApprovalTool): the question, and once more when not understood.
+    private const int ApprovalAsks = 2;
+
     // Moves whenever the loop ends or a turn begins, so a wait that outlived its turn does nothing.
     private int _turn;
 
@@ -66,6 +77,7 @@ public sealed class VoiceModeEffect : IDisposable
         IVoiceModeService voiceMode,
         AttachmentEndpointResolver endpoints,
         IVoiceModeBridge bridge,
+        ApprovalResponder approvals,
         TimeProvider clock,
         ILogger<VoiceModeEffect> logger)
     {
@@ -78,6 +90,7 @@ public sealed class VoiceModeEffect : IDisposable
         _voiceMode = voiceMode;
         _endpoints = endpoints;
         _bridge = bridge;
+        _approvals = approvals;
         _clock = clock;
         _logger = logger;
 
@@ -89,6 +102,11 @@ public sealed class VoiceModeEffect : IDisposable
             dispatcher.RegisterHandler<StreamCompleted>(completed =>
                 OnCompletedAsync(completed.TopicId).LogFaults(_logger, nameof(StreamCompleted))),
             dispatcher.RegisterHandler<SelectTopic>(OnTopicSelected),
+            dispatcher.RegisterHandler<ShowApproval>(OnApprovalAsked),
+
+            // Settled on the card, by somebody else or by time: nobody is waiting on a spoken answer.
+            dispatcher.RegisterHandler<ClearApproval>(cleared => OnApprovalGone(cleared.ApprovalId)),
+            dispatcher.RegisterHandler<ApprovalResolved>(resolved => OnApprovalGone(resolved.ApprovalId)),
 
             // A send that could not be made says so itself (SendMessageEffect) and no reply follows
             // it: whatever went wrong while the turn was away, there is nothing left to wait for.
@@ -194,6 +212,12 @@ public sealed class VoiceModeEffect : IDisposable
     [JSInvokable]
     public void Heard(string text)
     {
+        if (_approval is not null)
+        {
+            AnswerApprovalAsync(ApprovalGrammarParser.Parse(text)).LogFaults(_logger, nameof(AnswerApprovalAsync));
+            return;
+        }
+
         if (Phase is not (VoiceModePhase.Listening or VoiceModePhase.Thinking) || _awaitingReply || _options is null)
         {
             return;
@@ -224,14 +248,88 @@ public sealed class VoiceModeEffect : IDisposable
 
     // A window nobody spoke into: the conversation is over, as a satellite's is.
     [JSInvokable]
-    public void HeardNothing() => EndAsync(done: true).LogFaults(_logger, nameof(HeardNothing));
+    public void HeardNothing() =>
+        (_approval is null ? EndAsync(done: true) : AnswerApprovalAsync(ApprovalResponse.Ambiguous))
+        .LogFaults(_logger, nameof(HeardNothing));
 
     [JSInvokable]
     public void Failed(string reason) => FailAsync(reason).LogFaults(_logger, nameof(Failed));
 
     // The last run of the reply has drained from the speaker.
     [JSInvokable]
-    public void Said() => FollowUpAsync().LogFaults(_logger, nameof(Said));
+    public void Said() =>
+        (_approval is null ? FollowUpAsync() : ListenAsync(FollowUpCue)).LogFaults(_logger, nameof(Said));
+
+    // The turn has stopped at a question. It is asked the way a satellite asks it, in the words its
+    // reader was measured against, and the card on screen stays the other way to answer.
+    private void OnApprovalAsked(ShowApproval asked)
+    {
+        if (!_awaitingReply || asked.TopicId is null || asked.TopicId != _topicId || _approval is not null)
+        {
+            return;
+        }
+
+        _replyBegan = true;
+        _approval = asked.Request;
+        _approvalAsks = 0;
+        AskApprovalAsync(again: false).LogFaults(_logger, nameof(OnApprovalAsked));
+    }
+
+    private async Task AskApprovalAsync(bool again)
+    {
+        if (_approval is not { } approval)
+        {
+            return;
+        }
+
+        _approvalAsks++;
+        var tools = string.Join(", ", approval.Requests.Select(r => r.ToolName.Split("__").Last()));
+        Say([$"{(again ? "No entendí. " : "")}¿Apruebas {tools}? Di sí o no."]);
+
+        // The browser answers Said once the question has left the speaker, and the window opens.
+        await _bridge.FinishSayingAsync();
+    }
+
+    // Only the word list reads the answer here: the satellites' judge bills the turn that asked,
+    // which a page cannot name. What the list cannot read is asked once more and then left to the
+    // card, so nothing is ever approved on a guess.
+    private async Task AnswerApprovalAsync(ApprovalResponse answer)
+    {
+        if (_approval is not { } approval)
+        {
+            return;
+        }
+
+        if (answer == ApprovalResponse.Ambiguous && _approvalAsks < ApprovalAsks)
+        {
+            await AskApprovalAsync(again: true);
+            return;
+        }
+
+        _approval = null;
+        Show(VoiceModePhase.Thinking);
+        if (answer != ApprovalResponse.Ambiguous)
+        {
+            await _approvals.RespondAsync(
+                approval.ApprovalId,
+                answer == ApprovalResponse.Approved ? ToolApprovalResult.Approved : ToolApprovalResult.Rejected);
+        }
+    }
+
+    private void OnApprovalGone(string approvalId)
+    {
+        if (_approval?.ApprovalId != approvalId)
+        {
+            return;
+        }
+
+        _approval = null;
+        if (Phase == VoiceModePhase.Listening)
+        {
+            Show(VoiceModePhase.Thinking);
+            _bridge.StopListeningAsync().LogFaults(_logger, nameof(OnApprovalGone));
+        }
+    }
 
     private void OnChunk(StreamChunk chunk)
     {
@@ -262,6 +360,13 @@ public sealed class VoiceModeEffect : IDisposable
         }
 
         _awaitingReply = false;
+
+        // A question the turn ended under (refused elsewhere, timed out) has no answer to wait for.
+        if (_approval is { } unanswered)
+        {
+            OnApprovalGone(unanswered.ApprovalId);
+        }
+
         Say(_narration.Ended());
         await _bridge.FinishSayingAsync();
     }
@@ -344,6 +449,7 @@ public sealed class VoiceModeEffect : IDisposable
         _awaitingReply = false;
         _narration = null;
         _ticket = null;
+        _approval = null;
         _speechUrl = null;
         _options = null;
         Show(VoiceModePhase.Off);
