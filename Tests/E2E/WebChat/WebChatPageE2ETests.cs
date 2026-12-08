@@ -39,13 +39,19 @@ public class WebChatPageE2ETests(WebChatE2EFixture fixture)
         var attach = page.Locator("label.attach-button");
         await AssertDrawnAsAnIconAsync(attach);
         (await attach.GetAttributeAsync("title")).ShouldNotBeNullOrEmpty();
-        // The microphone holds the right-hand place until there is something to send.
-        await AssertComposerGapsMatchAsync(attach, field, page.Locator("[data-testid=dictation-mic]"));
+        // The voice button stands beside the field whatever holds the right-hand place: the
+        // microphone until there is something to send, then Send.
+        var voice = page.Locator("[data-testid=voice-mode]");
+        await AssertDrawnAsAnIconAsync(voice);
+        (await voice.GetAttributeAsync("aria-label")).ShouldNotBeNullOrEmpty();
+        await Assertions.Expect(page.Locator("[data-testid=dictation-mic]")).ToBeVisibleAsync();
+        await AssertComposerGapsMatchAsync(attach, field, voice);
 
         await field.FillAsync("something to send");
 
         var send = page.Locator("[data-testid=composer-send]");
-        await AssertComposerGapsMatchAsync(attach, field, send);
+        await Assertions.Expect(send).ToBeVisibleAsync();
+        await AssertComposerGapsMatchAsync(attach, field, voice);
         await AssertDrawnAsAnIconAsync(send);
         (await send.GetAttributeAsync("aria-label")).ShouldNotBeNullOrEmpty();
     }

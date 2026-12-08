@@ -1,10 +1,10 @@
 using System.Runtime.CompilerServices;
 using Domain.Contracts;
 using Domain.DTOs.Voice;
-using McpChannelVoice.Services.Tts;
+using Infrastructure.Clients.Speech;
 using Shouldly;
 
-namespace Tests.Unit.McpChannelVoice;
+namespace Tests.Unit.Infrastructure.Clients.Speech;
 
 public class SilenceTrimmingTextToSpeechTests
 {

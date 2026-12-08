@@ -72,6 +72,7 @@ public partial class DeploymentConformanceTests
     [InlineData(MainHost, "/hubs/*", ChannelIds.SignalR)]
     [InlineData(MainHost, "/api/attachments*", ChannelIds.SignalR)]
     [InlineData(MainHost, "/api/dictation*", ChannelIds.SignalR)]
+    [InlineData(MainHost, "/api/voice-mode/*", ChannelIds.SignalR)]
     [InlineData(SexyHost, null, AppChannels.SexyTime)]
     [InlineData(SexyHost, "/hubs/*", ChannelIds.SignalR)]
     [InlineData(SexyHost, "/api/attachments*", ChannelIds.SignalR)]

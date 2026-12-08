@@ -37,7 +37,9 @@ public sealed record TurnMessage(
     AgentConfigPatch? ConfigPatch,
     IReadOnlyList<AttachmentReference>? Attachments,
     string? RerunOf = null,
-    bool Continuation = false);
+    bool Continuation = false,
+    // Said aloud in voice mode: answered under the voice rules and read back.
+    bool Spoken = false);
 
 // A sender the accounts service vouched for just now, with the assertion their turn carries.
 public sealed record VouchedSender(SenderSnapshot Sender, ResolvedAccount Account);
@@ -171,6 +173,7 @@ public sealed class PersonTurns(
                 ConfigPatch = message.ConfigPatch,
                 RerunOf = message.RerunOf,
                 Continuation = message.Continuation,
+                Spoken = message.Spoken,
                 Steer = steer,
                 TurnKey = turnKey,
                 Attachments = message.Attachments,

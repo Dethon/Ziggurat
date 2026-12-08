@@ -6,6 +6,8 @@ using Domain.DTOs.Metrics;
 using Domain.DTOs.Metrics.Enums;
 using Domain.DTOs.Voice;
 using Domain.Judgments;
+using Domain.Speech;
+using Infrastructure.Voice.Endpointing;
 using Mcp.Hosting;
 using McpChannelVoice.Services;
 using McpChannelVoice.Services.Verification;

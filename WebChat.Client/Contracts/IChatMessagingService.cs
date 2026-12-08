@@ -14,6 +14,9 @@ public interface IChatMessagingService
     Task<HubResult<IAsyncEnumerable<ChatStreamMessage>>> SendMessageAsync(
         string topicId, string message, string? correlationId = null, AgentConfigPatch? configPatch = null,
         IReadOnlyList<AttachmentReference>? attachments = null);
+    // A turn said aloud in voice mode: a message like any other, answered to be heard.
+    Task<HubResult<IAsyncEnumerable<ChatStreamMessage>>> SendSpokenAsync(
+        string topicId, string message, string? correlationId, AgentConfigPatch? configPatch);
     // seen: what of the stream the page drew from its state, so the wire starts with the rest (StreamSeen).
     Task<HubResult<IAsyncEnumerable<ChatStreamMessage>>> SendRerunAsync(
         string topicId, string message, string? correlationId, AgentConfigPatch? configPatch,

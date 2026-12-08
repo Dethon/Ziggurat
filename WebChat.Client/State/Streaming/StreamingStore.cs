@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using Domain.DTOs.Channel;
 using Domain.DTOs.WebChat;
+using WebChat.Client.Models;
 
 namespace WebChat.Client.State.Streaming;
 
@@ -21,13 +22,25 @@ public record StreamCompleted(string TopicId) : IAction;
 
 public record ResetStreamingContent(string TopicId) : IAction;
 
+// Another stream held the conversation as a send's reply opened, so the send reads its own wire
+// beside it (StreamingService.ShowWhatTheHolderMissesAsync). Whoever follows a reply rather than
+// draws it is told both ends: that the wire is being read, and what it carried once it has ended —
+// always, with nothing when it carried nothing — before it is known whether the holder drew the
+// reply. A fast reply to a new conversation's first message arrives this way and as nothing else,
+// and the holder may end, having read nothing, on either side of it.
+public record SendReadsItsOwnWire(string TopicId) : IAction;
+
+public record ReplyReadOffTheSendsWire(string TopicId, IReadOnlyList<ChatMessageModel> Messages) : IAction;
+
 // Attachments are normally read from the composer at send time; they ride the action only when
 // the caller already knows them and the composer no longer does — a retry of a message that was
 // sent, and cleared, before it failed.
 public record SendMessage(
     string? TopicId,
     string Message,
-    IReadOnlyList<AttachmentReference>? Attachments = null) : IAction;
+    IReadOnlyList<AttachmentReference>? Attachments = null,
+    // Said aloud in voice mode: the agent answers it to be heard (ChatHub.SendSpoken).
+    bool Spoken = false) : IAction;
 
 // A reroll's turn: the message the conversation ends on (rerunOf, its entry id) answered again, with its
 // own files, on the model asked for (none: the topic's own).

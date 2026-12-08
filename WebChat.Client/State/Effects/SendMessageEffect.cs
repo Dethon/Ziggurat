@@ -297,8 +297,9 @@ public sealed class SendMessageEffect : IDisposable
         // Delegate to streaming service (handles stream reuse internally). Awaited so a fault
         // opening the send lands in the catch above; the call returns once the stream is open,
         // not when the reply completes.
-        await _streamingService.SendMessageAsync(
-            topic, action.Message, correlationId, action.Attachments);
+        await (action.Spoken
+            ? _streamingService.SendSpokenAsync(topic, action.Message, correlationId)
+            : _streamingService.SendMessageAsync(topic, action.Message, correlationId, action.Attachments));
     }
 
     // Whether the hub has the new topic: true once started and saved, false if it refused to start it, null

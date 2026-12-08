@@ -1,4 +1,4 @@
-namespace McpChannelVoice.Services;
+namespace Domain.Speech;
 
 public enum ApprovalResponse { Approved, Declined, Ambiguous }
 

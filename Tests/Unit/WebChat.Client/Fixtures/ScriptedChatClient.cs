@@ -26,6 +26,7 @@ using WebChat.Client.State.Streaming;
 using WebChat.Client.State.Toast;
 using WebChat.Client.State.Topics;
 using WebChat.Client.State.UserIdentity;
+using WebChat.Client.State.VoiceMode;
 
 namespace Tests.Unit.WebChat.Client.Fixtures;
 
@@ -61,12 +62,12 @@ public sealed class ScriptedChatClient : IAsyncDisposable
         {
             typeof(TopicsStore), typeof(MessagesStore), typeof(StreamingStore), typeof(ConnectionStore),
             typeof(ApprovalStore), typeof(UserIdentityStore), typeof(ToastStore), typeof(AgentSettingsStore),
-            typeof(SpaceStore), typeof(AgentActivityStore), typeof(ComposerStore), typeof(QueueStore),
+            typeof(SpaceStore), typeof(AgentActivityStore), typeof(ComposerStore), typeof(QueueStore), typeof(VoiceModeStore),
             typeof(SessionRecoveryEffect), typeof(ReconnectionEffect), typeof(SendMessageEffect),
             typeof(TopicSelectionEffect), typeof(OpenTopicEffect), typeof(TopicDeleteEffect), typeof(InitializationEffect),
             typeof(AgentSelectionEffect), typeof(UserIdentityEffect), typeof(SpaceEffect),
             typeof(AgentActivityEffect), typeof(AgentSettingsEffect), typeof(StreamResumeEffect),
-            typeof(AttachmentEffect), typeof(DictationEffect), typeof(TopicRenameEffect),
+            typeof(AttachmentEffect), typeof(DictationEffect), typeof(VoiceModeEffect), typeof(TopicRenameEffect),
             typeof(TopicShareEffect), typeof(TopicArchiveEffect), typeof(QueueEffect), typeof(ReturnedMessagesEffect),
             typeof(LastVisitEffect)
         }.ToList().ForEach(type => Services.GetRequiredService(type));
@@ -115,6 +116,8 @@ public sealed class ScriptedChatClient : IAsyncDisposable
 
     public FakeDictationBridge Dictation { get; } = new();
 
+    public FakeVoiceModeBridge Voice { get; } = new();
+
     public UserIdentityStore UserIdentity => Services.GetRequiredService<UserIdentityStore>();
 
     public T Service<T>() where T : notnull => Services.GetRequiredService<T>();
@@ -156,6 +159,7 @@ public sealed class ScriptedChatClient : IAsyncDisposable
         services.AddScoped<AttachmentEndpointResolver>();
         services.AddScoped<IAttachmentService, AttachmentService>();
         services.AddScoped<IDictationService, DictationService>();
+        services.AddScoped<IVoiceModeService, VoiceModeService>();
         services.AddScoped<ApprovalResponder>();
 
         services.AddWebChatStores();
@@ -179,6 +183,7 @@ public sealed class ScriptedChatClient : IAsyncDisposable
         services.AddScoped<IPushSubscriptionService>(_ => new FakePushSubscriptionService());
         services.AddScoped<IAttachmentUploader>(_ => Uploader);
         services.AddScoped<IDictationBridge>(_ => Dictation);
+        services.AddScoped<IVoiceModeBridge>(_ => Voice);
 
         return services;
     }

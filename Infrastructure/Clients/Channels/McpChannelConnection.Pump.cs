@@ -223,6 +223,7 @@ public sealed partial class McpChannelConnection
             ConfigPatch = notification.ConfigPatch,
             RerunOf = notification.RerunOf,
             Continuation = notification.Continuation,
+            Spoken = notification.Spoken,
             Steer = notification.Steer,
             ResponseFormat = notification.ResponseFormat,
             AppTurn = notification.AppTurn,

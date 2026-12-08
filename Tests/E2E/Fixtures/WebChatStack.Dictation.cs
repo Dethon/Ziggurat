@@ -70,8 +70,10 @@ internal sealed partial class WebChatStack
             if (form.Files.FirstOrDefault() is { } posted)
             {
                 // dictation-<space>.wav, as the channel server names it.
+                // voice-mode-<space>.wav is the same hub hearing a spoken turn.
                 space = Path.GetFileNameWithoutExtension(posted.FileName ?? "")
-                    .Replace("dictation-", "", StringComparison.Ordinal);
+                    .Replace("dictation-", "", StringComparison.Ordinal)
+                    .Replace("voice-mode-", "", StringComparison.Ordinal);
                 using var buffer = new MemoryStream();
                 await using var content = posted.OpenReadStream();
                 await content.CopyToAsync(buffer);
@@ -92,6 +94,17 @@ internal sealed partial class WebChatStack
             context.Response.ContentType = "application/json";
             await context.Response.WriteAsync(
                 JsonSerializer.Serialize(new { text = TranscriptFor(space), language = "es" }));
+        });
+
+        // Kokoro's route beside whisper's, as Lemonade serves both: a third of a second of tone
+        // in the raw 24 kHz PCM the speech client asks for, whatever the words.
+        _whisper.MapPost("/v1/audio/speech", async context =>
+        {
+            var tone = Enumerable.Range(0, 8_000)
+                .SelectMany(i => BitConverter.GetBytes((short)(8_000 * Math.Sin(2 * Math.PI * 440 * i / 24_000d))))
+                .ToArray();
+            context.Response.ContentType = "application/octet-stream";
+            await context.Response.Body.WriteAsync(tone);
         });
 
         await _whisper.StartAsync();

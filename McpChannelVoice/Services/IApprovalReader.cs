@@ -1,5 +1,6 @@
 using Domain.DTOs.Metrics;
 using Domain.Judgments;
+using Domain.Speech;
 
 namespace McpChannelVoice.Services;
 

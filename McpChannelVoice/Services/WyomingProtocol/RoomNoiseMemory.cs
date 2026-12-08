@@ -1,3 +1,4 @@
+using Infrastructure.Voice.Endpointing;
 namespace McpChannelVoice.Services.WyomingProtocol;
 
 // What the room sounds like when nobody is talking, per satellite, learned from the captures the

@@ -1,5 +1,6 @@
 using Domain.Contracts;
 using Domain.DTOs.Voice;
+using Infrastructure.Voice.Endpointing;
 using McpChannelVoice.Services.WyomingProtocol;
 using McpChannelVoice.Settings;
 

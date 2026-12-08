@@ -44,7 +44,7 @@ public class ChatHubRenameTopicTests
             attachmentService: HubParts.NoUploads(),
             _sender.Object,
             new RetentionSettings(),
-            new DictationSettings(),
+            new DictationSettings(), new VoiceModeSettings(),
             HubParts.Turns(streams, emitter, new VouchingAccounts()),
             HubParts.News(streams, _store.Object, _sender.Object),
             new HouseholdSpacesAccounts(),

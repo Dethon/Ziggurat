@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text;
 using Domain.DTOs.Voice;
+using Infrastructure.Voice.Endpointing;
 using McpChannelVoice.Services;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;

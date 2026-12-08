@@ -1,3 +1,4 @@
+using Infrastructure.Clients.Speech;
 using McpChannelVoice.Services;
 using McpChannelVoice.Settings;
 using Shouldly;

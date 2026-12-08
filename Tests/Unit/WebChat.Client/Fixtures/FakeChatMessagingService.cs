@@ -108,6 +108,15 @@ public sealed class FakeChatMessagingService : IChatMessagingService
             : HubResult<IAsyncEnumerable<ChatStreamMessage>>.Answered(SendChunks());
     }
 
+    public bool Spoken { get; private set; }
+
+    public Task<HubResult<IAsyncEnumerable<ChatStreamMessage>>> SendSpokenAsync(
+        string topicId, string message, string? correlationId, AgentConfigPatch? configPatch)
+    {
+        Spoken = true;
+        return SendMessageAsync(topicId, message, correlationId, configPatch);
+    }
+
     public string? LastRerunOf { get; private set; }
 
     public Task<HubResult<IAsyncEnumerable<ChatStreamMessage>>> SendRerunAsync(

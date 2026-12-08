@@ -1,6 +1,7 @@
 using Domain.Agents;
 using Domain.Contracts;
 using Infrastructure.Clients.Accounts;
+using Infrastructure.Clients.Speech;
 using Infrastructure.Clients.Topics;
 using Infrastructure.Clients.Transcription;
 using Infrastructure.Judgments;
@@ -162,11 +163,11 @@ public static class ConfigModule
         // question — is spoken through.
         services.AddSingleton<ITextToSpeech>(sp =>
             new McpChannelVoice.Services.Tts.MeteredTextToSpeech(
-                McpChannelVoice.Services.Tts.SilenceTrimmingTextToSpeech.Wrap(
-                    new McpChannelVoice.Services.Tts.OpenAiTextToSpeech(
+                SilenceTrimmingTextToSpeech.Wrap(
+                    new OpenAiTextToSpeech(
                         sp.GetRequiredService<IHttpClientFactory>(),
                         settings.Tts.OpenAi,
-                        sp.GetRequiredService<ILogger<McpChannelVoice.Services.Tts.OpenAiTextToSpeech>>()),
+                        sp.GetRequiredService<ILogger<OpenAiTextToSpeech>>()),
                     settings.Tts.OpenAi.TrailingSilenceTrimThreshold),
                 sp.GetRequiredService<Domain.Contracts.IMetricsPublisher>()));
 

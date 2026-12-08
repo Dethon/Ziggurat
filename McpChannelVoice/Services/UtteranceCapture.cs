@@ -1,5 +1,6 @@
 using System.Threading.Channels;
 using Domain.DTOs.Voice;
+using Infrastructure.Voice.Endpointing;
 using McpChannelVoice.Services.WyomingProtocol;
 
 namespace McpChannelVoice.Services;

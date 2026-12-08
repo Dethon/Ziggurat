@@ -1,7 +1,7 @@
-using McpChannelVoice.Services.WyomingProtocol;
+using Infrastructure.Voice.Endpointing;
 using Shouldly;
 
-namespace Tests.Unit.McpChannelVoice.Wyoming;
+namespace Tests.Unit.Infrastructure.Voice.Endpointing;
 
 public class AdaptiveLevelTrackerTests
 {

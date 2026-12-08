@@ -2,7 +2,7 @@ using System.Runtime.CompilerServices;
 using Domain.Contracts;
 using Domain.DTOs.Voice;
 
-namespace McpChannelVoice.Services.Tts;
+namespace Infrastructure.Clients.Speech;
 
 // Drops the trailing run of (near-)silence Piper appends to each utterance. That silence is
 // otherwise streamed to the satellite AND waited out by the playback loop (it counts toward the

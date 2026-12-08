@@ -57,7 +57,7 @@ public sealed class ChatHubRerunTests : IDisposable
             _sessionService, _streamService, approvalService: null!,
             new ChannelNotificationEmitter(_inbox, DeliveryPolicy.Broadcast), catalog,
             _store.Object, pushSubscriptionStore: null!, attachmentService: HubParts.NoUploads(),
-            new Mock<IHubNotificationSender>().Object, new RetentionSettings(), new DictationSettings(),
+            new Mock<IHubNotificationSender>().Object, new RetentionSettings(), new DictationSettings(), new VoiceModeSettings(),
             HubParts.Turns(_streamService, new ChannelNotificationEmitter(_inbox, DeliveryPolicy.Broadcast), new VouchingAccounts()),
             HubParts.News(_streamService, _store.Object, new Mock<IHubNotificationSender>().Object),
             households, NullLogger<ChatHub>.Instance)
@@ -80,6 +80,24 @@ public sealed class ChatHubRerunTests : IDisposable
         emitted.RerunOf.ShouldBe("u1");
         emitted.Content.ShouldBe("hola");
         emitted.ConfigPatch.ShouldBe(patch);
+    }
+
+    // A turn spoken in voice mode says so, and a typed one does not: the agent answers the first aloud.
+    [Fact]
+    public async Task SendSpoken_TellsTheAgentTheTurnWasSpoken()
+    {
+        var emitted = await EmittedAsync(ct => _hub.SendSpoken(TopicId, "enciende la luz", "c1", null, ct));
+
+        emitted.Spoken.ShouldBeTrue();
+        emitted.Content.ShouldBe("enciende la luz");
+    }
+
+    [Fact]
+    public async Task SendMessage_IsNotASpokenTurn()
+    {
+        var emitted = await EmittedAsync(ct => _hub.SendMessage(TopicId, "hola", null, null, null, ct));
+
+        emitted.Spoken.ShouldBeFalse();
     }
 
     // Continue asks the model to carry on the reply that was cut off: its ask goes hidden, in the words

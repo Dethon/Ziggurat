@@ -1,0 +1,537 @@
+using Domain.DTOs;
+using Domain.DTOs.WebChat;
+using Domain.Speech;
+using Microsoft.JSInterop;
+using WebChat.Client.Contracts;
+using WebChat.Client.Extensions;
+using WebChat.Client.Services;
+using WebChat.Client.State.Approval;
+using WebChat.Client.State.Space;
+using WebChat.Client.State.Streaming;
+using WebChat.Client.State.Toast;
+using WebChat.Client.State.Topics;
+using WebChat.Client.State.VoiceMode;
+
+namespace WebChat.Client.State.Effects;
+
+// A satellite's turn-taking for the conversation on screen. The browser owns the microphone and the
+// speaker; the hub decides when an utterance is over and makes the speech; this is the loop between
+// them: listen, send what was heard as the person's own turn, say the reply in runs as it is
+// written, and open the microphone again for a follow-up until nobody speaks into it.
+//
+// What was heard goes through the ordinary send (SendMessage, marked spoken), so the queue, the
+// vouching and a new conversation's creation are the typed path's and not a second one.
+//
+// No barge-in, as on a satellite: the microphone is not streamed while the turn is thought about or
+// said. The button, leaving the conversation and any failure end it at once.
+public sealed class VoiceModeEffect : IDisposable
+{
+    public const string AwakeCue = "awake";
+    public const string FollowUpCue = "follow-up";
+
+    private readonly Dispatcher _dispatcher;
+    private readonly VoiceModeStore _store;
+    private readonly TopicsStore _topicsStore;
+    private readonly SpaceStore _spaceStore;
+    private readonly StreamingStore _streamingStore;
+    private readonly IDictationService _tickets;
+    private readonly IVoiceModeService _voiceMode;
+    private readonly AttachmentEndpointResolver _endpoints;
+    private readonly IVoiceModeBridge _bridge;
+    private readonly ApprovalResponder _approvals;
+    private readonly TimeProvider _clock;
+    private readonly ILogger<VoiceModeEffect> _logger;
+    private readonly IReadOnlyList<IDisposable> _registrations;
+
+    private DotNetObjectReference<VoiceModeEffect>? _self;
+    private VoiceModeOptions? _options;
+
+    // The conversation this run of voice mode belongs to; null until its first turn starts one.
+    private string? _topicId;
+    private ReplyNarration? _narration;
+    private bool _awaitingReply;
+    private string? _toolsSeenFor;
+    private string _lastContent = "";
+    private string? _ticket;
+    private string? _speechUrl;
+    private bool _replyBegan;
+
+    // The send is reading its own wire beside the stream that holds the conversation, and has yet to
+    // say what it carried: until it does, that stream ending with nothing is not the reply ending.
+    private bool _sendsWireOwed;
+    private int _followUps;
+
+    // The question this turn is stopped at, while it is being asked aloud, and how often it has been.
+    private ToolApprovalRequestMessage? _approval;
+    private int _approvalAsks;
+
+    // A satellite's two tries (RequestApprovalTool): the question, and once more when not understood.
+    private const int ApprovalAsks = 2;
+
+    // Moves whenever the loop ends or a turn begins, so a wait that outlived its turn does nothing.
+    private int _turn;
+
+    public VoiceModeEffect(
+        Dispatcher dispatcher,
+        VoiceModeStore store,
+        TopicsStore topicsStore,
+        SpaceStore spaceStore,
+        StreamingStore streamingStore,
+        IDictationService tickets,
+        IVoiceModeService voiceMode,
+        AttachmentEndpointResolver endpoints,
+        IVoiceModeBridge bridge,
+        ApprovalResponder approvals,
+        TimeProvider clock,
+        ILogger<VoiceModeEffect> logger)
+    {
+        _dispatcher = dispatcher;
+        _store = store;
+        _topicsStore = topicsStore;
+        _spaceStore = spaceStore;
+        _streamingStore = streamingStore;
+        _tickets = tickets;
+        _voiceMode = voiceMode;
+        _endpoints = endpoints;
+        _bridge = bridge;
+        _approvals = approvals;
+        _clock = clock;
+        _logger = logger;
+
+        _registrations =
+        [
+            dispatcher.RegisterHandler<ToggleVoiceMode>(_ =>
+                (_store.State.IsOn ? EndAsync(done: true) : StartAsync()).LogFaults(_logger, nameof(ToggleVoiceMode))),
+            dispatcher.RegisterHandler<StreamChunk>(OnChunk),
+            dispatcher.RegisterHandler<StreamCompleted>(completed =>
+                OnCompletedAsync(completed.TopicId).LogFaults(_logger, nameof(StreamCompleted))),
+            dispatcher.RegisterHandler<SendReadsItsOwnWire>(reading =>
+            {
+                if (_awaitingReply && reading.TopicId == _topicId)
+                {
+                    _sendsWireOwed = true;
+                }
+            }),
+            dispatcher.RegisterHandler<ReplyReadOffTheSendsWire>(read =>
+                OnReadWholeAsync(read).LogFaults(_logger, nameof(ReplyReadOffTheSendsWire))),
+            dispatcher.RegisterHandler<SelectTopic>(OnTopicSelected),
+            dispatcher.RegisterHandler<ShowApproval>(OnApprovalAsked),
+
+            // Settled on the card, by somebody else or by time: nobody is waiting on a spoken answer.
+            dispatcher.RegisterHandler<ClearApproval>(cleared => OnApprovalGone(cleared.ApprovalId)),
+            dispatcher.RegisterHandler<ApprovalResolved>(resolved => OnApprovalGone(resolved.ApprovalId)),
+
+            // A send that could not be made says so itself (SendMessageEffect) and no reply follows
+            // it: whatever went wrong while the turn was away, there is nothing left to wait for.
+            dispatcher.RegisterHandler<ShowError>(_ =>
+            {
+                if (_awaitingReply && !_replyBegan)
+                {
+                    EndAsync(done: false).LogFaults(_logger, nameof(ShowError));
+                }
+            })
+        ];
+    }
+
+    private VoiceModePhase Phase => _store.State.Phase;
+
+    private bool Streaming(string? topicId) =>
+        topicId is not null && _streamingStore.State.StreamingTopics.Contains(topicId);
+
+    private async Task StartAsync()
+    {
+        // A turn sent now would wait behind the reply being written, and that reply is not its answer.
+        if (Streaming(_topicsStore.State.SelectedTopicId))
+        {
+            _dispatcher.Dispatch(new ShowError("Voice mode can start once this reply is finished."));
+            return;
+        }
+
+        Show(VoiceModePhase.Starting);
+        var run = ++_turn;
+
+        // Before anything that waits on the hub: the browser lets a page start audio only close
+        // behind the press that asked for it.
+        _self ??= DotNetObjectReference.Create(this);
+        var unavailable = await _bridge.OpenAsync(_self);
+
+        // Turned off while the microphone was being asked for, and perhaps on again: that is
+        // another start's to finish, and the close already let this microphone go.
+        if (run != _turn)
+        {
+            return;
+        }
+
+        if (unavailable is not null)
+        {
+            _dispatcher.Dispatch(new ShowError(unavailable));
+            Show(VoiceModePhase.Off);
+            return;
+        }
+
+        var options = await _voiceMode.GetOptionsAsync();
+        if (run != _turn)
+        {
+            return;
+        }
+
+        if (options is not { IsLive: true, Value: not null })
+        {
+            await FailAsync(NotLiveToast.Message);
+            return;
+        }
+
+        _options = options.Value;
+        _topicId = _topicsStore.State.SelectedTopicId;
+        _followUps = 0;
+        await ListenAsync(AwakeCue);
+    }
+
+    private async Task ListenAsync(string cue)
+    {
+        var turn = _turn;
+        var ticket = await _tickets.CreateTicketAsync();
+        var listenAt = await EndpointAsync(VoiceModeEndpointPaths.Listen);
+        var speechAt = await EndpointAsync(VoiceModeEndpointPaths.Speech);
+        if (turn != _turn)
+        {
+            return;
+        }
+
+        if (ticket is not { IsLive: true, Value: not null })
+        {
+            await FailAsync(NotLiveToast.Message);
+            return;
+        }
+
+        // One permission for the turn: the listen, and every run of the reply said after it.
+        // The address is settled here too: a run of the reply must reach the browser in the order
+        // it was written, with nothing awaited between deciding to say it and asking for it.
+        _ticket = ticket.Value.Token;
+        _speechUrl = speechAt;
+        var listen = new UriBuilder(listenAt);
+        listen.Scheme = listen.Scheme == Uri.UriSchemeHttps ? Uri.UriSchemeWss : Uri.UriSchemeWs;
+        var url = $"{listen.Uri}&{VoiceModeEndpointPaths.TicketQueryParameter}={Uri.EscapeDataString(_ticket)}";
+
+        Show(VoiceModePhase.Listening);
+        await _bridge.ListenAsync(url, cue);
+    }
+
+    private async Task<string> EndpointAsync(string path) =>
+        $"{await _endpoints.ResolveAsync(path)}?{VoiceModeEndpointPaths.SpaceQueryParameter}="
+        + Uri.EscapeDataString(_spaceStore.State.CurrentSlug);
+
+    // The hub's gate ended the utterance; its words are being read.
+    [JSInvokable]
+    public void SpeechEnded()
+    {
+        if (Phase == VoiceModePhase.Listening)
+        {
+            Show(VoiceModePhase.Thinking);
+        }
+    }
+
+    [JSInvokable]
+    public void Heard(string text)
+    {
+        if (_approval is not null)
+        {
+            AnswerApprovalAsync(ApprovalGrammarParser.Parse(text)).LogFaults(_logger, nameof(AnswerApprovalAsync));
+            return;
+        }
+
+        if (Phase is not (VoiceModePhase.Listening or VoiceModePhase.Thinking) || _awaitingReply || _options is null)
+        {
+            return;
+        }
+
+        Show(VoiceModePhase.Thinking);
+        _narration = new ReplyNarration(_options.FirstSegmentMinChars, _options.SegmentMinChars);
+        _toolsSeenFor = null;
+        _lastContent = "";
+        _awaitingReply = true;
+        _replyBegan = false;
+        _sendsWireOwed = false;
+
+        // Behind a reply somebody else's turn started, this one waits in the queue and that reply is
+        // not its answer: the words still go, as typed ones would, and the conversation is not spoken.
+        if (Streaming(_topicId))
+        {
+            _dispatcher.Dispatch(new SendMessage(_topicId, text, []));
+            EndAsync(done: true).LogFaults(_logger, nameof(Heard));
+            return;
+        }
+
+        GiveUpUnansweredAsync(++_turn, _options.ReplyTimeoutMs).LogFaults(_logger, "voice reply timeout");
+
+        // No attachments of its own, and none of the composer's: what is waiting there was put
+        // there to be sent by hand.
+        _dispatcher.Dispatch(new SendMessage(_topicId, text, [], Spoken: true));
+    }
+
+    // A window nobody spoke into: the conversation is over, as a satellite's is.
+    [JSInvokable]
+    public void HeardNothing() =>
+        (_approval is null ? EndAsync(done: true) : AnswerApprovalAsync(ApprovalResponse.Ambiguous))
+        .LogFaults(_logger, nameof(HeardNothing));
+
+    [JSInvokable]
+    public void Failed(string reason) => FailAsync(reason).LogFaults(_logger, nameof(Failed));
+
+    // The last run of the reply has drained from the speaker.
+    [JSInvokable]
+    public void Said() =>
+        (_approval is null ? FollowUpAsync() : HearApprovalAsync()).LogFaults(_logger, nameof(Said));
+
+    // After the echo tail, as a follow-up is: the question ends on "sí o no", and the room still
+    // ringing with it would be heard as the answer.
+    private async Task HearApprovalAsync()
+    {
+        var turn = _turn;
+        var asked = _approval;
+        await Task.Delay(TimeSpan.FromMilliseconds(_options?.PlaybackTailMs ?? 0), _clock);
+        if (turn == _turn && asked is not null && ReferenceEquals(asked, _approval))
+        {
+            await ListenAsync(FollowUpCue);
+        }
+    }
+
+    // The turn has stopped at a question. It is asked the way a satellite asks it, in the words its
+    // reader was measured against, and the card on screen stays the other way to answer.
+    private void OnApprovalAsked(ShowApproval asked)
+    {
+        if (!_awaitingReply || asked.TopicId is null || asked.TopicId != _topicId || _approval is not null)
+        {
+            return;
+        }
+
+        _replyBegan = true;
+        _approval = asked.Request;
+        _approvalAsks = 0;
+        AskApprovalAsync(again: false).LogFaults(_logger, nameof(OnApprovalAsked));
+    }
+
+    private async Task AskApprovalAsync(bool again)
+    {
+        if (_approval is not { } approval)
+        {
+            return;
+        }
+
+        _approvalAsks++;
+        var tools = string.Join(", ", approval.Requests.Select(r => r.ToolName.Split("__").Last()));
+        Say([$"{(again ? "No entendí. " : "")}¿Apruebas {tools}? Di sí o no."]);
+
+        // The browser answers Said once the question has left the speaker, and the window opens.
+        await _bridge.FinishSayingAsync();
+    }
+
+    // Only the word list reads the answer here: the satellites' judge bills the turn that asked,
+    // which a page cannot name. What the list cannot read is asked once more and then left to the
+    // card, so nothing is ever approved on a guess.
+    private async Task AnswerApprovalAsync(ApprovalResponse answer)
+    {
+        if (_approval is not { } approval)
+        {
+            return;
+        }
+
+        if (answer == ApprovalResponse.Ambiguous && _approvalAsks < ApprovalAsks)
+        {
+            await AskApprovalAsync(again: true);
+            return;
+        }
+
+        _approval = null;
+        Show(VoiceModePhase.Thinking);
+        if (answer != ApprovalResponse.Ambiguous)
+        {
+            await _approvals.RespondAsync(
+                approval.ApprovalId,
+                answer == ApprovalResponse.Approved ? ToolApprovalResult.Approved : ToolApprovalResult.Rejected);
+        }
+    }
+
+    private void OnApprovalGone(string approvalId)
+    {
+        if (_approval?.ApprovalId != approvalId)
+        {
+            return;
+        }
+
+        _approval = null;
+        if (Phase == VoiceModePhase.Listening)
+        {
+            Show(VoiceModePhase.Thinking);
+            _bridge.StopListeningAsync().LogFaults(_logger, nameof(OnApprovalGone));
+        }
+    }
+
+    private void OnChunk(StreamChunk chunk)
+    {
+        if (!_awaitingReply || chunk.TopicId != _topicId || _narration is null)
+        {
+            return;
+        }
+
+        _replyBegan = true;
+        _lastContent = chunk.Content ?? _lastContent;
+        // Only as the tools begin: text written after them under the same message waits for its
+        // sentence to end like any other.
+        var messageId = chunk.MessageId ?? _toolsSeenFor;
+        var toolsBegan = chunk.Tools is { Count: > 0 } && messageId != _toolsSeenFor;
+        if (toolsBegan)
+        {
+            _toolsSeenFor = messageId;
+        }
+
+        Say(_narration.Heard(chunk.MessageId, _lastContent, toolsBegan));
+    }
+
+    private async Task OnCompletedAsync(string topicId)
+    {
+        if (!_awaitingReply || topicId != _topicId || _narration is null || (_sendsWireOwed && !_replyBegan))
+        {
+            return;
+        }
+
+        _awaitingReply = false;
+
+        // A question the turn ended under (refused elsewhere, timed out) has no answer to wait for.
+        if (_approval is { } unanswered)
+        {
+            OnApprovalGone(unanswered.ApprovalId);
+        }
+
+        Say(_narration.Ended());
+        await _bridge.FinishSayingAsync();
+    }
+
+    // The reply never streamed on this page: it is said from the copy the send's own wire read.
+    // One already being said as it is written is the same reply, and is left to its stream.
+    private async Task OnReadWholeAsync(ReplyReadOffTheSendsWire read)
+    {
+        if (read.TopicId != _topicId)
+        {
+            return;
+        }
+
+        _sendsWireOwed = false;
+        if (!_awaitingReply || _replyBegan || _narration is not { } narration)
+        {
+            return;
+        }
+
+        // A wire that carried nothing leaves the reply to the stream still writing it, if one is.
+        if (read.Messages.Count == 0 && Streaming(_topicId))
+        {
+            return;
+        }
+
+        _awaitingReply = false;
+        Say([
+            .. read.Messages.SelectMany(message => narration.Heard(message.MessageId, message.Content)),
+            .. narration.Ended()
+        ]);
+        await _bridge.FinishSayingAsync();
+    }
+
+    private void Say(IReadOnlyList<string> runs)
+    {
+        if (runs.Count == 0 || _ticket is not { } ticket || _speechUrl is not { } url)
+        {
+            return;
+        }
+
+        Show(VoiceModePhase.Speaking);
+        runs.ToList().ForEach(run => _bridge.SayAsync(url, ticket, run).LogFaults(_logger, nameof(Say)));
+    }
+
+    private async Task FollowUpAsync()
+    {
+        if (!_store.State.IsOn || _awaitingReply || _options is null)
+        {
+            return;
+        }
+
+        // A turn nothing was said to has no follow-up to wait for, and a conversation has a last one.
+        if (_narration is not { SpokeAny: true } || ++_followUps > _options.MaxTurns)
+        {
+            await EndAsync(done: true);
+            return;
+        }
+
+        // The echo tail: the room is still ringing with the reply.
+        var turn = _turn;
+        await Task.Delay(TimeSpan.FromMilliseconds(_options.PlaybackTailMs), _clock);
+        if (turn == _turn && _store.State.IsOn)
+        {
+            await ListenAsync(FollowUpCue);
+        }
+    }
+
+    private async Task GiveUpUnansweredAsync(int turn, int timeoutMs)
+    {
+        await Task.Delay(TimeSpan.FromMilliseconds(timeoutMs), _clock);
+        if (turn == _turn && _awaitingReply && !_replyBegan)
+        {
+            await EndAsync(done: true);
+        }
+    }
+
+    private void OnTopicSelected(SelectTopic selected)
+    {
+        if (!_store.State.IsOn || selected.TopicId == _topicId)
+        {
+            return;
+        }
+
+        // The first turn of a conversation that did not exist yet: the send made it and opened it.
+        if (_topicId is null && _awaitingReply && selected.TopicId is not null)
+        {
+            _topicId = selected.TopicId;
+            return;
+        }
+
+        // Words meant for one conversation must never be heard into another.
+        EndAsync(done: false).LogFaults(_logger, nameof(SelectTopic));
+    }
+
+    private async Task FailAsync(string reason)
+    {
+        _dispatcher.Dispatch(new ShowError(reason));
+        await EndAsync(done: false);
+    }
+
+    private async Task EndAsync(bool done)
+    {
+        if (!_store.State.IsOn)
+        {
+            return;
+        }
+
+        _turn++;
+        _awaitingReply = false;
+        _narration = null;
+        _ticket = null;
+        _approval = null;
+        _speechUrl = null;
+        _options = null;
+        Show(VoiceModePhase.Off);
+        await _bridge.CloseAsync(done);
+    }
+
+    private void Show(VoiceModePhase phase)
+    {
+        if (Phase != phase)
+        {
+            _dispatcher.Dispatch(new VoiceModeChanged(phase));
+        }
+    }
+
+    public void Dispose()
+    {
+        _registrations.ToList().ForEach(registration => registration.Dispose());
+        _self?.Dispose();
+    }
+}

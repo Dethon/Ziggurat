@@ -1,3 +1,4 @@
+using Infrastructure.Voice.Endpointing;
 namespace McpChannelVoice.Settings;
 
 public record SatelliteConfig

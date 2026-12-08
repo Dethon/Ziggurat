@@ -21,7 +21,8 @@
         .topic-streaming-indicator span,
         .connection-status.reconnecting .status-icon,
         .agent-activity-dot,
-        .dictation-pulse
+        .dictation-pulse,
+        .voice-bars span
     ),
     *::before,
     *:not(.streaming-cursor .message-content, .streaming-cursor .message-content > *)::after {

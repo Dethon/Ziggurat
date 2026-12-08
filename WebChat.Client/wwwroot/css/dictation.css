@@ -38,6 +38,7 @@
    its width. One value across all of them, or a row of same-height buttons still reads as buttons
    of different sizes. .btn's own padding (buttons.css) would otherwise apply. */
 .attach-button,
+.voice-button,
 .dictation-mic,
 .send-button,
 .cancel-button {

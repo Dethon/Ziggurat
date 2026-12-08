@@ -10,6 +10,7 @@ using Domain.DTOs.Channel;
 using Domain.DTOs.Metrics;
 using Domain.Exceptions;
 using Domain.Extensions;
+using Domain.Prompts;
 using Domain.Skills;
 using Infrastructure.Agents.Mcp;
 using Infrastructure.Metrics;
@@ -214,7 +215,9 @@ public sealed class OpenRouterChatClient : IChatClient
         // Last, on what is left to send: a preload is recorded as a pair and sent as a note, and
         // everything above — who is speaking, what is pinned, what a group weighs — is asked of
         // the record, where the last user-role message is still the person's.
-        var noted = SkillPreloadNote.AsSent(truncated);
+        // A turn spoken in WebChat's voice mode reads the voice rules beside it, placed before the
+        // preload note is so that note still lands ahead of the whole request.
+        var noted = SkillPreloadNote.AsSent(SpokenTurnNote.AsSent(truncated, options?.Instructions));
         var sent = MediaInputParts.AsSent(noted);
 
         // The net under the calibration: a conversation's first request has nothing to go by but the
@@ -236,7 +239,7 @@ public sealed class OpenRouterChatClient : IChatClient
 
             droppedCount = droppedNow;
             PublishTruncation(sender, account, effectiveModel, droppedCount, tokensBefore, tokensAfter, window);
-            noted = SkillPreloadNote.AsSent(cut);
+            noted = SkillPreloadNote.AsSent(SpokenTurnNote.AsSent(cut, options?.Instructions));
             sent = MediaInputParts.AsSent(noted);
             return _client.GetStreamingResponseAsync(sent, WithVerbatimStrictSchema(options), ct);
         }

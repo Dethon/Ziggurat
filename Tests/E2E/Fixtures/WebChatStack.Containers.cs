@@ -100,6 +100,9 @@ internal sealed partial class WebChatStack
             .WithEnvironment(
                 "DICTATION__TRANSCRIPTION__BASEURL", $"http://host.docker.internal:{whisperPort}/v1")
             .WithEnvironment("DICTATION__MAXLENGTH", RecordingCap.ToString())
+            .WithEnvironment("VOICEMODE__SPEECH__BASEURL", $"http://host.docker.internal:{whisperPort}/v1")
+            // A follow-up window nobody speaks into is waited out whole by the voice-mode case.
+            .WithEnvironment("VOICEMODE__ENDPOINTING__WINDOWMS", "3000")
             // One row a page, so a suite that can afford two conversations still exercises the second fetch.
             .WithEnvironment("RETENTION__PAGESIZE", "1")
             .WithEnvironment("AGENTS__0__ID", "test-agent")
@@ -283,6 +286,7 @@ internal sealed partial class WebChatStack
             @checked("/hubs/* ", "mcp-channel-signalr:8080") +
             @checked("/api/attachments* ", "mcp-channel-signalr:8080") +
             @checked("/api/dictation* ", "mcp-channel-signalr:8080") +
+            @checked("/api/voice-mode/* ", "mcp-channel-signalr:8080") +
             "    handle /api/agents* {\n" +
             "        reverse_proxy agent:8080\n" +
             "    }\n" +

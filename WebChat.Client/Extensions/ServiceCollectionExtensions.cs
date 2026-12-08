@@ -17,6 +17,7 @@ using WebChat.Client.State.Streaming;
 using WebChat.Client.State.Toast;
 using WebChat.Client.State.Topics;
 using WebChat.Client.State.UserIdentity;
+using WebChat.Client.State.VoiceMode;
 
 namespace WebChat.Client.Extensions;
 
@@ -43,6 +44,7 @@ public static class ServiceCollectionExtensions
             services.AddScoped<SpaceStore>();
             services.AddScoped<AgentActivityStore>();
             services.AddScoped<ComposerStore>();
+            services.AddScoped<VoiceModeStore>();
             services.AddScoped<QueueStore>();
             services.AddScoped<ComposerTopic>();
 
@@ -121,6 +123,7 @@ public static class ServiceCollectionExtensions
             services.AddScoped<StreamResumeEffect>();
             services.AddScoped<AttachmentEffect>();
             services.AddScoped<DictationEffect>();
+            services.AddScoped<VoiceModeEffect>();
             services.AddScoped<TopicRenameEffect>();
             services.AddScoped<TopicShareEffect>();
             services.AddScoped<TopicArchiveEffect>();

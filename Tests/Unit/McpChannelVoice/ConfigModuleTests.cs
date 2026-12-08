@@ -1,5 +1,6 @@
 using Domain.Contracts;
 using Domain.DTOs.Voice;
+using Infrastructure.Clients.Speech;
 using Infrastructure.Clients.Topics;
 using McpChannelVoice.Modules;
 using McpChannelVoice.Services;

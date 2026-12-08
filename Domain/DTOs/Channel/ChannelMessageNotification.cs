@@ -64,6 +64,10 @@ public record ChannelMessageNotification
     public string? RerunOf { get; init; }
     // Continue: the turn asks the model to carry on a reply that was cut off, its message hidden.
     public bool Continuation { get; init; }
+    // The person said this turn aloud and its answer is read aloud to them: the agent answers it
+    // under the voice rules, in a conversation whose other turns stay written. Set by the SignalR
+    // channel for WebChat's voice mode; a satellite's turn needs none, its whole channel is spoken.
+    public bool Spoken { get; init; }
     // Steer now: the person asks for this turn to come in at the running turn's next tool boundary. It is
     // a turn and admitted like one; it also ends their own running turn once its tool calls return, and
     // is just the next turn otherwise. Set by the SignalR channel alone.

@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using Domain.DTOs.Metrics.Enums;
 using Domain.DTOs.Voice;
+using Infrastructure.Voice.Endpointing;
 using McpChannelVoice.Services;
 using McpChannelVoice.Services.WyomingProtocol;
 using McpChannelVoice.Settings;

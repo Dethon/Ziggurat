@@ -3,9 +3,10 @@ using System.Text;
 using System.Text.Json.Nodes;
 using Domain.Contracts;
 using Domain.DTOs.Voice;
-using McpChannelVoice.Settings;
+using Infrastructure.Clients.Transcription;
+using Microsoft.Extensions.Logging;
 
-namespace McpChannelVoice.Services.Tts;
+namespace Infrastructure.Clients.Speech;
 
 // Streams Kokoro synthesis from Lemonade's OpenAI-compatible /audio/speech endpoint.
 // stream_format=audio + response_format=pcm returns raw 24 kHz mono s16le incrementally
@@ -43,7 +44,7 @@ public sealed class OpenAiTextToSpeech(
 
         // Per-call client keeps factory handler rotation working; it lives until the iterator
         // completes, so it spans the whole streamed read.
-        using var http = httpFactory.CreateClient(LemonadeHttp.ClientName);
+        using var http = httpFactory.CreateClient(LemonadeTranscriptionClient.ClientName);
         using var request = new HttpRequestMessage(
             HttpMethod.Post, $"{config.BaseUrl.TrimEnd('/')}/audio/speech")
         {

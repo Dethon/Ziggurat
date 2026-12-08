@@ -2,6 +2,7 @@ using Domain.Contracts;
 using Domain.DTOs.Metrics;
 using Domain.DTOs.Metrics.Enums;
 using Domain.DTOs.Voice;
+using Infrastructure.Voice.Endpointing;
 using McpChannelVoice.Services.Stt;
 using McpChannelVoice.Services.Tse;
 using McpChannelVoice.Settings;

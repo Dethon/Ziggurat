@@ -50,7 +50,7 @@ public class ChatHubStreamStartedTests
             attachmentService: HubParts.NoUploads(),
             _sender.Object,
             new RetentionSettings(),
-            new DictationSettings(),
+            new DictationSettings(), new VoiceModeSettings(),
             HubParts.Turns(streamService, new ChannelNotificationEmitter(new ChannelInbox(new FakeTimeProvider()), DeliveryPolicy.Broadcast), new VouchingAccounts()),
             HubParts.News(streamService, _store.Object, _sender.Object),
             new HouseholdSpacesAccounts(),

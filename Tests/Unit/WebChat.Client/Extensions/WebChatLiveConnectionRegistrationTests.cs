@@ -95,6 +95,8 @@ public sealed class WebChatLiveConnectionRegistrationTests
         services.AddScoped<IAttachmentUploader, HttpAttachmentUploader>();
         services.AddScoped<IDictationService, DictationService>();
         services.AddScoped<IDictationBridge, JsDictationBridge>();
+        services.AddScoped<IVoiceModeService, VoiceModeService>();
+        services.AddScoped<IVoiceModeBridge, JsVoiceModeBridge>();
         services.AddScoped<ApprovalResponder>();
         services.AddScoped<AlertDismisser>();
 
