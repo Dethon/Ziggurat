@@ -26,6 +26,8 @@ window.voiceMode = {
             // the moment it is asked for so the next is ready when the one before it ends.
             queue: Promise.resolve(),
             pending: 0,
+            played: 0,
+            asked: 0,
             finishing: false,
             playhead: 0,
             playing: new Set(),
@@ -33,6 +35,16 @@ window.voiceMode = {
             cues: {}
         };
         this._run = run;
+
+        // Before the permission prompt, which can outlast the press: a context made or resumed
+        // after the gesture has lapsed stays suspended, and nothing would ever be heard or said.
+        try {
+            run.ctx = new AudioContext();
+            run.ctx.resume().catch(() => { });
+        } catch (error) {
+            this._teardown(run);
+            return 'Voice mode could not start its audio.';
+        }
 
         try {
             // The capture path dictation settled on, for the reasons written there: echo
@@ -50,10 +62,13 @@ window.voiceMode = {
         }
 
         try {
-            const ctx = new AudioContext();
-            run.ctx = ctx;
+            const ctx = run.ctx;
+            // Bounded: a context the browser will not start never answers its resume.
             if (ctx.state === 'suspended') {
-                await ctx.resume();
+                await Promise.race([ctx.resume(), new Promise(resolve => setTimeout(resolve, 3000))]);
+            }
+            if (ctx.state !== 'running') {
+                throw new Error('audio context is ' + ctx.state);
             }
             // Dictation's encoder: 16 kHz mono s16le, 128 ms a message, the same on every device.
             await ctx.audioWorklet.addModule('dictation-encoder.js');
@@ -98,17 +113,25 @@ window.voiceMode = {
     },
 
     // The cue first, so the person hears the microphone open, then frames until the hub closes.
-    listen: async function (url, cue) {
+    listen: function (url, cue) {
         const run = this._run;
         if (!run) return;
-        await this._cue(run, cue);
-        if (this._run !== run) return;
 
+        // Dialled while the cue plays, so the microphone is heard from the moment the cue ends and
+        // not a connection's time later: people start talking on the cue.
         const socket = new WebSocket(url);
         socket.binaryType = 'arraybuffer';
         run.socket = socket;
         let settled = false;
-        socket.onopen = () => { run.listening = true; };
+        let cued = false;
+        const hear = () => {
+            run.listening = cued && run.socket === socket && socket.readyState === WebSocket.OPEN;
+        };
+        socket.onopen = hear;
+        this._cue(run, cue).then(() => {
+            cued = true;
+            hear();
+        });
         socket.onmessage = event => {
             const heard = JSON.parse(event.data);
             run.listening = false;
@@ -141,6 +164,7 @@ window.voiceMode = {
         const run = this._run;
         if (!run) return;
         run.pending++;
+        run.asked++;
         const response = fetch(url, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', [ticketHeader]: ticket },
@@ -151,6 +175,7 @@ window.voiceMode = {
         response.catch(() => { });
         run.queue = run.queue
             .then(() => this._play(run, response))
+            .then(() => { run.played++; })
             .catch(error => { if (this._run === run) console.warn('voice mode could not say a run', error); })
             .then(() => {
                 run.pending--;
@@ -186,7 +211,15 @@ window.voiceMode = {
     _drained: function (run) {
         if (run.finishing && run.pending === 0 && this._run === run) {
             run.finishing = false;
-            this._invoke(run, 'Said');
+            // A reply none of which could be said must not be followed by a chime as if it had been.
+            const silent = run.asked > 0 && run.played === 0;
+            run.asked = 0;
+            run.played = 0;
+            if (silent) {
+                this._invoke(run, 'Failed', 'Voice mode could not say the reply.');
+            } else {
+                this._invoke(run, 'Said');
+            }
         }
     },
 

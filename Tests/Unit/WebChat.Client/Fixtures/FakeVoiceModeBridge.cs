@@ -28,10 +28,18 @@ public sealed class FakeVoiceModeBridge : IVoiceModeBridge
 
     public int Listens => Calls.Count(c => c.StartsWith("listen "));
 
-    public Task<string?> OpenAsync(DotNetObjectReference<VoiceModeEffect> callbacks)
+    // The permission prompt, left unanswered until the test answers it.
+    public TaskCompletionSource? Opening { get; set; }
+
+    public async Task<string?> OpenAsync(DotNetObjectReference<VoiceModeEffect> callbacks)
     {
-        Record("open");
-        return Task.FromResult(Unavailable);
+        _ = Record("open");
+        if (Opening is { } opening)
+        {
+            await opening.Task;
+        }
+
+        return Unavailable;
     }
 
     public Task ListenAsync(string url, string cue) => Record($"listen {cue} {url}");

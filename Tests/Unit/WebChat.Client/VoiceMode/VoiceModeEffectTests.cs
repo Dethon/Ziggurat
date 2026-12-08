@@ -5,6 +5,7 @@ using Tests.Unit.WebChat.Client.Fixtures;
 using WebChat.Client.Models;
 using WebChat.Client.State.Effects;
 using WebChat.Client.State.Streaming;
+using WebChat.Client.State.Toast;
 using WebChat.Client.State.Topics;
 using WebChat.Client.State.VoiceMode;
 
@@ -245,6 +246,75 @@ public sealed class VoiceModeEffectTests
 
         await TestChat.Eventually(() => Phase(client) == VoiceModePhase.Off);
         reply.Release();
+    }
+
+    // The wait is for a turn nobody answers, not for a long answer.
+    [Fact]
+    public async Task AReplyThatHasBegun_IsNotGivenUpOn()
+    {
+        await using var client = await StartAsync();
+        var reply = new GatedChatStream { Opening = null };
+        client.Transport.Answer("SendSpoken", _ => reply.Chunks());
+        await ListeningAsync(client);
+        client.Service<VoiceModeEffect>().Heard("cuéntame un cuento");
+        reply.Write(new ChatStreamMessage { MessageId = "m1", Content = "Había una vez un zigurat muy alto. " });
+        await TestChat.Eventually(() => client.Voice.Said.Count == 1);
+
+        await client.Clock.AdvancePastAsync(TimeSpan.FromMilliseconds(_options.ReplyTimeoutMs));
+        await Eventually.Settle();
+
+        Phase(client).ShouldBe(VoiceModePhase.Speaking);
+        reply.Release();
+    }
+
+    // Its turn would wait behind that reply, and the reply said would be the wrong one.
+    [Fact]
+    public async Task WhileAReplyIsBeingWritten_VoiceModeDoesNotStart()
+    {
+        await using var client = await StartAsync();
+        client.Dispatcher.Dispatch(new StreamStarted("topic-1"));
+
+        client.Dispatcher.Dispatch(new ToggleVoiceMode());
+
+        await TestChat.Eventually(() => client.Toasts.State.Toasts.Count == 1);
+        Phase(client).ShouldBe(VoiceModePhase.Off);
+        client.Voice.Calls.ShouldBeEmpty();
+    }
+
+    // The send says what went wrong itself; voice mode must not sit waiting for a reply to it.
+    [Fact]
+    public async Task ATurnThatCouldNotBeSent_EndsIt()
+    {
+        await using var client = await StartAsync();
+        var reply = new GatedChatStream { Opening = null };
+        client.Transport.Answer("SendSpoken", _ => reply.Chunks());
+        await ListeningAsync(client);
+        client.Service<VoiceModeEffect>().Heard("hola");
+
+        client.Dispatcher.Dispatch(new ShowError("That did not go through."));
+
+        await TestChat.Eventually(() => Phase(client) == VoiceModePhase.Off);
+        client.Voice.Calls.Last().ShouldBe("close");
+        reply.Release();
+    }
+
+    [Fact]
+    public async Task OffAndOnAgainWhileTheMicrophoneIsAskedFor_ListensOnce()
+    {
+        await using var client = await StartAsync();
+        client.Voice.Opening = new TaskCompletionSource();
+        client.Dispatcher.Dispatch(new ToggleVoiceMode());
+        await TestChat.Eventually(() => client.Voice.Calls.Contains("open"));
+        client.Dispatcher.Dispatch(new ToggleVoiceMode());
+        client.Dispatcher.Dispatch(new ToggleVoiceMode());
+        await TestChat.Eventually(() => client.Voice.Calls.Count(c => c == "open") == 2);
+
+        client.Voice.Opening.SetResult();
+
+        await TestChat.Eventually(() => client.Voice.Listens >= 1);
+        await Eventually.Settle();
+        client.Voice.Listens.ShouldBe(1);
+        Phase(client).ShouldBe(VoiceModePhase.Listening);
     }
 
     private static VoiceModePhase Phase(ScriptedChatClient client) => client.Service<VoiceModeStore>().State.Phase;

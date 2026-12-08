@@ -30,6 +30,7 @@ public sealed class VoiceModeEffect : IDisposable
     private readonly VoiceModeStore _store;
     private readonly TopicsStore _topicsStore;
     private readonly SpaceStore _spaceStore;
+    private readonly StreamingStore _streamingStore;
     private readonly IDictationService _tickets;
     private readonly IVoiceModeService _voiceMode;
     private readonly AttachmentEndpointResolver _endpoints;
@@ -48,6 +49,8 @@ public sealed class VoiceModeEffect : IDisposable
     private string? _toolsSeenFor;
     private string _lastContent = "";
     private string? _ticket;
+    private string? _speechUrl;
+    private bool _replyBegan;
     private int _followUps;
 
     // Moves whenever the loop ends or a turn begins, so a wait that outlived its turn does nothing.
@@ -58,6 +61,7 @@ public sealed class VoiceModeEffect : IDisposable
         VoiceModeStore store,
         TopicsStore topicsStore,
         SpaceStore spaceStore,
+        StreamingStore streamingStore,
         IDictationService tickets,
         IVoiceModeService voiceMode,
         AttachmentEndpointResolver endpoints,
@@ -69,6 +73,7 @@ public sealed class VoiceModeEffect : IDisposable
         _store = store;
         _topicsStore = topicsStore;
         _spaceStore = spaceStore;
+        _streamingStore = streamingStore;
         _tickets = tickets;
         _voiceMode = voiceMode;
         _endpoints = endpoints;
@@ -83,15 +88,36 @@ public sealed class VoiceModeEffect : IDisposable
             dispatcher.RegisterHandler<StreamChunk>(OnChunk),
             dispatcher.RegisterHandler<StreamCompleted>(completed =>
                 OnCompletedAsync(completed.TopicId).LogFaults(_logger, nameof(StreamCompleted))),
-            dispatcher.RegisterHandler<SelectTopic>(OnTopicSelected)
+            dispatcher.RegisterHandler<SelectTopic>(OnTopicSelected),
+
+            // A send that could not be made says so itself (SendMessageEffect) and no reply follows
+            // it: whatever went wrong while the turn was away, there is nothing left to wait for.
+            dispatcher.RegisterHandler<ShowError>(_ =>
+            {
+                if (_awaitingReply && !_replyBegan)
+                {
+                    EndAsync(done: false).LogFaults(_logger, nameof(ShowError));
+                }
+            })
         ];
     }
 
     private VoiceModePhase Phase => _store.State.Phase;
 
+    private bool Streaming(string? topicId) =>
+        topicId is not null && _streamingStore.State.StreamingTopics.Contains(topicId);
+
     private async Task StartAsync()
     {
+        // A turn sent now would wait behind the reply being written, and that reply is not its answer.
+        if (Streaming(_topicsStore.State.SelectedTopicId))
+        {
+            _dispatcher.Dispatch(new ShowError("Voice mode can start once this reply is finished."));
+            return;
+        }
+
         Show(VoiceModePhase.Starting);
+        var run = ++_turn;
 
         // Before anything that waits on the hub: the browser lets a page start audio only close
         // behind the press that asked for it.
@@ -104,16 +130,14 @@ public sealed class VoiceModeEffect : IDisposable
         }
 
         var options = await _voiceMode.GetOptionsAsync();
-        if (options is not { IsLive: true, Value: not null })
+        if (run != _turn)
         {
-            await FailAsync(NotLiveToast.Message);
             return;
         }
 
-        // Turned off again while the microphone was being asked for.
-        if (Phase != VoiceModePhase.Starting)
+        if (options is not { IsLive: true, Value: not null })
         {
-            await _bridge.CloseAsync(done: false);
+            await FailAsync(NotLiveToast.Message);
             return;
         }
 
@@ -125,7 +149,15 @@ public sealed class VoiceModeEffect : IDisposable
 
     private async Task ListenAsync(string cue)
     {
+        var turn = _turn;
         var ticket = await _tickets.CreateTicketAsync();
+        var listenAt = await EndpointAsync(VoiceModeEndpointPaths.Listen);
+        var speechAt = await EndpointAsync(VoiceModeEndpointPaths.Speech);
+        if (turn != _turn)
+        {
+            return;
+        }
+
         if (ticket is not { IsLive: true, Value: not null })
         {
             await FailAsync(NotLiveToast.Message);
@@ -133,8 +165,11 @@ public sealed class VoiceModeEffect : IDisposable
         }
 
         // One permission for the turn: the listen, and every run of the reply said after it.
+        // The address is settled here too: a run of the reply must reach the browser in the order
+        // it was written, with nothing awaited between deciding to say it and asking for it.
         _ticket = ticket.Value.Token;
-        var listen = new UriBuilder(await EndpointAsync(VoiceModeEndpointPaths.Listen));
+        _speechUrl = speechAt;
+        var listen = new UriBuilder(listenAt);
         listen.Scheme = listen.Scheme == Uri.UriSchemeHttps ? Uri.UriSchemeWss : Uri.UriSchemeWs;
         var url = $"{listen.Uri}&{VoiceModeEndpointPaths.TicketQueryParameter}={Uri.EscapeDataString(_ticket)}";
 
@@ -169,6 +204,17 @@ public sealed class VoiceModeEffect : IDisposable
         _toolsSeenFor = null;
         _lastContent = "";
         _awaitingReply = true;
+        _replyBegan = false;
+
+        // Behind a reply somebody else's turn started, this one waits in the queue and that reply is
+        // not its answer: the words still go, as typed ones would, and the conversation is not spoken.
+        if (Streaming(_topicId))
+        {
+            _dispatcher.Dispatch(new SendMessage(_topicId, text, []));
+            EndAsync(done: true).LogFaults(_logger, nameof(Heard));
+            return;
+        }
+
         GiveUpUnansweredAsync(++_turn, _options.ReplyTimeoutMs).LogFaults(_logger, "voice reply timeout");
 
         // No attachments of its own, and none of the composer's: what is waiting there was put
@@ -194,6 +240,7 @@ public sealed class VoiceModeEffect : IDisposable
             return;
         }
 
+        _replyBegan = true;
         _lastContent = chunk.Content ?? _lastContent;
         // Only as the tools begin: text written after them under the same message waits for its
         // sentence to end like any other.
@@ -221,22 +268,13 @@ public sealed class VoiceModeEffect : IDisposable
 
     private void Say(IReadOnlyList<string> runs)
     {
-        if (runs.Count == 0 || _ticket is null)
+        if (runs.Count == 0 || _ticket is not { } ticket || _speechUrl is not { } url)
         {
             return;
         }
 
         Show(VoiceModePhase.Speaking);
-        SayAsync(runs, _ticket).LogFaults(_logger, nameof(Say));
-    }
-
-    private async Task SayAsync(IReadOnlyList<string> runs, string ticket)
-    {
-        var url = await EndpointAsync(VoiceModeEndpointPaths.Speech);
-        foreach (var run in runs)
-        {
-            await _bridge.SayAsync(url, ticket, run);
-        }
+        runs.ToList().ForEach(run => _bridge.SayAsync(url, ticket, run).LogFaults(_logger, nameof(Say)));
     }
 
     private async Task FollowUpAsync()
@@ -265,7 +303,7 @@ public sealed class VoiceModeEffect : IDisposable
     private async Task GiveUpUnansweredAsync(int turn, int timeoutMs)
     {
         await Task.Delay(TimeSpan.FromMilliseconds(timeoutMs), _clock);
-        if (turn == _turn && _awaitingReply)
+        if (turn == _turn && _awaitingReply && !_replyBegan)
         {
             await EndAsync(done: true);
         }
@@ -306,6 +344,7 @@ public sealed class VoiceModeEffect : IDisposable
         _awaitingReply = false;
         _narration = null;
         _ticket = null;
+        _speechUrl = null;
         _options = null;
         Show(VoiceModePhase.Off);
         await _bridge.CloseAsync(done);
