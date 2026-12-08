@@ -1,7 +1,7 @@
-using McpChannelVoice.Services;
+using Domain.Speech;
 using Shouldly;
 
-namespace Tests.Unit.McpChannelVoice;
+namespace Tests.Unit.Domain.Speech;
 
 public class ApprovalGrammarParserTests
 {

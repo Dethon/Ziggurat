@@ -1,5 +1,6 @@
 using Domain.DTOs.Metrics;
 using Domain.Judgments;
+using Domain.Speech;
 using McpChannelVoice.Services;
 using McpChannelVoice.Settings;
 using Microsoft.Extensions.Time.Testing;

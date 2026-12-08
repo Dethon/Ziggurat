@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Domain.DTOs.Metrics;
 using Domain.Judgments;
+using Domain.Speech;
 using Infrastructure.Judgments;
 using Infrastructure.Metrics;
 using McpChannelVoice.Services;
