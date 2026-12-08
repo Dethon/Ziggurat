@@ -93,6 +93,18 @@ public class SugaryViewingE2ETests(WebChatE2EFixture fixture)
         await Assertions.Expect(tabs.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Meal" })).ToHaveCountAsync(0);
         await Assertions.Expect(page.GetByText("Add to your log")).ToHaveCountAsync(0);
 
+        // Her meal opens to be read: its foods and notes, with nothing to save or delete.
+        await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = $"lentejas {tag}" }).ClickAsync();
+        var sheet = page.GetByRole(AriaRole.Dialog);
+        await Assertions.Expect(sheet.GetByRole(AriaRole.Listitem).Filter(new LocatorFilterOptions { HasText = $"lentejas {tag}" }))
+            .ToBeVisibleAsync();
+        await Assertions.Expect(sheet.GetByRole(AriaRole.Paragraph).Filter(new LocatorFilterOptions { HasText = $"lentejas {tag}" }))
+            .ToBeVisibleAsync();
+        await Assertions.Expect(sheet.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Save changes" })).ToHaveCountAsync(0);
+        await Assertions.Expect(sheet.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Delete meal" })).ToHaveCountAsync(0);
+        await sheet.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Close" }).ClickAsync();
+        await Assertions.Expect(sheet).ToHaveCountAsync(0);
+
         // A reload (a pull-down on the phone) keeps the log she picked, read only, on the tab she was on.
         await page.ReloadAsync();
         await Assertions.Expect(page.GetByText($"You're looking at Her-{tag}'s log.")).ToBeVisibleAsync(
