@@ -201,6 +201,58 @@ public class VfsExecRerouteTests
         ExecReach.Over(registry, reroutes: true).Of(null, "rm -rf ~").ShouldBe(ShellReach.Contained);
     }
 
+    // An action file run with no path runs in the sandbox's workspace, where it is not: bash's own
+    // "No such file or directory" named neither cure, and a model that knew it had left the path out
+    // sent the same line a hundred times (2026-12-08). Said after the run, so a person's own
+    // `./build.sh` there is untouched, and only of a line that is one action file by itself.
+    [Theory]
+    [InlineData("./press", 127, true)]
+    [InlineData("./turn_on --brightness_pct 60", 127, true)]
+    [InlineData("./press", 0, false)]
+    [InlineData("./press", 1, false)]
+    [InlineData("nosuchprogram", 127, false)]
+    [InlineData("./press && ls", 127, false)]
+    public async Task ABareActionNamingNoPath_ThatIsNotThere_IsToldWhereActionsRun(string command, int exitCode, bool told)
+    {
+        var registry = new VirtualFileSystemRegistry();
+        var sandbox = new RecordingSandbox(_bridge, _sandboxRan) { ExitCode = exitCode, Stderr = "bash: line 1: not found\n" };
+        registry.Mount(new FileSystemMount(sandbox.FilesystemName, ScriptedSandbox.Mount, sandbox.DescribeMount)
+        {
+            ShellReach = ShellReach.Contained, Workspace = "home/sandbox_user"
+        }, sandbox);
+
+        var result = await new VfsExecTool(registry, _bridge).RunAsync(null, command, arguments: BridgeFixtures.Whitelisted);
+
+        var stderr = result["stderr"]!.GetValue<string>();
+        stderr.ShouldStartWith("bash: line 1: not found\n");
+        result["exitCode"]!.GetValue<int>().ShouldBe(exitCode);
+        if (told)
+        {
+            stderr.ShouldContain("`path`");
+            stderr.ShouldContain("/sandbox/home/sandbox_user");
+        }
+        else
+        {
+            stderr.ShouldBe("bash: line 1: not found\n");
+        }
+    }
+
+    // Named a directory, the same exit is the command's own and nothing is added.
+    [Fact]
+    public async Task ABareActionNamingAPath_ThatIsNotThere_IsLeftAsBashSaidIt()
+    {
+        var registry = new VirtualFileSystemRegistry();
+        var sandbox = new RecordingSandbox(_bridge, _sandboxRan) { ExitCode = 127, Stderr = "bash: line 1: not found\n" };
+        registry.Mount(new FileSystemMount(sandbox.FilesystemName, ScriptedSandbox.Mount, sandbox.DescribeMount)
+        {
+            ShellReach = ShellReach.Contained, Workspace = "home/sandbox_user"
+        }, sandbox);
+
+        var result = await new VfsExecTool(registry, _bridge).RunAsync(ScriptedSandbox.Mount, "./press", arguments: BridgeFixtures.Whitelisted);
+
+        result["stderr"]!.GetValue<string>().ShouldBe("bash: line 1: not found\n");
+    }
+
     // With no sandbox there is no one place a command runs, so it is asked where.
     [Fact]
     public async Task AnExecNamingNoPath_WithNoSandbox_IsAskedForOne()
@@ -230,8 +282,13 @@ public class VfsExecRerouteTests
         {
             bridge.Find(grant.Token).ShouldNotBeNull();
             ran.Add((path, command));
-            return Task.FromResult<FsResult<FsExecResult>>(new FsResult<FsExecResult>.Ok(BridgeFixtures.Ran(path)));
+            return Task.FromResult<FsResult<FsExecResult>>(
+                new FsResult<FsExecResult>.Ok(BridgeFixtures.Ran(path) with { ExitCode = ExitCode, Stderr = Stderr }));
         }
+
+        public int ExitCode { get; init; }
+
+        public string Stderr { get; init; } = "";
     }
 
     private sealed class CatalogMount : FileSystemBackendBase
