@@ -82,6 +82,52 @@ public class AppsPublishingModelTests
         published["exitCode"]!.GetValue<int>().ShouldBe(0, published.ToJsonString());
     }
 
+    // Who the household's agents are is asked only of a model the agent did not register, which may yet be
+    // the building agent's own: an accounts service that does not answer stops no other publish, and of
+    // that one says it could not be checked.
+    [Theory]
+    [InlineData(Offered)]
+    [InlineData(null)]
+    public async Task Publish_WithTheHouseholdsAgentsUnreadable_TakesAnOfferedModelAndAnAppNamingNone(string? model)
+    {
+        await using var server = await ServerWithModelsAsync();
+        await WriteAsync(server, model);
+        server.AgentNames.Down = true;
+
+        var published = await server.ExecAsync(AppsServer.Her, "/casa", "./publish");
+
+        published["exitCode"]!.GetValue<int>().ShouldBe(0, published.ToJsonString());
+    }
+
+    [Fact]
+    public async Task Publish_WithTheHouseholdsAgentsUnreadable_RefusesAModelNotRegisteredAsUnchecked()
+    {
+        await using var server = await ServerWithModelsAsync();
+        await WriteAsync(server, AppsServer.JonasModel);
+        server.AgentNames.Down = true;
+
+        var refused = await server.ExecAsync(AppsServer.Her, "/casa", "./publish");
+
+        refused["exitCode"]!.GetValue<int>().ShouldBe(1, refused.ToJsonString());
+        refused["stderr"]!.GetValue<string>()
+            .ShouldStartWith($"nothing published: the model '{AppsServer.JonasModel}' could not be checked just now");
+    }
+
+    [Fact]
+    public async Task Rollback_WithTheHouseholdsAgentsUnreadable_ServesTheCommit()
+    {
+        await using var server = await ServerWithModelsAsync();
+        await WriteAsync(server, Offered);
+        await server.ExecAsync(AppsServer.Her, "/casa", "./publish");
+        await server.RegisterAgentsAsync(["openai/gpt-6-luna"]);
+        server.AgentNames.Down = true;
+
+        var rolled = await server.ExecAsync(AppsServer.Her, "/casa", "./rollback HEAD");
+
+        rolled["exitCode"]!.GetValue<int>().ShouldBe(0, rolled.ToJsonString());
+        Stdout(rolled).ShouldStartWith("serving ");
+    }
+
     // A rollback is the way back to a version that worked, so it serves whatever was published; where
     // that commit names a model the agent no longer offers, it says what its asks will run on instead.
     [Fact]
@@ -122,10 +168,10 @@ public class AppsPublishingModelTests
         return server;
     }
 
-    private static async Task WriteAsync(AppsServer server, string model)
+    private static async Task WriteAsync(AppsServer server, string? model)
     {
         await server.CreateAsync(AppsServer.Her, "/casa/app.json",
-            $$"""{"name":"Casa","accentColor":"#c2410c","description":"Mine.","model":"{{model}}"}""");
+            $$"""{"name":"Casa","accentColor":"#c2410c","description":"Mine."{{(model is null ? "" : $",\"model\":\"{model}\"")}}}""");
         await server.CreateAsync(AppsServer.Her, "/casa/index.html", "<h1>Casa</h1>");
     }
 

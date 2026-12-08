@@ -1,4 +1,3 @@
-using System.Net.Sockets;
 using Domain.Apps;
 using Domain.Contracts;
 using Domain.DTOs.FileSystem;
@@ -68,8 +67,9 @@ public sealed class AppActions(BuiltAppStore store, AppChecks checks, AskModels 
     // the household's spaces, so no other publish waits on the accounts service.
     private async Task<FsResult<FsExecResult>> PublishAsync(BuiltApp app, string cwd, Caller caller, CancellationToken ct)
     {
-        // Asked of the accounts service before the household's turn, as what waits on an owner is after it.
-        var ownModel = await OwnModelAsync(app, caller, ct);
+        // Judged before the household's turn, as what waits on an owner is asked after it: the model may
+        // need the accounts service's word. The turn publishes only the model that was judged.
+        var judged = await JudgedModelAsync(app, caller, ct);
         var (result, served) = await store.OneAtATimeAsync(app.HouseholdId, async () =>
         {
             var repository = store.Repository(app);
@@ -110,7 +110,12 @@ public sealed class AppActions(BuiltAppStore store, AppChecks checks, AskModels 
 
             // The model the manifest names is the one its asks are answered on only where the agent may switch
             // to it; any other the agent answers on its own model, telling nobody who builds.
-            if (models.Of(app, manifest, ownModel).Problem is { } model)
+            if (!string.Equals(manifest.Model, judged.Model, StringComparison.Ordinal))
+            {
+                return (Exec(cwd, "", $"nothing published: {AppManifest.FileName} changed while it was being published. Publish again.", 1), null);
+            }
+
+            if (judged.Verdict.Problem is { } model)
             {
                 return (Exec(cwd, "", $"nothing published: {model}", 1), null);
             }
@@ -179,11 +184,16 @@ public sealed class AppActions(BuiltAppStore store, AppChecks checks, AskModels 
             ? problem
             : null;
 
-    // The model the household runs the app's building agent on: a manifest naming it asks for no switch.
-    private static async Task<string?> OwnModelAsync(BuiltApp app, Caller caller, CancellationToken ct) =>
-        caller.Household is { } household
-            ? (await household.AgentNamesAsync(ct)).Agents.FirstOrDefault(agent => agent.Id == app.BuildingAgent)?.Model
-            : null;
+    // The model the working tree's manifest names now, and whether its asks would be answered on it; of a
+    // manifest that is missing or breaks its rules, which the publish refuses for that, none.
+    private async Task<(string? Model, AskModel Verdict)> JudgedModelAsync(BuiltApp app, Caller caller, CancellationToken ct)
+    {
+        var manifestPath = Path.Combine(store.Repository(app).WorkTree, AppManifest.FileName);
+        return File.Exists(manifestPath)
+               && AppManifest.Parse(await File.ReadAllTextAsync(manifestPath, ct)) is AppManifestParse.Valid { Manifest: var manifest }
+            ? (manifest.Model, await models.OfAsync(app, manifest, caller.Household, ct))
+            : (null, AskModel.Offered.Instance);
+    }
 
     // While the household shares the app as a space, its published origin is granted no more than an owner
     // approved: what the served manifest asks beyond that is named, for the agent to tell its person, since
@@ -534,28 +544,12 @@ public sealed class AppActions(BuiltAppStore store, AppChecks checks, AskModels 
             : result;
     }
 
-    // Asked after the rollback, of a commit already served: the accounts service is asked only where the
-    // model is none the agent registered, and one that does not answer leaves the rollback said as done.
-    private async Task<string> NoLongerOfferedAsync(BuiltApp rolled, Caller caller, CancellationToken ct)
-    {
-        if (await store.PublishedManifestAsync(rolled, ct) is not { } served
-            || models.Of(rolled, served, ownModel: null) is not AskModel.NotOffered)
-        {
-            return "";
-        }
-
-        try
-        {
-            return models.Of(rolled, served, await OwnModelAsync(rolled, caller, ct)) is AskModel.NotOffered { Problem: var problem }
-                ? $"{problem}\n"
-                : "";
-        }
-        catch (Exception ex) when (ex is HttpRequestException or SocketException or HouseholdConfigRefusedException
-                                   || (ex is OperationCanceledException && !ct.IsCancellationRequested))
-        {
-            return "";
-        }
-    }
+    // Asked after the rollback, of a commit already served; a model that could not be checked is not said.
+    private async Task<string> NoLongerOfferedAsync(BuiltApp rolled, Caller caller, CancellationToken ct) =>
+        await store.PublishedManifestAsync(rolled, ct) is { } served
+        && await models.OfAsync(rolled, served, caller.Household, ct) is AskModel.NotOffered { Problem: var problem }
+            ? $"{problem}\n"
+            : "";
 
     private static FsResult<FsExecResult> Exec(string cwd, string stdout, string stderr, int exitCode) =>
         new FsResult<FsExecResult>.Ok(new FsExecResult

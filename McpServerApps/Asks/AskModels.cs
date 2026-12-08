@@ -1,3 +1,4 @@
+using System.Net.Sockets;
 using Domain.Agents;
 using Domain.Apps;
 using Domain.Contracts;
@@ -12,10 +13,12 @@ namespace McpServerApps.Asks;
 // agent registered them, and the building agent's own, which a patch naming it leaves as it is.
 public sealed class AskModels(IAgentCatalog registered)
 {
-    // ownModel: the model the household runs the app's building agent on, where it says.
-    public AskModel Of(BuiltApp app, AppManifest manifest, string? ownModel)
+    // household: the call's, asked who its agents are only of a model the agent did not register, which
+    // may yet be the building agent's own. One that does not answer leaves that model unchecked and stops
+    // no publish naming a registered model, or none.
+    public async Task<AskModel> OfAsync(BuiltApp app, AppManifest manifest, ICallHousehold? household, CancellationToken ct)
     {
-        if (manifest.Model is not { } model || string.Equals(model, ownModel, StringComparison.OrdinalIgnoreCase))
+        if (manifest.Model is not { } model)
         {
             return AskModel.Offered.Instance;
         }
@@ -32,7 +35,28 @@ public sealed class AskModels(IAgentCatalog registered)
         var offered = (AgentCatalogBuilder.PatchableIn(agents, registered.LemonadeModelsOf(app.HouseholdId)) ?? [])
             .Select(patchable => patchable.Id)
             .ToList();
-        return offered.Contains(model, StringComparer.OrdinalIgnoreCase)
+        if (offered.Contains(model, StringComparer.OrdinalIgnoreCase))
+        {
+            return AskModel.Offered.Instance;
+        }
+
+        string? ownModel;
+        try
+        {
+            ownModel = household is null
+                ? null
+                : (await household.AgentNamesAsync(ct)).Agents.FirstOrDefault(agent => agent.Id == app.BuildingAgent)?.Model;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or SocketException or HouseholdConfigRefusedException
+                                   || (ex is OperationCanceledException && !ct.IsCancellationRequested))
+        {
+            return new AskModel.Unchecked(
+                $"the model '{model}' could not be checked just now: it is none of the models {app.BuildingAgent} may switch "
+                + $"to{(offered.Count > 0 ? $" ({string.Join(", ", offered)})" : "")}, and whether it is {app.BuildingAgent}'s own could not be read. "
+                + "Publish again in a moment.");
+        }
+
+        return string.Equals(model, ownModel, StringComparison.OrdinalIgnoreCase)
             ? AskModel.Offered.Instance
             : new AskModel.NotOffered(
                 $"the model '{model}' is not one {app.BuildingAgent} may switch to, so no ask would be answered on it. "
