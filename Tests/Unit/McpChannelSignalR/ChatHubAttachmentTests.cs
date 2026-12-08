@@ -71,7 +71,7 @@ public sealed class ChatHubAttachmentTests : IDisposable
             _attachments,
             new Mock<IHubNotificationSender>().Object,
             new RetentionSettings(),
-            new DictationSettings(),
+            new DictationSettings(), new VoiceModeSettings(),
             HubParts.Turns(_streamService, new ChannelNotificationEmitter(_inbox, DeliveryPolicy.Broadcast), new VouchingAccounts()),
             HubParts.News(_streamService, new Mock<IThreadStateStore>().Object, new Mock<IHubNotificationSender>().Object),
             new HouseholdSpacesAccounts(),

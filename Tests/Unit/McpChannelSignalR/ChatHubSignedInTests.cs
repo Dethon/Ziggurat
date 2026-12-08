@@ -90,7 +90,7 @@ public sealed class ChatHubSignedInTests : IAsyncLifetime
                 NullLogger<AttachmentService>.Instance))
             .AddSingleton(new Mock<IHubNotificationSender>().Object)
             .AddSingleton(new RetentionSettings())
-            .AddSingleton(new DictationSettings())
+            .AddSingleton(new DictationSettings()).AddSingleton(new VoiceModeSettings())
             .AddSingleton(TestAssertions.Verifier())
             .AddHostedService<QueueDispatcher>();
 

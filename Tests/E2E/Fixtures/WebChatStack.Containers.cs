@@ -283,6 +283,7 @@ internal sealed partial class WebChatStack
             @checked("/hubs/* ", "mcp-channel-signalr:8080") +
             @checked("/api/attachments* ", "mcp-channel-signalr:8080") +
             @checked("/api/dictation* ", "mcp-channel-signalr:8080") +
+            @checked("/api/voice-mode/* ", "mcp-channel-signalr:8080") +
             "    handle /api/agents* {\n" +
             "        reverse_proxy agent:8080\n" +
             "    }\n" +

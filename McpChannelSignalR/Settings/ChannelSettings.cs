@@ -18,6 +18,7 @@ public record ChannelSettings : IMcpHostSettings
     public WebPushConfig? WebPush { get; init; }
     public AttachmentSettings Attachments { get; init; } = new();
     public DictationSettings Dictation { get; init; } = new();
+    public VoiceModeSettings VoiceMode { get; init; } = new();
 
     // The accounts service, asked the name of each connection's account with this server's own
     // credential (Mcp:SharedSecret).

@@ -46,7 +46,7 @@ public class ChatHubArchiveTopicTests
             attachmentService: HubParts.NoUploads(),
             _sender.Object,
             new RetentionSettings(),
-            new DictationSettings(),
+            new DictationSettings(), new VoiceModeSettings(),
             HubParts.Turns(_streams, emitter, new VouchingAccounts()),
             HubParts.News(_streams, _store.Object, _sender.Object),
             new HouseholdSpacesAccounts(),

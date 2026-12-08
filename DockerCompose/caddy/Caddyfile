@@ -44,6 +44,15 @@ assistants.herfluffness.com {
         reverse_proxy mcp-channel-signalr:8080
     }
 
+    # Voice mode's listen (a WebSocket) and speech, on the hub beside dictation.
+    handle /api/voice-mode/* {
+        forward_auth accounts:8080 {
+            uri /accounts/verify?channel=signalr
+            copy_headers X-Ziggurat-User X-Ziggurat-Tenant X-Ziggurat-Roles X-Ziggurat-Assertion
+        }
+        reverse_proxy mcp-channel-signalr:8080
+    }
+
     # SexyTime's server calls this with a secret of its own and the assertion the check signed for it.
     handle /api/agents* {
         reverse_proxy agent:8080

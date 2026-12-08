@@ -22,6 +22,15 @@ public sealed partial class ChatHub
         return attachmentService.MintDictation(CurrentSpaceSlug ?? AttachmentService.SpaceDefault, SignedIn.TenantId);
     }
 
+    // The numbers voice mode's loop obeys in the page. Its listen and speech routes take a dictation
+    // ticket: the same permission, to have this household's audio read.
+    public VoiceModeOptions GetVoiceModeOptions() => new(
+        voiceModeSettings.FollowUp.MaxTurns,
+        voiceModeSettings.FollowUp.PlaybackTailMs,
+        voiceModeSettings.FollowUp.FirstSegmentMinChars,
+        voiceModeSettings.FollowUp.SegmentMinChars,
+        voiceModeSettings.FollowUp.ReplyTimeoutMs);
+
     // Scoped to the topic, so bytes go only against a conversation the connection has a session for.
     public async Task<UploadTicket> CreateUploadTicket(string topicId)
     {

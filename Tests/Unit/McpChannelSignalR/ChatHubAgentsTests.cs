@@ -187,7 +187,7 @@ public sealed class ChatHubAgentsTests : IAsyncLifetime
                 NullLogger<AttachmentService>.Instance))
             .AddSingleton(new Mock<IHubNotificationSender>().Object)
             .AddSingleton(new RetentionSettings())
-            .AddSingleton(new DictationSettings())
+            .AddSingleton(new DictationSettings()).AddSingleton(new VoiceModeSettings())
             .AddSingleton(TestAssertions.Verifier());
 
         var app = builder.Build();

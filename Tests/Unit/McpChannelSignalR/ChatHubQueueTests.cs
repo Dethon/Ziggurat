@@ -122,7 +122,7 @@ public sealed partial class ChatHubQueueTests : IAsyncLifetime
         var hub = new ChatHub(
             _sessionService, _streamService, _approvals, _emitter, _catalog,
             _store.Object, pushSubscriptionStore: null!, _attachments, _sender.Object,
-            new RetentionSettings(), new DictationSettings(),
+            new RetentionSettings(), new DictationSettings(), new VoiceModeSettings(),
             _turns, _news, _households,
             NullLogger<ChatHub>.Instance)
         {

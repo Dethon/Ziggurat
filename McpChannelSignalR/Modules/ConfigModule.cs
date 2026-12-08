@@ -3,6 +3,7 @@ using Domain.Contracts;
 using Infrastructure.Clients.Accounts;
 using Infrastructure.Clients.Apps;
 using Infrastructure.Clients.Push;
+using Infrastructure.Clients.Speech;
 using Infrastructure.Clients.Transcription;
 using Infrastructure.Conversations;
 using Infrastructure.Metrics;
@@ -50,6 +51,8 @@ public static class ConfigModule
             .AddMetricsPublishing("mcp-channel-signalr")
             .AddSingleton(settings.Dictation)
             .AddLemonadeTranscription(settings.Dictation.Transcription)
+            .AddSingleton(settings.VoiceMode)
+            .AddLemonadeSpeech(settings.VoiceMode.Speech)
             .AddAccountResolver(settings.Accounts, settings.Mcp.SharedSecret)
             // A person's apps for WebChat's space switcher, from the apps server on the session's word.
             .AddPersonsApps(settings.AppsUrl, settings.AppsTimeout)
