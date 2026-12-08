@@ -109,6 +109,16 @@ public sealed partial class ChatHub
         CancellationToken cancellationToken) =>
         SendTurn(topicId, message, correlationId, configPatch, attachments, rerunOf, cancellationToken);
 
+    // A turn said aloud in voice mode: a turn like any typed one, marked so the agent answers it to be
+    // heard. Its own method because installed pages bind SendMessage.
+    public IAsyncEnumerable<ChatStreamMessage> SendSpoken(
+        string topicId,
+        string message,
+        string? correlationId,
+        AgentConfigPatch? configPatch,
+        CancellationToken cancellationToken) =>
+        SendTurn(topicId, message, correlationId, configPatch, null, rerunOf: null, cancellationToken, spoken: true);
+
     // Carries on a cut-off reply (stopped, or out of room) on a hidden ask (Continuation).
     public async IAsyncEnumerable<ChatStreamMessage> SendContinue(
         string topicId,
@@ -144,7 +154,8 @@ public sealed partial class ChatHub
         IReadOnlyList<AttachmentReference>? attachments,
         string? rerunOf,
         [EnumeratorCancellation] CancellationToken cancellationToken,
-        bool continuation = false)
+        bool continuation = false,
+        bool spoken = false)
     {
         if (await SessionToContinueAsync(topicId) is not { } session)
         {
@@ -170,7 +181,7 @@ public sealed partial class ChatHub
         if (!opened && rerunOf is null && !continuation)
         {
             var (_, refusal) = await QueueAsync(
-                session, SenderOf(topicId, session), new TurnMessage(message, correlationId, configPatch, attachments),
+                session, SenderOf(topicId, session), new TurnMessage(message, correlationId, configPatch, attachments, Spoken: spoken),
                 stream, cancellationToken);
             if (refusal is not null)
             {
@@ -200,7 +211,7 @@ public sealed partial class ChatHub
 
         // An unvouched turn is refused here too: the agent would refuse it only after the page showed it sent.
         var sender = SenderOf(topicId, session);
-        var turn = new TurnMessage(message, correlationId, configPatch, attachments, rerunOf, continuation);
+        var turn = new TurnMessage(message, correlationId, configPatch, attachments, rerunOf, continuation, spoken);
         if (await turns.VouchAsync(sender, cancellationToken) is not { } vouched)
         {
             await ForgetIfNeverUsedAsync(session.AgentId, session.Identity.ChatId, topicId);

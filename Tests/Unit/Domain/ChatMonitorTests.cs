@@ -53,6 +53,39 @@ public partial class ChatMonitorTests
         userMessage.GetSatelliteId().ShouldBe("kitchen-01");
     }
 
+    // WebChat's voice mode marks the turn; the message the conversation keeps carries the mark, which
+    // is what the chat client reads to send the voice rules beside it (SpokenTurnNote).
+    [Fact]
+    public async Task Monitor_ASpokenTurn_IsKeptAsSpoken()
+    {
+        var threadResolver = MonitorTestMocks.CreateThreadResolver();
+        var message = new ChannelMessage
+        {
+            ConversationId = "conv-1",
+            Content = "lights on",
+            Sender = "fran",
+            ChannelId = "signalr",
+            Spoken = true
+        };
+        var channel = MonitorTestMocks.CreateChannel(channelId: "signalr", messages: message);
+        var fakeAgent = MonitorTestMocks.CreateAgent();
+        var agentFactory = MonitorTestMocks.CreateAgentFactory(fakeAgent);
+
+        var monitor = new ChatMonitor(
+            [channel],
+            agentFactory,
+            threadResolver,
+            new Mock<IMetricsPublisher>().Object,
+            null,
+            new Mock<ILogger<ChatMonitor>>().Object,
+            TestAssertions.Verifier());
+
+        await monitor.Monitor(CancellationToken.None);
+
+        fakeAgent.ReceivedMessages.TryDequeue(out var messages).ShouldBeTrue();
+        messages!.ShouldHaveSingleItem().IsSpoken().ShouldBeTrue();
+    }
+
     [Fact]
     public async Task Monitor_AwaitsWarmupBeforeStreaming_Deterministically()
     {

@@ -137,6 +137,11 @@ internal sealed partial class ConversationGroup
             userMessage.MarkContinuation();
         }
 
+        if (message.Spoken)
+        {
+            userMessage.MarkSpoken();
+        }
+
         userMessage.SetResponseFormat(message.ResponseFormat);
         userMessage.SetAppTurn(message.AppTurn);
         // References only; the bytes are put back on the way to the model (ADR 0020). The channel and

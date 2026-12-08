@@ -32,6 +32,7 @@ public static class ChatMessageExtensions
     private const string ModelKey = "Model";
     private const string InterruptedKey = "Interrupted";
     private const string ContinuationKey = "Continuation";
+    private const string SpokenKey = "Spoken";
 
     extension(ChatMessage message)
     {
@@ -85,6 +86,21 @@ public static class ChatMessageExtensions
         {
             message.AdditionalProperties ??= [];
             message.AdditionalProperties[ContinuationKey] = true;
+        }
+
+        // Said aloud in WebChat's voice mode, so its answer is spoken too (SpokenTurnNote).
+        public bool IsSpoken() =>
+            message.AdditionalProperties?.GetValueOrDefault(SpokenKey) switch
+            {
+                true => true,
+                JsonElement { ValueKind: JsonValueKind.True } => true,
+                _ => false
+            };
+
+        public void MarkSpoken()
+        {
+            message.AdditionalProperties ??= [];
+            message.AdditionalProperties[SpokenKey] = true;
         }
 
         // The message's own name in its conversation, given as it is stored: how a page addresses one

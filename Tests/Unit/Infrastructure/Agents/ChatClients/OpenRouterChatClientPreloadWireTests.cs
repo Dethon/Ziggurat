@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using Domain.DTOs.Metrics;
 using Domain.Extensions;
+using Domain.Prompts;
 using Domain.Skills;
 using Domain.Tools.FileSystem;
 using Infrastructure.Agents.ChatClients;
@@ -59,6 +60,27 @@ public class OpenRouterChatClientPreloadWireTests
         note[1].ShouldStartWith("[Read for this request before your first call, by the host: `/ha/setup-index.md`. This is what `file_read` returned.]");
         note[1].ShouldContain("1: index");
         handler.CapturedBody!.ShouldNotContain("preload-abc");
+    }
+
+    // A turn spoken in WebChat's voice mode reaches the wire with the voice rules beside it, and the
+    // same conversation's typed turn with none.
+    [Fact]
+    public async Task ASpokenTurn_ReachesTheWireWithTheVoiceRulesAheadOfIt_AndATypedOneWithout()
+    {
+        var spoken = new ChatMessage(ChatRole.User, "enciende la luz");
+        spoken.MarkSpoken();
+
+        var handler = new CapturingSseHandler();
+        await Client(handler).GetStreamingResponseAsync([spoken]).ToListAsync();
+        var input = Input(handler);
+        input.Select(Kind).ShouldBe(["user", "user"], customMessage: handler.CapturedBody);
+        Texts(input[0]).ShouldHaveSingleItem().ShouldStartWith(SpokenTurnNote.Lead);
+        Texts(input[1]).ShouldBe(["enciende la luz"]);
+
+        var typed = new CapturingSseHandler();
+        await Client(typed).GetStreamingResponseAsync(
+            [spoken, new ChatMessage(ChatRole.Assistant, "Hecho."), new ChatMessage(ChatRole.User, "gracias")]).ToListAsync();
+        typed.CapturedBody!.ShouldNotContain("By the host: the next message was spoken");
     }
 
     // A thread stored before the note existed still holds the pair, the host's reasoning in front

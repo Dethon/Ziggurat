@@ -52,6 +52,9 @@ public record ChannelMessage
     // Continue's hidden ask (Domain.Conversations.Continuation).
     public bool Continuation { get; init; }
 
+    // Said aloud in WebChat's voice mode (ChannelMessageNotification.Spoken).
+    public bool Spoken { get; init; }
+
     // Steer now: a turn like any other, which also cuts its own person's running turn at its next tool
     // boundary (ChannelMessageNotification.Steer).
     public bool Steer { get; init; }
