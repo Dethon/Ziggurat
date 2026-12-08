@@ -22,10 +22,14 @@ public record StreamCompleted(string TopicId) : IAction;
 
 public record ResetStreamingContent(string TopicId) : IAction;
 
-// A send's own wire carried its whole reply while another stream held the conversation
-// (StreamingService.ShowWhatTheHolderMissesAsync): told as that wire ends, before it is known
-// whether the holder drew the reply, for whoever follows a reply rather than draws it. A fast reply
-// to a new conversation's first message arrives this way and as nothing else.
+// Another stream held the conversation as a send's reply opened, so the send reads its own wire
+// beside it (StreamingService.ShowWhatTheHolderMissesAsync). Whoever follows a reply rather than
+// draws it is told both ends: that the wire is being read, and what it carried once it has ended —
+// always, with nothing when it carried nothing — before it is known whether the holder drew the
+// reply. A fast reply to a new conversation's first message arrives this way and as nothing else,
+// and the holder may end, having read nothing, on either side of it.
+public record SendReadsItsOwnWire(string TopicId) : IAction;
+
 public record ReplyReadOffTheSendsWire(string TopicId, IReadOnlyList<ChatMessageModel> Messages) : IAction;
 
 // Attachments are normally read from the composer at send time; they ride the action only when

@@ -55,6 +55,10 @@ public sealed class VoiceModeEffect : IDisposable
     private string? _ticket;
     private string? _speechUrl;
     private bool _replyBegan;
+
+    // The send is reading its own wire beside the stream that holds the conversation, and has yet to
+    // say what it carried: until it does, that stream ending with nothing is not the reply ending.
+    private bool _sendsWireOwed;
     private int _followUps;
 
     // The question this turn is stopped at, while it is being asked aloud, and how often it has been.
@@ -101,6 +105,13 @@ public sealed class VoiceModeEffect : IDisposable
             dispatcher.RegisterHandler<StreamChunk>(OnChunk),
             dispatcher.RegisterHandler<StreamCompleted>(completed =>
                 OnCompletedAsync(completed.TopicId).LogFaults(_logger, nameof(StreamCompleted))),
+            dispatcher.RegisterHandler<SendReadsItsOwnWire>(reading =>
+            {
+                if (_awaitingReply && reading.TopicId == _topicId)
+                {
+                    _sendsWireOwed = true;
+                }
+            }),
             dispatcher.RegisterHandler<ReplyReadOffTheSendsWire>(read =>
                 OnReadWholeAsync(read).LogFaults(_logger, nameof(ReplyReadOffTheSendsWire))),
             dispatcher.RegisterHandler<SelectTopic>(OnTopicSelected),
@@ -240,6 +251,7 @@ public sealed class VoiceModeEffect : IDisposable
         _lastContent = "";
         _awaitingReply = true;
         _replyBegan = false;
+        _sendsWireOwed = false;
 
         // Behind a reply somebody else's turn started, this one waits in the queue and that reply is
         // not its answer: the words still go, as typed ones would, and the conversation is not spoken.
@@ -269,7 +281,20 @@ public sealed class VoiceModeEffect : IDisposable
     // The last run of the reply has drained from the speaker.
     [JSInvokable]
     public void Said() =>
-        (_approval is null ? FollowUpAsync() : ListenAsync(FollowUpCue)).LogFaults(_logger, nameof(Said));
+        (_approval is null ? FollowUpAsync() : HearApprovalAsync()).LogFaults(_logger, nameof(Said));
+
+    // After the echo tail, as a follow-up is: the question ends on "sí o no", and the room still
+    // ringing with it would be heard as the answer.
+    private async Task HearApprovalAsync()
+    {
+        var turn = _turn;
+        var asked = _approval;
+        await Task.Delay(TimeSpan.FromMilliseconds(_options?.PlaybackTailMs ?? 0), _clock);
+        if (turn == _turn && asked is not null && ReferenceEquals(asked, _approval))
+        {
+            await ListenAsync(FollowUpCue);
+        }
+    }
 
     // The turn has stopped at a question. It is asked the way a satellite asks it, in the words its
     // reader was measured against, and the card on screen stays the other way to answer.
@@ -365,7 +390,7 @@ public sealed class VoiceModeEffect : IDisposable
 
     private async Task OnCompletedAsync(string topicId)
     {
-        if (!_awaitingReply || topicId != _topicId || _narration is null)
+        if (!_awaitingReply || topicId != _topicId || _narration is null || (_sendsWireOwed && !_replyBegan))
         {
             return;
         }
@@ -386,7 +411,19 @@ public sealed class VoiceModeEffect : IDisposable
     // One already being said as it is written is the same reply, and is left to its stream.
     private async Task OnReadWholeAsync(ReplyReadOffTheSendsWire read)
     {
-        if (!_awaitingReply || _replyBegan || read.TopicId != _topicId || _narration is not { } narration)
+        if (read.TopicId != _topicId)
+        {
+            return;
+        }
+
+        _sendsWireOwed = false;
+        if (!_awaitingReply || _replyBegan || _narration is not { } narration)
+        {
+            return;
+        }
+
+        // A wire that carried nothing leaves the reply to the stream still writing it, if one is.
+        if (read.Messages.Count == 0 && Streaming(_topicId))
         {
             return;
         }

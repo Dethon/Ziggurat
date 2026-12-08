@@ -273,6 +273,48 @@ public sealed class VoiceModeEffectTests
         reply.Release();
     }
 
+    // The stream that held the conversation can end, having read nothing, before the send's own
+    // wire says what the reply was: an empty ending is not the reply's while that wire is owed.
+    [Fact]
+    public async Task AReplyReadWholeAfterTheHoldersEmptyEnding_IsStillSaid()
+    {
+        await using var client = await StartAsync();
+        var reply = new GatedChatStream { Opening = null };
+        client.Transport.Answer("SendSpoken", _ => reply.Chunks());
+        await ListeningAsync(client);
+        client.Service<VoiceModeEffect>().Heard("hola");
+        await TestChat.Eventually(() => client.Transport.Calls.Any(c => c.MethodName == "SendSpoken"));
+
+        client.Dispatcher.Dispatch(new SendReadsItsOwnWire("topic-1"));
+        client.Dispatcher.Dispatch(new StreamCompleted("topic-1"));
+        await Eventually.Settle();
+        client.Voice.Calls.ShouldNotContain("finish");
+        client.Dispatcher.Dispatch(new ReplyReadOffTheSendsWire(
+            "topic-1", [new ChatMessageModel { Role = "assistant", Content = "Hola. ¿En qué te ayudo?" }]));
+
+        await TestChat.Eventually(() => client.Voice.Calls.Contains("finish"));
+        client.Voice.Said.ShouldBe(["Hola. ¿En qué te ayudo?"]);
+        Phase(client).ShouldBe(VoiceModePhase.Speaking);
+        reply.Release();
+    }
+
+    // Somebody else's turn began while the person was speaking: theirs waits behind it as a typed
+    // message would, and a conversation that cannot be answered in turn is not spoken.
+    [Fact]
+    public async Task WordsHeardWhileAnotherReplyIsWritten_AreSentAsTyped_AndTheConversationEnds()
+    {
+        await using var client = await StartAsync();
+        await ListeningAsync(client);
+        client.Dispatcher.Dispatch(new StreamStarted("topic-1"));
+
+        client.Service<VoiceModeEffect>().Heard("y mañana");
+
+        await TestChat.Eventually(() => Phase(client) == VoiceModePhase.Off);
+        client.Voice.Calls.Last().ShouldBe("close done");
+        await TestChat.Eventually(() => client.Transport.Calls.Any(c => c.MethodName is "EnqueueMessage" or "SendMessage"));
+        client.Transport.Calls.ShouldNotContain(c => c.MethodName == "SendSpoken");
+    }
+
     // The same reply reaches the page twice when the stream that held the conversation did read it.
     [Fact]
     public async Task AReplyAlreadyBeingSaidAsItIsWritten_IsNotSaidAgainWhole()
@@ -378,7 +420,7 @@ public sealed class VoiceModeEffectTests
         client.Voice.Said.ShouldBe(["¿Apruebas turn_off? Di sí o no."]);
         client.Voice.Listens.ShouldBe(1);
 
-        client.Service<VoiceModeEffect>().Said();
+        await SaidAsync(client);
         await TestChat.Eventually(() => client.Voice.Listens == 2);
         client.Voice.Calls.Last().ShouldStartWith("listen follow-up ");
         client.Service<VoiceModeEffect>().Heard(answer);
@@ -399,12 +441,12 @@ public sealed class VoiceModeEffectTests
         var reply = await AskedForApprovalAsync(client);
         var voice = client.Service<VoiceModeEffect>();
 
-        voice.Said();
+        await SaidAsync(client);
         await TestChat.Eventually(() => client.Voice.Listens == 2);
         voice.Heard("la de la cocina");
         await TestChat.Eventually(() => client.Voice.Said.Count == 2);
         client.Voice.Said[1].ShouldBe("No entendí. ¿Apruebas turn_off? Di sí o no.");
-        voice.Said();
+        await SaidAsync(client);
         await TestChat.Eventually(() => client.Voice.Listens == 3);
         voice.HeardNothing();
 
@@ -421,7 +463,7 @@ public sealed class VoiceModeEffectTests
     {
         await using var client = await StartAsync();
         var reply = await AskedForApprovalAsync(client);
-        client.Service<VoiceModeEffect>().Said();
+        await SaidAsync(client);
         await TestChat.Eventually(() => client.Voice.Listens == 2);
 
         client.Dispatcher.Dispatch(new ClearApproval("approval-1"));
@@ -429,6 +471,14 @@ public sealed class VoiceModeEffectTests
         await TestChat.Eventually(() => client.Voice.Calls.Last() == "stop-listening");
         Phase(client).ShouldBe(VoiceModePhase.Thinking);
         reply.Release();
+    }
+
+    // The question has left the speaker, and the room has stopped ringing with it: its last words
+    // are "sí o no", which the microphone must not hear as the answer.
+    private static async Task SaidAsync(ScriptedChatClient client)
+    {
+        client.Service<VoiceModeEffect>().Said();
+        await client.Clock.AdvancePastAsync(TimeSpan.FromMilliseconds(_options.PlaybackTailMs));
     }
 
     private static async Task<GatedChatStream> AskedForApprovalAsync(ScriptedChatClient client)

@@ -57,7 +57,8 @@ Client → hub: binary PCM frames. Hub → client, text frames, then the hub clo
    alone: their judge (`JudgedApprovalReader`) bills the turn that asked, which a page cannot name.
    "Adelante" or "hazlo" is therefore asked again and then left to the card.
 7. No barge-in: the microphone is not streamed while thinking or speaking. Tapping the button again,
-   leaving the topic or a lost connection ends voice mode at once. It does not start while a
+   leaving the topic or a listen that loses its connection ends voice mode at once. A hub
+   connection lost while a reply is awaited does not: the reply is resumed as any is, and said. It does not start while a
    reply is being written in the topic.
 
 ## Configuration

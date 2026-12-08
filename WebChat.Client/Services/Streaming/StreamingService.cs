@@ -319,6 +319,7 @@ public sealed class StreamingService(
         StoredTopic topic, IAsyncEnumerable<ChatStreamMessage> chunks, Outgoing sent, Task? holderEnded)
     {
         var said = new List<ChatStreamMessage>();
+        dispatcher.Dispatch(new SendReadsItsOwnWire(topic.TopicId));
         try
         {
             await foreach (var chunk in chunks)
@@ -342,11 +343,7 @@ public sealed class StreamingService(
         catch
         {
             // The holder's wire answers for the reply; a drop on this one says nothing new.
-            return;
-        }
-
-        if (said.Count == 0)
-        {
+            dispatcher.Dispatch(new ReplyReadOffTheSendsWire(topic.TopicId, []));
             return;
         }
 
@@ -356,7 +353,7 @@ public sealed class StreamingService(
                 .. said.GroupBy(chunk => chunk.MessageId!).Select(message =>
                     message.Aggregate(new ChatMessageModel { Role = "assistant" }, BufferRebuildUtility.AccumulateChunk))
             ]));
-        if (holderEnded is null)
+        if (said.Count == 0 || holderEnded is null)
         {
             return;
         }

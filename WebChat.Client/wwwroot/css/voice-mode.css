@@ -1,7 +1,8 @@
 /* Voice mode */
 
 /* Lit while the conversation is spoken, so the one control that ends it is the one that stands out. */
-.voice-button.on {
+.btn.voice-button.on,
+.btn.voice-button.on:hover:not(:disabled) {
     background-color: var(--space-accent);
     border-color: var(--space-accent);
     color: #fff;
