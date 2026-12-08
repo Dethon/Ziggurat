@@ -1,3 +1,4 @@
+using Domain.Agents;
 using Domain.Contracts;
 using Domain.Prompts;
 using Infrastructure.Clients.Accounts;
@@ -70,9 +71,15 @@ public static class ConfigModule
             // A check runs the preview in a browser of its own, as the person whose turn asked.
             .AddSingleton<CheckDriver>()
             .AddSingleton<AppChecks>()
+            // The models an ask's turn may be switched to, from the catalogue the agent registers on connect:
+            // what a publish holds a manifest's model to.
+            .AddSingleton<MutableAgentCatalog>()
+            .AddSingleton<IAgentCatalog>(sp => sp.GetRequiredService<MutableAgentCatalog>())
+            .AddSingleton<IMutableAgentCatalog>(sp => sp.GetRequiredService<MutableAgentCatalog>())
+            .AddSingleton<AskModels>()
             .AddSingleton(sp => new AppsFileSystem(
-                sp.GetRequiredService<BuiltAppStore>(), sp.GetRequiredService<AppChecks>(), settings.AppsDomain,
-                settings.Background.MaxScriptBytes))
+                sp.GetRequiredService<BuiltAppStore>(), sp.GetRequiredService<AppChecks>(),
+                sp.GetRequiredService<AskModels>(), settings.AppsDomain, settings.Background.MaxScriptBytes))
             // The calling household's agent names, asked with this server's own credential on the
             // call's token: only the household's own agents build apps. A save is heard on Redis when
             // the server has it; without, a renamed or added agent reaches it when its kept answer runs out.
@@ -136,6 +143,7 @@ public static class ConfigModule
             // Gate-on-live: an ask nobody is polling for is answered unavailable at once rather than
             // buffered for an agent that may never come.
             .AddChannelServer(DeliveryPolicy.GateOnLive)
+            .WithTools<Asks.RegisterAgentsTool>()
             .AddFileSystemTools<AppsFileSystem>()
             .AddFileSystemResource<AppsFileSystem>()
             // How an app is built, checked and published, loaded on demand; offered only where /apps is.

@@ -52,8 +52,9 @@ public sealed record AppManifest
     public IReadOnlyList<string> Asks { get; init; } = [];
 
     // The model the app's asks are answered on, as the agent's patchable models name it (vendor/name, a
-    // local box's lemonade/name). Checked for shape alone: the agent answers on its own model when this is
-    // not one it may be patched to, as it does any patch. None, and asks run on the agent's own.
+    // local box's lemonade/name). Checked here for shape alone; a publish holds it to the models the agent
+    // offers (AskModels), since the agent answers on its own model when patched to any other, as it does
+    // any patch. None, and asks run on the agent's own.
     public string? Model { get; init; }
 
     // The paths the app may change, as fs_glob patterns on virtual paths (/ha/light.*/turn_*): a pattern

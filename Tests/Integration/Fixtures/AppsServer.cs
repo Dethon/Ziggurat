@@ -47,7 +47,10 @@ public sealed class AppsServer : IAsyncDisposable
 
     // The agents every household runs, as the accounts service's agent-names view lists them.
     public static readonly IReadOnlyList<HouseholdAgentName> HouseholdAgents =
-        [new("jonas", "Jonas"), new("sugary", "Sugary")];
+        [new("jonas", "Jonas", Model: JonasModel), new("sugary", "Sugary")];
+
+    // The model the household runs jonas on, which no deployment's patchable models need name.
+    public const string JonasModel = "deepseek/deepseek-v4.1-flash";
 
     private readonly WebApplication _app;
     private readonly McpClient _client;
@@ -56,7 +59,7 @@ public sealed class AppsServer : IAsyncDisposable
 
     private AppsServer(
         WebApplication app, McpClient client, AppsSettings settings, StandInSpaces spaces, StandInAppAsks appAsks,
-        StandInAppsFeature feature)
+        StandInAppsFeature feature, StandInAgentNames agentNames)
     {
         _app = app;
         _client = client;
@@ -64,6 +67,7 @@ public sealed class AppsServer : IAsyncDisposable
         Spaces = spaces;
         AskCaps = appAsks;
         Feature = feature;
+        AgentNames = agentNames;
     }
 
     // The households' spaces as the accounts service's spaces view would answer them: which apps each
@@ -77,6 +81,9 @@ public sealed class AppsServer : IAsyncDisposable
     // Whether the households' apps feature is on as the accounts service's view would answer it: on until a
     // test says otherwise, or makes it unreadable.
     public StandInAppsFeature Feature { get; }
+
+    // Whether the accounts service answers who the household's agents are; it does until a test says not.
+    public StandInAgentNames AgentNames { get; }
 
     public AppsSettings Settings { get; }
 
@@ -118,6 +125,7 @@ public sealed class AppsServer : IAsyncDisposable
         var spaces = new StandInSpaces();
         var appAsks = new StandInAppAsks();
         var feature = new StandInAppsFeature();
+        var agentNames = new StandInAgentNames();
         Directory.CreateDirectory(directory);
         var configured = new AppsSettings
         {
@@ -140,7 +148,7 @@ public sealed class AppsServer : IAsyncDisposable
             builder.Services.ConfigureApps(settings);
             builder.Services.Replace(ServiceDescriptor.Singleton<IHouseholdConfiguration>(
                 new EveryHouseholdIn(TimeZoneInfo.Utc, HouseholdAgents, spaces: spaces.Read, appAsks: appAsks.Read,
-                    appsFeature: feature.Read)));
+                    appsFeature: feature.Read, agentNamesDown: () => agentNames.Down)));
             // The accounts service's test key, which a test's own accounts service signs with too.
             builder.Services.Replace(ServiceDescriptor.Singleton(sp => TestAssertions.Verifier(sp.GetRequiredService<TimeProvider>())));
             // One driver for every server of the run, as one serves every check of a server: a driver apiece was
@@ -152,7 +160,7 @@ public sealed class AppsServer : IAsyncDisposable
             var app = await TestPort.StartedAsync(built);
             await EgressListeningAsync(app);
             var client = await McpClient.CreateAsync(McpTestSecret.Transport($"http://localhost:{settings.Listeners.Mcp}/mcp"));
-            return new AppsServer(app, client, settings, spaces, appAsks, feature);
+            return new AppsServer(app, client, settings, spaces, appAsks, feature, agentNames);
         }
         catch
         {
@@ -474,6 +482,22 @@ public sealed class AppsServer : IAsyncDisposable
         return JsonNode.Parse(string.Join("", result.Content.OfType<TextContentBlock>().Select(c => c.Text)))!;
     }
 
+    // The catalogue as the agent registers it on connecting, through its own connection: the home's
+    // agents, each offering the deployment's patchable models, and each household's own box's models.
+    public async Task RegisterAgentsAsync(
+        IReadOnlyList<string> patchable, IReadOnlyDictionary<string, IReadOnlyList<PatchableModel>>? lemonade = null)
+    {
+        await using var agent = new McpChannelConnection(
+            AppChannels.Apps, mcpSecret: McpTestSecret.Value, callTokens: McpTestSecret.CallTokens)
+        {
+            HouseholdLemonadeModels = lemonade is null ? null : () => lemonade
+        };
+        await agent.ConnectAsync(Endpoint, CancellationToken.None);
+        var models = patchable.Select(id => new PatchableModel(id, id)).ToList();
+        await agent.RegisterAgentsAsync(
+            [new AgentCatalogEntry("jonas", "Jonas", null, "home/own-model", PatchableModels: models)], CancellationToken.None);
+    }
+
     public Task<JsonNode> CreateAsync(Account person, string path, string content, bool overwrite = false) =>
         CallAsync("fs_create", new Dictionary<string, object?>
         {
@@ -581,6 +605,12 @@ public sealed class StandInSpaces
         : Refuses ? throw new HouseholdConfigRefusedException(new HouseholdConfigRefused(HouseholdConfigRefusal.Unproven, "a stand-in refusal"))
         : TimesOut ? throw new TaskCanceledException("the accounts service took too long", new TimeoutException())
         : _saved.GetValueOrDefault(householdId) ?? new SpacesSection();
+}
+
+// Who every household's agents are (AppsServer.HouseholdAgents); Down makes the read fail as an outage does.
+public sealed class StandInAgentNames
+{
+    public volatile bool Down;
 }
 
 // Whether every household's apps feature is on; Down, Refuses and TimesOut as StandInSpaces' are.

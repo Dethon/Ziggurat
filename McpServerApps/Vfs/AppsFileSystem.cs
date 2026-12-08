@@ -3,6 +3,7 @@ using Domain.DTOs.Channel;
 using Domain.DTOs.FileSystem;
 using Domain.Tools;
 using Domain.Tools.Files;
+using McpServerApps.Asks;
 using McpServerApps.Checks;
 using McpServerApps.Store;
 
@@ -18,7 +19,8 @@ namespace McpServerApps.Vfs;
 //   AppsFileSystem.Refusals.cs  why a call is refused
 //   AppsFileSystem.Nodes.cs     what a path is, and every path an app lists
 // CallHouseholdConformanceTests reads this file for the one place the call's token is taken.
-public sealed partial class AppsFileSystem(BuiltAppStore store, AppChecks checks, string appsDomain, int maxScriptBytes)
+public sealed partial class AppsFileSystem(
+    BuiltAppStore store, AppChecks checks, AskModels models, string appsDomain, int maxScriptBytes)
     : FileSystemBackendBase
 {
     public const string Name = "apps";
@@ -41,7 +43,7 @@ public sealed partial class AppsFileSystem(BuiltAppStore store, AppChecks checks
     private ICallHousehold? _household;
     private string? _callToken;
 
-    private readonly AppActions _actions = new(store, checks, appsDomain, maxScriptBytes);
+    private readonly AppActions _actions = new(store, checks, models, appsDomain, maxScriptBytes);
 
     public override FileSystemBackendBase For(FileSystemCaller caller)
     {

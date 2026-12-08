@@ -23,7 +23,8 @@ internal sealed class EveryHouseholdIn(
     IReadOnlyDictionary<string, BraveSearchKey>? braveKeys = null,
     Func<string, SpacesSection>? spaces = null,
     Func<string, AppAsksSection>? appAsks = null,
-    Func<string, AppsFeature>? appsFeature = null) : IHouseholdConfiguration
+    Func<string, AppsFeature>? appsFeature = null,
+    Func<bool>? agentNamesDown = null) : IHouseholdConfiguration
 {
     public Task<BraveSearchKey?> BraveSearchKeyAsync(string householdId, HouseholdProof proof, CancellationToken ct) =>
         Task.FromResult(braveKeys is null ? new BraveSearchKey("stand-in") : braveKeys.GetValueOrDefault(householdId));
@@ -55,6 +56,7 @@ internal sealed class EveryHouseholdIn(
     public Task<HouseholdAgentNames> AgentNamesAsync(string householdId, HouseholdProof proof, CancellationToken ct) =>
         agents is null
             ? throw new NotSupportedException("a shared server's stand-in lists no agents")
+            : agentNamesDown?.Invoke() == true ? throw new HttpRequestException("the accounts service is down")
             : Task.FromResult(new HouseholdAgentNames(agents.FirstOrDefault()?.Id, agents));
 
     public Task<HouseholdSugaryPeople> SugaryPeopleAsync(string householdId, HouseholdProof proof, CancellationToken ct) =>

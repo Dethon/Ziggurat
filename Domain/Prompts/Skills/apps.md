@@ -67,7 +67,9 @@ description-budget: 130
 # itself. With the file a check starts from, or every check of a script that waits for them stops there
 # (measured 4,976 on 2026-12-01). And that the project is kept in the sandbox's shared home, not the
 # conversation's own workspace, where the next conversation to change the app would not find it.
-body-budget: 4985
+# 4995 since a publish refuses a model the agent may not switch to: the line taught that such a model fell back
+# to the agent's own, and a published app's asks ran on another model with nothing said (measured 4,991 on 2026-12-08).
+body-budget: 4995
 served-by: mcp-apps
 claims:
 # The trigger claim: a request of this kind loads the skill (AppScenarios).
@@ -135,7 +137,7 @@ Each ask is a turn of the agent that built the app, for the viewer, paid from th
 
 - `"instructions": "asks.md"`: the markdown file (a path from the repository root, at most 16,000 bytes) the turn follows in place of your persona: a system prompt for a model knowing nothing else (what the app sends, what to answer, language, shape). None, no asks.
 - `"asks": ["sugary"]`: the servers whose tools an ask may use, by configured name: a shared one's (`sugary`, `scheduling`, `timers`, `idealista`), the household's own by its own; none, no tools. Only calls never needing a person's approval run, and in an ask writing a schedule or a watch always does; the model is told any other was refused.
-- `"model": "vendor/name"`: the model asks run on, if the agent may switch to it; else the agent's own.
+- `"model": "vendor/name"`: the model asks run on; `./publish` refuses one you may not switch to, naming those you may. None, your own.
 
 `apps.ask(text, {schema, files, conversation, signal})` → `{conversation, text}`, or `{conversation, value}` asked with a schema:
 

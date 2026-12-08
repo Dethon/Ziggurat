@@ -52,11 +52,7 @@ public static class AgentCatalogBuilder
         IReadOnlyList<PatchableModel>? householdLemonade = null)
     {
         var deployment = registered.FirstOrDefault();
-        // A Lemonade model is its box's household's: the configured models, then the household's own
-        // box's (the home's own or the deployment's), never the registered ones from the deployment's.
-        IReadOnlyList<PatchableModel>? patchable = deployment?.PatchableModels is { } models
-            ? [.. models.Where(m => !LemonadeModelId.IsLemonade(m.Id)), .. householdLemonade ?? []]
-            : householdLemonade is { Count: > 0 } ? householdLemonade : null;
+        var patchable = PatchableIn(registered, householdLemonade);
         var answersByDefault = household.Agents.Any(a => a.Id == household.DefaultAgent)
             ? household.DefaultAgent
             : household.Agents.FirstOrDefault()?.Id;
@@ -84,6 +80,15 @@ public static class AgentCatalogBuilder
                         deployment?.PatchableReasoningEfforts,
                         AcceptedBy(agent.Model, registered));
     }
+
+    // The models a turn of any agent of a household may be switched to, from the catalogue the agent
+    // registered. A Lemonade model is its box's household's: the configured models, then the household's
+    // own box's (the home's own or the deployment's), never the registered ones from the deployment's.
+    public static IReadOnlyList<PatchableModel>? PatchableIn(
+        IReadOnlyList<AgentCatalogEntry> registered, IReadOnlyList<PatchableModel>? householdLemonade) =>
+        registered.FirstOrDefault()?.PatchableModels is { } models
+            ? [.. models.Where(m => !LemonadeModelId.IsLemonade(m.Id)), .. householdLemonade ?? []]
+            : householdLemonade is { Count: > 0 } ? householdLemonade : null;
 
     private static IReadOnlyList<AttachmentKind>? AcceptedBy(string? model, IReadOnlyList<AgentCatalogEntry> registered) =>
         model is null
