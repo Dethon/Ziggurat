@@ -79,6 +79,8 @@ public class WebChatLastVisitE2ETests(WebChatE2EFixture fixture)
         }
 
         await page.Locator("#app .messages-area").EvaluateAsync("area => area.scrollTop = area.scrollHeight - area.clientHeight - 30");
+        // Kept whole, down to the last reply: the page writes while a turn runs too, and a copy that ends
+        // at the question is drawn shorter than the picture until the hub's is drawn over it.
         await Eventually.Until(
             async () => await page.EvaluateAsync<bool>(
                 """
@@ -86,7 +88,15 @@ public class WebChatLastVisitE2ETests(WebChatE2EFixture fixture)
                     const database = await new Promise(resolve => { const open = indexedDB.open('webchat-last-visit'); open.onsuccess = () => resolve(open.result); });
                     const kept = await new Promise(resolve => { const all = database.transaction('kept').objectStore('kept').getAll(); all.onsuccess = () => resolve(all.result); });
                     database.close();
-                    return kept.some(entry => entry.key.startsWith('conversation:') && entry.json.includes('three '));
+                    const shown = [...document.querySelectorAll('#app .chat-message')].at(-1)?.innerText ?? '';
+                    return kept.some(entry => {
+                        if (!entry.key.startsWith('conversation:') || !entry.json.includes('three ')) {
+                            return false;
+                        }
+
+                        const last = JSON.parse(entry.json).messages?.at(-1);
+                        return last?.role !== 'user' && !!last?.content?.trim() && shown.includes(last.content.trim());
+                    });
                 }
                 """),
             "the conversation to be kept", _budget, _poll);

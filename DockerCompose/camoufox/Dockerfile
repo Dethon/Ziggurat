@@ -1,4 +1,4 @@
-FROM mcr.microsoft.com/playwright:v1.65.1-noble
+FROM mcr.microsoft.com/playwright:v1.65.2-noble
 
 WORKDIR /app
 
@@ -20,7 +20,7 @@ ENV NPM_CONFIG_FETCH_RETRIES=5 \
 # with the patches below it passes the integration suite -- hence --legacy-peer-deps.
 RUN set -eu; \
     for attempt in 1 2 3; do \
-        if npm install --legacy-peer-deps camoufox@0.5.9 playwright-core@1.65.1 && npx camoufox fetch; then \
+        if npm install --legacy-peer-deps camoufox@0.5.9 playwright-core@1.65.2 && npx camoufox fetch; then \
             exit 0; \
         fi; \
         echo "camoufox fetch attempt ${attempt} failed; retrying in 15s"; \
