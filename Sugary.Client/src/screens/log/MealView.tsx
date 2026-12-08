@@ -31,7 +31,7 @@ export function MealView({
         {meal.outcome !== "unknown" && (
           <section className="meal-read" aria-labelledby="meal-outcome-title">
             <h3 id="meal-outcome-title" className="field-label">
-              {t("outcomeTitle")}
+              {t("mealReadOutcome")}
             </h3>
             <OutcomeBadge meal={meal} />
           </section>
@@ -56,7 +56,7 @@ export function MealView({
 
         <section className="meal-foods" aria-labelledby="meal-foods-title">
           <h3 id="meal-foods-title" className="field-label">
-            {t("itemsTitle")}
+            {t("mealReadFoods")}
           </h3>
           <ul className="items">
             {items.map((item) => (

@@ -21,6 +21,9 @@ export const en = {
   mealRations: "Rations",
   when: "When",
   outcomeTitle: "How was your glucose afterwards?",
+  // A meal of somebody else's log, read: its headings speak of her, never to the reader.
+  mealReadOutcome: "Glucose afterwards",
+  mealReadFoods: "Foods",
   outcomeWaiting: "Waiting",
   outcomeClear: "Mark as not noted",
   outcome_unknown: "Not noted",
@@ -57,6 +60,8 @@ export const es: typeof en = {
   mealRations: "Raciones",
   when: "Cuándo",
   outcomeTitle: "¿Cómo fue tu glucosa después?",
+  mealReadOutcome: "Glucosa después",
+  mealReadFoods: "Alimentos",
   outcomeWaiting: "Pendiente",
   outcomeClear: "Marcar como sin apuntar",
   outcome_unknown: "Sin apuntar",
