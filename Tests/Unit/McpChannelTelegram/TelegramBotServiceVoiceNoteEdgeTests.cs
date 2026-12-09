@@ -1,3 +1,4 @@
+using Domain.Exceptions;
 using Moq;
 using Shouldly;
 using Telegram.Bot;
@@ -85,6 +86,19 @@ public class TelegramBotServiceVoiceNoteEdgeTests : IDisposable
         await DriveAsync();
 
         await ShouldHaveSaidItCouldNotMakeItOutAsync();
+    }
+
+    // Whisper is the household's own: a sender whose household runs no voice server, or whose voice
+    // server is not connected, is told that — recording the note again would change nothing.
+    [Fact]
+    public async Task AVoiceNoteForAHouseholdWithoutSpeech_SaysWhatIsMissingInsteadOfOpeningATurn()
+    {
+        _harness.Transcriber.Fails = new HouseholdSpeechUnavailableException("voice's tunnel is not open");
+
+        await DriveAsync();
+
+        _harness.Sent.ShouldHaveSingleItem().Text.ShouldBe(HouseholdSpeechUnavailableException.ForPeople);
+        (await _harness.ReceiveAsync()).ShouldBeEmpty();
     }
 
     // A caption is not a consolation prize: an answer to half of what was said is worse than

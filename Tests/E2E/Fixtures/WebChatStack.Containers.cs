@@ -97,10 +97,10 @@ internal sealed partial class WebChatStack
             .WithEnvironment("MCP__AUDIENCE", "mcp-channel-signalr")
             .WithEnvironment("MCP__AGENTKEYSURL", AgentKeysUrl)
             .WithExtraHost("host.docker.internal", "host-gateway")
-            .WithEnvironment(
-                "DICTATION__TRANSCRIPTION__BASEURL", $"http://host.docker.internal:{whisperPort}/v1")
+            // Every household's voice server is the one stub, dialled directly: the relay's part is
+            // HouseholdSpeechRelayTests', and nothing here is about which household a page is in.
+            .WithEnvironment("VOICEHUB__BASEURL", $"http://host.docker.internal:{whisperPort}/")
             .WithEnvironment("DICTATION__MAXLENGTH", RecordingCap.ToString())
-            .WithEnvironment("VOICEMODE__SPEECH__BASEURL", $"http://host.docker.internal:{whisperPort}/v1")
             // A follow-up window nobody speaks into is waited out whole by the voice-mode case.
             .WithEnvironment("VOICEMODE__ENDPOINTING__WINDOWMS", "3000")
             // One row a page, so a suite that can afford two conversations still exercises the second fetch.

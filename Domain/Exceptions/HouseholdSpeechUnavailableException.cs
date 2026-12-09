@@ -5,4 +5,8 @@ namespace Domain.Exceptions;
 // a Kokoro that was asked and failed, which is a recording or a run that did not work — this one is
 // answered by saying speech is not there, and trying again changes nothing.
 public sealed class HouseholdSpeechUnavailableException(string message, Exception? inner = null)
-    : Exception(message, inner);
+    : Exception(message, inner)
+{
+    // What a person is told, on whichever channel they spoke.
+    public const string ForPeople = "Speech needs your household's voice server, and it is not connected.";
+}

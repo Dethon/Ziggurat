@@ -2,6 +2,7 @@ using System.Diagnostics;
 using Domain.Contracts;
 using Domain.DTOs.Metrics;
 using Domain.DTOs.Voice;
+using Domain.Exceptions;
 using Domain.Metrics;
 using Infrastructure.Clients.Transcription;
 using McpChannelTelegram.Settings;
@@ -40,8 +41,8 @@ public sealed class VoiceNoteDictation(
     // other end, and only one of them is worth recording again for.
     private const string CouldNotUnderstand = "I could not make out that voice note.";
 
-    // The household is the one the sender's linked account belongs to: the recording is heard by
-    // the shared Lemonade on its behalf, and everything recorded about it is its own.
+    // The household is the one the sender's linked account belongs to: the recording is read by
+    // that household's own whisper, and everything recorded about it is its own.
     public async Task<Dictation> ReadAsync(ITelegramBotClient botClient, Voice voice, string tenantId, CancellationToken ct)
     {
         var householdMetrics = metrics.ForHousehold(tenantId);
@@ -77,6 +78,13 @@ public sealed class VoiceNoteDictation(
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             throw;
+        }
+        catch (HouseholdSpeechUnavailableException ex)
+        {
+            // Not a note that could not be made out: recording it again changes nothing, so the
+            // sender is told what is missing.
+            logger.LogInformation("A voice note was for a household with no speech: {Message}", ex.Message);
+            return new Dictation.Refused(HouseholdSpeechUnavailableException.ForPeople);
         }
         catch (Exception ex)
         {

@@ -125,7 +125,6 @@ services:
       # A tool call's token: the agent's, for this name, checked against the keys it publishes.
       MCP__AUDIENCE: mcp-channel-signalr
       MCP__AGENTKEYSURL: http://agent:8080/internal/jwks
-      Dictation__Transcription__Model: *stt-model
       # Where the accounts service publishes the keys its assertions verify with: this app believes
       # the person X-Ziggurat-Assertion names, never the plain headers beside it.
       ACCOUNTS__JWKSURL: http://accounts:8080/accounts/internal/jwks
@@ -165,7 +164,6 @@ services:
       # A tool call's token: the agent's, for this name, checked against the keys it publishes.
       MCP__AUDIENCE: mcp-channel-telegram
       MCP__AGENTKEYSURL: http://agent:8080/internal/jwks
-      Dictation__Transcription__Model: *stt-model
     networks:
       - jackbot
     depends_on:

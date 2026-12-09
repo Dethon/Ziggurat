@@ -6,11 +6,21 @@ namespace Infrastructure.Clients.Transcription;
 // its own DictationSettings from this, adding only what its transport needs.
 public record ChatDictationSettings
 {
-    public TranscriptionClientConfig Transcription { get; init; } = new() { Language = "es" };
+    public ChatTranscriptionSettings Transcription { get; init; } = new();
 
     // A pocketed phone must not record indefinitely, and a note too long to be worth transcribing
     // should be refused before a byte is fetched: the browser is handed this so it can stop itself
     // (the endpoint enforces it anyway), and Telegram checks it against the duration the update
     // reports before downloading.
     public TimeSpan MaxLength { get; init; } = TimeSpan.FromMinutes(2);
+}
+
+// What a channel says about a recording it hands to its household's whisper. Which model reads it is
+// not here: the household's Lemonade holds the one it was started with.
+public record ChatTranscriptionSettings
+{
+    public string? Language { get; init; } = "es";
+
+    // How long a reading may take before the recording is given up on.
+    public TimeSpan RequestTimeout { get; init; } = TimeSpan.FromSeconds(60);
 }

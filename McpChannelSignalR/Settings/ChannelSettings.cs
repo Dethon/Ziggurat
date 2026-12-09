@@ -1,6 +1,7 @@
 using Domain.DTOs;
 using Domain.Security;
 using Infrastructure.Clients.Accounts;
+using Infrastructure.Clients.Voice;
 using Mcp.Hosting;
 
 namespace McpChannelSignalR.Settings;
@@ -19,6 +20,9 @@ public record ChannelSettings : IMcpHostSettings
     public AttachmentSettings Attachments { get; init; } = new();
     public DictationSettings Dictation { get; init; } = new();
     public VoiceModeSettings VoiceMode { get; init; } = new();
+
+    // Where dictation and voice mode have a household's audio read and its replies said.
+    public HouseholdSpeechSettings VoiceHub { get; init; } = new();
 
     // The accounts service, asked the name of each connection's account with this server's own
     // credential (Mcp:SharedSecret).

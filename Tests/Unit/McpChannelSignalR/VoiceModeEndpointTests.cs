@@ -9,6 +9,7 @@ using Domain.DTOs.Metrics;
 using Domain.DTOs.Metrics.Enums;
 using Domain.DTOs.Voice;
 using Domain.DTOs.WebChat;
+using Domain.Exceptions;
 using McpChannelSignalR.Attachments;
 using McpChannelSignalR.Settings;
 using McpChannelSignalR.VoiceMode;
@@ -180,11 +181,33 @@ public sealed class VoiceModeEndpointTests : IAsyncLifetime
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         (await response.Content.ReadAsByteArrayAsync()).ShouldBe([1, 2, 3, 4, 5, 6]);
         _speech.Said.ShouldBe(["Son las tres."]);
-        _metrics.Published.OfType<LemonadeUsageEvent>().ShouldHaveSingleItem().ShouldSatisfyAllConditions(
-            e => e.Use.ShouldBe(LemonadeUse.Speech),
-            e => e.Amount.ShouldBe("Son las tres.".Length),
-            e => e.Channel.ShouldBe(VoiceChannels.Web),
-            e => e.TenantId.ShouldBe("household-home"));
+        // Said by the household's own Kokoro, which is also the one that counts it.
+        _speech.Options.ShouldHaveSingleItem().TenantId.ShouldBe("household-home");
+        _metrics.Published.OfType<LemonadeUsageEvent>().ShouldBeEmpty();
+    }
+
+    // A household with no voice server connected has no Kokoro: said as that, apart from a run that
+    // failed, so the page can say why instead of that something broke.
+    [Fact]
+    public async Task ARunOfTextForAHouseholdWithoutSpeech_IsAnsweredSayingSo()
+    {
+        _speech.Fails = new HouseholdSpeechUnavailableException("voice's tunnel is not open");
+
+        var response = await SpeakAsync(_tickets.MintDictation(Space, "household-home").Token, "Hola.");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
+        (await response.Content.ReadAsStringAsync()).ShouldBe(HouseholdSpeechUnavailableException.ForPeople);
+    }
+
+    [Fact]
+    public async Task AListenForAHouseholdWithoutSpeech_EndsSayingSo()
+    {
+        _transcriber.Fails = new HouseholdSpeechUnavailableException("voice's tunnel is not open");
+        using var socket = await ListenAsync(_tickets.MintDictation(Space, "household-home").Token);
+
+        var heard = await HeardAsync(socket, Utterance());
+
+        heard[^1].ShouldBe(new VoiceModeHeard(VoiceModeHeard.Error, HouseholdSpeechUnavailableException.ForPeople));
     }
 
     [Fact]
