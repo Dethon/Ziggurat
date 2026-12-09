@@ -15,6 +15,10 @@ internal class BrowserTab(IPage page, string requestedUrl, IBrowserContext conte
 
     public string FinalUrl { get; internal set; } = requestedUrl;
 
+    // An action has acted here since a browse last loaded the tab: only then may what stands on it be a page
+    // nobody has read. A browse that failed before reading leaves no such page, and its retry must load.
+    internal bool LeftByAction { get; set; }
+
     public long LastTouch { get; internal set; }
 
     // For a page the site opened, its place in the touch order when it was adopted.

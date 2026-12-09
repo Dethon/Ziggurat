@@ -32,5 +32,6 @@ paths:
 - **Tabs are invisible**: no handles or lists in any envelope or prompt; refs carry all routing (a `t-` namespace was declined).
 - **A ref number is never reused within a session**, so a silent wrong target is unrepresentable. A stale ref refuses (superseded or closed), never remaps onto a reloaded page or falls back to another tab.
 - **A non-navigating `web_action` augments refs, never restamps**: a restamp once killed a multi-field form after its first fill.
+- **A page an action led to is read in place, never loaded again** (a posted form's answer is gone on a reload): `web_browse` of the address the action answered with reads the tab as it stands, once, in the context the browse names — a plain browse never reaches a person's tab, it is flagged instead (`SiteOpenAsPerson`).
 - A popup that arrives late is discarded by the next action on its opener; real-browser tests wait for the adoption rather than assert on the click.
 - **Every page read goes through `PageReads`**: `page.content()` and evaluate have no timeout of their own, and one hung page held a browse 35 minutes. `Browsing:WorkDeadlineMinutes` must stay above the slowest browse that ends on its own (two captcha solves already make 6 minutes).

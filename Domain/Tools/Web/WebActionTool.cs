@@ -125,11 +125,24 @@ public class WebActionTool(IWebBrowser browser)
             response["dialogMessage"] = result.DialogMessage;
         }
 
+        // So the transcript shows what was done as the person.
+        if (result.AsPerson)
+        {
+            response["asMe"] = true;
+        }
+
+        // The browse it names reads the tab where the action left it. On a person's tab it must say
+        // whose: without asMe the same address is the anonymous context's page, and a shop's sign-in
+        // page there was handed to the person as a login to redo, after the order had gone through.
         if (result.NavigationOccurred)
         {
+            var browse = result.AsPerson
+                ? "call web_browse with this URL and asMe: it reads the page as it stands, and without asMe "
+                  + "the browse is nobody's and shows a logged-out page"
+                : "call web_browse with this URL: it reads the page as it stands";
             response["nextStep"] =
                 $"Navigated to {result.Url}. The snapshot above shows interactive refs only, not page text. " +
-                "If you need to read article/product/listing content, call web_browse with this URL. " +
+                $"If you need to read the page's text, {browse}. " +
                 "If you only need to interact further, use the refs in the snapshot with web_action.";
         }
 

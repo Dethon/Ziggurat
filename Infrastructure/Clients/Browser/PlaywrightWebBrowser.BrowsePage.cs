@@ -86,6 +86,26 @@ public partial class PlaywrightWebBrowser
             }
         }
 
+        return await ReadLoadedPageAsync(
+            request, ctx, response, navigationTimedOut, selfNavigation, mayAskAgain, mayPassGate, ct);
+    }
+
+    // The page an action left the tab on, read without asking the site for it again. Neither retry that
+    // would load the address applies: a gate or an error standing there is what the action led to.
+    private async Task<BrowseResult> ReadPageInPlaceAsync(BrowseRequest request, TabWorkContext ctx, CancellationToken ct)
+    {
+        using var selfNavigation = new MainFrameNavigationWatch(ctx.Page);
+        await WaitForReadyStateAsync(ctx.Page);
+        return await ReadLoadedPageAsync(
+            request, ctx, response: null, navigationTimedOut: false, selfNavigation,
+            mayAskAgain: false, mayPassGate: false, ct);
+    }
+
+    private async Task<BrowseResult> ReadLoadedPageAsync(
+        BrowseRequest request, TabWorkContext ctx, IResponse? response, bool navigationTimedOut,
+        MainFrameNavigationWatch selfNavigation, bool mayAskAgain, bool mayPassGate, CancellationToken ct)
+    {
+        var page = ctx.Page;
         var html = await PageReads.ContentAsync(page, _sessions.Time);
         var captchaRetries = 0;
         while (ContainsCaptcha(html) && captchaRetries < MaxCaptchaRetries)

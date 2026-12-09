@@ -112,6 +112,36 @@ public class WebActionToolTests
             Times.Never);
     }
 
+    // The action's answer lists refs, not text, and the way to the text is a browse of the address it
+    // landed on — which reads the tab as it stands.
+    [Fact]
+    public async Task AnActionThatNavigated_SaysABrowseOfTheAddressReadsThePageAsItStands()
+    {
+        var envelope = await RunAsync(new WebActionResult(
+            "s", WebActionStatus.Success, "https://shop.test/placed", true, "- link", null, null));
+
+        var next = envelope["nextStep"]!.GetValue<string>();
+        next.ShouldContain("web_browse");
+        next.ShouldContain("as it stands");
+        next.ShouldNotContain("asMe");
+        envelope.AsObject().ContainsKey("asMe").ShouldBeFalse();
+    }
+
+    // On a person's tab that browse must name them: without asMe it is the anonymous context's, and
+    // the shop's sign-in page there was once handed to the person as a login they did not need.
+    [Fact]
+    public async Task AnActionThatNavigatedAPersonsTab_SaysTheBrowseCarriesAsMe_AndTheEnvelopeSaysWhoseTabItWas()
+    {
+        var envelope = await RunAsync(new WebActionResult(
+            "s", WebActionStatus.Success, "https://shop.test/placed", true, "- link", null, null)
+        { AsPerson = true });
+
+        envelope["asMe"]!.GetValue<bool>().ShouldBeTrue();
+        var next = envelope["nextStep"]!.GetValue<string>();
+        next.ShouldContain("asMe");
+        next.ShouldContain("as it stands");
+    }
+
     private async Task<JsonNode> RunAsync(WebActionResult result)
     {
         _browser

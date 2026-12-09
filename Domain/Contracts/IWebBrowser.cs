@@ -152,6 +152,10 @@ public record BrowseResult(
     // a partial image entry — and appends a suffix, so no arithmetic on the body's length finds
     // this position.
     public int? NextOffset { get; init; }
+
+    // An anonymous browse of a site this session also has open as a person: what it shows is the
+    // site's answer to nobody, and its sign-in page says nothing about that person's login.
+    public bool SiteOpenAsPerson { get; init; }
 }
 
 public record WebPageMetadata(
@@ -236,4 +240,8 @@ public record WebActionResult(
     string? DialogMessage,
     string? ErrorMessage,
     // For the two stale-ref walls: the address whose refs these were.
-    string? RefUrl = null);
+    string? RefUrl = null)
+{
+    // The tab acted on is a person's own: an action names only a ref, so nothing in the call says so.
+    public bool AsPerson { get; init; }
+}
