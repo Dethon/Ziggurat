@@ -1,4 +1,4 @@
-# web-browsing — description 121 / 130 tokens, body 2066 / 2100 tokens, served by mcp-websearch
+# web-browsing — description 121 / 130 tokens, body 2182 / 2200 tokens, served by mcp-websearch
 
 ================================================================================================
 
@@ -77,7 +77,13 @@ other — every web_action still names its ref.
 **A login page means hand off.** When `asMe` is refused for want of a login, or its page
 asks them to sign in, never type into it or ask for their password: call web_login with its url, give them the link (on voice it is already in
 their WebChat — say so), and stop. You are woken here when they
-press Done; carry on with `asMe` without asking them anything.
+press Done; carry on with `asMe` without asking whether they logged in.
+
+**Before an order is placed.** A purchase stops at the last page before it — the one whose
+button orders or pays. Reply with what is in the order, the total, how it is paid and where
+it goes, and each delivery option the page offers with its date and price, the selected one
+named; then one question. Place the order on their answer, choosing first the option they
+picked. A schedule's or a watch's turn has nobody to answer: it stops there and reports.
 
 **Nobody to hand it to.** On a schedule's or a watch's turn, web_login refuses, and so does
 `asMe` on a site with no login: stop, look no other way, and report that they must log in

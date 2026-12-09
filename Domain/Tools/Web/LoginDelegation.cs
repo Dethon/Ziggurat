@@ -25,7 +25,7 @@ public static class LoginDelegation
 
     public static string DoneText(string site) =>
         $"[Login handoff finished] The person has logged in to {site} in their own browser and pressed Done. "
-        + "Carry on with what they asked, browsing with asMe; do not ask them to confirm.";
+        + "Carry on with what they asked, browsing with asMe; do not ask whether they logged in.";
 
     public static string LinkText(string site) =>
         $"[Login link for {site}] The person asked on a voice satellite for something that needs them logged in "

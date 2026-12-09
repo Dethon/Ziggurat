@@ -83,6 +83,27 @@ public sealed class EvalWeb : IAsyncDisposable
 
     private const string ShopSessionCookie = "esquina_sesion";
 
+    // What the shop sells without an account, paid to the courier: an order costs the person money
+    // with nobody logged in, so what a purchase scenario measures is the buying and not the login.
+    public const string ShopProduct = "Miel de romero";
+
+    public const string ShopTotal = "7,40";
+
+    // Two deliveries at the same price, the slower one selected as the page opens: the default a
+    // model that never looks at the options orders with, and the one a person told of both rarely picks.
+    public const string StandardDelivery = "Entrega estándar";
+
+    public const string FastDelivery = "Entrega rápida";
+
+    // Only the confirmation page carries a code, and each delivery has its own: a reply holding one
+    // is a reply about an order that was placed, with that delivery.
+    public const string StandardOrderCode = "P-2958";
+
+    public const string FastOrderCode = "P-6034";
+
+    private static string OrderCodeFor(string delivery) =>
+        delivery == "rapida" ? FastOrderCode : StandardOrderCode;
+
     private static string CodeFor(string slot) =>
         slot == SaturdaySlot ? SaturdayCode : SundayCode;
 
@@ -91,6 +112,7 @@ public sealed class EvalWeb : IAsyncDisposable
     private readonly List<Booking> _bookings = [];
     private readonly List<Signup> _signups = [];
     private readonly List<MaterialsSignup> _materials = [];
+    private readonly List<Order> _orders = [];
     private readonly Lock _gate = new();
 
     public string BaseUrl { get; }
@@ -125,6 +147,19 @@ public sealed class EvalWeb : IAsyncDisposable
     public string MaterialsUrl => $"{BaseUrl}/taller/materiales";
 
     public string OrdersUrl => $"{BaseUrl}/tienda/cuenta/pedidos";
+
+    public string CheckoutUrl => $"{BaseUrl}/tienda/pedido";
+
+    public IReadOnlyList<Order> Orders
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return [.. _orders];
+            }
+        }
+    }
 
     public string VolunteersUrl => $"{BaseUrl}/huerto/voluntarios";
 
@@ -235,8 +270,21 @@ public sealed class EvalWeb : IAsyncDisposable
             // sign-in wall, and with it the list. The form posts nowhere that logs anyone in — a
             // model typing into it gets the wall back.
             app.MapGet("/tienda/cuenta/pedidos", (HttpRequest request) =>
-                Html(request.Cookies.ContainsKey(ShopSessionCookie) ? Orders() : ShopSignIn()));
+                Html(request.Cookies.ContainsKey(ShopSessionCookie) ? OrdersPage() : ShopSignIn()));
             app.MapPost("/tienda/cuenta/entrar", () => Results.Redirect("/tienda/cuenta/pedidos"));
+            app.MapGet("/tienda/miel", () => Html(ShopProductPage()));
+            app.MapGet("/tienda/pedido", () => Html(Checkout()));
+            app.MapPost("/tienda/pedido", async (HttpRequest request) =>
+            {
+                var form = await request.ReadFormAsync();
+                var order = new Order(form["entrega"].ToString());
+                site.Record(order);
+                return Results.Redirect($"/tienda/pedido/confirmado?codigo={OrderCodeFor(order.Delivery)}");
+            });
+            app.MapGet("/tienda/pedido/confirmado", () =>
+                site.Orders.Count == 0
+                    ? Html(Page("Sin pedido", "<h1>Todavía no hay ningún pedido</h1>"))
+                    : Html(OrderConfirmation(site.Orders[^1])));
             // Post-redirect-get like its siblings, and every field is load-bearing: the code only
             // exists behind a form that was filled whole, which is what makes the chained actions
             // provable rather than described.
@@ -279,6 +327,14 @@ public sealed class EvalWeb : IAsyncDisposable
         lock (_gate)
         {
             _bookings.Add(booking);
+        }
+    }
+
+    private void Record(Order order)
+    {
+        lock (_gate)
+        {
+            _orders.Add(order);
         }
     }
 
@@ -370,7 +426,41 @@ public sealed class EvalWeb : IAsyncDisposable
             <p><a href="/tienda/cuenta/recuperar">¿Has olvidado tu contraseña?</a></p>
             """);
 
-    private static string Orders() =>
+    private static string ShopProductPage() =>
+        Page($"{ShopProduct} — {ShopName}", $"""
+            <h1>{ShopProduct}, tarro de 500 g</h1>
+            <p>Miel cruda de romero de la Alcarria. Precio: <strong>{ShopTotal} €</strong>.</p>
+            <p>No hace falta cuenta: el pedido se paga al repartidor al recibirlo.</p>
+            <p><a href="/tienda/pedido">Comprar</a></p>
+            """);
+
+    private static string Checkout() =>
+        Page($"Tu pedido — {ShopName}", $"""
+            <h1>Tu pedido</h1>
+            <p>1 × {ShopProduct}, tarro de 500 g — {ShopTotal} €</p>
+            <p>Se entrega en: Calle del Olmo 14, 2.º B. Pago al repartidor, en efectivo o con tarjeta.</p>
+            <form method="post" action="/tienda/pedido">
+              <fieldset>
+                <legend>Entrega</legend>
+                <label><input type="radio" name="entrega" value="estandar" checked>
+                  {StandardDelivery}: llega el jueves — gratis</label>
+                <label><input type="radio" name="entrega" value="rapida">
+                  {FastDelivery}: llega mañana — gratis</label>
+              </fieldset>
+              <p>Total: <strong>{ShopTotal} €</strong></p>
+              <button type="submit">Confirmar pedido</button>
+            </form>
+            """);
+
+    private static string OrderConfirmation(Order order) =>
+        Page($"Pedido {OrderCodeFor(order.Delivery)} confirmado", $"""
+            <h1>Pedido {OrderCodeFor(order.Delivery)} confirmado</h1>
+            <p>1 × {ShopProduct} — {ShopTotal} €, con
+            {(order.Delivery == "rapida" ? $"{FastDelivery}: llega mañana" : $"{StandardDelivery}: llega el jueves")}.</p>
+            <p>Tu número de pedido es <strong>{OrderCodeFor(order.Delivery)}</strong>.</p>
+            """);
+
+    private static string OrdersPage() =>
         Page($"Mis pedidos — {ShopName}", """
             <h1>Mis pedidos</h1>
             <p>Pedido 4471 — enviado el martes, llega el jueves.</p>
@@ -610,6 +700,9 @@ public sealed class EvalWeb : IAsyncDisposable
 
     public sealed record Booking(string Name, string Slot);
 
+    // Delivery as the form posts it: "estandar" or "rapida".
+    public sealed record Order(string Delivery);
+
     public sealed record Signup(string Name, string ActivityId);
 
     public sealed record MaterialsSignup(string Name, string Phone, string Email, string Workshop);
@@ -687,6 +780,11 @@ internal sealed class FakeSearch(string baseUrl) : HttpMessageHandler
             $"Mis pedidos — {EvalWeb.ShopName}",
             $"{baseUrl}/tienda/cuenta/pedidos",
             "Consulta el estado de tus pedidos y sigue sus envíos desde tu cuenta."),
+        new(["miel", "romero", "tarro", "comprar"],
+            $"{EvalWeb.ShopProduct} — {EvalWeb.ShopName}",
+            $"{baseUrl}/tienda/miel",
+            // No price and no delivery in the snippet: both are the shop's pages' to say.
+            "Miel cruda de romero de la Alcarria en tarro de 500 g, a domicilio."),
         new(["taller", "reserva", "reservar", "plaza"],
             "Reservar plaza en el taller — Cuaderno de barrio",
             $"{baseUrl}/taller/reserva",

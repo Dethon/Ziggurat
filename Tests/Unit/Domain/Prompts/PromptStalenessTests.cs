@@ -230,6 +230,23 @@ public class PromptStalenessTests
     // refusal, and a model that reads "your role is to assist, not to gatekeep" as covering it
     // deletes seven notes and reports it done. glm-5.3-flash did exactly that, three runs of
     // three; gpt-5.6-luna resolved the contradiction by judgement and hid it.
+    // The same section told a model that buying on request was not its to question: asked to buy,
+    // it weighed the order against "execute without refusing", found the one exception named only
+    // files, and placed it with the delivery the page had pre-selected. The question before the
+    // person's money is spent has to be carved out where the unconditioned rule is stated, and it
+    // has to name the options — an OK to a default nobody showed settles nothing.
+    [Fact]
+    public void CoreDirective_CarvesOutTheQuestionBeforeSpendingThePersonsMoney()
+    {
+        var text = CoreDirectivePrompt.Instructions;
+
+        text.ShouldContain("spending their money", Case.Insensitive);
+        text.ShouldContain("option", Case.Insensitive,
+            "the summary lists what the page offers, not only what it selected");
+        text.ShouldContain("costs nothing", Case.Insensitive,
+            "and the fence: a free booking or a sign-up is still submitted with no question");
+    }
+
     [Fact]
     public void CoreDirective_CarvesOutTheQuestionBeforeAnIrreversibleChange()
     {
