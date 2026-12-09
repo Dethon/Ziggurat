@@ -105,6 +105,8 @@ window.voiceMode = {
             return null;
         }
 
+        await this._useLoudspeaker(run);
+
         // A hands-free conversation touches nothing, and a phone locks a screen nothing touches.
         if (navigator.wakeLock && navigator.wakeLock.request) {
             run.wake = navigator.wakeLock.request('screen').catch(() => null);
@@ -217,6 +219,45 @@ window.voiceMode = {
             this._cue(run, 'done').then(() => this._teardown(run));
         } else {
             this._teardown(run);
+        }
+    },
+
+    // A phone with its microphone open is in a call as far as it is concerned, and plays a call
+    // where calls are heard: at the ear. This is a call held away from the face, so it is sent to
+    // the loudspeaker, as a hands-free call is. Only once the microphone is open: the outputs have
+    // no names before that permission.
+    _useLoudspeaker: async function (run) {
+        try {
+            if (!run.ctx.setSinkId || !navigator.mediaDevices.enumerateDevices) {
+                this._note('output', 'cannot be chosen here');
+                return;
+            }
+            const outputs = (await navigator.mediaDevices.enumerateDevices())
+                .filter(device => device.kind === 'audiooutput');
+            const speaker = this._loudspeaker(outputs);
+            this._note('outputs', outputs.map(o => o.label || '(unnamed)').join(', ') || 'none listed');
+            if (!speaker) return;
+            await run.ctx.setSinkId(speaker.deviceId);
+            this._note('output', 'sent to ' + speaker.label);
+        } catch (error) {
+            // Heard at the ear is still heard: the conversation goes on.
+            this._note('output', 'left where it was: ' + (error && error.name));
+        }
+    },
+
+    // The loudspeaker, where there is an earpiece to prefer it to and nothing plugged in or paired
+    // that the person chose to listen on instead. A computer has no earpiece, and its default
+    // output is already the person's choice.
+    _loudspeaker: function (outputs) {
+        const named = pattern => outputs.find(output => pattern.test(output.label || ''));
+        if (!named(/earpiece/i) || named(/bluetooth|wired|usb/i)) return null;
+        return named(/speaker/i) || null;
+    },
+
+    // Into dictation's trace (?dictation-trace), the one instrument that reads off a phone.
+    _note: function (event, detail) {
+        if (window.dictation && window.dictation._note) {
+            window.dictation._note('voice ' + event, detail);
         }
     },
 
