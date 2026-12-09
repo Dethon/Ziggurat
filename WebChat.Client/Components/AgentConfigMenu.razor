@@ -55,12 +55,12 @@
                         @if (_modelOpen)
                         {
                             <div class="agent-config-combo-menu" role="listbox" aria-labelledby="agent-config-model-label">
-                                @* Grouped by creator so a long list is scanned by its headings. A
-                                   heading is the group's label, never an option. *@
+                                @* Grouped by creator so a long list is scanned by who made what. The
+                                   creator is named once, beside the group's first model: a heading
+                                   row to each group doubled a list most of whose groups hold one. *@
                                 @foreach (var group in AgentSettingsSelectors.ModelGroups(agent.PatchableModels!))
                                 {
                                     <div class="agent-config-group" role="group" aria-label="@group.Creator">
-                                        <div class="agent-config-group-name" aria-hidden="true">@group.Creator</div>
                                         @foreach (var model in group.Models)
                                         {
                                             var selected = string.Equals(model.Id, CurrentModel(agent), StringComparison.OrdinalIgnoreCase);
@@ -73,6 +73,10 @@
                                                     <Icon Glyph="Icons.Lemon" Size="14" Class="model-lemon" />
                                                 }
                                                 <span class="agent-config-item-name">@model.Name</span>
+                                                @if (ReferenceEquals(model, group.Models[0]))
+                                                {
+                                                    <span class="agent-config-item-creator" aria-hidden="true">@group.Creator</span>
+                                                }
                                             </button>
                                         }
                                     </div>
