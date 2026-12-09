@@ -241,28 +241,36 @@
     width: 100%;
     min-height: 48px;
     max-height: 200px;
-    padding: 0.85rem 1rem 0.65rem;
+    /* The margin above and below the words is border, not padding, because padding scrolls with
+       them: a long message ran under the rounded corners and stopped flush against the edge. A
+       transparent border is outside what scrolls, the scrollbar included, and the line round the
+       field is an outline drawn on the box's own edge instead (an inset shadow would be drawn
+       inside the border, round the words). */
+    --field-ring: var(--input-border);
+    padding: 0.25rem 1rem 0.05rem;
     background-color: var(--input-bg);
-    border: 1px solid var(--input-border);
+    border: solid transparent;
+    border-width: 0.6rem 1px;
+    outline: 1px solid var(--field-ring);
+    outline-offset: -1px;
     border-radius: 14px;
     color: var(--text-primary);
     font-size: 0.9375rem;
     resize: none;
     font-family: inherit;
     line-height: 1.4;
-    transition: border-color var(--transition-normal), box-shadow var(--transition-normal);
+    transition: outline-color var(--transition-normal), box-shadow var(--transition-normal);
     box-sizing: border-box;
     overflow-y: auto;
     overflow-x: hidden;
 }
 
 .chat-input:hover {
-    border-color: var(--accent);
+    --field-ring: var(--accent);
 }
 
 .chat-input:focus {
-    outline: none;
-    border-color: var(--input-focus);
+    --field-ring: var(--input-focus);
     box-shadow: 0 0 0 3px var(--accent-light);
 }
 

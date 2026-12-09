@@ -36,7 +36,8 @@
     .chat-input {
         min-height: 42px;
         max-height: 150px;
-        padding: 0.7rem 1rem 0.55rem;
+        border-width: 0.5rem 1px;
+        padding: 0.2rem 1rem 0.05rem;
     }
 
 }

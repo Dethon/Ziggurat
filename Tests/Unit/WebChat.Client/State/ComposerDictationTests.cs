@@ -244,4 +244,17 @@ public sealed class ComposerDictationTests
         client.Dispatcher.Dispatch(new SelectTopic("topic-1"));
         return client;
     }
+
+    // Voice mode is for talking instead of typing: with something written or attached the row is
+    // Send's, and a dictation holds the microphone it would take. Once on, it is the way to end it.
+    [Theory]
+    [InlineData("", 0, DictationStatus.Idle, false, true)]
+    [InlineData("hola", 0, DictationStatus.Idle, false, false)]
+    [InlineData("", 1, DictationStatus.Idle, false, false)]
+    [InlineData("", 0, DictationStatus.Recording, false, false)]
+    [InlineData("", 0, DictationStatus.Latched, false, false)]
+    [InlineData("hola", 0, DictationStatus.Idle, true, true)]
+    public void TheVoiceButton_IsOfferedOnlyWithNothingToSend_AndAlwaysWhileItIsOn(
+        string text, int ready, DictationStatus dictation, bool voiceOn, bool expected) =>
+        ComposerSelectors.OffersVoiceMode(text, ready, dictation, voiceOn).ShouldBe(expected);
 }

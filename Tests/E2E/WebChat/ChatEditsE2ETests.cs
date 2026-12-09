@@ -183,7 +183,7 @@ public class ChatEditsE2ETests(WebChatE2EFixture fixture)
     {
         var input = page.Locator("textarea.chat-input");
         await input.FillAsync(words);
-        await input.PressAsync("Enter");
+        await WebChatE2ETests.SendAsync(input);
     }
 
     // The bubble's actions are one tap target, then the menu's item, then — for what discards or runs

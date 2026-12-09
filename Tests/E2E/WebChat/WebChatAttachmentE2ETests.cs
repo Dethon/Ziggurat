@@ -53,7 +53,7 @@ public class WebChatAttachmentE2ETests(WebChatE2EFixture fixture)
 
         var chatInput = page.Locator("textarea.chat-input");
         await chatInput.FillAsync($"What is in this picture? {tag}");
-        await chatInput.PressAsync("Enter");
+        await WebChatE2ETests.SendAsync(chatInput);
 
         // A picture in the transcript opens in place, never as a download; keeping it is its menu's (a right
         // click, a long press) or the viewer's.

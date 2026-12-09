@@ -53,7 +53,7 @@ public class QueuedMessagesE2ETests(WebChatE2EFixture fixture)
             await input.FillAsync($"Reply with only the word ALPHA{tag}. Do not call any tools.");
             await Assertions.Expect(page.Locator("[data-testid=composer-send]")).ToBeVisibleAsync();
             await Assertions.Expect(page.Locator("[data-testid=composer-cancel]")).ToBeVisibleAsync();
-            await input.PressAsync("Enter");
+            await WebChatE2ETests.SendAsync(input);
             await SendAsync(page, $"Reply with only the word BRAVO{tag}. Do not call any tools.");
 
             var chips = page.Locator("[data-testid=queue-chip]");
