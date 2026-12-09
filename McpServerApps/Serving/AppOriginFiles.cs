@@ -483,7 +483,8 @@ public static partial class AppOriginFiles
         scope = "/",
         display = "standalone",
         background_color = manifest.AccentColor,
-        theme_color = manifest.AccentColor,
+        // The bar the icon sits on: in the app's own colour an icon drawn in it could not be seen.
+        theme_color = SpaceIcon.BarColor(manifest.AccentColor),
         icons = new[] { new { src = IconPath, sizes = "any", type = "image/svg+xml", purpose = "any" } }
     });
 

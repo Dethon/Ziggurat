@@ -50,6 +50,43 @@ public static class SpaceIcon
             BadgeDisc,
             BadgeSteps);
 
+    // The colour of the bar an installed app's icon sits on (the manifest's theme colour, a desktop
+    // window's title bar): the space's own would hide a mark drawn in it. So it is the nearest shade of
+    // it the mark stands out from, darker where that can be reached and lighter where the colour is
+    // already too dark.
+    public static string BarColor(string? color)
+    {
+        var accent = Channels(Accent(color));
+        var towards = Contrast(Luminance(accent), 0) >= BarContrast ? 0 : 255;
+        var shade = Enumerable.Range(1, BarSteps)
+            .Select(step => accent.Select(c => (int)Math.Round(c + (towards - c) * step / (double)BarSteps)).ToArray())
+            .First(mixed => mixed.All(c => c == towards)
+                || Contrast(Luminance(accent), Luminance(mixed)) >= BarContrast);
+        return $"#{shade[0]:x2}{shade[1]:x2}{shade[2]:x2}";
+    }
+
+    // What a sixteen-pixel mark needs to be seen (WCAG's figure for graphics).
+    private const double BarContrast = 3;
+    private const int BarSteps = 20;
+
+    private static int[] Channels(string hex)
+    {
+        var digits = hex.Length == 4 ? string.Concat(hex[1..].Select(c => $"{c}{c}")) : hex[1..7];
+        return [.. Enumerable.Range(0, 3).Select(i => Convert.ToInt32(digits.Substring(i * 2, 2), 16))];
+    }
+
+    private static double Luminance(int[] channels)
+    {
+        var linear = channels
+            .Select(c => c / 255.0)
+            .Select(v => v <= 0.04045 ? v / 12.92 : Math.Pow((v + 0.055) / 1.055, 2.4))
+            .ToArray();
+        return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
+    }
+
+    private static double Contrast(double one, double other) =>
+        (Math.Max(one, other) + 0.05) / (Math.Min(one, other) + 0.05);
+
     private static string Accent(string? color) =>
         SpaceConfig.IsValidHexColor(color) ? color! : SpaceConfig.DefaultAccentColor;
 

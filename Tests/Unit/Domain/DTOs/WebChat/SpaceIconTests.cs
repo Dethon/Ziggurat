@@ -117,4 +117,39 @@ public class SpaceIconTests
 
         File.ReadAllText(file).Trim().ShouldBe(SpaceIcon.Tab(null).Trim());
     }
+
+    // An installed app's title bar is painted in the manifest's theme colour, with the icon on it: in
+    // the space's own colour the orbit, drawn in that colour, was invisible there. The bar is a shade
+    // of the space's colour the mark stands out from: darker, or lighter where the colour is already
+    // too dark to darken away from.
+    [Theory]
+    [InlineData("#e9601f", "#692b0e")]
+    [InlineData("#e3c727", "#7d6d15")]
+    [InlineData("#2a9d8f", "#134740")]
+    [InlineData("#1e3a5f", "#78899f")]
+    [InlineData("#f80", "#804400")]
+    [InlineData("#e9601fff", "#692b0e")]
+    [InlineData("red", "#692b0e")]
+    [InlineData(null, "#692b0e")]
+    public void TheBarAnIconSitsOn_IsAShadeOfTheSpacesColour_TheMarkStandsOutFrom(string? color, string bar)
+    {
+        var shade = SpaceIcon.BarColor(color);
+
+        shade.ShouldBe(bar);
+        var accent = SpaceConfig.IsValidHexColor(color) ? color! : SpaceConfig.DefaultAccentColor;
+        Contrast(Luminance(accent), Luminance(shade)).ShouldBeGreaterThanOrEqualTo(3);
+    }
+
+    private static double Contrast(double one, double other) =>
+        (Math.Max(one, other) + 0.05) / (Math.Min(one, other) + 0.05);
+
+    private static double Luminance(string hex)
+    {
+        var digits = hex.Length == 4 ? string.Concat(hex[1..].Select(c => $"{c}{c}")) : hex[1..7];
+        var channels = Enumerable.Range(0, 3)
+            .Select(i => Convert.ToInt32(digits.Substring(i * 2, 2), 16) / 255.0)
+            .Select(v => v <= 0.04045 ? v / 12.92 : Math.Pow((v + 0.055) / 1.055, 2.4))
+            .ToArray();
+        return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+    }
 }

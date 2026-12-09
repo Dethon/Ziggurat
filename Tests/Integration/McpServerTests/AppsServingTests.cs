@@ -341,7 +341,8 @@ public class AppsServingTests
     }
 
     // Each origin installs as an app of its own: its name, its colour, its icon drawn in that colour,
-    // starting and scoped at its root.
+    // starting and scoped at its root. Its title bar is a shade of the colour, or the icon would be
+    // invisible on it (SpaceIcon.BarColor).
     [Fact]
     public async Task TheWebManifest_IsTheAppsNameAndColour_StartingAtTheRoot()
     {
@@ -362,7 +363,8 @@ public class AppsServingTests
         manifest["scope"]!.GetValue<string>().ShouldBe("/");
         manifest["id"]!.GetValue<string>().ShouldBe("/");
         manifest["display"]!.GetValue<string>().ShouldBe("standalone");
-        manifest["theme_color"]!.GetValue<string>().ShouldBe("#3a7d44");
+        manifest["theme_color"]!.GetValue<string>().ShouldBe(SpaceIcon.BarColor("#3a7d44"));
+        manifest["background_color"]!.GetValue<string>().ShouldBe("#3a7d44");
         var icon = manifest["icons"]!.AsArray().ShouldHaveSingleItem()!;
         icon["src"]!.GetValue<string>().ShouldBe("/_app/icon.svg");
         icon["type"]!.GetValue<string>().ShouldBe("image/svg+xml");
