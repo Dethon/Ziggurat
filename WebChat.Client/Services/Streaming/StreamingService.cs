@@ -668,9 +668,15 @@ public sealed class StreamingService(
                 }
 
                 dispatcher.Dispatch(new EntryIdsLearned(topic.TopicId, history.Value!, revision));
-                if (messagesStore.State.MessagesByTopic.GetValueOrDefault(topic.TopicId, [])
-                    .All(m => m.EntryId is not null || m.IsError || m.NoReply
-                              || (string.IsNullOrEmpty(m.Content) && m.Attachments is not { Count: > 0 })))
+                // A call drawn last with nothing said under it is a reply whose words this page never got
+                // (it ended while the page was taking it up again): not read yet, however much is named.
+                var drawn = messagesStore.State.MessagesByTopic.GetValueOrDefault(topic.TopicId, []);
+                var endsOnACallAlone = drawn.LastOrDefault() is
+                { Role: "assistant", EntryId: null, IsError: false, NoReply: false, Tools.Count: > 0 } last
+                    && string.IsNullOrEmpty(last.Content);
+                if (!endsOnACallAlone
+                    && drawn.All(m => m.EntryId is not null || m.IsError || m.NoReply
+                                      || (string.IsNullOrEmpty(m.Content) && m.Attachments is not { Count: > 0 })))
                 {
                     return;
                 }
