@@ -50,6 +50,17 @@ internal static class OpenRouterHttpHelpers
             obj["cache_control"] = new JsonObject { ["type"] = "ephemeral" };
         }
 
+        // Muse Ember's reasoning goes back as the sealed copy it issued and nothing beside it. The
+        // adapter writes a summary part into every reasoning item, an empty one when the model
+        // streamed none, and the model's Google endpoint refuses the item for it ("Reasoning input
+        // must contain only encrypted_content."), on the first request after a tool call. Scoped
+        // to the model because the others need what goes here: DeepSeek's own host refuses a call
+        // whose reasoning text was taken away.
+        if (TakesOnlySealedReasoning(obj["model"]) && obj["input"] is JsonArray input)
+        {
+            obj["input"] = SealedReasoningOnly(input);
+        }
+
         // Per-agent provider routing. Omitted entirely when unset: OpenRouter's balanced load
         // balancing has no explicit `sort` value and is only reachable by sending no `sort` and
         // no `order` at all.
@@ -89,6 +100,42 @@ internal static class OpenRouterHttpHelpers
         model is JsonValue value
         && value.TryGetValue<string>(out var id)
         && id.TrimStart('~').StartsWith("anthropic/", StringComparison.OrdinalIgnoreCase);
+
+    private static bool TakesOnlySealedReasoning(JsonNode? model) =>
+        model is JsonValue value
+        && value.TryGetValue<string>(out var id)
+        && id.StartsWith("meta/muse-ember", StringComparison.OrdinalIgnoreCase);
+
+    // A reasoning item with a sealed copy keeps it and loses its text; one with none — another
+    // model's, from a thread whose model changed — is no reasoning this model can be handed.
+    private static JsonArray SealedReasoningOnly(JsonArray input)
+    {
+        var kept = new JsonArray();
+        foreach (var item in input)
+        {
+            if (item is not JsonObject reasoning || !IsReasoning(reasoning))
+            {
+                kept.Add(item?.DeepClone());
+                continue;
+            }
+
+            if (reasoning["encrypted_content"] is not JsonValue seal
+                || !seal.TryGetValue<string>(out var sealedCopy) || string.IsNullOrEmpty(sealedCopy))
+            {
+                continue;
+            }
+
+            var copy = (JsonObject)reasoning.DeepClone();
+            copy["summary"] = new JsonArray();
+            copy.Remove("content");
+            kept.Add(copy);
+        }
+
+        return kept;
+    }
+
+    private static bool IsReasoning(JsonObject item) =>
+        item["type"] is JsonValue type && type.TryGetValue<string>(out var kind) && kind == "reasoning";
 
     internal static JsonObject? BuildProviderNode(ProviderRouting? routing)
     {

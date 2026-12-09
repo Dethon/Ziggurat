@@ -31,3 +31,4 @@ paths:
 
 - **DeepSeek sometimes writes a tool call as DSML text** on every provider, so no pin avoids it; `DsmlToolCalls` reads a whole block back as calls.
 - **An empty reply after a tool result is asked for once more**: providers drop a generated call now and then (Pearl Research on prod, finish `stop`, no word).
+- **Muse Ember takes reasoning back sealed only**: a `reasoning` input item keeps `encrypted_content` and loses its summary, and one with nothing sealed is not sent. Every other model keeps the summary.
