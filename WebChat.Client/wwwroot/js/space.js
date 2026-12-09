@@ -55,8 +55,13 @@ window.markHelper = {
             if (next === 'cat') localStorage.setItem('mark', 'cat');
             else localStorage.removeItem('mark');
         } catch (e) { }
-        if (faviconHelper._color) faviconHelper.setColor(faviconHelper._color);
+        // Where the hub has named no space (the admin pages, or not yet), what the page linked first is
+        // drawn again from what this device remembers, as index.html drew it.
+        const known = window.spaceManifest.remembered();
+        faviconHelper.setColor(faviconHelper._color || known.color || window.spaceMark.defaultColor);
+        const link = document.querySelector('link[rel="manifest"]');
         if (manifestHelper._space) manifestHelper.setSpace.apply(manifestHelper, manifestHelper._space);
+        else if (link) link.setAttribute('href', window.spaceManifest.href(known.slug, known.name, known.color));
         return window.spaceMark.get();
     },
 
@@ -66,16 +71,25 @@ window.markHelper = {
             clearTimeout(timer);
             timer = null;
         };
+        // The press a hold ends in is nobody's: not the menu's, not a link's. A finger's comes some
+        // time after it lifts, so no clock says when it has gone by: the next press starting does. A
+        // hold that ends in no press at all then costs the person nothing.
+        const swallow = click => {
+            click.stopImmediatePropagation();
+            click.preventDefault();
+            disarm();
+        };
+        const disarm = () => {
+            window.removeEventListener('click', swallow, true);
+            window.removeEventListener('pointerdown', disarm, true);
+        };
         element.addEventListener('pointerdown', event => {
             if (event.button !== 0) return;
             release();
             timer = setTimeout(() => {
                 timer = null;
-                // The press this hold ends in is nobody's: not the menu's, not a link's.
-                window.addEventListener('click', click => {
-                    click.stopImmediatePropagation();
-                    click.preventDefault();
-                }, { capture: true, once: true });
+                window.addEventListener('click', swallow, true);
+                window.addEventListener('pointerdown', disarm, true);
                 component.invokeMethodAsync('MarkSwapped', this.swap()).catch(() => { });
             }, this.holdMs);
         });

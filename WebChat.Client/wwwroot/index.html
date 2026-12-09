@@ -61,6 +61,7 @@
             // so the first of each a launch links is already the device's own.
             window.spaceMark = {
                 hex: /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/,
+                defaultColor: '#e9601f',
                 get: function () {
                     try {
                         return localStorage.getItem('mark') === 'cat' ? 'cat' : 'orbit';
@@ -91,6 +92,17 @@
                             JSON.stringify({ name: name, color: color }));
                     } catch (e) { }
                 },
+                // The space this address opens, as it was last named on this device.
+                remembered: function () {
+                    var slug = location.pathname.split('/')[1] || '';
+                    var known = this.recall(slug);
+                    return {
+                        slug: slug,
+                        name: typeof known.name === 'string' ? known.name : null,
+                        color: typeof known.color === 'string' && window.spaceMark.hex.test(known.color)
+                            ? known.color : null
+                    };
+                },
                 recall: function (slug) {
                     try {
                         var known = JSON.parse(localStorage.getItem('space-manifest:' + (slug || 'default')));
@@ -101,18 +113,14 @@
                 }
             };
 
-            var slug = location.pathname.split('/')[1] || '';
-            var known = window.spaceManifest.recall(slug);
-            document.querySelector('link[rel="manifest"]').href = window.spaceManifest.href(
-                slug,
-                typeof known.name === 'string' ? known.name : null,
-                typeof known.color === 'string' ? known.color : null);
+            var known = window.spaceManifest.remembered();
+            document.querySelector('link[rel="manifest"]').href =
+                window.spaceManifest.href(known.slug, known.name, known.color);
             // The file the page links is the default space's orbit: a space named here before, or the
             // cat, is drawn from the first too.
-            if (typeof known.color === 'string' && window.spaceMark.hex.test(known.color)) {
-                document.querySelector('link[rel="icon"]').href = window.spaceMark.tabHref(known.color);
-            } else if (window.spaceMark.get() === 'cat') {
-                document.querySelector('link[rel="icon"]').href = window.spaceMark.tabHref('#e9601f');
+            if (known.color || window.spaceMark.get() === 'cat') {
+                document.querySelector('link[rel="icon"]').href =
+                    window.spaceMark.tabHref(known.color || window.spaceMark.defaultColor);
             }
         })();
     </script>

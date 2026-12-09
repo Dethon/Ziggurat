@@ -425,7 +425,11 @@ public class WebChatE2ETests(WebChatE2EFixture fixture)
         var mark = page.Locator(".header-logo");
         await Assertions.Expect(mark).ToHaveAttributeAsync("src", orbit, new LocatorAssertionsToHaveAttributeOptions { Timeout = 60_000 });
 
+        var menu = page.Locator(".space-switcher-toggle");
+        await Assertions.Expect(menu).ToHaveCountAsync(1);
+
         await HoldUntilAsync(page, mark, cat);
+        await page.Mouse.UpAsync();
 
         await Assertions.Expect(page.Locator(".space-switcher.open")).ToHaveCountAsync(0);
         await Assertions.Expect(page.Locator("link[rel=icon]"))
@@ -456,12 +460,55 @@ public class WebChatE2ETests(WebChatE2EFixture fixture)
             (await IconOfAsync(page, href)).ShouldBe(cat, href);
         }
 
+        // A hold let go somewhere else ends in no press, and the next press is the menu's as ever.
         await HoldUntilAsync(page, mark, orbit);
+        await page.Mouse.MoveAsync(600, 400);
+        await page.Mouse.UpAsync();
+        await menu.ClickAsync();
 
+        await Assertions.Expect(page.Locator(".space-switcher.open")).ToHaveCountAsync(1);
         await Assertions.Expect(page.Locator("link[rel=icon]"))
             .ToHaveAttributeAsync("href", SpaceIcon.TabUrl(kitchen.AccentColor));
         (await IconOfAsync(page, (await page.Locator("link[rel=manifest]").GetAttributeAsync("href"))!)).ShouldBe(orbit);
     }
+
+    // A phone holds with a finger: real touch input over CDP, which Chromium turns into the pointer
+    // events and the long-press gesture a person's finger makes. The tap after it is the menu's.
+    [SkippableFact]
+    public async Task AFingerHoldingTheMark_SwapsItToo_AndTheNextTapOpensTheMenu()
+    {
+        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
+        var kitchen = WebChatStack.Kitchen;
+
+        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex(), isMobile: true);
+        await GotoWebChatAsync(page, fixture.DefaultSpaceUrl + kitchen.Slug);
+        await AppOnScreenAsync(page);
+        var mark = page.Locator(".header-logo");
+        await Assertions.Expect(mark).ToHaveAttributeAsync(
+            "src", SpaceIcon.Url(kitchen.AccentColor), new LocatorAssertionsToHaveAttributeOptions { Timeout = 60_000 });
+        // The mark is drawn again inside the menu's button once the hub has listed the person's places,
+        // and its address is set before its picture has come: until both, there is nothing to aim at.
+        await Assertions.Expect(page.Locator(".space-switcher-toggle")).ToHaveCountAsync(1);
+        await Assertions.Expect(mark).ToBeVisibleAsync();
+        var box = (await mark.BoundingBoxAsync()).ShouldNotBeNull();
+        var (x, y) = (box.X + box.Width / 2, box.Y + box.Height / 2);
+        var cdp = await page.Context.NewCDPSessionAsync(page);
+
+        await TouchAsync(cdp, "touchStart", new Dictionary<string, object> { ["x"] = x, ["y"] = y, ["id"] = 1 });
+        await Assertions.Expect(mark).ToHaveAttributeAsync("src", SpaceIcon.Url(kitchen.AccentColor, SpaceMark.Cat));
+        await TouchAsync(cdp, "touchEnd");
+
+        await Assertions.Expect(page.Locator(".space-switcher.open")).ToHaveCountAsync(0);
+        await page.Touchscreen.TapAsync(x, y);
+        await Assertions.Expect(page.Locator(".space-switcher.open")).ToHaveCountAsync(1);
+    }
+
+    private static Task TouchAsync(ICDPSession cdp, string type, params Dictionary<string, object>[] points) =>
+        cdp.SendAsync("Input.dispatchTouchEvent", new Dictionary<string, object>
+        {
+            ["type"] = type,
+            ["touchPoints"] = points
+        });
 
     // Held, never pressed for a while: the button stays down until the mark has changed.
     private static async Task HoldUntilAsync(IPage page, ILocator mark, string src)
@@ -469,7 +516,6 @@ public class WebChatE2ETests(WebChatE2EFixture fixture)
         await mark.HoverAsync();
         await page.Mouse.DownAsync();
         await Assertions.Expect(mark).ToHaveAttributeAsync("src", src);
-        await page.Mouse.UpAsync();
     }
 
     private async Task<string> TextOfAsync(IPage page, string path) =>
