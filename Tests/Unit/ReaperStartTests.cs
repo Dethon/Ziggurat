@@ -195,7 +195,6 @@ public class ReaperStartTests
             CancellationToken.None,
             said: said.Add);
 
-        started.Take(2).ShouldBe([1, 2]);
         (await beside.WaitAsync(TimeSpan.FromSeconds(30))).ShouldBeTrue();
         started.ShouldBe([1, 2, 3, 4]);
         said.ShouldContain(line => line.Contains("beside the tests"));

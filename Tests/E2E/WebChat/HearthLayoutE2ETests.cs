@@ -41,6 +41,15 @@ public sealed partial class HearthLayoutE2ETests(WebChatE2EFixture fixture) : He
         await Assertions.Expect(page.GetByLabel("Whose conversations"))
             .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 30_000 });
 
+        // Whisper and Kokoro are each household's own voice server's, and this household, the stack's
+        // second, runs none: its composer offers neither a microphone nor voice mode, and Send holds
+        // the spot, as it does for somebody who never dictates. Read here, on a page of that household
+        // already open: a page of its own was a sign-in and a boot for this glance.
+        var waiting = new LocatorAssertionsToBeHiddenOptions { Timeout = 60_000 };
+        await Assertions.Expect(page.Locator("[data-testid=dictation-mic]")).ToBeHiddenAsync(waiting);
+        await Assertions.Expect(page.Locator("[data-testid=voice-mode]")).ToBeHiddenAsync(waiting);
+        await Assertions.Expect(page.Locator("[data-testid=composer-send]")).ToBeVisibleAsync();
+
         // The rail's chip: the phone's rides the peek bar, outside the sheet's body.
         const string chipSelector = ".hearth-body .agent-config-trigger";
         var trigger = page.Locator(chipSelector);
