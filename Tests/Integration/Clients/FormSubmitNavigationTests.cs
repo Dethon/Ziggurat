@@ -12,7 +12,7 @@ namespace Tests.Integration.Clients;
 // form that posts to a confirmation is answered once that confirmation's document is
 // there. Waiting for the load event made a submit cost thirty seconds whenever the event came late
 // or was missed, and the eval's own materials form paid it now and then under a full suite.
-[Collection(PlaywrightCollections.IsolatedSessionsC)]
+[Collection(PlaywrightCollections.IsolatedSessionsE)]
 public class FormSubmitNavigationTests(IsolatedSessionBrowserFixture fixture)
 {
     private const string Site = "https://slow-confirmation.test";

@@ -13,7 +13,7 @@ namespace Tests.Integration.Clients;
 // button) and what scrape.do describes (the answer lands on the home page); Amazon itself did not
 // gate a fresh browser to probe, and no source shows the form's action, so on an Amazon storefront
 // the shape alone is the gate.
-[Collection(PlaywrightCollections.IsolatedSessionsC)]
+[Collection(PlaywrightCollections.IsolatedSessionsE)]
 public class ClickThroughGateTests(IsolatedSessionBrowserFixture fixture)
 {
     private const string GatePage =

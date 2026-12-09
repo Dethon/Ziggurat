@@ -7,7 +7,7 @@ namespace Tests.Integration.Clients;
 
 // The browser reports the deployment's timezone, the one its address is in, so a site comparing the
 // two sees one place; the language stays English (a user decision, 2026-12-04).
-[Collection(PlaywrightCollections.IsolatedSessionsC)]
+[Collection(PlaywrightCollections.IsolatedSessionsE)]
 public class BrowserTimeZoneTests(IsolatedSessionBrowserFixture fixture)
 {
     [SkippableFact]

@@ -8,7 +8,7 @@ namespace Tests.Integration.Clients;
 // Paging a page by nextOffset reads the tab that already shows it rather than loading it again: a
 // reload cost four seconds a window on amazon.es (2026-12-03), and the offsets of one render were
 // applied to the text of another. A browse with no offset still loads afresh.
-[Collection(PlaywrightCollections.IsolatedSessionsC)]
+[Collection(PlaywrightCollections.IsolatedSessionsE)]
 public class PagingReadsTheTabTests(IsolatedSessionBrowserFixture fixture)
 {
     private static readonly string _paragraphs = string.Concat(
