@@ -30,6 +30,11 @@ public sealed class HistoryEditEffect : IDisposable
     // edited words by the time its echo lands.
     private readonly Dictionary<string, int> _ownEchoes = [];
 
+    // The topics told rewritten before this page had read them: a second page opening on a conversation
+    // is told of a rewrite while its first read is still on its way, and that read may hold the line as
+    // it was before. Each is read again as soon as it is in.
+    private readonly HashSet<string> _changedBeforeRead = [];
+
     public HistoryEditEffect(
         Dispatcher dispatcher,
         TopicsStore topicsStore,
@@ -59,7 +64,9 @@ public sealed class HistoryEditEffect : IDisposable
             dispatcher.RegisterHandler<SwitchMessageVersion>(a =>
                 HandleSwitchVersionAsync(a.TopicId, a.Slot, a.Index).LogFaults(_logger, nameof(SwitchMessageVersion))),
             dispatcher.RegisterHandler<HistoryChanged>(a =>
-                HandleHistoryChangedAsync(a.TopicId).LogFaults(_logger, nameof(HistoryChanged)))
+                HandleHistoryChangedAsync(a.TopicId).LogFaults(_logger, nameof(HistoryChanged))),
+            dispatcher.RegisterHandler<MessagesLoaded>(a =>
+                ReadAgainIfChangedBeforeAsync(a.TopicId).LogFaults(_logger, nameof(MessagesLoaded)))
         ];
     }
 
@@ -157,7 +164,28 @@ public sealed class HistoryEditEffect : IDisposable
             }
         }
 
-        if (_messagesStore.State.LoadedTopics.Contains(topicId) && !_topicStreams.Snapshot(topicId).HasStream)
+        if (!_messagesStore.State.LoadedTopics.Contains(topicId))
+        {
+            lock (_changedBeforeRead)
+            {
+                _changedBeforeRead.Add(topicId);
+            }
+        }
+        else if (!_topicStreams.Snapshot(topicId).HasStream)
+        {
+            await ReloadAsync(topicId);
+        }
+    }
+
+    private async Task ReadAgainIfChangedBeforeAsync(string topicId)
+    {
+        bool changed;
+        lock (_changedBeforeRead)
+        {
+            changed = _changedBeforeRead.Remove(topicId);
+        }
+
+        if (changed && !_topicStreams.Snapshot(topicId).HasStream)
         {
             await ReloadAsync(topicId);
         }

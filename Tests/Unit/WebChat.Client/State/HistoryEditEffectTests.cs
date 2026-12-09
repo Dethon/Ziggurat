@@ -198,6 +198,23 @@ public sealed class HistoryEditEffectTests : IDisposable
         _messagesStore.State.MessagesByTopic["t"].Select(m => m.Content).ShouldBe(["otra"]);
     }
 
+    // A second page opened on a conversation as another deleted from it: the word of the delete reached it
+    // before its first read of the conversation did, was dropped as a topic the page did not hold, and the
+    // page drew what it had read before the delete, for good (ChatEditsE2ETests, once under load).
+    [Fact]
+    public async Task HistoryChanged_BeforeThePagesFirstReadOfTheTopicIsIn_IsReadAgainOnceItIs()
+    {
+        _dispatcher.Dispatch(new AddTopic(new StoredTopic { TopicId = "u", AgentId = "jonas", ChatId = 9, ThreadId = 10 }));
+        _topicService.SetHistory(9, 10, new ChatHistoryMessage(null, "user", "after", null, null, EntryId: "e9"));
+
+        await _effect.HandleHistoryChangedAsync("u");
+        _dispatcher.Dispatch(new MessagesLoaded("u", [new ChatMessageModel { Role = "user", Content = "before", EntryId = "e1" }]));
+
+        await Eventually.Until(
+            () => _messagesStore.State.MessagesByTopic["u"].Select(m => m.Content).SequenceEqual(["after"]),
+            "the conversation is read again once the read the change overtook is in");
+    }
+
     // The page that rewrote the conversation shows the result already, and may already be sending the
     // edited words: the echo of its own rewrite reads nothing over them.
     [Fact]
