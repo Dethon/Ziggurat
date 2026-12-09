@@ -36,9 +36,11 @@ network, to the voice server alone and, on `${LAN_BIND_ADDRESS}:13305`, to the h
 typists. The satellites use it, and so do the deployment's WebChat (dictation, voice mode) and
 Telegram (voice notes), which ask the voice server through its tunnel: a household that runs no
 voice server has no microphone in WebChat and is told so in Telegram. Its models are downloaded on
-the first start into `volumes/lemonade-*`. It decodes on the render node (`RENDER_GID`); a host with
-none applies `docker-compose.override.no-dri.yml`, and `docker-compose.override.npu.yml` is the
-opt-in Ryzen AI NPU tier.
+the first start into `volumes/lemonade-{hf-cache,recipe,llama}`, which must exist and belong to UID
+10001 (the image's user) before it: Docker would create them as root's, and nothing could be saved.
+It decodes on the render node (`RENDER_GID`); a host with none applies
+`docker-compose.override.no-dri.yml`, and `docker-compose.override.npu.yml` is the opt-in Ryzen AI
+NPU tier.
 
 The Lemonade forwarder is for a household with a Lemonade box of its own behind its router. It runs
 only with `--profile lemonade`, told the box's API address on the LAN and its key (`LEMONADE_URL`,

@@ -1,6 +1,6 @@
 # Speech belongs to the household
 
-Status: in-progress
+Status: implemented, not deployed
 
 Whisper and Kokoro are the heavy part of the deployment, and today every household's dictation,
 voice mode and voice notes run on the operator's one Lemonade. They move to the household: a
@@ -21,26 +21,43 @@ household that wants speech hosts it in its tenant kit, and the deployment is no
 
 | Piece | Where | What |
 |---|---|---|
-| Speech routes | `McpChannelVoice`, `POST /api/voice/speech/transcribe`, `POST /api/voice/speech/speak` | A recording in, words and whisper's own doubt out; text in, 22 050 Hz mono s16le streamed out. Behind `VoiceHubAuth` (the relay's tunnel credential). The server's own `IAudioTranscriber` and `ITextToSpeech`, so metering and the model are the satellites'. |
-| Reach | `RelayedCalls._reaches` | `mcp-channel-signalr` and `mcp-channel-telegram` may reach `voice:/api/voice/speech`, naming the household from the ticket / the chat's household. Nothing else of the voice hub. |
-| Clients | `Infrastructure/Clients/Voice` | `HouseholdSpeechTranscriber : IAudioTranscriber` and a household-keyed speech client, over the relay (`VoiceHubHttp`). A gateway status is `VoiceHubUnavailableException`: the household has no speech just now. |
-| Chat hub | `McpChannelSignalR` | Dictation and voice mode use those clients; the endpointing gate stays in the hub. `Dictation:Transcription:BaseUrl` and `VoiceMode:Speech` go; one `VoiceHub:BaseUrl` (the agent's relay) comes. |
-| Availability | hub → page | The page learns whether its household has speech (a relayed probe of the voice server, cached briefly) and hides the microphone and the voice button when it has none. |
-| Telegram | `McpChannelTelegram` | Voice notes transcribed by the chat's household's voice server; without one the note is answered with why. |
-| Kit Lemonade | `TenantKit/docker-compose.yml` | A `lemonade` service on the kit's network with the GPU and the model caches; the voice server's `Stt`/`Tts` base URLs name it. Published on the LAN for the speech typist. |
-| Back-call | tunnel | The `lemonade` back-call tag, its targets and `backCalls.lemonadeUrl` are removed: nothing of a household's speech reaches the deployment. |
-| Deployment Lemonade | `DockerCompose/docker-compose.yml` | Embeddings only: no STT model, no speech pre-pull, not published on the LAN. |
+| Speech routes | `McpChannelVoice/Services/SpeechEndpoint`, `HouseholdSpeechProtocol` | `GET /api/voice/speech` (is there speech), `POST …/transcribe` (a recording in, words and whisper's own doubt out), `POST …/speak` (text in, 22 050 Hz mono s16le streamed out). Only the relay may ask, by the tunnel's credential; not behind the announce API's switch. The server's own `IAudioTranscriber` and `ITextToSpeech`, so the model and the count are the satellites'. |
+| Reach | `RelayedCalls._reaches` | `mcp-channel-signalr` and `mcp-channel-telegram` may reach `voice:/api/voice/speech` and nothing else of the voice server. |
+| Client | `Infrastructure/Clients/Voice/HouseholdSpeechClient` | `IAudioTranscriber`, `ITextToSpeech` and `IHouseholdSpeech` over the relay, the household named per request (`TranscriptionRequest.TenantId`, `SynthesisOptions.TenantId`). No voice server to ask (the relay's 502/504/403, a 404 from an older voice server, no household) is `HouseholdSpeechUnavailableException`; anything else is speech that failed. Its own HTTP client, with no overall timeout. |
+| Chat hub | `McpChannelSignalR` | Dictation and voice mode use that client; the endpointing gate stays in the hub. `VoiceHub:BaseUrl` names the relay; no channel names a model or a Lemonade. A household without speech is answered 503 with `HouseholdSpeechUnavailableException.ForPeople`. |
+| Availability | `ChatHub.HasSpeech` → `ComposerState.Speech` | Asked as the first load ends and whenever the page is live again; the hub keeps a household's answer 30 s. Without speech the composer's control is Send and voice mode is not offered. |
+| Telegram | `McpChannelTelegram` | Voice notes read by the sender's household's voice server; without one the note is answered with why. |
+| Kit Lemonade | `TenantKit/docker-compose.yml`, service `speech` | The deployment's Lemonade image, serving whisper and Kokoro alone (`EMBEDDING_MODEL: ""`), on the kit's network with the render node; published on `LAN_BIND_ADDRESS:13305` for the speech typist. |
+| Back-call | tunnel | The `lemonade` back-call tag, its targets and `backCalls.lemonadeUrl` are gone. |
+| Deployment Lemonade | `DockerCompose/docker-compose.yml` | Embeddings only (`STT_MODEL: ""`, `TTS_MODEL: ""`), not published. |
 
 ## Usage
 
 Speech is counted by the voice server that did it, on its metrics feed, where the relay stamps the
-household. The channel (web, telegram, satellite) rides the request so the totals keep their split.
+household. A spoken reply's channel (web, telegram, satellite) rides the request; a transcription's
+count carries none, as before.
 
-## Migration (ai370)
+## Known limits
 
-The home's kit gains the Lemonade container and its three cache volumes, moved from the
-deployment's folder; the deployment's Lemonade stays for embeddings. Done by hand at deploy time,
-with the user: nothing here moves a volume.
+- A page that stays open and live while its household's voice server starts keeps its controls
+  hidden until it is next live again or loaded: the hub pushes nothing about speech.
+- The smoke kit runs one `speech` for both of its households.
+
+## Migration (ai370), by hand at deploy time
+
+Both projects must be updated together: the new deployment's Lemonade loads no whisper, and the old
+kit's voice server would ask it for one over a back-call the new relay refuses.
+
+1. `docker compose stop lemonade` in the deployment's folder.
+2. Copy `DockerCompose/volumes/lemonade-{hf-cache,recipe,llama}` to the kit's `volumes/` keeping
+   ownership (`cp -a`; the image runs as UID 10001), so whisper and Kokoro are not downloaded again.
+   The deployment keeps its own copy for the embedding model. A kit starting from nothing creates
+   the three folders owned by 10001 first.
+3. Kit `.env`: `STT_MODEL` as the deployment's was (the fine-tune's `STT_MODEL_CHECKPOINT` and any
+   `STT_*` knob with it), `STT_BACKEND`, `RENDER_GID`, `LAN_BIND_ADDRESS`. Drop `STT_*`,
+   `LAN_BIND_ADDRESS` from the deployment's `.env`.
+4. `update.sh` (both projects). `speech` takes port 13305 on the LAN address the deployment's
+   Lemonade held, so the speech typists' configuration does not change.
 
 ## Out of scope
 

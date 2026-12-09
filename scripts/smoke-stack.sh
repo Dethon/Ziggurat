@@ -256,7 +256,8 @@ credentials() {
 
 # The smoke kit's speech (Lemonade: whisper and Kokoro), answering on the loopback port it publishes.
 start_speech() {
-  mkdir -p "$KIT_STATE/speech-recipe"
+  # The image's own user (UID 10001) writes lemond's directory, which this user creates.
+  mkdir -p "$KIT_STATE/speech-recipe" && chmod 777 "$KIT_STATE/speech-recipe"
   "${KIT[@]}" --profile voice up -d --no-deps speech
   retry curl -sf -o /dev/null http://127.0.0.1:13305/api/v1/health
 }
