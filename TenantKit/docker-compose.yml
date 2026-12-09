@@ -470,8 +470,10 @@ services:
       # The name the deployment's timers server rings through (HouseholdServerNames.Voice).
       MCP__TUNNEL__SERVERNAME: voice
       MCP__TUNNEL__CREDENTIAL: ${TUNNEL_CREDENTIAL_VOICE}
-      # The speech extractor beside it, probed and reported on its feed: it has no tunnel of its own.
+      # The speech extractor and the household's Lemonade beside it, probed and reported on its
+      # feed: neither has a tunnel of its own.
       METRICS__HELPERS__tse-extractor: http://tse-extractor:9098/health
+      METRICS__HELPERS__speech: http://speech:13305/api/v1/health
       # Every deployment service it needs, each through its own tunnel from a port on its loopback:
       # the accounts service for a speaker and the guest, the agent's topic minting and the metrics
       # feed — so it opens no Redis.

@@ -184,8 +184,8 @@ base_url = "http://192.168.5.45:13305/v1"
 # The transcription model Lemonade currently has LOADED, which must be named exactly. Lemonade
 # holds one transcription model at a time and the deployed one is pinned, so asking for any other
 # name is refused with 409 slots_pinned_error and nothing is typed at all. Kept in agreement with
-# the stack's STT_MODEL by hand: compose's &stt-model anchor keeps four sides in lockstep and
-# cannot reach this file, which is outside compose. Ask the server what it has:
+# the tenant kit's STT_MODEL by hand: its compose's &stt-model anchor keeps the voice server and
+# the kit's Lemonade in lockstep and cannot reach this file, which is outside compose. Ask the server what it has:
 #   curl -s http://192.168.5.45:13305/api/v1/health | grep -o '"model_loaded":"[^"]*"'
 model = "Whisper-Large-v3-Turbo-ES"
 # Per-segment. A request that outlives it is retried once and then that segment is dropped.

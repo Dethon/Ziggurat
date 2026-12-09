@@ -278,6 +278,7 @@ public class TenantKitConformanceTests
     [InlineData("mcp-library", "qbittorrent", "http://qbittorrent:8001/")]
     [InlineData("mcp-library", "jackett", "http://jackett:9117/")]
     [InlineData(BrowseServerListeners.Service, "camoufox", "http://camoufox:9377/json")]
+    [InlineData("mcp-channel-voice", "speech", "http://speech:13305/api/v1/health")]
     public void EveryHelper_IsReportedByTheServerBesideIt(string server, string helper, string url) =>
         Setting.Of(Kit.Service(server)).GetValueOrDefault($"METRICS__HELPERS__{helper}".ToUpperInvariant()).ShouldBe(url);
 

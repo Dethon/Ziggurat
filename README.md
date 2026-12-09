@@ -414,8 +414,8 @@ others or with the .NET solution.
    ```
 
    Use `docker-compose.override.windows.yml` on Windows. On a host with no `/dev/dri`, add
-   `docker-compose.override.no-dri.yml` last. `docker-compose.override.npu.yml` and
-   `docker-compose.override.nvidia.yml` select other Lemonade tiers.
+   `docker-compose.override.no-dri.yml` last. `docker-compose.override.nvidia.yml` puts memory's
+   embeddings on an NVIDIA card; the tiers of a household's speech are the tenant kit's.
 3. Create the operator's sign-in link, open it, and enrol a passkey:
 
    ```bash

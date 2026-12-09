@@ -42,13 +42,22 @@ count carries none, as before.
 - A page that stays open and live while its household's voice server starts keeps its controls
   hidden until it is next live again or loaded: the hub pushes nothing about speech.
 - The smoke kit runs one `speech` for both of its households.
+- `HasSpeech` is one of a connection's hub calls, which the hub answers one at a time: behind a
+  tunnel that is open and not answering it holds the connection's next calls for up to five seconds.
+  A voice server that is not connected is answered at once.
+- `speech-typist/src/config/file.rs` still describes the model name by the deployment's old compose
+  anchor; the name it must match is now the kit's `STT_MODEL`.
 
 ## Migration (ai370), by hand at deploy time
 
 Both projects must be updated together: the new deployment's Lemonade loads no whisper, and the old
 kit's voice server would ask it for one over a back-call the new relay refuses.
 
-1. `docker compose stop lemonade` in the deployment's folder.
+`update.sh` was not read for this change: check it for services or `-f` files it names before
+running it, and that the kit's `.env` and the three folders are in place first.
+
+1. `docker compose stop lemonade` in the deployment's folder. The deployment's Lemonade must be
+   recreated without its published port before the kit's `speech` starts, or 13305 is taken.
 2. Copy `DockerCompose/volumes/lemonade-{hf-cache,recipe,llama}` to the kit's `volumes/` keeping
    ownership (`cp -a`; the image runs as UID 10001), so whisper and Kokoro are not downloaded again.
    The deployment keeps its own copy for the embedding model. A kit starting from nothing creates
