@@ -5,4 +5,8 @@ public record SynthesisOptions
     public string? Voice { get; init; }
     public string? Language { get; init; }
     public AudioFormat? Format { get; init; }
+
+    // Which channel the speech is for (VoiceChannels), for the count of what was used; none is a
+    // satellite's.
+    public string? Channel { get; init; }
 }

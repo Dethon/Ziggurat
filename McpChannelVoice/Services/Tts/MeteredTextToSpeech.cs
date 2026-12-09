@@ -27,7 +27,7 @@ public sealed class MeteredTextToSpeech(ITextToSpeech inner, IMetricsPublisher m
                 {
                     Use = LemonadeUse.Speech,
                     Amount = text.Length,
-                    Channel = VoiceChannels.Satellite
+                    Channel = options.Channel ?? VoiceChannels.Satellite
                 });
             }
 
