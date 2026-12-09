@@ -41,7 +41,11 @@ internal sealed class TunnelledVoiceHub : IAsyncDisposable
 
     public ActiveAlertRegistry Alerts => _app.Services.GetRequiredService<ActiveAlertRegistry>();
 
-    public static async Task<TunnelledVoiceHub> StartAsync(string hub, string credential, string serverName)
+    // voice and transcriber are the household's Kokoro and whisper where a test is about what they
+    // are asked; left out, every text is one short chunk and nothing is ever transcribed.
+    public static async Task<TunnelledVoiceHub> StartAsync(
+        string hub, string credential, string serverName,
+        ITextToSpeech? voice = null, IAudioTranscriber? transcriber = null)
     {
         var satellite = new TcpListener(IPAddress.Loopback, 0);
         satellite.Start();
@@ -77,7 +81,8 @@ internal sealed class TunnelledVoiceHub : IAsyncDisposable
             .AddSingleton<SatelliteSessionRegistry>()
             .AddSingleton<ActiveAlertRegistry>()
             .AddSingleton(Mock.Of<IMetricsPublisher>())
-            .AddSingleton(tts.Object)
+            .AddSingleton(voice ?? tts.Object)
+            .AddSingleton(transcriber ?? Mock.Of<IAudioTranscriber>())
             .AddSingleton(Mock.Of<ISpeechToText>())
             .AddSingleton<TranscriptDispatcher>(_ => null!)
             .AddSingleton<ReplyTextAccumulator>()
@@ -101,6 +106,7 @@ internal sealed class TunnelledVoiceHub : IAsyncDisposable
         AnnounceEndpoint.Map(app);
         DismissEndpoint.Map(app);
         SatellitesEndpoint.Map(app);
+        SpeechEndpoint.Map(app);
         await app.StartAsync();
         await Eventually.Until(
             () => app.Services.GetRequiredService<SatelliteSessionRegistry>().Get("kitchen-01") is not null,

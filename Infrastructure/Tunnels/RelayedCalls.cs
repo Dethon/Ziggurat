@@ -1,6 +1,7 @@
 using Domain.Contracts;
 using Domain.DTOs.Metrics;
 using Domain.DTOs.Tunnel;
+using Domain.DTOs.Voice;
 using Domain.Security;
 using Infrastructure.Agents;
 using Microsoft.AspNetCore.Http;
@@ -37,10 +38,14 @@ public sealed class RelayedCalls(
 
     // The timers server rings, dismisses and validates satellites on the household's voice server, its
     // announce API beside /mcp on the same listener; Sugary rings a glucose alarm there the same way.
+    // The chat hub and Telegram have a household's recordings read and its replies said there, by
+    // the household's own whisper and Kokoro, and reach nothing else of it.
     private static readonly IReadOnlyList<Reach> _reaches =
     [
         new("mcp-timers", HouseholdServerNames.Voice, "/api/voice"),
-        new("mcp-sugary", HouseholdServerNames.Voice, "/api/voice")
+        new("mcp-sugary", HouseholdServerNames.Voice, "/api/voice"),
+        new("mcp-channel-signalr", HouseholdServerNames.Voice, HouseholdSpeechProtocol.Path),
+        new("mcp-channel-telegram", HouseholdServerNames.Voice, HouseholdSpeechProtocol.Path)
     ];
 
     // What the caller sent for the relay alone, and the deployment's own secret for the voice API,
