@@ -78,8 +78,9 @@ internal sealed partial class ConversationGroup(
     // which the turn acts for to its end. Null identity: a fire no delegation stands behind.
     private sealed record AdmittedTurn(IChannelConnection Channel, ChannelMessage Message, IdentityClaims? Identity)
     {
-        // A person's own turn's account; none for a fire or the guest.
-        public Account? Person => Message.Origin is null ? Identity?.Account : null;
+        // The account the turn acts for, a person's own or a fire's by its delegation; none for a fire
+        // nobody vouched for or the guest.
+        public Account? Person => Identity?.Account;
 
         // A steer refused as it arrived, queued only so a turn gathering steers stops waiting for it. Never run.
         public bool Refused { get; init; }

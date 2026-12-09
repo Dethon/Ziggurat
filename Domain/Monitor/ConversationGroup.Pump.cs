@@ -73,8 +73,9 @@ internal sealed partial class ConversationGroup
         }
     }
 
-    // A steer cuts only its own person's running turn, by verified account: never another person's, a
-    // fire's, the guest's or a worker's. Otherwise it is just the next turn.
+    // A steer cuts only a running turn acting for its own person, by verified account — their own turn or
+    // a fire their delegation vouches for (user's decision, 2026-12-09): never another person's, nobody's
+    // fire, the guest's or a worker's. Otherwise it is just the next turn.
     private void SteerRunningTurn(AdmittedTurn steer)
     {
         if (_running is { Person: { } person } running && steer.Person == person)

@@ -68,8 +68,7 @@ public sealed partial class StreamService
             await WriteMessageAsync(topicId, new ChatStreamMessage { IsComplete = true, MessageId = effectiveMessageId });
         }
 
-        // An agent-started turn (a fire attached mid-turn) gives up its own place; it ends no steered turn.
-        CompleteStream(topicId, startsSteers: p.AgentInitiated != true, p.TurnKey);
+        CompleteStream(topicId, agentStarted: p.AgentInitiated == true, p.TurnKey);
     }
 
     private static ToolCallStep? ToolStepOf(string content)

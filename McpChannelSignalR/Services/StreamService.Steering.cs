@@ -101,14 +101,14 @@ public sealed partial class StreamService
             _currentSenderIds[topicId] = sender.UserId;
             if (!steer.Answered)
             {
-                running.RunningFor = sender.Principal.Account!;
+                running.Runs(sender.Principal.Account!);
                 together.Add(steer.Message.Id);
                 continue;
             }
 
             if (together.Count == 0)
             {
-                running.RunningFor = null;
+                running.Runs(null);
             }
 
             remaining = running.RemovePending();

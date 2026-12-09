@@ -20,7 +20,7 @@ public sealed partial class StreamService
             var running = RunningOf(topicId)!;
             if (opened)
             {
-                running.RunningFor = person;
+                running.Runs(person);
             }
 
             running.AddPending();
@@ -222,7 +222,7 @@ public sealed partial class StreamService
                 return false;
             }
 
-            running.RunningFor = turn.Message.Sender.Principal.Account!;
+            running.Runs(turn.Message.Sender.Principal.Account!);
             _queueRevision++;
             return true;
         }

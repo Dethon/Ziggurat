@@ -64,6 +64,57 @@ public class CreateConversationToolTests
         userBubble.UserMessage.SenderId.ShouldBe("fran");
     }
 
+    // A fire's announce names the account it acts for, the one person offered Steer while it runs
+    // (user's decision, 2026-12-09); a fire nobody vouched for names none.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task McpRun_AFiresAnnounceOpeningTheStream_IsItsPersonsToSteer(bool vouchedFor)
+    {
+        _sessionService.StartSession("topic-1", "jack", 7, 42, "default", "Downloads");
+
+        await CreateConversationTool.McpRun(
+            "jack", string.Empty, "login", _services, initialPrompt: "[Login handoff finished]",
+            existingConversationId: "7:42",
+            principal: vouchedFor ? new Principal("signalr", "fran", new Account("home", "fran")) : null);
+
+        _streamService.QueueOf("topic-1").RunningFor.ShouldBe(vouchedFor ? "fran" : null);
+    }
+
+    // The stream's running turn is somebody's already: a fire announced into it takes nothing over.
+    [Fact]
+    public async Task McpRun_AFiresAnnounceIntoARunningStream_IsNobodysToSteer()
+    {
+        _sessionService.StartSession("topic-1", "jack", 7, 42, "default", "Downloads");
+        _streamService.OpenOrHold("topic-1", "user prompt", "marta", new Account("home", "marta"), CancellationToken.None);
+
+        await CreateConversationTool.McpRun(
+            "jack", string.Empty, "login", _services, initialPrompt: "[Login handoff finished]",
+            existingConversationId: "7:42", principal: new Principal("signalr", "fran", new Account("home", "fran")));
+
+        _streamService.QueueOf("topic-1").RunningFor.ShouldBeNull();
+    }
+
+    // A review copy shows another channel's own turn, never a fire: neither its first turn, which mints
+    // the topic, nor a later one is anybody's to steer from the copy.
+    [Fact]
+    public async Task McpRun_ATurnShownFromAnotherChannel_IsNobodysToSteer_FirstOrLater()
+    {
+        await ShowAsync("11:22", "a plate of paella");
+        var topicId = _topics.Saved.ShouldHaveSingleItem().TopicId;
+        _streamService.QueueOf(topicId).RunningFor.ShouldBeNull();
+        await _streamService.WriteReplyAsync(new SendReplyParams
+        {
+            ConversationId = "11:22", Content = "about 80 g", ContentType = ReplyContentType.Text, IsComplete = true
+        });
+        _streamService.IsStreaming(topicId).ShouldBeFalse();
+
+        await ShowAsync("11:22", "and the dessert");
+
+        _streamService.IsStreaming(topicId).ShouldBeTrue();
+        _streamService.QueueOf(topicId).RunningFor.ShouldBeNull();
+    }
+
     [Fact]
     public async Task McpRun_AttachWithoutSession_ReturnsIdWithoutSideEffects()
     {

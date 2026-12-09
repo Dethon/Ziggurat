@@ -41,20 +41,22 @@ public sealed class CreateConversationTool
             // Shared factory generates the conversation identity and persists the topic
             // to Redis (single source of truth shared with the voice channel).
             var creation = await services.GetRequiredService<IConversationFactory>().CreateAsync(p);
-            return await OpenAsync(creation, p, services);
+            return await OpenAsync(creation, p, services, principal?.Account);
         }
 
         // A later target of a fan-out shows the conversation the first target anchored — a review
         // copy of another channel's conversation is the one case (ADR 0046). The topic is minted over
         // that conversation, so it reads the history the agent writes there, and only the first
         // time: after that the topic holds it, and the turn is announced on it like any other.
-        if (!string.IsNullOrEmpty(topicName)
-            && await ShowAsync(existingConversationId, p, services) is { } shown)
+        var shownHere = !string.IsNullOrEmpty(topicName);
+        if (shownHere && await ShowAsync(existingConversationId, p, services) is { } shown)
         {
             return shown;
         }
 
-        return await AttachTurnAsync(existingConversationId, sender, initialPrompt, services);
+        // Another channel's own turn shown here is never a fire: nobody steers it from this copy.
+        return await AttachTurnAsync(
+            existingConversationId, sender, initialPrompt, shownHere ? null : principal?.Account, services);
     }
 
     private static async Task<string?> ShowAsync(
@@ -71,7 +73,7 @@ public sealed class CreateConversationTool
         var creation = await services.GetRequiredService<IConversationFactory>().CreateOverAsync(identity, p);
         if (creation is not null)
         {
-            return await OpenAsync(creation, p, services);
+            return await OpenAsync(creation, p, services, actsFor: null);
         }
 
         // A private chat's conversation is the chat's whichever agent answers it — a shared bot's chat
@@ -87,8 +89,9 @@ public sealed class CreateConversationTool
         return null;
     }
 
+    // `actsFor` is the account a fire's turn acts for, the one person who may steer it.
     private static async Task<string> OpenAsync(
-        ConversationCreation creation, CreateConversationParams p, IServiceProvider services)
+        ConversationCreation creation, CreateConversationParams p, IServiceProvider services, Account? actsFor)
     {
         // Register the in-memory session so send_reply/request_approval can resolve it.
         var sessionService = services.GetRequiredService<SessionService>();
@@ -108,8 +111,7 @@ public sealed class CreateConversationTool
         // Counted as the stream's running turn, as a later one is: a message queued behind it waits for
         // it to end.
         var streamService = services.GetRequiredService<StreamService>();
-        streamService.GetOrCreateStream(creation.Topic.TopicId, p.InitialPrompt ?? p.TopicName, p.Sender, CancellationToken.None);
-        streamService.TryIncrementPending(creation.Topic.TopicId);
+        streamService.AttachTurn(creation.Topic.TopicId, p.InitialPrompt ?? p.TopicName, p.Sender, actsFor);
 
         // Buffered as a later turn's prompt is, so a page that follows the turn draws it with the time
         // it was sent: the stream's state carries the prompt's words alone.
@@ -135,6 +137,7 @@ public sealed class CreateConversationTool
         string conversationId,
         string sender,
         string? initialPrompt,
+        Account? actsFor,
         IServiceProvider services)
     {
         // Turn-start announce for an agent-initiated reply (download alert, schedule
@@ -151,8 +154,7 @@ public sealed class CreateConversationTool
         // prompt (rendered as the user bubble on resume), buffer the user-role message
         // for already-open browsers, and count this turn toward stream teardown.
         var streamService = services.GetRequiredService<StreamService>();
-        streamService.GetOrCreateStream(topicId, initialPrompt ?? string.Empty, sender, CancellationToken.None);
-        streamService.TryIncrementPending(topicId);
+        streamService.AttachTurn(topicId, initialPrompt ?? string.Empty, sender, actsFor);
         if (!string.IsNullOrWhiteSpace(initialPrompt))
         {
             await streamService.WriteMessageAsync(topicId, new ChatStreamMessage

@@ -56,10 +56,20 @@ internal sealed class RunningQueue(StreamKey stream)
     // still being admitted then goes to its sender, never into the queue.
     public Account? PrivateTo { get; set; }
 
-    // The account whose own turn the stream is running: none for a turn an agent started (a
-    // schedule's, a watch's), and none for a queued turn taken but not started yet. Only that person
-    // may steer it.
-    public Account? RunningFor { get; set; }
+    // The account the running turn acts for: a person's own turn, or a fire that opened the stream acting
+    // for them (user's decision, 2026-12-09). None for a turn acting for nobody, for a stream a fire attached
+    // to while it ran, and for a queued turn taken but not started yet. Only that person may steer it.
+    public Account? RunningFor { get; private set; }
+
+    // The running turn is the fire that opened the stream: its end comes as an agent-started turn's, and
+    // is then the steered turn's end.
+    public bool RunningIsAFire { get; private set; }
+
+    public void Runs(Account? actsFor, bool aFire = false)
+    {
+        RunningFor = actsFor;
+        RunningIsAFire = aFire;
+    }
 
     // Uncounted until something counts: a turn ending on a stream nobody counted leaves nothing
     // pending rather than less than nothing.
