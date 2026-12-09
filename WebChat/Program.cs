@@ -29,7 +29,9 @@ app.MapGet("/manifest.webmanifest", (string? slug, string? name, string? color, 
         : null;
     var startUrl = spaceSlug == SpaceConfig.DefaultSlug ? "/" : $"/{spaceSlug}";
     var (manifestName, shortName) = WebManifestNaming.Resolve(named);
-    var themeColor = accent ?? "#1a1a2e";
+    // The bar the icon sits on (an installed window's title bar): a shade of the space's colour, on
+    // which the mark drawn in that colour can be seen.
+    var themeColor = accent is null ? "#1a1a2e" : SpaceIcon.BarColor(accent);
 
     // The mark is the device's own choice, which only its page knows (index.html's spaceMark).
     var icon = SpaceIcon.Url(accent ?? SpaceConfig.DefaultAccentColor, SpaceIcon.MarkOf(mark));

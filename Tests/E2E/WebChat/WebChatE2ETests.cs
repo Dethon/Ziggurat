@@ -351,7 +351,7 @@ public class WebChatE2ETests(WebChatE2EFixture fixture)
     }
 
     // A space is its household's configuration: its name and colour on the page and in the manifest an
-    // install reads, and the agent it opens on when the person picked none there. Its picker is the
+    // install reads (its title bar a shade of the colour, which the icon drawn in it stands out from), and the agent it opens on when the person picked none there. Its picker is the
     // household's agents, in its configuration's order and under the names it gives them.
     //
     // An installed app's browser reads the manifest a launch links, as early as the page's first, and
@@ -378,7 +378,7 @@ public class WebChatE2ETests(WebChatE2EFixture fixture)
         var installed = JsonNode.Parse(await manifest.TextAsync())!.AsObject();
         installed["short_name"]!.GetValue<string>().ShouldBe(kitchen.Name);
         installed["start_url"]!.GetValue<string>().ShouldBe($"/{kitchen.Slug}");
-        installed["theme_color"]!.GetValue<string>().ShouldBe(kitchen.AccentColor);
+        installed["theme_color"]!.GetValue<string>().ShouldBe(SpaceIcon.BarColor(kitchen.AccentColor));
         await Assertions.Expect(page.Locator(".agent-seg:visible .agent-seg-name"))
             .ToHaveTextAsync([.. WebChatStack.Agents.Agents.Select(agent => agent.Definition!.Name)]);
 
@@ -401,7 +401,7 @@ public class WebChatE2ETests(WebChatE2EFixture fixture)
         {
             var linked = JsonNode.Parse(await (await page.APIRequest.GetAsync(new Uri(new Uri(fixture.WebChatUrl), href).ToString())).TextAsync())!.AsObject();
             linked["short_name"]!.GetValue<string>().ShouldBe(kitchen.Name, href);
-            linked["theme_color"]!.GetValue<string>().ShouldBe(kitchen.AccentColor, href);
+            linked["theme_color"]!.GetValue<string>().ShouldBe(SpaceIcon.BarColor(kitchen.AccentColor), href);
             linked["icons"]![0]!["src"]!.GetValue<string>()
                 .ShouldBe($"/icon.svg?color={Uri.EscapeDataString(kitchen.AccentColor)}", href);
         }
