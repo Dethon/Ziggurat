@@ -110,15 +110,15 @@ public sealed class WebChatVoiceModeE2ETests(WebChatE2EFixture fixture) : Dictat
         Skip.If(string.IsNullOrEmpty(Fixture.WebChatUrl), "WebChat stack not available");
         var page = await OpenAsync();
 
-        async Task<string?> ChosenAsync(params string[] labels) => await page.EvaluateAsync<string?>(
+        async Task<string?> chosenAsync(params string[] labels) => await page.EvaluateAsync<string?>(
             "labels => { const o = window.voiceMode._loudspeaker(labels.map(label => ({ label }))); return o && o.label; }",
             labels);
 
-        (await ChosenAsync("Speakerphone", "Headset earpiece")).ShouldBe("Speakerphone");
-        (await ChosenAsync("Speakerphone", "Headset earpiece", "Bluetooth headset")).ShouldBeNull();
-        (await ChosenAsync("Speakerphone", "Headset earpiece", "Wired headset")).ShouldBeNull();
-        (await ChosenAsync("Default", "Speakers (Realtek Audio)", "Headphones")).ShouldBeNull();
-        (await ChosenAsync()).ShouldBeNull();
+        (await chosenAsync("Speakerphone", "Headset earpiece")).ShouldBe("Speakerphone");
+        (await chosenAsync("Speakerphone", "Headset earpiece", "Bluetooth headset")).ShouldBeNull();
+        (await chosenAsync("Speakerphone", "Headset earpiece", "Wired headset")).ShouldBeNull();
+        (await chosenAsync("Default", "Speakers (Realtek Audio)", "Headphones")).ShouldBeNull();
+        (await chosenAsync()).ShouldBeNull();
     }
 
     // A conversation that does not end says how far it got: the phases the page showed and what the
