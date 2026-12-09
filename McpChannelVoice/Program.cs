@@ -10,5 +10,6 @@ app.MapMcp("/mcp");
 AnnounceEndpoint.Map(app);
 DismissEndpoint.Map(app);
 SatellitesEndpoint.Map(app);
+SpeechEndpoint.Map(app);
 
 await app.RunAsync();

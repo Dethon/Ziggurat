@@ -97,10 +97,10 @@ internal sealed partial class WebChatStack
             .WithEnvironment("MCP__AUDIENCE", "mcp-channel-signalr")
             .WithEnvironment("MCP__AGENTKEYSURL", AgentKeysUrl)
             .WithExtraHost("host.docker.internal", "host-gateway")
-            .WithEnvironment(
-                "DICTATION__TRANSCRIPTION__BASEURL", $"http://host.docker.internal:{whisperPort}/v1")
+            // Every household's voice server is the one stub, dialled directly: the relay's part is
+            // HouseholdSpeechRelayTests', and nothing here is about which household a page is in.
+            .WithEnvironment("VOICEHUB__BASEURL", $"http://host.docker.internal:{whisperPort}/")
             .WithEnvironment("DICTATION__MAXLENGTH", RecordingCap.ToString())
-            .WithEnvironment("VOICEMODE__SPEECH__BASEURL", $"http://host.docker.internal:{whisperPort}/v1")
             // A follow-up window nobody speaks into is waited out whole by the voice-mode case.
             .WithEnvironment("VOICEMODE__ENDPOINTING__WINDOWMS", "3000")
             // One row a page, so a suite that can afford two conversations still exercises the second fetch.
@@ -203,7 +203,6 @@ internal sealed partial class WebChatStack
               "openRouter": { "apiUrl": "{{_model.ApiUrlOn("host.docker.internal")}}", "apiKey": "{{DeploymentModelKey}}" },
               "typeSafe": { "apiUrl": "{{_model.RootOn("host.docker.internal")}}" },
               "redis": { "connectionString": "redis:6379" },
-              "backCalls": { "lemonadeUrl": "http://lemonade:13305" },
               // Without these the model/effort menu never renders, so nothing in the suite ever
               // exercised the control the drawer's gesture bugs live next to.
               "patchableModels": [

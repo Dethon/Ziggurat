@@ -23,8 +23,8 @@ public static class TunnelModule
         // agent's Redis.
         //
         // A household server's back-calls are answered by a gateway of the relay's own, which lets
-        // them through to the accounts service it already knows, the shared Lemonade and the agent's
-        // own routes, and nowhere else.
+        // them through to the accounts service it already knows and the agent's own routes, and
+        // nowhere else.
         // What a household's servers keep of each conversation goes when the conversation does, and
         // only the agent knows when that is (KeptConversationSweeper).
         public IServiceCollection AddKeptConversationSweep(AgentSettings settings) =>
@@ -74,7 +74,7 @@ public static class TunnelModule
                     sp.GetRequiredService<ILogger<KeptConversationSweeper>>());
 
         public IServiceCollection AddTunnelRelay(
-            TunnelSettings tunnel, AccountsClientConfig accounts, string credential, BackCallSettings backCalls)
+            TunnelSettings tunnel, AccountsClientConfig accounts, string credential)
         {
             services.AddHttpClient(TunnelCredentialClient.ClientName, http =>
             {
@@ -98,7 +98,7 @@ public static class TunnelModule
                     sp.GetRequiredService<ILogger<TunnelRelay>>(),
                     sp.GetService<IHostApplicationLifetime>(),
                     sp.GetRequiredService<BackCallGateway>()))
-                .AddSingleton(BackCallTargets.From(backCalls, accounts.BaseUrl))
+                .AddSingleton(BackCallTargets.From(accounts.BaseUrl))
                 .AddSingleton(sp => new BackCallGateway(
                     sp.GetRequiredService<BackCallTargets>(),
                     sp.GetRequiredService<IMetricsPublisher>(),

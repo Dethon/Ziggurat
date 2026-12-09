@@ -18,7 +18,5 @@
 # Hosts that DO have /dev/dri simply omit this file and run the documented command.
 
 services:
-  lemonade:
+  lemonade-embeddings:
     devices: !reset []
-    environment:
-      STT_BACKEND: cpu

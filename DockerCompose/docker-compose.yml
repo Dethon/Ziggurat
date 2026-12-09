@@ -5,12 +5,6 @@ name: jackbot
 x-timezone: &timezone
   TZ: Europe/Madrid
 
-# One name for the STT model on every side at once: the lemonade entrypoint pre-pulls it, and both
-# chat channels request it, as a household's voice server does over its tunnel (the tenant kit's
-# STT_MODEL names the same). They must agree or the model that decodes is not the model that was
-# warmed, and every transcription pays for a lazy pull of a second one.
-x-stt-model: &stt-model ${STT_MODEL:-Whisper-Large-v3-Turbo}
-
 # The browser origins the agent's registration API and the hub answer with a visitor's
 # credentials: the deployment's own hosts, the ones the Caddyfile serves them on. Per deployment,
 # and one list for both so they cannot disagree; a page on any other origin gets no CORS headers.
@@ -125,7 +119,6 @@ services:
       # A tool call's token: the agent's, for this name, checked against the keys it publishes.
       MCP__AUDIENCE: mcp-channel-signalr
       MCP__AGENTKEYSURL: http://agent:8080/internal/jwks
-      Dictation__Transcription__Model: *stt-model
       # Where the accounts service publishes the keys its assertions verify with: this app believes
       # the person X-Ziggurat-Assertion names, never the plain headers beside it.
       ACCOUNTS__JWKSURL: http://accounts:8080/accounts/internal/jwks
@@ -165,7 +158,6 @@ services:
       # A tool call's token: the agent's, for this name, checked against the keys it publishes.
       MCP__AUDIENCE: mcp-channel-telegram
       MCP__AGENTKEYSURL: http://agent:8080/internal/jwks
-      Dictation__Transcription__Model: *stt-model
     networks:
       - jackbot
     depends_on:
@@ -473,49 +465,24 @@ services:
     networks:
       - apps-runner
 
-  lemonade:
+  lemonade-embeddings:
     image: lemonade:latest
     logging:
       options:
         max-size: "5m"
         max-file: "3"
-    container_name: lemonade
+    container_name: lemonade-embeddings
     build: ./lemonade
-    ports:
-      - "${LAN_BIND_ADDRESS:-127.0.0.1}:13305:13305"
+    # Memory's embeddings, and nothing else: speech is each household's own, served by the same
+    # image in its tenant kit (the kit's `speech`). Reached by the agent on this network alone, so
+    # nothing is published. An empty model is one this container does not serve (entrypoint.sh).
     environment:
       <<: *timezone
-      STT_BACKEND: ${STT_BACKEND:-gpu}
-      # Warmed by the entrypoint's pre-pull; kept in lockstep with what voice requests (the tenant
-      # kit's STT_MODEL), which reaches this Lemonade over its tunnel's lemonade back-call, so an
-      # override warms the model voice actually requests instead of leaving the container to lazily
-      # download the right one on the first utterance.
-      STT_MODEL: *stt-model
-      # Only read when STT_MODEL names a `user.` model, which Lemonade knows nothing about until
-      # the pre-pull registers it. Lemonade resolves checkpoints against HuggingFace/ModelScope
-      # only, so a self-converted model has to be published before it can be named here. The
-      # Spanish fine-tune is org/repo:file.bin form, e.g.
-      # Sendery/whisper-large-v3-turbo-es-ggml:ggml-model.bin.
-      STT_MODEL_CHECKPOINT:
-      # Decode-quality knobs, passed through only when set (defaults — VAD 0.6, beam 5,
-      # Castilian initial prompt, best-of 5, non-speech-token suppression on, VAD speech
-      # padding 150 ms, VAD minimum speech 150 ms — live in lemonade/entrypoint.sh; set one
-      # empty in .env to disable it). The last four target short commands: whisper.cpp's own
-      # 30 ms padding clips a leading plosive off a one-word turn and its 250 ms minimum
-      # discards one outright. The NPU/flm tier ignores all of them.
-      STT_VAD_THRESHOLD:
-      STT_INITIAL_PROMPT:
-      STT_BEAM_SIZE:
-      STT_BEST_OF:
-      STT_SUPPRESS_NST:
-      STT_VAD_SPEECH_PAD_MS:
-      STT_VAD_MIN_SPEECH_MS:
-    # Vulkan whisper on the Ryzen AI iGPU. Kokoro TTS is CPU-only on Linux, so it never
-    # contends with whisper for the iGPU. Only /dev/dri is mapped: the shipped Vulkan tier
-    # (RADV) needs just the render node, so this stays up on non-AMD hosts that have /dev/dri
-    # but no /dev/kfd (Intel iGPU, Raspberry Pi). /dev/kfd (ROCm compute) is never mapped —
-    # the 890M runs Vulkan/RADV here, not ROCm/HIP. The opt-in NPU tier
-    # (docker-compose.override.npu.yml) instead adds /dev/accel/accel0, the XDNA NPU node.
+      STT_MODEL: ""
+      TTS_MODEL: ""
+    # The render node is for llama.cpp's Vulkan backend, which the embeddings run on: /dev/dri alone,
+    # so this stays up on hosts with no /dev/kfd. docker-compose.override.nvidia.yml hands it an
+    # NVIDIA card instead, and docker-compose.override.no-dri.yml nothing.
     devices:
       - /dev/dri:/dev/dri
     # /dev/dri/renderD* is root:render 0660 on Ubuntu/Debian, and --device preserves host

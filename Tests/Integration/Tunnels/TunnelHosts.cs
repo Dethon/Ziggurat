@@ -37,9 +37,8 @@ namespace Tests.Integration.Tunnels;
 // so a server's tunnel crosses a real socket and a restart is a real one.
 //
 // Beside the relay, what its back-calls reach: the agent's real exec bridge (over Bridge, which a
-// test mints calls on), and stand-ins for topic minting and the shared Lemonade that record what
-// reached them, since the gateway asks the agent's own routes where the agent listens and Lemonade
-// is pointed here too.
+// test mints calls on), and a stand-in for topic minting that records what reached it, since the
+// gateway asks the agent's own routes where the agent listens.
 internal sealed class RelayHost : IAsyncDisposable
 {
     private readonly WebApplication _app;
@@ -90,8 +89,9 @@ internal sealed class RelayHost : IAsyncDisposable
         HubCertificate? certificate = null,
         // Where the relay's logs go besides the console, for a test reading what an operator would see.
         ILoggerProvider? logs = null,
-        // What the shared Lemonade's stand-in does with a request instead of answering it at once.
-        Func<HttpContext, Task>? audio = null,
+        // What topic minting's stand-in does with a request instead of answering it at once: the one
+        // back-call a test can hold open, fill or cut.
+        Func<HttpContext, Task>? minting = null,
         TunnelSettings? tunnel = null,
         // What the relay's tunnels wait by.
         TimeProvider? clock = null,
@@ -102,8 +102,6 @@ internal sealed class RelayHost : IAsyncDisposable
         var bridge = new VfsBridge(TimeProvider.System, new VfsBridgeSettings());
         var reached = new ConcurrentQueue<ReachedTarget>();
 
-        // Its port is known as it is built: the shared Lemonade's stand-in is this host itself, named in the
-        // back-call settings before it listens.
         WebApplication build(int listening)
         {
             var builder = WebApplication.CreateBuilder();
@@ -140,8 +138,7 @@ internal sealed class RelayHost : IAsyncDisposable
                 .AddTunnelRelay(
                     tunnel ?? new TunnelSettings(),
                     new AccountsClientConfig { BaseUrl = accounts.Address.ToString() },
-                    agentCredential,
-                    new BackCallSettings { LemonadeUrl = $"http://127.0.0.1:{listening}" });
+                    agentCredential);
             if (verdict is not null)
             {
                 builder.Services.AddHttpClient(TunnelCredentialClient.ClientName)
@@ -155,20 +152,15 @@ internal sealed class RelayHost : IAsyncDisposable
             app.MapBrowsePages();
             app.MapRelayedCalls();
             app.MapVfsBridge();
-            app.MapPost(TopicMinting.Path, (HttpContext http) =>
+            app.MapPost(TopicMinting.Path, async (HttpContext http) =>
             {
                 reached.Enqueue(ReachedTarget.Of(http));
-                return Results.Json(new TopicMinted("topic-1", "conversation-1"));
-            });
-            app.MapPost("/v1/audio/{verb}", async (HttpContext http) =>
-            {
-                reached.Enqueue(ReachedTarget.Of(http));
-                if (audio is not null)
+                if (minting is not null)
                 {
-                    await audio(http);
+                    await minting(http);
                 }
 
-                return http.Response.HasStarted ? Results.Empty : Results.Text("spoken");
+                return http.Response.HasStarted ? Results.Empty : Results.Json(new TopicMinted("topic-1", "conversation-1"));
             });
             return app;
         }

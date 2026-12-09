@@ -1,15 +1,14 @@
-using Infrastructure.Clients.Speech;
 using Infrastructure.Voice.Endpointing;
 
 namespace McpChannelSignalR.Settings;
 
 // WebChat's voice mode: a satellite's turn-taking for the conversation open in a browser. The hub
-// listens (endpointing and whisper) and speaks (Kokoro); the page drives the loop.
+// listens (its own endpointing, the household's whisper) and has the household's Kokoro speak; the
+// page drives the loop.
 public record VoiceModeSettings
 {
     public VoiceModeEndpointingSettings Endpointing { get; init; } = new();
     public VoiceModeFollowUpSettings FollowUp { get; init; } = new();
-    public OpenAiTtsConfig Speech { get; init; } = new();
 
     // Whisper's own doubt, below which an utterance is not a turn: nobody reads these words before
     // they are sent, unlike a dictation's. Null signals pass, as they do for a satellite.

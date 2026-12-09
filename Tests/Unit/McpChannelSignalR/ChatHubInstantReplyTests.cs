@@ -51,7 +51,7 @@ public class ChatHubInstantReplyTests
             attachmentService: HubParts.NoUploads(),
             _sender.Object,
             new RetentionSettings(),
-            new DictationSettings(), new VoiceModeSettings(),
+            new DictationSettings(), new VoiceModeSettings(), HubParts.Speech(),
             HubParts.Turns(streamService, emitter, new VouchingAccounts()),
             HubParts.News(streamService, _store.Object, _sender.Object),
             new HouseholdSpacesAccounts(),

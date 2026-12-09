@@ -18,4 +18,5 @@ Spec: `.scratch/webchat-voice-mode/spec.md`.
 - **Nothing awaited between deciding to say a run and handing it to the bridge**: runs are played in the order the bridge receives them.
 - No barge-in: frames are streamed only during a listen.
 - A spoken approval is settled only on a word-list yes or no; anything else is left to the card.
+- **Whisper and Kokoro are the household's voice server's** (`.scratch/household-speech/spec.md`), never the deployment's: the hub names the household from the ticket and no model. No voice server is 503 with `HouseholdSpeechUnavailableException.ForPeople`, never a failed reading; `ComposerState.Speech` defaults true so a hub not asked yet costs nobody a control.
 - Both routes sit behind `forward_auth` and take a dictation ticket (`DeploymentConformanceTests.SessionCheck`).

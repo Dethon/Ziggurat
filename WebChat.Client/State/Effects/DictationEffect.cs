@@ -1,5 +1,6 @@
 using Domain.DTOs.WebChat;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.JSInterop;
 using WebChat.Client.Contracts;
 using WebChat.Client.Extensions;
@@ -40,6 +41,8 @@ public sealed class DictationEffect : IDisposable
     private readonly IDisposable _discardRegistration;
     private readonly IDisposable _topicRegistration;
     private readonly IDisposable _limitsRegistration;
+    private readonly IDisposable _speechRegistration;
+    private readonly IDisposable _liveAgainSubscription;
 
     private DotNetObjectReference<DictationEffect>? _self;
 
@@ -82,6 +85,33 @@ public sealed class DictationEffect : IDisposable
             _bridge.ConfigureAsync(
                     new DictationLimits(action.Limits.MaxDictationMs, action.Limits.MinDictationMs))
                 .LogFaults(_logger, nameof(AttachmentLimitsLoaded)));
+
+        _speechRegistration = dispatcher.RegisterHandler<LoadSpeechAvailability>(
+            _ => LoadSpeechAvailabilityAsync().LogFaults(_logger, nameof(LoadSpeechAvailability)));
+        _liveAgainSubscription = connectionStore.BecameLiveAgain.Subscribe(
+            _ => LoadSpeechAvailabilityAsync().LogFaults(_logger, nameof(ConnectionStore.BecameLiveAgain)));
+    }
+
+    // Whether the household has speech at all, asked as the first load ends and whenever the page is
+    // live again: a voice server started or stopped meanwhile is the microphone and the voice button
+    // arriving or leaving. Not live, or a hub from before it answered this, it keeps what it had: the
+    // controls stay, and a household with no speech is told why when it tries one.
+    private async Task LoadSpeechAvailabilityAsync()
+    {
+        HubResult<bool> answered;
+        try
+        {
+            answered = await _dictationService.HasSpeechAsync();
+        }
+        catch (HubException)
+        {
+            return;
+        }
+
+        if (answered.IsLive)
+        {
+            _dispatcher.Dispatch(new SpeechAvailabilityLoaded(answered.Value));
+        }
     }
 
     // Whether the connection became live again since the epoch the failed call was made in, within
@@ -185,6 +215,8 @@ public sealed class DictationEffect : IDisposable
         _discardRegistration.Dispose();
         _topicRegistration.Dispose();
         _limitsRegistration.Dispose();
+        _speechRegistration.Dispose();
+        _liveAgainSubscription.Dispose();
         _bridge.DisposeAsync().LogFaults(_logger, nameof(Dispose));
         _self?.Dispose();
     }

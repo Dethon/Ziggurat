@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 using Domain.Contracts;
 using Domain.DTOs;
+using Domain.DTOs.Channel;
 using Domain.DTOs.Tunnel;
 using Domain.Outposts;
 using Domain.Security;
@@ -64,16 +65,16 @@ public class TunnelTransferTests(RedisFixture redis) : TunnelTransferBase(redis)
                 app.MapGet("/whole", (HttpContext http) => WriteAsync(http, chunk: Size));
                 app.MapGet("/pieces", (HttpContext http) => WriteAsync(http, chunk: 1024));
             });
-        await using var voice = await StartAsync(HouseholdServerNames.Voice, [BackCallProtocol.Lemonade]);
+        await using var voice = await StartAsync(HouseholdServerNames.Voice, [BackCallProtocol.Topics]);
         var bridge = sandbox.BackCall(BackCallProtocol.VfsBridge);
         OpenTunnel[] openings = [Opening(HouseholdServerNames.Sandbox), Opening(HouseholdServerNames.Voice)];
         using var toServer = new HttpClient(_relay.Registry.StreamsTo(_household, HouseholdServerNames.Sandbox, PageTag))
         {
             BaseAddress = new Uri("http://sandbox.tunnel"), Timeout = Timeout.InfiniteTimeSpan
         };
-        using var toLemonade = new HttpClient
+        using var toDeployment = new HttpClient
         {
-            BaseAddress = new Uri($"http://127.0.0.1:{voice.BackCall(BackCallProtocol.Lemonade)}"), Timeout = Timeout.InfiniteTimeSpan
+            BaseAddress = new Uri($"http://127.0.0.1:{voice.BackCall(BackCallProtocol.Topics)}"), Timeout = Timeout.InfiniteTimeSpan
         };
         var disk = new ActingDisk();
         var call = _relay.Bridge.Mint(
@@ -111,7 +112,7 @@ public class TunnelTransferTests(RedisFixture redis) : TunnelTransferBase(redis)
         var answers = await Task.WhenAll(
             BeginAsync(toServer, HttpMethod.Get, "/whole"),
             BeginAsync(toServer, HttpMethod.Get, "/pieces"),
-            BeginAsync(toLemonade, HttpMethod.Post, "/v1/audio/speech"));
+            BeginAsync(toDeployment, HttpMethod.Post, TopicMinting.Path));
         await Eventually.Until(() => Volatile.Read(ref uploads) == requests.Length, "the uploads begin");
         await Eventually.Settle();
 

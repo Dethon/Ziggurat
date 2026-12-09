@@ -3,9 +3,9 @@ using System.Net.WebSockets;
 using System.Text.Json;
 using Domain.Contracts;
 using Domain.DTOs.Metrics;
-using Domain.DTOs.Metrics.Enums;
 using Domain.DTOs.Voice;
 using Domain.DTOs.WebChat;
+using Domain.Exceptions;
 using Domain.Metrics;
 using Infrastructure.Clients.Transcription;
 using Infrastructure.Voice.Endpointing;
@@ -165,6 +165,11 @@ public static class VoiceModeEndpoints
         {
             throw;
         }
+        catch (HouseholdSpeechUnavailableException e)
+        {
+            logger.LogInformation("Voice mode listened for a household with no speech: {Message}", e.Message);
+            return new VoiceModeHeard(VoiceModeHeard.Error, HouseholdSpeechUnavailableException.ForPeople);
+        }
         catch (Exception e)
         {
             logger.LogWarning(e, "Could not read what voice mode heard: {Message}", e.Message);
@@ -185,7 +190,6 @@ public static class VoiceModeEndpoints
         AttachmentTickets tickets,
         VoiceModeSettings settings,
         ITextToSpeech voice,
-        IMetricsPublisher metrics,
         ILoggerFactory loggers)
     {
         var ticket = context.Request.Headers[VoiceModeEndpointPaths.TicketHeader].FirstOrDefault();
@@ -207,18 +211,13 @@ public static class VoiceModeEndpoints
         var started = false;
         try
         {
-            await foreach (var chunk in voice.SynthesizeAsync(text, new SynthesisOptions(), ct))
+            // Said, and counted, by the household's own Kokoro.
+            var options = new SynthesisOptions { Channel = Channel, TenantId = scope.TenantId };
+            await foreach (var chunk in voice.SynthesizeAsync(text, options, ct))
             {
                 if (!started)
                 {
-                    // Counted once Lemonade has started answering, as a satellite's speech is.
                     started = true;
-                    metrics.ForHousehold(scope.TenantId).Publish(new LemonadeUsageEvent
-                    {
-                        Use = LemonadeUse.Speech,
-                        Amount = text.Length,
-                        Channel = Channel
-                    });
                     context.Response.ContentType = "application/octet-stream";
                 }
 
@@ -230,6 +229,15 @@ public static class VoiceModeEndpoints
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             // The page stopped listening to it.
+        }
+        catch (HouseholdSpeechUnavailableException e)
+        {
+            // Thrown before any audio: there is nobody to have made some.
+            loggers.CreateLogger(typeof(VoiceModeEndpoints))
+                .LogInformation("Voice mode spoke for a household with no speech: {Message}", e.Message);
+            await Results.Text(
+                    HouseholdSpeechUnavailableException.ForPeople, statusCode: StatusCodes.Status503ServiceUnavailable)
+                .ExecuteAsync(context);
         }
         catch (Exception e)
         {

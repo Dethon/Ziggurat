@@ -29,26 +29,31 @@ public static class ComposerSelectors
     // reply runs. Stop no longer takes Send's place — a message sent mid-reply is queued — so
     // sending and stopping never compete for one button.
     public static ComposerControls Controls(
-        bool isStreaming, string? text, int readyAttachments, DictationStatus dictation) =>
-        new(SendControl(text, readyAttachments, dictation), Stop: isStreaming);
+        bool isStreaming, string? text, int readyAttachments, DictationStatus dictation, bool speech) =>
+        new(SendControl(text, readyAttachments, dictation, speech), Stop: isStreaming);
 
     // The microphone only where Send would have nothing to send, so the control under the thumb is
     // never dead. An open microphone holds the spot even against text — the strip is what is on
-    // screen, and the control must not change under the finger holding it.
-    public static SendControl SendControl(string? text, int readyAttachments, DictationStatus dictation) => true switch
-    {
-        _ when dictation is DictationStatus.Recording or DictationStatus.Latched =>
-            Composer.SendControl.Microphone,
-        _ when !string.IsNullOrWhiteSpace(text) || readyAttachments > 0 => Composer.SendControl.Send,
-        _ => Composer.SendControl.Microphone
-    };
+    // screen, and the control must not change under the finger holding it. A household with no
+    // speech (ComposerState.Speech) has no microphone to offer: its control is always Send.
+    public static SendControl SendControl(
+        string? text, int readyAttachments, DictationStatus dictation, bool speech) => true switch
+        {
+            _ when dictation is DictationStatus.Recording or DictationStatus.Latched =>
+                Composer.SendControl.Microphone,
+            _ when !speech => Composer.SendControl.Send,
+            _ when !string.IsNullOrWhiteSpace(text) || readyAttachments > 0 => Composer.SendControl.Send,
+            _ => Composer.SendControl.Microphone
+        };
 
     // Voice mode is for talking instead of typing: with something to send the row is Send's, and an
     // open dictation holds the microphone it would take. Once on, the button is how it is ended.
-    public static bool OffersVoiceMode(string? text, int readyAttachments, DictationStatus dictation, bool voiceOn) =>
+    // Nor is it offered to a household with no speech, which could neither be heard nor answered.
+    public static bool OffersVoiceMode(
+        string? text, int readyAttachments, DictationStatus dictation, bool voiceOn, bool speech) =>
         voiceOn
         || (dictation is not (DictationStatus.Recording or DictationStatus.Latched)
-            && SendControl(text, readyAttachments, dictation) == Composer.SendControl.Microphone);
+            && SendControl(text, readyAttachments, dictation, speech) == Composer.SendControl.Microphone);
 
     // Words are added to what was typed rather than replacing it: dictating must never destroy
     // half a sentence somebody had already thumbed in.

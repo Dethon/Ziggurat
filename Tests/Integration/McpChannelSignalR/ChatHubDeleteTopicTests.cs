@@ -76,7 +76,7 @@ public sealed class ChatHubDeleteTopicTests : IClassFixture<RedisFixture>, IDisp
             attachments,
             new Mock<IHubNotificationSender>().Object,
             new RetentionSettings(),
-            new DictationSettings(), new VoiceModeSettings(),
+            new DictationSettings(), new VoiceModeSettings(), HubParts.Speech(),
             HubParts.Turns(_streamService, new ChannelNotificationEmitter(new ChannelInbox(_time), DeliveryPolicy.Broadcast), new VouchingAccounts()),
             HubParts.News(_streamService, _threads, new Mock<IHubNotificationSender>().Object),
             new HouseholdSpacesAccounts(),

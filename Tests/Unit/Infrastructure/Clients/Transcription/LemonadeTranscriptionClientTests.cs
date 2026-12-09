@@ -127,7 +127,7 @@ public class LemonadeTranscriptionClientTests
 
         await sut.TranscribeAsync(Wav(audio), CancellationToken.None);
 
-        handler.LastUri!.ToString().ShouldBe("http://lemonade:13305/v1/audio/transcriptions");
+        handler.LastUri!.ToString().ShouldBe("http://lemonade-speech:13305/v1/audio/transcriptions");
         handler.FileMediaType.ShouldBe("audio/wav");
         handler.FileBytes.ShouldBe(audio);
         handler.Fields["model"].ShouldBe("Whisper-Large-v3-Turbo");   // config default

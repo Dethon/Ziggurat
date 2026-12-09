@@ -7,4 +7,6 @@ public sealed class DictationService(IChatLiveConnection liveConnection) : IDict
 {
     public Task<HubResult<DictationTicket>> CreateTicketAsync() =>
         liveConnection.InvokeAsync<DictationTicket>("CreateDictationTicket");
+
+    public Task<HubResult<bool>> HasSpeechAsync() => liveConnection.InvokeAsync<bool>("HasSpeech");
 }

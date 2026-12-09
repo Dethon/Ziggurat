@@ -13,7 +13,7 @@ description: Launch the local jackbot Docker Compose stack and reach its UIs —
 | `DockerCompose/docker-compose.override.windows.yml` | Windows user secrets mount (`%APPDATA%/Microsoft/UserSecrets`) |
 | `DockerCompose/docker-compose.override.linux.yml`   | Linux user secrets mount (`$HOME/.microsoft/usersecrets`) |
 | `DockerCompose/docker-compose.override.ports.yml`   | Publishes the shared MCP servers, channel servers, agent, webui, observability and accounts on `127.0.0.1` at their usual ports, for a project run on the host against the stack (`appsettings.Local.json`). The base file publishes only Caddy's 443, Redis on loopback and Lemonade on `${LAN_BIND_ADDRESS}` (loopback when unset), for the speech typist |
-| `DockerCompose/docker-compose.override.no-dri.yml`  | Strips `/dev/dri` from `lemonade` (and forces its STT to CPU) on hosts without a DRI render node |
+| `DockerCompose/docker-compose.override.no-dri.yml`  | Strips `/dev/dri` from `lemonade` (memory's embeddings) on hosts without a DRI render node; the kit has its own for `lemonade-speech` |
 | `TenantKit/docker-compose.yml`                      | The tenant kit: a household's own servers (web search + Camoufox, vault, library + qBittorrent + Jackett, sandbox, printer, Home Assistant server + Home Assistant + Music Assistant, voice + tse-extractor), the kit's own Redis, each server opening its tunnel to the deployment, and the household's LAN tools over its media (Plex on the host's network, filebrowser on `${LAN_BIND_ADDRESS}:8002`). `TenantKit/README.md` |
 | `TenantKit/docker-compose.override.{no-dri,rocm,ports}.yml` | The sandbox and Plex without a render node / the sandbox with ROCm's `/dev/kfd`; Camoufox (9377) and tse-extractor (9098) on loopback for a host-run web search or voice |
 
@@ -28,12 +28,12 @@ Swap the override for your OS (`linux` on Linux/WSL, `windows` on Windows):
 ```bash
 REDIS_PASSWORD=local-redis-password docker compose -f DockerCompose/docker-compose.yml -f DockerCompose/docker-compose.override.linux.yml -f DockerCompose/docker-compose.override.ports.yml -p jackbot up -d --build \
   agent webui observability accounts mcp-idealista mcp-channel-signalr mcp-channel-telegram mcp-scheduling \
-  mcp-timers mcp-sugary mcp-apps apps-browser apps-runner lemonade redis caddy
+  mcp-timers mcp-sugary mcp-apps apps-browser apps-runner lemonade-embeddings redis caddy
 ```
 
 That is the deployment alone: a household's own servers are not in it. The agent names them (`vault`, `websearch`, ...) and, with none connected, every turn goes without their tools and is told they are offline. To have them, run the tenant kit beside it (below).
 
-The base compose maps `/dev/dri` into `lemonade` alone, for GPU acceleration (the kit maps it into its sandbox and Plex). Only the render node is mapped — the Vulkan tier needs nothing more, so `/dev/dri` without `/dev/kfd` (Intel iGPU, Raspberry Pi) still comes up; `/dev/kfd` (ROCm) is never mapped. The opt-in NPU tier (`docker-compose.override.npu.yml`) maps `/dev/accel/accel0` instead. Hosts with **no** DRI render node (NVIDIA-only WSL2 has `/dev/dxg`, never `/dev/dri`) fail with `error gathering device information while adding custom device "/dev/dri"` — append `-f DockerCompose/docker-compose.override.no-dri.yml` last to strip it (the VS Code `docker-debug-up` task already does), and the kit's own `TenantKit/docker-compose.override.no-dri.yml` for its sandbox and Plex.
+The base compose maps `/dev/dri` into `lemonade` alone, for memory's embeddings (the kit maps it into its sandbox, Plex and `lemonade-speech`, the household's whisper and Kokoro). Only the render node is mapped — the Vulkan tier needs nothing more, so `/dev/dri` without `/dev/kfd` (Intel iGPU, Raspberry Pi) still comes up; `/dev/kfd` (ROCm) is never mapped. The opt-in NPU tier (`docker-compose.override.npu.yml`) maps `/dev/accel/accel0` instead. Hosts with **no** DRI render node (NVIDIA-only WSL2 has `/dev/dxg`, never `/dev/dri`) fail with `error gathering device information while adding custom device "/dev/dri"` — append `-f DockerCompose/docker-compose.override.no-dri.yml` last to strip it (the VS Code `docker-debug-up` task already does), and the kit's own `TenantKit/docker-compose.override.no-dri.yml` for its sandbox and Plex.
 
 ## The tenant kit
 

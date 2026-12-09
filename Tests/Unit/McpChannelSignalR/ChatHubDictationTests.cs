@@ -27,6 +27,7 @@ public sealed class ChatHubDictationTests : IDisposable
         MinLength = TimeSpan.FromMilliseconds(250)
     };
 
+    private readonly AskedSpeech _speech = new();
     private readonly AttachmentTickets _tickets;
     private readonly StreamService _streamService;
     private readonly ChatHub _hub;
@@ -57,7 +58,7 @@ public sealed class ChatHubDictationTests : IDisposable
                 NullLogger<AttachmentService>.Instance),
             new Mock<IHubNotificationSender>().Object,
             new RetentionSettings(),
-            _dictation, new VoiceModeSettings(),
+            _dictation, new VoiceModeSettings(), new SpeechAvailability(_speech, _time),
             HubParts.Turns(_streamService, new ChannelNotificationEmitter(new ChannelInbox(_time), DeliveryPolicy.Broadcast), new VouchingAccounts()),
             HubParts.News(_streamService, new Mock<IThreadStateStore>().Object, new Mock<IHubNotificationSender>().Object),
             new HouseholdSpacesAccounts(),
@@ -92,5 +93,43 @@ public sealed class ChatHubDictationTests : IDisposable
 
         limits.MaxDictationMs.ShouldBe(180_000);
         limits.MinDictationMs.ShouldBe(250);
+    }
+
+    // Whisper and Kokoro are the household's own voice server's: the page asks whether its household
+    // has them, so it offers no microphone that cannot work.
+    [Fact]
+    public async Task HasSpeech_IsWhetherTheCallersHouseholdsVoiceServerAnswers()
+    {
+        _speech.Has["home"] = true;
+
+        (await _hub.HasSpeech()).ShouldBeTrue();
+        _speech.Asked.ShouldBe(["home"]);
+    }
+
+    // Every page of a household asks as it opens and again whenever it is live again: the voice
+    // server is asked once for all of them, and again once that answer is old enough to be wrong.
+    [Fact]
+    public async Task HasSpeech_AsksTheVoiceServerOnceForAWhile_ThenAgain()
+    {
+        (await _hub.HasSpeech()).ShouldBeFalse();
+        _speech.Has["home"] = true;
+
+        (await _hub.HasSpeech()).ShouldBeFalse();
+        _time.Advance(SpeechAvailability.KeptFor);
+        (await _hub.HasSpeech()).ShouldBeTrue();
+
+        _speech.Asked.Count.ShouldBe(2);
+    }
+
+    private sealed class AskedSpeech : IHouseholdSpeech
+    {
+        public Dictionary<string, bool> Has { get; } = [];
+        public List<string?> Asked { get; } = [];
+
+        public Task<bool> IsAvailableAsync(string? household, CancellationToken ct)
+        {
+            Asked.Add(household);
+            return Task.FromResult(household is not null && Has.GetValueOrDefault(household));
+        }
     }
 }

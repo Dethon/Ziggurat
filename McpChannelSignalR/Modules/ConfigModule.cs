@@ -1,10 +1,10 @@
 using Domain.Agents;
 using Domain.Contracts;
+using Domain.DTOs.Metrics;
 using Infrastructure.Clients.Accounts;
 using Infrastructure.Clients.Apps;
 using Infrastructure.Clients.Push;
-using Infrastructure.Clients.Speech;
-using Infrastructure.Clients.Transcription;
+using Infrastructure.Clients.Voice;
 using Infrastructure.Conversations;
 using Infrastructure.Metrics;
 using Infrastructure.StateManagers;
@@ -50,9 +50,12 @@ public static class ConfigModule
             .AddSingleton(settings.Attachments)
             .AddMetricsPublishing("mcp-channel-signalr")
             .AddSingleton(settings.Dictation)
-            .AddLemonadeTranscription(settings.Dictation.Transcription)
             .AddSingleton(settings.VoiceMode)
-            .AddLemonadeSpeech(settings.VoiceMode.Speech)
+            // Whisper and Kokoro are each household's own, asked of its voice server through the relay.
+            .AddHouseholdSpeech(
+                settings.VoiceHub.BaseUrl, settings.Mcp.Audience, settings.Mcp.SharedSecret, VoiceChannels.Web,
+                settings.Dictation.Transcription.RequestTimeout)
+            .AddSingleton<SpeechAvailability>()
             .AddAccountResolver(settings.Accounts, settings.Mcp.SharedSecret)
             // A person's apps for WebChat's space switcher, from the apps server on the session's word.
             .AddPersonsApps(settings.AppsUrl, settings.AppsTimeout)

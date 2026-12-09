@@ -1,4 +1,6 @@
 using System.Text.Json;
+using Domain.DTOs.Tunnel;
+using Domain.DTOs.Voice;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -53,8 +55,9 @@ internal sealed partial class WebChatStack
     // shortens it for its own page.
     public TimeSpan RecordingCap { get; } = TimeSpan.FromMinutes(2);
 
-    // whisper-server's own route, answered in process and reached through the host gateway, so nothing
-    // about the browser's path to the transcript is faked.
+    // A household's voice server as the hub asks it for speech (HouseholdSpeechProtocol), answered in
+    // process and reached through the host gateway, so nothing about the browser's path to the
+    // transcript is faked.
     private async Task<int> StartWhisperStubAsync()
     {
         var builder = WebApplication.CreateBuilder();
@@ -62,25 +65,39 @@ internal sealed partial class WebChatStack
         builder.Logging.ClearProviders();
         _whisper = builder.Build();
 
-        _whisper.MapPost("/v1/audio/transcriptions", async context =>
+        // The stack's second household runs no voice server, from the start and for good: the hub
+        // keeps what it was told for a while, so a household whose answer changed mid-run would be
+        // read differently by whichever page asked first. Answered as the relay answers for a voice
+        // server that is not connected.
+        _whisper.Use(async (context, next) =>
         {
-            // Kept, so a test can assert on the format the browser really encoded.
-            var form = await context.Request.ReadFormAsync();
-            var space = "";
-            if (form.Files.FirstOrDefault() is { } posted)
+            if (ElsewhereHousehold.Length > 0
+                && context.Request.Headers[RelayedCallProtocol.HouseholdHeader] == ElsewhereHousehold)
             {
-                // dictation-<space>.wav, as the channel server names it.
-                // voice-mode-<space>.wav is the same hub hearing a spoken turn.
-                space = Path.GetFileNameWithoutExtension(posted.FileName ?? "")
-                    .Replace("dictation-", "", StringComparison.Ordinal)
-                    .Replace("voice-mode-", "", StringComparison.Ordinal);
-                using var buffer = new MemoryStream();
-                await using var content = posted.OpenReadStream();
-                await content.CopyToAsync(buffer);
-                lock (_stub)
-                {
-                    _lastAudio[space] = buffer.ToArray();
-                }
+                context.Response.StatusCode = StatusCodes.Status502BadGateway;
+                await context.Response.WriteAsync("voice is not connected");
+                return;
+            }
+
+            await next(context);
+        });
+
+        _whisper.MapGet(HouseholdSpeechProtocol.Path, () => Results.NoContent());
+
+        _whisper.MapPost(HouseholdSpeechProtocol.TranscribePath, async context =>
+        {
+            // dictation-<space>.wav, as the channel server names it.
+            // voice-mode-<space>.wav is the same hub hearing a spoken turn.
+            var space = Path.GetFileNameWithoutExtension(
+                    context.Request.Query[HouseholdSpeechProtocol.FileNameParameter].ToString())
+                .Replace("dictation-", "", StringComparison.Ordinal)
+                .Replace("voice-mode-", "", StringComparison.Ordinal);
+            // Kept, so a test can assert on the format the browser really encoded.
+            using var buffer = new MemoryStream();
+            await context.Request.Body.CopyToAsync(buffer);
+            lock (_stub)
+            {
+                _lastAudio[space] = buffer.ToArray();
             }
 
             var status = StatusFor(space);
@@ -91,17 +108,16 @@ internal sealed partial class WebChatStack
                 return;
             }
 
-            context.Response.ContentType = "application/json";
-            await context.Response.WriteAsync(
-                JsonSerializer.Serialize(new { text = TranscriptFor(space), language = "es" }));
+            await context.Response.WriteAsJsonAsync(
+                new TranscriptionResult { Text = TranscriptFor(space), Language = "es" });
         });
 
-        // Kokoro's route beside whisper's, as Lemonade serves both: a third of a second of tone
-        // in the raw 24 kHz PCM the speech client asks for, whatever the words.
-        _whisper.MapPost("/v1/audio/speech", async context =>
+        // A third of a second of tone in the raw PCM a voice server answers with, whatever the words.
+        _whisper.MapPost(HouseholdSpeechProtocol.SpeakPath, async context =>
         {
-            var tone = Enumerable.Range(0, 8_000)
-                .SelectMany(i => BitConverter.GetBytes((short)(8_000 * Math.Sin(2 * Math.PI * 440 * i / 24_000d))))
+            var tone = Enumerable.Range(0, HouseholdSpeechProtocol.SampleRateHz / 3)
+                .SelectMany(i => BitConverter.GetBytes(
+                    (short)(8_000 * Math.Sin(2 * Math.PI * 440 * i / (double)HouseholdSpeechProtocol.SampleRateHz))))
                 .ToArray();
             context.Response.ContentType = "application/octet-stream";
             await context.Response.Body.WriteAsync(tone);

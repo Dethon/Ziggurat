@@ -12,8 +12,8 @@
 #                                  the household migration against it
 #   scripts/smoke-stack.sh voice   the kit's voice server and a test satellite beside the running stack:
 #                                  two questions spoken to it (a sum, a one-minute timer), the answers
-#                                  heard back and the timer ringing on it, checked; Lemonade starts for
-#                                  it, on the CPU unless STT_BACKEND says otherwise
+#                                  heard back and the timer ringing on it, checked; the kit's speech
+#                                  (Lemonade) starts for it, on the CPU unless STT_BACKEND says otherwise
 #   scripts/smoke-stack.sh household-vault
 #                                  (re)start a second household's vault beside the kit's, with the
 #                                  tunnel credential in SMOKE_HOUSEHOLD_VAULT_CREDENTIAL (the smoke
@@ -61,7 +61,7 @@ DC=(docker compose -f DockerCompose/docker-compose.yml -f "$OS_OVERRIDE"
 [[ -e /dev/dri ]] || DC+=(-f DockerCompose/docker-compose.override.no-dri.yml)
 # Lemonade on the machine's NVIDIA card where Docker has the runtime: its embeddings on CUDA, since
 # under WSL the image's Vulkan sees only llvmpipe and memory's embeddings timed out on the CPU under a
-# few turns at once. Whisper stays on the CPU there (docker-compose.override.nvidia.yml says why).
+# few turns at once. Whisper is the kit's speech, on the CPU here (TenantKit's smoke override).
 if docker info --format '{{json .Runtimes}}' 2>/dev/null | grep -q '"nvidia"'; then
   DC+=(-f DockerCompose/docker-compose.override.nvidia.yml)
 fi
@@ -254,6 +254,14 @@ credentials() {
   set +a
 }
 
+# The smoke kit's speech (Lemonade: whisper and Kokoro), answering on the loopback port it publishes.
+start_speech() {
+  # The image's own user (UID 10001) writes lemond's directory, which this user creates.
+  mkdir -p "$KIT_STATE/speech-recipe" && chmod 777 "$KIT_STATE/speech-recipe"
+  "${KIT[@]}" --profile voice up -d --no-deps lemonade-speech
+  retry curl -sf -o /dev/null http://127.0.0.1:13305/api/v1/health
+}
+
 case "${1:-}" in
   up)
     mkdir -p DockerCompose/volumes/smoke/{redis,accounts,agent-keys,sugary,voices,household-migration,caddy_data,caddy_config}
@@ -264,11 +272,10 @@ case "${1:-}" in
     fi
     HOUSEHOLD_CONFIG_MASTER_KEY="$(cat "$MASTER_KEY")"
     "${DC[@]}" up -d --no-deps "${SERVICES[@]}" smoke-probe smoke-keys
-    # Lemonade embeds for memory as well as hearing and speaking for voice, so without it every
-    # memory a turn offers is dropped (lemonade:13305 does not resolve) and recall finds nothing. On
-    # the CPU unless STT_BACKEND says otherwise, as voice starts it; its container name is the dev
+    # Lemonade embeds for memory, so without it every memory a turn offers is dropped
+    # (lemonade-embeddings:13305 does not resolve) and recall finds nothing. Its container name is the dev
     # stack's too, so that one must not be running. Waited for below, before the household migration.
-    STT_BACKEND="${STT_BACKEND:-cpu}" "${DC[@]}" up -d --no-deps lemonade
+    "${DC[@]}" up -d --no-deps lemonade-embeddings
 
     mkdir -p "$KIT_STATE"/{redis,vault,media,sandbox,machine}
     # The outpost binary, published out of this checkout as scripts/run-outpost.sh publishes it, for
@@ -277,7 +284,7 @@ case "${1:-}" in
     credentials
     # Waited for, not required: a first start pulls several gigabytes of models, and a stack whose
     # memory writes fail for its first minutes is better than no stack.
-    retry curl -sf -o /dev/null http://127.0.0.1:13305/api/v1/health \
+    retry docker exec lemonade-embeddings curl -sf -o /dev/null http://127.0.0.1:13305/api/v1/health \
       || echo "warning: Lemonade is not answering yet; memory is dropped until it does" >&2
     migrate_home
     seed_brave_key
@@ -293,10 +300,9 @@ case "${1:-}" in
     ZIGGURAT_SMOKE=1 dotnet test Tests/Tests.csproj --filter "Category=Smoke"
     ;;
   voice)
-    # Lemonade hears and speaks for voice (its back-call) and for this check. Its container name is
-    # the dev stack's too, so that one must not be running; its caches are the dev stack's volumes.
-    STT_BACKEND="${STT_BACKEND:-cpu}" "${DC[@]}" up -d --no-deps lemonade
-    retry curl -sf -o /dev/null http://127.0.0.1:13305/api/v1/health
+    # The kit's speech hears and speaks for voice and for this check, on the port a dev kit's would
+    # publish too, so that one must not be running.
+    start_speech
     credentials voice
     SATELLITE="$KIT_STATE/satellite"
     mkdir -p "$SATELLITE" && rm -f "$SATELLITE"/*.wav
@@ -321,8 +327,7 @@ case "${1:-}" in
     [[ -n "${SMOKE_HOUSEHOLD_VOICE_CREDENTIAL:-}" ]] || { echo "SMOKE_HOUSEHOLD_VOICE_CREDENTIAL is not set" >&2; exit 2; }
     [[ "$household" =~ ^[0-9a-f]{32}$ && "$mode" =~ ^(answered|refused)$ ]] \
       || { echo "usage: $0 household-voice <household id> [refused]" >&2; exit 2; }
-    STT_BACKEND="${STT_BACKEND:-cpu}" "${DC[@]}" up -d --no-deps lemonade
-    retry curl -sf -o /dev/null http://127.0.0.1:13305/api/v1/health
+    start_speech
     SATELLITE="$KIT_STATE/household-satellite"
     mkdir -p "$SATELLITE" "$KIT_STATE/household-voices" "$KIT_STATE/household-tse-audit"
     rm -f "$SATELLITE"/*.wav

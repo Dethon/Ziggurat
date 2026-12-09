@@ -14,9 +14,6 @@ public static class BackCallProtocol
     // The metrics feed: a server's events, published onto the deployment's feed by the relay.
     public const string Metrics = "metrics";
 
-    // The shared Lemonade's speech-to-text and text-to-speech (voice).
-    public const string Lemonade = "lemonade";
-
     // The agent's topic minting (voice).
     public const string Topics = "topics";
 

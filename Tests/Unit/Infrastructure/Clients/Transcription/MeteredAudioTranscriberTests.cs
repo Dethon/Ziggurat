@@ -7,7 +7,7 @@ using Shouldly;
 
 namespace Tests.Unit.Infrastructure.Clients.Transcription;
 
-// Every household's speech is heard by the shared Lemonade, so each transcription is counted in
+// A household's speech is heard by its own Lemonade, and each transcription is counted in
 // seconds of speech against the household it was for.
 public class MeteredAudioTranscriberTests
 {

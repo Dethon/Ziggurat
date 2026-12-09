@@ -51,6 +51,11 @@ public sealed record ComposerState
     // rather than of a conversation, and leaving a topic ends whatever it was recording.
     public DictationState Dictation { get; init; } = new();
 
+    // Whether the household has speech at all: its microphone and voice mode are read and said by
+    // its own voice server, and with none connected the composer offers neither. True until the hub
+    // says otherwise, so a hub not asked yet costs nobody a control that works.
+    public bool Speech { get; init; } = true;
+
     // Apart from the dictation: these are not words the microphone heard, and going before what is typed
     // is theirs alone.
     public HandedWords? Handed { get; init; }

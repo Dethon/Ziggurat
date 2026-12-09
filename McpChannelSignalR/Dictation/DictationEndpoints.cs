@@ -3,6 +3,7 @@ using Domain.Contracts;
 using Domain.DTOs.Metrics;
 using Domain.DTOs.Voice;
 using Domain.DTOs.WebChat;
+using Domain.Exceptions;
 using Domain.Metrics;
 using Infrastructure.Clients.Transcription;
 using McpChannelSignalR.Attachments;
@@ -96,10 +97,10 @@ public static class DictationEndpoints
                 {
                     Audio = bytes,
                     MediaType = container.MediaType,
-                    // Named for the space it was spoken in. The transcriber is shared with the
-                    // satellites and Telegram, and the filename is the only part of the request
-                    // that says where the audio came from — without it every caller's recording
-                    // arrives as the same audio.wav.
+                    // Named for the space it was spoken in. The household's whisper also reads
+                    // its satellites and Telegram, and the filename is the only part of the
+                    // request that says where the audio came from — without it every caller's
+                    // recording arrives as the same audio.wav.
                     FileName = $"dictation-{space}.wav",
                     Language = settings.Transcription.Language,
                     TenantId = scope.TenantId
@@ -114,6 +115,12 @@ public static class DictationEndpoints
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             throw;
+        }
+        catch (HouseholdSpeechUnavailableException ex)
+        {
+            logger.LogInformation("A dictation was for a household with no speech: {Message}", ex.Message);
+            return Results.Text(
+                HouseholdSpeechUnavailableException.ForPeople, statusCode: StatusCodes.Status503ServiceUnavailable);
         }
         catch (Exception ex)
         {

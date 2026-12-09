@@ -17,7 +17,7 @@ public sealed class ComposerDictationTests
     [Fact]
     public void WithNothingTypedAndNothingAttached_TheRightHandControlIsTheMicrophone()
     {
-        ComposerSelectors.SendControl(text: "", readyAttachments: 0, DictationStatus.Idle)
+        ComposerSelectors.SendControl(text: "", readyAttachments: 0, DictationStatus.Idle, speech: true)
             .ShouldBe(SendControl.Microphone);
     }
 
@@ -26,7 +26,7 @@ public sealed class ComposerDictationTests
     [Fact]
     public void WithAFileAttachedAndNothingTyped_TheControlIsSend()
     {
-        ComposerSelectors.SendControl(text: "  ", readyAttachments: 1, DictationStatus.Idle)
+        ComposerSelectors.SendControl(text: "  ", readyAttachments: 1, DictationStatus.Idle, speech: true)
             .ShouldBe(SendControl.Send);
     }
 
@@ -37,14 +37,14 @@ public sealed class ComposerDictationTests
     public void WhileTheReplyRuns_StopSitsBesideTheControlItWouldBeOtherwise(
         string text, int ready, DictationStatus dictation, SendControl expected)
     {
-        ComposerSelectors.Controls(isStreaming: true, text, ready, dictation)
+        ComposerSelectors.Controls(isStreaming: true, text, ready, dictation, speech: true)
             .ShouldBe(new ComposerControls(expected, Stop: true));
     }
 
     [Fact]
     public void WithNoReplyRunning_ThereIsNoStop()
     {
-        ComposerSelectors.Controls(isStreaming: false, "hola", 0, DictationStatus.Idle)
+        ComposerSelectors.Controls(isStreaming: false, "hola", 0, DictationStatus.Idle, speech: true)
             .ShouldBe(new ComposerControls(SendControl.Send, Stop: false));
     }
 
@@ -55,7 +55,7 @@ public sealed class ComposerDictationTests
     [InlineData(DictationStatus.Latched)]
     public void WhileTheMicrophoneIsOpen_TheControlStaysTheMicrophone(DictationStatus dictation)
     {
-        ComposerSelectors.SendControl(text: "half typed", readyAttachments: 1, dictation)
+        ComposerSelectors.SendControl(text: "half typed", readyAttachments: 1, dictation, speech: true)
             .ShouldBe(SendControl.Microphone);
     }
 
@@ -65,7 +65,7 @@ public sealed class ComposerDictationTests
     public void WhileTheTranscriptIsStillComing_TextInTheBoxMakesTheControlSendAgain()
     {
         ComposerSelectors.SendControl(
-                text: "half typed", readyAttachments: 0, DictationStatus.Transcribing)
+                text: "half typed", readyAttachments: 0, DictationStatus.Transcribing, speech: true)
             .ShouldBe(SendControl.Send);
     }
 
@@ -256,5 +256,58 @@ public sealed class ComposerDictationTests
     [InlineData("hola", 0, DictationStatus.Idle, true, true)]
     public void TheVoiceButton_IsOfferedOnlyWithNothingToSend_AndAlwaysWhileItIsOn(
         string text, int ready, DictationStatus dictation, bool voiceOn, bool expected) =>
-        ComposerSelectors.OffersVoiceMode(text, ready, dictation, voiceOn).ShouldBe(expected);
+        ComposerSelectors.OffersVoiceMode(text, ready, dictation, voiceOn, speech: true).ShouldBe(expected);
+
+    // Whisper and Kokoro are the household's own voice server's. A household with none connected is
+    // offered neither control: the right-hand one is Send, as it is for somebody who never dictates,
+    // rather than a microphone that could only say it cannot work.
+    [Theory]
+    [InlineData("")]
+    [InlineData("hola")]
+    public void AHouseholdWithoutSpeech_IsOfferedSendAndNoVoiceMode(string text)
+    {
+        ComposerSelectors.SendControl(text, readyAttachments: 0, DictationStatus.Idle, speech: false)
+            .ShouldBe(SendControl.Send);
+        ComposerSelectors.OffersVoiceMode(text, 0, DictationStatus.Idle, voiceOn: false, speech: false)
+            .ShouldBeFalse();
+    }
+
+    // The voice server went away under a conversation: the button stays, since it is how one ends.
+    [Fact]
+    public void VoiceModeAlreadyOn_KeepsItsButton_WhenSpeechGoesAway() =>
+        ComposerSelectors.OffersVoiceMode("", 0, DictationStatus.Idle, voiceOn: true, speech: false).ShouldBeTrue();
+
+    // Until the hub has said otherwise the controls are there: a hub that cannot be asked yet must not
+    // cost a household its microphone. Asked as the first load ends, and again whenever the page is
+    // live again, so a voice server stopped or started meanwhile is the controls leaving or arriving.
+    [Fact]
+    public async Task SpeechIsOffered_UntilTheHubSaysTheHouseholdHasNone_AndAskedAgainOnceLiveAgain()
+    {
+        await using var client = await StartAsync();
+        client.Service<DictationEffect>();
+        client.Composer.State.Speech.ShouldBeTrue();
+        client.Transport.Answer("HasSpeech", false);
+
+        client.Dispatcher.Dispatch(new LoadSpeechAvailability());
+        await TestChat.Eventually(() => !client.Composer.State.Speech);
+
+        client.Transport.Answer("HasSpeech", true);
+        client.Dispatcher.Dispatch(new ConnectionReconnecting());
+        client.Dispatcher.Dispatch(new ConnectionReconnected());
+        await TestChat.Eventually(() => client.Composer.State.Speech);
+    }
+
+    [Fact]
+    public async Task AskedWhileNotLive_TheHouseholdKeepsTheControlsItHad()
+    {
+        await using var client = await StartAsync();
+        client.Service<DictationEffect>();
+        client.Transport.Answer("HasSpeech", false);
+        client.GoNotLive();
+
+        client.Dispatcher.Dispatch(new LoadSpeechAvailability());
+
+        await global::Tests.Eventually.Settle();
+        client.Composer.State.Speech.ShouldBeTrue();
+    }
 }

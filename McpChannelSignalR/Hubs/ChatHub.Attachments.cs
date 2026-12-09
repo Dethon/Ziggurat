@@ -31,6 +31,11 @@ public sealed partial class ChatHub
         voiceModeSettings.FollowUp.SegmentMinChars,
         voiceModeSettings.FollowUp.ReplyTimeoutMs);
 
+    // Whether the microphone and voice mode can work at all: both are read and said by the
+    // household's own voice server, and a household running none has neither. A page installed
+    // before this asks nothing and is told why when it tries.
+    public Task<bool> HasSpeech() => speech.ForAsync(SignedIn.TenantId, Context.ConnectionAborted);
+
     // Scoped to the topic, so bytes go only against a conversation the connection has a session for.
     public async Task<UploadTicket> CreateUploadTicket(string topicId)
     {

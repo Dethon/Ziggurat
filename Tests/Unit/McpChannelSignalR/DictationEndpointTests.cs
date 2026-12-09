@@ -8,6 +8,7 @@ using Domain.DTOs.Metrics;
 using Domain.DTOs.Metrics.Enums;
 using Domain.DTOs.Voice;
 using Domain.DTOs.WebChat;
+using Domain.Exceptions;
 using Infrastructure.Clients.Transcription;
 using McpChannelSignalR.Attachments;
 using McpChannelSignalR.Dictation;
@@ -85,7 +86,7 @@ public sealed class DictationEndpointTests : IAsyncLifetime
         transcript!.Text.ShouldBe("pon el temporizador");
     }
 
-    // The recording is heard by the shared Lemonade for the household of whoever asked for its
+    // The recording is heard by the Lemonade of the household of whoever asked for its
     // ticket, which is where the hub's verified connection is known; the upload itself carries
     // nothing but the ticket.
     [Fact]
@@ -202,6 +203,19 @@ public sealed class DictationEndpointTests : IAsyncLifetime
         var response = await PostAsync(ticket.Token, Space, Wav(1024));
 
         response.StatusCode.ShouldBe(HttpStatusCode.BadGateway);
+    }
+
+    // A household with no voice server connected has no whisper: the composer is told that, never
+    // that the recording could not be read.
+    [Fact]
+    public async Task ARecordingForAHouseholdWithoutSpeech_IsAnsweredSayingSo()
+    {
+        _transcriber.Fails = new HouseholdSpeechUnavailableException("voice's tunnel is not open");
+
+        var response = await PostAsync(_tickets.MintDictation(Space).Token, Space, Wav(1024));
+
+        response.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
+        (await response.Content.ReadAsStringAsync()).ShouldBe(HouseholdSpeechUnavailableException.ForPeople);
     }
 
     [Fact]

@@ -92,7 +92,7 @@ public class TseSpeechToTextTests
             {
                 count++;
             }
-            return new TranscriptionResult { Text = count > 0 ? "speech" : "" };
+            return new TranscriptionResult { Text = count > 0 ? "lemonade-speech" : "" };
         }
     }
 

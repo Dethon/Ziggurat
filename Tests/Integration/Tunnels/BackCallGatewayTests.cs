@@ -100,18 +100,31 @@ public class BackCallGatewayTests(RedisFixture redis) : IClassFixture<RedisFixtu
 
     // What the server says about who it is never reaches the target: the relay's word replaces it.
     [Fact]
-    public async Task TheLemonadeBackCall_ReachesLemonadeNamingTheHouseholdsServerOverWhatTheServerClaimed()
+    public async Task ABackCall_ReachesItsTargetNamingTheHouseholdsServerOverWhatTheServerClaimed()
     {
-        var port = await VoiceOfAsync(_home, BackCallProtocol.Lemonade);
+        var port = await VoiceOfAsync(_home, BackCallProtocol.Topics);
         using var http = new HttpClient { BaseAddress = Loopback(port) };
-        using var request = new HttpRequestMessage(HttpMethod.Post, "v1/audio/speech") { Content = new StringContent("{}") };
+        using var request = new HttpRequestMessage(HttpMethod.Post, TopicMinting.Path.TrimStart('/')) { Content = new StringContent("{}") };
         request.Headers.Add(BackCallProtocol.HouseholdHeader, "someone-elses");
         request.Headers.Add(BackCallProtocol.ServerHeader, "vault");
 
         using var response = await http.SendAsync(request);
 
-        (await response.Content.ReadAsStringAsync()).ShouldBe("spoken");
-        _relay.Reached.ShouldHaveSingleItem().ShouldBe(new ReachedTarget("/v1/audio/speech", _home, "voice", null));
+        response.IsSuccessStatusCode.ShouldBeTrue();
+        _relay.Reached.ShouldHaveSingleItem().ShouldBe(new ReachedTarget(TopicMinting.Path, _home, "voice", null));
+    }
+
+    // A household's speech is its own kit's: no server's tunnel carries audio to a Lemonade of the
+    // deployment's, by the tag that once did or any other.
+    [Fact]
+    public void NoBackCall_ReachesALemonade()
+    {
+        var targets = BackCallTargets.From("http://accounts:8080");
+
+        targets.Knows("lemonade").ShouldBeFalse();
+        string[] tags = [BackCallProtocol.Accounts, BackCallProtocol.Topics, BackCallProtocol.VfsBridge, BackCallProtocol.Metrics];
+        tags.ShouldAllBe(tag => !targets.Allows(tag, HouseholdServerNames.Voice, "/v1/audio/transcriptions")
+                                && !targets.Allows(tag, HouseholdServerNames.Voice, "/v1/audio/speech"));
     }
 
     [Theory]
@@ -250,7 +263,6 @@ public class BackCallGatewayTests(RedisFixture redis) : IClassFixture<RedisFixtu
     {
         { BackCallProtocol.Accounts, "accounts/internal/tunnels/verify" },
         { BackCallProtocol.Accounts, "accounts/internal/telegram/start" },
-        { BackCallProtocol.Lemonade, "api/v1/load" },
         { BackCallProtocol.Topics, "api/agents" }
     };
 
@@ -271,7 +283,7 @@ public class BackCallGatewayTests(RedisFixture redis) : IClassFixture<RedisFixtu
 
     // A back-call is for the server that makes it: a household's printer, vault or library — or an
     // outpost on a member's laptop — holding its own credential would otherwise mint voice assertions
-    // for anybody in its household, topics as them, or speech on the deployment's Lemonade; voice would
+    // for anybody in its household or topics as them; voice would
     // reach the exec bridge; an outpost, which publishes nothing, would write onto the feed.
     public static TheoryData<string, string, string> OtherServers => new()
     {
@@ -283,7 +295,6 @@ public class BackCallGatewayTests(RedisFixture redis) : IClassFixture<RedisFixtu
         { "vault", BackCallProtocol.Accounts, "accounts/internal/household-config/brave-search" },
         { OutpostServerName.For("laptop"), BackCallProtocol.Accounts, "accounts/internal/resolve" },
         { "printer", BackCallProtocol.Topics, TopicMinting.Path.TrimStart('/') },
-        { "library", BackCallProtocol.Lemonade, "v1/audio/speech" },
         { HouseholdServerNames.Voice, BackCallProtocol.VfsBridge, $"{BackCallTargets.BridgeRoute.TrimStart('/')}/read?path=/notes/todo.md" },
         { OutpostServerName.For("laptop"), BackCallProtocol.Metrics, BackCallProtocol.MetricsPath.TrimStart('/') }
     };

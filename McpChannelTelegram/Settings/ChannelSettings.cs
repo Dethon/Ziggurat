@@ -1,6 +1,7 @@
 using Domain.Security;
 using Infrastructure.Clients.Accounts;
 using Infrastructure.Clients.Transcription;
+using Infrastructure.Clients.Voice;
 using Mcp.Hosting;
 
 namespace McpChannelTelegram.Settings;
@@ -22,6 +23,9 @@ public record ChannelSettings : IMcpHostSettings
     // Redis is here for the same reason the voice hub has it — the metric sink.
     public string RedisConnectionString { get; init; } = "redis:6379";
     public DictationSettings Dictation { get; init; } = new();
+
+    // Where a voice note is read: its sender's household's voice server.
+    public HouseholdSpeechSettings VoiceHub { get; init; } = new();
 }
 
 // How long the bot believes what the accounts service said about a sender or a group. A link rarely

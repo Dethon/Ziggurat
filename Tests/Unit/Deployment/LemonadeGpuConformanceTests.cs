@@ -20,8 +20,6 @@ public class LemonadeGpuConformanceTests
 
         overrideFile.ShouldContain("LLAMACPP_BACKEND: cuda");
         overrideFile.ShouldContain("driver: nvidia");
-        // Whisper has no CUDA build in Lemonade, and its Vulkan tier would decode on llvmpipe.
-        overrideFile.ShouldContain("STT_BACKEND: cpu");
     }
 
     [Fact]

@@ -1,8 +1,9 @@
 using Domain.Agents;
 using Domain.Contracts;
 using Domain.DTOs.Channel;
+using Domain.DTOs.Metrics;
 using Infrastructure.Clients.Accounts;
-using Infrastructure.Clients.Transcription;
+using Infrastructure.Clients.Voice;
 using Infrastructure.Metrics;
 using Mcp.Hosting;
 using McpChannelTelegram.McpTools;
@@ -23,7 +24,10 @@ public static class ConfigModule
             .AddSingleton(settings.Bots)
             .AddSingleton<BotRegistry>()
             .AddSingleton(settings.Dictation)
-            .AddLemonadeTranscription(settings.Dictation.Transcription)
+            // A voice note is read by its sender's household's own whisper, through the relay.
+            .AddHouseholdSpeech(
+                settings.VoiceHub.BaseUrl, settings.Mcp.Audience, settings.Mcp.SharedSecret, VoiceChannels.Telegram,
+                settings.Dictation.Transcription.RequestTimeout)
             .AddSingleton<VoiceNoteDictation>()
             .AddSingleton<MessageAccumulator>()
             .AddSingleton<ApprovalCallbackRouter>()

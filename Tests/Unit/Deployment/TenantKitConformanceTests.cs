@@ -231,8 +231,6 @@ public class TenantKitConformanceTests
     [Theory]
     [InlineData("mcp-channel-voice", "ACCOUNTS__BASEURL", BackCallProtocol.Accounts, "")]
     [InlineData("mcp-channel-voice", "AGENT__BASEURL", BackCallProtocol.Topics, "")]
-    [InlineData("mcp-channel-voice", "STT__OPENAI__BASEURL", BackCallProtocol.Lemonade, "/v1")]
-    [InlineData("mcp-channel-voice", "TTS__OPENAI__BASEURL", BackCallProtocol.Lemonade, "/v1")]
     [InlineData("mcp-channel-voice", "METRICS__URL", BackCallProtocol.Metrics, BackCallProtocol.MetricsPath)]
     [InlineData(BrowseServerListeners.Service, "ACCOUNTS__BASEURL", BackCallProtocol.Accounts, "")]
     [InlineData(BrowseServerListeners.Service, "METRICS__URL", BackCallProtocol.Metrics, BackCallProtocol.MetricsPath)]
@@ -280,16 +278,36 @@ public class TenantKitConformanceTests
     [InlineData("mcp-library", "qbittorrent", "http://qbittorrent:8001/")]
     [InlineData("mcp-library", "jackett", "http://jackett:9117/")]
     [InlineData(BrowseServerListeners.Service, "camoufox", "http://camoufox:9377/json")]
+    [InlineData("mcp-channel-voice", "lemonade-speech", "http://lemonade-speech:13305/api/v1/health")]
     public void EveryHelper_IsReportedByTheServerBesideIt(string server, string helper, string url) =>
         Setting.Of(Kit.Service(server)).GetValueOrDefault($"METRICS__HELPERS__{helper}".ToUpperInvariant()).ShouldBe(url);
+
+    // Speech is the household's own: whisper and Kokoro are the kit's Lemonade, beside the voice
+    // server on the kit's network, and not the deployment's through a back-call. It holds the one
+    // STT model it was started with and refuses any other, so voice asks for the one it warms; and
+    // memory's embeddings are the deployment's, never loaded here.
+    [Fact]
+    public void Voice_HearsAndSpeaksThroughTheKitsOwnLemonade_WhichServesSpeechAlone()
+    {
+        var voice = Setting.Of(Kit.Service("mcp-channel-voice"));
+        var speech = Kit.Service("lemonade-speech");
+
+        voice["STT__OPENAI__BASEURL"].ShouldBe("http://lemonade-speech:13305/v1");
+        voice["TTS__OPENAI__BASEURL"].ShouldBe("http://lemonade-speech:13305/v1");
+        voice["STT__OPENAI__MODEL"].ShouldBe(speech.Environment["STT_MODEL"]);
+        speech.Environment["EMBEDDING_MODEL"].ShouldBeEmpty();
+        speech.Environment.Keys.ShouldNotContain("TTS_MODEL");
+        speech.Profiles.ShouldBeEmpty();
+        Kit.Service("mcp-channel-voice").DependsOn.ShouldContain("lemonade-speech");
+    }
 
     // Anything running beside a server can dial its back-call ports, a sandbox command included, so a
     // server names only the back-calls it makes, each a tag the relay knows, and every one is used.
     [Fact]
     public void EveryBackCall_IsOneTheRelayKnows_AndOneItsServerMakes()
     {
-        string[] tags = [BackCallProtocol.Accounts, BackCallProtocol.Topics, BackCallProtocol.Lemonade,
-            BackCallProtocol.Metrics, BackCallProtocol.VfsBridge];
+        string[] tags = [BackCallProtocol.Accounts, BackCallProtocol.Topics, BackCallProtocol.Metrics,
+            BackCallProtocol.VfsBridge];
 
         foreach (var server in TunnelledServers)
         {
@@ -391,6 +409,8 @@ public class TenantKitConformanceTests
     [InlineData("homeassistant")]
     [InlineData("jackett")]
     [InlineData("filebrowser")]
+    // The household's speech typists post their recordings at it directly.
+    [InlineData("lemonade-speech")]
     public void TheHouseholdsLanTools_ListenOnTheNamedLanAddress(string service)
     {
         var ports = Kit.Service(service).Ports;
@@ -407,13 +427,13 @@ public class TenantKitConformanceTests
         var kit = Kit;
 
         kit.Services.Values.Where(s => s.Ports.Count > 0).Select(s => s.Name)
-            .ShouldBe(["redis", "qbittorrent", "homeassistant", "jackett", "filebrowser"], ignoreOrder: true);
+            .ShouldBe(["redis", "qbittorrent", "homeassistant", "jackett", "filebrowser", "lemonade-speech"], ignoreOrder: true);
         kit.Service("redis").Ports.ShouldAllBe(p => p.BindAddress == "127.0.0.1");
     }
 
     // The home's media and the host's devices are the kit's: the library, its downloads, Plex and
-    // filebrowser mount the media, and Plex and the sandbox the render node — none of it the
-    // deployment's (DeploymentConformanceTests).
+    // filebrowser mount the media, and Plex, the sandbox and speech (whisper) the render node — none
+    // of it the deployment's (DeploymentConformanceTests).
     [Fact]
     public void TheMediaAndTheRenderNode_AreTheKits()
     {
@@ -424,10 +444,10 @@ public class TenantKitConformanceTests
             .ShouldBe(["qbittorrent", "mcp-library", "plex", "filebrowser"], ignoreOrder: true);
         kit.Services.Values.Where(s => s.Devices.Contains("/dev/dri:/dev/dri"))
             .Select(s => s.Name)
-            .ShouldBe(["mcp-sandbox", "plex"], ignoreOrder: true);
+            .ShouldBe(["mcp-sandbox", "plex", "lemonade-speech"], ignoreOrder: true);
         kit.Service("plex").NetworkMode.ShouldBe("host", "Plex finds and is found by the household's players on the LAN");
         DeploymentFiles.KitCompose("docker-compose.override.no-dri.yml").Services.Keys
-            .ShouldBe(["mcp-sandbox", "plex"], ignoreOrder: true);
+            .ShouldBe(["mcp-sandbox", "plex", "lemonade-speech"], ignoreOrder: true);
     }
 
     [Fact]

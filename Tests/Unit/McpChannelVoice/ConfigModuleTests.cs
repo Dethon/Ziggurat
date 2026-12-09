@@ -2,6 +2,7 @@ using Domain.Contracts;
 using Domain.DTOs.Voice;
 using Infrastructure.Clients.Speech;
 using Infrastructure.Clients.Topics;
+using Infrastructure.Clients.Transcription;
 using McpChannelVoice.Modules;
 using McpChannelVoice.Services;
 using McpChannelVoice.Services.Stt;
@@ -141,5 +142,17 @@ public class ConfigModuleTests
         provider.GetRequiredService<ITopicMinter>().ShouldBeOfType<AgentTopicsClient>();
         provider.GetRequiredService<IHttpClientFactory>().CreateClient(AgentTopicsClient.ClientName)
             .BaseAddress.ShouldBe(new Uri("http://agent.test:8080/"));
+    }
+
+    // The speech routes are handed the server's own whisper and Kokoro by their contracts: one not
+    // registered under its contract would be read by the route as a second request body, and the
+    // voice server would refuse to start.
+    [Fact]
+    public void ConfigureVoiceChannel_RegistersWhatTheSpeechRoutesAreHanded()
+    {
+        using var provider = Build(new VoiceSettings());
+
+        provider.GetRequiredService<IAudioTranscriber>().ShouldBeOfType<MeteredAudioTranscriber>();
+        provider.GetRequiredService<ITextToSpeech>().ShouldBeOfType<MeteredTextToSpeech>();
     }
 }

@@ -7,7 +7,7 @@ namespace Infrastructure.Clients.Transcription;
 
 // Becoming a transcribing host is one call: the named Lemonade HttpClient and the shared client
 // behind IAudioTranscriber, registered together so a server cannot hold the client without the
-// registration it posts on. What it hears is counted per household (MeteredAudioTranscriber).
+// registration it posts on. What it hears is counted (MeteredAudioTranscriber).
 public static class TranscriptionRegistration
 {
     public static IServiceCollection AddLemonadeTranscription(

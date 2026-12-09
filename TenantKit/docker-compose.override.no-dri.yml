@@ -12,3 +12,9 @@ services:
 
   plex:
     devices: !reset []
+
+  # Whisper on the CPU: with no render node there is no Vulkan device to decode on.
+  lemonade-speech:
+    devices: !reset []
+    environment:
+      STT_BACKEND: cpu

@@ -86,9 +86,6 @@ public record AgentSettings
 
     // How long a built app's viewer registry is kept with nobody calling through it.
     public AppCallSettings AppCalls { get; init; } = new();
-
-    // Where a household server's back-calls reach beside the agent: the shared Lemonade.
-    public required BackCallSettings BackCalls { get; init; }
 }
 
 // The Lemonade chat host: somebody's own box on the local network, outside the compose stack, and

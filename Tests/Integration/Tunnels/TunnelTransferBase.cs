@@ -56,7 +56,7 @@ public abstract class TunnelTransferBase(RedisFixture redis) : IAsyncLifetime
         _keys = SigningKeyStore.Open(new SigningKeySettings { KeyDirectory = _keyDirectory });
         _relay = await RelayHost.StartAsync(
             _accounts, AgentCredential, redis.ConnectionString, _keys, new RecordingMetricsPublisher(),
-            audio: http => WriteAsync(http, chunk: 1024),
+            minting: http => WriteAsync(http, chunk: 1024),
             // Longer than the pause, which is as long as a deployment's whole wait.
             tunnel: new TunnelSettings { ResumeWait = TimeSpan.FromMinutes(3) });
         _link = new CuttableLink(_relay.Port);
