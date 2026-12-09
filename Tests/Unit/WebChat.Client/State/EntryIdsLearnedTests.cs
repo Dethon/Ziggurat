@@ -166,6 +166,28 @@ public class EntryIdsLearnedTests : IDisposable
         messages[^1].Steps.ShouldBe([new TurnStep(Tool: answered)]);
     }
 
+    // A reply stopped on its call, with nothing said: the conversation keeps it under the id the page drew
+    // it by, so it is named where it is and nothing is drawn a second time.
+    [Fact]
+    public void AStoppedReplyThatIsOnlyItsCall_IsNamedWhereItIs_AndNotDrawnAgain()
+    {
+        _dispatcher.Dispatch(new MessagesLoaded("t",
+        [
+            new ChatMessageModel { Role = "user", Content = "hola", EntryId = "e1" },
+            new ChatMessageModel { Role = "assistant", MessageId = "r1", Tools = [new ToolCallStep { CallId = "c1", Name = "glob" }] }
+        ]));
+
+        _dispatcher.Dispatch(new EntryIdsLearned("t",
+        [
+            History("user", "hola", "e1"),
+            History("assistant", "", "e2", "r1") with { IsInterrupted = true }
+        ], _store.State.Revision));
+
+        var messages = _store.State.MessagesByTopic["t"];
+        messages.Select(m => m.EntryId).ShouldBe(["e1", "e2"]);
+        messages[^1].Tools.ShouldNotBeNull().Count.ShouldBe(1);
+    }
+
     // An error the page showed is never named, so the history's copy of it is no missed reply.
     [Fact]
     public void AnErrorThePageShowed_IsNotDrawnAgain()

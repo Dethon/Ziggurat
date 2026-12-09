@@ -208,8 +208,22 @@ public sealed class HistoryEditEffect : IDisposable
             await over;
         }
 
+        // The agent keeps a turn a moment after its stream ends: a read that does not hold a reply the page
+        // has just drawn is one made in that moment, and drawn it would take the reply off the page.
+        foreach (var wait in _keptWithin)
+        {
+            await Task.Delay(wait);
+            if (await ReloadAsync(topicId, unlessItLacksAReplyDrawn: true))
+            {
+                return;
+            }
+        }
+
         await ReloadAsync(topicId);
     }
+
+    private static readonly TimeSpan[] _keptWithin =
+        [TimeSpan.Zero, TimeSpan.FromMilliseconds(500), TimeSpan.FromSeconds(1.5), TimeSpan.FromSeconds(4)];
 
     // Whether the rewrite was made.
     private async Task<bool> RewriteAsync(
@@ -257,18 +271,30 @@ public sealed class HistoryEditEffect : IDisposable
     private string? LastSeen(string topicId) =>
         _messagesStore.State.MessagesByTopic.GetValueOrDefault(topicId, []).LastOrDefault(m => m.EntryId is not null)?.EntryId;
 
-    private async Task ReloadAsync(string topicId)
+    // Whether the conversation was read, or there is nothing more to wait for.
+    private async Task<bool> ReloadAsync(string topicId, bool unlessItLacksAReplyDrawn = false)
     {
         if (_topicsStore.State.Find(topicId) is not { } topic)
         {
-            return;
+            return true;
         }
 
         var history = await _topicService.GetHistoryAsync(topic.AgentId, topic.ChatId, topic.ThreadId);
-        if (history.IsLive)
+        if (!history.IsLive)
         {
-            _dispatcher.Dispatch(new MessagesLoaded(topicId, [.. history.Value!.Select(h => h.ToChatMessageModel())]));
+            return true;
         }
+
+        var kept = history.Value!.Select(h => h.MessageId).OfType<string>().ToHashSet();
+        if (unlessItLacksAReplyDrawn && _messagesStore.State.MessagesByTopic.GetValueOrDefault(topicId, [])
+                .Any(m => m is { Role: "assistant", EntryId: null, IsError: false, Content.Length: > 0, MessageId: { } drawn }
+                          && !kept.Contains(drawn)))
+        {
+            return false;
+        }
+
+        _dispatcher.Dispatch(new MessagesLoaded(topicId, [.. history.Value!.Select(h => h.ToChatMessageModel())]));
+        return true;
     }
 
     public void Dispose()

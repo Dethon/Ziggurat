@@ -235,6 +235,33 @@ public sealed class HistoryEditEffectTests : IDisposable
         _messagesStore.State.MessagesByTopic["t"].Select(m => m.Content).ShouldBe(["after"]);
     }
 
+    // The answer may be that a reply is running: it is read to its end first, and the agent keeps a turn a
+    // moment after its stream ends. Read in that moment, the conversation does not hold the reply the page
+    // has just drawn, and showing it as read took the reply off the page: it is read again until it does.
+    [Fact]
+    public async Task HistoryChanged_WhileAReplyTurnsOutToBeRunning_IsReadOnceTheReplyIsKept_WhichNeverLeavesThePage()
+    {
+        var asking = _topicStreams.TryBeginResume("t").ShouldNotBeNull();
+        var told = _effect.HandleHistoryChangedAsync("t");
+        _dispatcher.Dispatch(new MessagesLoaded("t",
+        [
+            new ChatMessageModel { Role = "user", Content = "after", EntryId = "e9" },
+            new ChatMessageModel { Role = "assistant", Content = "streamed", MessageId = "m9" }
+        ]));
+        var left = false;
+        using var watching = _messagesStore.StateObservable.Subscribe(state =>
+            left |= !state.MessagesByTopic["t"].Any(m => m.Content == "streamed"));
+        var asked = new ChatHistoryMessage(null, "user", "after", null, null, EntryId: "e9");
+        _topicService.HistoryAnswers.Enqueue([asked]);
+        _topicService.SetHistory(7, 8, asked, new ChatHistoryMessage("m9", "assistant", "streamed", null, null, EntryId: "e10"));
+
+        asking.Complete();
+        await told;
+
+        _messagesStore.State.MessagesByTopic["t"].Select(m => m.EntryId).ShouldBe(["e9", "e10"]);
+        left.ShouldBeFalse();
+    }
+
     // The page that rewrote the conversation shows the result already, and may already be sending the
     // edited words: the echo of its own rewrite reads nothing over them.
     [Fact]
