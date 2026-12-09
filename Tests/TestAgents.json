@@ -122,14 +122,20 @@
             "id": "jonas-worker",
             "usesOutposts": true,
             "name": "Jonas Worker",
-            "description": "A worker subagent with the same toolset as Jonas for delegating tasks",
+            "description": "A worker for delegated tasks, which reaches the servers and machines of the agent that spawns it that its own profile names too",
             "reasoningEffort": "medium",
             "mcpServerEndpoints": [
+                "http://mcp-scheduling:8080/mcp",
+                "http://mcp-timers:8080/mcp",
+                "http://mcp-sugary:8080/mcp",
+                "http://mcp-idealista:8080/mcp",
+                "http://mcp-apps:8080/mcp",
                 "vault",
                 "sandbox",
                 "websearch",
-                "http://mcp-idealista:8080/mcp",
-                "homeassistant"
+                "homeassistant",
+                "library",
+                "printer"
             ],
             "enabledFeatures": [
                 "filesystem"

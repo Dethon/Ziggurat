@@ -31,10 +31,10 @@ public sealed record SpawnContext(
     // The key that household pays its parent's calls with, which pays the worker's too; null is the
     // deployment's (the home household's, or nobody's).
     ModelKey? Key = null,
-    // The household's own servers the parent names, which bound the worker's as the parent's opt-in
-    // bounds its machines: a worker reaches none its parent could not. Null puts no bound (a spawn no
-    // parent agent made).
-    IReadOnlyList<string>? OwnServers = null,
+    // The servers the parent names, shared ones by address and the household's own by name, which
+    // bound the worker's as the parent's opt-in bounds its machines: a worker reaches none its parent
+    // could not. Null puts no bound (a spawn no parent agent made).
+    IReadOnlyList<string>? Servers = null,
     // The rounds of tool calls that household lets one turn run, which bound a worker's as its
     // parent's; null puts no bound.
     int? MaxToolRounds = null,

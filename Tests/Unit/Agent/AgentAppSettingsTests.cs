@@ -91,6 +91,17 @@ public class AgentAppSettingsTests
             .ShouldEndWith(LanguagePrompt.Build("es")!);
     }
 
+    // "The same toolset as Jonas" is a promise the parent delegates on: the worker's profile names every
+    // server the jonas template does, and which of them a given worker reaches is its parent's list
+    // (AgentSpecProjection.ForSubAgent). The profile once left the apps server out, and Jonas, asked to
+    // fix a built app, sent three workers to audit files none of them had a mount for (2026-12-09).
+    [Fact]
+    public void TheWorker_NamesEveryServerTheJonasTemplateNames()
+    {
+        BoundSubAgents().Single(a => a.Id == "jonas-worker").McpServerEndpoints
+            .ShouldBe(AgentTemplates.Named(AgentTemplates.Jonas)!.McpServerEndpoints, ignoreOrder: true);
+    }
+
     // The failure in this file's territory that nobody would notice. Configuration binds by naming
     // convention and nothing sets ErrorOnUnknownConfiguration, so renaming a property on
     // AgentDefinition leaves its JSON key silently ignored -- no error, no warning, the agent just

@@ -52,7 +52,7 @@ paths:
 - **The household's zone stamps every turn**: a host-zone stamp beside a household-zone prompt gives the model two clocks.
 - **Tool rounds are unbounded by default** (user, 2026-11-27: a fixed 50 stopped app-building turns mid-work). A call past the bound is answered "Not run", never kept without a result.
 - A feature turned off withholds its `SharedServers` address from every definition and worker.
-- **An own server reaches a turn only where the household set it up** (a live credential; never a machine's `outpost-<NAME>`), checked at every turn's start, never baked into a definition. A worker reaches no own server its parent does not name.
+- **An own server reaches a turn only where the household set it up** (a live credential; never a machine's `outpost-<NAME>`), checked at every turn's start, never baked into a definition. A worker reaches no server its parent does not name, shared or own; the worker profile names all of the jonas template's.
 - A turn acting for nobody runs the home's agents and reaches no household's servers.
 
 ## Who pays for a household's model calls

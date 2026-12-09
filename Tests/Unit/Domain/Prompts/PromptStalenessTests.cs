@@ -125,7 +125,8 @@ public class PromptStalenessTests
     }
 
     // A server added to an agent's endpoints brings its prompt with it, into every one of that
-    // agent's turns. This is where that arrival is noticed.
+    // agent's turns. This is where that arrival is noticed. A skill is a declaration as a section is:
+    // the apps server serves its skill and no section.
     [Fact]
     public void Manifest_EveryServerAnAgentDials_HasItsPromptsDeclared()
     {
@@ -134,7 +135,8 @@ public class PromptStalenessTests
             .Concat(AgentPromptFixture.SubAgents.SelectMany(a => a.McpServerEndpoints))
             .Select(AgentPromptFixture.ServiceOf)
             .Distinct()
-            .Where(service => !PromptManifest.Declarations.Any(d => d.ServedBy == service))
+            .Where(service => !PromptManifest.Declarations.Any(d => d.ServedBy == service)
+                              && !PromptManifest.Skills.Any(s => s.ServedBy == service))
             .ToList();
 
         undeclared.ShouldBeEmpty(
