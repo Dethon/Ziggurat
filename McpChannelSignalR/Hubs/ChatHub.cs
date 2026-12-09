@@ -36,6 +36,7 @@ public sealed partial class ChatHub(
     RetentionSettings retention,
     DictationSettings dictationSettings,
     VoiceModeSettings voiceModeSettings,
+    SpeechAvailability speech,
     PersonTurns turns,
     QueueNews queueNews,
     IHouseholdConfiguration households,

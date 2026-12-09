@@ -7,4 +7,7 @@ namespace WebChat.Client.Contracts;
 public interface IDictationService
 {
     Task<HubResult<DictationTicket>> CreateTicketAsync();
+
+    // Whether the household's own voice server is there to read a recording and say a reply.
+    Task<HubResult<bool>> HasSpeechAsync();
 }

@@ -13,6 +13,14 @@ namespace Tests.Unit.McpChannelSignalR.Fixtures;
 // sender, on the wall clock as the shipped registration's.
 public static class HubParts
 {
+    // A hub that is not about speech: nobody's household has any, and nobody is asked.
+    public static SpeechAvailability Speech() => new(new NoSpeech(), TimeProvider.System);
+
+    private sealed class NoSpeech : IHouseholdSpeech
+    {
+        public Task<bool> IsAvailableAsync(string? household, CancellationToken ct) => Task.FromResult(false);
+    }
+
     public static PersonTurns Turns(
         StreamService streams, ChannelNotificationEmitter emitter, ISessionAccounts accounts, ILogger<PersonTurns>? logger = null) =>
         new(streams, emitter, accounts, TimeProvider.System, logger ?? NullLogger<PersonTurns>.Instance);

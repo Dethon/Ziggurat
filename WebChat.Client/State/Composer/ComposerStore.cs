@@ -10,6 +10,11 @@ public record AttachFiles(string? TopicId, IReadOnlyList<PickedFile> Files) : IA
 
 public record AttachmentLimitsLoaded(AttachmentLimits Limits) : IAction;
 
+// Asks the hub whether this household has speech; what it answered.
+public record LoadSpeechAvailability : IAction;
+
+public record SpeechAvailabilityLoaded(bool Has) : IAction;
+
 public record AttachmentPicked(string TopicId, ComposerAttachment Attachment) : IAction;
 
 public record AttachmentProgressed(string TopicId, string LocalId, int PercentComplete) : IAction;
@@ -90,6 +95,8 @@ public sealed class ComposerStore : IDisposable
     private static ComposerState Reduce(ComposerState state, IAction action) => action switch
     {
         AttachmentLimitsLoaded a => state with { Limits = a.Limits },
+
+        SpeechAvailabilityLoaded a => state with { Speech = a.Has },
 
         SendHeld a => state with { HeldSend = a.Message },
 

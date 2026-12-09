@@ -209,6 +209,7 @@ public sealed class ScriptedChatClient : IAsyncDisposable
             new UploadTicket("ticket-1", DateTimeOffset.UtcNow.AddMinutes(15)));
         connection.Answer("CreateDictationTicket",
             new DictationTicket("dictation-ticket-1", DateTimeOffset.UtcNow.AddMinutes(15)));
+        connection.Answer("HasSpeech", true);
         connection.Answer("CreateAttachmentDownload",
             (object?[] args) => new AttachmentDownload(
                 $"/api/attachments/{args[0]}?ticket=download-1", DateTimeOffset.UtcNow.AddMinutes(15)));

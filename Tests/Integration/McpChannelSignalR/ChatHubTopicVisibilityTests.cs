@@ -104,7 +104,7 @@ public sealed class ChatHubTopicVisibilityTests(TopicSearchFixture redis)
                 new AttachmentStore(attachmentSettings, new RetentionSettings(), new FakeConversationLiveness(), time, NullLogger<AttachmentStore>.Instance),
                 NullLogger<AttachmentService>.Instance))
             .AddSingleton(new RetentionSettings())
-            .AddSingleton(new DictationSettings()).AddSingleton(new VoiceModeSettings())
+            .AddSingleton(new DictationSettings()).AddSingleton(new VoiceModeSettings()).AddSingleton(HubParts.Speech())
             .AddSingleton(TestAssertions.Verifier());
 
         _app = builder.Build();

@@ -50,7 +50,7 @@ public class ChatHubNotLiveTests
             attachmentService: HubParts.NoUploads(),
             new Mock<IHubNotificationSender>().Object,
             new RetentionSettings(),
-            new DictationSettings(), new VoiceModeSettings(),
+            new DictationSettings(), new VoiceModeSettings(), HubParts.Speech(),
             HubParts.Turns(_streamService, new ChannelNotificationEmitter(_inbox, DeliveryPolicy.Broadcast), new VouchingAccounts()),
             HubParts.News(_streamService, new Mock<IThreadStateStore>().Object, new Mock<IHubNotificationSender>().Object),
             new HouseholdSpacesAccounts(),
@@ -134,7 +134,7 @@ public class ChatHubNotLiveTests
             attachmentService: HubParts.NoUploads(),
             new Mock<IHubNotificationSender>().Object,
             new RetentionSettings(),
-            new DictationSettings(), new VoiceModeSettings(),
+            new DictationSettings(), new VoiceModeSettings(), HubParts.Speech(),
             HubParts.Turns(
                 _streamService, new ChannelNotificationEmitter(_inbox, DeliveryPolicy.Broadcast), new VouchingAccounts(),
                 factory.CreateLogger<PersonTurns>()),

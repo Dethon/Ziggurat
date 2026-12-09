@@ -86,7 +86,7 @@ public sealed class DictationEndpointTests : IAsyncLifetime
         transcript!.Text.ShouldBe("pon el temporizador");
     }
 
-    // The recording is heard by the shared Lemonade for the household of whoever asked for its
+    // The recording is heard by the Lemonade of the household of whoever asked for its
     // ticket, which is where the hub's verified connection is known; the upload itself carries
     // nothing but the ticket.
     [Fact]

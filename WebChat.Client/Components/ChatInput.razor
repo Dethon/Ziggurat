@@ -25,6 +25,7 @@
     private IReadOnlyList<ComposerAttachment> _attachments = [];
     private ElementReference _micRef;
     private DictationState _dictation = new();
+    private bool _speech = true;
     private VoiceModeState _voice = new();
     private long _lastTranscriptStamp;
     private long _lastHandedStamp;
@@ -53,6 +54,8 @@
         Subscribe(ComposerStore.StateObservable, state => state.Limits, _ => StateHasChanged());
 
         Subscribe(ComposerStore.StateObservable, state => state.HeldSend, held => _heldSend = held);
+
+        Subscribe(ComposerStore.StateObservable, state => state.Speech, speech => _speech = speech);
 
         // The words land in the composer, never in a message: the person is always the one who
         // presses send. A transcript carries a stamp, so the same sentence dictated twice arrives
@@ -135,12 +138,12 @@
         _disabled || _heldSend is not null, _inputText, ReadyCount, UploadInFlight);
 
     private ComposerControls Controls =>
-        ComposerSelectors.Controls(_isStreaming, _inputText, ReadyCount, _dictation.Status);
+        ComposerSelectors.Controls(_isStreaming, _inputText, ReadyCount, _dictation.Status, _speech);
 
     private SendControl Control => Controls.Main;
 
     private bool OffersVoiceMode =>
-        ComposerSelectors.OffersVoiceMode(_inputText, ReadyCount, _dictation.Status, _voice.IsOn);
+        ComposerSelectors.OffersVoiceMode(_inputText, ReadyCount, _dictation.Status, _voice.IsOn, _speech);
 
     private void ToggleVoiceMode() => Dispatcher.Dispatch(new ToggleVoiceMode());
 

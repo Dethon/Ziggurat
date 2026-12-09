@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.SignalR;
 using WebChat.Client.Contracts;
 using WebChat.Client.Extensions;
 using WebChat.Client.Models;
+using WebChat.Client.State.Composer;
 using WebChat.Client.State.Connection;
 using WebChat.Client.State.Space;
 using WebChat.Client.State.Topics;
@@ -231,6 +232,8 @@ public sealed class InitializationEffect : IDisposable
         finally
         {
             _dispatcher.Dispatch(new LoadSwitcher());
+            // After the switcher's: this one waits on the household's voice server.
+            _dispatcher.Dispatch(new LoadSpeechAvailability());
         }
     }
 

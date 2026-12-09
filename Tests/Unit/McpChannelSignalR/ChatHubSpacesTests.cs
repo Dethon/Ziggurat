@@ -82,7 +82,7 @@ public sealed class ChatHubSpacesTests : IAsyncLifetime
                 NullLogger<AttachmentService>.Instance))
             .AddSingleton(_hub.Object)
             .AddSingleton(new RetentionSettings())
-            .AddSingleton(new DictationSettings()).AddSingleton(new VoiceModeSettings())
+            .AddSingleton(new DictationSettings()).AddSingleton(new VoiceModeSettings()).AddSingleton(HubParts.Speech())
             .AddSingleton(TestAssertions.Verifier());
 
         _app = builder.Build();

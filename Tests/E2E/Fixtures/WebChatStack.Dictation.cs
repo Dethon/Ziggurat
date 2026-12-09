@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Domain.DTOs.Tunnel;
 using Domain.DTOs.Voice;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -63,6 +64,23 @@ internal sealed partial class WebChatStack
         builder.WebHost.UseKestrel(kestrel => kestrel.ListenAnyIP(0));
         builder.Logging.ClearProviders();
         _whisper = builder.Build();
+
+        // The stack's second household runs no voice server, from the start and for good: the hub
+        // keeps what it was told for a while, so a household whose answer changed mid-run would be
+        // read differently by whichever page asked first. Answered as the relay answers for a voice
+        // server that is not connected.
+        _whisper.Use(async (context, next) =>
+        {
+            if (ElsewhereHousehold.Length > 0
+                && context.Request.Headers[RelayedCallProtocol.HouseholdHeader] == ElsewhereHousehold)
+            {
+                context.Response.StatusCode = StatusCodes.Status502BadGateway;
+                await context.Response.WriteAsync("voice is not connected");
+                return;
+            }
+
+            await next(context);
+        });
 
         _whisper.MapGet(HouseholdSpeechProtocol.Path, () => Results.NoContent());
 

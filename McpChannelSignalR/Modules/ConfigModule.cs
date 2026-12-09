@@ -55,6 +55,7 @@ public static class ConfigModule
             .AddHouseholdSpeech(
                 settings.VoiceHub.BaseUrl, settings.Mcp.Audience, settings.Mcp.SharedSecret, VoiceChannels.Web,
                 settings.Dictation.Transcription.RequestTimeout)
+            .AddSingleton<SpeechAvailability>()
             .AddAccountResolver(settings.Accounts, settings.Mcp.SharedSecret)
             // A person's apps for WebChat's space switcher, from the apps server on the session's word.
             .AddPersonsApps(settings.AppsUrl, settings.AppsTimeout)
