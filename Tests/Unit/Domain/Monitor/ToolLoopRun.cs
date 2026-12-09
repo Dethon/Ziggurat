@@ -111,9 +111,9 @@ internal sealed class ToolLoopRun : IAsyncDisposable
         ReturnedTurnKeys = returned
     });
 
-    // A schedule Fran wrote, firing in this conversation: its delegation holds, so it acts for her, and it
-    // is still a fire, not her turn.
-    public void Fire(string prompt)
+    // A schedule firing in this conversation. Written by somebody (Fran, unless said), its delegation holds
+    // and it acts for them; with no delegation it acts for nobody.
+    public void Fire(string prompt, Account? writtenBy = null, bool delegated = true)
     {
         var schedule = new Schedule { Id = "s-1", AgentId = AgentId, Prompt = prompt, CronExpression = "0 8 * * *" };
         Channel.WriteUnsigned(new ChannelMessage
@@ -125,7 +125,7 @@ internal sealed class ToolLoopRun : IAsyncDisposable
             AgentId = AgentId,
             ReplyTo = [new ReplyTarget(ChannelIds.SignalR, null)],
             Origin = new MessageOrigin(MessageOriginKind.Schedule, schedule.Id),
-            Delegation = TestDelegations.OfSchedule(Person, ChannelIds.SignalR, schedule)
+            Delegation = delegated ? TestDelegations.OfSchedule(writtenBy ?? Person, ChannelIds.SignalR, schedule) : null
         });
     }
 

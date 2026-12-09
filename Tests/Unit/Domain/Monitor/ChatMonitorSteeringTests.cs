@@ -105,29 +105,67 @@ public class ChatMonitorSteeringTests
         ]);
     }
 
-    // Only the running turn's own person steers it: another member's steer, or a steer of the person
-    // whose schedule is firing, waits for the turn to end and is then answered as the next turn.
+    // A fire acting for a person is theirs to steer as their own turn is (user's decision, 2026-12-09): a
+    // login wake or a schedule they wrote is cut by their steer, which is answered next.
+    [Fact]
+    public async Task ASteerDuringAFireActingForItsSender_EndsTheFireAfterTheCallsResult_AndIsAnsweredNext()
+    {
+        var lookUp = LocalTool.Held("look_up", "42");
+        var model = new ScriptedModel([lookUp.Call("call-1")], [new TextContent("The other one is 7")]);
+        await using var run = new ToolLoopRun(model, [lookUp]);
+
+        run.Fire("look it up");
+        await lookUp.Started;
+        run.Send("no, the other one", steer: true);
+        await run.AdmittedSoFarAsync();
+        lookUp.Finish();
+        await run.FinishAsync();
+
+        run.StoredLine().Skip(1).ShouldBe([
+            "assistant: call look_up#call-1",
+            "tool: result call-1 = 42",
+            "user: no, the other one",
+            "assistant: The other one is 7"
+        ]);
+        model.Requests.Count.ShouldBe(2);
+    }
+
+    public enum NotTheirs
+    {
+        AnotherPersonsTurn,
+        AnotherPersonsFire,
+        NobodysFire
+    }
+
+    // Only the person the running turn acts for steers it: a steer into another member's turn, into a
+    // fire acting for another member or into one acting for nobody waits for the turn to end and is then
+    // answered as the next turn.
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task ASteerFromAnotherAccount_OrDuringAFire_RunsNextWithoutCutting(bool duringAFire)
+    [InlineData(NotTheirs.AnotherPersonsTurn)]
+    [InlineData(NotTheirs.AnotherPersonsFire)]
+    [InlineData(NotTheirs.NobodysFire)]
+    public async Task ASteerIntoATurnActingForSomebodyElse_OrNobody_RunsNextWithoutCutting(NotTheirs running)
     {
         var lookUp = LocalTool.Held("look_up", "42");
         var model = new ScriptedModel(
             [lookUp.Call("call-1")], [new TextContent("It is 42")], [new TextContent("Steered")]);
         await using var run = new ToolLoopRun(model, [lookUp]);
 
-        if (duringAFire)
+        switch (running)
         {
-            run.Fire("look it up");
-        }
-        else
-        {
-            run.Send("look it up");
+            case NotTheirs.AnotherPersonsTurn:
+                run.Send("look it up", from: ToolLoopRun.OtherPerson);
+                break;
+            case NotTheirs.AnotherPersonsFire:
+                run.Fire("look it up", writtenBy: ToolLoopRun.OtherPerson);
+                break;
+            case NotTheirs.NobodysFire:
+                run.Fire("look it up", delegated: false);
+                break;
         }
 
         await lookUp.Started;
-        run.Send("the other one", steer: true, from: duringAFire ? ToolLoopRun.Person : ToolLoopRun.OtherPerson);
+        run.Send("the other one", steer: true);
         await run.AdmittedSoFarAsync();
         lookUp.Finish();
         await run.FinishAsync();
