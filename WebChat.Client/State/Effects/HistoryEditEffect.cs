@@ -171,9 +171,9 @@ public sealed class HistoryEditEffect : IDisposable
                 _changedBeforeRead.Add(topicId);
             }
         }
-        else if (!_topicStreams.Snapshot(topicId).HasStream)
+        else
         {
-            await ReloadAsync(topicId);
+            await ReloadOnceNothingIsReadAsync(topicId);
         }
     }
 
@@ -185,10 +185,30 @@ public sealed class HistoryEditEffect : IDisposable
             changed = _changedBeforeRead.Remove(topicId);
         }
 
-        if (changed && !_topicStreams.Snapshot(topicId).HasStream)
+        if (changed)
         {
-            await ReloadAsync(topicId);
+            await ReloadOnceNothingIsReadAsync(topicId);
         }
+    }
+
+    // A topic holding a stream is not read over it, and is not left unread either: a page that opens a
+    // conversation holds it as one being resumed for as long as it asks the hub whether a reply is in
+    // flight, and the word that came while it asked was dropped for a reply that was never there. The
+    // conversation is read once whatever holds the topic has let it go; a reply waiting for its wire holds
+    // it until a resume claims it, which reads the conversation itself.
+    private async Task ReloadOnceNothingIsReadAsync(string topicId)
+    {
+        while (_topicStreams.Snapshot(topicId) is { HasStream: true } held)
+        {
+            if (held is not { AwaitsItsWire: false, Completion: { IsCompleted: false } over })
+            {
+                return;
+            }
+
+            await over;
+        }
+
+        await ReloadAsync(topicId);
     }
 
     // Whether the rewrite was made.
