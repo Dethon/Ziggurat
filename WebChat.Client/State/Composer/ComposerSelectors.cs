@@ -43,6 +43,13 @@ public static class ComposerSelectors
         _ => Composer.SendControl.Microphone
     };
 
+    // Voice mode is for talking instead of typing: with something to send the row is Send's, and an
+    // open dictation holds the microphone it would take. Once on, the button is how it is ended.
+    public static bool OffersVoiceMode(string? text, int readyAttachments, DictationStatus dictation, bool voiceOn) =>
+        voiceOn
+        || (dictation is not (DictationStatus.Recording or DictationStatus.Latched)
+            && SendControl(text, readyAttachments, dictation) == Composer.SendControl.Microphone);
+
     // Words are added to what was typed rather than replacing it: dictating must never destroy
     // half a sentence somebody had already thumbed in.
     public static string Append(string? existing, string transcript) =>

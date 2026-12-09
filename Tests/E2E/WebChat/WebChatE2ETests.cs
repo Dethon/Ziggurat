@@ -34,6 +34,20 @@ public class WebChatE2ETests(WebChatE2EFixture fixture)
 
     // The page is signed in before it opens (WebChatE2EFixture.CreateSignedInPageAsync), so there is
     // nobody to pick: what is left is the agent and a fresh topic.
+    // What is written in the composer, sent the way every device can send it: Enter sends only
+    // where a keyboard has Shift for a new line, and on a touch page it is the new line. Dispatched
+    // rather than pressed, as Enter was: a sibling's approval overlay may cover the button, and the
+    // send is not what these cases are about.
+    //
+    // Waited for first: the button is disabled until the app has taken in what was written, and a
+    // click dispatched at a disabled button goes nowhere and says nothing.
+    internal static async Task SendAsync(ILocator composer)
+    {
+        var send = composer.Page.Locator("[data-testid=composer-send]");
+        await Assertions.Expect(send).ToBeEnabledAsync(new LocatorAssertionsToBeEnabledOptions { Timeout = 30_000 });
+        await send.DispatchEventAsync("click");
+    }
+
     internal static async Task SelectAgentAsync(IPage page)
     {
         // Dismiss any approval-modal-overlay left by the StreamResumeService.

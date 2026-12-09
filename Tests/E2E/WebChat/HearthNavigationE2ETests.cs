@@ -63,7 +63,7 @@ public sealed class HearthNavigationE2ETests(WebChatE2EFixture fixture) : Hearth
         await AssertAsTallAsync(attach, page.Locator("[data-testid=composer-send]"));
 
         // Once a conversation exists, its name and time show in the top bar.
-        await chatInput.PressAsync("Enter");
+        await WebChatE2ETests.SendAsync(chatInput);
 
         await Assertions.Expect(page.Locator(".header .header-conversation-name"))
             .Not.ToBeEmptyAsync(new LocatorAssertionsToBeEmptyOptions { Timeout = 30_000 });

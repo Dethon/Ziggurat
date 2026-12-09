@@ -40,4 +40,15 @@ public class ChatInputLogicTests
         ChatInputLogic.ReadOnlyNote(new StoredTopic { OwnerId = "leo", Shared = true }, "marta").ShouldBeNull();
         ChatInputLogic.ReadOnlyNote(null, "marta").ShouldBeNull();
     }
+
+    // A phone's keyboard has no Shift+Enter to reach for: there Enter is the only way to a new line,
+    // and Send is a button under the thumb.
+    [Theory]
+    [InlineData("Enter", false, false, true)]
+    [InlineData("Enter", true, false, false)]
+    [InlineData("Enter", false, true, false)]
+    [InlineData("a", false, false, false)]
+    public void SendsOnEnter_OnlyWhereAKeyboardHasAnotherWayToANewLine(
+        string key, bool shift, bool touchKeyboard, bool expected) =>
+        ChatInputLogic.SendsOnEnter(key, shift, touchKeyboard).ShouldBe(expected);
 }

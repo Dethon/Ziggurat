@@ -73,7 +73,13 @@ public sealed class WebChatDictationE2ETests(WebChatE2EFixture fixture)
             .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 15_000 });
         await Assertions.Expect(page.Locator("[data-testid=dictation-mic]")).ToBeHiddenAsync();
 
+        // A finger's keyboard has no Shift to hold: there Enter is the new line, and Send is the
+        // button.
         await composer.PressAsync("Enter");
+        await Assertions.Expect(composer).ToHaveValueAsync("hola desde el micrófono\n");
+        await Assertions.Expect(page.Locator(".chat-message.user")).ToHaveCountAsync(0);
+        await composer.PressAsync("Backspace");
+        await WebChatE2ETests.SendAsync(composer);
         await Assertions.Expect(page.Locator(".chat-message.user").First)
             .ToContainTextAsync("hola desde el micrófono", new LocatorAssertionsToContainTextOptions { Timeout = 30_000 });
 

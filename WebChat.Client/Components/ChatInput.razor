@@ -30,6 +30,7 @@
     private long _lastHandedStamp;
     private string? _readOnlyNote;
     private string? _heldSend;
+    private bool _touchKeyboard;
 
     protected override void OnInitialized()
     {
@@ -93,6 +94,7 @@
         if (firstRender)
         {
             await Js.InvokeVoidAsync("chatInput.bindFileDrops", _composerRef);
+            _touchKeyboard = await Js.InvokeAsync<bool>("chatInput.enterAddsALine");
             // The microphone element is always in the markup, only hidden when the control is
             // Send, so the browser registers against it once and never loses its listeners to a
             // keystroke.
@@ -136,6 +138,9 @@
         ComposerSelectors.Controls(_isStreaming, _inputText, ReadyCount, _dictation.Status);
 
     private SendControl Control => Controls.Main;
+
+    private bool OffersVoiceMode =>
+        ComposerSelectors.OffersVoiceMode(_inputText, ReadyCount, _dictation.Status, _voice.IsOn);
 
     private void ToggleVoiceMode() => Dispatcher.Dispatch(new ToggleVoiceMode());
 
@@ -197,7 +202,7 @@
 
     private async Task HandleKeyDown(KeyboardEventArgs e)
     {
-        if (e is { Key: "Enter", ShiftKey: false })
+        if (ChatInputLogic.SendsOnEnter(e.Key, e.ShiftKey, _touchKeyboard))
         {
             await HandleSubmit();
         }
@@ -358,10 +363,10 @@
        control is Send, or the microphone where Send would have nothing to send. The microphone stays
        in the markup either way — hidden rather than removed — so the browser registers against it
        once and does not lose its listeners to a keystroke. *@
-    @* Voice mode's one control: on from off, off from anything else. Hidden while a dictation holds
-       the microphone, which it would otherwise take from under the finger. *@
+    @* Voice mode's one control: on from off, off from anything else. Offered only with nothing to
+       send, and not while a dictation holds the microphone (ComposerSelectors.OffersVoiceMode). *@
     <button type="button"
-            class="btn btn-secondary voice-button @(_voice.IsOn ? "on" : "") @(_dictation.IsRecording ? "control-hidden" : "")"
+            class="btn btn-secondary voice-button @(_voice.IsOn ? "on" : "") @(OffersVoiceMode ? "" : "control-hidden")"
             data-testid="voice-mode"
             title="@(_voice.IsOn ? "End voice mode" : "Talk instead of typing")"
             aria-label="@(_voice.IsOn ? "End voice mode" : "Start voice mode")"

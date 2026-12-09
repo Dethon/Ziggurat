@@ -34,13 +34,13 @@ public class WebChatTopicManagementE2ETests(WebChatE2EFixture fixture)
 
         var chatInput = page.Locator("textarea.chat-input");
         await chatInput.FillAsync($"Topic one {tag} message for E2E — answer in one short sentence.");
-        await chatInput.PressAsync("Enter");
+        await WebChatE2ETests.SendAsync(chatInput);
         await page.Locator(".message-content").First.WaitForAsync(new LocatorWaitForOptions { Timeout = 60_000 });
 
         await WebChatE2ETests.ClickThroughApprovalsAsync(page, page.Locator(".hearth-new:visible"));
         await Assertions.Expect(chatInput).ToBeEnabledAsync(new LocatorAssertionsToBeEnabledOptions { Timeout = 5_000 });
         await chatInput.FillAsync($"Topic two {tag} message for E2E — answer in one short sentence.");
-        await chatInput.PressAsync("Enter");
+        await WebChatE2ETests.SendAsync(chatInput);
         await page.Locator(".message-content").First.WaitForAsync(new LocatorWaitForOptions { Timeout = 60_000 });
 
         // The rows reorder under every streamed chunk (LastMessageAt is their key), and a scroll or a
@@ -199,7 +199,7 @@ public class WebChatTopicManagementE2ETests(WebChatE2EFixture fixture)
 
         var chatInput = page.Locator("textarea.chat-input");
         await chatInput.FillAsync($"One more thing {tag} — answer in one short sentence.");
-        await chatInput.PressAsync("Enter");
+        await WebChatE2ETests.SendAsync(chatInput);
 
         await Assertions.Expect(row).ToBeVisibleAsync(_shown);
         await Assertions.Expect(otherRow).ToBeVisibleAsync(_shown);
@@ -265,7 +265,7 @@ public class WebChatTopicManagementE2ETests(WebChatE2EFixture fixture)
     {
         var chatInput = page.Locator("textarea.chat-input");
         await chatInput.FillAsync($"Archive {tag} for E2E — answer in one short sentence.");
-        await chatInput.PressAsync("Enter");
+        await WebChatE2ETests.SendAsync(chatInput);
         await page.Locator(".chat-message.assistant .message-content").First
             .WaitForAsync(new LocatorWaitForOptions { Timeout = 60_000 });
         await WebChatE2ETests.WaitForRowsToStopMovingAsync(page, tag);

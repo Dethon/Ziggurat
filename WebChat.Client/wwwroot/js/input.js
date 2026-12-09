@@ -1,19 +1,30 @@
 // The composer's field and files, dismissing a dropdown, and opening attachments.
 
-// Prevent Enter from adding newlines in chat input (Shift+Enter still works)
+// Enter sends and so must not also add a line (Shift+Enter still does) — except where the keyboard
+// is a phone's, which has no Shift to hold: there Enter is the new line and Send is a button
+// (ChatInputLogic.SendsOnEnter decides the sending half from the same answer).
 document.addEventListener('keydown', function (e) {
-    if (e.target.classList.contains('chat-input') && e.key === 'Enter' && !e.shiftKey) {
+    if (e.target.classList.contains('chat-input') && e.key === 'Enter' && !e.shiftKey
+        && !window.chatInput.enterAddsALine()) {
         e.preventDefault();
     }
 });
 
 window.chatInput = {
+    // The device's main way in is a finger: its keyboard is the one on the screen.
+    enterAddsALine: function () {
+        return window.matchMedia('(hover: none) and (pointer: coarse)').matches;
+    },
+
     autoResize: function (element) {
         if (!element) return;
 
-        // Reset first, or scrollHeight never shrinks; CSS's max-height caps the result.
+        // Reset first, or scrollHeight never shrinks; CSS's max-height caps the result. The height
+        // set is the border box's and scrollHeight leaves the border out: without it the field
+        // came out a border short and scrolled by that much, one line included.
         element.style.height = 'auto';
-        element.style.height = element.scrollHeight + 'px';
+        const border = element.offsetHeight - element.clientHeight;
+        element.style.height = (element.scrollHeight + border) + 'px';
     },
 
     reset: function (element) {

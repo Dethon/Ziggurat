@@ -39,8 +39,7 @@ public class WebChatPageE2ETests(WebChatE2EFixture fixture)
         var attach = page.Locator("label.attach-button");
         await AssertDrawnAsAnIconAsync(attach);
         (await attach.GetAttributeAsync("title")).ShouldNotBeNullOrEmpty();
-        // The voice button stands beside the field whatever holds the right-hand place: the
-        // microphone until there is something to send, then Send.
+        // With nothing to send the voice button stands beside the field, the microphone after it.
         var voice = page.Locator("[data-testid=voice-mode]");
         await AssertDrawnAsAnIconAsync(voice);
         (await voice.GetAttributeAsync("aria-label")).ShouldNotBeNullOrEmpty();
@@ -49,9 +48,22 @@ public class WebChatPageE2ETests(WebChatE2EFixture fixture)
 
         await field.FillAsync("something to send");
 
+        // With something written the row is Send's alone: voice mode is for talking instead.
         var send = page.Locator("[data-testid=composer-send]");
-        await Assertions.Expect(send).ToBeVisibleAsync();
-        await AssertComposerGapsMatchAsync(attach, field, voice);
+        await Assertions.Expect(voice).ToBeHiddenAsync();
+        await AssertComposerGapsMatchAsync(attach, field, send);
+
+        // The field is as tall as what is written in it, to the pixel: a border left out of the
+        // sum made every message, one line included, scroll by the border's width.
+        (await field.EvaluateAsync<int>("el => el.scrollHeight - el.clientHeight")).ShouldBe(0);
+        await field.FillAsync("one\ntwo\nthree");
+        (await field.EvaluateAsync<int>("el => el.scrollHeight - el.clientHeight")).ShouldBe(0);
+
+        // A message longer than the field scrolls inside a margin that does not scroll with it:
+        // the words used to run under the rounded corners and stop flush against the edge.
+        (await field.EvaluateAsync<int>("el => el.clientTop")).ShouldBeGreaterThanOrEqualTo(6);
+        (await field.EvaluateAsync<int>("el => el.offsetHeight - el.clientHeight - el.clientTop"))
+            .ShouldBeGreaterThanOrEqualTo(6);
         await AssertDrawnAsAnIconAsync(send);
         (await send.GetAttributeAsync("aria-label")).ShouldNotBeNullOrEmpty();
     }

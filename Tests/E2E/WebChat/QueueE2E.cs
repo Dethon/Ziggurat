@@ -17,7 +17,7 @@ public static class QueueE2E
     {
         var input = page.Locator("textarea.chat-input");
         await input.FillAsync(words);
-        await input.PressAsync("Enter");
+        await WebChatE2ETests.SendAsync(input);
     }
 
     public static async Task HoldOnAnApprovalAsync(IPage page, string demand)

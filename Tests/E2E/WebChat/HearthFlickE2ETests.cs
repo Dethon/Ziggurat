@@ -539,7 +539,7 @@ public sealed class HearthFlickE2ETests(WebChatE2EFixture fixture, ITestOutputHe
         await WebChatE2ETests.ClickThroughApprovalsAsync(page, page.Locator(".hearth-new:visible").First);
         await Assertions.Expect(chatInput).ToBeEnabledAsync(new LocatorAssertionsToBeEnabledOptions { Timeout = 10_000 });
         await chatInput.FillAsync(message);
-        await chatInput.PressAsync("Enter");
+        await WebChatE2ETests.SendAsync(chatInput);
         await page.Locator(".topic-item", new PageLocatorOptions { HasText = message[..16] })
             .WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
     }

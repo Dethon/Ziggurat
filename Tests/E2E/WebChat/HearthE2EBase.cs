@@ -41,7 +41,7 @@ public abstract class HearthE2EBase
         // These rows exist to be tapped; nothing here reads the reply. Asking for a short one keeps
         // the row from being reordered by a long answer nobody is waiting to see.
         await chatInput.FillAsync($"{message} — answer in one short sentence.");
-        await chatInput.PressAsync("Enter");
+        await WebChatE2ETests.SendAsync(chatInput);
         await page.Locator(".topic-item", new PageLocatorOptions { HasText = message[..16] })
             .WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
     }
