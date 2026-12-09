@@ -290,6 +290,8 @@ internal sealed partial class WebChatStack
             },
             // Hands a task to the stack's one worker (the agent's `subAgents`), whose own calls are asked
             // about: a held approval is a worker still at work inside its call (TurnActivityE2ETests).
+            // It names the vault because its worker reaches it: a worker reaches no server its parent
+            // does not name.
             new HouseholdAgent
             {
                 Id = DelegatingAgent,
@@ -298,7 +300,7 @@ internal sealed partial class WebChatStack
                     Id = DelegatingAgent,
                     Name = "Delegating Agent",
                     Model = "~deepseek/deepseek-v4-flash-latest:nitro",
-                    McpServerEndpoints = [],
+                    McpServerEndpoints = ["http://mcp-vault:8080/mcp"],
                     EnabledFeatures = ["subagents"],
                     WhitelistPatterns = ["domain__subagents__*"]
                 }

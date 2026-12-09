@@ -157,10 +157,9 @@ public class EvalStackDialledTests
     };
 
     [Fact]
-    public void AnAgentWithWorkers_DialsItsOwnServersAndTheirs()
+    public void AnAgentWithWorkers_DialsItsOwnServers_WhichBoundItsWorkers()
     {
-        EvalStack.Dialled(_shipped, "jonas")
-            .ShouldBe(["mcp-vault", "mcp-timers", "mcp-websearch", "mcp-sandbox"], ignoreOrder: true);
+        EvalStack.Dialled(_shipped, "jonas").ShouldBe(["mcp-vault", "mcp-timers"], ignoreOrder: true);
     }
 
     [Fact]

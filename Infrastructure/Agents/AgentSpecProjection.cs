@@ -149,10 +149,15 @@ internal static class AgentSpecProjection
             // endpoint it names is a deployment server.
             // Less the shared servers its parent's household turned off: a profile is the deployment's,
             // shared by every household's agents, and a feature off is off for their workers too.
+            // And less every server its parent does not name: a profile names all a worker may ever be
+            // given, so that the worker of an agent that builds apps can read them, and the parent's
+            // own list is what keeps the worker of a narrower agent as narrow. Left out of the list
+            // rather than withheld at the turn, so the worker neither dials nor names them.
             McpServerEndpoints =
             [
                 .. definition.McpServerEndpoints
                     .Where(address => !SharedServers.Names(spawn.WithheldServers ?? [], address))
+                    .Where(address => spawn.Servers is not { } parents || NamedAmong(parents, address))
                     .Select(address => McpServerEndpoint.Of(address, credentials.For))
             ],
             // The parent's household, whose servers the worker reaches as its parent does, and whose
@@ -162,15 +167,7 @@ internal static class AgentSpecProjection
             Key = spawn.Key,
             TimeZone = spawn.TimeZone,
             MaxToolRounds = spawn.MaxToolRounds,
-            // And the own servers its profile names that its parent does not: withheld at the turn as a
-            // server the household never set up is, so the worker neither dials nor names them.
-            WithheldServers =
-            [
-                .. spawn.WithheldServers ?? [],
-                .. spawn.OwnServers is { } parents
-                    ? definition.McpServerEndpoints.Where(e => TunnelCredentialProtocol.IsServerName(e) && !parents.Contains(e))
-                    : []
-            ],
+            WithheldServers = spawn.WithheldServers ?? [],
             // Two yeses, and neither alone is enough. The parent's is the ceiling — a subagent
             // acts on its behalf and cannot reach a machine it could not — and the definition's
             // is what keeps a narrow worker off the machines: the list of subagents is shared by
@@ -202,6 +199,13 @@ internal static class AgentSpecProjection
             LemonadeHostAddress = lemonadeHostAddress
         };
     }
+
+    // An own server is named, and is the same server only under the same name; a shared one is
+    // addressed, and compared as a server.
+    private static bool NamedAmong(IReadOnlyList<string> servers, string endpoint) =>
+        TunnelCredentialProtocol.IsServerName(endpoint)
+            ? servers.Contains(endpoint, StringComparer.Ordinal)
+            : SharedServers.Names(servers, endpoint);
 
     // A feature is tools, and an outpost is a mount; an agent that calls nothing given either would
     // be configured for something it silently never does. Refused where it was written.

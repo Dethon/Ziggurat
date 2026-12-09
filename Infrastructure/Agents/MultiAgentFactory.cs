@@ -149,7 +149,7 @@ public sealed class MultiAgentFactory(
         var spawn = new SpawnContext(
             spec.ConversationId, spec.UserId, spec.WhitelistPatterns, spec.UsesOutposts,
             spec.Model, spec.ProviderRouting, spec.TenantId, spec.WithheldServers, spec.TimeZone, spec.Key,
-            [.. spec.McpServerEndpoints.Where(e => e.NamesOwnServer).Select(e => e.Address)],
+            [.. spec.McpServerEndpoints.Select(e => e.Address)],
             spec.MaxToolRounds,
             keepsRuns);
 

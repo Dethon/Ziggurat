@@ -263,23 +263,15 @@ public sealed class EvalStack : IAsyncDisposable
             ]
         };
 
-    // The compose hosts a run of this agent can reach: its own servers, and its workers' when it
-    // has any. By host name, the way Rewrite matches an endpoint to the server standing in for it.
-    public static IReadOnlyList<string> Dialled(TestAgentSettings settings, string agentId)
-    {
-        var agent = settings.Agents.Single(a => a.Id == agentId);
-        var workers = agent.EnabledFeatures.Any(feature =>
-            feature.Equals("subagents", StringComparison.OrdinalIgnoreCase))
-            ? settings.SubAgents.SelectMany(worker => worker.McpServerEndpoints)
-            : [];
-
-        return
-        [
-            .. agent.McpServerEndpoints.Concat(workers)
-                .Select(HostOf)
-                .Distinct(StringComparer.Ordinal)
-        ];
-    }
+    // The compose hosts a run of this agent can reach: its own servers, which are its workers' too —
+    // a worker reaches no server its parent does not name (AgentSpecProjection.ForSubAgent). By host
+    // name, the way Rewrite matches an endpoint to the server standing in for it.
+    public static IReadOnlyList<string> Dialled(TestAgentSettings settings, string agentId) =>
+    [
+        .. settings.Agents.Single(a => a.Id == agentId).McpServerEndpoints
+            .Select(HostOf)
+            .Distinct(StringComparer.Ordinal)
+    ];
 
     // The compose host an endpoint stands for: a URL's, or for a household's own server named by its
     // name, the host the deployment ran it at before it moved to the household's site (vault ->

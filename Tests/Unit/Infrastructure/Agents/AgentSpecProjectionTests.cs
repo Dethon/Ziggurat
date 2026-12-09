@@ -178,6 +178,36 @@ public sealed class AgentSpecProjectionTests
             ]);
     }
 
+    // A worker acts for its parent, so its profile is a ceiling it shares with the parent's own list:
+    // a server the profile names and the parent does not is not the worker's, a shared server as much
+    // as an own one. Compared as servers, so a host spelt in capitals is the same server.
+    [Fact]
+    public void ForSubAgent_AServerItsParentDoesNotName_IsNotReached()
+    {
+        var worker = _subAgentDefinition with
+        {
+            McpServerEndpoints = ["http://mcp-apps:8080/mcp", "http://mcp-timers:8080/mcp", "vault", "printer"]
+        };
+
+        var spec = AgentSpecProjection.ForSubAgent(
+            worker, Spawn() with { Servers = ["http://MCP-APPS:8080/mcp", "vault"] }, _openRouter, _patchable,
+            lemonadeHostAddress: null, _credentials, null);
+
+        spec.McpServerEndpoints.Select(e => e.Address).ShouldBe(["http://mcp-apps:8080/mcp", "vault"]);
+        spec.WithheldServers.ShouldBeEmpty();
+    }
+
+    // A spawn no parent agent made puts no bound: the profile is all there is to go by.
+    [Fact]
+    public void ForSubAgent_WithNoParentToBoundIt_ReachesWhatItsProfileNames()
+    {
+        var worker = _subAgentDefinition with { McpServerEndpoints = ["http://mcp-apps:8080/mcp", "vault"] };
+
+        AgentSpecProjection.ForSubAgent(
+                worker, Spawn(), _openRouter, _patchable, lemonadeHostAddress: null, _credentials, null)
+            .McpServerEndpoints.Select(e => e.Address).ShouldBe(["http://mcp-apps:8080/mcp", "vault"]);
+    }
+
     // What a built app's ask declares each server by rides on its endpoint, named from the household's
     // shared servers: a shared server's key, a household server's own name, nothing for any other address.
     [Fact]

@@ -451,7 +451,7 @@ public sealed class MultiAgentFactoryHouseholdTests : IAsyncLifetime
             new SubAgentDefinition { Id = "worker", Name = "Worker", McpServerEndpoints = ["homeassistant"] },
             Mock.Of<IToolApprovalHandler>(),
             new SpawnContext("conv-1", "fran", [], UsesOutposts: false, "m", TenantId: Household, Key: new ModelKey(HouseholdKey),
-                OwnServers: ["vault"]));
+                Servers: ["vault"]));
 
         await worker.RunStreamingAsync([new ChatMessage(ChatRole.User, "go")]).ToListAsync();
 
