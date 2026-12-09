@@ -10,9 +10,13 @@
 set -eu
 
 BACKEND="${STT_BACKEND:-gpu}"
+# One image, two jobs: a household's kit runs it for speech (whisper and Kokoro, beside its voice
+# server) and the deployment for memory's embeddings. Each of the three models below follows the
+# knobs' rule further down — unset takes the default, set-but-empty means this container does not
+# serve it: it is neither pulled nor pinned, so neither job holds the other's models in memory.
 # Pre-pull target only. Keep in sync with the hub's Stt__OpenAi__Model if you override it;
 # a mismatch just means the wrong model is warmed and the right one downloads lazily.
-MODEL="${STT_MODEL:-Whisper-Large-v3-Turbo}"
+MODEL="${STT_MODEL-Whisper-Large-v3-Turbo}"
 # Only for a `user.` model, which is in no registry until we put it there: an org/repo:file.bin
 # reference to its ggml weights. Lemonade resolves checkpoints against HuggingFace/ModelScope
 # only — a local path is not a thing it accepts — so a self-converted model must be published
@@ -21,10 +25,10 @@ MODEL_CHECKPOINT="${STT_MODEL_CHECKPOINT:-}"
 # Pre-pull target only, same as MODEL. Keep in sync with the agent's Memory:Embedding:Model;
 # a mismatch just means the wrong model is warmed and the right one loads on first recall,
 # which is the several-second cold start this pre-pull exists to remove.
-EMBEDDING_MODEL="${EMBEDDING_MODEL:-Qwen3-Embedding-0.6B-GGUF}"
+EMBEDDING_MODEL="${EMBEDDING_MODEL-Qwen3-Embedding-0.6B-GGUF}"
 # Same again for TTS. Keep in sync with the hub's Tts__OpenAi__Model; a mismatch just means
 # the wrong voice is warmed and the right one downloads on the first reply.
-TTS_MODEL="${TTS_MODEL:-kokoro-v1}"
+TTS_MODEL="${TTS_MODEL-kokoro-v1}"
 # llama.cpp's context, which here is the embedding model's alone — llamacpp serves nothing else in
 # this container. Lemonade auto-tunes the context to the loaded model's maximum, 32768 for
 # Qwen3-Embedding, and llama.cpp allocates the KV cache for the whole of it up front: measured on
@@ -99,7 +103,7 @@ fi
 # whisper.cpp doesn't bundle the model, so fetch it once into the cache volume. Fail-open:
 # an unreachable HF means this boot runs without VAD, never a crash loop.
 VAD_MODEL="$CONFIG_DIR/vad/ggml-silero-v5.1.2.bin"
-if [ -n "$VAD_THRESHOLD" ]; then
+if [ -n "$VAD_THRESHOLD" ] && [ -n "$MODEL" ]; then
   if [ ! -s "$VAD_MODEL" ]; then
     mkdir -p "$CONFIG_DIR/vad"
     curl -fsSL --max-time 120 -o "$VAD_MODEL.tmp" \
@@ -166,6 +170,9 @@ EOF
 # (the same misleading error the FLM tier hits — see docker-compose.override.npu.yml). A built-in
 # model is named alone; sending registration fields for one would claim a name we do not own.
 case "$MODEL" in
+  "")
+    PULL_PAYLOAD=""
+    ;;
   user.*)
     if [ -z "$MODEL_CHECKPOINT" ]; then
       echo "STT_MODEL '$MODEL' is a user model, so STT_MODEL_CHECKPOINT must name its ggml checkpoint (org/repo:file.bin)" >&2
@@ -182,9 +189,13 @@ echo "lemonade: whispercpp.backend=$WHISPER_BACKEND llamacpp.backend=${LLAMACPP_
 # Echoed before the STT_CONFIG_ONLY seam so the payloads are assertable without a server or
 # registry. Every model this container serves is pinned, not merely pre-pulled — see the warmup
 # block below for why.
-echo "lemonade: stt pull payload=$PULL_PAYLOAD"
+if [ -n "$PULL_PAYLOAD" ]; then
+  echo "lemonade: stt pull payload=$PULL_PAYLOAD"
+fi
 for PIN_MODEL in "$MODEL" "$EMBEDDING_MODEL" "$TTS_MODEL"; do
-  echo "lemonade: pin payload={\"model_name\": \"$PIN_MODEL\", \"pinned\": true}"
+  if [ -n "$PIN_MODEL" ]; then
+    echo "lemonade: pin payload={\"model_name\": \"$PIN_MODEL\", \"pinned\": true}"
+  fi
 done
 
 # Test seam: config-mapping can be verified without starting the server (no GPU, no model pull).
@@ -202,11 +213,14 @@ fi
   while [ "$i" -lt 60 ]; do
     sleep 2
     if curl -fsS "http://127.0.0.1:13305/api/v1/health" >/dev/null 2>&1; then
-      curl -fsS -X POST "http://127.0.0.1:13305/api/v1/pull" \
-        -H "Content-Type: application/json" \
-        -d "$PULL_PAYLOAD" >/dev/null 2>&1 \
-        || echo "lemonade: pulling $MODEL failed; it will download on the first utterance" >&2
+      if [ -n "$PULL_PAYLOAD" ]; then
+        curl -fsS -X POST "http://127.0.0.1:13305/api/v1/pull" \
+          -H "Content-Type: application/json" \
+          -d "$PULL_PAYLOAD" >/dev/null 2>&1 \
+          || echo "lemonade: pulling $MODEL failed; it will download on the first utterance" >&2
+      fi
       for PIN_MODEL in "$EMBEDDING_MODEL" "$TTS_MODEL"; do
+        [ -n "$PIN_MODEL" ] || continue
         curl -fsS -X POST "http://127.0.0.1:13305/api/v1/pull" \
           -H "Content-Type: application/json" \
           -d "{\"model_name\": \"$PIN_MODEL\"}" >/dev/null 2>&1 \
@@ -215,6 +229,7 @@ fi
       # Says so when a pin does not take, rather than leaving a model that looks pinned and
       # is not: an unpinned model can be evicted, and the next call then pays the load again.
       for PIN_MODEL in "$MODEL" "$EMBEDDING_MODEL" "$TTS_MODEL"; do
+        [ -n "$PIN_MODEL" ] || continue
         curl -fsS -X POST "http://127.0.0.1:13305/api/v1/load" \
           -H "Content-Type: application/json" \
           -d "{\"model_name\": \"$PIN_MODEL\", \"pinned\": true}" >/dev/null 2>&1 \

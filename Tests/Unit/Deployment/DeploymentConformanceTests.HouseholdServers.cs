@@ -116,7 +116,7 @@ public partial class DeploymentConformanceTests
     }
 
     // The home's media and the host's devices are the household's; Lemonade's render node is for
-    // whisper on the GPU.
+    // memory's embeddings on the GPU.
     [Fact]
     public void TheDeployment_MountsNoMedia_AndHandsADeviceToLemonadeAlone()
     {

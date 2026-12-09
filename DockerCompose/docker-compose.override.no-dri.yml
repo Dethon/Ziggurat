@@ -20,5 +20,3 @@
 services:
   lemonade:
     devices: !reset []
-    environment:
-      STT_BACKEND: cpu

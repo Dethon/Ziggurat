@@ -280,6 +280,30 @@ public class LemonadeEntrypointConfigTests(LemonadeEntrypointShell shell) : ICla
         pins.Keys.ShouldBe(["Whisper-Medium", "some-embedding", "some-voice"], ignoreOrder: true);
     }
 
+    // One image, two jobs: a household's kit runs it for speech and the deployment for memory's
+    // embeddings. A model set empty is one this container does not serve — never pulled, never
+    // pinned — so neither holds the other's models in memory.
+    [SkippableFact]
+    public void Entrypoint_TheDeploymentsLemonade_ServesEmbeddingsAlone()
+    {
+        var result = RunEntrypointRaw(("STT_BACKEND", "cpu"), ("STT_MODEL", ""), ("TTS_MODEL", ""));
+
+        result.Exit.ShouldBe(0, $"entrypoint failed: {result.StdErr}");
+        result.StdOut.ShouldNotContain("lemonade: stt pull payload=");
+        PinPayloads(("STT_BACKEND", "cpu"), ("STT_MODEL", ""), ("TTS_MODEL", "")).Keys
+            .ShouldBe(["Qwen3-Embedding-0.6B-GGUF"]);
+    }
+
+    [SkippableFact]
+    public void Entrypoint_AHouseholdsLemonade_ServesSpeechAlone()
+    {
+        SeedVadModel();
+
+        var pins = PinPayloads(("STT_BACKEND", "cpu"), ("EMBEDDING_MODEL", ""));
+
+        pins.Keys.ShouldBe(["Whisper-Large-v3-Turbo", "kokoro-v1"], ignoreOrder: true);
+    }
+
     private Dictionary<string, bool> PinPayloads(params (string Key, string Value)[] env)
     {
         var result = RunEntrypointRaw(env);

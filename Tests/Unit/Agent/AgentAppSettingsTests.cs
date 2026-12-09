@@ -372,8 +372,7 @@ public class AgentAppSettingsTests
     {
         var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
-            ["openRouter:apiKey"] = "key",
-            ["backCalls:lemonadeUrl"] = "http://lemonade:13305"
+            ["openRouter:apiKey"] = "key"
         }).Build();
 
         var settings = config.Get<AgentSettings>()!;
@@ -383,7 +382,7 @@ public class AgentAppSettingsTests
 
         refused.Message.ShouldContain("openRouter:apiUrl");
         refused.Message.ShouldContain("redis");
-        refused.Message.ShouldNotContain("backCalls");
+        refused.Message.ShouldNotContain("openRouter:apiKey");
     }
 
     private static AgentSettings BindSettings(params (string Key, string? Value)[] entries)

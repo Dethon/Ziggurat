@@ -152,6 +152,20 @@ services:
   mcp-homeassistant:
     profiles: [home]
 
+  # The household's speech, started with either voice: on the CPU unless STT_BACKEND says otherwise,
+  # with no render node asked of the machine. The model files are the dev stack's, so a machine that
+  # has run it downloads nothing; lemond's own directory is the smoke kit's, since the deployment's
+  # Lemonade writes a config of its own into the dev stack's.
+  speech:
+    profiles: [voice, household-voice]
+    devices: !reset []
+    environment:
+      STT_BACKEND: ${STT_BACKEND:-cpu}
+    volumes: !override
+      - "../DockerCompose/volumes/lemonade-hf-cache:/opt/lemonade/.cache/huggingface"
+      - "../DockerCompose/volumes/smoke/kit/speech-recipe:/opt/lemonade/.cache/lemonade"
+      - "../DockerCompose/volumes/lemonade-llama:/opt/lemonade/llama"
+
   mcp-channel-voice:
     profiles: [voice]
     <<: *hub-here
@@ -161,7 +175,7 @@ services:
       - "../DockerCompose/volumes/smoke/kit/tse-audit:/tse-audit"
     environment:
       <<: *hub-ca-env
-      # The smoke stack's Lemonade transcribes on the CPU, where three seconds of speech take most of a
+      # The smoke kit's speech transcribes on the CPU, where three seconds of speech take most of a
       # minute on a busy machine: the deployment's one-minute bound, sized for its GPU, would have the
       # check fail for the machine being busy. Three minutes still answers inside the satellite's wait.
       Stt__OpenAi__RequestTimeout: "00:03:00"
@@ -204,12 +218,12 @@ services:
       MCP__TUNNEL__CREDENTIAL: ${SMOKE_HOUSEHOLD_VOICE_CREDENTIAL:-}
       MCP__TUNNEL__BACKCALLS__accounts: "7802"
       MCP__TUNNEL__BACKCALLS__topics: "7803"
-      MCP__TUNNEL__BACKCALLS__lemonade: "7804"
       MCP__TUNNEL__BACKCALLS__metrics: "7801"
       ACCOUNTS__BASEURL: http://127.0.0.1:7802
       AGENT__BASEURL: http://127.0.0.1:7803
-      Stt__OpenAi__BaseUrl: http://127.0.0.1:7804/v1
-      Tts__OpenAi__BaseUrl: http://127.0.0.1:7804/v1
+      # The one `speech` the smoke kit runs, which stands in for this household's own as well.
+      Stt__OpenAi__BaseUrl: http://speech:13305/v1
+      Tts__OpenAi__BaseUrl: http://speech:13305/v1
       METRICS__URL: http://127.0.0.1:7801/events
       Stt__OpenAi__Model: ${STT_MODEL:-Whisper-Large-v3-Turbo}
       # As the home's above: the CPU's transcription, not the GPU's.

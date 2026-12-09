@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using Domain.DTOs.Channel;
 using Domain.DTOs.Tunnel;
 using Domain.Security;
 using Domain.Security.Signing;
@@ -46,12 +47,12 @@ public class TunnelFlowTests(RedisFixture redis) : IClassFixture<RedisFixture>, 
         _relay = await RelayHost.StartAsync(
             _accounts, AgentCredential, redis.ConnectionString,
             SigningKeyStore.Open(new SigningKeySettings { KeyDirectory = _keyDirectory }), new RecordingMetricsPublisher(),
-            audio: HeldOpenAsync);
+            minting: HeldOpenAsync);
         _server = await TunnelledServer.StartAsync(
             _relay.Hub,
             (await _accounts.MintTunnelCredentialAsync(_household, ServerName)).Credential,
             ServerName,
-            backCalls: [BackCallProtocol.Lemonade],
+            backCalls: [BackCallProtocol.Topics],
             listeners: [Tag],
             elsewhere: new Dictionary<string, int> { [EchoTag] = _echo.Port },
             routes: app =>
@@ -110,10 +111,10 @@ public class TunnelFlowTests(RedisFixture redis) : IClassFixture<RedisFixture>, 
     [Fact]
     public async Task ABackCallNobodyReads_HoldsUpNoOtherStream()
     {
-        using var deployment = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{_server.BackCall(BackCallProtocol.Lemonade)}"), Timeout = Timeout.InfiniteTimeSpan };
+        using var deployment = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{_server.BackCall(BackCallProtocol.Topics)}"), Timeout = Timeout.InfiniteTimeSpan };
         using var upload = new CancellationTokenSource();
         var unread = new UploadedBody(Large);
-        var uploading = deployment.PostAsync("/v1/audio/transcriptions", unread, upload.Token);
+        var uploading = deployment.PostAsync(TopicMinting.Path, unread, upload.Token);
         await unread.Stalled();
 
         (await _client.GetStringAsync("/who").WaitAsync(_promptly)).ShouldBe("here");

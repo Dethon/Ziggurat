@@ -5,19 +5,15 @@
 # amdxdna-dkms backport on older kernels), AMD IOMMU enabled, and NPU firmware >= 1.1.0.0.
 # Apply as an extra -f AFTER the base and OS override files:
 #
-#   docker compose \
-#     -f DockerCompose/docker-compose.yml \
-#     -f DockerCompose/docker-compose.override.linux.yml \
-#     -f DockerCompose/docker-compose.override.npu.yml \
-#     -p jackbot up -d lemonade mcp-channel-signalr mcp-channel-telegram
+#   docker compose -f docker-compose.yml -f docker-compose.override.npu.yml up -d speech mcp-channel-voice
 #
 # ONE-TIME PER HOST — the FLM backend does NOT auto-install, despite what Lemonade's release
 # notes imply. Until it is installed, `flm list --json` returns nothing, Lemonade registers
 # zero FLM models, and every pull fails with a misleading "must include the `user` namespace"
 # HTTP 400. Install it once (it lands in the lemonade-recipe mount, so it survives recreates):
 #
-#   docker exec lemonade /opt/lemonade/lemonade backends install flm:npu
-#   docker exec lemonade /opt/lemonade/.cache/lemonade/bin/flm/npu/flm validate
+#   docker compose exec speech /opt/lemonade/lemonade backends install flm:npu
+#   docker compose exec speech /opt/lemonade/.cache/lemonade/bin/flm/npu/flm validate
 #
 # `flm validate` should report the NPU node, FW >= 1.1.0.0, amdxdna version and memlock.
 #
@@ -30,14 +26,11 @@
 # which this override does not use. (whisper.cpp's own `npu` device is Windows-only; on Linux
 # the FLM recipe is the only path to the NPU.)
 
-# The NPU tier's own default for the base file's one-name rule: every service that names the STT
-# model reads this anchor, so the warmed model and the requested one cannot drift apart here
-# either. A household's voice server asks for its model from the tenant kit: set its STT_MODEL to
-# whisper-v3-turbo-FLM too.
-x-stt-model: &stt-model ${STT_MODEL:-whisper-v3-turbo-FLM}
-
+# The NPU tier's model. The kit's one name for it is STT_MODEL in .env, which the base file hands to
+# both the container that warms it and the voice server that asks for it: set it there to
+# whisper-v3-turbo-FLM, or the two take the base file's default and this tier decodes nothing.
 services:
-  lemonade:
+  speech:
     # /dev/accel/accel0 is the XDNA NPU node FLM drives via XRT — this is what makes it the NPU
     # tier. /dev/dri stays so Lemonade can still enumerate the iGPU; /dev/kfd (the ROCm compute
     # node) is intentionally NOT mapped, because FLM is NPU-only and never touches ROCm/HIP.
@@ -55,13 +48,3 @@ services:
       # every recreate. (The flm binary itself installs under .cache/lemonade/bin/flm/, which
       # the base lemonade-recipe mount already covers.)
       - ./volumes/lemonade-flm:/opt/lemonade/.config/flm
-    environment:
-      STT_MODEL: *stt-model
-
-  mcp-channel-signalr:
-    environment:
-      Dictation__Transcription__Model: *stt-model
-
-  mcp-channel-telegram:
-    environment:
-      Dictation__Transcription__Model: *stt-model

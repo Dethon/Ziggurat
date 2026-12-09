@@ -88,13 +88,14 @@ flowchart LR
             idealista["mcp-idealista"]
             apps["mcp-apps"]
         end
-        lemonade["lemonade<br/>STT · TTS · embeddings"]
+        lemonade["lemonade<br/>embeddings"]
         obs["observability"]
         redis[("Redis")]
     end
 
     subgraph kit["Household site (TenantKit/)"]
         voice["mcp-channel-voice"]
+        speech["speech (Lemonade)<br/>STT · TTS"]
         own["websearch · vault · library<br/>sandbox · printer · homeassistant"]
         kitredis[("kit Redis")]
     end
@@ -117,7 +118,9 @@ flowchart LR
     outpost ==>|"tunnel /tunnel"| caddy
     caddy -->|"/tunnel"| agent
     agent --- redis
-    voice -->|"back-call"| lemonade
+    voice --> speech
+    signalr -.->|"speech, via the relay"| voice
+    telegram -.->|"speech, via the relay"| voice
 ```
 
 - **Channels** are MCP servers the agent dials. A channel pushes `channel/message` and
@@ -423,8 +426,8 @@ others or with the .NET solution.
    members page; an invite opened in Telegram links that person's Telegram account too
    ([Telegram's ways in](.claude/rules/telegram.md): `/start`, `/web`, `/bind`, `/agent`).
 
-The base compose file publishes only Caddy (443), Redis on loopback, and Lemonade on
-`LAN_BIND_ADDRESS` for the speech typist. `docker-compose.override.ports.yml` also publishes the
+The base compose file publishes only Caddy (443) and Redis on loopback; the speech typist posts at
+the household's own Lemonade, the tenant kit's `speech`. `docker-compose.override.ports.yml` also publishes the
 agent (5000), WebChat (5001), the dashboard (5003), accounts (5004) and the shared servers (6005–6017)
 on `127.0.0.1`, so projects can run on the host against the stack (`scripts/run-local.sh`, or the
 `.vscode` / `.zed` launch profiles). The [`launch-stack` skill](.claude/skills/launch-stack/SKILL.md)

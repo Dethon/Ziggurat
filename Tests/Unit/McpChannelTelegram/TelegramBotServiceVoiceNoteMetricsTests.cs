@@ -53,7 +53,7 @@ public class TelegramBotServiceVoiceNoteMetricsTests : IDisposable
         Published(VoiceMetric.UtteranceTranscribed).ShouldHaveSingleItem().Outcome.ShouldBe("rejected");
     }
 
-    // The voice note is heard by the shared Lemonade for the household of the account its sender is
+    // The voice note is heard by the Lemonade of the household of the account its sender is
     // linked to, and what it records about it is that household's too.
     [Fact]
     public async Task ADictation_IsTranscribedAndRecordedForTheSendersHousehold()

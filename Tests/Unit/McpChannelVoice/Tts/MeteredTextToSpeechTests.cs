@@ -8,7 +8,7 @@ using Shouldly;
 
 namespace Tests.Unit.McpChannelVoice.Tts;
 
-// Every spoken reply, announcement and approval question is made by the shared Lemonade, so each is
+// Every spoken reply, announcement and approval question is made by the household's Lemonade, and each is
 // counted in characters. The household is left to the relay, which stamps the one its voice
 // server's tunnel was opened for.
 public class MeteredTextToSpeechTests

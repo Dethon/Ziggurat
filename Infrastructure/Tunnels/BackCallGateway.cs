@@ -51,7 +51,7 @@ public sealed class BackCallGateway(
     private readonly ILogger _logger = loggers.CreateLogger<BackCallGateway>();
     private readonly BackCallTransport _transport = new();
 
-    // A target's answer streams as it comes: a spoken reply is read while Lemonade is still making it.
+    // A target's answer streams as it comes, never held to its end.
     private readonly HttpClient _forward = new(new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false })
     {
         Timeout = Timeout.InfiniteTimeSpan

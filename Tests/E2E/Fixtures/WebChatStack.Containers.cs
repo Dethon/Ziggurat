@@ -203,7 +203,6 @@ internal sealed partial class WebChatStack
               "openRouter": { "apiUrl": "{{_model.ApiUrlOn("host.docker.internal")}}", "apiKey": "{{DeploymentModelKey}}" },
               "typeSafe": { "apiUrl": "{{_model.RootOn("host.docker.internal")}}" },
               "redis": { "connectionString": "redis:6379" },
-              "backCalls": { "lemonadeUrl": "http://lemonade:13305" },
               // Without these the model/effort menu never renders, so nothing in the suite ever
               // exercised the control the drawer's gesture bugs live next to.
               "patchableModels": [

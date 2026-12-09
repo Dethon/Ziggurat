@@ -5,10 +5,10 @@ using Domain.DTOs.Voice;
 
 namespace Infrastructure.Clients.Transcription;
 
-// Counts each recording the shared Lemonade transcribed, in seconds of speech, against the
-// household the request names (a kit server's is the relay's to stamp). Registered around the one
-// client every transcribing host holds, so the satellites, Telegram and the chat client are counted
-// alike. A WAV recording is measured off its own header; anything posted as it arrived is measured
+// Counts each recording a household's Lemonade transcribed, in seconds of speech. Registered around
+// the voice server's one client, which reads for its satellites and for the deployment's chat and
+// Telegram channels alike, so all three are counted here and nowhere else; the household is the
+// relay's to stamp, from the tunnel the count arrives on. A WAV recording is measured off its own header; anything posted as it arrived is measured
 // by what whisper said it heard, and one neither can measure is not counted rather than counted
 // wrong.
 public sealed class MeteredAudioTranscriber(IAudioTranscriber inner, IMetricsPublisher metrics) : IAudioTranscriber

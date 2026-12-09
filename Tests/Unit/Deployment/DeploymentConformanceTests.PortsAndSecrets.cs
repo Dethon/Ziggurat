@@ -23,21 +23,38 @@ public partial class DeploymentConformanceTests
             .ShouldAllBe(p => p.BindAddress == "127.0.0.1");
     }
 
-    // A household's own LAN tools are held to this in the tenant kit (TenantKitConformanceTests);
-    // Lemonade is the shared box's, which the speech typist posts at.
+    // Speech is each household's own, served by its tenant kit's Lemonade (TenantKitConformanceTests):
+    // the deployment's serves memory's embeddings alone — a model set empty is one its entrypoint
+    // neither pulls nor pins — to the agent on its own network.
     [Fact]
-    public void Lemonade_ListensOnTheNamedLanAddress()
+    public void TheDeploymentsLemonade_ServesEmbeddingsAlone_AndIsNotPublished()
     {
-        var ports = DeploymentFiles.Compose().Service("lemonade").Ports;
+        var lemonade = DeploymentFiles.Compose().Service("lemonade");
 
-        ports.ShouldNotBeEmpty();
-        ports.ShouldAllBe(p => p.BindAddress == "${LAN_BIND_ADDRESS:-127.0.0.1}");
+        lemonade.Environment["STT_MODEL"].ShouldBeEmpty();
+        lemonade.Environment["TTS_MODEL"].ShouldBeEmpty();
+        lemonade.Environment.Keys.ShouldNotContain("EMBEDDING_MODEL");
+        lemonade.Ports.ShouldBeEmpty();
+    }
+
+    // Whisper and Kokoro are not the deployment's to run, so nothing of the deployment's names a
+    // speech model or a Lemonade to post audio at.
+    [Fact]
+    public void NoDeploymentService_IsToldWhereOrWithWhatToTranscribeOrSpeak()
+    {
+        DeploymentFiles.Compose().Services.Values
+            .Where(s => s.Name != "lemonade")
+            .SelectMany(s => s.Environment.Keys.Select(key => $"{s.Name}: {key}"))
+            .Where(setting => setting.Contains("TRANSCRIPTION__", StringComparison.OrdinalIgnoreCase)
+                              || setting.Contains("STT", StringComparison.OrdinalIgnoreCase)
+                              || setting.Contains("TTS", StringComparison.OrdinalIgnoreCase))
+            .ShouldBeEmpty();
     }
 
     [Fact]
-    public void OnlyTheProxyRedisAndLemonade_ArePublishedAtAll()
+    public void OnlyTheProxyAndRedis_ArePublishedAtAll()
     {
-        string[] published = ["caddy", "redis", "lemonade"];
+        string[] published = ["caddy", "redis"];
 
         DeploymentFiles.Compose().Services.Values
             .Where(s => s.Ports.Count > 0)

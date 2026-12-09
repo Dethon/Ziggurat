@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Security.Cryptography;
+using Domain.DTOs.Channel;
 using Domain.DTOs.Tunnel;
 using Domain.Security.Signing;
 using Infrastructure.Tunnels;
@@ -75,7 +76,7 @@ public class TunnelRandomCutsTests(RedisFixture redis, ITestOutputHelper output)
         _relay = await RelayHost.StartAsync(
             _accounts, AgentCredential, redis.ConnectionString,
             SigningKeyStore.Open(new SigningKeySettings { KeyDirectory = _keyDirectory }), new RecordingMetricsPublisher(),
-            audio: ServeAsync,
+            minting: ServeAsync,
             tunnel: new TunnelSettings
             {
                 ResumableKeepAlive = TimeSpan.FromMilliseconds(500),
@@ -86,7 +87,7 @@ public class TunnelRandomCutsTests(RedisFixture redis, ITestOutputHelper output)
             _link.Hub,
             (await _accounts.MintTunnelCredentialAsync(household, ServerName)).Credential,
             ServerName,
-            backCalls: [BackCallProtocol.Lemonade],
+            backCalls: [BackCallProtocol.Topics],
             listeners: [HttpTag],
             elsewhere: new Dictionary<string, int> { [EchoTag] = _echo.Port },
             routes: app => app.MapPost("/serve", ServeAsync),
@@ -110,7 +111,7 @@ public class TunnelRandomCutsTests(RedisFixture redis, ITestOutputHelper output)
         };
         _toDeployment = new HttpClient
         {
-            BaseAddress = new Uri($"http://127.0.0.1:{_server.BackCall(BackCallProtocol.Lemonade)}"),
+            BaseAddress = new Uri($"http://127.0.0.1:{_server.BackCall(BackCallProtocol.Topics)}"),
             Timeout = Timeout.InfiniteTimeSpan
         };
     }
@@ -197,7 +198,7 @@ public class TunnelRandomCutsTests(RedisFixture redis, ITestOutputHelper output)
                     await RequestAsync(random, _toServer, "/serve");
                     break;
                 case 1:
-                    await RequestAsync(random, _toDeployment, "/v1/audio/speech");
+                    await RequestAsync(random, _toDeployment, TopicMinting.Path);
                     break;
                 case 2:
                     await EchoAsync(random, givesUp: false);

@@ -20,6 +20,7 @@ Read `satellite/CLAUDE.md` before touching either side of the wire. The satellit
 
 - **Alert routing.** Only `PlaybackKind.Alarm` marks `alert: true` on `audio-start`, derived by the playback queue, never set by a producer. `AnnouncePriority.High` is deliberately not the marker (approval prompts share it).
 - **A local mute must never swallow a timer**: re-send `alert-hold` every ring round (the satellite's hold dies with its connection) and send `alert-release` only when this satellite's count of overlapping alerts reaches zero.
+- **Whisper and Kokoro are the kit's `speech`** (Lemonade beside the voice server), for the satellites and, through `/api/voice/speech` behind the relay's credential alone, for WebChat and Telegram (`.scratch/household-speech/spec.md`); the deployment's Lemonade embeds only. A channel never names a model: `speech` holds one and refuses another.
 - `STT_MODEL` must agree between the container's pre-pull and the hub's request. A fine-tune needs `STT_MODEL_CHECKPOINT` (HuggingFace/ModelScope only) and re-measured confidence thresholds.
 - Don't lower `Stt.Streaming.FirstSplitAfterMs` (4 s): split commands decoded as wrong verbs. A speculative decode is taken only on the **same pause** (by identity) and when TSE would skip it; speaker verification always sees the full capture.
 - The end-of-utterance noise floor is capped, never raised (an inflated one cuts users off).

@@ -1,7 +1,7 @@
 # The tenant kit: a household's own servers, run at its own site. Each one opens its one tunnel out to
 # the deployment's relay through the proxy's tunnel route, and that tunnel is the only way it reaches
 # the deployment or is reached by it: the networks below are this project's own, nothing is dialled
-# from the deployment, and the few requests a server makes back (voice's speakers, topics and speech,
+# from the deployment, and the few requests a server makes back (voice's speakers and topics,
 # the sandbox's bridge, the metrics feed) go out over its own tunnel as back-calls to a port on its
 # own loopback. Every server holds the credential the operator minted for it and no secret of the
 # deployment's (TenantKitConformanceTests). See README.md beside this file.
@@ -473,20 +473,22 @@ services:
       # The speech extractor beside it, probed and reported on its feed: it has no tunnel of its own.
       METRICS__HELPERS__tse-extractor: http://tse-extractor:9098/health
       # Every deployment service it needs, each through its own tunnel from a port on its loopback:
-      # the accounts service for a speaker and the guest, the agent's topic minting, the shared
-      # Lemonade's speech-to-text and text-to-speech, and the metrics feed — so it opens no Redis.
+      # the accounts service for a speaker and the guest, the agent's topic minting and the metrics
+      # feed — so it opens no Redis.
       MCP__TUNNEL__BACKCALLS__accounts: "7802"
       MCP__TUNNEL__BACKCALLS__topics: "7803"
-      MCP__TUNNEL__BACKCALLS__lemonade: "7804"
       MCP__TUNNEL__BACKCALLS__metrics: "7801"
       ACCOUNTS__BASEURL: http://127.0.0.1:7802
       AGENT__BASEURL: http://127.0.0.1:7803
-      Stt__OpenAi__BaseUrl: http://127.0.0.1:7804/v1
-      Tts__OpenAi__BaseUrl: http://127.0.0.1:7804/v1
       METRICS__URL: http://127.0.0.1:7801/events
-      # The deployment's Lemonade warms one STT model; asking it for another pays a lazy pull on every
-      # first utterance, so this must name the deployment's STT_MODEL.
-      Stt__OpenAi__Model: ${STT_MODEL:-Whisper-Large-v3-Turbo}
+      # Whisper and Kokoro are the household's own, beside this server on the kit's network: for its
+      # satellites, and for the deployment's chat and Telegram channels, which ask this server
+      # through the relay to have a recording read or a reply said.
+      Stt__OpenAi__BaseUrl: http://speech:13305/v1
+      Tts__OpenAi__BaseUrl: http://speech:13305/v1
+      # `speech` holds the one STT model it was started with and refuses any other, so this names
+      # the same one it warms.
+      Stt__OpenAi__Model: &stt-model ${STT_MODEL:-Whisper-Large-v3-Turbo}
       Tse__Mode: "${Tse__Mode:-Off}"
       Tse__Endpoint: http://tse-extractor:9098
       Tse__TimeoutMs: "${Tse__TimeoutMs:-90000}"
@@ -497,6 +499,74 @@ services:
     depends_on:
       base-sdk:
         condition: service_started
+      speech:
+        condition: service_started
+
+  # The household's speech: Lemonade serving whisper and Kokoro to the voice server above, on the
+  # household's own hardware, so the deployment runs neither for anybody. The image is the one the
+  # deployment builds for memory's embeddings, which this one does not serve (an empty model is one
+  # the container leaves alone, lemonade/entrypoint.sh). Not `lemonade`: that name is the household's
+  # own chat box's, the forwarder's above.
+  speech:
+    image: lemonade:latest
+    logging: *logging
+    build:
+      context: ${REPOSITORY_PATH}/DockerCompose/lemonade
+    restart: unless-stopped
+    # The household's LAN alone, for its speech typists, which post recordings here directly.
+    ports:
+      - "${LAN_BIND_ADDRESS:-127.0.0.1}:13305:13305"
+    environment:
+      <<: *timezone
+      STT_BACKEND: ${STT_BACKEND:-gpu}
+      STT_MODEL: *stt-model
+      EMBEDDING_MODEL: ""
+      # Only read when STT_MODEL names a `user.` model, which Lemonade knows nothing about until
+      # the pre-pull registers it. Lemonade resolves checkpoints against HuggingFace/ModelScope
+      # only, so a self-converted model has to be published before it can be named here. The
+      # Spanish fine-tune is org/repo:file.bin form, e.g.
+      # Sendery/whisper-large-v3-turbo-es-ggml:ggml-model.bin.
+      STT_MODEL_CHECKPOINT:
+      # Decode-quality knobs, passed through only when set (defaults — VAD 0.6, beam 5,
+      # Castilian initial prompt, best-of 5, non-speech-token suppression on, VAD speech
+      # padding 150 ms, VAD minimum speech 150 ms — live in lemonade/entrypoint.sh; set one
+      # empty in .env to disable it). The last four target short commands: whisper.cpp's own
+      # 30 ms padding clips a leading plosive off a one-word turn and its 250 ms minimum
+      # discards one outright. The NPU/flm tier ignores all of them.
+      STT_VAD_THRESHOLD:
+      STT_INITIAL_PROMPT:
+      STT_BEAM_SIZE:
+      STT_BEST_OF:
+      STT_SUPPRESS_NST:
+      STT_VAD_SPEECH_PAD_MS:
+      STT_VAD_MIN_SPEECH_MS:
+    # Vulkan whisper on the iGPU. Kokoro is CPU-only on Linux, so it never contends with whisper
+    # for it. Only /dev/dri is mapped: the shipped Vulkan tier (RADV) needs just the render node, so
+    # this stays up on hosts with no /dev/kfd. The opt-in NPU tier (docker-compose.override.npu.yml)
+    # adds /dev/accel/accel0; a host with no render node applies docker-compose.override.no-dri.yml.
+    devices:
+      - /dev/dri:/dev/dri
+    # /dev/dri/renderD* is root:render 0660 on Ubuntu/Debian, and --device preserves host
+    # ownership. UID 10001 is in no such group, so without this the render node is EACCES,
+    # ggml-vulkan enumerates zero devices, and whisper silently decodes on CPU.
+    group_add:
+      - "${RENDER_GID:-993}"
+    # The image runs as UID 10001 with HOME=/opt/lemonade: these are its real cache paths, and
+    # lemonade-recipe is also where the entrypoint points lemond's config directory, so nothing it
+    # persists lives outside a mount.
+    volumes:
+      - ./volumes/lemonade-hf-cache:/opt/lemonade/.cache/huggingface
+      - ./volumes/lemonade-recipe:/opt/lemonade/.cache/lemonade
+      - ./volumes/lemonade-llama:/opt/lemonade/llama
+    # Healthy = the server answers; the entrypoint's model pre-pull is best-effort and not gated on.
+    healthcheck:
+      test: [ "CMD", "curl", "-fsS", "http://127.0.0.1:13305/api/v1/health" ]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 120s
+    networks:
+      - kit
 
   # Speech extraction beside voice: it reads the enrolled profiles and keeps its own models.
   tse-extractor:

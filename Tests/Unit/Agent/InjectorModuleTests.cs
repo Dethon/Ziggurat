@@ -249,6 +249,5 @@ public class InjectorModuleTests
     {
         OpenRouter = new OpenRouterConfiguration { ApiUrl = OpenRouterUrl, ApiKey = openRouterKey },
         Redis = new RedisConfiguration { ConnectionString = "localhost:1" },
-        BackCalls = new() { LemonadeUrl = "http://lemonade:13305" }
     };
 }

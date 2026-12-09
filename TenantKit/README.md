@@ -24,12 +24,21 @@ credential the deployment's operator minted for it, and the rest of `.env` is th
 | `mcp-sandbox` | `sandbox` | vfs-bridge, metrics | a network of its own |
 | `mcp-printer` | `printer` | metrics | |
 | `mcp-homeassistant` | `homeassistant` | metrics | `homeassistant`, `music-assistant` |
-| `mcp-channel-voice` | `voice` | accounts, topics, lemonade, metrics | `tse-extractor` |
+| `mcp-channel-voice` | `voice` | accounts, topics, metrics | `speech`, `tse-extractor` |
 | `lemonade-forwarder` | `lemonade` | | the household's own Lemonade box on its LAN (`--profile lemonade`) |
 
 Every server's metrics back-call carries its heartbeat to the deployment's dashboard, and the
 heartbeats of the containers beside it (the last column), which it probes because they have no
 tunnel of their own: each is a tile under the household's name.
+
+**Speech is the household's own.** `speech` is Lemonade serving whisper and Kokoro on the kit's
+network, to the voice server alone and, on `${LAN_BIND_ADDRESS}:13305`, to the household's speech
+typists. The satellites use it, and so do the deployment's WebChat (dictation, voice mode) and
+Telegram (voice notes), which ask the voice server through its tunnel: a household that runs no
+voice server has no microphone in WebChat and is told so in Telegram. Its models are downloaded on
+the first start into `volumes/lemonade-*`. It decodes on the render node (`RENDER_GID`); a host with
+none applies `docker-compose.override.no-dri.yml`, and `docker-compose.override.npu.yml` is the
+opt-in Ryzen AI NPU tier.
 
 The Lemonade forwarder is for a household with a Lemonade box of its own behind its router. It runs
 only with `--profile lemonade`, told the box's API address on the LAN and its key (`LEMONADE_URL`,
@@ -62,7 +71,7 @@ it is offline; nothing fails.
 2. **The rest of `.env`**: `DEPLOYMENT_HOST` (the deployment's main host — the hub, and where a login
    handoff's link points), `KIT_REDIS_PASSWORD`, `LOGINS__STATEKEY`, `Announce__Token`, the API keys
    and tokens, and `PUID`/`PGID`/`RENDER_GID`/`LAN_BIND_ADDRESS`, the sandbox's bounds (`SANDBOX_MEMORY`/`SANDBOX_PIDS`/`SANDBOX_CPUS`, empty for the defaults), and `PRINTER_URI` (the printer's IPP address on the LAN; the home's is `ipp://192.168.4.59:631/ipp/print`). Every line says what it is.
-   `STT_MODEL` must be the deployment's: voice asks the deployment's Lemonade for that model.
+   `STT_MODEL` is the one whisper model the kit's `speech` warms and voice asks it for.
    `VOICE_LOCALITY` is the town the satellites are in, which the agent is told beside each room.
 
    **The satellites** voice dials and rings are the household's own and go in `satellites.env` beside
