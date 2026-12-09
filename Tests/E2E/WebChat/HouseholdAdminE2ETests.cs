@@ -15,7 +15,7 @@ namespace Tests.E2E.WebChat;
 // other collections' model-menu taps mid-way. Only the household's name is changed here and put back
 // after, and an agent added for a test is removed by it; the zone and the language are saved as they
 // were. What a zone or a language does to a turn is the admin API's seam (AdminApiTests).
-[Collection(WebChatE2ECollections.Chat)]
+[Collection(WebChatE2ECollections.DictationStrip)]
 [Trait("Category", "E2E")]
 public partial class HouseholdAdminE2ETests(WebChatE2EFixture fixture)
 {

@@ -154,69 +154,6 @@ public class TurnActivityE2ETests(WebChatE2EFixture fixture)
                 : 'reasoning ' + (step.querySelector('.reasoning-text')?.innerText ?? '').trim())
             """)];
 
-    // Three replies held on their call, one conversation each. A page opened while the reply waits (a
-    // reload, another device) draws it as it stands: one live group with the call running, drawn once,
-    // which its answer then completes. A page that drew a call and left the conversation mid-turn
-    // (another conversation opened, a phone backgrounded, a reconnect) picks the reply up again from its
-    // stream: the answer, written while it was away, completes the call it drew rather than leaving it
-    // waiting. A call the person turned down ends the reply on it: the group shows the call declined, and
-    // the line said in its place follows once the turn is kept.
-    [SkippableFact]
-    public async Task AHeldCall_ReloadedIsDrawnOnceAndAnswered_LeftAndCameBackToIsAnsweredWhereDrawn_AndTurnedDownIsDeclinedInItsGroup()
-    {
-        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
-        var tag = Guid.NewGuid().ToString("N")[..4];
-        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
-        await GotoWebChatAsync(page, fixture.WebChatUrl);
-        await SelectAgentAsync(page);
-        var newChat = page.Locator("button[aria-label='New chat']:visible").First;
-
-        try
-        {
-            var midway = $"Midway {tag}";
-            await HoldOnAnApprovalAsync(page, $"{midway}: {ToolDemand}");
-            await page.ReloadAsync(new PageReloadOptions { WaitUntil = WaitUntilState.NetworkIdle });
-            await OpenTopicPastTheOverlayAsync(page, midway);
-
-            // The approval's overlay covers the page, so presses are dispatched on the controls.
-            var group = page.Locator(".turn-activity.live");
-            await Assertions.Expect(group).ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = 60_000 });
-            await group.Locator(".activity-header").DispatchEventAsync("click");
-            await Assertions.Expect(group.Locator(".tool-call")).ToHaveCountAsync(1);
-            await Assertions.Expect(group.Locator(".tool-call")).ToHaveClassAsync(new Regex(@"\brunning\b"));
-            await page.Locator(".btn-approve").ClickAsync();
-            await IdleAsync(page);
-            await DoneAsync(page, opened: true);
-
-            var away = $"Away {tag}";
-            await ClickThroughApprovalsAsync(page, newChat);
-            await HoldOnAnApprovalAsync(page, $"{away}: {ToolDemand}");
-            await Assertions.Expect(page.Locator(".turn-activity.live .activity-title"))
-                .ToContainTextAsync("Running", new LocatorAssertionsToContainTextOptions { Timeout = 30_000 });
-            await newChat.DispatchEventAsync("click");
-            await Assertions.Expect(page.Locator(".turn-activity")).ToHaveCountAsync(0);
-            await page.Locator(".btn-approve").ClickAsync();
-            await OpenTopicPastTheOverlayAsync(page, away);
-            await IdleAsync(page);
-            await DoneAsync(page, opened: false);
-
-            await ClickThroughApprovalsAsync(page, newChat);
-            await HoldOnAnApprovalAsync(page, $"Declined {tag}: {ToolDemand}");
-            await page.Locator(".btn-reject").ClickAsync();
-            await IdleAsync(page);
-            var declined = page.Locator(".turn-activity").Last;
-            await Assertions.Expect(declined.Locator(".activity-title")).ToHaveTextAsync("Used 1 tool");
-            await declined.Locator(".activity-header").ClickAsync();
-            await Assertions.Expect(declined.Locator(".tool-call")).ToHaveClassAsync(new Regex(@"\bdeclined\b"));
-            await Assertions.Expect(page.Locator(".chat-message.assistant .message-content").Last)
-                .ToContainTextAsync("was not run: it was turned down", new LocatorAssertionsToContainTextOptions { Timeout = 60_000 });
-        }
-        finally
-        {
-            await DrainPendingApprovalsAsync(page);
-        }
-    }
-
     // A reply whose connection is cut under it (a phone's socket, dead when its page comes back) is not
     // over and nothing failed in it: its group stays live the whole way, nothing is said, and the answer
     // written after the page is live again completes the call where it was drawn. What the page drew stays
@@ -349,7 +286,7 @@ public class TurnActivityE2ETests(WebChatE2EFixture fixture)
     }
 
     // The open conversation's last group holds its one call, answered, and the reply ended on its answer.
-    private static async Task DoneAsync(IPage page, bool opened)
+    internal static async Task DoneAsync(IPage page, bool opened)
     {
         var group = page.Locator(".turn-activity").Last;
         if (!opened)

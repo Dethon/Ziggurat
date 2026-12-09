@@ -10,7 +10,7 @@ namespace Tests.E2E.WebChat;
 // search row at its fullest, both inside the rail, and a tooltip inside the phone's screen. The rail's owner is the stack's second household's
 // (PersonElsewhereAsync), since the fullest row needs a sees-all grant, which renews every open page of
 // the household; the tooltip's reader changes nobody and is one of the home's.
-[Collection(WebChatE2ECollections.Members)]
+[Collection(WebChatE2ECollections.Page)]
 [Trait("Category", "E2E")]
 public sealed partial class HearthLayoutE2ETests(WebChatE2EFixture fixture) : HearthE2EBase
 {
