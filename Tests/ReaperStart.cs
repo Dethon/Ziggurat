@@ -15,17 +15,22 @@ namespace Tests;
 // for the process: once in about sixty runs that first start failed ("Could not find resource
 // 'DockerContainer'") and left its container behind under that name, and every later start in the run met
 // Docker's Conflict on it: 614 tests failed in a millisecond each. A failed start here has its leftover
-// removed by name and is tried again, so the reaper every fixture then shares is one that came up.
+// removed and the start is tried again, so the reaper every fixture then shares is one that came up.
 internal static class ReaperStart
 {
     // Each attempt has a span of its own: a start Docker never answered held the run's whole budget, and
     // every collection waited a minute before its first test. One that hangs is left, what it left behind
     // removed, and the next made.
+    //
+    // Both are handed the attempt's number, and an attempt names its container by it. Under one name a
+    // leftover Docker would not remove (the start given up on was still in the daemon's hands) met every
+    // later attempt with a Conflict, a tenth of a second each, and the run went on with no reaper: its
+    // containers outlived it by hours, green.
     internal static async Task<bool> RunAsync(
-        Func<CancellationToken, Task> start, Func<CancellationToken, Task> removeLeftover, int attempts,
-        CancellationToken ct, TimeSpan? attemptSpan = null, Action<string>? said = null)
+        Func<int, CancellationToken, Task> start, Func<int, CancellationToken, Task> removeLeftover, int attempts,
+        CancellationToken ct, TimeSpan? attemptSpan = null, Action<string>? said = null, int first = 1)
     {
-        foreach (var number in Enumerable.Range(1, attempts))
+        foreach (var number in Enumerable.Range(first, attempts))
         {
             var began = System.Diagnostics.Stopwatch.GetTimestamp();
             try
@@ -33,7 +38,7 @@ internal static class ReaperStart
                 using var attempt = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 attempt.CancelAfter(attemptSpan ?? Timeout.InfiniteTimeSpan);
                 // Waited for up to its span even if the start itself never looks at the token.
-                await start(attempt.Token).WaitAsync(attempt.Token);
+                await start(number, attempt.Token).WaitAsync(attempt.Token);
                 return true;
             }
             catch (Exception ended) when (!ct.IsCancellationRequested)
@@ -41,15 +46,17 @@ internal static class ReaperStart
                 // Said, since the run goes on as if nothing happened: a start that hung its whole span is
                 // otherwise a green run that much longer, with nothing to say why.
                 said?.Invoke(
-                    $"The reaper's start, attempt {number} of {attempts}, was given up after "
+                    $"The reaper's start, attempt {number}, was given up after "
                     + $"{System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalSeconds:0.0} s: {ended.GetType().Name}: {ended.Message}");
                 try
                 {
-                    await removeLeftover(ct);
+                    await removeLeftover(number, ct);
                 }
-                catch (Exception)
+                catch (Exception stays) when (!ct.IsCancellationRequested)
                 {
-                    // Nothing was left under the name, or Docker cannot be asked; the next start says which.
+                    // Nothing was left under the name, Docker cannot be asked, or it would not let go of
+                    // it: the next attempt takes another name either way.
+                    said?.Invoke($"What attempt {number} left was not removed: {stays.GetType().Name}: {stays.Message}");
                 }
             }
         }
@@ -57,9 +64,42 @@ internal static class ReaperStart
         return false;
     }
 
+    // The tests wait for the first attempts only. A reaper that is not up by then is still started, beside
+    // them: one that takes the session at any moment before the run dies clears up everything it made, and
+    // a run left without one leaks whatever its fixtures leave to the reaper. The task ends when a reaper
+    // holds the session, or with the last attempt.
+    internal static async Task<Task<bool>> RunThenKeepOnAsync(
+        Func<int, CancellationToken, Task> start, Func<int, CancellationToken, Task> removeLeftover, int before,
+        int beside, TimeSpan pause, CancellationToken ct, TimeSpan? attemptSpan = null, Action<string>? said = null)
+    {
+        if (await RunAsync(start, removeLeftover, before, ct, attemptSpan, said))
+        {
+            return Task.FromResult(true);
+        }
+
+        said?.Invoke($"No reaper after {before} attempts: the tests start without one, and its start goes on beside the tests.");
+        return Task.Run(async () =>
+        {
+            // The first at once: a run of a few seconds is over before a pause is.
+            foreach (var number in Enumerable.Range(before + 1, beside))
+            {
+                if (await RunAsync(start, removeLeftover, 1, ct, attemptSpan, said: null, first: number))
+                {
+                    said?.Invoke($"The reaper started beside the tests, at attempt {number}.");
+                    return true;
+                }
+
+                await Task.Delay(pause, ct);
+            }
+
+            said?.Invoke($"No reaper in {before + beside} attempts: what this run leaves behind stays.");
+            return false;
+        });
+    }
+
     private const string Image = "testcontainers/ryuk:0.14.0";
 
-    private static string Name => $"testcontainers-ryuk-{ResourceReaper.DefaultSessionId:D}";
+    internal static string NameOf(int attempt) => $"testcontainers-ryuk-{ResourceReaper.DefaultSessionId:D}-{attempt}";
 
     // The one filter the reaper is given: the label TestContainers puts on every container and network.
     private static string Watched => $"label={ResourceReaper.ResourceReaperSessionLabel}={ResourceReaper.DefaultSessionId:D}";
@@ -68,6 +108,9 @@ internal static class ReaperStart
 
     // Held for the life of the process: the reaper clears up ten seconds after it closes.
     private static TcpClient? _held;
+
+    // Kept for as long: a start may still be going on beside the tests.
+    private static readonly Lazy<DockerClient> _docker = new(() => new DockerClientBuilder().Build());
 
     // Testcontainers' own reaper is turned off as the assembly loads, before anything builds a container,
     // and the suite starts one itself. Testcontainers waits for its reaper's "Started" among the lines
@@ -95,28 +138,69 @@ internal static class ReaperStart
             return;
         }
 
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-        using var client = new DockerClientBuilder().Build();
-        await RunAsync(
-            ct => StartAsync(client, ct),
-            async ct =>
+        var client = _docker.Value;
+        _ = RemoveStaleAsync(client);
+        await RunThenKeepOnAsync(
+            (attempt, ct) => StartAsync(client, NameOf(attempt), ct),
+            async (attempt, ct) =>
             {
-                _held?.Dispose();
-                said?.Invoke(await LeftoverAsync(client, Name, ct));
+                if (attempt <= Waited)
+                {
+                    said?.Invoke(await LeftoverAsync(client, NameOf(attempt), ct));
+                }
+
                 await client.Containers.RemoveContainerAsync(
-                    Name, new Docker.DotNet.Models.ContainerRemoveParameters { Force = true }, ct);
+                    NameOf(attempt), new Docker.DotNet.Models.ContainerRemoveParameters { Force = true }, ct);
             },
             // A start takes half a second here. One that hung was once given twenty, and the run that met it
-            // passed twenty seconds late.
-            attempts: 5,
-            cts.Token,
+            // passed twenty seconds late: two attempts are waited for, and the rest go on beside the tests
+            // for longer than a run lasts.
+            before: Waited,
+            beside: 60,
+            pause: TimeSpan.FromSeconds(5),
+            CancellationToken.None,
             attemptSpan: TimeSpan.FromSeconds(5),
             said);
     }
 
-    private static async Task StartAsync(IDockerClient client, CancellationToken ct)
+    private const int Waited = 2;
+
+    // A leftover Docker would not remove at the time is never started, so its own AutoRemove never fires:
+    // the next run that finds it takes it away. Ten minutes old, it is no start still under way.
+    private static async Task RemoveStaleAsync(IDockerClient client)
     {
-        var made = await CreateAsync(client, ct);
+        try
+        {
+            var reapers = await client.Containers.ListContainersAsync(new Docker.DotNet.Models.ContainersListParameters
+            {
+                All = true,
+                Filters = new Dictionary<string, IDictionary<string, bool>>
+                {
+                    ["label"] = new Dictionary<string, bool>
+                    {
+                        [$"{TestContainers.ProjectLabel}={TestContainers.ProjectName}"] = true,
+                        [$"{TestContainers.ServiceLabel}={Service}"] = true
+                    },
+                    ["status"] = new Dictionary<string, bool> { ["created"] = true }
+                }
+            });
+            foreach (var stale in reapers.Where(reaper => reaper.Created < DateTime.UtcNow.AddMinutes(-10)))
+            {
+                await client.Containers.RemoveContainerAsync(
+                    stale.ID, new Docker.DotNet.Models.ContainerRemoveParameters { Force = true });
+            }
+        }
+        catch (Exception)
+        {
+            // No Docker, or it still holds one: nothing a run waits on.
+        }
+    }
+
+    private const string Service = "ryuk";
+
+    private static async Task StartAsync(IDockerClient client, string name, CancellationToken ct)
+    {
+        var made = await CreateAsync(client, name, ct);
         await client.Containers.StartContainerAsync(made, new Docker.DotNet.Models.ContainerStartParameters(), ct);
         var published = (await client.Containers.InspectContainerAsync(made, ct)).NetworkSettings?.Ports?[Port]?[0].HostPort
             ?? throw new InvalidOperationException("The reaper's port was not published.");
@@ -125,18 +209,18 @@ internal static class ReaperStart
 
     private const string Port = "8080/tcp";
 
-    private static async Task<string> CreateAsync(IDockerClient client, CancellationToken ct)
+    private static async Task<string> CreateAsync(IDockerClient client, string name, CancellationToken ct)
     {
         // The socket the reaper clears up through, where Testcontainers' own setting says the daemon's is.
         var socket = Environment.GetEnvironmentVariable("TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE") ?? "/var/run/docker.sock";
         var reaper = new Docker.DotNet.Models.CreateContainerParameters
         {
             Image = Image,
-            Name = Name,
+            Name = name,
             Labels = new Dictionary<string, string>
             {
                 [TestContainers.ProjectLabel] = TestContainers.ProjectName,
-                [TestContainers.ServiceLabel] = "ryuk"
+                [TestContainers.ServiceLabel] = Service
             },
             ExposedPorts = new Dictionary<string, Docker.DotNet.Models.EmptyStruct> { [Port] = default },
             HostConfig = new Docker.DotNet.Models.HostConfig
