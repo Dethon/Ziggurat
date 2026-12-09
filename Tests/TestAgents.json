@@ -122,7 +122,7 @@
             "id": "jonas-worker",
             "usesOutposts": true,
             "name": "Jonas Worker",
-            "description": "A worker for delegated tasks, reaching the servers and machines of the agent that spawns it",
+            "description": "A worker for delegated tasks, which reaches the servers and machines of the agent that spawns it that its own profile names too",
             "reasoningEffort": "medium",
             "mcpServerEndpoints": [
                 "http://mcp-scheduling:8080/mcp",
