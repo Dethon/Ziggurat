@@ -36,6 +36,33 @@ public class ReadsWhereAnActionLeftTheTabTests(IsolatedSessionBrowserFixture fix
         }
     }
 
+    // The incident's own shape: the action answered at a page that then sent itself on. What stands on the
+    // tab is still what the action led to, and the address the action answered with is how it is asked for.
+    [SkippableFact]
+    public async Task ABrowseOfThePageTheActionAnsweredAt_ReadsWhereThatPageSentItself_WithoutAskingForEitherAgain()
+    {
+        Skip.IfNot(fixture.IsAvailable, "Camoufox unavailable.");
+
+        var site = await ServeAsync();
+        var sessionId = $"test-{Guid.NewGuid():N}";
+        try
+        {
+            var placed = await SubmitAsync(sessionId, site);
+            await SendItselfOnAsync(sessionId, "/thanks");
+
+            var read = await BrowseAsync(sessionId, placed.Url!);
+
+            read.Url.ShouldEndWith("/thanks");
+            read.Content.ShouldNotBeNull().ShouldContain("Thank you for your order");
+            site.Requests("/placed").ShouldBe(1);
+            site.Requests("/thanks").ShouldBe(1);
+        }
+        finally
+        {
+            await fixture.Browser.CloseSessionAsync(sessionId);
+        }
+    }
+
     // The refs the action answered with name elements of the document still on screen.
     [SkippableFact]
     public async Task TheRefsTheActionAnsweredWith_StillActAfterTheRead()
@@ -121,8 +148,7 @@ public class ReadsWhereAnActionLeftTheTabTests(IsolatedSessionBrowserFixture fix
         try
         {
             await BrowseAsync(sessionId, $"{site.Host}/checkout");
-            await fixture.Browser.EvaluateOnSessionAsync(sessionId, "setTimeout(() => { location.href = '/orders'; }, 0)");
-            await WaitUntilAsync(() => site.Requests("/orders") == 1);
+            await SendItselfOnAsync(sessionId, "/orders");
 
             var checkout = await BrowseAsync(sessionId, $"{site.Host}/checkout");
 
@@ -206,6 +232,7 @@ public class ReadsWhereAnActionLeftTheTabTests(IsolatedSessionBrowserFixture fix
                     "<h1>Review your order</h1><form method=\"post\" action=\"/placed\"><button type=\"submit\">Buy now</button></form>",
                 ("/placed", "POST") => "<h1>Order placed</h1><p>Thank you.</p><a href=\"/orders\">Your orders</a>",
                 ("/placed", _) => "<h1>Nothing was posted</h1>",
+                ("/thanks", _) => "<h1>Thank you for your order</h1>",
                 _ => "<h1>Orders</h1>"
             };
             return route.FulfillAsync(new()
@@ -233,6 +260,15 @@ public class ReadsWhereAnActionLeftTheTabTests(IsolatedSessionBrowserFixture fix
         submit.Status.ShouldBe(WebActionStatus.Success, submit.ErrorMessage);
         submit.Url.ShouldNotBeNull().ShouldEndWith("/placed");
         return submit;
+    }
+
+    // The page's own script, late enough that the call starting it has left the tab where it stood; then
+    // until the tab shows the new page, so the browse that follows meets a settled address.
+    private async Task SendItselfOnAsync(string sessionId, string path)
+    {
+        await fixture.Browser.EvaluateOnSessionAsync(
+            sessionId, $"setTimeout(() => {{ location.href = '{path}'; }}, 300)");
+        await WaitUntilAsync(() => fixture.Browser.DescribeTabs(sessionId).Contains(path));
     }
 
     private static async Task WaitUntilAsync(Func<bool> met)

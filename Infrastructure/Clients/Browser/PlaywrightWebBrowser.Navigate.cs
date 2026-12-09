@@ -200,22 +200,26 @@ public partial class PlaywrightWebBrowser
     // once taken for theirs.
     private async Task<BrowseResult> NotingThePersonsTabsAsync(BrowseRequest request, BrowseResult result)
     {
-        if (request.Person is not null || !Uri.TryCreate(result.Url, UriKind.Absolute, out var landed))
+        if (request.Person is not null)
         {
             return result;
         }
 
+        // Asked for as well as landed on: a sign-in may sit on another site than the page it guards.
+        var sites = new[] { request.Url, result.Url }.Select(SiteOf).OfType<string>().ToHashSet();
         var anonymous = await ContextForAsync(null);
-        var site = RegistrableDomain.Of(landed.Host);
         return result with
         {
             SiteOpenAsPerson = _sessions.Get(request.SessionId)?.Tabs.Any(tab =>
                 !ReferenceEquals(tab.Context, anonymous)
                 && !tab.Page.IsClosed
-                && Uri.TryCreate(BrowserSessionManager.SafeUrl(tab.Page), UriKind.Absolute, out var open)
-                && RegistrableDomain.Of(open.Host) == site) is true
+                && SiteOf(BrowserSessionManager.SafeUrl(tab.Page)) is { } open
+                && sites.Contains(open)) is true
         };
     }
+
+    private static string? SiteOf(string url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Host.Length > 0 ? RegistrableDomain.Of(uri.Host) : null;
 
     private const string ReadMark = "data-ziggurat-read";
 

@@ -126,6 +126,8 @@ public partial class PlaywrightWebBrowser
                 : null;
             _ = navigated?.ContinueWith(static t => t.Exception, TaskContinuationOptions.OnlyOnFaulted);
 
+            // Before the gesture: one that navigated and then timed out still left a page nobody has read.
+            ctx.LeftByAction = true;
             switch (request.Action)
             {
                 case WebActionType.Click:
@@ -237,7 +239,6 @@ public partial class PlaywrightWebBrowser
     {
         var page = ctx.Page;
         var navigationOccurred = page.Url != ctx.UrlBefore;
-        ctx.LeftByAction = true;
 
         var after = await CaptureNumberedAsync(request.SessionId, ctx, null);
 
@@ -335,12 +336,12 @@ public partial class PlaywrightWebBrowser
                 page.Url, false, null, null, $"ref is required for {request.Action} action.");
         }
 
+        ctx.LeftByAction = true;
         await page.GoBackAsync(new() { WaitUntil = WaitUntilState.DOMContentLoaded });
 
         // A back with no history leaves the URL unmoved, so the tab's other refs stay; the restamp still
         // renumbers the elements.
         var snapshot = await CaptureNumberedAsync(request.SessionId, ctx, null);
-        ctx.LeftByAction = true;
 
         return new WebActionResult(request.SessionId, WebActionStatus.Success,
             page.Url, page.Url != ctx.UrlBefore, snapshot, null, null)
