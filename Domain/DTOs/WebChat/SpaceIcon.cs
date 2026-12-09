@@ -1,26 +1,72 @@
 namespace Domain.DTOs.WebChat;
 
-// The home screen icon of a space, and of a built app, filled with its accent colour (or a built app's
-// own drawing, Badged): one frame, served by the chat client's host (/icon.svg) and the apps server, so
-// the two never drift. Anything
-// but a hex colour draws the default accent, so a colour in a query string can never become markup.
+// What a space's icon draws. The orbit is everyone's; the cat is the one a person picks for their own
+// device (Herfluffness, the white cat the deployment is named for).
+public enum SpaceMark
+{
+    Orbit,
+    Cat
+}
+
+// The home screen icon of a space, and of a built app, drawn in its accent colour (or a built app's
+// own drawing, Badged): one frame, served by the chat client's host and the apps server, so the two
+// never drift. Anything but a hex colour draws the default accent and anything but a mark's exact name
+// the orbit, so nothing in a query string can ever become markup.
 public static class SpaceIcon
 {
-    public static string Svg(string? color)
+    public const string Path = "/icon.svg";
+    public const string TabPath = "/tab-icon.svg";
+
+    private const string CatName = "cat";
+    private const string BadgeDisc = "#16192a";
+    private const string BadgeSteps = "#fbbf24";
+
+    public static SpaceMark MarkOf(string? name) => name == CatName ? SpaceMark.Cat : SpaceMark.Orbit;
+
+    public static string Url(string color, SpaceMark mark = SpaceMark.Orbit) => Path + Query(color, mark);
+
+    public static string TabUrl(string color, SpaceMark mark = SpaceMark.Orbit) => TabPath + Query(color, mark);
+
+    public static string Svg(string? color, SpaceMark mark = SpaceMark.Orbit) => mark switch
     {
-        var fill = SpaceConfig.IsValidHexColor(color) ? color! : SpaceConfig.DefaultAccentColor;
-        // The cat is drawn, not typed: as text it was whatever font the device had for Canadian syllabics,
-        // and empty boxes where it had none.
-        return Framed($"""<path fill="{fill}" transform="translate(11.85 311.68) scale(0.17305)" d="M326.3 0Q255.5 0 204.2 -19.7Q152.9 -39.3 119 -74.2Q85.1 -109 69 -155.4Q52.9 -201.8 52.9 -256.3Q52.9 -308 69.4 -354Q85.9 -400 119.2 -435.2Q152.5 -470.5 202 -490.4Q251.6 -510.4 317.7 -510.4H439.9V-387.9H313.1Q273.7 -387.9 244 -372.2Q214.4 -356.6 198 -326.7Q181.5 -296.9 181.5 -254.9Q181.5 -208.7 198.8 -179.6Q216.2 -150.5 249.3 -136.7Q282.5 -122.8 329.4 -122.8H865.3V0ZM1359 -726Q1556.2 -726 1650.1 -632.1Q1743.9 -538.1 1743.9 -341.8V0H1597V-337.2Q1597 -474.5 1540.2 -536.7Q1483.4 -598.9 1359.7 -598.9Q1235.4 -598.9 1174.7 -534.4Q1113.9 -469.9 1113.9 -336.9Q1113.9 -108.4 1269.2 -108.4Q1327.8 -108.4 1359.7 -139.1Q1391.7 -169.7 1391.7 -226.2Q1391.7 -281 1367.4 -308.9Q1343 -336.9 1295.7 -336.9Q1276.5 -336.9 1254.8 -330.4Q1233.1 -324 1220.6 -313.2L1193.8 -399.5Q1212 -419 1249.4 -431.6Q1286.8 -444.2 1326 -444.2Q1417.3 -444.2 1467.9 -387.7Q1518.5 -331.1 1518.5 -229.5Q1518.9 -116.9 1449.5 -52.5Q1380.1 12 1257.4 12Q1114.2 12 1042.4 -75.9Q970.5 -163.7 970.5 -336.9Q970.5 -526.7 1070.3 -626.4Q1170 -726 1359 -726ZM2203.2 13.2Q2114.5 13.2 2051.2 -12.4Q1987.9 -38 1947.7 -90Q1907.5 -142 1888.5 -221.1Q1869.5 -300.1 1869.5 -407.1V-714H2003.4L2203.8 -591.3L2403.8 -714H2537.7V-420.5Q2537.7 -318.4 2522.1 -237.8Q2506.4 -157.2 2469.2 -101.3Q2432 -45.3 2367.1 -16.1Q2302.2 13.2 2203.2 13.2ZM2390.8 -572.4 2215.7 -465.1H2192.5L2016.4 -573.4V-372Q2016.4 -285.3 2034.9 -228.1Q2053.4 -170.9 2094.5 -142.6Q2135.6 -114.3 2203.8 -114.3Q2272.6 -114.3 2313.2 -142.6Q2353.8 -170.9 2372.3 -228.1Q2390.8 -285.3 2390.8 -372Z"/>""");
-    }
+        // The cat is her own colours whatever the space, so the badge's disc says which space this is.
+        SpaceMark.Cat => Framed(CatDrawing, disc: Accent(color), steps: BadgeDisc),
+        _ => Framed(Orbit(Accent(color)), BadgeDisc, BadgeSteps)
+    };
+
+    // A browser tab's: the orbit alone, since at sixteen pixels the badge is a smudge on it. The cat
+    // keeps her badge, the only place she carries the space's colour.
+    public static string Tab(string? color, SpaceMark mark = SpaceMark.Orbit) => mark switch
+    {
+        SpaceMark.Cat => Svg(color, mark),
+        _ => $"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="38 55 396 396">{Orbit(Accent(color))}</svg>"""
+    };
 
     // An app's own drawing (AppIcon), framed as every app's icon is: put in as a picture, never as markup,
     // so nothing of it runs or loads and none of its ids meets the frame's.
     public static string Badged(byte[] drawing) =>
-        Framed($"""<image href="data:image/svg+xml;base64,{Convert.ToBase64String(drawing)}" x="0" y="0" width="512" height="512"/>""");
+        Framed(
+            $"""<image href="data:image/svg+xml;base64,{Convert.ToBase64String(drawing)}" x="0" y="0" width="512" height="512"/>""",
+            BadgeDisc,
+            BadgeSteps);
+
+    private static string Accent(string? color) =>
+        SpaceConfig.IsValidHexColor(color) ? color! : SpaceConfig.DefaultAccentColor;
+
+    // The orbit's address names no mark: it is the address every installed app's manifest already links.
+    private static string Query(string color, SpaceMark mark) =>
+        $"?color={Uri.EscapeDataString(color)}" + (mark == SpaceMark.Cat ? $"&mark={CatName}" : "");
+
+    // A centre and three satellites on a ring, large enough that the badge's cut breaks the ring.
+    private static string Orbit(string fill) =>
+        $"""<circle cx="236" cy="236" r="170" fill="none" stroke="{fill}" stroke-width="22"/><circle cx="236" cy="236" r="72" fill="{fill}"/><circle cx="89" cy="151" r="44" fill="{fill}"/><circle cx="383" cy="151" r="44" fill="{fill}"/><circle cx="236" cy="406" r="44" fill="{fill}"/>""";
+
+    // A white cat with a light pink nose and a yellow crown, on a navy tile.
+    private const string CatDrawing =
+        """<rect width="512" height="512" rx="116" fill="#1a1a2e"/><g transform="translate(236 244) scale(0.84) translate(-236 -226)"><path d="M96 150L176 196Q236 176 296 196L376 150L392 280Q392 400 236 400Q80 400 80 280Z" fill="#ffffff" stroke="#ffffff" stroke-width="30" stroke-linejoin="round"/><polygon points="176,144 172,64 208,102 236,50 264,102 300,64 296,144" fill="#fbbf24" stroke="#fbbf24" stroke-width="14" stroke-linejoin="round"/><ellipse cx="180" cy="286" rx="20" ry="27" fill="#1a1a2e"/><ellipse cx="292" cy="286" rx="20" ry="27" fill="#1a1a2e"/><polygon points="220,328 252,328 236,346" fill="#f9a8c4" stroke="#f9a8c4" stroke-width="10" stroke-linejoin="round"/></g>""";
 
     // The square, the cut the corner badge sits in, and the badge: the Ziggurat mark every app's icon carries.
-    private static string Framed(string drawing) =>
+    private static string Framed(string drawing, string disc, string steps) =>
         $$"""
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
               <defs>
@@ -30,8 +76,8 @@ public static class SpaceIcon
                 {{drawing}}
               </g>
               <g>
-                <circle cx="418" cy="418" r="82" fill="#16192a"/>
-                <g fill="#fbbf24" transform="translate(350.8 353.6) scale(5.6)"><path d="M9 3h6v4H9z"/><path d="M6 9h12v4H6z"/><path d="M3 15h18v5H3z"/></g>
+                <circle cx="418" cy="418" r="82" fill="{{disc}}"/>
+                <g fill="{{steps}}" transform="translate(350.8 353.6) scale(5.6)"><path d="M9 3h6v4H9z"/><path d="M6 9h12v4H6z"/><path d="M3 15h18v5H3z"/></g>
               </g>
             </svg>
             """;
