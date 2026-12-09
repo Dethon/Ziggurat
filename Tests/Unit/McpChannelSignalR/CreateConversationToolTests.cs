@@ -95,6 +95,26 @@ public class CreateConversationToolTests
         _streamService.QueueOf("topic-1").RunningFor.ShouldBeNull();
     }
 
+    // A review copy shows another channel's own turn, never a fire: neither its first turn, which mints
+    // the topic, nor a later one is anybody's to steer from the copy.
+    [Fact]
+    public async Task McpRun_ATurnShownFromAnotherChannel_IsNobodysToSteer_FirstOrLater()
+    {
+        await ShowAsync("11:22", "a plate of paella");
+        var topicId = _topics.Saved.ShouldHaveSingleItem().TopicId;
+        _streamService.QueueOf(topicId).RunningFor.ShouldBeNull();
+        await _streamService.WriteReplyAsync(new SendReplyParams
+        {
+            ConversationId = "11:22", Content = "about 80 g", ContentType = ReplyContentType.Text, IsComplete = true
+        });
+        _streamService.IsStreaming(topicId).ShouldBeFalse();
+
+        await ShowAsync("11:22", "and the dessert");
+
+        _streamService.IsStreaming(topicId).ShouldBeTrue();
+        _streamService.QueueOf(topicId).RunningFor.ShouldBeNull();
+    }
+
     [Fact]
     public async Task McpRun_AttachWithoutSession_ReturnsIdWithoutSideEffects()
     {

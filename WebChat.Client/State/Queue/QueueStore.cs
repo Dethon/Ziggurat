@@ -21,7 +21,7 @@ public record EditQueuedMessage(string TopicId, string QueuedId) : IAction;
 
 public record RemoveQueuedMessage(string TopicId, string QueuedId) : IAction;
 
-// Steered only into the reader's own running turn: the agent cuts a turn for the person it acts for alone.
+// Steered only into a running turn acting for the reader: the agent cuts a turn for the person it acts for alone.
 public record SteerQueuedMessage(string TopicId, string QueuedId) : IAction;
 
 // The hub let go of a message this page withdrew: its chip goes now, ahead of the hub's own telling,
@@ -32,8 +32,8 @@ public record QueuedMessageWithdrawn(string TopicId, string QueuedId) : IAction;
 // telling, rather than go and come back.
 public record QueuedMessageSteered(string TopicId, string QueuedId) : IAction;
 
-// A topic's queue as the hub last told it, with the revision it was read at, and whose own turn was
-// running then (by user id): the one person Steer now is offered to. Steering is what was steered into
+// A topic's queue as the hub last told it, with the revision it was read at, and whom the turn running
+// then acted for (by user id): the one person Steer now is offered to. Steering is what was steered into
 // that turn and waits for it to end, when it is drawn in the conversation.
 public sealed record TopicQueue(
     IReadOnlyList<QueuedMessageItem> Items, long Revision, string? RunningFor = null,
@@ -45,7 +45,7 @@ public sealed record QueueState(ImmutableDictionary<string, TopicQueue> ByTopic)
 }
 
 // What a chip offers the reader: a message is withdrawn by its sender alone, and steered with only into
-// a running turn of their own.
+// a running turn acting for them.
 [Flags]
 public enum QueueChipActions
 {

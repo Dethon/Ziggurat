@@ -48,13 +48,15 @@ public sealed class CreateConversationTool
         // copy of another channel's conversation is the one case (ADR 0046). The topic is minted over
         // that conversation, so it reads the history the agent writes there, and only the first
         // time: after that the topic holds it, and the turn is announced on it like any other.
-        if (!string.IsNullOrEmpty(topicName)
-            && await ShowAsync(existingConversationId, p, services) is { } shown)
+        var shownHere = !string.IsNullOrEmpty(topicName);
+        if (shownHere && await ShowAsync(existingConversationId, p, services) is { } shown)
         {
             return shown;
         }
 
-        return await AttachTurnAsync(existingConversationId, sender, initialPrompt, principal?.Account, services);
+        // Another channel's own turn shown here is never a fire: nobody steers it from this copy.
+        return await AttachTurnAsync(
+            existingConversationId, sender, initialPrompt, shownHere ? null : principal?.Account, services);
     }
 
     private static async Task<string?> ShowAsync(
@@ -71,7 +73,6 @@ public sealed class CreateConversationTool
         var creation = await services.GetRequiredService<IConversationFactory>().CreateOverAsync(identity, p);
         if (creation is not null)
         {
-            // Another channel's own turn shown here, never a fire: nobody steers it from this copy.
             return await OpenAsync(creation, p, services, actsFor: null);
         }
 
