@@ -126,6 +126,8 @@ public partial class PlaywrightWebBrowser
                 : null;
             _ = navigated?.ContinueWith(static t => t.Exception, TaskContinuationOptions.OnlyOnFaulted);
 
+            // Before the gesture: one that navigated and then timed out still left a page nobody has read.
+            ctx.LeftByAction = true;
             switch (request.Action)
             {
                 case WebActionType.Click:
@@ -246,8 +248,11 @@ public partial class PlaywrightWebBrowser
             : BuildSnapshotDiff(beforeLines, after, request.Ref!, request.Action);
 
         return new WebActionResult(request.SessionId, WebActionStatus.Success,
-            page.Url, navigationOccurred, snapshot, null, null);
+            page.Url, navigationOccurred, snapshot, null, null)
+        { AsPerson = IsAPersons(ctx) };
     }
+
+    private bool IsAPersons(TabWorkContext ctx) => !ReferenceEquals(ctx.Context, _anonymous);
 
     private async Task SmartWaitAsync(IPage page, WebActionRequest request, CancellationToken ct)
     {
@@ -315,9 +320,11 @@ public partial class PlaywrightWebBrowser
         }
 
         var snapshot = await CaptureNumberedAsync(sessionId, ctx, null);
+        ctx.LeftByAction = true;
 
         return new WebActionResult(sessionId, WebActionStatus.Success,
-            ctx.Page.Url, true, snapshot, null, null);
+            ctx.Page.Url, true, snapshot, null, null)
+        { AsPerson = IsAPersons(ctx) };
     }
 
     private async Task<WebActionResult> ExecuteBackAsync(WebActionRequest request, TabWorkContext ctx)
@@ -329,6 +336,7 @@ public partial class PlaywrightWebBrowser
                 page.Url, false, null, null, $"ref is required for {request.Action} action.");
         }
 
+        ctx.LeftByAction = true;
         await page.GoBackAsync(new() { WaitUntil = WaitUntilState.DOMContentLoaded });
 
         // A back with no history leaves the URL unmoved, so the tab's other refs stay; the restamp still
@@ -336,6 +344,7 @@ public partial class PlaywrightWebBrowser
         var snapshot = await CaptureNumberedAsync(request.SessionId, ctx, null);
 
         return new WebActionResult(request.SessionId, WebActionStatus.Success,
-            page.Url, page.Url != ctx.UrlBefore, snapshot, null, null);
+            page.Url, page.Url != ctx.UrlBefore, snapshot, null, null)
+        { AsPerson = IsAPersons(ctx) };
     }
 }

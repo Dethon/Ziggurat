@@ -7,8 +7,9 @@ description-budget: 130
 # paid, now ~250 paid once by a conversation that browses. Raised again to 1,950 for browsing as the
 # person: asMe, the login handoff, the logins page and the two turns that must report a login wall
 # instead (~330 tokens, paid only on a load). Raised to 2,100 for web_screenshot: its tool line and
-# when a picture of the page beats its text (~115 tokens, paid only on a load).
-body-budget: 2100
+# when a picture of the page beats its text (~115 tokens, paid only on a load). Raised to 2,200 for
+# the stop before an order: what the summary lists and who answers it (~85 tokens, paid on a load).
+body-budget: 2200
 served-by: mcp-websearch
 claims:
 # The trigger claim: a request of this kind loads the skill. Cited by every web scenario, so a skill
@@ -104,7 +105,13 @@ other — every web_action still names its ref.
 **A login page means hand off.** When `asMe` is refused for want of a login, or its page
 asks them to sign in, never type into it or ask for their password: call web_login with its url, give them the link (on voice it is already in
 their WebChat — say so), and stop. You are woken here when they
-press Done; carry on with `asMe` without asking them anything.
+press Done; carry on with `asMe` without asking whether they logged in.
+
+**Before an order is placed.** A purchase stops at the last page before it — the one whose
+button orders or pays. Reply with what is in the order, the total, how it is paid and where
+it goes, and each delivery option the page offers with its date and price, the selected one
+named; then one question. Place the order on their answer, choosing first the option they
+picked. A schedule's or a watch's turn has nobody to answer: it stops there and reports.
 
 **Nobody to hand it to.** On a schedule's or a watch's turn, web_login refuses, and so does
 `asMe` on a site with no login: stop, look no other way, and report that they must log in

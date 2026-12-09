@@ -103,6 +103,13 @@ public class WebBrowseTool(IWebBrowser browser)
             envelope["asMe"] = true;
         }
 
+        if (result.SiteOpenAsPerson)
+        {
+            envelope["note"] = "This browse carried nobody's cookies, while this conversation has the "
+                               + "site open as the person. A sign-in page here says nothing about "
+                               + "their login: to read a page of theirs, browse it with asMe.";
+        }
+
         if (result.HttpStatus is { } httpStatus)
         {
             envelope["httpStatus"] = httpStatus;

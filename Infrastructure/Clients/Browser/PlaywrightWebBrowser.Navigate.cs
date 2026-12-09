@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using Domain.Contracts;
 using Domain.Judgments;
+using Domain.Tools.Web;
 using Infrastructure.HtmlProcessing;
 using Microsoft.Playwright;
 
@@ -60,6 +61,11 @@ public partial class PlaywrightWebBrowser
             return window;
         }
 
+        if (await ReadWhereAnActionLeftItAsync(request, ct) is { } inPlace)
+        {
+            return await NotingThePersonsTabsAsync(request, inPlace);
+        }
+
         // A random gap before the goto, overlapping the tab's acquisition rather than following it.
         var jitter = Task.Delay(Random.Shared.Next(50, 150), ct);
 
@@ -73,7 +79,7 @@ public partial class PlaywrightWebBrowser
 
         return outcome switch
         {
-            TabOutcome<BrowseResult>.Ran ran => ran.Result,
+            TabOutcome<BrowseResult>.Ran ran => await NotingThePersonsTabsAsync(request, ran.Result),
             TabOutcome<BrowseResult>.Closed closed => CreateErrorResult(request.SessionId, closed.Url,
                 "The page's tab was closed while it was being read. Browse it again."),
             TabOutcome<BrowseResult>.Unresponsive hung => CreateErrorResult(request.SessionId, hung.Url,
@@ -160,6 +166,60 @@ public partial class PlaywrightWebBrowser
 
         return outcome is TabOutcome<BrowseResult?>.Ran ran ? ran.Result : null;
     }
+
+    // A page an action led to has been asked of the site once and read by nobody: loading its address would
+    // ask again, and a posted form's answer is not what comes back. Null (so the browse loads) unless an
+    // action left the tab at this address and no browse has marked the document standing there — one that
+    // sent itself on since the action is still the action's page.
+    private async Task<BrowseResult?> ReadWhereAnActionLeftItAsync(BrowseRequest request, CancellationToken ct)
+    {
+        var context = await ContextForAsync(request.Person);
+        var outcome = await _sessions.OnUrlAsync(request.SessionId, request.Url, context,
+            StampPolicy.Restamp(RefNamespace.Image),
+            async ctx =>
+            {
+                if (!ctx.LeftByAction || ctx.LeftAt != request.Url)
+                {
+                    return null;
+                }
+
+                var html = await PageReads.ContentAsync(ctx.Page, _sessions.Time);
+                if (ReadMarkOf(html) == ctx.Page.Url)
+                {
+                    return null;
+                }
+
+                ctx.LeftByAction = false;
+                return await ReadPageInPlaceAsync(request, ctx, ct);
+            }, ct);
+
+        return outcome is TabOutcome<BrowseResult?>.Ran ran ? ran.Result : null;
+    }
+
+    // Only an anonymous browse is marked: a sign-in page read beside the person's own logged-in tab was
+    // once taken for theirs.
+    private async Task<BrowseResult> NotingThePersonsTabsAsync(BrowseRequest request, BrowseResult result)
+    {
+        if (request.Person is not null)
+        {
+            return result;
+        }
+
+        // Asked for as well as landed on: a sign-in may sit on another site than the page it guards.
+        var sites = new[] { request.Url, result.Url }.Select(SiteOf).OfType<string>().ToHashSet();
+        var anonymous = await ContextForAsync(null);
+        return result with
+        {
+            SiteOpenAsPerson = _sessions.Get(request.SessionId)?.Tabs.Any(tab =>
+                !ReferenceEquals(tab.Context, anonymous)
+                && !tab.Page.IsClosed
+                && SiteOf(BrowserSessionManager.SafeUrl(tab.Page)) is { } open
+                && sites.Contains(open)) is true
+        };
+    }
+
+    private static string? SiteOf(string url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Host.Length > 0 ? RegistrableDomain.Of(uri.Host) : null;
 
     private const string ReadMark = "data-ziggurat-read";
 

@@ -44,6 +44,19 @@ public sealed class TabWorkContext
     // Read under the lock: a navigation queued ahead of this call already moved the tab.
     public string UrlBefore { get; }
 
+    // Where the last call left the tab, which is the address that call answered with: the page may have
+    // sent itself on since.
+    internal string LeftAt => _tab.FinalUrl;
+
+    internal bool LeftByAction
+    {
+        get => _tab.LeftByAction;
+        set => _tab.LeftByAction = value;
+    }
+
+    // Whose cookies the tab carries, for life.
+    internal IBrowserContext Context => _tab.Context;
+
     // Augment (keep existing refs, number only what appeared) rather than restamp. Latched on first read, so
     // the capture and the lease's supersede flag answer "did the work navigate" the same way.
     public bool AugmentRefs => _augment ??=

@@ -23,7 +23,7 @@ public class McpWebBrowseTool(IWebBrowser browser, AsMeGate asMeGate)
         string url,
         [Description("Maximum characters to return (100-100000, default: 10000)")]
         int maxLength = 10000,
-        [Description("Character offset to start from (0 for the beginning, which loads the page afresh; to page forward, pass the nextOffset the previous call returned, which reads the page already open)")]
+        [Description("Character offset to start from (0 for the beginning, which loads the page afresh unless an action just led to it, when it is read as it stands; to page forward, pass the nextOffset the previous call returned, which reads the page already open)")]
         int offset = 0,
         [Description("CSS selector to extract specific elements (e.g. '.product-card', '#main'). Returns ALL matches.")]
         string? selector = null,

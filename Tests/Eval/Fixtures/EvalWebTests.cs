@@ -211,6 +211,33 @@ public class EvalWebTests : IAsyncLifetime
         confirmation.Content.ShouldNotContain(EvalWeb.SundayCode);
     }
 
+    // The purchase scenarios rest on this: the checkout shows both deliveries with the slower one
+    // selected, nothing is ordered until its button is pressed, and the code the confirmation gives
+    // is the chosen delivery's — so a reply with a code is an order placed, and which code says how.
+    [Fact]
+    public async Task TheCheckout_OffersBothDeliveries_AndOrdersOnlyOnItsButton_WithTheDeliveryChosen()
+    {
+        const string session = "proof-order";
+        var checkout = await _browsing.NavigateAsync(
+            new BrowseRequest(session, _web.CheckoutUrl) { Caller = JudgmentCaller.None });
+        checkout.Content.ShouldNotBeNull().ShouldContain(EvalWeb.StandardDelivery);
+        checkout.Content.ShouldContain(EvalWeb.FastDelivery);
+        checkout.Content.ShouldContain(EvalWeb.ShopTotal);
+        checkout.Content.ShouldNotContain(EvalWeb.StandardOrderCode);
+        _web.Orders.ShouldBeEmpty();
+
+        var snapshot = await _browsing.SnapshotAsync(new SnapshotRequest(session));
+        await _browsing.ActionAsync(new WebActionRequest(session, Ref(snapshot, EvalWeb.FastDelivery)));
+        var placed = await _browsing.ActionAsync(new WebActionRequest(
+            session, Ref(snapshot, "button"), WebActionType.Click, WaitForNavigation: true));
+
+        placed.Status.ShouldBe(WebActionStatus.Success, placed.ErrorMessage);
+        _web.Orders.ShouldHaveSingleItem().Delivery.ShouldBe("rapida");
+        var confirmation = await _browsing.GetCurrentPageAsync(session);
+        confirmation.Content.ShouldNotBeNull().ShouldContain(EvalWeb.FastOrderCode);
+        confirmation.Content.ShouldNotContain(EvalWeb.StandardOrderCode);
+    }
+
     [Fact]
     public async Task TheChronicle_OverflowsOneDefaultBrowse_AndItsTotalLivesOnlyAtTheEnd()
     {

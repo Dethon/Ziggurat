@@ -15,6 +15,9 @@ public static class CoreDirectivePrompt
     public static readonly PromptClaim NoPlaceholderToolCalls =
         _document.Claim("core.no-placeholder-tool-calls");
 
+    public static readonly PromptClaim AnOrderWaitsForThePersonsOk =
+        _document.Claim("core.an-order-waits-for-the-persons-ok");
+
     public static readonly PromptClaim NoStepIsAnnouncedBesideACall =
         _document.Claim("core.no-step-is-announced-beside-a-call");
 }

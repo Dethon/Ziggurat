@@ -119,6 +119,31 @@ public class WebBrowseToolTests
         result.Envelope["message"]!.GetValue<string>().ShouldContain("cannot be read");
     }
 
+    // A shop answers nobody with its sign-in page. Read beside a tab the person is logged in on, that
+    // page once went to them as a login to redo — after the order it seemed to block had gone through.
+    [Fact]
+    public async Task AnAnonymousBrowse_OfASiteOpenAsThePerson_SaysWhoseCookiesItCarried()
+    {
+        SetUpNavigate(Result("https://shop.test/signin") with { SiteOpenAsPerson = true });
+
+        var result = await new TestableWebBrowseTool(_browser.Object).RunAsync();
+
+        var note = result.Envelope["note"]!.GetValue<string>();
+        note.ShouldContain("nobody's cookies");
+        note.ShouldContain("asMe");
+        note.ShouldContain("sign-in");
+    }
+
+    [Fact]
+    public async Task AnyOtherBrowse_CarriesNoSuchNote()
+    {
+        SetUpNavigate(Result("https://a.test/"));
+
+        var result = await new TestableWebBrowseTool(_browser.Object).RunAsync();
+
+        result.Envelope.AsObject().ContainsKey("note").ShouldBeFalse();
+    }
+
     private void SetUpNavigate(BrowseResult result) =>
         _browser
             .Setup(b => b.NavigateAsync(It.IsAny<BrowseRequest>(), It.IsAny<CancellationToken>()))
