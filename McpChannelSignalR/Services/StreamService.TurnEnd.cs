@@ -4,11 +4,14 @@ namespace McpChannelSignalR.Services;
 
 public sealed partial class StreamService
 {
-    private void CompleteStream(string topicId, bool startsSteers, string? endedBy = null)
+    // An agent-started turn's end is the steered turn's only where that fire is the stream's running turn:
+    // one attached to a running stream gives up its own place and ends no steered turn.
+    private void CompleteStream(string topicId, bool agentStarted, string? endedBy = null)
     {
         EndedStream? ended;
         lock (_streamLock)
         {
+            var startsSteers = !agentStarted || RunningOf(topicId) is { RunningIsAFire: true };
             ended = GiveUpPlace(topicId, startsSteers, endedBy);
         }
 
@@ -78,7 +81,7 @@ public sealed partial class StreamService
 
         var head = running.Waiting[0];
         running.Waiting.RemoveAt(0);
-        running.RunningFor = null;
+        running.Runs(null);
         running.Dispatching.Add(head);
         _queueRevision++;
         return new QueuedTurn(head, running.Stream);

@@ -46,11 +46,46 @@ public sealed partial class ChatHubQueueTests
         ]);
     }
 
+    // A fire acting for a person is theirs to steer where it opened the stream (user's decision,
+    // 2026-12-09): the announce says whom it acts for, and its end, an agent-started turn's, is the
+    // steered turn's end, where the steer is written.
+    [Fact]
+    public async Task ASteer_IntoAFireActingForItsSender_IsSent_AndWrittenWhereTheFireEnds()
+    {
+        var fran = HubFor(new SignedInCaller());
+        _streamService.AttachTurn(TopicId, "[Login handoff finished]", "login", new Account("home", "fran"));
+        (await fran.GetQueue(TopicId)).RunningFor.ShouldBe("fran");
+        (await fran.EnqueueMessage(TopicId, "steer me", "c-1", null)).ShouldBeTrue();
+
+        await fran.SteerQueued(TopicId, IdOf(await fran.GetQueue(TopicId), "steer me"));
+
+        await AgentWasSentAsync("steer me");
+        SentAsSteers().ShouldBe(["steer me"]);
+        await Eventually.Settle();
+        Drawn().ShouldNotContain("steer me");
+
+        await _streamService.WriteReplyAsync(new SendReplyParams
+        {
+            ConversationId = ConversationId, Content = "cut short", ContentType = ReplyContentType.Text,
+            IsComplete = true, MessageId = "fire", TurnKey = TurnKey.Mint(), AgentInitiated = true
+        });
+        await Eventually.Until(() => Drawn().Contains("steer me"), "the steer is written once the fire ends");
+        (await fran.GetQueue(TopicId)).Steering.ShouldBeEmpty();
+        _streamService.IsStreaming(TopicId).ShouldBeTrue();
+
+        await FinishTurnAsync("answer to the steer", TurnKeyOf("steer me"));
+        _streamService.IsStreaming(TopicId).ShouldBeFalse();
+    }
+
+    private IReadOnlyList<string?> Drawn() =>
+        [.. (_streamService.GetStreamState(TopicId)?.BufferedMessages ?? []).Where(m => m.UserMessage is not null).Select(m => m.Content)];
+
     [Theory]
     [InlineData("another member's turn")]
-    [InlineData("a fire")]
+    [InlineData("nobody's fire")]
+    [InlineData("another member's fire")]
     [InlineData("another member's message")]
-    public async Task ASteer_IsRefused_ForAnotherMembersTurn_AFire_OrAnotherMembersMessage(string running)
+    public async Task ASteer_IsRefused_ForAnotherMembersTurn_AFireNotTheirs_OrAnotherMembersMessage(string running)
     {
         var fran = HubFor(new SignedInCaller());
         var marta = HubFor(CallerAs("marta", "session-2"), "Marta");
@@ -60,10 +95,12 @@ public sealed partial class ChatHubQueueTests
             case "another member's turn":
                 opened = marta.SendMessage(TopicId, "first", "c-1", null, null, CancellationToken.None);
                 break;
-            case "a fire":
+            case "nobody's fire":
                 // As create_conversation announces a schedule's turn in the topic.
-                _streamService.GetOrCreateStream(TopicId, "summarize my mail", "scheduler", CancellationToken.None);
-                _streamService.TryIncrementPending(TopicId);
+                _streamService.AttachTurn(TopicId, "summarize my mail", "scheduler", actsFor: null);
+                break;
+            case "another member's fire":
+                _streamService.AttachTurn(TopicId, "summarize my mail", "scheduler", new Account("home", "marta"));
                 break;
             default:
                 opened = fran.SendMessage(TopicId, "first", "c-1", null, null, CancellationToken.None);
@@ -163,8 +200,7 @@ public sealed partial class ChatHubQueueTests
         await AgentWasSentAsync("steer me");
 
         // As create_conversation announces a schedule's turn in the topic, and send_reply ends it.
-        _streamService.GetOrCreateStream(TopicId, "summarize my mail", "scheduler", CancellationToken.None);
-        _streamService.TryIncrementPending(TopicId);
+        _streamService.AttachTurn(TopicId, "summarize my mail", "scheduler", new Account("home", "fran"));
         await _streamService.WriteReplyAsync(new SendReplyParams
         {
             ConversationId = ConversationId, Content = "your mail", ContentType = ReplyContentType.Text,

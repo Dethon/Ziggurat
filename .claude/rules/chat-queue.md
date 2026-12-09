@@ -32,10 +32,10 @@ Hub, page and agent share these contracts; every wire field added here stays opt
 
 ## Steering
 
-- A steer goes only into the caller's own person's running turn (`RunningQueue.RunningFor`). `ChannelMessageNotification.Steer` is inbound only. Every reply is under the steer's queued id as `TurnKey` (`HeldForSteer` relies on it).
+- A steer goes only into a running turn acting for the caller's own person (`RunningQueue.RunningFor`): their own turn, or a fire acting for them — a login wake, their schedule's or watch's fire (user's decision, 2026-12-09). The hub offers a fire only where its announce opened the stream; its end, an agent-started turn's, is then the steered turn's end. One attached to a running stream is nobody's to steer and ends no steered turn. `ChannelMessageNotification.Steer` is inbound only. Every reply is under the steer's queued id as `TurnKey` (`HeldForSteer` relies on it).
 - **Only a heard steer is drawn**: drawn unheard, the agent waits for a message that never comes.
 - **Steers waiting at a turn's end go in together** (user's decision, 2026-11-17): one turn under the first key, every other key ended by its own `StreamComplete`, which the hub counts without drawing. No timer: a lost poll answer is redelivered (`channels.md`, "A batch is handed out until its poller says it arrived").
-- **The agent is the authority**: it cuts a turn only if it is a person's (`Origin` null) and the steer's verified account is theirs. The handle rides `TurnRunOptions` → `ChatOptions.AdditionalProperties`, never ambient, so a worker is never cut. Concurrent tool invocation stays on (sequential leaves calls without results).
+- **The agent is the authority**: it cuts a turn only if the steer's verified account is the one the turn acts for (its assertion's, or a fire's delegation's; never nobody's fire or the guest's). The handle rides `TurnRunOptions` → `ChatOptions.AdditionalProperties`, never ambient, so a worker is never cut. Concurrent tool invocation stays on (sequential leaves calls without results).
 
 ## Stop vs. steer
 

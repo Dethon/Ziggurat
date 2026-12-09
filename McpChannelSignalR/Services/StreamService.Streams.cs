@@ -1,4 +1,5 @@
 using System.Threading.Channels;
+using Domain.DTOs.Channel;
 using Domain.DTOs.WebChat;
 using McpChannelSignalR.Internal;
 
@@ -15,10 +16,10 @@ public sealed partial class StreamService
     {
         lock (_streamLock)
         {
-            // A fire attaching mid-turn is nobody's to steer; pages are told so they stop offering Steer.
+            // A stream a fire attaches to while it runs is nobody's to steer; pages are told so they stop offering Steer.
             if (RunningOf(topicId) is { RunningFor: not null } running)
             {
-                running.RunningFor = null;
+                running.Runs(null);
                 _queueRevision++;
                 QueueChanged(topicId);
             }
@@ -159,6 +160,24 @@ public sealed partial class StreamService
         lock (_streamLock)
         {
             return _responseChannels.ContainsKey(topicId);
+        }
+    }
+
+    // A turn the agent announces, a fire's, counted as a turn of the topic's stream. Opening the stream it
+    // is the running turn, its person's to steer (`actsFor`: none for a fire nobody vouched for).
+    public void AttachTurn(string topicId, string prompt, string? sender, Account? actsFor)
+    {
+        lock (_streamLock)
+        {
+            var opened = !_responseChannels.ContainsKey(topicId);
+            GetOrCreateStream(topicId, prompt, sender, CancellationToken.None);
+            var running = RunningOf(topicId)!;
+            if (opened)
+            {
+                running.Runs(actsFor, aFire: true);
+            }
+
+            running.AddPending();
         }
     }
 
