@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using Domain.DTOs.WebChat;
 using Microsoft.Playwright;
 using Shouldly;
 using Tests.E2E.Fixtures;
@@ -405,4 +406,75 @@ public class WebChatE2ETests(WebChatE2EFixture fixture)
                 .ShouldBe($"/icon.svg?color={Uri.EscapeDataString(kitchen.AccentColor)}", href);
         }
     }
+
+    // The orbit is everyone's mark. Holding it swaps it for the cat on this device alone: on the page,
+    // in the tab and in the manifest an install reads, none of which the menu's press may open. Her
+    // badge carries the space's colour, the orbit being drawn in it. A page loaded again links the
+    // cat's manifest from the first, for the same reason a space's is (the test above).
+    [SkippableFact]
+    public async Task HoldingTheMark_SwapsItForTheCatOnThisDevice_OnThePageTheTabAndTheManifestFromTheFirst()
+    {
+        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
+        var kitchen = WebChatStack.Kitchen;
+        var orbit = SpaceIcon.Url(kitchen.AccentColor);
+        var cat = SpaceIcon.Url(kitchen.AccentColor, SpaceMark.Cat);
+
+        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
+        await GotoWebChatAsync(page, fixture.DefaultSpaceUrl + kitchen.Slug);
+        await AppOnScreenAsync(page);
+        var mark = page.Locator(".header-logo");
+        await Assertions.Expect(mark).ToHaveAttributeAsync("src", orbit, new LocatorAssertionsToHaveAttributeOptions { Timeout = 60_000 });
+
+        await HoldUntilAsync(page, mark, cat);
+
+        await Assertions.Expect(page.Locator(".space-switcher.open")).ToHaveCountAsync(0);
+        await Assertions.Expect(page.Locator("link[rel=icon]"))
+            .ToHaveAttributeAsync("href", SpaceIcon.TabUrl(kitchen.AccentColor, SpaceMark.Cat));
+        var manifestHref = await page.Locator("link[rel=manifest]").GetAttributeAsync("href");
+        (await IconOfAsync(page, manifestHref!)).ShouldBe(cat);
+        (await TextOfAsync(page, cat)).ShouldBe(SpaceIcon.Svg(kitchen.AccentColor, SpaceMark.Cat));
+        (await TextOfAsync(page, SpaceIcon.TabUrl(kitchen.AccentColor)))
+            .ShouldBe(SpaceIcon.Tab(kitchen.AccentColor));
+
+        await page.AddInitScriptAsync("""
+            window.__manifestHrefs = [];
+            document.addEventListener('DOMContentLoaded', () => {
+                const link = document.querySelector('link[rel=manifest]');
+                window.__manifestHrefs.push(link.getAttribute('href'));
+                new MutationObserver(() => window.__manifestHrefs.push(link.getAttribute('href')))
+                    .observe(link, { attributes: true, attributeFilter: ['href'] });
+            });
+            """);
+        await page.ReloadAsync();
+        await AppOnScreenAsync(page);
+        await Assertions.Expect(mark).ToHaveAttributeAsync("src", cat, new LocatorAssertionsToHaveAttributeOptions { Timeout = 60_000 });
+        await page.WaitForFunctionAsync("name => document.title.endsWith(name)", kitchen.Name);
+        var hrefs = await page.EvaluateAsync<string[]>("() => window.__manifestHrefs");
+        hrefs.ShouldNotBeEmpty();
+        foreach (var href in hrefs)
+        {
+            (await IconOfAsync(page, href)).ShouldBe(cat, href);
+        }
+
+        await HoldUntilAsync(page, mark, orbit);
+
+        await Assertions.Expect(page.Locator("link[rel=icon]"))
+            .ToHaveAttributeAsync("href", SpaceIcon.TabUrl(kitchen.AccentColor));
+        (await IconOfAsync(page, (await page.Locator("link[rel=manifest]").GetAttributeAsync("href"))!)).ShouldBe(orbit);
+    }
+
+    // Held, never pressed for a while: the button stays down until the mark has changed.
+    private static async Task HoldUntilAsync(IPage page, ILocator mark, string src)
+    {
+        await mark.HoverAsync();
+        await page.Mouse.DownAsync();
+        await Assertions.Expect(mark).ToHaveAttributeAsync("src", src);
+        await page.Mouse.UpAsync();
+    }
+
+    private async Task<string> TextOfAsync(IPage page, string path) =>
+        await (await page.APIRequest.GetAsync(new Uri(new Uri(fixture.WebChatUrl!), path).ToString())).TextAsync();
+
+    private async Task<string> IconOfAsync(IPage page, string manifestHref) =>
+        JsonNode.Parse(await TextOfAsync(page, manifestHref))!["icons"]![0]!["src"]!.GetValue<string>();
 }

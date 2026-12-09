@@ -56,14 +56,33 @@
             // named the space, and swaps the app's icon and name for whatever that one says. So the
             // page links the space as it was last named here, and manifestHelper relinks it once the
             // hub has spoken.
+            // The mark this device shows: the orbit, unless its person picked the cat by holding the
+            // header's mark (js/space.js, markHelper). The manifest and the tab's icon ask for it here,
+            // so the first of each a launch links is already the device's own.
+            window.spaceMark = {
+                hex: /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/,
+                get: function () {
+                    try {
+                        return localStorage.getItem('mark') === 'cat' ? 'cat' : 'orbit';
+                    } catch (e) {
+                        return 'orbit';
+                    }
+                },
+                tabHref: function (color) {
+                    return '/tab-icon.svg?color=' + encodeURIComponent(color)
+                        + (this.get() === 'cat' ? '&mark=cat' : '');
+                }
+            };
+
             window.spaceManifest = {
                 href: function (slug, name, color) {
                     var query = [];
                     if (slug && slug !== 'default') query.push('slug=' + encodeURIComponent(slug));
                     if (name) query.push('name=' + encodeURIComponent(name));
-                    if (color && /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(color)) {
+                    if (color && window.spaceMark.hex.test(color)) {
                         query.push('color=' + encodeURIComponent(color));
                     }
+                    if (window.spaceMark.get() === 'cat') query.push('mark=cat');
                     return '/manifest.webmanifest' + (query.length ? '?' + query.join('&') : '');
                 },
                 remember: function (slug, name, color) {
@@ -88,6 +107,13 @@
                 slug,
                 typeof known.name === 'string' ? known.name : null,
                 typeof known.color === 'string' ? known.color : null);
+            // The file the page links is the default space's orbit: a space named here before, or the
+            // cat, is drawn from the first too.
+            if (typeof known.color === 'string' && window.spaceMark.hex.test(known.color)) {
+                document.querySelector('link[rel="icon"]').href = window.spaceMark.tabHref(known.color);
+            } else if (window.spaceMark.get() === 'cat') {
+                document.querySelector('link[rel="icon"]').href = window.spaceMark.tabHref('#e9601f');
+            }
         })();
     </script>
 </head>
