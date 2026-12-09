@@ -56,9 +56,16 @@ internal static class OpenRouterHttpHelpers
         // must contain only encrypted_content."), on the first request after a tool call. Scoped
         // to the model because the others need what goes here: DeepSeek's own host refuses a call
         // whose reasoning text was taken away.
-        if (TakesOnlySealedReasoning(obj["model"]) && obj["input"] is JsonArray input)
+        //
+        // What it said before a call goes back as the commentary it was. The model marks such a
+        // message (`phase`) and the adapter keeps no phase, so it went back looking like an answer
+        // the turn had ended on, with a call after it; shown that, the model ended its next turn on
+        // the word and called nothing (Meta's endpoint, 12 follow-ups of 20; none of 22 with the
+        // mark, 2026-12-09). Put back by where the message stands rather than kept from the stream,
+        // so a thread stored before this reads the same.
+        if (IsMuseEmber(obj["model"]) && obj["input"] is JsonArray input)
         {
-            obj["input"] = SealedReasoningOnly(input);
+            obj["input"] = CommentaryBeforeCalls(SealedReasoningOnly(input));
         }
 
         // Per-agent provider routing. Omitted entirely when unset: OpenRouter's balanced load
@@ -101,7 +108,7 @@ internal static class OpenRouterHttpHelpers
         && value.TryGetValue<string>(out var id)
         && id.TrimStart('~').StartsWith("anthropic/", StringComparison.OrdinalIgnoreCase);
 
-    private static bool TakesOnlySealedReasoning(JsonNode? model) =>
+    private static bool IsMuseEmber(JsonNode? model) =>
         model is JsonValue value
         && value.TryGetValue<string>(out var id)
         && id.StartsWith("meta/muse-ember", StringComparison.OrdinalIgnoreCase);
@@ -134,8 +141,42 @@ internal static class OpenRouterHttpHelpers
         return kept;
     }
 
-    private static bool IsReasoning(JsonObject item) =>
-        item["type"] is JsonValue type && type.TryGetValue<string>(out var kind) && kind == "reasoning";
+    // An assistant message is commentary when the model went on to call before anybody spoke again:
+    // a call comes after it, whatever it reasoned in between, ahead of the next message. The answer
+    // a turn ended on has the next turn's message after it, and is left as it was; so is a message
+    // that already says its phase.
+    private static JsonArray CommentaryBeforeCalls(JsonArray input)
+    {
+        var items = input.Select(item => item as JsonObject).ToList();
+        var marked = items
+            .Select((item, index) => item is not null && IsAssistantMessage(item) && !item.ContainsKey("phase")
+                                     && items.Skip(index + 1).TakeWhile(next => !IsOfType(next, "message"))
+                                         .Any(next => IsOfType(next, "function_call")))
+            .ToList();
+
+        return
+        [
+            .. input.Select((item, index) =>
+            {
+                var copy = item?.DeepClone();
+                if (marked[index])
+                {
+                    copy!["phase"] = "commentary";
+                }
+
+                return copy;
+            })
+        ];
+    }
+
+    private static bool IsAssistantMessage(JsonObject item) =>
+        IsOfType(item, "message")
+        && item["role"] is JsonValue role && role.TryGetValue<string>(out var who) && who == "assistant";
+
+    private static bool IsReasoning(JsonObject item) => IsOfType(item, "reasoning");
+
+    private static bool IsOfType(JsonObject? item, string type) =>
+        item?["type"] is JsonValue value && value.TryGetValue<string>(out var kind) && kind == type;
 
     internal static JsonObject? BuildProviderNode(ProviderRouting? routing)
     {
