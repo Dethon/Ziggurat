@@ -392,7 +392,9 @@ public class WebChatE2ETests(WebChatE2EFixture fixture)
             });
             """);
         await page.ReloadAsync();
-        await page.WaitForFunctionAsync(accentApplied, kitchen.AccentColor);
+        // A boot like the first, said why when it does not come: it once stayed away a whole wait
+        // under the full suite and left nothing to read, and was not seen again in ninety tries.
+        await PageHistory.ExplainingAsync(page, () => page.WaitForFunctionAsync(accentApplied, kitchen.AccentColor));
         await page.WaitForFunctionAsync("name => document.title.endsWith(name)", kitchen.Name);
 
         var hrefs = await page.EvaluateAsync<string[]>("() => window.__manifestHrefs");
