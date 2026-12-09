@@ -106,12 +106,19 @@
     display: flex; flex-direction: column; gap: 2px; padding: 0.35rem;
     background: var(--bg-elevated); border: 1px solid var(--border-color); border-radius: 12px;
     box-shadow: var(--shadow-lg); animation: comboDrop 0.14s ease-out; }
+/* Models are gathered by creator: a rule sets each group off from the one above, and the creator
+   is named, quieter than the model, at the end of the group's first row. Where a row is too narrow
+   for both, the creator gives way long before the model's name does. */
+.agent-config-group { display: flex; flex-direction: column; gap: 2px; }
+.agent-config-group + .agent-config-group { margin-top: 2px; padding-top: 4px;
+    border-top: 1px solid var(--border-color); }
+.agent-config-item-creator { flex: 0 100 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-muted); font-size: 0.7rem; font-weight: 500; }
 .agent-config-item { display: flex; align-items: center; gap: 0.45rem; width: 100%; padding: 0.45rem 0.6rem;
     border: none; background: transparent; border-radius: 8px; color: var(--text-primary);
     font-family: inherit; font-size: 0.8rem; font-weight: 500; cursor: pointer; text-align: left; white-space: nowrap; }
 .agent-config-item:hover { background: var(--bg-tertiary); }
 .agent-config-item.on { background: var(--accent-subtle); }
-.agent-config-item-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.agent-config-item-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* The lemon marks a model on the Lemonade chat host, in the list and on the gear summary. It is
    Lemonade's own mark and brings its own colours, so no theme rule paints it. */
 .model-lemon { flex: 0 0 auto; }

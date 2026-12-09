@@ -223,7 +223,7 @@ public sealed partial class StackSmokeTests
         await page.Locator(".agent-config-trigger:visible").First.ClickAsync();
         await page.Locator(".agent-config-combo-trigger:visible").First.ClickAsync();
         await Assertions.Expect(page.Locator(".agent-config-item:visible").First).ToBeVisibleAsync();
-        return await page.Locator(".agent-config-item:visible").AllInnerTextsAsync();
+        return await page.Locator(".agent-config-item-name:visible").AllInnerTextsAsync();
     }
 
     // A voice agent from the template under a name of the household's own, and a second kit voice server

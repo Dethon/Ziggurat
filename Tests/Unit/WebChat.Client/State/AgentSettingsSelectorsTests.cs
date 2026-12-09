@@ -113,4 +113,42 @@ public class AgentSettingsSelectorsTests
         AgentSettingsSelectors.ModelNameFor(_jack, "lemonade/gone").ShouldBe("lemonade/gone");
         AgentSettingsSelectors.ModelNameFor(_jack, null).ShouldBeNull();
     }
+
+    // The picker lists models under who made them, read off the id's first segment: creators in the
+    // order the catalogue first names one, each one's models in the catalogue's order, and the
+    // Lemonade host's last wherever discovery put them.
+    [Fact]
+    public void ModelGroups_GathersModelsUnderTheirCreatorInCatalogueOrder()
+    {
+        PatchableModel[] models =
+        [
+            new("lemonade/Qwen3", "Qwen3"),
+            new("z-ai/glm-5.3", "GLM 5.3"),
+            new("google/gemini-4-neon", "Gemini 4 Neon"),
+            new("z-ai/glm-5.3-flash", "GLM 5.3 Flash"),
+            new("meta/muse-ember-1.1:free", "Muse Ember 1.1")
+        ];
+
+        var groups = AgentSettingsSelectors.ModelGroups(models);
+
+        groups.Select(g => g.Creator).ShouldBe(["Z.ai", "Google", "Meta", "Lemonade"]);
+        groups[0].Models.Select(m => m.Name).ShouldBe(["GLM 5.3", "GLM 5.3 Flash"]);
+        groups[3].Models.Select(m => m.Id).ShouldBe(["lemonade/Qwen3"]);
+    }
+
+    // A routing alias's tilde is not part of who made the model, a creator with no known spelling
+    // is shown as its slug, and an id with no creator segment still has somewhere to be listed.
+    [Theory]
+    [InlineData("~deepseek/deepseek-v4-flash-latest:nitro", "DeepSeek")]
+    [InlineData("OpenAI/gpt-6-luna", "OpenAI")]
+    [InlineData("x-ai/grok-4.7", "xAI")]
+    [InlineData("mistralai/mistral-large-4-0", "Mistral")]
+    [InlineData("anthropic/claude-opus-5.5", "Anthropic")]
+    [InlineData("newlab/first-model", "newlab")]
+    [InlineData("bare-model", "Other")]
+    public void ModelGroups_NamesTheCreatorFromTheIdsFirstSegment(string modelId, string expected)
+    {
+        AgentSettingsSelectors.ModelGroups([new PatchableModel(modelId, "A model")])
+            .Single().Creator.ShouldBe(expected);
+    }
 }

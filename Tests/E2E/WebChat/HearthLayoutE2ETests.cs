@@ -49,6 +49,10 @@ public sealed partial class HearthLayoutE2ETests(WebChatE2EFixture fixture) : He
         await trigger.ClickAsync();
         await page.Locator(".hearth-body .agent-config-combo-trigger").ClickAsync();
 
+        // Each group of the list names who made its models, in the order the stack's configuration does.
+        (await page.Locator(".hearth-body .agent-config-item-creator").AllTextContentsAsync())
+            .ShouldBe(["DeepSeek", "Google"]);
+
         // The longest name the agent offers that is not its default, so the chip names it.
         var items = page.Locator(".hearth-body .agent-config-item:not(.on)");
         await Assertions.Expect(items.First).ToBeVisibleAsync();
