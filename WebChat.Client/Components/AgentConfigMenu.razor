@@ -55,19 +55,27 @@
                         @if (_modelOpen)
                         {
                             <div class="agent-config-combo-menu" role="listbox" aria-labelledby="agent-config-model-label">
-                                @foreach (var model in agent.PatchableModels!)
+                                @* Grouped by creator so a long list is scanned by its headings. A
+                                   heading is the group's label, never an option. *@
+                                @foreach (var group in AgentSettingsSelectors.ModelGroups(agent.PatchableModels!))
                                 {
-                                    var selected = string.Equals(model.Id, CurrentModel(agent), StringComparison.OrdinalIgnoreCase);
-                                    <button type="button" class="agent-config-item @(selected ? "on" : "")"
-                                            role="option" aria-selected="@selected"
-                                            @onclick="() => SetModel(agent, model.Id)" @onclick:stopPropagation="true"
-                                            @onkeydown="OnModelKeyDown">
-                                        @if (AgentSettingsSelectors.IsLemonadeModel(model.Id))
+                                    <div class="agent-config-group" role="group" aria-label="@group.Creator">
+                                        <div class="agent-config-group-name" aria-hidden="true">@group.Creator</div>
+                                        @foreach (var model in group.Models)
                                         {
-                                            <Icon Glyph="Icons.Lemon" Size="14" Class="model-lemon" />
+                                            var selected = string.Equals(model.Id, CurrentModel(agent), StringComparison.OrdinalIgnoreCase);
+                                            <button type="button" class="agent-config-item @(selected ? "on" : "")"
+                                                    role="option" aria-selected="@selected"
+                                                    @onclick="() => SetModel(agent, model.Id)" @onclick:stopPropagation="true"
+                                                    @onkeydown="OnModelKeyDown">
+                                                @if (AgentSettingsSelectors.IsLemonadeModel(model.Id))
+                                                {
+                                                    <Icon Glyph="Icons.Lemon" Size="14" Class="model-lemon" />
+                                                }
+                                                <span class="agent-config-item-name">@model.Name</span>
+                                            </button>
                                         }
-                                        <span class="agent-config-item-name">@model.Name</span>
-                                    </button>
+                                    </div>
                                 }
                             </div>
                         }

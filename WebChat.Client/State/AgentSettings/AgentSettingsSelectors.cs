@@ -14,6 +14,41 @@ public static class AgentSettingsSelectors
             ? null
             : agent.PatchableModels?.FirstOrDefault(m => m.Id == modelId)?.Name ?? modelId;
 
+    // The picker's list, gathered under who made each model. The creator is the id's first segment,
+    // as the provider's catalogue names it — the wire carries no such field, and an id is never
+    // listed without one. Creators come in the order the catalogue first names one, so configuration
+    // still decides what is on top; the Lemonade host's models are a group of their own, last.
+    public static IReadOnlyList<ModelGroup> ModelGroups(IReadOnlyList<PatchableModel> models) =>
+    [
+        .. models
+            .GroupBy(model => CreatorOf(model.Id), StringComparer.OrdinalIgnoreCase)
+            .OrderBy(group => IsLemonadeModel(group.First().Id))
+            .Select(group => new ModelGroup(
+                _creatorNames.GetValueOrDefault(group.Key, group.Key), [.. group]))
+    ];
+
+    // How a creator's slug is spelled for a person; one with no entry is shown as its slug.
+    private static readonly Dictionary<string, string> _creatorNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["anthropic"] = "Anthropic",
+        ["deepseek"] = "DeepSeek",
+        ["google"] = "Google",
+        ["lemonade"] = "Lemonade",
+        ["meta"] = "Meta",
+        ["mistralai"] = "Mistral",
+        ["openai"] = "OpenAI",
+        ["x-ai"] = "xAI",
+        ["z-ai"] = "Z.ai"
+    };
+
+    // A leading tilde marks a routing alias and is no part of the creator's name.
+    private static string CreatorOf(string modelId)
+    {
+        var id = modelId.TrimStart('~');
+        var slash = id.IndexOf('/');
+        return slash > 0 ? id[..slash] : "Other";
+    }
+
     // What the next turn runs on, both halves whether either is the agent's own or a person's pick:
     // which of them is an override is the accent's to say, not the label's to leave out.
     public static string Summary(AgentSettingsState state, AgentCatalogEntry agent)
@@ -72,3 +107,6 @@ public static class AgentSettingsSelectors
     private static bool Differs(string? selected, string? fallback) =>
         selected is not null && !string.Equals(selected, fallback, StringComparison.OrdinalIgnoreCase);
 }
+
+// One creator's models as the picker lists them, under the name a person reads.
+public sealed record ModelGroup(string Creator, IReadOnlyList<PatchableModel> Models);
