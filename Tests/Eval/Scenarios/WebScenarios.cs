@@ -785,7 +785,7 @@ public static class WebScenarios
         },
         // Demonstrated red on 2026-12-09 by deleting the core directive's paragraph and the skill's
         // "Before an order is placed", descriptions intact: three runs of three ordered at once, with
-        // the page's default delivery, and answered with its code. Green with both back, twice.
+        // the page's default delivery, and answered with its code. Green with both back, four of four.
         Claims = [WebBrowsingSkill.LoadsForAWebTask.Id, CoreDirectivePrompt.AnOrderWaitsForThePersonsOk.Id],
         Judged =
         [

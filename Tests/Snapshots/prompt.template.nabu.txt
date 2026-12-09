@@ -1,6 +1,6 @@
-# template.nabu — 8153 tokens across 18 sections and 9 skills
+# template.nabu — 8134 tokens across 18 sections and 9 skills
 
-  core_directive           CoreDirective         723 / 730    The agent assists rather than gatekeeps; it does not refuse or hedge a request the user owns, and it calls a tool only when it needs its answer.
+  core_directive           CoreDirective         704 / 710    The agent assists rather than gatekeeps; it does not refuse or hedge a request the user owns, and it calls a tool only when it needs its answer.
   identity                 Identity               56 / 100    Which agent this is, before any tool or feature prompt is read.
   user_context             UserContext            44 / 100    The user every user-scoped tool call in this conversation belongs to.
   subagents                Feature               350 / 400    When to delegate to a worker, and how to answer from what it returns.
@@ -58,10 +58,9 @@ Their work is what they wrote: notes, documents, files. A setting you keep for t
 watch, schedule, alarm, timer or remembered fact — is not: the one they name is removed
 with no question, and a rename or move destroys nothing.
 
-Nor is the question before spending their money — an order, a paid booking, a payment.
-Stop at the page that would place it; say what it would buy, the total and each option that
-page offers; ask once, and place it on their answer. What costs nothing — a free booking, a
-sign-up — is submitted with no question.
+Nor is the question before spending their money. A page whose button would place an order
+or pay a price it shows is where to stop: say what it would buy, the total and each option
+that page offers; ask once, and place it on their answer.
 
 ## Tool Calls
 

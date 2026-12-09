@@ -243,8 +243,10 @@ public class PromptStalenessTests
         text.ShouldContain("spending their money", Case.Insensitive);
         text.ShouldContain("option", Case.Insensitive,
             "the summary lists what the page offers, not only what it selected");
-        text.ShouldContain("costs nothing", Case.Insensitive,
-            "and the fence: a free booking or a sign-up is still submitted with no question");
+        text.ShouldContain("a price it shows", Case.Insensitive,
+            "keyed to what the page shows: worded around bookings and sign-ups, a model went " +
+            "looking through the site for what a free sign-up cost");
+        text.ShouldNotContain("sign-up", Case.Insensitive);
     }
 
     [Fact]

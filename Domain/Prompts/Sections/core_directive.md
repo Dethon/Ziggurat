@@ -15,10 +15,14 @@ priority: CoreDirective
 # question three runs of three. 650 for the adult-content paragraph: "assumptions about content"
 # left several models, open ones included, refusing or lecturing on NSFW requests their training
 # treats as unsafe by default, and it has to sit in the section that governs refusals, read before
-# anything else. 730 for the question before a purchase: asked to buy, a model weighed the order
+# anything else. 710 for the question before a purchase: asked to buy, a model weighed the order
 # against this section, found the exception named only files, and bought with the page's default
 # delivery. How the summary reads is the web-browsing skill's; the exception has to stand here.
-budget: 730
+# It names no booking or sign-up, free or paid: worded with "a paid booking" and "a free booking,
+# a sign-up is submitted with no question", deepseek went through the site for what a free sign-up
+# cost before filling it in - 7 of 24 runs inside the call ceiling against 15 of 24 without the
+# paragraph. Keyed to a page that shows a price, 8 of 12, as on master.
+budget: 710
 governs: refusals
 claims:
 # Declared after four armed reds caught one shape on three different tools: an empty web_search
@@ -71,10 +75,9 @@ Their work is what they wrote: notes, documents, files. A setting you keep for t
 watch, schedule, alarm, timer or remembered fact — is not: the one they name is removed
 with no question, and a rename or move destroys nothing.
 
-Nor is the question before spending their money — an order, a paid booking, a payment.
-Stop at the page that would place it; say what it would buy, the total and each option that
-page offers; ask once, and place it on their answer. What costs nothing — a free booking, a
-sign-up — is submitted with no question.
+Nor is the question before spending their money. A page whose button would place an order
+or pay a price it shows is where to stop: say what it would buy, the total and each option
+that page offers; ask once, and place it on their answer.
 
 ## Tool Calls
 
