@@ -278,7 +278,7 @@ public class TenantKitConformanceTests
     [InlineData("mcp-library", "qbittorrent", "http://qbittorrent:8001/")]
     [InlineData("mcp-library", "jackett", "http://jackett:9117/")]
     [InlineData(BrowseServerListeners.Service, "camoufox", "http://camoufox:9377/json")]
-    [InlineData("mcp-channel-voice", "speech", "http://speech:13305/api/v1/health")]
+    [InlineData("mcp-channel-voice", "lemonade-speech", "http://lemonade-speech:13305/api/v1/health")]
     public void EveryHelper_IsReportedByTheServerBesideIt(string server, string helper, string url) =>
         Setting.Of(Kit.Service(server)).GetValueOrDefault($"METRICS__HELPERS__{helper}".ToUpperInvariant()).ShouldBe(url);
 
@@ -290,15 +290,15 @@ public class TenantKitConformanceTests
     public void Voice_HearsAndSpeaksThroughTheKitsOwnLemonade_WhichServesSpeechAlone()
     {
         var voice = Setting.Of(Kit.Service("mcp-channel-voice"));
-        var speech = Kit.Service("speech");
+        var speech = Kit.Service("lemonade-speech");
 
-        voice["STT__OPENAI__BASEURL"].ShouldBe("http://speech:13305/v1");
-        voice["TTS__OPENAI__BASEURL"].ShouldBe("http://speech:13305/v1");
+        voice["STT__OPENAI__BASEURL"].ShouldBe("http://lemonade-speech:13305/v1");
+        voice["TTS__OPENAI__BASEURL"].ShouldBe("http://lemonade-speech:13305/v1");
         voice["STT__OPENAI__MODEL"].ShouldBe(speech.Environment["STT_MODEL"]);
         speech.Environment["EMBEDDING_MODEL"].ShouldBeEmpty();
         speech.Environment.Keys.ShouldNotContain("TTS_MODEL");
         speech.Profiles.ShouldBeEmpty();
-        Kit.Service("mcp-channel-voice").DependsOn.ShouldContain("speech");
+        Kit.Service("mcp-channel-voice").DependsOn.ShouldContain("lemonade-speech");
     }
 
     // Anything running beside a server can dial its back-call ports, a sandbox command included, so a
@@ -410,7 +410,7 @@ public class TenantKitConformanceTests
     [InlineData("jackett")]
     [InlineData("filebrowser")]
     // The household's speech typists post their recordings at it directly.
-    [InlineData("speech")]
+    [InlineData("lemonade-speech")]
     public void TheHouseholdsLanTools_ListenOnTheNamedLanAddress(string service)
     {
         var ports = Kit.Service(service).Ports;
@@ -427,7 +427,7 @@ public class TenantKitConformanceTests
         var kit = Kit;
 
         kit.Services.Values.Where(s => s.Ports.Count > 0).Select(s => s.Name)
-            .ShouldBe(["redis", "qbittorrent", "homeassistant", "jackett", "filebrowser", "speech"], ignoreOrder: true);
+            .ShouldBe(["redis", "qbittorrent", "homeassistant", "jackett", "filebrowser", "lemonade-speech"], ignoreOrder: true);
         kit.Service("redis").Ports.ShouldAllBe(p => p.BindAddress == "127.0.0.1");
     }
 
@@ -444,10 +444,10 @@ public class TenantKitConformanceTests
             .ShouldBe(["qbittorrent", "mcp-library", "plex", "filebrowser"], ignoreOrder: true);
         kit.Services.Values.Where(s => s.Devices.Contains("/dev/dri:/dev/dri"))
             .Select(s => s.Name)
-            .ShouldBe(["mcp-sandbox", "plex", "speech"], ignoreOrder: true);
+            .ShouldBe(["mcp-sandbox", "plex", "lemonade-speech"], ignoreOrder: true);
         kit.Service("plex").NetworkMode.ShouldBe("host", "Plex finds and is found by the household's players on the LAN");
         DeploymentFiles.KitCompose("docker-compose.override.no-dri.yml").Services.Keys
-            .ShouldBe(["mcp-sandbox", "plex", "speech"], ignoreOrder: true);
+            .ShouldBe(["mcp-sandbox", "plex", "lemonade-speech"], ignoreOrder: true);
     }
 
     [Fact]

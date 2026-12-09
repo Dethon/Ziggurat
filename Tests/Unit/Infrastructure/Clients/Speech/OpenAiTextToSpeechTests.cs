@@ -1,10 +1,10 @@
-using Tests.Unit.McpChannelVoice;
 using System.Net;
 using System.Text.Json.Nodes;
 using Domain.DTOs.Voice;
 using Infrastructure.Clients.Speech;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
+using Tests.Unit.McpChannelVoice;
 
 namespace Tests.Unit.Infrastructure.Clients.Speech;
 
@@ -126,7 +126,7 @@ public class OpenAiTextToSpeechTests
         {
         }
 
-        handler.LastUri!.ToString().ShouldBe("http://lemonade:13305/v1/audio/speech");
+        handler.LastUri!.ToString().ShouldBe("http://lemonade-speech:13305/v1/audio/speech");
         var body = JsonNode.Parse(handler.LastBody!)!.AsObject();
         body["model"]!.GetValue<string>().ShouldBe("kokoro-v1");
         body["input"]!.GetValue<string>().ShouldBe("hola mundo");

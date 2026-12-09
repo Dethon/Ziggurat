@@ -88,7 +88,7 @@ flowchart LR
             idealista["mcp-idealista"]
             apps["mcp-apps"]
         end
-        lemonade["lemonade<br/>embeddings"]
+        lemonade["lemonade-embeddings"]
         obs["observability"]
         redis[("Redis")]
     end
@@ -427,7 +427,7 @@ others or with the .NET solution.
    ([Telegram's ways in](.claude/rules/telegram.md): `/start`, `/web`, `/bind`, `/agent`).
 
 The base compose file publishes only Caddy (443) and Redis on loopback; the speech typist posts at
-the household's own Lemonade, the tenant kit's `speech`. `docker-compose.override.ports.yml` also publishes the
+the household's own Lemonade, the tenant kit's `lemonade-speech`. `docker-compose.override.ports.yml` also publishes the
 agent (5000), WebChat (5001), the dashboard (5003), accounts (5004) and the shared servers (6005–6017)
 on `127.0.0.1`, so projects can run on the host against the stack (`scripts/run-local.sh`, or the
 `.vscode` / `.zed` launch profiles). The [`launch-stack` skill](.claude/skills/launch-stack/SKILL.md)

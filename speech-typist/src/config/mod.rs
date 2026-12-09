@@ -56,7 +56,7 @@ pub struct DictationConfig {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct LemonadeConfig {
-    /// The Lemonade host as an address, not the compose-internal `lemonade:13305`, which means
+    /// The Lemonade host as an address, not the compose-internal `lemonade-speech:13305`, which means
     /// nothing from a Windows desktop — and not the host's name either. `ai370` has no DNS
     /// record: Windows found it by NetBIOS and LLMNR, answered by Samba's nmbd and wsdd2 on the
     /// host itself, until a Windows 11 26H2 update in September 2026 stopped the resolver falling

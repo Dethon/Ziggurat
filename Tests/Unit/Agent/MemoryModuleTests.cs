@@ -87,7 +87,7 @@ public class MemoryModuleTests
         using var provider = new ServiceCollection().AddMemory(config).BuildServiceProvider();
         var options = provider.GetRequiredService<EmbeddingOptions>();
 
-        options.BaseAddress.ShouldBe("http://lemonade:13305/api/v1/");
+        options.BaseAddress.ShouldBe("http://lemonade-embeddings:13305/api/v1/");
         options.Dimension.ShouldBe(1024);
         // The local server has no key to check, and the hosted provider's must not leak onto
         // the Docker network.

@@ -11,7 +11,7 @@ Windows tray program: hold a key, speak, and the words are typed into the window
 ## Lemonade
 
 - **It posts at Lemonade directly** (`docs/adr/0026`; read it before routing this through Ziggurat): no Lemonade, no typing, no fallback.
-- **The model name must be the one Lemonade has pinned**: any other is refused `409 slots_pinned_error`. It is the tenant kit's `STT_MODEL` (the kit's `speech` is the Lemonade it posts at), kept in step by hand. Prod answered `Whisper-Large-v3-Turbo-ES` on 2026-08-14; ask: `curl -s http://192.168.5.45:13305/api/v1/health | grep -o '"model_loaded":"[^"]*"'`.
+- **The model name must be the one Lemonade has pinned**: any other is refused `409 slots_pinned_error`. It is the tenant kit's `STT_MODEL` (the kit's `lemonade-speech` is the Lemonade it posts at), kept in step by hand. Prod answered `Whisper-Large-v3-Turbo-ES` on 2026-08-14; ask: `curl -s http://192.168.5.45:13305/api/v1/health | grep -o '"model_loaded":"[^"]*"'`.
 - **The base URL is an IP address**: `ai370` has no DNS record, and Windows 11 26H2 (September 2026) stopped resolving it by NetBIOS/LLMNR, breaking every dictation. A test pins it.
 - **The base URL ends `/v1`, not `/api/v1`**; the wrong one 404s only mid-sentence. A test pins it.
 - The prompt cap drops the oldest words, since whisper.cpp's 224-token cap keeps the tail and would eat the vocabulary; same rule as `WhisperPromptBuilder.cs`.

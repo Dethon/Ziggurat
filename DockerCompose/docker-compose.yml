@@ -465,13 +465,13 @@ services:
     networks:
       - apps-runner
 
-  lemonade:
+  lemonade-embeddings:
     image: lemonade:latest
     logging:
       options:
         max-size: "5m"
         max-file: "3"
-    container_name: lemonade
+    container_name: lemonade-embeddings
     build: ./lemonade
     # Memory's embeddings, and nothing else: speech is each household's own, served by the same
     # image in its tenant kit (the kit's `speech`). Reached by the agent on this network alone, so

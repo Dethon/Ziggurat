@@ -882,7 +882,7 @@ _Avoid_: model override, selectable model, alternative model
 **Lemonade chat host**:
 A machine on the local network running Lemonade that serves chat models, reached by
 an address that is configuration and nothing else. It is neither the deployment's
-Lemonade, which embeds for memory recall, nor the tenant kit's `speech`, which is a
+Lemonade, which embeds for memory recall, nor the tenant kit's `lemonade-speech`, which is a
 household's whisper and Kokoro: this one is somebody's own box, and it may not be there. With no address configured it does not
 exist. When it is unreachable a turn that asked for it fails, and nothing answers in
 its place. A turn addressed to it is never extracted from, reachable or not.

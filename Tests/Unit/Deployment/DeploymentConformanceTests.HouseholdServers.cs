@@ -125,8 +125,8 @@ public partial class DeploymentConformanceTests
         services.Where(s => s.Volumes.Any(v => v.Contains("${DATA_PATH", StringComparison.Ordinal)))
             .Select(s => s.Name)
             .ShouldBeEmpty();
-        services.Where(s => s.Devices.Count > 0).Select(s => s.Name).ShouldBe(["lemonade"]);
-        DeploymentFiles.Compose("docker-compose.override.no-dri.yml").Services.Keys.ShouldBe(["lemonade"]);
+        services.Where(s => s.Devices.Count > 0).Select(s => s.Name).ShouldBe(["lemonade-embeddings"]);
+        DeploymentFiles.Compose("docker-compose.override.no-dri.yml").Services.Keys.ShouldBe(["lemonade-embeddings"]);
     }
 
     // The relay forwards /browse/* down the household's web search tunnel to its pages listener.

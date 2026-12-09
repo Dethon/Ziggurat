@@ -25,7 +25,7 @@ settings travel if you carry the executable on a stick.
 ## Settings worth knowing about
 
 - `lemonade.base_url` — the Lemonade host as seen from this desktop, by address. The
-  compose-internal `lemonade:13305` means nothing from here, and the host's name is not reliable
+  compose-internal `lemonade-speech:13305` means nothing from here, and the host's name is not reliable
   either: `ai370` has no DNS record and was only found by NetBIOS and LLMNR, which a Windows 11
   update stopped consulting.
 - `lemonade.model` — the model Lemonade currently has **loaded**, named exactly. Get it wrong and

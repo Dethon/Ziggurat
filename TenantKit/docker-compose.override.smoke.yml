@@ -156,7 +156,7 @@ services:
   # with no render node asked of the machine. The model files are the dev stack's, so a machine that
   # has run it downloads nothing; lemond's own directory is the smoke kit's, since the deployment's
   # Lemonade writes a config of its own into the dev stack's.
-  speech:
+  lemonade-speech:
     profiles: [voice, household-voice]
     devices: !reset []
     environment:
@@ -221,9 +221,9 @@ services:
       MCP__TUNNEL__BACKCALLS__metrics: "7801"
       ACCOUNTS__BASEURL: http://127.0.0.1:7802
       AGENT__BASEURL: http://127.0.0.1:7803
-      # The one `speech` the smoke kit runs, which stands in for this household's own as well.
-      Stt__OpenAi__BaseUrl: http://speech:13305/v1
-      Tts__OpenAi__BaseUrl: http://speech:13305/v1
+      # The one `lemonade-speech` the smoke kit runs, which stands in for this household's own as well.
+      Stt__OpenAi__BaseUrl: http://lemonade-speech:13305/v1
+      Tts__OpenAi__BaseUrl: http://lemonade-speech:13305/v1
       METRICS__URL: http://127.0.0.1:7801/events
       Stt__OpenAi__Model: ${STT_MODEL:-Whisper-Large-v3-Turbo}
       # As the home's above: the CPU's transcription, not the GPU's.

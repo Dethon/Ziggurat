@@ -5,9 +5,9 @@
 # nvidia runtime.
 #
 #   docker compose -f docker-compose.yml -f docker-compose.override.linux.yml \
-#     -f docker-compose.override.nvidia.yml up -d lemonade
+#     -f docker-compose.override.nvidia.yml up -d lemonade-embeddings
 services:
-  lemonade:
+  lemonade-embeddings:
     devices: !reset []
     environment:
       LLAMACPP_BACKEND: cuda

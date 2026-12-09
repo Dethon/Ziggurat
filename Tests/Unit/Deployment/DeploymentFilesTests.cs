@@ -22,7 +22,7 @@ public class DeploymentFilesTests
 
         compose.Service("agent").Environment.ShouldContainKey("CORS__ALLOWEDORIGINS__0", "a list of merged anchors is read too");
         compose.Service("agent").Environment.ShouldContainKey("TZ");
-        compose.Service("lemonade").Devices.ShouldContain("/dev/dri:/dev/dri");
+        compose.Service("lemonade-embeddings").Devices.ShouldContain("/dev/dri:/dev/dri");
     }
 
     [Fact]

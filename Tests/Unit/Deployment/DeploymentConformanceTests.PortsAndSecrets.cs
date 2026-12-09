@@ -29,7 +29,7 @@ public partial class DeploymentConformanceTests
     [Fact]
     public void TheDeploymentsLemonade_ServesEmbeddingsAlone_AndIsNotPublished()
     {
-        var lemonade = DeploymentFiles.Compose().Service("lemonade");
+        var lemonade = DeploymentFiles.Compose().Service("lemonade-embeddings");
 
         lemonade.Environment["STT_MODEL"].ShouldBeEmpty();
         lemonade.Environment["TTS_MODEL"].ShouldBeEmpty();
@@ -43,7 +43,7 @@ public partial class DeploymentConformanceTests
     public void NoDeploymentService_IsToldWhereOrWithWhatToTranscribeOrSpeak()
     {
         DeploymentFiles.Compose().Services.Values
-            .Where(s => s.Name != "lemonade")
+            .Where(s => s.Name != "lemonade-embeddings")
             .SelectMany(s => s.Environment.Keys.Select(key => $"{s.Name}: {key}"))
             .Where(setting => setting.Contains("TRANSCRIPTION__", StringComparison.OrdinalIgnoreCase)
                               || setting.Contains("STT", StringComparison.OrdinalIgnoreCase)

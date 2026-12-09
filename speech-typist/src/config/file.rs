@@ -177,7 +177,7 @@ pub const DEFAULTS: &str = r#"# speech-typist — hold a key, talk, and the word
 # with the executable. Every value below is the default; delete a line to keep the default.
 
 [lemonade]
-# The Lemonade host as seen from this desktop, by address. The compose-internal "lemonade:13305"
+# The Lemonade host as seen from this desktop, by address. The compose-internal "lemonade-speech:13305"
 # means nothing from here, and the host's name is not safe either: "ai370" has no DNS record and
 # was only ever found by NetBIOS and LLMNR, which a Windows 11 update stopped consulting.
 base_url = "http://192.168.5.45:13305/v1"
@@ -382,7 +382,7 @@ mod tests {
 
     #[test]
     fn the_base_url_ends_where_the_dotnet_client_ends_so_the_route_below_it_matches() {
-        // The .NET side pins "http://lemonade:13305/v1" and appends /audio/transcriptions.
+        // The .NET side pins "http://lemonade-speech:13305/v1" and appends /audio/transcriptions.
         // Lemonade also serves /api/v1 (health lives there), so the wrong one of the two parses
         // fine and 404s only when someone is mid-sentence.
         let base_url = Config::default().lemonade.base_url;

@@ -258,7 +258,7 @@ credentials() {
 start_speech() {
   # The image's own user (UID 10001) writes lemond's directory, which this user creates.
   mkdir -p "$KIT_STATE/speech-recipe" && chmod 777 "$KIT_STATE/speech-recipe"
-  "${KIT[@]}" --profile voice up -d --no-deps speech
+  "${KIT[@]}" --profile voice up -d --no-deps lemonade-speech
   retry curl -sf -o /dev/null http://127.0.0.1:13305/api/v1/health
 }
 
@@ -273,9 +273,9 @@ case "${1:-}" in
     HOUSEHOLD_CONFIG_MASTER_KEY="$(cat "$MASTER_KEY")"
     "${DC[@]}" up -d --no-deps "${SERVICES[@]}" smoke-probe smoke-keys
     # Lemonade embeds for memory, so without it every memory a turn offers is dropped
-    # (lemonade:13305 does not resolve) and recall finds nothing. Its container name is the dev
+    # (lemonade-embeddings:13305 does not resolve) and recall finds nothing. Its container name is the dev
     # stack's too, so that one must not be running. Waited for below, before the household migration.
-    "${DC[@]}" up -d --no-deps lemonade
+    "${DC[@]}" up -d --no-deps lemonade-embeddings
 
     mkdir -p "$KIT_STATE"/{redis,vault,media,sandbox,machine}
     # The outpost binary, published out of this checkout as scripts/run-outpost.sh publishes it, for
@@ -284,7 +284,7 @@ case "${1:-}" in
     credentials
     # Waited for, not required: a first start pulls several gigabytes of models, and a stack whose
     # memory writes fail for its first minutes is better than no stack.
-    retry docker exec lemonade curl -sf -o /dev/null http://127.0.0.1:13305/api/v1/health \
+    retry docker exec lemonade-embeddings curl -sf -o /dev/null http://127.0.0.1:13305/api/v1/health \
       || echo "warning: Lemonade is not answering yet; memory is dropped until it does" >&2
     migrate_home
     seed_brave_key

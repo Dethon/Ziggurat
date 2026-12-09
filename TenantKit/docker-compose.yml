@@ -473,7 +473,7 @@ services:
       # The speech extractor and the household's Lemonade beside it, probed and reported on its
       # feed: neither has a tunnel of its own.
       METRICS__HELPERS__tse-extractor: http://tse-extractor:9098/health
-      METRICS__HELPERS__speech: http://speech:13305/api/v1/health
+      METRICS__HELPERS__lemonade-speech: http://lemonade-speech:13305/api/v1/health
       # Every deployment service it needs, each through its own tunnel from a port on its loopback:
       # the accounts service for a speaker and the guest, the agent's topic minting and the metrics
       # feed — so it opens no Redis.
@@ -486,9 +486,9 @@ services:
       # Whisper and Kokoro are the household's own, beside this server on the kit's network: for its
       # satellites, and for the deployment's chat and Telegram channels, which ask this server
       # through the relay to have a recording read or a reply said.
-      Stt__OpenAi__BaseUrl: http://speech:13305/v1
-      Tts__OpenAi__BaseUrl: http://speech:13305/v1
-      # `speech` holds the one STT model it was started with and refuses any other, so this names
+      Stt__OpenAi__BaseUrl: http://lemonade-speech:13305/v1
+      Tts__OpenAi__BaseUrl: http://lemonade-speech:13305/v1
+      # `lemonade-speech` holds the one STT model it was started with and refuses any other, so this names
       # the same one it warms.
       Stt__OpenAi__Model: &stt-model ${STT_MODEL:-Whisper-Large-v3-Turbo}
       Tse__Mode: "${Tse__Mode:-Off}"
@@ -501,7 +501,7 @@ services:
     depends_on:
       base-sdk:
         condition: service_started
-      speech:
+      lemonade-speech:
         condition: service_started
 
   # The household's speech: Lemonade serving whisper and Kokoro to the voice server above, on the
@@ -509,7 +509,7 @@ services:
   # deployment builds for memory's embeddings, which this one does not serve (an empty model is one
   # the container leaves alone, lemonade/entrypoint.sh). Not `lemonade`: that name is the household's
   # own chat box's, the forwarder's above.
-  speech:
+  lemonade-speech:
     image: lemonade:latest
     logging: *logging
     build:

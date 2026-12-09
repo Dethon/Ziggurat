@@ -5,15 +5,15 @@
 # amdxdna-dkms backport on older kernels), AMD IOMMU enabled, and NPU firmware >= 1.1.0.0.
 # Apply as an extra -f AFTER the base and OS override files:
 #
-#   docker compose -f docker-compose.yml -f docker-compose.override.npu.yml up -d speech mcp-channel-voice
+#   docker compose -f docker-compose.yml -f docker-compose.override.npu.yml up -d lemonade-speech mcp-channel-voice
 #
 # ONE-TIME PER HOST — the FLM backend does NOT auto-install, despite what Lemonade's release
 # notes imply. Until it is installed, `flm list --json` returns nothing, Lemonade registers
 # zero FLM models, and every pull fails with a misleading "must include the `user` namespace"
 # HTTP 400. Install it once (it lands in the lemonade-recipe mount, so it survives recreates):
 #
-#   docker compose exec speech /opt/lemonade/lemonade backends install flm:npu
-#   docker compose exec speech /opt/lemonade/.cache/lemonade/bin/flm/npu/flm validate
+#   docker compose exec lemonade-speech /opt/lemonade/lemonade backends install flm:npu
+#   docker compose exec lemonade-speech /opt/lemonade/.cache/lemonade/bin/flm/npu/flm validate
 #
 # `flm validate` should report the NPU node, FW >= 1.1.0.0, amdxdna version and memlock.
 #
@@ -30,7 +30,7 @@
 # both the container that warms it and the voice server that asks for it: set it there to
 # whisper-v3-turbo-FLM, or the two take the base file's default and this tier decodes nothing.
 services:
-  speech:
+  lemonade-speech:
     # /dev/accel/accel0 is the XDNA NPU node FLM drives via XRT — this is what makes it the NPU
     # tier. /dev/dri stays so Lemonade can still enumerate the iGPU; /dev/kfd (the ROCm compute
     # node) is intentionally NOT mapped, because FLM is NPU-only and never touches ROCm/HIP.

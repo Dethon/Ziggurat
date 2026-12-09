@@ -1,7 +1,7 @@
 [
   {
     "label": "docker-debug-up",
-    "command": "REDIS_PASSWORD=${REDIS_PASSWORD:-local-redis-password} DC='docker compose -f DockerCompose/docker-compose.yml -f DockerCompose/docker-compose.override.linux.yml -f DockerCompose/docker-compose.override.debug.yml -f DockerCompose/docker-compose.override.ports.yml -f DockerCompose/docker-compose.override.no-dri.yml -p jackbot'; SERVICES='agent webui observability mcp-idealista mcp-channel-signalr mcp-channel-telegram mcp-scheduling mcp-timers lemonade redis'; docker volume inspect jackbot_vsdbg > /dev/null 2>&1 || $DC run --rm vsdbg-install && $DC build base-sdk && $DC up -d --build $SERVICES && until docker exec agent ls /remote_debugger/vsdbg > /dev/null 2>&1; do sleep 1; done",
+    "command": "REDIS_PASSWORD=${REDIS_PASSWORD:-local-redis-password} DC='docker compose -f DockerCompose/docker-compose.yml -f DockerCompose/docker-compose.override.linux.yml -f DockerCompose/docker-compose.override.debug.yml -f DockerCompose/docker-compose.override.ports.yml -f DockerCompose/docker-compose.override.no-dri.yml -p jackbot'; SERVICES='agent webui observability mcp-idealista mcp-channel-signalr mcp-channel-telegram mcp-scheduling mcp-timers lemonade-embeddings redis'; docker volume inspect jackbot_vsdbg > /dev/null 2>&1 || $DC run --rm vsdbg-install && $DC build base-sdk && $DC up -d --build $SERVICES && until docker exec agent ls /remote_debugger/vsdbg > /dev/null 2>&1; do sleep 1; done",
     "cwd": "$ZED_WORKTREE_ROOT",
     "use_new_terminal": false,
     "allow_concurrent_runs": false,
