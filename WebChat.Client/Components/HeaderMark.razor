@@ -1,0 +1,40 @@
+@using Domain.DTOs.WebChat
+@using Microsoft.JSInterop
+@implements IDisposable
+@inject IJSRuntime Js
+
+@* The header's mark: the space's icon as this device shows it. Held, it swaps the orbit for the cat
+   and back (js/space.js, markHelper), which the page, its tab and the manifest an install reads all
+   follow; the choice is the device's, kept beside its theme. *@
+<img @ref="_image" src="@SpaceIcon.Url(AccentColor, _mark)" alt="@Alt" class="header-logo" draggable="false" />
+
+@code {
+    [Parameter] public string AccentColor { get; set; } = SpaceConfig.DefaultAccentColor;
+    [Parameter] public string Alt { get; set; } = "";
+
+    private ElementReference _image;
+    private SpaceMark _mark;
+    private DotNetObjectReference<HeaderMark>? _self;
+
+    // Read before the first render, or a device that picked the cat would draw the orbit first.
+    protected override void OnInitialized() =>
+        _mark = SpaceIcon.MarkOf(((IJSInProcessRuntime)Js).Invoke<string?>("markHelper.get"));
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _self = DotNetObjectReference.Create(this);
+            await Js.InvokeVoidAsync("markHelper.watch", _image, _self);
+        }
+    }
+
+    [JSInvokable]
+    public void MarkSwapped(string? name)
+    {
+        _mark = SpaceIcon.MarkOf(name);
+        StateHasChanged();
+    }
+
+    public void Dispose() => _self?.Dispose();
+}

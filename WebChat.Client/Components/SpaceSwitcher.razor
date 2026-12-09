@@ -16,7 +16,7 @@
     <div class="space-switcher @(_open ? "open" : "")" @ref="_root">
         <button class="space-switcher-toggle" @onclick="Toggle" @onclick:stopPropagation="true"
                 aria-label="Spaces" title="Spaces" aria-haspopup="true" aria-expanded="@_open">
-            <img src="/icon.svg?color=@(Uri.EscapeDataString(AccentColor))" alt="" class="header-logo" />
+            <HeaderMark AccentColor="@AccentColor" />
             <Icon Glyph="Icons.CaretDown" Size="12" Class="space-switcher-caret" />
         </button>
 
@@ -49,7 +49,7 @@
 }
 else
 {
-    <img src="/icon.svg?color=@(Uri.EscapeDataString(AccentColor))" alt="Agent" class="header-logo" />
+    <HeaderMark AccentColor="@AccentColor" Alt="Agent" />
 }
 
 @code {

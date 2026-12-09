@@ -1,6 +1,7 @@
 using System.Xml.Linq;
 using Domain.DTOs.WebChat;
 using Shouldly;
+using Tests.E2E.Fixtures;
 
 namespace Tests.Unit.Domain.DTOs.WebChat;
 
@@ -45,5 +46,75 @@ public class SpaceIconTests
         svg.Descendants().ShouldContain(e => (string?)e.Attribute("fill") == "#16192a");
         svg.Descendants().ShouldNotContain(e => (string?)e.Attribute("fill") == "#123456");
         svg.Descendants().ShouldNotContain(e => e.Attribute("onload") != null);
+    }
+
+    // The mark every space and built app shares is drawn from shapes: typed, it was whatever the device's
+    // font had for the characters.
+    [Fact]
+    public void TheMark_IsDrawn_NeverTyped()
+    {
+        new[] { SpaceIcon.Svg("#e9601f"), SpaceIcon.Tab("#e9601f"), SpaceIcon.Svg("#e9601f", SpaceMark.Cat) }
+            .SelectMany(svg => XDocument.Parse(svg).Descendants())
+            .ShouldNotContain(e => e.Name.LocalName == "text");
+    }
+
+    // The cat is a white cat whatever the space: its colour is carried by the badge's disc, so a person
+    // who picked her still sees which space an icon opens.
+    [Fact]
+    public void TheCat_KeepsHerOwnColours_AndTheBadgeCarriesTheSpaces()
+    {
+        var svg = XDocument.Parse(SpaceIcon.Svg("#3b82f6", SpaceMark.Cat));
+
+        var fills = svg.Descendants().Select(e => (string?)e.Attribute("fill")).ToList();
+        fills.ShouldContain("#ffffff");
+        fills.ShouldContain("#f9a8c4");
+        fills.ShouldContain("#fbbf24");
+        var disc = svg.Descendants().Where(e => e.Name.LocalName == "circle").ShouldHaveSingleItem();
+        ((string?)disc.Attribute("fill")).ShouldBe("#3b82f6");
+    }
+
+    [Theory]
+    [InlineData("cat", SpaceMark.Cat)]
+    [InlineData(null, SpaceMark.Orbit)]
+    [InlineData("", SpaceMark.Orbit)]
+    [InlineData("orbit", SpaceMark.Orbit)]
+    [InlineData("CAT", SpaceMark.Orbit)]
+    [InlineData("cat\" onload=\"alert(1)", SpaceMark.Orbit)]
+    public void AMarkIsNamedExactly_AndAnythingElseIsTheOrbit(string? name, SpaceMark mark)
+    {
+        SpaceIcon.MarkOf(name).ShouldBe(mark);
+    }
+
+    // The orbit's address names no mark, so what an installed app's manifest already links stays the
+    // same address; only the device that picked the cat asks for her.
+    [Fact]
+    public void TheIconsAddress_NamesTheColour_AndTheMarkOnlyWhenItIsTheCat()
+    {
+        SpaceIcon.Url("#e9601f").ShouldBe("/icon.svg?color=%23e9601f");
+        SpaceIcon.Url("#e9601f", SpaceMark.Cat).ShouldBe("/icon.svg?color=%23e9601f&mark=cat");
+        SpaceIcon.TabUrl("#e9601f").ShouldBe("/tab-icon.svg?color=%23e9601f");
+        SpaceIcon.TabUrl("#e9601f", SpaceMark.Cat).ShouldBe("/tab-icon.svg?color=%23e9601f&mark=cat");
+    }
+
+    // A tab is sixteen pixels: the orbit fills it alone, without the badge. The cat keeps hers, since
+    // the badge is where she says which space this is.
+    [Fact]
+    public void ATabsIcon_IsTheOrbitAlone_AndTheCatWithHerBadge()
+    {
+        var orbit = XDocument.Parse(SpaceIcon.Tab("#3b82f6"));
+
+        orbit.Descendants().ShouldNotContain(e => e.Name.LocalName == "clipPath");
+        orbit.Descendants().Where(e => e.Name.LocalName == "circle")
+            .ShouldAllBe(e => (string?)e.Attribute("fill") == "#3b82f6" || (string?)e.Attribute("stroke") == "#3b82f6");
+        SpaceIcon.Tab("#3b82f6", SpaceMark.Cat).ShouldBe(SpaceIcon.Svg("#3b82f6", SpaceMark.Cat));
+    }
+
+    // The page's first tab icon is a file, shown before any script has run: it is the default space's.
+    [Fact]
+    public void ThePagesFirstTabIcon_IsTheDefaultSpacesOrbit()
+    {
+        var file = Path.Combine(TestHelpers.FindSolutionRoot(), "WebChat.Client", "wwwroot", "favicon.svg");
+
+        File.ReadAllText(file).Trim().ShouldBe(SpaceIcon.Tab(null).Trim());
     }
 }

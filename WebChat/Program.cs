@@ -16,7 +16,7 @@ app.UseBlazorFrameworkFiles();
 // The household's spaces are the hub's to say, never this host's, which reads no header and knows
 // nobody: the page that learned its space names it here (manifestHelper), and what it names is held
 // to the shapes a space's configuration takes. A page with nothing to name gets the default space's.
-app.MapGet("/manifest.webmanifest", (string? slug, string? name, string? color) =>
+app.MapGet("/manifest.webmanifest", (string? slug, string? name, string? color, string? mark) =>
 {
     // Longer than any space's name a person would install under; a longer one is no name here.
     const int maxName = 100;
@@ -31,7 +31,8 @@ app.MapGet("/manifest.webmanifest", (string? slug, string? name, string? color) 
     var (manifestName, shortName) = WebManifestNaming.Resolve(named);
     var themeColor = accent ?? "#1a1a2e";
 
-    var iconColor = Uri.EscapeDataString(accent ?? SpaceConfig.DefaultAccentColor);
+    // The mark is the device's own choice, which only its page knows (index.html's spaceMark).
+    var icon = SpaceIcon.Url(accent ?? SpaceConfig.DefaultAccentColor, SpaceIcon.MarkOf(mark));
     var manifest = new
     {
         name = manifestName,
@@ -43,14 +44,18 @@ app.MapGet("/manifest.webmanifest", (string? slug, string? name, string? color) 
         background_color = "#1a1a2e",
         theme_color = themeColor,
         prefer_related_applications = false,
-        icons = new[] { new { src = $"/icon.svg?color={iconColor}", sizes = "any", type = "image/svg+xml" } }
+        icons = new[] { new { src = icon, sizes = "any", type = "image/svg+xml" } }
     };
 
     return Results.Json(manifest, contentType: "application/manifest+json");
 });
 
-// A space's icon, drawn in its colour (SpaceIcon, which the apps server draws a built app's with too).
-app.MapGet("/icon.svg", (string? color) => Results.Text(SpaceIcon.Svg(color), "image/svg+xml"));
+// A space's icon, drawn in its colour (SpaceIcon, which the apps server draws a built app's with too),
+// and the one a browser tab shows.
+app.MapGet(SpaceIcon.Path, (string? color, string? mark) =>
+    Results.Text(SpaceIcon.Svg(color, SpaceIcon.MarkOf(mark)), "image/svg+xml"));
+app.MapGet(SpaceIcon.TabPath, (string? color, string? mark) =>
+    Results.Text(SpaceIcon.Tab(color, SpaceIcon.MarkOf(mark)), "image/svg+xml"));
 
 app.UseStaticFiles();
 

@@ -36,6 +36,9 @@
     width: auto;
     display: block;
     transition: transform var(--transition-normal);
+    /* Held, the mark swaps (HeaderMark): a phone must not offer to save or select the picture instead. */
+    -webkit-touch-callout: none;
+    user-select: none;
 }
 
 .header-logo:hover {
