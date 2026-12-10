@@ -6,10 +6,15 @@ namespace WebChat.Client.Components.Chat;
 // a steer or a stop (interrupted).
 // Writing: the words a live reply is writing now, drawn whole under the line instead of previewed in it,
 // since they may be its answer.
+// Said: the words a live reply said and then carried on from, in the order said. They stay under the line
+// until the reply ends: folded into the group at the next call or thought, they were gone before they
+// could be read.
 public sealed record ActivitySummary(
     string Title, string? Preview, int Tools, int Failed, IReadOnlyList<string> ToolNames, string? Ended,
     string? Writing = null)
 {
+    public IReadOnlyList<string> Said { get; init; } = [];
+
     private const int PreviewLength = 140;
     private const int NamesShown = 3;
 
@@ -27,7 +32,14 @@ public sealed record ActivitySummary(
             live || answered ? null
             : tools.LastOrDefault()?.Outcome is Domain.DTOs.WebChat.ToolCallOutcome.Declined ? "Turned down"
             : "Interrupted",
-            writing);
+            writing)
+        {
+            Said = live
+                ? [.. steps.Take(steps.Count - (writing is null ? 0 : 1))
+                    .Where(s => s.Kind == ActivityKind.Words && !string.IsNullOrWhiteSpace(s.Text))
+                    .Select(s => s.Text!)]
+                : []
+        };
     }
 
     private static string Doing(IReadOnlyList<ActivityStep> steps) => steps.LastOrDefault() switch
