@@ -190,6 +190,16 @@ public class AgentAppSettingsTests
         BoundConfig().GetSection("lemonadeChat").Get<LemonadeChatConfiguration>()!.ApiUrl.ShouldBe("");
     }
 
+    // A local model prefills a long prompt for minutes before its first word: the box is waited on far
+    // past a hosted model's hundred seconds, and no longer than the forwarders on the way to a
+    // household's box keep a silent stream open (ForwarderApp, TunnelForwarder: thirty minutes).
+    [Fact]
+    public void LemonadeChat_WaitsOnTheBoxForHalfAnHour()
+    {
+        BoundConfig().GetSection("lemonadeChat").Get<LemonadeChatConfiguration>()!.AnswerTimeout
+            .ShouldBe(TimeSpan.FromMinutes(30));
+    }
+
     // A channel is sent the model's reasoning unless its endpoint says it shows none: a channel
     // nobody declared keeps what every channel had before the key existed.
     [Fact]
