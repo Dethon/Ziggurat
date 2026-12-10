@@ -15,8 +15,15 @@ public static class RecallBlock
     // trip-in-preparation still answered as small talk two runs in five; this is the one text that
     // arrives with the message. One static line, never varied by the facts above it, because the
     // block is re-rendered for every historical turn on every request.
+    //
+    // A condition first and what holds otherwise, because most turns finish nothing: as "any fact
+    // above this message has just finished or made false: memory_forget it" it read as a statement,
+    // and a local Qwen deleted a valid fact on an unrelated question eight runs in eight, and on the
+    // follow-up turn five in six (probed on the box 2026-12-10; this wording none in thirteen, with
+    // every finished, corrected or asked-for forget still made by id, the few of each that were run).
     public const string ExpiryCheck =
-        "[Any fact above this message has just finished or made false: memory_forget it before answering, silently]";
+        "[Only when the message below says a fact above is over or no longer true: memory_forget that fact "
+        + "by its id first, then answer without mentioning it. Otherwise leave every fact alone]";
 
     // A pure function of the context, because the same context is re-rendered on every request
     // for every historical user turn that carries one, and any drift rewrites the prompt prefix.

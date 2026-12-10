@@ -54,7 +54,8 @@ public static class InjectorModule
                 MaxPictureBytesPerRequest = settings.Attachments.MaxPictureBytesPerRequest,
                 MaxReadClipBytesPerRequest = settings.Attachments.MaxReadClipBytesPerRequest,
                 MaxReadDocumentPagesPerRequest = settings.Attachments.MaxReadDocumentPagesPerRequest,
-                MaxInlineImageBytes = settings.ReadImages.MaxInlineBytes
+                MaxInlineImageBytes = settings.ReadImages.MaxInlineBytes,
+                LemonadeAnswerTimeout = settings.LemonadeChat.AnswerTimeout
             };
 
             // The agents are each household's (HouseholdAgents): what the deployment itself names is its

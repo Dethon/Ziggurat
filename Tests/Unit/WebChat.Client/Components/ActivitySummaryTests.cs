@@ -34,6 +34,33 @@ public sealed class ActivitySummaryTests
         ActivitySummary.Of([steps[1], steps[0]], live: true, answered: false).Writing.ShouldBeNull();
     }
 
+    // Words a live reply said and then carried on from (a call, a thought) stay under the line, stacked in
+    // the order said, until the reply ends: folded into the group at the next step, they were gone before
+    // they could be read.
+    [Fact]
+    public void Live_TheWordsSaidBeforeCarryingOn_StayShown_Stacked_UntilTheReplyEnds()
+    {
+        ActivityStep[] steps =
+        [
+            new(ActivityKind.Words, "Looking at the battle rules."),
+            Tool("c1", "mcp__x__glob", ToolCallOutcome.Done),
+            new(ActivityKind.Words, "Two real issues."),
+            new(ActivityKind.Reasoning, "which first"),
+            Tool("c2", "mcp__x__read")
+        ];
+
+        var running = ActivitySummary.Of(steps, live: true, answered: false);
+        running.Said.ShouldBe(["Looking at the battle rules.", "Two real issues."]);
+        (running.Title, running.Writing).ShouldBe(("Running read", null));
+
+        // The words being written are the writing, never said twice.
+        var writing = ActivitySummary.Of([.. steps, new ActivityStep(ActivityKind.Words, "Full suite")], live: true, answered: false);
+        writing.Said.ShouldBe(["Looking at the battle rules.", "Two real issues."]);
+        writing.Writing.ShouldBe("Full suite");
+
+        ActivitySummary.Of(steps, live: false, answered: true).Said.ShouldBeEmpty();
+    }
+
     [Fact]
     public void Done_SaysWhatTheReplyDid_WhichTools_AndHowManyFailed()
     {

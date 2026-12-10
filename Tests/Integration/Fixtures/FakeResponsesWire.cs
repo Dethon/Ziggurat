@@ -60,27 +60,18 @@ public static class FakeResponsesWire
         switch (reply.Output)
         {
             case Text text:
-                yield return (Event("response.output_item.added", new JsonObject
+                foreach (var e in TextEvents(reply, text, index))
                 {
-                    ["output_index"] = index,
-                    ["item"] = new JsonObject
-                    {
-                        ["type"] = "message", ["id"] = $"msg_{reply.Id}", ["role"] = "assistant", ["status"] = "in_progress",
-                        ["content"] = new JsonArray()
-                    }
-                }), TimeSpan.Zero);
-                foreach (var chunk in text.Chunks)
-                {
-                    yield return (Event("response.output_text.delta", new JsonObject
-                    {
-                        ["item_id"] = $"msg_{reply.Id}", ["output_index"] = index, ["content_index"] = 0, ["delta"] = chunk
-                    }), text.ChunkDelay);
+                    yield return e;
                 }
 
-                yield return (Event("response.output_item.done", new JsonObject
+                break;
+            case SaidThenCall(var said, var after):
+                foreach (var e in TextEvents(reply, said, index).Concat(CallEvents(after, index + 1)))
                 {
-                    ["output_index"] = index, ["item"] = MessageItem(reply, text.Whole)
-                }), TimeSpan.Zero);
+                    yield return e;
+                }
+
                 break;
             case ToolCall call:
                 foreach (var e in CallEvents(call, index))
@@ -101,6 +92,27 @@ public static class FakeResponsesWire
         yield return (Event("response.completed", new JsonObject { ["response"] = Response(reply, "completed", Output(reply)) }), TimeSpan.Zero);
         yield return ("data: [DONE]\n\n", TimeSpan.Zero);
     }
+
+    private static IEnumerable<(string Sse, TimeSpan Delay)> TextEvents(Reply reply, Text text, int index) =>
+    [
+        (Event("response.output_item.added", new JsonObject
+        {
+            ["output_index"] = index,
+            ["item"] = new JsonObject
+            {
+                ["type"] = "message", ["id"] = $"msg_{reply.Id}", ["role"] = "assistant", ["status"] = "in_progress",
+                ["content"] = new JsonArray()
+            }
+        }), TimeSpan.Zero),
+        .. text.Chunks.Select(chunk => (Event("response.output_text.delta", new JsonObject
+        {
+            ["item_id"] = $"msg_{reply.Id}", ["output_index"] = index, ["content_index"] = 0, ["delta"] = chunk
+        }), text.ChunkDelay)),
+        (Event("response.output_item.done", new JsonObject
+        {
+            ["output_index"] = index, ["item"] = MessageItem(reply, text.Whole)
+        }), TimeSpan.Zero)
+    ];
 
     private static IEnumerable<(string Sse, TimeSpan Delay)> CallEvents(ToolCall call, int index) =>
     [
@@ -127,6 +139,7 @@ public static class FakeResponsesWire
             Text text => [MessageItem(reply, text.Whole)],
             ToolCall call => [CallItem(call, "completed", call.Arguments)],
             ToolCalls calls => [.. calls.Calls.Select(call => CallItem(call, "completed", call.Arguments))],
+            SaidThenCall(var said, var call) => [MessageItem(reply, said.Whole), CallItem(call, "completed", call.Arguments)],
             _ => throw new InvalidOperationException($"No wire form for {reply.Output}")
         };
         output.ToList().ForEach(item => items.Add(item));

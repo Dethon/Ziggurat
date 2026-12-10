@@ -5,7 +5,9 @@
    Folded, it says what the reply is doing (live) or did; opened, it is the reply's steps in order. What
    is open is the page's (ActivityExpansion), so a group stays as it was left when its reply ends.
    The words a live reply is writing are drawn whole under the group, folded or open: they may be its
-   answer, and become its bubble only once the reply ends with them. *@
+   answer, and become its bubble only once the reply ends with them. The words it said before carrying on
+   stay above them, stacked, for as long as it is live and folded (opened, they are in the list, each
+   where it was said); once the reply ends they are steps of the group like the rest. *@
 
 <section class="@SectionClass" aria-label="What the reply did">
     <button type="button" class="activity-header" aria-expanded="@(Open ? "true" : "false")" @onclick="Toggle">
@@ -65,6 +67,16 @@
     {
         <ActivityStepList Steps="@Listed" Live="@Live" Pending="@(Live && _summary.Writing is null)"
                           GroupKey="@GroupKey" Expansion="@Expansion" />
+    }
+
+    @if (!Open)
+    {
+        @foreach (var words in _summary.Said)
+        {
+            <div class="activity-said">
+                <div class="message-content">@((MarkupString)ChatMarkdown.ToHtml(words))</div>
+            </div>
+        }
     }
 
     @if (_summary.Writing is { } writing)

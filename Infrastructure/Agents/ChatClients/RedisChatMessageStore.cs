@@ -33,9 +33,10 @@ public sealed class RedisChatMessageStore(
         return false;
     }
 
-    // Longer than any turn runs, approvals waited on included: it only frees a conversation whose agent
-    // died mid-turn.
-    private static readonly TimeSpan _turnInFlightExpiry = TimeSpan.FromMinutes(15);
+    // Longer than a turn runs, approvals waited on included: it only frees a conversation whose agent
+    // died mid-turn. A local model's turn is the long one: a single answer may be waited on for half an
+    // hour (LemonadeChatClient.DefaultAnswerWithin), and one of many rounds ran for forty-seven minutes.
+    private static readonly TimeSpan _turnInFlightExpiry = TimeSpan.FromHours(2);
 
     private readonly SemaphoreSlim _lock = new(1, 1);
     private readonly IMetricsPublisher _metricsPublisher = metricsPublisher ?? NoOpMetricsPublisher.Instance;

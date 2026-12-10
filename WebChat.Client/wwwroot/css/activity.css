@@ -302,6 +302,21 @@
     overflow-wrap: anywhere;
 }
 
+/* What a live reply said before carrying on, stacked under its line until it ends: said, so quieter than
+   the words being written. */
+.activity-said {
+    padding: 0.2rem 0.875rem 0.45rem;
+    color: var(--text-secondary);
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+}
+
+.activity-said + .activity-said,
+.activity-said + .activity-writing {
+    border-top: 1px solid var(--border-light);
+    padding-top: 0.45rem;
+}
+
 .turn-activity.open .activity-writing {
     padding-top: 0.7rem;
 }

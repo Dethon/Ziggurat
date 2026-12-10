@@ -71,7 +71,8 @@ public sealed class OpenRouterChatClient : IChatClient
         Func<string, bool>? modelAcceptsDocuments = null,
         long maxReadClipBytesPerRequest = AttachmentHydration.DefaultMaxReadClipBytes,
         Func<string, bool>? modelAcceptsAudio = null,
-        int maxReadDocumentPagesPerRequest = AttachmentHydration.DefaultMaxReadDocumentPages)
+        int maxReadDocumentPagesPerRequest = AttachmentHydration.DefaultMaxReadDocumentPages,
+        TimeSpan? answerWithin = null)
     {
         _model = model;
         _contextWindowFor = contextWindowFor ?? (_ => maxContextTokens);
@@ -91,8 +92,13 @@ public sealed class OpenRouterChatClient : IChatClient
         _asksAgainAfterEmptyReply = maxRetries != 0;
         _httpClient = CreateHttpClient(
             _costQueue, _cachedTokenQueue, _routeSink, sessionId, providerRouting, transportHandler);
+        if (answerWithin is { } wait)
+        {
+            _httpClient.Timeout = wait;
+        }
+
         _transport = new HttpClientPipelineTransport(_httpClient);
-        _client = CreateClient(endpoint, apiKey, model, _transport, maxRetries);
+        _client = CreateClient(endpoint, apiKey, model, _transport, maxRetries, answerWithin);
     }
 
     internal OpenRouterChatClient(
@@ -514,13 +520,23 @@ public sealed class OpenRouterChatClient : IChatClient
     // honours session_id, provider routing and usage accounting on it, and translates it for
     // non-OpenAI models. See docs/adr/0029.
     private static IChatClient CreateClient(
-        string endpoint, string apiKey, string model, HttpClientPipelineTransport transport, int? maxRetries)
+        string endpoint, string apiKey, string model, HttpClientPipelineTransport transport, int? maxRetries,
+        TimeSpan? answerWithin)
     {
         var options = new ResponsesClientOptions
         {
             Endpoint = new Uri(endpoint),
             Transport = transport
         };
+        // How long the host may say nothing, set twice because two clocks run on it: the HTTP client's
+        // until the headers, and the pipeline's until the headers and then on each read of the stream.
+        // Unset is the SDK's hundred seconds for each, which a hosted model keeps to and a retry
+        // follows.
+        if (answerWithin is { } wait)
+        {
+            options.NetworkTimeout = wait;
+        }
+
         // Unset is the hosted default: the SDK's budget and backoff for transient failures, and a
         // longer, provider-hinted one for a 429 (OpenRouterRetryPolicy). Zero is for a host that
         // must never see a turn twice.

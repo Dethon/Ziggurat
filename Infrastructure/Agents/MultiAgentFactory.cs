@@ -366,7 +366,8 @@ public sealed class MultiAgentFactory(
             contextWindowFor: model => LemonadeWindow(model, effectiveContext, lemonade),
             modelAcceptsVideo: m => Accepts(m, AttachmentKind.Video, lemonade),
             turnZone: turnZone,
-            modelAcceptsDocuments: m => Accepts(m, AttachmentKind.Document, lemonade));
+            modelAcceptsDocuments: m => Accepts(m, AttachmentKind.Document, lemonade),
+            answerWithin: openRouterConfig.LemonadeAnswerTimeout);
 
         return new HostRoutingChatClient(openRouter, onTheBox);
     }
@@ -384,4 +385,7 @@ public record OpenRouterConfig
     public long MaxReadClipBytesPerRequest { get; init; } = AttachmentHydration.DefaultMaxReadClipBytes;
     public int MaxReadDocumentPagesPerRequest { get; init; } = AttachmentHydration.DefaultMaxReadDocumentPages;
     public long MaxInlineImageBytes { get; init; } = ReadImageSupport.DefaultMaxBytes;
+
+    // How long a Lemonade box may go without saying anything: a hosted model's wait stays the SDK's.
+    public TimeSpan LemonadeAnswerTimeout { get; init; } = LemonadeChatClient.DefaultAnswerWithin;
 }

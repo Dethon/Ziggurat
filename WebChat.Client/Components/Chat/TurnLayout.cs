@@ -29,7 +29,7 @@ public sealed record ActivityStep(ActivityKind Kind, string? Text = null, ToolCa
 //
 // A reply still being written has no answer yet: nothing says its latest words are the last of it until
 // it ends, and a call may still follow them. They are activity until then (drawn whole while they are
-// written, TurnActivity), so words never show as an answer and then go into the group. Words of a stored
+// written and kept under the group's line once a call follows them, TurnActivity), so words never show as an answer and then go into the group. Words of a stored
 // message (one with an entry id) were an answer already and stay one: the stream is under way before its
 // first message is drawn, and a Continue adds to the answer it continues.
 public static class TurnLayout

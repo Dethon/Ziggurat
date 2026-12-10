@@ -8,8 +8,9 @@ namespace Tests.Integration.Fixtures;
 // What the fake model says, as a pure function of the request it was sent: the suite's tests share
 // one fake at once (the E2E stack's agent serves every test's turns), so an answer cannot come off a
 // queue whose order belongs to whichever test asked first. The rules read the words the suite's tests
-// already send — "reply with only the word X", "answer only OK", a demand to call the glob tool or to
-// read a file with file_read, a very long story — and anything else gets one short sentence.
+// already send — "reply with only the word X", "answer only OK", a demand to call the glob tool (after
+// words, when told what to say first) or to read a file with file_read, a very long story — and
+// anything else gets one short sentence.
 public static partial class FakeModelReplies
 {
     public const string ShortReply = "OK, noted.";
@@ -32,6 +33,9 @@ public static partial class FakeModelReplies
 
     // Several calls in one message, as a model writes calls it means to run together.
     public sealed record ToolCalls(IReadOnlyList<ToolCall> Calls) : Output;
+
+    // Words and then a call in one message, as a model says what it is about to do.
+    public sealed record SaidThenCall(Text Said, ToolCall Call) : Output;
 
     // The reply as items in the order the model emits them: reasoning (when asked for), then text, one
     // tool call or several.
@@ -114,7 +118,10 @@ public static partial class FakeModelReplies
 
         if (DemandsGlob().IsMatch(instruction) && ToolNamed(request, "glob") is { } glob)
         {
-            return new ToolCall(glob, """{"pattern":"**/*"}""");
+            var call = new ToolCall(glob, """{"pattern":"**/*"}""");
+            return ToldFirst().Match(instruction) is { Success: true } told
+                ? new SaidThenCall(Says(told.Groups["said"].Value), call)
+                : call;
         }
 
         if (instruction.Contains("very long and detailed story", StringComparison.OrdinalIgnoreCase))
@@ -252,6 +259,10 @@ public static partial class FakeModelReplies
     // "You MUST delegate to finder: <the worker's task, to the end of the message>".
     [GeneratedRegex(@"MUST delegate to (?<worker>[\w-]+):\s*(?<task>.+)$", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
     private static partial Regex DemandsDelegation();
+
+    // "First tell them 'X'": words the demanded call comes after, in the same message.
+    [GeneratedRegex(@"\bfirst tell them\s+'(?<said>[^']+)'", RegexOptions.IgnoreCase)]
+    private static partial Regex ToldFirst();
 
     [GeneratedRegex(@"MUST call a tool.*glob", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
     private static partial Regex DemandsGlob();

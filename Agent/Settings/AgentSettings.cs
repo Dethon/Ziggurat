@@ -7,6 +7,7 @@ using Domain.Skills;
 using Domain.Tools.FileSystem;
 using Domain.Tools.FileSystem.Bridge;
 using Infrastructure.Agents;
+using Infrastructure.Agents.ChatClients;
 using Infrastructure.Agents.Mcp;
 using Infrastructure.Clients.Accounts;
 using Infrastructure.Clients.Documents;
@@ -95,6 +96,10 @@ public record LemonadeChatConfiguration
 {
     public string ApiUrl { get; [UsedImplicitly] init; } = "";
     public string? ApiKey { get; [UsedImplicitly] init; }
+
+    // How long any box, the deployment's or a household's, may go without saying anything: before its
+    // first word, which is where a local model spends minutes, and between any two after it.
+    public TimeSpan AnswerTimeout { get; [UsedImplicitly] init; } = LemonadeChatClient.DefaultAnswerWithin;
 }
 
 // The custom-agent registration API's gate. A secret, so it arrives as an environment variable

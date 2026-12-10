@@ -19,10 +19,16 @@ namespace Infrastructure.Agents.ChatClients;
 // reasoning from earlier turns is not replayed because the box refuses it, the bearer token is
 // sent only when a key is set, and any failure to get an answer — refused connection, timeout,
 // non-2xx, or the error event the box streams inside a 200 — becomes one named error, with no
-// retry and no fallback. The OpenRouter-only body fields are left in place; the box tolerates them.
+// retry and no fallback. The box is waited on far longer than a hosted model (answerWithin): it
+// loads a model and prefills a long prompt for minutes before the first word, sending only
+// keep-alive comments, and those are read past in one read that the wait is on. The OpenRouter-only body fields are left in place; the box tolerates them.
 // Provider routing is the exception, removed because it has nothing to route among here.
 public sealed class LemonadeChatClient : IChatClient
 {
+    // As long as the forwarders between the agent and a household's box keep a silent stream open
+    // (ForwarderApp, TunnelForwarder): a longer wait here would be cut there first.
+    public static readonly TimeSpan DefaultAnswerWithin = TimeSpan.FromMinutes(30);
+
     private readonly OpenRouterChatClient _pipeline;
     private readonly string _address;
 
@@ -41,7 +47,8 @@ public sealed class LemonadeChatClient : IChatClient
         TimeZoneInfo? turnZone = null,
         Func<string, bool>? modelAcceptsDocuments = null,
         long maxReadClipBytesPerRequest = AttachmentHydration.DefaultMaxReadClipBytes,
-        int maxReadDocumentPagesPerRequest = AttachmentHydration.DefaultMaxReadDocumentPages)
+        int maxReadDocumentPagesPerRequest = AttachmentHydration.DefaultMaxReadDocumentPages,
+        TimeSpan? answerWithin = null)
     {
         _address = host.Address;
         var hasKey = !string.IsNullOrWhiteSpace(host.ApiKey);
@@ -75,7 +82,8 @@ public sealed class LemonadeChatClient : IChatClient
             turnZone: turnZone,
             modelAcceptsDocuments: modelAcceptsDocuments,
             // The box's chat completions take no audio part, so a read recording is named, not sent.
-            modelAcceptsAudio: _ => false);
+            modelAcceptsAudio: _ => false,
+            answerWithin: answerWithin ?? DefaultAnswerWithin);
     }
 
     public async Task<ChatResponse> GetResponseAsync(
