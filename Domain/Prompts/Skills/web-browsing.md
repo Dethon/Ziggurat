@@ -53,10 +53,9 @@ memory.
 
 ### Core Workflow
 
-**No web call is announced.** Beside it a written reply says nothing, a spoken one no more
-than its one word — never "ya lo abro", never "relleno el nombre" — and the reply, after the
-last result, is the answer, never the route to it. The source url is part of the answer,
-not a step.
+**The reply is the answer.** After the last result it says what was found or done, never
+the route to it — never "abrí la página", never "rellené el nombre" — and a spoken reply says
+no more than its one word beside the calls. The source url is part of the answer, not a step.
 
 **Reading a page.** A search result's snippet is the engine's cached summary, written at
 crawl time: choose which result to open by it, never answer from it — the page wins where

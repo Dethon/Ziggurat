@@ -362,7 +362,12 @@ public sealed record Guard(string Claim, string Note);
 // One judgement, aimed by the claim it grades. The rubric is the whole instruction: it has to
 // say what passes and what fails in terms of the material the judge is shown, because the judge
 // knows nothing about this suite beyond what one run's material carries.
-public sealed record JudgedCheck(string Claim, string Rubric);
+public sealed record JudgedCheck(string Claim, string Rubric)
+{
+    // Judged on the answer, the turn's last message, rather than on every message it wrote: what the
+    // reply says before its calls is a heads-up each channel shows apart from the answer.
+    public bool AnswerAlone { get; init; }
+}
 
 // One entity, and what the turn must leave it at. The key is an entity id, or an entity id and one
 // of its attributes (`climate.salon#temperature`) — a thermostat set to another temperature has
