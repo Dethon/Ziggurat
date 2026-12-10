@@ -159,16 +159,27 @@ public static class ConfigModule
                 settings.Approval.Judgment,
                 sp.GetRequiredService<TimeProvider>()));
 
+        // Built here and not on first use: nothing resolves the voice until something is said, so
+        // the first reply would wait for the language models, and a language with no model would
+        // be found out by whoever spoke first instead of at start.
+        var spokenLanguages = settings.Tts.OpenAi.SwitchesVoices
+            ? new McpChannelVoice.Services.Tts.LinguaLanguageDetector(
+                [.. settings.Tts.OpenAi.Voices.Keys], settings.Tts.OpenAi.VoiceLanguageConfidence)
+            : null;
+
         // Metered outermost, over everything every caller — replies, announcements, the approval
         // question — is spoken through.
         services.AddSingleton<ITextToSpeech>(sp =>
             new McpChannelVoice.Services.Tts.MeteredTextToSpeech(
-                SilenceTrimmingTextToSpeech.Wrap(
-                    new OpenAiTextToSpeech(
-                        sp.GetRequiredService<IHttpClientFactory>(),
-                        settings.Tts.OpenAi,
-                        sp.GetRequiredService<ILogger<OpenAiTextToSpeech>>()),
-                    settings.Tts.OpenAi.TrailingSilenceTrimThreshold),
+                LanguageVoiceTextToSpeech.Wrap(
+                    SilenceTrimmingTextToSpeech.Wrap(
+                        new OpenAiTextToSpeech(
+                            sp.GetRequiredService<IHttpClientFactory>(),
+                            settings.Tts.OpenAi,
+                            sp.GetRequiredService<ILogger<OpenAiTextToSpeech>>()),
+                        settings.Tts.OpenAi.TrailingSilenceTrimThreshold),
+                    spokenLanguages,
+                    settings.Tts.OpenAi),
                 sp.GetRequiredService<Domain.Contracts.IMetricsPublisher>()));
 
         services.AddSingleton(settings.Announce);
