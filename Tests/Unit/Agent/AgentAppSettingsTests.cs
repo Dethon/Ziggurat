@@ -216,18 +216,20 @@ public class AgentAppSettingsTests
             .ShouldBe([("voice", false), ("signalr", true)]);
     }
 
-    // Tool calls go only where a channel says it draws them, since a channel server that does not know
-    // those kinds of reply refuses them: the chat client alone, as shipped.
+    // Tool calls go only where a channel says it takes them, since a channel server that does not know
+    // those kinds of reply refuses them. As shipped the chat client draws calls and their answers, and
+    // Telegram takes the calls alone, as where what was said before one ends.
     [Fact]
-    public void Bind_ShowsToolCalls_IsOffUnlessAnEndpointSaysOtherwise_AndTheChatClientDoes()
+    public void Bind_ShowsToolCalls_IsOffUnlessAnEndpointSaysOtherwise_AndTheChatClientAndTelegramDo()
     {
         var settings = BindSettings(
             ("channelEndpoints:0:channelId", "telegram"),
             ("channelEndpoints:0:endpoint", "http://mcp-channel-telegram:8080/mcp"));
 
         settings.ChannelEndpoints.ShouldHaveSingleItem().ShowsToolCalls.ShouldBeFalse();
-        BoundConfig().GetSection("channelEndpoints").Get<ChannelEndpoint[]>()!
-            .Where(e => e.ShowsToolCalls).Select(e => e.ChannelId).ShouldBe(["signalr"]);
+        var shipped = BoundConfig().GetSection("channelEndpoints").Get<ChannelEndpoint[]>()!;
+        shipped.Where(e => e.ShowsToolCalls).Select(e => (e.ChannelId, e.ShowsToolResults ?? e.ShowsToolCalls))
+            .ShouldBe([("signalr", true), ("telegram", false)]);
     }
 
     // Who answers a message whose channel named no agent is configuration, in two halves: the

@@ -62,6 +62,16 @@ public sealed class SendReplyTool
                 await SendAccumulatedAsync(botClient, accumulator, p.ConversationId, chatId, threadId);
                 return "ok";
 
+            // A call ends what the reply said before it, which is sent now as a message of its own
+            // rather than glued to the front of the answer when the turn ends (user's decision,
+            // 2026-12-11). The call itself is not shown, nor any answer to it.
+            case ReplyContentType.ToolCall:
+                await SendAccumulatedAsync(botClient, accumulator, p.ConversationId, chatId, threadId);
+                return "ok";
+
+            case ReplyContentType.ToolResult:
+                return "ok";
+
             default:
                 accumulator.Append(p.ConversationId, p.Content);
 

@@ -140,6 +140,8 @@ public class ChannelAttachmentSourceTests
         public bool ShowsReasoning => true;
         public bool ShowsToolCalls => false;
 
+        public bool ShowsToolResults => false;
+
         public bool IsConnected => true;
 
         public IAsyncEnumerable<ChannelMessage> Messages => AsyncEnumerable.Empty<ChannelMessage>();

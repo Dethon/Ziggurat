@@ -391,6 +391,7 @@ public static class InjectorModule
                 HostsReviewCopies = endpoint.HostsReviewCopies,
                 ShowsReasoning = endpoint.ShowsReasoning,
                 ShowsToolCalls = endpoint.ShowsToolCalls,
+                ShowsToolResults = endpoint.ShowsToolResults ?? endpoint.ShowsToolCalls,
                 Household = household,
                 ConversationGone = sp.GetService<KeptConversationSweeper>() is { } sweeper ? sweeper.SaidGone : null,
                 HouseholdLemonadeModels = household.IsEvery ? () => HouseholdLemonadeModels(sp) : null

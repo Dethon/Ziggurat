@@ -90,6 +90,8 @@ public sealed partial class McpChannelConnection(
 
     public bool ShowsToolCalls { get; init; }
 
+    public bool ShowsToolResults { get; init; }
+
     // Read with the catalog, so a box gaining or losing a model re-registers.
     public Func<IReadOnlyDictionary<string, IReadOnlyList<PatchableModel>>>? HouseholdLemonadeModels { get; init; }
 
