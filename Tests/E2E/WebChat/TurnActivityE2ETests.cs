@@ -74,6 +74,41 @@ public class TurnActivityE2ETests(WebChatE2EFixture fixture)
         }
     }
 
+    // What a reply says before it carries on stays under its line while it works - through the call that
+    // followed it, where it used to fold away unread - and is a step of the group once the reply ends.
+    [SkippableFact]
+    public async Task WhatAReplySaysBeforeACall_StaysUnderItsLine_UntilTheReplyEnds()
+    {
+        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
+        var tag = Guid.NewGuid().ToString("N")[..4];
+        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
+        await GotoWebChatAsync(page, fixture.WebChatUrl);
+        await SelectAgentAsync(page);
+
+        try
+        {
+            await HoldOnAnApprovalAsync(page, $"Said {tag}: First tell them 'Looking for the files {tag}'. {ToolDemand}");
+            var live = page.Locator(".turn-activity.live");
+            await Assertions.Expect(live.Locator(".activity-title"))
+                .ToContainTextAsync("Running", new LocatorAssertionsToContainTextOptions { Timeout = 30_000 });
+            await Assertions.Expect(live.Locator(".activity-said")).ToHaveTextAsync($"Looking for the files {tag}");
+            await Assertions.Expect(live.Locator(".activity-writing")).ToHaveCountAsync(0);
+
+            await page.Locator(".btn-approve").ClickAsync();
+            await IdleAsync(page);
+
+            await Assertions.Expect(page.Locator(".activity-said")).ToHaveCountAsync(0);
+            var group = page.Locator(".turn-activity").Last;
+            await group.Locator(".activity-header").DispatchEventAsync("click");
+            await Assertions.Expect(group.Locator(".activity-step.words")).ToHaveTextAsync($"Looking for the files {tag}");
+            await Assertions.Expect(page.Locator(".chat-message.assistant .message-content").Last).ToContainTextAsync("Done");
+        }
+        finally
+        {
+            await DrainPendingApprovalsAsync(page);
+        }
+    }
+
     // A call that runs a worker is out for as long as the worker works: what the worker does is drawn
     // inside that call as it does it, and a reload, which reads the worker's kept run, draws the same.
     [SkippableFact]

@@ -61,6 +61,19 @@ public class FakeModelRepliesTests
     public void AGlobDemand_CallsTheGlobTool() =>
         For(Request(User(GlobDemand))).Output.ShouldBeOfType<ToolCall>().Name.ShouldBe("domain__glob");
 
+    // What a model says before it calls is in the call's own message, and what the demand says to say
+    // once the tool is done is still said then.
+    [Fact]
+    public void AGlobDemandToldWhatToSayFirst_SaysItAndCallsInOneMessage()
+    {
+        var demand = $"First tell them 'Looking for the files'. {GlobDemand}";
+
+        var reply = For(Request(User(demand))).Output.ShouldBeOfType<SaidThenCall>();
+        (reply.Said.Whole, reply.Call.Name).ShouldBe(("Looking for the files", "domain__glob"));
+
+        Said(For(Request(User(demand), Assistant("Looking for the files"), Call(), Output()))).ShouldBe("Done");
+    }
+
     [Fact]
     public void OnceTheToolAnswered_SaysWhatTheDemandAskedFor() =>
         Said(For(Request(User(GlobDemand), Call(), Output()))).ShouldBe("Done");
