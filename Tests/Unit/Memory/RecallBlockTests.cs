@@ -69,6 +69,18 @@ public class RecallBlockTests
             "[End memory context]") + Environment.NewLine);
     }
 
+    // The line rides every turn that recalled anything, and most of those finish nothing. Worded as
+    // "any fact above this message has just finished or made false: memory_forget it", it read as a
+    // statement about the facts: a local Qwen deleted a trip in preparation on a question about basil,
+    // six runs in six, and hosted models argued their way out of it in their reasoning. It opens on its
+    // condition and says what holds when the condition does not.
+    [Fact]
+    public void TheExpiryCheck_IsACondition_ThatLeavesTheFactsAloneOtherwise()
+    {
+        RecallBlock.ExpiryCheck.ShouldStartWith("[Only when the message below says ");
+        RecallBlock.ExpiryCheck.ShouldEndWith("Otherwise leave every fact alone]");
+    }
+
     // Nothing listed is nothing to expire: an empty block carries no instruction.
     [Fact]
     public void Render_WithNoMemories_CarriesNoExpiryCheck()
