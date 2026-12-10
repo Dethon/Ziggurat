@@ -18,9 +18,9 @@ public static class RecallBlock
     //
     // A condition first and what holds otherwise, because most turns finish nothing: as "any fact
     // above this message has just finished or made false: memory_forget it" it read as a statement,
-    // and a local Qwen deleted a valid fact on an unrelated question six runs in six, and again on
-    // the follow-up turn (probed on the box 2026-12-10; this wording none in eleven, and every
-    // finished or asked-for forget still made).
+    // and a local Qwen deleted a valid fact on an unrelated question eight runs in eight, and on the
+    // follow-up turn five in six (probed on the box 2026-12-10; this wording none in thirteen, with
+    // every finished, corrected or asked-for forget still made by id, the few of each that were run).
     public const string ExpiryCheck =
         "[Only when the message below says a fact above is over or no longer true: memory_forget that fact "
         + "by its id first, then answer without mentioning it. Otherwise leave every fact alone]";
