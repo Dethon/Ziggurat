@@ -45,6 +45,26 @@ public partial class ScenarioChecksTests
         ScenarioChecks.Failures(scenario, recording).ShouldContain(f => f.Contains("unnecessary"));
     }
 
+    // An exec that names no directory runs in the sandbox's workspace and says so in its result's
+    // cwd, so it is permitted where that directory is, whatever mount its command reads.
+    [Theory]
+    [InlineData("/sandbox*", false)]
+    [InlineData("/vault*", true)]
+    public async Task AnExecNamingNoDirectory_IsMatchedWhereItRan(string permitted, bool unnecessary)
+    {
+        var recording = await ScriptedTurn.RunAsync(
+            "listo",
+            new ScriptedTurn.Step(Exec, new Dictionary<string, object?>
+            {
+                ["command"] = "ls -R /vault/Cocina"
+            }, """{"exitCode":0,"stdout":"","cwd":"/sandbox/workspace"}"""),
+            ScriptedTurn.Call(Create, "/timers/pasta/timer.json"));
+
+        var scenario = Timer() with { Permitted = [new CallPermission(Exec, permitted)] };
+
+        ScenarioChecks.Failures(scenario, recording).Any(f => f.Contains("unnecessary")).ShouldBe(unnecessary);
+    }
+
     [Fact]
     public async Task ReadingAnActionsManual_IsPermittedWithoutPermittingTheAction()
     {
