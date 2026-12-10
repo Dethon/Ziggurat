@@ -10,7 +10,8 @@ namespace Infrastructure.Clients.Speech;
 // The voice asked for is kept unless the text is surely in another language than that voice speaks
 // and the configuration names a voice for it. So a satellite's own Spanish voice still says Spanish,
 // an announcement that names an English voice still says English, and anything too short or too
-// mixed to tell stays where it was. Each text is judged alone: nothing here remembers a conversation.
+// mixed to tell stays where it was. A caller that states the language (SynthesisOptions.Language)
+// is believed over the letters. Each text is judged alone: nothing here remembers a conversation.
 public sealed class LanguageVoiceTextToSpeech(
     ITextToSpeech inner, ILanguageDetector detector, OpenAiTtsConfig config) : ITextToSpeech
 {
@@ -39,7 +40,7 @@ public sealed class LanguageVoiceTextToSpeech(
     private SynthesisOptions InTheTextsLanguage(string text, SynthesisOptions options)
     {
         if (LanguageOf(options.Voice ?? config.Voice) is not { } spoken
-            || detector.Detect(text) is not { } written
+            || (options.Language ?? detector.Detect(text)) is not { } written
             || written == spoken
             || !config.Voices.TryGetValue(written, out var voice))
         {

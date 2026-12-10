@@ -19,6 +19,10 @@ public sealed class LinguaLanguageDetector : ILanguageDetector
             .FromLanguages([.. languages.Select(Known)])
             .WithPreloadedLanguageModels()
             .Build();
+
+        // The first text told costs about 70 ms of one-off work the later ones do not; spent here
+        // so the first reply does not pay it.
+        Detect("Una frase cualquiera, a sentence like any other.");
     }
 
     public string? Detect(string text) =>

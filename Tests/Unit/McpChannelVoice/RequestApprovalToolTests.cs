@@ -234,6 +234,29 @@ public class RequestApprovalToolTests : IDisposable
         result.ShouldBe("approved");
     }
 
+    // The question is Spanish around tool names that are English, as many as the agent asks about:
+    // its language is not left to be told from its letters, it says what it is.
+    [Fact]
+    public async Task RequestMode_TheQuestion_SaysItIsSpanish()
+    {
+        _stt.Setup(s => s.TranscribeAsync(It.IsAny<IAsyncEnumerable<AudioChunk>>(), It.IsAny<TranscriptionOptions>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new TranscriptionResult { Text = "sí, claro", Confidence = 0.9 });
+        _verifier.Answer = new SpeakerVerification(SpeakerDecision.Accepted, 0.8, "fran", IdentifiedSpeaker: "fran");
+        using var feed = new CancellationTokenSource();
+        _ = FeedAnswersAsync(feed.Token);
+
+        await RequestApprovalTool.RunAsync(
+            _conversationId, ApprovalMode.Request, [MakeRequest()], caller: JudgmentCaller.None, _services,
+            asker: _fran);
+
+        await feed.CancelAsync();
+        _tts.Verify(t => t.SynthesizeAsync(
+            It.Is<string>(text => text.StartsWith("¿Apruebas")),
+            It.Is<SynthesisOptions>(o => o.Language == "es"),
+            It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
     // A word as short as "sí" is too little to tell a voice by: what the verifier cannot judge is the
     // asker's, who was recognised at that satellite a moment ago.
     [Theory]

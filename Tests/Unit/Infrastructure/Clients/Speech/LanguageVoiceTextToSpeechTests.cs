@@ -99,6 +99,25 @@ public class LanguageVoiceTextToSpeechTests
         asked.ShouldBeSameAs(options);
     }
 
+    // Whoever wrote the text knows its language better than its letters show it.
+    [Fact]
+    public async Task Synthesize_LanguageStated_IsBelievedOverTheDetector()
+    {
+        var options = new SynthesisOptions { Voice = "em_santa", Language = "es" };
+
+        var asked = await SpeakAsync("en", options);
+
+        asked.ShouldBeSameAs(options);
+    }
+
+    [Fact]
+    public async Task Synthesize_LanguageStatedIsNotTheVoices_IsSaidWithThatLanguagesVoice()
+    {
+        var asked = await SpeakAsync(null, new SynthesisOptions { Voice = "em_santa", Language = "en" });
+
+        asked.Voice.ShouldBe("am_michael");
+    }
+
     [Fact]
     public async Task Synthesize_NoVoiceForTheLanguage_KeepsTheVoiceAsked()
     {

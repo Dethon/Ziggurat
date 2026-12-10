@@ -32,6 +32,7 @@ public class LinguaLanguageDetectorTests
     [InlineData("No entendí. ¿Apruebas shell? Di sí o no.")]
     [InlineData("¿Apruebas run_command y write_file? Di sí o no.")]
     [InlineData("¿Apruebas home_assistant_call_service? Di sí o no.")]
+    [InlineData("¿Apruebas run_command, write_file, download_file, send_email? Di sí o no.")]
     [InlineData("Esto no parece parte de lo que pediste.")]
     [InlineData("Se ejecuta en tu ordenador y no he podido comprobarlo.")]
     [InlineData("Timer pasta ha terminado")]

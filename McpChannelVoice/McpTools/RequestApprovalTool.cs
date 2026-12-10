@@ -179,8 +179,10 @@ public sealed class RequestApprovalTool
             Label: $"approval:{session.SatelliteId}",
             Kind: PlaybackKind.Approval,
             Priority: AnnouncePriority.High,
+            // Stated, not left to be told from the letters: the question is Spanish around English
+            // tool names, as many as the agent asks about, and must never go to the English voice.
             Audio: tts.SynthesizeAsync(
-                text, new SynthesisOptions { Voice = session.ResolveVoice(settings) }, default));
+                text, new SynthesisOptions { Voice = session.ResolveVoice(settings), Language = "es" }, default));
 
         var ticket = session.Playback.Enqueue(job);
         if (ticket.Refused is not null)
