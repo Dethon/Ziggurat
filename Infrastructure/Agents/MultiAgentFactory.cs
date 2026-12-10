@@ -386,6 +386,6 @@ public record OpenRouterConfig
     public int MaxReadDocumentPagesPerRequest { get; init; } = AttachmentHydration.DefaultMaxReadDocumentPages;
     public long MaxInlineImageBytes { get; init; } = ReadImageSupport.DefaultMaxBytes;
 
-    // How long a Lemonade box may take to begin its answer: a hosted model's wait stays the SDK's.
+    // How long a Lemonade box may go without saying anything: a hosted model's wait stays the SDK's.
     public TimeSpan LemonadeAnswerTimeout { get; init; } = LemonadeChatClient.DefaultAnswerWithin;
 }

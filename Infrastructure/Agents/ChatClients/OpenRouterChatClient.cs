@@ -528,10 +528,10 @@ public sealed class OpenRouterChatClient : IChatClient
             Endpoint = new Uri(endpoint),
             Transport = transport
         };
-        // How long the host may take to begin its answer, set twice because two clocks run on it: the
-        // HTTP client's and the pipeline's, both until the headers. Unset is the SDK's hundred seconds
-        // for each, which a hosted model keeps to and a retry follows. Neither bounds a stream that has
-        // begun.
+        // How long the host may say nothing, set twice because two clocks run on it: the HTTP client's
+        // until the headers, and the pipeline's until the headers and then on each read of the stream.
+        // Unset is the SDK's hundred seconds for each, which a hosted model keeps to and a retry
+        // follows.
         if (answerWithin is { } wait)
         {
             options.NetworkTimeout = wait;

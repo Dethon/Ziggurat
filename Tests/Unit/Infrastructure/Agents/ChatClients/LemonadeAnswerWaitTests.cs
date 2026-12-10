@@ -7,9 +7,9 @@ using Shouldly;
 namespace Tests.Unit.Infrastructure.Agents.ChatClients;
 
 // How long a turn waits on the box is the client's own wait, the one it was built with: a local model
-// prefills a long prompt for minutes before it says anything, and the SDK's hundred seconds - twice
-// over, the HTTP client's and the pipeline's, both for the headers - ended such a turn while the box was
-// still working on it. Driven with a short wait so the tests need not outlast a long one.
+// prefills a long prompt for minutes before it says anything, and the SDK's hundred seconds - the HTTP
+// client's for the headers, the pipeline's for the headers and then each read - ended such a turn while
+// the box was still working on it. Driven with a short wait so the tests need not outlast a long one.
 public sealed class LemonadeAnswerWaitTests
 {
     private const string Address = "http://box.test:13305/api/v1";
@@ -26,7 +26,7 @@ public sealed class LemonadeAnswerWaitTests
     }
 
     // Both pauses outlast the wait the test above fails on, and neither ends this turn: the wait is the
-    // one the client was built with, and a silence once the answer has begun is bounded by nothing here.
+    // one the client was built with.
     [Fact]
     public async Task ABoxSlowerThanAShortWait_ButInsideItsOwn_IsWaitedFor()
     {
@@ -36,6 +36,55 @@ public sealed class LemonadeAnswerWaitTests
         var updates = await AskAsync(client);
 
         updates.ToChatResponse().Text.ShouldBe("ok");
+    }
+
+    // What the box does while it loads a model or prefills: headers at once, then a keep-alive comment
+    // every so often and no event until the first word. The comments are read past in one read of the
+    // stream (ErrorEventGuardStream), and the pipeline's wait is on each read: this, not late headers,
+    // is what ended prod's turns at a hundred seconds with the box still pinging.
+    [Fact]
+    public async Task ABoxThatOnlyPings_IsWaitedOnForItsFirstWord_AsLongAsTheWaitAndNoLonger()
+    {
+        var pinging = TimeSpan.FromMilliseconds(1500);
+        using var patient = Client(new PingingBox(pinging), TimeSpan.FromMinutes(5));
+        using var hurried = Client(new PingingBox(pinging), TimeSpan.FromMilliseconds(300));
+
+        (await AskAsync(patient)).ToChatResponse().Text.ShouldBe("ok");
+        (await Should.ThrowAsync<LemonadeChatHostException>(() => AskAsync(hurried))).Message.ShouldContain(Address);
+    }
+
+    private sealed class PingingBox(TimeSpan pingsFor) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var pings = string.Concat(Enumerable.Repeat(": ping\n\n", 15));
+            var body = Encoding.UTF8.GetBytes(pings + LemonadeResponsesSseHandler.Sse.ReplaceLineEndings("\n"));
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StreamContent(new DrippingStream(body, pings.Length, pingsFor / 15))
+                {
+                    Headers = { { "Content-Type", "text/event-stream" } }
+                }
+            });
+        }
+    }
+
+    // The first bytes one comment at a time with a pause before each, the rest at once.
+    private sealed class DrippingStream(byte[] answer, int dripped, TimeSpan pause) : MemoryStream(answer)
+    {
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (Position >= dripped)
+            {
+                return await base.ReadAsync(buffer, cancellationToken);
+            }
+
+            await Task.Delay(pause, cancellationToken);
+            return await base.ReadAsync(buffer[..Math.Min(buffer.Length, 8)], cancellationToken);
+        }
+
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+            ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
     }
 
     private static LemonadeChatClient Client(HttpMessageHandler box, TimeSpan answerWithin) =>

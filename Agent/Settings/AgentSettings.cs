@@ -97,7 +97,8 @@ public record LemonadeChatConfiguration
     public string ApiUrl { get; [UsedImplicitly] init; } = "";
     public string? ApiKey { get; [UsedImplicitly] init; }
 
-    // How long any box, the deployment's or a household's, may take to begin its answer.
+    // How long any box, the deployment's or a household's, may go without saying anything: before its
+    // first word, which is where a local model spends minutes, and between any two after it.
     public TimeSpan AnswerTimeout { get; [UsedImplicitly] init; } = LemonadeChatClient.DefaultAnswerWithin;
 }
 
