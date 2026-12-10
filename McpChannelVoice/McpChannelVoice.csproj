@@ -22,6 +22,17 @@
     <PackageReference Include="StackExchange.Redis" Version="3.5.0" />
   </ItemGroup>
 
+  <!-- The package copies the models of all 75 languages (74 MB) through its own content files and
+       build targets; both are switched off and only the languages named here are copied (about
+       1 MB each). A language added to Tts:OpenAi:Voices needs its folder here too. The ** is what
+       gives each file its Lingua/LanguageModels/<code>/ folder beside the server. -->
+  <ItemGroup>
+    <PackageReference Include="SearchPioneer.Lingua" Version="2.0.0" ExcludeAssets="contentFiles;build" GeneratePathProperty="true" />
+    <LinguaModel Include="$(PkgSearchPioneer_Lingua)/contentFiles/any/any/**/en/*.br" />
+    <LinguaModel Include="$(PkgSearchPioneer_Lingua)/contentFiles/any/any/**/es/*.br" />
+    <Content Include="@(LinguaModel)" Link="%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\Infrastructure\Infrastructure.csproj" />
     <ProjectReference Include="..\Mcp.Hosting\Mcp.Hosting.csproj" />

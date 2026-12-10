@@ -8,6 +8,7 @@ using McpChannelVoice.Services;
 using McpChannelVoice.Services.Stt;
 using McpChannelVoice.Services.Tts;
 using McpChannelVoice.Settings;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
 using Shouldly;
@@ -53,6 +54,23 @@ public class ConfigModuleTests
         using var provider = Build(new VoiceSettings());
 
         provider.GetRequiredService<ITextToSpeech>().ShouldBeOfType<MeteredTextToSpeech>().Inner.ShouldBeOfType<SilenceTrimmingTextToSpeech>();
+    }
+
+    // The shipped settings, so a language named there with no model copied beside the server
+    // (LinguaModel in McpChannelVoice.csproj) fails here rather than at a household's start.
+    [Fact]
+    public void ConfigureVoiceChannel_ShippedAppSettings_SpeaksEachTextInItsLanguagesVoice()
+    {
+        var settings = new ConfigurationBuilder()
+            .AddJsonFile(Path.Combine(
+                Tests.Integration.McpServers.McpServerRegistrations.RepoRoot, "McpChannelVoice/appsettings.json"))
+            .Build()
+            .Get<VoiceSettings>()!;
+        using var provider = Build(settings);
+
+        settings.Tts.OpenAi.Voices.Keys.ShouldBe(["es", "en"], ignoreOrder: true);
+        provider.GetRequiredService<ITextToSpeech>()
+            .ShouldBeOfType<MeteredTextToSpeech>().Inner.ShouldBeOfType<LanguageVoiceTextToSpeech>();
     }
 
     [Fact]
