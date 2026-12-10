@@ -14,7 +14,7 @@ using Tests.Unit.Domain.Prompts;
 namespace Tests.Eval.ModelChecks;
 
 // The probe's skill half as a test: the labelled set beside it as data, run through the real
-// preloader and policy against live Jev over the seven shipped descriptions. What it pins is the
+// preloader and policy against live Jev over every shipped description. What it pins is the
 // bar the feature is set for — no wrong preload — and a coverage floor measured on the day it
 // landed, so a Jev version bump or a description edit is checked in a minute for cents. It
 // measures live Jev, so it is part of the eval and runs only when one is armed (ZIGGURAT_EVAL=1).
