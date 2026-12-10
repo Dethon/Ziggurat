@@ -1,3 +1,4 @@
+using Infrastructure.Clients.Speech;
 using McpChannelVoice.Services.Tts;
 using Shouldly;
 
@@ -7,9 +8,12 @@ namespace Tests.Unit.McpChannelVoice.Tts;
 // sentences the voice server actually says.
 public class LinguaLanguageDetectorTests
 {
-    private static readonly LinguaLanguageDetector _sut = new(["es", "en"], minConfidence: 0.9);
+    private static readonly LinguaLanguageDetector _sut =
+        new(["es", "en"], new OpenAiTtsConfig().VoiceLanguageConfidence);
 
     [Theory]
+    [InlineData("I set a timer for 10 minutes.")]
+    [InlineData("The alarm is armed.")]
     [InlineData("The weather in Madrid today is sunny with a high of 20 degrees.")]
     [InlineData("I've added milk to the shopping list.")]
     [InlineData("Tomorrow there's a meeting at 10 with the marketing team.")]
@@ -32,17 +36,28 @@ public class LinguaLanguageDetectorTests
     [InlineData("No entendí. ¿Apruebas shell? Di sí o no.")]
     [InlineData("¿Apruebas run_command y write_file? Di sí o no.")]
     [InlineData("¿Apruebas home_assistant_call_service? Di sí o no.")]
-    [InlineData("¿Apruebas run_command, write_file, download_file, send_email? Di sí o no.")]
     [InlineData("Esto no parece parte de lo que pediste.")]
     [InlineData("Se ejecuta en tu ordenador y no he podido comprobarlo.")]
     [InlineData("Timer pasta ha terminado")]
     [InlineData("Pongo Stranger Things en Netflix en la tele del salón.")]
     [InlineData("Reproduciendo Shape of You de Ed Sheeran en Spotify.")]
-    [InlineData("Pongo The Dark Side of the Moon de Pink Floyd.")]
-    [InlineData("Pongo Breaking Bad.")]
     [InlineData("He enviado el email a John Smith.")]
     public void Detect_SpanishAroundEnglishNames_IsNeverEnglish(string text) =>
         _sut.Detect(text).ShouldNotBe("en");
+
+    // The known price of the shipped bar, pinned so that moving the bar shows what it changes: a
+    // Spanish sentence that is mostly an English title is taken for English.
+    [Theory]
+    [InlineData("Pongo Breaking Bad.")]
+    [InlineData("Pongo The Dark Side of the Moon de Pink Floyd.")]
+    public void Detect_SpanishThatIsMostlyAnEnglishTitle_IsTakenForEnglish(string text) =>
+        _sut.Detect(text).ShouldBe("en");
+
+    // Why the approval question states its language (RequestApprovalTool) and does not leave it to
+    // be told: over enough tool names its letters are English.
+    [Fact]
+    public void Detect_ApprovalQuestionOverManyToolNames_IsTakenForEnglish() =>
+        _sut.Detect("¿Apruebas run_command, write_file, download_file, send_email? Di sí o no.").ShouldBe("en");
 
     // Too little to tell, or nothing a language shows in: the caller keeps the voice it had.
     [Theory]
@@ -55,5 +70,5 @@ public class LinguaLanguageDetectorTests
 
     [Fact]
     public void Construct_LanguageItHasNoModelFor_Throws() =>
-        Should.Throw<ArgumentException>(() => new LinguaLanguageDetector(["es", "xx"], 0.9));
+        Should.Throw<ArgumentException>(() => new LinguaLanguageDetector(["es", "xx"], 0.75));
 }

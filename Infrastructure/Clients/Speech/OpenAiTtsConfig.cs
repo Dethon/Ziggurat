@@ -16,11 +16,12 @@ public record OpenAiTtsConfig
     public IReadOnlyDictionary<string, string> Voices { get; init; } = new Dictionary<string, string>();
     public bool SwitchesVoices => Voices.Count > 1;
 
-    // How sure the detector must be, 0 to 1, before a text counts as being in a language. High on
-    // purpose: everything spoken passes through, and a Spanish sentence around an English title
-    // ("Pongo The Dark Side of the Moon de Pink Floyd." reads 0.86 English) must stay Spanish. The
-    // price is short English sentences left on the voice asked for.
-    public double VoiceLanguageConfidence { get; init; } = 0.9;
+    // How sure the detector must be, 0 to 1, before a text counts as being in a language. No value
+    // gets everything right (user's decision, 2026-12-10, for English over Spanish): at 0.75 most
+    // short English sentences switch ("I set a timer for 10 minutes." reads 0.80), at the price of
+    // a Spanish sentence that is mostly an English title going to the English voice ("Pongo
+    // Breaking Bad." reads 0.82 English). At 0.9 neither happens.
+    public double VoiceLanguageConfidence { get; init; } = 0.75;
 
     public double Speed { get; init; } = 1.2;
 
