@@ -10,7 +10,7 @@ namespace Tests.E2E.WebChat;
 // search row at its fullest, both inside the rail, and a tooltip inside the phone's screen. The rail's owner is the stack's second household's
 // (PersonElsewhereAsync), since the fullest row needs a sees-all grant, which renews every open page of
 // the household; the tooltip's reader changes nobody and is one of the home's.
-[Collection(WebChatE2ECollections.Members)]
+[Collection(WebChatE2ECollections.Page)]
 [Trait("Category", "E2E")]
 public sealed partial class HearthLayoutE2ETests(WebChatE2EFixture fixture) : HearthE2EBase
 {
@@ -40,6 +40,15 @@ public sealed partial class HearthLayoutE2ETests(WebChatE2EFixture fixture) : He
         await WebChatE2ETests.SelectAgentAsync(page);
         await Assertions.Expect(page.GetByLabel("Whose conversations"))
             .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 30_000 });
+
+        // Whisper and Kokoro are each household's own voice server's, and this household, the stack's
+        // second, runs none: its composer offers neither a microphone nor voice mode, and Send holds
+        // the spot, as it does for somebody who never dictates. Read here, on a page of that household
+        // already open: a page of its own was a sign-in and a boot for this glance.
+        var waiting = new LocatorAssertionsToBeHiddenOptions { Timeout = 60_000 };
+        await Assertions.Expect(page.Locator("[data-testid=dictation-mic]")).ToBeHiddenAsync(waiting);
+        await Assertions.Expect(page.Locator("[data-testid=voice-mode]")).ToBeHiddenAsync(waiting);
+        await Assertions.Expect(page.Locator("[data-testid=composer-send]")).ToBeVisibleAsync();
 
         // The rail's chip: the phone's rides the peek bar, outside the sheet's body.
         const string chipSelector = ".hearth-body .agent-config-trigger";

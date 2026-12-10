@@ -9,7 +9,7 @@ namespace Tests.Integration.Clients;
 // aria-labelledby then crashed under a role lookup made from a second world, or after its own script
 // had read the property. DockerCompose/camoufox/patch-labelledby.js has Playwright resolve the ids
 // itself, as it did until 1.64; against an image without it both tests fail with "Page crashed".
-[Collection(PlaywrightCollections.IsolatedSessionsC)]
+[Collection(PlaywrightCollections.IsolatedSessionsE)]
 public class CamoufoxLabelledByCrashTests(IsolatedSessionBrowserFixture fixture)
 {
     private const string LabelledButton =

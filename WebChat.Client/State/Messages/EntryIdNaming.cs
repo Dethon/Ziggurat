@@ -83,6 +83,13 @@ public static class EntryIdNaming
             }
             else if (missed.Contains(entry))
             {
+                // Under what the page drew of the same turn and could not name: the calls come before the
+                // words they led to.
+                if (entry.Role == "assistant")
+                {
+                    insertAt += result.Skip(insertAt).TakeWhile(m => m is { Role: "assistant", EntryId: null, IsError: false }).Count();
+                }
+
                 result.Insert(insertAt++, entry.ToChatMessageModel());
             }
         }
@@ -91,11 +98,12 @@ public static class EntryIdNaming
     }
 
     // Whether the page shows any reply under the person's message it named so: one it drew and could
-    // not name is still that turn's reply.
+    // not name is still that turn's reply. Words it drew, that is: a call drawn with nothing said is what
+    // a page holds of a reply that ended while it was taking it up again, and the reply is still missed.
     private static bool AnswersShown(IReadOnlyList<ChatMessageModel> messages, string turn) =>
         messages.SkipWhile(m => m.EntryId != turn).Skip(1)
             .TakeWhile(m => m.Role != "user")
-            .Any(m => m.Role == "assistant" && !m.IsError);
+            .Any(m => m.Role == "assistant" && !m.IsError && (m.EntryId is not null || !string.IsNullOrEmpty(m.Content)));
 
     private static int Find(ChatMessageModel message, IReadOnlyList<ChatHistoryMessage> history, HashSet<int> used, int last)
     {

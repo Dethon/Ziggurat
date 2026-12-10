@@ -102,24 +102,6 @@ public sealed class WebChatVoiceModeE2ETests(WebChatE2EFixture fixture) : Dictat
         await Assertions.Expect(page.Locator(".chat-message.user")).ToHaveCountAsync(1);
     }
 
-    // Whisper and Kokoro are each household's own voice server's. The stack's second household runs
-    // none, so its composer offers neither a microphone nor voice mode: Send holds the spot, as it
-    // does for somebody who never dictates.
-    [SkippableFact]
-    public async Task AHouseholdWithNoVoiceServer_IsOfferedNeitherTheMicrophoneNorVoiceMode()
-    {
-        Skip.If(string.IsNullOrEmpty(Fixture.WebChatUrl), "WebChat stack not available");
-        var (_, session) = await Fixture.PersonElsewhereAsync($"Quiet {Guid.NewGuid().ToString("N")[..6]}", "owner");
-        var page = await Fixture.CreatePageSignedInAsync(session, hasTouch: true);
-        await WebChatE2ETests.GotoWebChatAsync(page, Fixture.WebChatUrl);
-        await WebChatE2ETests.AppOnScreenAsync(page);
-
-        var waiting = new LocatorAssertionsToBeHiddenOptions { Timeout = 60_000 };
-        await Assertions.Expect(page.Locator("[data-testid=dictation-mic]")).ToBeHiddenAsync(waiting);
-        await Assertions.Expect(page.Locator("[data-testid=voice-mode]")).ToBeHiddenAsync(waiting);
-        await Assertions.Expect(page.Locator("[data-testid=composer-send]")).ToBeVisibleAsync();
-    }
-
     // A conversation that does not end says how far it got: the phases the page showed and what the
     // browser's half was holding.
     private static async Task SayingWhereItStoppedAsync(IPage page, Func<Task> wait)

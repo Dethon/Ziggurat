@@ -14,7 +14,7 @@ namespace Tests.E2E.WebChat;
 // longer listed, against an answer routed in place of the admin API's, since the stack's households publish
 // no apps. What a limit does to an ask is the origin's seam (AppAskCapsOverTheWireTests); the merge, bounds
 // and apps of the household the admin API's (HouseholdAppAsksAdminTests).
-[Collection(WebChatE2ECollections.AdminPages)]
+[Collection(WebChatE2ECollections.Hearth)]
 [Trait("Category", "E2E")]
 public class HouseholdAppsE2ETests(WebChatE2EFixture fixture)
 {

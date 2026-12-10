@@ -10,7 +10,7 @@ namespace Tests.E2E.WebChat;
 // The chat's turns: a message drawn as text, a turn read back. They change
 // nothing of the household, so they run beside the chat cases that read its name and agents rather
 // than behind them.
-[Collection(WebChatE2ECollections.Conversation)]
+[Collection(WebChatE2ECollections.Hearth)]
 [Trait("Category", "E2E")]
 public class WebChatConversationE2ETests(WebChatE2EFixture fixture)
 {

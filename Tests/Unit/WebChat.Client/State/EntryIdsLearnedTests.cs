@@ -141,6 +141,53 @@ public class EntryIdsLearnedTests : IDisposable
         _store.State.MessagesByTopic["t"].Select(m => m.Content).ShouldBe(["Ana's", "Sure", "mine", "OK"]);
     }
 
+    // A reply that ended while the page was taking it up again after a lost connection: the page read the
+    // conversation before the reply was kept and found no wire to follow, so it holds the call it drew,
+    // unanswered, and never the answer. A call with no words is no reply shown: the kept reply goes in under
+    // it, with the call answered among its steps (TurnActivityE2ETests' cut connection, once under load).
+    [Fact]
+    public void AReplyThatEndedWhileItsCallWasAllThePageHeld_GoesInUnderTheCall()
+    {
+        _dispatcher.Dispatch(new MessagesLoaded("t",
+        [
+            new ChatMessageModel { Role = "user", Content = "hola", EntryId = "e1" },
+            new ChatMessageModel { Role = "assistant", MessageId = "r1", Tools = [new ToolCallStep { CallId = "c1", Name = "glob" }] }
+        ]));
+        var answered = new ToolCallStep { CallId = "c1", Name = "glob", Result = "a.txt" };
+
+        _dispatcher.Dispatch(new EntryIdsLearned("t",
+        [
+            History("user", "hola", "e1"),
+            History("assistant", "Done", "e2", "r2") with { Steps = [new TurnStep(Tool: answered)] }
+        ], _store.State.Revision));
+
+        var messages = _store.State.MessagesByTopic["t"];
+        messages.Select(m => m.Content).ShouldBe(["hola", "", "Done"]);
+        messages[^1].Steps.ShouldBe([new TurnStep(Tool: answered)]);
+    }
+
+    // A reply stopped on its call, with nothing said: the conversation keeps it under the id the page drew
+    // it by, so it is named where it is and nothing is drawn a second time.
+    [Fact]
+    public void AStoppedReplyThatIsOnlyItsCall_IsNamedWhereItIs_AndNotDrawnAgain()
+    {
+        _dispatcher.Dispatch(new MessagesLoaded("t",
+        [
+            new ChatMessageModel { Role = "user", Content = "hola", EntryId = "e1" },
+            new ChatMessageModel { Role = "assistant", MessageId = "r1", Tools = [new ToolCallStep { CallId = "c1", Name = "glob" }] }
+        ]));
+
+        _dispatcher.Dispatch(new EntryIdsLearned("t",
+        [
+            History("user", "hola", "e1"),
+            History("assistant", "", "e2", "r1") with { IsInterrupted = true }
+        ], _store.State.Revision));
+
+        var messages = _store.State.MessagesByTopic["t"];
+        messages.Select(m => m.EntryId).ShouldBe(["e1", "e2"]);
+        messages[^1].Tools.ShouldNotBeNull().Count.ShouldBe(1);
+    }
+
     // An error the page showed is never named, so the history's copy of it is no missed reply.
     [Fact]
     public void AnErrorThePageShowed_IsNotDrawnAgain()

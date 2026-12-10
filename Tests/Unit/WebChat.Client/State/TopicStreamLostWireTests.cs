@@ -74,6 +74,34 @@ public sealed class TopicStreamLostWireTests
         client.Toasts.State.Toasts.ShouldBeEmpty();
     }
 
+    // The reply ended between the page's asking what was in flight and its reading the conversation and
+    // opening the wire: the state said a call was out, the conversation did not hold the reply yet, and the
+    // wire had nothing left to bring. The page asks the conversation again until the reply is kept, and
+    // draws it under the call it holds (a cut connection approved at once, once under the full suite).
+    [Fact]
+    public async Task AWireLostMidReply_WhoseReplyEndsAsItIsTakenUp_IsReadOnceItIsKept()
+    {
+        await using var client = new ScriptedChatClient();
+        var called = new ChatStreamMessage { MessageId = "m-1", Tools = TestTools.Calls("c1") };
+        await LoseTheWireMidReplyAsync(client, called);
+        var asked = new ChatHistoryMessage(null, "user", "hello", null, null, EntryId: "e1");
+        var kept = new ChatHistoryMessage("m-2", "assistant", "Done", null, null, EntryId: "e2",
+            Steps: [new TurnStep(Tool: TestTools.Calls("c1")[0].Merge(TestTools.Answer("c1")))]);
+        var reads = 0;
+        client.Transport.Answer("GetStreamState", new StreamState(true, [called], "m-1", "hello", null));
+        client.Transport.Answer("GetHistory", _ =>
+            (IReadOnlyList<ChatHistoryMessage>)(Interlocked.Increment(ref reads) == 1 ? [asked] : [asked, kept]));
+        var nothingLeft = new GatedChatStream { Opening = null };
+        nothingLeft.Release();
+        client.Transport.Answer("ResumeStreamFrom", _ => nothingLeft.Chunks());
+
+        await client.Transport.RaiseReconnectedAsync("connection-2");
+
+        await TestChat.Eventually(() => AssistantMessages(client).Any(message => message.Content == "Done"));
+        client.Streaming.State.StreamingTopics.ShouldNotContain("topic-1");
+        client.Toasts.State.Toasts.ShouldBeEmpty();
+    }
+
     // Live for a moment and gone again before the server answered: still waiting, and asked about again
     // the next time.
     [Fact]
@@ -121,18 +149,18 @@ public sealed class TopicStreamLostWireTests
         client.Service<TopicStreams>().AwaitingTheirWire.ShouldBeEmpty();
     }
 
-    private static async Task<GatedChatStream> LoseTheWireMidReplyAsync(ScriptedChatClient client)
+    private static async Task<GatedChatStream> LoseTheWireMidReplyAsync(ScriptedChatClient client, ChatStreamMessage? opening = null)
     {
         var transport = await client.ConnectAsync();
         client.Dispatcher.Dispatch(new SetAgents([new AgentCatalogEntry("agent-1", "Agent One", null)]));
         client.Dispatcher.Dispatch(new SelectAgent("agent-1"));
         client.Dispatcher.Dispatch(new TopicsLoaded([StoredTopic.FromMetadata(TestChat.Topic("topic-1"))]));
         client.Dispatcher.Dispatch(new MessagesLoaded("topic-1", []));
-        var reply = new GatedChatStream();
+        var reply = opening is null ? new GatedChatStream() : new GatedChatStream { Opening = opening };
         transport.Answer("SendMessage", _ => reply.Chunks());
         client.Dispatcher.Dispatch(new SendMessage("topic-1", "hello"));
-        await TestChat.Eventually(() =>
-            client.Streaming.State.StreamingByTopic.GetValueOrDefault("topic-1")?.Content == "thinking");
+        await TestChat.Eventually(() => client.Streaming.State.StreamingByTopic.GetValueOrDefault("topic-1") is { } drawn
+            && (opening is null ? drawn.Content == "thinking" : drawn.Tools is { Count: > 0 }));
 
         reply.Fault(_socketDied);
 

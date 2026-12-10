@@ -93,6 +93,29 @@ public sealed partial class StreamingServiceTests
         MessagesFor(topic.TopicId).Last().IsInterrupted.ShouldBeTrue();
     }
 
+    // A page that took a reply up again as it ended holds the call it drew and nothing said: read before
+    // the reply was kept, the conversation named everything the page had words for, and the page stopped
+    // asking with the call unanswered for good. A call with nothing said under it is a reply not yet read.
+    [Fact]
+    public async Task CatchUpWithHistoryAsync_ACallDrawnWithNothingSaidUnderIt_IsAskedAboutUntilItsReplyIsKept()
+    {
+        var topic = CreateTopic();
+        _dispatcher.Dispatch(new MessagesLoaded(topic.TopicId,
+        [
+            new ChatMessageModel { Role = "user", Content = "test", EntryId = "e1" },
+            new ChatMessageModel { Role = "assistant", MessageId = "m1", Tools = [new ToolCallStep { CallId = "c1", Name = "glob" }] }
+        ]));
+        _topicService.HistoryAnswers.Enqueue([new ChatHistoryMessage(null, "user", "test", null, null, EntryId: "e1")]);
+        _topicService.SetHistory(topic.ChatId, topic.ThreadId,
+            new ChatHistoryMessage(null, "user", "test", null, null, EntryId: "e1"),
+            new ChatHistoryMessage("m2", "assistant", "Done", null, null, EntryId: "e2",
+                Steps: [new TurnStep(Tool: new ToolCallStep { CallId = "c1", Name = "glob", Result = "a.txt" })]));
+
+        await _service.CatchUpWithHistoryAsync(topic);
+
+        MessagesFor(topic.TopicId).Select(m => m.Content).ShouldBe(["test", "", "Done"]);
+    }
+
     // The row's preview and badge come off the conversation's record, which the agent may write after the
     // stream's end.
     [Fact]

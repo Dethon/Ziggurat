@@ -38,6 +38,25 @@ public sealed class TurnLayoutTests
         rows[1].Activity.ShouldBeEmpty();
     }
 
+    // What a page holds of a reply that ended while it was taking it up again: the call it drew, unanswered,
+    // and under it the reply as the conversation kept it, the call answered among its steps
+    // (EntryIdNaming.WithMissedTurns). One group, the call drawn once and answered, above the answer.
+    [Fact]
+    public void ACallDrawnUnanswered_AndTheKeptReplyHoldingItsAnswer_AreOneCallAnswered()
+    {
+        var kept = Says("Done", "m2") with
+        {
+            EntryId = "e2",
+            Steps = [new TurnStep(Tool: Call("c1").Merge(Answer("c1")))]
+        };
+
+        var rows = TurnLayout.Rows([User("go"), Calls(Call("c1")) with { MessageId = "m1" }, kept]);
+
+        rows.Count.ShouldBe(2);
+        rows[1].Content.ShouldBe("Done");
+        Describe(rows[1]).ShouldBe(["c1:Done"]);
+    }
+
     // Nothing says a reply's words are its answer until it ends: a call may still follow them. Drawn as
     // the answer meanwhile, interim words were a bubble that went away when their call came.
     [Fact]

@@ -25,7 +25,17 @@ public static class QueueE2E
         await SendAsync(page, demand);
         // A turn to the agent, a model call and a tool's approval back through the hub: beside a second
         // suite that round trip passed thirty seconds once. A wait returns when the prompt shows.
-        await page.Locator(".approval-modal").WaitForAsync(new LocatorWaitForOptions { Timeout = 90_000 });
+        try
+        {
+            await page.Locator(".approval-modal").WaitForAsync(new LocatorWaitForOptions { Timeout = 90_000 });
+        }
+        catch (TimeoutException ex)
+        {
+            // A prompt that never shows is a turn that went another way (answered without the tool, refused,
+            // still out), and which one is on the page: twice under the full suite it left nothing to read.
+            var drawn = await page.Locator("#app .messages-area").InnerTextAsync();
+            throw new TimeoutException($"{ex.Message}\n--- the conversation as the page drew it ---\n{drawn}", ex);
+        }
     }
 
     // The held approval's overlay can reach a page and covers the whole viewport, and rejecting it would
@@ -34,7 +44,18 @@ public static class QueueE2E
     public static async Task OpenTopicPastTheOverlayAsync(IPage page, string topic)
     {
         var row = page.Locator(".topic-item", new PageLocatorOptions { HasText = topic });
-        await row.WaitForAsync(new LocatorWaitForOptions { Timeout = 60_000 });
+        try
+        {
+            await row.WaitForAsync(new LocatorWaitForOptions { Timeout = 60_000 });
+        }
+        catch (TimeoutException ex)
+        {
+            // Which rows the page did list, and what it saw fail: a row that never came once left nothing to read.
+            var listed = string.Join(" | ", await page.Locator(".topic-item").AllInnerTextsAsync());
+            throw new TimeoutException(
+                $"{ex.Message}\n--- the rows listed ---\n{listed}\n--- what the page saw go wrong ---\n{await PageHistory.DescribeAsync(page)}", ex);
+        }
+
         await row.DispatchEventAsync("click");
         await DrawnFromTheHubAsync(page);
     }

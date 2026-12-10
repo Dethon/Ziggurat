@@ -11,8 +11,8 @@ public class ReaperStartTests
         var starts = 0;
 
         var started = await ReaperStart.RunAsync(
-            _ => ++starts == 1 ? throw new InvalidOperationException("Could not find resource 'DockerContainer'") : Task.CompletedTask,
-            _ =>
+            (_, _) => ++starts == 1 ? throw new InvalidOperationException("Could not find resource 'DockerContainer'") : Task.CompletedTask,
+            (_, _) =>
             {
                 calls.Add($"remove after start {starts}");
                 return Task.CompletedTask;
@@ -36,8 +36,8 @@ public class ReaperStartTests
         var clock = System.Diagnostics.Stopwatch.StartNew();
 
         var started = await ReaperStart.RunAsync(
-            ct => ++starts == 1 ? Task.Delay(Timeout.InfiniteTimeSpan, ct) : Task.CompletedTask,
-            _ =>
+            (_, ct) => ++starts == 1 ? Task.Delay(Timeout.InfiniteTimeSpan, ct) : Task.CompletedTask,
+            (_, _) =>
             {
                 calls.Add($"remove after start {starts}");
                 return Task.CompletedTask;
@@ -59,8 +59,8 @@ public class ReaperStartTests
         var said = new List<string>();
 
         await ReaperStart.RunAsync(
-            start: _ => said.Count == 0 ? throw new InvalidOperationException("no such container") : Task.CompletedTask,
-            removeLeftover: _ => Task.CompletedTask,
+            start: (_, _) => said.Count == 0 ? throw new InvalidOperationException("no such container") : Task.CompletedTask,
+            removeLeftover: (_, _) => Task.CompletedTask,
             attempts: 3,
             CancellationToken.None,
             said: said.Add);
@@ -123,12 +123,12 @@ public class ReaperStartTests
         var removals = 0;
 
         var started = await ReaperStart.RunAsync(
-            _ =>
+            (_, _) =>
             {
                 starts++;
                 throw new InvalidOperationException("no docker");
             },
-            _ =>
+            (_, _) =>
             {
                 removals++;
                 return Task.CompletedTask;
@@ -141,19 +141,84 @@ public class ReaperStartTests
         removals.ShouldBe(3);
     }
 
+    // A start given up at its span left a container Docker would not remove, every later attempt met
+    // Docker's Conflict on its name inside a tenth of a second, and the run went on with no reaper: five
+    // Redis containers outlived a green run by hours. Each attempt has a name of its own, and a leftover
+    // that stays is said.
     [Fact]
-    public async Task ARemovalThatFails_StillLeavesTheNextAttempt()
+    public async Task ALeftoverThatCannotBeRemoved_KeepsItsName_AndTheNextAttemptTakesAnother()
+    {
+        var said = new List<string>();
+        var started = new List<int>();
+        var removed = new List<int>();
+
+        var up = await ReaperStart.RunAsync(
+            (attempt, _) =>
+            {
+                started.Add(attempt);
+                return attempt == 1 ? throw new InvalidOperationException("first") : Task.CompletedTask;
+            },
+            (attempt, _) =>
+            {
+                removed.Add(attempt);
+                throw new InvalidOperationException("removal of the container is already in progress");
+            },
+            attempts: 3,
+            CancellationToken.None,
+            said: said.Add);
+
+        up.ShouldBeTrue();
+        started.ShouldBe([1, 2]);
+        removed.ShouldBe([1]);
+        ReaperStart.NameOf(2).ShouldNotBe(ReaperStart.NameOf(1));
+        said.ShouldContain(line => line.Contains("removal of the container is already in progress"));
+    }
+
+    // The tests are not held for a reaper Docker is slow to start, and a run is not left without one
+    // either: one registered at any moment before the run dies clears up everything the run made.
+    [Fact]
+    public async Task AReaperThatDidNotStartBeforeTheTests_IsStartedBesideThem()
+    {
+        var said = new List<string>();
+        var started = new List<int>();
+
+        var beside = await ReaperStart.RunThenKeepOnAsync(
+            (attempt, _) =>
+            {
+                started.Add(attempt);
+                return attempt < 4 ? throw new InvalidOperationException("docker is busy") : Task.CompletedTask;
+            },
+            (_, _) => Task.CompletedTask,
+            before: 2,
+            beside: 5,
+            pause: TimeSpan.Zero,
+            CancellationToken.None,
+            said: said.Add);
+
+        (await beside.WaitAsync(TimeSpan.FromSeconds(30))).ShouldBeTrue();
+        started.ShouldBe([1, 2, 3, 4]);
+        said.ShouldContain(line => line.Contains("beside the tests"));
+    }
+
+    [Fact]
+    public async Task AReaperStartedBeforeTheTests_IsNotStartedAgainBesideThem()
     {
         var starts = 0;
 
-        var started = await ReaperStart.RunAsync(
-            _ => ++starts == 1 ? throw new InvalidOperationException("first") : Task.CompletedTask,
-            _ => throw new InvalidOperationException("nothing to remove"),
-            attempts: 3,
+        var beside = await ReaperStart.RunThenKeepOnAsync(
+            (_, _) =>
+            {
+                starts++;
+                return Task.CompletedTask;
+            },
+            (_, _) => Task.CompletedTask,
+            before: 2,
+            beside: 5,
+            pause: TimeSpan.Zero,
             CancellationToken.None);
 
-        started.ShouldBeTrue();
-        starts.ShouldBe(2);
+        (await beside).ShouldBeTrue();
+        starts.ShouldBe(1);
     }
 
     // What a pool thread hands the pool goes on its own queue, taken newest first: collections launched from

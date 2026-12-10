@@ -11,7 +11,7 @@ namespace Tests.E2E.WebChat;
 // the person's other device opening the topic shows the same chips, and another member reading it shared
 // sees them named and read-only. The running reply is one held on a tool's approval, so it is still
 // running however long the queueing takes.
-[Collection(WebChatE2ECollections.Queue)]
+[Collection(WebChatE2ECollections.Hearth)]
 [Trait("Category", "E2E")]
 public class QueuedMessagesE2ETests(WebChatE2EFixture fixture)
 {

@@ -12,53 +12,6 @@ namespace Tests.E2E.WebChat;
 [Trait("Category", "E2E")]
 public class ChatEditsE2ETests(WebChatE2EFixture fixture)
 {
-    // One reply, rewritten every way a reply can be: rolled again (either version is shown), then forked
-    // (a new topic holding the line so far), where its menu, with no room on its left, opens inside the
-    // conversation. A bubble's menu opens leftward from its button, under the bubble's end; a button with no
-    // room on its left (a reply stopped before it answered keeps its actions at the column's start, under its
-    // activity) opens it rightward, rather than past the edge the scroller clips.
-    [SkippableFact]
-    public async Task AReplyJustStreamed_IsRerolledShowingEitherVersion_ForkedHoldingTheLineSoFar_AndItsMenuOpensInsideTheConversation()
-    {
-        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
-        var tag = Guid.NewGuid().ToString("N")[..4];
-        var page = await OpenAsync();
-
-        await SendAsync(page, $"Fork {tag}: reply with one short sentence about the sea. Do not call any tools.");
-        await RepliesAsync(page, 1);
-
-        await ChooseAsync(Replies(page).Last, "Reroll");
-        await Assertions.Expect(Replies(page).Last.Locator(".version-position"))
-            .ToHaveTextAsync("2/2", new LocatorAssertionsToHaveTextOptions { Timeout = 180_000 });
-        await IdleAsync(page);
-        await Replies(page).Last.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Previous version" }).ClickAsync();
-        await Assertions.Expect(Replies(page).Last.Locator(".version-position"))
-            .ToHaveTextAsync("1/2", new LocatorAssertionsToHaveTextOptions { Timeout = 30_000 });
-
-        await ChooseAsync(Replies(page).Last, "Fork from here");
-        await page.Locator(".topic-item", new PageLocatorOptions { HasText = $"Fork {tag}" })
-            .Filter(new LocatorFilterOptions { HasText = "(fork)" }).First
-            .WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
-        await Assertions.Expect(page.Locator(".chat-message.user", new PageLocatorOptions { HasText = $"Fork {tag}" }))
-            .ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = 30_000 });
-        await Assertions.Expect(Replies(page)).ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = 30_000 });
-
-        // The reply's bubble narrowed until its button stands at the column's start, where a stopped
-        // reply's stands.
-        var actions = Replies(page).Last.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Message actions" });
-        await Assertions.Expect(actions).ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = 30_000 });
-        await page.AddStyleTagAsync(new PageAddStyleTagOptions
-        {
-            Content = ".chat-message.assistant { width: 5rem !important; min-width: 0 !important; max-width: 5rem !important; overflow: visible !important; }"
-        });
-        await ClickThroughApprovalsAsync(page, actions);
-
-        var menu = (await page.Locator(".message-actions-menu").BoundingBoxAsync())!;
-        var area = (await page.Locator(".messages-area").BoundingBoxAsync())!;
-        menu.X.ShouldBeGreaterThanOrEqualTo(area.X, "the menu runs past the conversation's left edge");
-        (menu.X + menu.Width).ShouldBeLessThanOrEqualTo(area.X + area.Width, "the menu runs past the conversation's right edge");
-    }
-
     // One conversation through edits and a stop. An edited message is run again, and what it replaced is a
     // version. A reply the person stopped is kept as far as it got, and Continue carries it on in the same
     // bubble. Stopping a reply ends its turn, so the conversation can be rewritten at once, not once the
@@ -168,7 +121,9 @@ public class ChatEditsE2ETests(WebChatE2EFixture fixture)
         }
     }
 
-    private async Task<IPage> OpenAsync()
+    private Task<IPage> OpenAsync() => OpenAsync(fixture);
+
+    internal static async Task<IPage> OpenAsync(WebChatE2EFixture fixture)
     {
         var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
         await GotoWebChatAsync(page, fixture.WebChatUrl);
@@ -176,10 +131,10 @@ public class ChatEditsE2ETests(WebChatE2EFixture fixture)
         return page;
     }
 
-    private static ILocator Replies(IPage page) =>
+    internal static ILocator Replies(IPage page) =>
         page.Locator(".chat-message.assistant:not(.error)", new PageLocatorOptions { Has = page.Locator(".message-content") });
 
-    private static async Task SendAsync(IPage page, string words)
+    internal static async Task SendAsync(IPage page, string words)
     {
         var input = page.Locator("textarea.chat-input");
         await input.FillAsync(words);
@@ -188,7 +143,7 @@ public class ChatEditsE2ETests(WebChatE2EFixture fixture)
 
     // The bubble's actions are one tap target, then the menu's item, then — for what discards or runs
     // tools again — the menu's own confirmation.
-    private static async Task ChooseAsync(ILocator bubble, string item, string? confirm = null)
+    internal static async Task ChooseAsync(ILocator bubble, string item, string? confirm = null)
     {
         var page = bubble.Page;
         await ClickThroughApprovalsAsync(page, bubble.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Message actions" }));
@@ -201,7 +156,7 @@ public class ChatEditsE2ETests(WebChatE2EFixture fixture)
     }
 
     // A reply, its tool approvals turned down as they come; then the composer idle again.
-    private static async Task RepliesAsync(IPage page, int count)
+    internal static async Task RepliesAsync(IPage page, int count)
     {
         await WebChatConversationE2ETests.WaitForAssistantTextAsync(page);
         await IdleAsync(page);
@@ -212,7 +167,7 @@ public class ChatEditsE2ETests(WebChatE2EFixture fixture)
             .ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = 30_000 });
     }
 
-    private static Task IdleAsync(IPage page) =>
+    internal static Task IdleAsync(IPage page) =>
         Assertions.Expect(page.Locator("[data-testid=composer-cancel]"))
             .ToBeHiddenAsync(new LocatorAssertionsToBeHiddenOptions { Timeout = 180_000 });
 }

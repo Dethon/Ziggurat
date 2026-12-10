@@ -30,6 +30,11 @@ public sealed class HistoryEditEffect : IDisposable
     // edited words by the time its echo lands.
     private readonly Dictionary<string, int> _ownEchoes = [];
 
+    // The topics told rewritten before this page had read them: a second page opening on a conversation
+    // is told of a rewrite while its first read is still on its way, and that read may hold the line as
+    // it was before. Each is read again as soon as it is in.
+    private readonly HashSet<string> _changedBeforeRead = [];
+
     public HistoryEditEffect(
         Dispatcher dispatcher,
         TopicsStore topicsStore,
@@ -59,7 +64,9 @@ public sealed class HistoryEditEffect : IDisposable
             dispatcher.RegisterHandler<SwitchMessageVersion>(a =>
                 HandleSwitchVersionAsync(a.TopicId, a.Slot, a.Index).LogFaults(_logger, nameof(SwitchMessageVersion))),
             dispatcher.RegisterHandler<HistoryChanged>(a =>
-                HandleHistoryChangedAsync(a.TopicId).LogFaults(_logger, nameof(HistoryChanged)))
+                HandleHistoryChangedAsync(a.TopicId).LogFaults(_logger, nameof(HistoryChanged))),
+            dispatcher.RegisterHandler<MessagesLoaded>(a =>
+                ReadAgainIfChangedBeforeAsync(a.TopicId).LogFaults(_logger, nameof(MessagesLoaded)))
         ];
     }
 
@@ -157,11 +164,66 @@ public sealed class HistoryEditEffect : IDisposable
             }
         }
 
-        if (_messagesStore.State.LoadedTopics.Contains(topicId) && !_topicStreams.Snapshot(topicId).HasStream)
+        if (!_messagesStore.State.LoadedTopics.Contains(topicId))
         {
-            await ReloadAsync(topicId);
+            lock (_changedBeforeRead)
+            {
+                _changedBeforeRead.Add(topicId);
+            }
+        }
+        else
+        {
+            await ReloadOnceNothingIsReadAsync(topicId);
         }
     }
+
+    private async Task ReadAgainIfChangedBeforeAsync(string topicId)
+    {
+        bool changed;
+        lock (_changedBeforeRead)
+        {
+            changed = _changedBeforeRead.Remove(topicId);
+        }
+
+        if (changed)
+        {
+            await ReloadOnceNothingIsReadAsync(topicId);
+        }
+    }
+
+    // A topic holding a stream is not read over it, and is not left unread either: a page that opens a
+    // conversation holds it as one being resumed for as long as it asks the hub whether a reply is in
+    // flight, and the word that came while it asked was dropped for a reply that was never there. The
+    // conversation is read once whatever holds the topic has let it go; a reply waiting for its wire holds
+    // it until a resume claims it, which reads the conversation itself.
+    private async Task ReloadOnceNothingIsReadAsync(string topicId)
+    {
+        while (_topicStreams.Snapshot(topicId) is { HasStream: true } held)
+        {
+            if (held is not { AwaitsItsWire: false, Completion: { IsCompleted: false } over })
+            {
+                return;
+            }
+
+            await over;
+        }
+
+        // The agent keeps a turn a moment after its stream ends: a read that does not hold a reply the page
+        // has just drawn is one made in that moment, and drawn it would take the reply off the page.
+        foreach (var wait in _keptWithin)
+        {
+            await Task.Delay(wait);
+            if (await ReloadAsync(topicId, unlessItLacksAReplyDrawn: true))
+            {
+                return;
+            }
+        }
+
+        await ReloadAsync(topicId);
+    }
+
+    private static readonly TimeSpan[] _keptWithin =
+        [TimeSpan.Zero, TimeSpan.FromMilliseconds(500), TimeSpan.FromSeconds(1.5), TimeSpan.FromSeconds(4)];
 
     // Whether the rewrite was made.
     private async Task<bool> RewriteAsync(
@@ -209,18 +271,30 @@ public sealed class HistoryEditEffect : IDisposable
     private string? LastSeen(string topicId) =>
         _messagesStore.State.MessagesByTopic.GetValueOrDefault(topicId, []).LastOrDefault(m => m.EntryId is not null)?.EntryId;
 
-    private async Task ReloadAsync(string topicId)
+    // Whether the conversation was read, or there is nothing more to wait for.
+    private async Task<bool> ReloadAsync(string topicId, bool unlessItLacksAReplyDrawn = false)
     {
         if (_topicsStore.State.Find(topicId) is not { } topic)
         {
-            return;
+            return true;
         }
 
         var history = await _topicService.GetHistoryAsync(topic.AgentId, topic.ChatId, topic.ThreadId);
-        if (history.IsLive)
+        if (!history.IsLive)
         {
-            _dispatcher.Dispatch(new MessagesLoaded(topicId, [.. history.Value!.Select(h => h.ToChatMessageModel())]));
+            return true;
         }
+
+        var kept = history.Value!.Select(h => h.MessageId).OfType<string>().ToHashSet();
+        if (unlessItLacksAReplyDrawn && _messagesStore.State.MessagesByTopic.GetValueOrDefault(topicId, [])
+                .Any(m => m is { Role: "assistant", EntryId: null, IsError: false, Content.Length: > 0, MessageId: { } drawn }
+                          && !kept.Contains(drawn)))
+        {
+            return false;
+        }
+
+        _dispatcher.Dispatch(new MessagesLoaded(topicId, [.. history.Value!.Select(h => h.ToChatMessageModel())]));
+        return true;
     }
 
     public void Dispose()

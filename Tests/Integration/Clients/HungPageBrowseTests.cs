@@ -10,7 +10,7 @@ namespace Tests.Integration.Clients;
 // A page whose own script holds its thread answers no call made on it, and page.content() has no
 // timeout of its own: on 2026-11-27 a browse of a torrent index waited on one for 35 minutes,
 // holding its tab and the turn that asked, until the session's idle prune closed the page.
-[Collection(PlaywrightCollections.IsolatedSessionsC)]
+[Collection(PlaywrightCollections.IsolatedSessionsE)]
 public class HungPageBrowseTests(IsolatedSessionBrowserFixture fixture)
 {
     private const string HangingPage =
