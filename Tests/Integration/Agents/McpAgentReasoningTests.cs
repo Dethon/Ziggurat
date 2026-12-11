@@ -69,6 +69,24 @@ public class McpAgentReasoningTests(RedisFixture redisFixture) : IClassFixture<R
             "McpAgent should send reasoningEffort='low' with a summary request and stream the reasoning back.");
     }
 
+    public static TheoryData<string> OfferedEfforts => [.. AgentConfigPatch.SupportedEfforts];
+
+    // Every level the WebChat dropdown offers goes to OpenRouter as the level it names, the two that
+    // Microsoft.Extensions.AI has no member for (minimal, max) included, each with its summary asked for.
+    [Theory]
+    [MemberData(nameof(OfferedEfforts))]
+    public async Task Agent_WithAnOfferedEffort_SendsThatEffortByName(string effort)
+    {
+        var reasoning = await ReasoningStreamedAsync(effort);
+
+        ReasoningSent?["effort"]?.GetValue<string>().ShouldBe(effort);
+        if (effort != "none")
+        {
+            ReasoningSent?["summary"].ShouldNotBeNull();
+            reasoning.ShouldNotBeNullOrWhiteSpace();
+        }
+    }
+
     [Fact]
     public async Task Agent_WithReasoningEffortNone_StreamsNoReasoningContent()
     {

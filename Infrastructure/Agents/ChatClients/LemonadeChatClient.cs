@@ -101,7 +101,7 @@ public sealed class LemonadeChatClient : IChatClient
         IEnumerable<ChatMessage> messages, ChatOptions? options = null,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
-        await using var updates = _pipeline.GetStreamingResponseAsync(messages, options, cancellationToken)
+        await using var updates = _pipeline.GetStreamingResponseAsync(messages, WithLibraryEffort(options), cancellationToken)
             .GetAsyncEnumerator(cancellationToken);
         while (true)
         {
@@ -123,6 +123,21 @@ public sealed class LemonadeChatClient : IChatClient
             updates.Current.ConversationId = null;
             yield return updates.Current;
         }
+    }
+
+    // The box was verified on the five efforts Microsoft.Extensions.AI names, so an OpenRouter-only
+    // level (minimal, max) reaches it as the nearest of those, which the options already carry.
+    private static ChatOptions? WithLibraryEffort(ChatOptions? options)
+    {
+        if (options?.AdditionalProperties?.ContainsKey(OpenRouterChatClient.ExactReasoningEffortKey) != true)
+        {
+            return options;
+        }
+
+        var library = options.Clone();
+        library.AdditionalProperties = new AdditionalPropertiesDictionary(
+            options.AdditionalProperties.Where(p => p.Key != OpenRouterChatClient.ExactReasoningEffortKey));
+        return library;
     }
 
     private static bool IsWireFailure(Exception ex) =>
