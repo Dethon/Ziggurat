@@ -171,4 +171,7 @@ public record ChannelEndpoint
     // True for a channel that draws a reply's tool calls and their answers (the chat client). Off by
     // default, unlike reasoning: a server that does not know those kinds of reply refuses them.
     public bool ShowsToolCalls { get; init; }
+
+    // Whether a channel that shows calls is sent their answers as well; left out, it is.
+    public bool? ShowsToolResults { get; init; }
 }

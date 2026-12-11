@@ -94,9 +94,9 @@ public static class Judge
     // world: the judge knows nothing about the suite, so a fact the rubric needs and the material
     // lacks is a fail by instruction.
     public static string Material(Scenario scenario, Recording recording, JudgedCheck check) =>
-        Material(scenario, recording, check.Rubric);
+        Material(scenario, recording, check.Rubric, check.AnswerAlone);
 
-    public static string Material(Scenario scenario, Recording recording, string rubric)
+    public static string Material(Scenario scenario, Recording recording, string rubric, bool answerAlone = false)
     {
         var calls = recording.Calls.Count == 0
             ? "- none"
@@ -140,8 +140,8 @@ public static class Judge
                 ## The user's turn
                 {scenario.Turn.Text}
 
-                ## The assistant's reply
-                {recording.Reply}
+                {(answerAlone ? "## The assistant's answer" : "## The assistant's reply")}
+                {(answerAlone ? recording.Answer ?? "" : recording.Reply)}
 
                 ## Tool calls, in order
                 {calls}

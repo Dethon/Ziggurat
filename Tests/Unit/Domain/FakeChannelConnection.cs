@@ -21,6 +21,15 @@ internal sealed class FakeChannelConnection : IChannelConnection
 
     public bool ShowsToolCalls { get; init; }
 
+    // As a channel endpoint declares it: a channel that shows calls shows their answers unless it says not.
+    public bool ShowsToolResults
+    {
+        get => _showsToolResults ?? ShowsToolCalls;
+        init => _showsToolResults = value;
+    }
+
+    private readonly bool? _showsToolResults;
+
     public bool IsConnected { get; init; } = true;
 
     public IChannelLink? Link { get; init; }

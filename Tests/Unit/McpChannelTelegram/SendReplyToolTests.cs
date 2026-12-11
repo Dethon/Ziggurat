@@ -7,6 +7,8 @@ using Moq;
 using Shouldly;
 using Telegram.Bot;
 using Telegram.Bot.Requests;
+using Telegram.Bot.Requests.Abstractions;
+using Telegram.Bot.Types;
 
 namespace Tests.Unit.McpChannelTelegram;
 
@@ -88,6 +90,29 @@ public class SendReplyToolTests
         _botClient.Verify(b => b.SendRequest(
             It.Is<SendMessageRequest>(r => r.MessageThreadId == 42),
             It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    // What a reply said before a tool call is sent as a message of its own once the call is made, rather
+    // than held and glued to the front of the answer at the turn's end; the call itself, and any answer to
+    // it, is never shown in the chat.
+    [Fact]
+    public async Task McpRun_ToolCall_SendsWhatWasSaidBeforeIt_AndNeverTheCall()
+    {
+        List<string> sent = [];
+        _botClient.Setup(b => b.SendRequest(It.IsAny<SendMessageRequest>(), It.IsAny<CancellationToken>()))
+            .Callback((IRequest<Message> r, CancellationToken _) => sent.Add(((SendMessageRequest)r).Text))
+            .ReturnsAsync(new Message());
+        const string call = """{"callId":"c1","name":"web_search","arguments":"{}"}""";
+
+        await SendReplyTool.McpRun("100:100", "Busco el formulario.", ReplyContentType.Text, false, "m1", _services);
+        await SendReplyTool.McpRun("100:100", call, ReplyContentType.ToolCall, false, "m1", _services);
+        sent.ShouldBe(["Busco el formulario."]);
+
+        await SendReplyTool.McpRun("100:100", call, ReplyContentType.ToolResult, false, "t1", _services);
+        await SendReplyTool.McpRun("100:100", "Reservado: R-4471.", ReplyContentType.Text, false, "m2", _services);
+        await SendReplyTool.McpRun("100:100", "", ReplyContentType.StreamComplete, true, null, _services);
+
+        sent.ShouldBe(["Busco el formulario.", "Reservado: R-4471."]);
     }
 
     [Fact]

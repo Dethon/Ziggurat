@@ -531,16 +531,36 @@ public static class ScenarioChecks
         }
     }
 
+    // The path a call named, else where it says it ran: an exec naming no directory runs in the
+    // sandbox's workspace and reports that as its result's `cwd`, so it is held to the permission of
+    // the place it ran rather than to none.
     private static string Path(ToolInvocation call)
     {
         try
         {
             using var arguments = JsonDocument.Parse(call.Arguments);
-            return Arg.PathOf(arguments.RootElement) ?? "";
+            return Arg.PathOf(arguments.RootElement) ?? RanIn(call) ?? "";
         }
         catch (JsonException)
         {
             return "";
+        }
+    }
+
+    private static string? RanIn(ToolInvocation call)
+    {
+        try
+        {
+            using var result = JsonDocument.Parse(call.Result ?? "");
+            return result.RootElement.ValueKind == JsonValueKind.Object
+                   && result.RootElement.TryGetProperty("cwd", out var cwd)
+                   && cwd.ValueKind == JsonValueKind.String
+                ? cwd.GetString()
+                : null;
+        }
+        catch (JsonException)
+        {
+            return null;
         }
     }
 

@@ -64,6 +64,25 @@ public class JudgeTests
         material.ShouldContain("El taller es el sábado.");
     }
 
+    // A check about the answer is shown the answer alone: what the reply said before its calls is a
+    // heads-up a channel shows apart from it (user's decision, 2026-12-11), never part of what is judged.
+    [Fact]
+    public void Material_ACheckOnTheAnswerAlone_IsNotShownWhatWasSaidBeforeTheCalls()
+    {
+        var check = new JudgedCheck("web.steps-are-not-reported", "Judge the answer.") { AnswerAlone = true };
+        var recording = new Recording
+        {
+            Parent = ["Jonas"],
+            Reply = "Busco el formulario del taller.El código es TAL-77.",
+            Answer = "El código es TAL-77."
+        };
+
+        var material = Judge.Material(TheScenario(check), recording, check);
+
+        material.ShouldContain("El código es TAL-77.");
+        material.ShouldNotContain("Busco el formulario");
+    }
+
     [Fact]
     public void Material_ARealWorker_IsShownByWhatItAnsweredAndWhatItDid()
     {

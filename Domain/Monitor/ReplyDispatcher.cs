@@ -61,7 +61,8 @@ internal class ReplyDispatcher(ILogger logger, IReadImageStore? readImages = nul
     private static bool Shows(IChannelConnection channel, ReplyContentType kind) => kind switch
     {
         ReplyContentType.Reasoning => channel.ShowsReasoning,
-        ReplyContentType.ToolCall or ReplyContentType.ToolResult => channel.ShowsToolCalls,
+        ReplyContentType.ToolCall => channel.ShowsToolCalls,
+        ReplyContentType.ToolResult => channel.ShowsToolCalls && channel.ShowsToolResults,
         _ => true
     };
 

@@ -48,6 +48,38 @@ public class ChatMonitorToolCallDeliveryTests
         published.OfType<LatencyEvent>().Where(e => e.Stage == LatencyStage.FirstReply).ShouldHaveSingleItem();
     }
 
+    // A channel that shows a reply's calls but not their answers (Telegram) is sent each call, which tells
+    // it where what the reply said so far ends, and none of the answers: nothing it would draw, and a
+    // picture an answer showed is kept for a channel that draws it, never for one that does not.
+    [Fact]
+    public async Task AChannelThatShowsCallsAlone_IsSentEachCall_AndNoAnswerNorItsPicture()
+    {
+        var telegram = new FakeChannelConnection { ChannelId = "telegram", ShowsToolCalls = true, ShowsToolResults = false };
+        telegram.WriteMessage(MonitorTestMocks.CreateChannelMessage(conversationId: "42:13", channelId: "telegram", agentId: "nabu"));
+        telegram.Complete();
+        var images = new PicturesStore();
+        await images.PutAsync("42:13", "c1", new ReadImage { VirtualPath = "/vault/cat.png", MediaType = "image/png", Bytes = [0x89] }, default);
+        var envelope = JsonSerializer.SerializeToElement(new FsImageReadResult
+        {
+            FilePath = "/vault/cat.png", MediaType = "image/png", SizeBytes = 1, Shown = true
+        }, FsResultContract.SerializerOptions);
+
+        await RunAsync(telegram,
+        [
+            new AgentResponseUpdate { MessageId = "m1", Contents = [new TextContent("Looking.")] },
+            new AgentResponseUpdate
+            {
+                MessageId = "m1", Contents = [new FunctionCallContent("c1", "file_read", new Dictionary<string, object?> { ["path"] = "/vault/cat.png" })]
+            },
+            new AgentResponseUpdate { MessageId = "t1", Role = ChatRole.Tool, Contents = [new FunctionResultContent("c1", envelope)] },
+            new AgentResponseUpdate { MessageId = "m2", Contents = [new TextContent("A cat.")] }
+        ], images);
+
+        telegram.SentReplies.Select(r => r.ContentType)
+            .ShouldBe([ReplyContentType.Text, ReplyContentType.ToolCall, ReplyContentType.Text, ReplyContentType.StreamComplete]);
+        telegram.StoredAttachments.ShouldBeEmpty();
+    }
+
     // What a worker does inside the call that ran it is sent as that call's own steps, under the kind a
     // channel that shows calls already reads, and is no reply any more than the call is.
     [Fact]

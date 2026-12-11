@@ -27,6 +27,10 @@ public interface IChannelConnection : IHouseholdChannel
     // reply refuses the whole send_reply.
     bool ShowsToolCalls { get; }
 
+    // Whether it is sent those calls' answers too. Telegram takes a call alone, as the end of what the
+    // reply said before it, which it sends as a message of its own; it draws neither.
+    bool ShowsToolResults { get; }
+
     // Whether the channel's server is connected now. A fan-out mints the agent's own topic for an
     // attach-only target only while it is: a topic nothing will attach to is an empty one left in
     // somebody's sidebar.
