@@ -6,8 +6,8 @@ using Tests.E2E.Fixtures;
 
 namespace Tests.E2E.WebChat;
 
-// What the hearth draws stays on the screen: the desktop rail's model chip on a line of its own, its
-// search row at its fullest, both inside the rail, and a tooltip inside the phone's screen. The rail's owner is the stack's second household's
+// What the hearth draws stays on the screen: the desktop's model chip in the top bar, the rail's
+// search row at its fullest inside the rail, and a tooltip inside the phone's screen. The rail's owner is the stack's second household's
 // (PersonElsewhereAsync), since the fullest row needs a sees-all grant, which renews every open page of
 // the household; the tooltip's reader changes nobody and is one of the home's.
 [Collection(WebChatE2ECollections.Page)]
@@ -15,12 +15,12 @@ namespace Tests.E2E.WebChat;
 public sealed partial class HearthLayoutE2ETests(WebChatE2EFixture fixture) : HearthE2EBase
 {
     // The search row holds the search, the household filter of someone who sees every topic and the
-    // archive toggle; the model chip shared it once, and an overridden model's name had a sliver of
-    // it, ellipsed to a few letters. It has a line of its own under the agents, names the model at
-    // default too, and names an override in full; it and the menu hanging from it stay inside the
-    // 320 px rail, which they once ran past, the menu past the screen's left edge too.
+    // archive toggle, and keeps them inside the 320 px rail. The model chip shared it once, and an
+    // overridden model's name had a sliver of it; on desktop the chip is now the top bar's, where it names
+    // the pick a new conversation is begun on until one is open, names an override in full, and its menu
+    // stays on the screen.
     [SkippableFact]
-    public async Task TheModelChip_HasALineOfItsOwn_AndStaysInsideTheDesktopRail()
+    public async Task TheModelChip_IsTheTopBars_AndTheSearchRowStaysInsideTheDesktopRail()
     {
         Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
 
@@ -50,43 +50,41 @@ public sealed partial class HearthLayoutE2ETests(WebChatE2EFixture fixture) : He
         await Assertions.Expect(page.Locator("[data-testid=voice-mode]")).ToBeHiddenAsync(waiting);
         await Assertions.Expect(page.Locator("[data-testid=composer-send]")).ToBeVisibleAsync();
 
-        // The rail's chip: the phone's rides the peek bar, outside the sheet's body.
-        const string chipSelector = ".hearth-body .agent-config-trigger";
+        // The desktop rail holds no chip: the phone's rides the peek bar, outside the sheet's body.
+        await Assertions.Expect(page.Locator(".hearth .agent-config-trigger:visible")).ToHaveCountAsync(0);
+        const string chipSelector = ".header .agent-config-trigger";
         var trigger = page.Locator(chipSelector);
         await Assertions.Expect(trigger).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 30_000 });
         await Assertions.Expect(trigger.Locator(".agent-config-summary")).ToBeVisibleAsync();
         await trigger.ClickAsync();
-        await page.Locator(".hearth-body .agent-config-combo-trigger").ClickAsync();
+        await page.Locator(".header .agent-config-combo-trigger").ClickAsync();
 
         // Each group of the list names who made its models, in the order the stack's configuration does.
-        (await page.Locator(".hearth-body .agent-config-item-creator").AllTextContentsAsync())
+        (await page.Locator(".header .agent-config-item-creator").AllTextContentsAsync())
             .ShouldBe(["DeepSeek", "Google"]);
 
         // The longest name the agent offers that is not its default, so the chip names it.
-        var items = page.Locator(".hearth-body .agent-config-item:not(.on)");
+        var items = page.Locator(".header .agent-config-item:not(.on)");
         await Assertions.Expect(items.First).ToBeVisibleAsync();
         var names = await items.Locator(".agent-config-item-name").AllTextContentsAsync();
         var longest = names.OrderByDescending(n => n.Length).First();
         await items.Filter(new LocatorFilterOptions { HasText = longest }).First.ClickAsync();
-        await Assertions.Expect(page.Locator(".hearth-body .agent-config-trigger.overridden")).ToBeVisibleAsync();
+        await Assertions.Expect(page.Locator(".header .agent-config-trigger.overridden")).ToBeVisibleAsync();
 
-        var summary = page.Locator(".hearth-body .agent-config-summary");
+        var summary = page.Locator(".header .agent-config-summary");
         await Assertions.Expect(summary).ToContainTextAsync(longest);
         var clipped = await summary.EvaluateAsync<bool>("e => e.scrollWidth > e.clientWidth");
         clipped.ShouldBeFalse($"the chip ellipses \"{await summary.TextContentAsync()}\"");
 
-        var search = (await page.Locator(".hearth-search").BoundingBoxAsync())!;
-        var chipBox = (await trigger.BoundingBoxAsync())!;
-        (chipBox.Y + chipBox.Height <= search.Y || chipBox.Y >= search.Y + search.Height).ShouldBeTrue(
-            $"the chip spans {chipBox.Y}-{chipBox.Y + chipBox.Height}, the search row {search.Y}-{search.Y + search.Height}");
+        var viewport = page.ViewportSize!;
+        var menu = await BoxOfAsync(page, ".header .agent-config-menu");
+        menu.Left.ShouldBeGreaterThanOrEqualTo(0, $"the menu starts at {menu.Left}");
+        menu.Right.ShouldBeLessThanOrEqualTo(viewport.Width, $"the menu ends at {menu.Right}, the screen at {viewport.Width}");
 
         var rail = await BoxOfAsync(page, ".hearth");
-        var chip = await BoxOfAsync(page, chipSelector);
-        var menu = await BoxOfAsync(page, ".hearth-body .agent-config-menu");
-        chip.Left.ShouldBeGreaterThanOrEqualTo(rail.Left, $"the chip starts at {chip.Left}, the rail at {rail.Left}");
-        chip.Right.ShouldBeLessThanOrEqualTo(rail.Right, $"the chip ends at {chip.Right}, the rail at {rail.Right}");
-        menu.Left.ShouldBeGreaterThanOrEqualTo(rail.Left, $"the menu starts at {menu.Left}, the rail at {rail.Left}");
-        menu.Right.ShouldBeLessThanOrEqualTo(rail.Right, $"the menu ends at {menu.Right}, the rail at {rail.Right}");
+        var search = await BoxOfAsync(page, ".hearth-search");
+        search.Left.ShouldBeGreaterThanOrEqualTo(rail.Left, $"the search row starts at {search.Left}, the rail at {rail.Left}");
+        search.Right.ShouldBeLessThanOrEqualTo(rail.Right, $"the search row ends at {search.Right}, the rail at {rail.Right}");
     }
 
     // The archive toggle is the last control of the phone's search row, and its tooltip started under the

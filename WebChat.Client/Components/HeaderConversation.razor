@@ -45,7 +45,19 @@
             {
                 <span class="header-conversation-owner">Started by @owner</span>
             }
+            @* What this conversation runs on, beside who sees it. The phone's top bar has no room:
+               there it rides the sheet's peek bar instead. *@
+            <div class="header-conversation-config">
+                <AgentConfigMenu NamesDefault="true" />
+            </div>
         </div>
+    </div>
+}
+else
+{
+    @* No conversation open: the pick a new one will be begun on. *@
+    <div class="header-new-conversation header-conversation-config">
+        <AgentConfigMenu NamesDefault="true" />
     </div>
 }
 
