@@ -94,6 +94,18 @@ internal static class TopicRecordScripts
         return updated
         """;
 
+    // KEEPTTL: picking a model moves no purge date. An empty pick removes the field: the agent's own.
+    public static readonly string Configure =
+        $$"""
+        local json = redis.call('GET', KEYS[1])
+        if not json then return nil end
+        local topic = cjson.decode(json)
+        if ARGV[1] == '' then topic['ConfigPatch'] = nil else topic['ConfigPatch'] = cjson.decode(ARGV[1]) end
+        {{KeepWideIds}}
+        redis.call('SET', KEYS[1], updated, 'KEEPTTL')
+        return updated
+        """;
+
     // The ordering is read off the record here, not taken from the caller: a stamp and an archiving may cross,
     // and whichever places last places what the record ended as. An empty score keeps the current one.
     public const string Place =

@@ -58,7 +58,8 @@ public sealed partial class ChatHub
         var to = new AgentKey(identity.ConversationId, agentId);
         var topic = new TopicMetadata(
             forkId, identity.ChatId, identity.ThreadId, agentId, $"{source.Name} (fork)", DateTimeOffset.UtcNow, null,
-            source.SpaceSlug, OwnerId: SignedIn.UserId, TenantId: SignedIn.TenantId, Shared: false, OwnerName: TurnSender);
+            source.SpaceSlug, OwnerId: SignedIn.UserId, TenantId: SignedIn.TenantId, Shared: false, OwnerName: TurnSender,
+            ConfigPatch: source.ConfigPatch);
         await threadStore.SaveTopicAsync(topic);
 
         var copied = new List<ChatMessage>();

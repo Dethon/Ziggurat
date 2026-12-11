@@ -1,5 +1,6 @@
 using Domain.Agents;
 using Domain.Conversations;
+using Domain.DTOs.Channel;
 using Infrastructure.StateManagers;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Time.Testing;
@@ -230,6 +231,61 @@ public partial class RedisThreadStateStoreTests
 
         (await ListedAsync(store, agent)).ShouldBeEmpty();
         (await ListedAsync(store, agent, archived: true)).ShouldBe(["t-kept"]);
+    }
+
+    // The pick is the conversation's, set beside what the agent host stamps on every write: neither
+    // may cost the other its fields, and the scripts must not round the 63-bit chat id.
+    [Fact]
+    public async Task SetTopicConfigAsync_KeepsThePick_ThroughWritesReadsAndArchiving()
+    {
+        var store = NewStore();
+        const string agent = "agent-picked";
+        const long chatId = 6917529027641081859;
+        await store.SaveTopicAsync(Topic("t-picked", chatId, agent, DateTimeOffset.UtcNow));
+        var db = redisFixture.Connection.GetDatabase();
+        await db.KeyExpireAsync($"topic@home:{agent}:{chatId}:t-picked", TimeSpan.FromDays(10));
+        var pick = new AgentConfigPatch { Model = "z-ai/glm-5.2", ReasoningEffort = "high" };
+
+        var picked = await store.SetTopicConfigAsync("home", agent, chatId, "t-picked", pick);
+
+        picked.ShouldNotBeNull().ConfigPatch.ShouldBe(pick);
+        picked.ChatId.ShouldBe(chatId);
+        (await db.KeyTimeToLiveAsync($"topic@home:{agent}:{chatId}:t-picked"))!.Value
+            .ShouldBeLessThanOrEqualTo(TimeSpan.FromDays(10));
+
+        await store.AppendMessagesAsync(HistoryKey(agent, chatId), [new ChatMessage(ChatRole.User, "hello")]);
+        await store.MarkTopicReadAsync("home", agent, chatId, "t-picked", _anyone.UserId);
+        await store.SetTopicArchivedAsync("home", agent, chatId, "t-picked", archived: true);
+
+        var stored = (await store.GetTopicAsync("home", agent, chatId, "t-picked")).ShouldNotBeNull();
+        stored.ConfigPatch.ShouldBe(pick);
+        stored.MessageCount.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task SetTopicConfigAsync_Nothing_GoesBackToTheAgentsOwn()
+    {
+        var store = NewStore();
+        const string agent = "agent-unpicked";
+        await store.SaveTopicAsync(Topic("t-unpicked", 920, agent, DateTimeOffset.UtcNow) with
+        {
+            ConfigPatch = new AgentConfigPatch { Model = "z-ai/glm-5.2" }
+        });
+
+        var cleared = await store.SetTopicConfigAsync("home", agent, 920, "t-unpicked", null);
+
+        cleared.ShouldNotBeNull().ConfigPatch.ShouldBeNull();
+        (await store.GetTopicAsync("home", agent, 920, "t-unpicked"))!.ConfigPatch.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task SetTopicConfigAsync_ATopicThatIsGone_IsNotMade()
+    {
+        var store = NewStore();
+
+        (await store.SetTopicConfigAsync("home", "agent-picked-gone", 921, "t-never", new AgentConfigPatch { Model = "m" }))
+            .ShouldBeNull();
+        (await store.GetTopicAsync("home", "agent-picked-gone", 921, "t-never")).ShouldBeNull();
     }
 
     // One list even when a topic archived by hand is newer than the horizon.

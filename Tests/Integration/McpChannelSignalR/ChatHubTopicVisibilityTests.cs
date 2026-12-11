@@ -144,6 +144,22 @@ public sealed class ChatHubTopicVisibilityTests(TopicSearchFixture redis)
         (await SearchAsync(laura, "plum")).ShouldBeEmpty();
     }
 
+    // A conversation begun on a picked model is saved with it: its first turn already ran on it.
+    [Fact]
+    public async Task ANewTopic_KeepsTheModelItWasBegunOn()
+    {
+        var fran = await ConnectAsync(Fran);
+        var topicId = ConversationIdGenerator.NewTopicId();
+        var identity = ConversationIdGenerator.CreateFor(topicId);
+        var pick = new AgentConfigPatch { Model = "fran/pick" };
+
+        await fran.InvokeAsync("SaveTopic",
+            new TopicMetadata(topicId, identity.ChatId, identity.ThreadId, _agent, "Figs", DateTimeOffset.UtcNow, null,
+                ConfigPatch: pick), true);
+
+        (await _store.GetTopicAsync(Home, _agent, identity.ChatId, topicId))!.ConfigPatch.ShouldBe(pick);
+    }
+
     // Naming the topic is not a way in: every call that reads it, writes it, continues it or joins
     // its stream refuses another person's private topic, and in the words it uses for one that
     // does not exist.
@@ -159,14 +175,14 @@ public sealed class ChatHubTopicVisibilityTests(TopicSearchFixture redis)
 
         refusal.Message.ShouldContain("No such conversation");
         var stored = (await _store.GetTopicAsync(Home, _agent, topic.ChatId, topic.TopicId)).ShouldNotBeNull();
-        (stored.Name, stored.Shared).ShouldBe(("Fran's plum jam", false));
+        (stored.Name, stored.Shared, stored.ConfigPatch).ShouldBe(("Fran's plum jam", false, null));
         _sessions.TryGetSession(topic.TopicId, out _).ShouldBeTrue();
     }
 
     public static TheoryData<string> CallsByName =>
     [
-        "GetHistory", "MarkTopicRead", "SaveTopic", "DeleteTopic", "SetTopicShared", "SetTopicArchived", "CancelTopic",
-        "SendMessage", "EnqueueMessage", "ResumeStream", "ResumeStreamFrom", "GetStreamState", "IsProcessing",
+        "GetHistory", "MarkTopicRead", "SaveTopic", "DeleteTopic", "SetTopicShared", "SetTopicArchived", "SetTopicConfig",
+        "CancelTopic", "SendMessage", "EnqueueMessage", "ResumeStream", "ResumeStreamFrom", "GetStreamState", "IsProcessing",
         "CreateUploadTicket", "GetPendingApprovalForTopic"
     ];
 
@@ -179,6 +195,8 @@ public sealed class ChatHubTopicVisibilityTests(TopicSearchFixture redis)
         "DeleteTopic" => connection.InvokeAsync("DeleteTopic", topic.AgentId, topic.TopicId, topic.ChatId, topic.ThreadId),
         "SetTopicShared" => connection.InvokeAsync("SetTopicShared", topic.AgentId, topic.ChatId, topic.TopicId, true),
         "SetTopicArchived" => connection.InvokeAsync("SetTopicArchived", topic.AgentId, topic.ChatId, topic.TopicId, true),
+        "SetTopicConfig" => connection.InvokeAsync("SetTopicConfig", topic.AgentId, topic.ChatId, topic.TopicId,
+            new AgentConfigPatch { Model = "laura/pick" }),
         "CancelTopic" => connection.InvokeAsync("CancelTopic", topic.TopicId),
         "SendMessage" => ReadAllAsync(connection.StreamAsync<ChatStreamMessage>(
             "SendMessage", topic.TopicId, "let me in", null, null, null)),
@@ -283,6 +301,21 @@ public sealed class ChatHubTopicVisibilityTests(TopicSearchFixture redis)
         var stored = (await _store.GetTopicAsync(Home, _agent, topic.ChatId, topic.TopicId)).ShouldNotBeNull();
         stored.Name.ShouldBe("Fran's plum jam");
         stored.ArchivedByHand.ShouldBeFalse();
+    }
+
+    // The model a conversation runs on is part of continuing it, so it is whoever continues it's to pick.
+    [Fact]
+    public async Task ASharedTopic_ItsModelIsPickedByWhoeverContinuesIt()
+    {
+        var fran = await ConnectAsync(Fran);
+        var laura = await ConnectAsync(Laura);
+        var topic = await StartTopicAsync(fran, "Fran's plum jam");
+        await fran.InvokeAsync("SetTopicShared", topic.AgentId, topic.ChatId, topic.TopicId, true);
+        var pick = new AgentConfigPatch { Model = "laura/pick", ReasoningEffort = "low" };
+
+        await laura.InvokeAsync("SetTopicConfig", topic.AgentId, topic.ChatId, topic.TopicId, pick);
+
+        (await _store.GetTopicAsync(Home, _agent, topic.ChatId, topic.TopicId))!.ConfigPatch.ShouldBe(pick);
     }
 
     [Fact]
@@ -421,14 +454,14 @@ public sealed class ChatHubTopicVisibilityTests(TopicSearchFixture redis)
         await Should.ThrowAsync<HubException>(() => Call(call, olga, topic));
 
         var stored = (await _store.GetTopicAsync(Home, _agent, topic.ChatId, topic.TopicId)).ShouldNotBeNull();
-        stored.Name.ShouldBe("Fran's plum jam");
+        (stored.Name, stored.ConfigPatch).ShouldBe(("Fran's plum jam", null));
         (await ReceiveAsync()).ShouldBeEmpty();
     }
 
     public static TheoryData<string> ChangesByName =>
     [
-        "SaveTopic", "DeleteTopic", "SetTopicShared", "SetTopicArchived", "CancelTopic", "SendMessage", "EnqueueMessage",
-        "CreateUploadTicket"
+        "SaveTopic", "DeleteTopic", "SetTopicShared", "SetTopicArchived", "SetTopicConfig", "CancelTopic", "SendMessage",
+        "EnqueueMessage", "CreateUploadTicket"
     ];
 
     // How far a topic was read is each person's: someone who sees all reads another person's private

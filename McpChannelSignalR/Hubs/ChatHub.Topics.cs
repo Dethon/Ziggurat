@@ -32,7 +32,7 @@ public sealed partial class ChatHub
     };
 
     // The client's copy is stale: only the name is taken, and a rename keeps the TTL (only the
-    // conversation's own writes extend it).
+    // conversation's own writes extend it). A new topic keeps the model it was begun on; ownership is stamped.
     public async Task SaveTopic(TopicMetadata topic, bool isNew = false)
     {
         var stored = await threadStore.GetTopicAsync(SignedIn.TenantId, topic.AgentId, topic.ChatId, topic.TopicId);
@@ -113,6 +113,22 @@ public sealed partial class ChatHub
         }
 
         var changed = await threadStore.SetTopicArchivedAsync(SignedIn.TenantId, agentId, chatId, topicId, archived)
+                      ?? throw new HubException(NoSuchConversation);
+        var heardIn = HeardIn(changed.SpaceSlug);
+        await hubSender.SendToTopicAsync(changed, heardIn, "OnTopicChanged",
+            new TopicChangedNotification(TopicChangeType.Updated, topicId, changed, heardIn));
+    }
+
+    // The model and effort the conversation runs on, sent by every page with each of its turns. Part of
+    // continuing it, so whoever may continue it picks; written beside the agent host's stamps, never over them.
+    public async Task SetTopicConfig(string agentId, long chatId, string topicId, AgentConfigPatch? configPatch)
+    {
+        var stored = await threadStore.GetTopicAsync(SignedIn.TenantId, agentId, chatId, topicId)
+                     ?? throw new HubException(NoSuchConversation);
+        RequireMayContinue(stored);
+
+        var pick = configPatch is { Model: null, ReasoningEffort: null } ? null : configPatch;
+        var changed = await threadStore.SetTopicConfigAsync(SignedIn.TenantId, agentId, chatId, topicId, pick)
                       ?? throw new HubException(NoSuchConversation);
         var heardIn = HeardIn(changed.SpaceSlug);
         await hubSender.SendToTopicAsync(changed, heardIn, "OnTopicChanged",

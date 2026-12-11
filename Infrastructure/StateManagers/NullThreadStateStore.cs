@@ -1,6 +1,7 @@
 using Domain.Agents;
 using Domain.Contracts;
 using Domain.Conversations;
+using Domain.DTOs.Channel;
 using Domain.DTOs.WebChat;
 using Microsoft.Extensions.AI;
 
@@ -48,6 +49,10 @@ public sealed class NullThreadStateStore : IThreadStateStore
 
     public Task<TopicMetadata?> SetTopicArchivedAsync(
         string tenantId, string agentId, long chatId, string topicId, bool archived) => Task.FromResult<TopicMetadata?>(null);
+
+    public Task<TopicMetadata?> SetTopicConfigAsync(
+        string tenantId, string agentId, long chatId, string topicId, AgentConfigPatch? configPatch) =>
+        Task.FromResult<TopicMetadata?>(null);
 
     public Task MarkTopicReadAsync(string tenantId, string agentId, long chatId, string topicId, string userId) => Task.CompletedTask;
 

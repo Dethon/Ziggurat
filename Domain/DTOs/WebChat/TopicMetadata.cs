@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Domain.DTOs.Channel;
 
 namespace Domain.DTOs.WebChat;
 
@@ -48,7 +49,11 @@ public record TopicMetadata(
 
     // Somebody archived it before its age would have. Cleared by the next write to it, with nothing
     // else asked to; a topic archived by its age alone carries nothing (ADR 0024).
-    bool ArchivedByHand = false)
+    bool ArchivedByHand = false,
+
+    // The model and reasoning effort picked for this conversation, sent with each of its turns; null
+    // or a half left null is the agent's own. Whoever may continue the topic may change it.
+    AgentConfigPatch? ConfigPatch = null)
 {
     // The topic as this person reads it: their own position, or the one from before for whoever has none.
     public TopicMetadata ReadFor(string? userId) =>
