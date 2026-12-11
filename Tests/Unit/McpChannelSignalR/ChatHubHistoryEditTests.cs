@@ -272,6 +272,22 @@ public sealed class ChatHubHistoryEditTests : IDisposable
         file.ConversationId.ShouldBe(ConversationIdGenerator.CreateFor(fork.Topic.TopicId).ConversationId);
     }
 
+    // A fork goes on where its source was: on the model and effort picked for it.
+    [Fact]
+    public async Task Fork_KeepsTheModelPickedForItsSource()
+    {
+        var pick = new AgentConfigPatch { Model = "z-ai/glm-5.2", ReasoningEffort = "high" };
+        Holds(Topic() with { ConfigPatch = pick });
+        _store.Setup(s => s.GetMessagesAsync(Key)).ReturnsAsync([Stamped(ChatRole.User, "hola", "u1"), Stamped(ChatRole.Assistant, "buenas", "a1")]);
+        TopicMetadata? saved = null;
+        _store.Setup(s => s.SaveTopicAsync(It.IsAny<TopicMetadata>(), It.IsAny<bool>()))
+            .Callback<TopicMetadata, bool>((t, _) => saved = t).Returns(Task.CompletedTask);
+
+        await _hub.Fork("jonas", TopicId, _identity.ChatId, "a1");
+
+        saved.ShouldNotBeNull().ConfigPatch.ShouldBe(pick);
+    }
+
     [Fact]
     public async Task Fork_FromAPersonsMessage_HandsItsWordsBack()
     {

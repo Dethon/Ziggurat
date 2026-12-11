@@ -236,9 +236,11 @@ public sealed class StreamingService(
             sending);
     }
 
+    // The topic as this page holds it now: the caller's copy may predate a pick.
     private AgentConfigPatch? GetConfigPatch(StoredTopic topic) =>
         AgentSettingsSelectors.GetConfigPatch(
-            agentSettingsStore.State, topicsStore.State.Agents, topic.AgentId);
+            agentSettingsStore.State, topicsStore.State.Agents, topic.AgentId,
+            topicsStore.State.Find(topic.TopicId) ?? topic);
 
     // By local id, so a file picked during the send's round trip stays in the composer instead of
     // being swept away with the ones that travelled.

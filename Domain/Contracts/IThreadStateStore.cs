@@ -1,5 +1,6 @@
 using Domain.Agents;
 using Domain.Conversations;
+using Domain.DTOs.Channel;
 using Domain.DTOs.WebChat;
 using Microsoft.Extensions.AI;
 
@@ -89,6 +90,11 @@ public interface IThreadStateStore
     // when it is purged, stay. Answers the topic as it now stands, null for one that is gone.
     Task<TopicMetadata?> SetTopicArchivedAsync(
         string tenantId, string agentId, long chatId, string topicId, bool archived);
+
+    // Sets or clears the model and effort picked for the conversation. Not a write to it either: its
+    // order and purge stay. Answers the topic as it now stands, null for one that is gone.
+    Task<TopicMetadata?> SetTopicConfigAsync(
+        string tenantId, string agentId, long chatId, string topicId, AgentConfigPatch? configPatch);
 
     // Moves the topic's read position up to what it currently holds. Asked of the store rather
     // than told by a caller, so a message that landed while the reader was reading is not

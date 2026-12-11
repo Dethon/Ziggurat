@@ -9,12 +9,13 @@
 
 @if (SelectedAgent is { PatchableModels.Count: > 0 } agent)
 {
-    @* A patch exists only while the selection differs from the agent's defaults, so the trigger
-       always labels an override, which persists and would otherwise be invisible; with NamesDefault
-       it labels the defaults too. The label names both halves in effect; only an override carries
-       the accent. *@
-    var patch = OverrideFor(agent);
-    var summary = patch is not null || NamesDefault ? AgentSettingsSelectors.Summary(_settings, agent) : null;
+    @* What the open conversation runs on, or with none open the last pick a new one is begun on. A
+       patch exists only while that differs from the agent's defaults, so the trigger always labels an
+       override, which persists and would otherwise be invisible; with NamesDefault it labels the
+       defaults too. The label names both halves in effect; only an override carries the accent. *@
+    var inEffect = InEffect(agent);
+    var patch = AgentSettingsSelectors.PatchOf(inEffect, agent);
+    var summary = patch is not null || NamesDefault ? AgentSettingsSelectors.Summary(inEffect, agent) : null;
 
     <div class="agent-config @(_open ? "open" : "")" @ref="_root">
         <button class="agent-config-trigger @(patch is null ? "" : "overridden")"
@@ -40,7 +41,7 @@
                 <div class="agent-config-row">
                     <span class="agent-config-label" id="agent-config-model-label">Model</span>
                     <div class="agent-config-combo @(_modelOpen ? "open" : "")">
-                        <button type="button" class="agent-config-combo-trigger"
+                        <button type="button" class="agent-config-combo-trigger" disabled="@(!MayPick(agent))"
                                 @onclick="ToggleModels" @onclick:stopPropagation="true"
                                 @onkeydown="OnModelKeyDown"
                                 aria-haspopup="listbox" aria-expanded="@_modelOpen"
@@ -87,7 +88,7 @@
                 </div>
                 <label class="agent-config-row">
                     <span class="agent-config-label">Reasoning effort</span>
-                    <select class="agent-config-select"
+                    <select class="agent-config-select" disabled="@(!MayPick(agent))"
                             value="@CurrentEffort(agent)" @onchange="e => SetEffort(agent, e)">
                         @foreach (var effort in agent.PatchableReasoningEfforts ?? AgentConfigPatch.SupportedEfforts)
                         {
@@ -107,6 +108,8 @@
 
     private IReadOnlyList<AgentCatalogEntry> _agents = [];
     private string? _selectedAgentId;
+    private StoredTopic? _openTopic;
+    private string? _viewerId;
     private AgentSettingsState _settings = AgentSettingsState.Initial;
     private bool _open;
     private bool _modelOpen;
@@ -127,6 +130,8 @@
     {
         Subscribe(TopicsStore.StateObservable, s => s.Agents, a => _agents = a);
         Subscribe(TopicsStore.StateObservable, s => s.SelectedAgentId, id => _selectedAgentId = id);
+        Subscribe(TopicsStore.StateObservable, s => s.Find(s.SelectedTopicId), topic => _openTopic = topic);
+        Subscribe(TopicsStore.StateObservable, s => s.Viewer?.UserId, id => _viewerId = id);
         Subscribe(SettingsStore.StateObservable, s => s, s => _settings = s);
     }
 
@@ -157,8 +162,14 @@
         base.Dispose();
     }
 
-    private AgentConfigPatch? OverrideFor(AgentCatalogEntry agent) =>
-        AgentSettingsSelectors.GetConfigPatch(_settings, _agents, agent.Id);
+    // The open conversation's, when it is this agent's.
+    private StoredTopic? OpenTopicOf(AgentCatalogEntry agent) => _openTopic?.AgentId == agent.Id ? _openTopic : null;
+
+    // Another person's conversation this one only reads shows what it runs on and is not changed here.
+    private bool MayPick(AgentCatalogEntry agent) => OpenTopicOf(agent)?.MayContinue(_viewerId) ?? true;
+
+    private AgentModelSettings InEffect(AgentCatalogEntry agent) =>
+        AgentSettingsSelectors.InEffect(_settings, OpenTopicOf(agent), agent);
 
     private string TriggerTitle(AgentCatalogEntry agent) =>
         $"Model: {ModelNameFor(agent, CurrentModel(agent)) ?? "default"} · " +
@@ -167,18 +178,16 @@
     private static string? ModelNameFor(AgentCatalogEntry agent, string? modelId) =>
         AgentSettingsSelectors.ModelNameFor(agent, modelId);
 
-    private string? CurrentModel(AgentCatalogEntry agent) =>
-        _settings.ByAgent.GetValueOrDefault(agent.Id)?.Model ?? agent.DefaultModel;
+    private string? CurrentModel(AgentCatalogEntry agent) => InEffect(agent).Model;
 
-    private string? CurrentEffort(AgentCatalogEntry agent) =>
-        _settings.ByAgent.GetValueOrDefault(agent.Id)?.ReasoningEffort ?? agent.DefaultReasoningEffort;
+    private string? CurrentEffort(AgentCatalogEntry agent) => InEffect(agent).ReasoningEffort;
 
     private void SetModel(AgentCatalogEntry agent, string modelId)
     {
         _modelOpen = false;
-        Dispatcher.Dispatch(new SetAgentModel(agent.Id, modelId));
+        Dispatcher.Dispatch(new PickModel(agent.Id, OpenTopicOf(agent)?.TopicId, modelId));
     }
 
     private void SetEffort(AgentCatalogEntry agent, ChangeEventArgs e) =>
-        Dispatcher.Dispatch(new SetAgentReasoningEffort(agent.Id, e.Value?.ToString()));
+        Dispatcher.Dispatch(new PickReasoningEffort(agent.Id, OpenTopicOf(agent)?.TopicId, e.Value?.ToString()));
 }

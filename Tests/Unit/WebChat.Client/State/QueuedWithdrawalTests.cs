@@ -143,7 +143,7 @@ public sealed class QueuedWithdrawalTests
         var replies = AnswerEverySend(transport);
         client.Dispatcher.Dispatch(new SendMessage("topic-1", "first"));
         await TestChat.Eventually(() => client.Streaming.State.StreamingTopics.Contains("topic-1"));
-        client.Dispatcher.Dispatch(new SetAgentModel("agent-1", "picked/now"));
+        client.Dispatcher.Dispatch(new PickModel("agent-1", "topic-1", "picked/now"));
         client.Dispatcher.Dispatch(new EditQueuedMessage("topic-1", "q1"));
         await TestChat.Eventually(() => client.Composer.State.Handed is not null);
 

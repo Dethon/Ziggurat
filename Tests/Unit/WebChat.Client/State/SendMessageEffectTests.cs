@@ -8,6 +8,7 @@ using WebChat.Client.Contracts;
 using WebChat.Client.Models;
 using WebChat.Client.Services.Streaming;
 using WebChat.Client.State;
+using WebChat.Client.State.AgentSettings;
 using WebChat.Client.State.Composer;
 using WebChat.Client.State.Connection;
 using WebChat.Client.State.Effects;
@@ -75,6 +76,7 @@ public sealed class SendMessageEffectTests : IDisposable
             pipeline,
             _composerStore,
             _spaceStore,
+            new AgentSettingsStore(_dispatcher),
             _time,
             _logger);
     }

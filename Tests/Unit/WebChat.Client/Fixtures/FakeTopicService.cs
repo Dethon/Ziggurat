@@ -1,4 +1,5 @@
 using System.Globalization;
+using Domain.DTOs.Channel;
 using Domain.DTOs.Household;
 using Domain.DTOs.WebChat;
 using WebChat.Client.Contracts;
@@ -357,6 +358,23 @@ public sealed class FakeTopicService(CallRecorder? recorder = null) : ITopicServ
         }
 
         _archivedChanges.Add((agentId, chatId, topicId, archived));
+        return Task.FromResult(HubResult<Nothing>.Answered(default));
+    }
+
+    private readonly List<(string AgentId, long ChatId, string TopicId, AgentConfigPatch? ConfigPatch)> _configChanges = [];
+
+    public IReadOnlyList<(string AgentId, long ChatId, string TopicId, AgentConfigPatch? ConfigPatch)> ConfigChanges =>
+        _configChanges;
+
+    public Task<HubResult<Nothing>> SetTopicConfigAsync(
+        string agentId, long chatId, string topicId, AgentConfigPatch? configPatch)
+    {
+        if (NotLive)
+        {
+            return Task.FromResult(HubResult<Nothing>.NotLive);
+        }
+
+        _configChanges.Add((agentId, chatId, topicId, configPatch));
         return Task.FromResult(HubResult<Nothing>.Answered(default));
     }
 

@@ -45,6 +45,29 @@ public sealed class ColdStartTests
         client.Toasts.State.Toasts.ShouldBeEmpty();
     }
 
+    // The conversation's own pick is kept with it, so what is sent from the restored page runs on it.
+    [Fact]
+    public async Task TheLastVisit_KeepsEachConversationsModel()
+    {
+        await using var client = new ScriptedChatClient();
+        ScriptTheHub(client, new TaskCompletionSource().Task);
+        client.Accounts.SignedIn = LastVisits.Olga;
+        var pick = new AgentConfigPatch { Model = "picked/now", ReasoningEffort = "high" };
+        var visit = LastVisits.Of("topic-2", "topic-1", "topic-2");
+        client.LastVisit.Kept[LastVisit.KeyOf("default")] = LastVisitJson.Write(visit with
+        {
+            Topics = [visit.Topics[0], visit.Topics[1] with { ConfigPatch = pick }]
+        });
+        client.LastVisit.Kept[KeptConversation.KeyOf("topic-2")] =
+            LastVisitJson.Write(LastVisits.Kept("topic-2", "as it was left"));
+
+        client.Dispatcher.Dispatch(new Initialize());
+
+        await Tests.Eventually.Until(() => client.Topics.State.SelectedTopicId == "topic-2", "the last visit to be drawn");
+        client.Topics.State.Find("topic-2")!.ConfigPatch.ShouldBe(pick);
+        client.Topics.State.Find("topic-1")!.ConfigPatch.ShouldBeNull();
+    }
+
     // The first minute on a train: the app opens on what it kept and the hub never comes. Nothing is
     // said for it, since nothing the person did went anywhere.
     [Fact]

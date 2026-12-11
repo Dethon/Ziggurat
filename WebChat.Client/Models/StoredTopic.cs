@@ -1,4 +1,5 @@
 using Domain.Conversations;
+using Domain.DTOs.Channel;
 using Domain.DTOs.WebChat;
 
 namespace WebChat.Client.Models;
@@ -61,6 +62,9 @@ public class StoredTopic
     // can be taken back. One archived by its age alone comes back only by being written to.
     public bool ArchivedByHand { get; set; }
 
+    // The model and effort picked for this conversation (TopicMetadata.ConfigPatch); null is the agent's own.
+    public AgentConfigPatch? ConfigPatch { get; set; }
+
     // True while the name is the stand-in a conversation started by a file was given: the file's
     // own name, because at that moment nothing had been typed. The first message with text takes
     // the name over. Not part of the metadata, so it never survives a reload — by then the
@@ -71,6 +75,10 @@ public class StoredTopic
     // round trip that makes it true on the server.
     public StoredTopic WithReadPosition(long readPosition) =>
         FromMetadata(ToMetadata() with { ReadPosition = readPosition });
+
+    // A copy on another pick, drawn before the hub's answer so the next send already carries it.
+    public StoredTopic WithConfigPatch(AgentConfigPatch? configPatch) =>
+        FromMetadata(ToMetadata() with { ConfigPatch = configPatch });
 
     public static StoredTopic FromMetadata(TopicMetadata metadata)
     {
@@ -92,7 +100,8 @@ public class StoredTopic
             Shared = metadata.Shared,
             OwnerName = metadata.OwnerName,
             Mirrored = metadata.Mirrored,
-            ArchivedByHand = metadata.ArchivedByHand
+            ArchivedByHand = metadata.ArchivedByHand,
+            ConfigPatch = metadata.ConfigPatch
         };
     }
 
@@ -115,6 +124,7 @@ public class StoredTopic
             Shared,
             OwnerName,
             Mirrored: Mirrored,
-            ArchivedByHand: ArchivedByHand);
+            ArchivedByHand: ArchivedByHand,
+            ConfigPatch: ConfigPatch);
     }
 }

@@ -1,3 +1,4 @@
+using Domain.DTOs.Channel;
 using Domain.DTOs.Household;
 using Domain.DTOs.WebChat;
 
@@ -21,6 +22,9 @@ public interface ITopicService
 
     // For whoever may delete the topic: archived, it leaves everyone's ordinary list.
     Task<HubResult<Nothing>> SetTopicArchivedAsync(string agentId, long chatId, string topicId, bool archived);
+
+    // For whoever may continue the topic: the model and effort its turns run on; null is the agent's own.
+    Task<HubResult<Nothing>> SetTopicConfigAsync(string agentId, long chatId, string topicId, AgentConfigPatch? configPatch);
 
     // Searching is a hub call, so it matches conversations that were never loaded and spans the
     // archive as well as the ordinary list.

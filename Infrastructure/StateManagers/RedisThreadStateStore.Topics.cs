@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Domain.Agents;
+using Domain.DTOs.Channel;
 using Domain.DTOs.WebChat;
 using Domain.Extensions;
 using Microsoft.Extensions.AI;
@@ -152,6 +153,17 @@ public sealed partial class RedisThreadStateStore
     public async Task MarkTopicReadAsync(string tenantId, string agentId, long chatId, string topicId, string userId)
     {
         await _db.ScriptEvaluateAsync(TopicRecordScripts.MarkRead, [TopicKey(tenantId, agentId, chatId, topicId)], [userId]);
+    }
+
+    // The pick goes in as JSON and is decoded inside the script, so the record keeps it as an object.
+    public async Task<TopicMetadata?> SetTopicConfigAsync(
+        string tenantId, string agentId, long chatId, string topicId, AgentConfigPatch? configPatch)
+    {
+        var result = await _db.ScriptEvaluateAsync(
+            TopicRecordScripts.Configure,
+            [TopicKey(tenantId, agentId, chatId, topicId)],
+            [configPatch is null ? "" : JsonSerializer.Serialize(configPatch)]);
+        return result.IsNull ? null : JsonSerializer.Deserialize<TopicMetadata>(result.ToString());
     }
 
     public async Task<TopicMetadata?> SetTopicArchivedAsync(

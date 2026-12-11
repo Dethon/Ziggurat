@@ -125,6 +125,16 @@
     border-color: color-mix(in srgb, var(--accent) 50%, transparent);
 }
 
+/* The open conversation's model, sized to the meta line it shares with the time and the share
+   pill. Only the desktop bar has it (hearth.css). The menu hangs below the bar, over the chat. */
+.header-conversation-config { display: flex; min-width: 0; }
+/* With no conversation open the chip stands alone by the logo, as the conversation block would. */
+.header-new-conversation { flex: 1; margin-right: auto; }
+.header-conversation-config .agent-config { max-width: 22rem; }
+.header-conversation-meta .agent-config-trigger { padding: 0 0.4rem; gap: 0.25rem; font-size: 0.65rem; }
+.header-conversation-meta .agent-config-trigger svg { width: 12px; height: 12px; }
+.header-conversation-config .agent-config-menu { left: 0; right: auto; z-index: 30; }
+
 .header-conversation-owner,
 .topic-owner {
     font-size: 0.65rem;

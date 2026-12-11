@@ -163,14 +163,15 @@ public sealed partial class StreamingServiceTests : IDisposable
         buffered.ShouldContain("Hello");
     }
 
+    // Read off the conversation as it stands, not the copy the caller holds: a pick made since is sent.
     [Fact]
-    public async Task SendMessageAsync_SettingsDifferFromDefaults_PassesConfigPatch()
+    public async Task SendMessageAsync_TheConversationsPick_IsItsConfigPatch()
     {
         var agent = new AgentCatalogEntry("jack", "Jack", null, DefaultModel: "luna", DefaultReasoningEffort: "low");
         _dispatcher.Dispatch(new SetAgents([agent]));
         var topic = CreateTopic(agentId: "jack");
         _dispatcher.Dispatch(new MessagesLoaded(topic.TopicId, []));
-        _dispatcher.Dispatch(new SetAgentModel("jack", "z-ai/glm-5.2"));
+        _dispatcher.Dispatch(new UpdateTopic(topic.WithConfigPatch(new AgentConfigPatch { Model = "z-ai/glm-5.2" })));
 
         _messagingService.EnqueueContent("Response");
 
