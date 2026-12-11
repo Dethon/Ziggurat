@@ -247,7 +247,7 @@ public sealed class OpenRouterChatClient : IChatClient
             PublishTruncation(sender, account, effectiveModel, droppedCount, tokensBefore, tokensAfter, window);
             noted = SkillPreloadNote.AsSent(SpokenTurnNote.AsSent(cut, options?.Instructions));
             sent = MediaInputParts.AsSent(noted);
-            return _client.GetStreamingResponseAsync(sent, WithVerbatimStrictSchema(options), ct);
+            return _client.GetStreamingResponseAsync(sent, WithExactReasoningEffort(WithVerbatimStrictSchema(options)), ct);
         }
 
         // A provider now and then ends a reply with nothing in it — on prod, Pearl Research generated
@@ -262,7 +262,7 @@ public sealed class OpenRouterChatClient : IChatClient
             var answered = false;
 
             var served = ResendingOnOverflowAsync(
-                _client.GetStreamingResponseAsync(sent, WithVerbatimStrictSchema(options), ct),
+                _client.GetStreamingResponseAsync(sent, WithExactReasoningEffort(WithVerbatimStrictSchema(options)), ct),
                 cutToWhatTheProviderCounted, ct);
             await foreach (var update in DsmlToolCalls.RepairAsync(SchemaRefusalsAsync(served, options, ct), ct))
             {
@@ -424,6 +424,37 @@ public sealed class OpenRouterChatClient : IChatClient
         return verbatim;
     }
 
+    // OpenRouter takes two efforts Microsoft.Extensions.AI has no member for, minimal and max
+    // (ReasoningLevel). One goes out by its own name through the raw options, which the adapter only
+    // fills where nobody set them; the summary is set beside it as the adapter would have set it.
+    private static ChatOptions? WithExactReasoningEffort(ChatOptions? options)
+    {
+        if (options?.AdditionalProperties?.TryGetValue(ExactReasoningEffortKey, out var value) != true
+            || value is not string name)
+        {
+            return options;
+        }
+
+        var exact = options.Clone();
+        var inner = options.RawRepresentationFactory;
+        exact.RawRepresentationFactory = client =>
+        {
+            var raw = inner?.Invoke(client) as CreateResponseOptions ?? new CreateResponseOptions();
+            raw.ReasoningOptions = new ResponseReasoningOptions
+            {
+                ReasoningEffortLevel = new ResponseReasoningEffortLevel(name),
+                ReasoningSummaryVerbosity = options.Reasoning?.Output switch
+                {
+                    ReasoningOutput.Summary => ResponseReasoningSummaryVerbosity.Concise,
+                    ReasoningOutput.Full => ResponseReasoningSummaryVerbosity.Detailed,
+                    _ => null
+                }
+            };
+            return raw;
+        };
+        return exact;
+    }
+
     // A request carrying a strict schema that the provider answers 400 is refused for the schema more often than
     // not, and the same request fails alike every time: said as that refusal, so a channel whose caller wrote the
     // schema (a built app's ask) tells it to fix the schema rather than to ask again. The provider's words ride
@@ -464,6 +495,10 @@ public sealed class OpenRouterChatClient : IChatClient
     // tool has its parameter schema rewritten — an optional parameter made required. Only the
     // answer's schema is asked to be strict; the tools go out as they would on any other turn.
     internal const string StrictResponseFormatKey = "ziggurat.strictResponseFormat";
+
+    // Set by McpAgent to an OpenRouter effort name the options' ReasoningEffort can only approximate.
+    // A host that is not OpenRouter drops it and gets the approximation (LemonadeChatClient).
+    internal const string ExactReasoningEffortKey = "ziggurat.exactReasoningEffort";
 
     // Matched on the key name rather than a fixed constant: the provider/SDK spelling of this
     // counter has moved between versions (prompt_tokens_details.cached_tokens ->

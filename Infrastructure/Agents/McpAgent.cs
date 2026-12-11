@@ -48,7 +48,7 @@ public sealed class McpAgent : DisposableAgent
     private readonly string _name;
     private readonly string _promptName;
     private readonly string _userId;
-    private readonly ReasoningEffort? _reasoningEffort;
+    private readonly ReasoningLevel? _reasoningEffort;
     private readonly SemaphoreSlim _syncLock = new(1, 1);
     private readonly TimeProvider _timeProvider;
     private readonly IMetricsPublisher _metricsPublisher;
@@ -79,7 +79,7 @@ public sealed class McpAgent : DisposableAgent
     // lives on the shared chat client and the model stamped on metrics is by construction the
     // model the request ran on.
     private sealed record TurnConfig(
-        string? ModelOverride, ReasoningEffort? Effort, ResponseFormat? ResponseFormat = null, AppTurn? App = null);
+        string? ModelOverride, ReasoningLevel? Effort, ResponseFormat? ResponseFormat = null, AppTurn? App = null);
 
     // The spec carries every configured value, so nothing about what this agent is can be
     // expressed by omitting an argument. What is left are the live collaborators, and the
@@ -125,7 +125,7 @@ public sealed class McpAgent : DisposableAgent
         _domainPrompts = domainPrompts;
         _selectedSections = spec.PromptSections;
         _agentId = spec.AgentId;
-        _reasoningEffort = ParseEffort(spec.ReasoningEffort);
+        _reasoningEffort = ReasoningLevel.Parse(spec.ReasoningEffort);
         _timeProvider = timeProvider;
         _metricsPublisher = metricsPublisher;
         _model = spec.Model;
@@ -435,14 +435,14 @@ public sealed class McpAgent : DisposableAgent
         return resolved;
     }
 
-    private ReasoningEffort? ResolveEffort(string? patchedEffort)
+    private ReasoningLevel? ResolveEffort(string? patchedEffort)
     {
         if (string.IsNullOrWhiteSpace(patchedEffort))
         {
             return _reasoningEffort;
         }
 
-        var parsed = TryParseEffort(patchedEffort);
+        var parsed = ReasoningLevel.TryParse(patchedEffort);
         if (parsed is null)
         {
             LogRejectedPatch("reasoningEffort", patchedEffort, _reasoningEffort?.ToString());
@@ -483,12 +483,12 @@ public sealed class McpAgent : DisposableAgent
             // The summary is asked for because an OpenAI model on the Responses wire returns its
             // reasoning encrypted and empty without one; providers OpenRouter translates stream
             // theirs regardless, so this is what makes reasoning visible at all on that wire.
-            Reasoning = turnConfig.Effort is null
+            Reasoning = turnConfig.Effort is not { Effort: var effort }
                 ? null
                 : new ReasoningOptions
                 {
-                    Effort = turnConfig.Effort.Value,
-                    Output = turnConfig.Effort.Value == ReasoningEffort.None
+                    Effort = effort,
+                    Output = effort == ReasoningEffort.None
                         ? null
                         : ReasoningOutput.Summary
                 },
@@ -518,6 +518,12 @@ public sealed class McpAgent : DisposableAgent
         if (turnConfig.ResponseFormat is not null)
         {
             properties[OpenRouterChatClient.StrictResponseFormatKey] = true;
+        }
+
+        // A level the library has no member for goes by its OpenRouter name; the options carry its nearest member.
+        if (turnConfig.Effort is { OpenRouterName: { } name })
+        {
+            properties[OpenRouterChatClient.ExactReasoningEffortKey] = name;
         }
 
         // Nobody may be asked about an app's calls: the approval client refuses each that would be.
@@ -634,38 +640,6 @@ public sealed class McpAgent : DisposableAgent
             "Agent '{AgentName}' assembled a system prompt of {Tokens} tokens with {Count} manifest " +
             "warning(s): {Warnings}",
             _name, assembly.TokenCount, assembly.Warnings.Count, reported);
-    }
-
-    internal static ReasoningEffort? ParseEffort(string? value)
-    {
-        if (string.IsNullOrWhiteSpace(value))
-        {
-            return null;
-        }
-
-        return value.ToLowerInvariant() switch
-        {
-            "none" => ReasoningEffort.None,
-            "low" => ReasoningEffort.Low,
-            "medium" => ReasoningEffort.Medium,
-            "high" => ReasoningEffort.High,
-            "xhigh" or "extrahigh" or "extra-high" or "max" => ReasoningEffort.ExtraHigh,
-            _ => throw new ArgumentException(
-                $"Unknown reasoningEffort '{value}'. Valid values: none, low, medium, high, xhigh.",
-                nameof(value))
-        };
-    }
-
-    internal static ReasoningEffort? TryParseEffort(string? value)
-    {
-        try
-        {
-            return ParseEffort(value);
-        }
-        catch (ArgumentException)
-        {
-            return null;
-        }
     }
 
     // Asked by the conversation before each later turn, of the same view the agent was built from,

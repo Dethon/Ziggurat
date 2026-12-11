@@ -62,6 +62,23 @@ public sealed class HostRoutingChatClientTests
         JsonNode.Parse(lemonade.CapturedBody!)!["reasoning"]!["effort"]!.GetValue<string>().ShouldBe("none");
     }
 
+    // The two OpenRouter levels with no Microsoft.Extensions.AI member reach the box as their nearest
+    // member, as they did before OpenRouter got them by name: the box was verified on those five alone.
+    [Theory]
+    [InlineData("minimal", "low")]
+    [InlineData("max", "xhigh")]
+    public async Task AnEffortOnlyOpenRouterNames_ReachesTheHostAsItsNearestLevel(string effort, string sent)
+    {
+        var lemonade = new CapturingSseHandler();
+        await using var agent = Agent(Routing(new CapturingSseHandler(), lemonade));
+
+        var message = Patched(LemonadeModel);
+        message.SetConfigPatch(new AgentConfigPatch { Model = LemonadeModel, ReasoningEffort = effort });
+        await agent.RunStreamingAsync([message]).ToListAsync();
+
+        JsonNode.Parse(lemonade.CapturedBody!)!["reasoning"]!["effort"]!.GetValue<string>().ShouldBe(sent);
+    }
+
     [Fact]
     public async Task ALemonadeTurn_StampsItsLatencyUnderTheNamespacedId()
     {
