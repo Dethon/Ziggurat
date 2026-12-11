@@ -18,7 +18,7 @@
 name: nabu
 purpose: A household's voice assistant, named by its owner, whose every reply is spoken aloud.
 agent-name: Nabu
-model: deepseek/deepseek-v4.1-flash-1017
+model: meta/muse-ember-1.1:free
 reasoning-effort: low
 # The home's Nabu's routing: the fastest provider first, with a latency it prefers, and never morph,
 # which drops a tool's ref after the first call (2026-10).

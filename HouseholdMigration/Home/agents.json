@@ -35,7 +35,7 @@
         "usesOutposts": true,
         "name": "Jonas",
         "description": "General-purpose personal assistant (vault notes, web search, real-estate, home automation).",
-        "model": "deepseek/deepseek-v4.1-flash-1017",
+        "model": "meta/muse-ember-1.1:free",
         "providerRouting": {
           "ignore": [
             "relace",
@@ -77,7 +77,7 @@
         "usesOutposts": true,
         "name": "Nabu",
         "description": "Voice assistant with the full personal-assistant toolset (vault notes, web search, home automation, printing, timers, scheduled tasks, the Sugary log and glucose), driven by speech; every reply is spoken aloud, so answers are one short sentence of plain words — no formatting, no narration, no explanation.",
-        "model": "deepseek/deepseek-v4.1-flash-1017",
+        "model": "meta/muse-ember-1.1:free",
         "providerRouting": {
           "sort": "throughput",
           "preferredMaxLatency": {
