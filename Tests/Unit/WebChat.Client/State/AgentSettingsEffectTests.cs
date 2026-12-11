@@ -74,7 +74,7 @@ public sealed class AgentSettingsEffectTests : IDisposable
     [Fact]
     public async Task StateChange_ChangedEntry_PersistsToStorage()
     {
-        _dispatcher.Dispatch(new SetAgentModel("jack", "z-ai/glm-5.2"));
+        _dispatcher.Dispatch(new SetAgentSettings("jack", new AgentModelSettings("z-ai/glm-5.2", null)));
 
         // The write is fire-and-forget, so the key appears when the effect gets to it rather than
         // within any particular span.

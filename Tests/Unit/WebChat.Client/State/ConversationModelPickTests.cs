@@ -81,6 +81,21 @@ public class ConversationModelPickTests
         ConfigCalls(transport).ShouldBeEmpty();
     }
 
+    [Fact]
+    public async Task APickWithNoConversationOpen_KeepsTheLastPicksOtherHalf()
+    {
+        await using var client = new ScriptedChatClient();
+        await client.ConnectAsync();
+        Seed(client);
+        client.Dispatcher.Dispatch(new SelectTopic(null));
+        client.Dispatcher.Dispatch(new PickModel("agent-1", null, "picked/now"));
+
+        client.Dispatcher.Dispatch(new PickReasoningEffort("agent-1", null, "high"));
+
+        client.Service<AgentSettingsStore>().State.ByAgent["agent-1"]
+            .ShouldBe(new AgentModelSettings("picked/now", "high"));
+    }
+
     // What another conversation was last picked on is not this one's.
     [Fact]
     public async Task AConversationsTurns_RunOnItsOwnPick_NotTheLastOne()
@@ -88,7 +103,7 @@ public class ConversationModelPickTests
         await using var client = new ScriptedChatClient();
         var transport = await client.ConnectAsync();
         Seed(client, new AgentConfigPatch { ReasoningEffort = "max" });
-        client.Dispatcher.Dispatch(new SetAgentModel("agent-1", "picked/now"));
+        client.Dispatcher.Dispatch(new SetAgentSettings("agent-1", new AgentModelSettings("picked/now", null)));
 
         client.Dispatcher.Dispatch(new SendMessage("topic-1", "hello"));
 
@@ -102,7 +117,7 @@ public class ConversationModelPickTests
         await using var client = new ScriptedChatClient();
         var transport = await client.ConnectAsync();
         Seed(client);
-        client.Dispatcher.Dispatch(new SetAgentModel("agent-1", "picked/now"));
+        client.Dispatcher.Dispatch(new SetAgentSettings("agent-1", new AgentModelSettings("picked/now", null)));
 
         client.Dispatcher.Dispatch(new SendMessage("topic-1", "hello"));
 
@@ -127,6 +142,45 @@ public class ConversationModelPickTests
         transport.Calls.Where(c => c.MethodName == "SaveTopic")
             .Select(c => ((TopicMetadata)c.Arguments[0]!).ConfigPatch)
             .ShouldBe([pick]);
+    }
+
+    // The last pick is what the person last had in front of them, both halves: changing one in a conversation
+    // does not pair it with the other half of some earlier pick.
+    [Fact]
+    public async Task APickInAConversation_MakesItsWholeSettingsTheLastPick()
+    {
+        await using var client = new ScriptedChatClient();
+        var transport = await client.ConnectAsync();
+        Seed(client, new AgentConfigPatch { Model = "picked/now" });
+        client.Dispatcher.Dispatch(new SetAgentSettings("agent-1", new AgentModelSettings("agent/default", null)));
+
+        client.Dispatcher.Dispatch(new PickReasoningEffort("agent-1", "topic-1", "high"));
+        client.Dispatcher.Dispatch(new SelectTopic(null));
+        client.Dispatcher.Dispatch(new SendMessage(null, "hello"));
+
+        await TestChat.Eventually(() => Sends(transport).Count == 1);
+        Sends(transport).Single().ShouldBe(new AgentConfigPatch { Model = "picked/now", ReasoningEffort = "high" });
+    }
+
+    // Someone who sees all reads another person's private conversation; its model is not theirs to change,
+    // and a pick there moves nothing, their own last pick included.
+    [Fact]
+    public async Task APickInAConversationThePersonOnlyReads_ChangesNothing()
+    {
+        await using var client = new ScriptedChatClient();
+        var transport = await client.ConnectAsync();
+        Seed(client);
+        client.Dispatcher.Dispatch(new TopicsLoaded([
+            StoredTopic.FromMetadata(TestChat.Topic("topic-1") with { OwnerId = "maria", TenantId = "home" })
+        ]));
+        client.Dispatcher.Dispatch(new SelectTopic("topic-1"));
+
+        client.Dispatcher.Dispatch(new PickModel("agent-1", "topic-1", "picked/now"));
+
+        await Eventually.Settle();
+        ConfigCalls(transport).ShouldBeEmpty();
+        client.Topics.State.Find("topic-1")!.ConfigPatch.ShouldBeNull();
+        client.Service<AgentSettingsStore>().State.ByAgent.GetValueOrDefault("agent-1")?.Model.ShouldNotBe("picked/now");
     }
 
     // Refused, the conversation is back on what the hub holds for it, and the person is told why.

@@ -34,31 +34,39 @@ public sealed class TopicConfigEffect : IDisposable
         _topicService = topicService;
 
         _pickModelRegistration = dispatcher.RegisterHandler<PickModel>(action =>
-        {
-            dispatcher.Dispatch(new SetAgentModel(action.AgentId, action.Model));
-            PickForTopicAsync(action.TopicId, settings => settings with { Model = action.Model })
-                .LogFaults(logger, nameof(PickModel));
-        });
+            PickAsync(action.AgentId, action.TopicId, settings => settings with { Model = action.Model })
+                .LogFaults(logger, nameof(PickModel)));
         _pickEffortRegistration = dispatcher.RegisterHandler<PickReasoningEffort>(action =>
-        {
-            dispatcher.Dispatch(new SetAgentReasoningEffort(action.AgentId, action.Effort));
-            PickForTopicAsync(action.TopicId, settings => settings with { ReasoningEffort = action.Effort })
-                .LogFaults(logger, nameof(PickReasoningEffort));
-        });
+            PickAsync(action.AgentId, action.TopicId, settings => settings with { ReasoningEffort = action.Effort })
+                .LogFaults(logger, nameof(PickReasoningEffort)));
     }
 
-    private async Task PickForTopicAsync(string? topicId, Func<AgentModelSettings, AgentModelSettings> pick)
+    private async Task PickAsync(string agentId, string? topicId, Func<AgentModelSettings, AgentModelSettings> pick)
     {
         var state = _topicsStore.State;
-        if (state.Find(topicId) is not { } topic
-            || state.Agents.FirstOrDefault(a => a.Id == topic.AgentId) is not { } agent)
+        if (state.Agents.FirstOrDefault(a => a.Id == agentId) is not { } agent)
         {
             return;
         }
 
+        if (state.Find(topicId) is not { } topic)
+        {
+            _dispatcher.Dispatch(new SetAgentSettings(
+                agentId, pick(AgentSettingsSelectors.InEffect(_settingsStore.State, null, agent))));
+            return;
+        }
+
+        // Another person's conversation this one only reads (TopicViewer.MayContinue): the hub would refuse.
+        if (!topic.MayContinue(state.Viewer?.UserId))
+        {
+            return;
+        }
+
+        var settings = pick(AgentSettingsSelectors.InEffect(_settingsStore.State, topic, agent));
+        _dispatcher.Dispatch(new SetAgentSettings(agentId, settings));
+
         var before = topic.ConfigPatch;
-        var picked = AgentSettingsSelectors.PatchOf(
-            pick(AgentSettingsSelectors.InEffect(_settingsStore.State, topic, agent)), agent);
+        var picked = AgentSettingsSelectors.PatchOf(settings, agent);
         if (picked == before)
         {
             return;

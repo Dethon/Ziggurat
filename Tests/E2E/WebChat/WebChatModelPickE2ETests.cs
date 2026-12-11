@@ -6,12 +6,14 @@ using static Tests.E2E.WebChat.WebChatTopicManagementE2ETests;
 namespace Tests.E2E.WebChat;
 
 // The model chip is the open conversation's: a pick made in one stays with it, through opening another
-// and through a reload, while a new conversation is begun on the last pick.
+// and onto the person's other device, while a new conversation is begun on the last pick.
 [Collection(WebChatE2ECollections.Topics)]
 [Trait("Category", "E2E")]
 public class WebChatModelPickE2ETests(WebChatE2EFixture fixture)
 {
     private const string Chip = ".hearth-body .agent-config-trigger";
+    private static readonly LocatorAssertionsToContainTextOptions _contains = new() { Timeout = 30_000 };
+    private static readonly LocatorAssertionsToHaveCountOptions _none = new() { Timeout = 30_000 };
 
     [SkippableFact]
     public async Task APick_IsTheOpenConversations_AndANewOneIsBegunOnTheLast()
@@ -36,25 +38,27 @@ public class WebChatModelPickE2ETests(WebChatE2EFixture fixture)
 
         // A new conversation starts on the last pick; put back on the agent's own, it alone is.
         await WebChatE2ETests.ClickThroughApprovalsAsync(page, page.Locator("button[aria-label='New chat']:visible").First);
-        await Assertions.Expect(summary).ToContainTextAsync(picked);
+        await Assertions.Expect(summary).ToContainTextAsync(picked, _contains);
         var chatInput = page.Locator("textarea.chat-input");
         await chatInput.FillAsync($"Second {tag} for E2E — answer in one short sentence.");
         await WebChatE2ETests.SendAsync(chatInput);
         var second = page.Locator(".topic-item", new PageLocatorOptions { HasText = $"Second {tag}" });
         await Assertions.Expect(second).ToBeVisibleAsync(_shown);
         await PickModelAsync(page, agentsOwn.Split(" · ")[0]);
-        await Assertions.Expect(page.Locator($"{Chip}.overridden")).ToHaveCountAsync(0);
+        await Assertions.Expect(page.Locator($"{Chip}.overridden")).ToHaveCountAsync(0, _none);
 
         await WebChatE2ETests.ClickThroughApprovalsAsync(page, first);
-        await Assertions.Expect(summary).ToContainTextAsync(picked);
+        await Assertions.Expect(summary).ToContainTextAsync(picked, _contains);
         await WebChatE2ETests.ClickThroughApprovalsAsync(page, second);
-        await Assertions.Expect(summary).ToHaveTextAsync(agentsOwn);
+        await Assertions.Expect(summary).ToHaveTextAsync(agentsOwn, new LocatorAssertionsToHaveTextOptions { Timeout = 30_000 });
 
-        // Held by the conversation, not the page.
-        await page.ReloadAsync();
-        await WebChatE2ETests.AppOnScreenAsync(page);
-        await WebChatE2ETests.ClickThroughApprovalsAsync(page, first);
-        await Assertions.Expect(summary).ToContainTextAsync(picked, new LocatorAssertionsToContainTextOptions { Timeout = 30_000 });
+        // Held by the conversation, not the page: a device that kept nothing of it opens it on its pick.
+        var other = await fixture.CreatePageSignedInAsync(session);
+        await other.SetViewportSizeAsync(1280, 800);
+        await WebChatE2ETests.GotoWebChatAsync(other, fixture.WebChatUrl);
+        await WebChatE2ETests.SelectAgentAsync(other);
+        await QueueE2E.OpenTopicPastTheOverlayAsync(other, $"Archive {tag}");
+        await Assertions.Expect(other.Locator(Chip).Locator(".agent-config-summary")).ToContainTextAsync(picked, _contains);
     }
 
     private static async Task<string> PickAnotherModelAsync(IPage page)

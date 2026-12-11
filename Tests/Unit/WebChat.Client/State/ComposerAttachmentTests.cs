@@ -348,7 +348,7 @@ public sealed class ComposerAttachmentTests
     public async Task AConversationStartedByAFile_IsBegunOnTheLastPick()
     {
         await using var client = await StartWithoutTopicAsync();
-        client.Dispatcher.Dispatch(new SetAgentModel("agent-1", "picked/now"));
+        client.Dispatcher.Dispatch(new SetAgentSettings("agent-1", new AgentModelSettings("picked/now", null)));
 
         client.Dispatcher.Dispatch(new AttachFiles(null, [Png("photo.png")]));
         await TestChat.Eventually(() => Started(client) is not null);
