@@ -92,7 +92,7 @@ public record AppQuotas
     public int AppsPerHousehold { get; init; } = 20;
 
     // The whole repository: its working tree and its history.
-    public long BytesPerRepository { get; init; } = 50L * 1024 * 1024;
+    public long BytesPerRepository { get; init; } = 500L * 1024 * 1024;
 }
 
 // How long an app session lasts, and how long the assertion it holds is used before the session
