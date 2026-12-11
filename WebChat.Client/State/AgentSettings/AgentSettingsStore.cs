@@ -1,8 +1,15 @@
 namespace WebChat.Client.State.AgentSettings;
 
+// The last pick, per agent, kept on this device (AgentSettingsEffect).
 public record SetAgentModel(string AgentId, string? Model) : IAction;
 
 public record SetAgentReasoningEffort(string AgentId, string? Effort) : IAction;
+
+// A person's pick in the picker: the open conversation's, when one is (TopicConfigEffect), and the last
+// pick either way, which the next new conversation is begun on.
+public record PickModel(string AgentId, string? TopicId, string Model) : IAction;
+
+public record PickReasoningEffort(string AgentId, string? TopicId, string? Effort) : IAction;
 
 public record AgentSettingsLoaded(string AgentId, AgentModelSettings Settings) : IAction;
 

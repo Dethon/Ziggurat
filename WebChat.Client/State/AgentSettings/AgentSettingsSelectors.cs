@@ -1,5 +1,6 @@
 using Domain.Agents;
 using Domain.DTOs.Channel;
+using WebChat.Client.Models;
 
 namespace WebChat.Client.State.AgentSettings;
 
@@ -49,33 +50,37 @@ public static class AgentSettingsSelectors
         return slash > 0 ? id[..slash] : "Other";
     }
 
-    // What the next turn runs on, both halves whether either is the agent's own or a person's pick:
-    // which of them is an override is the accent's to say, not the label's to leave out.
-    public static string Summary(AgentSettingsState state, AgentCatalogEntry agent)
-    {
-        var settings = state.ByAgent.GetValueOrDefault(agent.Id);
-        return string.Join(" · ", new[]
-        {
-            ModelNameFor(agent, settings?.Model ?? agent.DefaultModel),
-            settings?.ReasoningEffort ?? agent.DefaultReasoningEffort
-        }.Where(value => !string.IsNullOrWhiteSpace(value)));
-    }
+    // What the next turn runs on: the open conversation's pick, a half it never picked the agent's own; with
+    // none open, the last pick, which a new conversation is begun on. Sanitized alike either way.
+    public static AgentModelSettings InEffect(AgentSettingsState state, StoredTopic? topic, AgentCatalogEntry agent) =>
+        Sanitize(
+            topic is null
+                ? state.ByAgent.GetValueOrDefault(agent.Id) ?? new AgentModelSettings(null, null)
+                : new AgentModelSettings(topic.ConfigPatch?.Model, topic.ConfigPatch?.ReasoningEffort),
+            agent);
 
+    // Both halves whether either is the agent's own or a person's pick: which of them is an override is the
+    // accent's to say, not the label's to leave out.
+    public static string Summary(AgentModelSettings settings, AgentCatalogEntry agent) =>
+        string.Join(" · ", new[]
+        {
+            ModelNameFor(agent, settings.Model ?? agent.DefaultModel),
+            settings.ReasoningEffort ?? agent.DefaultReasoningEffort
+        }.Where(value => !string.IsNullOrWhiteSpace(value)));
+
+    // The patch a turn of this conversation carries (a new one's, with none): only what differs from the
+    // agent's own. A conversation of an agent this page no longer lists sends what it holds.
     public static AgentConfigPatch? GetConfigPatch(
-        AgentSettingsState state, IReadOnlyList<AgentCatalogEntry> agents, string agentId)
+        AgentSettingsState state, IReadOnlyList<AgentCatalogEntry> agents, string agentId, StoredTopic? topic)
     {
         var agent = agents.FirstOrDefault(a => a.Id == agentId);
-        var settings = state.ByAgent.GetValueOrDefault(agentId);
-        if (agent is null || settings is null)
-        {
-            return null;
-        }
+        return agent is null ? topic?.ConfigPatch : PatchOf(InEffect(state, topic, agent), agent);
+    }
 
+    public static AgentConfigPatch? PatchOf(AgentModelSettings settings, AgentCatalogEntry agent)
+    {
         var model = Differs(settings.Model, agent.DefaultModel) ? settings.Model : null;
-        var effort = Differs(settings.ReasoningEffort, agent.DefaultReasoningEffort)
-            ? settings.ReasoningEffort
-            : null;
-
+        var effort = Differs(settings.ReasoningEffort, agent.DefaultReasoningEffort) ? settings.ReasoningEffort : null;
         return model is null && effort is null
             ? null
             : new AgentConfigPatch { Model = model, ReasoningEffort = effort };

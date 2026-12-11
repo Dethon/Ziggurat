@@ -28,6 +28,7 @@ paths:
 - **Approvals** are settled only by the asker's account (topic owner if acting for nobody); others get false and it stays pending.
 - **Push** for a private topic goes only to its owner. Each subscription carries the subscribing session (hub-stamped); a stale one is removed only if unchanged since read (`RemoveUnchangedAsync`), and every store change to a phone is one transaction — a non-atomic version lost subscriptions.
 - Failed turns are kept for retry but never read by the model or memory extraction. Service-started turns render as a line (`ServiceNotice`).
+- **A conversation's model and effort are its topic's** (`TopicMetadata.ConfigPatch`; user's decision, 2026-12-11): set by `SetTopicConfig` for whoever may continue it, by its own script beside the stamps. Pages still send the pick with each turn; the agent reads only the turn's. A new topic is begun on the device's last pick, a fork on its source's.
 - Read position is per person (`TopicMetadata.ReadBy`); a member reading a shared topic clears nothing for others (user's decision, 2026-11-05).
 - Review copies: ownership comes from the turn's `Principal`; the asking channel never names where the copy goes or whose it is (ADR 0046). A group's copy is shared and nobody's.
 - **Rewrites** (`.scratch/chat-edits/spec.md`) are Domain's (`HistoryRewrite`), applied in one transaction that refuses when the line moved past the page's last entry id or a turn is in flight, or on a topic another channel mirrors. Legacy entry ids are computed, never stored. A failed turn is never a version.

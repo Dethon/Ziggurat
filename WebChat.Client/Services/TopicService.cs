@@ -1,3 +1,4 @@
+using Domain.DTOs.Channel;
 using Domain.DTOs.Household;
 using Domain.DTOs.WebChat;
 using WebChat.Client.Contracts;
@@ -25,6 +26,10 @@ public sealed class TopicService(IChatLiveConnection liveConnection) : ITopicSer
 
     public Task<HubResult<Nothing>> SetTopicArchivedAsync(string agentId, long chatId, string topicId, bool archived) =>
         liveConnection.InvokeAsync("SetTopicArchived", agentId, chatId, topicId, archived);
+
+    public Task<HubResult<Nothing>> SetTopicConfigAsync(
+        string agentId, long chatId, string topicId, AgentConfigPatch? configPatch) =>
+        liveConnection.InvokeAsync("SetTopicConfig", agentId, chatId, topicId, configPatch);
 
     public Task<HubResult<TopicPage>> SearchTopicsAsync(
         string agentId,

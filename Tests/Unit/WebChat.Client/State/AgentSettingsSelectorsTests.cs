@@ -1,5 +1,6 @@
 using Domain.DTOs.Channel;
 using Shouldly;
+using WebChat.Client.Models;
 using WebChat.Client.State.AgentSettings;
 
 namespace Tests.Unit.WebChat.Client.State;
@@ -20,7 +21,7 @@ public class AgentSettingsSelectorsTests
     {
         var state = StateWith(new AgentModelSettings("openai/gpt-5.6-luna", "low"));
 
-        AgentSettingsSelectors.GetConfigPatch(state, [_jack], "jack").ShouldBeNull();
+        AgentSettingsSelectors.GetConfigPatch(state, [_jack], "jack", null).ShouldBeNull();
     }
 
     [Fact]
@@ -28,7 +29,7 @@ public class AgentSettingsSelectorsTests
     {
         var state = StateWith(new AgentModelSettings("z-ai/glm-5.2", "low"));
 
-        AgentSettingsSelectors.GetConfigPatch(state, [_jack], "jack")
+        AgentSettingsSelectors.GetConfigPatch(state, [_jack], "jack", null)
             .ShouldBe(new AgentConfigPatch { Model = "z-ai/glm-5.2" });
     }
 
@@ -37,7 +38,7 @@ public class AgentSettingsSelectorsTests
     {
         var state = StateWith(new AgentModelSettings("z-ai/glm-5.2", "max"));
 
-        AgentSettingsSelectors.GetConfigPatch(state, [_jack], "jack")
+        AgentSettingsSelectors.GetConfigPatch(state, [_jack], "jack", null)
             .ShouldBe(new AgentConfigPatch { Model = "z-ai/glm-5.2", ReasoningEffort = "max" });
     }
 
@@ -52,19 +53,57 @@ public class AgentSettingsSelectorsTests
     {
         var state = StateWith(new AgentModelSettings(model, effort));
 
-        AgentSettingsSelectors.Summary(state, _jack).ShouldBe(expected);
+        AgentSettingsSelectors.Summary(AgentSettingsSelectors.InEffect(state, null, _jack), _jack).ShouldBe(expected);
     }
 
     [Fact]
     public void Summary_NoSettingsStored_NamesTheAgentsOwn() =>
-        AgentSettingsSelectors.Summary(AgentSettingsState.Initial, _jack).ShouldBe("GPT Luna · low");
+        AgentSettingsSelectors.Summary(AgentSettingsSelectors.InEffect(AgentSettingsState.Initial, null, _jack), _jack)
+            .ShouldBe("GPT Luna · low");
+
+    // An open conversation runs on its own pick, whatever was last picked elsewhere; a half it never
+    // picked is the agent's own.
+    [Fact]
+    public void InEffect_AnOpenConversation_IsItsPickOverTheAgentsOwn()
+    {
+        var state = StateWith(new AgentModelSettings("z-ai/glm-5.2", "max"));
+        var topic = new StoredTopic { AgentId = "jack", ConfigPatch = new AgentConfigPatch { ReasoningEffort = "high" } };
+
+        AgentSettingsSelectors.InEffect(state, topic, _jack).ShouldBe(new AgentModelSettings("openai/gpt-5.6-luna", "high"));
+    }
+
+    // As the last pick is: a model the catalogue stopped listing is still the conversation's (ADR 0042),
+    // an effort it no longer offers is the agent's.
+    [Fact]
+    public void InEffect_AConversationsStalePick_KeepsTheModelAndDropsTheEffort()
+    {
+        var topic = new StoredTopic
+        {
+            AgentId = "jack", ConfigPatch = new AgentConfigPatch { Model = "old/model", ReasoningEffort = "turbo" }
+        };
+
+        AgentSettingsSelectors.InEffect(AgentSettingsState.Initial, topic, _jack)
+            .ShouldBe(new AgentModelSettings("old/model", "low"));
+        AgentSettingsSelectors.GetConfigPatch(AgentSettingsState.Initial, [_jack], "jack", topic)
+            .ShouldBe(new AgentConfigPatch { Model = "old/model" });
+    }
+
+    // An agent this page no longer lists still sends what the conversation holds.
+    [Fact]
+    public void GetConfigPatch_AConversationOfAnUnknownAgent_IsWhatItHolds()
+    {
+        var topic = new StoredTopic { AgentId = "ghost", ConfigPatch = new AgentConfigPatch { Model = "m" } };
+
+        AgentSettingsSelectors.GetConfigPatch(AgentSettingsState.Initial, [_jack], "ghost", topic)
+            .ShouldBe(new AgentConfigPatch { Model = "m" });
+    }
 
     [Fact]
     public void GetConfigPatch_UnknownAgent_ReturnsNull()
     {
         var state = StateWith(new AgentModelSettings("z-ai/glm-5.2", "max"));
 
-        AgentSettingsSelectors.GetConfigPatch(state, [_jack], "ghost").ShouldBeNull();
+        AgentSettingsSelectors.GetConfigPatch(state, [_jack], "ghost", null).ShouldBeNull();
     }
 
     // A model the catalogue no longer lists is kept, not swapped for the default. Replacing it

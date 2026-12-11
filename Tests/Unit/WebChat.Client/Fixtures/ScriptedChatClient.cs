@@ -68,7 +68,7 @@ public sealed class ScriptedChatClient : IAsyncDisposable
             typeof(AgentSelectionEffect), typeof(UserIdentityEffect), typeof(SpaceEffect),
             typeof(AgentActivityEffect), typeof(AgentSettingsEffect), typeof(StreamResumeEffect),
             typeof(AttachmentEffect), typeof(DictationEffect), typeof(VoiceModeEffect), typeof(TopicRenameEffect),
-            typeof(TopicShareEffect), typeof(TopicArchiveEffect), typeof(QueueEffect), typeof(ReturnedMessagesEffect),
+            typeof(TopicShareEffect), typeof(TopicArchiveEffect), typeof(TopicConfigEffect), typeof(QueueEffect), typeof(ReturnedMessagesEffect),
             typeof(LastVisitEffect)
         }.ToList().ForEach(type => Services.GetRequiredService(type));
     }

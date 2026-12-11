@@ -5,6 +5,7 @@ using WebChat.Client.Contracts;
 using WebChat.Client.Extensions;
 using WebChat.Client.Models;
 using WebChat.Client.Services.Streaming;
+using WebChat.Client.State.AgentSettings;
 using WebChat.Client.State.Composer;
 using WebChat.Client.State.Connection;
 using WebChat.Client.State.Messages;
@@ -34,6 +35,7 @@ public sealed class SendMessageEffect : IDisposable
     private readonly IMessagePipeline _pipeline;
     private readonly ComposerStore _composerStore;
     private readonly SpaceStore _spaceStore;
+    private readonly AgentSettingsStore _agentSettingsStore;
     private readonly ILogger<SendMessageEffect> _logger;
     private readonly IDisposable _sendMessageRegistration;
     private readonly IDisposable _cancelStreamingRegistration;
@@ -57,6 +59,7 @@ public sealed class SendMessageEffect : IDisposable
         IMessagePipeline pipeline,
         ComposerStore composerStore,
         SpaceStore spaceStore,
+        AgentSettingsStore agentSettingsStore,
         TimeProvider timeProvider,
         ILogger<SendMessageEffect> logger)
     {
@@ -75,6 +78,7 @@ public sealed class SendMessageEffect : IDisposable
         _pipeline = pipeline;
         _composerStore = composerStore;
         _spaceStore = spaceStore;
+        _agentSettingsStore = agentSettingsStore;
         _logger = logger;
 
         _sendMessageRegistration = dispatcher.RegisterHandler<SendMessage>(action =>
@@ -203,7 +207,11 @@ public sealed class SendMessageEffect : IDisposable
                 // The starter's own, private, as the hub saves it whatever the browser sends: so the
                 // list judges its row by whose it is (TopicsState.Lists) before the server says so.
                 OwnerId = state.Viewer?.UserId,
-                TenantId = state.Viewer?.TenantId
+                TenantId = state.Viewer?.TenantId,
+
+                // Begun on the last pick; from here on the pick is the conversation's own.
+                ConfigPatch = AgentSettingsSelectors.GetConfigPatch(
+                    _agentSettingsStore.State, state.Agents, state.SelectedAgentId!, topic: null)
             };
 
             // A renewal (anybody's access changing in the household starts one) cuts a call off without

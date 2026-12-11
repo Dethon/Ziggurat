@@ -1,6 +1,7 @@
 using Domain.Conversations;
 using WebChat.Client.Contracts;
 using WebChat.Client.Models;
+using WebChat.Client.State.AgentSettings;
 using WebChat.Client.State.Messages;
 using WebChat.Client.State.Space;
 using WebChat.Client.State.Topics;
@@ -18,6 +19,7 @@ public sealed class ComposerTopic(
     IDispatcher dispatcher,
     TopicsStore topicsStore,
     SpaceStore spaceStore,
+    AgentSettingsStore agentSettingsStore,
     IChatSessionService sessionService,
     ITopicService topicService)
 {
@@ -49,7 +51,9 @@ public sealed class ComposerTopic(
             CreatedAt = DateTime.UtcNow,
             SpaceSlug = spaceStore.State.CurrentSlug,
             OwnerId = state.Viewer?.UserId,
-            TenantId = state.Viewer?.TenantId
+            TenantId = state.Viewer?.TenantId,
+            ConfigPatch = AgentSettingsSelectors.GetConfigPatch(
+                agentSettingsStore.State, state.Agents, state.SelectedAgentId, topic: null)
         };
 
         var started = await sessionService.StartSessionAsync(topic);

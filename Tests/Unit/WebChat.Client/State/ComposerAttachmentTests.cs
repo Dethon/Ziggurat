@@ -4,6 +4,7 @@ using Domain.DTOs.WebChat;
 using Shouldly;
 using Tests.Unit.WebChat.Client.Fixtures;
 using WebChat.Client.Models;
+using WebChat.Client.State.AgentSettings;
 using WebChat.Client.State.Composer;
 using WebChat.Client.State.Messages;
 using WebChat.Client.State.Pipeline;
@@ -341,6 +342,22 @@ public sealed class ComposerAttachmentTests
             .Select(c => ((TopicMetadata)c.Arguments[0]!).Name)
             .Last()
             .ShouldBe("what is in this picture?");
+    }
+
+    [Fact]
+    public async Task AConversationStartedByAFile_IsBegunOnTheLastPick()
+    {
+        await using var client = await StartWithoutTopicAsync();
+        client.Dispatcher.Dispatch(new SetAgentModel("agent-1", "picked/now"));
+
+        client.Dispatcher.Dispatch(new AttachFiles(null, [Png("photo.png")]));
+        await TestChat.Eventually(() => Started(client) is not null);
+
+        Started(client)!.ConfigPatch.ShouldBe(new AgentConfigPatch { Model = "picked/now" });
+        client.Transport.Calls
+            .Where(c => c.MethodName == "SaveTopic")
+            .Select(c => ((TopicMetadata)c.Arguments[0]!).ConfigPatch)
+            .ShouldBe([new AgentConfigPatch { Model = "picked/now" }]);
     }
 
     // Nothing typed leaves the file's name as the only thing the conversation could be called.
