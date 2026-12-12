@@ -75,6 +75,18 @@ public class TextSearchToolTests : IDisposable
     }
 
     [Fact]
+    public void Run_LongLines_AreCutAroundTheMatch()
+    {
+        var filler = new string('x', 50_000);
+        CreateTestFile("generated.md", $"# {filler}\n{filler}needle{filler}");
+
+        var match = _tool.TestRun("needle")["results"]!.AsArray()[0]!["matches"]!.AsArray()[0]!;
+
+        match["text"]!.ToString().ShouldContain("needle");
+        match.ToJsonString().Length.ShouldBeLessThan(700);
+    }
+
+    [Fact]
     public void Run_SkipsDisallowedExtensions()
     {
         CreateTestFile("doc.md", "Find this");

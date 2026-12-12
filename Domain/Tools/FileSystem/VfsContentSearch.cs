@@ -9,16 +9,38 @@ namespace Domain.Tools.FileSystem;
 // capping with truncation, context lines, and Content vs FilesOnly output shape.
 internal static class VfsContentSearch
 {
+    private const int MaxMatchCharacters = 200;
+    private const int MaxContextCharacters = 100;
+    private const string Cut = "...";
+
+    // A line is as long as whatever wrote it made it — a generated file is often a single one — so
+    // what is reported of it is bounded, and for the line that matched, is what surrounds the match.
+    public static string MatchedLine(string line, Match match)
+    {
+        if (line.Length <= MaxMatchCharacters)
+        {
+            return line;
+        }
+
+        var lead = Math.Max(0, MaxMatchCharacters - match.Length) / 2;
+        var start = Math.Clamp(match.Index - lead, 0, line.Length - MaxMatchCharacters);
+        var end = start + MaxMatchCharacters;
+        return (start > 0 ? Cut : "") + line[start..end] + (end < line.Length ? Cut : "");
+    }
+
+    public static string ContextLine(string line) =>
+        line.Length > MaxContextCharacters ? line[..MaxContextCharacters] + Cut : line;
+
     public static (List<FsSearchMatch> Matches, bool More) FindMatches(
         string[] lines, Regex matcher, int contextLines, int limit)
     {
         var hits = lines
-            .Select((text, index) => (text, index))
-            .Where(l => matcher.IsMatch(l.text))
+            .Select((text, index) => (Match: matcher.Match(text), Index: index))
+            .Where(l => l.Match.Success)
             .ToList();
         var taken = hits
             .Take(limit)
-            .Select(l => BuildMatch(lines, l.index, contextLines))
+            .Select(l => BuildMatch(lines, l.Index, l.Match, contextLines))
             .ToList();
         return (taken, hits.Count > limit);
     }
@@ -55,19 +77,21 @@ internal static class VfsContentSearch
         }
     }
 
-    private static FsSearchMatch BuildMatch(string[] lines, int index, int contextLines)
+    private static FsSearchMatch BuildMatch(string[] lines, int index, Match match, int contextLines)
     {
+        var text = MatchedLine(lines[index], match);
         if (contextLines <= 0)
         {
-            return new FsSearchMatch { Line = index + 1, Text = lines[index] };
+            return new FsSearchMatch { Line = index + 1, Text = text };
         }
-        var before = lines.Take(index).TakeLast(contextLines).ToList();
-        var after = lines.Skip(index + 1).Take(contextLines).ToList();
+
+        var before = lines.Take(index).TakeLast(contextLines).Select(ContextLine).ToList();
+        var after = lines.Skip(index + 1).Take(contextLines).Select(ContextLine).ToList();
         var hasContext = before.Count > 0 || after.Count > 0;
         return new FsSearchMatch
         {
             Line = index + 1,
-            Text = lines[index],
+            Text = text,
             Context = hasContext ? new FsSearchContext { Before = before, After = after } : null
         };
     }

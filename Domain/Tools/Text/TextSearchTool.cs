@@ -247,28 +247,28 @@ public class TextSearchTool(string vaultPath, string[] allowedExtensions)
                 // allocate a list of the pending matches on each one.
                 if (pending.Count > 0)
                 {
-                    var context = Truncate(text, 100);
-                    foreach (var match in pending)
+                    var context = VfsContentSearch.ContextLine(text);
+                    foreach (var waiting in pending)
                     {
-                        if (match.After.Count < scan.ContextLines)
+                        if (waiting.After.Count < scan.ContextLines)
                         {
-                            match.After.Add(context);
+                            waiting.After.Add(context);
                         }
                     }
                 }
 
                 if (text.StartsWith('#'))
                 {
-                    section = text.TrimStart('#').Trim();
+                    section = VfsContentSearch.ContextLine(text.TrimStart('#').Trim());
                 }
 
-                if (taken < maxMatches && scan.Pattern.IsMatch(text))
+                if (taken < maxMatches && scan.Pattern.Match(text) is { Success: true } match)
                 {
                     taken++;
-                    pending.Add(new Pending(line, Truncate(text, 200), section, before.ToList()));
+                    pending.Add(new Pending(line, VfsContentSearch.MatchedLine(text, match), section, before.ToList()));
                 }
 
-                before.Enqueue(Truncate(text, 100));
+                before.Enqueue(VfsContentSearch.ContextLine(text));
                 if (before.Count > scan.ContextLines)
                 {
                     before.Dequeue();
@@ -307,9 +307,6 @@ public class TextSearchTool(string vaultPath, string[] allowedExtensions)
             ? new FsSearchContext { Before = pending.Before, After = pending.After }
             : null
     };
-
-    private static string Truncate(string text, int maxLength) =>
-        text.Length > maxLength ? text[..maxLength] + "..." : text;
 
     private string ToRelativePath(string fullPath) =>
         Path.GetRelativePath(VaultPath, fullPath).Replace('\\', '/');
