@@ -74,6 +74,33 @@ public class TextReadToolTests : IDisposable
         result.AsObject().ContainsKey("suggestion").ShouldBeFalse();
     }
 
+    [Fact]
+    public void Run_LongLines_StopsAtTheCharacterCapOnAWholeLine()
+    {
+        var line = new string('x', 30_000);
+        var filePath = CreateTestFile("wide.txt", string.Join("\n", Enumerable.Repeat(line, 10)));
+
+        var result = _tool.TestRun(filePath);
+
+        result["content"]!.ToString().ShouldBe($"1: {line}\n2: {line}\n3: {line}");
+        result["truncated"]!.GetValue<bool>().ShouldBeTrue();
+        result["suggestion"]!.ToString().ShouldContain("offset=4");
+    }
+
+    // A generated file is one line however large it is, so a count of lines alone bounds nothing.
+    [Fact]
+    public void Run_ALineLongerThanTheCap_IsCutAndSaidToBe()
+    {
+        var filePath = CreateTestFile("generated.txt", new string('x', 1_000_000));
+
+        var result = _tool.TestRun(filePath);
+
+        result["content"]!.ToString().Length.ShouldBeLessThan(101_000);
+        result["truncated"]!.GetValue<bool>().ShouldBeTrue();
+        result["suggestion"]!.ToString().ShouldContain("1000000 characters");
+        result["suggestion"]!.ToString().ShouldNotContain("offset");
+    }
+
     private string CreateTestFile(string name, string content)
     {
         var path = Path.Combine(_testDir, name);

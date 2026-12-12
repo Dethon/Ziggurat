@@ -28,10 +28,9 @@ public sealed class OpenRouterChatClient : IChatClient
     private readonly ConcurrentQueue<long> _cachedTokenQueue = new();
     private readonly ServedRouteSink _routeSink = new();
 
-    // What each model was last seen to count for one estimated token (MessageTruncator.Truncate).
     // The client's own, so a conversation's: what a model counts turns on what is in front of it —
     // pictures, code, another language — and the request before this one is the nearest thing to it.
-    private readonly ConcurrentDictionary<string, double> _tokenDensity = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, TokenDensity> _tokenDensity = new(StringComparer.OrdinalIgnoreCase);
     private readonly IMetricsPublisher _metricsPublisher;
     private readonly Func<string, int?> _contextWindowFor;
     private readonly string _model;
@@ -207,7 +206,7 @@ public sealed class OpenRouterChatClient : IChatClient
         var agent = asking?.GetAgentId();
         var turn = new TurnLabels(asking?.GetConversationContext()?.Origin.ChannelId, asking?.GetAppTurn()?.AppId);
 
-        var density = _tokenDensity.GetValueOrDefault(effectiveModel, 1);
+        var density = _tokenDensity.GetValueOrDefault(effectiveModel, TokenDensity.AsEstimated);
         var truncated = MessageTruncator.Truncate(
             transformedMessages, maxContextTokens,
             out var droppedCount, out var tokensBefore, out var tokensAfter,
@@ -226,15 +225,21 @@ public sealed class OpenRouterChatClient : IChatClient
         var noted = SkillPreloadNote.AsSent(SpokenTurnNote.AsSent(truncated, options?.Instructions));
         var sent = MediaInputParts.AsSent(noted);
 
+        void recalibrate(long counted)
+        {
+            density = density.CountedAs(counted, tokensAfter, transformedMessages, truncated);
+            _tokenDensity[effectiveModel] = density;
+        }
+
         // The net under the calibration: a conversation's first request has nothing to go by but the
         // estimate, and one tool result can outgrow what the last request said. The provider's own
         // count settles the density, its own maximum bounds the window, and what that cuts is sent
         // once. Null where that cuts nothing more — the refusal stands.
         IAsyncEnumerable<ChatResponseUpdate>? cutToWhatTheProviderCounted(ContextOverflow refused)
         {
-            density = Recalibrated(effectiveModel, density, tokensAfter, refused.CountedTokens);
+            recalibrate(refused.CountedTokens);
             var window = Math.Min(maxContextTokens ?? refused.MaxTokens, refused.MaxTokens);
-            var cut = MessageTruncator.Truncate(
+            truncated = MessageTruncator.Truncate(
                 transformedMessages, window,
                 out var droppedNow, out tokensBefore, out tokensAfter,
                 out _, fixedOverheadTokens: fixedOverhead, density: density);
@@ -245,7 +250,7 @@ public sealed class OpenRouterChatClient : IChatClient
 
             droppedCount = droppedNow;
             PublishTruncation(sender, account, effectiveModel, droppedCount, tokensBefore, tokensAfter, window);
-            noted = SkillPreloadNote.AsSent(SpokenTurnNote.AsSent(cut, options?.Instructions));
+            noted = SkillPreloadNote.AsSent(SpokenTurnNote.AsSent(truncated, options?.Instructions));
             sent = MediaInputParts.AsSent(noted);
             return _client.GetStreamingResponseAsync(sent, WithExactReasoningEffort(WithVerbatimStrictSchema(options)), ct);
         }
@@ -283,7 +288,7 @@ public sealed class OpenRouterChatClient : IChatClient
             PublishUsage(usage, sender, account, agent, effectiveModel, turn);
             if (usage?.Details?.InputTokenCount is { } counted)
             {
-                density = Recalibrated(effectiveModel, density, tokensAfter, counted);
+                recalibrate(counted);
             }
 
             // Asked of what was sent before the clips moved: a read video's clip follows the tool
@@ -294,20 +299,6 @@ public sealed class OpenRouterChatClient : IChatClient
                 yield break;
             }
         }
-    }
-
-    // `weighed` is the estimate already multiplied by the density it was cut with, so the model's own
-    // count over it corrects that density rather than replacing it. A count of nothing says nothing.
-    private double Recalibrated(string model, double density, int weighed, long counted)
-    {
-        if (weighed <= 0 || counted <= 0)
-        {
-            return density;
-        }
-
-        var observed = density * counted / weighed;
-        _tokenDensity[model] = observed;
-        return observed;
     }
 
     private void PublishTruncation(

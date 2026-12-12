@@ -17,6 +17,7 @@ public class VfsTextSearchTool(IVirtualFileSystemRegistry registry)
     public const string ToolDescription = """
         Searches for text across the files of a directory, or within a single file, and returns
         the matches with line numbers and context. `truncated` means maxResults was reached.
+        A long line is cut around its match, with "..." where it was cut.
         """;
 
     public async Task<JsonNode> RunAsync(

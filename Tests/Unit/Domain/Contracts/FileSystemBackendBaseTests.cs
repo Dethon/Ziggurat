@@ -208,6 +208,24 @@ public class FileSystemBackendBaseTests
         value.Truncated.ShouldBeTrue();
     }
 
+    // A generated file is one line however large it is: 33 matches in an app's sprite data answered with
+    // 1.4 million characters (prod, 2026-12-12). What is kept of a line is what surrounds the match.
+    [Fact]
+    public async Task SearchNodesAsync_LongLines_AreCutAroundTheMatch()
+    {
+        var filler = new string('x', 50_000);
+
+        var result = await _bare.Scan(
+            ["a"], Scan("needle") with { ContextLines = 1 }, _ => $"{filler}\n{filler}needle{filler}\n{filler}");
+
+        result.TryGetValue(out var value, out _).ShouldBeTrue();
+        var match = value!.Results.ShouldHaveSingleItem().Matches.ShouldNotBeNull().ShouldHaveSingleItem();
+        match.Text.ShouldContain("needle");
+        match.Text.Length.ShouldBeLessThan(300);
+        match.Context.ShouldNotBeNull().Before.ShouldHaveSingleItem().Length.ShouldBeLessThan(200);
+        match.Context.After.ShouldHaveSingleItem().Length.ShouldBeLessThan(200);
+    }
+
     [Fact]
     public async Task SearchNodesAsync_UncompilablePattern_ReturnsInvalidArgument()
     {

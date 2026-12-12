@@ -25,7 +25,7 @@ public class TextDiskFileSystem(
     public override string DescribeRead =>
         "Reads a text file and returns its content with line numbers. Returns content formatted as "
         + "\"1: first line\\n2: second line\\n...\" with trailing metadata. Large files are truncated "
-        + "at 500 lines — use offset and limit for pagination.";
+        + "at 500 lines or 100,000 characters — use offset and limit for pagination.";
 
     public override string DescribeCreate =>
         "Creates a new text or markdown file. Use this to create new notes, documentation, or "

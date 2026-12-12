@@ -83,13 +83,14 @@ internal static class MessageTruncator
         out int tokensAfter,
         out bool overflowDetected,
         int fixedOverheadTokens = 0,
-        double density = 1)
+        TokenDensity? density = null)
     {
+        density ??= TokenDensity.AsEstimated;
         droppedCount = 0;
         overflowDetected = false;
-        var tokenEstimates = messages.Select(m => Weigh(EstimateMessageTokens(m), density)).ToArray();
+        var tokenEstimates = messages.Select((m, place) => Weigh(EstimateMessageTokens(m), density.Of(place))).ToArray();
         var messageTokens = tokenEstimates.Sum();
-        tokensBefore = messageTokens + Weigh(fixedOverheadTokens, density);
+        tokensBefore = messageTokens + Weigh(fixedOverheadTokens, density.Latest);
         tokensAfter = tokensBefore;
 
         if (maxContextTokens is null or <= 0 || messages.Count == 0)
