@@ -9,7 +9,7 @@ public class TextReadTool(string vaultPath, string[] allowedExtensions)
                                          Reads a text file and returns its content with line numbers.
 
                                          Returns content formatted as "1: first line\n2: second line\n..." with trailing metadata.
-                                         Large files are truncated at 500 lines — use offset and limit for pagination.
+                                         Large files are truncated at 500 lines or 100,000 characters — use offset and limit for pagination.
 
                                          Parameters:
                                          - filePath: Path to file (absolute or relative to vault)
@@ -18,6 +18,9 @@ public class TextReadTool(string vaultPath, string[] allowedExtensions)
                                          """;
 
     private const int MaxReturnLines = 500;
+
+    // Lines alone bound nothing: a generated file is often a single one, however large it is.
+    private const int MaxReturnCharacters = 100_000;
 
     public FsResult<FsReadResult> Run(string filePath, int? offset = null, int? limit = null)
     {
@@ -29,22 +32,41 @@ public class TextReadTool(string vaultPath, string[] allowedExtensions)
         var allLines = File.ReadAllLines(fullPath);
         var startIndex = Math.Clamp((offset ?? 1) - 1, 0, allLines.Length);
 
-        var remainingLines = allLines.Skip(startIndex).ToArray();
-        var effectiveLimit = Math.Min(limit ?? remainingLines.Length, MaxReturnLines);
-        var selectedLines = remainingLines.Take(effectiveLimit).ToArray();
-        var truncated = remainingLines.Length > effectiveLimit;
+        var window = allLines
+            .Skip(startIndex)
+            .Take(Math.Min(limit ?? MaxReturnLines, MaxReturnLines))
+            .Select((line, i) => $"{startIndex + i + 1}: {line}")
+            .ToArray();
+        var fitting = LinesWithin(window, MaxReturnCharacters);
 
-        var content = string.Join("\n", selectedLines.Select((line, i) => $"{startIndex + i + 1}: {line}"));
+        // A first line too long on its own is cut rather than left out, or no offset would get past it.
+        var cutLine = fitting == 0 && window.Length > 0;
+        var returned = cutLine ? 1 : fitting;
+        var content = cutLine ? window[0][..MaxReturnCharacters] : string.Join("\n", window.Take(fitting));
+        var next = startIndex + returned;
+        var more = next < allLines.Length;
+
+        var suggestions = new[]
+        {
+            cutLine
+                ? $"Line {next} is {allLines[startIndex].Length} characters long and was cut. Search the file for what you need of it."
+                : null,
+            more ? $"File has more content. Use offset={next + 1} to continue reading." : null
+        }.OfType<string>().ToList();
 
         return new FsResult<FsReadResult>.Ok(new FsReadResult
         {
             FilePath = fullPath,
             Content = content,
             TotalLines = allLines.Length,
-            Truncated = truncated,
-            Suggestion = truncated
-                ? $"File has more content. Use offset={startIndex + effectiveLimit + 1} to continue reading."
-                : null
+            Truncated = cutLine || more,
+            Suggestion = suggestions.Count > 0 ? string.Join(" ", suggestions) : null
         });
+    }
+
+    private static int LinesWithin(IReadOnlyList<string> lines, int characters)
+    {
+        var total = 0L;
+        return lines.TakeWhile(line => (total += line.Length + 1) <= characters).Count();
     }
 }
