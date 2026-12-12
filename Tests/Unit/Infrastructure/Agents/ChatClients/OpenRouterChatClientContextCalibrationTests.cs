@@ -24,7 +24,7 @@ public sealed class OpenRouterChatClientContextCalibrationTests
     [Fact]
     public async Task AModelThatCountsMoreThanTheEstimate_IsCutSoonerOnItsNextRequest()
     {
-        var handler = new ScriptedHandler(_ => Served(inputTokens: 2000));
+        var handler = new ScriptedHandler((_, _) => Served(inputTokens: 2000));
         using var client = Client(handler, window: 1000);
 
         await client.GetResponseAsync(History(exchanges: 3));
@@ -40,7 +40,7 @@ public sealed class OpenRouterChatClientContextCalibrationTests
     [Fact]
     public async Task AModelThatCountsLessThanTheEstimate_KeepsWhatFitsOnItsNextRequest()
     {
-        var handler = new ScriptedHandler(_ => Served(inputTokens: 300));
+        var handler = new ScriptedHandler((_, _) => Served(inputTokens: 300));
         using var client = Client(handler, window: 1000);
 
         await client.GetResponseAsync(History(exchanges: 7));
@@ -53,11 +53,28 @@ public sealed class OpenRouterChatClientContextCalibrationTests
         handler.Bodies[1].ShouldContain(Oldest);
     }
 
+    // On prod (2026-12-12) one tool result held most of a conversation's tokens and was denser than the
+    // rest: the count of a request it had been cut from made the whole look small enough, so every
+    // other request went out with it, at 950,000 tokens against a cut meant to be made at 760,000.
+    [Fact]
+    public async Task WhatWasCutForWhatTheModelCounted_StaysCutWhenTheRestCountsForLess()
+    {
+        var handler = new ScriptedHandler((_, body) => Served(inputTokens: body.Contains(Oldest) ? 2000 : 300));
+        using var client = Client(handler, window: 1000);
+
+        foreach (var _ in Enumerable.Range(0, 4))
+        {
+            await client.GetResponseAsync(History(exchanges: 3));
+        }
+
+        handler.Bodies.Select(body => body.Contains(Oldest)).ShouldBe([true, false, false, false]);
+    }
+
     // One model's count says nothing of another's: a turn switched to another model starts from the estimate.
     [Fact]
     public async Task WhatOneModelCounted_IsNotHeldAgainstAnother()
     {
-        var handler = new ScriptedHandler(_ => Served(inputTokens: 2000));
+        var handler = new ScriptedHandler((_, _) => Served(inputTokens: 2000));
         using var client = Client(handler, window: 1000);
 
         await client.GetResponseAsync(History(exchanges: 3));
@@ -66,11 +83,15 @@ public sealed class OpenRouterChatClientContextCalibrationTests
         _metrics.Published.OfType<ContextTruncationEvent>().ShouldBeEmpty();
     }
 
-    [Fact]
-    public async Task ARequestRefusedAsTooLong_IsCutToWhatTheProviderCountedAndSentAgain()
+    // Meta counts the output it keeps room for into the window, so what is left for the input is less.
+    [Theory]
+    [InlineData("prompt is too long: 1200 tokens > 1000 maximum")]
+    [InlineData("The input (1200 tokens) plus the requested output (200 tokens) exceeds the model's context window of "
+        + "1200 tokens. Reduce the input or the maximum output tokens.")]
+    public async Task ARequestRefusedAsTooLong_IsCutToWhatTheProviderCountedAndSentAgain(string refusal)
     {
-        var handler = new ScriptedHandler(attempt => attempt == 1
-            ? TooLong("prompt is too long: 1200 tokens > 1000 maximum")
+        var handler = new ScriptedHandler((attempt, _) => attempt == 1
+            ? TooLong(refusal)
             : Served(inputTokens: 500));
         using var client = Client(handler, window: 100_000);
 
@@ -85,9 +106,23 @@ public sealed class OpenRouterChatClientContextCalibrationTests
     }
 
     [Fact]
+    public async Task WhatARefusalCut_StaysCutOnTheNextRequest()
+    {
+        var handler = new ScriptedHandler((_, body) => body.Contains(Oldest)
+            ? TooLong("prompt is too long: 2000 tokens > 1000 maximum")
+            : Served(inputTokens: 100));
+        using var client = Client(handler, window: 1000);
+
+        await client.GetResponseAsync(History(exchanges: 3));
+        await client.GetResponseAsync(History(exchanges: 3));
+
+        handler.Bodies.Select(body => body.Contains(Oldest)).ShouldBe([true, false, false]);
+    }
+
+    [Fact]
     public async Task ARequestRefusedAsTooLong_WithNothingLeftToCut_FailsAsItDid()
     {
-        var handler = new ScriptedHandler(_ => TooLong("prompt is too long: 1200 tokens > 1000 maximum"));
+        var handler = new ScriptedHandler((_, _) => TooLong("prompt is too long: 1200 tokens > 1000 maximum"));
         using var client = Client(handler, window: 100_000);
 
         var ex = await Should.ThrowAsync<ClientResultException>(
@@ -100,7 +135,7 @@ public sealed class OpenRouterChatClientContextCalibrationTests
     [Fact]
     public async Task ARequestRefusedForAnotherReason_IsNotSentAgain()
     {
-        var handler = new ScriptedHandler(_ => TooLong("tools.3.custom.input_schema: unsupported keyword"));
+        var handler = new ScriptedHandler((_, _) => TooLong("tools.3.custom.input_schema: unsupported keyword"));
         using var client = Client(handler, window: 100_000);
 
         await Should.ThrowAsync<ClientResultException>(() => client.GetResponseAsync(History(exchanges: 3)));
@@ -155,7 +190,7 @@ public sealed class OpenRouterChatClientContextCalibrationTests
             $$$"""{"error":{"message":"{{{message}}}","code":400}}""", Encoding.UTF8, "application/json")
     };
 
-    private sealed class ScriptedHandler(Func<int, HttpResponseMessage> answer) : HttpMessageHandler
+    private sealed class ScriptedHandler(Func<int, string, HttpResponseMessage> answer) : HttpMessageHandler
     {
         public List<string> Bodies { get; } = [];
 
@@ -163,7 +198,7 @@ public sealed class OpenRouterChatClientContextCalibrationTests
             HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Bodies.Add(await request.Content!.ReadAsStringAsync(cancellationToken));
-            return answer(Bodies.Count);
+            return answer(Bodies.Count, Bodies[^1]);
         }
     }
 }
