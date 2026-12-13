@@ -119,7 +119,7 @@ internal static partial class ChatGptPlanWire
 
     // What an event of the stream says has happened: nothing yet (the response was opened), that it
     // failed and the code it gave, or that there is something to show.
-    public static (bool Opening, bool Failed, string? Code) Read(string data)
+    public static (bool Opening, PlanError? Failed) Read(string data)
     {
         try
         {
@@ -127,35 +127,38 @@ internal static partial class ChatGptPlanWire
             var root = parsed.RootElement;
             return Text(root, "type") switch
             {
-                "response.created" or "response.in_progress" or "response.queued" => (true, false, null),
-                "response.failed" => (false, true,
-                    root.TryGetProperty("response", out var response) ? CodeOf(response) : null),
-                "error" => (false, true, Text(root, "code") ?? CodeOf(root)),
-                _ => (false, false, null)
+                "response.created" or "response.in_progress" or "response.queued" => (true, null),
+                "response.failed" => (false, root.TryGetProperty("response", out var response) ? ErrorOf(response) : PlanError.Unsaid),
+                "error" => (false, Text(root, "code") is null ? ErrorOf(root) : AsError(root)),
+                _ => (false, null)
             };
         }
         catch (JsonException)
         {
-            return (false, false, null);
+            return (false, null);
         }
     }
 
-    // The code of a refused request's body, or null for one that gives none ({"detail": …}).
-    public static string? CodeOf(string body)
+    // What a refused request's body says was wrong, which may be no more than {"detail": …}.
+    public static PlanError ErrorOf(string body)
     {
         try
         {
             using var parsed = JsonDocument.Parse(body);
-            return CodeOf(parsed.RootElement);
+            return ErrorOf(parsed.RootElement);
         }
         catch (JsonException)
         {
-            return null;
+            return PlanError.Unsaid;
         }
     }
 
-    private static string? CodeOf(JsonElement element) =>
-        element.ValueKind == JsonValueKind.Object && element.TryGetProperty("error", out var error) ? Text(error, "code") : null;
+    private static PlanError ErrorOf(JsonElement element) =>
+        element.ValueKind != JsonValueKind.Object ? PlanError.Unsaid
+        : element.TryGetProperty("error", out var error) ? AsError(error)
+        : new PlanError(null, null, Text(element, "detail"));
+
+    private static PlanError AsError(JsonElement error) => new(Text(error, "code"), Text(error, "param"), Text(error, "message"));
 
     private static JsonObject? AsPlanItem(JsonObject item, string connection)
     {
@@ -208,6 +211,18 @@ internal static partial class ChatGptPlanWire
 
     [GeneratedRegex("\"encrypted_content\"\\s*:\\s*\"(?=[^\"])", RegexOptions.CultureInvariant)]
     private static partial Regex SealValue();
+}
+
+// What OpenAI said was wrong with a call: the code decides, the rest is for the log, where it is the one
+// word of why a plan is not being used while OpenRouter answers in its place.
+internal sealed record PlanError(string? Code, string? Param, string? Message)
+{
+    private const int MessageShown = 300;
+
+    public static readonly PlanError Unsaid = new(null, null, null);
+
+    public override string ToString() =>
+        $"{Code ?? "no code"}{(Param is null ? "" : $", param {Param}")}{(Message is null ? "" : $": {Message[..Math.Min(Message.Length, MessageShown)]}")}";
 }
 
 // The plan's answer as it streams: what was read of it to see whether it had failed, then the rest, a
@@ -318,7 +333,7 @@ internal sealed class ChatGptPlanStream(
     {
         if (line.StartsWith("data:", StringComparison.Ordinal)
             && (line.Contains("\"response.failed\"", StringComparison.Ordinal) || line.Contains("\"type\":\"error\"", StringComparison.Ordinal))
-            && ChatGptPlanWire.Read(line[5..]) is { Failed: true } failure)
+            && ChatGptPlanWire.Read(line[5..]).Failed is { } failure)
         {
             failed(failure.Code);
         }

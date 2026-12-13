@@ -30,9 +30,10 @@ public sealed class ChatGptPlanSessions(
 
     public ILogger? Logger => logger;
 
-    // Null where the household is signed in to no plan any more.
-    public async Task<ChatGptPlanToken?> TokenAsync(string householdId, CancellationToken ct) =>
-        _tokens.TryGetValue(householdId, out var kept) && kept.Until > clock.GetUtcNow()
+    // Null where the household is signed in to no plan any more. One kept of another sign-in than the
+    // household's is another account's, which its owners have left.
+    public async Task<ChatGptPlanToken?> TokenAsync(string householdId, string connection, CancellationToken ct) =>
+        _tokens.TryGetValue(householdId, out var kept) && kept.Token.Connection == connection && kept.Until > clock.GetUtcNow()
             ? kept.Token
             : Kept(householdId, await tokens.ChatGptPlanTokenAsync(householdId, null, ct));
 

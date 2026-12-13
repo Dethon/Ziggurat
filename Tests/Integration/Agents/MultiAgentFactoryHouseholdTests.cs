@@ -710,6 +710,14 @@ public sealed class MultiAgentFactoryHouseholdTests : IAsyncLifetime
         // The parent's call, the worker's, and the parent's again with the worker's answer.
         _openAi.Requests.Count.ShouldBe(3);
         _model.Requests.ShouldBeEmpty();
+        // A whole turn's requests, tools and all, say nothing OpenAI does not take on a plan.
+        string[] taken =
+        [
+            "model", "input", "instructions", "include", "store", "stream", "reasoning", "text", "tool_choice", "parallel_tool_calls",
+            "prompt_cache_key"
+        ];
+        _openAi.Requests.SelectMany(r => r.Body.Select(field => field.Key)).Except(taken).ShouldBeEmpty();
+        _openAi.Requests[0].Body["input"]![0]!["type"]!.GetValue<string>().ShouldBe("additional_tools");
     }
 
     private static readonly ChatGptPlan _plan = new("connection-1", [new("gpt-6-luna"), new("gpt-6-sol")]);

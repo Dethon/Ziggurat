@@ -64,11 +64,14 @@ internal sealed class ChatGptPlanHandler(
             return answer.Response!;
         }
 
+        // A plan at its limit is everyday; anything else keeps the plan from being used while OpenRouter
+        // answers as if nothing were wrong, so this line is the one place it shows.
+        Sessions.Logger?.Log(answer.Told == RefusalAnswers.PlanLimitReached ? LogLevel.Information : LogLevel.Warning,
+            "Household {Household}'s ChatGPT plan did not take a call to {Model}{Instead}: {Reason}",
+            payment.HouseholdId, name, payment.OpenRouterPays ? ", asked of OpenRouter instead" : "", answer.Failure);
         if (payment.OpenRouterPays)
         {
             answer.Response?.Dispose();
-            Sessions.Logger?.LogInformation("{Model} is asked of OpenRouter, not household {Household}'s ChatGPT plan: {Reason}",
-                name, payment.HouseholdId, answer.Failure);
             return await base.SendAsync(request, cancellationToken);
         }
 
@@ -103,7 +106,7 @@ internal sealed class ChatGptPlanHandler(
             return new PlanAnswer(null, "it is left alone for now", paused);
         }
 
-        if (await Sessions.TokenAsync(payment.HouseholdId, ct) is not { } token)
+        if (await Sessions.TokenAsync(payment.HouseholdId, payment.Plan.Connection, ct) is not { } token)
         {
             return new PlanAnswer(null, "it is signed in to no more", RefusalAnswers.PlanRefused);
         }
@@ -154,9 +157,9 @@ internal sealed class ChatGptPlanHandler(
     {
         // Read here and left in the response, which is the answer where nothing else can give one.
         await response.Content.LoadIntoBufferAsync(ct);
-        var code = ChatGptPlanWire.CodeOf(await response.Content.ReadAsStringAsync(ct));
-        return new PlanAnswer(response, $"{(int)response.StatusCode} {code ?? "with no code"}",
-            Told(code) ?? (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden
+        var error = ChatGptPlanWire.ErrorOf(await response.Content.ReadAsStringAsync(ct));
+        return new PlanAnswer(response, $"{(int)response.StatusCode}, {error}",
+            Told(error.Code) ?? (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden
                 ? Pause(RefusalAnswers.PlanRefused)
                 : null));
     }
@@ -165,11 +168,24 @@ internal sealed class ChatGptPlanHandler(
     // is now and then told in the stream, under a 200.
     private async Task<PlanAnswer> OpenedAsync(HttpResponseMessage response, string connection, CancellationToken ct)
     {
+        try
+        {
+            return await PeekedAsync(response, connection, ct);
+        }
+        catch
+        {
+            response.Dispose();
+            throw;
+        }
+    }
+
+    private async Task<PlanAnswer> PeekedAsync(HttpResponseMessage response, string connection, CancellationToken ct)
+    {
         var stream = await response.Content.ReadAsStreamAsync(ct);
         var opened = new MemoryStream();
         var chunk = new byte[8 * 1024];
         var line = 0;
-        (bool Opening, bool Failed, string? Code) said = (true, false, null);
+        (bool Opening, PlanError? Failed) said = (true, null);
         while (said.Opening)
         {
             var read = await stream.ReadAsync(chunk, ct);
@@ -194,8 +210,8 @@ internal sealed class ChatGptPlanHandler(
         var content = new StreamContent(new ChatGptPlanStream(stream, opened.ToArray(), connection, code => Told(code), response));
         content.Headers.ContentType = new MediaTypeHeaderValue("text/event-stream");
         var answer = new HttpResponseMessage(response.StatusCode) { Content = tapped(content), RequestMessage = response.RequestMessage };
-        return said.Failed
-            ? new PlanAnswer(answer, $"it failed ({said.Code ?? "with no code"})", Told(said.Code))
+        return said.Failed is { } error
+            ? new PlanAnswer(answer, $"it failed, {error}", Told(error.Code))
             : new PlanAnswer(answer);
     }
 
