@@ -79,7 +79,7 @@ public static class InternalCallers
         [Agent] =
         [
             HouseholdConfigProtocol.AgentView, HouseholdConfigProtocol.PeopleView, HouseholdConfigProtocol.OpenRouterKeyRefused,
-            HouseholdConfigProtocol.LemonadeBoxesView
+            HouseholdConfigProtocol.LemonadeBoxesView, HouseholdConfigProtocol.ChatGptPlanToken
         ],
         [Idealista] = [HouseholdConfigProtocol.IdealistaView],
         [HouseholdWebSearch] = [HouseholdConfigProtocol.BraveSearchView],

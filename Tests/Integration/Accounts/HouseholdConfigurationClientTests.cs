@@ -1,4 +1,7 @@
+using System.Collections.Concurrent;
+using Accounts.ChatGpt;
 using Accounts.Commands;
+using Accounts.Configuration;
 using Accounts.Store;
 using Domain.Contracts;
 using Domain.DTOs.Household;
@@ -95,6 +98,45 @@ public class HouseholdConfigurationClientTests(RedisFixture redis) : IClassFixtu
             told[0].Saved.ShouldBe(new HouseholdConfigSaved(household, HouseholdSections.Settings));
             told[0].ReadThen.ShouldBe("Asia/Tokyo");
         }
+    }
+
+    // A reader hearing a save drops everything it kept of the household, so a token replaced every hour
+    // is told to nobody; what they were answered of the plan — that there is one, its models — is.
+    [Fact]
+    public async Task AChatGptPlansTokens_AreReplacedInSilence_AndOnlyWhatItsReadersKnowIsTold()
+    {
+        await using var openAi = await FakeChatGpt.StartAsync();
+        await using var server = await AccountsServer.StartAsync(s => s with
+        {
+            Callers = new Dictionary<string, string> { ["agent"] = Agent },
+            Redis = new() { ConnectionString = redis.ConnectionString },
+            ChatGptPlan = openAi.Settings
+        });
+        var home = (await server.Service<HouseholdConfigStore>().HomeAsync(CancellationToken.None))!.Id;
+        var plans = server.Service<ChatGptPlans>();
+        await using var client = Client(server, Agent);
+        var told = new ConcurrentQueue<string>();
+        await client.ListenAsync(CancellationToken.None);
+        client.Saved += saved =>
+        {
+            if (saved.HouseholdId == home)
+            {
+                told.Enqueue(saved.Section);
+            }
+        };
+
+        var page = await plans.StartAsync(home, "ana", another: false, CancellationToken.None);
+        await plans.FinishAsync(home, "ana", openAi.Approve(page), CancellationToken.None);
+        server.Clock.Advance(TimeSpan.FromHours(2));
+        (await plans.TokenAsync(home, null, CancellationToken.None))!.AccessToken.ShouldBe("access-2");
+        openAi.Models = ["gpt-7"];
+        await plans.CheckAsync(home, CancellationToken.None);
+        // Announced last, so that what came before it has been heard by then.
+        await server.Service<HouseholdConfigStore>().SaveAsync(home, HouseholdSections.FeaturesSchema,
+            HouseholdSections.FeaturesSchema.Default, CancellationToken.None);
+
+        await Eventually.Until(() => told.Contains(HouseholdSections.Features), "the last save to be told");
+        told.ShouldBe([HouseholdSections.ChatGptPlan, HouseholdSections.ChatGptPlan, HouseholdSections.Features]);
     }
 
     [Fact]

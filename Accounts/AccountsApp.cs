@@ -1,6 +1,7 @@
 using Accounts.Admin;
 using Accounts.Announcements;
 using Accounts.Apps;
+using Accounts.ChatGpt;
 using Accounts.Configuration;
 using Accounts.Internal;
 using Accounts.Keys;
@@ -42,6 +43,8 @@ public static class AccountsApp
             .AddSingleton<HouseholdKeyChecks>()
             .AddSingleton<KeysAdmin>()
             .AddKeyProbes()
+            .AddSingleton<ChatGptClient>()
+            .AddSingleton<ChatGptPlans>()
             .AddSingleton<ConnectedServersClient>()
             .AddSingleton<HouseholdUsageClient>()
             .AddSingleton<HouseholdAppsClient>()
@@ -68,6 +71,7 @@ public static class AccountsApp
                 fido2.RPName = settings.WebAuthn.RelyingPartyName;
                 fido2.Origins = settings.AllowedOrigins.Select(o => o.TrimEnd('/')).ToHashSet();
             });
+        services.AddHttpClient(ChatGptClient.ClientName).RemoveAllLoggers();
         // Beside the store, in the volume, so a restart leaves the pages' open forms valid.
         services.AddDataProtection().PersistKeysToFileSystem(
             new DirectoryInfo(Path.Combine(settings.DataDirectory, "keys")));

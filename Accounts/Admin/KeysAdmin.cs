@@ -1,3 +1,4 @@
+using Accounts.ChatGpt;
 using Accounts.Configuration;
 using Accounts.Keys;
 using Accounts.Settings;
@@ -23,6 +24,7 @@ public sealed class KeysAdmin(
     IKeyProbe<TelegramBotKey> telegram,
     IKeyProbe<LemonadeBox> lemonade,
     ConnectedServersClient servers,
+    ChatGptPlans chatGpt,
     AccountsSettings settings,
     ILogger<KeysAdmin> logger)
 {
@@ -230,7 +232,7 @@ public sealed class KeysAdmin(
 
     // Not the owner's to fix and not the request's fault: the deployment cannot open the household's
     // secrets, which a read meets as a save does.
-    private static IResult SecretsUnavailable() =>
+    public static IResult SecretsUnavailable() =>
         Results.Json(new AdminRefusal(SecretsUnavailableMessage, []), statusCode: StatusCodes.Status503ServiceUnavailable);
 
     // Who is saving and the request's log entry, carried to the one save every key goes through.
@@ -256,6 +258,7 @@ public sealed class KeysAdmin(
             ])
         {
             IsHome = household.IsHome,
+            ChatGptPlan = await chatGpt.StatusAsync(household, ct),
             BraveSearch = Status(KeySlot.BraveSearch, keys, known),
             Lemonade = keys.Lemonade switch
             {

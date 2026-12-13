@@ -18,6 +18,8 @@
   <ItemGroup>
     <PackageReference Include="Fido2" Version="4.3.3" />
     <PackageReference Include="Fido2.AspNet" Version="4.3.3" />
+    <!-- The ID token a ChatGPT sign-in answers with, verified against OpenAI's keys. -->
+    <PackageReference Include="Microsoft.IdentityModel.JsonWebTokens" Version="8.15.0" />
     <!-- The store is SQLite in the service's own volume, as Sugary's log is (docs/adr/0043). The
          model and its migrations say nothing SQLite-specific, so a hosted database is a provider
          swap (.claude/rules/accounts.md). -->

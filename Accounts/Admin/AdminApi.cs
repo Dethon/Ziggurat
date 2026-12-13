@@ -28,6 +28,7 @@ public static class AdminApi
 
         HouseholdSettingsAdmin.Map(household);
         KeysAdmin.Map(household);
+        ChatGptPlanAdmin.Map(household);
         HouseholdAgentsAdmin.Map(household);
         HouseholdMembersAdmin.Map(household);
         HouseholdFeaturesAdmin.Map(household);
