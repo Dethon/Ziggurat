@@ -24,6 +24,7 @@ internal sealed class ChatGptPlanHandler(
     ChatGptPlanPayment payment, string? sessionId, HttpMessageHandler transport, Func<HttpContent, HttpContent> tapped) : DelegatingHandler
 {
     private const string LimitReached = "subscription_sharing_usage_limit_exceeded";
+    private const string SessionHeader = "session-id";
     private const string NotEligible = "subscription_sharing_user_not_eligible";
 
     // OpenAI refuses a plain body much over a mebibyte on this route and takes it compressed.
@@ -135,6 +136,13 @@ internal sealed class ChatGptPlanHandler(
         using var request = new HttpRequestMessage(HttpMethod.Post, Sessions.ResponsesUrl);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token.AccessToken);
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
+        // On a plan OpenAI picks the machine, and so the cached prompt, by this header and not by the body's
+        // prompt_cache_key alone; Codex and opencode both send it.
+        if (ChatGptPlanWire.CacheKeyOf(sessionId) is { } cacheKey)
+        {
+            request.Headers.Add(SessionHeader, cacheKey);
+        }
+
         request.Content = bytes.Length < CompressedFrom ? new ByteArrayContent(bytes) : Compressed(bytes);
         request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
         return await _openAi.SendAsync(request, ct);

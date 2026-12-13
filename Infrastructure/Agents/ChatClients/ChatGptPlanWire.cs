@@ -40,6 +40,12 @@ internal static partial class ChatGptPlanWire
         Input(body).Any(item => Parts(item["content"]).Concat(Parts(item["output"]))
             .Any(part => Text(part["type"]) is "input_audio" or "input_video"));
 
+    // What a conversation's calls are kept together by, so each finds the prompt the last one left cached.
+    public static string? CacheKeyOf(string? sessionId) =>
+        string.IsNullOrWhiteSpace(sessionId) ? null
+        : sessionId.Length <= CacheKeyLength ? sessionId
+        : sessionId[^CacheKeyLength..];
+
     public static JsonObject AsPlan(JsonObject body, ChatGptPlanModel model, string connection, string? sessionId)
     {
         var plan = (JsonObject)body.DeepClone();
@@ -54,9 +60,9 @@ internal static partial class ChatGptPlanWire
         plan["include"] = new JsonArray([
             .. (plan["include"] as JsonArray ?? []).Select(Text).OfType<string>().Append(SealedReasoning).Distinct().Select(i => (JsonNode?)i)
         ]);
-        if (!string.IsNullOrWhiteSpace(sessionId))
+        if (CacheKeyOf(sessionId) is { } cacheKey)
         {
-            plan["prompt_cache_key"] = sessionId.Length <= CacheKeyLength ? sessionId : sessionId[^CacheKeyLength..];
+            plan["prompt_cache_key"] = cacheKey;
         }
 
         if (plan["reasoning"] is JsonObject reasoning && Text(reasoning["effort"]) is { } effort)

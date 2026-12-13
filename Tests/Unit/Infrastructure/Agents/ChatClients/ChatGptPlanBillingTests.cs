@@ -90,6 +90,20 @@ public sealed class ChatGptPlanBillingTests
         body.ToJsonString().ShouldContain("You are Jonas.");
     }
 
+    // What keeps a conversation's calls with the prompt OpenAI cached of it. Without the header 1% to 12%
+    // of what was sent came from the cache, where OpenRouter gave 84% (prod, 2026-12-13).
+    [Theory]
+    [InlineData("jonas:conv-1", "jonas:conv-1")]
+    [InlineData(null, null)]
+    public async Task AConversationsCalls_NameItInTheSessionHeader(string? sessionId, string? header)
+    {
+        await SayAsync(Client(sessionId: sessionId));
+
+        var sent = _wire.Sent.ShouldHaveSingleItem();
+        sent.Session.ShouldBe(header);
+        sent.Body["prompt_cache_key"]?.GetValue<string>().ShouldBe(header);
+    }
+
     // The nearest effort the plan's model takes, so a plan that offers fewer still answers.
     [Fact]
     public async Task AnEffortThePlansModelDoesNotTake_IsAskedAsTheNearestItDoes()
@@ -410,7 +424,7 @@ public sealed class ChatGptPlanBillingTests
                 code is null ? "{\"detail\":\"no\"}" : $"{{\"error\":{{\"code\":\"{code}\",\"param\":\"tools[0]\",\"message\":\"no\"}}}}", Encoding.UTF8, "application/json")
         };
 
-    private sealed record Request(string Address, string Authorization, string? Encoding, JsonObject Body);
+    private sealed record Request(string Address, string Authorization, string? Encoding, string? Session, JsonObject Body);
 
     // Both providers at the transport, told apart by the host asked.
     private sealed class Wire : HttpMessageHandler
@@ -426,6 +440,7 @@ public sealed class ChatGptPlanBillingTests
             await using var raw = await request.Content.ReadAsStreamAsync(cancellationToken);
             await using var body = encoding == "zstd" ? new ZstandardStream(raw, CompressionMode.Decompress) : raw;
             var sent = new Request(request.RequestUri!.ToString(), request.Headers.Authorization!.ToString(), encoding,
+                request.Headers.TryGetValues("session-id", out var session) ? session.Single() : null,
                 (await JsonNode.ParseAsync(body, cancellationToken: cancellationToken))!.AsObject());
             Sent.Add(sent);
             return request.RequestUri.Host == "openai.test" ? OpenAi(sent) : OpenRouter(sent);
