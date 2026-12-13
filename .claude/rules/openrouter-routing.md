@@ -31,7 +31,9 @@ paths:
 - **`ModelAccess` is the one judgment of what a household can pay for**: the picker, the patch whitelist and what runs in an unpayable model's place all ask it, so none offers what another refuses.
 - **Nothing that began to answer is asked twice**: a limit told in the stream before any output goes to OpenRouter; after, it is the turn's failure and only the next call goes elsewhere.
 - **Sealed reasoning opens only for the account it was sealed for**: the plan's is marked with its sign-in on the way in, and each side is sent its own alone. A marked seal must never reach OpenRouter.
-- OpenAI takes fewer fields on a plan than on a key, and function tools only as an `additional_tools` input item: `ChatGptPlanWire` is the one place that knows. Not yet run against a real plan (2026-12-13).
+- OpenAI takes fewer fields on a plan than on a key, and function tools only as an `additional_tools` input item: `ChatGptPlanWire` is the one place that knows.
+- **The context window OpenAI lists for a plan is not where it refuses**: Luna and Astra, listed at 272,000, each took 791,745 input tokens (one account, 2026-12-13). A conversation is trimmed to the listed one only where no OpenRouter key could take a refused call.
+- **The `session-id` header is what finds the cached prompt**; `prompt_cache_key` alone reused 18% where the header and it reused 68%.
 - Jev is never paid by a plan.
 
 ## Lemonade
