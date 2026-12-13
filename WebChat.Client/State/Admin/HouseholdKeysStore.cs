@@ -10,7 +10,8 @@ public enum KeyForm
     Idealista,
     BraveSearch,
     Telegram,
-    Lemonade
+    Lemonade,
+    ChatGptPlan
 }
 
 public record LoadHouseholdKeys : IAction;
@@ -28,6 +29,19 @@ public record SaveTelegramBot(string AgentId, TelegramBotKey Bot) : IAction;
 public record SaveLemonadeBox(LemonadeBox Box) : IAction;
 
 public record RemoveLemonadeBox : IAction;
+
+public record StartChatGptSignIn(bool AnotherAccount) : IAction;
+
+// OpenAI's page to continue on, which the owner opens.
+public record ChatGptSignInStarted(string Page) : IAction;
+
+// The address that page ended on: it holds the sign-in's code, so it is never kept in the state.
+public record FinishChatGptSignIn(string Address) : IAction
+{
+    public override string ToString() => nameof(FinishChatGptSignIn);
+}
+
+public record DisconnectChatGptPlan : IAction;
 
 public record HouseholdKeysSaved(KeyForm Form, HouseholdKeys Keys, string? Warning) : IAction;
 
@@ -50,6 +64,9 @@ public sealed record HouseholdKeysState
     public HouseholdKeys? Keys { get; init; }
 
     public KeyForm? Saving { get; init; }
+
+    // OpenAI's page, while an owner is signing the home in to a ChatGPT plan.
+    public string? ChatGptSignIn { get; init; }
 
     public KeyCheck? Checking { get; init; }
 
@@ -85,19 +102,22 @@ public sealed class HouseholdKeysStore : IDisposable
 
     private static HouseholdKeysState Reduce(HouseholdKeysState state, IAction action) => action switch
     {
-        LoadHouseholdKeys => state with { Notice = null, NoticeFor = null },
+        LoadHouseholdKeys => state with { Notice = null, NoticeFor = null, ChatGptSignIn = null },
         HouseholdKeysLoaded a => state with { Keys = a.Keys },
         SaveOpenRouterKey => Saving(state, KeyForm.OpenRouter),
         SaveIdealistaKeys => Saving(state, KeyForm.Idealista),
         SaveBraveSearchKey => Saving(state, KeyForm.BraveSearch),
         SaveLemonadeBox or RemoveLemonadeBox => Saving(state, KeyForm.Lemonade),
         SaveTelegramBot => Saving(state, KeyForm.Telegram),
+        StartChatGptSignIn or FinishChatGptSignIn or DisconnectChatGptPlan => Saving(state, KeyForm.ChatGptPlan),
+        ChatGptSignInStarted a => state with { Saving = null, ChatGptSignIn = a.Page },
         HouseholdKeysSaved a => state with
         {
             Keys = a.Keys,
             Saving = null,
             NoticeFor = a.Form,
             SavedCount = state.SavedCount + 1,
+            ChatGptSignIn = a.Form == KeyForm.ChatGptPlan ? null : state.ChatGptSignIn,
             Notice = a.Warning is { } warning
                 ? new AdminNotice(AdminNoticeKind.Warning, warning)
                 : new AdminNotice(AdminNoticeKind.Saved, "Saved.")

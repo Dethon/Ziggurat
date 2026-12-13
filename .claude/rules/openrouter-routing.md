@@ -5,6 +5,9 @@ paths:
   - "Infrastructure/Agents/MultiAgentFactory.cs"
   - "Infrastructure/Agents/ChatClients/OpenRouter*.cs"
   - "Infrastructure/Agents/ChatClients/Lemonade*.cs"
+  - "Infrastructure/Agents/ChatClients/*ChatGptPlan*.cs"
+  - "Domain/DTOs/ChatGptPlan.cs"
+  - "Domain/Agents/ModelAccess.cs"
   - "Infrastructure/Agents/ChatClients/HostRoutingChatClient.cs"
   - "Infrastructure/Agents/ChatClients/DsmlToolCalls.cs"
   - "Domain/DTOs/ProviderRouting.cs"
@@ -21,6 +24,15 @@ paths:
 - **`cache_control` is stamped for `anthropic/` ids only**: sent to others it left GLM's and Mistral's second request uncached more often.
 - A shared routing session has our own window because OpenRouter releases one only after 60 idle minutes.
 - A 429 is waited out (`Retry-After` verbatim); `maxRetries: 0` disables that too. A mid-stream 429 is retried by nothing.
+
+## A household's ChatGPT plan
+
+- **The plan pays first for the models OpenAI lists for it; OpenRouter takes over** at its limit, refused, out of reach, or for sound and video (user's decision, 2026-12-13). With no key to fall back on, the person is told (`RefusalAnswers.PlanLimitReached`/`PlanRefused`), never retried.
+- **`ModelAccess` is the one judgment of what a household can pay for**: the picker, the patch whitelist and what runs in an unpayable model's place all ask it, so none offers what another refuses.
+- **Nothing that began to answer is asked twice**: a limit told in the stream before any output goes to OpenRouter; after, it is the turn's failure and only the next call goes elsewhere.
+- **Sealed reasoning opens only for the account it was sealed for**: the plan's is marked with its sign-in on the way in, and each side is sent its own alone. A marked seal must never reach OpenRouter.
+- OpenAI takes fewer fields on a plan than on a key, and function tools only as an `additional_tools` input item: `ChatGptPlanWire` is the one place that knows. Not yet run against a real plan (2026-12-13).
+- Jev is never paid by a plan.
 
 ## Lemonade
 

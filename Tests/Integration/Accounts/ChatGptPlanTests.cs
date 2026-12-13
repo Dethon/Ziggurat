@@ -231,6 +231,22 @@ public class ChatGptPlanTests : IAsyncLifetime
         (await AgentsReader(server).ForAgentAsync(home, CancellationToken.None)).ChatGptPlan.ShouldBeNull();
     }
 
+    // Checked again by its owner, an ended sign-in is said to have ended, beside the check.
+    [Fact]
+    public async Task CheckingASignInOpenAiEnded_SaysSo()
+    {
+        await using var server = await StartAsync();
+        await ConnectedAsync(server);
+        var (_, admin) = await HomeAsync(server);
+        _openAi.Refusing = (HttpStatusCode.BadRequest, """{"error":{"code":"refresh_token_invalidated"}}""");
+
+        var answer = await admin.PostAsync(AdminProtocol.ChatGptPlanCheck, null);
+
+        var found = (await answer.Content.ReadFromJsonAsync<AdminSaved<HouseholdKeys>>())!;
+        found.Value.ChatGptPlan!.State.ShouldBe(ChatGptPlanState.Ended);
+        found.Warning.ShouldBe(ChatGptPlans.SignInAgain);
+    }
+
     // A network failure forgets nothing: the token that still has time is lent, and the next one asked
     // for once OpenAI answers is refreshed.
     [Fact]

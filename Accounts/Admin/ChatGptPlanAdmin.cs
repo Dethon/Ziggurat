@@ -30,7 +30,9 @@ public static class ChatGptPlanAdmin
             (AdminCaller caller, HttpContext http, ChatGptPlans plans, HouseholdConfigStore store, KeysAdmin keys, AdminLog log,
                 CancellationToken ct) =>
                 AnswerAsync(caller, store, async () => await plans.CheckAsync(caller.HouseholdId, ct)
-                    ? await SavedAsync("Checked the ChatGPT plan", null, caller, http, keys, log, ct)
+                    ? await SavedAsync("Checked the ChatGPT plan",
+                        // A check may find it ended, which is no "it works".
+                        (await keys.ViewAsync(caller.HouseholdId, ct))?.ChatGptPlan?.Reason, caller, http, keys, log, ct)
                     : Results.NotFound(new AdminRefusal("No ChatGPT plan is connected to check.", [])), ct));
 
         household.MapDelete(AdminApi.Under(AdminProtocol.Household, AdminProtocol.ChatGptPlan),
