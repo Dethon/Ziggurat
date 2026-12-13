@@ -40,4 +40,6 @@ public sealed record SpawnContext(
     int? MaxToolRounds = null,
     // Whether the worker's run is kept, under its parent's conversation (WorkerRunKey): so where the
     // parent's own history is. A worker spawned where nothing keeps one runs once and leaves nothing.
-    bool KeepsRuns = false);
+    bool KeepsRuns = false,
+    // The ChatGPT plan that household pays its parent's calls with, before the key.
+    ChatGptPlan? Plan = null);

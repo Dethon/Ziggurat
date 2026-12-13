@@ -40,7 +40,11 @@ public sealed record AgentSpec
     // the deployment's. A worker's is its parent's. It prints as nothing (ModelKey).
     public ModelKey? Key { get; init; }
 
-    public ModelPayer Payer => new(TenantId, Key);
+    // The household's ChatGPT plan, which pays before the key for the models it serves; a worker's is its
+    // parent's.
+    public ChatGptPlan? Plan { get; init; }
+
+    public ModelPayer Payer => new(TenantId, Key, Plan);
 
     // The zone that household's days are read in (an IANA name), which the prompt's date is given in;
     // null for agents no household's configuration gave, which read the host's.

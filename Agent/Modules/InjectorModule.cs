@@ -199,6 +199,10 @@ public static class InjectorModule
                     sp.GetRequiredService<ILogger<ChannelAgentCatalogs>>(),
                     sp.GetService<IHostApplicationLifetime>()?.ApplicationStarted ?? default))
                 .AddSingleton<IHostedService>(sp => sp.GetRequiredService<ChannelAgentCatalogs>())
+                // One for every agent and for memory, so a plan at its limit is left alone by them all.
+                .AddSingleton(sp => new ChatGptPlanSessions(
+                    sp.GetRequiredService<IChatGptPlanTokens>(), settings.ChatGptPlan, TimeProvider.System,
+                    sp.GetService<ILogger<ChatGptPlanSessions>>()))
                 .AddSingleton<IAgentFactory>(sp =>
                     new MultiAgentFactory(
                         sp,

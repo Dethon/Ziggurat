@@ -23,6 +23,7 @@ public sealed class FakeOpenRouter : IAsyncDisposable
     private readonly ConcurrentQueue<Func<JsonObject, string>> _scripted = new();
     private volatile int _refusing;
     private volatile string _refusal = "";
+    private volatile string? _refusalCode;
     private WebApplication _app = null!;
     private int _port;
 
@@ -82,8 +83,12 @@ public sealed class FakeOpenRouter : IAsyncDisposable
     // Answers every request from now on with this status and OpenRouter's error body, as it answers a
     // key it does not take (401), one out of credit (402), or a request a provider will not take (400:
     // a strict schema it does not support), saying why in the message.
-    public void Refuse(HttpStatusCode status, string message = "No auth credentials found")
+    //
+    // `code` is OpenAI's, a word where OpenRouter's is the status: a fake stands in for OpenAI too, which
+    // speaks the same wire to a household's ChatGPT plan.
+    public void Refuse(HttpStatusCode status, string message = "No auth credentials found", string? code = null)
     {
+        _refusalCode = code;
         _refusing = (int)status;
         _refusal = message;
     }
@@ -124,7 +129,7 @@ public sealed class FakeOpenRouter : IAsyncDisposable
             http.Response.StatusCode = _refusing;
             http.Response.ContentType = "application/json";
             await http.Response.WriteAsync(
-                new JsonObject { ["error"] = new JsonObject { ["message"] = _refusal, ["code"] = _refusing } }.ToJsonString(),
+                new JsonObject { ["error"] = new JsonObject { ["message"] = _refusal, ["code"] = _refusalCode is { } code ? code : _refusing } }.ToJsonString(),
                 Encoding.UTF8, ct);
             return;
         }

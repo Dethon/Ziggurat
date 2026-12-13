@@ -51,7 +51,7 @@ public class ChatGptPlanTests : IAsyncLifetime
         status.Models.ShouldBe(["gpt-6-luna", "gpt-6-sol"]);
 
         var plan = (await AgentsReader(server).ForAgentAsync(home, CancellationToken.None)).ChatGptPlan.ShouldNotBeNull();
-        plan.Models.ShouldBe(["gpt-6-luna", "gpt-6-sol"]);
+        plan.Models.ShouldBe([new("gpt-6-luna", 400_000, ["low", "high"]), new("gpt-6-sol", 400_000, ["low", "high"])]);
         plan.Connection.ShouldNotBeNullOrEmpty();
         (await ChangesAsync(admin)).ShouldBe(["Connected a ChatGPT plan"]);
     }
@@ -264,7 +264,7 @@ public class ChatGptPlanTests : IAsyncLifetime
         await admin.PostAsync(AdminProtocol.ChatGptPlanCheck);
 
         checkedNow.Value.ChatGptPlan!.Models.ShouldBe(["gpt-7"]);
-        (await AgentsReader(server).ForAgentAsync(home, CancellationToken.None)).ChatGptPlan!.Models.ShouldBe(["gpt-7"]);
+        (await AgentsReader(server).ForAgentAsync(home, CancellationToken.None)).ChatGptPlan!.Models.Select(m => m.Name).ShouldBe(["gpt-7"]);
         (await ChangesAsync(admin)).ShouldBe(["Checked the ChatGPT plan", "Checked the ChatGPT plan", "Connected a ChatGPT plan"], ignoreOrder: true);
     }
 
@@ -344,14 +344,14 @@ public class ChatGptPlanTests : IAsyncLifetime
             HouseholdSections.KeysSchema.Write(new KeysSection { OpenRouter = new OpenRouterKey("sk-or-v1-something") }), CancellationToken.None);
         var fran = (await server.MintOperatorAsync("Fran")).UserId;
 
-        var homes = await PayingAsync(home, fran);
-        var casas = await PayingAsync(casa, ana);
+        var homes = await payingAsync(home, fran);
+        var casas = await payingAsync(casa, ana);
 
         homes.ShouldBe(new HouseholdPaying(OwnKey: false, IsHome: true, homes!.Plan));
-        homes.Plan!.Models.ShouldBe(["gpt-6-luna", "gpt-6-sol"]);
+        homes.Plan!.Models.Select(m => m.Name).ShouldBe(["gpt-6-luna", "gpt-6-sol"]);
         casas.ShouldBe(new HouseholdPaying(OwnKey: true, IsHome: false, null));
 
-        async Task<HouseholdPaying?> PayingAsync(string household, string user)
+        async Task<HouseholdPaying?> payingAsync(string household, string user)
         {
             var assertion = (await server.VerifyAsync(await server.MintSessionAsync(user), channel: "signalr"))
                 .Headers.GetValues(ForwardedAccount.AssertionHeader).Single();

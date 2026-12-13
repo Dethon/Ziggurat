@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Domain.Agents;
 using Domain.Contracts;
 using Domain.DTOs;
 using Domain.Metrics;
@@ -12,6 +13,9 @@ namespace Infrastructure.Memory;
 // home household — and counts its usage under the payer's household, so a household's extraction and
 // dreaming are its own calls. Every client rides the one connection pool, so a payer's first call
 // costs no handshake of its own.
+//
+// A payer's ChatGPT plan pays first where it serves the model. `configured` is what runs in the model's
+// place for a payer that cannot pay for it (ModelAccess), as it is for an agent.
 public sealed class PaidChatClients(
     string apiUrl,
     string deploymentKey,
@@ -19,17 +23,27 @@ public sealed class PaidChatClients(
     IMetricsPublisher metricsPublisher,
     int? maxContextTokens = null,
     ProviderRouting? providerRouting = null,
-    HttpMessageHandler? transportHandler = null)
+    HttpMessageHandler? transportHandler = null,
+    ChatGptPlanSessions? plans = null,
+    IReadOnlyList<string>? configured = null)
 {
     private readonly ConcurrentDictionary<ModelPayer, Lazy<IChatClient>> _clients = new();
 
     public IChatClient For(ModelPayer payer) =>
-        _clients.GetOrAdd(payer, p => new Lazy<IChatClient>(() => new OpenRouterChatClient(
+        _clients.GetOrAdd(payer, p => new Lazy<IChatClient>(() => ClientFor(p))).Value;
+
+    private OpenRouterChatClient ClientFor(ModelPayer payer)
+    {
+        var openRouterPays = payer.Key is not null || !string.IsNullOrWhiteSpace(deploymentKey);
+        var payment = ChatGptPlanPayment.Of(payer, plans, openRouterPays);
+        return new OpenRouterChatClient(
             apiUrl,
-            p.Key?.Reveal() ?? deploymentKey,
-            model,
+            payer.Key?.Reveal() ?? deploymentKey,
+            new ModelAccess(openRouterPays, payment?.Plan).InPlaceOf(model, configured ?? []) ?? model,
             maxContextTokens,
-            metricsPublisher.ForHousehold(p.TenantId),
+            metricsPublisher.ForHousehold(payer.TenantId),
             providerRouting: providerRouting,
-            transportHandler: transportHandler))).Value;
+            transportHandler: transportHandler,
+            chatGptPlan: payment);
+    }
 }

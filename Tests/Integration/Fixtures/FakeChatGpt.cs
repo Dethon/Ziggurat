@@ -79,8 +79,13 @@ public sealed class FakeChatGpt : IAsyncDisposable
                 : http.Request.Headers.Authorization != $"Bearer {fake.AccessToken}" ? Results.Unauthorized()
                 : Results.Json(new
                 {
-                    models = fake.Models.Select(slug => new { slug, display_name = slug, visibility = "list" })
-                        .Append(new { slug = "hidden-model", display_name = "hidden", visibility = "hide" })
+                    models = fake.Models.Append("hidden-model").Select(slug => new
+                    {
+                        slug,
+                        visibility = slug == "hidden-model" ? "hide" : "list",
+                        context_window = 400_000,
+                        supported_reasoning_levels = new[] { new { effort = "low" }, new { effort = "high" } }
+                    })
                 }));
             return app;
         });

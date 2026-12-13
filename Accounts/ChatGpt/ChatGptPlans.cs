@@ -50,7 +50,7 @@ public sealed class ChatGptPlans(
             section.Session is not null ? ChatGptPlanState.Connected
             : section.Ended is not null ? ChatGptPlanState.Ended
             : ChatGptPlanState.NotConnected,
-            section.Account?.Email, section.Session?.ConnectedAt, section.Session?.Models ?? [], section.Ended);
+            section.Account?.Email, section.Session?.ConnectedAt, [.. (section.Session?.Models ?? []).Select(m => m.Name)], section.Ended);
     }
 
     // The OpenAI page the owner continues on. `another`: as an account not signed in with before, which
@@ -237,7 +237,7 @@ public sealed class ChatGptPlans(
         }
     }
 
-    private async Task<IReadOnlyList<string>> ModelsOfNewAsync(string accessToken)
+    private async Task<IReadOnlyList<ChatGptPlanModel>> ModelsOfNewAsync(string accessToken)
     {
         try
         {
@@ -280,7 +280,7 @@ public sealed class ChatGptPlans(
         try
         {
             var models = await openAi.ModelsAsync(refreshed.AccessToken, CancellationToken.None);
-            if (models.Count > 0 && !models.SequenceEqual(refreshed.Models, StringComparer.Ordinal))
+            if (models.Count > 0 && !models.SequenceEqual(refreshed.Models))
             {
                 refreshed = refreshed with { Models = models };
                 await SaveAsync(householdId, section with { Session = refreshed }, announce: true, CancellationToken.None);

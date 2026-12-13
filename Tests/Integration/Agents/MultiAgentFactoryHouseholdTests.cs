@@ -51,6 +51,9 @@ public sealed class MultiAgentFactoryHouseholdTests : IAsyncLifetime
     // The household servers connected now, by name: the vault hosted below once a test puts it here.
     private readonly Dictionary<string, string> _online = [];
     private FakeOpenRouter _model = null!;
+
+    // OpenAI, where a household's ChatGPT plan is spent: the same wire at another address.
+    private FakeOpenRouter _openAi = null!;
     private RunningServer _vault = null!;
 
     private sealed record GatedSettings : IMcpHostSettings
@@ -69,6 +72,7 @@ public sealed class MultiAgentFactoryHouseholdTests : IAsyncLifetime
     public async Task InitializeAsync()
     {
         _model = await FakeOpenRouter.StartAsync();
+        _openAi = await FakeOpenRouter.StartAsync();
         _vault = await InMemoryMcpServer.StartAsync(services => services
             .AddToolServer(new GatedSettings())
             .WithTools<VaultTools>());
@@ -77,6 +81,7 @@ public sealed class MultiAgentFactoryHouseholdTests : IAsyncLifetime
     public async Task DisposeAsync()
     {
         await _model.DisposeAsync();
+        await _openAi.DisposeAsync();
         await _vault.DisposeAsync();
     }
 
@@ -640,13 +645,94 @@ public sealed class MultiAgentFactoryHouseholdTests : IAsyncLifetime
         _reports.Households.ShouldBeEmpty();
     }
 
-    private static AgentsSection Jonas() => new()
+    // A home signed in to a ChatGPT plan has the models the plan serves billed to it, on the token the
+    // accounts service lends, and the rest to the deployment's key.
+    [Theory]
+    [InlineData("openai/gpt-6-luna", true)]
+    [InlineData("z-ai/glm-5.2", false)]
+    public async Task AHomeWithAPlan_PaysWithItForTheModelsItServes(string model, bool plan)
+    {
+        _households.Add(Home, isHome: true, Settings(), Jonas(model), key: null, plan: _plan);
+
+        await AskAsync("jonas", Home);
+
+        (plan ? _openAi : _model).Requests.ShouldHaveSingleItem().Authorization
+            .ShouldBe(plan ? "Bearer plan-token" : "Bearer deployment-key");
+        (plan ? _model : _openAi).Requests.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task APlanAtItsLimit_LeavesTheTurnToTheDeploymentsKey()
+    {
+        _households.Add(Home, isHome: true, Settings(), Jonas("openai/gpt-6-luna"), key: null, plan: _plan);
+        _openAi.Refuse(HttpStatusCode.TooManyRequests, code: "subscription_sharing_usage_limit_exceeded");
+
+        await AskAsync("jonas", Home);
+
+        _model.Requests.ShouldHaveSingleItem().Body["model"]!.GetValue<string>().ShouldBe("openai/gpt-6-luna");
+    }
+
+    // A deployment with no key at all: the plan answers for the home alone, with a model it serves where
+    // the agent's is not one, as its picker shows.
+    [Theory]
+    [InlineData("openai/gpt-6-sol", "gpt-6-sol")]
+    [InlineData("z-ai/glm-5.2", "gpt-6-luna")]
+    public async Task AHomeWithAPlanAndNoKey_RunsAnAgentOnAModelThePlanServes(string model, string asked)
+    {
+        _deploymentKey = "";
+        _households.Add(Home, isHome: true, Settings(), Jonas(model), key: null, plan: _plan);
+
+        await AskAsync("jonas", Home);
+
+        _openAi.Requests.ShouldHaveSingleItem().Body["model"]!.GetValue<string>().ShouldBe(asked);
+        _model.Requests.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task AHomeWithAPlanAndNoKey_IsToldWhenThePlanReachesItsLimit()
+    {
+        _deploymentKey = "";
+        _households.Add(Home, isHome: true, Settings(), Jonas("openai/gpt-6-luna"), key: null, plan: _plan);
+        _openAi.Refuse(HttpStatusCode.TooManyRequests, code: "subscription_sharing_usage_limit_exceeded");
+
+        (await Should.ThrowAsync<TurnRefusedException>(() => AskAsync("jonas", Home))).Message.ShouldBe(RefusalAnswers.PlanLimitReached);
+    }
+
+    [Fact]
+    public async Task AWorkerOfAHomeWithAPlan_IsPaidForByThePlan()
+    {
+        _households.Add(Home, isHome: true, Settings(), Jonas("openai/gpt-6-luna", ["subagents"]), key: null, plan: _plan);
+        _openAi.Script(FakeOpenRouter.CallingTool(
+            $"domain__subagents__{SubAgentRunTool.Name}", """{"subAgentId":"worker","prompt":"go"}"""));
+
+        await AskAsync("jonas", Home, Approving());
+
+        // The parent's call, the worker's, and the parent's again with the worker's answer.
+        _openAi.Requests.Count.ShouldBe(3);
+        _model.Requests.ShouldBeEmpty();
+    }
+
+    private static readonly ChatGptPlan _plan = new("connection-1", [new("gpt-6-luna"), new("gpt-6-sol")]);
+
+    private async Task AskAsync(string agentId, string household, IToolApprovalHandler? approvals = null)
+    {
+        await using var agent = await Factory().CreateAsync(
+            new AgentKey("conv-1", agentId), "fran", agentId, approvals ?? Mock.Of<IToolApprovalHandler>(), tenantId: household);
+
+        await agent.RunStreamingAsync([new ChatMessage(ChatRole.User, "hello")]).ToListAsync();
+    }
+
+    private static AgentsSection Jonas(string model = "m", string[]? features = null) => new()
     {
         Agents =
         [
             new HouseholdAgent
             {
-                Id = "jonas", Definition = new AgentDefinition { Id = "jonas", Name = "Jonas", Model = "m", McpServerEndpoints = [] }
+                Id = "jonas",
+                Definition = new AgentDefinition
+                {
+                    Id = "jonas", Name = "Jonas", Model = model, McpServerEndpoints = [], EnabledFeatures = features ?? []
+                }
             }
         ]
     };
@@ -688,12 +774,18 @@ public sealed class MultiAgentFactoryHouseholdTests : IAsyncLifetime
             .AddSingleton<IHouseholdKeyReports>(_reports)
             .AddSingleton<IOwnServers>(new InProcessOwnServers(_online))
             .AddSingleton(McpTestSecret.CallTokens)
+            .AddSingleton(new ChatGptPlanSessions(
+                new PlanTokens(), new ChatGptPlanOptions { ApiUrl = _openAi.ApiUrl }, TimeProvider.System))
             .BuildServiceProvider();
 
         return new MultiAgentFactory(
             services,
             Definitions(),
-            new OpenRouterConfig { ApiUrl = _model.ApiUrl, ApiKey = _deploymentKey },
+            new OpenRouterConfig
+            {
+                ApiUrl = _model.ApiUrl, ApiKey = _deploymentKey,
+                PatchableModelIds = ["z-ai/glm-5.2", "openai/gpt-6-luna", "openai/gpt-6-sol"]
+            },
             new DomainToolRegistry([new SubAgentToolFeature(new SubAgentRegistryOptions
             {
                 SubAgents = [new SubAgentDefinition { Id = "worker", Name = "Worker", McpServerEndpoints = [] }]
@@ -724,6 +816,12 @@ public sealed class MultiAgentFactoryHouseholdTests : IAsyncLifetime
     private static IReadOnlyList<string> Tools(FakeOpenRouter.Request request) =>
         [.. (request.Body["tools"] as JsonArray ?? []).Select(tool => tool?["name"]?.GetValue<string>() ?? "")];
 
+    private sealed class PlanTokens : IChatGptPlanTokens
+    {
+        public Task<ChatGptPlanToken?> ChatGptPlanTokenAsync(string householdId, string? refused, CancellationToken ct) =>
+            Task.FromResult<ChatGptPlanToken?>(new ChatGptPlanToken(_plan.Connection, "plan-token", 3600));
+    }
+
     // What the accounts service was told of keys refused in use.
     private sealed class KeyReports : IHouseholdKeyReports
     {
@@ -744,10 +842,11 @@ public sealed class MultiAgentFactoryHouseholdTests : IAsyncLifetime
 
         public void Add(
             string id, bool isHome, HouseholdSettings settings, AgentsSection agents, FeaturesSection? features = null,
-            string? key = HouseholdKey, IReadOnlyList<string>? ownServers = null) =>
+            string? key = HouseholdKey, IReadOnlyList<string>? ownServers = null, ChatGptPlan? plan = null) =>
             _households[id] = new AgentHouseholdConfig(
                 id, isHome, settings, agents, features ?? new FeaturesSection(), new SpacesSection(), key,
-                OwnServers: ownServers);
+                OwnServers: ownServers)
+            { ChatGptPlan = plan };
 
         public Task<AgentHouseholdConfig> ForAgentAsync(string householdId, CancellationToken ct) =>
             Task.FromResult(householdId == HouseholdConfigProtocol.HomeHousehold

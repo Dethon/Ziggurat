@@ -326,7 +326,7 @@ public class HouseholdAgentsTests
         AgentAsBuilt? onPlan(string? connection) => of(Household(section()) with
         {
             IsHome = true,
-            ChatGptPlan = connection is null ? null : new ChatGptPlan(connection, ["gpt-6-luna"])
+            ChatGptPlan = connection is null ? null : new ChatGptPlan(connection, [new("gpt-6-luna")])
         });
         onPlan("a").ShouldNotBe(onPlan(null));
         onPlan("a").ShouldNotBe(onPlan("b"));
@@ -343,7 +343,7 @@ public class HouseholdAgentsTests
     [InlineData(false, null, false, false)]
     public void APlan_PaysBesideTheKey_AndNeverForAHouseholdWithNone(bool home, string? key, bool pays, bool ownKey)
     {
-        var plan = new ChatGptPlan("a", ["gpt-6-luna"]);
+        var plan = new ChatGptPlan("a", [new("gpt-6-luna")]);
         var household = Household(new AgentsSection()) with { IsHome = home, OpenRouterApiKey = key, ChatGptPlan = plan };
 
         var payer = HouseholdAgents.Of(household, _shared).Payer;

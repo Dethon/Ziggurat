@@ -1,3 +1,4 @@
+using Domain.DTOs;
 using Domain.DTOs.Household;
 
 namespace Accounts.ChatGpt;
@@ -33,7 +34,7 @@ public sealed record ChatGptSession(
     string AccessToken,
     DateTimeOffset AccessExpiresAt,
     string RefreshToken,
-    IReadOnlyList<string> Models)
+    IReadOnlyList<ChatGptPlanModel> Models)
 {
     public override string ToString() => $"{nameof(ChatGptSession)} {{ Connection = {Connection} }}";
 }

@@ -15,7 +15,7 @@ public class ModelAccessTests
     private const string Astra = "openai/gpt-6.3-astra";
     private const string Glm = "z-ai/glm-5.3";
 
-    private static readonly ChatGptPlan _plan = new("connection-1", ["gpt-6-luna", "gpt-6-sol"]);
+    private static readonly ChatGptPlan _plan = new("connection-1", [new("gpt-6-luna"), new("gpt-6-sol")]);
     private static readonly string[] _configured = [Glm, Astra, Luna];
 
     [Theory]
@@ -48,10 +48,10 @@ public class ModelAccessTests
     [Fact]
     public void APlan_IsComparedByItsConnectionAndModels()
     {
-        _plan.ShouldBe(new ChatGptPlan("connection-1", ["gpt-6-luna", "gpt-6-sol"]));
-        _plan.GetHashCode().ShouldBe(new ChatGptPlan("connection-1", ["gpt-6-luna", "gpt-6-sol"]).GetHashCode());
-        _plan.ShouldNotBe(new ChatGptPlan("connection-2", ["gpt-6-luna", "gpt-6-sol"]));
-        _plan.ShouldNotBe(new ChatGptPlan("connection-1", ["gpt-6-luna"]));
+        _plan.ShouldBe(new ChatGptPlan("connection-1", [new("gpt-6-luna"), new("gpt-6-sol")]));
+        _plan.GetHashCode().ShouldBe(new ChatGptPlan("connection-1", [new("gpt-6-luna"), new("gpt-6-sol")]).GetHashCode());
+        _plan.ShouldNotBe(new ChatGptPlan("connection-2", [new("gpt-6-luna"), new("gpt-6-sol")]));
+        _plan.ShouldNotBe(new ChatGptPlan("connection-1", [new("gpt-6-luna")]));
     }
 
     [Theory]

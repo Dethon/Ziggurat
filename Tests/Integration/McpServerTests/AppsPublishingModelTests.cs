@@ -165,7 +165,7 @@ public class AppsPublishingModelTests
     public async Task Publish_NamingAModelTheHouseholdCannotPayFor_IsRefused_NamingThoseItCan()
     {
         await using var server = await ServerWithModelsAsync();
-        server.AgentNames.Paying = new HouseholdPaying(OwnKey: false, IsHome: false, new ChatGptPlan("a", ["gpt-6-luna"]));
+        server.AgentNames.Paying = new HouseholdPaying(OwnKey: false, IsHome: false, new ChatGptPlan("a", [new("gpt-6-luna")]));
         await WriteAsync(server, Offered);
 
         var refused = await server.ExecAsync(AppsServer.Her, "/casa", "./publish");

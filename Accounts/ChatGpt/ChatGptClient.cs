@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Accounts.Settings;
+using Domain.DTOs;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
@@ -108,7 +109,7 @@ public sealed class ChatGptClient(IHttpClientFactory http, AccountsSettings sett
     }
 
     // The models OpenAI lists for the plan to choose among, in its order.
-    public async Task<IReadOnlyList<string>> ModelsAsync(string accessToken, CancellationToken ct)
+    public async Task<IReadOnlyList<ChatGptPlanModel>> ModelsAsync(string accessToken, CancellationToken ct)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(new Uri(Settings.ApiUrl), "models"));
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
@@ -119,8 +120,10 @@ public sealed class ChatGptClient(IHttpClientFactory http, AccountsSettings sett
             [
                 .. models.OfType<JsonObject>()
                     .Where(model => Text(model["visibility"]) is null or "list")
-                    .Select(model => Text(model["slug"]))
-                    .OfType<string>()
+                    .Select(model => Text(model["slug"]) is { Length: > 0 } name
+                        ? new ChatGptPlanModel(name, Number(model["context_window"]), Efforts(model["supported_reasoning_levels"]))
+                        : null)
+                    .OfType<ChatGptPlanModel>()
             ]
             : throw new HttpRequestException("OpenAI's model list is not one");
     }
@@ -198,6 +201,13 @@ public sealed class ChatGptClient(IHttpClientFactory http, AccountsSettings sett
     }
 
     private static string? Text(JsonNode? node) => node is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
+
+    private static int? Number(JsonNode? node) => node is JsonValue value && value.TryGetValue<int>(out var number) ? number : null;
+
+    private static IReadOnlyList<string>? Efforts(JsonNode? node) =>
+        node is JsonArray levels
+            ? [.. levels.OfType<JsonObject>().Select(level => Text(level["effort"])).OfType<string>()]
+            : null;
 
     private static string? Claim(JsonWebToken token, string name) =>
         token.TryGetPayloadValue<string>(name, out var value) ? value : null;

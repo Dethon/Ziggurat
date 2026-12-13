@@ -27,6 +27,12 @@ public static class SpokenRefusals
         [RefusalAnswers.OutOfCredit] =
             "La cuenta de OpenRouter de tu hogar se ha quedado sin crédito, así que su asistente no pudo contestar. "
             + "Quien administra el hogar puede añadir crédito en openrouter.ai.",
+        [RefusalAnswers.PlanLimitReached] =
+            "El plan de ChatGPT de tu hogar ha llegado a su límite de uso, así que su asistente no pudo contestar. "
+            + "Prueba más tarde, o pide a quien administra el hogar que añada una clave de OpenRouter.",
+        [RefusalAnswers.PlanRefused] =
+            "OpenAI rechazó el plan de ChatGPT de tu hogar, así que su asistente no pudo contestar. "
+            + "Quien administra el hogar puede volver a conectarlo en la página de claves.",
         // Voice opens no Sugary turn; spoken for completeness, since every refusal has its sentence.
         [RefusalAnswers.SugaryOff] =
             "Sugary está desactivado en tu hogar, así que no se ha estimado nada. "

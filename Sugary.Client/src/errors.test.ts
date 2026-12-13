@@ -77,6 +77,8 @@ describe("a refusal for the household", () => {
     ["sugary-off", "refusalSugaryOff"],
     ["key-refused", "refusalKeyRefused"],
     ["out-of-credit", "refusalOutOfCredit"],
+    ["plan-limit", "refusalPlanLimit"],
+    ["plan-refused", "refusalPlanRefused"],
     ["without-key", "refusalWithoutKey"],
     ["disabled", "refusalDisabled"],
   ] as const)("%s is said as %s", async (code, key) => {
