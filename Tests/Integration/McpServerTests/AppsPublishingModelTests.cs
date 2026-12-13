@@ -1,5 +1,7 @@
 using System.Text.Json.Nodes;
+using Domain.DTOs;
 using Domain.DTOs.Channel;
+using Domain.DTOs.Household;
 using Shouldly;
 using Tests.Integration.Fixtures;
 
@@ -155,6 +157,22 @@ public class AppsPublishingModelTests
         var rolled = await server.ExecAsync(AppsServer.Her, "/casa", "./rollback HEAD");
 
         Stdout(rolled).ShouldNotContain("model");
+    }
+
+    // A model the household cannot pay for is one its turns are never switched to, whatever the agent
+    // registered: on a ChatGPT plan alone, OpenAI's that the plan serves are all there is.
+    [Fact]
+    public async Task Publish_NamingAModelTheHouseholdCannotPayFor_IsRefused_NamingThoseItCan()
+    {
+        await using var server = await ServerWithModelsAsync();
+        server.AgentNames.Paying = new HouseholdPaying(OwnKey: false, IsHome: false, new ChatGptPlan("a", ["gpt-6-luna"]));
+        await WriteAsync(server, Offered);
+
+        var refused = await server.ExecAsync(AppsServer.Her, "/casa", "./publish");
+
+        refused["exitCode"]!.GetValue<int>().ShouldBe(1, refused.ToJsonString());
+        refused["stderr"]!.GetValue<string>().ShouldContain($"the model '{Offered}' is not one");
+        refused["stderr"]!.GetValue<string>().ShouldContain("openai/gpt-6-luna");
     }
 
     private static async Task<AppsServer> ServerWithModelsAsync()

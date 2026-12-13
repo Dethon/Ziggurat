@@ -25,7 +25,8 @@ public sealed class HouseholdAgentsAnnouncer(IHouseholdConfigSaves saves, IHubNo
 
     private void OnSaved(HouseholdConfigSaved saved)
     {
-        if (saved.Section == HouseholdSections.Agents)
+        // Its keys and its ChatGPT plan say which models its picker offers (ModelAccess).
+        if (saved.Section is HouseholdSections.Agents or HouseholdSections.Keys or HouseholdSections.ChatGptPlan)
         {
             _ = hub.SendToGroupAsync(TopicAudience.Household(saved.HouseholdId), "OnAgentsUpdated", new AgentsUpdatedNotification());
         }

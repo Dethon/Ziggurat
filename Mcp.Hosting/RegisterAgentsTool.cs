@@ -14,9 +14,11 @@ public sealed class RegisterAgentsTool(IMutableAgentCatalog catalog)
 {
     [McpServerTool(Name = ChannelProtocol.RegisterAgentsTool)]
     [Description("Register the agent catalog (replaces any previously registered set)")]
-    public string McpRun([Description("Registered agents")] IReadOnlyList<AgentCatalogEntry> agents)
+    public string McpRun(
+        [Description("Registered agents")] IReadOnlyList<AgentCatalogEntry> agents,
+        [Description("Whether the deployment has an OpenRouter key of its own")] bool? deploymentPays = null)
     {
-        catalog.Replace(agents);
+        catalog.Replace(agents, deploymentPays: deploymentPays ?? true);
         return $"registered {agents.Count} agents";
     }
 }

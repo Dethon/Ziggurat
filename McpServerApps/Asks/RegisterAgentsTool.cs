@@ -16,9 +16,10 @@ public sealed class RegisterAgentsTool(IMutableAgentCatalog catalog)
     public string McpRun(
         [Description("Registered agents")] IReadOnlyList<AgentCatalogEntry> agents,
         [Description("Each household's own Lemonade box's models, by household")]
-        IReadOnlyDictionary<string, IReadOnlyList<PatchableModel>>? householdLemonadeModels = null)
+        IReadOnlyDictionary<string, IReadOnlyList<PatchableModel>>? householdLemonadeModels = null,
+        [Description("Whether the deployment has an OpenRouter key of its own")] bool? deploymentPays = null)
     {
-        catalog.Replace(agents, householdLemonadeModels);
+        catalog.Replace(agents, householdLemonadeModels, deploymentPays ?? true);
         return $"registered {agents.Count} agents";
     }
 }

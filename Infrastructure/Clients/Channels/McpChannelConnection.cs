@@ -95,6 +95,9 @@ public sealed partial class McpChannelConnection(
     // Read with the catalog, so a box gaining or losing a model re-registers.
     public Func<IReadOnlyDictionary<string, IReadOnlyList<PatchableModel>>>? HouseholdLemonadeModels { get; init; }
 
+    // Whether the deployment has an OpenRouter key (RegisterAgentsParams).
+    public bool? DeploymentPays { get; init; }
+
     public bool IsConnected => Startable is not null;
 
     public IChannelLink? Link => _replies is null ? null : _opening;
@@ -215,7 +218,7 @@ public sealed partial class McpChannelConnection(
     }
 
     private RegisterAgentsParams Registration(IReadOnlyList<AgentCatalogEntry> agents) =>
-        new() { Agents = agents, HouseholdLemonadeModels = HouseholdLemonadeModels?.Invoke() };
+        new() { Agents = agents, HouseholdLemonadeModels = HouseholdLemonadeModels?.Invoke(), DeploymentPays = DeploymentPays };
 
     // Records compare their list members by reference; the wire shape is what matters to the channel anyway.
     private static string Fingerprint(RegisterAgentsParams registration) =>

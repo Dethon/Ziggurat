@@ -8,7 +8,10 @@ namespace Domain.DTOs;
 // deployment's — what the home household's calls and every call for nobody are sent with). Carried
 // as plain data by whatever makes a call for a household — an agent's spec, a worker's spawn, a
 // judgment's caller, an extraction, a night's dreaming — never read from an ambient.
-public sealed record ModelPayer(string? TenantId, ModelKey? Key)
+//
+// A household with a ChatGPT plan pays with it first, for the models it serves; the key is what every
+// other call is sent with, and what one the plan cannot take falls back to.
+public sealed record ModelPayer(string? TenantId, ModelKey? Key, ChatGptPlan? Plan = null)
 {
     public static readonly ModelPayer Deployment = new(null, null);
 }

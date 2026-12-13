@@ -14,6 +14,10 @@ public static partial class HouseholdSections
 {
     public const string Settings = "settings";
     public const string Agents = "agents";
+    // The home's ChatGPT sign-in (ChatGptPlanSection), which only signing in writes: no operator's file
+    // and no section route names it, so it is in no list of sections.
+    public const string ChatGptPlan = "chatGptPlan";
+
     public const string Keys = "keys";
     public const string Features = "features";
     public const string Spaces = "spaces";

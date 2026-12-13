@@ -322,7 +322,35 @@ public class HouseholdAgentsTests
         of(Household(section()) with { Lemonade = new LemonadeBox("https://box.example.org/api/v1", "k") }).ShouldNotBe(built);
         of(Household(section()) with { Lemonade = new LemonadeBox("https://box.example.org/api/v1", "k") })
             .ShouldBe(of(Household(section()) with { Lemonade = new LemonadeBox("https://box.example.org/api/v1", "k") }));
+        // As is a ChatGPT plan connected, or another one signed in to: it is who pays and what may be picked.
+        AgentAsBuilt? onPlan(string? connection) => of(Household(section()) with
+        {
+            IsHome = true,
+            ChatGptPlan = connection is null ? null : new ChatGptPlan(connection, ["gpt-6-luna"])
+        });
+        onPlan("a").ShouldNotBe(onPlan(null));
+        onPlan("a").ShouldNotBe(onPlan("b"));
+        onPlan("a").ShouldBe(onPlan("a"));
         HouseholdAgents.Of(Household(section()), _shared).AsBuilt("someone-elses").ShouldBeNull();
+    }
+
+    // A plan pays beside whatever key there is, and never stands in for another household's missing one:
+    // a payer with no key is sent on the deployment's, which is the home's alone.
+    [Theory]
+    [InlineData(true, null, true, false)]
+    [InlineData(true, "sk-or-a", true, true)]
+    [InlineData(false, "sk-or-a", true, true)]
+    [InlineData(false, null, false, false)]
+    public void APlan_PaysBesideTheKey_AndNeverForAHouseholdWithNone(bool home, string? key, bool pays, bool ownKey)
+    {
+        var plan = new ChatGptPlan("a", ["gpt-6-luna"]);
+        var household = Household(new AgentsSection()) with { IsHome = home, OpenRouterApiKey = key, ChatGptPlan = plan };
+
+        var payer = HouseholdAgents.Of(household, _shared).Payer;
+
+        (payer is not null).ShouldBe(pays);
+        payer?.Plan.ShouldBe(plan);
+        (payer?.Key is not null).ShouldBe(ownKey);
     }
 
     private static AgentHouseholdConfig Household(

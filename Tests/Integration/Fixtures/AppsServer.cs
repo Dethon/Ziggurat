@@ -148,7 +148,7 @@ public sealed class AppsServer : IAsyncDisposable
             builder.Services.ConfigureApps(settings);
             builder.Services.Replace(ServiceDescriptor.Singleton<IHouseholdConfiguration>(
                 new EveryHouseholdIn(TimeZoneInfo.Utc, HouseholdAgents, spaces: spaces.Read, appAsks: appAsks.Read,
-                    appsFeature: feature.Read, agentNamesDown: () => agentNames.Down)));
+                    appsFeature: feature.Read, agentNamesDown: () => agentNames.Down, paying: () => agentNames.Paying)));
             // The accounts service's test key, which a test's own accounts service signs with too.
             builder.Services.Replace(ServiceDescriptor.Singleton(sp => TestAssertions.Verifier(sp.GetRequiredService<TimeProvider>())));
             // One driver for every server of the run, as one serves every check of a server: a driver apiece was
@@ -611,6 +611,8 @@ public sealed class StandInSpaces
 public sealed class StandInAgentNames
 {
     public volatile bool Down;
+
+    public volatile HouseholdPaying? Paying;
 }
 
 // Whether every household's apps feature is on; Down, Refuses and TimesOut as StandInSpaces' are.
