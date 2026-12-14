@@ -64,7 +64,7 @@ public sealed class RequestApprovalTool
                         ?? throw new InvalidOperationException($"No bot registered for chat {chatId}");
 
         var access = services.GetRequiredService<TelegramAccess>();
-        var answerers = await AnswerersOfAsync(turn, chatId, access);
+        var answerers = await Answerers.OfTurnAsync(turn, chatId, access);
         var (id, resultTask) = router.RegisterApproval(_approvalTimeout, answerers, cancellationToken, p.ApprovalId);
 
         var sent = await botClient.SendMessage(
@@ -92,29 +92,5 @@ public sealed class RequestApprovalTool
         }
 
         return await resultTask;
-    }
-
-    // Who may answer, read from the turn's context on this hop — whose principal is the call token's,
-    // the one person the agent signed this call for, never a name the hop's own _meta claimed. A turn
-    // acting for an account — a person's own message on any channel, or a fire whose delegation
-    // verified as whoever wrote it — is that account's alone (TelegramAccess.AnswersFor). A fire that
-    // names nobody was started by nobody's message, so any linked member of the household whose chat
-    // it is: the person's own, for a private chat, or the one the group is bound to. Any other turn
-    // naming nobody — no context, a call signed for nobody, a chat no household holds — is answered by
-    // nobody: every tap is refused and the approval times out as denied.
-    private static async Task<ApprovalAnswerer> AnswerersOfAsync(
-        ConversationContext? turn, long chatId, TelegramAccess access)
-    {
-        if (Principal.Of(turn)?.Account is { } account)
-        {
-            return access.AnswersFor(account);
-        }
-
-        if (turn?.OriginKind is null || await access.ChatTenantAsync(chatId, CancellationToken.None) is not { } household)
-        {
-            return (_, _) => Task.FromResult(false);
-        }
-
-        return async (tapper, ct) => (await access.PersonAsync(tapper, ct))?.Account.TenantId == household;
     }
 }

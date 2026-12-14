@@ -185,6 +185,16 @@ public class McpServerContractTests
             .ShouldContain(ChannelProtocol.AskQuestionTool);
     }
 
+    // Telegram's does too: a person answers there by a button or in words of their own.
+    [Fact]
+    public async Task TheTelegramChannel_AdvertisesAskQuestion()
+    {
+        await using var server = new ConfiguredServer(McpServerRegistrations.Get("telegram"));
+
+        server.Provider.GetServices<McpServerTool>().Select(tool => tool.ProtocolTool.Name)
+            .ShouldContain(ChannelProtocol.AskQuestionTool);
+    }
+
     // One row per skill the manifest declares: the server it names publishes the index and the
     // skill's body. A server that stops shipping a skill its tools are taught by fails here, before
     // an agent finds the advertisement gone.

@@ -1,20 +1,14 @@
 using System.Collections.Concurrent;
-using System.Net.Sockets;
 using System.Text;
 using Domain.Channels;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
-using Domain.Exceptions;
 using Telegram.Bot;
 using Telegram.Bot.Types;
 using Telegram.Bot.Types.Enums;
 using Telegram.Bot.Types.ReplyMarkups;
 
 namespace McpChannelTelegram.Services;
-
-// Whether the Telegram id behind a tap on an approval's keyboard may answer it, asked as each tap
-// comes: the asker's account, or a fire's household, is something only the accounts service can say.
-public delegate Task<bool> ApprovalAnswerer(long telegramId, CancellationToken ct);
 
 // Every keyboard a person answers by tapping: an approval's three buttons, and a ringing timer's one
 // Dismiss. Both are kept by their whole-GUID id with every copy shown, so an answer — here or on
@@ -198,36 +192,12 @@ public sealed class ApprovalCallbackRouter
         // Everyone in a group chat sees the keyboard; only the people the approval was put to may
         // answer it. Anyone else is told so, and the approval keeps waiting for one of them. A tap
         // the accounts service could not be asked about is neither, and is asked to come again.
-        bool mayAnswer;
-        try
-        {
-            mayAnswer = await waiter.MayAnswer(callbackQuery.From.Id, cancellationToken);
-        }
-        catch (HouseholdSuspendedException)
-        {
-            await botClient.AnswerCallbackQuery(callbackQuery.Id, TelegramGate.SuspendedAnswer, cancellationToken: cancellationToken);
-            return true;
-        }
-        catch (WebChatOffException)
-        {
-            await botClient.AnswerCallbackQuery(callbackQuery.Id, TelegramGate.WebChatOffAnswer, cancellationToken: cancellationToken);
-            return true;
-        }
-        catch (Exception ex) when (ex is HttpRequestException or SocketException or TaskCanceledException && !cancellationToken.IsCancellationRequested)
-        {
-            await botClient.AnswerCallbackQuery(
-                callbackQuery.Id,
-                "I can't check who you are right now. Try again in a moment.",
-                cancellationToken: cancellationToken);
-            return true;
-        }
-
-        if (!mayAnswer)
-        {
-            await botClient.AnswerCallbackQuery(
-                callbackQuery.Id,
+        if (await waiter.MayAnswer.RefusalAsync(
+                callbackQuery.From.Id,
                 waiter.AlertText is null ? "This approval isn't yours" : "This alert isn't yours",
-                cancellationToken: cancellationToken);
+                cancellationToken) is { } refusal)
+        {
+            await botClient.AnswerCallbackQuery(callbackQuery.Id, refusal, cancellationToken: cancellationToken);
             return true;
         }
 

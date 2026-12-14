@@ -37,6 +37,8 @@ internal sealed class TelegramPollingHarness : IDisposable
 
     private CancellationTokenSource _cts = new();
     private readonly ConcurrentQueue<SendMessageRequest> _sent = new();
+    private readonly ConcurrentDictionary<SendMessageRequest, int> _sentIds = new();
+    private int _lastMessageId;
 
     private readonly ConcurrentDictionary<int, Action> _beforeBatch = new();
     private readonly ITelegramAccounts _telegramAccounts;
@@ -76,6 +78,7 @@ internal sealed class TelegramPollingHarness : IDisposable
         ITelegramAccounts telegramAccounts = accountsService is null ? Accounts : accountsService;
         _telegramAccounts = telegramAccounts;
         Access = new TelegramAccess(resolver, telegramAccounts, Settings.LinkCache, Time);
+        Questions = new QuestionRouter(Settings.Questions, QuestionClock);
         Inbox = new ChannelInbox(Time);
         Emitter = new ChannelNotificationEmitter(Inbox, DeliveryPolicy.BufferAlways, SubscriberId);
         if (!shared)
@@ -90,13 +93,21 @@ internal sealed class TelegramPollingHarness : IDisposable
 
         BotClient
             .Setup(b => b.SendRequest(It.IsAny<SendMessageRequest>(), It.IsAny<CancellationToken>()))
-            .Callback((IRequest<Message> request, CancellationToken _) => _sent.Enqueue((SendMessageRequest)request))
-            .Returns(Task.FromResult(new Message
+            .Returns((IRequest<Message> request, CancellationToken _) =>
             {
-                Id = 1,
-                Date = DateTime.UtcNow,
-                Chat = new Chat { Id = 1, Type = ChatType.Private }
-            }));
+                // Each message gets an id of its own, as Telegram gives one: a reply names the message
+                // it answers by it.
+                var sent = (SendMessageRequest)request;
+                var id = Interlocked.Increment(ref _lastMessageId);
+                _sentIds[sent] = id;
+                _sent.Enqueue(sent);
+                return Task.FromResult(new Message
+                {
+                    Id = id,
+                    Date = DateTime.UtcNow,
+                    Chat = new Chat { Id = 1, Type = ChatType.Private }
+                });
+            });
     }
 
     // The client of the bot the harness polls (Bot): the household's jack bot, or the shared bot.
@@ -113,12 +124,19 @@ internal sealed class TelegramPollingHarness : IDisposable
     public ChannelSettings Settings { get; }
     public FakeTimeProvider Time { get; } = new();
     public ApprovalCallbackRouter CallbackRouter { get; } = new();
+
+    // A question's wait is the one timer on this clock, so a test ends it by its exact span.
+    public ArmedClock QuestionClock { get; } = new();
+    public QuestionRouter Questions { get; }
     public ChannelInbox Inbox { get; }
     public ChannelNotificationEmitter Emitter { get; }
     public BotRegistry BotRegistry { get; }
     public TelegramBotService Service { get; private set; }
 
     public IReadOnlyList<SendMessageRequest> Sent => [.. _sent];
+
+    // The id Telegram gave a message the bot sent.
+    public int IdOf(SendMessageRequest sent) => _sentIds[sent];
 
     // Any other bot's client, made the first time a token is connected: a household's bot a test saves.
     public ConcurrentDictionary<string, Mock<ITelegramBotClient>> OtherBots { get; } = new();
@@ -136,6 +154,7 @@ internal sealed class TelegramPollingHarness : IDisposable
         BotRegistry,
         Emitter,
         CallbackRouter,
+        Questions,
         new VoiceNoteDictation(
             Transcriber, Dictation, Metrics, new Mock<ILogger<VoiceNoteDictation>>().Object),
         new TelegramGate(Access, _telegramAccounts, new Mock<ILogger<TelegramGate>>().Object),

@@ -19,6 +19,8 @@ public record ChannelSettings : IMcpHostSettings
 
     public LinkCacheSettings LinkCache { get; init; } = new();
 
+    public QuestionSettings Questions { get; init; } = new();
+
     // Metrics only: this channel keeps no state of its own (a Telegram file id is the store), so
     // Redis is here for the same reason the voice hub has it — the metric sink.
     public string RedisConnectionString { get; init; } = "redis:6379";
@@ -35,6 +37,13 @@ public record LinkCacheSettings
 {
     public TimeSpan Linked { get; init; } = TimeSpan.FromMinutes(5);
     public TimeSpan Unlinked { get; init; } = TimeSpan.FromSeconds(5);
+}
+
+// How long the model's question waits for its person before the call is answered with nobody: long
+// enough for somebody who left a task running, and not an approval's two minutes.
+public record QuestionSettings
+{
+    public TimeSpan Timeout { get; init; } = TimeSpan.FromMinutes(30);
 }
 
 // The bots this server polls. The shared bot is the deployment's and serves every household (its
