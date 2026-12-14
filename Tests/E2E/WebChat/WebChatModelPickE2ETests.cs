@@ -70,6 +70,38 @@ public class WebChatModelPickE2ETests(WebChatE2EFixture fixture)
         await Assertions.Expect(other.Locator(Chip).Locator(".agent-config-summary")).ToContainTextAsync(picked, _contains);
     }
 
+    // Persistent reasoning is an effort of the models that take it: offered while one of them is the
+    // model picked, said on the chip once picked, and gone from the list with any other model.
+    [SkippableFact]
+    public async Task AnEffortOfOneModelsOwn_IsOfferedWhileThatModelIsPicked()
+    {
+        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
+
+        var tag = Guid.NewGuid().ToString("N")[..4];
+        var (_, session) = await fixture.PersonAsync($"Persister {tag}", "member");
+        var page = await fixture.CreatePageSignedInAsync(session);
+        await page.SetViewportSizeAsync(1280, 800);
+        await WebChatE2ETests.GotoWebChatAsync(page, fixture.WebChatUrl);
+        await WebChatE2ETests.SelectAgentAsync(page);
+        var summary = page.Locator(Chip).Locator(".agent-config-summary");
+        await Assertions.Expect(summary).ToBeVisibleAsync(_shown);
+        var efforts = page.Locator(".header .agent-config-select option");
+
+        await OpenModelsAsync(page);
+        await page.Locator(".header .agent-config-item-name")
+            .GetByText("Gemini 3.1 Flash Lite", new LocatorGetByTextOptions { Exact = true }).First.ClickAsync();
+        await Assertions.Expect(efforts.Last).ToHaveTextAsync("persistent", new LocatorAssertionsToHaveTextOptions { Timeout = 30_000 });
+        await page.Locator(".header .agent-config-select").SelectOptionAsync("persistent");
+        await Assertions.Expect(summary).ToHaveTextAsync("Gemini 3.1 Flash Lite · persistent", new LocatorAssertionsToHaveTextOptions { Timeout = 30_000 });
+
+        await page.Locator(".header .agent-config-combo-trigger").ClickAsync();
+        await page.Locator(".header .agent-config-item-name")
+            .GetByText("DeepSeek V4 Flash", new LocatorGetByTextOptions { Exact = true }).First.ClickAsync();
+        await Assertions.Expect(summary).ToContainTextAsync("DeepSeek V4 Flash", _contains);
+        await Assertions.Expect(summary).Not.ToContainTextAsync("persistent", _contains);
+        (await efforts.AllTextContentsAsync()).ShouldNotContain("persistent");
+    }
+
     private static async Task<string> PickAnotherModelAsync(IPage page)
     {
         await OpenModelsAsync(page);

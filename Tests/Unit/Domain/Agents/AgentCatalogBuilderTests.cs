@@ -125,6 +125,25 @@ public class AgentCatalogBuilderTests
         models.Single(m => m.Id == "lemonade/reads").AcceptedAttachmentKinds.ShouldBeEmpty();
     }
 
+    // The efforts a model alone takes are configured, and reach a household's picker as configured:
+    // through the catalogue the agent registers and the one a household is shown of it.
+    [Fact]
+    public void AModelsOwnEfforts_ReachAHouseholdsCatalogue()
+    {
+        const string astra = "openai/gpt-6.3-astra";
+        var registered = AgentCatalogBuilder.Build(
+            [_agent], [_configured, new PatchableModel(astra, "Astra", Efforts: [AgentConfigPatch.PersistentEffort])], _permissive,
+            FixedLemonadeModelSource.None);
+
+        var shown = AgentCatalogBuilder.ForHousehold(
+            new global::Domain.DTOs.Household.HouseholdAgentNames("jonas", [new("jonas", "Jonas", null, _agent.Model), new("own", "Own", null, astra)]),
+            registered);
+
+        shown.Select(entry => string.Join(",", entry.PatchableModels!.Single(m => m.Id == astra).Efforts ?? []))
+            .ShouldBe([AgentConfigPatch.PersistentEffort, AgentConfigPatch.PersistentEffort]);
+        shown[0].PatchableModels!.Single(m => m.Id == _configured.Id).Efforts.ShouldBeNull();
+    }
+
     [Fact]
     public void ASourceOfferingNothing_AddsNothing()
     {

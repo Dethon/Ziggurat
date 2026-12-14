@@ -104,7 +104,7 @@ public static class AgentSettingsSelectors
     //
     // Effort still falls back. It is a small fixed vocabulary the server warns and continues on,
     // so a stale one costs nothing, and no host disappears underneath it. An effort of one model's
-    // own is stale on any other: the pick is kept, and is in effect again on a model that takes it.
+    // own is stale on any other.
     public static AgentModelSettings Sanitize(AgentModelSettings settings, AgentCatalogEntry agent)
     {
         // No model stored is not a stale pick — it is a client that has never chosen — so it

@@ -207,7 +207,8 @@ internal sealed partial class WebChatStack
               // exercised the control the drawer's gesture bugs live next to.
               "patchableModels": [
                 { "id": "~deepseek/deepseek-v4-flash-latest:nitro", "name": "DeepSeek V4 Flash" },
-                { "id": "google/gemini-3.1-flash-lite", "name": "Gemini 3.1 Flash Lite" }
+                // An effort of its own, as the deployment's Astra has, for the menu that offers it.
+                { "id": "google/gemini-3.1-flash-lite", "name": "Gemini 3.1 Flash Lite", "efforts": [ "persistent" ] }
               ],
               // The one worker an agent with `subagents` can run: it thinks, and reaches the vault.
               "subAgents": [
