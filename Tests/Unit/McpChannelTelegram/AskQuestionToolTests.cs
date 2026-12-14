@@ -3,9 +3,12 @@ using System.Text.Json;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
 using McpChannelTelegram.McpTools;
+using McpChannelTelegram.Services;
+using McpChannelTelegram.Settings;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
 using Shouldly;
+using Telegram.Bot;
 using Telegram.Bot.Requests;
 using Telegram.Bot.Types;
 using Telegram.Bot.Types.ReplyMarkups;
@@ -188,11 +191,11 @@ public class AskQuestionToolTests : IDisposable
     [Fact]
     public async Task WordsWrittenToAnotherBot_AnswerNothing_AndTheAskingBotsStillDo()
     {
-        var asking = new Moq.Mock<Telegram.Bot.ITelegramBotClient>();
-        asking.Setup(b => b.SendRequest(Moq.It.IsAny<SendMessageRequest>(), Moq.It.IsAny<CancellationToken>()))
+        var asking = new Mock<ITelegramBotClient>();
+        asking.Setup(b => b.SendRequest(It.IsAny<SendMessageRequest>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Message { Id = 57, Date = DateTime.UtcNow, Chat = new Chat { Id = 1 } });
-        var other = Moq.Mock.Of<Telegram.Bot.ITelegramBotClient>();
-        var router = new global::McpChannelTelegram.Services.QuestionRouter(new global::McpChannelTelegram.Settings.QuestionSettings(), TimeProvider.System);
+        var other = Mock.Of<ITelegramBotClient>();
+        var router = new QuestionRouter(new QuestionSettings(), TimeProvider.System);
         var asked = router.AskAsync(
             new AskQuestionParams { QuestionId = Guid.NewGuid().ToString("N"), ConversationId = PrivateChat, Question = "Which?" },
             (_, _) => Task.FromResult(true), asking.Object, CancellationToken.None);
@@ -201,8 +204,8 @@ public class AskQuestionToolTests : IDisposable
         reply.ReplyToMessage = new Message { Id = 57, Date = DateTime.UtcNow, Chat = reply.Chat };
         await Eventually.Until(() => asking.Invocations.Count > 0, "the question to be sent");
 
-        (await router.TryAnswerAsync(other, words, "the weather", CancellationToken.None)).ShouldBe(global::McpChannelTelegram.Services.QuestionTaking.NotAnAnswer);
-        (await router.TryAnswerAsync(other, reply, "to the other bot's 57", CancellationToken.None)).ShouldBe(global::McpChannelTelegram.Services.QuestionTaking.NotAnAnswer);
+        (await router.TryAnswerAsync(other, words, "the weather", CancellationToken.None)).ShouldBe(QuestionTaking.NotAnAnswer);
+        (await router.TryAnswerAsync(other, reply, "to the other bot's 57", CancellationToken.None)).ShouldBe(QuestionTaking.NotAnAnswer);
         (await router.IsAnswerByReplyAsync(other, reply, CancellationToken.None)).ShouldBeFalse();
         asked.IsCompleted.ShouldBeFalse();
 
@@ -215,9 +218,9 @@ public class AskQuestionToolTests : IDisposable
     [Fact]
     public async Task WordsFromSomebodyWhoCannotBeCheckedJustNow_AreNeitherTheAnswerNorATurn_AndTheyAreToldSo()
     {
-        var router = new global::McpChannelTelegram.Services.QuestionRouter(new global::McpChannelTelegram.Settings.QuestionSettings(), TimeProvider.System);
-        var bot = new Moq.Mock<Telegram.Bot.ITelegramBotClient>();
-        bot.Setup(b => b.SendRequest(Moq.It.IsAny<SendMessageRequest>(), Moq.It.IsAny<CancellationToken>()))
+        var router = new QuestionRouter(new QuestionSettings(), TimeProvider.System);
+        var bot = new Mock<ITelegramBotClient>();
+        bot.Setup(b => b.SendRequest(It.IsAny<SendMessageRequest>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Message { Id = 5, Date = DateTime.UtcNow, Chat = new Chat { Id = 1 } });
         var asked = router.AskAsync(
             new AskQuestionParams { QuestionId = Guid.NewGuid().ToString("N"), ConversationId = PrivateChat, Question = "Which?" },

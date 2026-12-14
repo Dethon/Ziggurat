@@ -182,6 +182,29 @@ public class ApprovalRelayTests
         (await answered).ShouldBe(ToolApprovalResult.ApprovedAndRemember);
     }
 
+    // A channel that drops while the model's own question waits has not answered it: the turn goes on
+    // unanswered, where a thrown call would end it.
+    [Fact]
+    public async Task TheModelsQuestion_OnAChannelThatFails_IsNobodyAnswering()
+    {
+        var ask = QuestionAsk.For("1:2", "Which jam?", [], PersonsTurn("signalr", null));
+
+        (await Relay(new ApprovalChannel("signalr")).AskQuestionAsync(ask, CancellationToken.None)).ShouldBe("plum");
+        (await Relay(new ApprovalChannel("signalr") { QuestionFailure = new HttpRequestException("gone") })
+            .AskQuestionAsync(ask, CancellationToken.None)).ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task TheModelsQuestion_WhoseTurnIsStopped_IsCancelled()
+    {
+        using var stopped = new CancellationTokenSource();
+        await stopped.CancelAsync();
+        var relay = Relay(new ApprovalChannel("signalr") { QuestionFailure = new OperationCanceledException(stopped.Token) });
+
+        await Should.ThrowAsync<OperationCanceledException>(() => relay.AskQuestionAsync(
+            QuestionAsk.For("1:2", "Which jam?", [], PersonsTurn("signalr", null)), stopped.Token));
+    }
+
     [Fact]
     public async Task AQuestionNobodyAnswersAnywhere_IsRefusedOnceItsWindowIsOver()
     {
@@ -349,6 +372,11 @@ internal sealed class ApprovalChannel(string channelId) : IChannelConnection
     private readonly List<CancellationToken> _waits = [];
 
     public Exception? OfferFailure { get; init; }
+
+    public Exception? QuestionFailure { get; init; }
+
+    public Task<string?> AskQuestionAsync(QuestionAsk ask, CancellationToken ct) =>
+        QuestionFailure is { } failure ? Task.FromException<string?>(failure) : Task.FromResult<string?>("plum");
 
     // Answers an offer as McpChannelConnection does with no client: null, before anything is awaited.
     public bool NotConnected { get; init; }

@@ -129,8 +129,20 @@ public sealed class ApprovalRelay(
 
     // Asked where the turn asked alone: a question belongs to the work in front of the person, and
     // nothing waits on it but that work.
-    public Task<string?> AskQuestionAsync(QuestionAsk ask, CancellationToken cancellationToken) =>
-        anchor.AskQuestionAsync(ask, cancellationToken);
+    // A channel that failed while it waited has not answered: the turn goes on unanswered.
+    public async Task<string?> AskQuestionAsync(QuestionAsk ask, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await anchor.AskQuestionAsync(ask, cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            logger.LogWarning(ex, "Question {QuestionId} went unanswered: {ChannelId} failed while it waited",
+                ask.QuestionId, anchor.ChannelId);
+            return null;
+        }
+    }
 
     // Decided where the turn's delivery anchors, as its questions are.
     public Task<bool> TakesFilesAsync(CancellationToken cancellationToken) => anchor.TakesFilesAsync(cancellationToken);
