@@ -8,7 +8,7 @@
 // seeded from the fingerprint it was handed, so the same file presents the same device.
 const fs = require('fs');
 const path = require('path');
-const { generateFingerprint } = require('camoufox/dist/fingerprints.js');
+const { generateFingerprint } = require('camoucore/camoucat/fingerprints.js');
 
 async function loadOrCreateFingerprint(file) {
     if (fs.existsSync(file)) {

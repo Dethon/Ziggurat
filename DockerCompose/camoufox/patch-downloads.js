@@ -7,7 +7,7 @@
 // failed with:
 //   Found property "<root>.downloadOptions.legacyInterceptor" - false which is not described in this scheme
 // Leaving the field out restores the exact 1.64 wire shape, which Camoufox accepts. No build up to
-// 159.0-beta.43 describes it (daijro/camoufox#1103).
+// 159.0-beta.47 describes it (daijro/camoufox#1103).
 const fs = require('fs');
 
 const file = process.env.PW_CORE_BUNDLE || '/app/node_modules/playwright-core/lib/coreBundle.js';
