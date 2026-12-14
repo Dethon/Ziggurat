@@ -124,7 +124,8 @@ internal sealed partial class ConversationGroup(
         // What the agent was built with, so a stale one is rebuilt the same way.
         ApprovalRelay Approvals,
         string? TenantId,
-        string ChannelId);
+        string ChannelId,
+        bool AsksItsPerson);
 
     public async IAsyncEnumerable<TurnUpdate> RunAsync(
         IAsyncGrouping<AgentKey, (IChannelConnection Channel, ChannelMessage Message)> messages,
