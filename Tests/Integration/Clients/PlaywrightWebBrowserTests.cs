@@ -1,5 +1,6 @@
 using Domain.Contracts;
 using Domain.Judgments;
+using Infrastructure.Clients.Browser;
 using Shouldly;
 using Tests.Integration.Fixtures;
 
@@ -46,7 +47,10 @@ public class PlaywrightWebBrowserTests(PlaywrightWebBrowserFixture fixture) : IA
 
             result.Status.ShouldBe(WebActionStatus.ElementNotFound);
             result.ErrorMessage.ShouldNotBeNull().ShouldContain("web_snapshot");
-            sw.ElapsedMilliseconds.ShouldBeLessThan(6000);
+            // Short of the operation timeout it used to wait out, which is the claim. The ref's own wait
+            // is two seconds, and beside a second suite the call around it took 6.2: a bound of six
+            // measured the machine.
+            sw.ElapsedMilliseconds.ShouldBeLessThan(PlaywrightWebBrowser.DefaultOperationTimeoutMs);
         }
         finally
         {
