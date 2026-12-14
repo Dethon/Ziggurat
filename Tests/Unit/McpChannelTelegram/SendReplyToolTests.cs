@@ -115,6 +115,28 @@ public class SendReplyToolTests
         sent.ShouldBe(["Busco el formulario.", "Reservado: R-4471."]);
     }
 
+    // A model writes its question out and then asks it by the call, in the same words (seen on every one
+    // of thirteen turns by hand): the call's own message is the question, so the line that only repeats
+    // it is not sent before it. Anything else said before the call still is.
+    [Theory]
+    [InlineData("Which jam?", new string[0])]
+    [InlineData("  which jam?\n", new string[0])]
+    [InlineData("Let me check the pantry first. Which jam?", new[] { "Let me check the pantry first. Which jam?" })]
+    public async Task McpRun_TheQuestionWrittenOutBeforeItIsAsked_IsNotSaidTwice(string written, string[] expected)
+    {
+        List<string> sent = [];
+        _botClient.Setup(b => b.SendRequest(It.IsAny<SendMessageRequest>(), It.IsAny<CancellationToken>()))
+            .Callback((IRequest<Message> r, CancellationToken _) => sent.Add(((SendMessageRequest)r).Text))
+            .ReturnsAsync(new Message());
+        const string call = """{"callId":"c1","name":"domain__person__ask","arguments":"{\"question\":\"Which jam?\",\"choices\":[\"Plum\"]}"}""";
+
+        await SendReplyTool.McpRun("100:100", written, ReplyContentType.Text, false, "m1", _services);
+        await SendReplyTool.McpRun("100:100", call, ReplyContentType.ToolCall, false, "m1", _services);
+        await SendReplyTool.McpRun("100:100", "", ReplyContentType.StreamComplete, true, null, _services);
+
+        sent.ShouldBe(expected);
+    }
+
     [Fact]
     public async Task McpRun_StreamComplete_NoAccumulated_DoesNotSend()
     {
