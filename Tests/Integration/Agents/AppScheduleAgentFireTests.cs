@@ -140,7 +140,7 @@ public sealed class AppScheduleAgentFireTests(McpSchedulingServerFixture schedul
         Id = "jonas",
         Name = "Jonas",
         Description = "The household's assistant.",
-        Model = "deepseek/deepseek-v4.1-flash-1017",
+        Model = "deepseek/deepseek-v4.1-flash-1214",
         McpServerEndpoints = [],
         EnabledFeatures = ["filesystem"],
         WhitelistPatterns = ["domain__filesystem*"]

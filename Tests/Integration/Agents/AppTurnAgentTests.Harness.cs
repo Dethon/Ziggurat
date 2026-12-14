@@ -141,7 +141,7 @@ public sealed partial class AppTurnAgentTests
         Id = "jonas",
         Name = "Jonas",
         Description = "The household's assistant.",
-        Model = "deepseek/deepseek-v4.1-flash-1017",
+        Model = "deepseek/deepseek-v4.1-flash-1214",
         McpServerEndpoints = [_server.Endpoint, "vault"],
         PromptSections = [VoicePrompt.Name],
         EnabledFeatures = ["filesystem", "subagents", "memory"],

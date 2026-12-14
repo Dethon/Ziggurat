@@ -40,7 +40,7 @@ public class OpenRouterChatClientEmptyReplyTests
     {
         var model = new RoundsStream(rounds);
         var sut = new OpenRouterChatClient(
-            model, "deepseek/deepseek-v4.1-flash-1017", metricsPublisher: metrics, maxRetries: maxRetries);
+            model, "deepseek/deepseek-v4.1-flash-1214", metricsPublisher: metrics, maxRetries: maxRetries);
         var updates = await sut.GetStreamingResponseAsync(messages).ToListAsync();
         return (updates.ToChatResponse(), model.Asked);
     }
