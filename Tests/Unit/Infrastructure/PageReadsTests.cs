@@ -27,6 +27,33 @@ public class PageReadsTests
             .Url.ShouldBe("https://hung.test/");
     }
 
+    // Firefox answers a resize only once its window has resized, and has no bound of its own either:
+    // beside a second suite one resize of a login view was never answered, and the call that sent it
+    // waited until the run was killed. The view is drawn at the size it has.
+    [Fact]
+    public async Task AResizeThatIsNeverAnswered_IsGivenUpOnceTheBoundIsSpent()
+    {
+        var time = new FakeTimeProvider();
+        var page = new Mock<IPage>();
+        page.Setup(p => p.SetViewportSizeAsync(390, 700)).Returns(new TaskCompletionSource().Task);
+
+        var resize = PageReads.ResizeAsync(page.Object, 390, 700, time);
+        time.Advance(PageReads.ResizeDeadline - TimeSpan.FromSeconds(1));
+        resize.IsCompleted.ShouldBeFalse();
+        time.Advance(TimeSpan.FromSeconds(1));
+
+        (await resize.WaitAsync(TimeSpan.FromSeconds(10))).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task AResizeThatIsAnswered_SaysSo()
+    {
+        var page = new Mock<IPage>();
+        page.Setup(p => p.SetViewportSizeAsync(390, 700)).Returns(Task.CompletedTask);
+
+        (await PageReads.ResizeAsync(page.Object, 390, 700, TimeProvider.System)).ShouldBeTrue();
+    }
+
     // A page that sends itself on as it loads (a bot check's `location.replace`) is between documents for a
     // moment, and a read that falls there is refused by the browser, not answered: once in a loaded run that
     // refusal was the browse's error. The read is made again of the document that follows.
