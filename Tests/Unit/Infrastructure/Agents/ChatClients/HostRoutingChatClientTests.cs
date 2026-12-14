@@ -67,6 +67,7 @@ public sealed class HostRoutingChatClientTests
     [Theory]
     [InlineData("minimal", "low")]
     [InlineData("max", "xhigh")]
+    [InlineData("persistent", "xhigh")]
     public async Task AnEffortOnlyOpenRouterNames_ReachesTheHostAsItsNearestLevel(string effort, string sent)
     {
         var lemonade = new CapturingSseHandler();

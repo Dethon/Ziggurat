@@ -6,6 +6,7 @@ paths:
   - "Infrastructure/Agents/ChatClients/OpenRouter*.cs"
   - "Infrastructure/Agents/ChatClients/Lemonade*.cs"
   - "Infrastructure/Agents/ChatClients/*ChatGptPlan*.cs"
+  - "Infrastructure/Agents/ChatClients/PersistentReasoning.cs"
   - "Domain/DTOs/ChatGptPlan.cs"
   - "Domain/Agents/ModelAccess.cs"
   - "Infrastructure/Agents/ChatClients/HostRoutingChatClient.cs"
@@ -35,6 +36,18 @@ paths:
 - **The context window OpenAI lists for a plan is not where it refuses**: Luna and Astra, listed at 272,000, each took 791,745 input tokens (one account, 2026-12-13). A conversation is trimmed to the listed one only where no OpenRouter key could take a refused call.
 - **The `session-id` header is what finds the cached prompt**; `prompt_cache_key` alone reused 18% where the header and it reused 68%.
 - Jev is never paid by a plan.
+
+## Persistent reasoning
+
+GPT 6.3 Astra's, in beta at OpenAI; both hosts probed 2026-12-14. `PersistentReasoning` is the one place that knows either shape.
+
+- **It is an effort of the models configured to take it** (`patchableModels[].efforts`), offered in the picker beside the common ones while such a model is picked. Any other model is asked for `max`: OpenRouter refuses a request for an effort it does not know.
+- **OpenRouter**: `reasoning.experimental.persistent.deadline` `24h`, no effort, and the hosted `clock` tool. **A request with an answer in it needs a `reasoning_deadline` item before that answer**, or OpenAI refuses it; a `configuration_update` in the input does not stand in for one, and OpenRouter refuses it where the top-level setting or the clock is missing. The deadline is whatever the request states (an invented id is taken), and mid-turn the one in force must lie within the next 24 hours.
+- **So every persistent request restates one constant deadline first and renews it last** (`configuration_update`), and the client keeps none of the items a persistent answer adds: a request at a fixed effort that carries one is refused.
+- **A ChatGPT plan** lists `persistent` among the model's efforts and takes it as `reasoning.effort: "disabled"`; it refuses the `clock` tool and the effort names `persistent` and `ultra`. No deadline or clock there.
+- **OpenRouter serves a persistent request on OpenAI's endpoints alone** whatever the routing allows (Bedrock pinned is a 400), so a routing that leaves OpenAI out refuses the turn.
+- A turn's deadline never binds here: each request renews it. Nothing bounds how long a persistent turn runs but the turn's own stop.
+- A six-minute turn on each host went no longer than 5 s without a byte (OpenRouter sends a comment line twice a second), so the hosted read timeout holds.
 
 ## Lemonade
 

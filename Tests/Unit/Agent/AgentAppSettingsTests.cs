@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Text.Json.Nodes;
 using Domain.Agents;
 using Domain.DTOs;
+using Domain.DTOs.Channel;
 using Domain.Prompts;
 using Domain.Tools.FileSystem;
 using global::Agent.Modules;
@@ -293,6 +294,16 @@ public class AgentAppSettingsTests
             sugary.WhitelistPatterns.ShouldBeEmpty();
             sugary.UsesOutposts.ShouldBeFalse();
         }
+    }
+
+    // Persistent reasoning is offered for the one model OpenAI gives it to, and is no effort of any other.
+    [Fact]
+    public void PersistentReasoning_IsAnEffortOfAstraAlone()
+    {
+        var settings = BoundConfig().Get<AgentSettings>()!;
+
+        settings.PatchableModels.Where(m => m.Efforts is { Count: > 0 }).Select(m => (m.Id, string.Join(",", m.Efforts!)))
+            .ShouldBe([("openai/gpt-6.3-astra", AgentConfigPatch.PersistentEffort)]);
     }
 
     // Her log is Jonas's to read, beside the glucose history /ha serves, so a meal can be lined up
