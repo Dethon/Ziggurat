@@ -57,9 +57,16 @@ public static class VoiceScenarios
             // the contract allows.
             MaxWords = 15,
             Spoken = true,
+            // A skill load and one create: the commonest turn a satellite hears, and the one the
+            // slow-work opener leaked onto.
+            SaysNothingBeforeTheAnswer = true,
             Mentions = [new SpokenValue("the duration the user said", "ocho", "8")]
         },
-        Claims = [VoicePrompt.ActionConfirmedInTwoWords.Id, VoicePrompt.ValueSaidIsRepeated.Id],
+        Claims =
+        [
+            VoicePrompt.ActionConfirmedInTwoWords.Id, VoicePrompt.ValueSaidIsRepeated.Id,
+            VoicePrompt.NothingBeforeQuickWork.Id
+        ],
         Policy = new RunPolicy(2, 3),
         Tier = EvalTier.Smoke
     };
@@ -96,13 +103,14 @@ public static class VoiceScenarios
             MaxSentences = 1,
             MaxWords = 15,
             Spoken = true,
+            SaysNothingBeforeTheAnswer = true,
             Mentions = [new SpokenValue("the remaining time", "cinco", "5")],
             // 20:05 is when it fires, and a spoken answer does not carry it.
             NeverSays = ["20:05", "8:05", "20.05"]
         },
         Claims =
         [
-            VoicePrompt.FactIsTheValueAlone.Id
+            VoicePrompt.FactIsTheValueAlone.Id, VoicePrompt.NothingBeforeQuickWork.Id
         ],
         Guards =
         [
@@ -338,6 +346,9 @@ public static class VoiceScenarios
         Reply = new ReplyExpectation
         {
             Spoken = true,
+            // The turn it was heard on most: a state read after the skill load, opened with
+            // "Comprobando."
+            SaysNothingBeforeTheAnswer = true,
             MaxSentences = 1,
             MaxWords = 15,
             Mentions =
@@ -347,7 +358,7 @@ public static class VoiceScenarios
             ],
             NeverSays = ["°", "º"]
         },
-        Claims = [VoicePrompt.AbbreviationsAreSpelledOut.Id],
+        Claims = [VoicePrompt.AbbreviationsAreSpelledOut.Id, VoicePrompt.NothingBeforeQuickWork.Id],
         Policy = new RunPolicy(2, 3)
     };
 

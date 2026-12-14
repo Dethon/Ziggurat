@@ -173,6 +173,41 @@ public class ReplyChecksTests
             .ShouldHaveSingleItem().ShouldContain("one-word acknowledgement");
     }
 
+    // The opposite contract, for a turn that is not slow work: a skill load and the one call the
+    // request names. The opener is told from the answer by the message it arrived in, not by its
+    // length, so "Hecho." as the whole answer is not mistaken for one.
+    [Theory]
+    [InlineData("Hecho.")]
+    [InlineData("Hecho. Aire encendido.")]
+    public void AnAnswerWithNothingSaidBesideACall_Passes(string answer)
+    {
+        ReplyChecks.Failures(new ReplyExpectation { SaysNothingBeforeTheAnswer = true }, answer, answer)
+            .ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void AWordSaidBesideACall_FailsATurnThatIsNotSlowWork()
+    {
+        var failure = ReplyChecks
+            .Failures(new ReplyExpectation { SaysNothingBeforeTheAnswer = true },
+                "Vale.Aire encendido.", "Aire encendido.")
+            .ShouldHaveSingleItem();
+
+        failure.ShouldContain("before its answer");
+        failure.ShouldContain("\"Vale.\"");
+    }
+
+    // The limits forgive a short opener, which is right for slow work and hid this on everything
+    // else: the same reply is inside its sentence limit and still wrong.
+    [Fact]
+    public void AnOpenerTheLimitsForgive_StillFailsATurnThatIsNotSlowWork()
+    {
+        ReplyChecks
+            .Failures(new ReplyExpectation { MaxSentences = 1, SaysNothingBeforeTheAnswer = true },
+                "Comprobando.\nNinguno está encendido.", "Ninguno está encendido.")
+            .ShouldHaveSingleItem().ShouldContain("before its answer");
+    }
+
     // "recuerd" caught "algo que te lleves de recuerdo" — a souvenir — on a turn whose forget had
     // just happened, two runs of three on one provider. The fragments the memory scenarios share
     // name the remembering, not the keepsake.

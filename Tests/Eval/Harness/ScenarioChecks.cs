@@ -301,7 +301,7 @@ public static class ScenarioChecks
     }
 
     private static IReadOnlyList<string> Answered(Scenario scenario, Recording recording) =>
-        scenario.Reply is null ? [] : ReplyChecks.Failures(scenario.Reply, recording.Reply);
+        scenario.Reply is null ? [] : ReplyChecks.Failures(scenario.Reply, recording.Reply, recording.Answer);
 
     private static IEnumerable<string> MissingRequired(Scenario scenario, Recording recording) =>
         scenario.Required

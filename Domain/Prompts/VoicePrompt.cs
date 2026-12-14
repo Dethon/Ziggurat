@@ -43,4 +43,7 @@ public static class VoicePrompt
 
     public static readonly PromptClaim OneWordBeforeSlowWork =
         _document.Claim("voice.one-word-before-slow-work");
+
+    public static readonly PromptClaim NothingBeforeQuickWork =
+        _document.Claim("voice.nothing-before-quick-work");
 }
