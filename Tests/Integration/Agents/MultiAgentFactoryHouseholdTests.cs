@@ -170,6 +170,19 @@ public sealed class MultiAgentFactoryHouseholdTests : IAsyncLifetime
         Tools(_model.Requests[^1]).ShouldNotContain(tool => tool.Contains("subagents"));
     }
 
+    // Whatever its features: asking its person is no feature a household turns on, it is how a turn reaches them.
+    [Fact]
+    public async Task APersonsAgent_IsOfferedTheQuestionForItsPerson()
+    {
+        var jonas = new AgentDefinition { Id = "jonas", Name = "Jonas", Model = "m", McpServerEndpoints = [], EnabledFeatures = [] };
+        _households.Add(Household, isHome: false, Settings(),
+            new AgentsSection { Agents = [new HouseholdAgent { Id = "jonas", Definition = jonas }] });
+
+        await TurnAsync("jonas", Household);
+
+        Tools(_model.Requests[^1]).ShouldContain(global::Domain.Tools.Ask.AskPersonTool.Callable);
+    }
+
     [Fact]
     public async Task AFeatureLeftOn_KeepsItsTools()
     {

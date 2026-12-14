@@ -127,6 +127,11 @@ public sealed class ApprovalRelay(
         string conversationId, IReadOnlyList<ToolApprovalRequest> requests, CancellationToken cancellationToken) =>
         anchor.NotifyAutoApprovedAsync(conversationId, requests, cancellationToken);
 
+    // Asked where the turn asked alone: a question belongs to the work in front of the person, and
+    // nothing waits on it but that work.
+    public Task<string?> AskQuestionAsync(QuestionAsk ask, CancellationToken cancellationToken) =>
+        anchor.AskQuestionAsync(ask, cancellationToken);
+
     // A channel that failed, or was called off, has not answered; what it failed with is logged and
     // nothing more, since the question may still be answered somewhere else.
     private ToolApprovalResult? AnswerOf(IChannelConnection channel, Task<ToolApprovalResult?> task)

@@ -105,6 +105,7 @@ internal sealed class ThreadSessionBuilder(
         ChannelProtocol.RequestApprovalTool,
         ChannelProtocol.OfferApprovalTool,
         ChannelProtocol.SettleApprovalTool,
+        ChannelProtocol.AskQuestionTool,
         ChannelProtocol.OfferAlertTool,
         ChannelProtocol.SettleAlertTool,
         ChannelProtocol.CreateConversationTool,

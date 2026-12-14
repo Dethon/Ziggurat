@@ -90,6 +90,46 @@ public sealed partial class McpChannelConnection
             cancellationToken: ct);
     }
 
+    // Null wherever nobody answered: not connected, a channel that asks no questions, a refused call, and
+    // the channel's own "nobody answered" alike. None of them ends the turn; the model goes on unanswered.
+    public async Task<string?> AskQuestionAsync(QuestionAsk ask, CancellationToken ct)
+    {
+        var client = _client;
+        if (client is null || !await OffersToolAsync(client, ChannelProtocol.AskQuestionTool, ct))
+        {
+            return null;
+        }
+
+        var result = await client.CallToolAsync(new CallToolRequestParams
+        {
+            Name = ChannelProtocol.AskQuestionTool,
+            Arguments = Arguments(new AskQuestionParams
+            {
+                QuestionId = ask.QuestionId,
+                ConversationId = ask.ConversationId,
+                Question = ask.Question,
+                Choices = ask.Choices
+            }),
+            Meta = ConversationContextMeta.Build(ask.Turn)
+        }, ct);
+
+        return result.IsError == true
+            ? null
+            : ReadAnswer(result.Content.OfType<TextContentBlock>().FirstOrDefault()?.Text);
+    }
+
+    private static string? ReadAnswer(string? text)
+    {
+        try
+        {
+            return string.IsNullOrWhiteSpace(text) ? null : JsonSerializer.Deserialize<QuestionAnswer>(text, ChannelProtocol.SerializerOptions)?.Answer;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
     // Signed for nobody: an alert is no turn, and whom it is for is named in the offer, as an approval's
     // asker is.
     public async Task<bool> OfferAlertAsync(ChannelAlertNotification alert, CancellationToken ct)

@@ -12,6 +12,7 @@ using Domain.Extensions;
 using Domain.Judgments;
 using Domain.Metrics;
 using Domain.Tools;
+using Domain.Tools.Ask;
 using Domain.Tools.FileSystem;
 using Domain.Tools.SubAgents;
 using Domain.Tools.Web;
@@ -75,9 +76,10 @@ public sealed class ToolApprovalChatClient : FunctionInvokingChatClient
 
     // Approved for every agent without a whitelist entry: loading a skill reads prose this repo
     // ships and changes nothing, and a load that stalled a turn on a prompt nobody sees would cost
-    // the very round trip the skill exists to save (docs/adr/0039).
+    // the very round trip the skill exists to save (docs/adr/0039). The model's question for the person
+    // does nothing but ask them: a card asking leave to ask would be two questions for one.
     private static readonly HashSet<string> _alwaysApproved =
-        new([SkillsProvider.LoadToolName], StringComparer.OrdinalIgnoreCase);
+        new([SkillsProvider.LoadToolName, AskPersonTool.Callable], StringComparer.OrdinalIgnoreCase);
 
     public ToolApprovalChatClient(
         IChatClient innerClient,
@@ -279,6 +281,12 @@ public sealed class ToolApprovalChatClient : FunctionInvokingChatClient
             : _approvalHandler.RequestApprovalAsync(
                 ApprovalAsk.For(_conversationId, [request], ConversationContextMeta.TryRead(context.Options)),
                 cancellationToken);
+
+    private PersonQuestions QuestionsOf(ChatOptions? options) =>
+        AsksNobody(options) || IsUnpromptedFire(options)
+            ? PersonQuestions.Nobody
+            : new PersonQuestions((question, choices, ct) => _approvalHandler.AskQuestionAsync(
+                QuestionAsk.For(_conversationId, question, choices, ConversationContextMeta.TryRead(options)), ct));
 
     private static bool AsksNobody(ChatOptions? options) =>
         options?.AdditionalProperties?.GetValueOrDefault(AsksNobodyKey) is true;
@@ -510,6 +518,9 @@ public sealed class ToolApprovalChatClient : FunctionInvokingChatClient
         // And which call this is, with where what a worker does inside it is said: the reply of the
         // turn that made the call, which stands still until the call answers.
         context.Arguments.Context[WorkerActivity.ContextKey] = WorkerActivity.For(context.CallContent.CallId, context.Options);
+        // And whom the call may put a question of its own to: the turn's person, through the same handler
+        // its approvals go to — nobody on a turn that asks nobody or a fire nobody is present for.
+        context.Arguments.Context[PersonQuestions.ContextKey] = QuestionsOf(context.Options);
         // And, on a check's ask alone, its mocked writes: the file tools then judge each write and make it
         // nowhere (MockedWrites). Here, past every gate above, so a write the ask may not make is refused as in
         // any ask before anything is mocked.

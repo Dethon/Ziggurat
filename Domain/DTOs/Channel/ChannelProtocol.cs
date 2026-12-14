@@ -37,6 +37,12 @@ public static class ChannelProtocol
     public const string OfferApprovalTool = "offer_approval";
     public const string SettleApprovalTool = "settle_approval";
 
+    // The model's own question for the turn's person, asked where the turn's delivery anchors and
+    // answered with a QuestionAnswer. Advertised only by a channel a person can answer in words on (the
+    // chat client, Telegram); hidden from the model like every other channel-protocol tool, which asks
+    // through its own tool (AskPersonTool).
+    public const string AskQuestionTool = "ask_question";
+
     // An insistent alert for one person — a timer with no satellite to ring on — rung on every
     // channel that can show one (AlertRelay): offered there, and settled everywhere on the first
     // dismissal. offer_alert is advertised only by a channel with a person to reach (the chat

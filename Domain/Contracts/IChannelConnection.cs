@@ -67,6 +67,11 @@ public interface IChannelConnection : IHouseholdChannel
     Task NotifyAutoApprovedAsync(
         string conversationId, IReadOnlyList<ToolApprovalRequest> requests, CancellationToken ct);
 
+    // The model's question for the turn's person, put where the turn's delivery anchors and answered in
+    // their own words. Null is "nobody answered here": a channel that asks no questions (voice, a
+    // dual-role server), nobody it could show one to, or a wait it gave up.
+    Task<string?> AskQuestionAsync(QuestionAsk ask, CancellationToken ct) => Task.FromResult<string?>(null);
+
     // An attachment's bytes, by naming its reference. Where they rest is never mounted, so this is
     // the only way in (ADR 0021). Null is "not connected", and also "the file could not be had":
     // both hydrate to a placeholder naming the file rather than failing the turn.
