@@ -11,7 +11,18 @@ public sealed class FakeHubConnection : IChatHubConnection
     private readonly Dictionary<string, Func<object?[], object?>> _answers = [];
     private readonly List<HubCall> _calls = [];
 
-    public IReadOnlyList<HubCall> Calls => _calls;
+    // A copy: the client calls from its own continuations while a test reads, and a list read as it
+    // grew threw under a busy suite ("Collection was modified").
+    public IReadOnlyList<HubCall> Calls
+    {
+        get
+        {
+            lock (_calls)
+            {
+                return [.. _calls];
+            }
+        }
+    }
 
     public void Answer(string methodName, object? answer) => _answers[methodName] = _ => answer;
 
@@ -70,14 +81,14 @@ public sealed class FakeHubConnection : IChatHubConnection
 
     public Task<HubResult<T>> InvokeAsync<T>(string methodName, params object?[] args)
     {
-        _calls.Add(new HubCall(methodName, args));
+        Record(methodName, args);
         var answer = _answers.TryGetValue(methodName, out var scripted) ? (T?)scripted(args) : default;
         return Task.FromResult(HubResult<T>.Answered(answer));
     }
 
     public Task<HubResult<Nothing>> InvokeAsync(string methodName, params object?[] args)
     {
-        _calls.Add(new HubCall(methodName, args));
+        Record(methodName, args);
         _answers.TryGetValue(methodName, out var scripted);
         scripted?.Invoke(args);
         return Task.FromResult(HubResult<Nothing>.Answered(default));
@@ -87,11 +98,19 @@ public sealed class FakeHubConnection : IChatHubConnection
     // dies on its first pull answers here exactly when it would answer on the wire.
     public async Task<HubResult<IAsyncEnumerable<T>>> StreamAsync<T>(string methodName, params object?[] args)
     {
-        _calls.Add(new HubCall(methodName, args));
+        Record(methodName, args);
         var stream = _answers.TryGetValue(methodName, out var scripted)
             ? (IAsyncEnumerable<T>)scripted(args)!
             : EmptyStream<T>();
         return HubResult<IAsyncEnumerable<T>>.Answered(await HubStream.OpenAsync(stream));
+    }
+
+    private void Record(string methodName, object?[] args)
+    {
+        lock (_calls)
+        {
+            _calls.Add(new HubCall(methodName, args));
+        }
     }
 
     private static async IAsyncEnumerable<T> EmptyStream<T>()
