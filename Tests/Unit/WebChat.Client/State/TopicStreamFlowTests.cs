@@ -211,6 +211,40 @@ public sealed class TopicStreamFlowTests
         resumed.Release();
     }
 
+    // A page asks whether a reply is in flight as it opens a topic, and holds the topic while it asks.
+    // A reply that starts between the hub's answer (nothing) and the end of that asking is pushed to a
+    // page that would not ask again: beside a second suite, a member who opened a shared topic as its
+    // owner sent never saw the reply written.
+    [Fact]
+    public async Task APushedStreamStart_WhileAnEarlierAskHeardOfNothing_StillFollowsTheReply()
+    {
+        await using var client = new ScriptedChatClient();
+        var transport = await client.ConnectAsync();
+        SeedTopic(client);
+        var resumed = new GatedChatStream();
+        transport.Answer("ResumeStreamFrom", _ => resumed.Chunks());
+        var started = false;
+        transport.Answer("GetPendingQuestionsForTopic", _ =>
+        {
+            if (!started)
+            {
+                // The reply starts here: after this ask's stream state was answered, before it lets go.
+                started = true;
+                transport.Answer("GetStreamState", new StreamState(
+                    true, [new ChatStreamMessage { Content = "half written", MessageId = "m-1" }], "m-1", null, null));
+                transport.Raise("OnStreamStarted", new StreamStartedNotification("topic-1"));
+            }
+
+            return (IReadOnlyList<QuestionAskedMessage>)[];
+        });
+
+        client.Dispatcher.Dispatch(new SelectTopic("topic-1"));
+
+        await TestChat.Eventually(() => client.Streaming.State.StreamingTopics.Contains("topic-1"));
+        transport.Calls.Count(call => call.MethodName == "ResumeStreamFrom").ShouldBe(1);
+        resumed.Release();
+    }
+
     // Between chunks the reply says nothing — a tool call can hold it for minutes — so attaching
     // to the stream is a wait with no end in sight. What the reply has written so far came back
     // from GetStreamState before that wait began, and it belongs on screen then, not whenever
