@@ -1,3 +1,4 @@
+using Domain.DTOs.Channel;
 using Domain.DTOs.WebChat;
 using Microsoft.Extensions.AI;
 
@@ -90,9 +91,16 @@ public static class TranscriptSteps
     }
 
     private static ToolCallStep Answered(FunctionResultContent result, string? conversationId) =>
-        conversationId is not null && ToolImages.Of(result, conversationId) is { Count: > 0 } images
-            ? ToolSteps.Result(result) with { Images = [.. images.Select(i => i.Reference)] }
-            : ToolSteps.Result(result);
+        conversationId is null
+            ? ToolSteps.Result(result)
+            : ToolSteps.Result(result) with
+            {
+                Images = References(ToolImages.Of(result, conversationId)),
+                Shown = References(ToolImages.ForThePerson(result, conversationId))
+            };
+
+    private static IReadOnlyList<AttachmentReference>? References(IReadOnlyList<ToolImages.Shown> files) =>
+        files.Count > 0 ? [.. files.Select(f => f.Reference)] : null;
 
     // A provider streams reasoning a token at a time, kept as one part each.
     private static string? ReasoningOf(ChatMessage message)

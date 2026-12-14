@@ -127,6 +127,57 @@ public sealed class ApprovalRelay(
         string conversationId, IReadOnlyList<ToolApprovalRequest> requests, CancellationToken cancellationToken) =>
         anchor.NotifyAutoApprovedAsync(conversationId, requests, cancellationToken);
 
+    // Asked where the turn asked alone: a question belongs to the work in front of the person, and
+    // nothing waits on it but that work.
+    // A channel that failed while it waited has not answered: the turn goes on unanswered.
+    public async Task<string?> AskQuestionAsync(QuestionAsk ask, CancellationToken cancellationToken)
+    {
+        // Whoever spoke to a satellite is looking at no screen, wherever their conversation is drawn: a
+        // card in the chat would wait on somebody standing at a speaker (user's decision, 2026-12-14).
+        if (ask.Turn?.Principal?.ChannelId is { } spokenTo && channels.Any(c => c.ChannelId == spokenTo && c.AttachOnly))
+        {
+            return null;
+        }
+
+        try
+        {
+            return await anchor.AskQuestionAsync(ask, cancellationToken) is { } answer
+                   && await StillTheAskersAsync(ask, cancellationToken)
+                ? answer
+                : null;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            logger.LogWarning(ex, "Question {QuestionId} went unanswered: {ChannelId} failed while it waited",
+                ask.QuestionId, anchor.ChannelId);
+            return null;
+        }
+    }
+
+    // As an approval's yes (StillTheAskersAsync below): an answer is its asker's word only while the
+    // agent still acts for them, and one whose asker cannot be checked is nobody's.
+    private async Task<bool> StillTheAskersAsync(QuestionAsk ask, CancellationToken ct)
+    {
+        if (standing is null || ask.Asker is not { } asker)
+        {
+            return true;
+        }
+
+        try
+        {
+            return await standing.StandingAsync(asker, ct) == AccountStanding.Active;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            logger.LogWarning(ex, "Question {QuestionId} goes unanswered: the standing of {UserId} could not be read",
+                ask.QuestionId, asker.UserId);
+            return false;
+        }
+    }
+
+    // Decided where the turn's delivery anchors, as its questions are.
+    public Task<bool> TakesFilesAsync(CancellationToken cancellationToken) => anchor.TakesFilesAsync(cancellationToken);
+
     // A channel that failed, or was called off, has not answered; what it failed with is logged and
     // nothing more, since the question may still be answered somewhere else.
     private ToolApprovalResult? AnswerOf(IChannelConnection channel, Task<ToolApprovalResult?> task)

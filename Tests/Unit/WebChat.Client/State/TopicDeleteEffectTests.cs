@@ -9,6 +9,7 @@ using WebChat.Client.State.Approval;
 using WebChat.Client.State.Effects;
 using WebChat.Client.State.Messages;
 using WebChat.Client.State.Pipeline;
+using WebChat.Client.State.Question;
 using WebChat.Client.State.Streaming;
 using WebChat.Client.State.Toast;
 using WebChat.Client.State.Topics;
@@ -130,6 +131,19 @@ public sealed class TopicDeleteEffectTests : IDisposable
         await _effect.HandleRemoveTopicAsync("topic-1", "agent-1", chatId: 10, threadId: 20);
 
         _approvalStore.State.CurrentRequest.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task HandleRemoveTopicAsync_TakesTheDeletedTopicsQuestionsWithIt_AndNoOthers()
+    {
+        using var questions = new QuestionStore(_dispatcher);
+        GivenTopicWithMessages("topic-1");
+        _dispatcher.Dispatch(new ShowQuestion("topic-1", new QuestionAskedMessage("q1", "Which jam?")));
+        _dispatcher.Dispatch(new ShowQuestion("topic-2", new QuestionAskedMessage("q2", "How many?")));
+
+        await _effect.HandleRemoveTopicAsync("topic-1", "agent-1", chatId: 10, threadId: 20);
+
+        questions.State.Pending.ShouldHaveSingleItem().Asked.QuestionId.ShouldBe("q2");
     }
 
     [Fact]

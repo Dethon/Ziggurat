@@ -49,7 +49,9 @@ public class FileSystemOperationsTests
         produced.ShouldBe(
             FileSystemOperations.All
                 .Where(o => o.Capability is not null)
-                .Select(o => $"domain__filesystem__{o.Capability}"),
+                .Select(o => $"domain__filesystem__{o.Capability}")
+                // No operation of a mount's: a read handed to the person instead of the model.
+                .Append($"domain__filesystem__{VfsFileShowTool.Name}"),
             ignoreOrder: true);
     }
 

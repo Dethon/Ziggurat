@@ -31,6 +31,8 @@ public static class ConfigModule
             .AddSingleton<VoiceNoteDictation>()
             .AddSingleton<MessageAccumulator>()
             .AddSingleton<ApprovalCallbackRouter>()
+            .AddSingleton(settings.Questions)
+            .AddSingleton<QuestionRouter>()
             .AddSingleton(TimeProvider.System)
             // Who a sender is, asked of the accounts service with this server's own credential.
             .AddAccountResolver(settings.Accounts, settings.Mcp.SharedSecret)
@@ -55,6 +57,8 @@ public static class ConfigModule
             .WithTools<RequestApprovalTool>()
             .WithTools<OfferApprovalTool>()
             .WithTools<SettleApprovalTool>()
+            .WithTools<AskQuestionTool>()
+            .WithTools<SendFileTool>()
             .WithTools<OfferAlertTool>()
             .WithTools<SettleAlertTool>()
             // Telegram has no agent picker and no per-message model override, so this catalogue

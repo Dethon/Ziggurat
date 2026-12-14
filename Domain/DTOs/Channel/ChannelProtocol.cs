@@ -28,6 +28,11 @@ public static class ChannelProtocol
     // one party connected to both channels; the message and the history still carry references.
     public const string StoreAttachmentTool = "store_attachment";
 
+    // A file the turn shows its person (file_show), sent into the conversation by a channel that keeps no
+    // copies to draw: Telegram alone advertises it, the chat client is handed a copy by store_attachment
+    // and told of it on the answer's step. Hidden from the model like every other channel-protocol tool.
+    public const string SendFileTool = "send_file";
+
     // An approval is its asker's, answered wherever they are (ApprovalRelay). The question is asked
     // where the turn's delivery anchors (request_approval, carrying the question's own id) and
     // offered to the asking account on every channel that can reach a person wherever they are; the
@@ -36,6 +41,12 @@ public static class ChannelProtocol
     // reach: a dual-role server answers no offer, which is how it is never asked one.
     public const string OfferApprovalTool = "offer_approval";
     public const string SettleApprovalTool = "settle_approval";
+
+    // The model's own question for the turn's person, asked where the turn's delivery anchors and
+    // answered with a QuestionAnswer. Advertised only by a channel a person can answer in words on (the
+    // chat client, Telegram); hidden from the model like every other channel-protocol tool, which asks
+    // through its own tool (AskPersonTool).
+    public const string AskQuestionTool = "ask_question";
 
     // An insistent alert for one person — a timer with no satellite to ring on — rung on every
     // channel that can show one (AlertRelay): offered there, and settled everywhere on the first

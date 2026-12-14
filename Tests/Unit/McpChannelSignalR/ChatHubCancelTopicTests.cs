@@ -87,5 +87,22 @@ public class ChatHubCancelTopicTests : IDisposable
         _approvalService.GetPendingApprovalForTopic(TopicId).ShouldBeNull();
     }
 
+    // The model's own question holds its call open the same way, and is answered by nobody.
+    [Fact]
+    public async Task CancelTopic_EndsTheQuestionTheCancelledTurnWasWaitingOn()
+    {
+        _streamService.GetOrCreateStream(TopicId, "prompt", "fran", CancellationToken.None);
+        var asked = _approvalService.AskQuestionAsync(new AskQuestionParams
+        {
+            QuestionId = Guid.NewGuid().ToString("N"), ConversationId = "7:42", Question = "Which jam?"
+        });
+        _approvalService.PendingQuestionsForTopic(TopicId).ShouldHaveSingleItem();
+
+        await _hub.CancelTopic(TopicId);
+
+        (await asked).Answer.ShouldBeNull();
+        _approvalService.PendingQuestionsForTopic(TopicId).ShouldBeEmpty();
+    }
+
     public void Dispose() => _streamService.Dispose();
 }

@@ -67,6 +67,11 @@ public interface IChannelConnection : IHouseholdChannel
     Task NotifyAutoApprovedAsync(
         string conversationId, IReadOnlyList<ToolApprovalRequest> requests, CancellationToken ct);
 
+    // The model's question for the turn's person, put where the turn's delivery anchors and answered in
+    // their own words. Null is "nobody answered here": a channel that asks no questions (voice, a
+    // dual-role server), nobody it could show one to, or a wait it gave up.
+    Task<string?> AskQuestionAsync(QuestionAsk ask, CancellationToken ct) => Task.FromResult<string?>(null);
+
     // An attachment's bytes, by naming its reference. Where they rest is never mounted, so this is
     // the only way in (ADR 0021). Null is "not connected", and also "the file could not be had":
     // both hydrate to a placeholder naming the file rather than failing the turn.
@@ -82,6 +87,16 @@ public interface IChannelConnection : IHouseholdChannel
     // depends on it, so the caller only logs.
     Task<bool> StoreAttachmentAsync(
         string conversationId, AttachmentReference attachment, byte[] bytes, CancellationToken ct);
+
+    // A file the turn shows its person, handed to a channel that draws no tool answers and so keeps no
+    // copy to draw: it is sent into the conversation as the file it is (Telegram). False is "not
+    // connected", "this channel sends no files" and "it refused this one" alike; the caller only logs.
+    Task<bool> SendFileAsync(string conversationId, AttachmentReference file, byte[] bytes, CancellationToken ct) =>
+        Task.FromResult(false);
+
+    // Whether a file shown to the turn's person has anywhere to go here: kept as a copy where answers are
+    // drawn, or sent as itself.
+    Task<bool> TakesFilesAsync(CancellationToken ct) => Task.FromResult(ShowsToolCalls && ShowsToolResults);
 
     // The principal is the turn's, so a channel that keeps topics can say whose a minted one is —
     // the review host decides that from the turn, never the channel that asked (ADR 0046). `group`

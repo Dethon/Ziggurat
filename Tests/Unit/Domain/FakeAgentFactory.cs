@@ -12,15 +12,20 @@ internal sealed class FakeAgentFactory(DisposableAgent agent) : IAgentFactory
     // The channel each agent was built for, in the order built.
     public List<string?> Channels { get; } = [];
 
+    // Whether each agent was built to ask its person, in the order built.
+    public List<bool> AsksItsPerson { get; } = [];
+
     // What building the agent throws instead, as the real factory does for a household that cannot pay.
     public Exception? Refusal { get; set; }
 
     public Task<DisposableAgent> CreateAsync(
         AgentKey agentKey, string userId, string? agentId, IToolApprovalHandler approvalHandler, Account? account = null,
-        string? tenantId = null, CancellationToken ct = default, string? channelId = null)
+        string? tenantId = null, CancellationToken ct = default, string? channelId = null,
+        bool asksItsPerson = true)
     {
         Created.Add((agentKey, agentId, approvalHandler, userId, account, tenantId));
         Channels.Add(channelId);
+        AsksItsPerson.Add(asksItsPerson);
         return Refusal is null ? Task.FromResult(agent) : Task.FromException<DisposableAgent>(Refusal);
     }
 

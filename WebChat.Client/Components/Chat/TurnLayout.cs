@@ -1,4 +1,5 @@
 using Domain.DTOs.WebChat;
+using Domain.Tools.Ask;
 using WebChat.Client.Models;
 
 namespace WebChat.Client.Components.Chat;
@@ -156,6 +157,14 @@ public static class TurnLayout
 
             if (at < 0)
             {
+                // Words that only repeat the question this call asks are not drawn: the call and its card
+                // say it (AskedQuestion).
+                if (_steps is [.., { Activity: { Kind: ActivityKind.Words, Text: var said } }]
+                    && AskedQuestion.Of(tool) is { } question && AskedQuestion.IsOnlyRepeatedBy(question, said))
+                {
+                    _steps.RemoveAt(_steps.Count - 1);
+                }
+
                 var call = _early.Remove(tool.CallId, out var answer) ? tool.Merge(answer) : tool;
                 _steps.Add(new Step(new ActivityStep(ActivityKind.Tool, Tool: call), null, false));
                 return;

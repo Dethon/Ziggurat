@@ -94,6 +94,37 @@ public sealed class McpChannelConnectionStoreAttachmentTests : IDisposable
         (await _attachments.ReadBytesAsync(_photo.Id, CancellationToken.None)).ShouldBe(new byte[] { 1, 2, 3 });
     }
 
+    // A file a turn shows its person crosses the same way, and its ceiling is chosen to fit the same body:
+    // one at the ceiling is kept under the reference the answer's step names.
+    [Fact]
+    public async Task AShownFileAtItsCeiling_CrossesInOneCallAndIsKept()
+    {
+        await using var server = await StartWebChatAsync();
+        await using var connection = new McpChannelConnection("signalr");
+        await connection.ConnectAsync(server.Endpoint, CancellationToken.None);
+        var size = global::Domain.Tools.FileSystem.VfsFileShowTool.MaxBytes;
+        var file = new AttachmentReference
+        {
+            Id = "11-22/shown-call_1", FileName = "export.zip", MediaType = "application/zip", SizeBytes = size
+        };
+
+        var kept = await connection.StoreAttachmentAsync("11:22", file, new byte[size], CancellationToken.None);
+
+        kept.ShouldBeTrue();
+        _attachments.MintDownload(file.Id, "default", "0123456789abcdef0123456789abcdef").ShouldNotBeNull();
+    }
+
+    // The chat client keeps a copy and sends none: only a channel that draws no answers is sent the file.
+    [Fact]
+    public async Task AFileSentToAChannelThatSendsNone_IsNotSent()
+    {
+        await using var server = await StartWebChatAsync();
+        await using var connection = new McpChannelConnection("signalr");
+        await connection.ConnectAsync(server.Endpoint, CancellationToken.None);
+
+        (await connection.SendFileAsync("11:22", _photo, [1, 2, 3], CancellationToken.None)).ShouldBeFalse();
+    }
+
     // A clip crosses as one tool call whose base64 body Kestrel caps at its default 30,000,000 bytes,
     // and the cap on a kept clip is chosen to fit under it: one at the cap goes through the agent's
     // real connection into the real tool, and one a byte over is refused, not lost in transit.

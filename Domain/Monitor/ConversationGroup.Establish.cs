@@ -47,7 +47,7 @@ internal sealed partial class ConversationGroup
         // Built for the opening turn's channel, whose rules it keeps for the group's life.
         var agent = _agent = await agentFactory.CreateAsync(
             deliveryKey, x.Message.Sender, x.Message.AgentId, approvals, x.Message.Principal?.Account, tenantId, _groupCt,
-            x.Channel.ChannelId);
+            x.Channel.ChannelId, asksItsPerson: !x.Channel.AttachOnly);
         var thread = await GetOrRestoreThread(agent, deliveryKey);
 
         // Not awaited here: it overlaps the turn-start announce and recall, and is awaited just before the
@@ -56,7 +56,7 @@ internal sealed partial class ConversationGroup
 
         return _state = new GroupState(
             x.Message, targets, deliveryKey, agent, thread, warmup, metricsPublisher.ForHousehold(tenantId),
-            approvals, tenantId, x.Channel.ChannelId);
+            approvals, tenantId, x.Channel.ChannelId, AsksItsPerson: !x.Channel.AttachOnly);
     }
 
     // An agent outlives its first turn, so an owner's change (a feature off, instructions, name) would
@@ -76,7 +76,7 @@ internal sealed partial class ConversationGroup
         var anchor = state.AnchorMessage;
         var agent = _agent = await agentFactory.CreateAsync(
             state.DeliveryKey, anchor.Sender, anchor.AgentId, state.Approvals, anchor.Principal?.Account, state.TenantId,
-            _groupCt, state.ChannelId);
+            _groupCt, state.ChannelId, state.AsksItsPerson);
         await stale.DisposeAsync();
         var thread = await GetOrRestoreThread(agent, state.DeliveryKey);
         _warmupSurfaced = false;

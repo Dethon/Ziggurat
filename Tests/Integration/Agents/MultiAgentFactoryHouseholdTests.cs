@@ -170,6 +170,31 @@ public sealed class MultiAgentFactoryHouseholdTests : IAsyncLifetime
         Tools(_model.Requests[^1]).ShouldNotContain(tool => tool.Contains("subagents"));
     }
 
+    // Whatever its features: asking its person is no feature a household turns on, it is how a turn reaches them.
+    [Fact]
+    public async Task APersonsAgent_IsOfferedTheQuestionForItsPerson()
+    {
+        var jonas = new AgentDefinition { Id = "jonas", Name = "Jonas", Model = "m", McpServerEndpoints = [], EnabledFeatures = [] };
+        _households.Add(Household, isHome: false, Settings(),
+            new AgentsSection { Agents = [new HouseholdAgent { Id = "jonas", Definition = jonas }] });
+
+        await TurnAsync("jonas", Household);
+
+        Tools(_model.Requests[^1]).ShouldContain(global::Domain.Tools.Ask.AskPersonTool.Callable);
+    }
+
+    [Fact]
+    public async Task AnAgentBuiltNotToAskItsPerson_IsNotOfferedTheQuestion()
+    {
+        var jonas = new AgentDefinition { Id = "jonas", Name = "Jonas", Model = "m", McpServerEndpoints = [], EnabledFeatures = [] };
+        _households.Add(Household, isHome: false, Settings(),
+            new AgentsSection { Agents = [new HouseholdAgent { Id = "jonas", Definition = jonas }] });
+
+        await TurnAsync("jonas", Household, asksItsPerson: false);
+
+        Tools(_model.Requests[^1]).ShouldNotContain(global::Domain.Tools.Ask.AskPersonTool.Callable);
+    }
+
     [Fact]
     public async Task AFeatureLeftOn_KeepsItsTools()
     {
@@ -753,11 +778,12 @@ public sealed class MultiAgentFactoryHouseholdTests : IAsyncLifetime
     };
 
     private async Task<string> TurnAsync(
-        string agentId, string? household, IToolApprovalHandler? approvals = null, string? channelId = null)
+        string agentId, string? household, IToolApprovalHandler? approvals = null, string? channelId = null,
+        bool asksItsPerson = true)
     {
         await using var agent = await Factory().CreateAsync(
             new AgentKey("conv-1", agentId), "fran", agentId, approvals ?? Mock.Of<IToolApprovalHandler>(), tenantId: household,
-            channelId: channelId);
+            channelId: channelId, asksItsPerson: asksItsPerson);
 
         await agent.RunStreamingAsync([new ChatMessage(ChatRole.User, "hello")]).ToListAsync();
 

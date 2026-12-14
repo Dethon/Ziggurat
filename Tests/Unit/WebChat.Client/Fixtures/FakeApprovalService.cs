@@ -42,6 +42,43 @@ public sealed class FakeApprovalService : IApprovalService
             ? HubResult<IReadOnlyList<ToolApprovalRequestMessage>>.NotLive
             : HubResult<IReadOnlyList<ToolApprovalRequestMessage>>.Answered([.. Offered]));
 
+    public Dictionary<string, List<QuestionAskedMessage>> PendingQuestions { get; } = [];
+
+    public Task<HubResult<IReadOnlyList<QuestionWaitingNotification>>> GetWaitingQuestionsAsync() =>
+        RefusesQuestionReads
+            ? Task.FromException<HubResult<IReadOnlyList<QuestionWaitingNotification>>>(
+                new Microsoft.AspNetCore.SignalR.HubException("Method does not exist."))
+            : Task.FromResult(NotLive
+                ? HubResult<IReadOnlyList<QuestionWaitingNotification>>.NotLive
+                : HubResult<IReadOnlyList<QuestionWaitingNotification>>.Answered(
+                [
+                    .. PendingQuestions.SelectMany(topic => topic.Value.Select(asked => new QuestionWaitingNotification(topic.Key, asked)))
+                ]));
+
+    // A hub that refuses the read, as one older than the page does a method it does not have.
+    public bool RefusesQuestionReads { get; set; }
+
+    public List<(string QuestionId, string Answer)> Answers { get; } = [];
+
+    public Task<HubResult<bool>> AnswerQuestionAsync(string questionId, string answer)
+    {
+        if (NotLive)
+        {
+            return Task.FromResult(HubResult<bool>.NotLive);
+        }
+
+        Answers.Add((questionId, answer));
+        return Task.FromResult(HubResult<bool>.Answered(true));
+    }
+
+    public Task<HubResult<IReadOnlyList<QuestionAskedMessage>>> GetPendingQuestionsForTopicAsync(string topicId) =>
+        RefusesQuestionReads
+            ? Task.FromException<HubResult<IReadOnlyList<QuestionAskedMessage>>>(
+                new Microsoft.AspNetCore.SignalR.HubException("Method does not exist."))
+            : Task.FromResult(NotLive
+            ? HubResult<IReadOnlyList<QuestionAskedMessage>>.NotLive
+            : HubResult<IReadOnlyList<QuestionAskedMessage>>.Answered([.. PendingQuestions.GetValueOrDefault(topicId, [])]));
+
     public Task<HubResult<ToolApprovalRequestMessage>> GetPendingApprovalForTopicAsync(string topicId)
     {
         return Task.FromResult(NotLive

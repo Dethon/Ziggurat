@@ -5,6 +5,7 @@ using Domain.DTOs.Channel;
 using Domain.Extensions;
 using Domain.Prompts;
 using Domain.Skills;
+using Domain.Tools.Ask;
 using Domain.Tools.FileSystem;
 using Infrastructure.Agents.ChatClients;
 using Infrastructure.Agents.Mcp;
@@ -61,7 +62,8 @@ public sealed class MultiAgentFactory(
 
     public async Task<DisposableAgent> CreateAsync(
         AgentKey agentKey, string userId, string? agentId, IToolApprovalHandler approvalHandler, Account? account = null,
-        string? tenantId = null, CancellationToken ct = default, string? channelId = null)
+        string? tenantId = null, CancellationToken ct = default, string? channelId = null,
+        bool asksItsPerson = true)
     {
         // The household the turn is for runs its own agents (a turn acting for nobody runs the home's).
         // A person's custom agents are registered under their account — household and person — so a
@@ -109,7 +111,7 @@ public sealed class MultiAgentFactory(
             _credentials, deployment, _logger, householdId, household) with
         { Lemonade = lemonade };
 
-        return Build(spec, approvalHandler, household.AsBuilt(definition.Id));
+        return Build(spec, approvalHandler, household.AsBuilt(definition.Id), asksItsPerson);
     }
 
     public DisposableAgent CreateSubAgent(
@@ -132,7 +134,8 @@ public sealed class MultiAgentFactory(
 
     // Everything that differs between an agent and a subagent was resolved by the projection,
     // so nothing here asks which one it is building.
-    private DisposableAgent Build(AgentSpec spec, IToolApprovalHandler approvalHandler, AgentAsBuilt? builtFrom = null)
+    private DisposableAgent Build(
+        AgentSpec spec, IToolApprovalHandler approvalHandler, AgentAsBuilt? builtFrom = null, bool asksItsPerson = false)
     {
         IMetricsPublisher agentPublisher = metricsPublisher is not null
             ? new AgentMetricsPublisher(metricsPublisher, spec.AgentId, spec.MetricsAgentName, spec.TenantId)
@@ -178,8 +181,11 @@ public sealed class MultiAgentFactory(
             ConversationContextProvider: () => ConversationContextMeta.Current,
             RunsKeptUnder: keepsRuns ? new AgentKey(spec.ConversationId, spec.AgentId) : null);
 
+        // An agent a person talks to may ask them a question of its own, whatever its features. A worker
+        // may not: built by no household's configuration, it answers the agent that spawned it.
         var domainTools = domainToolRegistry
             .GetToolsForFeatures(spec.EnabledFeatures, featureConfig)
+            .Concat(asksItsPerson ? [AskPersonTool.Create()] : [])
             .ToList();
         var domainPrompts = domainToolRegistry
             .GetPromptsForFeatures(spec.EnabledFeatures)

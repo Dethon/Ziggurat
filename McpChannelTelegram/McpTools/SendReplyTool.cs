@@ -1,6 +1,9 @@
 using System.ComponentModel;
+using System.Text.Json;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
+using Domain.DTOs.WebChat;
+using Domain.Tools.Ask;
 using McpChannelTelegram.Services;
 using ModelContextProtocol.Server;
 using Telegram.Bot;
@@ -66,6 +69,13 @@ public sealed class SendReplyTool
             // rather than glued to the front of the answer when the turn ends (user's decision,
             // 2026-12-11). The call itself is not shown, nor any answer to it.
             case ReplyContentType.ToolCall:
+                // The question's own message, with its buttons, is about to say it (AskedQuestion).
+                if (QuestionAsked(p.Content) is { } question && accumulator.HoldsOnly(p.ConversationId, question))
+                {
+                    accumulator.Flush(p.ConversationId);
+                    return "ok";
+                }
+
                 await SendAccumulatedAsync(botClient, accumulator, p.ConversationId, chatId, threadId);
                 return "ok";
 
@@ -81,6 +91,21 @@ public sealed class SendReplyTool
                 }
 
                 return "ok";
+        }
+    }
+
+    private static string? QuestionAsked(string? toolCall)
+    {
+        try
+        {
+            return toolCall is { Length: > 0 }
+                   && JsonSerializer.Deserialize<ToolCallStep>(toolCall, ChannelProtocol.SerializerOptions) is { } call
+                ? AskedQuestion.Of(call)
+                : null;
+        }
+        catch (JsonException)
+        {
+            return null;
         }
     }
 

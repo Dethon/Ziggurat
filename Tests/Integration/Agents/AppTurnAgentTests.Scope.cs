@@ -32,6 +32,7 @@ public sealed partial class AppTurnAgentTests
         ordinary.ToolNames.ShouldContain(n => n.StartsWith("domain__filesystem__", StringComparison.Ordinal));
         ordinary.ToolNames.ShouldContain(n => n.StartsWith("domain__memory__", StringComparison.Ordinal));
         ordinary.ToolNames.ShouldContain(n => n.StartsWith("domain__subagents__", StringComparison.Ordinal));
+        ordinary.ToolNames.ShouldContain(global::Domain.Tools.Ask.AskPersonTool.Callable);
         ordinary.Body.ToJsonString().ShouldContain(Remembered);
 
         var ask = RequestFor(AskText);

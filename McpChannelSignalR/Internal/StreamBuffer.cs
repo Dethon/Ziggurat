@@ -157,6 +157,19 @@ internal sealed class StreamBuffer
         };
     }
 
+    // The id of the message a page following the stream is writing: a person's message and an approval
+    // carry none and leave it as it was.
+    public string? LastMessageId
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _messages.LastOrDefault(m => m.MessageId is not null)?.MessageId;
+            }
+        }
+    }
+
     public IReadOnlyList<ChatStreamMessage> GetAll()
     {
         lock (_lock)

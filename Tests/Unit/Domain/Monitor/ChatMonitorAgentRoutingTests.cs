@@ -64,6 +64,26 @@ public class ChatMonitorAgentRoutingTests
         created.Key.AgentId.ShouldBe(expected);
     }
 
+    // Nobody can answer a question on a satellite, so the agent of a conversation one opened is built
+    // without it; any channel a person reads keeps it.
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task AnAgent_IsBuiltToAskItsPerson_UnlessAChannelThatOnlyAttachesOpenedItsConversation(bool attachOnly, bool asks)
+    {
+        var channel = new FakeChannelConnection { ChannelId = "voice", AttachOnly = attachOnly };
+        channel.WriteMessage(MonitorTestMocks.CreateChannelMessage(channelId: "voice"));
+        channel.Complete();
+        var factory = MonitorTestMocks.CreateAgentFactory(MonitorTestMocks.CreateAgent());
+        var monitor = new ChatMonitor(
+            [channel], factory, MonitorTestMocks.CreateThreadResolver(), new Mock<IMetricsPublisher>().Object,
+            null, new Mock<ILogger<ChatMonitor>>().Object, TestAssertions.Verifier());
+
+        await monitor.Monitor(CancellationToken.None);
+
+        factory.AsksItsPerson.ShouldHaveSingleItem().ShouldBe(asks);
+    }
+
     // A satellite's turn goes to the voice agent of the household it is for — the one its owner marked,
     // whichever template it came from — and a guest's, who has no account, to that of the household
     // whose own voice server heard them.

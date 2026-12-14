@@ -27,6 +27,7 @@ public sealed class TelegramBotService : BackgroundService
     private readonly BotRegistry _botRegistry;
     private readonly ChannelNotificationEmitter _notificationEmitter;
     private readonly ApprovalCallbackRouter _approvalCallbackRouter;
+    private readonly QuestionRouter _questions;
     private readonly VoiceNoteDictation _dictation;
     private readonly TelegramGate _gate;
     private readonly ChatAgents _chatAgents;
@@ -41,6 +42,7 @@ public sealed class TelegramBotService : BackgroundService
         BotRegistry botRegistry,
         ChannelNotificationEmitter notificationEmitter,
         ApprovalCallbackRouter approvalCallbackRouter,
+        QuestionRouter questions,
         VoiceNoteDictation dictation,
         TelegramGate gate,
         ChatAgents chatAgents,
@@ -52,6 +54,7 @@ public sealed class TelegramBotService : BackgroundService
         _botRegistry = botRegistry;
         _notificationEmitter = notificationEmitter;
         _approvalCallbackRouter = approvalCallbackRouter;
+        _questions = questions;
         _dictation = dictation;
         _gate = gate;
         _chatAgents = chatAgents;
@@ -161,7 +164,12 @@ public sealed class TelegramBotService : BackgroundService
     {
         if (update.CallbackQuery is not null)
         {
-            await _approvalCallbackRouter.HandleCallbackQueryAsync(bot.Client, update.CallbackQuery, cancellationToken);
+            // A question's button or an approval's: each router knows its own keyboards' data.
+            if (!await _questions.HandleCallbackQueryAsync(bot.Client, update.CallbackQuery, cancellationToken))
+            {
+                await _approvalCallbackRouter.HandleCallbackQueryAsync(bot.Client, update.CallbackQuery, cancellationToken);
+            }
+
             return;
         }
 
@@ -207,7 +215,10 @@ public sealed class TelegramBotService : BackgroundService
             .Select(m => m.Text ?? m.Caption)
             .FirstOrDefault(text => !string.IsNullOrEmpty(text)) ?? string.Empty;
 
-        if (!IsBotMessage(content, messages))
+        // A plain message in a group is said to nobody here, with one exception: its sender's reply
+        // to a question the model put to them, which answers it and is never a turn (below).
+        var addressed = IsBotMessage(content, messages);
+        if (!addressed && !await _questions.IsAnswerByReplyAsync(botClient, first, cancellationToken))
         {
             return;
         }
@@ -254,7 +265,18 @@ public sealed class TelegramBotService : BackgroundService
         // picked none names no agent, which the agent answers with the household's default.
         var agentId = bot.AgentId ?? await _chatAgents.ChosenAsync(person.Account.TenantId, chatId, cancellationToken);
 
-        _botRegistry.RegisterChat(chatId, bot);
+        // A group reply let in only as a question's answer is no message to the bot otherwise: one that
+        // carries a file answers nothing (below), so it ends here as the plain group message it is,
+        // before anything is said about its file or the chat is made this bot's to write through.
+        if (!addressed && (intake.Attachments.Count > 0 || intake.Refusals.Count > 0))
+        {
+            return;
+        }
+
+        if (addressed)
+        {
+            _botRegistry.RegisterChat(chatId, bot);
+        }
 
         await ReportRefusalsAsync(botClient, first, intake, cancellationToken);
 
@@ -284,6 +306,23 @@ public sealed class TelegramBotService : BackgroundService
                         "\n", new List<string> { content, words.Transcript }.Where(part => part.Length > 0));
                     break;
             }
+        }
+
+        // Words from the person a question waits on, typed or dictated, are its answer and no turn:
+        // one would queue behind the turn that waits for them. A message carrying a file is not
+        // taken, since answering by its caption would lose the file. A group reply that was let in
+        // only as an answer, to a question that ended meanwhile, is the plain message it always was.
+        var taking = intake.Attachments.Count == 0
+            ? await _questions.TryAnswerAsync(botClient, first, content, cancellationToken)
+            : QuestionTaking.NotAnAnswer;
+        if (taking.Told is { } told)
+        {
+            await botClient.SendMessage(chatId, told, replyParameters: first.MessageId, cancellationToken: cancellationToken);
+        }
+
+        if (taking.Taken || taking.Told is not null || !addressed)
+        {
+            return;
         }
 
         // Unlike Schedule/Library (a durable record

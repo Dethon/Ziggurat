@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Domain.Agents;
 using Domain.Contracts;
 using Domain.DTOs;
@@ -23,19 +24,25 @@ public class ChatMonitorStaleAgentTests
 
         public int Built => _built;
 
+        public ConcurrentQueue<bool> AsksItsPerson { get; } = [];
+
         public Task<DisposableAgent> CreateAsync(
             AgentKey agentKey, string userId, string? agentId, IToolApprovalHandler approvalHandler, Account? account = null,
-            string? tenantId = null, CancellationToken ct = default, string? channelId = null) =>
-            Task.FromResult<DisposableAgent>(agents[Interlocked.Increment(ref _built) - 1]);
+            string? tenantId = null, CancellationToken ct = default, string? channelId = null,
+        bool asksItsPerson = true)
+        {
+            AsksItsPerson.Enqueue(asksItsPerson);
+            return Task.FromResult<DisposableAgent>(agents[Interlocked.Increment(ref _built) - 1]);
+        }
 
         public DisposableAgent CreateSubAgent(
             SubAgentDefinition definition, IToolApprovalHandler approvalHandler, SpawnContext spawn) =>
             throw new NotImplementedException();
     }
 
-    private static async Task RunTwoTurnsAsync(IAgentFactory factory)
+    private static async Task RunTwoTurnsAsync(IAgentFactory factory, IChannelConnection? on = null)
     {
-        var channel = MonitorTestMocks.CreateChannel(messages:
+        var channel = on ?? MonitorTestMocks.CreateChannel(messages:
         [
             MonitorTestMocks.CreateChannelMessage(content: "first"),
             MonitorTestMocks.CreateChannelMessage(content: "second")
@@ -61,6 +68,22 @@ public class ChatMonitorStaleAgentTests
         rebuilt.ReceivedMessages.ShouldHaveSingleItem().Last().Text.ShouldBe("second");
         built.DisposeCalls.ShouldBe(1);
         rebuilt.WarmupCalls.ShouldBe(1);
+    }
+
+    // A conversation a satellite opened has an agent with no question for its person, and the one built
+    // in its place is built the same: the tool list a running conversation reads never changes.
+    [Fact]
+    public async Task TheAgentBuiltAgain_AsksItsPersonOnlyIfTheFirstDid()
+    {
+        var voice = new FakeChannelConnection { ChannelId = "voice", AttachOnly = true };
+        voice.WriteMessage(MonitorTestMocks.CreateChannelMessage(channelId: "voice", content: "first"));
+        voice.WriteMessage(MonitorTestMocks.CreateChannelMessage(channelId: "voice", content: "second"));
+        voice.Complete();
+        var factory = new OneAgentPerBuild(new FakeAiAgent { Stale = true }, new FakeAiAgent());
+
+        await RunTwoTurnsAsync(factory, voice);
+
+        factory.AsksItsPerson.ShouldBe([false, false]);
     }
 
     [Fact]

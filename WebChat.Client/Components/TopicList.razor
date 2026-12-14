@@ -10,6 +10,7 @@
 @inject MessagesStore MessagesStore
 @inject AgentActivityStore AgentActivityStore
 @inject UserIdentityStore UserIdentityStore
+@inject WebChat.Client.State.Question.QuestionStore QuestionStore
 @inject IDispatcher Dispatcher
 @inject IJSRuntime Js
 
@@ -23,6 +24,15 @@
         <ConnectionDot />
         <AgentConfigMenu />
         <div class="hearth-peek-spacer"></div>
+        @* On a phone the rows are under the sheet: the bar says one of them waits on an answer. Another
+           agent's question is that agent's activity dot, never a mark with no row under it. *@
+        @if (_topics.Any(t => t.AgentId == _selectedAgentId && t.TopicId != _selectedTopicId && _askingTopics.Contains(t.TopicId)))
+        {
+            <span class="topic-question-mark" data-testid="peek-question-mark" role="img"
+                  aria-label="A conversation is waiting for your answer" title="A conversation is waiting for your answer">
+                <Icon Glyph="Icons.Question" Size="14" />
+            </span>
+        }
         @if (AggregateUnread > 0)
         {
             <span class="topic-unread-badge">@(AggregateUnread > 99 ? "99+" : AggregateUnread)</span>
@@ -90,6 +100,8 @@
                 {
                     var unread = GetUnreadCount(topic.TopicId);
                     var streaming = IsTopicStreaming(topic.TopicId);
+                    // On its own topic the question is a card above the composer; the mark is for every other.
+                    var asking = topic.TopicId != _selectedTopicId && _askingTopics.Contains(topic.TopicId);
                     <div class="topic-item @(_selectedTopicId == topic.TopicId ? "selected" : "") @(unread > 0 ? "has-unread" : "") @(streaming ? "is-streaming" : "")"
                          @onclick="() => HandleTopicClick(topic)">
                         <div class="topic-content">
@@ -98,6 +110,13 @@
                                 @if (streaming)
                                 {
                                     <div class="topic-streaming-indicator"><span></span><span></span><span></span></div>
+                                }
+                                @if (asking)
+                                {
+                                    <span class="topic-question-mark" data-testid="topic-question-mark" role="img"
+                                          aria-label="Waiting for your answer" title="Waiting for your answer">
+                                        <Icon Glyph="Icons.Question" Size="14" />
+                                    </span>
                                 }
                                 @if (unread > 0)
                                 {
@@ -172,6 +191,7 @@
     private string? _selectedAgentId;
     private IReadOnlySet<string> _streamingTopics = new HashSet<string>();
     private IReadOnlyDictionary<string, int> _unreadCounts = new Dictionary<string, int>();
+    private IReadOnlySet<string> _askingTopics = new HashSet<string>();
     private IReadOnlySet<string> _activeAgentIds = new HashSet<string>();
     private string? _signedInUserId;
     private bool _seesAll;
@@ -201,6 +221,7 @@
         Subscribe(TopicsStore.StateObservable, s => s.SearchQuery, q => _search = q);
         Subscribe(TopicsStore.StateObservable, TopicListSelectors.EmptyLabel, label => _emptyLabel = label);
         Subscribe(StreamingStore.StateObservable, s => s.StreamingTopics, ids => _streamingTopics = ids);
+        Subscribe(QuestionStore.StateObservable, s => s.Pending, pending => _askingTopics = pending.Select(p => p.TopicId).ToHashSet());
         Subscribe(UserIdentityStore.StateObservable, s => s.SignedIn?.UserId, id => _signedInUserId = id);
         Subscribe(UserIdentityStore.StateObservable, s => s.SignedIn?.Viewer?.SeesAll == true, on => _seesAll = on);
         Subscribe(TopicsStore.StateObservable, s => s.Filter, f => _filter = f);

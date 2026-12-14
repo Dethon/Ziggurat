@@ -213,7 +213,7 @@ public sealed partial class ChatHub
 
         sessionService.EndSession(topicId);
         streamService.Forget(topicId);
-        await approvalService.CancelPendingApprovalsForTopicAsync(topicId);
+        await approvalService.CancelPendingForTopicAsync(topicId);
 
         await threadStore.DeleteAsync(new AgentKey(identity.ConversationId, agentId));
         await threadStore.DeleteTopicAsync(SignedIn.TenantId, agentId, chatId, topicId);

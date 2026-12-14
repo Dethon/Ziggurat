@@ -10,6 +10,7 @@ using WebChat.Client.State.Approval;
 using WebChat.Client.State.Composer;
 using WebChat.Client.State.Messages;
 using WebChat.Client.State.Pipeline;
+using WebChat.Client.State.Question;
 using WebChat.Client.State.Streaming;
 using WebChat.Client.State.Toast;
 using WebChat.Client.State.Topics;
@@ -285,6 +286,35 @@ public sealed class StreamResumeServiceTests : IDisposable
         shownTopic.ShouldBe("topic-1");
     }
 
+    // A question asked while no page had the conversation open has no stream to arrive on, and one
+    // answered while this page was away told it nothing: the hub's list is asked for even with no
+    // reply in flight, and is the whole truth about the topic's cards.
+    [Fact]
+    public async Task TryResumeStreamAsync_WithNothingInFlight_StillDrawsTheQuestionsTheTopicWaitsOn()
+    {
+        var topic = CreateTopic(topicId: "topic-1");
+        using var questions = new QuestionStore(_dispatcher);
+        _dispatcher.Dispatch(new ShowQuestion("topic-1", new QuestionAskedMessage("answered-while-away", "Old?")));
+        _approvalService.PendingQuestions["topic-1"] = [new QuestionAskedMessage("q1", "Which jam?", ["Plum"], "fran")];
+
+        await _resumeService.TryResumeStreamAsync(topic);
+
+        questions.State.Pending.ShouldHaveSingleItem().Asked.QuestionId.ShouldBe("q1");
+    }
+
+    [Fact]
+    public async Task TryResumeStreamAsync_TheQuestionsCouldNotBeRead_LeavesTheCardsAsTheyWere()
+    {
+        var topic = CreateTopic(topicId: "topic-1");
+        using var questions = new QuestionStore(_dispatcher);
+        _dispatcher.Dispatch(new ShowQuestion("topic-1", new QuestionAskedMessage("q1", "Which jam?")));
+        _approvalService.NotLive = true;
+
+        await _resumeService.TryResumeStreamAsync(topic);
+
+        questions.State.Pending.ShouldHaveSingleItem();
+    }
+
     // An approval can be answered from another browser, or time out, while this one is away.
     // Resume is when this client finds out, so a prompt the server no longer lists has to come
     // down — nothing else ever takes it off the screen.
@@ -338,6 +368,25 @@ public sealed class StreamResumeServiceTests : IDisposable
         var streaming = _streamingStore.State.StreamingByTopic.GetValueOrDefault("topic-1");
         streaming.ShouldNotBeNull();
         streaming.Content.ShouldContain("buffered content");
+        _messagingService.UnblockCompletion();
+    }
+
+    // A hub older than this page has no such read. Its refusal says nothing about the cards and must
+    // not end the resume: the running reply would be drawn as over.
+    [Fact]
+    public async Task TryResumeStreamAsync_AHubThatRefusesTheQuestionsRead_StillFollowsTheRunningReply()
+    {
+        var topic = CreateTopic(topicId: "topic-1");
+        _dispatcher.Dispatch(new MessagesLoaded("topic-1", []));
+        _approvalService.RefusesQuestionReads = true;
+        _messagingService.SetStreamState("topic-1", new StreamState(
+            true, [new ChatStreamMessage { Content = "buffered content", MessageId = "msg-1" }], "msg-1", null, null));
+        _messagingService.SetBlockUntilComplete(true);
+
+        await _resumeService.TryResumeStreamAsync(topic);
+
+        _streamingStore.State.StreamingByTopic.GetValueOrDefault("topic-1").ShouldNotBeNull()
+            .Content.ShouldContain("buffered content");
         _messagingService.UnblockCompletion();
     }
 

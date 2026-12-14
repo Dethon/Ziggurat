@@ -35,6 +35,7 @@ public sealed class ChatHubDeleteTopicTests : IClassFixture<RedisFixture>, IDisp
     private readonly StreamService _streamService;
     private readonly AttachmentStore _store;
     private readonly RedisThreadStateStore _threads;
+    private readonly ApprovalService _approvals;
     private readonly ChatHub _hub;
 
     public ChatHubDeleteTopicTests(RedisFixture redis)
@@ -54,7 +55,7 @@ public sealed class ChatHubDeleteTopicTests : IClassFixture<RedisFixture>, IDisp
             TimeProvider.System,
             NullLogger<StreamService>.Instance);
 
-        var approvals = new ApprovalService(
+        var approvals = _approvals = new ApprovalService(
             _streamService,
             _sessionService,
             new Mock<IThreadStateStore>().Object,
@@ -126,6 +127,23 @@ public sealed class ChatHubDeleteTopicTests : IClassFixture<RedisFixture>, IDisp
         told.Select(item => item.Cancel?.ConversationGone).ShouldBe([false, true]);
         told[^1].Cancel!.ConversationId.ShouldBe("771:42");
         (await _threads.IsKnownAsync(new AgentKey("771:42", "jack"))).ShouldBeFalse();
+    }
+
+    // Left waiting, the model's question holds its call open over a conversation that is gone.
+    [Fact]
+    public async Task DeleteTopic_EndsTheQuestionItsTurnWasWaitingOn()
+    {
+        await _threads.SaveTopicAsync(new TopicMetadata(
+            TopicId, 771, 42, "jack", "Chat", _time.GetUtcNow(), null, OwnerId: "fran", TenantId: "home"));
+        var asked = _approvals.AskQuestionAsync(new AskQuestionParams
+        {
+            QuestionId = Guid.NewGuid().ToString("N"), ConversationId = "771:42", Question = "Which jam?"
+        });
+        _approvals.PendingQuestionsForTopic(TopicId).ShouldHaveSingleItem();
+
+        await _hub.DeleteTopic("jack", TopicId, 771, 42);
+
+        (await asked.WaitAsync(TimeSpan.FromSeconds(10))).Answer.ShouldBeNull();
     }
 
     private async Task<AttachmentReference> StoreAsync(string conversationId, string fileName)

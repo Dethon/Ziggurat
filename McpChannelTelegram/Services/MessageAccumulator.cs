@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text;
+using Domain.Tools.Ask;
 
 namespace McpChannelTelegram.Services;
 
@@ -16,6 +17,10 @@ public sealed class MessageAccumulator
             _ => new StringBuilder(text),
             (_, sb) => sb.Append(text));
     }
+
+    // Whether all that waits to be said is the question about to be asked (AskedQuestion).
+    public bool HoldsOnly(string conversationId, string question) =>
+        _buffers.TryGetValue(conversationId, out var sb) && AskedQuestion.IsOnlyRepeatedBy(question, sb.ToString());
 
     public IReadOnlyList<string> Flush(string conversationId)
     {

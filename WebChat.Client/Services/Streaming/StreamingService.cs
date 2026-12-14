@@ -10,6 +10,7 @@ using WebChat.Client.State.Approval;
 using WebChat.Client.State.Composer;
 using WebChat.Client.State.Messages;
 using WebChat.Client.State.Pipeline;
+using WebChat.Client.State.Question;
 using WebChat.Client.State.Streaming;
 using WebChat.Client.State.Toast;
 using WebChat.Client.State.Topics;
@@ -334,7 +335,7 @@ public sealed class StreamingService(
                 {
                     ShowRefusalUnder(topic.TopicId, sent.CorrelationId, error);
                 }
-                else if (chunk is { UserMessage: null, ApprovalRequest: null, MessageId: not null }
+                else if (chunk is { UserMessage: null, ApprovalRequest: null, Question: null, MessageId: not null }
                          && (!string.IsNullOrEmpty(chunk.Content) || !string.IsNullOrEmpty(chunk.Reasoning)
                              || chunk.Tools is { Count: > 0 }))
                 {
@@ -491,6 +492,13 @@ public sealed class StreamingService(
                     continue;
                 }
 
+                // The model's question is a card, no part of the reply: nothing is drawn or closed.
+                if (chunk.Question is not null)
+                {
+                    dispatcher.Dispatch(new ShowQuestion(topic.TopicId, chunk.Question));
+                    continue;
+                }
+
                 if (chunk is { RefusedSend: true, Error: { } refusal } && sending is not null)
                 {
                     GiveBack(sending, refusal);
@@ -545,6 +553,15 @@ public sealed class StreamingService(
                         }));
                     }
 
+                    continue;
+                }
+
+                // A chunk with nothing this page draws and no id (a kind from after this page) is no
+                // message: read as one, it closed the message being written, whose rest then replaced
+                // what it had said.
+                if (chunk is { MessageId: null, IsComplete: false, Tools: null or [] }
+                    && string.IsNullOrEmpty(chunk.Content) && string.IsNullOrEmpty(chunk.Reasoning))
+                {
                     continue;
                 }
 

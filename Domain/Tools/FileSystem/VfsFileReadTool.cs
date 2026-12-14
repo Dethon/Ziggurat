@@ -129,7 +129,7 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
         // enormous, and pulling a file off somebody's laptop in full just to name its size in the
         // refusal is the same cost wearing a different envelope. So the mount is statted first, and
         // everything decidable without the bytes is decided before the first one crosses the wire.
-        var stated = await TryStatSizeAsync(resolution, ct);
+        var stated = await MountBytes.StatSizeAsync(resolution, ct);
 
         if (stated == 0)
         {
@@ -157,7 +157,7 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
             return envelope(stated, refusal);
         }
 
-        var read = await ReadCappedAsync(resolution, ceiling, "an image", ct);
+        var read = await MountBytes.ReadCappedAsync(resolution, ceiling, "an image", ct);
         if (!read.TryGetValue(out var capped, out var unreadable))
         {
             return unreadable.ToNode();
@@ -256,7 +256,7 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
         JsonNode refused(long? sizeBytes, string note, double? duration = null) => FsResultContract.ToNode(
             kind.Envelope(new MediaEnvelope(filePath, mediaType, sizeBytes, duration, Shown: false, note)));
 
-        var stated = await TryStatSizeAsync(resolution, ct);
+        var stated = await MountBytes.StatSizeAsync(resolution, ct);
         if (stated == 0)
         {
             return refused(0, $"The file is empty — zero bytes — so there is nothing to {kind.VerbWithObject}.{SayNotShown}");
@@ -389,7 +389,7 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
                 }
             });
 
-        var stated = await TryStatSizeAsync(resolution, ct);
+        var stated = await MountBytes.StatSizeAsync(resolution, ct);
         if (stated == 0)
         {
             return envelope(0, $"The file is empty — zero bytes — so there is nothing to read.{SayNotShown}");
@@ -420,7 +420,7 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
             return envelope(stated, OverDocumentCeilingNote(stated.Value, exact: true, ceiling));
         }
 
-        var read = await ReadCappedAsync(resolution, ceiling, "a PDF", ct);
+        var read = await MountBytes.ReadCappedAsync(resolution, ceiling, "a PDF", ct);
         if (!read.TryGetValue(out var capped, out var unreadable))
         {
             return unreadable.ToNode();
@@ -497,26 +497,6 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
         + "limit for showing an image. Resize it below the limit, or tell the person it is too "
         + "large to look at.";
 
-    // The stat is a courtesy asked before the transfer. Any way it cannot answer — an unsupported
-    // operation, a wire refusal, a file it does not see, a size it does not report — falls through
-    // to the read, whose own errors are the ones that reach the model.
-    private static async Task<long?> TryStatSizeAsync(FileSystemResolution resolution, CancellationToken ct)
-    {
-        try
-        {
-            var info = await resolution.Backend.InfoAsync(resolution.RelativePath, ct);
-            return info.TryGetValue(out var stat, out _) && stat.Exists ? stat.Size : null;
-        }
-        catch (NotSupportedException)
-        {
-            return null;
-        }
-        catch (FileSystemOperationException)
-        {
-            return null;
-        }
-    }
-
     private static string? Note(string? refusal, bool windowIgnored) =>
         (refusal, windowIgnored) switch
         {
@@ -525,52 +505,4 @@ public class VfsFileReadTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
             (_, false) => refusal,
             _ => $"{refusal} {IgnoredWindowNote}"
         };
-
-    // The pull stops the moment the ceiling is passed — leaving the loop disposes the enumerator,
-    // which stops a wire backend requesting further chunks — so an oversized file on a mount that
-    // could not be statted costs one ceiling's worth of transfer, never the whole file. Null bytes
-    // mean the cap was hit, and TotalBytes is then a floor rather than the size.
-    private static async Task<FsResult<CappedBytes>> ReadCappedAsync(
-        FileSystemResolution resolution, long ceiling, string asWhat, CancellationToken ct)
-    {
-        var held = new MemoryStream();
-        long total = 0;
-
-        try
-        {
-            await foreach (var chunk in resolution.Backend
-                               .ReadChunksAsync(resolution.RelativePath, ct)
-                               .WithCancellation(ct))
-            {
-                total += chunk.Length;
-                if (total > ceiling)
-                {
-                    return new FsResult<CappedBytes>.Ok(new CappedBytes(null, total));
-                }
-
-                held.Write(chunk.Span);
-            }
-        }
-        catch (NotSupportedException ex)
-        {
-            // The mounts with no bytes behind them (timers, schedules) render JSON and markdown. A
-            // path spelled with an image's or a PDF's extension still reaches them, and the honest answer
-            // is that this mount cannot serve bytes — not a picture decoded from a rendered document.
-            return FsError.Fail<CappedBytes>(
-                ToolError.Codes.UnsupportedOperation,
-                $"{resolution.RelativePath} cannot be read as {asWhat}: {ex.Message}");
-        }
-        catch (FileSystemOperationException ex)
-        {
-            // The wire backend has no NotSupportedException to throw: every refusal a server
-            // answers — a missing file, a jailed path, a mount with no bytes behind it — arrives as
-            // this exception carrying the backend's own envelope. That envelope reaches the model,
-            // as it does for a transfer, rather than escaping as a generic function failure.
-            return new FsResult<CappedBytes>.Err(ex.Error);
-        }
-
-        return new FsResult<CappedBytes>.Ok(new CappedBytes(held.ToArray(), total));
-    }
-
-    private sealed record CappedBytes(byte[]? Bytes, long TotalBytes);
 }

@@ -8,6 +8,7 @@ using WebChat.Client.Models;
 using WebChat.Client.State.Approval;
 using WebChat.Client.State.Effects;
 using WebChat.Client.State.Messages;
+using WebChat.Client.State.Question;
 using WebChat.Client.State.Space;
 using WebChat.Client.State.Streaming;
 using WebChat.Client.State.Toast;
@@ -333,6 +334,56 @@ public sealed class NotLiveUserActionTests
 
         client.Approvals.State.CurrentRequest?.ApprovalId.ShouldBe("approval-1");
         client.Toasts.State.Toasts.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task AQuestionAnswered_WhileNotLive_LeavesTheCardOnScreen()
+    {
+        await using var client = new ScriptedChatClient();
+        await client.ConnectAsync();
+        var questions = client.Service<QuestionStore>();
+        client.Dispatcher.Dispatch(new ShowQuestion("topic-1", new QuestionAskedMessage("q1", "Which jam?")));
+
+        client.GoNotLive();
+        (await client.Service<QuestionResponder>().AnswerAsync("topic-1", "q1", "Plum")).ShouldBeFalse();
+
+        questions.State.Pending.ShouldHaveSingleItem();
+        client.Toasts.State.Toasts.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task AQuestionAnswered_GoesToTheHubInThePersonsWords_AndItsCardGoes()
+    {
+        await using var client = new ScriptedChatClient();
+        var transport = await client.ConnectAsync();
+        var questions = client.Service<QuestionStore>();
+        client.Dispatcher.Dispatch(new ShowQuestion("topic-1", new QuestionAskedMessage("q1", "Which jam?")));
+        transport.Answer("AnswerQuestion", true);
+
+        (await client.Service<QuestionResponder>().AnswerAsync("topic-1", "q1", "Plum")).ShouldBeTrue();
+
+        questions.State.Pending.ShouldBeEmpty();
+        client.Toasts.State.Toasts.ShouldBeEmpty();
+    }
+
+    // Refused, and the hub alone knows why: a question it says still waits keeps its card, one it no
+    // longer lists loses it.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AQuestionTheHubRefuses_KeepsItsCardOnlyWhileTheHubSaysItStillWaits(bool stillWaits)
+    {
+        await using var client = new ScriptedChatClient();
+        var transport = await client.ConnectAsync();
+        var questions = client.Service<QuestionStore>();
+        var asked = new QuestionAskedMessage("q1", "Which jam?");
+        client.Dispatcher.Dispatch(new ShowQuestion("topic-1", asked));
+        transport.Answer("AnswerQuestion", false);
+        transport.Answer("GetPendingQuestionsForTopic", (IReadOnlyList<QuestionAskedMessage>)(stillWaits ? [asked] : []));
+
+        (await client.Service<QuestionResponder>().AnswerAsync("topic-1", "q1", "Plum")).ShouldBeFalse();
+
+        questions.State.Pending.Count.ShouldBe(stillWaits ? 1 : 0);
     }
 
     // A server that refuses is live and has answered — the approval is no longer pending, so

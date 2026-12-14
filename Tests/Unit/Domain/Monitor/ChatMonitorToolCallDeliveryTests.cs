@@ -80,6 +80,82 @@ public class ChatMonitorToolCallDeliveryTests
         telegram.StoredAttachments.ShouldBeEmpty();
     }
 
+    // A file shown to the person reaches them wherever the turn delivers: a chat that draws answers keeps
+    // a copy and is told of it on the answer's step, apart from what the model looked at; a channel that
+    // draws no answers (Telegram) is handed the file itself.
+    [Fact]
+    public async Task AFileShownToThePerson_IsKeptWhereAnswersAreDrawn_AndSentWhereTheyAreNot()
+    {
+        var webchat = new FakeChannelConnection { ChannelId = "signalr", ShowsToolCalls = true };
+        webchat.WriteMessage(MonitorTestMocks.CreateChannelMessage(conversationId: "42:13", channelId: "signalr", agentId: "nabu"));
+        webchat.Complete();
+        var telegram = new FakeChannelConnection { ChannelId = "telegram", ShowsToolCalls = true, ShowsToolResults = false };
+        telegram.WriteMessage(MonitorTestMocks.CreateChannelMessage(conversationId: "42:13", channelId: "telegram", agentId: "nabu"));
+        telegram.Complete();
+
+        foreach (var channel in new[] { webchat, telegram })
+        {
+            var files = new PicturesStore();
+            await files.PutAsync("42:13", "c1#shown",
+                new ReadImage { VirtualPath = "/sandbox/report.pdf", MediaType = "application/pdf", Bytes = [1, 2, 3] }, default);
+            var envelope = JsonSerializer.SerializeToElement(new FsShownFileResult
+            {
+                FilePath = "/sandbox/report.pdf", FileName = "report.pdf", MediaType = "application/pdf", SizeBytes = 3, ShownToPerson = true
+            }, FsResultContract.SerializerOptions);
+
+            await RunAsync(channel,
+            [
+                new AgentResponseUpdate
+                {
+                    MessageId = "m1", Contents = [new FunctionCallContent("c1", "file_show", new Dictionary<string, object?> { ["filePath"] = "/sandbox/report.pdf" })]
+                },
+                new AgentResponseUpdate { MessageId = "t1", Role = ChatRole.Tool, Contents = [new FunctionResultContent("c1", envelope)] },
+                new AgentResponseUpdate { MessageId = "m2", Contents = [new TextContent("Here it is.")] }
+            ], files);
+
+            files.Deleted.ShouldBe(["42:13|c1#shown"]);
+        }
+
+        var kept = webchat.StoredAttachments.ShouldHaveSingleItem();
+        (kept.ConversationId, kept.Attachment.Id, kept.Attachment.FileName).ShouldBe(("42:13", "42-13/shown-c1", "report.pdf"));
+        kept.Bytes.ShouldBe([1, 2, 3]);
+        var answer = Step(webchat.SentReplies.Single(r => r.ContentType == ReplyContentType.ToolResult));
+        answer.Images.ShouldBeNull();
+        answer.Shown.ShouldNotBeNull().ShouldHaveSingleItem().Id.ShouldBe("42-13/shown-c1");
+        webchat.SentFiles.ShouldBeEmpty();
+
+        var sent = telegram.SentFiles.ShouldHaveSingleItem();
+        (sent.ConversationId, sent.File.FileName, sent.File.MediaType).ShouldBe(("42:13", "report.pdf", "application/pdf"));
+        sent.Bytes.ShouldBe([1, 2, 3]);
+        telegram.StoredAttachments.ShouldBeEmpty();
+        telegram.SentReplies.Select(r => r.ContentType)
+            .ShouldBe([ReplyContentType.ToolCall, ReplyContentType.Text, ReplyContentType.StreamComplete]);
+    }
+
+    // A copy the chat would not keep is not named on the answer: the page would draw a file it cannot open.
+    [Fact]
+    public async Task AShownFileTheChatWouldNotKeep_IsNotNamedOnTheAnswer()
+    {
+        var webchat = new FakeChannelConnection { ChannelId = "signalr", ShowsToolCalls = true, KeepsCopies = false };
+        webchat.WriteMessage(MonitorTestMocks.CreateChannelMessage(conversationId: "42:13", channelId: "signalr", agentId: "nabu"));
+        webchat.Complete();
+        var files = new PicturesStore();
+        await files.PutAsync("42:13", "c1#shown",
+            new ReadImage { VirtualPath = "/sandbox/report.pdf", MediaType = "application/pdf", Bytes = [1, 2, 3] }, default);
+        var envelope = JsonSerializer.SerializeToElement(new FsShownFileResult
+        {
+            FilePath = "/sandbox/report.pdf", FileName = "report.pdf", MediaType = "application/pdf", SizeBytes = 3, ShownToPerson = true
+        }, FsResultContract.SerializerOptions);
+
+        await RunAsync(webchat,
+        [
+            new AgentResponseUpdate { MessageId = "m1", Contents = [new FunctionCallContent("c1", "file_show", new Dictionary<string, object?>())] },
+            new AgentResponseUpdate { MessageId = "t1", Role = ChatRole.Tool, Contents = [new FunctionResultContent("c1", envelope)] }
+        ], files);
+
+        Step(webchat.SentReplies.Single(r => r.ContentType == ReplyContentType.ToolResult)).Shown.ShouldBeNull();
+    }
+
     // What a worker does inside the call that ran it is sent as that call's own steps, under the kind a
     // channel that shows calls already reads, and is no reply any more than the call is.
     [Fact]
@@ -154,7 +230,13 @@ public class ChatMonitorToolCallDeliveryTests
         public Task<ReadImage?> GetAsync(string conversationId, string callId, CancellationToken ct) =>
             Task.FromResult(_images.GetValueOrDefault($"{conversationId}|{callId}"));
 
-        public Task DeleteAsync(string conversationId, string callId, CancellationToken ct) => Task.CompletedTask;
+        public List<string> Deleted { get; } = [];
+
+        public Task DeleteAsync(string conversationId, string callId, CancellationToken ct)
+        {
+            Deleted.Add($"{conversationId}|{callId}");
+            return Task.CompletedTask;
+        }
     }
 
     private static ToolCallStep Step(SendReplyParams reply) =>

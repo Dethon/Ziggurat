@@ -22,7 +22,7 @@ namespace McpChannelSignalR.Hubs;
 //   ChatHub.Queue.cs        the queue behind a running reply, steering and stop
 //   ChatHub.Topics.cs       the topic list and each topic's save, share, archive, read and delete
 //   ChatHub.Rewrites.cs     in-place edits of a conversation's line, and forks
-//   ChatHub.Approvals.cs    approvals, alerts and push subscriptions
+//   ChatHub.Approvals.cs    approvals, the model's questions, alerts and push subscriptions
 public sealed partial class ChatHub(
     SessionService sessionService,
     StreamService streamService,

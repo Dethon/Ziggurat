@@ -7,7 +7,10 @@ using McpChannelSignalR.Internal;
 
 namespace McpChannelSignalR.Services;
 
-public sealed class ApprovalService(
+// What this server asks a person and waits on:
+//   ApprovalService.cs            a tool call's approval, asked in a topic or offered to its asker
+//   ApprovalService.Questions.cs  the model's own question for the turn's person
+public sealed partial class ApprovalService(
     StreamService streamService,
     SessionService sessionService,
     IThreadStateStore threadStore,
@@ -225,29 +228,36 @@ public sealed class ApprovalService(
             return;
         }
 
-        if (context.TopicId is not { } topicId)
+        if (context.TopicId is { } topicId)
         {
-            return;
+            await TellTopicAsync(
+                topicId, "OnApprovalResolved",
+                spaceSlug => new ApprovalResolvedNotification(
+                    topicId, approvalId, SpaceSlug: spaceSlug, AnsweredElsewhere: answeredElsewhere));
         }
+    }
 
+    // To the browsers that may see the topic and no others; to every browser once no session says
+    // which space it is in (a deleted topic's ended with it).
+    private async Task TellTopicAsync(string topicId, string method, Func<string?, object> notificationFor)
+    {
         sessionService.TryGetSession(topicId, out var session);
 
         try
         {
-            var notification = new ApprovalResolvedNotification(
-                topicId, approvalId, SpaceSlug: session?.SpaceSlug, AnsweredElsewhere: answeredElsewhere);
+            var notification = notificationFor(session?.SpaceSlug);
             if (session?.SpaceSlug is not { } spaceSlug)
             {
-                await hubNotificationSender.SendAsync("OnApprovalResolved", notification);
+                await hubNotificationSender.SendAsync(method, notification);
                 return;
             }
 
             var topic = await threadStore.TopicOfAsync(session);
-            await hubNotificationSender.SendToTopicAsync(topic, spaceSlug, "OnApprovalResolved", notification);
+            await hubNotificationSender.SendToTopicAsync(topic, spaceSlug, method, notification);
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "Failed to notify approval resolved for topic {TopicId}", topicId);
+            logger.LogWarning(ex, "Failed to tell topic {TopicId} of {Method}", topicId, method);
         }
     }
 
@@ -286,8 +296,9 @@ public sealed class ApprovalService(
 
     // The topic is over — cancelled or deleted — so every prompt it raised is over with it. The
     // waiting tool call is told no, and the browsers showing the prompt are told the same way an
-    // answer tells them: left up, the modal asks about a turn that no longer exists.
-    public async Task CancelPendingApprovalsForTopicAsync(string topicId)
+    // answer tells them: left up, the modal asks about a turn that no longer exists. The model's own
+    // questions go with them, answered by nobody.
+    public async Task CancelPendingForTopicAsync(string topicId)
     {
         var expiredApprovals = _pendingApprovals
             .Where(kv => !kv.Value.Offered && kv.Value.TopicId == topicId)
@@ -305,5 +316,7 @@ public sealed class ApprovalService(
 
             context.TrySetResult(ToolApprovalResult.Rejected);
         }
+
+        await EndQuestionsOfTopicAsync(topicId);
     }
 }

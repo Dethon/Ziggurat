@@ -8,6 +8,8 @@ public interface IHubEventDispatcher
     void HandleStreamStarted(StreamStartedNotification notification);
     void HandleApprovalResolved(ApprovalResolvedNotification notification);
     void HandleApprovalOffered(ApprovalOfferedNotification notification);
+    void HandleQuestionAsked(QuestionWaitingNotification notification);
+    void HandleQuestionResolved(QuestionResolvedNotification notification);
     void HandleAlertOffered(AlertOfferedNotification notification);
     void HandleAlertSettled(AlertSettledNotification notification);
     void HandleUserMessage(UserMessageNotification notification);

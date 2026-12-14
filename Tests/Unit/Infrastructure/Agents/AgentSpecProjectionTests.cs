@@ -2,6 +2,7 @@ using System.Text.RegularExpressions;
 using Domain.Agents;
 using Domain.Contracts;
 using Domain.DTOs;
+using Domain.Tools.FileSystem;
 using Domain.Tools.Web;
 using Infrastructure.Agents;
 using Microsoft.Extensions.Time.Testing;
@@ -143,6 +144,20 @@ public sealed class AgentSpecProjectionTests
                 Spawn(usesOutposts: parent), _openRouter, _patchable, lemonadeHostAddress: null,
                 _credentials, null)
             .UsesOutposts.ShouldBe(expected);
+    }
+
+    // A worker has no person to show a file to: its answer goes to the agent that spawned it, whose reply
+    // is the one that hands files over. Offered the tool, it would say a file was shown that nobody got.
+    [Fact]
+    public void ForSubAgent_TheFilesystemFeature_OffersEveryFileToolButShowingThePersonOne()
+    {
+        var worker = AgentSpecProjection.ForSubAgent(
+            _subAgentDefinition with { EnabledFeatures = ["filesystem"] },
+            Spawn(), _openRouter, _patchable, lemonadeHostAddress: null, _credentials, null);
+
+        worker.FilesystemEnabledTools.ShouldBe(
+            FileSystemToolFeature.AllToolKeys.Except([VfsFileShowTool.Key]), ignoreOrder: true);
+        AgentSpecProjection.ExtractFilesystemEnabledTools(["filesystem"]).ShouldContain(VfsFileShowTool.Key);
     }
 
     // A worker's calls are its parent household's turn as much as its parent's are, so it runs as many

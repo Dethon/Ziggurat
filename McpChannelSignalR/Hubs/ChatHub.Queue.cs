@@ -219,6 +219,6 @@ public sealed partial class ChatHub
         }
 
         // Left pending, it holds the tool call open and the modal on screen over an ended stream.
-        await approvalService.CancelPendingApprovalsForTopicAsync(topicId);
+        await approvalService.CancelPendingForTopicAsync(topicId);
     }
 }

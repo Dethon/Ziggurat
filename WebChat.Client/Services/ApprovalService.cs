@@ -14,4 +14,13 @@ public sealed class ApprovalService(IChatLiveConnection liveConnection) : IAppro
 
     public Task<HubResult<IReadOnlyList<ToolApprovalRequestMessage>>> GetOfferedApprovalsAsync() =>
         liveConnection.InvokeAsync<IReadOnlyList<ToolApprovalRequestMessage>>("GetOfferedApprovals");
+
+    public Task<HubResult<bool>> AnswerQuestionAsync(string questionId, string answer) =>
+        liveConnection.InvokeAsync<bool>("AnswerQuestion", questionId, answer);
+
+    public Task<HubResult<IReadOnlyList<QuestionAskedMessage>>> GetPendingQuestionsForTopicAsync(string topicId) =>
+        liveConnection.InvokeAsync<IReadOnlyList<QuestionAskedMessage>>("GetPendingQuestionsForTopic", topicId);
+
+    public Task<HubResult<IReadOnlyList<QuestionWaitingNotification>>> GetWaitingQuestionsAsync() =>
+        liveConnection.InvokeAsync<IReadOnlyList<QuestionWaitingNotification>>("GetWaitingQuestions");
 }

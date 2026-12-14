@@ -97,6 +97,7 @@ public static class ConfigModule
             .WithTools<RequestApprovalTool>()
             .WithTools<OfferApprovalTool>()
             .WithTools<SettleApprovalTool>()
+            .WithTools<AskQuestionTool>()
             .WithTools<OfferAlertTool>()
             .WithTools<SettleAlertTool>()
             .WithTools<CreateConversationTool>()

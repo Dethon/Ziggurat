@@ -17,6 +17,9 @@ public static class Icons
     public static readonly IconGlyph Close = Filled(
         "M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12Z");
 
+    public static readonly IconGlyph Question = Filled(
+        "M11 18h2v-2h-2Zm1-12a4 4 0 0 0-4 4h2a2 2 0 1 1 4 0c0 2-3 1.75-3 5h2c0-2.25 3-2.5 3-5a4 4 0 0 0-4-4Z");
+
     public static readonly IconGlyph Check = Filled("M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41Z");
 
     public static readonly IconGlyph Archive = Filled(

@@ -10,6 +10,7 @@ using WebChat.Client.State.Approval;
 using WebChat.Client.State.Hub;
 using WebChat.Client.State.Messages;
 using WebChat.Client.State.Pipeline;
+using WebChat.Client.State.Question;
 using WebChat.Client.State.Streaming;
 using WebChat.Client.State.Topics;
 using WebChat.Client.State.UserIdentity;
@@ -195,6 +196,25 @@ public sealed class HubEventDispatcherTests : IDisposable
 
         _mockDispatcher.Verify(d => d.Dispatch(It.Is<AlertRang>(a => a.Alert == alert)), Times.Once);
         _mockDispatcher.Verify(d => d.Dispatch(It.Is<AlertEnded>(a => a.AlertId == "alert-1")), Times.Once);
+    }
+
+    // Told on whichever topic the page is: kept under the topic it waits in, which marks that row.
+    [Fact]
+    public void HandleQuestionAsked_KeepsTheQuestionUnderItsOwnTopic()
+    {
+        var asked = new QuestionAskedMessage("q1", "Which jam?");
+
+        _sut.HandleQuestionAsked(new QuestionWaitingNotification("topic-9", asked));
+
+        _mockDispatcher.Verify(d => d.Dispatch(It.Is<ShowQuestion>(a => a.TopicId == "topic-9" && a.Asked == asked)), Times.Once);
+    }
+
+    [Fact]
+    public void HandleQuestionResolved_TakesTheCardDown()
+    {
+        _sut.HandleQuestionResolved(new QuestionResolvedNotification("topic-1", "q1"));
+
+        _mockDispatcher.Verify(d => d.Dispatch(It.Is<QuestionResolved>(a => a.QuestionId == "q1")), Times.Once);
     }
 
     // Taking the prompt off screen is all the push does. What the approval let through comes down

@@ -18,9 +18,14 @@ public interface IAgentFactory
     // channelId is the channel the conversation's group is built for, whose sections the agent reads
     // whatever its definition selects (PromptManifest.ForChannel): an agent serving a satellite answers
     // under the voice rules. Decided once per group, so a running conversation never changes its rules.
+    //
+    // asksItsPerson is whether the agent is offered its question for the person: false for a group a
+    // channel that only attaches opened (a satellite), where nobody could answer one (user's decision,
+    // 2026-12-14). Decided once per group like the channel, so a tool list never changes under a run.
     Task<DisposableAgent> CreateAsync(
         AgentKey agentKey, string userId, string? agentId, IToolApprovalHandler approvalHandler, Account? account = null,
-        string? tenantId = null, CancellationToken ct = default, string? channelId = null);
+        string? tenantId = null, CancellationToken ct = default, string? channelId = null,
+        bool asksItsPerson = true);
     DisposableAgent CreateSubAgent(
         SubAgentDefinition definition, IToolApprovalHandler approvalHandler, SpawnContext spawn);
 }

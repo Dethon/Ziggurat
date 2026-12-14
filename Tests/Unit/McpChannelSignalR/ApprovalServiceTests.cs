@@ -294,7 +294,7 @@ public class ApprovalServiceTests : IDisposable
     // an answer tells them. Without the push the modal stays up over a stream that is already gone,
     // and the only way out of it is answering for a tool call nobody is waiting on any more.
     [Fact]
-    public async Task CancelPendingApprovalsForTopicAsync_TakesThePromptOffEveryBrowser()
+    public async Task CancelPendingForTopicAsync_TakesThePromptOffEveryBrowser()
     {
         _sessionService.StartSession("topic1", "agent1", 100, 200);
         _streamService.GetOrCreateStream("topic1", "prompt", "user1", CancellationToken.None);
@@ -307,7 +307,7 @@ public class ApprovalServiceTests : IDisposable
 
         var pending = _sut.GetPendingApprovalForTopic("topic1").ShouldNotBeNull();
 
-        await _sut.CancelPendingApprovalsForTopicAsync("topic1");
+        await _sut.CancelPendingForTopicAsync("topic1");
         (await approvalTask).ShouldBe("rejected");
 
         _hubSender.Verify(

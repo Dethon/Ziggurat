@@ -236,6 +236,19 @@
     font-weight: 600;
 }
 
+/* A question waits in this topic for the person looking at another one. */
+.topic-question-mark {
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: var(--accent);
+    color: white;
+}
+
 /* Topic Streaming Indicator */
 .topic-streaming-indicator {
     flex-shrink: 0;

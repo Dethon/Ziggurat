@@ -22,6 +22,8 @@ public sealed class HubEventBinderTests : IDisposable
         "OnStreamStarted",
         "OnApprovalResolved",
         "OnApprovalOffered",
+        "OnQuestionAsked",
+        "OnQuestionResolved",
         "OnAlertOffered",
         "OnAlertSettled",
         "OnUserMessage",
