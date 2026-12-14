@@ -35,6 +35,11 @@ public sealed record ToolCallStep
     // call, nor on an answer that showed none.
     public IReadOnlyList<AttachmentReference>? Images { get; init; }
 
+    // The files its answer put in front of the person (file_show), as the chat keeps copies of them: drawn
+    // in the reply itself, where the pictures above are only what the model looked at. None on a call,
+    // nor on an answer that showed the person nothing; a page from before reads none and draws the call alone.
+    public IReadOnlyList<AttachmentReference>? Shown { get; init; }
+
     // What the worker a run_subagent call ran did on its way to its answer, in the order it did it; none
     // on any other call. Each arrives as it happens under the call's id and is folded in by its place
     // (WorkerStep.Upsert), so a page from before, which reads none, draws the call as it always did.
@@ -53,6 +58,7 @@ public sealed record ToolCallStep
         Result = later.Result ?? Result,
         Outcome = later.Outcome ?? Outcome,
         Images = later.Images ?? Images,
+        Shown = later.Shown ?? Shown,
         Steps = later.Steps is null ? Steps : WorkerStep.Upsert(Steps, later.Steps)
     };
 

@@ -11,7 +11,7 @@ namespace Tests.Integration.Fixtures;
 // one fake at once (the E2E stack's agent serves every test's turns), so an answer cannot come off a
 // queue whose order belongs to whichever test asked first. The rules read the words the suite's tests
 // already send — "reply with only the word X", "answer only OK", a demand to call the glob tool (after
-// words, when told what to say first) or to read a file with file_read, or to ask the person a question (whose answer is then said back), a very long story — and
+// words, when told what to say first) or to read a file with file_read or show the person one with file_show, or to ask the person a question (whose answer is then said back), a very long story — and
 // anything else gets one short sentence.
 public static partial class FakeModelReplies
 {
@@ -128,9 +128,9 @@ public static partial class FakeModelReplies
             }.ToJsonString());
         }
 
-        if (DemandsRead().Match(instruction) is { Success: true } read && ToolNamed(request, "file_read") is { } fileRead)
+        if (DemandsRead().Match(instruction) is { Success: true } read && ToolNamed(request, read.Groups["tool"].Value) is { } fileTool)
         {
-            return new ToolCall(fileRead, new JsonObject { ["filePath"] = read.Groups["path"].Value }.ToJsonString());
+            return new ToolCall(fileTool, new JsonObject { ["filePath"] = read.Groups["path"].Value }.ToJsonString());
         }
 
         if (DemandsGlob().IsMatch(instruction) && ToolNamed(request, "glob") is { } glob)
@@ -289,7 +289,7 @@ public static partial class FakeModelReplies
     [GeneratedRegex(@"\bsay\s+'(?<word>[^']+)'", RegexOptions.IgnoreCase)]
     private static partial Regex SayQuoted();
 
-    [GeneratedRegex(@"MUST call a tool.*\bfile_read tool on (?<path>/\S+?)\.?(?:\s|$)", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
+    [GeneratedRegex(@"MUST call a tool.*\b(?<tool>file_read|file_show) tool on (?<path>/\S+?)\.?(?:\s|$)", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
     private static partial Regex DemandsRead();
 
     // "You MUST delegate to finder: <the worker's task, to the end of the message>".

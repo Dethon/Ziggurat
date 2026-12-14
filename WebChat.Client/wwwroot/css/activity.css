@@ -302,6 +302,15 @@
     overflow-wrap: anywhere;
 }
 
+/* The files a reply showed the person, under its line whether it is folded or open. */
+.activity-shown {
+    padding: 0.2rem 0.875rem 0.6rem;
+}
+
+.activity-shown .message-attachments {
+    margin: 0;
+}
+
 /* What a live reply said before carrying on, stacked under its line until it ends: said, so quieter than
    the words being written. */
 .activity-said {

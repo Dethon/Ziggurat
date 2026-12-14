@@ -45,6 +45,11 @@ internal class ReplyDispatcher(ILogger logger, IReadImageStore? readImages = nul
             together = receipts.Select(r => r?.SteeredTogether).FirstOrDefault(keys => keys is { Count: > 0 }) ?? together;
         }
 
+        foreach (var answer in update.Contents.OfType<FunctionResultContent>())
+        {
+            await HandOverShownFilesAsync(answer, turn, ct);
+        }
+
         foreach (var error in update.Contents.OfType<ErrorContent>())
         {
             turn.Metrics.Publish(new ErrorEvent
@@ -195,28 +200,83 @@ internal class ReplyDispatcher(ILogger logger, IReadImageStore? readImages = nul
             return Wire(step);
         }
 
-        // The model's pictures are kept under the conversation the turn's context names, its first target's.
-        var keyedUnder = turn.Targets[0].ConversationId;
+        var images = await KeepCopiesAsync(ToolImages.Of(answer, target.ConversationId), target, turn, ct);
+        var shown = await KeepCopiesAsync(ToolImages.ForThePerson(answer, target.ConversationId), target, turn, ct);
+        return Wire(step with { Images = images.Count > 0 ? images : null, Shown = shown.Count > 0 ? shown : null });
+    }
 
+    // The model's pictures and the person's files are kept under the conversation the turn's context names,
+    // its first target's.
+    private async Task<List<AttachmentReference>> KeepCopiesAsync(
+        IReadOnlyList<ToolImages.Shown> files, DeliveryTarget target, Turn turn, CancellationToken ct)
+    {
+        var keyedUnder = turn.Targets[0].ConversationId;
         List<AttachmentReference> kept = [];
-        foreach (var image in ToolImages.Of(answer, target.ConversationId))
+        foreach (var file in files)
         {
             try
             {
-                if (await readImages.GetAsync(keyedUnder, image.StoreKey, ct) is { } read)
+                if (await readImages!.GetAsync(keyedUnder, file.StoreKey, ct) is { } read)
                 {
-                    var reference = image.Reference with { SizeBytes = read.Bytes.LongLength };
+                    var reference = file.Reference with { SizeBytes = read.Bytes.LongLength };
                     await target.Channel.StoreAttachmentAsync(target.ConversationId, reference, read.Bytes, ct);
-                    kept.Add(image.Reference);
+                    kept.Add(file.Reference);
                 }
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {
-                logger.LogWarning(ex, "Could not copy the picture {Key} to {ChannelId}", image.StoreKey, target.Channel.ChannelId);
+                logger.LogWarning(ex, "Could not copy {Key} to {ChannelId}", file.StoreKey, target.Channel.ChannelId);
             }
         }
 
-        return Wire(kept.Count > 0 ? step with { Images = kept } : step);
+        return kept;
+    }
+
+    // A file the answer shows the person (file_show) reaches every target of the turn: one that draws
+    // answers kept its copy as the answer was written for it, above; one that draws none is sent the file
+    // itself. After both, the bytes are let go: nothing reads them again, and the model never does.
+    private async Task HandOverShownFilesAsync(FunctionResultContent answer, Turn turn, CancellationToken ct)
+    {
+        if (readImages is null || turn.Targets.Count == 0)
+        {
+            return;
+        }
+
+        var keyedUnder = turn.Targets[0].ConversationId;
+        foreach (var key in ToolImages.ForThePerson(answer, keyedUnder).Select(f => f.StoreKey))
+        {
+            try
+            {
+                if (await readImages.GetAsync(keyedUnder, key, ct) is { } read)
+                {
+                    await Task.WhenAll(turn.Targets
+                        .Where(target => !Shows(target.Channel, ReplyContentType.ToolResult) && !turn.LeftBehind.ContainsKey(target))
+                        .Select(target => SendFileAsync(target, answer, read.Bytes, ct)));
+                }
+
+                await readImages.DeleteAsync(keyedUnder, key, ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+            {
+                logger.LogWarning(ex, "Could not hand over the shown file {Key}", key);
+            }
+        }
+    }
+
+    private async Task SendFileAsync(DeliveryTarget target, FunctionResultContent answer, byte[] bytes, CancellationToken ct)
+    {
+        try
+        {
+            var file = ToolImages.ForThePerson(answer, target.ConversationId)[0].Reference with { SizeBytes = bytes.LongLength };
+            if (!await target.Channel.SendFileAsync(target.ConversationId, file, bytes, ct))
+            {
+                logger.LogInformation("{ChannelId} did not take the shown file {FileName}", target.Channel.ChannelId, file.FileName);
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            logger.LogWarning(ex, "Could not send the shown file to {ChannelId}", target.Channel.ChannelId);
+        }
     }
 
     // Answer: a call's answer, whose wire record is written per target (ToolResultForAsync).

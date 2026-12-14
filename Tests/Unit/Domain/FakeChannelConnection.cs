@@ -211,6 +211,29 @@ internal sealed class FakeChannelConnection : IChannelConnection
         return Task.FromResult(true);
     }
 
+    private readonly List<(string ConversationId, AttachmentReference File, byte[] Bytes)> _sentFiles = [];
+
+    public IReadOnlyList<(string ConversationId, AttachmentReference File, byte[] Bytes)> SentFiles
+    {
+        get
+        {
+            lock (_sentFiles)
+            {
+                return [.. _sentFiles];
+            }
+        }
+    }
+
+    public Task<bool> SendFileAsync(string conversationId, AttachmentReference file, byte[] bytes, CancellationToken ct)
+    {
+        lock (_sentFiles)
+        {
+            _sentFiles.Add((conversationId, file, bytes));
+        }
+
+        return Task.FromResult(true);
+    }
+
     public Task NotifyAutoApprovedAsync(string conversationId, IReadOnlyList<ToolApprovalRequest> requests, CancellationToken ct)
     {
         lock (_notifiedAutoApproved)

@@ -88,6 +88,12 @@ public interface IChannelConnection : IHouseholdChannel
     Task<bool> StoreAttachmentAsync(
         string conversationId, AttachmentReference attachment, byte[] bytes, CancellationToken ct);
 
+    // A file the turn shows its person, handed to a channel that draws no tool answers and so keeps no
+    // copy to draw: it is sent into the conversation as the file it is (Telegram). False is "not
+    // connected", "this channel sends no files" and "it refused this one" alike; the caller only logs.
+    Task<bool> SendFileAsync(string conversationId, AttachmentReference file, byte[] bytes, CancellationToken ct) =>
+        Task.FromResult(false);
+
     // The principal is the turn's, so a channel that keeps topics can say whose a minted one is —
     // the review host decides that from the turn, never the channel that asked (ADR 0046). `group`
     // says the conversation is several people's (ReviewCopy.Group), which the host decides from too.

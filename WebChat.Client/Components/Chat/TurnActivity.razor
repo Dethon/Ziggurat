@@ -79,6 +79,15 @@
         }
     }
 
+    @* What the reply put in front of the person (file_show), folded or open: it is theirs to open, where
+       the pictures counted in the header are only what the model looked at. *@
+    @if (_shown.Count > 0)
+    {
+        <div class="activity-shown">
+            <MessageAttachments Attachments="@_shown" />
+        </div>
+    }
+
     @if (_summary.Writing is { } writing)
     {
         <div class="activity-writing streaming-cursor">
@@ -102,6 +111,7 @@
 
     private ActivitySummary _summary = ActivitySummary.Of([], false, false);
     private IReadOnlyList<Domain.DTOs.Channel.AttachmentReference> _pictures = [];
+    private IReadOnlyList<Domain.DTOs.Channel.AttachmentReference> _shown = [];
 
     protected override void OnParametersSet()
     {
@@ -111,6 +121,12 @@
         if (!pictures.Select(p => p.Id).SequenceEqual(_pictures.Select(p => p.Id)))
         {
             _pictures = pictures;
+        }
+
+        var shown = Steps.SelectMany(s => s.Tool?.Shown ?? []).ToList();
+        if (!shown.Select(f => f.Id).SequenceEqual(_shown.Select(f => f.Id)))
+        {
+            _shown = shown;
         }
     }
 

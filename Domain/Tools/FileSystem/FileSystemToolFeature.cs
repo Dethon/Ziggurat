@@ -24,6 +24,8 @@ public class FileSystemToolFeature(
     public static readonly IReadOnlySet<string> AllToolKeys = FileSystemOperations.All
         .Where(o => o.ToolKey is not null)
         .Select(o => o.ToolKey!)
+        // No operation of a mount's: showing a file is a read handed to the person, not the model.
+        .Append(VfsFileShowTool.Key)
         .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
     // The mounts section's words and claims are its document's (Sections/filesystem_mounts.md); what
@@ -98,6 +100,8 @@ public class FileSystemToolFeature(
         var tools = new (string Key, Func<AIFunction> Factory, Func<IReadOnlyDictionary<string, object?>, CallFootprint> Footprint)[]
         {
             (VfsFileReadTool.Key, () => AIFunctionFactory.Create(new VfsFileReadTool(registry, readImages).RunAsync, name: $"domain__{Feature}__{VfsFileReadTool.Name}"),
+                call => touched.Reading(call, "filePath")),
+            (VfsFileShowTool.Key, () => AIFunctionFactory.Create(new VfsFileShowTool(registry, readImages).RunAsync, name: $"domain__{Feature}__{VfsFileShowTool.Name}"),
                 call => touched.Reading(call, "filePath")),
             (VfsTextCreateTool.Key, () => StartsLaterTurns.Carried(AIFunctionFactory.Create(
                 new VfsTextCreateTool(registry).RunAsync,

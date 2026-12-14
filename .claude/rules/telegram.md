@@ -15,3 +15,4 @@ paths:
 - An approval id is a whole GUID: `tool_always:<id>` is 44 of Telegram's 64 callback bytes.
 - **Words from a question's asker are its answer, never a turn** (`QuestionRouter`, `ask_question`): typed or dictated, in a private chat or forum thread (the oldest of theirs waiting there), or as a reply to the question's message anywhere. In a group a plain message answers only as such a reply; a command or a message carrying a file is never an answer. Who may answer is the approval's rule (`Answerers`), by tap and by text alike; anyone else's text is the message it would be without a question.
 - A choice's callback is `ask:<question id>:<place>` (38 bytes): its place among the choices, never its text. A question waits `Questions:Timeout`, not an approval's two minutes.
+- `send_file` sends and keeps nothing (ADR 0022): a PNG, JPEG or WebP of at most 10 MB as a photo, anything else — and a photo Telegram refuses — as a document under its own name.

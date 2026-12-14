@@ -113,6 +113,7 @@ internal sealed class ThreadSessionBuilder(
         ChannelProtocol.ReceiveTool,
         ChannelProtocol.FetchAttachmentTool,
         ChannelProtocol.StoreAttachmentTool,
+        ChannelProtocol.SendFileTool,
         // Not the channel's, but the operator commands' on the same /mcp, and as far from a model.
         ChannelProtocol.ListDelegationsTool,
         ChannelProtocol.ReplaceDelegationTool,

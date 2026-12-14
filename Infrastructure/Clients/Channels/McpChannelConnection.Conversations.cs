@@ -125,6 +125,36 @@ public sealed partial class McpChannelConnection
         }
     }
 
+    // False wherever the file did not arrive: not connected, a channel that sends none, a refused call.
+    public async Task<bool> SendFileAsync(string conversationId, AttachmentReference file, byte[] bytes, CancellationToken ct)
+    {
+        var client = _client;
+        if (client is null || !await OffersToolAsync(client, ChannelProtocol.SendFileTool, ct))
+        {
+            return false;
+        }
+
+        var result = await client.CallToolAsync(
+            ChannelProtocol.SendFileTool,
+            new Dictionary<string, object?>
+            {
+                ["conversationId"] = conversationId,
+                ["fileName"] = file.FileName,
+                ["mediaType"] = file.MediaType,
+                ["content"] = Convert.ToBase64String(bytes)
+            },
+            cancellationToken: ct);
+
+        if (result.IsError == true)
+        {
+            logger?.LogWarning(
+                "Channel {ChannelId} refused the file {FileName}: {Reason}",
+                ChannelId, file.FileName, result.Content.OfType<TextContentBlock>().FirstOrDefault()?.Text);
+        }
+
+        return result.IsError != true;
+    }
+
     public async Task<bool> StoreAttachmentAsync(
         string conversationId, AttachmentReference attachment, byte[] bytes, CancellationToken ct)
     {

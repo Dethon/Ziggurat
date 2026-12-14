@@ -28,6 +28,11 @@ public static class ChannelProtocol
     // one party connected to both channels; the message and the history still carry references.
     public const string StoreAttachmentTool = "store_attachment";
 
+    // A file the turn shows its person (file_show), sent into the conversation by a channel that keeps no
+    // copies to draw: Telegram alone advertises it, the chat client is handed a copy by store_attachment
+    // and told of it on the answer's step. Hidden from the model like every other channel-protocol tool.
+    public const string SendFileTool = "send_file";
+
     // An approval is its asker's, answered wherever they are (ApprovalRelay). The question is asked
     // where the turn's delivery anchors (request_approval, carrying the question's own id) and
     // offered to the asking account on every channel that can reach a person wherever they are; the

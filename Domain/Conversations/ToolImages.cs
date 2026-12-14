@@ -1,6 +1,8 @@
 using Domain.Agents;
 using Domain.DTOs.Channel;
+using Domain.DTOs.FileSystem;
 using Domain.DTOs.WebChat;
+using Domain.Tools.FileSystem;
 using Microsoft.Extensions.AI;
 
 namespace Domain.Conversations;
@@ -28,6 +30,22 @@ public static class ToolImages
                 SizeBytes = x.SizeBytes
             }))
     ];
+
+    // The file an answer put in front of the person instead (file_show): none of the model's pictures, so
+    // named and kept apart from them, under the key the tool stored it by.
+    public static IReadOnlyList<Shown> ForThePerson(FunctionResultContent result, string conversationId) =>
+        FsShownFileResult.TryRead(result.Result) is { ShownToPerson: true } file
+            ?
+            [
+                new Shown(VfsFileShowTool.StoreKey(result.CallId), new AttachmentReference
+                {
+                    Id = $"{AttachmentEndpointPaths.ConversationDirectory(conversationId)}/shown-{Segment(result.CallId)}",
+                    FileName = file.FileName,
+                    MediaType = file.MediaType,
+                    SizeBytes = file.SizeBytes ?? 0
+                })
+            ]
+            : [];
 
     // A read is one file the model was shown, except a video read for a model that sees only pictures: no
     // clip was made of it, and the model was shown its stills, so the chat shows them.

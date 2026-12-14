@@ -274,7 +274,8 @@ internal sealed partial class WebChatStack
                 }
             },
             // Reads the vault through the filesystem feature's file_read, unasked: a video it reads is made
-            // small in the agent's container and shown in the call (ReadMediaE2ETests).
+            // small in the agent's container and shown in the call (ReadMediaE2ETests); and shows the person a file of it
+            // (ShowFileE2ETests).
             new HouseholdAgent
             {
                 Id = ReaderAgent,
@@ -285,7 +286,7 @@ internal sealed partial class WebChatStack
                     Model = "~deepseek/deepseek-v4-flash-latest:nitro",
                     McpServerEndpoints = ["http://mcp-vault:8080/mcp"],
                     EnabledFeatures = ["filesystem"],
-                    WhitelistPatterns = ["domain__filesystem__file_read"]
+                    WhitelistPatterns = ["domain__filesystem__file_read", "domain__filesystem__file_show"]
                 }
             },
             // Hands a task to the stack's one worker (the agent's `subAgents`), whose own calls are asked

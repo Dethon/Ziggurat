@@ -238,6 +238,23 @@ public class FakeModelRepliesTests
         call.Arguments.ShouldBe("""{"filePath":"/vault/clips/meal.mp4"}""");
     }
 
+    [Fact]
+    public void AShowDemand_CallsFileShowOnThePathNamed()
+    {
+        var request = new JsonObject
+        {
+            ["input"] = new JsonArray(User("You MUST call a tool now. Use your file_show tool on /vault/out/sums.csv. Then reply with the word SHOWN1.")),
+            ["tools"] = new JsonArray(
+                new JsonObject { ["type"] = "function", ["name"] = "domain__filesystem__file_read" },
+                new JsonObject { ["type"] = "function", ["name"] = "domain__filesystem__file_show" })
+        };
+
+        var call = For(request).Output.ShouldBeOfType<ToolCall>();
+
+        call.Name.ShouldBe("domain__filesystem__file_show");
+        call.Arguments.ShouldBe("""{"filePath":"/vault/out/sums.csv"}""");
+    }
+
     // The clips of a read video follow the outputs as a user-role message nobody said: the reply after
     // the read is still the word asked for, and says how many clips it was shown.
     [Fact]

@@ -46,6 +46,38 @@ public class ToolImagesTests
         ]);
     }
 
+    // A file shown to the person is theirs, not a picture the model looked at: named apart, kept under a
+    // key of its own beside the call's, and by its own file name.
+    [Fact]
+    public void AFileShownToThePerson_IsNoneOfTheModelsPictures_AndIsNamedByItsCall()
+    {
+        var result = new FunctionResultContent("call_1", Envelope(new FsShownFileResult
+        {
+            FilePath = "/sandbox/out/report.xlsx", FileName = "report.xlsx", MediaType = "application/zip", SizeBytes = 99,
+            ShownToPerson = true
+        }));
+
+        ToolImages.Of(result, "42:7").ShouldBeEmpty();
+        var shown = ToolImages.ForThePerson(result, "42:7").ShouldHaveSingleItem();
+        shown.StoreKey.ShouldBe("call_1#shown");
+        shown.Reference.Id.ShouldBe("42-7/shown-call_1");
+        (shown.Reference.FileName, shown.Reference.MediaType, shown.Reference.SizeBytes).ShouldBe(("report.xlsx", "application/zip", 99));
+    }
+
+    [Fact]
+    public void AFileThatCouldNotBeShown_OrAnyOtherAnswer_IsNothingForThePerson()
+    {
+        ToolImages.ForThePerson(new FunctionResultContent("c1", "plain words"), "42:7").ShouldBeEmpty();
+        ToolImages.ForThePerson(new FunctionResultContent("c1", Envelope(new FsShownFileResult
+        {
+            FilePath = "/a.bin", FileName = "a.bin", MediaType = "application/octet-stream", ShownToPerson = false, Note = "too large"
+        })), "42:7").ShouldBeEmpty();
+        ToolImages.ForThePerson(new FunctionResultContent("c1", Envelope(new FsImageReadResult
+        {
+            FilePath = "/a.png", MediaType = "image/png", SizeBytes = 1, Shown = true
+        })), "42:7").ShouldBeEmpty();
+    }
+
     [Fact]
     public void AnAnswerThatShowedNoPicture_HasNone()
     {

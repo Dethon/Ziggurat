@@ -37,6 +37,7 @@ public class MockedWritesTests
         [VfsRemoveTool.Name] = """{"path":"/home/a.md"}""",
         [VfsExecTool.Name] = """{"path":"/home/light","command":"./turn_on brightness=50"}""",
         [VfsFileInfoTool.Name] = """{"path":"/home/a.md"}""",
+        [VfsFileShowTool.Name] = """{"filePath":"/home/a.md"}""",
         [VfsQueryTool.Name] = """{"path":"/home","sql":"select 1"}"""
     };
 
