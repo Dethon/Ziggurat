@@ -47,6 +47,7 @@ public sealed class OpenRouterChatClient : IChatClient
     private readonly long _maxReadClipBytesPerRequest;
     private readonly int _maxReadDocumentPagesPerRequest;
     private readonly bool _asksAgainAfterEmptyReply;
+    private readonly Func<string, IReadOnlyList<string>> _modelOwnEfforts;
 
     public OpenRouterChatClient(
         string endpoint,
@@ -72,9 +73,11 @@ public sealed class OpenRouterChatClient : IChatClient
         Func<string, bool>? modelAcceptsAudio = null,
         int maxReadDocumentPagesPerRequest = AttachmentHydration.DefaultMaxReadDocumentPages,
         TimeSpan? answerWithin = null,
-        ChatGptPlanPayment? chatGptPlan = null)
+        ChatGptPlanPayment? chatGptPlan = null,
+        Func<string, IReadOnlyList<string>>? modelOwnEfforts = null)
     {
         _model = model;
+        _modelOwnEfforts = modelOwnEfforts ?? (_ => []);
         _contextWindowFor = contextWindowFor ?? (_ => maxContextTokens);
         _metricsPublisher = metricsPublisher ?? NoOpMetricsPublisher.Instance;
         _timeProvider = timeProvider ?? TimeProvider.System;
@@ -124,6 +127,7 @@ public sealed class OpenRouterChatClient : IChatClient
         int maxReadDocumentPagesPerRequest = AttachmentHydration.DefaultMaxReadDocumentPages)
     {
         _model = model;
+        _modelOwnEfforts = _ => [];
         _contextWindowFor = contextWindowFor ?? (_ => maxContextTokens);
         _metricsPublisher = metricsPublisher ?? NoOpMetricsPublisher.Instance;
         _timeProvider = timeProvider ?? TimeProvider.System;
@@ -255,7 +259,7 @@ public sealed class OpenRouterChatClient : IChatClient
             PublishTruncation(sender, account, effectiveModel, droppedCount, tokensBefore, tokensAfter, window);
             noted = SkillPreloadNote.AsSent(SpokenTurnNote.AsSent(truncated, options?.Instructions));
             sent = MediaInputParts.AsSent(noted);
-            return _client.GetStreamingResponseAsync(sent, WithExactReasoningEffort(WithVerbatimStrictSchema(options)), ct);
+            return _client.GetStreamingResponseAsync(sent, WithExactReasoningEffort(WithVerbatimStrictSchema(options), effectiveModel), ct);
         }
 
         // A provider now and then ends a reply with nothing in it — on prod, Pearl Research generated
@@ -270,7 +274,7 @@ public sealed class OpenRouterChatClient : IChatClient
             var answered = false;
 
             var served = ResendingOnOverflowAsync(
-                _client.GetStreamingResponseAsync(sent, WithExactReasoningEffort(WithVerbatimStrictSchema(options)), ct),
+                _client.GetStreamingResponseAsync(sent, WithExactReasoningEffort(WithVerbatimStrictSchema(options), effectiveModel), ct),
                 cutToWhatTheProviderCounted, ct);
             await foreach (var update in DsmlToolCalls.RepairAsync(SchemaRefusalsAsync(served, options, ct), ct))
             {
@@ -279,6 +283,12 @@ public sealed class OpenRouterChatClient : IChatClient
                 // response id is one id per model turn — the aggregation the consumers want.
                 update.MessageId ??= update.ResponseId;
                 update.SetTimestamp(_timeProvider.GetUtcNow());
+                // What a persistent answer says of its deadline and its clock is nobody's to read, keep
+                // or send back (PersistentReasoning).
+                if (update.Contents.Any(PersistentReasoning.IsOfAnAnswer))
+                {
+                    update.Contents = [.. update.Contents.Where(content => !PersistentReasoning.IsOfAnAnswer(content))];
+                }
 
                 usage = update.Contents.OfType<UsageContent>().FirstOrDefault() ?? usage;
                 finish = update.FinishReason ?? finish;
@@ -421,13 +431,19 @@ public sealed class OpenRouterChatClient : IChatClient
     // OpenRouter takes two efforts Microsoft.Extensions.AI has no member for, minimal and max
     // (ReasoningLevel). One goes out by its own name through the raw options, which the adapter only
     // fills where nobody set them; the summary is set beside it as the adapter would have set it.
-    private static ChatOptions? WithExactReasoningEffort(ChatOptions? options)
+    //
+    // An effort only some models take (persistent) is written for those alone: OpenRouter refuses the
+    // request of any other for an effort it does not know, so that one is asked for the most it does.
+    // What the name becomes on the wire is the wire's (PersistentReasoning).
+    private ChatOptions? WithExactReasoningEffort(ChatOptions? options, string model)
     {
         if (options?.AdditionalProperties?.TryGetValue(ExactReasoningEffortKey, out var value) != true
-            || value is not string name)
+            || value is not string asked)
         {
             return options;
         }
+
+        var name = AgentConfigPatch.SupportedEfforts.Contains(asked) || _modelOwnEfforts(model).Contains(asked) ? asked : "max";
 
         var exact = options.Clone();
         var inner = options.RawRepresentationFactory;

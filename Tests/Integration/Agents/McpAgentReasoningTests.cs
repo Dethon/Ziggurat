@@ -181,6 +181,19 @@ public class McpAgentReasoningTestsConfigPatch
         warnings.ShouldContain(m => m.Contains("reasoningEffort") && m.Contains("turbo") && m.Contains("Low"));
     }
 
+    // Persistent is carried as the most the library names, with its own name beside it for the client,
+    // which alone knows whether the turn's model takes it.
+    [Fact]
+    public async Task RunStreaming_UserMessageWithAPersistentEffortPatch_CarriesItByName()
+    {
+        var (options, warnings) = await RunWithPatchAsync(
+            new AgentConfigPatch { ReasoningEffort = AgentConfigPatch.PersistentEffort }, reasoningEffort: "low");
+
+        options.Reasoning.ShouldNotBeNull().Effort.ShouldBe(ReasoningEffort.ExtraHigh);
+        options.AdditionalProperties![OpenRouterChatClient.ExactReasoningEffortKey].ShouldBe(AgentConfigPatch.PersistentEffort);
+        warnings.ShouldBeEmpty();
+    }
+
     [Fact]
     public async Task RunStreaming_WithReasoningEffortNone_AsksForNoSummary()
     {

@@ -50,6 +50,8 @@ public static class InjectorModule
                 MaxContextTokens = settings.OpenRouter.MaxContextTokens,
                 ProviderRouting = settings.OpenRouter.ProviderRouting,
                 PatchableModelIds = settings.PatchableModels.Select(m => m.Id).ToList(),
+                ModelEfforts = settings.PatchableModels.Where(m => m.Efforts is { Count: > 0 })
+                    .ToDictionary(m => m.Id, m => m.Efforts!, StringComparer.OrdinalIgnoreCase),
                 MaxPicturesPerRequest = settings.Attachments.MaxPicturesPerRequest,
                 MaxPictureBytesPerRequest = settings.Attachments.MaxPictureBytesPerRequest,
                 MaxReadClipBytesPerRequest = settings.Attachments.MaxReadClipBytesPerRequest,

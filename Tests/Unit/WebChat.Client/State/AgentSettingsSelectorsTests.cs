@@ -13,6 +13,32 @@ public class AgentSettingsSelectorsTests
         [new PatchableModel("openai/gpt-5.6-luna", "GPT Luna"), new PatchableModel("z-ai/glm-5.2", "GLM 5.2")],
         AgentConfigPatch.SupportedEfforts);
 
+    private const string Astra = "openai/gpt-6.3-astra";
+
+    private static readonly AgentCatalogEntry _withAstra = _jack with
+    {
+        PatchableModels = [.. _jack.PatchableModels!, new PatchableModel(Astra, "GPT Astra", Efforts: [AgentConfigPatch.PersistentEffort])]
+    };
+
+    // An effort of a model's own is offered beside the common ones while that model is the one picked.
+    [Fact]
+    public void EffortsFor_AModelWithAnEffortOfItsOwn_OffersItLast_AndNoOtherModelDoes()
+    {
+        AgentSettingsSelectors.EffortsFor(_withAstra, Astra)
+            .ShouldBe([.. AgentConfigPatch.SupportedEfforts, AgentConfigPatch.PersistentEffort]);
+        AgentSettingsSelectors.EffortsFor(_withAstra, "z-ai/glm-5.2").ShouldBe(AgentConfigPatch.SupportedEfforts);
+        AgentSettingsSelectors.EffortsFor(_withAstra, "unlisted/model").ShouldBe(AgentConfigPatch.SupportedEfforts);
+    }
+
+    // Picked on the model that takes it, the effort is sent; with another model picked it is the agent's
+    // own again, since the server would run that turn on something the label did not say.
+    [Theory]
+    [InlineData(Astra, "persistent")]
+    [InlineData("z-ai/glm-5.2", "low")]
+    public void Sanitize_AnEffortOfOneModelsOwn_IsInEffectOnThatModelAlone(string model, string inEffect) =>
+        AgentSettingsSelectors.Sanitize(new AgentModelSettings(model, AgentConfigPatch.PersistentEffort), _withAstra)
+            .ShouldBe(new AgentModelSettings(model, inEffect));
+
     private static AgentSettingsState StateWith(AgentModelSettings settings) =>
         new() { ByAgent = new Dictionary<string, AgentModelSettings> { ["jack"] = settings } };
 

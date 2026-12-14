@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 using Domain.Agents;
 using Domain.DTOs;
+using Domain.DTOs.Channel;
 using Domain.DTOs.Household;
 using Domain.Exceptions;
 using Domain.Monitor;
@@ -113,6 +114,55 @@ public sealed class ChatGptPlanBillingTests
 
         _wire.Sent.ShouldHaveSingleItem().Body["reasoning"]!["effort"]!.GetValue<string>().ShouldBe("medium");
     }
+
+    // Persistent reasoning on a plan is an effort of its own, which OpenAI lists as `persistent` and
+    // takes as `disabled` (probed 2026-12-14; what Codex sends). The deadline and the clock OpenRouter
+    // is sent are refused there.
+    [Fact]
+    public async Task PersistentReasoning_IsAskedOfThePlanThatListsIt_AsOpenAiCallsItThere()
+    {
+        await Client(efforts: ["low", "max", "persistent"], ownEfforts: ["persistent"])
+            .GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "hi")], Persistent()).ToListAsync();
+
+        var body = _wire.Sent.ShouldHaveSingleItem().Body;
+        _wire.Hosts.ShouldBe(["openai.test"]);
+        body["reasoning"]!.ToJsonString().ShouldBe("""{"effort":"disabled","summary":"concise"}""");
+        body.ContainsKey("tools").ShouldBeFalse();
+        body["input"]!.AsArray().Select(i => i!["type"]?.GetValue<string>()).ShouldBe(["message"]);
+    }
+
+    [Fact]
+    public async Task PersistentReasoning_OnAPlanThatDoesNotListIt_IsAskedAsTheMostItTakes()
+    {
+        await Client(efforts: ["low", "medium", "max"], ownEfforts: ["persistent"])
+            .GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "hi")], Persistent()).ToListAsync();
+
+        _wire.Sent.ShouldHaveSingleItem().Body["reasoning"]!["effort"]!.GetValue<string>().ShouldBe("max");
+    }
+
+    // What the plan does not take goes to OpenRouter as OpenRouter takes it, not as the plan was asked.
+    [Fact]
+    public async Task PersistentReasoning_ThePlanRefuses_IsAskedOfOpenRouterWithADeadline()
+    {
+        _wire.OpenAi = _ => Refused(HttpStatusCode.TooManyRequests, LimitReached);
+
+        await Client(efforts: ["persistent"], ownEfforts: ["persistent"])
+            .GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "hi")], Persistent()).ToListAsync();
+
+        _wire.Hosts.ShouldBe(["openai.test", "openrouter.test"]);
+        var reasoning = _wire.Sent[^1].Body["reasoning"]!.AsObject();
+        reasoning["experimental"]!["persistent"]!["deadline"]!.GetValue<string>().ShouldBe("24h");
+        reasoning.ContainsKey("effort").ShouldBeFalse();
+    }
+
+    private static ChatOptions Persistent() => new()
+    {
+        Reasoning = new ReasoningOptions { Effort = ReasoningEffort.ExtraHigh, Output = ReasoningOutput.Summary },
+        AdditionalProperties = new AdditionalPropertiesDictionary
+        {
+            [OpenRouterChatClient.ExactReasoningEffortKey] = AgentConfigPatch.PersistentEffort
+        }
+    };
 
     [Fact]
     public async Task ALongRequest_GoesToOpenAiCompressed()
@@ -374,8 +424,9 @@ public sealed class ChatGptPlanBillingTests
 
     private OpenRouterChatClient Client(
         string model = Luna, bool key = true, string? sessionId = null, IReadOnlyList<string>? efforts = null,
-        string connection = "connection-1") =>
+        string connection = "connection-1", IReadOnlyList<string>? ownEfforts = null) =>
         new("https://openrouter.test/api/v1", key ? "or-key" : "", model, sessionId: sessionId, transportHandler: _wire,
+            modelOwnEfforts: _ => ownEfforts ?? [],
             chatGptPlan: new ChatGptPlanPayment(
                 Household, new ChatGptPlan(connection, [new("gpt-6-luna", Efforts: efforts)]), _sessions, OpenRouterPays: key));
 

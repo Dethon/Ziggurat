@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Domain.DTOs;
+using Domain.DTOs.Channel;
 
 namespace Infrastructure.Agents.ChatClients;
 
@@ -31,7 +32,8 @@ internal static partial class ChatGptPlanWire
     ];
 
     // Weakest first: an effort the plan's model does not take becomes the nearest it does.
-    private static readonly string[] _efforts = ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
+    private static readonly string[] _efforts =
+        ["none", "minimal", "low", "medium", "high", "xhigh", "max", AgentConfigPatch.PersistentEffort];
 
     public static string? ModelOf(JsonObject body) => Text(body["model"]);
 
@@ -67,7 +69,7 @@ internal static partial class ChatGptPlanWire
 
         if (plan["reasoning"] is JsonObject reasoning && Text(reasoning["effort"]) is { } effort)
         {
-            reasoning["effort"] = Nearest(effort, model.Efforts);
+            reasoning["effort"] = PersistentReasoning.OnPlan(Nearest(effort, model.Efforts));
         }
 
         var input = Input(body).Select(item => AsPlanItem(item, connection)).OfType<JsonNode>().ToList();

@@ -15,6 +15,14 @@ public static class AgentSettingsSelectors
             ? null
             : agent.PatchableModels?.FirstOrDefault(m => m.Id == modelId)?.Name ?? modelId;
 
+    // The efforts the picker offers for a model: the ones every model takes, then that model's own
+    // (persistent reasoning, where its provider gives it). A model the catalogue does not list has none.
+    public static IReadOnlyList<string> EffortsFor(AgentCatalogEntry agent, string? modelId) =>
+        [.. agent.PatchableReasoningEfforts ?? AgentConfigPatch.SupportedEfforts, .. OwnEfforts(agent, modelId)];
+
+    private static IReadOnlyList<string> OwnEfforts(AgentCatalogEntry agent, string? modelId) =>
+        agent.PatchableModels?.FirstOrDefault(m => string.Equals(m.Id, modelId, StringComparison.OrdinalIgnoreCase))?.Efforts ?? [];
+
     // The picker's list, gathered under who made each model. The creator is the id's first segment,
     // as the provider's catalogue names it — the wire carries no such field, and an id is never
     // listed without one. Creators come in the order the catalogue first names one, so configuration
@@ -95,17 +103,19 @@ public static class AgentSettingsSelectors
     // offer warns and answers on the agent's own. See docs/adr/0042.
     //
     // Effort still falls back. It is a small fixed vocabulary the server warns and continues on,
-    // so a stale one costs nothing, and no host disappears underneath it.
+    // so a stale one costs nothing, and no host disappears underneath it. An effort of one model's
+    // own is stale on any other: the pick is kept, and is in effect again on a model that takes it.
     public static AgentModelSettings Sanitize(AgentModelSettings settings, AgentCatalogEntry agent)
     {
-        var effortValid = settings.ReasoningEffort is { } effort &&
-                          (agent.PatchableReasoningEfforts ?? []).Contains(
-                              effort, StringComparer.OrdinalIgnoreCase);
-
         // No model stored is not a stale pick — it is a client that has never chosen — so it
         // still takes the agent's own, which is what the menu shows as selected.
+        var model = settings.Model ?? agent.DefaultModel;
+        var effortValid = settings.ReasoningEffort is { } effort &&
+                          (agent.PatchableReasoningEfforts ?? []).Concat(OwnEfforts(agent, model)).Contains(
+                              effort, StringComparer.OrdinalIgnoreCase);
+
         return new AgentModelSettings(
-            settings.Model ?? agent.DefaultModel,
+            model,
             effortValid ? settings.ReasoningEffort : agent.DefaultReasoningEffort);
     }
 

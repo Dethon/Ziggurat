@@ -90,7 +90,7 @@
                     <span class="agent-config-label">Reasoning effort</span>
                     <select class="agent-config-select" disabled="@(!MayPick(agent))"
                             value="@CurrentEffort(agent)" @onchange="e => SetEffort(agent, e)">
-                        @foreach (var effort in agent.PatchableReasoningEfforts ?? AgentConfigPatch.SupportedEfforts)
+                        @foreach (var effort in AgentSettingsSelectors.EffortsFor(agent, CurrentModel(agent)))
                         {
                             <option value="@effort">@effort</option>
                         }

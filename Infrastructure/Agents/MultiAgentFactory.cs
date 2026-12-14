@@ -371,7 +371,8 @@ public sealed class MultiAgentFactory(
             modelAcceptsDocuments: m => Accepts(m, AttachmentKind.Document, lemonade),
             modelAcceptsAudio: m => AcceptsAudio(m, key),
             contextWindowFor: m => PlanWindow(m, effectiveContext, payment),
-            chatGptPlan: payment);
+            chatGptPlan: payment,
+            modelOwnEfforts: m => openRouterConfig.ModelEfforts?.GetValueOrDefault(m) ?? []);
 
         // A household's own key that OpenRouter refuses is the owner's to fix, so their keys page is
         // told; the deployment's key is the operator's, and the box has a key of its own.
@@ -415,6 +416,10 @@ public record OpenRouterConfig
     public int? MaxContextTokens { get; init; }
     public ProviderRouting? ProviderRouting { get; init; }
     public IReadOnlyList<string>? PatchableModelIds { get; init; }
+
+    // The reasoning efforts a configured model takes beside the ones every model is offered
+    // (PatchableModel.Efforts), by its id.
+    public IReadOnlyDictionary<string, IReadOnlyList<string>>? ModelEfforts { get; init; }
     public int MaxPicturesPerRequest { get; init; } = AttachmentHydration.DefaultMaxPictures;
     public long MaxPictureBytesPerRequest { get; init; } = AttachmentHydration.DefaultMaxPictureBytes;
     public long MaxReadClipBytesPerRequest { get; init; } = AttachmentHydration.DefaultMaxReadClipBytes;
