@@ -66,10 +66,12 @@ public static class AccountsClientRegistration
             http.BaseAddress = new Uri(config.BaseUrl.TrimEnd('/') + "/");
             http.Timeout = config.RequestTimeout;
         });
-        // Only the agent, which holds a token of its own, says a household's key failed in use.
+        // Only the agent, which holds a token of its own, says a household's key failed in use and
+        // borrows its ChatGPT plan.
         if (agentToken is not null)
         {
-            services.AddSingleton<IHouseholdKeyReports>(sp => sp.GetRequiredService<HouseholdConfigurationClient>());
+            services.AddSingleton<IHouseholdKeyReports>(sp => sp.GetRequiredService<HouseholdConfigurationClient>())
+                .AddSingleton<IChatGptPlanTokens>(sp => sp.GetRequiredService<HouseholdConfigurationClient>());
         }
 
         return services

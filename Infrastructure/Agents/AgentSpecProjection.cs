@@ -58,6 +58,7 @@ internal static class AgentSpecProjection
             // Who pays was settled where the household was read: a household that cannot pay never
             // reaches here.
             Key = household?.Payer?.Key,
+            Plan = household?.Payer?.Plan,
             TimeZone = household?.TimeZone,
             MaxToolRounds = household?.MaxToolRounds,
             WithheldServers = household?.WithheldServers ?? [],
@@ -163,8 +164,10 @@ internal static class AgentSpecProjection
             // The parent's household, whose servers the worker reaches as its parent does, and whose
             // day its prompt names.
             TenantId = spawn.TenantId,
-            // And on its key: a worker's calls are its parent household's as much as its parent's are.
+            // And on its key and its plan: a worker's calls are its parent household's as much as its
+            // parent's are.
             Key = spawn.Key,
+            Plan = spawn.Plan,
             TimeZone = spawn.TimeZone,
             MaxToolRounds = spawn.MaxToolRounds,
             WithheldServers = spawn.WithheldServers ?? [],

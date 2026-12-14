@@ -91,6 +91,11 @@
     cursor: default;
 }
 
+a.admin-link-button {
+    align-self: flex-start;
+    text-decoration: none;
+}
+
 .admin-confirm,
 .admin-versions {
     margin-top: 1rem;

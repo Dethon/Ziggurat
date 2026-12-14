@@ -25,6 +25,13 @@ public interface IAdminService
 
     Task<AdminAnswer<HouseholdKeys>> RemoveLemonadeBoxAsync();
 
+    // The home's ChatGPT plan: OpenAI's page to continue on, then the address that page ended on.
+    Task<AdminAnswer<ChatGptSignInPage>> StartChatGptSignInAsync(bool anotherAccount);
+
+    Task<AdminAnswer<HouseholdKeys>> FinishChatGptSignInAsync(string address);
+
+    Task<AdminAnswer<HouseholdKeys>> DisconnectChatGptPlanAsync();
+
     Task<AdminAnswer<HouseholdKeys>> SaveTelegramBotAsync(string agentId, TelegramBotKey bot);
 
     // A saved key put to its provider again from what is stored, at its check route (AdminProtocol.*Check).

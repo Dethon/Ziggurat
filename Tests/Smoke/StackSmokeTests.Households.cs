@@ -59,7 +59,7 @@ public sealed partial class StackSmokeTests
             resumed.Value.Suspended.ShouldBeFalse();
             await Assertions.Expect(page).ToHaveURLAsync(new Regex("^(?!.*/accounts/)"),
                 new PageAssertionsToHaveURLOptions { Timeout = 90_000 });
-            await Assertions.Expect(page.GetByPlaceholder("Type your message...")).ToBeVisibleAsync(
+            await Assertions.Expect(page.GetByPlaceholder("Message", new PageGetByPlaceholderOptions { Exact = true })).ToBeVisibleAsync(
                 new LocatorAssertionsToBeVisibleOptions { Timeout = 60_000 });
         }, owner);
     }

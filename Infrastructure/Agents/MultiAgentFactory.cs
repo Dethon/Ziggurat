@@ -43,10 +43,18 @@ public sealed class MultiAgentFactory(
     private readonly McpCredentials _credentials =
         serviceProvider?.GetService<McpCredentials>() ?? McpCredentials.From(null);
 
-    // The models a patch may name for a household: the configured ones, then whatever its box has at
-    // the moment of asking. A household with no box patches to the configured models alone.
-    private PatchableModelWhitelist Whitelist(LemonadeHost? lemonade) =>
-        new(openRouterConfig.PatchableModelIds ?? [], lemonade?.Models ?? FixedLemonadeModelSource.None);
+    // The models a patch may name for a household: the configured ones it can pay for, then whatever its
+    // box has at the moment of asking. A household with no box patches to the configured models alone.
+    private PatchableModelWhitelist Whitelist(LemonadeHost? lemonade, ModelPayer payer) =>
+        new(openRouterConfig.PatchableModelIds ?? [], lemonade?.Models ?? FixedLemonadeModelSource.None, AccessOf(payer));
+
+    // Absent in a host that borrows no plan's tokens (a test, the eval), which no plan then pays.
+    private readonly ChatGptPlanSessions? _plans = serviceProvider?.GetService<ChatGptPlanSessions>();
+
+    private ModelAccess AccessOf(ModelPayer payer) => new(OpenRouterPays(payer.Key), _plans is null ? null : payer.Plan);
+
+    // On the household's key, or the deployment's where a payer names none; its .env may leave that empty.
+    private bool OpenRouterPays(ModelKey? key) => key is not null || !string.IsNullOrWhiteSpace(openRouterConfig.ApiKey);
 
     private static ILemonadeModelSource LemonadeModelsOf(IServiceProvider? serviceProvider) =>
         serviceProvider?.GetService<ILemonadeModelSource>() ?? FixedLemonadeModelSource.None;
@@ -65,11 +73,15 @@ public sealed class MultiAgentFactory(
         // Before anything is built, so a household that cannot pay is asked nothing: not its agents'
         // servers, and no model.
         // A household paid with the deployment's key (the home) cannot pay either when the deployment's
-        // .env left that key empty: refused the same way, which the person is told, rather than thrown
-        // out of the turn's setup, which answers them nothing.
-        _ = household.Payer is { } payer && (payer.Key is not null || !string.IsNullOrWhiteSpace(openRouterConfig.ApiKey))
-            ? payer
-            : throw new HouseholdWithoutKeyException(household.HouseholdId ?? householdId ?? "");
+        // .env left that key empty and it has no ChatGPT plan: refused the same way, which the person is
+        // told, rather than thrown out of the turn's setup, which answers them nothing.
+        var payer = household.Payer ?? throw new HouseholdWithoutKeyException(household.HouseholdId ?? householdId ?? "");
+        var access = AccessOf(payer);
+        if (access is { OpenRouter: false, Plan: null })
+        {
+            throw new HouseholdWithoutKeyException(household.HouseholdId ?? householdId ?? "");
+        }
+
         var agents = await definitionProvider.GetAllAsync(householdId, account, ct);
 
         // By id or not at all. Falling back to the first configured agent read routing off the
@@ -84,13 +96,16 @@ public sealed class MultiAgentFactory(
         // The channel's own sections beside the ones it selects: whoever serves a satellite answers aloud.
         definition = definition with
         {
-            PromptSections = [.. definition.PromptSections.Union(PromptManifest.ForChannel(channelId), StringComparer.OrdinalIgnoreCase)]
+            PromptSections = [.. definition.PromptSections.Union(PromptManifest.ForChannel(channelId), StringComparer.OrdinalIgnoreCase)],
+            // Its own, or where the household cannot pay for that another it can, as its picker shows it.
+            Model = access.InPlaceOf(definition.Model, openRouterConfig.PatchableModelIds ?? [])
+                    ?? throw new HouseholdWithoutKeyException(household.HouseholdId ?? householdId ?? "")
         };
 
         var deployment = DeploymentEndpoints.Of(household);
         var lemonade = _lemonadeHosts.For(household.HouseholdId ?? householdId, home: household.Configuration is null or { IsHome: true });
         var spec = AgentSpecProjection.ForAgent(
-            definition, agentKey, userId, openRouterConfig, Whitelist(lemonade), lemonade?.Options.Address,
+            definition, agentKey, userId, openRouterConfig, Whitelist(lemonade, payer), lemonade?.Options.Address,
             _credentials, deployment, _logger, householdId, household) with
         { Lemonade = lemonade };
 
@@ -108,7 +123,7 @@ public sealed class MultiAgentFactory(
         SubAgentDefinition definition, IToolApprovalHandler approvalHandler, SpawnContext spawn, LemonadeHost? lemonade)
     {
         var spec = AgentSpecProjection.ForSubAgent(
-            definition, spawn, openRouterConfig, Whitelist(lemonade), lemonade?.Options.Address, _credentials, _logger)
+            definition, spawn, openRouterConfig, Whitelist(lemonade, new ModelPayer(spawn.TenantId, spawn.Key, spawn.Plan)), lemonade?.Options.Address, _credentials, _logger)
             with
         { Lemonade = lemonade };
 
@@ -132,7 +147,8 @@ public sealed class MultiAgentFactory(
             // The turn's [Current time: …] stamp is in the household's zone, the prompt's day's: a
             // stamp in the host's zone beside a prompt in the household's gives the model two clocks.
             turnZone: TimeZones.Named(spec.TimeZone),
-            lemonade: spec.Lemonade);
+            lemonade: spec.Lemonade,
+            plan: spec.Plan);
 
         // Composed from the spec this build is already running against, so the parent's values
         // reach the projection with no second source of truth for any of them.
@@ -151,7 +167,8 @@ public sealed class MultiAgentFactory(
             spec.Model, spec.ProviderRouting, spec.TenantId, spec.WithheldServers, spec.TimeZone, spec.Key,
             [.. spec.McpServerEndpoints.Select(e => e.Address)],
             spec.MaxToolRounds,
-            keepsRuns);
+            keepsRuns,
+            spec.Plan);
 
         var featureConfig = new FeatureConfig(
             SubAgentFactory: def => spawner is null
@@ -250,10 +267,12 @@ public sealed class MultiAgentFactory(
                 FunctionInvokingChatClient.CurrentContext?.Options?.ModelId ?? spec.Model, AttachmentKind.Image, spec.Lemonade),
             MaxBytes = openRouterConfig.MaxInlineImageBytes,
             Videos = serviceProvider?.GetService<MediaReaders>()?.Video,
-            ModelAcceptsVideo = () => Accepts(
+            ModelAcceptsVideo = () => TakesSoundAndVideo(
+                FunctionInvokingChatClient.CurrentContext?.Options?.ModelId ?? spec.Model, spec.Key) && Accepts(
                 FunctionInvokingChatClient.CurrentContext?.Options?.ModelId ?? spec.Model, AttachmentKind.Video, spec.Lemonade),
             Audio = serviceProvider?.GetService<MediaReaders>()?.Audio,
-            ModelAcceptsAudio = () => AcceptsAudio(FunctionInvokingChatClient.CurrentContext?.Options?.ModelId ?? spec.Model),
+            ModelAcceptsAudio = () => AcceptsAudio(
+                FunctionInvokingChatClient.CurrentContext?.Options?.ModelId ?? spec.Model, spec.Key),
             Documents = serviceProvider?.GetService<IDocumentReader>(),
             ModelAcceptsDocuments = () => Accepts(
                 FunctionInvokingChatClient.CurrentContext?.Options?.ModelId ?? spec.Model, AttachmentKind.Document, spec.Lemonade)
@@ -261,9 +280,13 @@ public sealed class MultiAgentFactory(
 
     // Audio is no attachment kind, so it is asked on its own; a Lemonade model is sent none, since its
     // client speaks no audio part.
-    private bool AcceptsAudio(string model) =>
+    private bool AcceptsAudio(string model, ModelKey? key) =>
         !LemonadeModelId.IsLemonade(model)
+        && TakesSoundAndVideo(model, key)
         && (serviceProvider?.GetService<IModelCapabilityCatalog>() is not { } catalog || catalog.AcceptsAudio(model));
+
+    // A ChatGPT plan takes neither, so a hosted model is sent them only where OpenRouter can be.
+    private bool TakesSoundAndVideo(string model, ModelKey? key) => LemonadeModelId.IsLemonade(model) || OpenRouterPays(key);
 
     // Permissive wherever the catalogue is silent, the same rule AttachmentCapability states: model
     // capability is discovered from the provider, and a lookup that has not answered yet must not
@@ -289,6 +312,13 @@ public sealed class MultiAgentFactory(
             (null, var discovered) => discovered
         };
 
+    // A plan's model holds less than OpenRouter's. Where a request too long for the plan goes to
+    // OpenRouter it is cut to the agent's window alone; where nothing else answers, to the plan's.
+    private static int? PlanWindow(string model, int? agentWindow, ChatGptPlanPayment? payment) =>
+        payment is { OpenRouterPays: false } && payment.Plan.ModelOf(model)?.ContextWindow is { } window
+            ? Math.Min(agentWindow ?? window, window)
+            : agentWindow;
+
     private static LemonadeModel? LemonadeModelOf(string model, LemonadeHost? lemonade) =>
         (lemonade?.Models.Current ?? []).FirstOrDefault(m =>
             string.Equals(LemonadeModelId.Namespaced(m.Id), model, StringComparison.OrdinalIgnoreCase));
@@ -303,7 +333,8 @@ public sealed class MultiAgentFactory(
         string model, IMetricsPublisher? publisher = null, int? maxContextTokens = null,
         string? sessionId = null, ProviderRouting? providerRouting = null,
         HttpMessageHandler? transportHandler = null, HttpMessageHandler? lemonadeTransportHandler = null,
-        ModelKey? key = null, string? keyHousehold = null, TimeZoneInfo? turnZone = null, LemonadeHost? lemonade = null)
+        ModelKey? key = null, string? keyHousehold = null, TimeZoneInfo? turnZone = null, LemonadeHost? lemonade = null,
+        ChatGptPlan? plan = null)
     {
         var effectivePublisher = publisher ?? metricsPublisher;
         var effectiveContext = maxContextTokens ?? openRouterConfig.MaxContextTokens;
@@ -316,6 +347,8 @@ public sealed class MultiAgentFactory(
         // capability lookups ride along, because the send must not put an image or a video part
         // in front of a patched model that cannot take it — the wire rejects the whole request.
         var readImageStore = serviceProvider?.GetService<IReadImageStore>();
+
+        var payment = ChatGptPlanPayment.Of(new ModelPayer(keyHousehold, key, plan), _plans, OpenRouterPays(key));
 
         IChatClient openRouter = new OpenRouterChatClient(
             openRouterConfig.ApiUrl,
@@ -333,10 +366,12 @@ public sealed class MultiAgentFactory(
             maxReadDocumentPagesPerRequest: openRouterConfig.MaxReadDocumentPagesPerRequest,
             readImageStore: readImageStore,
             modelAcceptsImages: m => Accepts(m, AttachmentKind.Image, lemonade),
-            modelAcceptsVideo: m => Accepts(m, AttachmentKind.Video, lemonade),
+            modelAcceptsVideo: m => TakesSoundAndVideo(m, key) && Accepts(m, AttachmentKind.Video, lemonade),
             turnZone: turnZone,
             modelAcceptsDocuments: m => Accepts(m, AttachmentKind.Document, lemonade),
-            modelAcceptsAudio: AcceptsAudio);
+            modelAcceptsAudio: m => AcceptsAudio(m, key),
+            contextWindowFor: m => PlanWindow(m, effectiveContext, payment),
+            chatGptPlan: payment);
 
         // A household's own key that OpenRouter refuses is the owner's to fix, so their keys page is
         // told; the deployment's key is the operator's, and the box has a key of its own.

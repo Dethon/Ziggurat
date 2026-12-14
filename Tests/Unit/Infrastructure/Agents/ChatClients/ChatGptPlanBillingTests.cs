@@ -1,0 +1,466 @@
+using System.Collections.Concurrent;
+using System.IO.Compression;
+using System.Net;
+using System.Text;
+using System.Text.Json.Nodes;
+using Domain.Agents;
+using Domain.DTOs;
+using Domain.DTOs.Household;
+using Domain.Exceptions;
+using Domain.Monitor;
+using Infrastructure.Agents.ChatClients;
+using Microsoft.Extensions.AI;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Time.Testing;
+using Shouldly;
+using Tests.Unit.WebChat.Client.Fixtures;
+
+namespace Tests.Unit.Infrastructure.Agents.ChatClients;
+
+// Who a call is billed to, through the agent's own client with both providers faked at the transport:
+// a model the household's ChatGPT plan serves goes to OpenAI on the plan, written as OpenAI takes it,
+// and to OpenRouter as it ever was when the plan does not take it.
+public sealed class ChatGptPlanBillingTests
+{
+    private const string Household = "0123456789abcdef0123456789abcdef";
+    private const string Luna = "openai/gpt-6-luna";
+    private const string LimitReached = "subscription_sharing_usage_limit_exceeded";
+
+    private readonly Wire _wire = new();
+    private readonly Tokens _tokens = new();
+    private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 12, 13, 12, 0, 0, TimeSpan.Zero));
+    private readonly RecordingLogger<ChatGptPlanSessions> _log = new();
+    private readonly ChatGptPlanSessions _sessions;
+
+    public ChatGptPlanBillingTests() =>
+        _sessions = new ChatGptPlanSessions(_tokens, new ChatGptPlanOptions { ApiUrl = "https://openai.test/v1/" }, _clock, _log);
+
+    [Fact]
+    public async Task AModelThePlanServes_IsAskedOfOpenAi_OnThePlan()
+    {
+        (await SayAsync(Client())).ShouldBe("ok");
+
+        var sent = _wire.Sent.ShouldHaveSingleItem();
+        sent.Address.ShouldBe("https://openai.test/v1/responses");
+        sent.Authorization.ShouldBe("Bearer token-1");
+        sent.Body["model"]!.GetValue<string>().ShouldBe("gpt-6-luna");
+    }
+
+    [Fact]
+    public async Task AModelThePlanDoesNotServe_IsAskedOfOpenRouter()
+    {
+        await SayAsync(Client("z-ai/glm-5.2"));
+
+        var sent = _wire.Sent.ShouldHaveSingleItem();
+        sent.Address.ShouldStartWith("https://openrouter.test/");
+        sent.Authorization.ShouldBe("Bearer or-key");
+        _tokens.Asked.ShouldBeEmpty();
+    }
+
+    // What OpenAI refuses on a plan: anything stored, sampling, caps and OpenRouter's own fields, a
+    // system item, and function tools at the top level.
+    [Fact]
+    public async Task ThePlansRequest_SaysOnlyWhatOpenAiTakesOnAPlan()
+    {
+        await Client(sessionId: "conv-1").GetStreamingResponseAsync(
+            [new(ChatRole.System, "You are Jonas."), new(ChatRole.User, "hi")],
+            new ChatOptions
+            {
+                Temperature = 0.2f, TopP = 0.5f, MaxOutputTokens = 100, ToolMode = ChatToolMode.Auto,
+                Reasoning = new ReasoningOptions { Effort = ReasoningEffort.Medium },
+                Tools = [AIFunctionFactory.Create(() => "x", "look", "Looks.")]
+            }).ToListAsync();
+
+        var body = _wire.Sent.ShouldHaveSingleItem().Body;
+        string[] refused =
+        [
+            "temperature", "top_p", "max_output_tokens", "provider", "session_id", "usage", "user", "metadata", "truncation",
+            "previous_response_id", "tools"
+        ];
+        body.Select(field => field.Key).Intersect(refused).ShouldBeEmpty(body.ToJsonString());
+        body["store"]!.GetValue<bool>().ShouldBeFalse();
+        body["stream"]!.GetValue<bool>().ShouldBeTrue();
+        body["include"]!.AsArray().Select(i => i!.GetValue<string>()).ShouldContain("reasoning.encrypted_content");
+        body["prompt_cache_key"]!.GetValue<string>().ShouldBe("conv-1");
+
+        var input = body["input"]!.AsArray().Select(i => i!.AsObject()).ToList();
+        input[0]["type"]!.GetValue<string>().ShouldBe("additional_tools");
+        input[0]["tools"]!.AsArray().ShouldHaveSingleItem()!["name"]!.GetValue<string>().ShouldBe("look");
+        input.Select(i => i["role"]?.GetValue<string>()).ShouldNotContain("system");
+        body.ToJsonString().ShouldContain("You are Jonas.");
+    }
+
+    // What keeps a conversation's calls with the prompt OpenAI cached of it. Without the header 1% to 12%
+    // of what was sent came from the cache, where OpenRouter gave 84% (prod, 2026-12-13).
+    [Theory]
+    [InlineData("jonas:conv-1", "jonas:conv-1")]
+    [InlineData(null, null)]
+    public async Task AConversationsCalls_NameItInTheSessionHeader(string? sessionId, string? header)
+    {
+        await SayAsync(Client(sessionId: sessionId));
+
+        var sent = _wire.Sent.ShouldHaveSingleItem();
+        sent.Session.ShouldBe(header);
+        sent.Body["prompt_cache_key"]?.GetValue<string>().ShouldBe(header);
+    }
+
+    // The nearest effort the plan's model takes, so a plan that offers fewer still answers.
+    [Fact]
+    public async Task AnEffortThePlansModelDoesNotTake_IsAskedAsTheNearestItDoes()
+    {
+        await Client(efforts: ["low", "medium"]).GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "hi")],
+            new ChatOptions { Reasoning = new ReasoningOptions { Effort = ReasoningEffort.ExtraHigh } }).ToListAsync();
+
+        _wire.Sent.ShouldHaveSingleItem().Body["reasoning"]!["effort"]!.GetValue<string>().ShouldBe("medium");
+    }
+
+    [Fact]
+    public async Task ALongRequest_GoesToOpenAiCompressed()
+    {
+        await SayAsync(Client(), new string('a', 700_000));
+
+        var sent = _wire.Sent.ShouldHaveSingleItem();
+        sent.Encoding.ShouldBe("zstd");
+        sent.Body.ToJsonString().ShouldContain(new string('a', 700_000));
+    }
+
+    // The plan's limit, however it is told, sends the call to OpenRouter; and the plan is then left
+    // alone a while, by every client of the household.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task APlanAtItsLimit_LeavesTheCallToOpenRouter_AndIsNotAskedAgainForAWhile(bool inTheStream)
+    {
+        _wire.OpenAi = _ => inTheStream ? Failed(LimitReached) : Refused(HttpStatusCode.TooManyRequests, LimitReached);
+
+        (await SayAsync(Client())).ShouldBe("ok");
+        (await SayAsync(Client())).ShouldBe("ok");
+
+        _wire.Hosts.ShouldBe(["openai.test", "openrouter.test", "openrouter.test"]);
+        _wire.Sent[1].Body["model"]!.GetValue<string>().ShouldBe(Luna);
+
+        _clock.Advance(TimeSpan.FromMinutes(6));
+        _wire.OpenAi = _ => Ok();
+        await SayAsync(Client());
+        _wire.Hosts[^1].ShouldBe("openai.test");
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.BadRequest, "subscription_sharing_unsupported_capability")]
+    [InlineData(HttpStatusCode.ServiceUnavailable, "subscription_sharing_usage_unavailable")]
+    [InlineData(HttpStatusCode.Forbidden, null)]
+    public async Task AnythingElseThePlanRefuses_IsAskedOfOpenRouter(HttpStatusCode status, string? code)
+    {
+        _wire.OpenAi = _ => Refused(status, code);
+
+        (await SayAsync(Client())).ShouldBe("ok");
+
+        _wire.Hosts.ShouldBe(["openai.test", "openrouter.test"]);
+    }
+
+    [Fact]
+    public async Task OpenAiOutOfReach_IsAskedOfOpenRouter()
+    {
+        _wire.OpenAi = _ => throw new HttpRequestException("no route");
+
+        (await SayAsync(Client())).ShouldBe("ok");
+
+        _wire.Hosts.ShouldBe(["openai.test", "openrouter.test"]);
+    }
+
+    // The accounts service away, or the sign-in ended since the household was read.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task NoTokenToBeHad_IsAskedOfOpenRouter(bool unreachable)
+    {
+        _tokens.Answer = _ => unreachable ? throw new HttpRequestException("away") : null;
+
+        (await SayAsync(Client())).ShouldBe("ok");
+
+        _wire.Hosts.ShouldBe(["openrouter.test"]);
+    }
+
+    [Fact]
+    public async Task ARefusedToken_IsReplacedOnce_AndTheCallMadeAgain()
+    {
+        _wire.OpenAi = sent => sent.Authorization == "Bearer token-1" ? Refused(HttpStatusCode.Unauthorized, null) : Ok();
+
+        (await SayAsync(Client())).ShouldBe("ok");
+
+        _wire.Sent.Select(s => s.Authorization).ShouldBe(["Bearer token-1", "Bearer token-2"]);
+        _tokens.Asked.ShouldBe([null, ChatGptPlanToken.FingerprintOf("token-1")]);
+    }
+
+    [Fact]
+    public async Task ATokenIsKeptWhileItLasts_AndBorrowedAgainBeforeItEnds()
+    {
+        await SayAsync(Client());
+        await SayAsync(Client());
+        _tokens.Asked.Count.ShouldBe(1);
+
+        _clock.Advance(TimeSpan.FromSeconds(3590));
+        await SayAsync(Client());
+
+        _tokens.Asked.Count.ShouldBe(2);
+    }
+
+    // A household with no key has nobody else to ask, and is told what it can do, once: never retried.
+    [Theory]
+    [InlineData(HttpStatusCode.TooManyRequests, LimitReached, RefusalAnswers.PlanLimitReached)]
+    [InlineData(HttpStatusCode.Forbidden, "subscription_sharing_user_not_eligible", RefusalAnswers.PlanRefused)]
+    [InlineData(HttpStatusCode.Forbidden, null, RefusalAnswers.PlanRefused)]
+    public async Task WithNoKey_APlanThatCannotPay_IsSaidToThePerson(HttpStatusCode status, string? code, string answer)
+    {
+        _wire.OpenAi = _ => Refused(status, code);
+
+        (await Should.ThrowAsync<TurnRefusedException>(() => SayAsync(Client(key: false)))).Message.ShouldBe(answer);
+
+        _wire.Hosts.ShouldBe(["openai.test"]);
+        (await Should.ThrowAsync<TurnRefusedException>(() => SayAsync(Client(key: false)))).Message.ShouldBe(answer);
+        _wire.Hosts.ShouldBe(["openai.test"]);
+    }
+
+    [Fact]
+    public async Task WithNoKey_AnEndedSignIn_IsSaidToThePerson()
+    {
+        _tokens.Answer = _ => null;
+
+        (await Should.ThrowAsync<TurnRefusedException>(() => SayAsync(Client(key: false)))).Message.ShouldBe(RefusalAnswers.PlanRefused);
+
+        _wire.Sent.ShouldBeEmpty();
+    }
+
+    // OpenAI's own bad moment is the client's to retry, as OpenRouter's is.
+    [Fact]
+    public async Task WithNoKey_AFailureThatPasses_IsRetriedOnThePlan()
+    {
+        var first = true;
+        _wire.OpenAi = _ =>
+        {
+            var answer = first ? Refused(HttpStatusCode.ServiceUnavailable, "subscription_sharing_usage_unavailable") : Ok();
+            first = false;
+            return answer;
+        };
+
+        (await SayAsync(Client(key: false))).ShouldBe("ok");
+
+        _wire.Hosts.ShouldBe(["openai.test", "openai.test"]);
+    }
+
+    // A failure after words were streamed is the turn's: asking elsewhere would say them twice.
+    [Fact]
+    public async Task ALimitReachedMidAnswer_IsNotAskedElsewhere_AndTheNextCallIs()
+    {
+        _wire.OpenAi = _ => Sse(Opened + Delta("half") + FailedEvent(LimitReached));
+
+        try
+        {
+            await SayAsync(Client());
+        }
+        catch (Exception ex) when (ex is not ShouldAssertException)
+        {
+            // However the adapter tells it: what matters is who was asked.
+        }
+
+        _wire.Hosts.ShouldBe(["openai.test"]);
+        await SayAsync(Client());
+        _wire.Hosts[^1].ShouldBe("openrouter.test");
+    }
+
+    // Moving pictures and sound are no input of a plan's, so they go through OpenRouter.
+    [Fact]
+    public async Task AVideoToSee_IsAskedOfOpenRouter()
+    {
+        await Client().GetStreamingResponseAsync(
+            [new ChatMessage(ChatRole.User, [new TextContent("look"), new DataContent(new byte[] { 1, 2 }, "video/mp4")])]).ToListAsync();
+
+        _wire.Hosts.ShouldBe(["openrouter.test"]);
+    }
+
+    // Reasoning opens only for the account it was sealed for, and a conversation may be paid for by
+    // either side at any turn: each is handed back its own and never the other's.
+    [Fact]
+    public async Task SealedReasoning_GoesBackOnlyToWhoSealedIt()
+    {
+        _wire.OpenAi = _ => Sse(ReasonedCall("plan-seal"));
+        _wire.OpenRouter = _ => Sse(ReasonedCall("router-seal"));
+        var byPlan = await CalledAsync(Client());
+        var byOpenRouter = await CalledAsync(Client("openai/gpt-5"));
+        _wire.OpenAi = _ => Ok();
+        _wire.OpenRouter = _ => Ok();
+
+        await Client().GetStreamingResponseAsync(byPlan).ToListAsync();
+        SealsSent().ShouldBe(["plan-seal"]);
+
+        await Client().GetStreamingResponseAsync(byOpenRouter).ToListAsync();
+        _wire.Hosts[^1].ShouldBe("openai.test");
+        SealsSent().ShouldBeEmpty();
+
+        await Client("openai/gpt-5").GetStreamingResponseAsync(byPlan).ToListAsync();
+        _wire.Hosts[^1].ShouldBe("openrouter.test");
+        SealsSent().ShouldBeEmpty();
+        _wire.Sent[^1].Body.ToJsonString().ShouldNotContain("plan-seal");
+        _wire.Sent[^1].Body.ToJsonString().ShouldContain("call_1");
+
+        await Client("openai/gpt-5").GetStreamingResponseAsync(byOpenRouter).ToListAsync();
+        SealsSent().ShouldBe(["router-seal"]);
+
+        // Another sign-in is another account.
+        _tokens.Connection = "connection-2";
+        await Client(connection: "connection-2").GetStreamingResponseAsync(byPlan).ToListAsync();
+        _wire.Hosts[^1].ShouldBe("openai.test");
+        SealsSent().ShouldBeEmpty();
+    }
+
+    // Signed in as somebody else, the household pays with that account from its next call, whatever time
+    // the one before had left.
+    [Fact]
+    public async Task AnotherAccountSignedIn_PaysAtOnce()
+    {
+        await SayAsync(Client());
+
+        _tokens.Connection = "connection-2";
+        await SayAsync(Client(connection: "connection-2"));
+
+        _wire.Sent.Select(s => s.Authorization).ShouldBe(["Bearer token-1", "Bearer token-2"]);
+    }
+
+    // With a key, a plan OpenAI refuses goes unseen: OpenRouter answers. The log says so and why, as a
+    // warning, where a plan merely at its limit is no more than information.
+    [Theory]
+    [InlineData(HttpStatusCode.BadRequest, "subscription_sharing_unsupported_capability", LogLevel.Warning)]
+    [InlineData(HttpStatusCode.TooManyRequests, LimitReached, LogLevel.Information)]
+    public async Task APlanThatDidNotTakeACall_IsSaidInTheLog(HttpStatusCode status, string code, LogLevel level)
+    {
+        _wire.OpenAi = _ => Refused(status, code);
+
+        await SayAsync(Client());
+
+        var line = _log.Entries.ShouldHaveSingleItem();
+        line.Level.ShouldBe(level);
+        line.Message.ShouldContain($"{code}, param tools[0]: no");
+        line.Message.ShouldContain(Household);
+    }
+
+    // A recording the model read, as it is sent: in a message after the tool's answer.
+    [Fact]
+    public async Task ARecordingToHear_IsAskedOfOpenRouter()
+    {
+        var recording = ReadClips.Clip([1, 2], "audio/mpeg", "/note.m4a", 10);
+        await Client().GetStreamingResponseAsync(
+        [
+            new(ChatRole.User, "what is said?"),
+            new(ChatRole.Assistant, [new FunctionCallContent("call_1", "read", new Dictionary<string, object?>())]),
+            new(ChatRole.Tool, [new FunctionResultContent("call_1", new List<AIContent> { new TextContent("note"), recording })])
+        ]).ToListAsync();
+
+        _wire.Hosts.ShouldBe(["openrouter.test"]);
+        _wire.Sent[0].Body.ToJsonString().ShouldContain("input_audio");
+    }
+
+    private IReadOnlyList<string> SealsSent() =>
+    [
+        .. _wire.Sent[^1].Body["input"]!.AsArray().Select(i => i!["encrypted_content"]?.GetValue<string>()).OfType<string>()
+    ];
+
+    private static async Task<List<ChatMessage>> CalledAsync(IChatClient client)
+    {
+        List<ChatMessage> messages = [new(ChatRole.User, "take a look")];
+        messages.AddRange((await client.GetStreamingResponseAsync(messages).ToListAsync()).ToChatResponse().Messages);
+        messages.Add(new ChatMessage(ChatRole.Tool, [new FunctionResultContent("call_1", "looked")]));
+        return messages;
+    }
+
+    private OpenRouterChatClient Client(
+        string model = Luna, bool key = true, string? sessionId = null, IReadOnlyList<string>? efforts = null,
+        string connection = "connection-1") =>
+        new("https://openrouter.test/api/v1", key ? "or-key" : "", model, sessionId: sessionId, transportHandler: _wire,
+            chatGptPlan: new ChatGptPlanPayment(
+                Household, new ChatGptPlan(connection, [new("gpt-6-luna", Efforts: efforts)]), _sessions, OpenRouterPays: key));
+
+    private static async Task<string> SayAsync(IChatClient client, string words = "hi") =>
+        string.Concat((await client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, words)]).ToListAsync()).Select(u => u.Text));
+
+    private const string Opened =
+        "data: {\"type\":\"response.created\",\"response\":{\"id\":\"resp_1\",\"object\":\"response\",\"status\":\"in_progress\"}}\n\n";
+
+    private static string Delta(string text) =>
+        "data: {\"type\":\"response.output_item.added\",\"output_index\":0,\"item\":{\"type\":\"message\",\"id\":\"msg_1\",\"role\":\"assistant\",\"status\":\"in_progress\",\"content\":[]}}\n\n"
+        + $"data: {{\"type\":\"response.output_text.delta\",\"item_id\":\"msg_1\",\"output_index\":0,\"content_index\":0,\"delta\":\"{text}\"}}\n\n";
+
+    private static string Completed(string output = "[]") =>
+        "data: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_1\",\"object\":\"response\",\"created_at\":1788300608,\"status\":\"completed\",\"model\":\"gpt-6-luna\",\"output\":"
+        + output + ",\"usage\":{\"input_tokens\":3,\"output_tokens\":2,\"total_tokens\":5}}}\n\n";
+
+    private static string FailedEvent(string code) =>
+        "data: {\"type\":\"response.failed\",\"response\":{\"id\":\"resp_1\",\"object\":\"response\",\"created_at\":1788300608,\"status\":\"failed\",\"model\":\"gpt-6-luna\",\"output\":[],\"error\":{\"code\":\""
+        + code + "\",\"message\":\"no\"}}}\n\n";
+
+    private static string ReasonedCall(string seal)
+    {
+        var reasoning = $"{{\"type\":\"reasoning\",\"id\":\"rs_1\",\"summary\":[],\"encrypted_content\":\"{seal}\"}}";
+        const string call =
+            "{\"type\":\"function_call\",\"id\":\"fc_1\",\"call_id\":\"call_1\",\"name\":\"look\",\"arguments\":\"{}\",\"status\":\"completed\"}";
+        return Opened
+               + "data: {\"type\":\"response.output_item.added\",\"output_index\":0,\"item\":{\"type\":\"reasoning\",\"id\":\"rs_1\",\"summary\":[]}}\n\n"
+               + $"data: {{\"type\":\"response.output_item.done\",\"output_index\":0,\"item\":{reasoning}}}\n\n"
+               + "data: {\"type\":\"response.output_item.added\",\"output_index\":1,\"item\":{\"type\":\"function_call\",\"id\":\"fc_1\",\"call_id\":\"call_1\",\"name\":\"look\",\"arguments\":\"\",\"status\":\"in_progress\"}}\n\n"
+               + $"data: {{\"type\":\"response.output_item.done\",\"output_index\":1,\"item\":{call}}}\n\n"
+               + Completed($"[{reasoning},{call}]");
+    }
+
+    private static HttpResponseMessage Ok() => Sse(Opened + Delta("ok") + Completed());
+
+    private static HttpResponseMessage Failed(string code) => Sse(Opened + FailedEvent(code));
+
+    private static HttpResponseMessage Sse(string events) =>
+        new(HttpStatusCode.OK) { Content = new StringContent(events, Encoding.UTF8, "text/event-stream") };
+
+    private static HttpResponseMessage Refused(HttpStatusCode status, string? code) =>
+        new(status)
+        {
+            Content = new StringContent(
+                code is null ? "{\"detail\":\"no\"}" : $"{{\"error\":{{\"code\":\"{code}\",\"param\":\"tools[0]\",\"message\":\"no\"}}}}", Encoding.UTF8, "application/json")
+        };
+
+    private sealed record Request(string Address, string Authorization, string? Encoding, string? Session, JsonObject Body);
+
+    // Both providers at the transport, told apart by the host asked.
+    private sealed class Wire : HttpMessageHandler
+    {
+        public List<Request> Sent { get; } = [];
+        public IReadOnlyList<string> Hosts => [.. Sent.Select(s => new Uri(s.Address).Host)];
+        public Func<Request, HttpResponseMessage> OpenAi { get; set; } = _ => Ok();
+        public Func<Request, HttpResponseMessage> OpenRouter { get; set; } = _ => Ok();
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var encoding = request.Content!.Headers.ContentEncoding.SingleOrDefault();
+            await using var raw = await request.Content.ReadAsStreamAsync(cancellationToken);
+            await using var body = encoding == "zstd" ? new ZstandardStream(raw, CompressionMode.Decompress) : raw;
+            var sent = new Request(request.RequestUri!.ToString(), request.Headers.Authorization!.ToString(), encoding,
+                request.Headers.TryGetValues("session-id", out var session) ? session.Single() : null,
+                (await JsonNode.ParseAsync(body, cancellationToken: cancellationToken))!.AsObject());
+            Sent.Add(sent);
+            return request.RequestUri.Host == "openai.test" ? OpenAi(sent) : OpenRouter(sent);
+        }
+    }
+
+    // The accounts service, lending a new token each time it is asked.
+    private sealed class Tokens : IChatGptPlanTokens
+    {
+        private readonly ConcurrentQueue<string?> _asked = new();
+
+        public IReadOnlyList<string?> Asked => [.. _asked];
+        public string Connection { get; set; } = "connection-1";
+        public Func<int, ChatGptPlanToken?>? Answer { get; set; }
+
+        public Task<ChatGptPlanToken?> ChatGptPlanTokenAsync(string householdId, string? refused, CancellationToken ct)
+        {
+            householdId.ShouldBe(Household);
+            _asked.Enqueue(refused);
+            return Task.FromResult(Answer is null ? new ChatGptPlanToken(Connection, $"token-{_asked.Count}", 3600) : Answer(_asked.Count));
+        }
+    }
+}

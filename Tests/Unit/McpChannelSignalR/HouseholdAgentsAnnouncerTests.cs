@@ -25,6 +25,22 @@ public class HouseholdAgentsAnnouncerTests
         hub.Sent.ShouldBe([("household:casa", "OnAgentsUpdated")]);
     }
 
+    // What the household pays with says which models its pickers offer, so a key saved or a ChatGPT plan
+    // connected or lost changes an open one as a rename does.
+    [Theory]
+    [InlineData(HouseholdSections.Keys)]
+    [InlineData(HouseholdSections.ChatGptPlan)]
+    public async Task AChangeToWhatItPaysWith_TellsThatHouseholdsPagesToAskAgain(string section)
+    {
+        var saves = new FakeSaves();
+        var hub = new RecordingHub();
+        await new HouseholdAgentsAnnouncer(saves, hub).StartAsync(CancellationToken.None);
+
+        saves.Save(new HouseholdConfigSaved("casa", section));
+
+        hub.Sent.ShouldBe([("household:casa", "OnAgentsUpdated")]);
+    }
+
     // A change to the household's people — a role, "sees all conversations", a member disabled — is
     // read by the hub only off a connection's own assertion, so the household's pages are told to open
     // a fresh one. A household the operator suspended: its open pages stayed "Connected" and showed

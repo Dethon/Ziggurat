@@ -71,7 +71,8 @@ public sealed class OpenRouterChatClient : IChatClient
         long maxReadClipBytesPerRequest = AttachmentHydration.DefaultMaxReadClipBytes,
         Func<string, bool>? modelAcceptsAudio = null,
         int maxReadDocumentPagesPerRequest = AttachmentHydration.DefaultMaxReadDocumentPages,
-        TimeSpan? answerWithin = null)
+        TimeSpan? answerWithin = null,
+        ChatGptPlanPayment? chatGptPlan = null)
     {
         _model = model;
         _contextWindowFor = contextWindowFor ?? (_ => maxContextTokens);
@@ -90,14 +91,16 @@ public sealed class OpenRouterChatClient : IChatClient
         _maxReadDocumentPagesPerRequest = maxReadDocumentPagesPerRequest;
         _asksAgainAfterEmptyReply = maxRetries != 0;
         _httpClient = CreateHttpClient(
-            _costQueue, _cachedTokenQueue, _routeSink, sessionId, providerRouting, transportHandler);
+            _costQueue, _cachedTokenQueue, _routeSink, sessionId, providerRouting, transportHandler, chatGptPlan);
         if (answerWithin is { } wait)
         {
             _httpClient.Timeout = wait;
         }
 
         _transport = new HttpClientPipelineTransport(_httpClient);
-        _client = CreateClient(endpoint, apiKey, model, _transport, maxRetries, answerWithin);
+        // A household paid for by its plan alone has no key, and the client does not take an empty one:
+        // nothing is ever sent with this (ChatGptPlanHandler).
+        _client = CreateClient(endpoint, chatGptPlan is { OpenRouterPays: false } ? "none" : apiKey, model, _transport, maxRetries, answerWithin);
     }
 
     internal OpenRouterChatClient(
@@ -603,12 +606,22 @@ public sealed class OpenRouterChatClient : IChatClient
         ConcurrentQueue<decimal> costQueue,
         ConcurrentQueue<long> cachedQueue, ServedRouteSink routeSink,
         string? sessionId, ProviderRouting? providerRouting,
-        HttpMessageHandler? transportHandler = null)
+        HttpMessageHandler? transportHandler = null, ChatGptPlanPayment? chatGptPlan = null)
     {
-        var handler = new WireHandler(costQueue, cachedQueue, routeSink, sessionId, providerRouting)
+        var transport = transportHandler ?? HostedConnectionPool.Shared;
+        HttpMessageHandler handler = new WireHandler(costQueue, cachedQueue, routeSink, sessionId, providerRouting)
         {
-            InnerHandler = transportHandler ?? HostedConnectionPool.Shared
+            InnerHandler = transport
         };
+        if (chatGptPlan is not null)
+        {
+            handler = new ChatGptPlanHandler(chatGptPlan, sessionId, transport,
+                content => OpenRouterHttpHelpers.WrapWithUsageTee(content, costQueue, cachedQueue, routeSink))
+            {
+                InnerHandler = handler
+            };
+        }
+
         return new HttpClient(handler, disposeHandler: false);
     }
 

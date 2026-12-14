@@ -1,4 +1,5 @@
 using Accounts.Admin;
+using Accounts.ChatGpt;
 using Accounts.Configuration;
 using Accounts.Members;
 using Accounts.Tunnels;
@@ -20,7 +21,7 @@ public static class HouseholdConfiguration
     {
         routes.MapPost(Path + HouseholdConfigProtocol.AgentView, async (
             HttpContext http, HouseholdConfigQuery query, HouseholdProofs proofs, HouseholdConfigStore store, MemberStore members,
-            TunnelCredentialStore tunnels, ILogger<HouseholdConfigStore> logger, CancellationToken ct) =>
+            TunnelCredentialStore tunnels, ChatGptPlans chatGpt, ILogger<HouseholdConfigStore> logger, CancellationToken ct) =>
         {
             if (InternalCallers.Reading(http, HouseholdConfigProtocol.AgentView).Count == 0)
             {
@@ -47,7 +48,8 @@ public static class HouseholdConfiguration
                     await members.DisabledAsync(household.Id, ct),
                     household.Suspended,
                     await tunnels.SetUpServersAsync(household.Id, ct),
-                    (await SectionAsync(store, household, HouseholdSections.KeysSchema, ct)).Lemonade), ct);
+                    (await SectionAsync(store, household, HouseholdSections.KeysSchema, ct)).Lemonade,
+                    await chatGpt.PlanAsync(household, ct)), ct);
         });
 
         MapShared(routes, HouseholdConfigProtocol.SettingsView, (store, household, ct) =>
@@ -61,7 +63,10 @@ public static class HouseholdConfiguration
         MapShared(routes, HouseholdConfigProtocol.IdealistaView, async (store, household, ct) =>
             (await SectionAsync(store, household, HouseholdSections.KeysSchema, ct)).Idealista);
         MapShared(routes, HouseholdConfigProtocol.AgentNamesView, async (store, household, ct) =>
-            HouseholdAgents.Names(await SectionAsync(store, household, HouseholdSections.AgentsSchema, ct)));
+            HouseholdAgents.Names(await SectionAsync(store, household, HouseholdSections.AgentsSchema, ct)) with
+            {
+                Paying = await PayingAsync(routes.ServiceProvider.GetRequiredService<ChatGptPlans>(), store, household, ct)
+            });
 
         // A household's own web search, on its tunnel's credential: the key it asks Brave with, of the
         // household that credential was minted for and no other.
@@ -139,6 +144,39 @@ public static class HouseholdConfiguration
                     return Results.NoContent();
                 default:
                     return Results.NotFound();
+            }
+        });
+
+        // The home's ChatGPT plan's access token, lent to the agent for the calls it pays for: proven as the
+        // agent's own view is, since SexyTime's server holds the agent's credential too.
+        routes.MapPost(Path + HouseholdConfigProtocol.ChatGptPlanToken, async (
+            HttpContext http, ChatGptPlanTokenQuery query, HouseholdProofs proofs, HouseholdConfigStore store, ChatGptPlans chatGpt,
+            ILogger<HouseholdConfigStore> logger, CancellationToken ct) =>
+        {
+            if (InternalCallers.Reading(http, HouseholdConfigProtocol.ChatGptPlanToken).Count == 0)
+            {
+                return InternalCallers.NotYours;
+            }
+
+            var proven = await proofs.AgentAsync(new HouseholdConfigQuery(query.HouseholdId, query.CallToken), ct);
+            if (proven is HouseholdProven.Refused refused)
+            {
+                return Results.Json(refused.Refusal, statusCode: refused.Status);
+            }
+
+            try
+            {
+                return await store.HouseholdAsync(query.HouseholdId, ct) is { IsHome: true } home
+                       && await chatGpt.TokenAsync(home.Id, query.Refused, ct) is { } token
+                    ? Results.Ok(token)
+                    : Results.NotFound(new HouseholdConfigRefused(
+                        HouseholdConfigRefusal.NoChatGptPlan, "the household is signed in to no ChatGPT plan"));
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested
+                                       && (ChatGptPlans.Unreachable(ex) || ex is ChatGptRefusedException or HouseholdSecretsUnavailableException))
+            {
+                logger.LogWarning("The ChatGPT plan's token could not be answered: {Reason}", ex.Message);
+                return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
             }
         });
 
@@ -247,6 +285,24 @@ public static class HouseholdConfiguration
 
             return Results.Ok(new HouseholdTelegramBots(bots));
         });
+    }
+
+    // What the household pays with, for its pickers. Left unsaid where its secrets do not open, so a
+    // household is not shown without its agents for it: its turns are refused in their own words.
+    private static async Task<HouseholdPaying?> PayingAsync(
+        ChatGptPlans chatGpt, HouseholdConfigStore store, ConfiguredHousehold household, CancellationToken ct)
+    {
+        try
+        {
+            return new HouseholdPaying(
+                (await SectionAsync(store, household, HouseholdSections.KeysSchema, ct)).OpenRouter is not null,
+                household.IsHome,
+                await chatGpt.PlanAsync(household, ct));
+        }
+        catch (HouseholdSecretsUnavailableException)
+        {
+            return null;
+        }
     }
 
     private static void MapShared<T>(

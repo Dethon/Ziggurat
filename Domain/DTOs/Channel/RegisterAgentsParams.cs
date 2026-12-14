@@ -11,4 +11,8 @@ public record RegisterAgentsParams
     // deployment's): what its picker offers beside the configured models. A channel that shows no
     // picker does not declare it, and so never reads it.
     public IReadOnlyDictionary<string, IReadOnlyList<PatchableModel>>? HouseholdLemonadeModels { get; init; }
+
+    // False where the deployment has no OpenRouter key, so the home's picker offers only what the home
+    // pays for itself. Null from an agent that does not say, which has one.
+    public bool? DeploymentPays { get; init; }
 }

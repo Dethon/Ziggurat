@@ -60,6 +60,11 @@
             <KeyFormNotice Form="KeyForm.OpenRouter" State="_state" />
         </form>
 
+        @if (keys.ChatGptPlan is { } plan)
+        {
+            <ChatGptPlanForm Plan="plan" State="_state" />
+        }
+
         <form class="admin-form admin-key" aria-labelledby="admin-key-brave-search" @onsubmit="SaveBraveSearch">
             <h2 id="admin-key-brave-search">Brave Search</h2>
             <p class="admin-field-hint">

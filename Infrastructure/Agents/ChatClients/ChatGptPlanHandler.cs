@@ -1,0 +1,256 @@
+using System.IO.Compression;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Sockets;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Domain.DTOs.Household;
+using Domain.Exceptions;
+using Domain.Monitor;
+using Microsoft.Extensions.Logging;
+
+namespace Infrastructure.Agents.ChatClients;
+
+// In front of a client's OpenRouter wire: a call to a model its household's ChatGPT plan serves is sent
+// to OpenAI on the plan, and whatever the plan does not take — its limit reached, its sign-in ended,
+// OpenAI down, a request it refuses — goes on to OpenRouter as it was written, where the household has
+// a key there. Nothing is sent twice that was answered: a plan's answer is taken only once it has begun
+// to say something, and a failure after that is the turn's.
+//
+// Where there is no key to fall back on, what a person can mend is said to them in a sentence
+// (RefusalAnswers), and any other failure stands, for the client's own retries.
+internal sealed class ChatGptPlanHandler(
+    ChatGptPlanPayment payment, string? sessionId, HttpMessageHandler transport, Func<HttpContent, HttpContent> tapped) : DelegatingHandler
+{
+    private const string LimitReached = "subscription_sharing_usage_limit_exceeded";
+    private const string SessionHeader = "session-id";
+    private const string NotEligible = "subscription_sharing_user_not_eligible";
+
+    // OpenAI refuses a plain body much over a mebibyte on this route and takes it compressed.
+    private const int CompressedFrom = 512 * 1024;
+
+    private readonly HttpMessageInvoker _openAi = new(transport, disposeHandler: false);
+
+    private ChatGptPlanSessions Sessions => payment.Sessions;
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        if (await BodyAsync(request, cancellationToken) is not { } body || ChatGptPlanWire.ModelOf(body) is not { } name)
+        {
+            return await base.SendAsync(request, cancellationToken);
+        }
+
+        var model = payment.Plan.ModelOf(name);
+        if (model is null || (payment.OpenRouterPays && ChatGptPlanWire.HasSoundOrVideo(body)))
+        {
+            return payment.OpenRouterPays
+                ? await base.SendAsync(request, cancellationToken)
+                : throw new TurnRefusedException(RefusalAnswers.WithoutKey);
+        }
+
+        PlanAnswer answer;
+        try
+        {
+            answer = await AskAsync(connection => ChatGptPlanWire.AsPlan(body, model, connection, sessionId), cancellationToken);
+        }
+        catch (Exception ex) when (payment.OpenRouterPays && !cancellationToken.IsCancellationRequested
+                                   && ex is HttpRequestException or SocketException or IOException or OperationCanceledException)
+        {
+            answer = new PlanAnswer(null, $"it could not be reached ({ex.GetType().Name})");
+        }
+
+        if (answer.Failure is null)
+        {
+            return answer.Response!;
+        }
+
+        // A plan at its limit is everyday; anything else keeps the plan from being used while OpenRouter
+        // answers as if nothing were wrong, so this line is the one place it shows.
+        Sessions.Logger?.Log(answer.Told == RefusalAnswers.PlanLimitReached ? LogLevel.Information : LogLevel.Warning,
+            "Household {Household}'s ChatGPT plan did not take a call to {Model}{Instead}: {Reason}",
+            payment.HouseholdId, name, payment.OpenRouterPays ? ", asked of OpenRouter instead" : "", answer.Failure);
+        if (payment.OpenRouterPays)
+        {
+            answer.Response?.Dispose();
+            return await base.SendAsync(request, cancellationToken);
+        }
+
+        if (answer.Told is null)
+        {
+            return answer.Response!;
+        }
+
+        answer.Response?.Dispose();
+        throw new TurnRefusedException(answer.Told);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _openAi.Dispose();
+        }
+
+        base.Dispose(disposing);
+    }
+
+    // Failure: why the plan did not take the call, null where it did. Told: what a person is told of
+    // that where nothing else can answer, null where the failure is nobody's to mend. Response: what
+    // OpenAI answered, where it answered anything.
+    private sealed record PlanAnswer(HttpResponseMessage? Response, string? Failure = null, string? Told = null);
+
+    private async Task<PlanAnswer> AskAsync(Func<string, JsonObject> bodyFor, CancellationToken ct)
+    {
+        if (Sessions.PausedAnswer(payment.Plan.Connection) is { } paused)
+        {
+            return new PlanAnswer(null, "it is left alone for now", paused);
+        }
+
+        if (await Sessions.TokenAsync(payment.HouseholdId, payment.Plan.Connection, ct) is not { } token)
+        {
+            return new PlanAnswer(null, "it is signed in to no more", RefusalAnswers.PlanRefused);
+        }
+
+        var response = await PostAsync(bodyFor(token.Connection), token, ct);
+        if (response.StatusCode == HttpStatusCode.Unauthorized)
+        {
+            response.Dispose();
+            if (await Sessions.InPlaceOfAsync(payment.HouseholdId, token, ct) is not { } another)
+            {
+                return new PlanAnswer(null, "OpenAI ended its sign-in", RefusalAnswers.PlanRefused);
+            }
+
+            token = another;
+            response = await PostAsync(bodyFor(token.Connection), token, ct);
+        }
+
+        return response.IsSuccessStatusCode
+            ? await OpenedAsync(response, token.Connection, ct)
+            : await RefusedAsync(response, ct);
+    }
+
+    private async Task<HttpResponseMessage> PostAsync(JsonObject body, ChatGptPlanToken token, CancellationToken ct)
+    {
+        var bytes = Encoding.UTF8.GetBytes(body.ToJsonString());
+        using var request = new HttpRequestMessage(HttpMethod.Post, Sessions.ResponsesUrl);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token.AccessToken);
+        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
+        // On a plan OpenAI picks the machine, and so the cached prompt, by this header and not by the body's
+        // prompt_cache_key alone; Codex and opencode both send it.
+        if (ChatGptPlanWire.CacheKeyOf(sessionId) is { } cacheKey)
+        {
+            request.Headers.Add(SessionHeader, cacheKey);
+        }
+
+        request.Content = bytes.Length < CompressedFrom ? new ByteArrayContent(bytes) : Compressed(bytes);
+        request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+        return await _openAi.SendAsync(request, ct);
+    }
+
+    private static ByteArrayContent Compressed(byte[] bytes)
+    {
+        using var packed = new MemoryStream();
+        using (var zstd = new ZstandardStream(packed, CompressionLevel.Fastest, leaveOpen: true))
+        {
+            zstd.Write(bytes);
+        }
+
+        var content = new ByteArrayContent(packed.ToArray());
+        content.Headers.ContentEncoding.Add("zstd");
+        return content;
+    }
+
+    private async Task<PlanAnswer> RefusedAsync(HttpResponseMessage response, CancellationToken ct)
+    {
+        // Read here and left in the response, which is the answer where nothing else can give one.
+        await response.Content.LoadIntoBufferAsync(ct);
+        var error = ChatGptPlanWire.ErrorOf(await response.Content.ReadAsStringAsync(ct));
+        return new PlanAnswer(response, $"{(int)response.StatusCode}, {error}",
+            Told(error.Code) ?? (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden
+                ? Pause(RefusalAnswers.PlanRefused)
+                : null));
+    }
+
+    // An answer is the plan's once an event says more than that the response was opened: a limit reached
+    // is now and then told in the stream, under a 200.
+    private async Task<PlanAnswer> OpenedAsync(HttpResponseMessage response, string connection, CancellationToken ct)
+    {
+        try
+        {
+            return await PeekedAsync(response, connection, ct);
+        }
+        catch
+        {
+            response.Dispose();
+            throw;
+        }
+    }
+
+    private async Task<PlanAnswer> PeekedAsync(HttpResponseMessage response, string connection, CancellationToken ct)
+    {
+        var stream = await response.Content.ReadAsStreamAsync(ct);
+        var opened = new MemoryStream();
+        var chunk = new byte[8 * 1024];
+        var line = 0;
+        (bool Opening, PlanError? Failed) said = (true, null);
+        while (said.Opening)
+        {
+            var read = await stream.ReadAsync(chunk, ct);
+            if (read == 0)
+            {
+                break;
+            }
+
+            opened.Write(chunk, 0, read);
+            var bytes = opened.GetBuffer().AsMemory(0, (int)opened.Length);
+            for (var end = bytes.Span[line..].IndexOf((byte)'\n'); end >= 0 && said.Opening; end = bytes.Span[line..].IndexOf((byte)'\n'))
+            {
+                var text = Encoding.UTF8.GetString(bytes.Span.Slice(line, end));
+                line += end + 1;
+                if (text.StartsWith("data:", StringComparison.Ordinal))
+                {
+                    said = ChatGptPlanWire.Read(text[5..]);
+                }
+            }
+        }
+
+        var content = new StreamContent(new ChatGptPlanStream(stream, opened.ToArray(), connection, code => Told(code), response));
+        content.Headers.ContentType = new MediaTypeHeaderValue("text/event-stream");
+        var answer = new HttpResponseMessage(response.StatusCode) { Content = tapped(content), RequestMessage = response.RequestMessage };
+        return said.Failed is { } error
+            ? new PlanAnswer(answer, $"it failed, {error}", Told(error.Code))
+            : new PlanAnswer(answer);
+    }
+
+    // What a person is told of a code only they can mend, and the plan left alone meanwhile.
+    private string? Told(string? code) => code switch
+    {
+        LimitReached => Pause(RefusalAnswers.PlanLimitReached),
+        NotEligible => Pause(RefusalAnswers.PlanRefused),
+        _ => null
+    };
+
+    private string Pause(string answer)
+    {
+        Sessions.Pause(payment.Plan.Connection, answer);
+        return answer;
+    }
+
+    private static async Task<JsonObject?> BodyAsync(HttpRequestMessage request, CancellationToken ct)
+    {
+        if (request.Method != HttpMethod.Post || request.Content is not { } content)
+        {
+            return null;
+        }
+
+        try
+        {
+            return JsonNode.Parse(await content.ReadAsStringAsync(ct)) as JsonObject;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+}

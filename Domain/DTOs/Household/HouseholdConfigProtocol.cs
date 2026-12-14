@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Serialization;
 using Domain.DTOs.Channel;
@@ -76,6 +77,10 @@ public static class HouseholdConfigProtocol
     // own view is (the household named, the agent's token beside its credential) and answered 204.
     public const string OpenRouterKeyRefused = "openrouter-key-refused";
 
+    // Not a view either: the agent asking for the access token of the home's ChatGPT plan, with a
+    // ChatGptPlanTokenQuery, answered a ChatGptPlanToken or that there is no sign-in (404).
+    public const string ChatGptPlanToken = "chatgpt-plan-token";
+
     // Where a save is announced (a HouseholdConfigSaved, as JSON), so every reader drops what it
     // cached of that household. Pub/sub reaches only who is subscribed then: a reader's cache
     // lifetime is what bounds a missed one.
@@ -113,6 +118,21 @@ public static class HouseholdConfigProtocol
 public sealed record HouseholdConfigQuery(
     string? HouseholdId = null, string? CallToken = null, string? Assertion = null, string? Delegation = null);
 
+// Refused is the fingerprint of a token OpenAI refused, where the agent asks for another in its place.
+[PublicAPI]
+public sealed record ChatGptPlanTokenQuery(string HouseholdId, string CallToken, string? Refused = null);
+
+// An access token of the home's ChatGPT plan, and for how long it is still good: a span and not an
+// instant, since two hosts' clocks do not agree. Connection is the sign-in it is of (ChatGptPlan).
+[PublicAPI]
+public sealed record ChatGptPlanToken(string Connection, string AccessToken, int ValidForSeconds)
+{
+    public static string FingerprintOf(string accessToken) =>
+        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(accessToken)));
+
+    public override string ToString() => $"{nameof(ChatGptPlanToken)} {{ Connection = {Connection}, ValidForSeconds = {ValidForSeconds} }}";
+}
+
 // Many sections at once, with the model key unsealed, where a shared server is handed its own section
 // alone: the agent builds the household's agents from them and pays for their models. DisabledPeople
 // are the user ids of the members an owner disabled: the agent refuses their turns and believes no
@@ -134,7 +154,8 @@ public sealed record AgentHouseholdConfig(
     IReadOnlyList<string>? DisabledPeople = null,
     bool Suspended = false,
     IReadOnlyList<string>? OwnServers = null,
-    LemonadeBox? Lemonade = null)
+    LemonadeBox? Lemonade = null,
+    ChatGptPlan? ChatGptPlan = null)
 {
     // The key goes over the wire in clear, as the agent needs it; printed — a log line, an assertion's
     // message, the HouseholdAgents built from it — it says only whether there is one.
@@ -143,7 +164,8 @@ public sealed record AgentHouseholdConfig(
         builder.Append($"HouseholdId = {HouseholdId}, IsHome = {IsHome}, Settings = {Settings}, Agents = {Agents}, ");
         builder.Append($"Features = {Features}, Spaces = {Spaces}, OpenRouterApiKey = {(OpenRouterApiKey is null ? "none" : "[set]")}, ");
         builder.Append($"DisabledPeople = [{string.Join(", ", DisabledPeople ?? [])}], Suspended = {Suspended}, ");
-        builder.Append($"OwnServers = [{string.Join(", ", OwnServers ?? [])}], Lemonade = {Lemonade?.ToString() ?? "none"}");
+        builder.Append($"OwnServers = [{string.Join(", ", OwnServers ?? [])}], Lemonade = {Lemonade?.ToString() ?? "none"}, ");
+        builder.Append($"ChatGptPlan = {(ChatGptPlan is null ? "none" : "[connected]")}");
         return true;
     }
 }
@@ -174,7 +196,18 @@ public sealed record HouseholdLemonadeBox(string HouseholdId, LemonadeBox Box);
 // A household's agents as a person picks among them: each one's id and name, in the section's order,
 // and the one answering where nobody picked (none: the agent's own default decides).
 [PublicAPI]
-public sealed record HouseholdAgentNames(string? DefaultAgent, IReadOnlyList<HouseholdAgentName> Agents);
+public sealed record HouseholdAgentNames(string? DefaultAgent, IReadOnlyList<HouseholdAgentName> Agents)
+{
+    // What the household pays for its models with, which says the ones its picker offers. Null from an
+    // accounts service that does not say, and then none is left out.
+    public HouseholdPaying? Paying { get; init; }
+}
+
+// Whether a household saved an OpenRouter key of its own, whether it is the home (whose calls go on the
+// deployment's key where it saved none, if the deployment has one: the agent's to say), and its ChatGPT
+// plan. Never the key.
+[PublicAPI]
+public sealed record HouseholdPaying(bool OwnKey, bool IsHome, ChatGptPlan? Plan);
 
 // What a picker shows of an agent beside its name — its description, and the model and effort it runs
 // on, which only the household's configuration knows for an agent the deployment does not run itself.
@@ -233,7 +266,10 @@ public enum HouseholdConfigRefusal
 
     // The household's secrets cannot be opened here: no master key, or a data key wrapped under
     // another one.
-    SecretsUnavailable
+    SecretsUnavailable,
+
+    // The agent asked for the token of a ChatGPT plan, and the household is signed in to none.
+    NoChatGptPlan
 }
 
 // Published on HouseholdConfigProtocol.SavedChannel when a section is saved, and when the household is

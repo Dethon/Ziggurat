@@ -28,7 +28,8 @@ public sealed class HouseholdConfigurationClient(
     IConnectionMultiplexer? redis,
     TimeProvider clock,
     TimeSpan lifetime,
-    ILogger<HouseholdConfigurationClient>? logger = null) : IHouseholdConfiguration, IHouseholdKeyReports, IHouseholdConfigSaves, IAsyncDisposable
+    ILogger<HouseholdConfigurationClient>? logger = null) : IHouseholdConfiguration, IHouseholdKeyReports, IChatGptPlanTokens,
+    IHouseholdConfigSaves, IAsyncDisposable
 {
     public const string ClientName = "accounts-household-config";
 
@@ -123,6 +124,23 @@ public sealed class HouseholdConfigurationClient(
         using var response = await SendAsync(HouseholdConfigProtocol.OpenRouterKeyRefused, new HouseholdConfigQuery(householdId, token), ct);
     }
 
+    // Never kept here: what is lent has a lifetime of its own, which its borrower goes by.
+    public async Task<ChatGptPlanToken?> ChatGptPlanTokenAsync(string householdId, string? refused, CancellationToken ct)
+    {
+        var token = agentToken?.Invoke()
+                    ?? throw new InvalidOperationException("only the agent borrows a household's ChatGPT plan, with a token of its own");
+        try
+        {
+            using var response = await SendAsync(
+                HouseholdConfigProtocol.ChatGptPlanToken, new ChatGptPlanTokenQuery(householdId, token, refused), ct);
+            return await response.Content.ReadFromJsonAsync<ChatGptPlanToken>(JsonSerializerOptions.Web, ct);
+        }
+        catch (HouseholdConfigRefusedException ex) when (ex.Refusal.Reason == HouseholdConfigRefusal.NoChatGptPlan)
+        {
+            return null;
+        }
+    }
+
     public event Action<HouseholdConfigSaved>? Saved;
 
     public Task ListenAsync(CancellationToken ct) => SubscribeAsync(ct);
@@ -180,7 +198,7 @@ public sealed class HouseholdConfigurationClient(
     }
 
     // An answer that stood, or the refusal or outage it was as an exception.
-    private async Task<HttpResponseMessage> SendAsync(string view, HouseholdConfigQuery query, CancellationToken ct)
+    private async Task<HttpResponseMessage> SendAsync<TQuery>(string view, TQuery query, CancellationToken ct)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, HouseholdConfigProtocol.PathOf(view).TrimStart('/'))
         {

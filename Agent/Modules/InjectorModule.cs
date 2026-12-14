@@ -199,6 +199,10 @@ public static class InjectorModule
                     sp.GetRequiredService<ILogger<ChannelAgentCatalogs>>(),
                     sp.GetService<IHostApplicationLifetime>()?.ApplicationStarted ?? default))
                 .AddSingleton<IHostedService>(sp => sp.GetRequiredService<ChannelAgentCatalogs>())
+                // One for every agent and for memory, so a plan at its limit is left alone by them all.
+                .AddSingleton(sp => new ChatGptPlanSessions(
+                    sp.GetRequiredService<IChatGptPlanTokens>(), settings.ChatGptPlan, TimeProvider.System,
+                    sp.GetService<ILogger<ChatGptPlanSessions>>()))
                 .AddSingleton<IAgentFactory>(sp =>
                     new MultiAgentFactory(
                         sp,
@@ -325,7 +329,7 @@ public static class InjectorModule
             // that household first opens its tunnel.
             foreach (var endpoint in settings.ChannelEndpoints.Where(e => !NamesOwnServer(e)))
             {
-                services = services.AddSingleton<IChannelConnection>(sp => ConnectionFor(sp, endpoint, ChannelHousehold.Every));
+                services = services.AddSingleton<IChannelConnection>(sp => ConnectionFor(sp, settings, endpoint, ChannelHousehold.Every));
             }
 
             return services
@@ -358,7 +362,7 @@ public static class InjectorModule
                         },
                         (endpoint, household) =>
                         {
-                            var connection = ConnectionFor(sp, endpoint, household);
+                            var connection = ConnectionFor(sp, settings, endpoint, household);
                             sp.GetRequiredService<LiveConnectionSet<IChannelConnection>>().Add(connection);
                             return connection;
                         }));
@@ -384,7 +388,7 @@ public static class InjectorModule
             McpServerEndpoint.Of(endpoint.Endpoint, _ => null).NamesOwnServer;
 
         private static McpChannelConnection ConnectionFor(
-            IServiceProvider sp, ChannelEndpoint endpoint, ChannelHousehold household) =>
+            IServiceProvider sp, AgentSettings settings, ChannelEndpoint endpoint, ChannelHousehold household) =>
             new(endpoint.ChannelId, endpoint.AttachOnly, sp.GetService<ILogger<McpChannelConnection>>(),
                 callTokens: sp.GetRequiredService<CallTokens>())
             {
@@ -394,7 +398,8 @@ public static class InjectorModule
                 ShowsToolResults = endpoint.ShowsToolResults ?? endpoint.ShowsToolCalls,
                 Household = household,
                 ConversationGone = sp.GetService<KeptConversationSweeper>() is { } sweeper ? sweeper.SaidGone : null,
-                HouseholdLemonadeModels = household.IsEvery ? () => HouseholdLemonadeModels(sp) : null
+                HouseholdLemonadeModels = household.IsEvery ? () => HouseholdLemonadeModels(sp) : null,
+                DeploymentPays = !string.IsNullOrWhiteSpace(settings.OpenRouter.ApiKey)
             };
 
         private IServiceCollection AddRedis(RedisConfiguration config, RetentionSettings retention)

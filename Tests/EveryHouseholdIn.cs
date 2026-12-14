@@ -15,7 +15,8 @@ namespace Tests;
 // household's spaces section, asked each time so a test can share or unshare an app (the one default
 // space by default), or throw for an accounts service that cannot answer. `appAsks` each household's daily
 // caps on its apps' asks, asked each time likewise (none set by default). `appsFeature` whether each
-// household's apps feature is on, asked each time likewise (on by default).
+// household's apps feature is on, asked each time likewise (on by default). `paying` what every household
+// pays for its models with, asked each time likewise (unsaid by default, which offers every model).
 internal sealed class EveryHouseholdIn(
     TimeZoneInfo zone, IReadOnlyList<HouseholdAgentName>? agents = null,
     IReadOnlyDictionary<string, TimeZoneInfo>? zones = null, HouseholdSugaryPeople? sugaryPeople = null,
@@ -24,7 +25,8 @@ internal sealed class EveryHouseholdIn(
     Func<string, SpacesSection>? spaces = null,
     Func<string, AppAsksSection>? appAsks = null,
     Func<string, AppsFeature>? appsFeature = null,
-    Func<bool>? agentNamesDown = null) : IHouseholdConfiguration
+    Func<bool>? agentNamesDown = null,
+    Func<HouseholdPaying?>? paying = null) : IHouseholdConfiguration
 {
     public Task<BraveSearchKey?> BraveSearchKeyAsync(string householdId, HouseholdProof proof, CancellationToken ct) =>
         Task.FromResult(braveKeys is null ? new BraveSearchKey("stand-in") : braveKeys.GetValueOrDefault(householdId));
@@ -57,7 +59,7 @@ internal sealed class EveryHouseholdIn(
         agents is null
             ? throw new NotSupportedException("a shared server's stand-in lists no agents")
             : agentNamesDown?.Invoke() == true ? throw new HttpRequestException("the accounts service is down")
-            : Task.FromResult(new HouseholdAgentNames(agents.FirstOrDefault()?.Id, agents));
+            : Task.FromResult(new HouseholdAgentNames(agents.FirstOrDefault()?.Id, agents) { Paying = paying?.Invoke() });
 
     public Task<HouseholdSugaryPeople> SugaryPeopleAsync(string householdId, HouseholdProof proof, CancellationToken ct) =>
         Task.FromResult(sugaryPeople ?? new HouseholdSugaryPeople([]));

@@ -1,5 +1,7 @@
 using Domain.DTOs;
+using Domain.DTOs.Household;
 using Domain.DTOs.Metrics;
+using Infrastructure.Agents.ChatClients;
 using Infrastructure.Memory;
 using Microsoft.Extensions.AI;
 using Shouldly;
@@ -44,5 +46,32 @@ public sealed class PaidChatClientsTests : IAsyncLifetime
 
         _model.Requests.ShouldAllBe(request => request.Authorization == "Bearer deployment-key");
         _metrics.Published.OfType<TokenUsageEvent>().Select(e => e.TenantId).ShouldBe([Household, null]);
+    }
+
+    // Memory of a household with a ChatGPT plan is paid for as its turns are: on the plan where it serves
+    // the model, and where there is no key besides, on a model the plan does serve.
+    [Theory]
+    [InlineData("openai/gpt-6-luna", "deployment-key", true)]
+    [InlineData("m", "deployment-key", false)]
+    [InlineData("m", "", true)]
+    public async Task APlanHoldersCall_IsPaidForByThePlanWhereItCanBe(string model, string deploymentKey, bool plan)
+    {
+        await using var openAi = await FakeOpenRouter.StartAsync();
+        var clients = new PaidChatClients(_model.ApiUrl, deploymentKey, model, _metrics,
+            plans: new ChatGptPlanSessions(new Tokens(), new ChatGptPlanOptions { ApiUrl = openAi.ApiUrl }, TimeProvider.System),
+            configured: ["z-ai/glm-5.2", "openai/gpt-6-luna"]);
+
+        await clients.For(new ModelPayer(Household, null, new ChatGptPlan("c", [new("gpt-6-luna")])))
+            .GetResponseAsync([new ChatMessage(ChatRole.User, "hola")]);
+
+        (plan ? _model : openAi).Requests.ShouldBeEmpty();
+        (plan ? openAi : _model).Requests.ShouldHaveSingleItem().Body["model"]!.GetValue<string>().ShouldBe(plan ? "gpt-6-luna" : "m");
+        _metrics.Published.OfType<TokenUsageEvent>().ShouldHaveSingleItem().TenantId.ShouldBe(Household);
+    }
+
+    private sealed class Tokens : IChatGptPlanTokens
+    {
+        public Task<ChatGptPlanToken?> ChatGptPlanTokenAsync(string householdId, string? refused, CancellationToken ct) =>
+            Task.FromResult<ChatGptPlanToken?>(new ChatGptPlanToken("c", "plan-token", 3600));
     }
 }

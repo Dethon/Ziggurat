@@ -19,10 +19,14 @@ public sealed class MutableAgentCatalog : IMutableAgentCatalog
     public IReadOnlyList<PatchableModel> LemonadeModelsOf(string householdId) =>
         _lemonade.GetValueOrDefault(householdId) ?? [];
 
+    public bool DeploymentPays { get; private set; } = true;
+
     public void Replace(
         IReadOnlyList<AgentCatalogEntry> agents,
-        IReadOnlyDictionary<string, IReadOnlyList<PatchableModel>>? householdLemonadeModels = null)
+        IReadOnlyDictionary<string, IReadOnlyList<PatchableModel>>? householdLemonadeModels = null,
+        bool deploymentPays = true)
     {
+        DeploymentPays = deploymentPays;
         _agents = [.. agents];
         _lemonade = householdLemonadeModels ?? new Dictionary<string, IReadOnlyList<PatchableModel>>();
     }

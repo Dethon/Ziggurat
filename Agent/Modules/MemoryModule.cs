@@ -2,6 +2,7 @@ using System.ClientModel;
 using System.Net.Http.Headers;
 using Domain.Contracts;
 using Domain.DTOs;
+using Domain.DTOs.Channel;
 using Domain.Memory;
 using Domain.Tools.Memory;
 using Infrastructure.Agents.ChatClients;
@@ -112,6 +113,8 @@ public static class MemoryModule
             openRouterConfig["apiUrl"]!, openRouterConfig["apiKey"]!, model,
             sp.GetRequiredService<IMetricsPublisher>(),
             openRouterConfig.GetValue<int?>("maxContextTokens"),
-            providerRouting);
+            providerRouting,
+            plans: sp.GetService<ChatGptPlanSessions>(),
+            configured: [.. (config.GetSection("patchableModels").Get<PatchableModel[]>() ?? []).Select(m => m.Id)]);
     }
 }

@@ -74,11 +74,12 @@ public sealed record HouseholdAgents
     // saved key takes priority over the deployment's (user, 2026-11-13) — and the home with none, like
     // agents no household's configuration gave, on the deployment's own key. Null for any other
     // household that set none: it pays for nothing, so its turns are refused — its agents are still
-    // listed, since naming them costs nothing.
+    // listed, since naming them costs nothing. A ChatGPT plan pays beside the key and never in place of
+    // another household's missing one, since a payer with no key is sent on the deployment's.
     public ModelPayer? Payer => Configuration switch
     {
-        { OpenRouterApiKey: { Length: > 0 } key } => new ModelPayer(HouseholdId, new ModelKey(key)),
-        null or { IsHome: true } => new ModelPayer(HouseholdId, null),
+        { OpenRouterApiKey: { Length: > 0 } key } => new ModelPayer(HouseholdId, new ModelKey(key), Configuration.ChatGptPlan),
+        null or { IsHome: true } => new ModelPayer(HouseholdId, null, Configuration?.ChatGptPlan),
         _ => null
     };
 
@@ -203,12 +204,12 @@ public sealed record HouseholdAgents
     // What a turn builds this agent from, which a conversation compares its agent's against before
     // each later turn (DisposableAgent.IsStaleAsync): the definition as offered — its name, its
     // instructions, what the features left it — as text, since its lists compare by reference; the
-    // zone it is told its time in; the rounds of calls a turn may run; and the key it is paid with,
-    // compared as a key and never revealed.
+    // zone it is told its time in; the rounds of calls a turn may run; and the key and the plan it is
+    // paid with, the key compared as a key and never revealed.
     // Null for an agent the household does not define (a person's registered one).
     public AgentAsBuilt? AsBuilt(string agentId) =>
         Find(agentId) is { } definition
-            ? new AgentAsBuilt(JsonSerializer.Serialize(definition), TimeZone, Payer?.Key, Configuration?.Lemonade, MaxToolRounds)
+            ? new AgentAsBuilt(JsonSerializer.Serialize(definition), TimeZone, Payer?.Key, Configuration?.Lemonade, MaxToolRounds, Payer?.Plan)
             : null;
 
     public AgentDefinition? Find(string agentId) =>
@@ -258,4 +259,5 @@ public sealed record HouseholdAgents
 // The Lemonade box is the household's own as its configuration names it: the routing client is built
 // with it, so a box added, moved or removed rebuilds the agent as a key changed does.
 public sealed record AgentAsBuilt(
-    string Definition, string? TimeZone, ModelKey? Key, LemonadeBox? Lemonade = null, int? MaxToolRounds = null);
+    string Definition, string? TimeZone, ModelKey? Key, LemonadeBox? Lemonade = null, int? MaxToolRounds = null,
+    ChatGptPlan? Plan = null);

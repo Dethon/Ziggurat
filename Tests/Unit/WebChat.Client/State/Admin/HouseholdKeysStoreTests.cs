@@ -41,4 +41,31 @@ public sealed class HouseholdKeysStoreTests
 
         store.State.Notice.ShouldBe(new AdminNotice(AdminNoticeKind.Warning, "OpenRouter refused it: invalid."));
     }
+
+    // OpenAI's page stays on offer while the owner is at it, a refused address and another key's save
+    // included, and is gone once the plan is connected.
+    [Fact]
+    public void AChatGptSignIn_IsOfferedUntilThePlanIsConnected()
+    {
+        var dispatcher = new Dispatcher();
+        using var store = new HouseholdKeysStore(dispatcher);
+
+        dispatcher.Dispatch(new StartChatGptSignIn(false));
+        store.State.Saving.ShouldBe(KeyForm.ChatGptPlan);
+        dispatcher.Dispatch(new ChatGptSignInStarted("https://auth.openai.com/authorize"));
+        store.State.Saving.ShouldBeNull();
+
+        dispatcher.Dispatch(new FinishChatGptSignIn("http://localhost/wrong"));
+        dispatcher.Dispatch(new HouseholdKeysNotSaved(KeyForm.ChatGptPlan, new AdminNotice(AdminNoticeKind.Refused, "Not that address.")));
+        dispatcher.Dispatch(new HouseholdKeysSaved(KeyForm.OpenRouter, _keys, null));
+        store.State.ChatGptSignIn.ShouldBe("https://auth.openai.com/authorize");
+
+        dispatcher.Dispatch(new HouseholdKeysSaved(KeyForm.ChatGptPlan, _keys, null));
+        store.State.ChatGptSignIn.ShouldBeNull();
+    }
+
+    // The pasted address holds the sign-in's code, which nothing that prints an action may show.
+    [Fact]
+    public void ThePastedAddress_IsInNoPrintedAction() =>
+        new FinishChatGptSignIn("http://localhost/?code=secret").ToString().ShouldNotContain("secret");
 }

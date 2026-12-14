@@ -3,7 +3,8 @@
 A self-hosted AI assistant for households. People reach it from a browser chat, Telegram and voice
 satellites around the house. It works through MCP servers: notes, the web, a Linux sandbox, a media
 library, Home Assistant, a printer, timers, schedules and a carb-counting log. It also keeps a
-memory of each person. Models come from OpenRouter, or from a Lemonade box on the local network.
+memory of each person. Models come from OpenRouter, from the home's ChatGPT plan, or from a Lemonade
+box on the local network.
 
 One **deployment** serves any number of **households**. The deployment runs the agent, the channels,
 the accounts service and the servers every household shares. Each household runs its **own servers**
@@ -186,7 +187,9 @@ signed assertion, never a header or name a client sent.
   needs. Owners edit everything from the admin area in WebChat. When two owners save stale copies,
   the saves merge item by item.
 - **Keys** belong to the household: an OpenRouter key and credit, Idealista, its own Telegram bots,
-  and an optional Lemonade box. The home household pays with the deployment's key.
+  and an optional Lemonade box. The home household pays with the deployment's key, and may connect a
+  ChatGPT plan, which then pays first for OpenAI's models. A model picker offers only what its
+  household can pay for.
 - **Signing.** The accounts service signs assertions. The agent signs **call tokens** for each tool
   call, bound to one server, and **delegations** for deferred work such as a schedule's fire, a
   watch's fire or a login wake. Both publish their keys as JWKS, and both have

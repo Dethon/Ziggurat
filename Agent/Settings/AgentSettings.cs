@@ -23,6 +23,9 @@ public record AgentSettings
     public required OpenRouterConfiguration OpenRouter { get; init; }
     public required RedisConfiguration Redis { get; init; }
 
+    // Where a household's ChatGPT plan is spent, and how long a plan at its limit is left alone.
+    public ChatGptPlanOptions ChatGptPlan { get; init; } = new();
+
     // No agents: a household's are its configuration's, kept by the accounts service
     // (.claude/rules/household-config.md), read per turn and built from the shipped templates or the
     // definitions seeded for it (HouseholdAgents).

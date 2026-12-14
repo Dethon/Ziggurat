@@ -45,6 +45,25 @@ public sealed class AdminService(HttpClient httpClient) : IAdminService
     public Task<AdminAnswer<HouseholdKeys>> RemoveLemonadeBoxAsync() =>
         SendAsync(new HttpRequestMessage(HttpMethod.Delete, AdminProtocol.LemonadeBox), SavedAsync<HouseholdKeys>);
 
+    public Task<AdminAnswer<ChatGptSignInPage>> StartChatGptSignInAsync(bool anotherAccount) =>
+        SendAsync(
+            new HttpRequestMessage(HttpMethod.Post, AdminProtocol.ChatGptPlanStart)
+            {
+                Content = JsonContent.Create(new ChatGptSignInStart(anotherAccount))
+            },
+            async content => new AdminAnswer<ChatGptSignInPage>.Answered((await content.ReadFromJsonAsync<ChatGptSignInPage>())!));
+
+    public Task<AdminAnswer<HouseholdKeys>> FinishChatGptSignInAsync(string address) =>
+        SendAsync(
+            new HttpRequestMessage(HttpMethod.Post, AdminProtocol.ChatGptPlanFinish)
+            {
+                Content = JsonContent.Create(new ChatGptSignInFinish(address))
+            },
+            SavedAsync<HouseholdKeys>);
+
+    public Task<AdminAnswer<HouseholdKeys>> DisconnectChatGptPlanAsync() =>
+        SendAsync(new HttpRequestMessage(HttpMethod.Delete, AdminProtocol.ChatGptPlan), SavedAsync<HouseholdKeys>);
+
     public Task<AdminAnswer<HouseholdKeys>> SaveTelegramBotAsync(string agentId, TelegramBotKey bot) =>
         SaveKeysAsync(AdminProtocol.TelegramBot(agentId), bot);
 

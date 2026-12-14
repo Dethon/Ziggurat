@@ -49,17 +49,24 @@ public static class AgentCatalogBuilder
     // none where the registered catalogue is silent (AttachmentCapability is permissive there).
     public static IReadOnlyList<AgentCatalogEntry> ForHousehold(
         HouseholdAgentNames household, IReadOnlyList<AgentCatalogEntry> registered,
-        IReadOnlyList<PatchableModel>? householdLemonade = null)
+        IReadOnlyList<PatchableModel>? householdLemonade = null, bool deploymentPays = true)
     {
         var deployment = registered.FirstOrDefault();
-        var patchable = PatchableIn(registered, householdLemonade);
+        var access = AccessOf(household, deploymentPays);
+        var offered = PatchableIn(registered, householdLemonade);
+        var patchable = access is null ? offered : offered?.Where(model => access.Serves(model.Id)).ToList();
+        var configured = (offered ?? []).Select(model => model.Id).ToList();
         var answersByDefault = household.Agents.Any(a => a.Id == household.DefaultAgent)
             ? household.DefaultAgent
             : household.Agents.FirstOrDefault()?.Id;
         return
         [
-            .. household.Agents.Select(agent => entryOf(agent) with { IsHouseholdDefault = agent.Id == answersByDefault })
+            .. household.Agents.Select(runsOn).Select(agent => entryOf(agent) with { IsHouseholdDefault = agent.Id == answersByDefault })
         ];
+
+        // An agent on a model nothing pays for runs on another (ModelAccess), and is shown on it.
+        HouseholdAgentName runsOn(HouseholdAgentName agent) =>
+            agent.Model is { } model && access?.InPlaceOf(model, configured) is { } paid ? agent with { Model = paid } : agent;
 
         AgentCatalogEntry entryOf(HouseholdAgentName agent) =>
                 registered.FirstOrDefault(entry => entry.Id == agent.Id && entry.DefaultModel == agent.Model) is { } same
@@ -81,9 +88,17 @@ public static class AgentCatalogBuilder
                         AcceptedBy(agent.Model, registered));
     }
 
+    // What a household can pay for, or null where its accounts service does not say. deploymentPays: whether
+    // the deployment has an OpenRouter key, as the agent registered it, which pays for the home alone.
+    public static ModelAccess? AccessOf(HouseholdAgentNames household, bool deploymentPays) =>
+        household.Paying is { } paying
+            ? new ModelAccess(paying.OwnKey || (paying.IsHome && deploymentPays), paying.Plan)
+            : null;
+
     // The models a turn of any agent of a household may be switched to, from the catalogue the agent
-    // registered. A Lemonade model is its box's household's: the configured models, then the household's
-    // own box's (the home's own or the deployment's), never the registered ones from the deployment's.
+    // registered, before what the household can pay for is weighed. A Lemonade model is its box's
+    // household's: the configured models, then the household's own box's (the home's own or the
+    // deployment's), never the registered ones from the deployment's.
     public static IReadOnlyList<PatchableModel>? PatchableIn(
         IReadOnlyList<AgentCatalogEntry> registered, IReadOnlyList<PatchableModel>? householdLemonade) =>
         registered.FirstOrDefault()?.PatchableModels is { } models

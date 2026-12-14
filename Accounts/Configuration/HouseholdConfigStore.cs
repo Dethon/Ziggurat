@@ -80,7 +80,10 @@ public sealed class HouseholdConfigStore(
     public async Task<T?> ReadAsync<T>(string householdId, SectionSchema<T> schema, CancellationToken ct) where T : class =>
         await ReadAsync(householdId, (SectionSchema)schema, ct) is { } document ? schema.Read(document) : null;
 
-    public async Task<SectionSave> SaveAsync(string householdId, SectionSchema schema, JsonObject input, CancellationToken ct)
+    // announce: false is a save no reader was answered anything of (a ChatGPT token replaced every hour):
+    // announced, it would drop everything every reader keeps of the household.
+    public async Task<SectionSave> SaveAsync(
+        string householdId, SectionSchema schema, JsonObject input, CancellationToken ct, bool announce = true)
     {
         await using var db = await contexts.CreateDbContextAsync(ct);
         if (await db.Tenants.SingleOrDefaultAsync(t => t.Id == householdId, ct) is not { } household)
@@ -138,8 +141,10 @@ public sealed class HouseholdConfigStore(
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
 
-        var notTold = await announcer.AnnounceAsync(
-            HouseholdConfigProtocol.SavedChannel, new HouseholdConfigSaved(household.Id, schema.Name), ct);
+        var notTold = announce
+            ? await announcer.AnnounceAsync(
+                HouseholdConfigProtocol.SavedChannel, new HouseholdConfigSaved(household.Id, schema.Name), ct)
+            : null;
         return new SectionSave.Saved(schema.CurrentVersion, notTold);
     }
 

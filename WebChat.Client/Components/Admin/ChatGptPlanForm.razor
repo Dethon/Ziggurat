@@ -1,0 +1,116 @@
+@using Domain.DTOs.Admin
+@using WebChat.Client.State.Admin
+@inject IDispatcher Dispatcher
+
+@* The home's ChatGPT plan: an owner is told whom it pays for, continues on OpenAI's own page in another
+   tab, and pastes back the address that page ends on — the browser's own machine, where nothing answers.
+   The button that leaves for OpenAI is a link with the address already in it, so no blocker of pop-ups
+   stands in its way. *@
+<form class="admin-form admin-key" aria-labelledby="admin-key-chatgpt" @onsubmit="Finish">
+    <h2 id="admin-key-chatgpt">ChatGPT plan</h2>
+    <p class="admin-field-hint">
+        While a plan is connected, OpenAI's models are billed to it for everyone in the household: what its
+        people ask, and what its agents do on their own. That uses up the plan's own limit. OpenRouter is
+        used for those models when the plan reaches its limit or cannot be used, and for every other model.
+    </p>
+    @if (Plan.State == ChatGptPlanState.NotConnected)
+    {
+        <p class="admin-key-status admin-key-status-none">Not connected</p>
+    }
+    else
+    {
+        <p class="admin-key-status admin-key-status-@(Connected ? "working" : "rejected")">
+            <span class="admin-key-state">@(Connected ? "Connected" : "Ended")</span>
+            @if (Plan.Email is { } email)
+            {
+                <span class="admin-key-ending">as @email</span>
+            }
+            @if (Connected && Plan.ConnectedAt is { } since)
+            {
+                <span class="admin-key-checked">since @AdminTime.Of(since)</span>
+            }
+            @if (Plan.Reason is { } reason)
+            {
+                <span class="admin-key-reason">@reason</span>
+            }
+        </p>
+    }
+    @if (Connected)
+    {
+        <p class="admin-key-address">Pays for @(Plan.Models.Count == 0 ? "no model" : string.Join(", ", Plan.Models))</p>
+        <p class="admin-field-hint">
+            <a href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener noreferrer">Manage usage</a>
+        </p>
+        <CheckAgainButton Label="@(State.Checking?.Form == KeyForm.ChatGptPlan ? "Checking" : "Check again")"
+                          Disabled="@Busy" OnCheck="() => Dispatcher.Dispatch(new CheckHouseholdKey(KeyForm.ChatGptPlan, null))" />
+    }
+    @if (State.ChatGptSignIn is { } signInPage)
+    {
+        <a class="admin-save admin-link-button" href="@signInPage" target="_blank" rel="noopener noreferrer" data-oai-siwc-button>Continue with ChatGPT</a>
+        <label class="admin-field">
+            <span class="admin-field-label">The address you end on</span>
+            <input name="chatGptAddress" type="password" @bind="_address" @bind:event="oninput"
+                   spellcheck="false" autocomplete="off" required />
+            <span class="admin-field-hint">
+                Once you have agreed, the tab shows a page that will not open. That is expected: copy its
+                whole address from the address bar and paste it here.
+            </span>
+        </label>
+    }
+    <div class="admin-actions">
+        @if (State.ChatGptSignIn is not null)
+        {
+            <button type="submit" class="admin-save" disabled="@Busy">
+                @(State.Saving == KeyForm.ChatGptPlan ? "Connecting" : "Connect")
+            </button>
+        }
+        else if (!Connected)
+        {
+            <button type="button" class="admin-save" disabled="@Busy" @onclick="() => Start(false)">
+                @(Plan.Email is { } known ? $"Connect {known}" : "Connect a plan")
+            </button>
+        }
+        @if (State.ChatGptSignIn is null && Plan.Email is not null)
+        {
+            <button type="button" class="admin-secondary" disabled="@Busy" @onclick="() => Start(true)">Use another account</button>
+        }
+        @if (Plan.State != ChatGptPlanState.NotConnected)
+        {
+            <button type="button" class="admin-secondary" disabled="@Busy"
+                    @onclick="() => Dispatcher.Dispatch(new DisconnectChatGptPlan())">Disconnect</button>
+        }
+    </div>
+    <KeyFormNotice Form="KeyForm.ChatGptPlan" State="State" />
+</form>
+
+@code {
+    private string _address = "";
+    private string? _signInPage;
+
+    [Parameter, EditorRequired] public ChatGptPlanStatus Plan { get; set; } = default!;
+
+    [Parameter, EditorRequired] public HouseholdKeysState State { get; set; } = default!;
+
+    private bool Connected => Plan.State == ChatGptPlanState.Connected;
+
+    private bool Busy => State.Saving is not null || State.Checking is not null;
+
+    // An address belongs to the sign-in it was pasted for, and holds its code: gone with it.
+    protected override void OnParametersSet()
+    {
+        if (_signInPage != State.ChatGptSignIn)
+        {
+            (_signInPage, _address) = (State.ChatGptSignIn, "");
+        }
+    }
+
+    private void Start(bool anotherAccount) => Dispatcher.Dispatch(new StartChatGptSignIn(anotherAccount));
+
+    private void Finish()
+    {
+        if (State.ChatGptSignIn is not null)
+        {
+            Dispatcher.Dispatch(new FinishChatGptSignIn(_address.Trim()));
+        }
+    }
+}

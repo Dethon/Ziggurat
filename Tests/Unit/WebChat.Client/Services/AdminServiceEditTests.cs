@@ -101,6 +101,28 @@ public class AdminServiceEditTests
         remove.Request.RequestUri!.AbsolutePath.ShouldBe(AdminProtocol.LemonadeBox);
     }
 
+    // The home's ChatGPT plan: a sign-in started, finished with the pasted address in the body and never in
+    // an address of ours, and ended.
+    [Fact]
+    public async Task AChatGptPlan_IsStartedFinishedAndDisconnected_AtItsRoutes()
+    {
+        var start = new Recording(HttpStatusCode.OK, """{"url":"https://auth.openai.com/authorize"}""");
+        var finish = new Recording(HttpStatusCode.OK, """{"value":{"paysWithDeploymentKey":true,"telegramBots":[]}}""");
+        var end = new Recording(HttpStatusCode.OK, """{"value":{"paysWithDeploymentKey":true,"telegramBots":[]}}""");
+
+        var page = await Service(start).StartChatGptSignInAsync(anotherAccount: true);
+        await Service(finish).FinishChatGptSignInAsync("http://localhost/?code=abc");
+        await Service(end).DisconnectChatGptPlanAsync();
+
+        page.ShouldBeOfType<AdminAnswer<ChatGptSignInPage>.Answered>().Value.Url.ShouldBe("https://auth.openai.com/authorize");
+        start.Request!.RequestUri!.AbsolutePath.ShouldBe(AdminProtocol.ChatGptPlanStart);
+        ((bool)JsonNode.Parse(start.Sent!)!["anotherAccount"]!).ShouldBeTrue();
+        finish.Request!.RequestUri!.PathAndQuery.ShouldBe(AdminProtocol.ChatGptPlanFinish);
+        ((string)JsonNode.Parse(finish.Sent!)!["address"]!).ShouldBe("http://localhost/?code=abc");
+        end.Request!.Method.ShouldBe(HttpMethod.Delete);
+        end.Request.RequestUri!.AbsolutePath.ShouldBe(AdminProtocol.ChatGptPlan);
+    }
+
     // A key is checked again from what is stored: the page posts to the key's check route and sends no key.
     [Fact]
     public async Task CheckingAKey_PostsToItsCheckRoute_WithNoBody()

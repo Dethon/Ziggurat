@@ -50,6 +50,9 @@ public record AccountsSettings
     // given to answer. Generic (appsettings.json): a test stack points them at a stub.
     public KeyProbeSettings KeyProbes { get; init; } = new();
 
+    // How the home signs in with ChatGPT, so OpenAI's models are paid for by its plan.
+    public ChatGptPlanSettings ChatGptPlan { get; init; } = new();
+
     // Where the agent publishes the keys its call tokens verify with: a shared server proves which
     // household it asks about with the call token it was handed, and the agent proves it is the agent
     // with one of its own. Per deployment (AGENTKEYSURL in compose); the default is compose's value.
@@ -200,6 +203,34 @@ public record KeyProbeSettings
 
     // A provider that has not answered by then could not be asked: the key is saved unchecked.
     public TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(10);
+}
+
+public record ChatGptPlanSettings
+{
+    // OpenAI's sign-in, and the issuer its ID tokens name.
+    public string AuthUrl { get; init; } = "https://auth.openai.com/";
+    public string Issuer { get; init; } = "https://auth.openai.com";
+
+    // OpenAI's API, asked here for the plan's models alone; Resource is the name its tokens are asked for
+    // by, which stays OpenAI's wherever a test stack points ApiUrl.
+    public string ApiUrl { get; init; } = "https://api.openai.com/v1/";
+    public string Resource { get; init; } = "https://api.openai.com/v1";
+
+    // What OpenAI shows the owner as asking.
+    public string AppName { get; init; } = "Ziggurat";
+
+    // Where OpenAI sends the owner's browser back: always the browser's own machine, 127.0.0.1 and this
+    // path being all it allows, so nothing answers there and the owner pastes the address back. The port
+    // is one nothing is likely to be listening on.
+    public string RedirectUri { get; init; } = "http://127.0.0.1:41455/auth/callback";
+
+    // How long an owner has to come back from OpenAI's page.
+    public TimeSpan SignInLifetime { get; init; } = TimeSpan.FromMinutes(15);
+
+    // An access token with less than this left is refreshed before it is lent to the agent.
+    public TimeSpan RefreshMargin { get; init; } = TimeSpan.FromMinutes(5);
+
+    public TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(20);
 }
 
 public record RedisSettings

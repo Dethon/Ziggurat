@@ -133,13 +133,15 @@ public class McpChannelConnectionRunTests
         await using var connection = new McpChannelConnection(
             "test", healthCheckInterval: TimeSpan.FromMilliseconds(50), healthCheckTimeout: _patientProbe)
         {
-            HouseholdLemonadeModels = () => lemonade
+            HouseholdLemonadeModels = () => lemonade,
+            DeploymentPays = false
         };
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var run = connection.RunAsync(server.Endpoint, () => _catalog, cts.Token);
         await _registered.WaitAsync(cts.Token);
         _lastLemonade.ShouldNotBeNull()["kapoor"].ShouldBeEmpty();
+        _lastDeploymentPays.ShouldBe(false);
 
         lemonade = new Dictionary<string, IReadOnlyList<PatchableModel>>
         {
@@ -447,9 +449,11 @@ public class McpChannelConnectionRunTests
         [Description("Take the agent catalog.")]
         public static string Register(
             IReadOnlyList<AgentCatalogEntry> agents,
-            IReadOnlyDictionary<string, IReadOnlyList<PatchableModel>>? householdLemonadeModels = null)
+            IReadOnlyDictionary<string, IReadOnlyList<PatchableModel>>? householdLemonadeModels = null,
+            bool? deploymentPays = null)
         {
             _lastLemonade = householdLemonadeModels;
+            _lastDeploymentPays = deploymentPays;
             Interlocked.Increment(ref _registerCalls);
             _registered.Release();
             return "ok";
@@ -457,6 +461,8 @@ public class McpChannelConnectionRunTests
     }
 
     private static volatile IReadOnlyDictionary<string, IReadOnlyList<PatchableModel>>? _lastLemonade;
+
+    private static bool? _lastDeploymentPays;
 
     // State for the session-expiry scenario. The MCP server here answers `server/discover` with a
     // JSON-RPC error so the client falls back to the session-minting initialize handshake, mints a

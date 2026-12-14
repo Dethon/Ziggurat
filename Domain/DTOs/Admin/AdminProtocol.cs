@@ -30,12 +30,19 @@ public static class AdminProtocol
 
     public static string TelegramBot(string agentId) => $"{TelegramBots}/{Uri.EscapeDataString(agentId)}";
 
+    // The home's ChatGPT plan: a sign-in is started (answered OpenAI's page), finished with the address
+    // that page sent the owner's browser to, checked again, and ended with a DELETE.
+    public const string ChatGptPlan = Keys + "/chatgpt";
+    public const string ChatGptPlanStart = ChatGptPlan + "/start";
+    public const string ChatGptPlanFinish = ChatGptPlan + "/finish";
+
     // A saved key put to its provider again, from what is stored: the page sends no key and is answered
     // none (the keys page's Check again).
     public const string CheckSuffix = "/check";
     public const string OpenRouterKeyCheck = OpenRouterKey + CheckSuffix;
     public const string IdealistaKeysCheck = IdealistaKeys + CheckSuffix;
     public const string BraveSearchKeyCheck = BraveSearchKey + CheckSuffix;
+    public const string ChatGptPlanCheck = ChatGptPlan + CheckSuffix;
     public const string LemonadeBoxCheck = LemonadeBox + CheckSuffix;
     public const string TelegramBotCheckRoute = TelegramBotRoute + CheckSuffix;
 
@@ -167,6 +174,9 @@ public sealed record HouseholdKeys(
     // Its agents refuse every turn until one is set: what the owner is sent to the keys page for.
     public bool NeedsOpenRouterKey => !PaysWithDeploymentKey && OpenRouter is null;
 
+    // The home's ChatGPT plan, connected or not; null for another household, which connects none.
+    public ChatGptPlanStatus? ChatGptPlan { get; init; }
+
     // The household's own Lemonade box: at its address with its key's state, or through the tenant kit.
     public LemonadeBoxStatus? Lemonade { get; init; }
 
@@ -184,6 +194,35 @@ public sealed record LemonadeBoxStatus(string? ApiUrl, KeyStatus? Status)
 {
     public bool ThroughKit { get; init; }
     public ServerConnection? Connection { get; init; }
+}
+
+// Whose plan it is (Email, kept when it is disconnected, since signing in again is as that account),
+// since when, and the models it pays for. Reason: why it ended, where OpenAI ended it.
+[PublicAPI]
+public sealed record ChatGptPlanStatus(
+    ChatGptPlanState State, string? Email, DateTimeOffset? ConnectedAt, IReadOnlyList<string> Models, string? Reason = null);
+
+[JsonConverter(typeof(JsonStringEnumConverter<ChatGptPlanState>))]
+public enum ChatGptPlanState
+{
+    NotConnected,
+    Connected,
+    Ended
+}
+
+// AnotherAccount: not the account the household last signed in with.
+[PublicAPI]
+public sealed record ChatGptSignInStart(bool AnotherAccount = false);
+
+// OpenAI's page, for the owner's browser.
+[PublicAPI]
+public sealed record ChatGptSignInPage(string Url);
+
+// The address OpenAI sent the owner's browser back to, whole. It carries a code spent by finishing.
+[PublicAPI]
+public sealed record ChatGptSignInFinish(string Address)
+{
+    public override string ToString() => nameof(ChatGptSignInFinish);
 }
 
 // Working: the provider accepted it when last asked. Rejected: the provider refused it, on saving

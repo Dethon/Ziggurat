@@ -35,6 +35,12 @@ public sealed class HouseholdKeysEffect : IDisposable
                 SaveAsync(KeyForm.Lemonade, _admin.SaveLemonadeBoxAsync(action.Box)).LogFaults(logger, nameof(SaveLemonadeBox))),
             dispatcher.RegisterHandler<RemoveLemonadeBox>(_ =>
                 SaveAsync(KeyForm.Lemonade, _admin.RemoveLemonadeBoxAsync()).LogFaults(logger, nameof(RemoveLemonadeBox))),
+            dispatcher.RegisterHandler<StartChatGptSignIn>(action =>
+                StartChatGptAsync(action.AnotherAccount).LogFaults(logger, nameof(StartChatGptSignIn))),
+            dispatcher.RegisterHandler<FinishChatGptSignIn>(action =>
+                SaveAsync(KeyForm.ChatGptPlan, _admin.FinishChatGptSignInAsync(action.Address)).LogFaults(logger, nameof(FinishChatGptSignIn))),
+            dispatcher.RegisterHandler<DisconnectChatGptPlan>(_ =>
+                SaveAsync(KeyForm.ChatGptPlan, _admin.DisconnectChatGptPlanAsync()).LogFaults(logger, nameof(DisconnectChatGptPlan))),
             dispatcher.RegisterHandler<SaveTelegramBot>(action =>
                 SaveAsync(KeyForm.Telegram, _admin.SaveTelegramBotAsync(action.AgentId, action.Bot))
                     .LogFaults(logger, nameof(SaveTelegramBot))),
@@ -48,6 +54,11 @@ public sealed class HouseholdKeysEffect : IDisposable
     private async Task SaveAsync(KeyForm form, Task<AdminAnswer<HouseholdKeys>> saving) =>
         Settle(form, await saving, answered => new HouseholdKeysSaved(form, answered.Value, answered.Warning));
 
+    private async Task StartChatGptAsync(bool anotherAccount) =>
+        _dispatcher.Settle(_accounts, await _admin.StartChatGptSignInAsync(anotherAccount),
+            answered => new ChatGptSignInStarted(answered.Value.Url),
+            notice => new HouseholdKeysNotSaved(KeyForm.ChatGptPlan, notice));
+
     private async Task CheckAsync(CheckHouseholdKey action) =>
         Settle(action.Form, await _admin.CheckKeyAsync(action.Form switch
         {
@@ -55,6 +66,7 @@ public sealed class HouseholdKeysEffect : IDisposable
             KeyForm.Idealista => AdminProtocol.IdealistaKeysCheck,
             KeyForm.BraveSearch => AdminProtocol.BraveSearchKeyCheck,
             KeyForm.Lemonade => AdminProtocol.LemonadeBoxCheck,
+            KeyForm.ChatGptPlan => AdminProtocol.ChatGptPlanCheck,
             _ => AdminProtocol.TelegramBotCheck(action.AgentId ?? "")
         }), answered => new HouseholdKeyChecked(action.Form, answered.Value, answered.Warning));
 

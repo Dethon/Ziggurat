@@ -43,6 +43,15 @@ public static class RefusalAnswers
     public const string OutOfCredit =
         "Your household's OpenRouter account is out of credit, so its assistant could not answer. An owner can add credit at openrouter.ai.";
 
+    // A household paid for by its ChatGPT plan alone, which has reached its usage limit there: it comes
+    // back by itself, and an OpenRouter key would answer meanwhile.
+    public const string PlanLimitReached =
+        "Your household's ChatGPT plan has reached its usage limit, so its assistant could not answer. Try again later, or ask an owner to add an OpenRouter key on the Keys page.";
+
+    // The same household, its sign-in ended or its plan not one OpenAI lets be used here.
+    public const string PlanRefused =
+        "OpenAI refused your household's ChatGPT plan, so its assistant could not answer. An owner can connect it again on the Keys page.";
+
     // A turn of the Sugary app for a household whose owner turned Sugary off on the Features page: its
     // estimator would run without the rules its own server serves, so nothing is estimated.
     public const string SugaryOff =
@@ -70,7 +79,8 @@ public static class RefusalAnswers
         "Something went wrong getting the assistant ready for this message, so it was not answered. Try sending it again in a moment.";
 
     public static IReadOnlyList<string> All { get; } =
-        [Suspended, NotVerified, Disabled, Unchecked, WithoutKey, NoVoiceAgent, KeyRefused, OutOfCredit, SugaryOff, AppsOff, SetupFailed];
+        [Suspended, NotVerified, Disabled, Unchecked, WithoutKey, NoVoiceAgent, KeyRefused, OutOfCredit, PlanLimitReached, PlanRefused,
+            SugaryOff, AppsOff, SetupFailed];
 
     // Each refusal's short code, for a channel that says it in words of its own rather than showing these
     // (the Sugary app, in the person's language; a built app's ask). The values are a wire: Sugary's app
@@ -85,6 +95,8 @@ public static class RefusalAnswers
         public const string NoVoiceAgent = "no-voice-agent";
         public const string KeyRefused = "key-refused";
         public const string OutOfCredit = "out-of-credit";
+        public const string PlanLimitReached = "plan-limit";
+        public const string PlanRefused = "plan-refused";
         public const string SugaryOff = "sugary-off";
         public const string AppsOff = "apps-off";
         public const string AgentGone = "agent-gone";
@@ -102,6 +114,8 @@ public static class RefusalAnswers
         NoVoiceAgent => Codes.NoVoiceAgent,
         KeyRefused => Codes.KeyRefused,
         OutOfCredit => Codes.OutOfCredit,
+        PlanLimitReached => Codes.PlanLimitReached,
+        PlanRefused => Codes.PlanRefused,
         SugaryOff => Codes.SugaryOff,
         AppsOff => Codes.AppsOff,
         var named when IsAgentGone(named) => Codes.AgentGone,

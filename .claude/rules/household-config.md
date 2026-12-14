@@ -32,6 +32,7 @@ paths:
 - A section never saved reads as its defaults, never 404. A problem names the field, never its value.
 - **Schema changes append a new `SectionSchema` step; an old step is never edited** (stored rows and operators' files were written by it). A newer version than the code knows is refused.
 - A seeded definition is read by System.Text.Json, not the binder: a provider threshold is an object, not `appsettings.json`'s bare number.
+- **`chatGptPlan` is written by signing in alone** and is in no list of sections an operator's file or command may carry; a token refresh is saved without an announcement, or every reader would drop its cache each time.
 
 ## Secrets
 

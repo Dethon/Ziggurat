@@ -125,6 +125,58 @@ public partial class HouseholdKeysE2ETests(WebChatE2EFixture fixture)
         JsonNode.Parse(sent!)!["apiUrl"].ShouldBeNull();
     }
 
+    // The home's ChatGPT plan: its owner leaves for OpenAI's page by a link, pastes back the address that
+    // page ended on, and is shown the plan connected. Answered in place, as the box above is: a plan
+    // connected here would pay for the turns running beside this test.
+    [SkippableFact]
+    public async Task AnOwner_ConnectsAChatGptPlan_ByTheAddressOpenAisPageEndsOn()
+    {
+        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
+
+        var page = await fixture.CreatePageSignedInAsync(await OwnerSessionAsync($"Owner {Guid.NewGuid().ToString("N")[..4]}"));
+        JsonObject? keys = null;
+        string? sent = null;
+        await page.RouteAsync($"**{AdminProtocol.Keys}", async route =>
+        {
+            var answered = await route.FetchAsync();
+            keys = JsonNode.Parse(await answered.TextAsync())!.AsObject();
+            await route.FulfillAsync(new RouteFulfillOptions { Response = answered });
+        });
+        await page.RouteAsync($"**{AdminProtocol.ChatGptPlanStart}", route => route.FulfillAsync(new RouteFulfillOptions
+        {
+            ContentType = "application/json", Body = """{ "url": "https://openai.test/authorize?state=abc" }"""
+        }));
+        await page.RouteAsync($"**{AdminProtocol.ChatGptPlanFinish}", async route =>
+        {
+            sent = route.Request.PostData;
+            var connected = keys!.DeepClone();
+            connected["chatGptPlan"] = JsonNode.Parse(
+                """{ "state": "Connected", "email": "ana@example.com", "connectedAt": "2026-12-13T12:00:00Z", "models": ["gpt-6-luna"] }""");
+            await route.FulfillAsync(new RouteFulfillOptions
+            {
+                ContentType = "application/json", Body = new JsonObject { ["value"] = connected }.ToJsonString()
+            });
+        });
+        await page.GotoAsync(new Uri(new Uri(fixture.WebChatUrl), "/admin/keys").ToString());
+
+        var plan = page.Locator("form[aria-labelledby=admin-key-chatgpt]");
+        await Assertions.Expect(plan.Locator(".admin-key-status"))
+            .ToHaveTextAsync("Not connected", new LocatorAssertionsToHaveTextOptions { Timeout = 60_000 });
+        await Assertions.Expect(plan).ToContainTextAsync("for everyone in the household");
+        await plan.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Connect a plan" }).ClickAsync();
+
+        var leaving = plan.GetByRole(AriaRole.Link, new LocatorGetByRoleOptions { Name = "Continue with ChatGPT" });
+        await Assertions.Expect(leaving).ToHaveAttributeAsync("href", "https://openai.test/authorize?state=abc");
+        await Assertions.Expect(leaving).ToHaveAttributeAsync("target", "_blank");
+        await plan.Locator("input[name=chatGptAddress]").FillAsync("http://localhost:1455/callback?code=xyz&state=abc");
+        await plan.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Connect", Exact = true }).ClickAsync();
+
+        await Assertions.Expect(plan.Locator(".admin-key-status")).ToContainTextAsync("as ana@example.com");
+        await Assertions.Expect(plan).ToContainTextAsync("Pays for gpt-6-luna");
+        await Assertions.Expect(plan.Locator("input[name=chatGptAddress]")).ToHaveCountAsync(0);
+        JsonNode.Parse(sent!)!["address"]!.GetValue<string>().ShouldBe("http://localhost:1455/callback?code=xyz&state=abc");
+    }
+
     // The stack's people are members; an owner is made for the test, as the operator's command makes one.
     private async Task<string> OwnerSessionAsync(string name)
     {
