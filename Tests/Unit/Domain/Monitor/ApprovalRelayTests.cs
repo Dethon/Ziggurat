@@ -194,6 +194,38 @@ public class ApprovalRelayTests
             .AskQuestionAsync(ask, CancellationToken.None)).ShouldBeNull();
     }
 
+    // Somebody speaking to a satellite is not looking at a screen: their turn puts no question anywhere,
+    // even where its conversation is one the chat draws. Speaking in the chat is the chat's own turn.
+    [Fact]
+    public async Task TheModelsQuestion_OnATurnSpokenToASatellite_IsPutToNobody()
+    {
+        var webchat = new ApprovalChannel("signalr");
+        var voice = new ApprovalChannel("voice") { AttachOnly = true };
+        var relay = Relay(webchat, voice);
+
+        (await relay.AskQuestionAsync(
+            QuestionAsk.For("1:2", "Which jam?", [], PersonsTurn("voice", _fran)), CancellationToken.None)).ShouldBeNull();
+        webchat.QuestionsAsked.ShouldBe(0);
+
+        (await relay.AskQuestionAsync(
+            QuestionAsk.For("1:2", "Which jam?", [], PersonsTurn("signalr", _fran)), CancellationToken.None)).ShouldBe("plum");
+    }
+
+    // As an approval's yes: the answer is its asker's word only while the agent still acts for them. A
+    // channel may hold who a sender is for minutes, so a member disabled since could still answer there.
+    [Theory]
+    [InlineData(AccountStanding.Active, false, "plum")]
+    [InlineData(AccountStanding.Disabled, false, null)]
+    [InlineData(AccountStanding.Active, true, null)]
+    public async Task TheModelsQuestion_IsAnsweredOnlyByAnAskerStillInGoodStanding(
+        AccountStanding now, bool unreadable, string? answer)
+    {
+        var standing = new Standing { Now = now, Unreadable = unreadable };
+
+        (await Watched(standing, new ApprovalChannel("signalr")).AskQuestionAsync(
+            QuestionAsk.For("1:2", "Which jam?", [], PersonsTurn("signalr", _fran)), CancellationToken.None)).ShouldBe(answer);
+    }
+
     [Fact]
     public async Task TheModelsQuestion_WhoseTurnIsStopped_IsCancelled()
     {
@@ -375,14 +407,19 @@ internal sealed class ApprovalChannel(string channelId) : IChannelConnection
 
     public Exception? QuestionFailure { get; init; }
 
-    public Task<string?> AskQuestionAsync(QuestionAsk ask, CancellationToken ct) =>
-        QuestionFailure is { } failure ? Task.FromException<string?>(failure) : Task.FromResult<string?>("plum");
+    public int QuestionsAsked { get; private set; }
+
+    public Task<string?> AskQuestionAsync(QuestionAsk ask, CancellationToken ct)
+    {
+        QuestionsAsked++;
+        return QuestionFailure is { } failure ? Task.FromException<string?>(failure) : Task.FromResult<string?>("plum");
+    }
 
     // Answers an offer as McpChannelConnection does with no client: null, before anything is awaited.
     public bool NotConnected { get; init; }
 
     public string ChannelId => channelId;
-    public bool AttachOnly => false;
+    public bool AttachOnly { get; init; }
     public bool HostsReviewCopies => false;
     public bool ShowsReasoning => true;
     public bool ShowsToolCalls => false;
