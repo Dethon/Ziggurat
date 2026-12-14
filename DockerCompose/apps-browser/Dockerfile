@@ -13,7 +13,7 @@ ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
     NPM_CONFIG_FETCH_RETRIES=5 \
     NPM_CONFIG_UPDATE_NOTIFIER=false
 WORKDIR /app
-RUN npm install --omit=dev playwright-core@1.65.2 \
+RUN npm install --omit=dev playwright-core@1.66.0 \
  && npx playwright-core install --with-deps --no-shell chromium \
  && rm -rf /var/lib/apt/lists/* /root/.npm \
  && chmod -R a+rX /ms-playwright

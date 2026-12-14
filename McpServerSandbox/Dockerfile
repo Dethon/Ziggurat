@@ -77,19 +77,19 @@ RUN apt-get update \
 # query tool and to a command. Into the system's own Python, so they import under the minimal PATH a
 # command gets.
 # The CLI's checksums are GitHub's own digests for those release assets; a version bump changes all three.
-ARG DUCKDB_VERSION=1.5.6
-ARG DUCKDB_CLI_SHA256_AMD64=6e89deac1ebbc36eed0291caf8b567b030c7b86ac35998f71854e22b3c5d5e2f
-ARG DUCKDB_CLI_SHA256_ARM64=c544e92c9b7c31fc53c2139802cabd8e2d1b2b3e3f933117f31611239c1402db
+ARG DUCKDB_VERSION=2.0.1
+ARG DUCKDB_CLI_SHA256_AMD64=b676268be4d39e4e41a904442c9796c9914e645cc085c7505f048f2c992b5eca
+ARG DUCKDB_CLI_SHA256_ARM64=84e37891fcc45c887e30220f51a4914995cd8174139e87f8efd311ac83c956a7
 ARG POLARS_VERSION=1.44.2
 ARG TARGETARCH
 RUN pip install --no-cache-dir --break-system-packages "duckdb==${DUCKDB_VERSION}" "polars==${POLARS_VERSION}" \
  && arch="${TARGETARCH:-amd64}" \
  && if [ "$arch" = arm64 ]; then sum="$DUCKDB_CLI_SHA256_ARM64"; else sum="$DUCKDB_CLI_SHA256_AMD64"; fi \
- && curl -fsSL -o /tmp/duckdb.zip \
-        "https://github.com/duckdb/duckdb/releases/download/v${DUCKDB_VERSION}/duckdb_cli-linux-${arch}.zip" \
- && echo "$sum  /tmp/duckdb.zip" | sha256sum -c - \
- && unzip -q /tmp/duckdb.zip -d /usr/local/bin \
- && rm /tmp/duckdb.zip \
+ && curl -fsSL -o /tmp/duckdb.tar.gz \
+        "https://github.com/duckdb/duckdb/releases/download/v${DUCKDB_VERSION}/duckdb-cli-linux-${arch}.tar.gz" \
+ && echo "$sum  /tmp/duckdb.tar.gz" | sha256sum -c - \
+ && tar -xzf /tmp/duckdb.tar.gz -C /usr/local/bin duckdb \
+ && rm /tmp/duckdb.tar.gz \
  && chmod 0755 /usr/local/bin/duckdb
 
 # LibreOffice locks the profile it keeps in the home, and the home is every conversation's: of three

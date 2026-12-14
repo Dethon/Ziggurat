@@ -27,7 +27,7 @@
        1 MB each). A language added to Tts:OpenAi:Voices needs its folder here too. The ** is what
        gives each file its Lingua/LanguageModels/<code>/ folder beside the server. -->
   <ItemGroup>
-    <PackageReference Include="SearchPioneer.Lingua" Version="2.0.0" ExcludeAssets="contentFiles;build" GeneratePathProperty="true" />
+    <PackageReference Include="SearchPioneer.Lingua" Version="2.1.0" ExcludeAssets="contentFiles;build" GeneratePathProperty="true" />
     <LinguaModel Include="$(PkgSearchPioneer_Lingua)/contentFiles/any/any/**/en/*.br" />
     <LinguaModel Include="$(PkgSearchPioneer_Lingua)/contentFiles/any/any/**/es/*.br" />
     <Content Include="@(LinguaModel)" Link="%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

@@ -1,4 +1,4 @@
-const { launchServer } = require('camoufox');
+const { launchServer } = require('camoucat');
 const { loadOrCreateFingerprint } = require('./fingerprint');
 
 // In the service's volume, so it outlives the container.

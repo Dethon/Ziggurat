@@ -133,12 +133,12 @@ public class SandboxMountsE2ETests(SandboxE2EFixture fixture)
         var result = await ExecAsync(client,
             "python3 -c \"import polars as pl; print(pl.read_parquet('/sugary/meals/2026-08.parquet')['carbs_g'].sum())\"; "
             + "duckdb -noheader -csv -c \"select string_agg(items, ' then ' order by eaten_at) from '/sugary/meals/*.parquet'\"; "
-            + "python3 -c \"import duckdb; print(duckdb.sql('select count(*) from read_parquet(\\'/sugary/items/*.parquet\\')').fetchone()[0])\"; "
+            + "python3 -c \"import duckdb; print(duckdb.sql('select count(*) from read_parquet(\\'/sugary/items/*.parquet\\')').fetchall()[0][0])\"; "
             + "duckdb -noheader -csv -c \"select max(mg_dl) from '/sugary/glucose/*.parquet'\"; "
             + "duckdb --version | cut -d' ' -f1",
             call, cts.Token);
 
-        Stdout(result).ShouldBe("100.0\npaella then toast\n2\n190.0\nv1.5.6\n", result.ToString());
+        Stdout(result).ShouldBe("100.0\npaella then toast\n2\n190.0\nv2.0.1\n", result.ToString());
     }
 
     [SkippableFact]
