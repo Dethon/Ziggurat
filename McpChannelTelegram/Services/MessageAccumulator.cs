@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text;
+using Domain.Tools.Ask;
 
 namespace McpChannelTelegram.Services;
 
@@ -17,10 +18,9 @@ public sealed class MessageAccumulator
             (_, sb) => sb.Append(text));
     }
 
-    // Whether all that waits to be said is this text and nothing more, however it is spaced or cased.
-    public bool Holds(string conversationId, string text) =>
-        _buffers.TryGetValue(conversationId, out var sb)
-        && string.Equals(sb.ToString().Trim(), text.Trim(), StringComparison.OrdinalIgnoreCase);
+    // Whether all that waits to be said is the question about to be asked (AskedQuestion).
+    public bool HoldsOnly(string conversationId, string question) =>
+        _buffers.TryGetValue(conversationId, out var sb) && AskedQuestion.IsOnlyRepeatedBy(question, sb.ToString());
 
     public IReadOnlyList<string> Flush(string conversationId)
     {

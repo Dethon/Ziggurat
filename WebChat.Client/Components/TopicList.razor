@@ -24,8 +24,9 @@
         <ConnectionDot />
         <AgentConfigMenu />
         <div class="hearth-peek-spacer"></div>
-        @* On a phone the rows are under the sheet: the bar says a conversation there waits on an answer. *@
-        @if (_askingTopics.Any(id => id != _selectedTopicId))
+        @* On a phone the rows are under the sheet: the bar says one of them waits on an answer. Another
+           agent's question is that agent's activity dot, never a mark with no row under it. *@
+        @if (_topics.Any(t => t.AgentId == _selectedAgentId && t.TopicId != _selectedTopicId && _askingTopics.Contains(t.TopicId)))
         {
             <span class="topic-question-mark" data-testid="peek-question-mark" role="img"
                   aria-label="A conversation is waiting for your answer" title="A conversation is waiting for your answer">

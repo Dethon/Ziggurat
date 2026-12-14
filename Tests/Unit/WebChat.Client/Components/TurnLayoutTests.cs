@@ -28,6 +28,33 @@ public sealed class TurnLayoutTests
             _ => $"{s.Tool!.CallId}:{s.Tool.Outcome?.ToString() ?? "running"}"
         }).ToList() ?? [];
 
+    // A model writes its question out and then asks it by the call, in the same words: the call and its
+    // card say it, so words that only repeat it are not drawn. Words that say more are kept.
+    [Theory]
+    [InlineData("Which jam?", new[] { "q1:running" })]
+    [InlineData(" which jam?\n", new[] { "q1:running" })]
+    [InlineData("Let me check the pantry. Which jam?", new[] { "said:Let me check the pantry. Which jam?", "q1:running" })]
+    public void WordsThatOnlyRepeatTheQuestionAskedNext_AreNotDrawn(string written, string[] expected)
+    {
+        var ask = new ToolCallStep { CallId = "q1", Name = "domain__person__ask", Arguments = """{"question":"Which jam?","choices":["Plum"]}""" };
+
+        var sameMessage = TurnLayout.Rows([User("jam"), Says(written, "m1") with { Tools = [ask] }], replyInProgress: true);
+        var apart = TurnLayout.Rows([User("jam"), Says(written, "m1"), Calls(ask)], replyInProgress: true);
+
+        Describe(sameMessage[^1]).ShouldBe(expected);
+        Describe(apart[^1]).ShouldBe(expected);
+    }
+
+    [Fact]
+    public void WordsBeforeAnotherToolsCall_AreKept_EvenWhenAnArgumentRepeatsThem()
+    {
+        var search = new ToolCallStep { CallId = "c1", Name = "mcp__x__search", Arguments = """{"question":"Which jam?"}""" };
+
+        var rows = TurnLayout.Rows([User("jam"), Says("Which jam?", "m1"), Calls(search)], replyInProgress: true);
+
+        Describe(rows[^1]).ShouldBe(["said:Which jam?", "c1:running"]);
+    }
+
     [Fact]
     public void AReplyThatDidNothingElse_IsItsAnswerAlone()
     {

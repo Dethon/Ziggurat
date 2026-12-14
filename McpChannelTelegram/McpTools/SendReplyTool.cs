@@ -1,6 +1,5 @@
 using System.ComponentModel;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
 using Domain.DTOs.WebChat;
@@ -70,9 +69,8 @@ public sealed class SendReplyTool
             // rather than glued to the front of the answer when the turn ends (user's decision,
             // 2026-12-11). The call itself is not shown, nor any answer to it.
             case ReplyContentType.ToolCall:
-                // A model writes its question out and then asks it in the same words: the question's own
-                // message, with its buttons, is about to say it, so a line that only repeats it is dropped.
-                if (QuestionAsked(p.Content) is { } question && accumulator.Holds(p.ConversationId, question))
+                // The question's own message, with its buttons, is about to say it (AskedQuestion).
+                if (QuestionAsked(p.Content) is { } question && accumulator.HoldsOnly(p.ConversationId, question))
                 {
                     accumulator.Flush(p.ConversationId);
                     return "ok";
@@ -96,18 +94,13 @@ public sealed class SendReplyTool
         }
     }
 
-    // The question a call asks the person, when the call is the model's own question for them.
     private static string? QuestionAsked(string? toolCall)
     {
         try
         {
             return toolCall is { Length: > 0 }
-                   && JsonSerializer.Deserialize<ToolCallStep>(toolCall, ChannelProtocol.SerializerOptions)
-                       is { Name: { } name, Arguments: { } arguments }
-                   && name == AskPersonTool.Callable
-                   && JsonNode.Parse(arguments)?["question"] is JsonValue question
-                   && question.TryGetValue<string>(out var asked)
-                ? asked
+                   && JsonSerializer.Deserialize<ToolCallStep>(toolCall, ChannelProtocol.SerializerOptions) is { } call
+                ? AskedQuestion.Of(call)
                 : null;
         }
         catch (JsonException)
