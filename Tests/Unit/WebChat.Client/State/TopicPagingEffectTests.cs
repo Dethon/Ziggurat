@@ -272,6 +272,29 @@ public sealed class TopicPagingEffectTests : IDisposable
         _topicsStore.State.Paging.Cursor.ShouldBe("cursor-b");
     }
 
+    // The list asks for its next page as it is drawn, and an ask made while a fetch is in flight is
+    // swallowed for that fetch's sake. A first page replacing the list under the fetch makes its answer
+    // a continuation of nothing, so it is dropped: the swallowed ask was then the only one the new list
+    // would ever make (nothing draws again), and the sidebar stayed at its first page.
+    [Fact]
+    public async Task AnAskSwallowedByAFetchWhoseAnswerIsDropped_IsAskedAgain()
+    {
+        SeedTopics(6);
+        _dispatcher.Dispatch(new SelectAgent("agent-1"));
+        await LoadFirstPageAsync();
+        await _effect.LoadNextPageAsync();
+        _topicService.PageGate = new TaskCompletionSource();
+        var inFlight = _effect.LoadNextPageAsync();
+
+        await LoadFirstPageUngatedAsync();
+        await _effect.LoadNextPageAsync();
+        _topicService.PageGate.SetResult();
+        await inFlight;
+
+        _topicsStore.State.Topics.Select(t => t.TopicId)
+            .ShouldBe(["topic-5", "topic-4", "topic-3", "topic-2"]);
+    }
+
     // An ordinary page still on the wire when the archive opens belongs to the range no longer
     // shown, so it lands nowhere.
     [Fact]
@@ -484,6 +507,14 @@ public sealed class TopicPagingEffectTests : IDisposable
         _dispatcher.Dispatch(new TopicsLoaded(
             page.Value!.Topics.Select(global::WebChat.Client.Models.StoredTopic.FromMetadata).ToList(),
             page.Value.NextCursor));
+    }
+
+    private async Task LoadFirstPageUngatedAsync()
+    {
+        var gate = _topicService.PageGate;
+        _topicService.PageGate = null;
+        await LoadFirstPageAsync();
+        _topicService.PageGate = gate;
     }
 
     public void Dispose()
