@@ -61,6 +61,11 @@ public sealed partial class ChatHub
             yield return new ChatStreamMessage { ApprovalRequest = pendingApproval };
         }
 
+        foreach (var question in approvalService.PendingQuestionsForTopic(topicId))
+        {
+            yield return streamService.AsQuestionChunk(topicId, question);
+        }
+
         await foreach (var msg in WhileTheyMaySee(topicId, liveStream.ReadAllAsync(cancellationToken))
                            .IgnoreCancellation(cancellationToken))
         {

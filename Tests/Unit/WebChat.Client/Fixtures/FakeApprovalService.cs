@@ -42,6 +42,26 @@ public sealed class FakeApprovalService : IApprovalService
             ? HubResult<IReadOnlyList<ToolApprovalRequestMessage>>.NotLive
             : HubResult<IReadOnlyList<ToolApprovalRequestMessage>>.Answered([.. Offered]));
 
+    public Dictionary<string, List<QuestionAskedMessage>> PendingQuestions { get; } = [];
+
+    public List<(string QuestionId, string Answer)> Answers { get; } = [];
+
+    public Task<HubResult<bool>> AnswerQuestionAsync(string questionId, string answer)
+    {
+        if (NotLive)
+        {
+            return Task.FromResult(HubResult<bool>.NotLive);
+        }
+
+        Answers.Add((questionId, answer));
+        return Task.FromResult(HubResult<bool>.Answered(true));
+    }
+
+    public Task<HubResult<IReadOnlyList<QuestionAskedMessage>>> GetPendingQuestionsForTopicAsync(string topicId) =>
+        Task.FromResult(NotLive
+            ? HubResult<IReadOnlyList<QuestionAskedMessage>>.NotLive
+            : HubResult<IReadOnlyList<QuestionAskedMessage>>.Answered([.. PendingQuestions.GetValueOrDefault(topicId, [])]));
+
     public Task<HubResult<ToolApprovalRequestMessage>> GetPendingApprovalForTopicAsync(string topicId)
     {
         return Task.FromResult(NotLive

@@ -3,6 +3,7 @@ using Shouldly;
 using Tests.Unit.WebChat.Client.Fixtures;
 using WebChat.Client.Models;
 using WebChat.Client.State.Messages;
+using WebChat.Client.State.Question;
 using WebChat.Client.State.Topics;
 
 namespace Tests.Unit.WebChat.Client.Services;
@@ -40,6 +41,52 @@ public sealed partial class StreamingServiceTests
         await SendAndDrainAsync(topic);
 
         _topicService.MarkedReadTopicIds.ShouldBeEmpty();
+    }
+
+    // What a page makes of a chunk carrying only a kind it does not know (a question, to a page from
+    // before questions): under the id of the message being written it is that message growing by
+    // nothing. This is why the hub stamps such a chunk with the stream's current id.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SendMessageAsync_AChunkOfAKindThePageDoesNotKnow_DrawsNothingAndClosesNothing(bool underTheCurrentId)
+    {
+        var topic = CreateTopic();
+        _dispatcher.Dispatch(new MessagesLoaded(topic.TopicId, []));
+        _messagingService.EnqueueMessages(
+            new ChatStreamMessage { Content = "Let me ask. ", MessageId = "m1" },
+            new ChatStreamMessage { Tools = [TestTools.Call("c1")], MessageId = "m1" },
+            new ChatStreamMessage { MessageId = underTheCurrentId ? "m1" : null },
+            new ChatStreamMessage { Tools = [TestTools.Answer("c1")], MessageId = "m1" },
+            new ChatStreamMessage { Content = "Thanks.", MessageId = "m1" },
+            new ChatStreamMessage { IsComplete = true, MessageId = "m1" });
+
+        await SendAndDrainAsync(topic);
+
+        var message = MessagesFor(topic.TopicId).ShouldHaveSingleItem();
+        message.Content.ShouldBe("Let me ask. Thanks.");
+        message.Tools.ShouldNotBeNull().ShouldHaveSingleItem().Result.ShouldNotBeNull();
+    }
+
+    // The model's question is a card beside the reply: it is shown, and the message being written
+    // goes on as one bubble around it.
+    [Fact]
+    public async Task SendMessageAsync_AQuestionOnTheStream_IsShownAsACard_AndIsNoPartOfTheReply()
+    {
+        var topic = CreateTopic();
+        using var questions = new QuestionStore(_dispatcher);
+        _dispatcher.Dispatch(new MessagesLoaded(topic.TopicId, []));
+        var asked = new QuestionAskedMessage("q1", "Which jam?", ["Plum", "Fig"], "fran");
+        _messagingService.EnqueueMessages(
+            new ChatStreamMessage { Content = "Let me ask. ", MessageId = "m1" },
+            new ChatStreamMessage { Question = asked, MessageId = "m1" },
+            new ChatStreamMessage { Content = "Thanks.", MessageId = "m1" },
+            new ChatStreamMessage { IsComplete = true, MessageId = "m1" });
+
+        await SendAndDrainAsync(topic);
+
+        questions.State.Pending.ShouldHaveSingleItem().ShouldBe(new PendingQuestion(topic.TopicId, asked));
+        MessagesFor(topic.TopicId).ShouldHaveSingleItem().Content.ShouldBe("Let me ask. Thanks.");
     }
 
     [Fact]

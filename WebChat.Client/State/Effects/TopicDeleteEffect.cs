@@ -4,6 +4,7 @@ using WebChat.Client.Services.Streaming;
 using WebChat.Client.State.Approval;
 using WebChat.Client.State.Messages;
 using WebChat.Client.State.Pipeline;
+using WebChat.Client.State.Question;
 using WebChat.Client.State.Streaming;
 using WebChat.Client.State.Toast;
 using WebChat.Client.State.Topics;
@@ -84,6 +85,7 @@ public sealed class TopicDeleteEffect : IDisposable
         // A deleted conversation has nothing pending. Approvals are held per conversation, so
         // this takes only its own with it whatever the user has selected by now.
         _dispatcher.Dispatch(new TopicApprovalsReconciled(topicId, StillPending: null));
+        _dispatcher.Dispatch(new TopicQuestionsReconciled(topicId, StillPending: []));
     }
 
     public void Dispose()

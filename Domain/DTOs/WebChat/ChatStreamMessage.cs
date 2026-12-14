@@ -15,6 +15,12 @@ public record ChatStreamMessage
     public string? Error { get; init; }
     public string? MessageId { get; init; }
     public ToolApprovalRequestMessage? ApprovalRequest { get; init; }
+
+    // The model's question for the turn's person, and nothing else: no part of the reply, so never in
+    // the stream's backlog (a page joining is handed what is still pending). It goes under the id of the
+    // message the stream last wrote: a page from before, which does not know the kind, then reads it as
+    // that message growing by nothing, where one under no id closed the bubble being written.
+    public QuestionAskedMessage? Question { get; init; }
     public long SequenceNumber { get; init; }
     public UserMessageInfo? UserMessage { get; init; }
     public DateTimeOffset? Timestamp { get; init; }

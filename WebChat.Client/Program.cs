@@ -10,6 +10,7 @@ using WebChat.Client.State.Approval;
 using WebChat.Client.State.Effects;
 using WebChat.Client.State.Hub;
 using WebChat.Client.State.Pipeline;
+using WebChat.Client.State.Question;
 
 var builder = WebAssemblyHostBuilder.CreateDefault(args);
 builder.RootComponents.Add<App>("#app");
@@ -37,6 +38,7 @@ builder.Services.AddScoped<IDictationBridge, JsDictationBridge>();
 builder.Services.AddScoped<IVoiceModeService, VoiceModeService>();
 builder.Services.AddScoped<IVoiceModeBridge, JsVoiceModeBridge>();
 builder.Services.AddScoped<ApprovalResponder>();
+builder.Services.AddScoped<QuestionResponder>();
 builder.Services.AddScoped<AlertDismisser>();
 
 builder.Services.AddScoped<ILocalStorageService, LocalStorageService>();

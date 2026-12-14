@@ -6,6 +6,7 @@ using WebChat.Client.State;
 using WebChat.Client.State.Approval;
 using WebChat.Client.State.Messages;
 using WebChat.Client.State.Pipeline;
+using WebChat.Client.State.Question;
 using WebChat.Client.State.Queue;
 using WebChat.Client.State.Topics;
 
@@ -84,6 +85,15 @@ public sealed class StreamResumeService(
         if (!streamState.IsLive)
         {
             return Resume.NotLive;
+        }
+
+        // Asked whether or not a reply is in flight here: a question asked while no page had the
+        // conversation open has no stream to arrive on, and one answered or ended while this page
+        // was away told it nothing. A read that could not be made says nothing either way.
+        var pendingQuestions = await approvalService.GetPendingQuestionsForTopicAsync(topic.TopicId);
+        if (pendingQuestions.IsLive)
+        {
+            dispatcher.Dispatch(new TopicQuestionsReconciled(topic.TopicId, pendingQuestions.Value ?? []));
         }
 
         var state = streamState.Value;

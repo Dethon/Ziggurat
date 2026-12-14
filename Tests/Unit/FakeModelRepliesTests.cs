@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Domain.Conversations;
+using Domain.Tools.Ask;
 using Shouldly;
 using Tests.Integration.Fixtures;
 using static Tests.Integration.Fixtures.FakeModelReplies;
@@ -73,6 +74,45 @@ public class FakeModelRepliesTests
 
         Said(For(Request(User(demand), Assistant("Looking for the files"), Call(), Output()))).ShouldBe("Done");
     }
+
+    private static JsonObject AskRequest(params JsonObject[] items)
+    {
+        var request = Request(items);
+        request["tools"] = new JsonArray(new JsonObject { ["type"] = "function", ["name"] = AskPersonTool.Callable });
+        return request;
+    }
+
+    private static JsonObject AskCall() =>
+        new() { ["type"] = "function_call", ["call_id"] = "ask-1", ["name"] = AskPersonTool.Callable, ["arguments"] = "{}" };
+
+    private static JsonObject AskOutput(string output) =>
+        new() { ["type"] = "function_call_output", ["call_id"] = "ask-1", ["output"] = output };
+
+    [Fact]
+    public void AnAskDemand_AsksThePersonTheQuestion_OfferingTheChoicesNamed()
+    {
+        var call = For(AskRequest(User("Jam 1a2b: You MUST ask the person 'Which jam?' offering 'Plum', 'Fig'. Then go on.")))
+            .Output.ShouldBeOfType<ToolCall>();
+
+        call.Name.ShouldBe(AskPersonTool.Callable);
+        JsonNode.Parse(call.Arguments)!.ToJsonString().ShouldBe("""{"question":"Which jam?","choices":["Plum","Fig"]}""");
+    }
+
+    [Fact]
+    public void AnAskDemandNamingNoChoices_AsksAnOpenQuestion() =>
+        JsonNode.Parse(For(AskRequest(User("You MUST ask the person 'How many jars?'"))).Output.ShouldBeOfType<ToolCall>().Arguments)!
+            .ToJsonString().ShouldBe("""{"question":"How many jars?","choices":[]}""");
+
+    [Fact]
+    public void AnAskDemand_WhereNobodyCanBeAsked_IsNotOne() =>
+        Said(For(Request(User("You MUST ask the person 'How many jars?'")))).ShouldBe(ShortReply);
+
+    // The turn goes on with what the person said, so a test sees their answer reach the model.
+    [Theory]
+    [InlineData("""{"answered":true,"answer":"Plum, the dark one"}""", "You answered: Plum, the dark one")]
+    [InlineData("""{"answered":false,"message":"Nobody answered."}""", "Nobody answered.")]
+    public void OnceThePersonAnswered_TheirAnswerIsWhatIsSaid(string output, string said) =>
+        Said(For(AskRequest(User("You MUST ask the person 'Which jam?'"), AskCall(), AskOutput(output)))).ShouldBe(said);
 
     [Fact]
     public void OnceTheToolAnswered_SaysWhatTheDemandAskedFor() =>

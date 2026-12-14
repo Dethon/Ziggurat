@@ -1,6 +1,7 @@
 using Domain.Channels;
 using Domain.Contracts;
 using Domain.DTOs;
+using Domain.DTOs.Channel;
 using Domain.DTOs.WebChat;
 using Mcp.Hosting;
 using McpChannelSignalR.Hubs;
@@ -28,6 +29,7 @@ public class ChatHubStreamStartedTests
     private readonly Mock<IThreadStateStore> _store = new();
     private readonly Mock<IHubNotificationSender> _sender = new();
     private readonly StreamService _streamService;
+    private readonly ApprovalService _approvalService;
     private readonly ChatHub _hub;
 
     public ChatHubStreamStartedTests()
@@ -39,10 +41,19 @@ public class ChatHubStreamStartedTests
             TimeProvider.System,
             NullLogger<StreamService>.Instance);
 
+        _approvalService = new ApprovalService(
+            streamService,
+            _sessionService,
+            _store.Object,
+            _sender.Object,
+            new Mock<IPushNotificationService>().Object,
+            new AccountConnections(),
+            NullLogger<ApprovalService>.Instance);
+
         _hub = new ChatHub(
             _sessionService,
             streamService,
-            approvalService: null!,
+            _approvalService,
             new ChannelNotificationEmitter(new ChannelInbox(new FakeTimeProvider()), DeliveryPolicy.Broadcast),
             new Mock<IAgentCatalog>().Object,
             _store.Object,
@@ -209,5 +220,33 @@ public class ChatHubStreamStartedTests
         var first = await _hub.ResumeStreamFrom(TopicId, seen, cts.Token).FirstAsync(cts.Token);
 
         first.Content.ShouldBe("aron vuelcos");
+    }
+
+    // The card comes from the stream: a page joining, or loaded again, while the question waits is
+    // handed it on its wire, under the id of the message the stream last wrote.
+    [Fact]
+    public async Task AResumedStream_CarriesTheQuestionsTheTopicStillWaitsOn()
+    {
+        GivenTheTopic(owner: "marta", shared: true);
+        _streamService.GetOrCreateStream(TopicId, "mermelada", "marta", CancellationToken.None);
+        _streamService.TryIncrementPending(TopicId);
+        await _streamService.WriteMessageAsync(TopicId, new ChatStreamMessage { Content = "Una duda.", MessageId = "m1" });
+        var seen = StreamSeen.Of(_streamService.GetStreamState(TopicId)!.BufferedMessages);
+        const string conversationId = "7:42";
+        _ = _approvalService.AskQuestionAsync(
+            new AskQuestionParams { QuestionId = Guid.NewGuid().ToString("N"), ConversationId = conversationId, Question = "Which jam?" },
+            new Account("home", "marta"));
+        var answered = new AskQuestionParams
+        {
+            QuestionId = Guid.NewGuid().ToString("N"), ConversationId = conversationId, Question = "How many jars?"
+        };
+        _ = _approvalService.AskQuestionAsync(answered, new Account("home", "marta"));
+        await _approvalService.AnswerQuestionAsync(answered.QuestionId, "Six");
+
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var first = await _hub.ResumeStreamFrom(TopicId, seen, cts.Token).FirstAsync(cts.Token);
+
+        first.Question.ShouldNotBeNull().Question.ShouldBe("Which jam?");
+        first.MessageId.ShouldBe("m1");
     }
 }

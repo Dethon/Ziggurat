@@ -1,7 +1,9 @@
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Domain.Conversations;
+using Domain.Tools.Ask;
 
 namespace Tests.Integration.Fixtures;
 
@@ -9,7 +11,7 @@ namespace Tests.Integration.Fixtures;
 // one fake at once (the E2E stack's agent serves every test's turns), so an answer cannot come off a
 // queue whose order belongs to whichever test asked first. The rules read the words the suite's tests
 // already send — "reply with only the word X", "answer only OK", a demand to call the glob tool (after
-// words, when told what to say first) or to read a file with file_read, a very long story — and
+// words, when told what to say first) or to read a file with file_read, or to ask the person a question (whose answer is then said back), a very long story — and
 // anything else gets one short sentence.
 public static partial class FakeModelReplies
 {
@@ -83,6 +85,12 @@ public static partial class FakeModelReplies
         // answered now, and otherwise whatever the demand said to say once the tool was done.
         if (lastCall > lastSpoke)
         {
+            // The person's answer to the model's question is what the turn goes on with.
+            if (Name(items[lastCall]) == AskPersonTool.Callable)
+            {
+                return Says(AnswerTo(items, items[lastCall]) is { } answer ? $"You answered: {answer}" : "Nobody answered.");
+            }
+
             var steered = WordsIn(items.Skip(lastCall + 1));
             var clips = all.Skip(all.IndexOf(items[lastCall]) + 1).Where(IsReadClips)
                 .SelectMany(item => (item["content"] as JsonArray)?.OfType<JsonObject>() ?? [])
@@ -108,6 +116,15 @@ public static partial class FakeModelReplies
             return new ToolCall(runSubagent, new JsonObject
             {
                 ["subAgentId"] = handed.Groups["worker"].Value, ["prompt"] = handed.Groups["task"].Value
+            }.ToJsonString());
+        }
+
+        if (DemandsAsk().Match(instruction) is { Success: true } ask && ToolNamed(request, AskPersonTool.Callable) is { } askPerson)
+        {
+            return new ToolCall(askPerson, new JsonObject
+            {
+                ["question"] = ask.Groups["question"].Value,
+                ["choices"] = new JsonArray([.. Quoted().Matches(ask.Groups["choices"].Value).Select(m => JsonValue.Create(m.Groups["text"].Value))])
             }.ToJsonString());
         }
 
@@ -143,6 +160,25 @@ public static partial class FakeModelReplies
             .Where(text => !DemandsGlob().IsMatch(text))
             .SelectMany(text => WordAsked().Matches(text).Select(m => m.Groups["word"].Value))
     ];
+
+    private static string? Name(JsonObject item) => item["name"]?.GetValue<string>();
+
+    // What the ask tool answered its call with: the person's words, or none when nobody answered.
+    private static string? AnswerTo(IEnumerable<JsonObject> items, JsonObject call)
+    {
+        var output = items.LastOrDefault(item =>
+            Type(item) == "function_call_output" && item["call_id"]?.GetValue<string>() == call["call_id"]?.GetValue<string>());
+        try
+        {
+            return output?["output"] is JsonValue text && text.TryGetValue<string>(out var json)
+                ? JsonNode.Parse(json)?["answer"]?.GetValue<string>()
+                : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
 
     private static string AfterTool(string instruction) =>
         WordAsked().Match(instruction) is { Success: true } word ? word.Groups["word"].Value
@@ -263,6 +299,13 @@ public static partial class FakeModelReplies
     // "First tell them 'X'": words the demanded call comes after, in the same message.
     [GeneratedRegex(@"\bfirst tell them\s+'(?<said>[^']+)'", RegexOptions.IgnoreCase)]
     private static partial Regex ToldFirst();
+
+    // "You MUST ask the person 'Which jam?' offering 'Plum', 'Fig'": the question, and the choices if any.
+    [GeneratedRegex(@"MUST ask the person '(?<question>[^']+)'(?:\s+offering (?<choices>'[^.]*'))?", RegexOptions.IgnoreCase)]
+    private static partial Regex DemandsAsk();
+
+    [GeneratedRegex(@"'(?<text>[^']+)'")]
+    private static partial Regex Quoted();
 
     [GeneratedRegex(@"MUST call a tool.*glob", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
     private static partial Regex DemandsGlob();

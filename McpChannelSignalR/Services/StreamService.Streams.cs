@@ -121,6 +121,28 @@ public sealed partial class StreamService
         }
     }
 
+    // To the pages on the stream now, and never into its backlog: a question is no part of the reply,
+    // and a page joining later is handed what is still pending (AsQuestionChunk). No stream is no page
+    // to write to; the page that opens the topic asks what it waits on.
+    public void WriteQuestion(string topicId, QuestionAskedMessage question)
+    {
+        lock (_writeLock)
+        {
+            // ReSharper disable once InconsistentlySynchronizedField
+            if (_responseChannels.TryGetValue(topicId, out var channel))
+            {
+                channel.Write(AsQuestionChunk(topicId, question));
+            }
+        }
+    }
+
+    // Under the id of the message the stream last wrote (ChatStreamMessage.Question).
+    public ChatStreamMessage AsQuestionChunk(string topicId, QuestionAskedMessage question) => new()
+    {
+        Question = question,
+        MessageId = _streamBuffers.TryGetValue(topicId, out var buffer) ? buffer.LastMessageId : null
+    };
+
     // A send joining another's stream (a shared topic) reads only its own wire, so it gets what came before.
     public (ChannelReader<ChatStreamMessage> Live, IReadOnlyList<ChatStreamMessage> Carried) Join(
         string topicId, BroadcastChannel<ChatStreamMessage> channel)

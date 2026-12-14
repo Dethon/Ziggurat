@@ -11,6 +11,7 @@ using WebChat.Client.State.Connection;
 using WebChat.Client.State.Effects;
 using WebChat.Client.State.Hub;
 using WebChat.Client.State.Messages;
+using WebChat.Client.State.Question;
 using WebChat.Client.State.Queue;
 using WebChat.Client.State.Space;
 using WebChat.Client.State.Streaming;
@@ -36,6 +37,7 @@ public static class ServiceCollectionExtensions
             services.AddScoped<ConnectionStore>();
             services.AddScoped<ShownConnection>();
             services.AddScoped<ApprovalStore>();
+            services.AddScoped<QuestionStore>();
             services.AddScoped<WebChat.Client.Components.Chat.ImageViewer>();
             services.AddScoped<AlertStore>();
             services.AddScoped<UserIdentityStore>();

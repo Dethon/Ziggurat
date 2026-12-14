@@ -5,6 +5,7 @@ using WebChat.Client.State.Alert;
 using WebChat.Client.State.Approval;
 using WebChat.Client.State.Messages;
 using WebChat.Client.State.Pipeline;
+using WebChat.Client.State.Question;
 using WebChat.Client.State.Queue;
 using WebChat.Client.State.Streaming;
 using WebChat.Client.State.Topics;
@@ -100,6 +101,10 @@ public sealed class HubEventDispatcher(
     // caught up says only what was asked in it, and this was asked somewhere else.
     public void HandleApprovalOffered(ApprovalOfferedNotification notification) =>
         dispatcher.Dispatch(new ShowApproval(null, notification.Request));
+
+    // The model's question is over, whoever answered it or whatever ended it: its card goes.
+    public void HandleQuestionResolved(QuestionResolvedNotification notification) =>
+        dispatcher.Dispatch(new QuestionResolved(notification.QuestionId));
 
     // A timer ringing for this person rings here whatever topic or space is open: it was set for
     // them, not for a conversation.

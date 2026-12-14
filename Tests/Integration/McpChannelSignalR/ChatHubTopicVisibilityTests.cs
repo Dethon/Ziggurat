@@ -183,7 +183,7 @@ public sealed class ChatHubTopicVisibilityTests(TopicSearchFixture redis)
     [
         "GetHistory", "MarkTopicRead", "SaveTopic", "DeleteTopic", "SetTopicShared", "SetTopicArchived", "SetTopicConfig",
         "CancelTopic", "SendMessage", "EnqueueMessage", "ResumeStream", "ResumeStreamFrom", "GetStreamState", "IsProcessing",
-        "CreateUploadTicket", "GetPendingApprovalForTopic"
+        "CreateUploadTicket", "GetPendingApprovalForTopic", "GetPendingQuestionsForTopic"
     ];
 
     private static Task Call(string call, HubConnection connection, TopicMetadata topic) => call switch
@@ -209,6 +209,8 @@ public sealed class ChatHubTopicVisibilityTests(TopicSearchFixture redis)
         "CreateUploadTicket" => connection.InvokeAsync<UploadTicket>("CreateUploadTicket", topic.TopicId),
         "GetPendingApprovalForTopic" => connection.InvokeAsync<ToolApprovalRequestMessage?>(
             "GetPendingApprovalForTopic", topic.TopicId),
+        "GetPendingQuestionsForTopic" => connection.InvokeAsync<IReadOnlyList<QuestionAskedMessage>>(
+            "GetPendingQuestionsForTopic", topic.TopicId),
         _ => throw new ArgumentOutOfRangeException(nameof(call), call, null)
     };
 
@@ -550,6 +552,85 @@ public sealed class ChatHubTopicVisibilityTests(TopicSearchFixture redis)
         (await fran.InvokeAsync<bool>("RespondToApprovalAsync", shown.ApprovalId, ToolApprovalResult.Approved))
             .ShouldBeTrue();
         (await asked.WaitAsync(TimeSpan.FromSeconds(10))).ShouldBe("approved");
+    }
+
+    // The model's own question is its asker's as an approval is: whoever reads along sees the card and
+    // answers nothing, and the asker's answer takes it off every page showing it.
+    [Fact]
+    public async Task AQuestionIsItsAskers_EveryoneElsesAnswerIsIgnored()
+    {
+        var fran = await ConnectAsync(Fran);
+        var laura = await ConnectAsync(Laura);
+        var olga = await ConnectAsync(Olga, "sees-all");
+        await ShowGroupsCopyAsync("33:43");
+        var topic = (await _store.GetTopicByChatIdAndThreadIdAsync(_agent, 33, 43)).ShouldNotBeNull();
+        var resolved = new TaskCompletionSource<QuestionResolvedNotification>(TaskCreationOptions.RunContinuationsAsynchronously);
+        laura.On<QuestionResolvedNotification>("OnQuestionResolved", resolved.SetResult);
+        var asked = Approvals.AskQuestionAsync(
+            new AskQuestionParams
+            {
+                QuestionId = Guid.NewGuid().ToString("N"),
+                ConversationId = new ConversationIdentity(topic.ChatId, topic.ThreadId).ConversationId,
+                Question = "Which jam?",
+                Choices = ["Plum", "Fig"]
+            },
+            new Account(Home, Fran));
+
+        var shown = (await laura.InvokeAsync<IReadOnlyList<QuestionAskedMessage>>("GetPendingQuestionsForTopic", topic.TopicId))
+            .ShouldHaveSingleItem();
+        shown.AskedBy.ShouldBe(Fran);
+        shown.Choices.ShouldBe(["Plum", "Fig"]);
+        (await laura.InvokeAsync<bool>("AnswerQuestion", shown.QuestionId, "Fig")).ShouldBeFalse();
+        (await olga.InvokeAsync<bool>("AnswerQuestion", shown.QuestionId, "Fig")).ShouldBeFalse();
+        (await fran.InvokeAsync<bool>("AnswerQuestion", shown.QuestionId, "   ")).ShouldBeFalse();
+        await Eventually.Settle();
+        asked.IsCompleted.ShouldBeFalse();
+
+        (await fran.InvokeAsync<bool>("AnswerQuestion", shown.QuestionId, " Plum ")).ShouldBeTrue();
+
+        (await asked.WaitAsync(TimeSpan.FromSeconds(10))).Answer.ShouldBe("Plum");
+        (await resolved.Task.WaitAsync(TimeSpan.FromSeconds(10))).QuestionId.ShouldBe(shown.QuestionId);
+        (await fran.InvokeAsync<bool>("AnswerQuestion", shown.QuestionId, "Fig")).ShouldBeFalse();
+    }
+
+    // Naming a question asked in a topic the caller cannot see is refused like the topic itself.
+    [Fact]
+    public async Task AQuestionInATopicTheCallerCannotSee_IsNoSuchConversation()
+    {
+        var fran = await ConnectAsync(Fran);
+        var laura = await ConnectAsync(Laura);
+        var topic = await StartTopicAsync(fran, "Fran's plum jam");
+        var questionId = Guid.NewGuid().ToString("N");
+        var asked = Approvals.AskQuestionAsync(new AskQuestionParams
+        {
+            QuestionId = questionId,
+            ConversationId = new ConversationIdentity(topic.ChatId, topic.ThreadId).ConversationId,
+            Question = "Which jam?"
+        });
+
+        var refusal = await Should.ThrowAsync<HubException>(() => laura.InvokeAsync<bool>("AnswerQuestion", questionId, "Fig"));
+
+        refusal.Message.ShouldContain("No such conversation");
+        asked.IsCompleted.ShouldBeFalse();
+        (await fran.InvokeAsync<bool>("AnswerQuestion", questionId, "Plum")).ShouldBeTrue();
+        (await asked.WaitAsync(TimeSpan.FromSeconds(10))).Answer.ShouldBe("Plum");
+    }
+
+    // Unlike an approval, a question waits with no topic to say whose it is; acting for nobody too, it
+    // is then nobody's to answer, whoever learns its id.
+    [Fact]
+    public async Task AQuestionActingForNobody_WithNoTopicYet_IsAnsweredByNobody()
+    {
+        var laura = await ConnectAsync(Laura);
+        var questionId = Guid.NewGuid().ToString("N");
+        var asked = Approvals.AskQuestionAsync(new AskQuestionParams
+        {
+            QuestionId = questionId, ConversationId = "9041:9042", Question = "Which jam?"
+        });
+
+        (await laura.InvokeAsync<bool>("AnswerQuestion", questionId, "Fig")).ShouldBeFalse();
+
+        asked.IsCompleted.ShouldBeFalse();
     }
 
     // A question nabu asked aloud is offered to its asker on every chat client they hold, whichever

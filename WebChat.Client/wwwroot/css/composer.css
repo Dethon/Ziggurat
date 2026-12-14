@@ -198,6 +198,128 @@
     white-space: nowrap;
 }
 
+/* The model's questions for this conversation's person, above the queue: each a card with its
+   choices and a line for words of their own. */
+.question-cards {
+    flex-basis: 100%;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.question-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+    min-width: 0;
+    padding: 0.75rem 0.85rem;
+    border: 1px solid var(--accent);
+    border-radius: 12px;
+    background-color: var(--bg-secondary);
+    box-shadow: var(--shadow-sm);
+    animation: questionCardIn 0.2s ease-out;
+}
+
+@keyframes questionCardIn {
+    from {
+        opacity: 0;
+        transform: translateY(8px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+.question-card-text {
+    margin: 0;
+    color: var(--text-primary);
+    font-size: 0.9375rem;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
+
+.question-card-choices {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+}
+
+.question-card-choice {
+    min-height: 2.25rem;
+    max-width: 100%;
+    padding: 0.35rem 0.85rem;
+    border: 1px solid var(--border-color);
+    border-radius: 100px;
+    background: var(--bg-tertiary);
+    color: var(--text-primary);
+    font: inherit;
+    font-size: 0.875rem;
+    text-align: left;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+    transition: background-color var(--transition-normal), border-color var(--transition-normal), color var(--transition-normal);
+}
+
+.question-card-choice:hover:not(:disabled) {
+    background: var(--accent-subtle);
+    border-color: var(--accent);
+    color: var(--accent);
+}
+
+.question-card-choice:disabled {
+    opacity: 0.6;
+    cursor: default;
+}
+
+.question-card-own {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-width: 0;
+}
+
+.question-card-input {
+    flex: 1;
+    min-width: 0;
+    min-height: 2.25rem;
+    box-sizing: border-box;
+    padding: 0.35rem 0.7rem;
+    border: 1px solid var(--input-border);
+    border-radius: 10px;
+    background-color: var(--input-bg);
+    color: var(--text-primary);
+    font: inherit;
+    /* Never under 16px: a phone zooms the page into a smaller field as it is focused. */
+    font-size: 1rem;
+}
+
+.question-card-input:focus {
+    outline: none;
+    border-color: var(--accent);
+}
+
+.question-card-send {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 2.25rem;
+    min-height: 2.25rem;
+    padding: 0;
+    border-radius: 10px;
+}
+
+.question-card-status {
+    color: var(--text-secondary);
+    font-size: 0.8125rem;
+}
+
 /* A send waiting for the connection sits where the queue does, outside its list. */
 .held-send {
     flex-basis: 100%;

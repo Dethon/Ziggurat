@@ -20,6 +20,7 @@ using WebChat.Client.State.Effects;
 using WebChat.Client.State.Hub;
 using WebChat.Client.State.Messages;
 using WebChat.Client.State.Pipeline;
+using WebChat.Client.State.Question;
 using WebChat.Client.State.Queue;
 using WebChat.Client.State.Space;
 using WebChat.Client.State.Streaming;
@@ -161,6 +162,7 @@ public sealed class ScriptedChatClient : IAsyncDisposable
         services.AddScoped<IDictationService, DictationService>();
         services.AddScoped<IVoiceModeService, VoiceModeService>();
         services.AddScoped<ApprovalResponder>();
+        services.AddScoped<QuestionResponder>();
 
         services.AddWebChatStores();
         services.AddWebChatEffects();

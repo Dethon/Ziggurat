@@ -44,6 +44,7 @@ A new transport is a new channel server and no agent change; `ChannelProtocol` i
 
 - An approval's `Screen` carries codes, never prose; a channel skips an unknown one.
 - **An approval or alert is offered on the deployment's channels and its household's own only**, never another household's server of the same name; whoever sees all is never offered another person's question.
+- `ask_question` is asked of the anchor alone and only where it is advertised; the channel answers a `QuestionAnswer` as JSON, `answer: null` for nobody. How long it waits is the channel's own (the chat client's waits for its person; `chat-hub.md`).
 - **The anchor is authoritative**: its answer, refusal and time-out settle every offer. Only an anchor that can show the question to nobody answers `NoAnswer` (ADR 0035).
 
 ## Turns

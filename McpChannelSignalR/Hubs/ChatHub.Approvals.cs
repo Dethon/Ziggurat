@@ -86,10 +86,12 @@ public sealed partial class ChatHub
               || topic.Shared && streamService.GetStreamState(topic.TopicId)?.CurrentSenderId == SignedIn.UserId;
 
     // Refused like the topic itself. Null when already answered, or asked where no topic holds yet.
-    private async Task<TopicMetadata?> ApprovalTopicAsync(string approvalId)
+    private async Task<TopicMetadata?> ApprovalTopicAsync(string approvalId) =>
+        await TopicToAnswerInAsync(approvalService.TopicOfApproval(approvalId));
+
+    private async Task<TopicMetadata?> TopicToAnswerInAsync(string? topicId)
     {
-        if (approvalService.TopicOfApproval(approvalId) is not { } topicId
-            || !sessionService.TryGetSession(topicId, out var session) || session is null)
+        if (topicId is null || !sessionService.TryGetSession(topicId, out var session) || session is null)
         {
             return null;
         }
@@ -98,6 +100,32 @@ public sealed partial class ChatHub
         RequireSees(topic);
         return topic;
     }
+
+    // The model's own question, answered in the person's words: a choice's text or what they wrote. Its
+    // asker's alone, as an approval is; false too once it is no longer pending. One acting for nobody
+    // waits, unlike an approval, while no topic says whose it is: until one does, it is nobody's.
+    public async Task<bool> AnswerQuestion(string questionId, string answer)
+    {
+        var topic = await QuestionTopicAsync(questionId);
+        var mayAnswer = approvalService.AskerOfQuestion(questionId) is { } asker
+            ? asker == SignedIn.Account
+            : topic is not null && MayAnswerIn(topic);
+
+        return mayAnswer
+               && !string.IsNullOrWhiteSpace(answer)
+               && await approvalService.AnswerQuestionAsync(questionId, answer.Trim());
+    }
+
+    // Every question the topic still waits on, for a page opening it or back on it: the whole truth
+    // about its cards, since one answered or stopped while the page was away told it nothing.
+    public async Task<IReadOnlyList<QuestionAskedMessage>> GetPendingQuestionsForTopic(string topicId)
+    {
+        return await SessionToReadAsync(topicId) is null ? [] : approvalService.PendingQuestionsForTopic(topicId);
+    }
+
+    // Refused like the topic itself. Null when already answered, or asked where no topic holds yet.
+    private async Task<TopicMetadata?> QuestionTopicAsync(string questionId) =>
+        await TopicToAnswerInAsync(approvalService.TopicOfQuestion(questionId));
 
     public async Task<bool> IsApprovalPending(string approvalId)
     {

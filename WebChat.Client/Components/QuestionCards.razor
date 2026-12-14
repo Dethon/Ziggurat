@@ -1,0 +1,114 @@
+@inherits StoreSubscriberComponent
+
+@inject QuestionStore QuestionStore
+@inject UserIdentityStore UserIdentityStore
+@inject QuestionResponder Responder
+
+@code {
+    [Parameter] public string? TopicId { get; set; }
+
+    private IReadOnlyList<QuestionCard> _cards = [];
+
+    // What the person has written under each card so far: a card redrawn because another was
+    // answered keeps its words.
+    private readonly Dictionary<string, string> _drafts = [];
+    private readonly HashSet<string> _answering = [];
+
+    protected override void OnInitialized()
+    {
+        Subscribe(QuestionStore.StateObservable, state => state, _ => Update());
+        // The person may be named after the card arrived, which changes whose question it reads as.
+        Subscribe(UserIdentityStore.StateObservable, state => state.SignedIn?.UserId, _ => Update());
+    }
+
+    protected override void OnParametersSet() => Update();
+
+    private void Update() =>
+        _cards = QuestionCard.In(QuestionStore.State, TopicId, UserIdentityStore.State.SignedIn?.UserId);
+
+    private string DraftOf(QuestionCard card) => _drafts.GetValueOrDefault(card.Asked.QuestionId, "");
+
+    private Task AnswerWithDraftAsync(QuestionCard card) => AnswerAsync(card, DraftOf(card));
+
+    private async Task OnKeyDownAsync(KeyboardEventArgs e, QuestionCard card)
+    {
+        if (e is { Key: "Enter", IsComposing: false })
+        {
+            await AnswerWithDraftAsync(card);
+        }
+    }
+
+    private async Task AnswerAsync(QuestionCard card, string answer)
+    {
+        var questionId = card.Asked.QuestionId;
+        if (string.IsNullOrWhiteSpace(answer) || !_answering.Add(questionId))
+        {
+            return;
+        }
+
+        StateHasChanged();
+        try
+        {
+            if (await Responder.AnswerAsync(questionId, answer.Trim()))
+            {
+                _drafts.Remove(questionId);
+            }
+        }
+        finally
+        {
+            _answering.Remove(questionId);
+        }
+    }
+}
+
+@* The model's questions for this conversation's person, oldest first, above what they are writing.
+   Each is answered by a choice's own text or by words of their own; answered, its card goes, and
+   what was asked and answered stays in the conversation as the call that asked it. *@
+@if (_cards.Count > 0)
+{
+    <ol class="question-cards" data-testid="question-cards" aria-label="Questions waiting for an answer">
+        @foreach (var card in _cards)
+        {
+            var busy = _answering.Contains(card.Asked.QuestionId);
+            <li class="question-card" data-testid="question-card" data-question-id="@card.Asked.QuestionId"
+                @key="card.Asked.QuestionId">
+                <p class="question-card-text" data-testid="question-card-text">@card.Asked.Question</p>
+                @if (card.Answerable)
+                {
+                    @if (card.Asked.Choices is { Count: > 0 } choices)
+                    {
+                        <div class="question-card-choices">
+                            @foreach (var choice in choices)
+                            {
+                                <button type="button" class="question-card-choice" data-testid="question-card-choice"
+                                        disabled="@busy" @onclick="() => AnswerAsync(card, choice)">
+                                    @choice
+                                </button>
+                            }
+                        </div>
+                    }
+                    <div class="question-card-own">
+                        <input type="text" class="question-card-input" data-testid="question-card-input"
+                               placeholder="@(card.Asked.Choices is { Count: > 0 } ? "Or answer in your own words" : "Your answer")"
+                               aria-label="Your answer"
+                               autocomplete="off"
+                               value="@DraftOf(card)"
+                               disabled="@busy"
+                               @oninput="e => _drafts[card.Asked.QuestionId] = e.Value?.ToString() ?? string.Empty"
+                               @onkeydown="e => OnKeyDownAsync(e, card)" />
+                        <button type="button" class="btn btn-primary question-card-send" data-testid="question-card-send"
+                                title="Send answer" aria-label="Send answer"
+                                disabled="@(busy || string.IsNullOrWhiteSpace(DraftOf(card)))"
+                                @onclick="() => AnswerWithDraftAsync(card)">
+                            <Icon Glyph="Icons.PaperPlane" Size="16" Class="composer-icon" />
+                        </button>
+                    </div>
+                }
+                else
+                {
+                    <span class="question-card-status" data-testid="question-card-status">Waiting for the person who asked</span>
+                }
+            </li>
+        }
+    </ol>
+}

@@ -43,6 +43,14 @@ public record ApprovalResolvedNotification(
     string? SpaceSlug = null,
     bool AnsweredElsewhere = false);
 
+// The model's question is over — answered, or its turn stopped or its topic deleted — so every page
+// showing its card takes it down. The question and its answer stay in the transcript as the call that
+// asked it.
+public record QuestionResolvedNotification(
+    string TopicId,
+    string QuestionId,
+    string? SpaceSlug = null);
+
 // A question another channel asked — nabu aloud, Telegram — offered to its asker on every chat
 // client they have open, wherever they are. TopicId is the topic over the conversation it is about,
 // when this server holds one.
