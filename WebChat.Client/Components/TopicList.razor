@@ -24,6 +24,14 @@
         <ConnectionDot />
         <AgentConfigMenu />
         <div class="hearth-peek-spacer"></div>
+        @* On a phone the rows are under the sheet: the bar says a conversation there waits on an answer. *@
+        @if (_askingTopics.Any(id => id != _selectedTopicId))
+        {
+            <span class="topic-question-mark" data-testid="peek-question-mark" role="img"
+                  aria-label="A conversation is waiting for your answer" title="A conversation is waiting for your answer">
+                <Icon Glyph="Icons.Question" Size="14" />
+            </span>
+        }
         @if (AggregateUnread > 0)
         {
             <span class="topic-unread-badge">@(AggregateUnread > 99 ? "99+" : AggregateUnread)</span>

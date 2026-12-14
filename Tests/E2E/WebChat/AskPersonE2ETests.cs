@@ -92,6 +92,12 @@ public class AskPersonE2ETests(WebChatE2EFixture fixture)
 
             await ClickThroughApprovalsAsync(page, page.Locator("button[aria-label='New chat']:visible").First);
             await Assertions.Expect(mark.First).ToBeVisibleAsync();
+
+            // On a phone the list is a closed sheet: its bar carries the mark while the row is out of sight.
+            await page.SetViewportSizeAsync(390, 844);
+            await Assertions.Expect(page.Locator("[data-testid=peek-question-mark]")).ToBeVisibleAsync();
+            await page.SetViewportSizeAsync(1280, 900);
+
             await SendAsync(page, $"{other}: You MUST ask the person 'How hot {tag}?' offering 'Low', 'High'.");
             await ClickThroughApprovalsAsync(page, card.Locator("[data-testid=question-card-choice]", new LocatorLocatorOptions { HasText = "High" }));
             await Assertions.Expect(page.Locator(".chat-message.assistant .message-content").Last)
