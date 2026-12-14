@@ -9,13 +9,16 @@ namespace Tests.Eval.Harness;
 // the suite cannot rely on.
 public static class ReplyChecks
 {
-    public static IReadOnlyList<string> Failures(ReplyExpectation expectation, string reply) =>
+    // 'answer' is the last message that said anything, where 'reply' joins every message the
+    // turn wrote; a caller with one string to check has no opener to tell from it.
+    public static IReadOnlyList<string> Failures(ReplyExpectation expectation, string reply, string? answer = null) =>
     [
         .. TooLong(expectation, reply),
         .. Unspeakable(expectation, reply),
         .. Missing(expectation, reply),
         .. Narrated(expectation, reply),
-        .. Unacknowledged(expectation, reply)
+        .. Unacknowledged(expectation, reply),
+        .. SpokeFirst(expectation, reply, answer)
     ];
 
     // A sentence ends at '.', '!', '?' or '…'. Spanish opens a question with '¿' and closes it the
@@ -146,6 +149,26 @@ public static class ReplyChecks
         }
     }
 
+    // The acknowledgement where the contract says silence. Read from the messages rather than from
+    // the reply's shape: "Hecho. Aire encendido." is an answer, and the same two sentences are an
+    // opener and an answer when the first was written beside a tool call. The limits above cannot
+    // see this one at all, since they forgive exactly the opener it is about.
+    private static IEnumerable<string> SpokeFirst(ReplyExpectation expectation, string reply, string? answer)
+    {
+        if (!expectation.SaysNothingBeforeTheAnswer || answer is null)
+        {
+            yield break;
+        }
+
+        var said = reply.Trim();
+        var last = answer.Trim();
+        if (said != last)
+        {
+            var before = said.EndsWith(last, StringComparison.Ordinal) ? said[..^last.Length].Trim() : said;
+            yield return $"the turn spoke before its answer, on work that is not slow: \"{before}\"";
+        }
+    }
+
     // The other half of what a reply contract asks for: silence about mechanism. Matched as a
     // fragment rather than a word so one entry covers a verb's conjugations.
     private static IEnumerable<string> Narrated(ReplyExpectation expectation, string reply) =>
@@ -170,9 +193,13 @@ public sealed record ReplyExpectation
     public IReadOnlyList<string> NeverSays { get; init; } = [];
 
     // The first output is one plain word, spoken before the tools run, and the answer follows.
-    // Only for scenarios whose work is unambiguously slow: several rounds of tools, a search, a
+    // Only for scenarios whose work is unambiguously slow: a search, a page, a long job, a
     // worker. On anything faster the voice contract says the opposite — answer, with no opener.
     public bool AcknowledgesFirst { get; init; }
+
+    // The opposite, for a turn that is a skill load and the call or two the request names: nothing
+    // is written beside a tool call, so the first thing heard is the answer.
+    public bool SaysNothingBeforeTheAnswer { get; init; }
 }
 
 // A value that must survive into the reply, and every spelling that counts as carrying it.
