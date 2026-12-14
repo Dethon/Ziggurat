@@ -30,7 +30,7 @@ public sealed class QuestionRouter(QuestionSettings settings, TimeProvider time)
     {
         var (chatId, threadId) = TelegramConversation.Resolve(p.ConversationId);
         var id = Guid.TryParseExact(p.QuestionId, "N", out _) ? p.QuestionId : Guid.NewGuid().ToString("N");
-        var pending = new Pending(Interlocked.Increment(ref _asked), chatId, threadId, p.Choices, mayAnswer);
+        var pending = new Pending(Interlocked.Increment(ref _asked), botClient, chatId, threadId, p.Choices, mayAnswer);
         if (!_pending.TryAdd(id, pending))
         {
             return new QuestionAnswer();
@@ -108,7 +108,8 @@ public sealed class QuestionRouter(QuestionSettings settings, TimeProvider time)
             return false;
         }
 
-        var told = !_pending.TryGetValue(id, out var pending)
+        // Asked through another bot of the same chat: not this keyboard's question.
+        var told = !_pending.TryGetValue(id, out var pending) || pending.Through != botClient
                    || !int.TryParse(place, out var index) || index < 0 || index >= pending.Choices.Count
             ? "This question is no longer asked"
             : await pending.MayAnswer.RefusalAsync(callbackQuery.From.Id, "This question isn't yours", cancellationToken)
@@ -121,8 +122,9 @@ public sealed class QuestionRouter(QuestionSettings settings, TimeProvider time)
     // Whether a message that addresses nobody in its group is still said to the bot: its sender's
     // reply to a question of their own that waits. Anybody else's reply to it, and one from somebody
     // who cannot be vouched for right now, is the plain group message it would be without a question.
-    public async Task<bool> IsAnswerByReplyAsync(Message message, CancellationToken ct) =>
-        message.From is { } from && RepliedTo(message) is (_, var replied) && await MayAnswerAsync(replied, from, ct);
+    public async Task<bool> IsAnswerByReplyAsync(ITelegramBotClient through, Message message, CancellationToken ct) =>
+        message.From is { } from && RepliedTo(through, message) is (_, var replied)
+        && await replied.MayAnswer.RefusalAsync(from.Id, "", ct) is null;
 
     // Takes what a person wrote, or dictated, as the answer to a question of theirs that waits, and
     // says whether it was one: then it is the waiting call's result and never a turn of its own,
@@ -131,18 +133,26 @@ public sealed class QuestionRouter(QuestionSettings settings, TimeProvider time)
     // its sender may answer. A command is never an answer, so /cancel still stops the turn. A plain
     // message in a group addresses nobody and never gets here unless it is such a reply
     // (IsAnswerByReplyAsync): what reaches this is a private chat, a forum thread or a reply.
-    public async Task<bool> TryAnswerAsync(Message message, string content, CancellationToken ct)
+    //
+    // Only a question asked through the bot the words were written to: a person's private chat is one
+    // chat id on every bot, each numbering its own messages, so by the chat alone what they wrote to
+    // another bot would answer this one's question.
+    //
+    // Told is what to say back when the words were neither taken nor a message to pass on: whoever
+    // wrote them could not be checked just now, and as a turn they would queue behind the one waiting.
+    public async Task<QuestionTaking> TryAnswerAsync(
+        ITelegramBotClient through, Message message, string content, CancellationToken ct)
     {
         if (message.From is not { } from || content.Length == 0 || content.StartsWith('/'))
         {
-            return false;
+            return QuestionTaking.NotAnAnswer;
         }
 
-        IReadOnlyList<KeyValuePair<string, Pending>> candidates = RepliedTo(message) is { } replied
+        IReadOnlyList<KeyValuePair<string, Pending>> candidates = RepliedTo(through, message) is { } replied
             ? [replied]
             : _pending
                 // Only one already showing: nobody answers a question they have not been shown yet.
-                .Where(kv => kv.Value.MessageId is not null
+                .Where(kv => kv.Value.MessageId is not null && kv.Value.Through == through
                              && kv.Value.ChatId == message.Chat.Id && kv.Value.ThreadId == message.MessageThreadId)
                 .OrderBy(kv => kv.Value.Order)
                 .ToList();
@@ -151,26 +161,31 @@ public sealed class QuestionRouter(QuestionSettings settings, TimeProvider time)
         // one question takes these words.
         foreach (var (id, pending) in candidates)
         {
-            if (await MayAnswerAsync(pending, from, ct) && TryAnswer(id, content))
+            switch (await pending.MayAnswer.RefusalAsync(from.Id, NotTheirs, ct))
             {
-                return true;
+                case null when TryAnswer(id, content):
+                    return QuestionTaking.Answered;
+                case null or NotTheirs:
+                    break;
+                case var told:
+                    return new QuestionTaking(false, told);
             }
         }
 
-        return false;
+        return QuestionTaking.NotAnAnswer;
     }
+
+    private const string NotTheirs = "";
 
     // The waiting question whose message this one replies to, named by the chat and the message's own
     // id rather than the conversation: Telegram may file a reply under a thread of its own.
-    private KeyValuePair<string, Pending>? RepliedTo(Message message) =>
+    private KeyValuePair<string, Pending>? RepliedTo(ITelegramBotClient through, Message message) =>
         message.ReplyToMessage is { } to
-        && _pending.FirstOrDefault(kv => kv.Value.ChatId == message.Chat.Id && kv.Value.MessageId == to.MessageId)
+        && _pending.FirstOrDefault(kv =>
+                kv.Value.Through == through && kv.Value.ChatId == message.Chat.Id && kv.Value.MessageId == to.MessageId)
             is { Key: not null } replied
             ? replied
             : null;
-
-    private static async Task<bool> MayAnswerAsync(Pending pending, User from, CancellationToken ct) =>
-        await pending.MayAnswer.RefusalAsync(from.Id, "", ct) is null;
 
     private bool TryAnswer(string id, string answer) =>
         _pending.TryRemove(id, out var pending) && pending.SetAnswer(answer);
@@ -182,11 +197,14 @@ public sealed class QuestionRouter(QuestionSettings settings, TimeProvider time)
                 new[] { InlineKeyboardButton.WithCallbackData(choice, $"{CallbackPrefix}:{id}:{place}") }));
 
     private sealed class Pending(
-        long order, long chatId, int? threadId, IReadOnlyList<string> choices, ApprovalAnswerer mayAnswer)
+        long order, ITelegramBotClient through, long chatId, int? threadId, IReadOnlyList<string> choices, ApprovalAnswerer mayAnswer)
     {
         private readonly TaskCompletionSource<string> _answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public long Order => order;
+
+        // The bot it was asked through, which is the one its answers come back through.
+        public ITelegramBotClient Through => through;
         public long ChatId => chatId;
         public int? ThreadId => threadId;
         public IReadOnlyList<string> Choices => choices;
@@ -199,4 +217,12 @@ public sealed class QuestionRouter(QuestionSettings settings, TimeProvider time)
 
         public bool SetAnswer(string answer) => _answer.TrySetResult(answer);
     }
+}
+
+// What became of words offered as a question's answer: taken, or not an answer (the message it always
+// was), or neither, with what to tell whoever wrote them.
+public sealed record QuestionTaking(bool Taken, string? Told = null)
+{
+    public static readonly QuestionTaking Answered = new(true);
+    public static readonly QuestionTaking NotAnAnswer = new(false);
 }

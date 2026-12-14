@@ -38,7 +38,7 @@ public class SendFileToolTests
 
         result.ShouldBe("ok");
         sent.ShouldNotBeNull();
-        (sent.ChatId.Identifier, sent.MessageThreadId).ShouldBe((100, 7));
+        (sent!.ChatId!.Identifier, sent.MessageThreadId).ShouldBe((100, 7));
         var file = sent.Document.ShouldBeOfType<InputFileStream>();
         file.FileName.ShouldBe("report.pdf");
         Bytes(file).ShouldBe([1, 2, 3]);
@@ -56,7 +56,7 @@ public class SendFileToolTests
         (await SendFileTool.McpRun("100:7", "cat.png", mediaType, _content, _services)).ShouldBe("ok");
 
         _botClient.Verify(b => b.SendRequest(
-            It.Is<SendPhotoRequest>(r => r.ChatId.Identifier == 100 && r.MessageThreadId == 7), It.IsAny<CancellationToken>()), Times.Once);
+            It.Is<SendPhotoRequest>(r => r.ChatId!.Identifier == 100 && r.MessageThreadId == 7), It.IsAny<CancellationToken>()), Times.Once);
         _botClient.Verify(b => b.SendRequest(It.IsAny<SendDocumentRequest>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 

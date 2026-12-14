@@ -8,19 +8,29 @@ namespace WebChat.Client.State.Question;
 public sealed class QuestionResponder(IApprovalService approvalService, IDispatcher dispatcher)
 {
     // False when the answer could not be sent: the card stays, with what the person wrote.
-    public async Task<bool> AnswerAsync(string questionId, string answer)
+    public async Task<bool> AnswerAsync(string topicId, string questionId, string answer)
     {
         var answered = await approvalService.AnswerQuestionAsync(questionId, answer);
-
-        // A hub answering false is live and has answered: the question is no longer pending, or is
-        // not this person's, and either way this card has nothing left to ask.
         if (!answered.IsLive)
         {
             dispatcher.Dispatch(new ShowError(NotLiveToast.Message));
             return false;
         }
 
-        dispatcher.Dispatch(new QuestionResolved(questionId));
-        return true;
+        if (answered.Value)
+        {
+            dispatcher.Dispatch(new QuestionResolved(questionId));
+            return true;
+        }
+
+        // Refused: the question is gone, or it still waits and is not this person's to answer. Only
+        // the hub knows which, so the topic's cards become what it says still waits.
+        var pending = await approvalService.GetPendingQuestionsForTopicAsync(topicId);
+        if (pending.IsLive)
+        {
+            dispatcher.Dispatch(new TopicQuestionsReconciled(topicId, pending.Value ?? []));
+        }
+
+        return false;
     }
 }

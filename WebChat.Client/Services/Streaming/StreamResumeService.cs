@@ -1,4 +1,5 @@
 using Domain.DTOs.WebChat;
+using Microsoft.AspNetCore.SignalR;
 using WebChat.Client.Contracts;
 using WebChat.Client.Extensions;
 using WebChat.Client.Models;
@@ -90,7 +91,7 @@ public sealed class StreamResumeService(
         // Asked whether or not a reply is in flight here: a question asked while no page had the
         // conversation open has no stream to arrive on, and one answered or ended while this page
         // was away told it nothing. A read that could not be made says nothing either way.
-        var pendingQuestions = await approvalService.GetPendingQuestionsForTopicAsync(topic.TopicId);
+        var pendingQuestions = await PendingQuestionsAsync(topic.TopicId);
         if (pendingQuestions.IsLive)
         {
             dispatcher.Dispatch(new TopicQuestionsReconciled(topic.TopicId, pendingQuestions.Value ?? []));
@@ -193,6 +194,20 @@ public sealed class StreamResumeService(
         if (await messagingService.GetQueueAsync(topicId) is { IsLive: true, Value: { } queue })
         {
             dispatcher.Dispatch(new QueueChanged(queue));
+        }
+    }
+
+    // A hub that refuses the read, one older than this page among them, has said nothing about the
+    // cards. It must not end the resume either: a reply still running would be drawn as over.
+    private async Task<HubResult<IReadOnlyList<QuestionAskedMessage>>> PendingQuestionsAsync(string topicId)
+    {
+        try
+        {
+            return await approvalService.GetPendingQuestionsForTopicAsync(topicId);
+        }
+        catch (HubException)
+        {
+            return HubResult<IReadOnlyList<QuestionAskedMessage>>.NotLive;
         }
     }
 }

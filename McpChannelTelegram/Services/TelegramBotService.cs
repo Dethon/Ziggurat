@@ -218,7 +218,7 @@ public sealed class TelegramBotService : BackgroundService
         // A plain message in a group is said to nobody here, with one exception: its sender's reply
         // to a question the model put to them, which answers it and is never a turn (below).
         var addressed = IsBotMessage(content, messages);
-        if (!addressed && !await _questions.IsAnswerByReplyAsync(first, cancellationToken))
+        if (!addressed && !await _questions.IsAnswerByReplyAsync(botClient, first, cancellationToken))
         {
             return;
         }
@@ -265,7 +265,18 @@ public sealed class TelegramBotService : BackgroundService
         // picked none names no agent, which the agent answers with the household's default.
         var agentId = bot.AgentId ?? await _chatAgents.ChosenAsync(person.Account.TenantId, chatId, cancellationToken);
 
-        _botRegistry.RegisterChat(chatId, bot);
+        // A group reply let in only as a question's answer is no message to the bot otherwise: one that
+        // carries a file answers nothing (below), so it ends here as the plain group message it is,
+        // before anything is said about its file or the chat is made this bot's to write through.
+        if (!addressed && (intake.Attachments.Count > 0 || intake.Refusals.Count > 0))
+        {
+            return;
+        }
+
+        if (addressed)
+        {
+            _botRegistry.RegisterChat(chatId, bot);
+        }
 
         await ReportRefusalsAsync(botClient, first, intake, cancellationToken);
 
@@ -301,8 +312,15 @@ public sealed class TelegramBotService : BackgroundService
         // one would queue behind the turn that waits for them. A message carrying a file is not
         // taken, since answering by its caption would lose the file. A group reply that was let in
         // only as an answer, to a question that ended meanwhile, is the plain message it always was.
-        if ((intake.Attachments.Count == 0 && await _questions.TryAnswerAsync(first, content, cancellationToken))
-            || !addressed)
+        var taking = intake.Attachments.Count == 0
+            ? await _questions.TryAnswerAsync(botClient, first, content, cancellationToken)
+            : QuestionTaking.NotAnAnswer;
+        if (taking.Told is { } told)
+        {
+            await botClient.SendMessage(chatId, told, replyParameters: first.MessageId, cancellationToken: cancellationToken);
+        }
+
+        if (taking.Taken || taking.Told is not null || !addressed)
         {
             return;
         }

@@ -64,6 +64,8 @@ builder.Services.AddScoped<IPushSubscriptionService>(sp => sp.GetRequiredService
 var app = builder.Build();
 
 // Activate effects that need to run at startup
+// Made before any page is: a question asked while the person is on another page has no card to make it.
+_ = app.Services.GetRequiredService<QuestionStore>();
 _ = app.Services.GetRequiredService<SessionRecoveryEffect>();
 _ = app.Services.GetRequiredService<ReconnectionEffect>();
 _ = app.Services.GetRequiredService<SendMessageEffect>();

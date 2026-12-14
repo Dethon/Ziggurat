@@ -44,6 +44,9 @@ public sealed class FakeApprovalService : IApprovalService
 
     public Dictionary<string, List<QuestionAskedMessage>> PendingQuestions { get; } = [];
 
+    // A hub that refuses the read, as one older than the page does a method it does not have.
+    public bool RefusesQuestionReads { get; set; }
+
     public List<(string QuestionId, string Answer)> Answers { get; } = [];
 
     public Task<HubResult<bool>> AnswerQuestionAsync(string questionId, string answer)
@@ -58,7 +61,10 @@ public sealed class FakeApprovalService : IApprovalService
     }
 
     public Task<HubResult<IReadOnlyList<QuestionAskedMessage>>> GetPendingQuestionsForTopicAsync(string topicId) =>
-        Task.FromResult(NotLive
+        RefusesQuestionReads
+            ? Task.FromException<HubResult<IReadOnlyList<QuestionAskedMessage>>>(
+                new Microsoft.AspNetCore.SignalR.HubException("Method does not exist."))
+            : Task.FromResult(NotLive
             ? HubResult<IReadOnlyList<QuestionAskedMessage>>.NotLive
             : HubResult<IReadOnlyList<QuestionAskedMessage>>.Answered([.. PendingQuestions.GetValueOrDefault(topicId, [])]));
 

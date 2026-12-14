@@ -183,6 +183,76 @@ public class AskQuestionToolTests : IDisposable
         asked.IsCompleted.ShouldBeFalse();
     }
 
+    // A person's private chat is one chat id on every bot, each numbering its own messages: what they
+    // write to another bot, or reply to a message of its, is that bot's and answers nothing here.
+    [Fact]
+    public async Task WordsWrittenToAnotherBot_AnswerNothing_AndTheAskingBotsStillDo()
+    {
+        var asking = new Moq.Mock<Telegram.Bot.ITelegramBotClient>();
+        asking.Setup(b => b.SendRequest(Moq.It.IsAny<SendMessageRequest>(), Moq.It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Message { Id = 57, Date = DateTime.UtcNow, Chat = new Chat { Id = 1 } });
+        var other = Moq.Mock.Of<Telegram.Bot.ITelegramBotClient>();
+        var router = new global::McpChannelTelegram.Services.QuestionRouter(new global::McpChannelTelegram.Settings.QuestionSettings(), TimeProvider.System);
+        var asked = router.AskAsync(
+            new AskQuestionParams { QuestionId = Guid.NewGuid().ToString("N"), ConversationId = PrivateChat, Question = "Which?" },
+            (_, _) => Task.FromResult(true), asking.Object, CancellationToken.None);
+        var words = TelegramPollingHarness.TextMessage("the weather");
+        var reply = TelegramPollingHarness.TextMessage("to the other bot's 57");
+        reply.ReplyToMessage = new Message { Id = 57, Date = DateTime.UtcNow, Chat = reply.Chat };
+        await Eventually.Until(() => asking.Invocations.Count > 0, "the question to be sent");
+
+        (await router.TryAnswerAsync(other, words, "the weather", CancellationToken.None)).ShouldBe(global::McpChannelTelegram.Services.QuestionTaking.NotAnAnswer);
+        (await router.TryAnswerAsync(other, reply, "to the other bot's 57", CancellationToken.None)).ShouldBe(global::McpChannelTelegram.Services.QuestionTaking.NotAnAnswer);
+        (await router.IsAnswerByReplyAsync(other, reply, CancellationToken.None)).ShouldBeFalse();
+        asked.IsCompleted.ShouldBeFalse();
+
+        (await router.TryAnswerAsync(asking.Object, words, "plum", CancellationToken.None)).Taken.ShouldBeTrue();
+        (await asked.WaitAsync(TimeSpan.FromSeconds(5))).Answer.ShouldBe("plum");
+    }
+
+    // Whoever wrote could not be checked just now: as a turn the words would queue behind the very turn
+    // that waits for them, so they are told to come again and the question keeps waiting.
+    [Fact]
+    public async Task WordsFromSomebodyWhoCannotBeCheckedJustNow_AreNeitherTheAnswerNorATurn_AndTheyAreToldSo()
+    {
+        var router = new global::McpChannelTelegram.Services.QuestionRouter(new global::McpChannelTelegram.Settings.QuestionSettings(), TimeProvider.System);
+        var bot = new Moq.Mock<Telegram.Bot.ITelegramBotClient>();
+        bot.Setup(b => b.SendRequest(Moq.It.IsAny<SendMessageRequest>(), Moq.It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Message { Id = 5, Date = DateTime.UtcNow, Chat = new Chat { Id = 1 } });
+        var asked = router.AskAsync(
+            new AskQuestionParams { QuestionId = Guid.NewGuid().ToString("N"), ConversationId = PrivateChat, Question = "Which?" },
+            (_, _) => throw new HttpRequestException("accounts is away"), bot.Object, CancellationToken.None);
+        await Eventually.Until(() => bot.Invocations.Count > 0, "the question to be sent");
+
+        var taking = await router.TryAnswerAsync(bot.Object, TelegramPollingHarness.TextMessage("plum"), "plum", CancellationToken.None);
+
+        taking.Taken.ShouldBeFalse();
+        taking.Told.ShouldNotBeNull().ShouldContain("can't check");
+        asked.IsCompleted.ShouldBeFalse();
+    }
+
+    // Let in only as an answer, and it is none (a file's caption never is): the plain group message it
+    // always was, so nothing is said about its file and no turn starts.
+    [Fact]
+    public async Task InAGroup_TheAskersReplyCarryingAFile_IsLeftAlone()
+    {
+        await _harness.ReceiveAsync();
+        var asked = AskAsync("Which colour?", [], _group);
+        var question = await ShownAsync("Which colour?");
+        var said = _harness.Sent.Count;
+        var photo = ReplyTo(question, TelegramPollingHarness.GroupMessage("this one"));
+        photo.Caption = photo.Text;
+        photo.Text = null;
+        photo.Photo = TelegramPollingHarness.Photo(sizeBytes: 500L * 1024 * 1024);
+
+        _harness.Enqueue(new Update { Id = 1, Message = photo });
+        await _harness.RunAsync();
+
+        (await _harness.ReceiveAsync()).ShouldBeEmpty();
+        _harness.Sent.Count.ShouldBe(said);
+        asked.IsCompleted.ShouldBeFalse();
+    }
+
     [Fact]
     public async Task OfTwoQuestionsWaiting_TypedTextAnswersTheOldest()
     {

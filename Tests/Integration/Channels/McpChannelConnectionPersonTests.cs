@@ -88,7 +88,7 @@ public sealed class McpChannelConnectionPersonTests
         (await connection.SendFileAsync("100:7", _report, [1, 2, 3], CancellationToken.None)).ShouldBeTrue();
 
         sent.ShouldNotBeNull();
-        (sent.ChatId.Identifier, sent.MessageThreadId).ShouldBe((100, 7));
+        (sent!.ChatId!.Identifier, sent.MessageThreadId).ShouldBe((100, 7));
         sent.Document.ShouldBeOfType<InputFileStream>().FileName.ShouldBe("report.pdf");
     }
 

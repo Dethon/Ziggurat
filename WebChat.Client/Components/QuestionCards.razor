@@ -41,7 +41,7 @@
     private async Task AnswerAsync(QuestionCard card, string answer)
     {
         var questionId = card.Asked.QuestionId;
-        if (string.IsNullOrWhiteSpace(answer) || !_answering.Add(questionId))
+        if (TopicId is not { } topicId || string.IsNullOrWhiteSpace(answer) || !_answering.Add(questionId))
         {
             return;
         }
@@ -49,7 +49,7 @@
         StateHasChanged();
         try
         {
-            if (await Responder.AnswerAsync(questionId, answer.Trim()))
+            if (await Responder.AnswerAsync(topicId, questionId, answer.Trim()))
             {
                 _drafts.Remove(questionId);
             }

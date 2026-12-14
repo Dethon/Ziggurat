@@ -371,6 +371,25 @@ public sealed class StreamResumeServiceTests : IDisposable
         _messagingService.UnblockCompletion();
     }
 
+    // A hub older than this page has no such read. Its refusal says nothing about the cards and must
+    // not end the resume: the running reply would be drawn as over.
+    [Fact]
+    public async Task TryResumeStreamAsync_AHubThatRefusesTheQuestionsRead_StillFollowsTheRunningReply()
+    {
+        var topic = CreateTopic(topicId: "topic-1");
+        _dispatcher.Dispatch(new MessagesLoaded("topic-1", []));
+        _approvalService.RefusesQuestionReads = true;
+        _messagingService.SetStreamState("topic-1", new StreamState(
+            true, [new ChatStreamMessage { Content = "buffered content", MessageId = "msg-1" }], "msg-1", null, null));
+        _messagingService.SetBlockUntilComplete(true);
+
+        await _resumeService.TryResumeStreamAsync(topic);
+
+        _streamingStore.State.StreamingByTopic.GetValueOrDefault("topic-1").ShouldNotBeNull()
+            .Content.ShouldContain("buffered content");
+        _messagingService.UnblockCompletion();
+    }
+
     #endregion
 
     #region Streaming Lifecycle Tests
