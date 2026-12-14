@@ -1,4 +1,4 @@
-FROM mcr.microsoft.com/playwright:v1.65.2-noble
+FROM mcr.microsoft.com/playwright:v1.66.0-noble
 
 WORKDIR /app
 
@@ -20,7 +20,7 @@ ENV NPM_CONFIG_FETCH_RETRIES=5 \
 # with the patches below it passes the integration suite -- hence --legacy-peer-deps.
 RUN set -eu; \
     for attempt in 1 2 3; do \
-        if npm install --legacy-peer-deps camoufox@0.5.9 playwright-core@1.65.2 && npx camoufox fetch; then \
+        if npm install --legacy-peer-deps camoufox@0.5.9 playwright-core@1.66.0 && npx camoufox fetch; then \
             exit 0; \
         fi; \
         echo "camoufox fetch attempt ${attempt} failed; retrying in 15s"; \
@@ -49,6 +49,11 @@ RUN node patch-downloads.js
 # read it (see patch-labelledby.js).
 COPY patch-labelledby.js .
 RUN node patch-labelledby.js
+
+# Since 1.66 it marks every script it runs as a user gesture, by a field Camoufox's build does not
+# describe, which failed every evaluation (see patch-usergesture.js).
+COPY patch-usergesture.js .
+RUN node patch-usergesture.js
 
 # The .NET client never acks a screencast frame, and 1.63's server waits for that ack before the
 # next one, so a login handoff's live view froze on its first frame (see patch-screencast-ack.js).
