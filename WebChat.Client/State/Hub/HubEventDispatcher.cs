@@ -102,6 +102,11 @@ public sealed class HubEventDispatcher(
     public void HandleApprovalOffered(ApprovalOfferedNotification notification) =>
         dispatcher.Dispatch(new ShowApproval(null, notification.Request));
 
+    // Told on whichever topic this page is: kept under its own topic, where it marks the row until the
+    // topic is opened and it is drawn as a card. The same question off the topic's stream lands on itself.
+    public void HandleQuestionAsked(QuestionWaitingNotification notification) =>
+        dispatcher.Dispatch(new ShowQuestion(notification.TopicId, notification.Asked));
+
     // The model's question is over, whoever answered it or whatever ended it: its card goes.
     public void HandleQuestionResolved(QuestionResolvedNotification notification) =>
         dispatcher.Dispatch(new QuestionResolved(notification.QuestionId));

@@ -13,6 +13,10 @@ public record QuestionResolved(string QuestionId) : IAction;
 // else held for it was answered or ended while this page was away, and a deleted one waits on nothing.
 public record TopicQuestionsReconciled(string TopicId, IReadOnlyList<QuestionAskedMessage> StillPending) : IAction;
 
+// Every question the hub says still waits, in every topic this person may see: the whole truth as a
+// page connects, replacing whatever it held from before.
+public record WaitingQuestionsReconciled(IReadOnlyList<QuestionWaitingNotification> Waiting) : IAction;
+
 public sealed class QuestionStore : IDisposable
 {
     private readonly Store<QuestionState> _store;
@@ -38,6 +42,11 @@ public sealed class QuestionStore : IDisposable
             Pending = state.Pending.RemoveAll(p => p.Asked.QuestionId == resolved.QuestionId)
         },
         TopicQuestionsReconciled reconciled => state with { Pending = Reconcile(state.Pending, reconciled) },
+        WaitingQuestionsReconciled all => state with
+        {
+            Pending = all.Waiting.Aggregate(
+                ImmutableList<PendingQuestion>.Empty, (queue, waiting) => Queue(queue, waiting.TopicId, waiting.Asked))
+        },
         _ => state
     };
 

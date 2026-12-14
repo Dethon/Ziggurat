@@ -123,6 +123,32 @@ public sealed partial class ChatHub
         return await SessionToReadAsync(topicId) is null ? [] : approvalService.PendingQuestionsForTopic(topicId);
     }
 
+    // Every question waiting in a topic the caller may see in this space, on whichever page they are:
+    // what marks a topic's row, asked as a page connects since one asked while it was away told it nothing.
+    public async Task<IReadOnlyList<QuestionWaitingNotification>> GetWaitingQuestions()
+    {
+        var waiting = new List<QuestionWaitingNotification>();
+        var seen = new Dictionary<string, bool>();
+        foreach (var (topicId, held, asked) in approvalService.WaitingQuestions())
+        {
+            if (!seen.TryGetValue(topicId, out var sees))
+            {
+                var topic = sessionService.TryGetSession(topicId, out var session) && session is not null
+                    ? await threadStore.TopicOfAsync(session)
+                    : held;
+                sees = seen[topicId] = topic is not null && topic.SpaceSlug == CurrentSpaceSlug
+                                                         && topic.TenantId == SignedIn.Account.TenantId && Viewer.Sees(topic);
+            }
+
+            if (sees)
+            {
+                waiting.Add(new QuestionWaitingNotification(topicId, asked, CurrentSpaceSlug));
+            }
+        }
+
+        return waiting;
+    }
+
     // Refused like the topic itself. Null when already answered, or asked where no topic holds yet.
     private async Task<TopicMetadata?> QuestionTopicAsync(string questionId) =>
         await TopicToAnswerInAsync(approvalService.TopicOfQuestion(questionId));

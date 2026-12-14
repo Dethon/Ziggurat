@@ -34,7 +34,8 @@ public sealed class AskQuestionTool
                 Choices = choices ?? []
             },
             asker,
-            cancellationToken);
+            cancellationToken,
+            context.Turn?.AgentId);
 
         return JsonSerializer.Serialize(answer, ChannelProtocol.SerializerOptions);
     }

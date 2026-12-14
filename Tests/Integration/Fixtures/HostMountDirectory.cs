@@ -77,8 +77,11 @@ public sealed class HostMountDirectory : IDisposable
             await cleaner.StartAsync();
             return true;
         }
-        catch (Exception)
+        catch (Exception ex)
         {
+            // Said, since a false alone never told why: under a loaded Docker this failed once in a
+            // full run and nothing recorded what the container or the daemon had answered.
+            Console.Error.WriteLine($"[mount] {Path} was not emptied through {image}: {ex}");
             return false;
         }
     }

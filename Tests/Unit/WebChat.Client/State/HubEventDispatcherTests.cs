@@ -198,6 +198,17 @@ public sealed class HubEventDispatcherTests : IDisposable
         _mockDispatcher.Verify(d => d.Dispatch(It.Is<AlertEnded>(a => a.AlertId == "alert-1")), Times.Once);
     }
 
+    // Told on whichever topic the page is: kept under the topic it waits in, which marks that row.
+    [Fact]
+    public void HandleQuestionAsked_KeepsTheQuestionUnderItsOwnTopic()
+    {
+        var asked = new QuestionAskedMessage("q1", "Which jam?");
+
+        _sut.HandleQuestionAsked(new QuestionWaitingNotification("topic-9", asked));
+
+        _mockDispatcher.Verify(d => d.Dispatch(It.Is<ShowQuestion>(a => a.TopicId == "topic-9" && a.Asked == asked)), Times.Once);
+    }
+
     [Fact]
     public void HandleQuestionResolved_TakesTheCardDown()
     {

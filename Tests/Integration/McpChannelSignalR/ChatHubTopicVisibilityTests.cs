@@ -593,6 +593,44 @@ public sealed class ChatHubTopicVisibilityTests(TopicSearchFixture redis)
         (await fran.InvokeAsync<bool>("AnswerQuestion", shown.QuestionId, "Fig")).ShouldBeFalse();
     }
 
+    // A topic waiting on a question is marked on its row for whoever may see it, on whichever page they
+    // are: told as it is asked, and read back by a page that connects later. Nobody else hears of it.
+    [Fact]
+    public async Task AWaitingQuestion_IsToldToWhoeverMaySeeItsTopic_AndReadBackByAPageThatConnectsLater()
+    {
+        var fran = await ConnectAsync(Fran);
+        var laura = await ConnectAsync(Laura);
+        var topic = await StartTopicAsync(fran, "Fran's quince jam");
+        var told = new TaskCompletionSource<QuestionWaitingNotification>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var toldLaura = false;
+        fran.On<QuestionWaitingNotification>("OnQuestionAsked", told.SetResult);
+        laura.On<QuestionWaitingNotification>("OnQuestionAsked", _ => toldLaura = true);
+        var questionId = Guid.NewGuid().ToString("N");
+
+        var asked = Approvals.AskQuestionAsync(
+            new AskQuestionParams
+            {
+                QuestionId = questionId,
+                ConversationId = new ConversationIdentity(topic.ChatId, topic.ThreadId).ConversationId,
+                Question = "Which jam?"
+            },
+            new Account(Home, Fran));
+
+        var heard = await told.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        (heard.TopicId, heard.Asked.QuestionId).ShouldBe((topic.TopicId, questionId));
+        var franLater = await ConnectAsync(Fran);
+        var franElsewhere = await ConnectInSpaceAsync(Fran, "garden");
+        (await franLater.InvokeAsync<IReadOnlyList<QuestionWaitingNotification>>("GetWaitingQuestions"))
+            .ShouldHaveSingleItem().Asked.QuestionId.ShouldBe(questionId);
+        (await laura.InvokeAsync<IReadOnlyList<QuestionWaitingNotification>>("GetWaitingQuestions")).ShouldBeEmpty();
+        (await franElsewhere.InvokeAsync<IReadOnlyList<QuestionWaitingNotification>>("GetWaitingQuestions")).ShouldBeEmpty();
+        toldLaura.ShouldBeFalse();
+
+        (await fran.InvokeAsync<bool>("AnswerQuestion", questionId, "Quince")).ShouldBeTrue();
+        await asked.WaitAsync(TimeSpan.FromSeconds(10));
+        (await franLater.InvokeAsync<IReadOnlyList<QuestionWaitingNotification>>("GetWaitingQuestions")).ShouldBeEmpty();
+    }
+
     // Naming a question asked in a topic the caller cannot see is refused like the topic itself.
     [Fact]
     public async Task AQuestionInATopicTheCallerCannotSee_IsNoSuchConversation()

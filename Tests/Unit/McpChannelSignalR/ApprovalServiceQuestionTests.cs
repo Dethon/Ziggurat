@@ -17,6 +17,7 @@ public class ApprovalServiceQuestionTests : IDisposable
     private readonly StreamService _streamService;
     private readonly Mock<IHubNotificationSender> _hubSender = new();
     private readonly Mock<IPushNotificationService> _push = new();
+    private readonly Mock<IThreadStateStore> _threads = new();
     private readonly ApprovalService _sut;
 
     public ApprovalServiceQuestionTests()
@@ -31,7 +32,7 @@ public class ApprovalServiceQuestionTests : IDisposable
         _sut = new ApprovalService(
             _streamService,
             _sessionService,
-            new Mock<IThreadStateStore>().Object,
+            _threads.Object,
             _hubSender.Object,
             _push.Object,
             new AccountConnections(),
@@ -242,6 +243,54 @@ public class ApprovalServiceQuestionTests : IDisposable
         _push.Verify(push => push.SendToPersonAsync(
                 _fran, "default", new PushNotice("Question for you", "Which jam?", "/", null), It.IsAny<CancellationToken>()),
             Times.Once);
+    }
+
+    // This server started again under a running turn, or a fire nobody watches asks: no page has the
+    // conversation open here, but the store holds its topic under the agent that asked. The tap opens it,
+    // and whoever may see the topic is told it waits, so its row is marked on a page that is elsewhere.
+    [Fact]
+    public async Task AskQuestionAsync_WithNoLiveSession_FindsTheTopicTheStoreHolds_PushesIt_AndTellsItsViewers()
+    {
+        var held = new TopicMetadata("topic1", 100, 200, "agent1", "Preserves", DateTimeOffset.UtcNow, null, "kitchen")
+        {
+            TenantId = "home"
+        };
+        _threads.Setup(t => t.GetTopicByChatIdAndThreadIdAsync("agent1", 100, 200, It.IsAny<CancellationToken>())).ReturnsAsync(held);
+        var asking = Question(text: "Which jam?");
+
+        _ = _sut.AskQuestionAsync(asking, _fran, agentId: "agent1");
+
+        await Eventually.Until(() => _push.Invocations.Count > 0, "the push to go out");
+        _push.Verify(push => push.SendToPersonAsync(
+                _fran, "kitchen",
+                new PushNotice("Question for you", "Which jam? (Preserves)", "/kitchen", new PushTopic("agent1", "topic1")),
+                It.IsAny<CancellationToken>()),
+            Times.Once);
+        _hubSender.Verify(h => h.SendToGroupAsync(
+            "space:home:kitchen", "OnQuestionAsked",
+            It.Is<QuestionWaitingNotification>(n => n.TopicId == "topic1" && n.Asked.QuestionId == asking.QuestionId && n.SpaceSlug == "kitchen"),
+            It.IsAny<CancellationToken>()), Times.Once);
+        _sut.WaitingQuestions().ShouldHaveSingleItem().TopicId.ShouldBe("topic1");
+
+        await _sut.AnswerQuestionAsync(asking.QuestionId, "Fig");
+        _hubSender.Verify(h => h.SendToGroupAsync(
+            "space:home:kitchen", "OnQuestionResolved", It.IsAny<QuestionResolvedNotification>(), It.IsAny<CancellationToken>()), Times.Once);
+        _sut.WaitingQuestions().ShouldBeEmpty();
+    }
+
+    // The same news where a page does have it open: every page that may see the topic, on it or not.
+    [Fact]
+    public async Task AskQuestionAsync_InATopic_TellsWhoeverMaySeeItThatItWaits()
+    {
+        _threads.Setup(t => t.GetTopicByChatIdAndThreadIdAsync("agent1", 100, 200, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new TopicMetadata("topic1", 100, 200, "agent1", "Preserves", DateTimeOffset.UtcNow, null) { TenantId = "home" });
+        _sessionService.StartSession("topic1", "agent1", 100, 200, spaceSlug: "default");
+
+        _ = _sut.AskQuestionAsync(Question(), _fran);
+
+        await Eventually.Until(
+            () => _hubSender.Invocations.Any(i => i.Arguments[1] is "OnQuestionAsked" && i.Arguments[0] is "space:home:default"),
+            "the topic's viewers to be told");
     }
 
     [Fact]

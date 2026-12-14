@@ -67,4 +67,53 @@ public class AskPersonE2ETests(WebChatE2EFixture fixture)
             await DrainPendingApprovalsAsync(page);
         }
     }
+
+    // A question waits for somebody who went to another conversation: that topic's row is marked for
+    // them, still after the page is loaded again in the other one, until they open it and see its card.
+    [SkippableFact]
+    public async Task AQuestionWaitingInAnotherTopic_MarksItsRow_LiveAndAfterAReload_UntilItIsOpened()
+    {
+        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
+        var tag = Guid.NewGuid().ToString("N")[..4];
+        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
+        await GotoWebChatAsync(page, fixture.WebChatUrl);
+        await SelectAgentAsync(page);
+        var card = page.Locator("[data-testid=question-card]");
+        var waiting = $"Bread {tag}";
+        var other = $"Oven {tag}";
+        var mark = page.Locator(".topic-item", new PageLocatorOptions { HasText = waiting }).Locator("[data-testid=topic-question-mark]");
+
+        try
+        {
+            await SendAsync(page, $"{waiting}: You MUST ask the person 'Which flour {tag}?' offering 'Rye', 'Spelt'.");
+            await Assertions.Expect(card.Locator("[data-testid=question-card-text]"))
+                .ToHaveTextAsync($"Which flour {tag}?", new LocatorAssertionsToHaveTextOptions { Timeout = 90_000 });
+            await Assertions.Expect(mark).ToHaveCountAsync(0);
+
+            await ClickThroughApprovalsAsync(page, page.Locator("button[aria-label='New chat']:visible").First);
+            await Assertions.Expect(mark.First).ToBeVisibleAsync();
+            await SendAsync(page, $"{other}: You MUST ask the person 'How hot {tag}?' offering 'Low', 'High'.");
+            await ClickThroughApprovalsAsync(page, card.Locator("[data-testid=question-card-choice]", new LocatorLocatorOptions { HasText = "High" }));
+            await Assertions.Expect(page.Locator(".chat-message.assistant .message-content").Last)
+                .ToContainTextAsync("You answered: High", new LocatorAssertionsToContainTextOptions { Timeout = 90_000 });
+            await IdleAsync(page);
+
+            await page.ReloadAsync(new PageReloadOptions { WaitUntil = WaitUntilState.NetworkIdle });
+            await OpenTopicPastTheOverlayAsync(page, other);
+            await Assertions.Expect(mark.First).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 60_000 });
+
+            await OpenTopicPastTheOverlayAsync(page, waiting);
+            await Assertions.Expect(card.Locator("[data-testid=question-card-text]"))
+                .ToHaveTextAsync($"Which flour {tag}?", new LocatorAssertionsToHaveTextOptions { Timeout = 60_000 });
+            await Assertions.Expect(mark).ToHaveCountAsync(0);
+            await ClickThroughApprovalsAsync(page, card.Locator("[data-testid=question-card-choice]", new LocatorLocatorOptions { HasText = "Rye" }));
+            await Assertions.Expect(page.Locator(".chat-message.assistant .message-content").Last)
+                .ToContainTextAsync("You answered: Rye", new LocatorAssertionsToContainTextOptions { Timeout = 90_000 });
+            await IdleAsync(page);
+        }
+        finally
+        {
+            await DrainPendingApprovalsAsync(page);
+        }
+    }
 }

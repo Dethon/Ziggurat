@@ -131,6 +131,7 @@ public static class ServiceCollectionExtensions
             services.AddScoped<TopicArchiveEffect>();
             services.AddScoped<TopicConfigEffect>();
             services.AddScoped<OfferedApprovalsEffect>();
+            services.AddScoped<WaitingQuestionsEffect>();
             services.AddScoped<RingingAlertsEffect>();
             services.AddScoped<QueueEffect>();
             services.AddScoped<ReturnedMessagesEffect>();

@@ -21,6 +21,12 @@ internal sealed class QuestionContext : IDisposable
     public required long Order { get; init; }
     public string? TopicId { get; set; }
 
+    // The agent whose turn asked, which is what finds the stored topic while no page has it open here.
+    public string? AgentId { get; init; }
+
+    // The topic as the store held it when no session said: whose it is, its space and its name.
+    public TopicMetadata? Held { get; set; }
+
     // Null is nobody answered: the turn was stopped, or its topic deleted.
     public bool TrySetAnswer(string? answer) => _tcs.TrySetResult(answer);
 

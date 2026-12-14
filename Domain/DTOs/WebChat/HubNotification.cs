@@ -43,6 +43,14 @@ public record ApprovalResolvedNotification(
     string? SpaceSlug = null,
     bool AnsweredElsewhere = false);
 
+// The model's question waits in a topic: told to whoever may see the topic, on its page or not, so the
+// topic's row is marked while they are in another one. A page asks for every one still waiting as it
+// connects (GetWaitingQuestions), since one asked while it was away told it nothing.
+public record QuestionWaitingNotification(
+    string TopicId,
+    QuestionAskedMessage Asked,
+    string? SpaceSlug = null);
+
 // The model's question is over — answered, or its turn stopped or its topic deleted — so every page
 // showing its card takes it down. The question and its answer stay in the transcript as the call that
 // asked it.
