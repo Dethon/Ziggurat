@@ -6,7 +6,7 @@
 // neither, and its Dispatcher validates params strictly, so every evaluation failed with:
 //   Found property "<root>.userGesture" - true which is not described in this scheme
 // Leaving the field out restores the exact 1.65 wire shape, which Camoufox accepts. Build
-// 159.0-beta.47 does not describe it; this guard goes when the pinned build does.
+// Neither 158.0.1-beta.41 nor 159.0-beta.47 describes it; this guard goes when the pinned build does.
 //
 // 1.66 also sends `background` on Browser.newPage, which that build does not describe either. It
 // is left alone: the field is absent unless a caller asks for a background page, and ours never do.
