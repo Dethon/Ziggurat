@@ -21,7 +21,7 @@ public class OpenRouterChatClientDsmlTests
 
     private static async Task<List<ChatResponseUpdate>> StreamAsync(params ChatResponseUpdate[] updates)
     {
-        var sut = new OpenRouterChatClient(new ScriptedStream(updates), "deepseek/deepseek-v4.1-flash-1017");
+        var sut = new OpenRouterChatClient(new ScriptedStream(updates), "deepseek/deepseek-v4.1-flash-1214");
         return await sut.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "go")]).ToListAsync();
     }
 
@@ -132,7 +132,7 @@ public class OpenRouterChatClientDsmlTests
             (string command, string path, int timeoutSeconds) => ran = $"{command} in {path} for {timeoutSeconds}s",
             "domain__filesystem__exec");
         var rounds = new Queue<ChatResponseUpdate[]>([[Text(Exec), Text("", ChatFinishReason.Stop)], [Text("Checked.", ChatFinishReason.Stop)]]);
-        var model = new OpenRouterChatClient(new RoundsStream(rounds), "deepseek/deepseek-v4.1-flash-1017");
+        var model = new OpenRouterChatClient(new RoundsStream(rounds), "deepseek/deepseek-v4.1-flash-1214");
         using var turn = new FunctionInvokingChatClient(model);
 
         var updates = await turn.GetStreamingResponseAsync(

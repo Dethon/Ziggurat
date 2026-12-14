@@ -13,7 +13,7 @@ public sealed class AgentDefinitionTextTests
     {
         var text = AgentDefinitionText.Of(new AgentDefinition
         {
-            Id = "nabu", Name = "Nabu", Model = "deepseek/deepseek-v4.1-flash-1017", McpServerEndpoints = ["vault"],
+            Id = "nabu", Name = "Nabu", Model = "deepseek/deepseek-v4.1-flash-1214", McpServerEndpoints = ["vault"],
             PromptSections = ["voice"], Language = "es"
         });
 
