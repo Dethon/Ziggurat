@@ -31,6 +31,9 @@ public class VfsFileShowTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
     private const string NoCallNote =
         "This call did not run inside a conversation's tool call, so there was nobody to show the file to.";
 
+    private const string NoChannelNote =
+        "This conversation's channel cannot show a file, so it was not shown. Say so, and say where the file is.";
+
     private const string EmptyFileNote = "The file is empty, zero bytes, so there is nothing to show.";
 
     public static string StoreKey(string callId) => $"{callId}#shown";
@@ -71,6 +74,12 @@ public class VfsFileShowTool(IVirtualFileSystemRegistry registry, ReadImageSuppo
         if (callId is null || conversationId is null)
         {
             return envelope(null, NoCallNote);
+        }
+
+        if (arguments?.Context?.TryGetValue(PersonFiles.ContextKey, out var view) == true
+            && view is PersonFiles channel && !await channel.TakenAsync(cancellationToken))
+        {
+            return envelope(null, NoChannelNote);
         }
 
         var stated = await MountBytes.StatSizeAsync(resolution, cancellationToken);

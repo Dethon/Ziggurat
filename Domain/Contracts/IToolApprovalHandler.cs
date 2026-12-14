@@ -16,4 +16,8 @@ public interface IToolApprovalHandler
     // nobody behind it says.
     Task<string?> AskQuestionAsync(QuestionAsk ask, CancellationToken cancellationToken) =>
         Task.FromResult<string?>(null);
+
+    // Whether a file the turn shows its person (file_show) has anywhere to go where the turn delivers. A
+    // handler with no channel behind it refuses nothing.
+    Task<bool> TakesFilesAsync(CancellationToken cancellationToken) => Task.FromResult(true);
 }

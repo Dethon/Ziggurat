@@ -200,15 +200,15 @@ internal class ReplyDispatcher(ILogger logger, IReadImageStore? readImages = nul
             return Wire(step);
         }
 
-        var images = await KeepCopiesAsync(ToolImages.Of(answer, target.ConversationId), target, turn, ct);
-        var shown = await KeepCopiesAsync(ToolImages.ForThePerson(answer, target.ConversationId), target, turn, ct);
+        var images = await KeepCopiesAsync(ToolImages.Of(answer, target.ConversationId), target, turn, mustBeKept: false, ct);
+        var shown = await KeepCopiesAsync(ToolImages.ForThePerson(answer, target.ConversationId), target, turn, mustBeKept: true, ct);
         return Wire(step with { Images = images.Count > 0 ? images : null, Shown = shown.Count > 0 ? shown : null });
     }
 
     // The model's pictures and the person's files are kept under the conversation the turn's context names,
     // its first target's.
     private async Task<List<AttachmentReference>> KeepCopiesAsync(
-        IReadOnlyList<ToolImages.Shown> files, DeliveryTarget target, Turn turn, CancellationToken ct)
+        IReadOnlyList<ToolImages.Shown> files, DeliveryTarget target, Turn turn, bool mustBeKept, CancellationToken ct)
     {
         var keyedUnder = turn.Targets[0].ConversationId;
         List<AttachmentReference> kept = [];
@@ -219,8 +219,13 @@ internal class ReplyDispatcher(ILogger logger, IReadImageStore? readImages = nul
                 if (await readImages!.GetAsync(keyedUnder, file.StoreKey, ct) is { } read)
                 {
                     var reference = file.Reference with { SizeBytes = read.Bytes.LongLength };
-                    await target.Channel.StoreAttachmentAsync(target.ConversationId, reference, read.Bytes, ct);
-                    kept.Add(file.Reference);
+                    // A picture the model looked at is named whether or not this copy was kept: a reload names
+                    // it from the history alone, and an earlier copy may be there. A file for the person is
+                    // named only where they can open it.
+                    if (await target.Channel.StoreAttachmentAsync(target.ConversationId, reference, read.Bytes, ct) || !mustBeKept)
+                    {
+                        kept.Add(file.Reference);
+                    }
                 }
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)

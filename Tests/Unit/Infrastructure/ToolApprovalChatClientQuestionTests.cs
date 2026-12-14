@@ -81,6 +81,29 @@ public class ToolApprovalChatClientQuestionTests
         handler.Questions.ShouldBeEmpty();
     }
 
+    // Whether the turn's channel can put a file in front of its person is asked of the same handler, on
+    // each call's own arguments, so file_show refuses before it pulls a byte nobody would get.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ACall_IsHandedWhetherTheTurnsChannelTakesFiles(bool takes)
+    {
+        bool? told = null;
+        var function = AIFunctionFactory.Create(async (AIFunctionArguments arguments) =>
+        {
+            told = await ((global::Domain.Tools.FileSystem.PersonFiles)arguments.Context![global::Domain.Tools.FileSystem.PersonFiles.ContextKey]!)
+                .TakenAsync(CancellationToken.None);
+            return "ok";
+        }, "mcp__x__y");
+        var fakeClient = new FakeChatClient();
+        fakeClient.SetNextResponse(CreateToolCallResponse("mcp__x__y", "call1"));
+        var client = new ToolApprovalChatClient(fakeClient, new AnsweringHandler("yes") { TakesFiles = takes }, "conv-1", ["mcp__x__*"]);
+
+        await client.GetResponseAsync([new ChatMessage(ChatRole.User, "test")], new ChatOptions { Tools = [function] });
+
+        told.ShouldBe(takes);
+    }
+
     private static async Task<JsonElement> AskAsync(AnsweringHandler handler, ConversationContext turn, bool asksNobody = false)
     {
         var fakeClient = new FakeChatClient();
@@ -120,6 +143,10 @@ public class ToolApprovalChatClientQuestionTests
         public Task NotifyAutoApprovedAsync(
             string conversationId, IReadOnlyList<ToolApprovalRequest> requests, CancellationToken cancellationToken) =>
             Task.CompletedTask;
+
+        public bool TakesFiles { get; init; } = true;
+
+        public Task<bool> TakesFilesAsync(CancellationToken cancellationToken) => Task.FromResult(TakesFiles);
 
         public Task<string?> AskQuestionAsync(QuestionAsk ask, CancellationToken cancellationToken)
         {

@@ -521,6 +521,8 @@ public sealed class ToolApprovalChatClient : FunctionInvokingChatClient
         // And whom the call may put a question of its own to: the turn's person, through the same handler
         // its approvals go to — nobody on a turn that asks nobody or a fire nobody is present for.
         context.Arguments.Context[PersonQuestions.ContextKey] = QuestionsOf(context.Options);
+        // And whether a file the call shows that person has anywhere to go, asked of the same handler.
+        context.Arguments.Context[PersonFiles.ContextKey] = new PersonFiles(_approvalHandler.TakesFilesAsync);
         // And, on a check's ask alone, its mocked writes: the file tools then judge each write and make it
         // nowhere (MockedWrites). Here, past every gate above, so a write the ask may not make is refused as in
         // any ask before anything is mocked.

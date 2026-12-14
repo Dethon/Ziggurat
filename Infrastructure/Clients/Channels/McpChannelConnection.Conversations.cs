@@ -125,6 +125,11 @@ public sealed partial class McpChannelConnection
         }
     }
 
+    public async Task<bool> TakesFilesAsync(CancellationToken ct) =>
+        _client is { } client
+        && ((ShowsToolCalls && ShowsToolResults && await OffersToolAsync(client, ChannelProtocol.StoreAttachmentTool, ct))
+            || await OffersToolAsync(client, ChannelProtocol.SendFileTool, ct));
+
     // False wherever the file did not arrive: not connected, a channel that sends none, a refused call.
     public async Task<bool> SendFileAsync(string conversationId, AttachmentReference file, byte[] bytes, CancellationToken ct)
     {

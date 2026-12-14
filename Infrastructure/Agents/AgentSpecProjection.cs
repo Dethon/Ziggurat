@@ -183,7 +183,10 @@ internal static class AgentSpecProjection
             // handoff in the conversation the person is in; the logins page is the person's too.
             WithheldTools = new HashSet<string> { WebLoginTool.Name, WebLoginsTool.Name },
             EnabledFeatures = enabledFeatures,
-            FilesystemEnabledTools = ExtractFilesystemEnabledTools(enabledFeatures),
+            // A worker has no person: its answer goes to its parent, whose reply is what hands a file over.
+            FilesystemEnabledTools = ExtractFilesystemEnabledTools(enabledFeatures)
+                .Except([VfsFileShowTool.Key], StringComparer.OrdinalIgnoreCase)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase),
             WhitelistPatterns = spawn.WhitelistPatterns,
             CustomInstructions = definition.CustomInstructions,
             PromptSections = ResolveSections(definition.Id, definition.PromptSections),

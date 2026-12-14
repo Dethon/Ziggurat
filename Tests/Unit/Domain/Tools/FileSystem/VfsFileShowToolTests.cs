@@ -95,6 +95,24 @@ public class VfsFileShowToolTests
         _pulls.ShouldBe(0);
     }
 
+    // Told before any byte, where the turn's channel can put no file in front of anyone (a voice turn): the
+    // model then says where the file is instead of believing it was shown.
+    [Fact]
+    public async Task AConversationWhoseChannelTakesNoFiles_IsToldSo_AndPullsNothing()
+    {
+        var arguments = new Microsoft.Extensions.AI.AIFunctionArguments
+        {
+            Context = new Dictionary<object, object?> { [PersonFiles.ContextKey] = new PersonFiles(_ => Task.FromResult(false)) }
+        };
+
+        var envelope = FsShownFileResult.TryRead(await Tool().RunAsync(ReportPath, arguments)).ShouldNotBeNull();
+
+        envelope.ShownToPerson.ShouldBeFalse();
+        envelope.Note.ShouldNotBeNull().ShouldContain("cannot show");
+        _pulls.ShouldBe(0);
+        _written.ShouldBeEmpty();
+    }
+
     [Fact]
     public async Task APathNoMountHolds_IsAnsweredAsTheRegistryAnswersIt()
     {

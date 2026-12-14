@@ -200,9 +200,17 @@ internal sealed class FakeChannelConnection : IChannelConnection
         }
     }
 
+    // A channel that refuses every copy handed to it.
+    public bool KeepsCopies { get; init; } = true;
+
     public Task<bool> StoreAttachmentAsync(
         string conversationId, AttachmentReference attachment, byte[] bytes, CancellationToken ct)
     {
+        if (!KeepsCopies)
+        {
+            return Task.FromResult(false);
+        }
+
         lock (_stored)
         {
             _stored.Add((conversationId, attachment, bytes));

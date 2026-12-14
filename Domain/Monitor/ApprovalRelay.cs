@@ -132,6 +132,9 @@ public sealed class ApprovalRelay(
     public Task<string?> AskQuestionAsync(QuestionAsk ask, CancellationToken cancellationToken) =>
         anchor.AskQuestionAsync(ask, cancellationToken);
 
+    // Decided where the turn's delivery anchors, as its questions are.
+    public Task<bool> TakesFilesAsync(CancellationToken cancellationToken) => anchor.TakesFilesAsync(cancellationToken);
+
     // A channel that failed, or was called off, has not answered; what it failed with is logged and
     // nothing more, since the question may still be answered somewhere else.
     private ToolApprovalResult? AnswerOf(IChannelConnection channel, Task<ToolApprovalResult?> task)

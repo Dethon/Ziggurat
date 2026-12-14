@@ -94,6 +94,10 @@ public interface IChannelConnection : IHouseholdChannel
     Task<bool> SendFileAsync(string conversationId, AttachmentReference file, byte[] bytes, CancellationToken ct) =>
         Task.FromResult(false);
 
+    // Whether a file shown to the turn's person has anywhere to go here: kept as a copy where answers are
+    // drawn, or sent as itself.
+    Task<bool> TakesFilesAsync(CancellationToken ct) => Task.FromResult(ShowsToolCalls && ShowsToolResults);
+
     // The principal is the turn's, so a channel that keeps topics can say whose a minted one is —
     // the review host decides that from the turn, never the channel that asked (ADR 0046). `group`
     // says the conversation is several people's (ReviewCopy.Group), which the host decides from too.

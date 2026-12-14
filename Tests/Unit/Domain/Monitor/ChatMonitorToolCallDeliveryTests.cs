@@ -132,6 +132,30 @@ public class ChatMonitorToolCallDeliveryTests
             .ShouldBe([ReplyContentType.ToolCall, ReplyContentType.Text, ReplyContentType.StreamComplete]);
     }
 
+    // A copy the chat would not keep is not named on the answer: the page would draw a file it cannot open.
+    [Fact]
+    public async Task AShownFileTheChatWouldNotKeep_IsNotNamedOnTheAnswer()
+    {
+        var webchat = new FakeChannelConnection { ChannelId = "signalr", ShowsToolCalls = true, KeepsCopies = false };
+        webchat.WriteMessage(MonitorTestMocks.CreateChannelMessage(conversationId: "42:13", channelId: "signalr", agentId: "nabu"));
+        webchat.Complete();
+        var files = new PicturesStore();
+        await files.PutAsync("42:13", "c1#shown",
+            new ReadImage { VirtualPath = "/sandbox/report.pdf", MediaType = "application/pdf", Bytes = [1, 2, 3] }, default);
+        var envelope = JsonSerializer.SerializeToElement(new FsShownFileResult
+        {
+            FilePath = "/sandbox/report.pdf", FileName = "report.pdf", MediaType = "application/pdf", SizeBytes = 3, ShownToPerson = true
+        }, FsResultContract.SerializerOptions);
+
+        await RunAsync(webchat,
+        [
+            new AgentResponseUpdate { MessageId = "m1", Contents = [new FunctionCallContent("c1", "file_show", new Dictionary<string, object?>())] },
+            new AgentResponseUpdate { MessageId = "t1", Role = ChatRole.Tool, Contents = [new FunctionResultContent("c1", envelope)] }
+        ], files);
+
+        Step(webchat.SentReplies.Single(r => r.ContentType == ReplyContentType.ToolResult)).Shown.ShouldBeNull();
+    }
+
     // What a worker does inside the call that ran it is sent as that call's own steps, under the kind a
     // channel that shows calls already reads, and is no reply any more than the call is.
     [Fact]
