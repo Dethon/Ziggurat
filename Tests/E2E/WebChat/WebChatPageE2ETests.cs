@@ -68,6 +68,63 @@ public class WebChatPageE2ETests(WebChatE2EFixture fixture)
         (await send.GetAttributeAsync("aria-label")).ShouldNotBeNullOrEmpty();
     }
 
+    // A slash that starts the box is a command being written, and the commands are offered by name
+    // above it. Enter and Tab write the offered word out and send nothing; the same key on the word
+    // written out is the composer's own again. A pick with the pointer leaves the box the one being
+    // typed in, or a phone would put its keyboard away between the pick and the send.
+    [SkippableFact]
+    public async Task ASlashStartingTheBox_OffersTheCommandsByName_AndAKeyOrAPickWritesOneOutWithoutSendingIt()
+    {
+        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
+
+        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
+        await GotoWebChatAsync(page, fixture.WebChatUrl);
+        await SelectAgentAsync(page);
+
+        var field = page.Locator("textarea.chat-input");
+        var menu = page.Locator("[data-testid=command-menu]");
+        var options = menu.Locator("[role=option]");
+
+        await field.FocusAsync();
+        await field.PressSequentiallyAsync("/");
+        await Assertions.Expect(options).ToHaveCountAsync(1);
+        await Assertions.Expect(options).ToContainTextAsync("/compact");
+        (await options.Locator(".command-description").InnerTextAsync()).ShouldNotBeNullOrWhiteSpace();
+
+        // Cancel and clear are the page's own controls, never words offered here.
+        await Assertions.Expect(menu).Not.ToContainTextAsync("/cancel");
+        await Assertions.Expect(menu).Not.ToContainTextAsync("/clear");
+
+        await field.PressAsync("Enter");
+        await Assertions.Expect(field).ToHaveValueAsync("/compact");
+        await Assertions.Expect(menu).ToBeVisibleAsync();
+        await Assertions.Expect(page.Locator(".message-content")).ToHaveCountAsync(0);
+
+        await field.FillAsync("/co");
+        await field.PressAsync("Tab");
+        await Assertions.Expect(field).ToHaveValueAsync("/compact");
+        await Assertions.Expect(field).ToBeFocusedAsync();
+
+        await field.FillAsync("/co");
+        await ClickThroughApprovalsAsync(page, options);
+        await Assertions.Expect(field).ToHaveValueAsync("/compact");
+        await Assertions.Expect(field).ToBeFocusedAsync();
+
+        // Put away, it stays away until the words change.
+        await field.FillAsync("/co");
+        await Assertions.Expect(menu).ToBeVisibleAsync();
+        await field.PressAsync("Escape");
+        await Assertions.Expect(menu).ToBeHiddenAsync();
+        await field.PressSequentiallyAsync("m");
+        await Assertions.Expect(menu).ToBeVisibleAsync();
+
+        // A slash further in, or words after the command, are a message.
+        await field.FillAsync("see /co");
+        await Assertions.Expect(menu).ToBeHiddenAsync();
+        await field.FillAsync("/compact this");
+        await Assertions.Expect(menu).ToBeHiddenAsync();
+    }
+
     private static async Task AssertTheWelcomeIsStillAsync(IPage page)
     {
         // The welcome/empty-state screen is the idle foreground state (no conversation selected).

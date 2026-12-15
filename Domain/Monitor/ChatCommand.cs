@@ -10,15 +10,25 @@ public enum ChatCommand
     Compact
 }
 
+// The words a command is sent as, for whatever writes one out for a person or on their behalf.
+public static class ChatCommandWords
+{
+    public const string Cancel = "/cancel";
+    public const string Clear = "/clear";
+    public const string Compact = "/compact";
+}
+
 public static class ChatCommandParser
 {
+    // The whole message, with the space a keyboard leaves around a word: a command followed by
+    // anything else is a message.
     public static ChatCommand? Parse(string prompt)
     {
-        return prompt.ToLowerInvariant() switch
+        return prompt.Trim().ToLowerInvariant() switch
         {
-            "/clear" => ChatCommand.Clear,
-            "/cancel" => ChatCommand.Cancel,
-            "/compact" => ChatCommand.Compact,
+            ChatCommandWords.Clear => ChatCommand.Clear,
+            ChatCommandWords.Cancel => ChatCommand.Cancel,
+            ChatCommandWords.Compact => ChatCommand.Compact,
             _ => null
         };
     }

@@ -32,6 +32,8 @@
     private string? _readOnlyNote;
     private string? _heldSend;
     private bool _touchKeyboard;
+    private int _commandHighlight;
+    private string? _commandsPutAwayFor;
 
     protected override void OnInitialized()
     {
@@ -205,10 +207,84 @@
 
     private async Task HandleKeyDown(KeyboardEventArgs e)
     {
+        if (HandleCommandKey(e))
+        {
+            return;
+        }
+
         if (ChatInputLogic.SendsOnEnter(e.Key, e.ShiftKey, _touchKeyboard))
         {
             await HandleSubmit();
         }
+    }
+
+    // The commands a slash starting the box offers (ComposerCommands). Not where the box takes no
+    // words, nor once put away with Escape, until the words change.
+    private CommandMenu Commands =>
+        _disabled || _inputText == _commandsPutAwayFor
+            ? CommandMenu.Closed
+            : CommandMenu.For(_inputText, _commandHighlight);
+
+    // What the page's keydown listener reads off the field (js/input.js): the keys that are the
+    // menu's must not also move the caret, leave the field or add a line, and only the browser's own
+    // listener can stop them without stopping the typing too.
+    private string? CommandKeys => Commands switch
+    {
+        { IsOpen: false } => null,
+        var commands when commands.Completion(_inputText) is not null => "completing",
+        _ => "open"
+    };
+
+    private string? HighlightedCommandId => Commands is { IsOpen: true } commands ? CommandId(commands.Highlighted) : null;
+
+    private static string CommandId(int index) => $"command-option-{index}";
+
+    private void HandleTyped()
+    {
+        _commandHighlight = 0;
+        _commandsPutAwayFor = null;
+    }
+
+    // Whether the key was the menu's. Enter and Tab write the highlighted word out; on the word
+    // already written out they are the composer's own again, so Enter sends it.
+    private bool HandleCommandKey(KeyboardEventArgs e)
+    {
+        var commands = Commands;
+        if (!commands.IsOpen)
+        {
+            return false;
+        }
+
+        switch (e.Key)
+        {
+            case "ArrowDown":
+                _commandHighlight = commands.Moved(1);
+                return true;
+            case "ArrowUp":
+                _commandHighlight = commands.Moved(-1);
+                return true;
+            case "Escape":
+                _commandsPutAwayFor = _inputText;
+                return true;
+            case "Enter" or "Tab" when !e.ShiftKey && commands.Completion(_inputText) is { } word:
+                WriteOut(word);
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    // Written out and not sent: the person presses send, as for anything else in the box.
+    private void WriteOut(string word)
+    {
+        _inputText = word;
+        _commandHighlight = 0;
+    }
+
+    private async Task PickCommand(ComposerCommand command)
+    {
+        WriteOut(command.Word);
+        await _textareaRef.FocusAsync();
     }
 
     private void HandleCancel()
@@ -352,13 +428,40 @@
                 <Icon Glyph="Icons.Paperclip" Size="18" Class="composer-icon" />
             </label>
 
+            @if (Commands is { IsOpen: true } commands)
+            {
+                @* Over whatever stands above the field rather than in the row: it comes and goes with
+                   a keystroke, and a row of its own would move the conversation under each one. The
+                   press is kept from taking the focus, so the box stays the one being typed in and a
+                   phone's keyboard stays up between the pick and the send. *@
+                <div class="command-menu" id="command-menu" role="listbox" aria-label="Commands"
+                     data-testid="command-menu">
+                    @foreach (var (command, index) in commands.Commands.Select((command, index) => (command, index)))
+                    {
+                        <div class="command-option @(index == commands.Highlighted ? "highlighted" : "")"
+                             id="@CommandId(index)"
+                             role="option"
+                             aria-selected="@(index == commands.Highlighted ? "true" : "false")"
+                             @onmousedown:preventDefault
+                             @onclick="() => PickCommand(command)">
+                            <span class="command-word">@command.Word</span>
+                            <span class="command-description">@command.Description</span>
+                        </div>
+                    }
+                </div>
+            }
+
             <textarea @ref="_textareaRef"
                       class="chat-input"
                       placeholder="Message"
                       @bind="_inputText"
                       @bind:event="oninput"
+                      @bind:after="HandleTyped"
                       @onkeydown="HandleKeyDown"
                       disabled="@_disabled"
+                      data-command-keys="@CommandKeys"
+                      aria-controls="@(CommandKeys is null ? null : "command-menu")"
+                      aria-activedescendant="@HighlightedCommandId"
                       rows="1"></textarea>
         }
     </div>

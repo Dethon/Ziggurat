@@ -4,8 +4,18 @@
 // is a phone's, which has no Shift to hold: there Enter is the new line and Send is a button
 // (ChatInputLogic.SendsOnEnter decides the sending half from the same answer).
 document.addEventListener('keydown', function (e) {
-    if (e.target.classList.contains('chat-input') && e.key === 'Enter' && !e.shiftKey
-        && !window.chatInput.enterAddsALine()) {
+    if (!e.target.classList.contains('chat-input')) return;
+    if (e.key === 'Enter' && !e.shiftKey && !window.chatInput.enterAddsALine()) {
+        e.preventDefault();
+    }
+
+    // While the composer offers commands (ChatInput marks the field) the arrows walk them, and Enter or
+    // Tab write the highlighted one out, on a phone too: none of them is the field's own key then.
+    const commands = e.target.dataset.commandKeys;
+    if (commands && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+        e.preventDefault();
+    }
+    if (commands === 'completing' && (e.key === 'Enter' || e.key === 'Tab') && !e.shiftKey) {
         e.preventDefault();
     }
 });
