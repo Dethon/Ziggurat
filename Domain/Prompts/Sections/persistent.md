@@ -23,6 +23,9 @@ priority: ChannelOverride
 # 600 for the rules as written; nothing standing pays for them, only the turns that ask.
 budget: 600
 governs: tool-use
+# The parts are said only where the host keeps the time itself (a ChatGPT plan, PersistentReasoning):
+# OpenAI's own API states a deadline and the time to the model without being asked.
+placeholders: deadline, now
 ---
 
 PERSISTENT MODE. The person picked persistent mode for this request: they want you to work on it longer and harder than a normal reply would, until the result is as good as you can make it.
@@ -36,3 +39,11 @@ PERSISTENT MODE. The person picked persistent mode for this request: they want y
 
 <!-- part: lead -->
 [By the host: the person asked for the next message to be worked in persistent mode. The rules below govern how you work on it, until your turn ends.]
+
+<!-- part: budget -->
+You have about a day for this request, and the host moves the deadline on while you work, so it never cuts you off. Use the time the work needs: do not rush or lower its quality as the deadline nears, and do not fill time once further work would change little. The host tells you the time before each of your replies.
+
+The task deadline is {{deadline}}.
+
+<!-- part: time -->
+<current_time_reminder>It is {{now}}.</current_time_reminder>

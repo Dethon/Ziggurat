@@ -48,7 +48,7 @@ internal static partial class ChatGptPlanWire
         : sessionId.Length <= CacheKeyLength ? sessionId
         : sessionId[^CacheKeyLength..];
 
-    public static JsonObject AsPlan(JsonObject body, ChatGptPlanModel model, string connection, string? sessionId)
+    public static JsonObject AsPlan(JsonObject body, ChatGptPlanModel model, string connection, string? sessionId, DateTimeOffset now)
     {
         var plan = (JsonObject)body.DeepClone();
         foreach (var field in _unsupported)
@@ -67,12 +67,14 @@ internal static partial class ChatGptPlanWire
             plan["prompt_cache_key"] = cacheKey;
         }
 
-        if (plan["reasoning"] is JsonObject reasoning && Text(reasoning["effort"]) is { } effort)
+        var effort = plan["reasoning"] is JsonObject asked && Text(asked["effort"]) is { } named ? Nearest(named, model.Efforts) : null;
+        if (effort is not null)
         {
-            reasoning["effort"] = PersistentReasoning.OnPlan(Nearest(effort, model.Efforts));
+            plan["reasoning"]!["effort"] = PersistentReasoning.OnPlan(effort);
         }
 
-        var input = Input(body).Select(item => AsPlanItem(item, connection)).OfType<JsonNode>().ToList();
+        var items = Input(body).Select(item => AsPlanItem(item, connection)).OfType<JsonNode>().ToList();
+        var input = effort is null ? items : PersistentReasoning.OnPlan(effort, items, now).ToList();
         // Function tools are refused at the top level; here they are the first thing the model is told.
         if (plan["tools"] is JsonArray { Count: > 0 } tools)
         {

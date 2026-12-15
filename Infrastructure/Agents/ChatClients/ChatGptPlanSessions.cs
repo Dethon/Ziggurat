@@ -30,6 +30,8 @@ public sealed class ChatGptPlanSessions(
 
     public ILogger? Logger => logger;
 
+    public DateTimeOffset Now => clock.GetUtcNow();
+
     // Null where the household is signed in to no plan any more. One kept of another sign-in than the
     // household's is another account's, which its owners have left.
     public async Task<ChatGptPlanToken?> TokenAsync(string householdId, string connection, CancellationToken ct) =>
