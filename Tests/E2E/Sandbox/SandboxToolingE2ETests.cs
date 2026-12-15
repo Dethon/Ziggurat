@@ -110,6 +110,7 @@ public partial class SandboxToolingE2ETests(SandboxE2EFixture fixture) : IAsyncL
             + "for name in sys.argv[1:]: print(name + '==' + m.version(name))\n"
             + "import numpy, scipy, pandas, matplotlib, PIL, cv2, fitz, pdfplumber, pypdf, pytesseract, lxml, bs4\n"
             + "import openpyxl, docx, pptx, yaml, requests, yt_dlp\n"
+            + "import skimage, pillow_heif, trimesh, pygltflib, fast_simplification, manifold3d, shapely, mapbox_earcut, rtree\n"
             + "print('imported')\n"
             + "from faster_whisper.audio import decode_audio\n"
             + "print(len(decode_audio('tone.wav')))\" " + string.Join(' ', pins.Select(p => p.Name)),
@@ -120,6 +121,149 @@ public partial class SandboxToolingE2ETests(SandboxE2EFixture fixture) : IAsyncL
         // to (19) imported and then refused every file, so the decode is run, not the import.
         Stdout(result).ShouldBe(string.Concat(pins.Select(p => $"{p.Name}=={p.Version}\n")) + "imported\n16000\n",
             result.ToString());
+    }
+
+    // One picture through every tool that would touch it: a vector drawn to pixels by librsvg and by
+    // ImageMagick (whose SVG reading is librsvg's command, so without it `convert` writes nothing),
+    // re-encoded for the web, shrunk three ways, thumbnailed, traced back to a vector, and written and
+    // read as a phone's photo — HEIC and AVIF, which ImageMagick lists and cannot decode without
+    // libheif's plugins. Each step's output is a later one's input.
+    [SkippableFact]
+    public async Task AnImage_IsDrawnReencodedShrunkAndTraced_WithNothingInstalled()
+    {
+        Skip.IfNot(fixture.Available, "Docker is not available");
+        using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(3));
+        await using var client = await fixture.ConnectAsync(cts.Token);
+
+        var result = await ExecAsync(client, $$"""
+            set -e
+            mkdir -p {{InTheContainer}} && cd {{InTheContainer}}
+            printf '%s' '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="48"><defs><linearGradient id="g"><stop offset="0" stop-color="red"/><stop offset="1" stop-color="blue"/></linearGradient></defs><rect width="64" height="48" fill="white"/><circle cx="32" cy="24" r="20" fill="url(#g)"/></svg>' > logo.svg
+            rsvg-convert -w 128 logo.svg -o logo.png
+            convert logo.svg magick.png
+            cwebp -quiet logo.png -o logo.webp && dwebp -quiet logo.webp -o unwebp.png
+            pngquant --force --output quant.png 16 logo.png
+            optipng -quiet -out opti.png logo.png
+            convert logo.png logo.gif && gifsicle --colors 8 logo.gif -o small.gif 2>/dev/null
+            convert logo.png logo.jpg && jpegoptim -q -m60 logo.jpg
+            vips thumbnail logo.png thumb.png 32
+            convert logo.png -threshold 50% logo.pbm && potrace -s logo.pbm -o traced.svg
+            python3 -c "
+            from PIL import Image
+            import pillow_heif
+            pillow_heif.register_heif_opener()
+            Image.open('logo.png').save('logo.heic')
+            Image.open('logo.png').save('logo.avif')"
+            convert logo.heic unheic.png && convert logo.avif unavif.png
+            printf 'digraph{a->b}' | dot -Tpng -o graph.png
+            identify -format '%f %m %wx%h\n' logo.png magick.png logo.webp unwebp.png opti.png small.gif logo.jpg thumb.png unheic.png unavif.png
+            identify -format '%f %m\n' graph.png
+            python3 -c "
+            from PIL import Image
+            from skimage import io, measure
+            print(Image.open('quant.png').mode, len(measure.find_contours(io.imread('logo.png', as_gray=True), 0.5)))"
+            grep -c '<path' traced.svg
+            """, cts.Token);
+
+        Stdout(result).ShouldBe(
+            "logo.png PNG 128x96\nmagick.png PNG 64x48\nlogo.webp WEBP 128x96\nunwebp.png PNG 128x96\n"
+            + "opti.png PNG 128x96\nsmall.gif GIF 128x96\nlogo.jpg JPEG 128x96\nthumb.png PNG 32x24\n"
+            + "unheic.png PNG 128x96\nunavif.png PNG 128x96\ngraph.png PNG\nP 1\n1\n",
+            result.ToString());
+    }
+
+    // One model through every tool that would touch it: built, cut by another (manifold3d is the
+    // engine behind trimesh's booleans), simplified, extruded from an outline, queried, written as glTF
+    // and read back, converted and packed on the command line, then imported, rendered and exported by
+    // Blender with no display. Blender's Python is the system's, so its glTF import runs on the numpy
+    // this image pins: a numpy bump that breaks Blender reddens here. The render is Cycles on the CPU,
+    // the one engine that needs no graphics device; a pixel on the model is opaque and a corner is not.
+    [SkippableFact]
+    public async Task AModel_IsBuiltCutSimplifiedConvertedAndRendered_WithNothingInstalled()
+    {
+        Skip.IfNot(fixture.Available, "Docker is not available");
+        using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(3));
+        await using var client = await fixture.ConnectAsync(cts.Token);
+
+        var result = await ExecAsync(client, $$"""
+            set -e
+            mkdir -p {{InTheContainer}} && cd {{InTheContainer}}
+            python3 -c "
+            import trimesh, pygltflib, fast_simplification, shapely.geometry as g
+            ball = trimesh.creation.icosphere(subdivisions=3)
+            cut = ball.difference(trimesh.creation.box(extents=(1, 1, 1)).apply_translation((1, 0, 0)))
+            print(len(ball.faces), cut.is_watertight, cut.volume < ball.volume)
+            print(len(fast_simplification.simplify(ball.vertices, ball.faces, target_count=320)[1]))
+            print(trimesh.creation.extrude_polygon(g.box(0, 0, 2, 1), height=3).volume)
+            print(ball.nearest.on_surface([[2, 0, 0]])[1].round(3)[0])
+            ball.export('ball.glb')
+            print(len(pygltflib.GLTF2().load('ball.glb').meshes))"
+            assimp export ball.glb ball.obj >/dev/null && grep -c '^f ' ball.obj
+            gltfpack -i ball.glb -o packed.glb -si 0.25 >/dev/null && assimp info packed.glb | awk '/^Faces:/ { print ($2 < 1280) }'
+            cat > render.py <<'PY'
+            import bpy, os
+            bpy.ops.wm.read_factory_settings(use_empty=True)
+            bpy.ops.import_scene.gltf(filepath=os.path.abspath('ball.glb'))
+            ball = next(o for o in bpy.data.objects if o.type == 'MESH')
+            print('faces', len(ball.data.polygons))
+            bpy.ops.object.light_add(type='SUN', location=(4, -4, 6))
+            bpy.ops.object.camera_add(location=(0, -4, 0), rotation=(1.5708, 0, 0))
+            scene = bpy.context.scene
+            scene.camera = bpy.context.object
+            scene.render.engine = 'CYCLES'
+            scene.cycles.device = 'CPU'
+            scene.cycles.samples = 4
+            scene.render.resolution_x, scene.render.resolution_y = 64, 48
+            scene.render.film_transparent = True
+            scene.render.filepath = os.path.abspath('shot.png')
+            bpy.ops.render.render(write_still=True)
+            bpy.ops.wm.stl_export(filepath=os.path.abspath('ball.stl'))
+            PY
+            blender -b --factory-startup --python-exit-code 1 --python render.py 2>&1 | grep '^faces'
+            identify -format '%m %wx%h\n' shot.png
+            python3 -c "
+            import trimesh
+            from PIL import Image
+            shot = Image.open('shot.png').convert('RGBA')
+            print(shot.getpixel((32, 24))[3], shot.getpixel((1, 1))[3], len(trimesh.load('ball.stl').faces))"
+            """, cts.Token);
+
+        Stdout(result).ShouldBe("1280 True True\n320\n6.0\n1.0\n1\n1280\n1\nfaces 1280\nPNG 64x48\n255 0 1280\n",
+            result.ToString());
+    }
+
+    // What a program a command downloads loads at run time and no command can install: the shared
+    // libraries a headless Chromium (Playwright's, the full build and the headless shell) names as
+    // needed, and EGL, which Blender's other engines open. Loaded rather than listed, so one whose own
+    // dependency is missing counts as missing. The browser itself stays a download — fetching one here
+    // would make the suite wait on the network — and it draws emoji with the font named last.
+    [SkippableFact]
+    public async Task TheLibrariesADownloadedBrowserLoads_AreAllThere()
+    {
+        Skip.IfNot(fixture.Available, "Docker is not available");
+        using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(3));
+        await using var client = await fixture.ConnectAsync(cts.Token);
+        string[] libraries =
+        [
+            "libglib-2.0.so.0", "libgobject-2.0.so.0", "libgio-2.0.so.0", "libnspr4.so", "libnss3.so",
+            "libnssutil3.so", "libsmime3.so", "libatk-1.0.so.0", "libatk-bridge-2.0.so.0", "libatspi.so.0",
+            "libdbus-1.so.3", "libcups.so.2", "libexpat.so.1", "libxcb.so.1", "libxkbcommon.so.0",
+            "libasound.so.2", "libgbm.so.1", "libX11.so.6", "libXext.so.6", "libXcomposite.so.1",
+            "libXdamage.so.1", "libXfixes.so.3", "libXrandr.so.2", "libcairo.so.2", "libpango-1.0.so.0",
+            "libudev.so.1", "libEGL.so.1"
+        ];
+
+        var result = await ExecAsync(client, $$"""
+            python3 -c "
+            import ctypes, sys
+            def missing(name):
+                try: ctypes.CDLL(name)
+                except OSError: return True
+            print(' '.join(filter(missing, sys.argv[1:])) or 'all there')" {{string.Join(' ', libraries)}}
+            fc-list 'Noto Color Emoji' family | sort -u
+            """, cts.Token);
+
+        Stdout(result).ShouldBe("all there\nNoto Color Emoji\n", result.ToString());
     }
 
     // The home is every conversation's, and LibreOffice locks the profile it keeps there: of three

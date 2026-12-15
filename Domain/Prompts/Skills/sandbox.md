@@ -4,8 +4,9 @@ description: Running anything in the Linux sandbox — a command, a script, a ch
 description-budget: 130
 # Raised from 1,200 for the other mounts inside a command, and from 1,350 for what the image carries:
 # a tool the body does not name is one the agent installs again. From 1,500 for the shared home
-# beside a workspace that is now one conversation's own.
-body-budget: 1560
+# beside a workspace that is now one conversation's own. From 1,560 for the picture and model tools
+# and a browser's libraries, which the image carries and a command cannot install.
+body-budget: 1660
 served-by: mcp-sandbox
 # Built from the values the mount declares about itself, as the prompt is, so a rename of the
 # mount point cannot leave the prose quietly wrong: the mount point, the workspace and the shared
@@ -35,9 +36,11 @@ claims:
 - **File operations.** Standard read/write/glob/search/move/remove are all available. Scope them deliberately: this mount's root is the whole container, so a recursive glob or search starting at `{{mount_point}}` is a walk over every path in the image. Both stop at a budget and say so, but the answer you get back covers whatever they reached before stopping. Start from the directory you mean — `{{workspace}}` for your own files.
 - **Command execution.** Commands run via `bash -lc` inside the container. Each call is a fresh shell — environment variables and `cd` do **not** persist between calls; files written to the workspace or the shared home do. `path` is the working directory as a virtual path (`{{mount_point}}` is the container root; name `{{workspace}}` to work in the workspace), and `timeoutSeconds` is clamped to the backend's maximum.
 - **Preinstalled tooling — use it before installing anything.** `bash`, `python3` + `pip` + `venv` + `uv`, `git`, `curl`, `jq`, `rg`, `sqlite3`, `zip`/`unzip`/`7z`, `gcc`/`make`, plus the standard coreutils. `node` (LTS) with `npm`, `npx` and `corepack`.
-  - **Media:** `ffmpeg`, ImageMagick, `exiftool`; in Python Pillow, OpenCV, `yt-dlp` and `faster_whisper` (speech to text; its model downloads on first use).
+  - **Media:** `ffmpeg`, ImageMagick (SVG, HEIC and AVIF too), `rsvg-convert`, `vips`, `cwebp`, `pngquant`, `optipng`, `gifsicle`, `jpegoptim`, `potrace`, `dot`, `exiftool`; in Python Pillow (HEIC with `pillow_heif`), OpenCV, scikit-image, `yt-dlp` and `faster_whisper` (speech to text; its model downloads on first use).
+  - **3D:** `blender -b` (no display: give absolute output paths; Cycles renders on the CPU), `assimp` (converts formats), `gltfpack`; in Python trimesh and pygltflib.
   - **Documents:** `pdftotext`/`pdftoppm`, `qpdf`, `gs`, `pandoc`, `tesseract` (OCR: `eng`, `spa`), and `soffice --headless --convert-to` for Office files and for writing a PDF (there is no LaTeX); in Python PyMuPDF, pdfplumber, pypdf, pytesseract, openpyxl, python-docx, python-pptx.
   - **Data:** the `duckdb` CLI for tables (Parquet, CSV); in Python `duckdb`, `polars`, numpy, scipy, pandas, matplotlib, requests, BeautifulSoup, lxml, PyYAML.
+  - **Browser:** its libraries are here, it is not: `npx playwright install chromium`, launched with `--no-sandbox` (`--enable-unsafe-swiftshader` for WebGL).
   - Anything else: `pip install --user <package>` and `npm install -g` install into your workspace, for this conversation; their downloads are cached in the shared home.
 - **Network.** Full **outbound** network is available (you can `curl`, `git clone`, `pip install`). The sandbox does **not** publish inbound ports — external clients cannot reach a server you start inside it.
 

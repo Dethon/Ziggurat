@@ -26,8 +26,22 @@ yt-dlp==2026.11.23
 # Speech to text without torch (CTranslate2); a model is fetched into the home on first use.
 faster-whisper==1.2.1
 uv==0.13.13
+# Pictures past Pillow and OpenCV: measuring and segmenting, and a phone's HEIC through Pillow.
+scikit-image==0.26.0
+pillow_heif==1.9.0
+# Models: trimesh with the engines it uses only where they are installed (manifold3d for booleans,
+# shapely and mapbox_earcut for outlines, rtree for nearest points), glTF read and written field by
+# field, and simplification.
+trimesh==5.2.5
+pygltflib==1.16.5
+fast_simplification==0.2.0
+manifold3d==4.0.0
+shapely==2.2.0
+mapbox_earcut==2.1.0
+rtree==1.4.1
 
-# What those resolved to (pip's own resolution on 2026-12-05), pinned so a rebuild is the same image.
+# What those resolved to (pip's own resolution on 2026-12-05; the pictures' and models' on 2026-12-15),
+# pinned so a rebuild is the same image.
 anyio==4.16.0
 # Held under 19: faster-whisper asks only for av>=11, and av 19 dropped the open() argument it passes,
 # so every decode failed while the import went through.
@@ -40,6 +54,8 @@ contourpy==1.4.0
 cryptography==51.0.1
 ctranslate2==4.9.2
 cycler==0.12.1
+dataclasses-json==0.6.7
+Deprecated==3.0.1
 et_xmlfile==2.0.0
 filelock==4.3.3
 flatbuffers==25.12.19
@@ -51,7 +67,11 @@ httpcore2==2.18.0
 httpx2==2.18.0
 huggingface_hub==2.6.0
 idna==3.21
+imageio==2.38.2
 kiwisolver==1.5.1
+lazy-loader==0.6
+marshmallow==3.26.2
+mypy_extensions==1.2.0
 networkx==3.7
 onnxruntime==1.32.0
 pdfminer.six==20260107
@@ -65,10 +85,13 @@ pypdfium2==5.15.2
 python-dateutil==4.0.0
 soupsieve==4.1.4
 tabulate==0.10.0
+tifffile==2026.12.12
 tokenizers==0.23.3
 tqdm==4.70.1
 truststore==0.10.5
+typing-inspect==0.9.0
 typing_extensions==4.16.0
 tzdata==2026.6
 urllib3==2.8.0
+wrapt==2.5.2
 xlsxwriter==3.3.5
