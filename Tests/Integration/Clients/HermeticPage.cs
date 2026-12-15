@@ -35,7 +35,7 @@ internal static class HermeticPage
         await EnsureRouteAsync(browser);
 
         var nav = await browser.NavigateAsync(new BrowseRequest(sessionId, AnchorUrl) { Caller = JudgmentCaller.None });
-        nav.Status.ShouldBe(BrowseStatus.Success);
+        nav.Status.ShouldBe(BrowseStatus.Success, nav.ErrorMessage);
 
         await InjectAsync(browser, sessionId, markup);
     }

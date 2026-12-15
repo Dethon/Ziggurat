@@ -249,14 +249,9 @@ internal sealed class PlaywrightHandoffTabs(Func<string, Task<IBrowserContext>> 
                 return;
             }
 
-            try
-            {
-                await page.SetViewportSizeAsync(size.Width, size.Height);
-            }
-            catch (PlaywrightException)
-            {
-                // Closed under the resize; the next page on top is sized as it is adopted.
-            }
+            // Closed under the resize, or never answering it: the view goes on at the size the page has,
+            // and the next page on top is sized as it is adopted.
+            await PageReads.ResizeAsync(page, size.Width, size.Height, TimeProvider.System);
         }
 
         public IReadOnlyList<IPage> Pages

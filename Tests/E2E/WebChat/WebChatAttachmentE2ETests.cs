@@ -88,7 +88,7 @@ public class WebChatAttachmentE2ETests(WebChatE2EFixture fixture)
             .ToHaveTextAsync(new Regex(@"^(?![\s\S]*What is in this picture)[\s\S]*\S"),
                 new LocatorAssertionsToHaveTextOptions { Timeout = 180_000 });
 
-        await page.ReloadAsync(new PageReloadOptions { WaitUntil = WaitUntilState.NetworkIdle });
+        await WebChatE2ETests.ReloadWebChatAsync(page);
 
         // A reload restores the record, not the session: nothing is selected until the person
         // opens a conversation, so open it again before asking after its attachments.

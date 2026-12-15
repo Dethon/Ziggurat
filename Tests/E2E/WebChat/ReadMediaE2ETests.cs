@@ -74,7 +74,7 @@ public class ReadMediaE2ETests(WebChatE2EFixture fixture)
                 await read.ShownAsync(page);
             }
 
-            await page.ReloadAsync(new PageReloadOptions { WaitUntil = WaitUntilState.NetworkIdle });
+            await WebChatE2ETests.ReloadWebChatAsync(page);
             foreach (var read in reads)
             {
                 await DismissApprovalOverlayAsync(page);

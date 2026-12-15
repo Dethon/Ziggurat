@@ -69,7 +69,7 @@ public partial class PlaywrightWebBrowser(
     // For a navigation the page started on its own; short of the navigation cap, so a server that never
     // answers costs this, not that.
     private static readonly TimeSpan _selfNavigationDeadline = TimeSpan.FromSeconds(10);
-    private const int DefaultOperationTimeoutMs = 15_000;
+    internal const int DefaultOperationTimeoutMs = 15_000;
     private const int ConnectionRetryAttempts = 3;
     private const int ConnectionRetryDelayMs = 2_000;
 

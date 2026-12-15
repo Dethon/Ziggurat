@@ -34,7 +34,8 @@ public sealed class StreamLease
     public ChatMessageModel? StartMessage(string? messageId, ChatMessageModel? resume = null) =>
         _streams.StartMessage(this, messageId, resume);
 
-    public void Complete() => _streams.Complete(this);
+    // True when a reply was reported started while this lease was a resume still asking (TopicStreams).
+    public bool Complete() => _streams.Complete(this);
 
     // The wire this lease read was lost, or could not be asked for: the reply is not over, and waits
     // for a resume to claim it (TopicStreams).

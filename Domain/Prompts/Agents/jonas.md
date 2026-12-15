@@ -18,7 +18,7 @@
 name: jonas
 purpose: A new household's general-purpose personal assistant, named by its owner.
 agent-name: Jonas
-model: meta/muse-ember-1.1:free
+model: deepseek/deepseek-v4.1-flash-1214
 reasoning-effort: high
 # The home's jonas runs the same model: relace garbles images, morph drops a tool's ref after the
 # first call (2026-10), open-inference answers in another model's voice and, deep in a long build,

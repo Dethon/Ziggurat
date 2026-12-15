@@ -34,8 +34,9 @@ public sealed class StreamResumeEffect : IDisposable
 
         _startedRegistration = dispatcher.RegisterHandler<RemoteStreamStarted>(action =>
         {
-            // One already resuming would be resumed twice.
-            if (topicStreams.Snapshot(action.TopicId).IsResuming)
+            // One already resuming would be resumed twice: that resume is told instead, and asks again
+            // if what it heard was nothing.
+            if (topicStreams.ToldOfAStartWhileResuming(action.TopicId))
             {
                 return;
             }
@@ -58,7 +59,7 @@ public sealed class StreamResumeEffect : IDisposable
 
     private void ResumeIfPending(StoredTopic topic)
     {
-        if (!_pendingTopicIds.Remove(topic.TopicId) || _topicStreams.Snapshot(topic.TopicId).IsResuming)
+        if (!_pendingTopicIds.Remove(topic.TopicId) || _topicStreams.ToldOfAStartWhileResuming(topic.TopicId))
         {
             return;
         }

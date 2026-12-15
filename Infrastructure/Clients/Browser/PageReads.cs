@@ -54,6 +54,33 @@ internal static class PageReads
         }
     }
 
+    // A resize is answered at once by a page that is alive, but Firefox answers only when its window
+    // has resized and gives the call no bound: one never answered held its caller until the process was
+    // killed. Short beside the reads' bound, as nothing is lost by a view left at the size it has.
+    public static readonly TimeSpan ResizeDeadline = TimeSpan.FromSeconds(15);
+
+    // False when the page did not answer in time, or closed under the resize.
+    public static async Task<bool> ResizeAsync(IPage page, int width, int height, TimeProvider time)
+    {
+        var resize = page.SetViewportSizeAsync(width, height);
+        try
+        {
+            await resize.WaitAsync(ResizeDeadline, time);
+            return true;
+        }
+        catch (System.TimeoutException)
+        {
+            // Whatever becomes of it later, nobody is waiting on it now.
+            _ = resize.ContinueWith(t => _ = t.Exception,
+                CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+            return false;
+        }
+        catch (PlaywrightException)
+        {
+            return false;
+        }
+    }
+
     // For a navigation that never committed: the page may have held its thread before the browser could
     // say it had, on a tab still at about:blank. A tab only waiting for its site answers at once, if
     // sometimes only to refuse, and one that does not is hung, and throws as any read of it would.

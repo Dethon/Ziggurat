@@ -26,6 +26,9 @@ public sealed class TopicPagingEffect : IDisposable
     private ITimer? _searchDebounce;
     private static readonly TimeSpan _searchDebounceDelay = TimeSpan.FromMilliseconds(250);
     private int _fetching;
+
+    // An ask swallowed by the fetch in flight. It is owed again only if that fetch's answer is dropped.
+    private int _askedWhileFetching;
     private TopicRange? _firstPageInFlight;
 
     // A delete is not a range change, so the range stamp cannot see it: a page read before the
@@ -163,38 +166,60 @@ public sealed class TopicPagingEffect : IDisposable
 
         if (Interlocked.Exchange(ref _fetching, 1) == 1)
         {
+            Volatile.Write(ref _askedWhileFetching, 1);
             return;
         }
 
+        bool askAgain;
         try
         {
-            var asked = _removals;
-            var page = await range.FetchPageAsync(_topicService, cursor);
-
-            // Not live is not an empty page. Storing it as one would end the range and leave the
-            // rest of the list unreachable until the next agent change.
-            // A live answer still lands only on the list that asked for it: same range, and a
-            // list whose cursor is still the one this page was fetched below — a first page
-            // replacing the list mid-flight makes this a continuation of nothing.
-            if (!page.IsLive || range != CurrentRange() || _topicsStore.State.Paging.Cursor != cursor)
-            {
-                return;
-            }
-
-            var topics = page.Value!.Topics
-                .Select(StoredTopic.FromMetadata)
-                .Where(topic => !RemovedSince(topic, asked))
-                .ToList();
-            _dispatcher.Dispatch(new TopicsPageAppended(topics, page.Value.NextCursor));
-
-            // A reply in flight on a topic further down the list is reported when that page is
-            // loaded, which is the only moment the client learns the row exists at all.
-            TopicPageStreams.ResumeReported(topics, page.Value.LiveTopicIds, _streamResumeService, _logger);
+            Volatile.Write(ref _askedWhileFetching, 0);
+            askAgain = await FetchNextPageAsync(range, cursor);
         }
         finally
         {
             Volatile.Write(ref _fetching, 0);
         }
+
+        if (askAgain)
+        {
+            await LoadNextPageAsync();
+        }
+    }
+
+    // True when the answer was dropped as another list's and an ask was swallowed meanwhile.
+    private async Task<bool> FetchNextPageAsync(TopicRange range, string cursor)
+    {
+        var asked = _removals;
+        var page = await range.FetchPageAsync(_topicService, cursor);
+
+        // Not live is not an empty page. Storing it as one would end the range and leave the
+        // rest of the list unreachable until the next agent change.
+        if (!page.IsLive)
+        {
+            return false;
+        }
+
+        // A live answer still lands only on the list that asked for it: same range, and a
+        // list whose cursor is still the one this page was fetched below — a first page
+        // replacing the list mid-flight makes this a continuation of nothing. The list that
+        // replaced it asked for its own next page as it was drawn, and was swallowed: nothing
+        // draws it again, so that ask is made again or the list stays at its first page.
+        if (range != CurrentRange() || _topicsStore.State.Paging.Cursor != cursor)
+        {
+            return Volatile.Read(ref _askedWhileFetching) == 1;
+        }
+
+        var topics = page.Value!.Topics
+            .Select(StoredTopic.FromMetadata)
+            .Where(topic => !RemovedSince(topic, asked))
+            .ToList();
+        _dispatcher.Dispatch(new TopicsPageAppended(topics, page.Value.NextCursor));
+
+        // A reply in flight on a topic further down the list is reported when that page is
+        // loaded, which is the only moment the client learns the row exists at all.
+        TopicPageStreams.ResumeReported(topics, page.Value.LiveTopicIds, _streamResumeService, _logger);
+        return false;
     }
 
     // What the list currently is, read fresh: comparing a fetch's stamp against this after the

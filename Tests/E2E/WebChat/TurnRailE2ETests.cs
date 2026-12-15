@@ -124,6 +124,54 @@ public sealed class TurnRailE2ETests(WebChatE2EFixture fixture)
 
     // A phone has no pointer to hover with: the rail is a thin one at the edge, a tap on a strip jumps to
     // its turn, and no preview is drawn.
+    // A desktop whose screen is also touched says its main way in is a finger, and has a mouse all the
+    // same: the pointer on the rail is that mouse, and it previews as on any desktop. One such desktop
+    // showed no preview for weeks.
+    [SkippableFact]
+    public async Task OnADesktopWithATouchScreen_TheMouseOnTheRailStillPreviewsItsTurn()
+    {
+        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
+        var signedIn = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
+        using var playwright = await Playwright.CreateAsync();
+
+        // Blink's own words for it (third_party/blink/public/mojom/webpreferences): hover none 1 and
+        // hover 2, pointer coarse 2 and fine 4; the main one of each, then all there are. Chromium takes
+        // them per process, and touch emulation says there is no mouse at all.
+        await using var browser = await playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions
+        {
+            Headless = Environment.GetEnvironmentVariable("PLAYWRIGHT_HEADLESS") != "false",
+            Args =
+            [
+                "--blink-settings=primaryHoverType=1,primaryPointerType=2,availableHoverTypes=3,availablePointerTypes=6"
+            ]
+        });
+        var context = await browser.NewContextAsync(new BrowserNewContextOptions
+        {
+            IgnoreHTTPSErrors = true,
+            ServiceWorkers = ServiceWorkerPolicy.Block,
+            ViewportSize = new ViewportSize { Width = 1280, Height = 640 }
+        });
+        await context.AddCookiesAsync((await signedIn.Context.CookiesAsync()).Select(c => new Cookie
+        {
+            Name = c.Name, Value = c.Value, Domain = c.Domain, Path = c.Path, Expires = c.Expires,
+            HttpOnly = c.HttpOnly, Secure = c.Secure, SameSite = c.SameSite
+        }));
+        var page = await context.NewPageAsync();
+        await GotoWebChatAsync(page, fixture.WebChatUrl);
+        (await page.EvaluateAsync<string>(
+                "() => [matchMedia('(hover: hover)').matches, matchMedia('(pointer: fine)').matches, matchMedia('(any-hover: hover)').matches, matchMedia('(any-pointer: fine)').matches].join()"))
+            .ShouldBe("false,false,true,true", "the browser is not one whose main way in is a finger beside a mouse");
+        var words = await ThreeTurnsAsync(page);
+
+        var track = page.Locator(".turn-rail-track");
+        var rail = (await track.BoundingBoxAsync())!;
+        await track.HoverAsync(new LocatorHoverOptions { Position = new Position { X = 6, Y = rail.Height / 2 } });
+
+        await Assertions.Expect(page.Locator(".turn-rail-preview")).ToBeVisibleAsync();
+        await Assertions.Expect(page.Locator(".turn-rail-preview .asked")).ToContainTextAsync(words[1]);
+        await Assertions.Expect(page.Locator(".turn-rail-nav.next")).ToBeVisibleAsync();
+    }
+
     [SkippableFact]
     public async Task OnAPhone_TappingAStripJumpsToItsTurn()
     {

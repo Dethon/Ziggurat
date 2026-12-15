@@ -120,6 +120,24 @@ public sealed class TopicStreams(IDispatcher dispatcher, MessagesStore messagesS
         return lease;
     }
 
+    // A reply reported started on a topic a resume is still asking about. That resume may already hold
+    // the hub's answer from before the reply began, and nobody would ask again: the report is kept for
+    // it, and whoever ends the resume with nothing found is told so (Complete). False when no resume
+    // holds the topic, which leaves the report to its caller.
+    public bool ToldOfAStartWhileResuming(string topicId)
+    {
+        lock (_lock)
+        {
+            if (_byTopic.GetValueOrDefault(topicId) is not { Phase: TopicStreamPhase.Resuming } stream)
+            {
+                return false;
+            }
+
+            stream.ToldOfAStart = true;
+            return true;
+        }
+    }
+
     // The topics whose replies wait for a wire, for whoever becomes able to ask about them: as their
     // readers held them, since the list a page holds by then may not have their rows (becoming live
     // again starts it from its first page).
@@ -154,6 +172,7 @@ public sealed class TopicStreams(IDispatcher dispatcher, MessagesStore messagesS
 
             stream.Phase = TopicStreamPhase.Streaming;
             stream.Shown = true;
+            stream.ToldOfAStart = false;
             stream.CurrentMessageId = currentMessageId;
             if (drawn && currentMessageId is not null)
             {
@@ -346,7 +365,8 @@ public sealed class TopicStreams(IDispatcher dispatcher, MessagesStore messagesS
         return finished;
     }
 
-    internal void Complete(StreamLease lease)
+    // True when a reply was reported started while this lease was a resume still asking.
+    internal bool Complete(StreamLease lease)
     {
         TopicStream? stream;
         lock (_lock)
@@ -359,6 +379,7 @@ public sealed class TopicStreams(IDispatcher dispatcher, MessagesStore messagesS
         }
 
         Close(stream);
+        return stream is { ToldOfAStart: true };
     }
 
     // The lease's wire was lost, or the resume holding it could not ask: the reply is not over. What it
@@ -551,6 +572,9 @@ public sealed class TopicStreams(IDispatcher dispatcher, MessagesStore messagesS
         public StoredTopic? AwaitsItsWireAs { get; set; }
 
         public Task? Stream { get; set; }
+
+        // A reply was reported started while this was a resume still asking (ToldOfAStartWhileResuming).
+        public bool ToldOfAStart { get; set; }
 
         public ChatMessageModel Message { get; set; } = new() { Role = "assistant" };
 

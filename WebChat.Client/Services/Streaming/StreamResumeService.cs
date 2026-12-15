@@ -42,6 +42,7 @@ public sealed class StreamResumeService(
         // that could not ask says nothing about the reply: a reply it claimed while it waited for its
         // wire goes back to waiting, where ending it would draw a running reply as over.
         var resume = Resume.NothingInFlight;
+        var startedMeanwhile = false;
         try
         {
             resume = await ResumeAsync(topic, lease, wasAway);
@@ -50,12 +51,20 @@ public sealed class StreamResumeService(
         {
             if (resume is Resume.NothingInFlight)
             {
-                lease.Complete();
+                startedMeanwhile = lease.Complete();
             }
             else if (resume is Resume.NotLive)
             {
                 lease.LoseWire(topic);
             }
+        }
+
+        // A reply reported started while this was asking: the hub's "nothing" may be from before it began,
+        // and the report was swallowed for this resume's sake, so the asking is this resume's to do again.
+        if (startedMeanwhile)
+        {
+            await TryResumeStreamAsync(topic, toldOfATurn: true);
+            return;
         }
 
         // A turn over before this page asked about it — a reply in milliseconds — left nothing to follow,

@@ -53,11 +53,38 @@ public static class QueueE2E
             // Which rows the page did list, and what it saw fail: a row that never came once left nothing to read.
             var listed = string.Join(" | ", await page.Locator(".topic-item").AllInnerTextsAsync());
             throw new TimeoutException(
-                $"{ex.Message}\n--- the rows listed ---\n{listed}\n--- what the page saw go wrong ---\n{await PageHistory.DescribeAsync(page)}", ex);
+                $"{ex.Message}\n--- the rows listed ---\n{listed}\n--- what the page saw go wrong ---\n{await PageHistory.DescribeAsync(page)}\n{await DrawnAndAfreshAsync(page)}", ex);
         }
 
         await row.DispatchEventAsync("click");
         await DrawnFromTheHubAsync(page);
+    }
+
+    // What a page drew, and what a page loaded afresh beside it draws: a row missing from one and listed
+    // on the other is the first page's own state, and one missing from both is the store's.
+    private static async Task<string> DrawnAndAfreshAsync(IPage page)
+    {
+        static async Task<string> drawnAsync(IPage drawn) =>
+            $"agent: {string.Join(",", await drawn.Locator(".agent-seg.on").AllInnerTextsAsync())}\n"
+            + "rows: " + string.Join(" | ", await drawn.Locator(".topic-item").EvaluateAllAsync<string[]>(
+                "rows => rows.map(row => '[' + row.className + '] ' + row.innerText.replace(/\\s+/g, ' ').slice(0, 60))"));
+
+        var text = $"--- as the page drew it ---\n{await drawnAsync(page)}";
+        var afresh = await page.Context.NewPageAsync();
+        try
+        {
+            await afresh.GotoAsync(page.Url, new PageGotoOptions { WaitUntil = WaitUntilState.NetworkIdle, Timeout = 60_000 });
+            await afresh.Locator(".topic-item").First.WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
+            return $"{text}\n--- as a page loaded afresh draws it ---\n{await drawnAsync(afresh)}";
+        }
+        catch (Exception ex) when (ex is TimeoutException or PlaywrightException)
+        {
+            return $"{text}\n--- a page loaded afresh could not be read: {ex.Message}";
+        }
+        finally
+        {
+            await afresh.CloseAsync();
+        }
     }
 
     // A page loaded again opens on the device's copy of its last conversation, which is as old as the
