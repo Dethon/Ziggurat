@@ -5,8 +5,10 @@ using Shouldly;
 
 namespace Tests.Unit.Domain.Conversations;
 
-// Continue carries on a turn that was cut off: one whose last words, or the last result it got when it
-// had said none, are marked so.
+// Continue carries on a turn that was cut off. The model is sent the conversation as it stands and
+// picks it up where it stopped; Continue's own ask is words for it only where the conversation
+// ends on the reply's own cut-off words, which a model cannot be handed to finish (Claude refuses a
+// request ending on the assistant's message).
 public class ContinuationTests
 {
     [Fact]
@@ -109,6 +111,54 @@ public class ContinuationTests
                 Person("look"), Calls("c1"), result,
                 Person("again"), carriedOn, Ask(), Says(" look.")
             ]).ShouldBe([rest, result], ignoreOrder: true);
+    }
+
+    [Fact]
+    public void AsRead_AConversationWithNoContinue_IsItself()
+    {
+        IReadOnlyList<ChatMessage> line = [Person("tell me"), Says("Once upon a time.")];
+
+        Continuation.AsRead(line).ShouldBe(line);
+    }
+
+    // The tool results are the last thing in it: any model carries on from them, asked nothing.
+    [Fact]
+    public void AsRead_AfterToolResults_TheAskIsNotRead()
+    {
+        var (person, calls, result) = (Person("look it up"), Calls("c1"), Interrupted(Result("c1")));
+
+        Continuation.AsRead([person, calls, result, Ask()]).ShouldBe([person, calls, result]);
+    }
+
+    // The person's message is still to be answered: the model answers it.
+    [Fact]
+    public void AsRead_AfterThePersonsOwnMessage_TheAskIsNotRead()
+    {
+        var person = Person("tell me");
+
+        Continuation.AsRead([person, Ask()]).ShouldBe([person]);
+    }
+
+    [Fact]
+    public void AsRead_AfterTheRepliesCutOffWords_TheAskIsRead()
+    {
+        IReadOnlyList<ChatMessage> line = [Person("tell me"), Interrupted(Says("Once upon")), Ask()];
+
+        Continuation.AsRead(line).ShouldBe(line);
+    }
+
+    // Every later request reads the turn as the one that carried it on did: the same prefix, so the
+    // same cached prompt, through the turn's own tool rounds and in every turn after.
+    [Fact]
+    public void AsRead_AnAskAlreadyAnswered_IsReadAsItWasWhenItWasAsked()
+    {
+        var (person, calls, result) = (Person("look it up"), Calls("c1"), Interrupted(Result("c1")));
+        var (more, moreResult, found) = (Calls("c2"), Result("c2"), Says("found it"));
+        var (story, ask, rest) = (Interrupted(Says("Once upon")), Ask(), Says(" a time."));
+        var next = Person("and then?");
+
+        Continuation.AsRead([person, calls, result, Ask(), more, moreResult, found, next, story, ask, rest])
+            .ShouldBe([person, calls, result, more, moreResult, found, next, story, ask, rest]);
     }
 
     private static ChatMessage Person(string text) => new(ChatRole.User, text);

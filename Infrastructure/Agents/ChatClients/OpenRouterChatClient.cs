@@ -193,7 +193,7 @@ public sealed class OpenRouterChatClient : IChatClient
         // Decorated on the way out and never on the way in: what the client sends carries the
         // sender, the local time, the recall block and the bytes of any attachment, and what gets
         // persisted stays as typed.
-        var decorated = messages
+        var line = messages
             .Select(x => TurnDecoration.Apply(x, _turnZone ?? _timeProvider.LocalTimeZone))
             .ToList();
         // The model a per-message config patch resolved to rides this request's own options
@@ -234,11 +234,15 @@ public sealed class OpenRouterChatClient : IChatClient
             _maxReadClipBytesPerRequest,
             _maxReadDocumentPagesPerRequest);
 
-        var asking = decorated.LastOrDefault(m => m.Role == ChatRole.User);
+        var asking = line.LastOrDefault(m => m.Role == ChatRole.User);
         var sender = asking?.GetSenderId();
         var account = asking?.GetAccountId();
         var agent = asking?.GetAgentId();
         var turn = new TurnLabels(asking?.GetConversationContext()?.Origin.ChannelId, asking?.GetAppTurn()?.AppId);
+
+        // A Continue's hidden ask is its turn's message, read above for who carries the turn on; the
+        // model is sent the conversation as it was cut off, and the ask only where it must be.
+        List<ChatMessage> decorated = [.. Continuation.AsRead(line)];
 
         // The person asked for their conversation's summary themselves (/compact): the host answers
         // that turn, below, and what is read is everything before the ask, as a summary would be asked

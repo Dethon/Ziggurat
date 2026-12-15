@@ -3,8 +3,11 @@ using Microsoft.Extensions.AI;
 
 namespace Domain.Conversations;
 
-// Continue: a turn that carries on one that was cut off — stopped, or out of room. Its ask is hidden —
-// never drawn, counted or remembered — and what it gets is the rest of the turn it continues.
+// Continue: a turn that carries on one that was cut off — stopped, or out of room. The model is sent
+// the conversation as it stands and picks it up where it stopped. The turn still has a message of its
+// own, hidden — never drawn, counted or remembered — which says who carried it on and with what, and
+// what it gets reads as the rest of the reply it continues. The model reads that message only where
+// it must (AsRead).
 public static class Continuation
 {
     public const string Instruction =
@@ -35,6 +38,32 @@ public static class Continuation
             is { } last && last.IsInterrupted()
             ? last
             : null;
+
+    // The conversation as a model reads it. Continue's ask is words for it only after the reply's own
+    // cut-off words: no model can be handed its own message to finish (Claude refuses a request that
+    // ends on one), so there it is told to go on. After a tool's results, or the person's message, the
+    // conversation is one any model carries on from, and the ask is not read. Decided by what the line
+    // holds alone, so every later request reads the turn as the one that carried it on did. Of the line
+    // the model reads: a failed turn is no part of it.
+    public static IReadOnlyList<ChatMessage> AsRead(IReadOnlyList<ChatMessage> line)
+    {
+        if (!line.Any(m => m.IsContinuation()))
+        {
+            return line;
+        }
+
+        // A loop: whether an ask is read depends on the last message kept before it.
+        var read = new List<ChatMessage>(line.Count);
+        foreach (var message in line)
+        {
+            if (!message.IsContinuation() || read is [.., var before] && before.Role == ChatRole.Assistant)
+            {
+                read.Add(message);
+            }
+        }
+
+        return read;
+    }
 
     private static bool EndsAReply(ChatMessage message) =>
         message.Role == ChatRole.Assistant && !string.IsNullOrWhiteSpace(Transcript.TextOf(message));
