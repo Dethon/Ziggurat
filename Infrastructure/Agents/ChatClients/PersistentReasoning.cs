@@ -23,12 +23,13 @@ namespace Infrastructure.Agents.ChatClients;
 //
 // A ChatGPT plan refuses that shape (no clock among its tools) and takes an effort it calls `disabled`,
 // as Codex sends it, for a model it lists `persistent` for. Nothing there keeps a deadline or tells
-// the time, so the host does, as Codex's does on a plan: both as the developer's, the deadline ahead
-// of the turn's note (PersistentTurnNote) and the time as the last item of every request. The
-// deadline is a day from the start of the half day the request falls in: each request of twelve
-// hours restates the same one, which keeps the prompt cached before it, and it moves on by itself, so
-// it binds no more than OpenRouter's does. The time is said on the sent body alone: nothing stores
-// it, and the next request says its own in the same place.
+// the time, so the host does, as Codex's does on a plan: both as the developer's and both last, after
+// everything the conversation holds. Neither is the same from one request to the next, and last is
+// the one place where that costs nothing the plan cached: stated ahead of the turn's message, a
+// deadline that moved on had everything after it sent again as new. The deadline is a day from the
+// start of the half day the request falls in, which is how often Codex moves its own on, so it binds
+// no more than OpenRouter's does. Both are said on the sent body alone: nothing stores them, and the
+// next request says its own in the same place.
 internal static class PersistentReasoning
 {
     private const string Deadline = "24h";
@@ -51,20 +52,8 @@ internal static class PersistentReasoning
         }
 
         var halfDay = new DateTimeOffset(now.UtcTicks - now.UtcTicks % _renewedEvery.Ticks, TimeSpan.Zero);
-        var note = input.ToList().FindLastIndex(IsTheTurnsNote);
-        return
-        [
-            .. input.Take(Math.Max(note, 0)),
-            .. note < 0 ? Array.Empty<JsonNode>() : [Developers(PersistentPrompt.Budget(halfDay + _budget))],
-            .. input.Skip(Math.Max(note, 0)),
-            Developers(PersistentPrompt.Time(now))
-        ];
+        return [.. input, Developers(PersistentPrompt.Budget(halfDay + _budget)), Developers(PersistentPrompt.Time(now))];
     }
-
-    private static bool IsTheTurnsNote(JsonNode item) =>
-        item is JsonObject message && Said(message["role"]) == "user"
-        && message["content"] is JsonArray { Count: > 0 } parts && parts[0] is JsonObject first
-        && Said(first["text"])?.StartsWith(PersistentTurnNote.Lead, StringComparison.Ordinal) == true;
 
     private static JsonObject Developers(string text) => new()
     {

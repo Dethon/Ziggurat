@@ -23,8 +23,9 @@ priority: ChannelOverride
 # 600 for the rules as written; nothing standing pays for them, only the turns that ask.
 budget: 600
 governs: tool-use
-# The parts are said only where the host keeps the time itself (a ChatGPT plan, PersistentReasoning):
-# OpenAI's own API states a deadline and the time to the model without being asked.
+# The budget and the time are said only where the host keeps the time itself (a ChatGPT plan,
+# PersistentReasoning), last in every request: OpenAI's own API states a deadline and the time to the
+# model without being asked.
 placeholders: deadline, now
 ---
 
