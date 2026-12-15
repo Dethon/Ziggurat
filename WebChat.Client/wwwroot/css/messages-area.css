@@ -225,7 +225,9 @@
     }
 }
 
-@media (min-width: 769px) and (hover: hover) and (pointer: fine) {
+/* Any mouse there is, not the device's main way in: a desktop whose screen is also touched says a
+   finger is, and its mouse found a rail that previewed nothing. */
+@media (min-width: 769px) and (any-hover: hover) and (any-pointer: fine) {
     .turn-rail-mark {
         opacity: 0.6;
         transform: translateY(-50%) scaleX(var(--swell, 0.333));
