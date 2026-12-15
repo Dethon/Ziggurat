@@ -55,6 +55,13 @@ window.lastVisit = (() => {
     // What is on a screen for a moment and not part of where the person was.
     const PASSING = '.toast-container > *, .approval-modal-overlay, .alert-modal-overlay, .image-viewer, .held-send';
 
+    // A picture, clip or recording drawn from a ticket, which has run out by the next visit: asked for
+    // again from the painted screen, each was refused.
+    const TICKETED = 'img[src*="ticket="], video[src*="ticket="], audio[src*="ticket="]';
+    const NO_PICTURE = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
+    // A reload gives a page no time to write, so the screen is also kept once it has come to rest.
+    const AT_REST_AFTER = 1_000;
+
     const path = location.pathname.split('/').filter(Boolean);
     const slugShown = () => location.pathname.split('/')[1] || 'default';
     let keeping = null;
@@ -117,6 +124,19 @@ window.lastVisit = (() => {
         }
 
         const copy = app.cloneNode(true);
+
+        // The room each took and none of what filled it; the app draws them again on tickets of its own.
+        const drawn = app.querySelectorAll(TICKETED);
+        copy.querySelectorAll(TICKETED).forEach((media, at) => {
+            const room = drawn[at].getBoundingClientRect();
+            media.style.width = `${room.width}px`;
+            media.style.height = `${room.height}px`;
+            if (media.tagName === 'IMG') {
+                media.src = NO_PICTURE;
+            } else {
+                media.removeAttribute('src');
+            }
+        });
         copy.querySelectorAll(PASSING).forEach(passing => passing.remove());
 
         const html = copy.innerHTML;
@@ -134,12 +154,20 @@ window.lastVisit = (() => {
     });
     window.addEventListener('pagehide', keep);
 
+    let resting = 0;
+    new MutationObserver(() => {
+        clearTimeout(resting);
+        resting = setTimeout(keep, AT_REST_AFTER);
+    }).observe(document.getElementById('app'), { childList: true, subtree: true, characterData: true });
+
     paint().catch(() => { });
 
     return {
         // The app says whose screen may be kept, once what it shows is the hub's own.
         keepScreenOf: slug => {
             keeping = slug;
+            clearTimeout(resting);
+            resting = setTimeout(keep, AT_REST_AFTER);
         },
 
         // The app has drawn what it restored: two frames for that to be on screen, then the painted one

@@ -33,6 +33,14 @@ public class WebChatE2ETests(WebChatE2EFixture fixture)
             .ToHaveCountAsync(0, new LocatorAssertionsToHaveCountOptions { Timeout = 60_000 });
     }
 
+    // A conversation's page loaded again, read only once it is the app that is on screen: a page at
+    // rest has kept its screen, so every reload paints one.
+    internal static async Task ReloadWebChatAsync(IPage page)
+    {
+        await page.ReloadAsync(new PageReloadOptions { WaitUntil = WaitUntilState.NetworkIdle });
+        await AppOnScreenAsync(page);
+    }
+
     // The page is signed in before it opens (WebChatE2EFixture.CreateSignedInPageAsync), so there is
     // nobody to pick: what is left is the agent and a fresh topic.
     // What is written in the composer, sent the way every device can send it: Enter sends only

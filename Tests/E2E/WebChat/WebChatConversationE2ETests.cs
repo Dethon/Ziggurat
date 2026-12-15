@@ -44,7 +44,7 @@ public class WebChatConversationE2ETests(WebChatE2EFixture fixture)
         // sometimes answered with a tool call, and turning that down ends the turn with no text at
         // all, which a wait for text sat out for three minutes.
         await WaitForTurnKeptAsync(page, page.Locator(".chat-message.user", new PageLocatorOptions { HasText = $"markup {tag}" }));
-        await page.ReloadAsync(new PageReloadOptions { WaitUntil = WaitUntilState.NetworkIdle });
+        await WebChatE2ETests.ReloadWebChatAsync(page);
         var row = page.Locator(".topic-item", new PageLocatorOptions { HasText = $"markup {tag}" }).First;
         await row.WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
         await ClickThroughApprovalsAsync(page, row);

@@ -47,7 +47,7 @@ public class AskPersonE2ETests(WebChatE2EFixture fixture)
                 .ToHaveTextAsync($"How many jars {tag}?", new LocatorAssertionsToHaveTextOptions { Timeout = 90_000 });
 
             // Loaded again while it waits: the card is drawn from what the topic still waits on.
-            await page.ReloadAsync(new PageReloadOptions { WaitUntil = WaitUntilState.NetworkIdle });
+            await WebChatE2ETests.ReloadWebChatAsync(page);
             await OpenTopicPastTheOverlayAsync(page, topic);
             await Assertions.Expect(card.Locator("[data-testid=question-card-text]"))
                 .ToHaveTextAsync($"How many jars {tag}?", new LocatorAssertionsToHaveTextOptions { Timeout = 60_000 });
@@ -104,7 +104,7 @@ public class AskPersonE2ETests(WebChatE2EFixture fixture)
                 .ToContainTextAsync("You answered: High", new LocatorAssertionsToContainTextOptions { Timeout = 90_000 });
             await IdleAsync(page);
 
-            await page.ReloadAsync(new PageReloadOptions { WaitUntil = WaitUntilState.NetworkIdle });
+            await WebChatE2ETests.ReloadWebChatAsync(page);
             await OpenTopicPastTheOverlayAsync(page, other);
             await Assertions.Expect(mark.First).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 60_000 });
 

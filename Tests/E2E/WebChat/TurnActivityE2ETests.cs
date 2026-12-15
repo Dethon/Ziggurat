@@ -54,7 +54,7 @@ public class TurnActivityE2ETests(WebChatE2EFixture fixture)
             await Assertions.Expect(row.Locator(".topic-preview"))
                 .ToHaveTextAsync(new Regex("Done"), new LocatorAssertionsToHaveTextOptions { Timeout = 60_000 });
 
-            await page.ReloadAsync(new PageReloadOptions { WaitUntil = WaitUntilState.NetworkIdle });
+            await WebChatE2ETests.ReloadWebChatAsync(page);
             await DismissApprovalOverlayAsync(page);
             await OpenTopicPastTheOverlayAsync(page, topic);
             await UserMessage(page, topic).First.WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
@@ -144,7 +144,7 @@ public class TurnActivityE2ETests(WebChatE2EFixture fixture)
             streamed.ShouldContain(step => step.StartsWith("tool done") && step.Contains("glob"));
             streamed.Count(step => step.StartsWith("reasoning")).ShouldBeGreaterThan(0);
 
-            await page.ReloadAsync(new PageReloadOptions { WaitUntil = WaitUntilState.NetworkIdle });
+            await WebChatE2ETests.ReloadWebChatAsync(page);
             await DismissApprovalOverlayAsync(page);
             await OpenTopicPastTheOverlayAsync(page, topic);
             await UserMessage(page, topic).First.WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });

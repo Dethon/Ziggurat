@@ -47,7 +47,7 @@ public class ShowFileE2ETests(WebChatE2EFixture fixture)
                 await IsShownAsync(page, file.File, file.Shown);
             }
 
-            await page.ReloadAsync(new PageReloadOptions { WaitUntil = WaitUntilState.NetworkIdle });
+            await WebChatE2ETests.ReloadWebChatAsync(page);
             foreach (var file in files)
             {
                 await DismissApprovalOverlayAsync(page);

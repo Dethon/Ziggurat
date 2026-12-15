@@ -35,7 +35,7 @@ public class TurnActivityHeldCallE2ETests(WebChatE2EFixture fixture)
         {
             var midway = $"Midway {tag}";
             await HoldOnAnApprovalAsync(page, $"{midway}: {ToolDemand}");
-            await page.ReloadAsync(new PageReloadOptions { WaitUntil = WaitUntilState.NetworkIdle });
+            await WebChatE2ETests.ReloadWebChatAsync(page);
             await OpenTopicPastTheOverlayAsync(page, midway);
 
             // The approval's overlay covers the page, so presses are dispatched on the controls.
