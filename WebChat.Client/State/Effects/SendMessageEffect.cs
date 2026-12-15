@@ -363,7 +363,7 @@ public sealed class SendMessageEffect : IDisposable
     private static string TopicName(string message, IReadOnlyList<AttachmentReference> attached)
     {
         var source = string.IsNullOrWhiteSpace(message)
-            ? attached.FirstOrDefault()?.FileName ?? "New conversation"
+            ? attached.FirstOrDefault()?.FileName ?? TopicsState.NewConversationName
             : message;
         return source.Length > 50 ? source[..50] + "..." : source;
     }

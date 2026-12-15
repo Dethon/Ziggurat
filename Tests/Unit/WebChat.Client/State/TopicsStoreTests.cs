@@ -258,6 +258,73 @@ public class TopicsStoreTests : IDisposable
         _store.State.Topics.Single().NameFromFile.ShouldBeFalse();
     }
 
+    // A new conversation is open from the moment it is asked for, before anything is written in it:
+    // the open conversation is closed and the list is told to show the one not begun.
+    [Fact]
+    public void CreateNewTopic_OpensANewConversationInPlaceOfTheOneOpen()
+    {
+        _dispatcher.Dispatch(new TopicsLoaded([CreateTopic("topic-1", "Topic One")]));
+        _dispatcher.Dispatch(new SelectTopic("topic-1"));
+
+        _dispatcher.Dispatch(new CreateNewTopic());
+
+        _store.State.NewConversationOpen.ShouldBeTrue();
+        _store.State.SelectedTopicId.ShouldBeNull();
+        _store.State.SelectedTopic.ShouldBeNull();
+    }
+
+    // Nothing was written in it, so there is nothing to keep once another conversation is opened. A
+    // first message opens the conversation it began the same way, which is what takes its place.
+    [Fact]
+    public void SelectTopic_ClosesANewConversationNothingWasWrittenIn()
+    {
+        _dispatcher.Dispatch(new TopicsLoaded([CreateTopic("topic-1", "Topic One")]));
+        _dispatcher.Dispatch(new CreateNewTopic());
+
+        _dispatcher.Dispatch(new SelectTopic("topic-1"));
+
+        _store.State.NewConversationOpen.ShouldBeFalse();
+    }
+
+    // It was to be begun with the agent then shown.
+    [Fact]
+    public void SelectAgent_ClosesANewConversationNothingWasWrittenIn()
+    {
+        _dispatcher.Dispatch(new SetAgents([new("a", "A", null), new("b", "B", null)]));
+        _dispatcher.Dispatch(new SelectAgent("a"));
+        _dispatcher.Dispatch(new CreateNewTopic());
+
+        _dispatcher.Dispatch(new SelectAgent("b"));
+
+        _store.State.NewConversationOpen.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void SetAgents_WhenSelectedAgentRemoved_ClosesANewConversationNothingWasWrittenIn()
+    {
+        _dispatcher.Dispatch(new SetAgents([new("a", "A", null), new("b", "B", null)]));
+        _dispatcher.Dispatch(new SelectAgent("b"));
+        _dispatcher.Dispatch(new CreateNewTopic());
+
+        _dispatcher.Dispatch(new SetAgents([new("a", "A", null)]));
+
+        _store.State.NewConversationOpen.ShouldBeFalse();
+    }
+
+    // The list read again, a page of it, or news of another conversation is not the person leaving.
+    [Fact]
+    public void ANewConversation_StaysOpenWhileTheListChangesUnderIt()
+    {
+        _dispatcher.Dispatch(new CreateNewTopic());
+
+        _dispatcher.Dispatch(new TopicsLoaded([CreateTopic("topic-1", "Topic One")]));
+        _dispatcher.Dispatch(new AddTopic(CreateTopic("topic-2", "Topic Two")));
+        _dispatcher.Dispatch(new TopicRemoved("topic-1"));
+        _dispatcher.Dispatch(new SearchTopics("two"));
+
+        _store.State.NewConversationOpen.ShouldBeTrue();
+    }
+
     private static StoredTopic CreateTopic(
         string topicId, string name, string agentId = "agent-1", DateTime? writtenAt = null)
     {

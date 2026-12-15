@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Microsoft.Playwright;
 using Shouldly;
 using Tests.E2E.Fixtures;
@@ -66,7 +67,7 @@ public sealed class HearthNavigationE2ETests(WebChatE2EFixture fixture) : Hearth
         await WebChatE2ETests.SendAsync(chatInput);
 
         await Assertions.Expect(page.Locator(".header .header-conversation-name"))
-            .Not.ToBeEmptyAsync(new LocatorAssertionsToBeEmptyOptions { Timeout = 30_000 });
+            .ToContainTextAsync("Header title E2E check", new LocatorAssertionsToContainTextOptions { Timeout = 30_000 });
         await Assertions.Expect(page.Locator(".header .header-conversation-time")).ToBeVisibleAsync();
 
         // Tapping the handle cycles to half/full and reveals the search field.
@@ -78,6 +79,53 @@ public sealed class HearthNavigationE2ETests(WebChatE2EFixture fixture) : Hearth
         await Assertions.Expect(page.Locator(".hearth .agent-segmented")).ToBeVisibleAsync();
         await Assertions.Expect(page.Locator(".header .connection-status .status-dot.connected"))
             .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 30_000 });
+    }
+
+    // "+" opens a new conversation there and then: its row in the list and its name in the top bar
+    // before a word is written, and on a phone the sheet it was pressed in put away, since the
+    // conversation is behind it. Nothing of it is the hub's until its first message, whose own row
+    // takes its place; left for another conversation with nothing sent, nothing of it stays.
+    [SkippableFact]
+    public async Task MobileViewport_PlusOpensANewConversationAndPutsTheSheetAway_AndNothingOfItStaysOnceAnotherIsOpened()
+    {
+        Skip.If(string.IsNullOrEmpty(fixture.WebChatUrl), "WebChat stack not available");
+
+        var page = await fixture.CreateSignedInPageAsync(fixture.NextUserIndex());
+        await page.SetViewportSizeAsync(390, 844);
+        await page.GotoAsync(fixture.WebChatUrl, new PageGotoOptions { WaitUntil = WaitUntilState.NetworkIdle });
+
+        // Which presses "+".
+        await WebChatE2ETests.SelectAgentAsync(page);
+
+        var newRow = page.Locator("[data-testid=new-conversation-row]");
+        var headerName = page.Locator(".header .header-conversation-name");
+        await Assertions.Expect(newRow).ToHaveCountAsync(1);
+        await Assertions.Expect(headerName).ToHaveTextAsync("New conversation");
+
+        var tag = Guid.NewGuid().ToString("N")[..4];
+        await CreateTopicAsync(page, $"{tag} kept conversation");
+        await Assertions.Expect(newRow).ToHaveCountAsync(0);
+        await Assertions.Expect(headerName).ToContainTextAsync(tag);
+        await WebChatE2ETests.WaitForRowsToStopMovingAsync(page, tag);
+
+        var sheet = page.Locator(".hearth");
+        await TapHearthHandleAsync(page);
+        await Assertions.Expect(sheet).ToHaveClassAsync(new Regex("detent-half"));
+        await WebChatE2ETests.ClickThroughApprovalsAsync(page, page.Locator(".hearth-new:visible").First);
+
+        await Assertions.Expect(sheet).ToHaveClassAsync(new Regex("detent-peek"));
+        await Assertions.Expect(newRow).ToHaveCountAsync(1);
+        await Assertions.Expect(headerName).ToHaveTextAsync("New conversation");
+        await Assertions.Expect(page.Locator(".message-content")).ToHaveCountAsync(0);
+
+        await TapHearthHandleAsync(page);
+        await Assertions.Expect(sheet).ToHaveClassAsync(new Regex("detent-half"));
+        await Assertions.Expect(newRow).ToBeVisibleAsync();
+        await WebChatE2ETests.ClickThroughApprovalsAsync(
+            page, page.Locator(".topic-item", new PageLocatorOptions { HasText = tag }));
+
+        await Assertions.Expect(newRow).ToHaveCountAsync(0);
+        await Assertions.Expect(headerName).ToContainTextAsync(tag);
     }
 
     private static async Task AssertAsTallAsync(ILocator control, ILocator beside)

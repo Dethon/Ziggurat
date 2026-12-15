@@ -49,6 +49,24 @@ public class TopicListSelectorsTests
         TopicListSelectors.EmptyLabel(_answered).ShouldBe("No conversations yet");
     }
 
+    // The new conversation's own row is in the list then, and "No conversations yet" under it
+    // would say the row is not there.
+    [Fact]
+    public void AnEmptyOrdinaryListWithANewConversationOpen_ShowsNoLabel()
+    {
+        TopicListSelectors.EmptyLabel(_answered with { NewConversationOpen = true }).ShouldBeNull();
+    }
+
+    // What a search found, or the archive holds, is still said: the new conversation is neither.
+    [Fact]
+    public void AnEmptySearchOrArchiveWithANewConversationOpen_StillSaysSo()
+    {
+        var open = _answered with { NewConversationOpen = true };
+
+        TopicListSelectors.EmptyLabel(open with { SearchQuery = "abc" }).ShouldBe("Nothing found");
+        TopicListSelectors.EmptyLabel(open with { ShowingArchived = true }).ShouldBe("Nothing archived");
+    }
+
     [Fact]
     public void ARowForTheSelectedAgent_NeedsNoLabel()
     {

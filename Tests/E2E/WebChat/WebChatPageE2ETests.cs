@@ -35,6 +35,11 @@ public class WebChatPageE2ETests(WebChatE2EFixture fixture)
         await Assertions.Expect(page).ToHaveTitleAsync("Herfluffness' Assistants");
         await AssertItIsItsAccountAsync(page, user);
 
+        // Selecting the agent pressed "+": the conversation not begun yet has its row in the rail, in
+        // the place "No conversations yet" would say nothing is.
+        await Assertions.Expect(page.Locator("[data-testid=new-conversation-row]")).ToBeVisibleAsync();
+        await Assertions.Expect(page.Locator(".no-topics")).ToHaveCountAsync(0);
+
         var field = page.Locator("textarea.chat-input");
         var attach = page.Locator("label.attach-button");
         await AssertDrawnAsAnIconAsync(attach);

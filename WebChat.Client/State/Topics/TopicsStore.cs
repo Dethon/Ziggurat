@@ -141,6 +141,7 @@ public sealed class TopicsStore : IDisposable
         {
             SelectionRestored = false,
             SelectedTopicId = a.TopicId,
+            NewConversationOpen = a.TopicId is null && state.NewConversationOpen,
             RemovedAgentName = a.TopicId is null ? state.RemovedAgentName : null,
             SelectedTopic = a.TopicId is null
                 ? null
@@ -209,6 +210,7 @@ public sealed class TopicsStore : IDisposable
                 SelectedAgentId = a.Agents.FirstOrDefault()?.Id,
                 SelectedTopicId = null,
                 SelectedTopic = null,
+                NewConversationOpen = false,
                 SearchQuery = "",
                 ShowingArchived = false
             },
@@ -232,6 +234,7 @@ public sealed class TopicsStore : IDisposable
             RemovedAgentName = a.Picked ? null : state.RemovedAgentName,
             SelectedTopicId = null,
             SelectedTopic = null,
+            NewConversationOpen = false,
             SearchQuery = "",
             ShowingArchived = false
         },
@@ -239,7 +242,8 @@ public sealed class TopicsStore : IDisposable
         CreateNewTopic => state with
         {
             SelectedTopicId = null,
-            SelectedTopic = null
+            SelectedTopic = null,
+            NewConversationOpen = true
         },
 
         _ => state
