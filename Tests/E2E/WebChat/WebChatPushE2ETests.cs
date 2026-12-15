@@ -93,9 +93,9 @@ public class WebChatPushE2ETests(WebChatE2EFixture fixture)
     }
 
     // A notification stayed in the tray after its conversation was read, to be swiped away by hand. A
-    // finished reply's goes when the hub's list says its conversation is read, as it does each time the
-    // app comes back; an ask's waits for its answer through that, and goes like any when its conversation
-    // is on screen, opened or come back to. One of a conversation this page holds nothing of stays
+    // finished reply's goes when the hub says its conversation is read, here by the person's other device
+    // opening it; an ask's waits for its answer through that, and goes like any when its conversation is
+    // on screen, opened or come back to. One of a conversation this page holds nothing of stays
     // throughout, and a page nobody is looking at takes none.
     [SkippableFact]
     public async Task ANotification_GoesOnceItsConversationIsRead_AnAsksOnlyWhenItIsOnScreen_AndNoneFromAHiddenPage()
@@ -105,39 +105,32 @@ public class WebChatPushE2ETests(WebChatE2EFixture fixture)
         var page = app.Page;
         var tag = Guid.NewGuid().ToString("N")[..4];
 
-        // Two conversations, the newer read and left: the stack's page of the list is one row, so only the
-        // newest is on the top read again. Opened once more to be read: a reply's end reads the
-        // conversation still on screen, and this page may have left it by then. The hub hears the read
-        // before anything asked of it afterwards.
+        // A conversation, left for a new one. The other device opens it by its address: the stack's page
+        // of the list is one row, and another case's shared conversation can be the row above this one.
         await WebChatE2ETests.SelectAgentAsync(page);
-        await QueueE2E.SendAsync(page, $"Bread {tag}: answer in one short sentence.");
-        await WebChatConversationE2ETests.WaitForTurnKeptAsync(page, QueueE2E.UserMessage(page, $"Bread {tag}"));
-        var slug = await page.EvaluateAsync<string>("() => location.pathname.split('/').filter(Boolean)[0] || 'default'");
-        var older = await (await page.WaitForFunctionAsync($"() => sessionStorage.getItem('openTopic:{slug}')"))
-            .JsonValueAsync<string>();
-        await WebChatE2ETests.ClickThroughApprovalsAsync(page, page.Locator(".hearth-new:visible"));
-        await Assertions.Expect(QueueE2E.UserMessage(page, $"Bread {tag}")).ToHaveCountAsync(0);
         await QueueE2E.SendAsync(page, $"Jam {tag}: answer in one short sentence.");
         await WebChatConversationE2ETests.WaitForTurnKeptAsync(page, QueueE2E.UserMessage(page, $"Jam {tag}"));
-        var read = await (await page.WaitForFunctionAsync(
-                $"() => {{ const id = sessionStorage.getItem('openTopic:{slug}'); return id && id !== '{older}' ? id : null; }}"))
+        var slug = await page.EvaluateAsync<string>("() => location.pathname.split('/').filter(Boolean)[0] || 'default'");
+        var read = await (await page.WaitForFunctionAsync($"() => sessionStorage.getItem('openTopic:{slug}')"))
             .JsonValueAsync<string>();
-        await QueueE2E.OpenTopicPastTheOverlayAsync(page, $"Bread {tag}");
-        await QueueE2E.OpenTopicPastTheOverlayAsync(page, $"Jam {tag}");
-        await QueueE2E.OpenTopicPastTheOverlayAsync(page, $"Bread {tag}");
+        var agentId = await page.Locator(".agent-seg.on:visible").First.GetAttributeAsync("data-agent-id");
+        var address = $"{new Uri(page.Url).GetLeftPart(UriPartial.Authority)}/{slug}"
+                      + $"?agent={Uri.EscapeDataString(agentId!)}&topic={Uri.EscapeDataString(read)}";
+        await WebChatE2ETests.ClickThroughApprovalsAsync(page, page.Locator(".hearth-new:visible"));
+        await Assertions.Expect(QueueE2E.UserMessage(page, $"Jam {tag}"))
+            .ToHaveCountAsync(0, new LocatorAssertionsToHaveCountOptions { Timeout = 30_000 });
         string[] kept = ["topic:topic 7"], both = [$"topic:{read}", "topic:topic 7"];
 
-        // The page looked at again reads the top of its list, which says the first was read.
         await app.DeliverAsync(Told("topic 7", reply: true));
         await app.DeliverAsync(Told(read, reply: true));
         var seen = await app.ClosesAsync();
-        await app.SeenAgainAsync();
+        await app.OpenElsewhereAsync(address);
         await app.ClosedAsync(seen, read, repliesOnly: true);
         (await app.ShownTagsAsync()).ShouldBe(kept);
 
         await app.DeliverAsync(Told(read, reply: false));
         seen = await app.ClosesAsync();
-        await app.SeenAgainAsync();
+        await app.OpenElsewhereAsync(address);
         await app.ClosedAsync(seen, read, repliesOnly: true);
         (await app.ShownTagsAsync()).ShouldBe(both, ignoreOrder: true);
 
@@ -183,13 +176,14 @@ public class WebChatPushE2ETests(WebChatE2EFixture fixture)
     {
         private readonly IPlaywright _playwright;
         private readonly IBrowser _browser;
+        private readonly IPage _elsewhere;
         private readonly ICDPSession _cdp;
         private readonly string _origin;
         private readonly string _registrationId;
         private int _delivered;
         private int _handled;
 
-        private PushedApp(IPlaywright playwright, IBrowser browser, IPage page, ICDPSession cdp,
+        private PushedApp(IPlaywright playwright, IBrowser browser, IPage page, IPage elsewhere, ICDPSession cdp,
             string origin, string registrationId)
         {
             cdp.Event("BackgroundService.backgroundServiceEventReceived").OnEvent += (_, heard) =>
@@ -202,12 +196,21 @@ public class WebChatPushE2ETests(WebChatE2EFixture fixture)
             _playwright = playwright;
             _browser = browser;
             Page = page;
+            _elsewhere = elsewhere;
             _cdp = cdp;
             _origin = origin;
             _registrationId = registrationId;
         }
 
         public IPage Page { get; }
+
+        // The person's other device: the page the fixture signed in, whose session this app's was taken
+        // from. Opening a conversation there by its address reads it, and the hub tells this one.
+        public async Task OpenElsewhereAsync(string address)
+        {
+            await WebChatE2ETests.GotoWebChatAsync(_elsewhere, address);
+            await WebChatE2ETests.AppOnScreenAsync(_elsewhere);
+        }
 
         // The suite's shared browser is Chromium's headless shell, which answers every notification
         // permission "denied"; the full build in its new headless mode shows them. The person's
@@ -276,7 +279,7 @@ public class WebChatPushE2ETests(WebChatE2EFixture fixture)
             await cdp.SendAsync("ServiceWorker.enable");
             var registrationId = await registration.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
-            var app = new PushedApp(playwright, browser, page, cdp, origin, registrationId);
+            var app = new PushedApp(playwright, browser, page, signedIn, cdp, origin, registrationId);
             await cdp.SendAsync("BackgroundService.setRecording",
                 new Dictionary<string, object> { ["shouldRecord"] = true, ["service"] = "pushMessaging" });
             await cdp.SendAsync("BackgroundService.startObserving",
