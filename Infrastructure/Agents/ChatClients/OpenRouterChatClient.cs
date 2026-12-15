@@ -2,9 +2,12 @@ using System.ClientModel;
 using System.ClientModel.Primitives;
 using System.Collections.Concurrent;
 using System.Net;
+using System.Net.Http;
+using System.Net.Sockets;
 using System.Runtime.CompilerServices;
 using Domain.Agents;
 using Domain.Contracts;
+using Domain.Conversations;
 using Domain.DTOs;
 using Domain.DTOs.Channel;
 using Domain.DTOs.Metrics;
@@ -15,6 +18,7 @@ using Domain.Skills;
 using Infrastructure.Agents.Mcp;
 using Infrastructure.Metrics;
 using Microsoft.Extensions.AI;
+using Microsoft.Extensions.Logging;
 using OpenAI.Responses;
 
 namespace Infrastructure.Agents.ChatClients;
@@ -48,6 +52,21 @@ public sealed class OpenRouterChatClient : IChatClient
     private readonly int _maxReadDocumentPagesPerRequest;
     private readonly bool _asksAgainAfterEmptyReply;
     private readonly Func<string, IReadOnlyList<string>> _modelOwnEfforts;
+    private readonly ConversationSummaries? _summaries;
+    private readonly ILogger? _logger;
+
+    // A twentieth of the size: how much more a conversation grows before a summary that did not come
+    // is asked for again.
+    private const int SummaryRetryFraction = 20;
+
+    // Fewer characters than this is no handoff of a conversation that size, whatever it says: the turn
+    // it is asked of was told to keep a reply beside its calls to a line or two (persistent.md), and a
+    // line or two read in place of hours of work is worse than the window's cut.
+    private const int LeastSummaryChars = 400;
+
+    // The size the conversation must pass before it is asked for a summary again: after one that did
+    // not come, and after one that left it over its size all the same.
+    private int _summaryWaits;
 
     public OpenRouterChatClient(
         string endpoint,
@@ -74,10 +93,14 @@ public sealed class OpenRouterChatClient : IChatClient
         int maxReadDocumentPagesPerRequest = AttachmentHydration.DefaultMaxReadDocumentPages,
         TimeSpan? answerWithin = null,
         ChatGptPlanPayment? chatGptPlan = null,
-        Func<string, IReadOnlyList<string>>? modelOwnEfforts = null)
+        Func<string, IReadOnlyList<string>>? modelOwnEfforts = null,
+        ConversationSummaries? summaries = null,
+        ILogger? logger = null)
     {
         _model = model;
         _modelOwnEfforts = modelOwnEfforts ?? (_ => []);
+        _summaries = summaries;
+        _logger = logger;
         _contextWindowFor = contextWindowFor ?? (_ => maxContextTokens);
         _metricsPublisher = metricsPublisher ?? NoOpMetricsPublisher.Instance;
         _timeProvider = timeProvider ?? TimeProvider.System;
@@ -193,8 +216,8 @@ public sealed class OpenRouterChatClient : IChatClient
         // hydration, since the window bounds how many pages of read PDFs the model is sent.
         var maxContextTokens = _contextWindowFor(effectiveModel);
         var fixedOverhead = MessageTruncator.EstimateOptionsOverheadTokens(options);
-        var transformedMessages = await AttachmentHydration.ApplyAsync(
-            decorated,
+        Task<IReadOnlyList<ChatMessage>> hydrated(IReadOnlyList<ChatMessage> read) => AttachmentHydration.ApplyAsync(
+            read,
             _attachmentSource,
             turnContext,
             new ReadImageContext(
@@ -207,17 +230,68 @@ public sealed class OpenRouterChatClient : IChatClient
             _maxReadClipBytesPerRequest,
             _maxReadDocumentPagesPerRequest);
 
-        var asking = transformedMessages.LastOrDefault(m => m.Role == ChatRole.User);
+        var asking = decorated.LastOrDefault(m => m.Role == ChatRole.User);
         var sender = asking?.GetSenderId();
         var account = asking?.GetAccountId();
         var agent = asking?.GetAgentId();
         var turn = new TurnLabels(asking?.GetConversationContext()?.Origin.ChannelId, asking?.GetAppTurn()?.AppId);
+        var persistent = AsksPersistent(options, effectiveModel);
+
+        // A conversation that was summarised is read through its summary by every turn after, before
+        // anything is put back into it: what the summary covers is fetched for nobody.
+        var compaction = _summaries is null ? null : await _summaries.Kept.FindAsync(_summaries.Conversation, ct);
+        var transformedMessages = await hydrated(CompactedConversation.AsRead(decorated, compaction));
 
         var density = _tokenDensity.GetValueOrDefault(effectiveModel, TokenDensity.AsEstimated);
+        IReadOnlyList<ChatMessage> withNotes(IReadOnlyList<ChatMessage> kept)
+        {
+            var spoken = SpokenTurnNote.AsSent(kept, options?.Instructions);
+            return SkillPreloadNote.AsSent(persistent ? PersistentTurnNote.AsSent(spoken) : spoken);
+        }
+
         var truncated = MessageTruncator.Truncate(
             transformedMessages, maxContextTokens,
             out var droppedCount, out var tokensBefore, out var tokensAfter,
             out var overflowDetected, fixedOverheadTokens: fixedOverhead, density: density);
+
+        // A persistent turn grown past its size is asked for its summary before anything is cut, and
+        // carries on from that. Only where the conversation ends on a round of tools, which is what
+        // finds the summary's place again (ConversationCompaction), and never twice for the same round.
+        if (persistent && _summaries is { PersistentAtTokens: { } size }
+            && tokensBefore > Math.Max(size, _summaryWaits)
+            && CompactedConversation.EndOf(decorated) is { } end && end != compaction?.AfterCallId)
+        {
+            var (summary, lacking) = await SummaryAsync(
+                MediaInputParts.AsSent(withNotes(truncated)), options, effectiveModel, usage => PublishUsage(usage, sender, account, agent, effectiveModel, turn), ct);
+            if (summary is null)
+            {
+                // The conversation goes whole, and is asked again only once it has grown some more, or
+                // every request of the turn would pay for a second one.
+                _summaryWaits = tokensBefore + size / SummaryRetryFraction;
+                _logger?.LogWarning(
+                    "Conversation {Conversation} was not summarised at {Tokens} tokens: {Why}", _summaries.Conversation, tokensBefore, lacking);
+            }
+            else
+            {
+                compaction = new ConversationCompaction(end, summary);
+                await _summaries.Kept.KeepAsync(_summaries.Conversation, compaction, ct);
+                var whole = tokensBefore;
+                transformedMessages = await hydrated(CompactedConversation.AsRead(decorated, compaction));
+                // Counted for the messages by their place, which a summary moves.
+                density = new TokenDensity(density.Latest, []);
+                truncated = MessageTruncator.Truncate(
+                    transformedMessages, maxContextTokens,
+                    out droppedCount, out tokensBefore, out tokensAfter,
+                    out overflowDetected, fixedOverheadTokens: fixedOverhead, density: density);
+
+                // Half the size again from where the summary left it: nothing where that is small, and
+                // where what no summary covers is itself over the size, not a summary a round.
+                _summaryWaits = tokensBefore + size / 2;
+                PublishTruncation(sender, account, effectiveModel, decorated.Count - transformedMessages.Count, whole, tokensBefore, size);
+                _logger?.LogInformation(
+                    "Conversation {Conversation} was summarised: {Before} tokens read as {After}", _summaries.Conversation, whole, tokensBefore);
+            }
+        }
 
         if (overflowDetected)
         {
@@ -229,14 +303,7 @@ public sealed class OpenRouterChatClient : IChatClient
         // the record, where the last user-role message is still the person's.
         // A turn spoken in WebChat's voice mode reads the voice rules beside it, and one worked
         // persistently what that asks of it, both placed before the preload note is so that note
-        // still lands ahead of the whole request.
-        var persistent = AsksPersistent(options, effectiveModel);
-        IReadOnlyList<ChatMessage> withNotes(IReadOnlyList<ChatMessage> kept)
-        {
-            var spoken = SpokenTurnNote.AsSent(kept, options?.Instructions);
-            return SkillPreloadNote.AsSent(persistent ? PersistentTurnNote.AsSent(spoken) : spoken);
-        }
-
+        // still lands ahead of the whole request (withNotes).
         var noted = withNotes(truncated);
         var sent = MediaInputParts.AsSent(noted);
 
@@ -434,6 +501,39 @@ public sealed class OpenRouterChatClient : IChatClient
             return raw;
         };
         return verbatim;
+    }
+
+    // The conversation's own summary, asked of the model that holds it: the request as it would have
+    // gone, so the prompt cached of it is read rather than paid for again, with the ask as its last
+    // message and no call allowed. A summary is a saving, and the turn is never failed for the lack of
+    // one: refused, unreachable, timed out, empty or too short to be one, it is said why and the
+    // conversation goes as it would have. Only the turn's own stop ends it here.
+    private async Task<(string? Summary, string? Lacking)> SummaryAsync(
+        IReadOnlyList<ChatMessage> sent, ChatOptions? options, string model, Action<UsageContent?> billed, CancellationToken ct)
+    {
+        var asked = options?.Clone() ?? new ChatOptions();
+        asked.ToolMode = ChatToolMode.None;
+        asked.ResponseFormat = null;
+        try
+        {
+            var updates = await _client
+                .GetStreamingResponseAsync([.. sent, new ChatMessage(ChatRole.User, CompactionPrompt.Ask)], WithExactReasoningEffort(asked, model), ct)
+                .ToListAsync(ct);
+            billed(updates.SelectMany(u => u.Contents).OfType<UsageContent>().LastOrDefault());
+            var summary = string.Concat(updates.SelectMany(u => u.Contents).OfType<TextContent>().Select(t => t.Text)).Trim();
+            return summary.Length >= LeastSummaryChars
+                ? (summary, null)
+                : (null, $"the model answered in {summary.Length} characters");
+        }
+        // The provider's read timeout is a cancellation nobody asked for, and a failure the pipeline
+        // tried again comes as all of its tries together.
+        catch (Exception ex) when (
+            !ct.IsCancellationRequested
+            && ex is ClientResultException or HttpRequestException or SocketException or HttpIOException
+                or OperationCanceledException or AggregateException)
+        {
+            return (null, ex.Message);
+        }
     }
 
     // Whether the turn is worked persistently: asked for by that name, of a model that takes it. A

@@ -1,3 +1,4 @@
+using Domain.Agents;
 using Domain.DTOs;
 using Domain.Prompts;
 using Infrastructure.Agents.ChatClients;
@@ -84,6 +85,11 @@ public sealed record AgentSpec
     public required IReadOnlyList<PromptSection> PromptSections { get; init; }
     public string? Language { get; init; }
     public required bool KeepsHistory { get; init; }
+
+    // The conversation whose stored history this agent's requests are, under the key it is stored
+    // by: what a request is read through the summary of (ConversationSummaries). Null for a worker,
+    // whose requests are a run inside its parent's conversation and no part of that history.
+    public AgentKey? OwnConversation { get; init; }
 
     // Asked per turn rather than copied here: part of the list is discovered while the agent
     // runs, so a spec holding the ids would refuse a model that appeared after it was built.

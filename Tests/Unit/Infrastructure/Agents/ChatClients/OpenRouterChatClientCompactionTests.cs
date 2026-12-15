@@ -1,0 +1,329 @@
+using System.Net;
+using System.Text;
+using System.Text.Json.Nodes;
+using Domain.Agents;
+using Domain.Contracts;
+using Domain.DTOs;
+using Domain.DTOs.Channel;
+using Domain.Prompts;
+using Infrastructure.Agents.ChatClients;
+using Infrastructure.Agents.Mcp;
+using Microsoft.Extensions.AI;
+using Shouldly;
+
+namespace Tests.Unit.Infrastructure.Agents.ChatClients;
+
+// A persistent turn runs for hours, and every request of it sends the conversation again. Past the
+// model's window the oldest rounds were cut, a few more on each request, so the model lost its early
+// work with no word of it and the prompt cached before the cut was thrown away every time. Grown past a
+// size well under the window, the turn is asked once for its own summary instead, and reads that, the
+// person's message and what came after, until it has grown that much again.
+public class OpenRouterChatClientCompactionTests
+{
+    private const string Astra = "openai/gpt-6.3-astra";
+    private static readonly AgentKey _conversation = new("7:1", "jonas");
+
+    // Long enough to be a handoff: a line or two is taken for none (ASummaryTooShortToBeOne).
+    private static readonly string _summary = "SUMMARY: one render done, the outline is still thin. " + new string('s', 400);
+
+    private readonly Kept _kept = new();
+
+    [Fact]
+    public async Task APersistentTurnGrownPastTheSize_IsAskedForItsSummary_AndCarriesOnFromIt()
+    {
+        var wire = new Wire(Said(_summary), Said("ok"));
+        var messages = AWorkedTurn();
+
+        await Client(wire).GetStreamingResponseAsync(messages, Persistent()).ToListAsync();
+
+        wire.Bodies.Count.ShouldBe(2);
+        var asked = wire.Bodies[0];
+        asked["tool_choice"]!.GetValue<string>().ShouldBe("none");
+        Kinds(asked).ShouldContain("function_call_output");
+        Texts(asked)[^1].ShouldBe(CompactionPrompt.Ask);
+
+        var carriedOn = wire.Bodies[1];
+        Kinds(carriedOn).ShouldBe(["reasoning_deadline", "message", "message", "message", "configuration_update"], carriedOn.ToJsonString());
+        var read = Texts(carriedOn);
+        read[0].ShouldBe(CompactionPrompt.Summarised(_summary));
+        read[1].ShouldStartWith(PersistentTurnNote.Lead);
+        read[2].ShouldBe("make the animation as good as you can");
+
+        (await _kept.FindAsync(_conversation, default)).ShouldBe(
+            new ConversationCompaction("c1", _summary));
+        messages.Count.ShouldBe(5);
+    }
+
+    // What the provider cached of the summarised conversation holds until the next summary: every
+    // request between sends the same summary, the same message, and what came after in order.
+    [Fact]
+    public async Task TheRequestsAfterASummary_SendWhatTheLastDid_AndWhatCameAfter()
+    {
+        var first = new Wire(Said(_summary), Said("ok"));
+        var messages = AWorkedTurn();
+        await Client(first).GetStreamingResponseAsync(messages, Persistent()).ToListAsync();
+
+        messages.Add(new ChatMessage(ChatRole.Assistant, [new FunctionCallContent("c2", "look")]));
+        messages.Add(new ChatMessage(ChatRole.Tool, [new FunctionResultContent("c2", "thicker now")]));
+        var next = new Wire(Said("ok"));
+        await Client(next).GetStreamingResponseAsync(messages, Persistent()).ToListAsync();
+
+        var before = first.Bodies[1]["input"]!.AsArray();
+        var after = next.Bodies.ShouldHaveSingleItem()["input"]!.AsArray();
+        Kinds(next.Bodies[0]).ShouldBe(
+            ["reasoning_deadline", "message", "message", "message", "function_call", "function_call_output", "configuration_update"]);
+        after.Take(4).Select(i => i!.ToJsonString()).ShouldBe(before.Take(4).Select(i => i!.ToJsonString()));
+        Calls(next.Bodies[0], "function_call_output").ShouldBe(Calls(next.Bodies[0], "function_call"));
+    }
+
+    // What no summary covers can itself be over the size (the instructions, the person's message and
+    // its files, the summary): the turn is then not asked for another on every round, each a request of
+    // its own, but once it has grown half the size again.
+    [Fact]
+    public async Task ASummaryThatLeavesTheConversationOverItsSize_IsNotWrittenAgainOnTheNextRound()
+    {
+        var wire = new Wire(Said(_summary), Said("ok"));
+        var client = Client(wire, compactAt: 50);
+        var messages = AWorkedTurn();
+        await client.GetStreamingResponseAsync(messages, Persistent()).ToListAsync();
+
+        messages.Add(new ChatMessage(ChatRole.Assistant, [new FunctionCallContent("c2", "look")]));
+        messages.Add(new ChatMessage(ChatRole.Tool, [new FunctionResultContent("c2", "thicker now")]));
+        await client.GetStreamingResponseAsync(messages, Persistent()).ToListAsync();
+
+        wire.Bodies.Count.ShouldBe(3);
+        Texts(wire.Bodies[2]).ShouldNotContain(CompactionPrompt.Ask);
+        (await _kept.FindAsync(_conversation, default))!.AfterCallId.ShouldBe("c1");
+    }
+
+    // Nothing is lost to a summary that did not come: the conversation goes whole, as it did, and the
+    // next request does not pay for another try at once.
+    [Theory]
+    [InlineData("nothing")]
+    [InlineData("a line")]
+    [InlineData("a refusal")]
+    public async Task ASummaryThatDidNotCome_LeavesTheConversationWhole_AndIsNotAskedForAgainAtOnce(string answered)
+    {
+        var wire = new Wire(
+            answered switch { "nothing" => SaidNothing, "a line" => Said("Rendered once; carrying on."), _ => null }, Said("ok"), Said("ok"));
+        var client = Client(wire);
+        var messages = AWorkedTurn();
+
+        await client.GetStreamingResponseAsync(messages, Persistent()).ToListAsync();
+        await client.GetStreamingResponseAsync(messages, Persistent()).ToListAsync();
+
+        wire.Bodies.Count.ShouldBe(3);
+        Kinds(wire.Bodies[1]).ShouldContain("function_call_output");
+        Kinds(wire.Bodies[2]).ShouldContain("function_call_output");
+        Texts(wire.Bodies[2]).ShouldNotContain(CompactionPrompt.Ask);
+        (await _kept.FindAsync(_conversation, default)).ShouldBeNull();
+    }
+
+    // The provider's own read timeout is a cancellation nobody asked for, and a host that could not be
+    // reached on any try is all of its tries thrown together: neither ends the turn.
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task ASummaryThatFailedOnTheWire_LeavesTheConversationWhole(int retries)
+    {
+        var wire = new Wire(
+            [.. Enumerable.Repeat<object?>(new Func<Exception>(() => new TaskCanceledException("The request timed out.")), retries + 1), Said("ok")]);
+
+        await Client(wire, maxRetries: retries).GetStreamingResponseAsync(AWorkedTurn(), Persistent()).ToListAsync();
+
+        wire.Bodies.Count.ShouldBe(retries + 2);
+        Kinds(wire.Bodies[^1]).ShouldContain("function_call_output");
+    }
+
+    [Fact]
+    public async Task TheTurnsOwnStop_WhileItsSummaryIsAsked_StopsTheTurn()
+    {
+        using var stop = new CancellationTokenSource();
+        var wire = new Wire(
+            new Func<Exception>(() =>
+            {
+                stop.Cancel();
+                return new TaskCanceledException("stopped");
+            }),
+            Said("ok"));
+
+        await Should.ThrowAsync<OperationCanceledException>(async () =>
+            await Client(wire, maxRetries: 0).GetStreamingResponseAsync(AWorkedTurn(), Persistent(), stop.Token).ToListAsync());
+
+        wire.Bodies.ShouldHaveSingleItem();
+    }
+
+    // The size is persistent mode's: any other turn is cut at its model's window, as it ever was. It
+    // still reads the summary its conversation has, or the turn after a long one would send it all again.
+    [Fact]
+    public async Task ATurnAtAFixedEffort_IsNotSummarised_ButReadsTheSummaryItsConversationHas()
+    {
+        var whole = new Wire(Said("ok"));
+        await Client(whole).GetStreamingResponseAsync(AWorkedTurn(), AtAFixedEffort()).ToListAsync();
+        whole.Bodies.ShouldHaveSingleItem();
+        Kinds(whole.Bodies[0]).ShouldContain("function_call_output");
+
+        await _kept.KeepAsync(_conversation, new ConversationCompaction("c1", _summary), default);
+        var summarised = new Wire(Said("ok"));
+        await Client(summarised).GetStreamingResponseAsync(
+            [.. AWorkedTurn(), new(ChatRole.Assistant, "Done."), new(ChatRole.User, "thanks")], AtAFixedEffort()).ToListAsync();
+
+        Texts(summarised.Bodies.ShouldHaveSingleItem()).ShouldBe(
+            [CompactionPrompt.Summarised(_summary), "Done.", "thanks"]);
+    }
+
+    // A summary ends where a round of tools did, which is what finds its place again in the stored
+    // conversation: a turn's first request has no such place yet, and waits for its first round.
+    [Fact]
+    public async Task ATurnsFirstRequest_IsNotSummarised()
+    {
+        var wire = new Wire(Said("ok"));
+
+        await Client(wire).GetStreamingResponseAsync(
+            [.. AWorkedTurn(), new(ChatRole.Assistant, "Done."), new(ChatRole.User, "now the walk cycle")], Persistent()).ToListAsync();
+
+        wire.Bodies.ShouldHaveSingleItem();
+    }
+
+    // A worker's requests carry its parent's conversation and are no part of its history: its client is
+    // handed no conversation (AgentSpec.OwnConversation), and reads and writes no summary.
+    [Fact]
+    public async Task AClientHandedNoConversation_NeitherReadsNorWritesASummary()
+    {
+        await _kept.KeepAsync(_conversation, new ConversationCompaction("c1", _summary), default);
+        var wire = new Wire(Said("ok"));
+        var client = new OpenRouterChatClient(
+            "http://openrouter.test/api/v1", "or-key", Astra, transportHandler: wire, modelOwnEfforts: _ => [AgentConfigPatch.PersistentEffort]);
+
+        await client.GetStreamingResponseAsync(AWorkedTurn(), Persistent()).ToListAsync();
+
+        Kinds(wire.Bodies.ShouldHaveSingleItem()).ShouldContain("function_call_output");
+    }
+
+    // Edited away, forked or rerolled: a conversation that no longer holds the round its summary ended
+    // on is read whole rather than from a summary of something else.
+    [Fact]
+    public async Task AConversationThatLostTheRoundItsSummaryEndedOn_IsReadWhole()
+    {
+        await _kept.KeepAsync(_conversation, new ConversationCompaction("c-gone", "SUMMARY: of another line."), default);
+        var wire = new Wire(Said("ok"));
+
+        await Client(wire, compactAt: null).GetStreamingResponseAsync(AWorkedTurn(), Persistent()).ToListAsync();
+
+        Kinds(wire.Bodies.ShouldHaveSingleItem()).ShouldContain("function_call_output");
+        wire.Bodies[0].ToJsonString().ShouldNotContain("of another line");
+    }
+
+    private static List<ChatMessage> AWorkedTurn() =>
+    [
+        new(ChatRole.User, "hello"),
+        new(ChatRole.Assistant, "Hello!"),
+        new(ChatRole.User, "make the animation as good as you can"),
+        new(ChatRole.Assistant, [new FunctionCallContent("c1", "look")]),
+        new(ChatRole.Tool, [new FunctionResultContent("c1", new string('x', 4_000))])
+    ];
+
+    private OpenRouterChatClient Client(HttpMessageHandler wire, int? compactAt = 500, int? maxRetries = null) =>
+        new("http://openrouter.test/api/v1", "or-key", Astra, transportHandler: wire, maxRetries: maxRetries,
+            modelOwnEfforts: _ => [AgentConfigPatch.PersistentEffort],
+            summaries: new ConversationSummaries(_kept, _conversation, compactAt));
+
+    private static ChatOptions Persistent()
+    {
+        var options = AtAFixedEffort();
+        options.AdditionalProperties![OpenRouterChatClient.ExactReasoningEffortKey] = AgentConfigPatch.PersistentEffort;
+        return options;
+    }
+
+    private static ChatOptions AtAFixedEffort() => new()
+    {
+        Reasoning = new ReasoningOptions { Effort = ReasoningEffort.ExtraHigh, Output = ReasoningOutput.Summary },
+        Tools = [AIFunctionFactory.Create(() => "looked", "look", "Looks.")],
+        AdditionalProperties = new AdditionalPropertiesDictionary
+        {
+            [ConversationContextMeta.OptionsKey] = new ConversationContext(
+                _conversation.AgentId!, _conversation.ConversationId, "Dethon", new ReplyTarget("signalr", _conversation.ConversationId))
+        }
+    };
+
+    private static List<string?> Kinds(JsonObject body) => [.. body["input"]!.AsArray().Select(i => i!["type"]?.GetValue<string>())];
+
+    private static List<string> Texts(JsonObject body) =>
+    [
+        .. body["input"]!.AsArray()
+            .Where(i => i!["type"]?.GetValue<string>() == "message")
+            .Select(i => i!["content"]![0]!["text"]!.GetValue<string>())
+    ];
+
+    private static List<string> Calls(JsonObject body, string kind) =>
+    [
+        .. body["input"]!.AsArray()
+            .Where(i => i!["type"]?.GetValue<string>() == kind)
+            .Select(i => i!["call_id"]!.GetValue<string>())
+    ];
+
+    private static string Said(string text) =>
+        $$$"""
+        data: {"type":"response.created","response":{"id":"gen-1","object":"response","status":"in_progress","output":[]}}
+
+        data: {"type":"response.output_item.added","output_index":0,"item":{"id":"msg_1","type":"message","status":"in_progress","role":"assistant","content":[]}}
+
+        data: {"type":"response.content_part.added","output_index":0,"item_id":"msg_1","content_index":0,"part":{"type":"output_text","text":"","annotations":[],"logprobs":[]}}
+
+        data: {"type":"response.output_text.delta","output_index":0,"item_id":"msg_1","content_index":0,"delta":"{{{text}}}"}
+
+        data: {"type":"response.output_text.done","output_index":0,"item_id":"msg_1","content_index":0,"text":"{{{text}}}","logprobs":[]}
+
+        data: {"type":"response.output_item.done","output_index":0,"item":{"id":"msg_1","type":"message","status":"completed","role":"assistant","content":[{"type":"output_text","text":"{{{text}}}","annotations":[],"logprobs":[]}]}}
+
+        data: {"type":"response.completed","response":{"id":"gen-1","object":"response","created_at":1797216165,"status":"completed","model":"openai/gpt-6.3-astra","output":[{"id":"msg_1","type":"message","status":"completed","role":"assistant","content":[{"type":"output_text","text":"{{{text}}}","annotations":[],"logprobs":[]}]}]}}
+
+        data: [DONE]
+
+        """;
+
+    private const string SaidNothing =
+        """
+        data: {"type":"response.created","response":{"id":"gen-1","object":"response","status":"in_progress","output":[]}}
+
+        data: {"type":"response.completed","response":{"id":"gen-1","object":"response","created_at":1797216165,"status":"completed","model":"openai/gpt-6.3-astra","output":[]}}
+
+        data: [DONE]
+
+        """;
+
+    // Each request answered with the next of what it was given: an event stream to say, null for a
+    // refusal, a failure to throw. The last one answers any request after it.
+    private sealed class Wire(params object?[] answers) : HttpMessageHandler
+    {
+        public List<JsonObject> Bodies { get; } = [];
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Bodies.Add(JsonNode.Parse(await request.Content!.ReadAsStringAsync(cancellationToken))!.AsObject());
+            return answers[Math.Min(Bodies.Count, answers.Length) - 1] switch
+            {
+                string said => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(said, Encoding.UTF8, "text/event-stream") },
+                Func<Exception> failure => throw failure(),
+                _ => new HttpResponseMessage(HttpStatusCode.BadRequest)
+                {
+                    Content = new StringContent("""{"error":{"message":"tool_choice none is not taken here","code":400}}""", Encoding.UTF8, "application/json")
+                }
+            };
+        }
+    }
+
+    private sealed class Kept : IConversationCompactions
+    {
+        private readonly Dictionary<AgentKey, ConversationCompaction> _byConversation = [];
+
+        public Task<ConversationCompaction?> FindAsync(AgentKey conversation, CancellationToken ct) =>
+            Task.FromResult(_byConversation.GetValueOrDefault(conversation));
+
+        public Task KeepAsync(AgentKey conversation, ConversationCompaction compaction, CancellationToken ct)
+        {
+            _byConversation[conversation] = compaction;
+            return Task.CompletedTask;
+        }
+    }
+}

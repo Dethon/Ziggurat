@@ -1,0 +1,34 @@
+---
+# What a model is asked when its conversation is summarised, and what it reads in place of what the
+# summary covers (CompactedConversation, OpenRouterChatClient). Never part of any agent's
+# instructions: the ask is the last message of one request nobody reads but the host, and the summary
+# is read as a note where the conversation it stands for was.
+#
+# The ask says twice what it is not (the person's reply, the turn's end) because the turn it lands in
+# was told the opposite a few messages up: persistent mode's rules say a reply with no call ends the
+# turn and that none may only report. The list is what a resumed turn was seen to need on Codex,
+# whose compaction this follows: the request in the person's words, what is done and where it lives,
+# what failed, and the next step.
+#
+# Unmeasured wording: the suite proves when it is asked and how the answer is read back.
+name: compaction
+purpose: A conversation too long to keep sending whole is summarised by its own model, which then reads the summary in place of what it covers.
+priority: ChannelOverride
+budget: 400
+placeholders: summary
+---
+
+[By the host: this conversation has grown too long to keep sending whole. Your next reply is not read by the person and does not end their turn: it takes the place of everything above as your own record of it, and you carry on from it afterwards. Call no tool. Write the handoff you would want if you had to resume this work knowing nothing else:
+
+- what the person asked for, in their own words where the words matter, and every preference, limit and correction they gave;
+- what has been done and decided, and why, with the paths, names, commands and values needed to pick it up;
+- what was tried and did not work, so it is not tried again;
+- where the work stands right now, and what you were about to do next;
+- what is still weak or unverified.
+
+Be specific and complete rather than short. Leave out pleasantries and whatever a later step replaced.]
+
+<!-- part: summarised -->
+[By the host: the conversation up to this point was too long to send whole. What follows is the summary you wrote of all of it, your work so far included. Carry on from it: do not redo what it says is done, and read a file again rather than trust a detail you are unsure of.]
+
+{{summary}}

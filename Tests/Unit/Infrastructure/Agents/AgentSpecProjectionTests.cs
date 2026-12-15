@@ -93,6 +93,9 @@ public sealed class AgentSpecProjectionTests
         // under the name it goes by.
         Row("metrics identity", s => (s.AgentId, s.MetricsAgentName), ("jack", "Jack"), ("worker", "Worker")),
         Row("keeps history", s => s.KeepsHistory, true, false),
+        // The key the history is stored under, which its summary is kept beside. A worker carries its
+        // parent's conversation id and is no part of that history: it reads and writes no summary of it.
+        Row("own conversation", s => s.OwnConversation, new AgentKey("conv-1", "jack"), null),
         // A mount verdict answers "did the agent you registered with mount you", so a delegated
         // task's collision set is nobody's business at the machine.
         // A worker names no model: it runs the one its parent runs, whoever the parent is.

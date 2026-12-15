@@ -1,6 +1,9 @@
 using System.Runtime.CompilerServices;
 using Domain.Contracts;
+using Domain.Conversations;
+using Domain.DTOs;
 using Domain.Extensions;
+using Domain.Prompts;
 using Infrastructure.Agents.ChatClients;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
@@ -189,6 +192,27 @@ public class RedisChatMessageStoreStoppedTests
         next.Seen.Select(m => m.Text).ShouldBe(["hola", "Once upon ", "sigue"]);
     }
 
+    // A turn worked persistently ends by its person's stop, and its conversation's summary ends on one of
+    // its rounds (CompactedConversation): the turn after must still find that round, or it reads the
+    // whole conversation again exactly where a summary matters most.
+    [Fact]
+    public async Task TheNextTurn_StillFindsTheRoundASummaryEndedOn()
+    {
+        await StopAfterAsync(
+            new Scripted(
+                [new FunctionCallContent("c1", "lookup")], [new FunctionResultContent("c1", "found")], [new TextContent("never")]),
+            updatesRead: 2);
+        var next = new Scripted([new TextContent("ok")]);
+
+        await RunAsync(next, "sigue");
+
+        var read = CompactedConversation.AsRead(next.Seen, new ConversationCompaction("c1", "what was done"));
+        read[0].Text.ShouldBe(CompactionPrompt.Summarised("what was done"));
+        read[^1].Text.ShouldBe("sigue");
+        read.Select(m => m.Text).ShouldNotContain("hola");
+        read.SelectMany(m => m.Contents).OfType<FunctionResultContent>().ShouldBeEmpty();
+    }
+
     // A reply that ran out of room to say more is cut off as surely as a stopped one, and is marked so.
     [Fact]
     public async Task AReplyEndedByTheOutputLimit_IsMarkedInterrupted()
@@ -336,7 +360,10 @@ public class RedisChatMessageStoreStoppedTests
             foreach (var batch in batches)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                yield return new ChatResponseUpdate(ChatRole.Assistant, [.. batch]) { MessageId = "m1" };
+                // A round's results come as the tool's own message, as the function-invoking client streams them.
+                yield return batch.All(c => c is FunctionResultContent)
+                    ? new ChatResponseUpdate(ChatRole.Tool, [.. batch]) { MessageId = "t1" }
+                    : new ChatResponseUpdate(ChatRole.Assistant, [.. batch]) { MessageId = "m1" };
                 await Task.Yield();
             }
         }
