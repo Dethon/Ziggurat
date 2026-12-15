@@ -41,6 +41,19 @@ public class WebChatE2ETests(WebChatE2EFixture fixture)
         await AppOnScreenAsync(page);
     }
 
+    // Read at once and not waited for: a target gone in between has nothing to say.
+    private static async Task<string?> ExpandedAsync(ILocator target)
+    {
+        try
+        {
+            return await target.GetAttributeAsync("aria-expanded", new LocatorGetAttributeOptions { Timeout = 1_000 });
+        }
+        catch (Exception ex) when (ex is TimeoutException or PlaywrightException)
+        {
+            return null;
+        }
+    }
+
     // The page is signed in before it opens (WebChatE2EFixture.CreateSignedInPageAsync), so there is
     // nobody to pick: what is left is the agent and a fresh topic.
     // What is written in the composer, sent the way every device can send it: Enter sends only
@@ -98,6 +111,9 @@ public class WebChatE2ETests(WebChatE2EFixture fixture)
     // composer is empty, a conversation's name turns into its editor), trying again waited out the minute
     // for a control that was never coming back. A target there before the click and gone after it is a
     // click that landed: the caller's next assertion is what checks it did what it was for.
+    //
+    // So is a target that stays and says it opened or closed something (aria-expanded): a menu's button
+    // lies under the menu's backdrop once it is open, which took every further click for the minute.
     internal static async Task ClickThroughApprovalsAsync(IPage page, ILocator target, int clickTimeoutMs = 5_000)
     {
         var giveUp = DateTime.UtcNow + TimeSpan.FromMinutes(1);
@@ -105,6 +121,7 @@ public class WebChatE2ETests(WebChatE2EFixture fixture)
         {
             await DismissApprovalOverlayAsync(page);
             var shown = await target.IsVisibleAsync();
+            var expanded = shown ? await ExpandedAsync(target) : null;
             try
             {
                 await target.ClickAsync(new LocatorClickOptions { Timeout = clickTimeoutMs });
@@ -112,7 +129,7 @@ public class WebChatE2ETests(WebChatE2EFixture fixture)
             }
             catch (TimeoutException failure)
             {
-                if (shown && !await target.IsVisibleAsync())
+                if (shown && (!await target.IsVisibleAsync() || await ExpandedAsync(target) != expanded))
                 {
                     return;
                 }
