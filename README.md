@@ -234,7 +234,8 @@ register a person's own agents.
   memory judgments, dismissing a page's overlays, and screening a sandbox command before it runs.
 - **Chat commands:** `/cancel` stops the running turn and keeps the history. `/clear` clears the
   conversation. `/compact` has the model summarise the conversation so far; later turns read the
-  summary in its place, and nothing stored is deleted.
+  summary in its place, and nothing stored is deleted. WebChat's composer offers `/compact` by name
+  once a message starts with `/`; its Stop button and a conversation's delete stand in for the other two.
 
 ## Channels
 
