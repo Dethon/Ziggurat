@@ -45,4 +45,14 @@ public class SharedTextExtensionsTests
         TextFileExtensions.Default.ShouldContain(".rs");
         TextFileExtensions.Default.ShouldContain(".ipynb");
     }
+
+    // An app's files are drafted in the sandbox and copied to /apps, and the apps mount took kinds the
+    // sandbox refused: a study's icon.svg was turned away there and written as icon.xml (prod,
+    // 2026-12-14). They are text on any disk, so the one list carries them.
+    [Fact]
+    public void TheSharedList_CarriesWhatAnAppIsWrittenIn()
+    {
+        new[] { ".svg", ".webmanifest", ".map", ".vue", ".svelte", ".astro", ".jsonc", ".mdx" }
+            .ShouldBeSubsetOf(TextFileExtensions.Default);
+    }
 }

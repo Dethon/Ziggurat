@@ -22,6 +22,7 @@ public static class TextFileExtensions
         ".py", ".sh", ".bash", ".zsh",
         ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs",
         ".html", ".htm", ".css", ".scss", ".sass", ".less",
+        ".svg", ".webmanifest", ".map", ".vue", ".svelte", ".astro", ".jsonc", ".mdx",
         ".csv", ".tsv", ".xml", ".sql",
         ".log", ".env", ".gitignore", ".gitattributes", ".dockerignore",
         ".c", ".h", ".cpp", ".hpp", ".cs", ".java", ".kt", ".go", ".rs", ".rb", ".php",
